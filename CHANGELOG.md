@@ -1,5 +1,192 @@
 # ViceNet changelog
 
+## 2.0.70
+
+- **Installs on any VIctory-based build (larp, Ignition or another), not only larp.** ViceNet itself never depended on larp, but install.bat did: it looked for larp.exe. Now:
+  - **Finding the folder:** install.bat finds your build folder by VISE, i.e. the folder whose bin holds vise_core.dll. It looks next to where you extracted the zip, at the game if it's running (any program whose folder has VISE in it), in Desktop, Downloads, Documents and Games (and OneDrive), then at the top of each drive. Otherwise, drag the folder onto the window or paste its path. The build folder or its bin folder both work.
+  - **"Close the game first"** now works whatever your build calls its game: any program running from the build's bin folder.
+  - **Installing by hand:** INSTALL.txt and the README have an "install by hand" section. Copy the zip's bin onto your build's bin, or paste one Command Prompt or PowerShell line with your two folders filled in.
+  - **The dashboard's checklist** and the voice recorder's messages no longer say "larp".
+
+## 2.0.69
+
+- **Companions get to you over and around things.** The follow task only steers toward a spot beside you. It doesn't take ladders or stairs to another level, and it can get stuck against a wall or a fence. Now:
+  - **You're on another level** (more than 2.2 m up or down, e.g. you climbed a ladder or went up stairs): the game's route planner takes them to you. That's the navigation mesh, with its stairs, ladders and climb-overs.
+  - **Stuck against something** (not moving for 2 s while more than 4 m from you): first they try to climb or vault what's in front of them, using the game's climb task. If nothing there can be climbed, nothing happens, and the route planner takes them around it.
+  - **Back with you** (close, on the same level): the follow task again.
+- **Crouching and cover.** When you're crouched or in cover and not moving, companions come in close to a spot beside you and crouch there. When you stand up or move on, they get up and follow.
+  - **"In cover"** starts when you go into cover and lasts while you stay near that spot, including sliding along it and aiming from it.
+  - **In a fight**, the game's own combat AI takes cover for them, as before.
+  - **Not possible:** they can't sneak-walk with you (no native for crouched walking), and they can't attach to the wall the way you do (the put-into-cover native's arguments aren't known for this build). So they crouch beside you instead.
+
+## 2.0.68
+
+- **Bringing a friend: VisitPlayer, PickUpPlayer and GroupMeet.** All three take "bring":
+  - **Someone you know, by name.** They come along unless they're already your companion, have any package on them, are on their way somewhere, or are dead. Then nobody comes, and the activity feed says why.
+  - **Anyone else** ("one of my girlfriends", or a name nobody knows): a new person, as before.
+  - **How they arrive:** on a visit or a meet-up, they walk in with whoever brought them. On a pick-up, they ride in the back seat, so the front stays yours.
+  - **They become your companion** the moment the one who brought them does, the same way.
+  - **GroupMeet:** the friend is brought by whoever sets the meet-up up.
+- **What's in an outfit.** The outfit key is only hashes, so the game holds no words like "white dress". The words come from the Vision model:
+  - **From an earlier description:** if a person's vision description already lists their clothes, that's used.
+  - **From a close-up:** otherwise, once they're on screen within 25 m, the Vision model describes just their garments and colours. One person every 30 s at most.
+  - **On the dashboard:** the person's Identity card has an Outfit row under Ped type, with the description and the kept key.
+- **What's on their car.** Read from the car in the game: the one they were driving when you met them, and their car about 14 s after it's spawned. The car row on the dashboard shows:
+  - the paint colour, with a swatch;
+  - the visible parts, by slot name (livery, rims, spoiler...), out of the 141 known names;
+  - the tint;
+  - when it was read.
+  
+  How they describe the car uses that real colour.
+- **Companions get around obstacles.** The follow task steers toward a spot beside you and could stay pressed against a wall, fence, car or corner. Now, when a companion more than 4 m from you hasn't moved for 2.5 s, the game's route planner takes them to you around the obstacle, then the follow task picks up again.
+- **Companions spend time with you:**
+  - **No more pushing.** They no longer press their own errands, food, drinks or the next place on you, least of all right after you got somewhere.
+  - **What they talk about:** what's around (observations), questions for you, stories from their life (funny ones too).
+  - **Your plans lead.** When you mention a plan, they go with it and add to it.
+  - **Agency lenses:** "Aspiration" (their own agenda) is now "Stories". A new "Observation" lens notices things around you. "Activity" only adds to a plan you brought up.
+- **Companions on their own.** Now and then, in a lull, a companion takes a short call on their phone, with the game's phone scenario and only their side heard. That happens while you're standing still, once every 6 minutes at most. Or they mutter something to themselves.
+
+## 2.0.67
+
+- **People come back looking the same.** A respawned person used to be the same model in a random outfit: different clothes, hair and face. Now:
+  - **Their look is saved.** ViceNet.asi reads the outfit key the game made them from (12 bytes) while they're alive near you. That happens for anyone ViceNet keeps: persistent people, companions, anyone you've talked to.
+  - **It's used when they spawn.** The key goes back into the game's create call, so they return in the same clothes, hair, beard and tattoos. Glasses and hats may still differ.
+  - **The first look is kept.** It's never replaced by a later one.
+  - **Safety checks.** The memory read follows the layout from your tests, with the record's address checked against the game's own code first. A key is only used when it passes the game's check (bytes 4-7 match the model's outfit table). Otherwise they spawn as before.
+  - **Not covered:** the rare spawns through VISE's own create native or ViceHook still get a random outfit.
+- **Their own car is the car they were driving.** When someone near you (within 60 m) is driving their own car in the first 3 minutes after you meet them, that car becomes theirs:
+  - **What's kept:** the model, the part in every slot (from the 504 slots in the game's part groups), the tint, and its real colour and condition for the description.
+  - **When it's brought again:** the same parts are fitted on the new car once it has streamed (four passes, only where a slot differs).
+  - **The body colour isn't copied** onto a respawned car: there's no game function for it that ViceNet can verify in this build. The game's colour scheme for that model is random.
+  - **What isn't adopted:** a car taken later, cars driven for a ViceNet action, and work vehicles (industrial, service, commercial, military, boats, aircraft). A police car is only adopted for an officer.
+- **Police cars, the real way.** In GTA VI a police car is a road car with the game's police build on it, not a separate model. So the 2.0.66 search by name could find nothing. An officer's car is now:
+  - **The model:** the Lowline, Stanier G2 or 2019 Buffalo.
+  - **The look:** the game's factory police preset, then each of its police parts that the car allows (livery, light bar and so on).
+  - **The source:** the game's 1.0.2.1 vehicle catalogue.
+  - **An officer met driving their patrol car** keeps that exact car.
+
+## 2.0.66
+
+- **Fighters react to the fight, not the conversation.** When someone gets hit (by you, someone else or a car) or starts fighting (punching, shooting, the game's combat task), a fight state starts for them, tracked from that trigger:
+  - **No dialogue model while it lasts.** Their conversation lines, NPC-to-NPC replies and scenes are dropped. A line someone else was still writing is replaced by the fight reaction.
+  - **What you say mid-fight** gets a short reaction from the Combat model, about the fight.
+  - **They react right away** when it starts, and again when it changes: hit again, a new opponent, badly hurt (under 40% of their health), a gun out. At most once every 6 s each, and in a big fight one new reaction every 1.5 s.
+  - **The end.** It's over for them after 8 s with no fighting, hits or running. Their next lines know it for 5 minutes: who started it and how often they were hit.
+  - **Companions** are tracked too, but keep talking as before, so you can still give them orders in a fight.
+  - **Setting:** Settings > Game Master > "Fighters react to the fight, not the conversation" (on).
+- **New action: LeaveInOwnCar.** Someone on foot, not fighting and not your companion leaves for a place in their own car: brought to the road next to them, they get in at the wheel and drive there, park and walk in. Anyone they name in "with" (up to 3 people around, not your companions) rides along and walks in with them, for when a group talks about heading somewhere.
+- **Police officers' own cars are police cars:**
+  - **Which cars.** The Stanier G2, Montagne and Lowline police cars, found by their names in the game's own vehicle list, so they're the game's real police cars, not guessed model names. The police helicopter, boats, quad, off-road car, Riot truck and motorbike are left out.
+  - **Officers you already know** switch to a police car the next time their car is brought.
+  - **If the list can't be read** in your build, officers keep ordinary cars, and the log says so.
+
+## 2.0.65
+
+- **The ViceNet phone inside the game phone, reworked:**
+  - **Only inside your real phone.** VISE gives a plugin no way to open the game's phone, and ViceNet was drawing a phone of its own at the right of the screen anyway. Now it's drawn inside the game phone only while your game phone is actually open: open your phone in the game, then press F2. With the game phone closed, F2 is ViceNet's own phone window as before.
+  - **Less clutter.** ViceNet draws the screen itself now. The shell's "VISE OS / 5G" bar and its second footer are gone. The header has the title with the time on the right (once), and the contact's number and level under it in a chat.
+  - **Instructions in full.** The key hints at the bottom wrap onto up to three lines instead of being cut off, and they mention /l.
+  - **More text on screen.** Bubbles are wider (86% of the screen) with tighter padding and spacing.
+  - **Crisp text.** The phone uses a real font at your screen's own pixel size: Windows' Segoe UI Semibold, copied from your Fonts folder into scripts\vicenet_fonts once, so nothing is shipped. Before, VISE's small default font was scaled up.
+  - **No lag.** Text widths and line wrapping are worked out once and remembered. Before, every word of every message was measured again on every frame, which is what made scrolling and typing lag.
+- **Crisp subtitles, F3 text box and F2 phone window.** ViceNet.exe now tells Windows it's DPI aware (per monitor). On a display scaled above 100%, Windows had been drawing ViceNet's overlay at a lower resolution and stretching it, which made the letters blurry and pixelated.
+- **Putting a destination in your GPS works:**
+  - **Districts and areas resolve.** "Palomino Highlands" isn't in the place list, so the request found nothing and failed silently. Now the game's own district points are searched too (the nearest one to you).
+  - **The game's own waypoint function.** ViceNet now sets the waypoint the way picking a point on the map does: Waypoint_Set, with addresses from VIper's layout for build 1.0.2.1, checked byte for byte first. The old native is only a fallback.
+  - **Failures say why.** Each way ChangeDestination can fail now shows in the activity feed: you didn't ask, no such place, or the game didn't take it.
+
+## 2.0.64
+
+- **No more "X can't keep right now" notices.** ViceNet refusing something for a person in a story scene, mission or scenario now only goes to the dashboard's activity log, never to the screen.
+- **No more fake "Shared their number" cards.** That card came up for everyone who was made persistent (friends of friends, followers, people who know someone you know). It now only shows for someone who really gave you their number.
+- **E at a companion's car, the carjack from the passenger seat:** E puts you in the passenger seat, but the same E press, or E still held, reached the game once you were sitting there. In a car, E means "take the wheel". E is now kept from the game for 2 s after it seats you, and for as long as you keep holding it. After that, E works as normal again (getting out).
+- **F3 text box: one Enter.** With something typed, Enter sends it and closes the text box wherever you are in it, including when you've just picked someone with Left/Right/Down. With nothing typed, Enter closes the box, or runs the chosen option when the options row is open.
+- **Phone:**
+  - The time (day and clock) is now the first line of the Messages page.
+  - A game action done because of a text (ApproachPlayer, HijackNearestCar...) now shows with its details in the green line under the text, like the phone actions do.
+  - **/l shares your location.** Type `/l` and a space in a text, and it's filled in with where you are, compactly: building or landmark, street & crossing, district (e.g. "📍 Y Hotel, Ocean Dr & 5th St, Ocean Beach"). A `/l` still in the text when you send it is filled in then.
+  - **Orders by text.** A companion who's in the game can be told by text to do any action they could do in person (jack the car next to them, come to you, get in a car), however far away they are. They do it right away and text back briefly. In a fight, texting a companion who's right beside you gets a text back and the action, not an answer out loud.
+- **New rank above close friend: confidant** (with you only). At familiarity 40 and liking 75 (both adjustable under Persistent NPCs & relationships), someone becomes your confidant. They trust you absolutely, are open to anything you ask or suggest, go along with what you want and want to please you, and love you in the way their own personality and traits love someone. It counts everywhere close friend does: persistence, dating, intel, talkativeness, nicknames.
+- **Omnisight only looks at the game.** It copies the screen, so with Discord or anything else in front of the game it was sending your desktop to the vision model. It now only takes a picture when the game window is in front.
+- A refusal from the vision model ("I cannot fulfill this request...") is no longer saved as someone's appearance.
+
+## 2.0.63
+
+- **Companions text like companions.** When one of your companions texts you, writes in a group chat, or gets picked for an unprompted text, the AI is now told:
+  - That they're your companion right now (bodyguard or following you).
+  - Where they are compared with you, from the game, however far away they are: in the same car, right beside you, driving after you in their own car, waiting where you told them, or simply how far off they are (in m and ft).
+  - Your other companions right now, and how far each is from you, or that they're your only one.
+  - What's happened around you in the last 20 minutes: the notable events, newest first.
+  - To make the text fit all that, and not to text as if they hadn't seen you in ages. Texting from right beside you is for something private, a joke, or something they wouldn't say out loud.
+
+## 2.0.62
+
+- **ViceNet's on-screen text now shows in your screenshots.** The overhead lines, the F3 text box and the F2 phone were hidden from every screenshot (Print Screen, Game Bar, OBS). ViceNet's overlay window had been marked "leave out of captures" so it wouldn't end up in Omnisight's pictures. That mark is gone. Omnisight now hides the overlay only for the instant it copies the screen (about 0.1 s every few minutes).
+- **No more game subtitles.** The "Native" subtitle mode (the game's own subtitle line) is gone. Every line is ViceNet's own subtitle again: above the head when close and on screen, at the bottom otherwise. Native is switched to Overhead on update and is no longer offered on the dashboard or in the game's settings page. The game's help-text notices are not subtitles and are unchanged.
+- **E at a companion's car puts you straight in the passenger seat.** There's no walk to the door any more, which was where the game could turn the get-in into a carjack. If the game does take you in through the driver's door, you're put straight into the passenger seat as well. For 8 s after you sit down, ending up behind the wheel puts you back in the passenger seat with them at the wheel.
+- **The phone is far less demanding:**
+  - Unprompted texts are at most one every 45 minutes (was 15), and none at all while someone's text to you from the last 3 hours is still unanswered.
+  - Group chats start something on their own at most every 45 minutes (was 8). When one does, the others take it up among themselves in a short back-and-forth of up to three replies.
+  - If you haven't written in the group lately, nobody asks you anything, @-mentions you or wonders where you are. An @mention of someone in the group still gets an answer.
+  - On update, both timers are raised to 45 minutes if they were set lower. You can still change them in Settings.
+
+## 2.0.61
+
+- **Phone numbers only through the two actions, and only when it makes sense.** Before, GiveContactToPlayer and ShareNumber were offered to nearly everyone, including people attacking you, and only one check stood in the way when the action ran.
+  - **GiveContactToPlayer** is now only offered after a real conversation: 3 or more lines each way in the last 30 minutes, with numbers or plans brought up. It's never offered to someone fighting, someone against you (aiming at you, hostile to you, on a hostile visit), or someone who attacked you in the last 2 hours.
+  - **ShareNumber** (someone else's number) is only offered when you've asked for a number in the last 5 minutes, and never by someone fighting or against you.
+  - Both are checked again when the action runs, because the AI can name an action it wasn't offered. A blocked attempt shows "skipped" in the activity feed.
+  - The action files on the Actions page get the new rules unless you edited them.
+- **Numbers said out loud are cut.** A line that spells out a phone number (like 305-555-0142) without the matching action now has the number removed. That covers one-on-one talk and NPC-to-NPC scenes. A number said out loud never reached your phone anyway; now nobody pretends to give you one.
+
+## 2.0.60
+
+- **All driving ViceNet gives is now the calm driving a dismissed companion drives off with.** That's the game's normal everyday style (786603): it stops for cars, people and red lights, keeps to its lane and never drives on the wrong side.
+  - **Following you in their car:** this used the chase style (round traffic, through lights, wrong way allowed) at up to 70 m/s with full aggression. Now it's the normal style at 20 m/s (about 45 mph), so they can fall behind at lights.
+  - **Driving to a place** (visits, pick-ups, rides, errands, going home): 15 m/s (about 34 mph). The "fast" hurry style is gone; "fast" is only a little quicker now (18 m/s), in the same normal style.
+  - Driving skill is still set to full (cleaner steering). Aggression is no longer set by ViceNet, so new drivers keep the game's default. Someone who was given full aggression earlier in this game session keeps it until the game restarts.
+- **"Stuck" means stuck.** A companion following you in their car is only judged stuck (back up, then go again) after 30 s without moving 3 m, not 4 s. They wait at red lights now, and that isn't being stuck.
+
+## 2.0.59
+
+- **Companions walk with you more naturally.** They used to hold a spot fixed to your facing (back right, for the first one), so every time you turned they walked round to it again.
+  - **When you stop, they stop.** If you stand still for a moment and they're within 5.5 m, they stop where they are and turn to face you. They don't circle round to a spot behind you while you turn on the spot. They set off again when you walk on, or if they end up more than 7 m away.
+  - **Each keeps to the side they're on.** With the Loose formation (now the first two at your shoulders, a little behind, then a step further back), Line and Wedge, each companion keeps the side of you they're already on. With two or more, they take the spots in the order they stand from left to right, so nobody crosses in front of or behind you. Spots change at most every 3 s.
+  - **Checked more often.** Companions walking with you are now checked every 0.4 s instead of every 2 s. The follow task is only given again when it ended, is about to run out, their spot changed or your pace did.
+- **E at a companion's car: the passenger seat again.** To the game, getting into a car whose driver isn't in your ped group is a carjack, so it went for the driver's seat. E puts the driver in your group. But since 2.0.55, companions who aren't sharing a car with you are taken back out of your group, and that happened 1.5 s after E, before you'd even reached the door. Now the driver stays in your group for 12 s after E, then for as long as you're getting in, then while you ride together. If the game still takes you in through the driver's door, the seat swap (you to the passenger seat, them back at the wheel, no animation) works as before.
+- **VisitPlayer by car works like a companion leaving you:**
+  - The visitor is spawned on foot at the side of a road, 260-400 m from you and out of sight.
+  - Their own car is brought to the road next to them, and they walk over and get in.
+  - They drive to where you were when the visit was set up and park at the curb there. If you've moved on more than 250 m by the time they get there, they head for where you are then.
+  - The old "spawned already at the wheel" is only used when that can't be done (no car on record, no road found).
+  - While they're on the way, a map icon moves with them, named "<name> (on the way)", in the same look as your companions' icons. Someone coming to hurt you gets no icon.
+
+
+## 2.0.58
+
+- **Companions following in their car keep driving after a crash.** Two causes, both fixed:
+  - **The "busy" state never covered the full 3 km.** Following in their own car tells ViceNet.asi "busy, free within 3 km", but anything over 1 km was thrown out and replaced with the 100 m default. So as soon as a companion was more than 100 m behind, they were an ordinary follower again. With you in your car, that meant getting out and running to sit in yours. In your 17:01 session Marisol crashed, got out twice, then got into your Vectre as a passenger. Distances up to 5 km are kept now.
+  - **The game's own reactions.** A crash, a horn or someone yelling are events the game reacts to by getting the driver out to look, argue or run. Events are now kept blocked every half second while they drive after you. Before, only the bodyguard script did that, and 2.0.57's plain follow script let them through. A plain follower reacts to the world normally again once they stop driving after you.
+- **Their car is harder to wreck** while they follow you: the engine doesn't wear down, the tyres don't burst and parts don't come off. A car the game counts as wrecked is one a driver gets out of. This uses the game's own vehicle functions, from the native list, not checked in game yet.
+- If they still end up out of the car, they get straight back in and carry on, as before.
+
+## 2.0.57
+
+- **Choose the companion script:** Settings > Game Master > "Companion script in game" has two options:
+  - **Bodyguard** (the default, as since 2.0.16): your relationship group, fights to the end, steps into your fights, ignores what goes on around them.
+  - **Plain follow** (no bodyguard script, as before 2.0.16): follows you and rides along, keeps their own relationship group and reactions, and has no bodyguard combat settings. They won't jump into your fights on their own.
+- Both use the same walking and car-following code.
+- The setting covers FollowPlayer, BecomeCompanion, visitors who join you, and companions brought back at game start.
+- Changing it switches the companions you have right now within a few seconds. Switching to plain follow undoes the bodyguard settings: their own relationship group comes back, normal reactions and fleeing return, and your side can hurt them again.
+- Someone held at gunpoint (ForcedToFollow) always gets the plain script.
+
+## 2.0.56
+
+- **Companions walk after you again, with no teleporting (the real cause):** since 2.0.19, ViceNet gave its follow task "no time limit" (-1). VIper's notes on that task say -1 ends it at once in this build. So the task never took and the companion never walked on ViceNet's task at all. It was given again every 2 s whenever you were more than 6 m away, and each time it ended at once she jumped over: the "teleports every 10 m". Until 2.0.55 the game's ped group did the walking; 2.0.55 took them out of it, so they stopped walking altogether. Now the task runs for 60 s and is given again only when it's needed: it ended, it's about to run out, the formation or your pace changed, or they've fallen behind and should run or sprint. If the game still has a companion in your ped group after ViceNet takes them out, a line goes into VISE's own log (vise.log), not your session log.
+- **Companions know how much money you have.** ViceNet reads it from the game's own wallet functions every 5 seconds: wallet cash, bank account, safehouse stash and the total (addresses from VIper's layout for build 1.0.2.1). Each function is checked byte for byte before it's called and only read, never written. On another build it stays off and companions are told nothing about your money. Followers and bodyguards get it as background ("Jason has $1,240 cash on them and $35,000 in the bank") and don't bring it up unless it matters.
+- **Companions know if your car is stolen.** This comes from the game's own stolen flag on the car you're in (IS_VEHICLE_STOLEN), plus a carjack ViceNet saw (you got behind the wheel right after someone got out of it). If the car isn't stolen and you're driving, they take it as yours. The game has no "registered to" check a plugin can read, so "not stolen" is as close to "registered" as it gets. Your companions get this when they're riding with you, within 40 m, or following you in their own car. The "got out of their car" event now says "it's a stolen car" when the game marks it stolen, instead of assuming it's yours. A companion riding in your car is no longer told outright that it's your car.
+- Both are on by default and can be turned off in Settings > Game Master ("Companions know how much money you have", "Companions know if your car is stolen").
+
 ## 2.0.55
 
 - **No more companion teleports (the cause):** the game's own ped-group AI was still doing it. A companion in your group who fell behind on foot was popped next to you, and one following you in her own car was pulled out of it, or popped next to you with the car left far behind, the moment you got out of yours (Marisol, 16:08-16:11: out of her car "on her own" three times, then into yours). Companions are now out of your ped group whenever you aren't sharing a car with them or getting into theirs: they're moved into ViceNet's own group, which has no leader and does nothing. ViceNet's own follow and drive tasks keep them with you. They're still in your group while riding with you or when you get into their car, so that's still a ride and not a carjack.

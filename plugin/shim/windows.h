@@ -86,6 +86,9 @@ WINIMPORT HMODULE WINAPI GetModuleHandleA(LPCSTR);
 WINIMPORT HMODULE WINAPI LoadLibraryA(const char*);
 WINIMPORT void*   WINAPI GetProcAddress(HMODULE, LPCSTR);
 WINIMPORT DWORD  WINAPI GetFileAttributesA(LPCSTR);
+WINIMPORT BOOL   WINAPI CreateDirectoryA(LPCSTR, void*);       // (2.0.65) the font copy for the phone
+WINIMPORT UINT   WINAPI GetWindowsDirectoryA(char*, UINT);
+WINIMPORT BOOL   WINAPI CopyFileA(LPCSTR, LPCSTR, BOOL);
 WINIMPORT BOOL   WINAPI CreateProcessA(LPCSTR, LPSTR, void*, void*, BOOL, DWORD, void*, LPCSTR, STARTUPINFOA*, PROCESS_INFORMATION*);
 WINIMPORT DWORD  WINAPI GetCurrentProcessId(void);
 WINIMPORT uint64_t WINAPI GetTickCount64(void);

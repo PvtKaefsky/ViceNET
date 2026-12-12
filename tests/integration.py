@@ -315,7 +315,7 @@ key(0x0D)
 wait_for(lambda: api("/api/fw/persistent")["personas"], "persisted after giving their number", 10)
 wait_for(lambda: api("/api/fw/persistent")["personas"][0]["name"] == want_name, "Meta role named them (or they kept their name)", 10)
 pp = api("/api/fw/persistent")["personas"][0]
-assert pp["vn_id"].startswith("vn-") and pp["dob"] and pp["model_key"] == "0A0B0C0D0E0F1011" and pp["nickname"] == "Teo", pp
+assert pp["vn_id"].startswith("vn-") and pp["dob"] and pp["model_key"] == "0A0B0C0D0E0F1011" and (want_name != "Mateo Quintero" or pp.get("nickname") == "Teo"), pp  # a kept name gets no new nickname
 assert any(r["with"] == "player" and r["contact"] for r in pp["relations"]), pp["relations"]
 wait_for(lambda: noticed("their number"), "notification: number")
 assert has("ACT\tkeep\t" + A), "kept from despawning"

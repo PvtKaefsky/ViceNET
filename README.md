@@ -5,7 +5,7 @@ out loud, remember you, text you, come over and get on with their own lives.
 
 [**⬇ Download the latest release**](../../releases/latest) · [Changelog](CHANGELOG.md) · [Actions](docs/ACTIONS.md) · [Triggers](docs/TRIGGERS.md) · [API](docs/API.md)
 
-Current version: **2.0.55**
+Current version: **2.0.70**
 
 ---
 
@@ -62,11 +62,11 @@ can extend it through an HTTP API.
 
 ### Install
 
-You need GTA VI (story mode) with **larp / Ignition** and **VISE** already installed (see [Requirements](#requirements)).
+You need GTA VI (story mode) on any **VIctory-based build** (larp, Ignition or another) with **VISE** installed in it (see [Requirements](#requirements)). Your *build folder* is the one whose `bin` folder holds `vise_core.dll`.
 
-1. **Download** `ViceNet-2.0.55-vise.zip` from the [Releases](../../releases/latest) page and unzip it anywhere.
-2. **Run `install.bat`** from the unzipped folder. It finds your game loader by itself (or drag the loader's folder onto the window).
-3. **Start your game** in your usual launcher (larp / Ignition).
+1. **Download** `ViceNet-2.0.70-vise.zip` from the [Releases](../../releases/latest) page and unzip it anywhere.
+2. **Close the game and run `install.bat`** from the unzipped folder. It looks for your build folder by VISE (`bin\vise_core.dll`): next to the zip, the running game, your usual folders, the top of each drive. If it can't find it, drag the build folder onto the window or paste its path.
+3. **Start your game** the way you always do.
 4. **Open [http://localhost:8080](http://localhost:8080)** in your browser and follow the Setup Wizard.
 5. **In game, press F3** and type to whoever is in front of you (or hold **N** and speak).
 
@@ -79,7 +79,19 @@ That's it. To update, do the same with the new release: your settings, keys, sav
 `ViceNet.exe`, prompts, actions, triggers, voices and data) into `bin\plugins\ViceNet\`. It also offers to download
 the local Whisper (about 150 MB) for push-to-talk; `install-whisper.bat` does that on its own later.
 
-By hand: copy `ViceNet.asi` and the `ViceNet` folder from the zip's `bin\plugins\` into `<game loader>\bin\plugins\`.
+By hand: copy the zip's `bin` folder onto your build folder's `bin` (merge, replace files), so you get
+`<build folder>\bin\plugins\ViceNet.asi` and `<build folder>\bin\plugins\ViceNet\`. Your settings and saves there are kept.
+Or paste one line, with your two folders filled in:
+
+```bat
+xcopy /e /i /y "C:\Downloads\ViceNet-2.0.70-vise\bin" "C:\Games\MyBuild\bin"
+```
+
+```powershell
+Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.0.70-vise\bin\*" "C:\Games\MyBuild\bin\"
+```
+
+The first path is the unzipped folder that has `install.bat` in it, the second your build folder; both end in `\bin`.
 </details>
 
 ### Choosing an AI
@@ -194,7 +206,7 @@ receives is up to its own privacy policy.
 | Need | Notes |
 |---|---|
 | GTA VI build **1.0.2.1**, story mode | |
-| **larp / Ignition** with **VISE 0.3.2+** | Run `Install-VISE.cmd` from the bundle. VISE loads `bin\plugins\*.asi`; the Game UI bridge needs the `bin\scripts` folder VISE creates. |
+| **A VIctory-based build** (larp, Ignition, ...) with **VISE 0.3.2+** | Run `Install-VISE.cmd` from the bundle. VISE loads `bin\plugins\*.asi`; the Game UI bridge needs the `bin\scripts` folder VISE creates. |
 | Windows 10/11, 64-bit | The companion is a Windows program. |
 | Borderless or windowed mode | Only for ViceNet's own overlay (text box, subtitles, phone); VISE has no drawing API for plugins. |
 | An LLM | An OpenRouter key is the easiest route. Any OpenAI-compatible provider or local server works too. |
@@ -242,7 +254,7 @@ Ctrl / Shift / Alt.
 | *(none)* | Extra text-box key. |
 | *(none)* | Continue the scene: the next person in the conversation says their line. |
 
-AI calls and voices pause while the game is paused, minimised or closed. larp itself uses F6, F7, F9 and F10.
+AI calls and voices pause while the game is paused, minimised or closed. Your build may use other F keys itself (larp uses F6, F7, F9 and F10).
 
 ## The dashboard
 

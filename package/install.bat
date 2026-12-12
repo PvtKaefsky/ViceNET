@@ -1,17 +1,19 @@
 @echo off
 rem =================================================================================================
-rem  ViceNet 2.0.55 - installer for larp (CNF) with VISE
+rem  ViceNet 2.0.70 - installer for any VIctory-based build (larp, Ignition, ...) with VISE
 rem
-rem  Copies into larp's bin\plugins folder (VISE loads every plugins\*.asi):
+rem  Your build's folder is the one with a "bin" folder holding VISE (bin\vise_core.dll). ViceNet goes into
+rem  bin\plugins (VISE loads every plugins\*.asi):
 rem    bin\plugins\ViceNet.asi          the in-game part (a VISE plugin)
 rem    bin\plugins\ViceNet\ViceNet.exe  the companion: AI, voices, dashboard, the in-game overlay
 rem    bin\plugins\ViceNet\gamedata     streets, vehicles, shops and places read from the game
-rem  Needs VISE installed first (run Install-VISE.cmd from the VISE Runner bundle).
-rem  Brings your settings, keys, saves, voices and prompts over from the old mods\ViceNet folder.
+rem  Needs VISE installed first (Install-VISE.cmd from the VISE Runner bundle).
+rem  Keeps your settings, keys, saves, voices and prompts (and brings them over from an old mods\ViceNet).
 rem  No admin rights. Internet only if you say yes to the local Whisper download at the end.
 rem
-rem  Options:  install.bat "D:\Games\larp"   use this larp folder
-rem            /nopause                      don't wait for a key at the end
+rem  Options:  install.bat "D:\Games\Ignition"   use this build folder (or its bin folder)
+rem            /nopause                          don't wait for a key at the end
+rem  Installing by hand instead: see INSTALL.txt ("INSTALL BY HAND").
 rem =================================================================================================
 setlocal EnableExtensions DisableDelayedExpansion
 title ViceNet installer
@@ -20,7 +22,7 @@ set "SRC=%SRC:~0,-1%"
 set "WANT="
 set "NOPAUSE="
 set "RC=0"
-set "LARP="
+set "ROOT="
 
 :args
 if "%~1"=="" goto args_done
@@ -31,7 +33,7 @@ goto args
 :args_done
 
 echo.
-echo  ViceNet 2.0.55 installer (larp + VISE)
+echo  ViceNet 2.0.70 installer (any VIctory-based build with VISE: larp, Ignition, ...)
 echo  ==============================
 echo.
 
@@ -39,54 +41,59 @@ if not exist "%SRC%\bin\plugins\ViceNet.asi" goto no_files
 if not exist "%SRC%\bin\plugins\ViceNet\ViceNet.exe" goto no_files
 
 if defined WANT (
-    call :is_larp "%WANT%" && goto found
-    echo  "%WANT%" isn't larp's folder: there's no bin\larp.exe in it.
+    call :is_build "%WANT%" && goto found
+    echo  "%WANT%" has no bin\vise_core.dll: that isn't a build folder with VISE in it.
     set "RC=1" & goto end
 )
 
-rem Extracted into larp's folder (or a folder inside it)?
-call :is_larp "%SRC%" && goto found
-call :is_larp "%SRC%\.." && goto found
+rem Extracted into the build's folder (or a folder inside it)?
+call :is_build "%SRC%" && goto found
+call :is_build "%SRC%\.." && goto found
+call :is_build "%SRC%\..\.." && goto found
 
+rem The game running right now: any program whose folder has VISE in it.
+for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and (Test-Path (Join-Path (Split-Path $_.Path) 'vise_core.dll')) } | Select-Object -First 1 -ExpandProperty Path" 2^>nul') do call :is_build "%%~dpP." && goto found
 
-rem larp running right now?
-for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "(Get-Process -Name 'larp*' -ErrorAction SilentlyContinue | Select-Object -First 1).Path" 2^>nul') do call :is_larp "%%~dpP." && goto found
-
-rem Common places, 3 folder levels deep.
-echo  Looking for larp's folder...
-for %%R in ("%USERPROFILE%\Desktop" "%USERPROFILE%\Downloads" "%USERPROFILE%\Documents" "%USERPROFILE%\Games" "%SystemDrive%\Games") do if exist "%%~R\" if not defined LARP call :scan "%%~R" 3
-if defined LARP goto found
+rem Common places, 3 folder levels deep, then the top of every drive, 2 levels deep.
+echo  Looking for your build's folder (a bin folder with VISE in it)...
+for %%R in ("%USERPROFILE%\Desktop" "%USERPROFILE%\Downloads" "%USERPROFILE%\Documents" "%USERPROFILE%\Games" "%USERPROFILE%\OneDrive\Desktop" "%USERPROFILE%\OneDrive\Documents") do if exist "%%~R\" if not defined ROOT call :scan "%%~R" 3
+if defined ROOT goto found
+for %%D in (C D E F G H) do if exist "%%D:\" if not defined ROOT call :scan "%%D:\" 2
+if defined ROOT goto found
 
 :ask
 echo.
-echo  Couldn't find larp's folder by itself.
-echo  Drag larp's folder onto this window (or paste its path), then press Enter.
-echo  It's the folder with series-x.cmd (play.cmd in GIMZZY's build) and a "bin" folder.
-echo  Leave it empty and press Enter to quit.
+echo  Couldn't find your build's folder by itself.
+echo  Drag the folder onto this window (or paste its path), then press Enter.
+echo  It's the folder with the "bin" folder in it, where bin holds vise_core.dll and vise.ini
+echo  (the bin folder itself works too). Leave it empty and press Enter to quit.
 set "P="
-set /p "P= larp folder: "
+set /p "P= Build folder: "
 if not defined P goto cancelled
 set "P=%P:"=%"
 if not defined P goto cancelled
-call :is_larp "%P%" && goto found
-echo  There's no bin\larp.exe in "%P%".
+call :is_build "%P%" && goto found
+echo  There's no bin\vise_core.dll in "%P%".
+echo  Wrong folder, or VISE isn't installed in this build yet (Install-VISE.cmd from the VISE Runner bundle).
 goto ask
 
 :found
-echo  larp folder:
-echo    "%LARP%"
+echo  Build folder:
+echo    "%ROOT%"
 choice /c YNQ /n /m " Install there? Y = yes, N = another folder, Q = quit: "
 if errorlevel 3 goto cancelled
 if errorlevel 2 goto ask
 
-set "T=%LARP%\bin\plugins"
-set "OLD=%LARP%\mods"
-if not exist "%LARP%\bin\vise_core.dll" goto no_vise
+set "T=%ROOT%\bin\plugins"
+set "OLD=%ROOT%\mods"
 
 :wait_game
-tasklist /nh /fi "imagename eq larp.exe" 2>nul | find /i "larp.exe" >nul || goto wait_companion
+rem The game: any program running from the build's bin folder (whatever the build calls it).
+set "RUNNING="
+for /f "delims=" %%N in ('powershell -NoProfile -NonInteractive -Command "$b = (Resolve-Path -LiteralPath $env:ROOT\bin).Path; Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ((Split-Path $_.Path) -eq $b) } | Select-Object -First 1 -ExpandProperty Name" 2^>nul') do set "RUNNING=%%N"
+if not defined RUNNING goto wait_companion
 echo.
-echo  larp.exe is running. Close the game, then press a key here (or close this window to stop).
+echo  %RUNNING%.exe (the game) is running. Close it, then press a key here (or close this window to stop).
 pause >nul
 goto wait_game
 
@@ -103,7 +110,7 @@ taskkill /im ViceNet.exe /f >nul 2>&1
 timeout /t 1 /nobreak >nul
 
 :copy
-set "BK=%LARP%\ViceNet-backup"
+set "BK=%ROOT%\ViceNet-backup"
 if not exist "%T%\ViceNet\" mkdir "%T%\ViceNet" 2>nul
 rem Bring the old install's settings and data over once (config.json, keys, saves, voices, prompts...).
 if exist "%T%\ViceNet\config.json" goto copy_new
@@ -158,8 +165,8 @@ goto end
 
 :no_vise
 echo.
-echo  VISE isn't installed in this larp folder (no bin\vise_core.dll).
-echo  ViceNet 1.15 is a VISE plugin. Run Install-VISE.cmd from the VISE Runner bundle first
+echo  VISE isn't installed in this build (no bin\vise_core.dll).
+echo  ViceNet is a VISE plugin. Run Install-VISE.cmd from the VISE Runner bundle first
 echo  (github.com/letilav0/VISE releases), then run this again.
 echo  Note: VISE replaces bin\xinput1_4.dll, so ViceHook-based mods stop loading (it keeps a backup).
 echo  ViceNet needs nothing else: not ViceHook, not Kerosene.
@@ -182,29 +189,29 @@ if not defined NOPAUSE pause
 endlocal & exit /b %RC%
 
 
-rem ---- Is %1 larp's folder (or its bin folder)? Sets LARP. ----------------------------------------
-:is_larp
+rem ---- Is %1 a build folder with VISE (bin\vise_core.dll), or its bin folder? Sets ROOT. -----------
+:is_build
 if "%~1"=="" exit /b 1
 set "P2=%~f1"
 if "%P2:~-1%"=="\" set "P2=%P2:~0,-1%"
-if exist "%P2%\bin\larp*.exe" goto is_larp_yes
-if not exist "%P2%\larp*.exe" exit /b 1
+if exist "%P2%\bin\vise_core.dll" goto is_build_yes
+if not exist "%P2%\vise_core.dll" exit /b 1
 for %%I in ("%P2%") do if /i not "%%~nxI"=="bin" exit /b 1
 for %%I in ("%P2%\..") do set "P2=%%~fI"
 if "%P2:~-1%"=="\" set "P2=%P2:~0,-1%"
-:is_larp_yes
-set "LARP=%P2%"
+:is_build_yes
+set "ROOT=%P2%"
 exit /b 0
 
-rem ---- Search %1 for bin\larp*.exe, %2 levels deep (first match wins) ------------------------------
+rem ---- Search %1 for bin\vise_core.dll, %2 levels deep (first match wins) ----------------------------
 :scan
-if defined LARP exit /b 0
-if exist "%~1\bin\larp*.exe" (call :is_larp "%~1" & exit /b 0)
+if defined ROOT exit /b 0
+if exist "%~1\bin\vise_core.dll" (call :is_build "%~1" & exit /b 0)
 if "%~2"=="0" exit /b 0
 set /a SD=%~2-1
-for /d %%S in ("%~1\*") do if not defined LARP call :scan_dir "%%~fS" %SD%
+for /d %%S in ("%~1\*") do if not defined ROOT call :scan_dir "%%~fS" %SD%
 exit /b 0
 :scan_dir
-for %%X in (AppData node_modules Kerosene-backup ViceNet-backup "$Recycle.Bin") do if /i "%~nx1"=="%%~X" exit /b 0
+for %%X in (AppData node_modules Kerosene-backup ViceNet-backup Windows "Program Files" "Program Files (x86)" ProgramData "$Recycle.Bin" "System Volume Information") do if /i "%~nx1"=="%%~X" exit /b 0
 call :scan "%~1" %~2
 exit /b 0

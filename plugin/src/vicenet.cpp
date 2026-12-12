@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.0.55"
+#define VN_VERSION "2.0.70"
 
 namespace {
 
@@ -88,6 +88,7 @@ struct Out {
     void kf(const char* k, float v) { key(k); f2(v); }
 };
 Out g_out;
+void walletOut(Out& o);  // (2.0.56) the player's money: defined with the other game-address features
 
 uint64_t parseHex(const char* s, int digits) {
     uint64_t v = 0;
@@ -747,7 +748,9 @@ void applyMute(bool on) {
 }
 
 // ---------------------------------------------------------------- companions (followers and bodyguards)
-struct Companion { Entity ped; bool guard = false; uint32_t origGroup = 0, origHome = 0; bool waiting = false; uint64_t nextHold = 0; uint64_t freeUntil = 0; uint64_t outUntil = 0; uint64_t busyUntil = 0; float leash = 100.f; int lastGait = 0; int lastForm = -1; uint64_t groupAt = 0; bool inGroup = false; float freeFar = 90.f; bool freeStay = false; bool freeArmed = false; uint64_t fightAt = 0; };
+struct Companion { Entity ped; bool guard = false; uint32_t origGroup = 0, origHome = 0; bool waiting = false; uint64_t nextHold = 0; uint64_t freeUntil = 0; uint64_t outUntil = 0; uint64_t busyUntil = 0; float leash = 100.f; int lastGait = 0; int lastForm = -1; uint64_t groupAt = 0; bool inGroup = false; float freeFar = 90.f; bool freeStay = false; bool freeArmed = false; uint64_t fightAt = 0; uint64_t followAt = 0; bool footOk = false, idle = false, hasSlot = false; float sx = 0, sy = 0; uint64_t slotAt = 0, faceAt = 0;
+    float px = 0, py = 0; uint64_t movedAt = 0, unstuckUntil = 0; int stuckN = 0;
+    bool crouched = false, climbTried = false, navUp = false; uint64_t navAt = 0, coverAt = 0; };  // (2.0.69) crouch, cover, vault, levels  // (2.0.68) caught on something: routed around it
 Companion g_comp[8];
 
 Companion* findComp(const Entity& p) {
@@ -791,7 +794,9 @@ Vector3 formOffset(int i, int n) {
     case 4: {                                                           // circle: around, starting behind
         float a = 3.14159265f + 6.2831853f * float(i) / float(n < 1 ? 1 : n);
         o.x = fsin(a) * sp; o.y = fsin(a + 1.5707963f) * sp; break; }
-    default: o.x = (i % 2 ? 1.2f : -1.2f); o.y = -1.5f - 0.8f * float(i / 2);
+    // (2.0.59) loose: the first two at your shoulders (a little behind, right and left), the next two a step
+    // further back. Who takes which spot goes by which side of you they're already on (maintainFootFollow)
+    default: o.x = side * 1.15f; o.y = -0.6f - 1.5f * float(i / 2);
     }
     return o;
 }
@@ -803,14 +808,25 @@ int followGait(const Entity& me) {
 }
 void followTask(const Entity& p, const Entity& me, int slot) {
     Vector3 off = formOffset(slot, compCount());
+    if (Companion* k = findComp(p)) if (k->hasSlot) { off.x = k->sx; off.y = k->sy; }  // (2.0.59) their side of you
     int gait = followGait(me);
     // (2.0.55) no catch-up teleport any more: a companion more than 25 m behind runs (sprints past 60 m) to you
     float behind = dist3(ENTITY::GET_ENTITY_COORDS(p, FALSE), ENTITY::GET_ENTITY_COORDS(me, FALSE));
     if (behind > 60.f) gait = 3; else if (behind > 25.f && gait < 2) gait = 2;
-    if (nativeOk(N_FOLLOW_OFFSET)) vh::invoke<void>(N_FOLLOW_OFFSET, p, me, off, float(gait), -1, 1u);
+    // (2.0.56) a time limit of 60 s, given again before it runs out (maintainComps). The "no limit" (-1) ViceNet
+    // passed since 2.0.19 ends the task at once in this build (VIper's notes on TASK_FOLLOW_OFFSET): companions
+    // never walked after you on ViceNet's task at all - the game's ped group moved them, by popping them over
+    if (nativeOk(N_FOLLOW_OFFSET)) vh::invoke<void>(N_FOLLOW_OFFSET, p, me, off, float(gait), 60000, 1u);
     else TASK::TASK_FOLLOW_TO_OFFSET_OF_ENTITY(p, me, off, float(gait), -1, 0.75f, TRUE, FALSE, FALSE, FALSE, FALSE);
     PED::SET_PED_KEEP_TASK(p, TRUE);
-    if (Companion* c = findComp(p)) { c->lastGait = gait; c->lastForm = g_formKind; }
+    if (Companion* c = findComp(p)) { c->lastGait = gait; c->lastForm = g_formKind; c->followAt = nowMs(); }
+}
+// (2.0.56) still on the follow task (script task 79: 0 waiting, 1 running, 2 paused by an event; 7 done)
+constexpr uint64_t N_TASK_STATUS = 0x79CD772A880E4147ull;
+bool following(const Entity& p) {
+    if (!nativeOk(N_TASK_STATUS)) return false;
+    int st = vh::invoke<int>(N_TASK_STATUS, p, 79u, FALSE);
+    return st == 0 || st == 1 || st == 2;
 }
 
 // (2.0.34b) the game's ped group is what teleports companions: a group member left far behind is popped
@@ -840,6 +856,13 @@ void leaveGroup(const Entity& p) {
         if (g_vnGroup.valid() && g_vnGroup != mine && PED::DOES_GROUP_EXIST(g_vnGroup)) PED::SET_PED_AS_GROUP_MEMBER(p, g_vnGroup);
     }
     if (Companion* c = findComp(p)) { c->inGroup = false; c->groupAt = nowMs(); }
+    // (2.0.56) a line in the log if the game still has them in your group afterwards (once a minute at most)
+    static uint64_t saidAt;
+    Entity mine2 = PED::GET_PED_GROUP_INDEX(PLAYER::PLAYER_PED_ID());
+    if (mine2.valid() && nativeOk(N_IS_GROUP_MEMBER) && PED::IS_PED_GROUP_MEMBER(p, mine2, FALSE) && nowMs() - saidAt > 60000) {
+        saidAt = nowMs();
+        logLine("ViceNet: a companion is still in your ped group after being taken out of it");
+    }
 }
 void joinGroup(const Entity& p, const Entity& group) {
     (void)group;
@@ -965,6 +988,7 @@ void maintainComps() {
             c = Companion{};
             continue;
         }
+        c.footOk = false;  // (2.0.59) set again below only when they're simply walking with you
         bool inCombat = PED::IS_PED_IN_COMBAT(c.ped, Entity{}) != FALSE;
         bool pedInVeh = PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) != FALSE;
         // (2.0.54) in an emote, you close by and not in a car: the follow task waits until it's done
@@ -1065,13 +1089,185 @@ void maintainComps() {
             // (2.0.15) a free passenger seat only: never a seat someone (you) is in, so nobody gets dragged out
             int seat = freeSeatN(veh, slot);
             if (seat >= 0 && nativeOk(N_ENTER_VEHICLE)) TASK::TASK_ENTER_VEHICLE(c.ped, veh, -1, seat, 2.0f, 1);
-        } else if (!veh.valid() && !inCombat && dist3(ENTITY::GET_ENTITY_COORDS(c.ped, FALSE), mc) > 6.f) {
-            if (pedInVeh) TASK::TASK_LEAVE_ANY_VEHICLE(c.ped, 0, 0);
-            else followTask(c.ped, me, slot);
-        } else if (!veh.valid() && !inCombat && !pedInVeh && (c.lastForm != g_formKind || c.lastGait != followGait(me))) {
-            followTask(c.ped, me, slot);  // (2.0.19) a new formation, or the player changed pace
+        } else if (!veh.valid() && !inCombat && pedInVeh && dist3(ENTITY::GET_ENTITY_COORDS(c.ped, FALSE), mc) > 6.f) {
+            TASK::TASK_LEAVE_ANY_VEHICLE(c.ped, 0, 0);
+        } else if (!veh.valid() && !inCombat && !pedInVeh) {
+            c.footOk = true;  // (2.0.59) walking with you: maintainFootFollow (every 0.4 s) does the following
+        } else {
+            c.idle = false;
         }
         ++slot;
+    }
+}
+
+// (2.0.59) Walking with you, more naturally. Every 0.4 s, for companions who are simply walking with you (no car,
+// no fight, not busy, waiting, off somewhere or in an emote):
+//   - you stand still (1.2 s) and they're within 5.5 m: they stop where they are and turn to face you, instead of
+//     circling round to a spot behind you every time you turn on the spot; they set off again when you walk on
+//     or they're more than 7 m away;
+//   - you walk: they keep to the side of you they're already on (with two or more, ordered left to right as they
+//     are, so nobody crosses over), changing spots at most every 3 s;
+//   - the follow task is only given again when it ended, is about to run out, their spot changed or the pace did.
+uint64_t g_meStillSince;
+// (2.0.69) natives for getting around, crouching and cover. TASK_NAV_TO_ENTITY / TASK_NAV_TO_COORD / TASK_CROUCH:
+// arguments from VIper's command table (build 1.0.2.1). TASK_CLIMB (climb or vault whatever is in front of the
+// ped), IS_PED_CLIMBING and IS_PED_GOING_INTO_COVER: from the game's native list (the game says if they exist).
+constexpr uint64_t N_NAV_TO_ENTITY = 0x42DF04CF8F2D2B40ull;  // (ped, target, f32 moveBlendRatio, i32)
+constexpr uint64_t N_NAV_TO_COORD = 0xE2890029CD45BC3Aull;   // (ped, Vec3, f32 moveBlendRatio)
+constexpr uint64_t N_TASK_CROUCH = 0x679453DC5EB4A040ull;    // (ped, i32 ms)
+constexpr uint64_t N_TASK_CLIMB = 0xBCAEED0E7626033Dull;     // (ped, bool)
+constexpr uint64_t N_IS_CLIMBING = 0xB74019DCAC1734B0ull;    // (ped) -> bool
+constexpr uint64_t N_GOING_COVER = 0xC81A652A609A243Aull;    // (ped) -> int
+constexpr uint64_t N_AIM_COVER = 0x95CCFF1AC6674ED8ull;      // (ped) -> int
+extern bool g_sneaking;
+uint64_t g_coverAt; float g_coverX, g_coverY;  // the player went into cover there
+
+void maintainFootFollow(uint64_t now) {
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!me.valid()) return;
+    if (PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE)) { g_meStillSince = 0; return; }
+    Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+    float v = ENTITY::GET_ENTITY_SPEED(me);
+    if (v < 0.5f) { if (!g_meStillSince) g_meStillSince = now; } else g_meStillSince = 0;
+    bool still = g_meStillSince && now - g_meStillSince >= 1200;
+    bool walking = v > 1.0f;
+    // (2.0.69) you in cover: going into cover starts it; it lasts while you stay near that spot (sliding along it,
+    // peeking and aiming from it). You crouching (the game's ducking state): they crouch with you when you stop.
+    if (nativeOk(N_GOING_COVER) && vh::invoke<int>(N_GOING_COVER, me) != 0) { g_coverAt = now; g_coverX = mc.x; g_coverY = mc.y; }
+    if (g_coverAt && nativeOk(N_AIM_COVER) && vh::invoke<int>(N_AIM_COVER, me) != 0) g_coverAt = now;
+    if (g_coverAt) {
+        float cdx = mc.x - g_coverX, cdy = mc.y - g_coverY;
+        if (cdx * cdx + cdy * cdy > 16.f || v > 2.5f || now - g_coverAt > 120000) g_coverAt = 0;
+    }
+    bool inCover = g_coverAt != 0;
+    bool crouching = nativeOk(N_DUCKING) && vh::invoke<bool>(N_DUCKING, me);
+    bool lowStill = (crouching || inCover) && v < 0.6f;
+    float h = ENTITY::GET_ENTITY_HEADING(me);  // radians
+    float fx = -fsin(h), fy = fsin(h + 1.5707963f), rx = fy, ry = -fx;
+    // who's walking with you, and how far to your right each of them is
+    Companion* list[8]; float lat[8]; int n = 0;
+    for (auto& c : g_comp) {
+        if (!c.ped.valid() || !c.footOk || n >= 8) continue;
+        if (!ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
+        if (PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) || PED::IS_PED_IN_COMBAT(c.ped, Entity{}) || emoting(c.ped)) continue;
+        Vector3 pc = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
+        list[n] = &c; lat[n] = (pc.x - mc.x) * rx + (pc.y - mc.y) * ry; ++n;
+    }
+    if (!n) return;
+    // spots for that many, ordered left to right; the i-th companion from the left takes the i-th spot
+    Vector3 spots[8];
+    for (int i = 0; i < n; ++i) spots[i] = formOffset(i, n);
+    bool sided = g_formKind == 0 || g_formKind == 1 || g_formKind == 3;
+    int order[8];
+    for (int i = 0; i < n; ++i) order[i] = i;
+    if (sided) {
+        for (int i = 1; i < n; ++i) for (int j = i; j > 0 && lat[order[j]] < lat[order[j - 1]]; --j) { int t = order[j]; order[j] = order[j - 1]; order[j - 1] = t; }
+        for (int i = 1; i < n; ++i) for (int j = i; j > 0 && spots[j].x < spots[j - 1].x; --j) { Vector3 t = spots[j]; spots[j] = spots[j - 1]; spots[j - 1] = t; }
+    }
+    for (int i = 0; i < n; ++i) {
+        Companion& c = *list[order[i]];
+        Vector3 cpos = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
+        float d = dist3(cpos, mc);
+        // (2.0.69) you're crouched or in cover and not moving: they come in close (a spot beside you, on the route
+        // planner) and crouch there. In a fight the game's own combat AI takes cover for them.
+        if (lowStill && d <= 25.f && nativeOk(N_TASK_CROUCH)) {
+            float side = (order[i] % 2 ? -1.f : 1.f) * (1.1f + 0.7f * float(order[i] / 2));
+            Vector3 spot = mc; spot.x += rx * side - fx * 0.6f; spot.y += ry * side - fy * 0.6f;
+            float ds = dist3(cpos, spot);
+            if (ds > 1.6f && !c.crouched) {
+                if (now - c.coverAt > 1500 && nativeOk(N_NAV_TO_COORD)) {
+                    c.coverAt = now;
+                    vh::invoke<void>(N_NAV_TO_COORD, c.ped, spot, d > 8.f ? 2.0f : 1.0f);
+                }
+                c.idle = true;
+                continue;
+            }
+            if (!c.crouched) {
+                c.crouched = true; c.idle = true;
+                TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+                vh::invoke<void>(N_TASK_CROUCH, c.ped, -1);
+            }
+            continue;
+        }
+        if (c.crouched) {  // you stood up or moved on: they get up and follow
+            c.crouched = false; c.idle = false; c.movedAt = now;
+            TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+            followTask(c.ped, me, int(order[i]));
+            continue;
+        }
+        // standing with you
+        if (still && (d <= 5.5f || (c.idle && d <= 7.f))) {
+            if (!c.idle) {
+                c.idle = true;
+                c.faceAt = now + 8000;
+                TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+                if (nativeOk(N_TURN_TO_FACE)) turnToFace(c.ped, me, 2000);
+            } else if (now >= c.faceAt) {
+                c.faceAt = now + 8000;
+                if (nativeOk(N_TURN_TO_FACE) && ENTITY::GET_ENTITY_SPEED(c.ped) < 0.3f) turnToFace(c.ped, me, 2000);
+            }
+            continue;
+        }
+        if (c.idle && !walking && d <= 7.f) continue;  // you're only shuffling about: they stay put
+        bool wasIdle = c.idle;
+        c.idle = false;
+        // (2.0.68, 2.0.69) getting to you. The follow task steers toward its spot beside you, so it can stay pressed
+        // against a wall, a fence or a car, and it doesn't take ladders or stairs to another level. So:
+        //  - you're on another level (more than 2.2 m up or down): the game's route planner takes them to you
+        //    (TASK_NAV_TO_ENTITY: the navigation mesh, with its stairs, ladders and climb-overs);
+        //  - not moving for 2 s while more than 4 m from you: first they try to climb or vault what's in front of
+        //    them (the game's climb task: nothing climbable, nothing happens), then, still stuck, the route planner;
+        //  - once they're with you again (close, same level), the follow task.
+        {
+            float dz = cpos.z - mc.z; if (dz < 0) dz = -dz;
+            float mv = (cpos.x - c.px) * (cpos.x - c.px) + (cpos.y - c.py) * (cpos.y - c.py);
+            if (!c.movedAt || mv > 0.8f * 0.8f) { c.px = cpos.x; c.py = cpos.y; c.movedAt = now; c.climbTried = false; }
+            float mbr = d > 15.f ? 2.0f : 1.4f;
+            if (dz > 2.2f && d > 3.f && nativeOk(N_NAV_TO_ENTITY)) {
+                if (!c.navUp || now - c.navAt > 4000) {
+                    c.navUp = true; c.navAt = now;
+                    vh::invoke<void>(N_NAV_TO_ENTITY, c.ped, me, mbr, 0);
+                    PED::SET_PED_KEEP_TASK(c.ped, TRUE);
+                }
+                continue;
+            }
+            if (c.navUp) {  // same level again
+                if (d > 6.f && now - c.navAt < 20000) continue;
+                c.navUp = false; c.movedAt = now;
+                followTask(c.ped, me, int(order[i]));
+                continue;
+            }
+            if (c.unstuckUntil) {
+                if (now < c.unstuckUntil && d > 3.5f) continue;  // routing around it
+                c.unstuckUntil = 0; c.movedAt = now;
+                followTask(c.ped, me, int(order[i]));
+                continue;
+            }
+            if (d > 4.f && now - c.movedAt > 2000) {
+                if (!c.climbTried && nativeOk(N_TASK_CLIMB)) {
+                    c.climbTried = true; c.movedAt = now - 800;  // a second and a bit to climb, then the route planner
+                    vh::invoke<void>(N_TASK_CLIMB, c.ped, FALSE);
+                    continue;
+                }
+                c.stuckN++;
+                c.unstuckUntil = now + (c.stuckN > 3 ? 9000 : 5000);
+                c.movedAt = now;
+                TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+                if (nativeOk(N_NAV_TO_ENTITY)) vh::invoke<void>(N_NAV_TO_ENTITY, c.ped, me, mbr, 0);
+                else if (nativeOk(N_GO_ANY_MEANS)) TASK::TASK_GO_TO_COORD_ANY_MEANS(c.ped, mc, mbr, Entity{}, FALSE, 786603u, -1.f);
+                PED::SET_PED_KEEP_TASK(c.ped, TRUE);
+                continue;
+            }
+            if (d < 6.f) c.stuckN = 0;
+        }
+        // their spot: kept for at least 3 s
+        Vector3 want = spots[i];
+        bool newSpot = !c.hasSlot || ((want.x != c.sx || want.y != c.sy) && now - c.slotAt >= 3000);
+        if (newSpot) { c.sx = want.x; c.sy = want.y; c.hasSlot = true; c.slotAt = now; }
+        int gait = followGait(me);
+        if (d > 60.f) gait = 3; else if (d > 25.f && gait < 2) gait = 2;
+        bool on = following(c.ped) && now - c.followAt < 50000;
+        if (wasIdle || newSpot || !on || c.lastForm != g_formKind || c.lastGait != gait) followTask(c.ped, me, int(order[i]));
     }
 }
 
@@ -1388,6 +1584,7 @@ bool g_promptWas, g_fWas;
 uint64_t g_prompt2FiredAt;  // (2.0.26) the PERSIST / MANAGE interaction fired: that press wasn't for TALK
 uint64_t g_promptFiredAt, g_fPressAt;
 extern volatile bool g_nearOurCar;
+extern volatile uint64_t g_eBlockUntil;  // (2.0.64) E kept from the game after E put you in their passenger seat
 uint64_t g_captureOffAt; bool g_captureWas;
 void promptPoll() {
     if (!g_prompt || !nativeOk(N_INTERACTION_DONE)) return;
@@ -1640,8 +1837,40 @@ void compBlipMake(int i, const Entity& e) {
         scpy(m, o.buf, sizeof m); logLine(m);
     }
 }
+// (2.0.59) visitors on their way to you: a map icon that moves with them (same look as the companions'), named
+// "<name> (on the way)". VBLIP <slot 0-3> <ped> <name> | VBLIP <slot> off, from ViceNet.exe's visits.
+Entity g_visEnt[4]; int g_visBlip[4]; char g_visName[4][64]; bool g_visNamed[4]; Vector3 g_visAt[4];
+void visBlipOff(int i) {
+    if (g_visBlip[i] && nativeOk(N_BLIP_REMOVE)) { int b = g_visBlip[i]; vh::invoke<void>(N_BLIP_REMOVE, reinterpret_cast<Any>(&b)); }
+    g_visBlip[i] = 0; g_visNamed[i] = false;
+}
+void visBlipTick() {
+    for (int i = 0; i < 4; ++i) {
+        Entity e = g_visEnt[i];
+        if (!e.valid()) { if (g_visBlip[i]) visBlipOff(i); continue; }
+        if (!ENTITY::DOES_ENTITY_EXIST(e) || PED::IS_PED_DEAD_OR_DYING(e, TRUE) || findComp(e)) { visBlipOff(i); continue; }  // a companion has their own icon
+        Vector3 c = ENTITY::GET_ENTITY_COORDS(e, FALSE);
+        if (!g_visBlip[i] || !blipLive(g_visBlip[i])) {
+            g_visBlip[i] = 0; g_visNamed[i] = false;
+            if (!nativeOk(N_BLIP_ADD_COORDS)) continue;
+            g_visBlip[i] = vh::invoke<int>(N_BLIP_ADD_COORDS, g_compBlipType, v3(c.x, c.y, c.z));
+            if (!g_visBlip[i] && g_compBlipType != 0x9A7FB0BFu) g_visBlip[i] = vh::invoke<int>(N_BLIP_ADD_COORDS, 0x9A7FB0BFu, v3(c.x, c.y, c.z));
+            if (g_visBlip[i] && g_compBlipStyle && nativeOk(N_BLIP_COLOUR)) vh::invoke<bool>(N_BLIP_COLOUR, g_visBlip[i], TRUE, int(g_compBlipStyle));
+            g_visAt[i] = c;
+        } else if (dist3(c, g_visAt[i]) >= 1.f) {
+            if (blipMove(g_visBlip[i], c)) g_visAt[i] = c;
+            else if (dist3(c, g_visAt[i]) > 12.f) { visBlipOff(i); continue; }
+        }
+        if (g_visBlip[i] && !g_visNamed[i] && g_visName[i][0]) {
+            char nm[96]; scpy(nm, g_visName[i], sizeof nm); size_t n = slen(nm); scpy(nm + n, " (on the way)", sizeof(nm) - n);
+            g_visNamed[i] = true;
+            blipName(g_visBlip[i], nm);
+        }
+    }
+}
 // every 250 ms: the icons follow their companions
 void compBlipMove() {
+    visBlipTick();
     for (int i = 0; i < 8; ++i) {
         if (!g_compBlip[i] || !(g_compBlipOn[i] == g_comp[i].ped)) continue;
         Entity e = g_comp[i].ped;
@@ -1803,6 +2032,9 @@ void sendSnapshot() {
         if (const char* mv = moveState(me, veh.valid())) { o.key("mv"); o.str(mv); }
         if (!veh.valid()) { if (const char* f = footing(pc)) { o.key("foot"); o.str(f); } }
         if (veh.valid()) { o.key("vinfo"); o.ch('{'); vehSenses(o, veh); o.ch('}'); }
+        // (2.0.56) the game's own stolen flag on the car you're in (IS_VEHICLE_STOLEN)
+        if (veh.valid() && nativeOk(0x14E9193CDDCCA2CFull)) o.kb("vstl", VEHICLE::IS_VEHICLE_STOLEN(veh) != FALSE);
+        walletOut(o);  // (2.0.56) your money, as the game counts it
         lookProbe(me);
         lookOut(o, pc);
     }
@@ -2002,9 +2234,16 @@ PendingFollow g_pendingFollow;
 //   - you on foot: drive to you.
 // Chase driving style (avoid cars/peds/objects, wrong way allowed, shortest path, change lanes round
 // obstructions; no stopping for cars or lights), top driver ability and aggression, events blocked.
-struct Chaser { Entity ped; uint64_t until = 0, next = 0, retask = 0; int mode = 0; float tx = 0, ty = 0; int nearS = 5, midS = 10, farS = 20; };
+struct Chaser { Entity ped; uint64_t until = 0, next = 0, retask = 0; int mode = 0; float tx = 0, ty = 0; int nearS = 5, midS = 10, farS = 20; Entity hardVeh; };
 Chaser g_chase[8];
-constexpr uint32_t kChase = 4u | 8u | 16u | 32u | 512u | 262144u | 524288u;
+// (2.0.60) every drive ViceNet gives is the game's normal everyday driving now: the style a companion you dismiss
+// drives off with (TASK_VEHICLE_DRIVE_WANDER, 786603: stops for cars, peds and lights, keeps to its lane, no wrong
+// way) at town speeds. The old chase style (round traffic, through lights, wrong way, 70 m/s, aggression 1.0)
+// and the "fast" hurry style were the chaos.
+constexpr uint32_t kCalm = 786603u;
+constexpr float kCalmSpeed = 15.f;      // m/s (~34 mph): to a place
+constexpr float kCalmFollowSpeed = 20.f;  // m/s (~45 mph): after your car, so they keep up a little
+constexpr uint32_t kChase = kCalm;
 void chaseTask(Chaser& c, bool force) {
     Entity p = c.ped;
     Entity me = PLAYER::PLAYER_PED_ID();
@@ -2013,6 +2252,14 @@ void chaseTask(Chaser& c, bool force) {
     Entity mine = PED::GET_VEHICLE_PED_IS_USING(me, FALSE);
     bool inCar = mine.valid() && PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE);
     uint64_t now = nowMs();
+    // (2.0.58) their car, once, made harder to wreck: an engine that doesn't wear down, tyres that don't burst,
+    // parts that don't come off - a car the game reads as wrecked is one a driver gets out of
+    if (c.hardVeh != veh) {
+        c.hardVeh = veh;
+        if (nativeOk(0x58E3D977B71B3EC8ull)) VEHICLE::SET_VEHICLE_ENGINE_CAN_DEGRADE(veh, FALSE);
+        if (nativeOk(0xCAEF901A142F5B16ull)) VEHICLE::SET_VEHICLE_TYRES_CAN_BURST(veh, FALSE);
+        if (nativeOk(0x4B9B99EE3A1262A6ull)) VEHICLE::SET_VEHICLE_CAN_BREAK(veh, FALSE);
+    }
     // (2.0.50) always a set destination (they drive well to one; the escort and follow tasks wandered): where
     // you are - 10 m behind your car when you drive - refreshed on a timer by distance: every 5 s within 100 m,
     // 10 s within 300 m, 20 s further off (the seconds come with drive_after from ViceNet.exe's settings)
@@ -2044,16 +2291,19 @@ void chaseTask(Chaser& c, bool force) {
     c.mode = mode;
     c.retask = now + uint64_t(every) * 1000;
     c.tx = dest.x; c.ty = dest.y;
-    float speed = inCar ? 70.f : 35.f;
-    if (nativeOk(N_DRIVER_ABILITY)) vh::invoke<void>(N_DRIVER_ABILITY, p, 1.0f);
-    if (nativeOk(N_DRIVER_AGGR)) vh::invoke<void>(N_DRIVER_AGGR, p, 1.0f);
+    float speed = inCar ? kCalmFollowSpeed : kCalmSpeed;
+    if (nativeOk(N_DRIVER_ABILITY)) vh::invoke<void>(N_DRIVER_ABILITY, p, 1.0f);  // skill (steering), not aggression
     PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, TRUE);
     if (nativeOk(N_DRIVE_TO_COORD))
         vh::invoke<void>(N_DRIVE_TO_COORD, p, veh, dest, speed, 1, 0u, int(kChase), inCar ? 6.f : 40.f, -1.f);  // (2.0.55) on foot: arrive 40 m out
     if (nativeOk(N_CRUISE_SPEED)) vh::invoke<void>(N_CRUISE_SPEED, p, speed);
     PED::SET_PED_KEEP_TASK(p, TRUE);
 }
-void chaseDrop(const Entity& p) { for (auto& c : g_chase) if (c.ped == p) c = Chaser{}; }
+void chaseDrop(const Entity& p) {
+    for (auto& c : g_chase) if (c.ped == p) c = Chaser{};
+    // (2.0.58) a plain follower (not a bodyguard) reacts to the world again once they stop chasing you
+    if (Companion* k = findComp(p)) if (!k->guard && ENTITY::DOES_ENTITY_EXIST(p)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, FALSE);
+}
 void driveAfter(const Entity& p, const char* arg = "") {
     Chaser* c = nullptr;
     for (auto& x : g_chase) if (x.ped == p) { c = &x; break; }
@@ -2085,6 +2335,11 @@ void maintainChasers(uint64_t now) {
         c.next = now + 500;
         if (!PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE)) { c.mode = 0; continue; }  // out: a fresh task once back in
         if (PED::IS_PED_IN_COMBAT(c.ped, Entity{})) { c.mode = 0; continue; }  // a fight: the combat AI has them
+        // (2.0.58) at the wheel after you, nothing around them gets them out: a crash, a horn, someone yelling are
+        // events the game reacts to (getting out to look, to argue, to run), so events stay blocked every check
+        // (2.0.57's plain follow script, and anything else that unblocks them, can't open that up again)
+        PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(c.ped, TRUE);
+        PED::SET_PED_KEEP_TASK(c.ped, TRUE);
         chaseTask(c, false);
     }
 }
@@ -2197,6 +2452,22 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) {
             TASK::CLEAR_PED_TASKS(p, TRUE, FALSE);
             followTask(p, me, 0);
+        }
+    } else if (sstarts(name, "unguard")) {
+        // (2.0.57) a companion switched from the bodyguard script to the plain follow script (Settings): still
+        // yours and following, the bodyguard settings undone (their own relationship group back, events and
+        // fleeing as normal, can be hurt by your side again)
+        if (Companion* c = findComp(p)) {
+            if (c->guard) {
+                uint32_t side = g_partnerRel ? g_partnerRel : PED::GET_PED_RELATIONSHIP_GROUP_HASH(me);
+                if (side) ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(p, TRUE, side);
+                PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_ALWAYS_FIGHT, FALSE);
+                PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_NO_FLEE_FROM_COMBAT, FALSE);
+                PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, FALSE);
+                if (c->origGroup) PED::SET_PED_RELATIONSHIP_GROUP_HASH(p, c->origGroup);
+                if (c->origHome) PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(p, c->origHome);
+                c->guard = false;
+            }
         }
     } else if (sstarts(name, "stop_following") || sstarts(name, "dismiss")) {
         bool was = findComp(p) != nullptr;
@@ -2341,7 +2612,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             vh::invoke<void>(N_INTO_VEH, me, veh, npcSeat);
         }
         if (nativeOk(N_GO_ANY_MEANS)) {
-            TASK::TASK_GO_TO_COORD_ANY_MEANS(p, d, 20.f, veh, TRUE, 786603u, -1.f);
+            TASK::TASK_GO_TO_COORD_ANY_MEANS(p, d, kCalmSpeed, veh, TRUE, kCalm, -1.f);
             PED::SET_PED_KEEP_TASK(p, TRUE);
         }
     } else if (sstarts(name, "drop_weapon")) {
@@ -2401,7 +2672,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             if (veh.valid() && nativeOk(N_SEAT_PED)) { Entity drv = vh::invoke<Entity>(N_SEAT_PED, veh, -1); if (drv.valid()) veh = Entity{}; }
         }
         if (veh.valid() && nativeOk(N_GO_ANY_MEANS)) {
-            TASK::TASK_GO_TO_COORD_ANY_MEANS(p, d, 18.f, veh, TRUE, 786603u, -1.f);
+            TASK::TASK_GO_TO_COORD_ANY_MEANS(p, d, kCalmSpeed, veh, TRUE, kCalm, -1.f);
             PED::SET_PED_KEEP_TASK(p, TRUE);
         } else if (nativeOk(N_GO_ANY_MEANS)) {
             TASK::TASK_GO_TO_COORD_ANY_MEANS(p, d, 1.2f, Entity{}, FALSE, 786603u, -1.f);
@@ -2501,7 +2772,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             if (arg && *arg) {
                 uint64_t v = 0; const char* q = arg; for (; *q >= '0' && *q <= '9'; ++q) v = v * 10 + uint64_t(*q - '0');
                 if (v >= 5000) ms = v;
-                if (*q == ',') { int l = 0; for (++q; *q >= '0' && *q <= '9'; ++q) l = l * 10 + (*q - '0'); if (l >= 10 && l <= 1000) leash = float(l); }
+                if (*q == ',') { int l = 0; for (++q; *q >= '0' && *q <= '9'; ++q) l = l * 10 + (*q - '0'); if (l >= 10 && l <= 5000) leash = float(l); }  // (2.0.58) up to 5 km (was 1 km: the 3 km of following in their car fell back to 100 m
             }
             if (ms > 1800000) ms = 1800000;
             c->busyUntil = nowMs() + ms; c->leash = leash;
@@ -2582,15 +2853,12 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (veh.valid() && nativeOk(N_DRIVE_TO_COORD)) {
             // (2.0.40) ",fast": on their way to you right now (a pick-up, a visit) - quicker, round traffic, through
             // lights, shortcuts, lane changes (no wrong way); else the calm everyday driving (with you aboard)
-            constexpr int kHurry = 4 | 8 | 16 | 32 | 262144 | 524288;
-            if (fast) {
-                if (nativeOk(N_DRIVER_ABILITY)) vh::invoke<void>(N_DRIVER_ABILITY, p, 1.0f);
-                if (nativeOk(N_DRIVER_AGGR)) vh::invoke<void>(N_DRIVER_AGGR, p, 0.7f);
-            }
-            vh::invoke<void>(N_DRIVE_TO_COORD, p, veh, d, fast ? 30.f : 18.f, 1, 0u, fast ? kHurry : 786603, stop < 2.f ? 2.f : stop, -1.f);
+            // (2.0.60) ",fast" is only a little quicker now, in the same normal driving style
+            if (nativeOk(N_DRIVER_ABILITY)) vh::invoke<void>(N_DRIVER_ABILITY, p, 1.0f);
+            vh::invoke<void>(N_DRIVE_TO_COORD, p, veh, d, fast ? 18.f : kCalmSpeed, 1, 0u, int(kCalm), stop < 2.f ? 2.f : stop, -1.f);
             PED::SET_PED_KEEP_TASK(p, TRUE);
         } else if (nativeOk(N_GO_ANY_MEANS)) {
-            TASK::TASK_GO_TO_COORD_ANY_MEANS(p, d, veh.valid() ? 18.f : 1.2f, veh, veh.valid(), 786603u, -1.f);
+            TASK::TASK_GO_TO_COORD_ANY_MEANS(p, d, veh.valid() ? kCalmSpeed : 1.2f, veh, veh.valid(), kCalm, -1.f);
         }
     } else if (sstarts(name, "ride_in")) {
         // (1.21) get in a car as a passenger: the target is the vehicle; "run" hurries
@@ -2886,7 +3154,8 @@ uint64_t vhsResolve(uint32_t handle) {
 }
 
 struct VhsJob { char req[40]; bool veh, active, pinned, viaVH; uint64_t holder[4]; int frames; uint64_t key; float x, y, z, h; char why[96];
-    bool vise; int vstage; Entity before[8]; int nBefore; uint64_t vUntil; };  // vise: VISE::_CREATE_PED/_VEHICLE (2.0.28)
+    bool vise; int vstage; Entity before[8]; int nBefore; uint64_t vUntil;
+    uint8_t outfit[12]; bool hasOutfit; };  // (2.0.67) the ped's own outfit key: the same person, not a random look  // vise: VISE::_CREATE_PED/_VEHICLE (2.0.28)
 VhsJob g_vhsJobs[6];
 
 void vhsReply(VhsJob& j, bool ok, const Entity& out, const char* why) {
@@ -3021,6 +3290,11 @@ void vhsStart(VhsJob& j) {
     } else {
         cells[0] = j.key; __builtin_memcpy(&cells[1], pos, 16); __builtin_memcpy(&cells[3], &j.h, 4);
         cells[4] = 1; cells[6] = 1; cells[9] = uint32_t(-15793149); cells[10] = 1; cells[13] = token;
+        if (j.hasOutfit) {  // (2.0.67) the outfit key: bytes 0-7 in cell 8, bytes 8-11 in cell 9 (empty = a random look)
+            uint64_t lo = 0; uint32_t hi = 0;
+            __builtin_memcpy(&lo, j.outfit, 8); __builtin_memcpy(&hi, j.outfit + 8, 4);
+            cells[8] = lo; cells[9] = hi;
+        }
     }
     nativeInit(j.veh ? kVhsCreateVeh : kVhsCreatePed);
     for (uint64_t c : cells) nativePush64(c);
@@ -3125,12 +3399,13 @@ bool vhsUseViceHook() {
     return true;
 }
 
-void vhsQueue(const char* req, bool veh, uint64_t key, Vector3 at, float h) {
+void vhsQueue(const char* req, bool veh, uint64_t key, Vector3 at, float h, const uint8_t* outfit = nullptr) {
     for (auto& j : g_vhsJobs) {
         if (j.active) continue;
         j = VhsJob{};
         scpy(j.req, req, sizeof(j.req));
         j.veh = veh; j.key = key; j.x = at.x; j.y = at.y; j.z = at.z; j.h = h; j.active = true;
+        if (outfit && !veh) { __builtin_memcpy(j.outfit, outfit, 12); j.hasOutfit = true; }
         if (vhsUseViceHook()) {
             if (g_vhJob == -1) { j.viaVH = true; j.pinned = true; j.frames = 0; g_vhJob = int(&j - g_vhsJobs); return; }
             vhsReply(j, false, Entity{}, "spawn: ViceHook is busy with another one");
@@ -3300,6 +3575,357 @@ bool nhRemoveSubtitle(uint32_t id) {
 }
 
 
+
+// ---------------------------------------------------------------- (2.0.56) the player's money
+// The game's own wallet getters in build 1.0.2.1 (layout facts from VIper's viper-layout game.rs: Wallet_LocalCash,
+// Wallet_LocalBank, Wallet_LocalStash, Wallet_LocalTotal; each takes no arguments, reads the local player's
+// inventory and returns 0 without one). Every function's first bytes are compared with the expected ones before
+// it's ever called; a different build or a patched copy switches it off. Read-only (nothing is ever written), at
+// most every 5 s, every call guarded.
+const NhSite g_wlSites[] = {
+    {"WALLET_LOCAL_CASH", 0x00B7C9E0u, {0x48, 0x83, 0xec, 0x28, 0x48, 0x8b, 0x05, 0x4d, 0xa4, 0xfd, 0x09, 0x48}, 12},
+    {"WALLET_LOCAL_BANK", 0x00B7C910u, {0x48, 0x83, 0xec, 0x28, 0x48, 0x8b, 0x05, 0x1d, 0xa5, 0xfd, 0x09, 0x48}, 12},
+    {"WALLET_LOCAL_STASH", 0x00B7C990u, {0x48, 0x83, 0xec, 0x28, 0x48, 0x8b, 0x05, 0x9d, 0xa4, 0xfd, 0x09, 0x48}, 12},
+    {"WALLET_LOCAL_TOTAL", 0x00B7CA30u, {0x48, 0x83, 0xec, 0x28, 0x48, 0x8b, 0x05, 0xfd, 0xa3, 0xfd, 0x09, 0x48}, 12},
+};
+bool g_wlChecked, g_wlOk[4];
+uint8_t* g_wlBase;
+int64_t g_wlVal[4];
+bool g_wlHave;
+uint64_t g_wlAt;
+void walletOut(Out& o) {
+    if (!g_wlChecked) {
+        g_wlChecked = true;
+        g_wlBase = vhsGameBase();
+        if (g_wlBase && getGameVersion() == kVhsBuild) {
+            for (int i = 0; i < 4; ++i) {
+                const NhSite& st = g_wlSites[i];
+                uint8_t* a = g_wlBase + st.rva;
+                bool ok = readable(uint64_t(a), size_t(st.n));
+                for (int k = 0; ok && k < st.n; ++k) if (a[k] != st.b[k]) ok = false;
+                g_wlOk[i] = ok;
+            }
+        }
+    }
+    uint64_t now = nowMs();
+    if (now - g_wlAt >= 5000) {
+        g_wlAt = now;
+        bool any = false;
+        for (int i = 0; i < 4; ++i) {
+            if (!g_wlOk[i]) continue;
+            __try { g_wlVal[i] = reinterpret_cast<int64_t (*)()>(g_wlBase + g_wlSites[i].rva)(); any = true; }
+            __except (1) { g_wlOk[i] = false; }
+        }
+        g_wlHave = any;
+    }
+    if (!g_wlHave) return;
+    static const char* keys[4] = {"cash", "bank", "stash", "wtot"};
+    for (int i = 0; i < 4; ++i) if (g_wlOk[i] && g_wlVal[i] >= 0 && g_wlVal[i] < 100000000000ll) o.ki(keys[i], g_wlVal[i]);
+}
+
+// ---------------------------------------------------------------- (2.0.65) the map waypoint, the game's own way
+// Waypoint_Set(WaypointMgr*, const float* xy (16-aligned), float z, 0): what picking a point on the map runs (it
+// marks it and draws the GPS route). Layout facts from VIper's viper-layout game.rs (build 1.0.2.1): the function
+// at WAYPOINT_SET and the manager pointer read by Waypoint_GetMgr (WAYPOINT_MGR_READ: mov rax,[rip+X]; ret).
+// Both checked byte for byte first; the _SET_NEW_WAYPOINT_AT_COORD native is the fallback.
+const NhSite g_wpSet = {"WAYPOINT_SET", 0x022E06E0u, {0x48, 0x83, 0xec, 0x38, 0xc5, 0xfb, 0x10, 0x02, 0x48, 0x8d, 0x54, 0x24}, 12};
+const NhSite g_wpMgr = {"WAYPOINT_MGR_READ", 0x00D8A760u, {0x48, 0x8b, 0x05, 0x01, 0x1b, 0x77, 0x06, 0xc3}, 8};
+int g_wpOk = -1;  // -1 unchecked, 0 no, 1 yes
+bool gameWaypoint(float x, float y, float z) {
+    uint8_t* base = vhsGameBase();
+    if (g_wpOk < 0) {
+        g_wpOk = 0;
+        if (base && getGameVersion() == kVhsBuild) {
+            bool ok = true;
+            const NhSite* sites[2] = {&g_wpSet, &g_wpMgr};
+            for (const NhSite* st : sites) {
+                uint8_t* a = base + st->rva;
+                if (!readable(uint64_t(a), size_t(st->n))) { ok = false; break; }
+                for (int k = 0; k < st->n; ++k) if (a[k] != st->b[k]) ok = false;
+            }
+            g_wpOk = ok ? 1 : 0;
+        }
+        logLine(g_wpOk ? "ViceNet: map waypoint through the game's own Waypoint_Set" : "ViceNet: map waypoint through the native (Waypoint_Set not matched in this build)");
+    }
+    if (g_wpOk != 1) return false;
+    // mov rax,[rip+disp32] at +0, 7 bytes long: the manager pointer lives at rip(+7) + disp
+    uint8_t* rd = base + g_wpMgr.rva;
+    int32_t disp = int32_t(uint32_t(rd[3]) | (uint32_t(rd[4]) << 8) | (uint32_t(rd[5]) << 16) | (uint32_t(rd[6]) << 24));
+    uint8_t* slot = rd + 7 + disp;
+    if (!readable(uint64_t(slot), 8)) return false;
+    void* mgr = *reinterpret_cast<void**>(slot);
+    if (!mgr || !readable(uint64_t(mgr), 0x40)) return false;
+    alignas(16) float xy[4] = {x, y, z, 0.f};
+    bool ok = false;
+    __try {
+        reinterpret_cast<void (*)(void*, const float*, float, uint64_t)>(base + g_wpSet.rva)(mgr, xy, z, 0);
+        ok = true;
+    } __except (1) { g_wpOk = 0; }
+    return ok;
+}
+
+// ---------------------------------------------------------------- (2.0.67) a ped's outfit key, a car's parts
+// Read only, every function checked byte for byte first (build 1.0.2.1), every pointer read under __try.
+// - The entity behind a script handle: SCRIPT_HANDLE_TO_ENTITY (VIper's viper-layout game.rs); its ECS id at +0x9C
+//   (bits 0..16 slot, 17..21 type; peds are type 3), its archetype at +0x20.
+// - A ped's outfit key (12 bytes: outfit hash, outfit table = archetype +0x21C, 4 flag bytes), the one the game
+//   creates the ped from: the ped ECS record (width +0x14, index table +0x20, storage +0x30), component 7, then
+//   +0x158 instance array, instance[0] +0x3E0 (from the user's tests with another spawner). The record's address
+//   is checked against the ped component getter that reads its width; the element sizes aren't known for sure,
+//   so the few possible layouts are tried and a key is only taken when its bytes 4-7 equal the ped's own
+//   archetype +0x21C (the game's sanity check). Otherwise: no key, and the ped spawns as before.
+// - A car's appearance component: VEHICLE_APPEARANCE_COMPONENT(entity id): body paint r,g,b at +0x28, paint
+//   scheme index (u8) at +0x61, the allowed items (count +772, list +776, item hash at def +32). The tint: the
+//   car's shader parameters (ENTITY_SHADER_PARAMS on the drawable at entity +0x28), floats at +0x154.
+void appendU(char* d, size_t cap, uint64_t v);
+void appendS(char* d, size_t cap, const char* s);
+const NhSite g_h2e = {"SCRIPT_HANDLE_TO_ENTITY", 0x00350170u, {0x56, 0x48, 0x83, 0xec, 0x20, 0xe8, 0x56, 0x71, 0x0e, 0x00, 0x48, 0x85, 0xc0, 0x74, 0x1e, 0x48, 0x89, 0xc6, 0x48, 0x8b, 0x00, 0xba, 0x14, 0x96}, 24};
+const NhSite g_pedComp = {"PED_COMPONENT_32", 0x04EDA820u, {0x89, 0xc8, 0x25, 0x00, 0x00, 0x3e, 0x00, 0x3d, 0x00, 0x00, 0x06, 0x00, 0x75, 0x3a, 0x81, 0xe1, 0xff, 0xff, 0x01, 0x00, 0x0f, 0xaf, 0x0d, 0x91}, 24};
+const NhSite g_vehApp = {"VEHICLE_APPEARANCE_COMPONENT", 0x04E68150u, {0x89, 0xc8, 0x25, 0x00, 0x00, 0x3e, 0x00, 0x3d, 0x00, 0x00, 0x04, 0x00, 0x75, 0x3a, 0x81, 0xe1, 0xff, 0xff, 0x01, 0x00, 0x0f, 0xaf, 0x0d, 0x79}, 24};
+const NhSite g_shParams = {"ENTITY_SHADER_PARAMS", 0x04F56F90u, {0x48, 0x83, 0xc1, 0x18, 0xba, 0x15, 0x00, 0x00, 0x00, 0xe9, 0x32, 0x96, 0x11, 0x00}, 14};
+constexpr uint32_t kPedEcsRec = 0x0ABBEEB8u;
+int g_h2eOk = -1, g_pedRecOk = -1, g_vehAppOk = -1, g_shOk = -1, g_ofMode = -1;
+
+bool siteMatch(const NhSite& st) {
+    uint8_t* base = vhsGameBase();
+    if (!base || getGameVersion() != kVhsBuild || !readable(uint64_t(base + st.rva), size_t(st.n))) return false;
+    for (int k = 0; k < st.n; ++k) if (base[st.rva + k] != st.b[k]) return false;
+    return true;
+}
+bool siteOnce(int& state, const NhSite& st) {
+    if (state < 0) {
+        state = siteMatch(st) ? 1 : 0;
+        char m[160]; scpy(m, "ViceNet: ", sizeof m); appendS(m, sizeof m, st.name);
+        appendS(m, sizeof m, state ? " matched" : " not matched in this build (not used)");
+        logLine(m);
+    }
+    return state == 1;
+}
+// the CEntity behind a script handle (0: stale, or not readable here)
+uint64_t entPtr(const Entity& e) {
+    if (!e.valid() || !siteOnce(g_h2eOk, g_h2e)) return 0;
+    uint64_t h[2] = {e.a, e.b}, out = 0;
+    __try {
+        out = reinterpret_cast<uint64_t (*)(const uint64_t*)>(vhsGameBase() + g_h2e.rva)(h);
+    } __except (1) { out = 0; }
+    return out && readable(out, 0xA8) ? out : 0;
+}
+// the ped ECS record, its address checked against the getter's `imul ecx,[rip+X]` (X = record +0x14)
+uint8_t* pedEcsRec() {
+    if (g_pedRecOk < 0) {
+        g_pedRecOk = 0;
+        if (siteMatch(g_pedComp)) {
+            uint8_t* a = vhsGameBase() + g_pedComp.rva;
+            int32_t disp = int32_t(uint32_t(a[23]) | (uint32_t(a[24]) << 8) | (uint32_t(a[25]) << 16) | (uint32_t(a[26]) << 24));
+            g_pedRecOk = (a + 27 + disp == vhsGameBase() + kPedEcsRec + 0x14) ? 1 : 0;
+        }
+        logLine(g_pedRecOk ? "ViceNet: ped component record matched (outfit keys can be read)" : "ViceNet: ped component record not matched in this build (no outfit keys)");
+    }
+    return g_pedRecOk == 1 ? vhsGameBase() + kPedEcsRec : nullptr;
+}
+bool pedOutfitKey(const Entity& e, uint8_t out[12]) {
+    uint8_t* rec = pedEcsRec();
+    if (!rec) return false;
+    uint64_t ent = entPtr(e);
+    if (!ent) return false;
+    bool ok = false;
+    __try {
+        uint32_t id = *reinterpret_cast<uint32_t*>(ent + 0x9C);
+        uint64_t arch = *reinterpret_cast<uint64_t*>(ent + 0x20);
+        uint32_t width = *reinterpret_cast<uint32_t*>(rec + 0x14);
+        uint64_t tab = *reinterpret_cast<uint64_t*>(rec + 0x20), stor = *reinterpret_cast<uint64_t*>(rec + 0x30);
+        uint32_t tkey = readable(arch, 0x220) ? *reinterpret_cast<uint32_t*>(arch + 0x21C) : 0;
+        if (((id >> 17) & 0x1F) == 3 && tkey && width && width < 4096 && tab && stor) {
+            uint32_t slot = id & 0x1FFFF;
+            for (int m = 0; m < 12 && !ok; ++m) {
+                if (g_ofMode >= 0 && m != g_ofMode) continue;
+                int es = (m & 1) ? 2 : 4, ss = 16 + 8 * ((m >> 1) % 3);
+                bool inl = m >= 6;
+                uint64_t ia = tab + (uint64_t(slot) * width + 7) * uint64_t(es);
+                if (!readable(ia, size_t(es))) continue;
+                uint32_t idx = es == 4 ? *reinterpret_cast<uint32_t*>(ia) : *reinterpret_cast<uint16_t*>(ia);
+                if (idx == 0xFFFFFFFFu || (es == 2 && idx == 0xFFFFu)) continue;
+                uint64_t sa = stor + 7ull * uint64_t(ss);
+                if (!readable(sa, 16)) continue;
+                uint64_t cbase = *reinterpret_cast<uint64_t*>(sa);
+                uint32_t stride = *reinterpret_cast<uint32_t*>(sa + 8);
+                if (!cbase || !stride || stride > 0x10000) continue;
+                uint64_t comp = cbase + uint64_t(stride) * idx;
+                if (!readable(comp + 0x158, 8)) continue;
+                uint64_t i0 = *reinterpret_cast<uint64_t*>(comp + 0x158);
+                if (!inl) { if (!readable(i0, 8)) continue; i0 = *reinterpret_cast<uint64_t*>(i0); }
+                if (!readable(i0 + 0x3E0, 12)) continue;
+                uint8_t k[12];
+                __builtin_memcpy(k, reinterpret_cast<void*>(i0 + 0x3E0), 12);
+                uint32_t k47 = uint32_t(k[4]) | (uint32_t(k[5]) << 8) | (uint32_t(k[6]) << 16) | (uint32_t(k[7]) << 24);
+                if (k47 != tkey) continue;
+                __builtin_memcpy(out, k, 12);
+                ok = true;
+                if (g_ofMode != m) {
+                    g_ofMode = m;
+                    char msg[120]; scpy(msg, "ViceNet: outfit keys read (layout ", sizeof msg); appendU(msg, sizeof msg, uint64_t(m)); appendS(msg, sizeof msg, ")");
+                    logLine(msg);
+                }
+            }
+        }
+    } __except (1) { ok = false; }
+    return ok;
+}
+// a car's appearance component (0: none, or not readable here)
+uint64_t vehAppearance(const Entity& v) {
+    if (!siteOnce(g_vehAppOk, g_vehApp)) return 0;
+    uint64_t ent = entPtr(v), app = 0;
+    if (!ent) return 0;
+    __try {
+        uint32_t id = *reinterpret_cast<uint32_t*>(ent + 0x9C);
+        app = reinterpret_cast<uint64_t (*)(uint32_t)>(vhsGameBase() + g_vehApp.rva)(id);
+    } __except (1) { app = 0; }
+    return app && readable(app, 0x310) ? app : 0;
+}
+bool vehAllows(uint64_t app, uint32_t item) {
+    bool yes = false;
+    __try {
+        uint32_t n = *reinterpret_cast<uint32_t*>(app + 772);
+        uint64_t list = *reinterpret_cast<uint64_t*>(app + 776);
+        if (n <= 512 && list && readable(list, size_t(n) * 8)) {
+            for (uint32_t i = 0; i < n && !yes; ++i) {
+                uint64_t d = reinterpret_cast<uint64_t*>(list)[i];
+                if (d && readable(d + 32, 4) && *reinterpret_cast<uint32_t*>(d + 32) == item) yes = true;
+            }
+        }
+    } __except (1) { yes = false; }
+    return yes;
+}
+bool vehTint(const Entity& v, int rgb[3]) {
+    if (!siteOnce(g_shOk, g_shParams)) return false;
+    uint64_t ent = entPtr(v);
+    if (!ent) return false;
+    bool ok = false;
+    __try {
+        uint64_t drw = *reinterpret_cast<uint64_t*>(ent + 0x28);
+        if (drw && readable(drw, 0x20)) {
+            uint64_t prm = reinterpret_cast<uint64_t (*)(uint64_t)>(vhsGameBase() + g_shParams.rva)(drw);
+            if (prm && readable(prm + 0x154, 12)) {
+                float* f = reinterpret_cast<float*>(prm + 0x154);
+                for (int i = 0; i < 3; ++i) { float c = f[i] * 255.f + 0.5f; rgb[i] = c < 0 ? 0 : c > 255 ? 255 : int(c); }
+                ok = true;
+            }
+        }
+    } __except (1) { ok = false; }
+    return ok;
+}
+
+// the part slots (joaat of the slot names) found in the game's vehicle part groups: from the FurrVI handoff
+const uint32_t kVehSlots[504] = {
+    0x00137dc6, 0x00c20479, 0x0151fe4d, 0x03bc4fb4, 0x04266861, 0x050257b2, 0x05271c29, 0x053b12e3, 0x05b54c9b, 0x06601b00,
+    0x06def7cd, 0x075ae741, 0x077964da, 0x0796d948, 0x080c1e2a, 0x086fab61, 0x08c08bc7, 0x0a36e558, 0x0ab3d718, 0x0b6be600,
+    0x0c11ae5a, 0x0ce1f8f0, 0x0d18aab9, 0x0de015ea, 0x0ee0d415, 0x10d5fcf9, 0x113e14bb, 0x11480fe5, 0x115b320f, 0x11e06ead,
+    0x129c95b7, 0x1324c9da, 0x138dff3f, 0x139a5752, 0x1466f110, 0x14be37bc, 0x15c4ca9b, 0x166ca9ca, 0x170c3d78, 0x1713bfaf,
+    0x17937b6a, 0x18729f39, 0x18824e6b, 0x18ec47fb, 0x1966440b, 0x19b52ca7, 0x1a98695d, 0x1ace9851, 0x1b060a0c, 0x1b56e8b8,
+    0x1b5879f1, 0x1b69fd33, 0x1c85a733, 0x1c9dd6fe, 0x1ca77d2d, 0x1e262ed5, 0x1e614435, 0x1ead7c99, 0x1fa08033, 0x1fd596cb,
+    0x2012e970, 0x20df7f59, 0x216993ea, 0x22102152, 0x228a800e, 0x22bfc010, 0x22c10b34, 0x232d2b5f, 0x235e97c9, 0x24ca341c,
+    0x253270ab, 0x257f3440, 0x2618a3d2, 0x2709d15c, 0x278dd8a3, 0x27c96086, 0x287b46b3, 0x28d99f5e, 0x290f4879, 0x293828e3,
+    0x2964c66a, 0x29d37c44, 0x2a1b3fe0, 0x2a4e5201, 0x2a69584d, 0x2ae1e728, 0x2b768e01, 0x2ba6699f, 0x2c1f40ec, 0x2c29ea96,
+    0x2c78798f, 0x2cea2fb7, 0x2d2757fb, 0x2d2f5cab, 0x2eb1f5c8, 0x2f888063, 0x30a142f2, 0x31168094, 0x3125cf57, 0x312aab15,
+    0x3140aebb, 0x315ddfc7, 0x316ce5e1, 0x32418394, 0x32a87bf6, 0x32b9a4e1, 0x33dbdd21, 0x33e73700, 0x341c88ca, 0x349b3ab8,
+    0x35c7e31d, 0x369585aa, 0x36b46b15, 0x36cedde9, 0x3850b474, 0x3932473b, 0x3957be3f, 0x3997fad5, 0x39cb466b, 0x39d5e253,
+    0x3a6b40db, 0x3b15e7e2, 0x3b8f9da8, 0x3ba81545, 0x3bcfd17b, 0x3be4d2cc, 0x3c1ec8ff, 0x3c4fc2da, 0x3cd412b5, 0x3dafd9ee,
+    0x3db98196, 0x3ddd5275, 0x3df45510, 0x3e34681f, 0x3e67c803, 0x3edd8f5c, 0x3f347673, 0x3f7f3587, 0x3ff7d4b1, 0x4033cb99,
+    0x40957c60, 0x40c38113, 0x40f88895, 0x4149e54f, 0x41842dc9, 0x41d16c7e, 0x4240f27e, 0x428c78d4, 0x433cc704, 0x439fddac,
+    0x44bbca78, 0x45080836, 0x45331854, 0x45497c0d, 0x46268fee, 0x46772250, 0x473253ea, 0x473ddc0c, 0x47f5fa25, 0x487b1907,
+    0x4acff0eb, 0x4b149ea1, 0x4b252ffc, 0x4b9516fd, 0x4ba8c802, 0x4d2e23ea, 0x4db8d124, 0x4ded7338, 0x4e618bce, 0x4f76bd87,
+    0x4fdcec19, 0x50396159, 0x511b683b, 0x52572aad, 0x526bdf44, 0x52db7bf0, 0x5405652c, 0x542b6530, 0x54376a3c, 0x544db513,
+    0x557df5f6, 0x55b394d5, 0x55d7632d, 0x562e47cd, 0x573f2ff0, 0x574ac2cd, 0x576a6977, 0x578de5e6, 0x57b0400e, 0x57f3c1f7,
+    0x58236da8, 0x582e3d32, 0x58ebcb76, 0x59635323, 0x59682587, 0x5a3d8325, 0x5a4394ab, 0x5a6d7716, 0x5b2d3e8a, 0x5b3d6626,
+    0x5bf3aa11, 0x5c667635, 0x5c752a1d, 0x5cfa68c9, 0x5d24f2b3, 0x5d32dcec, 0x5d7b0c1c, 0x5dabd1fe, 0x5dcf79c3, 0x5ea03f6e,
+    0x5f0df297, 0x5fbd8e4d, 0x610a5726, 0x6111a819, 0x6132676b, 0x613dc7f2, 0x62193769, 0x624e5db0, 0x626a2997, 0x63c2f84c,
+    0x63e56ddf, 0x656609aa, 0x659da09b, 0x661831ad, 0x673756c7, 0x6791dbb5, 0x67e6ff13, 0x69916bd7, 0x6a3db192, 0x6aa21b5a,
+    0x6ad8e078, 0x6ae72f96, 0x6b7cd98d, 0x6bb95519, 0x6c83dbdb, 0x6d5bc0dc, 0x6da00764, 0x6ddf749b, 0x6de8311a, 0x6e24e5b7,
+    0x6e5e9918, 0x6f176fac, 0x7029e21b, 0x7057084c, 0x707a6c65, 0x70cc453c, 0x70e9b2a7, 0x71101f81, 0x7280f71f, 0x731d1927,
+    0x73ceb82f, 0x74ad8e42, 0x74d5e091, 0x75139cd6, 0x752c1a7b, 0x75705483, 0x7570e9f7, 0x75939b79, 0x77246eea, 0x77aa845a,
+    0x77eb1976, 0x7845c833, 0x785eda9f, 0x79259ac6, 0x794fffd3, 0x795a553b, 0x7a890c87, 0x7bd41e6f, 0x7c20a488, 0x7d431096,
+    0x7d910c88, 0x7e462aec, 0x7eb78bc5, 0x7fb0f9cc, 0x80116e55, 0x805d8f10, 0x8073fb41, 0x8148c386, 0x814a6407, 0x82c20def,
+    0x84fc20a8, 0x85bcbeed, 0x85be39be, 0x866be5da, 0x86795afc, 0x874c9bc2, 0x87c4912b, 0x892f1b11, 0x8a28644c, 0x8ac08784,
+    0x8be1dc83, 0x8c570222, 0x8cb81681, 0x8cbb1281, 0x8d0cf489, 0x8d48fd33, 0x8d608ff1, 0x8de64860, 0x8deec911, 0x8eca95b0,
+    0x8fa5bfc6, 0x90bb6343, 0x90c4ff07, 0x9233ba5e, 0x924525b6, 0x9377c44b, 0x95143768, 0x95786aeb, 0x960a3bb8, 0x964deabd,
+    0x96853611, 0x96c92330, 0x981b6345, 0x983ba8fd, 0x98b9b49a, 0x9a7ec23c, 0x9a9019bc, 0x9b0df510, 0x9bbfb64c, 0x9c0e774c,
+    0x9dc13f7c, 0x9e0b14c2, 0x9e5f49f1, 0x9e63d3eb, 0xa008b82c, 0xa00e9bb6, 0xa065f82a, 0xa0e3ab7f, 0xa111027a, 0xa16c65a6,
+    0xa239ac32, 0xa3f3538a, 0xa4148d12, 0xa44b452a, 0xa49e0f7d, 0xa4a1d57e, 0xa4ad2aca, 0xa6c3459d, 0xa8c0c98e, 0xa90bda68,
+    0xa9c5ba9e, 0xa9f7760a, 0xaa949876, 0xab67274f, 0xac58bf7e, 0xac70878e, 0xac89920d, 0xace68306, 0xad04b881, 0xae14c0c5,
+    0xae6293fd, 0xaf0295ea, 0xaf7c31ec, 0xaf7c4358, 0xaff34718, 0xb05e2751, 0xb19d1d1c, 0xb2b56355, 0xb32aea33, 0xb341236f,
+    0xb3749b39, 0xb3d79042, 0xb4333607, 0xb4db8520, 0xb4e0aa5f, 0xb55e9119, 0xb5dbd926, 0xb8ed7590, 0xb93c5532, 0xb99a4692,
+    0xb9c3d96f, 0xba5dedee, 0xba841972, 0xbb36e0ee, 0xbc96a7e5, 0xbd3f844b, 0xbe7e6e4d, 0xbe7ef588, 0xbe906223, 0xbf7dcc43,
+    0xc057654a, 0xc120c701, 0xc183fde2, 0xc22b0bd3, 0xc2dc6608, 0xc3d5de34, 0xc56221ac, 0xc603838c, 0xc62a212a, 0xc6a2c4f2,
+    0xc6df8239, 0xc8027e7e, 0xc84b7b84, 0xc933e605, 0xc98dbea6, 0xcb17b540, 0xcc3ae982, 0xcd3c05e8, 0xcd9de464, 0xcdad26d9,
+    0xcf237743, 0xcff57158, 0xd0a80a29, 0xd0fabda3, 0xd1181c95, 0xd24d2e65, 0xd2ba6a19, 0xd2d6addc, 0xd318b641, 0xd3933991,
+    0xd3e033b7, 0xd3e631b2, 0xd3eb6f9d, 0xd418625e, 0xd450d996, 0xd489479d, 0xd4c4e6b3, 0xd4e4a45b, 0xd50a60df, 0xd57f5359,
+    0xd628c6ad, 0xd71712c2, 0xd73595a6, 0xd76a707f, 0xd9e0e552, 0xda2aa669, 0xda607094, 0xdaf5042e, 0xdb343ca9, 0xdb53d7ff,
+    0xdba01671, 0xdcca0177, 0xdd2c2b3b, 0xdd9e4400, 0xddb76582, 0xde13880b, 0xde43a4a7, 0xdebe4c3c, 0xdf2c750a, 0xe03dfe17,
+    0xe07d65e0, 0xe11320f9, 0xe114e59a, 0xe176c1c8, 0xe2f7859b, 0xe3285a0d, 0xe3a0bac9, 0xe3bfb1ac, 0xe6190438, 0xe646752c,
+    0xe68e11f7, 0xe6b80c40, 0xe6c55472, 0xe6de018f, 0xe72614a0, 0xe7a4b1f5, 0xe8752627, 0xe8ea14fc, 0xe91087d1, 0xe91d4563,
+    0xe9e16d84, 0xeb2e04f0, 0xed820980, 0xee4632b2, 0xee557cc2, 0xee6777a4, 0xee7d5d51, 0xeebef1a2, 0xef0e2fa3, 0xef9f3dc2,
+    0xefb569f5, 0xf1ea1f74, 0xf225a922, 0xf28477ce, 0xf301bb67, 0xf3a7176c, 0xf3b1d1ab, 0xf49f3c7d, 0xf55a8915, 0xf58f0e57,
+    0xf634926d, 0xf665aa7a, 0xf6a0ea1c, 0xf6d94904, 0xf7474015, 0xf75a745a, 0xf77d2a3e, 0xf7ba2819, 0xf7df3bd4, 0xf8b27977,
+    0xf9391309, 0xf977af0d, 0xf9c8d7fc, 0xf9cd9857, 0xfa7d6115, 0xfad87ee4, 0xfb653f49, 0xfc3062ec, 0xfcc27e2b, 0xfd12dc55,
+    0xfd5446d9, 0xfdb508cb, 0xfde34ad2, 0xff4fb4a6
+};
+
+constexpr uint64_t N_ITEM_IN_SLOT = 0x5F92584040AFFA8Bull;  // (vehicle, u32 slot) -> u32 item (0 = empty)
+constexpr uint64_t N_FIT_ITEM = 0xF8D9720AB9633C40ull;      // (vehicle, u32 item): fits a missing item in its slot
+constexpr uint64_t N_ADD_ITEM = 0xBAF45734DD937C4Eull;       // ADD_VEHICLE_CUSTOM_ITEM (vehicle, u32): needs an appearance component
+constexpr uint64_t N_FACTORY_PRESET = 0x6641A3E95C5A9BCFull;  // APPLY_FACTORY_PRESET (vehicle, u32 preset)
+constexpr uint64_t N_HAS_PHYSICS = 0x4D5F4AE35AED4C0Eull;   // DOES_ENTITY_HAVE_PHYSICS (entity) -> bool
+
+// A car being fitted: a copy of someone's car (its parts, then the tint) or a police build (the factory preset,
+// then its police parts). Passes once it has streamed: >= 3 s after it was made and physics on, then +1.5 s,
+// +2 s, +3 s, because the game rebuilds the car between passes. A part is only fitted where the slot holds
+// something else or nothing (never on one that's already there: that takes it off).
+struct VFit {
+    bool active; Entity veh; uint64_t made, next; int pass;
+    uint32_t slot[160], item[160]; int nParts;
+    uint32_t preset; uint32_t add[24]; int nAdd;
+    int tint[3]; bool hasTint;
+};
+VFit g_vfit[6];
+void vfitPass(VFit& f) {
+    int miss = 0;
+    bool fitOk = nativeOk(N_ITEM_IN_SLOT) && nativeOk(N_FIT_ITEM);
+    if (f.pass == 1 && f.preset && nativeOk(N_FACTORY_PRESET)) vh::invoke<void>(N_FACTORY_PRESET, f.veh, f.preset);
+    if (f.pass == 2 && f.nAdd && nativeOk(N_ADD_ITEM)) {
+        uint64_t app = vehAppearance(f.veh);  // ADD crashes without one
+        int added = 0;
+        for (int i = 0; app && i < f.nAdd; ++i)
+            if (vehAllows(app, f.add[i])) { vh::invoke<void>(N_ADD_ITEM, f.veh, f.add[i]); ++added; }
+        char m[120]; scpy(m, "ViceNet: police build: ", sizeof m); appendU(m, sizeof m, uint64_t(added)); appendS(m, sizeof m, " of ");
+        appendU(m, sizeof m, uint64_t(f.nAdd)); appendS(m, sizeof m, app ? " police parts added" : " police parts added (no appearance component)");
+        logLine(m);
+    }
+    for (int i = 0; fitOk && i < f.nParts; ++i) {
+        uint32_t cur = vh::invoke<uint32_t>(N_ITEM_IN_SLOT, f.veh, f.slot[i]);
+        if (cur != f.item[i]) { ++miss; vh::invoke<void>(N_FIT_ITEM, f.veh, f.item[i]); }
+    }
+    if (f.hasTint && (f.pass == 1 || f.pass == 3) && nativeOk(N_VEH_TINT)) vh::invoke<void>(N_VEH_TINT, f.veh, f.tint[0], f.tint[1], f.tint[2]);
+    if (f.nParts) {
+        char m[140]; scpy(m, "ViceNet: car copy pass ", sizeof m); appendU(m, sizeof m, uint64_t(f.pass)); appendS(m, sizeof m, ": ");
+        appendU(m, sizeof m, uint64_t(miss)); appendS(m, sizeof m, " of "); appendU(m, sizeof m, uint64_t(f.nParts)); appendS(m, sizeof m, " parts differed, fitted");
+        logLine(m);
+    }
+}
+void vfitTick() {
+    uint64_t now = nowMs();
+    for (auto& f : g_vfit) {
+        if (!f.active || now < f.next) continue;
+        if (!ENTITY::DOES_ENTITY_EXIST(f.veh) || now - f.made > 60000) { f.active = false; continue; }
+        if (f.pass == 0) {
+            if (now - f.made < 3000 || (nativeOk(N_HAS_PHYSICS) && !vh::invoke<bool>(N_HAS_PHYSICS, f.veh))) { f.next = now + 250; continue; }
+        }
+        ++f.pass;
+        vfitPass(f);
+        static const int gap[5] = {0, 1500, 2000, 3000, 0};
+        if (f.pass >= 4) f.active = false;
+        else f.next = now + uint64_t(gap[f.pass]);
+    }
+}
 
 // ---------------------------------------------------------------- (2.0.21) blip names and lip sync on the face rig
 // Layout facts from VIper's verified layout for this build (viper-layout game.rs): functions at RVAs, each checked
@@ -4159,8 +4785,23 @@ void appStore(bool phone, const char* s) {
 
 void appWriteScript() {
     if (!g_scriptsDir[0]) return;
+    // (2.0.65) a real font for the phone screen (VISE's load_font only reads fonts under scripts\): Windows' own
+    // Segoe UI Semibold (else Segoe UI), copied from this PC's Fonts folder once - nothing shipped with ViceNet
+    {
+        char dir[600]; scpy(dir, g_scriptsDir, sizeof(dir)); appendS(dir, sizeof(dir), "vicenet_fonts");
+        CreateDirectoryA(dir, nullptr);
+        char dst[700]; scpy(dst, dir, sizeof(dst)); appendS(dst, sizeof(dst), "\\vicenet.ttf");
+        if (GetFileAttributesA(dst) == INVALID_FILE_ATTRIBUTES) {
+            char win[300] = {0};
+            if (GetWindowsDirectoryA(win, sizeof(win))) {
+                char src1[400]; scpy(src1, win, sizeof(src1)); appendS(src1, sizeof(src1), "\\Fonts\\seguisb.ttf");
+                char src2[400]; scpy(src2, win, sizeof(src2)); appendS(src2, sizeof(src2), "\\Fonts\\segoeui.ttf");
+                if (!CopyFileA(src1, dst, TRUE)) CopyFileA(src2, dst, TRUE);
+            }
+        }
+    }
     char path[600]; scpy(path, g_scriptsDir, sizeof(path)); appendS(path, sizeof(path), "vicenet_apps.luau");
-    static char src[16000]; src[0] = 0;
+    static char src[24000]; src[0] = 0;
     appendS(src, sizeof(src), "-- ViceNet " VN_VERSION ": written by ViceNet.asi at every game start (don't edit).\n"
         "-- ViceNet's settings on the UI kit's Mods page (F10 / LB+RB) and the ViceNet phone in the game phone. Needs VISE 0.4+.\n"
         "local APP = ");
@@ -4182,7 +4823,14 @@ local registered = false
 local hudFrames, hudSeen, hudAt = 0, -1, -100000
 local lastSave = 0
 local function clean(s) return (string.gsub(tostring(s or ""), "[|;\"\\%c]", " ")) end
-local function phoneOk() return PhoneApp ~= nil and NOW - hudAt < 3000 end
+-- (2.0.65) the game's own phone open (VISE can't open it for us): only then is ViceNet drawn inside it
+local phoneOpenNow = false
+local function gamePhoneOpen()
+  if type(vise.gameui) ~= "table" or type(vise.gameui.phone) ~= "table" or vise.gameui.phone.is_open == nil then return false end
+  local ok, r = pcall(vise.gameui.phone.is_open)
+  return ok and r == true
+end
+local function phoneOk() return PhoneApp ~= nil and NOW - hudAt < 3000 and phoneOpenNow end
 local function save()
   lastSave = NOW
   vise.storage.set("out", SESSION .. "|" .. INST .. "|" .. (registered and "1" or "0") .. "|" .. (phoneOk() and "1" or "0") .. "|" .. table.concat(evs, ";"))
@@ -4272,7 +4920,7 @@ local function parseView(text)
   if text == nil or text == "" then return nil end
   local items = string.split(text, "\29")
   local head = string.split(items[1], "\31")
-  local v = { title = head[1] or "", sub = head[2] or "", hint = head[3] or "", status = head[4] or "", items = {}, thread = false }
+  local v = { title = head[1] or "", sub = head[2] or "", hint = head[3] or "", status = head[4] or "", clock = head[5] or "", items = {}, thread = false }
   for i = 2, #items do
     local f = string.split(items[i], "\31")
     local it = { k = f[1] or "", a = f[2] or "", b = f[3] or "", c = f[4] or "" }
@@ -4282,10 +4930,34 @@ local function parseView(text)
   return v
 end
 local WHITE, DIM, ACC, SEL, GOOD, WARN = { 0.95, 0.96, 0.99, 1 }, { 0.6, 0.64, 0.72, 1 }, { 0.98, 0.28, 0.56, 1 }, { 0.22, 0.18, 0.30, 0.98 }, { 0.55, 0.94, 0.66, 1 }, { 1, 0.72, 0.3, 1 }
+-- (2.0.65) a real font at the screen's own pixel size (crisp; the overlay's default font was scaled up), and
+-- measured text cached: re-measuring every word of every message every frame was the lag
+local FONT, FONTPX = nil, 0
+local wcache, wcount = {}, 0
+local function useFont()
+  if vise.ui.load_font == nil or vise.ui.push_font == nil then return false end
+  local _, vh = vise.ui.viewport_size()
+  local px = math.clamp(math.floor((tonumber(vh) or 1080) * 0.0175 + 0.5), 13, 36)
+  if px ~= FONTPX then FONTPX = px; FONT = nil; wcache = {}; wcount = 0 end
+  if FONT == nil then FONT = vise.ui.load_font("vicenet_fonts/vicenet.ttf", px) end
+  if FONT == nil then return false end
+  return vise.ui.push_font(FONT)
+end
 local function text(x, y, s, c) vise.ui.draw_text(x, y, s, c[1], c[2], c[3], c[4]) end
-local function tw(s) local w = vise.ui.measure_text(s); return tonumber(w) or (#s * 7) end
-local function lineH() local _, h = vise.ui.measure_text("Ag"); return math.max(14, (tonumber(h) or 14)) + 3 end
-local function wrap(s, maxw)
+local twc = {}
+local function tw(s)
+  local v = twc[s]
+  if v ~= nil then return v end
+  local w = vise.ui.measure_text(s); v = tonumber(w) or (#s * 7)
+  wcount += 1
+  if wcount > 4000 then twc = {}; wcache = {}; wcount = 0 end
+  twc[s] = v
+  return v
+end
+local LH = 0
+local lastPushed = nil
+local function lineH() if LH == 0 then local _, h = vise.ui.measure_text("Ag"); LH = math.max(12, (tonumber(h) or 14)) + 2 end return LH end
+local function wrap0(s, maxw)
   local out, line = {}, ""
   for word in string.gmatch(s, "%S+") do
     local t = (line == "") and word or (line .. " " .. word)
@@ -4294,6 +4966,12 @@ local function wrap(s, maxw)
   if line ~= "" then table.insert(out, line) end
   if #out == 0 then out[1] = "" end
   return out
+end
+local function wrap(s, maxw)
+  local k = tostring(math.floor(maxw)) .. "\1" .. s
+  local v = wcache[k]
+  if v == nil then v = wrap0(s, maxw); wcache[k] = v; wcount += 1 end
+  return v
 end
 local function fit(s, maxw)
   if tw(s) <= maxw then return s end
@@ -4378,7 +5056,7 @@ local function drawThread(x, y, w, h, items)
   local miny = y + (top and lh + 4 or 0)
   if top then text(x + (w - tw(top.a)) / 2, y, top.a, DIM) end
   local cy = iy - 6
-  local maxw = math.floor(w * 0.74)
+  local maxw = math.floor(w * 0.86)
   for i = #msgs, 1, -1 do
     local m = msgs[i]
     if m.k == "t" then
@@ -4396,26 +5074,26 @@ local function drawThread(x, y, w, h, items)
       cy -= 6
     else
       local mine = m.k == "m>"
-      local ls = wrap(m.a, maxw - 16)
+      local ls = wrap(m.a, maxw - 12)
       local bw = 0
       for _, l in ipairs(ls) do bw = math.max(bw, tw(l)) end
-      local acts = m.c ~= "" and wrap(m.c, maxw - 16) or {}
+      local acts = m.c ~= "" and wrap(m.c, maxw - 12) or {}
       for _, al in ipairs(acts) do bw = math.max(bw, tw(al)) end
-      bw += 16
-      local bh = #ls * lh + 8 + #acts * lh
+      bw += 12
+      local bh = #ls * lh + 6 + #acts * lh
       local sh = m.b ~= "" and lh or 0
       if cy - bh - sh < miny then break end
       cy -= bh
       local bx = mine and (x + w - 4 - bw) or (x + 4)
       if mine then vise.ui.draw_rect(bx, cy, bw, bh, 0.17, 0.48, 0.94, 1, 10)
       else vise.ui.draw_rect(bx, cy, bw, bh, 0.17, 0.18, 0.22, 1, 10) end
-      for k, l in ipairs(ls) do text(bx + 8, cy + 4 + (k - 1) * lh, l, WHITE) end
-      for k, al in ipairs(acts) do text(bx + 8, cy + 4 + (#ls + k - 1) * lh, al, GOOD) end
+      for k, l in ipairs(ls) do text(bx + 6, cy + 3 + (k - 1) * lh, l, WHITE) end
+      for k, al in ipairs(acts) do text(bx + 6, cy + 3 + (#ls + k - 1) * lh, al, GOOD) end
       if sh > 0 then
         cy -= sh
         if mine then text(x + w - 6 - tw(m.b), cy, m.b, DIM) else text(x + 6, cy, m.b, DIM) end
       end
-      cy -= 6
+      cy -= 3
     end
   end
   if #ments > 0 then
@@ -4434,7 +5112,9 @@ local function drawBody(x, y, w, h)
   if v == nil then return end
   local lh = lineH()
   local foot = 0
-  if v.hint ~= "" then foot += lh + 4 end
+  local hls = v.hint ~= "" and wrap(v.hint, w - 8) or {}
+  if #hls > 3 then hls = { hls[1], hls[2], hls[3] } end
+  foot += #hls * lh + (#hls > 0 and 4 or 0)
   if v.status ~= "" then foot += lh * 2 + 4 end
   local bh = h - foot
   if v.thread then drawThread(x, y, w, bh, v.items) else drawList(x, y, w, bh, v.items) end
@@ -4445,16 +5125,33 @@ local function drawBody(x, y, w, h)
       text(x + (w - tw(l)) / 2, fy, l, WARN); fy += lh
     end
   end
-  if v.hint ~= "" then text(x + 4, fy + 2, fit(v.hint, w - 8), DIM) end
+  for k, l in ipairs(hls) do text(x + (w - tw(l)) / 2, fy + 2 + (k - 1) * lh, l, DIM) end  -- (2.0.65) all of it, wrapped
 end
 if PhoneApp ~= nil and vise.ui ~= nil and vise.ui.on_hud ~= nil then
   vise.ui.on_hud(function()
     hudFrames += 1
-    if view == nil or app == nil then return end
-    app.title = view.title
-    app.subtitle = view.sub
-    app.visible = true
-    app:draw(drawBody)
+    if view == nil or not phoneOpenNow then return end
+    -- (2.0.65) drawn by ViceNet itself on the game phone's screen: no "VISE OS" bar, no second footer
+    local okR, r = pcall(PhoneApp.screen_pixels)
+    if not okR or r == nil or (r.w or 0) < 60 then return end
+    local pushed = useFont()
+    if pushed ~= lastPushed then lastPushed = pushed; twc = {}; wcache = {}; wcount = 0 end
+    LH = 0
+    local x, y, w, h = r.x, r.y, r.w, r.h
+    vise.ui.push_clip_rect(x, y, w, h)
+    vise.ui.draw_rect(x, y, w, h, 0.05, 0.06, 0.08, 0.98, 12)
+    local lh = lineH()
+    local hh = (view.sub ~= "" and lh * 2 or lh) + 10
+    vise.ui.draw_rect(x, y, w, hh, 0.10, 0.11, 0.15, 1, 12)
+    local clock = view.clock or ""
+    local cw = clock ~= "" and tw(clock) + 10 or 0
+    text(x + 10, y + 5, fit(view.title, w - 20 - cw), WHITE)
+    if clock ~= "" then text(x + w - 10 - tw(clock), y + 5, clock, DIM) end
+    if view.sub ~= "" then text(x + 10, y + 5 + lh, fit(view.sub, w - 20), DIM) end
+    drawBody(x + 5, y + hh + 4, w - 10, h - hh - 8)
+    vise.ui.pop_clip_rect()
+    if pushed then vise.ui.pop_font() end
+    LH = 0
   end)
 end
 
@@ -4481,6 +5178,7 @@ vise.on_tick(function(dt)
       end
     end
   end
+  phoneOpenNow = gamePhoneOpen()
   local p = phoneOk()
   if p ~= wasPhone or now - lastSave > 5000 then wasPhone = p; save() end
 end)
@@ -4755,12 +5453,15 @@ void handleLine(char* line) {
         char* a = nextField(s);
         bool ok = false;
         if (sstarts(a, "off")) { if (nativeOk(N_WAYPOINT_OFF)) { vh::invoke<void>(N_WAYPOINT_OFF); ok = true; } }
-        else if (nativeOk(N_WAYPOINT_AT)) {
+        else {
             Vector3 at = parseXYZ(a);
-            if (nativeOk(N_WAYPOINT_OFF)) vh::invoke<void>(N_WAYPOINT_OFF);  // one waypoint at a time
             if (at.z == 0.f) at.z = ENTITY::GET_ENTITY_COORDS(PLAYER::PLAYER_PED_ID(), FALSE).z;
-            vh::invoke<void>(N_WAYPOINT_AT, at.x, at.y, at.z, 0);
-            ok = true;
+            if (gameWaypoint(at.x, at.y, at.z)) ok = true;  // (2.0.65) the game's own map waypoint (and GPS route)
+            else if (nativeOk(N_WAYPOINT_AT)) {
+                if (nativeOk(N_WAYPOINT_OFF)) vh::invoke<void>(N_WAYPOINT_OFF);  // one waypoint at a time
+                vh::invoke<void>(N_WAYPOINT_AT, at.x, at.y, at.z, 0);
+                ok = true;
+            }
         }
         bool active = nativeOk(N_WAYPOINT_ACTIVE) && vh::invoke<bool>(N_WAYPOINT_ACTIVE);
         Out& o = g_out; o.reset();
@@ -4784,6 +5485,78 @@ void handleLine(char* line) {
         }
         o.ch(']'); o.ch('}');
         sendLine();
+    } else if (sstarts(cmd, "OUTFIT")) {
+        // OUTFIT <req> <ped>: (2.0.67) the ped's 12-byte outfit key (hex), ok=false when it can't be read here
+        char* req = nextField(s);
+        Entity e = parseId(nextField(s));
+        uint8_t k[12];
+        bool ok = e.valid() && ENTITY::DOES_ENTITY_EXIST(e) && ENTITY::IS_ENTITY_A_PED(e) && pedOutfitKey(e, k);
+        Out& o = g_out; o.reset();
+        o.ch('{'); o.key("t"); o.str("outfit"); o.key("req"); o.str(req); o.kb("ok", ok); o.key("k"); o.ch('"');
+        for (int i = 0; ok && i < 12; ++i) o.hex(k[i], 2);
+        o.ch('"'); o.ch('}');
+        sendLine();
+    } else if (sstarts(cmd, "VLOOK")) {
+        // VLOOK <req> <vehicle>: (2.0.67) what makes this car look like it does: the part in each slot, the body paint
+        // and paint scheme (read), the tint
+        char* req = nextField(s);
+        Entity v = parseId(nextField(s));
+        bool ok = v.valid() && ENTITY::DOES_ENTITY_EXIST(v) && ENTITY::IS_ENTITY_A_VEHICLE(v);
+        Out& o = g_out; o.reset();
+        o.ch('{'); o.key("t"); o.str("vlook"); o.key("req"); o.str(req); o.kb("ok", ok);
+        if (ok) {
+            o.key("mk"); o.ch('"'); o.hex(modelKey(v), 16); o.ch('"');
+            o.key("parts"); o.ch('"');
+            int n = 0;
+            if (nativeOk(N_ITEM_IN_SLOT)) {
+                for (uint32_t sl : kVehSlots) {
+                    uint32_t it = vh::invoke<uint32_t>(N_ITEM_IN_SLOT, v, sl);
+                    if (it == 0 || it == 0xFFFFFFFFu || n >= 160) continue;
+                    if (n++) o.ch(',');
+                    o.hex(sl, 8); o.ch(':'); o.hex(it, 8);
+                }
+            }
+            o.ch('"');
+            uint64_t app = vehAppearance(v);
+            if (app) {
+                uint8_t c[4] = {}; int var = -1;
+                __try { __builtin_memcpy(c, reinterpret_cast<void*>(app + 0x28), 4); var = *reinterpret_cast<uint8_t*>(app + 0x61); } __except (1) { var = -2; }
+                if (var >= -1) { o.key("rgb"); o.ch('['); o.u64(c[0]); o.ch(','); o.u64(c[1]); o.ch(','); o.u64(c[2]); o.ch(']'); o.ki("var", var); }
+            }
+            int t[3];
+            if (vehTint(v, t)) { o.key("tint"); o.ch('['); o.u64(uint64_t(t[0])); o.ch(','); o.u64(uint64_t(t[1])); o.ch(','); o.u64(uint64_t(t[2])); o.ch(']'); }
+        }
+        o.ch('}');
+        sendLine();
+    } else if (sstarts(cmd, "VFIT")) {
+        // VFIT <vehicle> <slot:item,...|-> <r,g,b|-> <preset hex|0> <item,item,...|->: (2.0.67) make a spawned car
+        // look like someone's car (their parts and tint), or a police build (the factory preset and police parts)
+        Entity v = parseId(nextField(s));
+        char* parts = nextField(s);
+        char* tint = nextField(s);
+        uint32_t preset = uint32_t(parseHex(nextField(s), 8));
+        char* adds = nextField(s);
+        VFit* f = nullptr;
+        for (auto& x : g_vfit) if (!x.active || x.veh == v) { f = &x; break; }
+        if (f && v.valid()) {
+            __builtin_memset(f, 0, sizeof(VFit));
+            f->veh = v; f->made = nowMs(); f->next = f->made; f->preset = preset;
+            for (char* p = parts; *p && *p != '-' && f->nParts < 160;) {
+                char* q = p; while (*p && *p != ',') ++p; if (*p) *p++ = 0;
+                char* c = q; while (*c && *c != ':') ++c;
+                if (*c != ':') continue;
+                *c = 0;
+                uint32_t sl = uint32_t(parseHex(q, 8)), it = uint32_t(parseHex(c + 1, 8));
+                if (sl && it) { f->slot[f->nParts] = sl; f->item[f->nParts] = it; ++f->nParts; }
+            }
+            for (char* p = adds; *p && *p != '-' && f->nAdd < 24;) {
+                char* q = p; while (*p && *p != ',') ++p; if (*p) *p++ = 0;
+                uint32_t it = uint32_t(parseHex(q, 8));
+                if (it) f->add[f->nAdd++] = it;
+            }
+            if (*tint && *tint != '-') { Vector3 c = parseXYZ(tint); f->tint[0] = int(c.x); f->tint[1] = int(c.y); f->tint[2] = int(c.z); f->hasTint = true; }
+            f->active = f->nParts || f->preset || f->nAdd || f->hasTint;
+        }
     } else if (sstarts(cmd, "NEEDVOICE")) {
         // NEEDVOICE <h,h,...>: game voices (unsigned decimal) with no recording yet; "-" = none
         int n = 0;
@@ -4827,6 +5600,19 @@ void handleLine(char* line) {
         // LMENU <highlight> <rows separated by 0x1F>
         int hi = int(parseI(nextField(s)));
         lmenuShow(s, hi);
+    } else if (sstarts(cmd, "VBLIP")) {
+        // (2.0.59) VBLIP <slot 0-3> <ped> <name> | VBLIP <slot> off: a visitor's moving map icon
+        int slot = int(parseI(nextField(s)));
+        char* who = nextField(s);
+        char* name = nextField(s);
+        if (slot >= 0 && slot < 4) {
+            if (sstarts(who, "off")) { visBlipOff(slot); g_visEnt[slot] = Entity{}; g_visName[slot][0] = 0; }
+            else {
+                Entity e = parseId(who);
+                if (!(e == g_visEnt[slot])) { visBlipOff(slot); g_visEnt[slot] = e; }
+                if (!seq(name, g_visName[slot])) { scpy(g_visName[slot], name, sizeof g_visName[slot]); g_visNamed[slot] = false; }
+            }
+        }
     } else if (sstarts(cmd, "BLIP")) {
         // BLIP <slot> <x,y,z[,style hex]> | BLIP <slot> off
         int slot = int(parseI(nextField(s)));
@@ -4955,17 +5741,26 @@ void handleLine(char* line) {
         if (p.valid() && v.valid() && ENTITY::DOES_ENTITY_EXIST(p) && ENTITY::DOES_ENTITY_EXIST(v) && nativeOk(N_INTO_VEH))
             vh::invoke<void>(N_INTO_VEH, p, v, seat);
     } else if (sstarts(cmd, "SPAWN")) {
-        // SPAWN <req> <model key hex> <x,y,z> <heading>: a persistent NPC back in the world (1.19: ViceHook's spawner)
+        // SPAWN <req> <model key hex> <x,y,z> <heading> [outfit key, 24 hex]: a persistent NPC back in the world (1.19:
+        // ViceHook's spawner); (2.0.67) with their outfit key, the same look as before
         char* req = nextField(s);
         uint64_t key = parseHex(nextField(s), 16);
         Vector3 at = parseXYZ(nextField(s));
         float h = parseF(nextField(s));
+        char* of = nextField(s);
+        uint8_t outfit[12]; bool hasOf = false;
+        if (slen(of) == 24) {
+            hasOf = true;
+            for (int i = 0; i < 12; ++i) outfit[i] = uint8_t(parseHex(of + 2 * i, 2));
+            uint32_t tk = uint32_t(outfit[4]) | (uint32_t(outfit[5]) << 8) | (uint32_t(outfit[6]) << 16) | (uint32_t(outfit[7]) << 24);
+            if (!tk) hasOf = false;
+        }
         if (!key) {
             Out& o = g_out; o.reset();
             o.raw("{\"t\":\"spawned\",\"req\":\""); o.raw(req); o.raw("\",\"ok\":false,\"id\":\"\",\"why\":\"no model key\"}");
             sendLine();
         } else {
-            vhsQueue(req, false, key, at, h);
+            vhsQueue(req, false, key, at, h, hasOf ? outfit : nullptr);
         }
     } else if (sstarts(cmd, "HASWPN")) {
         // (2.0.53) HASWPN <req> <ped> <hash,hash,...>: which of these weapons the ped really has in their game
@@ -5094,7 +5889,7 @@ bool worldReady(uint64_t now) {
 }
 
 // One game frame of ViceNet (VISE calls it on the script thread every tick).
-uint64_t nextSnap = 0, nextScripts = 0, nextComps = 0, nextSpos = 0, lastSlowLog = 0, g_nextBlipMove = 0;
+uint64_t nextSnap = 0, nextScripts = 0, nextComps = 0, nextFoot = 0, nextSpos = 0, lastSlowLog = 0, g_nextBlipMove = 0;
 bool ready = false;
 // (2.0.14) The pause menu / map and the game's own phone: ViceNet steps back so the game's UI transitions get the
 // frame time. Paused = the game timer hasn't moved for 3 ticks (it stops in the pause menu). While paused or the
@@ -5122,13 +5917,16 @@ void quietSense(uint64_t now) {
 Entity g_guardVeh, g_guardDriver; uint64_t g_guardUntil;  // (2.0.41)
 Entity g_hopVeh; int g_hopSeat = -3; uint64_t g_hopUntil, g_hopScanAt, g_lastInVeh; bool g_hopKeyWas, g_hopFixed;
 // (2.0.52) you're getting into this companion's car right now (E pressed, or the game's own get-in)
+Entity g_boardDriver; uint64_t g_boardUntil;  // (2.0.59) the driver whose car you pressed E at, for 12 s
 bool boardingCarOf(const Entity& p) {
     uint64_t now = nowMs();
+    if (g_boardUntil && now < g_boardUntil && g_boardDriver == p) return true;
     if (g_guardUntil && now < g_guardUntil && g_guardDriver == p) return true;
     if (g_hopUntil && now < g_hopUntil && g_hopVeh.valid() && vh::invoke<Entity>(N_SEAT_PED, g_hopVeh, -1) == p) return true;
     return false;
 }
 volatile bool g_nearOurCar;  // (2.0.6) on foot next to a car ViceNet's people drive: E/F are kept from the game
+volatile uint64_t g_eBlockUntil;
 // ourDriverCar: the car this ped drives if the driver is one of ViceNet's people (else none)
 bool ourDriven(const Entity& veh) {
     if (!veh.valid() || !ENTITY::DOES_ENTITY_EXIST(veh) || !nativeOk(N_SEAT_PED)) return false;
@@ -5258,9 +6056,7 @@ void hopInNotJack() {
             logLine("hop-in: you were taken in through the driver's door; put back as the passenger, the driver back at the wheel");
             hopSend(g_guardVeh);
             g_guardUntil = 0;
-        } else if (meIn && atWheel == g_guardDriver && drvIn) {
-            g_guardUntil = 0;  // in as the passenger, they're at the wheel: all good
-        }
+        }  // (2.0.62) in as the passenger with them at the wheel: still watched for the whole 8 s (a shuffle across)
     }
     if (!me.valid() || inVeh) {
         g_lastInVeh = now; g_hopUntil = 0; g_nearOurCar = false; g_hopKeyWas = key; g_hopFixed = false;
@@ -5281,9 +6077,21 @@ void hopInNotJack() {
         if (ourDriven(veh)) {
             g_hopVeh = veh; g_hopSeat = freePassengerSeat(veh); g_hopUntil = now + 1500; g_hopFixed = false;
             joinGroupNow(vh::invoke<Entity>(N_SEAT_PED, veh, -1));  // (2.0.48) riding with them, not jacking them
+            // (2.0.59) and they stay in your group the whole way to the door: 2.0.55 took companions out of your group
+            // again 1.5 s after E (the hop window), before you'd even reached the car - getting into the car of
+            // someone outside your group is a carjack to the game, so you went for the driver's seat
+            g_boardDriver = vh::invoke<Entity>(N_SEAT_PED, veh, -1); g_boardUntil = now + 12000;
             TASK::CLEAR_PED_TASKS(me, TRUE, FALSE);
             if (g_hopSeat == -3) { showNotification("No free seat in there"); g_hopUntil = 0; }
-            else { TASK::TASK_ENTER_VEHICLE(me, veh, -1, g_hopSeat, 1.0f, kHopFlags); hopSend(veh); }
+            else if (nativeOk(N_INTO_VEH)) {
+                // (2.0.62) straight into the passenger seat, no walk to the door: nothing between E and sitting
+                // down for the game to turn into a carjack (the game's own get-in went for the driver's door
+                // whenever it got the chance). The seat check below keeps you there for 8 s.
+                vh::invoke<void>(N_INTO_VEH, me, veh, g_hopSeat);
+                g_guardVeh = veh; g_guardDriver = g_boardDriver; g_guardUntil = now + 8000;
+                g_eBlockUntil = GetTickCount64() + 2000;  // (2.0.64) this E (and E held) stays away from the game
+                hopSend(veh);
+            } else { TASK::TASK_ENTER_VEHICLE(me, veh, -1, g_hopSeat, 1.0f, kHopFlags); hopSend(veh); }
         }
     }
     g_hopKeyWas = key;
@@ -5303,7 +6111,12 @@ void hopInNotJack() {
             int ps = (veh == g_hopVeh && g_hopSeat != -3) ? g_hopSeat : freePassengerSeat(veh);
             TASK::CLEAR_PED_TASKS(me, TRUE, FALSE);
             if (ps == -3) { if (now > g_hopUntil) showNotification("No free seat in there"); g_hopUntil = now + 1500; g_hopVeh = veh; g_hopSeat = -3; return; }
-            TASK::TASK_ENTER_VEHICLE(me, veh, -1, ps, 1.0f, kHopFlags);
+            // (2.0.62) straight into the passenger seat instead of another walk round to its door
+            if (nativeOk(N_INTO_VEH)) {
+                vh::invoke<void>(N_INTO_VEH, me, veh, ps);
+                g_eBlockUntil = GetTickCount64() + 2000;  // (2.0.64)
+                g_guardVeh = veh; g_guardDriver = vh::invoke<Entity>(N_SEAT_PED, veh, -1); g_guardUntil = now + 8000;
+            } else TASK::TASK_ENTER_VEHICLE(me, veh, -1, ps, 1.0f, kHopFlags);
             if (now > g_hopUntil) hopSend(veh);
             g_hopVeh = veh; g_hopSeat = ps; g_hopUntil = now + 1500; g_hopFixed = true;
         }
@@ -5311,7 +6124,7 @@ void hopInNotJack() {
 }
 
 void frameTick() {
-    if (g_wasReady) { vhsStep(); vhsPollViceHook(); }
+    if (g_wasReady) { vhsStep(); vhsPollViceHook(); vfitTick(); }
     if (!g_running) {
         g_running = true;
         g_startedAt = nowMs();
@@ -5384,6 +6197,7 @@ void frameTick() {
         }
         if (g_pipe != INVALID_HANDLE_VALUE) { lookNames(); promptPoll(); prompt2Poll(); lmenuPoll(); }  // decorTest(): off (1.16.1, too risky for what it gives)
         if (now >= nextComps) { nextComps = now + 2000; maintainComps(); compBlips(); }
+        if (now >= nextFoot) { nextFoot = now + 400; maintainFootFollow(now); }  // (2.0.59)
         if (now >= g_nextBlipMove) { g_nextBlipMove = now + 250; compBlipMove(); }
         maintainInside(now);
         if (g_pipe != INVALID_HANDLE_VALUE) { maintainPkgs(now); maintainPendingFollow(now); maintainChasers(now); }
@@ -5468,7 +6282,13 @@ intptr_t WINAPI llKeyProc(int code, uintptr_t wp, intptr_t lp) {
             // (2.0.6) E / F next to a car one of ViceNet's people drives: ViceNet seats the player as a passenger,
             // so the game doesn't get the key (it would pull the driver out)
             // (2.0.49) E only: F goes to the game as always (talking to someone next to the car)
-            if (vk == 0x45 && g_nearOurCar && !g_capture) return 1;
+            // (2.0.64) and for 2 s after E put you in the passenger seat (longer while E is still held): the same
+            // E press, or E held, reached the game once you were sitting there, and in a car E is "take the
+            // wheel" - the carjack from the passenger seat
+            if (vk == 0x45 && !g_capture && (g_nearOurCar || GetTickCount64() < g_eBlockUntil)) {
+                if (GetTickCount64() < g_eBlockUntil) g_eBlockUntil = GetTickCount64() + 600;  // held: still kept
+                return 1;
+            }
         } else if (!down) {
             g_keyDown[vk] = false;
         }

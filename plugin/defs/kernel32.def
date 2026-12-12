@@ -23,3 +23,6 @@ EXPORTS
   GetCurrentThreadId
   TryAcquireSRWLockShared
   ReleaseSRWLockShared
+    CreateDirectoryA
+    GetWindowsDirectoryA
+    CopyFileA

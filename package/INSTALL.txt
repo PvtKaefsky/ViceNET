@@ -1,4 +1,4 @@
-VICENET 2.0.55 - an AI NPC framework for GTA VI story mode (larp + VISE), built on SkyrimNet's design
+VICENET 2.0.70 - an AI NPC framework for GTA VI story mode (any VIctory-based build + VISE), built on SkyrimNet's design
 =====================================================================================================
 
 NPCs you can talk to (typed or with your microphone): ViceNet works out who you're talking to, they answer
@@ -9,23 +9,49 @@ NPC packages, SkyrimNet's memory system, Jinja prompts with prompt caching, and 
 
 NEEDS
 -----
-- larp with VISE installed (run Install-VISE.cmd from the VISE Runner bundle, 0.3.1 or newer).
-  VISE replaces larp's bin\xinput1_4.dll, so ViceHook-based mods stop loading while VISE is installed.
+- A VIctory-based build of GTA VI (larp, Ignition, or any other) with VISE installed in it (Install-VISE.cmd
+  from the VISE Runner bundle, 0.3.1 or newer). Your "build folder" below is the one with a "bin" folder in
+  it, where bin holds vise_core.dll and vise.ini.
+  VISE replaces bin\xinput1_4.dll, so ViceHook-based mods stop loading while VISE is installed.
   ViceNet runs on VISE alone: Kerosene and ViceHook aren't needed, and mods\Kerosene can be deleted.
 - The game in borderless or windowed mode: ViceNet draws its text box, subtitles and name tags in its own
-  see-through window over the game (VISE has no drawing for plugins).
+  see-through window over the game.
 - An OpenRouter key (openrouter.ai/keys) for the default LLM roles (or local models: LM Studio, Ollama...).
 - Push-to-talk: nothing extra. install.bat (or the dashboard's Whisper page) installs a local Whisper.
 
 INSTALL (5 steps)
 -----------------
-1. Run install.bat from this folder. It finds your larp / Ignition folder by itself
-   (or drag that folder onto the window). Your old settings, keys, saves and voices are kept.
-2. Start your game in your usual launcher (larp / Ignition).
+1. Close the game. Run install.bat from this folder. It looks for your build folder (any folder whose bin
+   holds VISE): next to where you extracted this, the game if it's running, your Desktop, Downloads,
+   Documents and Games folders, then the top of each drive. If it doesn't find it, drag your build folder
+   onto the window (or paste its path) and press Enter. Your old settings, keys, saves and voices are kept.
+2. Start your game the way you always do.
 3. Open http://localhost:8080 in your browser and follow the Setup Wizard
    (AI provider and key, voices, keys).
 4. In game, press F3 and type to whoever is in front of you, or hold N and speak.
 5. That's it. New versions: GitHub Releases. Install them the same way.
+
+INSTALL BY HAND (instead of install.bat)
+---------------
+This zip has a "bin" folder. Copy it onto your build folder's "bin" (merge it, replace files), so that you get:
+   <build folder>\bin\plugins\ViceNet.asi
+   <build folder>\bin\plugins\ViceNet\ViceNet.exe   (and the rest of that folder)
+Your settings, keys, saves and voices in bin\plugins\ViceNet are kept (the zip has no config.json or saves).
+Close the game and ViceNet.exe first.
+
+With File Explorer: open this zip's folder, copy "bin", open your build folder, paste, "Replace the files".
+
+Or copy and paste one line. Put your two folders between the quotes first:
+   Command Prompt:
+      xcopy /e /i /y "C:\Downloads\ViceNet-2.0.70-vise\bin" "C:\Games\MyBuild\bin"
+   PowerShell:
+      Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.0.70-vise\bin\*" "C:\Games\MyBuild\bin\"
+   (first path: the folder from this zip that has install.bat in it, then \bin. Second path: your build
+   folder, then \bin.)
+
+Coming from a very old ViceNet in <build folder>\mods: move mods\ViceNet\config.json (and saves, voices,
+prompts) into bin\plugins\ViceNet, and take mods\ViceNet.asi out of mods so two copies don't load.
+The local Whisper (push-to-talk) can be installed later on the dashboard's Whisper page.
 
 If 8080 is taken, press F3, then Up: the menu shows the real address.
 
@@ -160,7 +186,7 @@ IF SOMETHING'S WRONG
 
 UNINSTALL
 ---------
-Delete larp\bin\plugins\ViceNet.asi and the larp\bin\plugins\ViceNet folder.
+Delete <build folder>\bin\plugins\ViceNet.asi and the <build folder>\bin\plugins\ViceNet folder.
 
 LICENCES
 --------
