@@ -5,7 +5,7 @@ out loud, remember you, text you, come over and get on with their own lives.
 
 [**⬇ Download the latest release**](../../releases/latest) · [Changelog](CHANGELOG.md) · [Actions](docs/ACTIONS.md) · [Triggers](docs/TRIGGERS.md) · [API](docs/API.md)
 
-Current version: **2.0.70**
+Current version: **2.0.81**
 
 ---
 
@@ -64,7 +64,7 @@ can extend it through an HTTP API.
 
 You need GTA VI (story mode) on any **VIctory-based build** (larp, Ignition or another) with **VISE** installed in it (see [Requirements](#requirements)). Your *build folder* is the one whose `bin` folder holds `vise_core.dll`.
 
-1. **Download** `ViceNet-2.0.70-vise.zip` from the [Releases](../../releases/latest) page and unzip it anywhere.
+1. **Download** `ViceNet-2.0.81-vise.zip` from the [Releases](../../releases/latest) page and unzip it anywhere.
 2. **Close the game and run `install.bat`** from the unzipped folder. It looks for your build folder by VISE (`bin\vise_core.dll`): next to the zip, the running game, your usual folders, the top of each drive. If it can't find it, drag the build folder onto the window or paste its path.
 3. **Start your game** the way you always do.
 4. **Open [http://localhost:8080](http://localhost:8080)** in your browser and follow the Setup Wizard.
@@ -84,11 +84,11 @@ By hand: copy the zip's `bin` folder onto your build folder's `bin` (merge, repl
 Or paste one line, with your two folders filled in:
 
 ```bat
-xcopy /e /i /y "C:\Downloads\ViceNet-2.0.70-vise\bin" "C:\Games\MyBuild\bin"
+xcopy /e /i /y "C:\Downloads\ViceNet-2.0.81-vise\bin" "C:\Games\MyBuild\bin"
 ```
 
 ```powershell
-Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.0.70-vise\bin\*" "C:\Games\MyBuild\bin\"
+Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.0.81-vise\bin\*" "C:\Games\MyBuild\bin\"
 ```
 
 The first path is the unzipped folder that has `install.bat` in it, the second your build folder; both end in `\bin`.

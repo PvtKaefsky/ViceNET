@@ -1,5 +1,129 @@
 # ViceNet changelog
 
+## 2.0.81
+
+- **Hurt people don't text.** Someone too hurt to be on their phone doesn't reply to your texts, doesn't text you first, doesn't post in group chats, and a companion's phone call becomes muttering to themselves. "Too hurt" means downed or dying, more than half their health gone, or badly hurt in a fight in the last few minutes. Someone out of the game's range isn't judged hurt. A text they didn't answer gets answered when you text them again.
+- **Companions put in your car stay in it.** A companion who had fallen far behind was put in a free seat. In the same pass, the boarding code still had them down as on foot, so it walked them to "their" door: they opened it and got out, at speed too, which hurt or killed them, and then tried to get back in. Now the pass ends once they're seated, and nobody already sitting in your car is ever sent to a door or told to get in again.
+
+## 2.0.80
+
+- **More GTA in the women (and the gossip).** Women carry sexual undertones in how they talk, by age:
+  - 18 to 34: teasing, innuendo, provocative comments, flirting to get what they want.
+  - 35 to 49: frank and knowing (a dirty joke, a story about an ex or a wild night).
+  - 50 and over: dry and unshockable, with a startlingly frank remark now and then.
+
+  Their seeded traits (flirtatious, sexual) lean that way by the same ages.
+  - **Nightlife and party types** (bartenders, dancers, promoters, models, club people, anyone party-loving) treat hookups, sex stories and who's sleeping with or cheating on who as everyday talk. Young men flirt, brag and gossip about it too.
+  - **Traits still steer it:** someone chaste and restrained keeps it to the odd remark. Police on duty get the mildest version.
+  - **Adults only:** nobody under 18 gets any of it.
+  - This goes into each person's profile in dialogue and in Game Master scenes, so it also shapes NPC-to-NPC talk.
+- **People who aren't walking stay as they are when you talk to them.** Anyone standing still, sitting or busy turns their head to you and talks from where they are. Before, a "face" turned them round, and with the conversation package off every line did. Only someone walking stops and turns to you, plus people fighting and your companions.
+  - **StandUp** is now how someone gets up, drops what they're doing and turns to face you. Anyone who isn't a companion and isn't in a car can choose it. From then on the conversation turns them to face you too.
+- **Companions through doors and between rooms.** They use the game's route planner, which goes through doors, from 4 m away in three cases:
+  - you're on the other side of a wall or door from them (no line of sight);
+  - you're in another interior than they are;
+  - you're both inside anywhere.
+
+  Before, they used the follow task, which steers in a straight line at a spot next to you, until 12 m. It walked them into the wall beside the door.
+
+## 2.0.79
+
+- **Fixed: garbled HUD after a contact's picture came up.** Once a number was shared, the phone, subtitles and text box drew as smeared blocks with no backgrounds. In this VISE build, loading a picture (`vise.ui.draw_image`) broke its font texture, so every letter and box drew bits of the portrait. ViceNet no longer loads pictures into the game's frame. Contacts get a round placeholder there; it showed nothing before, because pictures with height 0 drew 0 pixels tall. Portraits still show in the game's own notification cards, which load pictures their own way. ViceNet's fonts now come in a fixed set of sizes, because every new size made VISE rebuild that texture. If the HUD is still garbled from before, restarting the game clears it.
+- **No more "?" in the game's frame.** VISE's font has Latin-1 characters only, so "…" (at the end of a cut-off line), curly quotes, dashes and arrows drew as "?". They're replaced with plain equivalents. Accented letters (Spanish, French, Portuguese...) are in Latin-1 and draw fine. Scripts beyond Latin-1 (Russian, Chinese, Japanese, Korean, Hindi, Arabic, Turkish ğ/ş, Vietnamese) still draw as "?" in the game's frame. The dashboard isn't affected.
+- **HUD text size:** a little smaller than 2.0.78, which overflowed the phone (the hint line ran past its edge). Fonts now go straight to drawing and measuring, so widths are right from the first frame.
+
+## 2.0.78
+
+- **Meeting up picks up from your texts.** Marisol texted you to come by her office in Ocean Beach about a valuation, and in person she said nothing about it. The conversation in person never saw the texts. Now, when someone you texted with in the last 3 hours is with you (within 30 m), they get those texts (the last 8). When you're meeting because of them, they're told the meeting's place and plan, and that the texts are the reason you're both there. Visits, rides and meetups arranged by text all work this way. What happened in person was already noted in the text thread.
+- **Dashboard translation works.** Your log shows every batch failing ("the reply wasn't 36 strings"). Each batch was 40 strings in one JSON array, and a single missing or merged line threw the whole batch away. On top of that, the dashboard then kept that text in English for the rest of the visit. Now:
+  - batches are 20 numbered strings, and whatever comes back is kept;
+  - up to 4 batches run at once;
+  - text that didn't come back is asked for again (3 tries) before it stays English for that visit.
+  Translations already saved in `i18n\es.json` are used as they are.
+- **The HUD in the game's frame is the right size and crisp again.** Text was a quarter smaller than in the overlay window: the overlay's sizes are the height of the letters, while VISE's font size is the whole line, which is about a third more. Sizes are now converted. "Bold" text was drawn twice a fraction of a pixel apart (that's how the overlay makes it bold), which blurred it; it's now drawn once. Text and boxes are placed on whole pixels.
+
+## 2.0.77
+
+- **ViceNet's HUD is drawn inside the game's frame: screenshots and streams show it.** Subtitles, overhead lines, the F3 text box, the F2 phone and ViceNet's own cards were drawn in a separate window on top of the game. Game capture (OBS, Game Bar) and in-game screenshots don't include other windows. Now the game-start script `scripts\vicenet_apps.luau` draws all of it on VISE's HUD layer, which VISE composites into the game's own frame, from the same draw list. The overlay window stays empty while that works and takes over again if it doesn't (the log says which: "ViceNet's HUD ... drawn inside the game's frame").
+  - Pictures (avatars, badges) are copied into `scripts\vicenet_img\`, because VISE only loads files from under `scripts\`. Emoji aren't drawn in the game's frame.
+  - Omnisight's screenshots now include ViceNet's HUD too.
+- **One place for notices.** Texts used the help box at the top left; toasts, status lines ("listening", "thinking") and big messages each used other parts of the game's HUD. Every notice is now one of the game's notification cards. If those can't be shown, everything goes to the help box instead, and if that isn't available either, to ViceNet's own card. Choices and the interaction prompts beside you stay as they are.
+- **NPCs know what car you're in, and whose it is.** Anyone riding with you or within 25 m now knows the make and model and what kind of car it is, so they can react to it:
+  - **What kind:** ViceNet's own car list by model (supercar, beater, muscle car...), otherwise the game's vehicle class.
+  - **Damage:** whether it's dented or smashed up.
+  - **Stolen:** companions know when it's stolen (the game's stolen flag, or a carjack ViceNet saw). They're told it isn't yours and has no insurance or payments of yours on it, so they talk about it as a stolen car (the heat, the cops, ditching it) instead of your insurance going up. Anyone who saw you take it knows too.
+  - **Strangers:** someone who doesn't know whose car it is is told not to assume it's yours.
+  - There's no "registered to" check plugins can read, so "not stolen" is the closest there is to "your own car".
+- **Asking someone for their number works.** GiveContactToPlayer wasn't even offered to the AI until you'd each said three lines and numbers had come up. So when you asked straight out ("let me get your number": Arjun Diaz at 12:42, Brooke Price at 12:52), they could only turn you down out loud. Now asking is enough for it to be offered, and they decide in character: someone you know and get on with gives it, a stranger might not. When they say yes, they're told to pick the action too, so you actually get the number. A contact shows up in the phone's Messages list with an empty chat. The in-game menu's "Get Contact" (fixed in 2.0.76) gives it directly.
+
+## 2.0.76
+
+- **Languages.** One setting, in step 1 of the Setup Wizard and at the top of the Dashboard page. The 15 languages are English, Spanish, Portuguese, French, German, Italian, Russian, Simplified Chinese, Japanese, Korean, Hindi, Arabic, Turkish, Indonesian and Vietnamese.
+  - **What NPCs say:** dialogue, reactions, texts and group texts, thoughts, Game Master scenes, narration, diaries and the speech-style pass are written in the chosen language. A line asking for it is added at the end of those AI requests, so the cached part of the prompt before it doesn't change.
+  - **The dashboard:** machine-translated by your "meta" AI role. Each piece of text is translated once, the first time it's shown, and kept in `plugins\ViceNet\i18n\<code>.json`. You can edit that file to correct a translation; your corrections are kept. Numbers are taken out before translating, so a changing count or clock needs no new translation. Pages of raw data (Live Feed, AI Requests, Log, Event Bus, Prompts, Memory...) aren't translated, so logs cost nothing to translate. Arabic switches the page to right-to-left.
+  - **ViceNet's text in the game:** notices, plus the phone's titles, hints, buttons and notes, use the same translations. A piece of text shows in English until its translation is in, then the screen redraws. Names, contacts and messages aren't touched.
+  - **Speech-to-text and voices follow the setting:** the speech-to-text language, Qwen3-TTS's language (its 10 languages, otherwise Auto) and Gemini TTS's language code. In the wizard, local Whisper installs the multilingual model for any language other than English. The English-only model it used before wouldn't understand other languages. That button also passed a wrong model name (`base.en` instead of `ggml-base.en.bin`), which made the download fail; fixed.
+  - Limits: how well a voice speaks another language depends on the TTS engine and the voice. Text in the game uses the game's font; non-Latin scripts (Chinese, Japanese, Korean, Hindi, Arabic) may not have glyphs there. That hasn't been checked in the game.
+- **NPCs keep the voice they were first heard in** (new setting "Everyone keeps the voice they were first heard in", on). Being made persistent moved their record to a new key, which dropped their voice match and design, and their new bio then got them another voice. Now the first voice someone speaks with (per TTS engine) stays theirs, including when they become persistent. If that voice stops working, for example because it was deleted from your account, a new one is picked. A voice you set yourself always wins.
+  - New setting "New voice when someone becomes persistent" (off): on, their voice is picked again from their new bio when they become persistent.
+- **Companions drop the fight when you get in a car.** You in a car, or them in one, ends their fight at once, at any distance, and they come along. Nobody sitting in a car (yours or theirs) reacts to the threats around them, because the game's combat AI would have them climb out to fight. Their own reactions come back 3 s after you're both out. FightAlongsidePlayer isn't offered to anyone in a car, and not to a companion while you're in one.
+- **"Get Contact" from the in-game menu works.** The menu's Get Contact went straight to the action with the AI's checks ("no real conversation yet, or nobody brought up numbers"), so it was always skipped. Your 12:19 and 12:21 attempts with Isaiah Coleman show this. Picking it from the menu now gives you the number, before or after they're persistent, and they show up in your phone contacts. The same goes for the other options in that menu. When the AI chooses the action itself, it still has the checks.
+
+## 2.0.75
+
+- **Companions on foot go around things more often.** Before, they followed you on the follow task the whole time. That task steers straight at their spot next to you, so they could stay pressed against a wall, a fence or a car. The game's route planner only took over after they had stood still for 2 s. Now:
+  - **More than 12 m from you:** the route planner takes them the whole way, around buildings, fences and cars and up and down stairs. Within 8 m they switch back to the follow task.
+  - **Stuck detection:** they also count as stuck when they haven't got a metre closer in 3 s. This catches someone sliding along a fence, who was still moving and so wasn't detected before. Being stuck first tries a climb or vault, then the route planner.
+- **Other people walking somewhere use the route planner too:** walking over to someone (approach), the follow package, and walking to a place on foot (goto). They fall back to the old tasks if the game doesn't offer the route planner.
+- **Companions who fall far behind are brought to you** (new setting "Companions who fall behind are brought to you beyond (m)": 75 by default, 30 at least, 0 = never). Since 2.0.55 there was no catch-up at all, so a stuck or lost companion stayed stuck. Now a companion further away than that distance is brought to you:
+  - **You're in a car:** into a free seat of your car.
+  - **You're on foot:** onto a spot of the path you just walked or drove, 14 to 45 m behind you (ground you were on, so not inside a wall). They walk up from there.
+  It doesn't happen while they're fighting, while they're sitting in a car of their own (they get out first), or while you're down. It happens at most every 10 s per companion.
+
+## 2.0.74
+
+- **Companions catch up with you after you're busted or wasted.** Once the game has put you back at the police station or hospital and you're standing there (alive, not being arrested, in the same spot for 4 s), every follower and bodyguard is brought to you. It uses the same routine as loading into the game: placed nearby, then they walk up and carry on following or guarding. Companions who died stay dead. Nothing happens if the game didn't move you at least 100 m.
+- **Companions join fights in more situations.** Your 11:04 session showed the gap. You were the one attacking, and the people you attacked fled instead of fighting you. The fight-join only looked for people fighting you, so it found nobody. Your companions now also go for:
+  - people fighting one of your companions;
+  - people who hurt you and are still fighting;
+  - the person you're shooting at (you aiming at them while firing);
+  - danger nearby: someone armed, hostile to you by the game's own relationship (dislike or hate), and fighting or shooting.
+  People fighting you directly still come first.
+- **Companions stay in the fight.** In the same session Christine (your bodyguard) cowered and then quit following mid-fight. While "Companions join your fights" is on, a companion in a fight now:
+  - can't pick Cower, Flee, HandsUp or StopFollowing;
+  - is told in the prompt that they're on your side and don't walk out on you mid-fight.
+  If you run one of those actions yourself from the dashboard, it still works.
+- **Giving yourself a contact from the dashboard works.** Running GiveContactToPlayer (or ShareNumber) from the Actions page went through the same checks as the AI's choice ("no real conversation yet"), so it was skipped. Your log shows that at 11:05:38 with Christine Carter. Running it from the dashboard now gives the number, and the person shows up in your phone contacts. The AI's own use still has the checks.
+
+## 2.0.73
+
+- **Your companions can't call the police on you.** Followers and bodyguards can no longer use CallPolice. A cop who is your companion can no longer use RaiseWantedLevel either. The block is in the action code itself, so it holds even if your actions folder still has older rules. If someone starts a call and becomes your companion before it goes through (6–30 s), they hang up and you get no star.
+  - What this doesn't cover: the game's own witness system (a passer-by who sees a crime and reports it) is the game's AI, not a ViceNet action. ViceNet has no verified native in this build to switch that off for one person, so it isn't changed.
+
+## 2.0.72
+
+This release also contains 2.0.71 (below), which was never released on its own.
+
+- **Companions come with you when you leave a fight.** Before, a companion who was fighting was skipped by the follow and car code, so when you ran or drove off they stayed and fought on where it started. Now, once you're no longer in a fight yourself and you're 40 m away (or 12 m away in a car), they drop the fight and come to you. For 12 s they ignore the threats around them, otherwise the game's combat AI pulls them straight back in. Then they react normally again.
+- **No emotes in a fight.** A companion asked to "crouch" mid-shootout got a squat-rack workout scenario and stayed in it. No emote or scenario starts while that person is fighting, shooting or fleeing, while you are shooting, or while you're wanted and running.
+- **All companions join your fights** (new setting "Companions join your fights", on by default). Before, only bodyguards fought; plain followers stood around. Now every companion on foot within 60 m takes on the nearest person who is fighting you, and picks a new target every 6 s while the fight lasts. Off: only bodyguards fight, as before.
+- **Getting into your car: no more driver's-door carjack.** The first companion used to head for the driver's door while you were still getting in, pull you out and shuffle across. Now nobody gets in until you're sitting in the car. Each companion first walks to the door of their own seat (front passenger: the right side), and that is the door the game then uses.
+- **You stay in the passenger seat if you lose the struggle for the wheel** (new setting "Stay in the seat if you lose the fight for the wheel", on by default). Riding as the passenger of one of ViceNet's people and pressing E starts the game's struggle for the wheel; losing it used to throw you out. Now you're put straight back in the seat you had. This only applies right after an E press in that car (within 20 s). It does not apply when you get out with F, when a crash throws you out, when the driver has left the wheel, when someone has taken your seat or when the car is more than 10 m away. It happens at most 3 times in 10 s.
+  - Limit: the E and F keys are read from the keyboard. With a controller the struggle isn't detected, so the game's own outcome stands.
+
+## 2.0.71
+
+- **Prompt caching works.** In a 100-minute session only about 4% of the dialogue input came from cache (1% for Gemma, 7% for DeepSeek). Dialogue is about 60% of all input tokens. Two causes, both fixed:
+  - **The models took turns on every line.** The dialogue role's two models alternated call by call, so neither saw the same character twice in a row. Now each character keeps one model of the list, picked from their name, so their prompt and history stay in that model's cache. The cast is still spread over the models. The setting is "One model per character" (on), under Settings > Framework.
+  - **The shared rules weren't shared.** The rules that are the same for everyone (roleplay, how GTA people sound, the response format, tone, emotes, actions) came after text about the character, and two of them contained the character's name. So the identical start of the prompt was about 830 characters, too short for any provider to cache. Now these rules come first and never name the character: about 1,900 tokens, byte for byte the same for every NPC. Then comes "Who you are". Memories and quick bios are laid out the same way: instructions and answer format first, the person after.
+  - **Edited prompts** keep their old layout. If you edited submodules/guidelines, the dialogue prompt now uses submodules/rules and submodules/voice instead, so copy your changes there.
+- **Qwen3-TTS, an optional local voice engine that clones voices on your GPU.** It clones every person from their own reference recording, the same references Inworld and ElevenLabs use. There's no account, no cost per line and no voice limit (Inworld's plan stops at 100 custom voices, which your logs show you've hit).
+  - **Install:** LLM Roles & Providers > Text-to-speech > Qwen3-TTS > Install. ViceNet downloads uv, which brings its own Python 3.12, then PyTorch built for your NVIDIA GPU and Qwen3-TTS, all into the ViceNet folder (several GB). The model (0.6B or 1.7B Base) downloads from Hugging Face on the first start.
+  - **Running it:** a small local server (127.0.0.1) starts while Qwen3-TTS is the voice engine and stops with ViceNet.
+  - **References:** each person's reference is up to 12 s of their recordings. Its transcript, which gives the best clone, is written once by your speech-to-text (the local Whisper). Without one, the speaker embedding alone is used.
+  - **No reference yet:** someone without a reference speaks with a Windows voice until ViceNet has recorded a sample of theirs.
+  - **Settings:** 0.6B (light) or 1.7B (better, more video memory), and the language. It needs an NVIDIA GPU and shares video memory with the game. It hasn't been tried in game yet.
+
 ## 2.0.70
 
 - **Installs on any VIctory-based build (larp, Ignition or another), not only larp.** ViceNet itself never depended on larp, but install.bat did: it looked for larp.exe. Now:
