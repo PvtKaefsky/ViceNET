@@ -1,5 +1,51 @@
 # ViceNet changelog
 
+## 2.0.87
+
+- **ViceNet's settings page in the game has its own key (F5 by default).** Until now it only opened from VISE's shared Mods page (F10 / LB + RB), or with Up in the text box. Press the key to open the page (Talk, Companions, World), and press it again to close it. Change the key on the dashboard (Settings → Keys → "ViceNet menu", and in the setup wizard's key step) or in game (F3 → Settings → "Key: ViceNet menu"). It doesn't work while you're typing. Without VISE's UI kit, the key shows a short notice instead. The page is still listed on the Mods page too. Existing settings get F5 unless you'd already set a key. If F5 clashes with something in your game or another mod, pick another key.
+
+## 2.0.86
+
+Uses VISE 0.5.0's new features (not the phone ones). Needs VISE 0.5.0 for the first two items; on an older VISE they fall back to what 2.0.85 did.
+
+- **Voices come from where the person stands (VISE spatial audio).** Each line an NPC says is now played by VISE's `vise.audio.play_at` at that person's position, and the sound follows them while they talk. The listener is the game camera, so a voice gets quieter with distance and pans as you turn. Shouts carry farther (about 70 m) and whispers less (about 8 m). Normal speech fades out at about 40 m. Phone calls and the narrator still play the old way, as do all voices if VISE's audio isn't available. Dashboard toggle: "NPC voices come from the speaker in the game (VISE 0.5 spatial audio)". Known limit: VISE's sounds keep playing while the game is paused.
+- **Meet-ups get their own temporary map blip instead of your GPS waypoint.** When someone sets up a meet with you somewhere else, one person or a group chat's meet-up, a yellow blip goes on the map at the place. It's labelled with who, where and when, using VISE 0.5's free-text blip labels. A card with the details (where, who, when, the plan) shows when it goes up. People meeting at the same place share one blip. The blip disappears by itself when the meet is over: you met, it was cancelled, or it expired. Your waypoint is left alone. If the game or VISE refuses the blip, the waypoint is set as before and the older ViceNet meetup icons come back. Dashboard toggle: "Meet-ups get their own map blip" (next to the waypoint setting).
+- **People know what they're wearing.** A persistent NPC whose outfit was kept (2.0.85's fix) is now told in every conversation what they have on, from the kept outfit's description. They're no longer also told their old spawn-time clothing, which could disagree.
+- **Fixed: opening the ViceNet phone made the player throw both arms up.** The phone animation fell back to scenario 0x924F0761, which in this build is a pull-up bar (prop_pullupbar_pullup_205cm), not "Stand Cellphone". It now falls back to stand_cellphone (0xA98783F1), and the emote list names 0x924F0761 correctly. Found and tested by you: the player now holds the phone.
+- **Looked at, not used:** VISE 0.5's spawn interception (`vise.spawn.*`) filters spawns that go through the game's or VISE's create calls (allow, block, or swap a model). It doesn't make ViceNet's own spawning better, because ViceNet already picks its models. Another mod's model randomizer that uses it could swap a persistent person's model when they're respawned, so look there if someone comes back looking different. `_ADD_CASH` isn't used because no ViceNet action hands you money. `mission_flag()` isn't used yet: pausing people during missions needs testing first.
+
+## 2.0.85
+
+- **Fixed: outfits, car looks, weapon checks and interior lookups never got their answer.** ViceNet.asi answered the OUTFIT, VLOOK, HASWPN and INTERIOR requests, but ViceNet.exe only passed answers through for a fixed list of reply types, and those four weren't on it. So every request timed out after 3 s. Outfit capture then paused itself for 10 minutes with "outfit keys can't be read in this game build right now". Car looks, the weapon check and interior lookups failed silently. Found and tested by you on 2.0.81: with the four added, the log shows "outfit kept" and people's own cars being picked up. A new test checks that every reply type the plugin sends is passed through, so this can't happen again unnoticed.
+  - What this brings back, now that the answers arrive: persistent people keep their look across respawns (2.0.67), people's cars are recorded with their real parts and paint, and the dashboard's Outfit and "In the game" car lines fill in (2.0.68).
+
+## 2.0.84
+
+- **Companions get on your boat.** A boat has no door to walk to, and getting aboard from the dock or the water didn't work for them. Once you're aboard a boat, helicopter or plane, your companions are put straight into its free seats, wherever they are. Anyone who doesn't fit stays where they are.
+- **People walking over to someone stop next to them.** Since 2.0.75, walking over used the game's route planner, which doesn't stop short of a person, so they walked right into them. Now:
+  - From 6 m out they switch to the plain go-to, which stops 2 m away.
+  - At 2 m they're stopped and turned to face the person.
+  - Someone following a person (the follow package) does the same, and stands by them within 2.5 m.
+- **Companions fight everyone hostile to you, not one person the AI picked.** AttackPerson and FightAlongsidePlayer aren't offered to companions any more. Choosing one sent a companion after one particular person, sometimes someone who wasn't a threat. Their fight behaviour (since 2.0.72, wider in 2.0.74) already takes on whoever is fighting you or your companions, whoever you're shooting at, and anyone armed and hostile to you. It picks a new target every 6 s while the fight lasts. Turning "Companions join your fights" off means they don't fight at all, apart from bodyguards.
+
+## 2.0.83
+
+- **Your car against the neighbourhood.** People near you (40 m) who aren't with you now weigh your car against where you are. This holds while you're in it, and for 3 minutes after you get out within 60 m of it:
+  - **A supercar or sports car in a poor area** (Key Lento, Little Cuba, Crosstown...): rare and the talk of the block. People are impressed, curious or jealous, and some figure you for a dealer, a baller or a mark.
+  - **The same car in a middle-class area:** flashy, and people notice.
+  - **A beater or a wreck in a rich area** (Belville, Starfish Island, Washington Beach...): out of place. People look down on it and on whoever drives it.
+
+  Key Lento now counts as a poor area and Belville as a rich one (they were both "middle").
+- **Companions stop nagging about your driving.** After you get in, your companions may say something about your speed or a red light once or twice. After that the red-light and speeding reactions stop for the rest of the ride. Your companions are also told they've said their piece and not to bring the speed or the lights up again. Crashes, near misses and the cops still get a reaction. The count starts over each time you get in a car.
+
+## 2.0.82
+
+- **Dashboard translation works for every language.** Your log showed French, Portuguese and Spanish all failing the same way ("the reply wasn't a JSON object"). Two causes:
+  - **The Dashboard's own AI log was being translated.** The Dashboard's "Recent API requests" table shows the AI's replies, including the translation replies themselves. Those JSON replies got sent off for translation, and then their translations did too, so the batches grew into huge nested JSON that never finished. Raw data is no longer translated: JSON, model names, file names, lines of AI output, and the requests and errors tables.
+  - **Empty replies:** your translation model sometimes used up its whole token budget and returned nothing, which lost the whole batch. Batches are now 12 strings, up to 6 run at once, and a batch with an empty or broken reply is split in two and tried again, down to single strings.
+
+  Every one of the 15 languages goes through the same path. Translations already saved (`i18n\es.json`, `fr.json`, `pt.json`) are kept.
+
 ## 2.0.81
 
 - **Hurt people don't text.** Someone too hurt to be on their phone doesn't reply to your texts, doesn't text you first, doesn't post in group chats, and a companion's phone call becomes muttering to themselves. "Too hurt" means downed or dying, more than half their health gone, or badly hurt in a fight in the last few minutes. Someone out of the game's range isn't judged hurt. A text they didn't answer gets answered when you text them again.

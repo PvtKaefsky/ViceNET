@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.0.81"
+#define VN_VERSION "2.0.87"
 
 namespace {
 
@@ -455,9 +455,14 @@ struct AppMail {
     uint32_t anchN;
     float anch[32 * 4];        // on, x, y, fade per anchor
     char hud[49152];
+    // (2.0.86) NPC voices played by the script with VISE 0.5's spatial audio (vise.audio.play_at): per slot, the
+    // file, its range and loudness, and where the speaker is (updated every frame)
+    struct VSlot { volatile uint32_t seq, stop; float x, y, z, nearM, farM, vol; char path[192]; } vs[4];
 };
-alignas(16) AppMail g_app = {{'V', 'N', 'A', 'P', 'P', 'S', '1', 0}, 0, 0, 0, 0, 0, 0, {0}, {0}, 0, 0, 0, 0, {0}, {0}};
+alignas(16) AppMail g_app = {{'V', 'N', 'A', 'P', 'P', 'S', '1', 0}, 0, 0, 0, 0, 0, 0, {0}, {0}, 0, 0, 0, 0, {0}, {0}, {}};
 bool g_hudLive = false;  // (2.0.77) the script reports it draws the HUD
+bool g_visAudio = false; // (2.0.86) the script can play sounds in the world (VISE 0.5 vise.audio.play_at)
+Entity g_vsPed[4];       // (2.0.86) who each voice slot follows
 
 // Images (avatars, the BuckMe badge): loaded once per path with ViceHook's createTexture. Looked up at run
 // time, so an older ViceHook without images still runs ViceNet (just without pictures).
@@ -1076,6 +1081,7 @@ Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from) {
     return best;
 }
 int freeSeatN(const Entity& veh, int n);
+constexpr uint64_t N_VEH_CLASS_E = 0xB9A1D69F41F0839Eull;  // GET_VEHICLE_CLASS (also N_VEH_CLASS, defined further down)
 void maintainComps() {
     Entity me = PLAYER::PLAYER_PED_ID();
     Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
@@ -1266,6 +1272,21 @@ void maintainComps() {
         if (veh.valid() && !pedInVeh && !inCombat && !(PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) && PED::GET_VEHICLE_PED_IS_USING(c.ped, FALSE) == veh)) {
             // (2.0.15) a free passenger seat only: never a seat someone (you) is in, so nobody gets dragged out
             int seat = freeSeatN(veh, slot);
+            // (2.0.84) a boat (or a helicopter or plane): there's no door to walk to, and getting aboard from the
+            // dock or the water doesn't work for them. Once you're aboard (in any seat) they're put straight into a
+            // free seat, wherever they are.
+            int vcls = nativeOk(N_VEH_CLASS_E) ? vh::invoke<int>(N_VEH_CLASS_E, veh) : -1;
+            if (seat >= 0 && (vcls == 14 || vcls == 15 || vcls == 16) && nativeOk(N_INTO_VEH)) {
+                bool meAboard = false;
+                for (int s2 = -1; s2 < 8 && !meAboard; ++s2) meAboard = vh::invoke<Entity>(N_SEAT_PED, veh, s2) == me;
+                if (meAboard) {
+                    TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+                    vh::invoke<void>(N_INTO_VEH, c.ped, veh, seat);
+                    joinGroupNow(c.ped);
+                    logLine("ViceNet: a companion was put aboard with you");
+                }
+                ++slot; continue;
+            }
             if (seat >= 0 && nativeOk(N_ENTER_VEHICLE)) {
                 // (2.0.72) the first one in used to take the driver's door while you were still getting in, pull you
                 // out and shuffle across. Now: nobody gets in until you're sitting in it, and each first walks to
@@ -2632,6 +2653,33 @@ void maintainInside(uint64_t now) {
 }
 
 void pkgClear(const Entity& p);
+// (2.0.84) someone walking over to someone: stopped 2 m short and turned to them (the route planner walks right
+// into a person); 6 m out they switch from the route planner to the go-to with its own stop
+struct Appr { Entity p, t; uint64_t until; float sp; bool near; };
+Appr g_appr[16];
+void apprAdd(const Entity& p, const Entity& t, float sp) {
+    int slot = -1;
+    for (int i = 0; i < 16; ++i) if (g_appr[i].p == p || !g_appr[i].p.valid()) { slot = i; if (g_appr[i].p == p) break; }
+    if (slot < 0) slot = 0;
+    g_appr[slot] = Appr{p, t, GetTickCount64() + 60000, sp, false};
+}
+void apprTick() {
+    uint64_t now = GetTickCount64();
+    for (auto& a : g_appr) {
+        if (!a.p.valid()) continue;
+        if (now > a.until || !ENTITY::DOES_ENTITY_EXIST(a.p) || !ENTITY::DOES_ENTITY_EXIST(a.t) || PED::IS_PED_DEAD_OR_DYING(a.p, TRUE) ||
+            PED::IS_PED_IN_ANY_VEHICLE(a.p, FALSE, FALSE, FALSE)) { a = Appr{}; continue; }
+        float d = dist3(ENTITY::GET_ENTITY_COORDS(a.p, FALSE), ENTITY::GET_ENTITY_COORDS(a.t, FALSE));
+        if (d < 2.2f) {
+            TASK::CLEAR_PED_TASKS(a.p, FALSE, FALSE);
+            if (nativeOk(N_TURN_TO_FACE)) turnToFace(a.p, a.t, 2500);
+            a = Appr{};
+        } else if (d < 6.f && !a.near && nativeOk(N_GO_TO_ENTITY)) {
+            a.near = true;
+            TASK::TASK_GO_TO_ENTITY(a.p, a.t, -1, 2.0f, a.sp);
+        }
+    }
+}
 bool standingFree(const Entity& p);
 void headLook(const Entity& p, const Entity& t);
 void pkgEngage(const Entity& p);
@@ -2816,8 +2864,13 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     } else if (sstarts(name, "approach")) {
         // walk over; run only when asked (arg "run")
         // (2.0.75) the game's route planner (around obstacles) when there is one; the plain go-to otherwise
-        if (nativeOk(N_NAV_TO_ENTITY)) vh::invoke<void>(N_NAV_TO_ENTITY, p, t, sstarts(arg, "run") ? 2.0f : 1.0f, 0);
-        else if (nativeOk(N_GO_TO_ENTITY)) TASK::TASK_GO_TO_ENTITY(p, t, -1, 2.0f, sstarts(arg, "run") ? 2.0f : 1.0f);
+        // (2.0.84) the route planner doesn't stop short of a person: they walked right into them. Close by (6 m)
+        // the plain go-to with its 2 m stop; further, the route planner, and apprTick stops them at 2 m
+        float sp = sstarts(arg, "run") ? 2.0f : 1.0f;
+        float d0 = dist3(ENTITY::GET_ENTITY_COORDS(p, FALSE), ENTITY::GET_ENTITY_COORDS(t, FALSE));
+        if (d0 > 6.f && nativeOk(N_NAV_TO_ENTITY)) vh::invoke<void>(N_NAV_TO_ENTITY, p, t, sp, 0);
+        else if (nativeOk(N_GO_TO_ENTITY)) TASK::TASK_GO_TO_ENTITY(p, t, -1, 2.0f, sp);
+        apprAdd(p, t, sp);
     } else if (sstarts(name, "calm_down")) {
         // Talked down: stop fighting, and ignore the fight around them for a while (the companion sends
         // "unblock" later) so they don't jump straight back in.
@@ -3257,7 +3310,10 @@ void maintainPkgs(uint64_t now) {
             if (k.busy) { k.nextTask = now + 3000; continue; }
             TASK::TASK_STAND_STILL(k.ped, 2500);
         } else if (k.kind == 'f') {
-            if (nativeOk(N_NAV_TO_ENTITY)) vh::invoke<void>(N_NAV_TO_ENTITY, k.ped, t, d > 12.f || k.run ? 2.0f : 1.0f, 0);  // (2.0.75)
+            // (2.0.84) close enough (2.5 m): they stand by them instead of walking into them; within 6 m the go-to
+            // with its own stop, further the route planner
+            if (d < 2.5f) { TASK::TASK_STAND_STILL(k.ped, 1600); if (nativeOk(N_TURN_TO_FACE)) turnToFace(k.ped, t, 1500); }
+            else if (d > 6.f && nativeOk(N_NAV_TO_ENTITY)) vh::invoke<void>(N_NAV_TO_ENTITY, k.ped, t, d > 12.f || k.run ? 2.0f : 1.0f, 0);  // (2.0.75)
             else if (nativeOk(N_GO_TO_ENTITY)) TASK::TASK_GO_TO_ENTITY(k.ped, t, -1, 2.5f, d > 12.f || k.run ? 2.0f : 1.0f);
         } else if (k.kind == 't') {
             if (d < 25.f) headLook(k.ped, t);
@@ -4798,7 +4854,7 @@ void uiWriteScript() {
     DWORD at = GetFileAttributesA(g_scriptsDir);
     if (at == INVALID_FILE_ATTRIBUTES || !(at & 0x10)) { g_scriptsDir[0] = 0; logLine("ViceNet: no scripts folder next to plugins: game notices use the hint box"); return; }
     char path[600]; scpy(path, g_scriptsDir, sizeof(path)); appendS(path, sizeof(path), "vicenet_ui.luau");
-    static char src[9000]; src[0] = 0;
+    static char src[20000]; src[0] = 0;
     appendS(src, sizeof(src), "-- ViceNet " VN_VERSION ": written by ViceNet.asi at every game start (don't edit).\n"
         "-- Shows ViceNet's notices with the game's own UI (vise.gameui). Needs VISE 0.3.2+.\n"
         "local MAIL = ");
@@ -4848,6 +4904,44 @@ local function picture(path)
   end
   return key
 end
+-- (2.0.86) temporary map blips with words (VISE 0.5: free-text blip labels): a meet's place, until it's over.
+-- Through VISE's game_ui facade (scripts\lib\game_ui.luau), loaded the first time a blip is asked for.
+local GUI, guiTried = nil, false
+local function gui()
+  if not guiTried then
+    guiTried = true
+    local ok, m = pcall(require, "game_ui")
+    if ok and type(m) == "table" and m.blip ~= nil then
+      GUI = m
+      if vise.on_unload ~= nil then pcall(vise.on_unload, function() if GUI ~= nil then pcall(GUI.close_all) end end) end
+    else
+      vise.log("ViceNet: no game_ui.luau for map blips (" .. tostring(m) .. ")")
+    end
+  end
+  return GUI
+end
+local blipIds = {}
+local function blipCmd(kind, title, body, req)
+  local G = gui()
+  local key, x, y, z = body, nil, nil, nil
+  local bar = string.find(body, "|", 1, true)
+  if bar then
+    key = string.sub(body, 1, bar - 1)
+    local c = string.split(string.sub(body, bar + 1), ",")
+    x, y, z = tonumber(c[1]), tonumber(c[2]), tonumber(c[3])
+  end
+  if kind == "unblip" then key = title end
+  if G ~= nil and blipIds[key] ~= nil then pcall(G.remove_blip, blipIds[key]); blipIds[key] = nil end
+  if kind == "unblip" then return end
+  if G == nil or x == nil or y == nil or z == nil then answer(req, -1); return end
+  local okb, id, err = pcall(G.blip, { coords = { x = x, y = y, z = z }, color = 0x96085F9C, text = title })
+  if not okb or id == nil then
+    vise.log("ViceNet: a blip with words was refused (" .. tostring(okb and err or id) .. "): placing it without them")
+    okb, id, err = pcall(G.blip, { coords = { x = x, y = y, z = z }, color = 0x96085F9C })
+  end
+  if okb and id ~= nil then blipIds[key] = id; answer(req, 1)
+  else vise.log("ViceNet: blip refused: " .. tostring(okb and err or id)); answer(req, -1) end
+end
 local tags = {}
 local tagGroup = {}
 local function run(e)
@@ -4865,6 +4959,7 @@ local function run(e)
     for i = #pending, 1, -1 do if pending[i].id == old then table.remove(pending, i) end end
   end
   if kind == "cancel" then return end
+  if kind == "blip" or kind == "unblip" then blipCmd(kind, title, body, req); return end  -- (2.0.86)
   local list = nil
   if ans ~= nil and ans ~= "" then list = string.split(ans, "\30") end
   local key = picture(pic)
@@ -4905,6 +5000,7 @@ local saidReady = false
 vise.on_tick(function(dt)
   NOW += (tonumber(dt) or 0) * 1000
   if not vise.native.available() then return end
+  if GUI ~= nil and next(blipIds) ~= nil then pcall(GUI.update) end  -- (2.0.86) the facade retries blip removals
   if not saidReady then saidReady = true; save() end
   local changed = false
   local b = vise.memory.read(MAIL + 8, 4)
@@ -5048,6 +5144,16 @@ bool hudImage(const char* path, char* rel, size_t cap) {
     else { g_hudImgN = 0; }
     return true;
 }
+// (2.0.86) where each voice slot's speaker is now (their mouth: 0.6 m above the middle), for the script to move
+// the sound with them
+void vsTick() {
+    for (int i = 0; i < 4; ++i) {
+        if (!g_vsPed[i].valid()) continue;
+        if (!ENTITY::DOES_ENTITY_EXIST(g_vsPed[i])) { g_vsPed[i] = Entity{}; continue; }
+        Vector3 p = ENTITY::GET_ENTITY_COORDS(g_vsPed[i], FALSE);
+        g_app.vs[i].x = p.x; g_app.vs[i].y = p.y; g_app.vs[i].z = p.z + 0.6f;
+    }
+}
 void hudPublish() {
     const DrawList& d = g_lists[g_front];
     static char b[sizeof(g_app.hud)];
@@ -5114,7 +5220,7 @@ void appWriteScript() {
     char path[600]; scpy(path, g_scriptsDir, sizeof(path)); appendS(path, sizeof(path), "vicenet_apps.luau");
     static char src[48000]; src[0] = 0;
     appendS(src, sizeof(src), "-- ViceNet " VN_VERSION ": written by ViceNet.asi at every game start (don't edit).\n"
-        "-- ViceNet's settings on the UI kit's Mods page (F10 / LB+RB) and the ViceNet phone in the game phone. Needs VISE 0.4+.\n"
+        "-- ViceNet's settings page (its own key, and on the UI kit's Mods page) and the ViceNet phone in the game phone. Needs VISE 0.4+.\n"
         "local APP = ");
     appendU(src, sizeof(src), uint64_t(uintptr_t(&g_app)));
     g_appSession[0] = 0;
@@ -5126,6 +5232,9 @@ void appWriteScript() {
     appendU(src, sizeof(src), __builtin_offsetof(AppMail, anchSeq)); appendS(src, sizeof(src), ", ");
     appendU(src, sizeof(src), __builtin_offsetof(AppMail, anch)); appendS(src, sizeof(src), ", ");
     appendU(src, sizeof(src), sizeof(g_app.hud));
+    appendS(src, sizeof(src), "\nlocal VS_BASE, VS_SIZE = ");
+    appendU(src, sizeof(src), __builtin_offsetof(AppMail, vs)); appendS(src, sizeof(src), ", ");
+    appendU(src, sizeof(src), sizeof(AppMail::VSlot));
     appendS(src, sizeof(src), "\nlocal SESSION = \"");
     appendS(src, sizeof(src), g_appSession);
     appendS(src, sizeof(src), "\"\n");
@@ -5150,9 +5259,11 @@ local function gamePhoneOpen()
 end
 local function phoneOk() return PhoneApp ~= nil and NOW - hudAt < 3000 and phoneOpenNow end
 local function hudOk() return NOW - hudAt < 3000 end  -- (2.0.77) the HUD callback is being drawn
+-- (2.0.86) VISE 0.5's sounds in the world (vise.audio.play_at): NPC voices come from the speaker
+local function audOk() return vise.audio ~= nil and vise.audio.play_at ~= nil and vise.audio.listener ~= nil end
 local function save()
   lastSave = NOW
-  vise.storage.set("out", SESSION .. "|" .. INST .. "|" .. (registered and "1" or "0") .. "|" .. (phoneOk() and "1" or "0") .. "|" .. (hudOk() and "1" or "0") .. "|" .. table.concat(evs, ";"))
+  vise.storage.set("out", SESSION .. "|" .. INST .. "|" .. (registered and "1" or "0") .. "|" .. (phoneOk() and "1" or "0") .. "|" .. (hudOk() and "1" or "0") .. (audOk() and "a" or "") .. "|" .. table.concat(evs, ";"))
 end
 local function event(s)
   evn += 1
@@ -5217,10 +5328,21 @@ local function buildPage()
   end
   return UI.page({ title = "ViceNet", tabs = tabs })
 end
+local curPage = nil
 local function openPage()
   local p = buildPage()
   if p == nil then return end
+  curPage = p
   if p.open ~= nil then p:open() else UI.focus(p) end
+end
+-- (2.0.87) ViceNet's own key: opens the page, or closes it when it's already open
+local function togglePage()
+  if curPage ~= nil and UI.is_open ~= nil and UI.is_open(curPage) then
+    if curPage.close ~= nil then curPage:close() else UI.toggle_open(curPage) end
+    curPage = nil
+    return
+  end
+  openPage()
 end
 if UI ~= nil then
   local ok, err = pcall(UI.register, "ViceNet", openPage, { desc = "AI people: subtitles, companions, the world. Everything else is on the dashboard." })
@@ -5609,6 +5731,43 @@ if vise.ui ~= nil and vise.ui.on_hud ~= nil then
   end)
 end
 
+-- (2.0.86) NPC voices in the world (VISE 0.5 vise.audio.play_at): ViceNet.exe writes each line as a WAV under
+-- scripts\vicenet_voice\, ViceNet.asi says which slot, file and speaker; the sound starts at the speaker's mouth,
+-- moves with them, and the ears are the camera
+local VSL = { { seq = 0, stop = 0, id = nil }, { seq = 0, stop = 0, id = nil }, { seq = 0, stop = 0, id = nil }, { seq = 0, stop = 0, id = nil } }
+local vsInit = false
+local function vaudTick()
+  local okc, cx, cy, cz = pcall(vise.native.call, "CAMERA::GET_FINAL_RENDERED_CAM_COORD", "->v3")
+  local okr, _, _, rz = pcall(vise.native.call, "CAMERA::GET_FINAL_RENDERED_CAM_ROT", "i32->v3", 2)
+  if okc and okr and cx ~= nil and rz ~= nil then pcall(vise.audio.listener, cx, cy, cz, rz) end
+  for k = 1, 4 do
+    local b = vise.memory.read(APP + VS_BASE + (k - 1) * VS_SIZE, VS_SIZE)
+    if b ~= nil then
+      local sl = VSL[k]
+      local seq, stop = buffer.readu32(b, 0), buffer.readu32(b, 4)
+      local x, y, z = buffer.readf32(b, 8), buffer.readf32(b, 12), buffer.readf32(b, 16)
+      if not vsInit then sl.seq = seq; sl.stop = stop end  -- nothing old replayed when the script (re)starts
+      if stop ~= sl.stop then
+        sl.stop = stop
+        if sl.id ~= nil then pcall(vise.audio.stop, sl.id); sl.id = nil end
+      end
+      if seq ~= sl.seq then
+        sl.seq = seq
+        if sl.id ~= nil then pcall(vise.audio.stop, sl.id); sl.id = nil end
+        local path = buffer.readstring(b, 32, 192)
+        local z0 = string.find(path, "\0", 1, true)
+        if z0 then path = string.sub(path, 1, z0 - 1) end
+        local ok, id = pcall(vise.audio.play_at, path, x, y, z, { near = buffer.readf32(b, 20), far = buffer.readf32(b, 24), volume = buffer.readf32(b, 28) })
+        if ok and id ~= nil then sl.id = id else vise.log("ViceNet: a voice line didn't play (" .. tostring(id) .. ")") end
+      elseif sl.id ~= nil then
+        local okp, playing = pcall(vise.audio.playing, sl.id)
+        if okp and playing then pcall(vise.audio.move, sl.id, x, y, z) else sl.id = nil end
+      end
+    end
+  end
+  vsInit = true
+end
+
 local wasPhone = false
 local openSeen = nil
 vise.on_tick(function(dt)
@@ -5622,6 +5781,10 @@ vise.on_tick(function(dt)
   if t ~= nil then view = parseView(t) end
   t = readBlock(HUD_SEQ, HUD_DATA, HUD_CAP)  -- (2.0.77)
   if t ~= nil then HUD = hparse(t) end
+  if audOk() then
+    local okv, errv = pcall(vaudTick)
+    if not okv and (NOW // 1000) % 30 == 0 then vise.log("ViceNet voices: " .. tostring(errv)) end
+  end
   local ah = vise.memory.read(APP + ANCH_SEQ, 8)
   if ah ~= nil then
     local n = math.min(buffer.readu32(ah, 4), 32)
@@ -5639,7 +5802,7 @@ vise.on_tick(function(dt)
     elseif oseq ~= openSeen then
       openSeen = oseq
       if UI ~= nil then
-        local ok, err = pcall(openPage)
+        local ok, err = pcall(togglePage)
         if not ok then vise.log("ViceNet: settings page didn't open: " .. tostring(err)) end
       end
     end
@@ -5690,12 +5853,14 @@ void appPoll() {
     }
     int kit = fld[2][0] == '1', ph = fld[3][0] == '1';
     bool hud = fld[4][0] == '1';
-    if (kit != g_appKit || ph != g_appPhone || hud != g_hudLive || now >= g_appNextState) {
-        g_appKit = kit; g_appPhone = ph; g_hudLive = hud; g_appNextState = now + 10000;
+    bool aud = fld[4][0] && fld[4][1] == 'a';  // (2.0.86) "1a": spatial audio too
+    if (kit != g_appKit || ph != g_appPhone || hud != g_hudLive || aud != g_visAudio || now >= g_appNextState) {
+        g_appKit = kit; g_appPhone = ph; g_hudLive = hud; g_visAudio = aud; g_appNextState = now + 10000;
         Out& o = g_out; o.reset();
         o.raw("{\"t\":\"app_bridge\",\"kit\":"); o.raw(kit ? "true" : "false");
         o.raw(",\"phone\":"); o.raw(ph ? "true" : "false");
-        o.raw(",\"hud\":"); o.raw(hud ? "true" : "false"); o.ch('}');
+        o.raw(",\"hud\":"); o.raw(hud ? "true" : "false");
+        o.raw(",\"aud\":"); o.raw(aud ? "true" : "false"); o.ch('}');
         sendLine();
     }
     char* a = fld[5];
@@ -5848,6 +6013,23 @@ void handleLine(char* line) {
         g_headLook = parseI(nextField(s)) != 0;
     } else if (sstarts(cmd, "LIPSYNC")) {
         g_lipsync = parseI(nextField(s)) != 0;
+    } else if (sstarts(cmd, "VPLAY")) {
+        // (2.0.86) VPLAY <slot> <ped id> <path under scripts\> <near m> <far m> <volume>: the script plays it at
+        // the speaker with VISE's spatial audio and moves it with them
+        int k = int(parseI(nextField(s))) & 3;
+        Entity p = parseId(nextField(s));
+        char* path = nextField(s);
+        float nr = parseF(nextField(s)), fr = parseF(nextField(s)), vol = parseF(nextField(s));
+        g_vsPed[k] = p;
+        AppMail::VSlot& v = g_app.vs[k];
+        if (p.valid() && ENTITY::DOES_ENTITY_EXIST(p)) { Vector3 q = ENTITY::GET_ENTITY_COORDS(p, FALSE); v.x = q.x; v.y = q.y; v.z = q.z + 0.6f; }
+        v.nearM = nr > 0 ? nr : 2.f; v.farM = fr > v.nearM ? fr : 40.f; v.vol = vol > 0 ? vol : 1.f;
+        scpy(v.path, path, sizeof(v.path));
+        ++v.seq;
+    } else if (sstarts(cmd, "VSTOP")) {
+        int k = int(parseI(nextField(s))) & 3;
+        ++g_app.vs[k].stop;
+        g_vsPed[k] = Entity{};
     } else if (sstarts(cmd, "ACT")) {
         char* name = nextField(s);
         Entity p = parseId(nextField(s));
@@ -5897,7 +6079,7 @@ void handleLine(char* line) {
         if (me.valid() && !PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE)) {
             if (on) {
                 uint32_t h = uint32_t(parseI(nextField(s)));  // the companion's phone scenario (one the game was seen using)
-                TASK::TASK_START_SCENARIO_IN_PLACE_HASH(me, h ? h : 0x924F0761u, -1, TRUE, 0, -1.0f, FALSE);
+                TASK::TASK_START_SCENARIO_IN_PLACE_HASH(me, h ? h : 0xA98783F1u, -1, TRUE, 0, -1.0f, FALSE);  // (2.0.86) stand_cellphone (0x924F0761 is a pull-up bar here)
             }
             else TASK::CLEAR_PED_TASKS(me, TRUE, FALSE);
         }
@@ -6691,7 +6873,7 @@ void frameTick() {
             }
             if (ready && now >= nextSnap) { nextSnap = now + 250; uint64_t t0 = nowMs(); sendSnapshot(); tSnap = nowMs() - t0; }
             else if (ready && now >= nextSpos) { nextSpos = now + 40; sendSpeakerPos(); }
-            if (ready) { hopInNotJack(); settleTick(); passengerRadioTick(); }
+            if (ready) { hopInNotJack(); settleTick(); passengerRadioTick(); vsTick(); }
             if (ready && now >= nextScripts) { nextScripts = now + 1000; sendScripts(); }
             if (ready && g_reshow.valid() && now < g_reshowUntil && (g_frame & 15) == 0 && ENTITY::DOES_ENTITY_EXIST(g_reshow)) {
                 ENTITY::SET_ENTITY_VISIBLE(g_reshow, TRUE);  // the game can hide a ped it just made for a moment
@@ -6713,7 +6895,7 @@ void frameTick() {
         }
         if (g_pipe != INVALID_HANDLE_VALUE) { lookNames(); promptPoll(); prompt2Poll(); lmenuPoll(); }  // decorTest(): off (1.16.1, too risky for what it gives)
         if (now >= nextComps) { nextComps = now + 2000; maintainComps(); compBlips(); }
-        if (now >= nextFoot) { nextFoot = now + 400; maintainFootFollow(now); }  // (2.0.59)
+        if (now >= nextFoot) { nextFoot = now + 400; maintainFootFollow(now); apprTick(); }  // (2.0.59); (2.0.84) apprTick
         if (now >= g_nextBlipMove) { g_nextBlipMove = now + 250; compBlipMove(); }
         maintainInside(now);
         if (g_pipe != INVALID_HANDLE_VALUE) { maintainPkgs(now); maintainPendingFollow(now); maintainChasers(now); }
