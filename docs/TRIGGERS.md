@@ -64,10 +64,12 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | Event type | Name | What it is | Extra fields |
 |---|---|---|---|
 | `action` | NPC action | An NPC carried out an action (ViceNet action registry). | `action` (string): action name; `params` (object): action parameters |
+| `area_change` | Entered another town or city | The player left one town or city (Vice City, Vice Beach, Port Gellhorn, the Leonida Keys...) for another (2.1.2). | `from` (string): the place they left; `to` (string): the place they're in now |
 | `assault` | Assault | The player attacked someone. | none |
 | `car_refueled` | Gas stop | The player stopped for gas and filled up their car (2.0.90). | `from` (number): tank before (0-1); `to` (number): tank after (0-1) |
 | `car_repaired` | Car repaired | The player had their car repaired (2.0.90). | none |
 | `car_resprayed` | Car resprayed | The player had their car resprayed, maybe repaired too or to lose the cops (2.0.90). | `repaired` (bool): repaired as well; `lost_cops` (bool): the wanted level dropped with it |
+| `county_change` | Entered another county | The player crossed into another county (county lines from the lore pack) (2.1.2). | `from` (string): the county they left; `to` (string): the county they're in now |
 | `death` | Death | Someone died nearby. | none |
 | `dialogue` | NPC dialogue | An NPC said something (AI line). | `speaker` (string): who spoke; `dialogue` (string): the line; `listener` (string): who it was for; `source` (string): ai \| text \| voice \| vanilla |
 | `dialogue_background` | Background dialogue | Two NPCs talked to each other (Game Master scene). | `speaker` (string): who spoke; `dialogue` (string): the line; `listener` (string): who it was for; `source` (string): ai \| text \| voice \| vanilla |
@@ -75,6 +77,7 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `dialogue_player` | Player dialogue | The player said something (typed or spoken). | `speaker` (string): who spoke; `dialogue` (string): the line; `listener` (string): who it was for; `source` (string): ai \| text \| voice \| vanilla |
 | `diary_entry_created` | Diary entry | An NPC wrote a diary entry. | `actor` (string): ; `entry_contents` (string): ; `emotion` (string): ; `importance_score` (number): |
 | `direct_narration` | Direct narration | A narration line was spoken (DirectNarration). | none |
+| `district_change` | Entered another district | The player moved into another district or neighbourhood (Downtown, Little Cuba, Ocean Beach...) (2.1.2). | `from` (string): the district they left; `to` (string): the district they're in now; `area` (string): the town or city |
 | `entered_vehicle` | Got in a vehicle | Someone nearby got into a vehicle (seat: driver or passenger; player_vehicle: the player's car). | `seat` (string): driver or passenger; `driver` (bool): ; `player_vehicle` (bool): |
 | `explosion` | Explosion | An explosion near the player. | none |
 | `fell` | Fell | Someone nearby fell. | none |
@@ -84,6 +87,7 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `hotkey` | Hotkey | A ViceNet hotkey was pressed (talk, push-to-talk, menu, GM). | `name` (string): hotkey name |
 | `item_given` | Item given | Someone handed an item to someone. | `item` (string): |
 | `knockdown` | Knocked down | A ped got knocked to the ground. | none |
+| `laying_low` | Laying low | The player is still wanted but the police lost sight of them: they're hiding inside the search area (2.1). | `stars` (number): stars now |
 | `left_vehicle` | Got out of a vehicle | Someone nearby got out of a vehicle (seat: driver or passenger; player_vehicle: it was the player's). | `seat` (string): driver or passenger; `driver` (bool): ; `player_vehicle` (bool): |
 | `location_change` | Location change | The player moved to a new district or interior. | `from_location` (string): ; `to_location` (string): |
 | `meeting_planned` | Meeting planned | A contact agreed to meet the player somewhere (phone). | `vn_id` (string): ; `place` (string): |
@@ -96,6 +100,7 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `npc_respawned` | NPC respawned | A persistent NPC was brought back after the game despawned them. | `vn_id` (string): |
 | `npc_thoughts` | NPC thought | A thought generated for an NPC (trigger response). | `dialogue` (string): ; `speaker` (string): |
 | `omnisight` | Omnisight | The vision model described the screen. | `description` (string): |
+| `outfit_changed` | Changed outfit | Someone changed into a different outfit on purpose (ChangeOutfit) (2.1.8). | none |
 | `package_apply` | Package applied | A package (short-term behaviour) was given to an actor. | `actor` (string): ; `package_type` (string): |
 | `package_remove` | Package removed | A package was removed from an actor. | `actor` (string): ; `package_type` (string): |
 | `panic` | Panic | A ped ran off in a panic. | none |
@@ -118,6 +123,7 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `walked_inside` | Went inside | The player went into a building. | `place` (string): where |
 | `walked_outside` | Went outside | The player came out of a building. | none |
 | `wanted_level_changed` | Wanted level | The police started or stopped chasing the player. | `stars` (number): wanted stars now |
+| `wanted_lost` | Lost the cops | The player shook off the police: the stars went to zero without an arrest or death (2.1). | `stars` (number): the most stars that chase |
 | `weapon_drawn` | Weapon drawn | Someone nearby took out a weapon. | `weapon` (string): the weapon |
 | `weapon_holstered` | Weapon put away | Someone nearby put their weapon away. | none |
 | `weapon_threat` | Gun pointed | The player is pointing a gun at someone. | none |

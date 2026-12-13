@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1"
+#define VN_VERSION "2.1.20"
 
 namespace {
 
@@ -529,11 +529,14 @@ uint32_t g_anchSig;
 void drawFront() {
     DrawList& d = g_lists[g_front];
     uint64_t now = nowMs();
-    if (now < g_nextAnch) return;
-    g_nextAnch = now + 33;
+    // (2.1.12) the in-game HUD gets the heads' screen positions every frame (it was 30 times a second: overhead
+    // lines stuttered behind a moving head at a higher frame rate). The pipe message for ViceNet.exe's own overlay
+    // stays at 30 a second, and isn't sent at all while the game's HUD script draws.
+    bool pipe = !g_hudLive && now >= g_nextAnch;
+    if (pipe) g_nextAnch = now + 33;
     if (d.an == 0) {
         if (g_app.anchN) { g_app.anchN = 0; ++g_app.anchSeq; }
-        if (g_anchSig != 0) { g_anchSig = 0; Out& o = g_out; o.reset(); o.raw("{\"t\":\"anch\",\"a\":[]}"); sendLine(); }
+        if (pipe && g_anchSig != 0) { g_anchSig = 0; Out& o = g_out; o.reset(); o.raw("{\"t\":\"anch\",\"a\":[]}"); sendLine(); }
         return;
     }
     // the height above the head of each anchor: the first 'A' line that uses it
@@ -556,7 +559,7 @@ void drawFront() {
     }
     o.raw("]}");
     g_app.anchN = uint32_t(d.an); ++g_app.anchSeq;
-    if (sig != g_anchSig) { g_anchSig = sig; sendLine(); }
+    if (pipe && sig != g_anchSig) { g_anchSig = sig; sendLine(); }
 }
 
 // ---------------------------------------------------------------- world state
@@ -734,7 +737,12 @@ constexpr uint64_t N_HAS_WEAPON = 0x770BD74372134FD0ull;   // (2.0.53) HAS_PED_G
 constexpr uint64_t N_REMOVE_WEAPON = 0xFF803F19DF75E777ull; // (2.0.20) REMOVE_WEAPON_FROM_PED (ped, u32 weapon): queued inventory removal
 constexpr uint64_t N_SHOOT_AT = 0xF3B516B4BECDC0B1ull;      // SET_PED_SHOOTS_AT_COORD (ped, Vec3, i32 ms, u32 pattern, bool force)
 constexpr uint64_t N_VEH_TINT = 0xF572D40E6E37C972ull;      // SET_VEHICLE_TINT_RGB (veh, r, g, b)
-struct PendRm { Entity ped; uint32_t w; uint64_t at; } g_pendRm;    // GET_VEHICLE_DOOR_ANGLE_RATIO (veh, i32 door) -> f32 0..1
+struct PendRm { Entity ped; uint32_t w; uint64_t at; } g_pendRm;
+// (2.1.3) an NPC handing over a holstered gun draws it first and drops it a moment later; ShowWeapon puts the
+// gun away again after a few seconds
+struct PendDrop { Entity ped; uint64_t at; } g_pendDrop;
+void giveWeaponCmd(const Entity& p, uint32_t h);  // (2.1.3) givewpn
+struct PendHolster { Entity ped; uint64_t at; } g_pendHolster[4];    // GET_VEHICLE_DOOR_ANGLE_RATIO (veh, i32 door) -> f32 0..1
 constexpr uint64_t N_PLAY_FACIAL = 0x5363FF121E19A357ull, N_REQ_DICT = 0xCDE06B4B579D5D52ull, N_DICT_LOADED = 0xFF64BF35D8009017ull;
 constexpr uint64_t N_INTERIOR_OF = 0xA89B909E4BE89767ull;
 constexpr uint64_t N_ON_BIKE = 0x94C74948338D2A83ull, N_VEH_USING = 0xE5D157829F6B52FEull,
@@ -784,7 +792,10 @@ struct Companion { Entity ped; uint64_t vzSince = 0; bool guard = false; uint32_
     float px = 0, py = 0; uint64_t movedAt = 0, unstuckUntil = 0; int stuckN = 0;
     bool crouched = false, climbTried = false, navUp = false; uint64_t navAt = 0, coverAt = 0;
     uint64_t breakUntil = 0, doorAt = 0;
-    bool navFar = false; float bestD = 0; uint64_t progAt = 0, warpAt = 0; };  // (2.0.75) route planner when far; progress; catch-up  // (2.0.72) broke off a fight to stay with you; walking to their car door  // (2.0.69) crouch, cover, vault, levels  // (2.0.68) caught on something: routed around it
+    bool navFar = false; float bestD = 0; uint64_t progAt = 0, warpAt = 0;
+    Entity foe; uint64_t foeAt = 0;
+    float goodD = 0; uint64_t goodAt = 0;  // (2.1.10) the closest they've got lately, and when  // (2.1.8) who they were set on, and when (retargeting in a fight)
+    bool rt = false; uint32_t rtSeq = 0, rtSent = 0; uint64_t rtSince = 0, rtAt = 0, rtProg = 0; float rtBest = 0; int rtSkips = 0; };  // (2.1.7) retracing your path  // (2.0.75) route planner when far; progress; catch-up  // (2.0.72) broke off a fight to stay with you; walking to their car door  // (2.0.69) crouch, cover, vault, levels  // (2.0.68) caught on something: routed around it
 Companion g_comp[8];
 // (2.0.89) people ViceNet just teleported (into your car, aboard, onto your trail, back to you after a respawn,
 // placed by a command): the knocks and "hit by a car" a warp can cause aren't real damage, so for 8 s their
@@ -1043,6 +1054,15 @@ bool addComp(const Entity& p, bool guard) {
     return true;
 }
 
+// (2.1.9) no infighting: a companion of yours is never set on you or on another of your companions (whatever
+// asked: an action, a brawl, fighting "alongside" with the wrong target)
+bool noInfighting(const Entity& p, const Entity& t) {
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!findComp(p) || !t.valid()) return false;
+    if (t == me || findComp(t)) { logLine("ViceNet: a companion was told to fight you or another companion: ignored"); return true; }
+    return false;
+}
+
 void releaseComp(const Entity& p) {
     Companion* c = findComp(p);
     if (!c) return;
@@ -1082,16 +1102,39 @@ bool g_keepSeat = true;   // (2.0.72) keep you in your passenger seat if you los
 float g_warpDist = 75.f;  // (2.0.75) a companion further than this (m) is brought to you (FORM's 6th field; 0 = never)
 // (2.0.75) where you've been: a spot every 2 m you move (on foot or in a car), the last 48. A companion who has
 // fallen too far behind is put on one of these: ground you actually walked or drove over, behind you.
-struct Trail { float x, y, z; };
-Trail g_trail[48]; int g_trailN = 0, g_trailHead = 0;
+// (2.1.7) a crumb also when you go up or down 1.5 m without moving across (a ladder, a lift, stairs on the spot),
+// numbered (seq) so a companion can walk your path crumb by crumb: through the door you took, to the ladder you
+// climbed
+struct Trail { float x, y, z; uint32_t seq; };
+Trail g_trail[48]; int g_trailN = 0, g_trailHead = 0; uint32_t g_trailSeq = 0;
 void trailAdd(const Vector3& p) {
     if (g_trailN) {
         const Trail& l = g_trail[(g_trailHead + 47) % 48];
-        if ((l.x - p.x) * (l.x - p.x) + (l.y - p.y) * (l.y - p.y) < 4.f) return;
+        float dz = l.z - p.z; if (dz < 0) dz = -dz;
+        if ((l.x - p.x) * (l.x - p.x) + (l.y - p.y) * (l.y - p.y) < 4.f && dz < 1.5f) return;
     }
-    g_trail[g_trailHead] = Trail{p.x, p.y, p.z};
+    g_trail[g_trailHead] = Trail{p.x, p.y, p.z, ++g_trailSeq};
     g_trailHead = (g_trailHead + 1) % 48;
     if (g_trailN < 48) ++g_trailN;
+}
+// the crumb numbered seq (false: gone from the ring, or not laid yet)
+bool trailAt(uint32_t seq, Trail& out) {
+    if (!g_trailN || seq == 0 || seq > g_trailSeq || g_trailSeq - seq >= uint32_t(g_trailN)) return false;
+    out = g_trail[(g_trailHead + 48 - int(g_trailSeq - seq) - 1) % 48];
+    return out.seq == seq;
+}
+// the crumb a companion at p should start retracing from: the closest one within 14 m (same level, roughly),
+// the newer one on a tie; 0 when none
+uint32_t trailNearest(const Vector3& p) {
+    uint32_t best = 0; float bd = 14.f * 14.f;
+    for (int k = 0; k < g_trailN; ++k) {
+        const Trail& c = g_trail[k];
+        float dz = c.z - p.z; if (dz < 0) dz = -dz;
+        if (dz > 3.f) continue;
+        float d2 = (c.x - p.x) * (c.x - p.x) + (c.y - p.y) * (c.y - p.y);
+        if (d2 < bd || (d2 == bd && c.seq > best)) { bd = d2; best = c.seq; }
+    }
+    return best;
 }
 // the newest crumb at least 14 m from you (out of your way, usually out of view behind you), at most 45 m
 bool trailBehind(const Vector3& me, Vector3& out) {
@@ -1113,6 +1156,7 @@ Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from) {
     Entity aim;
     int pi = PLAYER::GET_PLAYER_INDEX();
     bool meShoot = PED::IS_PED_SHOOTING(me) != FALSE;
+    bool wanted = PLAYER::GET_PLAYER_WANTED_LEVEL(me) > 0;  // (2.1.8)
     if (meShoot && PLAYER::IS_PLAYER_FREE_AIMING(pi)) PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(pi, reinterpret_cast<Any>(&aim));
     Entity best; float bd = 1e9f;
     for (int i = 0; i < g_pedCount; ++i) {
@@ -1134,6 +1178,12 @@ Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from) {
                 int rel = PED::GET_RELATIONSHIP_BETWEEN_PEDS(e, me);
                 if (rel == 4 || rel == 5) rank = 1.5f;
             }
+            // (2.1.8) you're wanted: an armed cop near you is after you (searching, drawing down, closing in), even
+            // before the game puts them in combat with you - right after the ones fighting you and your companions
+            if (rank > 0.8f && wanted && nativeOk(N_GROUP_HASH) && WEAPON::IS_PED_ARMED(e, 7)) {
+                uint32_t g = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(e));
+                if (g == 0xA49E591Cu || g == joaat("REL_PLAYER_COP")) rank = 0.8f;
+            }
             if (rank > 1.9f) continue;
         }
         float d = rank * 1000.f + dist3(ep, from);
@@ -1142,7 +1192,51 @@ Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from) {
     return best;
 }
 int freeSeatN(const Entity& veh, int n);
+// (2.1) which free seat a companion takes: their place among the companions NOT yet in that vehicle (lowest slot
+// first), so the free seats fill in order - front passenger, rear left, rear right, then any others - with no gaps.
+// It used to be their slot among all companions: one already seated shifted everyone after them one seat on, and
+// the rear left stayed empty while someone ended up clinging to the side of the car.
+int boardRank(const Entity& veh, int slot) {
+    int r = 0;
+    for (int i = 0; i < slot && i < 8; ++i) {
+        Entity q = g_comp[i].ped;
+        if (!q.valid() || !ENTITY::DOES_ENTITY_EXIST(q) || PED::IS_PED_DEAD_OR_DYING(q, TRUE)) continue;
+        if (PED::IS_PED_IN_ANY_VEHICLE(q, FALSE, FALSE, FALSE) && PED::GET_VEHICLE_PED_IS_USING(q, FALSE) == veh) continue;
+        ++r;
+    }
+    return r;
+}
 constexpr uint64_t N_VEH_CLASS_E = 0xB9A1D69F41F0839Eull;  // GET_VEHICLE_CLASS (also N_VEH_CLASS, defined further down)
+// (2.1.20) Companions never fight you or each other, whatever started it (a stray shot of yours, a hit, the
+// game's own threat reactions). Every frame: a companion in combat with you or another companion drops it at
+// once, doesn't react for 2 s (so the combat AI can't pull them straight back), and is then put on whoever is
+// really after you by maintainComps, or goes back to following.
+void infightTick() {
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!me.valid()) return;
+    uint64_t t = nowMs();
+    for (auto& c : g_comp) {
+        if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
+        if (!PED::IS_PED_IN_COMBAT(c.ped, Entity{})) continue;
+        bool bad = PED::IS_PED_IN_COMBAT(c.ped, me) != FALSE;
+        for (auto& k : g_comp)
+            if (!bad && k.ped.valid() && k.ped != c.ped && ENTITY::DOES_ENTITY_EXIST(k.ped) && PED::IS_PED_IN_COMBAT(c.ped, k.ped)) bad = true;
+        if (!bad) continue;
+        TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+        if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(c.ped, TRUE);
+        if (c.breakUntil < t + 2000) c.breakUntil = t + 2000;
+        c.foe = Entity{}; c.fightAt = t + 2000;
+        static uint64_t s_logAt;
+        if (t - s_logAt > 3000) {
+            s_logAt = t;
+            logLine("ViceNet: a companion turned on you or another companion: stopped");
+            Out& o = g_out; o.reset();
+            o.ch('{'); o.key("t"); o.str("infight_stopped"); o.key("id"); o.id(c.ped); o.ch('}');
+            sendLine();
+        }
+    }
+}
+
 void maintainComps() {
     Entity me = PLAYER::PLAYER_PED_ID();
     Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
@@ -1194,15 +1288,24 @@ void maintainComps() {
             }
             // (2.0.72) every companion joins your fights (bodyguard or not): you in a fight, them on foot near you
             // and not fighting yet - they take on the nearest person fighting you (again every 6 s while it lasts)
-            if (g_compFight && !c.waiting && !c.breakUntil && !inCombat && !pedInVeh && !veh.valid() && dme < 60.f && now >= c.fightAt) {
+            // (2.1.8) and already fighting: every 4 s they're checked against who's after you now. Someone fighting
+            // the wrong person (a bystander who bumped them), or whose target is down or gone, is put on the one who
+            // is: whoever fights you first, then your companions' attackers, then (you wanted) the armed cops near you.
+            bool retarget = inCombat && now >= c.fightAt && (!c.foe.valid() || !ENTITY::DOES_ENTITY_EXIST(c.foe) || PED::IS_PED_DEAD_OR_DYING(c.foe, TRUE) ||
+                            !PED::IS_PED_IN_COMBAT(c.ped, c.foe) || dist3(ENTITY::GET_ENTITY_COORDS(c.foe, FALSE), mc) > 60.f);
+            if (inCombat && now >= c.fightAt && !retarget) c.fightAt = now + 4000;
+            if (g_compFight && !c.waiting && !c.breakUntil && (!inCombat || retarget) && !pedInVeh && !veh.valid() && dme < 60.f && now >= c.fightAt) {
                 Entity foe = foeOfPlayer(me, mc, cp);
+                if (inCombat && foe.valid() && foe == c.foe) foe = Entity{};  // already on them
+                if (inCombat && !foe.valid()) c.fightAt = now + 4000;
                 if (foe.valid()) {
-                    c.fightAt = now + 6000;
+                    c.fightAt = now + (inCombat ? 4000 : 6000);
+                    c.foe = foe; c.foeAt = now;
                     PED::SET_PED_COMBAT_ATTRIBUTES(c.ped, CF_ALWAYS_FIGHT, TRUE);
                     PED::SET_PED_COMBAT_ATTRIBUTES(c.ped, CF_NO_FLEE_FROM_COMBAT, TRUE);
                     PED::SET_PED_COMBAT_ATTRIBUTES(c.ped, CF_FIGHT_ARMED_UNARMED, TRUE);
                     PED::SET_PED_COMBAT_ATTRIBUTES(c.ped, CF_ALWAYS_FLEE, FALSE);
-                    TASK::TASK_COMBAT_PED(c.ped, foe, 0, 0, 0, 0);
+                    TASK::TASK_COMBAT_PED(c.ped, foe, 0, 16, 0, 0);  // (2.1.8) threat response 16, as VISE's npc_director
                     PED::SET_PED_KEEP_TASK(c.ped, TRUE);
                     ++slot; continue;
                 }
@@ -1302,7 +1405,7 @@ void maintainComps() {
             if ((dist3(cp, mc) > g_warpDist || otherFloor) && now >= c.warpAt) {
                 c.vzSince = 0;
                 c.warpAt = now + 10000;
-                int seat = veh.valid() ? freeSeatN(veh, slot) : -1;
+                int seat = veh.valid() ? freeSeatN(veh, boardRank(veh, slot)) : -1;
                 Vector3 to = v3(0.f, 0.f, 0.f);
                 if (seat >= 0 && nativeOk(N_INTO_VEH)) {
                     TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
@@ -1347,7 +1450,7 @@ void maintainComps() {
         if (veh.valid() && pedInVeh && PED::GET_VEHICLE_PED_IS_USING(c.ped, FALSE) == veh) joinGroupNow(c.ped);  // (2.0.48) in your car
         if (veh.valid() && !pedInVeh && !inCombat && !(PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) && PED::GET_VEHICLE_PED_IS_USING(c.ped, FALSE) == veh)) {
             // (2.0.15) a free passenger seat only: never a seat someone (you) is in, so nobody gets dragged out
-            int seat = freeSeatN(veh, slot);
+            int seat = freeSeatN(veh, boardRank(veh, slot));
             // (2.0.84) a boat (or a helicopter or plane): there's no door to walk to, and getting aboard from the
             // dock or the water doesn't work for them. Once you're aboard (in any seat) they're put straight into a
             // free seat, wherever they are.
@@ -1518,6 +1621,22 @@ void maintainFootFollow(uint64_t now) {
         //  - once they're with you again (close, same level), the follow task.
         {
             float dz = cpos.z - mc.z; if (dz < 0) dz = -dz;
+            // (2.1.10) stuck for good: 20 s without getting 2 m closer to you, standing still against a fence or a
+            // wall while more than 6 m away (everything below tried and failed). Then the catch-up (only when
+            // catch-up teleports are on): onto your own path behind you, or 2 m behind you.
+            if (!c.goodAt || d < c.goodD - 2.f || d <= 5.f) { c.goodD = d; c.goodAt = now; }
+            if (c.rt && now - c.rtProg < 5000) c.goodAt = now;  // walking your path: that's progress
+            if (d > 6.f && now - c.goodAt > 20000 && ENTITY::GET_ENTITY_SPEED(c.ped) < 1.f && g_warpDist > 0.f && nativeOk(N_SET_COORDS)) {
+                Vector3 to;
+                if (!trailBehind(mc, to)) { float hh = ENTITY::GET_ENTITY_HEADING(me); to = mc; to.x += fsin(hh) * 2.f; to.y -= fsin(hh + 1.5707963f) * 2.f; }
+                TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+                markWarped(c.ped);
+                ENTITY::SET_ENTITY_COORDS(c.ped, to, FALSE, FALSE, FALSE, FALSE, 0.f);
+                c.goodAt = now; c.goodD = 0; c.rt = false; c.navFar = false; c.navUp = false; c.unstuckUntil = 0; c.movedAt = now; c.px = to.x; c.py = to.y;
+                followTask(c.ped, me, int(order[i]));
+                logLine("ViceNet: a companion stuck for 20 s was brought onto your path");
+                continue;
+            }
             float mv = (cpos.x - c.px) * (cpos.x - c.px) + (cpos.y - c.py) * (cpos.y - c.py);
             if (!c.movedAt || mv > 0.8f * 0.8f) { c.px = cpos.x; c.py = cpos.y; c.movedAt = now; c.climbTried = false; }
             float mbr = d > 15.f ? 2.0f : 1.4f;
@@ -1537,6 +1656,77 @@ void maintainFootFollow(uint64_t now) {
                 blocked = myInt != theirInt || myInt != 0 || (nativeOk(N_LOS_ENTITY) && !ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(c.ped, me, 17, FALSE));
             }
             float farAt = blocked ? 4.f : 12.f, nearAt = blocked ? 2.5f : 8.f;
+            // (2.1.7) the way you went. The route planner toward you often can't find the door you took into a
+            // building or the ladder you climbed, and the follow task walks them into walls. When you're behind a
+            // wall or a door from them, in another interior, or they're stuck, they walk YOUR path: crumb by crumb
+            // (one every 2 m, and at every 1.5 m up or down), each on the route planner, so they go through the
+            // same doorway and to the same ladder. A crumb that goes straight up or down (a ladder) they can't
+            // climb by task: once they're at the bottom (or top), stuck there for 3 s, they're put on the next
+            // crumb, as if they'd climbed it - only if catch-up teleports are on (FORM's 6th field above 0).
+            // Back to the follow task when they're within 3.5 m of you with nothing in between, after 45 s, or
+            // when your path ran out.
+            if (c.rt) {
+                Trail cur, nx;
+                bool done = d < 3.5f && !blocked;
+                if (!done && (now - c.rtSince > 45000 || !trailAt(c.rtSeq, cur))) {
+                    uint32_t k = trailNearest(cpos);
+                    if (!k || now - c.rtSince > 45000) done = true; else { c.rtSeq = k; trailAt(k, cur); }
+                }
+                if (!done && !trailAt(c.rtSeq + 1, nx)) done = true;  // at your newest crumb: you're right there
+                if (done) {
+                    c.rt = false; c.movedAt = now; c.progAt = now; c.bestD = d;
+                    followTask(c.ped, me, int(order[i]));
+                    continue;
+                }
+                float hx = cpos.x - nx.x, hy = cpos.y - nx.y, hz = cpos.z - nx.z; if (hz < 0) hz = -hz;
+                float h2 = hx * hx + hy * hy;
+                if (h2 < 1.6f * 1.6f && hz < 1.8f) {  // reached it: the next one
+                    c.rtSeq++; c.rtProg = now; c.rtBest = 1e9f; c.rtSkips = 0;
+                    continue;
+                }
+                float sz = nx.z - cur.z; if (sz < 0) sz = -sz;
+                float sxy = (nx.x - cur.x) * (nx.x - cur.x) + (nx.y - cur.y) * (nx.y - cur.y);
+                bool ladder = sz > 1.8f && sxy < 3.f * 3.f;
+                if (h2 < c.rtBest - 0.5f) { c.rtBest = h2; c.rtProg = now; }
+                if (ladder) {
+                    float bx = cpos.x - cur.x, by = cpos.y - cur.y;
+                    bool atFoot = bx * bx + by * by < 2.5f * 2.5f;
+                    if (atFoot && now - c.rtProg > 3000 && g_warpDist > 0.f && nativeOk(N_SET_COORDS)) {
+                        TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+                        markWarped(c.ped);
+                        ENTITY::SET_ENTITY_COORDS(c.ped, v3(nx.x, nx.y, nx.z), FALSE, FALSE, FALSE, FALSE, 0.f);
+                        c.rtSeq++; c.rtProg = now; c.rtBest = 1e9f; c.px = nx.x; c.py = nx.y; c.movedAt = now;
+                        logLine("ViceNet: a companion followed you up/down a ladder");
+                        continue;
+                    }
+                    if (!atFoot && (c.rtSent != c.rtSeq || now - c.rtAt > 3000) && nativeOk(N_NAV_TO_COORD)) {
+                        c.rtSent = c.rtSeq; c.rtAt = now;
+                        vh::invoke<void>(N_NAV_TO_COORD, c.ped, v3(cur.x, cur.y, cur.z), mbr);  // to the foot of it
+                    }
+                    continue;
+                }
+                if (now - c.rtProg > 4000) {  // no closer for 4 s: that crumb is skipped (3 in a row: back to the planner)
+                    c.rtProg = now; c.rtBest = 1e9f;
+                    if (++c.rtSkips > 3) { c.rt = false; c.unstuckUntil = 0; c.navFar = false; c.movedAt = now - 2500; continue; }
+                    c.rtSeq++;
+                    continue;
+                }
+                if ((c.rtSent != c.rtSeq || now - c.rtAt > 3000) && nativeOk(N_NAV_TO_COORD)) {
+                    c.rtSent = c.rtSeq; c.rtAt = now;
+                    vh::invoke<void>(N_NAV_TO_COORD, c.ped, v3(nx.x, nx.y, nx.z), d > 15.f ? 2.0f : mbr);
+                    PED::SET_PED_KEEP_TASK(c.ped, TRUE);
+                }
+                continue;
+            }
+            bool stuckNow = d > 4.f && now - c.movedAt > 2000 && c.climbTried;
+            if (nativeOk(N_NAV_TO_COORD) && ((blocked && d > 4.f && d < 60.f) || stuckNow) && now - c.rtSince > 6000) {
+                if (uint32_t k = trailNearest(cpos)) {
+                    c.rt = true; c.rtSeq = k; c.rtSent = 0; c.rtSince = now; c.rtProg = now; c.rtBest = 1e9f; c.rtSkips = 0;
+                    c.navFar = false; c.navUp = false; c.unstuckUntil = 0;
+                    TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+                    continue;
+                }
+            }
             if (!c.navUp && !c.unstuckUntil && nativeOk(N_NAV_TO_ENTITY) && (d > farAt || (c.navFar && d > nearAt))) {
                 if (!c.navFar || now - c.navAt > 5000) {
                     c.navFar = true; c.navAt = now;
@@ -1947,6 +2137,24 @@ uint64_t g_promptFiredAt, g_fPressAt;
 extern volatile bool g_nearOurCar;
 extern volatile uint64_t g_eBlockUntil;  // (2.0.64) E kept from the game after E put you in their passenger seat
 uint64_t g_captureOffAt; bool g_captureWas;
+extern bool g_phoneOut;
+// (2.1.18) TALK is a tap: a press that fires while E or F is still down waits for the release, and is dropped when
+// the key was held (a hold is for the game: a hold-to interaction, getting into a car, the phone).
+bool g_talkPend; uint64_t g_talkKeyAt; uint64_t g_fDownAt, g_eDownAt;
+bool talkCarNear() {  // any car within 6 m: F there is the game's get-in, never a missed TALK
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!me.valid()) return false;
+    if (nativeOk(N_GETTING_IN) && vh::invoke<bool>(N_GETTING_IN, me)) return true;
+    if (!nativeOk(N_CLOSEST_VEH)) return true;  // can't tell: assume a car is there
+    Entity v = VEHICLE::GET_CLOSEST_VEHICLE(ENTITY::GET_ENTITY_COORDS(me, FALSE), 6.0f, 0, 70);
+    return v.valid() && ENTITY::DOES_ENTITY_EXIST(v);
+}
+void talkSend() {
+    Out& o = g_out; o.reset();
+    o.ch('{'); o.key("t"); o.str("prompt"); o.key("id"); o.id(g_promptOn); o.ch('}');
+    sendLine();
+    g_promptFiredAt = nowMs();
+}
 void promptPoll() {
     if (!g_prompt || !nativeOk(N_INTERACTION_DONE)) return;
     bool now = vh::invoke<bool>(N_INTERACTION_DONE, g_prompt);
@@ -1955,7 +2163,7 @@ void promptPoll() {
     if (g_captureWas && !g_capture) g_captureOffAt = nowMs();
     g_captureWas = g_capture;
     if (g_capture || nowMs() - g_captureOffAt < 900) {
-        g_ePressAt = 0; g_fPressAt = 0; g_eWas = g_keyDown[0x45]; g_fWas = g_keyDown[0x46];
+        g_ePressAt = 0; g_fPressAt = 0; g_eWas = g_keyDown[0x45]; g_fWas = g_keyDown[0x46]; g_talkPend = false;
         if (now) {  // used up by typing: re-arm quietly
             Entity e = g_promptOn; char t[64]; scpy(t, g_promptText, sizeof(t));
             promptClear();
@@ -1963,6 +2171,17 @@ void promptPoll() {
         }
         g_promptWas = false;
         return;
+    }
+    {
+        uint64_t t = nowMs();
+        if (g_keyDown[0x46]) { if (!g_fDownAt) g_fDownAt = t; } else g_fDownAt = 0;
+        if (g_keyDown[0x45]) { if (!g_eDownAt) g_eDownAt = t; } else g_eDownAt = 0;
+        if (g_talkPend) {
+            bool down = g_keyDown[0x46] || g_keyDown[0x45];
+            if (g_phoneOut) g_talkPend = false;                                   // the phone came out: not TALK
+            else if (down && t - g_talkKeyAt > 450) g_talkPend = false;           // held: it's a hold, not TALK
+            else if (!down) { g_talkPend = false; if (t - g_talkKeyAt <= 450) talkSend(); }
+        }
     }
     // (1.18) E pressed with our TALK prompt up but it didn't fire: the game used the press for its own
     // interaction (an elevator, a door, a counter). Step aside for 20 s.
@@ -1983,10 +2202,11 @@ void promptPoll() {
         g_ePressAt = 0;
     }
     if (now && !g_promptWas) {
-        Out& o = g_out; o.reset();
-        o.ch('{'); o.key("t"); o.str("prompt"); o.key("id"); o.id(g_promptOn); o.ch('}');
-        sendLine();
-        g_promptFiredAt = nowMs();
+        if (g_phoneOut) {}  // (2.1.18) on the phone: no TALK
+        else if (g_keyDown[0x46] || g_keyDown[0x45]) {  // still held: TALK only if it's let go quickly
+            g_talkPend = true; g_talkKeyAt = g_keyDown[0x46] ? g_fDownAt : g_eDownAt;
+            if (!g_talkKeyAt) g_talkKeyAt = nowMs();
+        } else talkSend();
         // (2.0.9) re-arm right away: the game can leave a used interaction "done" until it's registered again,
         // and then the next press did nothing (talk needed two presses). A fresh one is ready for the next press.
         Entity e = g_promptOn; char t[64]; scpy(t, g_promptText, sizeof(t));
@@ -1997,18 +2217,18 @@ void promptPoll() {
     }
     // (2.0.9) F pressed with the TALK prompt up but the game's interaction didn't register it (it can miss a
     // press while it's still settling a just-registered prompt): count it as the talk press after 350 ms, once.
+    // (2.1.18) only a quick tap (let go within 350 ms), never on the phone, and never with a car within 6 m: F there
+    // is the game's get-in (it fired TALK when you went to get into a car, or while holding F, or on the phone).
     bool f = g_keyDown[0x46];
-    if (f && !g_fWas) g_fPressAt = nowMs();  // (2.0.49) next to their car too: F is talk, never get-in
-    g_fWas = f;
-    if (g_fPressAt && nowMs() - g_fPressAt > 350) {
-        if (!now && nowMs() - g_promptFiredAt > 1200 && nowMs() - g_prompt2FiredAt > 1000 && ENTITY::DOES_ENTITY_EXIST(g_promptOn)) {
-            Out& o = g_out; o.reset();
-            o.ch('{'); o.key("t"); o.str("prompt"); o.key("id"); o.id(g_promptOn); o.ch('}');
-            sendLine();
-            g_promptFiredAt = nowMs();
-        }
+    if (f && !g_fWas) g_fPressAt = nowMs();
+    if (!f && g_fWas && g_fPressAt) {
+        uint64_t held = nowMs() - g_fPressAt;
+        if (held <= 350 && !now && !g_talkPend && !g_phoneOut && nowMs() - g_promptFiredAt > 1200 && nowMs() - g_prompt2FiredAt > 1000 &&
+            ENTITY::DOES_ENTITY_EXIST(g_promptOn) && !talkCarNear())
+            talkSend();
         g_fPressAt = 0;
     }
+    g_fWas = f;
     g_promptWas = now;
     if (!ENTITY::DOES_ENTITY_EXIST(g_promptOn)) promptClear();
 }
@@ -2897,6 +3117,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     } else if (sstarts(name, "fight_alongside")) {
         // (2.0.76) not from a car, and a companion not while you're in one
         if (PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) || (findComp(p) && PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE))) return;
+        if (target.valid() && (target == me || findComp(target))) return;  // (2.1.9) "alongside" you is never against you or yours
         if (target.valid()) TASK::TASK_COMBAT_PED(p, target, 0, 0, 0, 0);
         else if (nativeOk(N_HATED_TARGETS)) TASK::TASK_COMBAT_HATED_TARGETS(p, ENTITY::GET_ENTITY_COORDS(me, FALSE), 60.f, 0, 0, 0, 0, 0.f);
     } else if (sstarts(name, "walk_away") || sstarts(name, "wander")) {
@@ -2904,6 +3125,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     } else if (sstarts(name, "flee")) {
         TASK::TASK_FLEE_PED(p, t, 0, 0);
     } else if (sstarts(name, "brawl")) {
+        if (noInfighting(p, t)) return;  // (2.1.9) a companion never fights you or another companion
         // a fist fight: both put their weapons away, then fight (non-lethal unless someone draws)
         TASK::CLEAR_PED_TASKS(p, TRUE, FALSE);
         WEAPON::SET_CURRENT_PED_WEAPON(p, joaat("weapon_unarmed"), TRUE, 0, FALSE, FALSE, 0);
@@ -2922,6 +3144,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_NO_FLEE_FROM_COMBAT, aggro);
         PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_ALWAYS_FLEE, careful);
     } else if (sstarts(name, "attack")) {
+        if (noInfighting(p, t)) return;  // (2.1.9) a companion never fights you or another companion
         // a fight the NPC chose: it sticks (no ambient reaction pulls them off it), they fight even unarmed and
         // even someone of their own group; a target NPC fights back
         if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, TRUE);
@@ -3052,9 +3275,18 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // (2.0.18) an NPC handing the player their gun: they drop it at the player's feet (the game's own drop,
         // DROP_PED_WEAPON), so the player can pick it up. The player can't arm an NPC that way (no native puts a
         // weapon into a ped's loadout here), so that direction stays ViceNet's ledger only.
-        if (giver != me && wh && nativeOk(N_DROP_WEAPON) && ENTITY::DOES_ENTITY_EXIST(giver)) {
+        if (giver != me && wh && wh != joaat("weapon_unarmed") && nativeOk(N_DROP_WEAPON) && ENTITY::DOES_ENTITY_EXIST(giver)) {
             vh::invoke<void>(N_DROP_WEAPON, giver, FALSE, FALSE);
             ok = true;
+        } else if (giver != me && nativeOk(N_DROP_WEAPON) && nativeOk(N_BEST_WEAPON) && nativeOk(N_SET_CUR_WEAPON) &&
+                   ENTITY::DOES_ENTITY_EXIST(giver) && !PED::IS_PED_DEAD_OR_DYING(giver, TRUE)) {
+            // (2.1.3) their gun is holstered: they draw it (in hand at once) and drop it a moment later
+            uint32_t best = vh::invoke<uint32_t>(N_BEST_WEAPON, giver, FALSE, FALSE);
+            if (best && best != joaat("weapon_unarmed")) {
+                vh::invoke<void>(N_SET_CUR_WEAPON, giver, best, TRUE, 0, FALSE, FALSE, 0);
+                g_pendDrop.ped = giver; g_pendDrop.at = nowMs() + 700;
+                wh = best; ok = true;
+            }
         }
         // (2.0.20) the player hands their gun over: it goes into the player's hands-empty state first, then out
         // of the player's inventory a moment later (REMOVE_WEAPON_FROM_PED, the game's own queued removal, never
@@ -3150,8 +3382,8 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_ALWAYS_FLEE, FALSE);
             Entity foe = inVeh ? Entity{} : foeOfPlayer(me, ENTITY::GET_ENTITY_COORDS(me, FALSE), cp);
             if (foe.valid() && g_compFight) {
-                c->fightAt = now + 6000;
-                TASK::TASK_COMBAT_PED(p, foe, 0, 0, 0, 0);
+                c->fightAt = now + 6000; c->foe = foe; c->foeAt = now;
+                TASK::TASK_COMBAT_PED(p, foe, 0, 16, 0, 0);  // (2.1.8) threat response 16
                 PED::SET_PED_KEEP_TASK(p, TRUE);
                 logLine("ViceNet: Fix Combat: a companion takes on who's fighting you");
                 return;
@@ -3172,7 +3404,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         Entity mv = PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE) ? PED::GET_VEHICLE_PED_IS_USING(me, FALSE) : Entity{};
         if (mv.valid() && PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) && PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == mv) return;  // already with you
         int slot = int(c - g_comp);
-        int seat = mv.valid() ? freeSeatN(mv, slot) : -1;
+        int seat = mv.valid() ? freeSeatN(mv, boardRank(mv, slot)) : -1;
         TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
         markWarped(p);
         if (seat >= 0 && nativeOk(N_INTO_VEH)) {
@@ -3191,6 +3423,46 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         }
         c->waiting = false;
         logLine("ViceNet: Teleport All: a companion was brought to you");
+    } else if (sstarts(name, "givewpn")) {
+        // (2.1.3) givewpn <weapon hash>: into p's own game inventory (the give-item task, giveQueue above)
+        giveWeaponCmd(p, uint32_t(parseI(arg)));
+    } else if (sstarts(name, "wpnammo")) {
+        // (2.1.3) wpnammo <weapon hash>: ammo for a gun they were just given (GET_PED_AMMO_TYPE_FROM_WEAPON,
+        // SET_PED_AMMO_BY_TYPE: 120 rounds, as vise-menu's Weapons page gives)
+        uint32_t w = uint32_t(parseI(arg));
+        constexpr uint64_t N_AMMO_TYPE = 0xCD94608B80152C74ull, N_SET_AMMO_TYPE = 0xEE189281A02E1E0Full;
+        if (w && ENTITY::DOES_ENTITY_EXIST(p) && nativeOk(N_AMMO_TYPE) && nativeOk(N_SET_AMMO_TYPE)) {
+            uint32_t at = vh::invoke<uint32_t>(N_AMMO_TYPE, p, w);
+            if (at) vh::invoke<void>(N_SET_AMMO_TYPE, p, at, 120, 0u);
+        }
+    } else if (sstarts(name, "despawn")) {
+        // (2.1.8) despawn: this ped out of the world for good (ChangeOutfit swaps a person for a freshly dressed copy
+        // of themselves). Out of the companions first, then the game's deferred delete (DELETE_ENTITY_DEFERRED,
+        // the way VISE's vise-menu removes the peds and cars it spawned). Never the player.
+        if (p.valid() && !(p == me) && ENTITY::DOES_ENTITY_EXIST(p) && ENTITY::IS_ENTITY_A_PED(p)) {
+            if (Companion* c = findComp(p)) { PED::REMOVE_PED_FROM_GROUP(p); *c = Companion{}; }
+            constexpr uint64_t N_DELETE_DEFERRED = 0x18DF83E9A16B15F6ull;
+            if (nativeOk(N_DELETE_DEFERRED)) {
+                TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+                ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
+                vh::invoke<void>(N_DELETE_DEFERRED, p);
+                logLine("ViceNet: a ped was removed (despawn)");
+            } else {
+                Entity q = p; ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&q));
+                logLine("ViceNet: despawn: DELETE_ENTITY_DEFERRED isn't available; the ped is left to the game");
+            }
+        }
+    } else if (sstarts(name, "show_weapon")) {
+        // (2.1.3) ShowWeapon: they draw their best gun (the normal draw), and put it away about 8 s later
+        if (ENTITY::DOES_ENTITY_EXIST(p) && !PED::IS_PED_DEAD_OR_DYING(p, TRUE) && nativeOk(N_BEST_WEAPON) && nativeOk(N_SET_CUR_WEAPON)) {
+            uint32_t best = vh::invoke<uint32_t>(N_BEST_WEAPON, p, FALSE, FALSE);
+            if (best && best != joaat("weapon_unarmed")) {
+                vh::invoke<void>(N_SET_CUR_WEAPON, p, best, FALSE, 0, FALSE, FALSE, 0);
+                PendHolster* slot = &g_pendHolster[0];
+                for (auto& hz : g_pendHolster) { if (hz.ped == p) { slot = &hz; break; } if (!hz.at) slot = &hz; }
+                slot->ped = p; slot->at = nowMs() + 8000;
+            }
+        }
     } else if (sstarts(name, "give_gun")) {
         // (2.0.88) the companion menu's Give Gun: arms them with the game's police-officer loadout (lo_police_officer,
         // through _GIVE_WEAPON_COLLECTION_TO_PED, which VISE 0.5 verified for 1.0.2.1; the only loadout name known so
@@ -3887,6 +4159,94 @@ void vhsStep() {
     }
 }
 
+// (2.1.3) Giving someone a real weapon. No plain native puts one gun into a ped's loadout in this build: it's
+// the game's give-item task, VI_GIVE_ITEM_TO_PED_ASYNC (0xF6B90B9A3B4F8493, 10 cells), made with the calling
+// script program's vehicle-task token, pinned until it's done - the same create-task machinery as spawning
+// above. Cell layout and fit values as documented in VISE's vise-menu (plugins/vise-menu/src/scarlett_runtime,
+// MIT; credited there to ACDevkit/Kerosene): {ped, 0, 0, item, count | 0xFFFFFFFF<<32, 0xE4DF46D5<<32, fit, 0,
+// token}; fit 1 | 2<<32 = swap out (a weapon it replaces is removed, not dropped). The task is polled like a
+// spawn (status byte 5 = done, above 5 = refused). Replies {"t":"givewpn","id":p,"hash":h,"ok":..,"why":..}.
+constexpr uint64_t kGiveItemNative = 0xF6B90B9A3B4F8493ull;
+struct GiveJob { Entity p; uint32_t hash; bool active, pinned; uint64_t holder[4]; int frames, tries; uint64_t retryAt; };
+GiveJob g_giveJobs[4];
+void giveReply(GiveJob& j, bool ok, const char* why) {
+    Out& o = g_out; o.reset();
+    o.ch('{'); o.key("t"); o.str("givewpn"); o.key("id"); o.id(j.p); o.ki("hash", int64_t(j.hash)); o.kb("ok", ok);
+    o.key("why"); o.str(why); o.ch('}');
+    sendLine();
+    j.active = false;
+}
+void giveQueue(const Entity& p, uint32_t hash) {
+    for (auto& j : g_giveJobs) if (j.active && j.p == p && j.hash == hash) return;  // already on its way
+    for (auto& j : g_giveJobs) {
+        if (j.active) continue;
+        j = GiveJob{}; j.p = p; j.hash = hash; j.active = true;
+        return;
+    }
+    GiveJob t{}; t.p = p; t.hash = hash; giveReply(t, false, "four hand-overs already under way");
+}
+// A vise-menu built with the vise_menu_local_give_item export (a local patch; not in upstream vise-menu) does the
+// same give on its own script tick, and falls back to the inventory's weapon transaction when there's no task
+// token. When it's loaded it's used first; otherwise ViceNet's own give task below.
+typedef int32_t (*ViseMenuGiveFn)(uint64_t, uint64_t, uint32_t, int32_t);
+ViseMenuGiveFn g_vmGive; bool g_vmGiveLooked;
+ViseMenuGiveFn viseMenuGive() {
+    if (!g_vmGiveLooked) {
+        g_vmGiveLooked = true;
+        if (HMODULE m = GetModuleHandleA("vise-menu.asi")) g_vmGive = reinterpret_cast<ViseMenuGiveFn>(GetProcAddress(m, "vise_menu_local_give_item"));
+        logLine(g_vmGive ? "ViceNet: giving weapons through vise-menu's vise_menu_local_give_item" : "ViceNet: giving weapons with ViceNet's own give-item task (no vise-menu give export)");
+    }
+    return g_vmGive;
+}
+void giveStart(GiveJob& j, uint64_t now) {
+    if (now < j.retryAt) return;
+    if (!ENTITY::DOES_ENTITY_EXIST(j.p) || PED::IS_PED_DEAD_OR_DYING(j.p, TRUE)) { giveReply(j, false, "they're gone or dead"); return; }
+    if (nativeOk(N_HAS_WEAPON) && vh::invoke<bool>(N_HAS_WEAPON, j.p, j.hash, 0, FALSE)) { giveReply(j, true, "already had it"); return; }
+    if (ViseMenuGiveFn vg = viseMenuGive()) {
+        if (vg(j.p.a, j.p.b, j.hash, 1) == 1) { giveReply(j, true, "queued in vise-menu"); return; }
+    }
+    if (!vhsGameBase()) { giveReply(j, false, "the game image wasn't found"); return; }
+    if (getGameVersion() != kVhsBuild) { giveReply(j, false, "only build 1.0.2.1 is known"); return; }
+    uint32_t token = vhsTokenFor(kVhsVehTask);
+    if (!token) {  // no script program on VISE's tick right now: tried again for ~4 s (vise-menu does the same)
+        if (++j.tries > 16) { giveReply(j, false, "no script program on VISE's tick to make the give task from"); return; }
+        j.retryAt = now + 250; return;
+    }
+    uint64_t cells[10] = {j.p.a, j.p.b, 0, 0, uint64_t(j.hash), 1ull | (0xFFFFFFFFull << 32), 0xE4DF46D5ull << 32,
+                          1ull | (2ull << 32), 0, uint64_t(token)};
+    nativeInit(kGiveItemNative);
+    for (uint64_t c : cells) nativePush64(c);
+    uint64_t task = nativeCall()[0];
+    for (int i = 0; i < 4; ++i) j.holder[i] = 0;
+    if (!task || !readable(task, 0x40)) { giveReply(j, false, "the give-item native gave no task"); return; }
+    if (vhsEngine(kVhsPinRva, j.holder, reinterpret_cast<void*>(task))) { giveReply(j, false, "the give task couldn't be held"); return; }
+    if (!uint32_t(j.holder[0])) { giveReply(j, true, "given (no task to wait on)"); return; }
+    j.pinned = true; j.frames = 0;
+}
+void giveStep() {
+    uint64_t now = nowMs();
+    for (auto& j : g_giveJobs) {
+        if (!j.active) continue;
+        if (!j.pinned) { giveStart(j, now); continue; }
+        uint64_t at = vhsResolve(uint32_t(j.holder[0]));
+        if (at && readable(at, 64)) {
+            uint32_t st = uint32_t((reinterpret_cast<const uint64_t*>(at)[2] >> 16) & 0xFF);
+            if (st >= 5) {
+                vhsEngine(kVhsUnpinRva, j.holder, nullptr);  // released only once done
+                j.pinned = false;
+                giveReply(j, st == 5, st == 5 ? "" : "the game refused it");
+                continue;
+            }
+        }
+        if (++j.frames > 300) { j.pinned = false; giveReply(j, false, "not done after 300 frames"); }  // stays pinned, like a spawn
+    }
+}
+
+void giveWeaponCmd(const Entity& p, uint32_t h) {
+    if (!h || !ENTITY::DOES_ENTITY_EXIST(p) || !ENTITY::IS_ENTITY_A_PED(p)) { GiveJob t{}; t.p = p; t.hash = h; giveReply(t, false, "no weapon or no person"); return; }
+    giveQueue(p, h);
+}
+
 // ViceHook itself in the process: its spawnPed runs inside a ViceHook script fiber
 typedef void (*VhScriptMain)();
 typedef void (*VhScriptRegister)(HMODULE, VhScriptMain);
@@ -3924,6 +4284,7 @@ bool vhsUseViceHook() {
     return true;
 }
 
+bool g_ownOutfitSaid;
 void vhsQueue(const char* req, bool veh, uint64_t key, Vector3 at, float h, const uint8_t* outfit = nullptr) {
     for (auto& j : g_vhsJobs) {
         if (j.active) continue;
@@ -3931,6 +4292,15 @@ void vhsQueue(const char* req, bool veh, uint64_t key, Vector3 at, float h, cons
         scpy(j.req, req, sizeof(j.req));
         j.veh = veh; j.key = key; j.x = at.x; j.y = at.y; j.z = at.z; j.h = h; j.active = true;
         if (outfit && !veh) { __builtin_memcpy(j.outfit, outfit, 12); j.hasOutfit = true; }
+        // (2.1.5) a person with their own outfit key: ViceNet's own create path, which passes the key (cells 8-9).
+        // ViceHook's spawnPed takes no outfit, so with ViceHook.dll loaded every respawned companion came back in
+        // a random look. ViceHook only when ViceNet's own path can't run here (no script program on VISE's tick).
+        // (2.1.11) everyone and every car, not only people with a saved look: ViceNet's own path hands back the
+        // new entity from the game's create task. ViceHook's spawner often answered with no entity ("unknown"), so
+        // a friend who was really made was never used (BringFriend did nothing) and a car was asked for again and
+        // again (three cars). ViceHook only when the own path can't run here.
+        bool own = vhsGameBase() && getGameVersion() == kVhsBuild && vhsTokenFor(veh ? kVhsVehTask : kVhsPedTask) != 0;
+        if (own) { if (!g_ownOutfitSaid) { g_ownOutfitSaid = true; logLine("ViceNet: people and cars are spawned by ViceNet's own path (ViceHook's spawner only as a fallback)"); } return; }
         if (vhsUseViceHook()) {
             if (g_vhJob == -1) {
                 // (2.0.92) the people of that model already standing there: so a new one can be told apart
@@ -5111,6 +5481,7 @@ void uiWriteScript() {
     appendS(src, sizeof(src), R"LUA(
 local NOW = 0  -- ms since the script started, from the ticks' dt (VISE has no vise.uptime_ms; 2.0.28 stopped on it)
 local last = -1
+local done = -1  -- (2.1.3) the newest entry shown: an entry never shows twice, even if the mailbox changed mid-read
 local ack = 0
 local answers = {}
 local pending = {}
@@ -5250,13 +5621,13 @@ vise.on_tick(function(dt)
   local b = vise.memory.read(MAIL + 8, 4)
   if b ~= nil then
     local seq = buffer.readu32(b, 0)
-    if last < 0 then last = seq end
+    if last < 0 then last = seq; done = seq end
     if seq ~= last then
       local text = vise.memory.read_string(MAIL + 16) or ""
       for line in string.gmatch(text, "[^\n]+") do
         local e = string.split(line, "\31")
         local n = tonumber(e[1]) or 0
-        if n > last then run(e); ack = n; changed = true end
+        if n > done then run(e); done = n; ack = n; changed = true end
       end
       last = seq
     end
@@ -5936,8 +6307,22 @@ local function htext(x, y, px, col, align, segs, alphaMul)
     x += ws[i]
   end
 end
+local function anchRead()  -- (2.1.12) every frame, right before drawing: the heads' screen positions
+  local ah = vise.memory.read(APP + ANCH_SEQ, 8)
+  if ah == nil then return end
+  local n = math.min(buffer.readu32(ah, 4), 32)
+  local ab = n > 0 and vise.memory.read(APP + ANCH_DATA, n * 16) or nil
+  if ab == nil then ANCH = {} return end
+  for k = 0, n - 1 do
+    local e = ANCH[k]
+    if e == nil then e = {} ANCH[k] = e end
+    e[1], e[2], e[3], e[4] = buffer.readf32(ab, k * 16), buffer.readf32(ab, k * 16 + 4), buffer.readf32(ab, k * 16 + 8), buffer.readf32(ab, k * 16 + 12)
+  end
+  for k = n, 31 do ANCH[k] = nil end
+end
 local function hudDraw()
   if #HUD == 0 then return end
+  anchRead()
   local vw, vh = vise.ui.viewport_size()
   vw, vh = tonumber(vw) or 1920, tonumber(vh) or 1080
   for _, c in ipairs(HUD) do
@@ -6026,16 +6411,6 @@ vise.on_tick(function(dt)
   if audOk() then
     local okv, errv = pcall(vaudTick)
     if not okv and (NOW // 1000) % 30 == 0 then vise.log("ViceNet voices: " .. tostring(errv)) end
-  end
-  local ah = vise.memory.read(APP + ANCH_SEQ, 8)
-  if ah ~= nil then
-    local n = math.min(buffer.readu32(ah, 4), 32)
-    local ab = n > 0 and vise.memory.read(APP + ANCH_DATA, n * 16) or nil
-    local nt = {}
-    if ab ~= nil then
-      for k = 0, n - 1 do nt[k] = { buffer.readf32(ab, k * 16), buffer.readf32(ab, k * 16 + 4), buffer.readf32(ab, k * 16 + 8), buffer.readf32(ab, k * 16 + 12) } end
-    end
-    ANCH = nt
   end
   local ob = vise.memory.read(APP + 24, 4)
   if ob ~= nil then
@@ -7068,7 +7443,7 @@ void hopInNotJack() {
 }
 
 void frameTick() {
-    if (g_wasReady) { vhsStep(); vhsPollViceHook(); vfitTick(); keepPassengerSeat(); }
+    if (g_wasReady) { vhsStep(); giveStep(); vhsPollViceHook(); vfitTick(); keepPassengerSeat(); }
     if (!g_running) {
         g_running = true;
         g_startedAt = nowMs();
@@ -7103,6 +7478,18 @@ void frameTick() {
             if (ready && !g_nhChecked) nhCheck();
             if (ready && !g_mmChecked) mmCheck();
             if (ready) { busPoll(now); vkTick(now); pairTick(now); jawTick(now); }
+            if (ready && g_pendDrop.at && now >= g_pendDrop.at) {  // (2.1.3) the drawn gun goes down at the player's feet
+                if (g_pendDrop.ped.valid() && ENTITY::DOES_ENTITY_EXIST(g_pendDrop.ped) && !PED::IS_PED_DEAD_OR_DYING(g_pendDrop.ped, TRUE))
+                    vh::invoke<void>(N_DROP_WEAPON, g_pendDrop.ped, FALSE, FALSE);
+                g_pendDrop.at = 0;
+            }
+            for (auto& hz : g_pendHolster) {  // (2.1.3) ShowWeapon: put away again (not mid-fight)
+                if (!ready || !hz.at || now < hz.at) continue;
+                if (hz.ped.valid() && ENTITY::DOES_ENTITY_EXIST(hz.ped) && !PED::IS_PED_DEAD_OR_DYING(hz.ped, TRUE) &&
+                    !PED::IS_PED_IN_COMBAT(hz.ped, Entity{}) && nativeOk(N_SET_CUR_WEAPON))
+                    vh::invoke<void>(N_SET_CUR_WEAPON, hz.ped, joaat("weapon_unarmed"), FALSE, 0, FALSE, FALSE, 0);
+                hz.at = 0;
+            }
             if (ready && g_pendRm.at && now >= g_pendRm.at) {  // (2.0.20) the handed-over gun leaves the inventory
                 if (g_pendRm.ped.valid() && ENTITY::DOES_ENTITY_EXIST(g_pendRm.ped)) vh::invoke<void>(N_REMOVE_WEAPON, g_pendRm.ped, g_pendRm.w);
                 g_pendRm.at = 0;
@@ -7140,6 +7527,7 @@ void frameTick() {
             }
         }
         if (g_pipe != INVALID_HANDLE_VALUE) { lookNames(); promptPoll(); prompt2Poll(); lmenuPoll(); }  // decorTest(): off (1.16.1, too risky for what it gives)
+        if (ready) infightTick();  // (2.1.20) every frame
         if (now >= nextComps) { nextComps = now + 2000; maintainComps(); compBlips(); }
         if (now >= nextFoot) { nextFoot = now + 400; maintainFootFollow(now); apprTick(); }  // (2.0.59); (2.0.84) apprTick
         if (now >= g_nextBlipMove) { g_nextBlipMove = now + 250; compBlipMove(); }

@@ -1,5 +1,271 @@
 # ViceNet changelog
 
+## 2.1.20
+
+**Companions never fight you, every frame**
+- **What happened:** your log has Tamika fighting Otis at 15:56:32, then "you're fighting Jason now" two seconds later. The game's combat AI turned her on you. ViceNet's only guard (2.1.9) was on the orders it gives itself (actions, brawls, fight-alongside); the game turning a companion on you by itself wasn't checked.
+- **Now, every frame:**
+  - A companion who is in combat with you, or with another companion, has that fight dropped on the spot.
+  - They don't react to anything for 2 seconds, so the game's combat AI can't pull them straight back in.
+  - After that, the usual check puts them on whoever is really after you, or back to following you.
+  - Each time it happens, it's written to the log.
+
+Not tested in the game yet.
+
+## 2.1.19
+
+**Pocket-TTS: no more British accent for everyone new**
+- **Why it happened:** your session log (14:47) has about 90 Pocket-TTS lines and not one clone. Everyone spoke with Pocket TTS's own voices, and those are almost all British: they come from UK speech recordings. Friends from BringFriend are new, so they always got one.
+- **Now, people who haven't been recorded get a clone of one of ViceNet's bundled voice recordings instead.**
+  - These are the 16 American voices made for Vice City people that ship in `voices\bundled`; the Polish one is left out.
+  - Each person gets one of their sex, from the three closest to their age, and it stays theirs.
+  - Once they've been recorded, they switch to a clone of their own game voice.
+  - Pocket TTS's own voices are only used when cloning isn't available.
+- **People already locked to a Pocket TTS stock voice** move up to a bundled voice, or to their own recording, on their next line.
+- **Why there were no clones:** the Voice Sample Harvester is off in your settings (`harvest_samples: false`), so nobody was being recorded.
+  - The Pocket-TTS box now says so and has a button to turn it on.
+  - Voice sampling (NPCs you look at say a line to be recorded) now waits for the harvester. Your log has 110 of those requests with nothing recording them.
+
+Not tested in the game yet.
+
+## 2.1.18
+
+**TALK (F) firing when it shouldn't**
+- **The cause:** since 2.0.9, ViceNet counted any F press as a TALK press when someone's TALK prompt was up. This was a backup for presses the game's prompt sometimes misses. It counted 350 ms after the press, whether or not you'd let go, whatever the game did with that F, and with no check for the phone. So:
+  - F to get into a car next to someone opened the text box.
+  - F on the phone did too.
+  - Holding F with TALK selected fired it.
+- **Now TALK is a tap:**
+  - A press that's held past 0.45 s is left to the game and never opens the text box. That covers hold-to interactions, getting in a car and the phone.
+  - When the game's own TALK fires while you're still holding the key, ViceNet waits for the release, and drops it if it was a hold.
+- **The backup is narrower:**
+  - It only counts a quick tap (let go within 0.35 s).
+  - Never while the game's phone is out.
+  - Never with any car within 6 m, or while you're getting into one: F there is always the game's get-in.
+- **ViceNet.exe also ignores TALK while the game's phone is out**, as a second check.
+
+Not tested in the game yet.
+
+## 2.1.17
+
+- **Voices & Cloning, reference recordings:** people with no recording yet are hidden by default. A checkbox shows them again.
+  - These rows were never voices: there is one for every person ViceNet knows whose voice hasn't been recorded yet. The "game:" number is the voice ID ViceNet gives each person, which the harvester's recordings are stored under.
+  - Nothing to delete there: they disappear by themselves once that person is recorded, or with the people (NPCs page).
+- **Pocket-TTS box:** once cloning works, it says where the recordings are listed.
+- **Fixed: "Pocket-TTS HTTP 500: ImportError: soundfile is required…".**
+  - Your server.log shows Pocket-TTS itself works: cloning is on and dozens of lines were spoken. It failed on a voice that wasn't one of Pocket TTS's own and wasn't a recording; Pocket TTS then tries to read it as an audio file and needs soundfile, which 2.1.14's setup didn't install.
+  - Now soundfile is installed, once, the next time the server starts; new setups get it from the start.
+  - A voice Pocket TTS doesn't have (an override left from another engine, such as an Inworld or Windows voice name) gets a matched stock voice, or the person's clone, instead of an error.
+
+## 2.1.16
+
+**RageMC's PR #3 (GTA VI 1.0.2.1 catalogs), merged and used**
+- **Two-person animations now come from the game's own files.**
+  - The old default list used GTA V dictionary names this game doesn't have, so none of them were offered.
+  - The new default is the PR's 32-entry catalog, decoded from GTA VI 1.0.2.1's anim.rpf: hug, side hug, arm around, kiss, slap, headbutt, chest bump, flex, pose, stare-down, flip off, handshake, thumbs up, peace sign, heart hands, hang ten, call me, wave, dance, cheer, laugh, flirt, shrug, cry, drink, smoke, greet, calm down, dismiss, agree, disagree, push-up.
+  - As before, ViceNet asks the game which dictionaries it has and only offers those.
+- **Updating keeps your list.**
+  - If your list was the untouched old default, it becomes the catalog.
+  - If you changed it, your lines stay and the catalog entries you don't have are added after them.
+- **Settings > Two-person animations:**
+  - "Add the GTA VI 1.0.2.1 catalog" and "Replace the list with the catalog" buttons.
+  - Lines in the catalog file's own format (`name = dict, clip A, clip B, ms, distance, heading`) can be pasted as they are.
+- **Not wired in, with the reasons:**
+  - The 1,555 official location names have no map positions, so ViceNet can't place them and `locations.txt` stays the position source.
+  - The world metadata's animal models are all `a_c_` models, which ViceNet already filters out.
+  - The rest of the metadata (anim scenes, poses, conversation types, interior groups) has no ViceNet feature to feed yet.
+  - The PR's tools (decoders, mic HUD script, controller push-to-talk) are separate programs and stay in `tools/`.
+
+## 2.1.15
+
+**Voices & Cloning: select many, search, delete in every area**
+- **Selecting:**
+  - Click a box, then Shift+click another to select everything in between.
+  - Every list has Select all shown, Select none and Invert.
+  - Each list also has quick picks for typical clean-ups.
+  - Esc selects none; the Delete key runs the first delete button.
+- **Searching:** a live search on each list, with an "N of M shown" count. Select all only takes what's shown.
+- **Game voices tab:** clear the overrides of the selected game voices, and/or give the people with them new voices (their kept and designed voices are forgotten, so they get new ones).
+- **Designed voices tab (the voice library):** remove the selected voices from the library, or remove them and delete them from your Inworld / ElevenLabs account. Quick picks: used by nobody, imported, cloned, designed.
+- **ElevenLabs / Inworld tabs (reference recordings):**
+  - Delete the selected references' recordings, forget their clones, or both.
+  - A checkbox also deletes the clones from your account.
+  - Quick picks: not cloned, cloned, clone failed, too short to clone, no recordings.
+  - The list is no longer cut off at 200.
+- **Account voices window:** Shift+click ranges.
+- **Piper voices:** tick voice models (Shift+click works) and delete them.
+- **NPCs page:** Shift+click ranges in select mode.
+- Every delete asks first and says exactly what goes. Deleting from a provider account can't be undone, and the warning says so.
+
+**Timestamps**
+- **Game voices:** when someone with that voice was first heard, last heard, and when it was first recorded.
+- **Reference recordings:** first and latest recording, each clip's time (hover the clip), and when each clone was made. Clones made before this version have no time; ViceNet didn't keep one.
+- **Voice library:** when each voice was made, as a date, not just a time of day.
+- **NPCs list:** when you met them, last seen, persistent since, and when they died. The same four are at the top of each person's page, with last talked.
+- **Everywhere else on the dashboard,** times from before today now show their date too.
+
+## 2.1.14
+
+**New voice engine: Pocket-TTS (free, local, runs on your CPU)**
+- Kyutai's Pocket TTS (MIT licence) is a small voice model that runs on the CPU, so the game keeps the graphics card. Pick it under LLM Roles & Providers > Text-to-speech, or in the setup wizard.
+- **Picking it sets everything up for you:**
+  - ViceNet downloads uv, its own Python 3.12, the CPU build of PyTorch, Pocket TTS and its model (about 1 GB) into `ViceNet\pockettts`. Nothing else on your PC is touched, and deleting that folder removes it.
+  - The box on that page shows each step. If a step fails, the error is shown with a "Try the setup again" button.
+  - While it's being set up or loading, NPC lines use a Windows voice, so nobody goes silent.
+- **Voices:**
+  - Pocket TTS comes with 21 English voices, but Kyutai doesn't say which are men's and which are women's. So ViceNet listens to each one once after the setup and measures its pitch (the same pitch check ViceNet uses for game voice samples). Men then get men's voices and women get women's.
+  - Each person keeps the voice they were given.
+- **Voice cloning:**
+  - With "Clone people from their recordings" on, people with a reference recording (their game voice, or a WAV you added) speak in a clone of it. ViceNet records samples of the rest in the background, as it does for Qwen3-TTS.
+  - Kyutai only shares the cloning weights with people who accept its terms on Hugging Face (free). Without that access, Pocket TTS's own voices still work. The box explains the three steps and has a field for your Hugging Face read token, which is stored like your other keys and never shown again.
+  - A clone that fails falls back to a stock voice for that line.
+- **CPU threads:** 2 by default, changeable in the box. More makes lines faster but can cost frame rate.
+- **Not tested here:** I couldn't download PyTorch or the model in my build environment, so this hasn't run end to end. I checked the server against the pocket-tts 4.0.1 package's own code (how models load, the cloning gate, voice states). The first real run is on your PC; if anything fails, `ViceNet\pockettts\install.log` and `server.log` say where.
+
+This is ViceNet's own Pocket-TTS. RageMC's `tools/pocket_tts_sync` (for a separate Pocket-TTS Docker server) is left as it was in the repo.
+
+## 2.1.13
+
+- **Reverted:** "NPC voices come from the speaker in the game" (VISE spatial voices) is on again, as it was before 2.1.12. The lag when companions spoke came from the experimental lip sync, not from this. If 2.1.12 turned the setting off for you, this update turns it back on. Nothing else changed.
+
+## 2.1.12
+
+**Clearing people**
+- **NPCs page:** buttons to clear everyone, only persistent people, or only non-persistent people. There's also a select mode (tick people, or "select all shown") to clear just those. Your companions and guards are never cleared.
+- **At every game start**, half of the non-persistent people are wiped by default, the least recently seen first. A setting on the NPCs page picks none, half, 75% or all.
+
+**Lag when companions speak**
+- The hitch came from VISE's spatial voices. VISE 0.5 plays each line by reading (or decoding) the whole sound file on the game's own script thread when the line starts (verified in VISE's source). That freezes the game for a moment every time someone speaks.
+- The setting "NPC voices come from the speaker in the game" is now **off by default**, and this update turns it off once. ViceNet.exe plays the voices again with its own 3D mix (direction, distance, walls). You can turn it back on in Settings, knowing it hitches.
+
+**Subtitles**
+- Overhead lines now follow heads every frame instead of 30 times a second, so they stop stuttering at a high frame rate.
+- **New setting: "Lines of someone off screen show at the bottom"** (dashboard, and the Talk tab of the in-game ViceNet page). On, as before: a nearby speaker who moves out of frame has their line at the bottom. Off: it isn't shown until they're back on screen.
+
+**Companions remember what you've been doing together**
+- Memories used to come up only when they matched what was being said. So small talk by the river brought back nothing about the store robbery an hour earlier. Your saved memories show the robbery is in there: Marisol has "walking into the store", "three stars".
+- Now everyone's newest real memories from the last 12 hours are always in the prompt, with a note to talk like they know what kind of work you've been doing. Passing thoughts are left out of this.
+- Some stored "memories" were the AI echoing its instructions ("Max 25 words. ## Examples ..."). Those are no longer saved. Old ones stay until you delete them on the Memory page.
+
+**Less nagging about you being quiet**
+- Marisol's thoughts this session were about you "standing there silent", "squinting at the water", "time to make him talk".
+- Companions, their thoughts and the Game Master are now told that you not talking is normal. Nobody remarks on it or presses you for an answer you let go; an unanswered question is dropped. If you edited the dialogue_user or decision_speaker prompt files yourself, your versions are kept, so this part won't apply there.
+
+None of this has been tested in the game yet.
+
+## 2.1.11
+
+BringFriend did nothing (session 05:30, ViceNet 2.1.10). From the log:
+
+- **"BringFriend: unknown":** every new friend was spawned through ViceHook's spawner, which often makes the person but hands back nothing ("unknown"). So the friend was given up on. Now ViceNet spawns everyone, people and cars, through its own create path, which gets the new person or car back from the game's create task. Since 2.1.5 that path was already spawning your companions with their saved looks, and it worked: this session's three companion respawns came back right away. ViceHook's spawner is only a fallback now. If it's used and answers "unknown", a new person of the right model at the spot is taken as the friend.
+- **One failed try blocked every retry for 5 minutes:** the 5-minute wait started before the friend was even called, so after a failure every "bring a friend" came back "once every 5 minutes (skipped)". It now starts only once someone is really coming. A failure shows a notice instead of silence.
+- **Kim "brought" Marisol, who was standing right there as your companion:** a name that belongs to someone already with you now brings a new friend instead.
+- **The game lagged while NPCs talked (since 2.1.9).** 2.1.9's "the dead and unconscious don't speak" check ran for every 40 ms of a playing line. Each time it made a full copy of the speaker's record, history and memories included, and held the lock the game's world updates also need. Every AI call also copied and sorted every saved person, thousands of them, to find who it was for (since 2.1.5). Both now look up only what they need, with no copies. The weapon re-arm check every 4 s was trimmed the same way.
+- **The 3 cars from 2.1.10 have the same root cause:** car spawns also go through the own path now, so the car comes back from the spawn itself.
+
+## 2.1.10
+
+What went wrong with Wanda Washington (session 04:31, ViceNet 2.1.8), from the log and the save:
+
+- **She arrived as "Carly".** Wanda's record isn't keyed by a ViceNet ID ("vn:...") but by "pc:0C895C75": the game's own character id of the dancer she was first met as. ViceNet recognises a spawned ped as a persistent person only for "vn:" keys. So the ped spawned to play her got a random record of its own ("Carly Fletcher") and took her place. 2.1.7 fixed the model-key comparison in that same check, but not this. Now any persistent record counts, "pc:" keys included.
+- **Any dancer could be moved into her place.** Because she has a game character id, ViceNet took her for a one-of-a-kind story character. Instead of spawning her, it moved any ped of her model ("moved here instead of spawned"). Now only known story characters are treated that way. Ordinary people the game gave an id (dancers, bank tellers) are spawned like everyone else.
+- **A second copy of her.** The first copy was spawned 300 m out and wasn't in the ped list ViceNet gets that far away, so it was taken as "didn't show up" and let go while it still existed. ViceNet now asks the game directly before giving up on a spawned visitor or driver.
+- **Three cars.** Her car spawn answered "unknown" (ViceHook gives no car back), and the visit asked for her car again every 12 s, spawning more each time. Now, while one car spawn for a person is in doubt, no other is made for 40 s. If that car turns up, it's hers (and gets her car's looks).
+- **Walking into a fence.** A companion who gets no closer to you for 20 s, standing still more than 6 m away after everything else failed (route planner, climbing, retracing your path), is put on your path behind you. Like the other catch-ups, this only happens when catch-up teleports are on.
+- **Group and person options showed their result twice** (Teleport All, Dismiss All, Fix Follow, Set Companion...). Each one put up its result as a notice and also as a status line, and since 2.0.77 a status line is a notice card too. 2.1.3's duplicate check didn't catch the pair, because the status line is sent by a different route. Now the result is shown once.
+- **Your save:** the ped from that session stays "Carly Fletcher" for the rest of that game. Wanda Washington's own record is fine, and the next time she comes she'll be herself.
+
+## 2.1.9
+
+- **Companions never fight you or each other.** No action, brawl or order can set a companion on you or on another of your companions. Nothing else changes: strangers can still pick a fight with you or with them, and your companions still fight back.
+  - **ViceNet.asi:** every fight order (attack, brawl, fight alongside you) is checked there, so it holds whatever asked for it: the AI, a story beat, a plugin. Such an order is ignored and logged. "Fight alongside" is never aimed at you or yours, whoever it's for.
+  - **ViceNet.exe:** Brawl and AttackPlayer refuse a companion against you, and Brawl refuses a companion against another companion. The Brawl description tells them so.
+- **The meeting reminder is a small notice.** "You're meeting X at Y" used the big yes/no box that covered a third of the screen. It's now a small notification card. To call the plan off, text them.
+- **The dead say nothing.** For someone dead in the game or recorded as deceased:
+  - no line is queued or played;
+  - a line already playing is cut off at once (on ViceNet's own audio path);
+  - no AI call of any kind is made for them, so no dialogue, thoughts, texts, memories or voice.
+- **The unconscious only groan.** Once someone is down (knocked out, or lying limp), the same rules apply, except for groans. These are a few local lines on rotation ("Ughh...", "Nnngh...", "Hhhnn..."), every 7-14 s while they're down and within earshot. No AI writes them, and each groan's audio is made once per voice and then reused. They stop when the person gets up, dies or is out of earshot.
+
+## 2.1.8
+
+- **Companions go for the right people in a fight.**
+  - **Retargeting:** they used to get a target only while they weren't fighting yet. Once fighting anyone (a bystander who bumped them, someone already down), they stayed on that person. Now, every 4 s in a fight, a companion whose target is down, gone, more than 60 m off, or not the one they're fighting is put on whoever is after you. That means whoever is fighting you first, then whoever is fighting your companions, then the person you're shooting at.
+  - **Police:** while you're wanted, an armed cop near you counts as after you before the game has them in combat with you (searching, drawing down, closing in). They rank right after the people already fighting you or your companions.
+  - **Threat response:** the combat order they're given now uses threat response 16, the value VISE's own NPC library uses (it was 0).
+- **ChangeOutfit (new action):** a persistent person or a companion changes into different clothes on purpose. No known command changes only the clothes on a ped who's already standing there. So they're swapped for a fresh copy of themselves at the same spot: the same model, spawned without their saved look so the game picks another one, then the old ped is removed with the game's deferred delete (DELETE_ENTITY_DEFERRED, the way VISE's vise-menu removes its spawns).
+  - **What carries over:** their record, memories, car and companionship.
+  - **What changes:** the new look is read and kept, so they come back in it. The look is the whole variant: the clothes change, and often the hair too, sometimes the face.
+  - **Limits:** once per 10 minutes per person, on foot, not in a fight.
+
+## 2.1.7
+
+- **A known friend who comes over is themselves, not a second person on top.** When Marisol called Wanda Washington (someone she already knew), Wanda was spawned for the visit. When she walked into view she got a new random record, "Isabel", on the same ped. So the next "bring a friend" for Wanda found that same ped, and nobody new came. ViceNet's check that recognises a persistent person when they walk into view compared model keys case-sensitively, and Wanda's was stored in lower case. It now compares them the way the rest of ViceNet does: without case or leading zeros.
+  - **Your current save:** Isabel Pena and Wanda Washington stay two separate people. Isabel is the one with you. Wanda arrives as herself the next time she's called.
+- **Companions take the way you went.** The route planner toward you often can't find the door you took into a building or the ladder you climbed, and the follow task walks them into walls. When you're behind a wall or door from them, in another interior, or they're stuck, they now walk your own path crumb by crumb. Your path is recorded every 2 m and at every 1.5 m up or down, and each step uses the route planner, so they go through the same doorway and to the same ladder.
+  - **Ladders:** there's no confirmed ladder-climb task for plugins in this build. So once they're at the foot (or top) of the ladder and stuck there for 3 s, they're put on the other end, as if they'd climbed it. That only happens if catch-up teleports are on (Settings, Companions: catch-up distance above 0).
+  - **Skipping and giving up:** a step they can't get closer to for 4 s is skipped. After three skips in a row they go back to the route planner. They return to following normally when they're within 3.5 m of you with nothing in between, when your path runs out, or after 45 s.
+
+## 2.1.6
+
+- **A new friend keeps the name they were called.** When an NPC or companion brings over a friend you don't know and names them ("I'll call Jen"), the friend's first name is that name. The last name can be anything.
+  - **Late arrivals:** a friend who drives over starts about 150 m away and wasn't in the game's snapshot yet when the name was set, so they came in under a random name. Now they're named as soon as their record exists, up to 2 minutes later, and made persistent under that name.
+  - **Messy names:** the name is cleaned up first, so "Jen Ortiz", "my friend Jen" and "\"jen\"" all give Jen.
+  - **Game names don't win:** a name the game gives their model no longer replaces the name they were called by, including when they're made persistent.
+  - **The action tells the AI:** if it says a name for the friend in its line, it puts that same first name in the action.
+
+## 2.1.5
+
+- **Companions' looks are kept again.** With ViceHook.dll loaded, every spawn went through ViceHook's spawner. That spawner takes no outfit key, so each respawned companion came back as the same model in a random outfit: other clothes, hair and face. A person with a saved look is now spawned through ViceNet's own create path, which passes their outfit key, the same as 2.0.67 did. ViceHook is used only when that path can't run. Their saved key was never overwritten, so they come back the way they were first seen.
+- **Cars:** a car that turned up late was noted as theirs, but kept the random look the game spawned it in. With ViceHook this is the usual case: it answers without the car, and ViceNet finds the car a moment later. That car now gets their car's parts, tint or police build too.
+- **Nobody knows your name without meeting you or hearing of you.** Before, everyone made persistent counted as knowing it. That included a friend someone brought along, a person kept because they know someone you know, and anyone kept from the dashboard.
+  - **Who knows it now:** people who heard you say it, heard someone use it, swapped numbers with you, or were kept because of something they did with you (became your friend or partner, followed you, planned a meet, were kept after talking to you). A friend brought along by someone who knows your name has heard of you from them.
+  - **Hiding the name:** before, it was hidden only in a stranger's spoken replies. Now it's hidden in every AI call made for that person: thoughts, texts, decisions, memories. They get "the stranger" instead.
+- **My Group has new options** (Down on My Group in the text box):
+  - **Pace:** each Enter picks the next: your pace, walk, run, sprint.
+  - **Formation:** each Enter picks the next: loose, line, column, wedge, circle.
+  - **Fix Follow:** for every companion, the same as Manage's Fix Follow. They come out of waiting and car-following, and their follow restarts.
+  - The row stays open while you pick. The same settings are on the dashboard (Settings, Companions: formation & pace), and a change in either place shows in the other.
+- **Fights: quick lines, no spam.**
+  - **Companions:** in a fight (theirs or yours) they don't chat. No small talk, no NPC-to-NPC replies, no comments on what they see. One of them may shout one quick line when it kicks off (at most once in 30 s). When you speak to them, they answer at once with one short line from the quick combat model.
+  - **NPCs:** everyone still reacts when their fight starts. After that, at most two more reactions per fight, at least 20 s apart (was 6 s), and only for a real change. People fighting don't also comment on events they see.
+
+## 2.1.4
+
+- **install.bat opened and closed straight away (broken since 2.1.1).** One of its messages, for a folder you name with no VISE in it, had brackets in its text. That message sat inside a bracketed block, so its closing bracket ended the block early. Windows then saw the rest as a syntax error and closed the window before anything ran. It happened every time, even when you passed no folder, because the whole block is read first. The message has no brackets now and isn't inside a block. Nothing else in the installer changed.
+
+## 2.1.3
+
+- **One happening, one notice.** Two parts of ViceNet often announced the same thing in their own words: the action said "Camila is attacking you" and the attack watcher said "UNDER ATTACK: Camila is attacking you." Now a notice whose words mostly match one shown in the last 10 s is dropped. The title, case and punctuation don't matter. Before, only exact repeats were dropped.
+- **No notice shows twice from the game side.** The in-game notice script now remembers the newest notice it has shown. It never shows one again, even if ViceNet.asi updates its notice mailbox while the script is reading it.
+- **The "wants to throw hands" yes/no card is gone.** A companion who picks a fist fight with someone just starts it, like anyone else. To stop them, tell them in the conversation.
+- **A gun you hand someone is really theirs now.** When you give a companion or NPC your gun, it still leaves your inventory, and it now goes into their own game inventory. This uses the game's give-item task (VI_GIVE_ITEM_TO_PED_ASYNC), the same one VISE's menu uses on its Weapons page. If vise-menu with the vise_menu_local_give_item export (your local patch) is loaded, ViceNet hands the give to it. Otherwise ViceNet.asi makes the call itself, with the same script task token its spawning uses, so the patched vise-menu isn't required. Once the gun is confirmed, they get 120 rounds for it.
+  - About 6 s after the hand-over, the game is asked whether they have it (HAS_PED_GOT_WEAPON). Only when the game says yes do you get a notice, do they know it's theirs to draw and use, and do the dashboard's weapon fields fill in.
+  - If the give can't be made or the game says no, the hand-over stays on ViceNet's ledger as before, and the log says why.
+  - **Kept across spawns:** a persistent person or companion keeps the gun. It's saved in given_weapons.json in the save chain. Whenever they show up as a new game ped (spawned again, a new session, a visit), they get it back after 5 s. If they drop it (DropGun) or give it back to you, it's forgotten.
+  - **The game's weapon names count:** "Kozlov KZ-59" or "Duke 556" counts as a weapon, not only words like "gun" or "rifle".
+  - **ShowWeapon (new action):** they draw their gun for about 8 s, then put it away. It does nothing if they have no gun.
+  - **Giving one back:** an NPC handing you a holstered gun draws it first, then drops it at your feet, so you can pick it up for real. Before, only a gun already in their hand dropped.
+  - **When there's no task token:** your patched vise-menu falls back to the inventory's weapon transaction. ViceNet's own path doesn't have that fallback. It retries a missing token for about 4 s, then leaves the hand-over on the ledger.
+
+## 2.1.2
+
+- **Crossing into another county, town or district is an event.** Each crossing is an event for the people around you. A companion with you knows where you are, down to the district, town and county.
+  - **county_change:** you crossed from one county into another, for example Vice-Dale County into Kelly County.
+  - **area_change:** you left one town or city for another: Vice City, Vice Beach, Port Gellhorn, Capri, the Leonida Keys and so on. Leaving Vice City, crossing open country and reaching Port Gellhorn counts as one change: "left Vice City, now in Port Gellhorn".
+  - **district_change:** you moved between districts, for example Downtown into Little Cuba, Ocean Beach into Washington Beach, or one key to another.
+  - A companion with you says something when you change county or town. That happens at most once in 3 minutes, and not during a police chase.
+  - A crossing counts after 15 s, so driving along a border doesn't flicker. Nothing fires at game start, indoors, or while you're dead or arrested.
+  - Two settings on the dashboard (Settings, World events), both on by default: area events, and companions speaking up.
+- **Where the names come from:** towns and districts come from the place data ViceNet already uses for locations. Where that data names no district in Vice City or Vice Beach, the game's own district points fill it in. Counties come from the county lines in the lore pack (world_knowledge\\counties). The lore pack itself marks these as proposed, not confirmed. Countryside the place data puts in a county uses that county. A town the lore pack doesn't place in a county fires no county event: Key Lento, Southwind, Emerald Springs, Peregrine Bay, Buckskin, Moreau, Yorktown, Buck Creek and Wild Hog Point. You can add them to the county files.
+
+## 2.1.1
+
+- **Losing the cops is an event, and a companion reacts.** The stars dropping to zero without an arrest or death is now the event wanted_lost. A companion with you reacts right away: relief, a laugh, adrenaline, a jab at your driving.
+- **Companions know when you're laying low.** You're still wanted but there's been no cop within 90 m and nobody of theirs on you for 12 s: the police are searching the area and you're hiding inside it. That's the event laying_low, once per chase. While it lasts, companions are told so: keep your voice down, watch for patrol cars and helicopters, the stars go away if you stay out of sight.
+- **All the car's seats fill first.** Each companion used to pick a seat by their place among all companions. One already sitting in the car pushed the others one seat along, so the rear left stayed empty and someone ended up on the side of the car. Now they fill the free seats in order: front passenger, rear left, rear right, then any others. Only when every seat is taken does anyone stay outside.
+- **Builds that keep VISE outside a bin folder (Vodka and other forks).** install.bat now finds VISE (vise_core.dll) in the build folder itself, its bin folder, or a fork folder (vodka\bin, vodka, larp\bin, minixs\bin, jaxe\bin, dilih\bin). It installs into the plugins folder next to VISE (vise.ini's plugins_dir when that's set) and spots the running game from that folder. install-whisper.bat finds either layout too. INSTALL.txt and the README now say where ViceNet goes in plain terms: the plugins folder next to vise_core.dll (in most builds now that's <build folder>\plugins, in others bin\plugins), and their install-by-hand steps copy into that folder. ViceNet itself already worked from any plugins folder.
+
 ## 2.1
 
 - **Fixed: your companions didn't show up near you when you started the game.** At startup, bringing them in failed for every one of them ("spawn failed: unknown"). ViceHook's spawner said yes but the person wasn't there yet when ViceNet looked, and nobody tried again.

@@ -5,7 +5,7 @@ out loud, remember you, text you, come over and get on with their own lives.
 
 [**⬇ Download the latest release**](../../releases/latest) · [Changelog](CHANGELOG.md) · [Actions](docs/ACTIONS.md) · [Triggers](docs/TRIGGERS.md) · [API](docs/API.md)
 
-Current version: **2.1**
+Current version: **2.1.20**
 
 ---
 
@@ -62,10 +62,10 @@ can extend it through an HTTP API.
 
 ### Install
 
-You need GTA VI (story mode) on any **VIctory-based build** (larp, Ignition or another) with **VISE** installed in it (see [Requirements](#requirements)). Your *build folder* is the one whose `bin` folder holds `vise_core.dll`.
+You need GTA VI (story mode) on any **VIctory-based build** (larp, Ignition or another) with **VISE** installed in it (see [Requirements](#requirements)). **Where ViceNet goes:** find `vise_core.dll` in your build. The `plugins` folder next to it is where mods go, and where ViceNet goes. In most builds now `vise_core.dll` and `plugins` sit in the build folder itself (`<build folder>\plugins\`); in others they're in `bin` (`<build folder>\bin\plugins\`) or a fork folder such as `vodka\bin`. The installer finds all of these.
 
-1. **Download** `ViceNet-2.1-vise.zip` from the [Releases](../../releases/latest) page and unzip it anywhere.
-2. **Close the game and run `install.bat`** from the unzipped folder. It looks for your build folder by VISE (`bin\vise_core.dll`): next to the zip, the running game, your usual folders, the top of each drive. If it can't find it, drag the build folder onto the window or paste its path.
+1. **Download** `ViceNet-2.1.20-vise.zip` from the [Releases](../../releases/latest) page and unzip it anywhere.
+2. **Close the game and run `install.bat`** from the unzipped folder. It looks for `vise_core.dll` (in the build folder, its `bin`, or a fork folder) and installs into the `plugins` folder next to it. It searches next to the zip, the running game, your usual folders, the top of each drive. If it can't find it, drag the build folder onto the window or paste its path.
 3. **Start your game** the way you always do.
 4. **Open [http://localhost:8080](http://localhost:8080)** in your browser and follow the Setup Wizard.
 5. **In game, press F3** and type to whoever is in front of you (or hold **N** and speak).
@@ -75,23 +75,26 @@ That's it. To update, do the same with the new release: your settings, keys, sav
 <details>
 <summary>What the installer does, and installing by hand</summary>
 
-`install.bat` copies `ViceNet.asi` (the in-game part) into `bin\plugins\` and the `ViceNet` folder (the companion
-`ViceNet.exe`, prompts, actions, triggers, voices and data) into `bin\plugins\ViceNet\`. It also offers to download
+`install.bat` copies `ViceNet.asi` (the in-game part) and the `ViceNet` folder (the companion `ViceNet.exe`,
+prompts, actions, triggers, voices and data) into the `plugins` folder next to `vise_core.dll` (or the folder
+`plugins_dir` names in `vise.ini`). It also offers to download
 the local Whisper (about 150 MB) for push-to-talk; `install-whisper.bat` does that on its own later.
 
-By hand: copy the zip's `bin` folder onto your build folder's `bin` (merge, replace files), so you get
-`<build folder>\bin\plugins\ViceNet.asi` and `<build folder>\bin\plugins\ViceNet\`. Your settings and saves there are kept.
-Or paste one line, with your two folders filled in:
+By hand: copy what's inside the zip's `bin\plugins` folder (`ViceNet.asi` and the `ViceNet` folder) into the
+`plugins` folder next to your `vise_core.dll` (merge, replace files), so you get `<plugins folder>\ViceNet.asi`
+and `<plugins folder>\ViceNet\`. If there's no `plugins` folder next to `vise_core.dll` yet, create it. Your
+settings and saves there are kept. Or paste one line, with your two folders filled in:
 
 ```bat
-xcopy /e /i /y "C:\Downloads\ViceNet-2.1-vise\bin" "C:\Games\MyBuild\bin"
+xcopy /e /i /y "C:\Downloads\ViceNet-2.1.20-vise\bin\plugins" "C:\Games\MyBuild\plugins"
 ```
 
 ```powershell
-Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.1-vise\bin\*" "C:\Games\MyBuild\bin\"
+Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.1.20-vise\bin\plugins\*" "C:\Games\MyBuild\plugins\"
 ```
 
-The first path is the unzipped folder that has `install.bat` in it, the second your build folder; both end in `\bin`.
+The first path is the unzipped folder that has `install.bat` in it, then `\bin\plugins`; the second is the
+`plugins` folder next to your `vise_core.dll` (`C:\Games\MyBuild\bin\plugins` if it's in `bin`).
 </details>
 
 ### Choosing an AI
@@ -412,7 +415,7 @@ with a request tester. ViceNet's own plugins (Vice Hearts, Sever...) use the sam
 
 ## Files and folders
 
-Everything lives in `<game loader>\bin\plugins\`:
+Everything lives in the `plugins` folder next to `vise_core.dll` (`<build folder>\plugins\` or `<build folder>\bin\plugins\`):
 
 ```
 ViceNet.asi                     in-game plugin (VISE)
@@ -426,7 +429,7 @@ ViceNet\
   whisper\  piper\              local speech-to-text / text-to-speech (after install)
   logos\                        optional provider logos for the Setup Wizard
   logs\                         AI call logs
-bin\scripts\vicenet_ui.luau     written by ViceNet.asi at start: the Game UI bridge
+..\scripts\vicenet_ui.luau      (the scripts folder next to plugins) written by ViceNet.asi at start: the Game UI bridge
 ```
 
 Session logs also go to `Documents\GTA VI Mods\ViceNet-logs`.

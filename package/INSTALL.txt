@@ -1,4 +1,4 @@
-VICENET 2.1 - an AI NPC framework for GTA VI story mode (any VIctory-based build + VISE), built on SkyrimNet's design
+VICENET 2.1.20 - an AI NPC framework for GTA VI story mode (any VIctory-based build + VISE), built on SkyrimNet's design
 =====================================================================================================
 
 NPCs you can talk to (typed or with your microphone): ViceNet works out who you're talking to, they answer
@@ -9,9 +9,15 @@ NPC packages, SkyrimNet's memory system, Jinja prompts with prompt caching, and 
 
 NEEDS
 -----
-- A VIctory-based build of GTA VI (larp, Ignition, or any other) with VISE installed in it (Install-VISE.cmd
-  from the VISE Runner bundle, 0.3.1 or newer). Your "build folder" below is the one with a "bin" folder in
-  it, where bin holds vise_core.dll and vise.ini.
+- A VIctory-based build of GTA VI (larp, Ignition, Vodka, or any other) with VISE installed in it
+  (Install-VISE.cmd from the VISE Runner bundle, 0.3.1 or newer).
+- WHERE VICENET GOES: find vise_core.dll in your build. Next to it is a "plugins" folder: that is where mods
+  go, and where ViceNet goes. Whatever folder vise_core.dll is in, ViceNet is in its plugins folder:
+     <build folder>\plugins\            when vise_core.dll is in the build folder itself (most builds now)
+     <build folder>\bin\plugins\        when vise_core.dll is in bin
+     <build folder>\vodka\bin\plugins\ (or larp\bin, ...) when it's in a fork folder
+  If there's no plugins folder next to vise_core.dll yet, create one. (A plugins_dir line in vise.ini
+  names a different folder; install.bat follows it.)
   VISE replaces bin\xinput1_4.dll, so ViceHook-based mods stop loading while VISE is installed.
   ViceNet runs on VISE alone: Kerosene and ViceHook aren't needed, and mods\Kerosene can be deleted.
 - The game in borderless or windowed mode: ViceNet draws its text box, subtitles and name tags in its own
@@ -21,8 +27,9 @@ NEEDS
 
 INSTALL (5 steps)
 -----------------
-1. Close the game. Run install.bat from this folder. It looks for your build folder (any folder whose bin
-   holds VISE): next to where you extracted this, the game if it's running, your Desktop, Downloads,
+1. Close the game. Run install.bat from this folder. It looks for vise_core.dll (in a build folder, its
+   bin folder, or a fork folder like vodka\bin) and installs into the plugins folder next to it. It looks
+   next to where you extracted this, the game if it's running, your Desktop, Downloads,
    Documents and Games folders, then the top of each drive. If it doesn't find it, drag your build folder
    onto the window (or paste its path) and press Enter. Your old settings, keys, saves and voices are kept.
 2. Start your game the way you always do.
@@ -33,24 +40,25 @@ INSTALL (5 steps)
 
 INSTALL BY HAND (instead of install.bat)
 ---------------
-This zip has a "bin" folder. Copy it onto your build folder's "bin" (merge it, replace files), so that you get:
-   <build folder>\bin\plugins\ViceNet.asi
-   <build folder>\bin\plugins\ViceNet\ViceNet.exe   (and the rest of that folder)
-Your settings, keys, saves and voices in bin\plugins\ViceNet are kept (the zip has no config.json or saves).
-Close the game and ViceNet.exe first.
-
-With File Explorer: open this zip's folder, copy "bin", open your build folder, paste, "Replace the files".
+Close the game and ViceNet.exe first. Open this zip's bin\plugins folder. It holds ViceNet.asi and a
+ViceNet folder. Copy both into the plugins folder next to your vise_core.dll (see WHERE VICENET GOES above;
+merge, replace files), so that you get:
+   <plugins folder>\ViceNet.asi
+   <plugins folder>\ViceNet\ViceNet.exe   (and the rest of that folder)
+for example C:\Games\MyBuild\plugins\ViceNet.asi, or C:\Games\MyBuild\bin\plugins\ViceNet.asi when
+vise_core.dll is in bin. Your settings, keys, saves and voices in <plugins folder>\ViceNet are kept (the zip
+has no config.json or saves).
 
 Or copy and paste one line. Put your two folders between the quotes first:
    Command Prompt:
-      xcopy /e /i /y "C:\Downloads\ViceNet-2.1-vise\bin" "C:\Games\MyBuild\bin"
+      xcopy /e /i /y "C:\Downloads\ViceNet-2.1.20-vise\bin\plugins" "C:\Games\MyBuild\plugins"
    PowerShell:
-      Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.1-vise\bin\*" "C:\Games\MyBuild\bin\"
-   (first path: the folder from this zip that has install.bat in it, then \bin. Second path: your build
-   folder, then \bin.)
+      Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.1.20-vise\bin\plugins\*" "C:\Games\MyBuild\plugins\"
+   (first path: the folder from this zip that has install.bat in it, then \bin\plugins. Second path: the
+   plugins folder next to your vise_core.dll.)
 
 Coming from a very old ViceNet in <build folder>\mods: move mods\ViceNet\config.json (and saves, voices,
-prompts) into bin\plugins\ViceNet, and take mods\ViceNet.asi out of mods so two copies don't load.
+prompts) into <plugins folder>\ViceNet, and take mods\ViceNet.asi out of mods so two copies don't load.
 The local Whisper (push-to-talk) can be installed later on the dashboard's Whisper page.
 
 If 8080 is taken, press F3, then Up: the menu shows the real address.
