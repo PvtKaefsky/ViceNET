@@ -1,6 +1,6 @@
 @echo off
 rem =================================================================================================
-rem  ViceNet 2.0.87 - installer for any VIctory-based build (larp, Ignition, ...) with VISE
+rem  ViceNet 2.1 - installer for any VIctory-based build (larp, Ignition, ...) with VISE
 rem
 rem  Your build's folder is the one with a "bin" folder holding VISE (bin\vise_core.dll). ViceNet goes into
 rem  bin\plugins (VISE loads every plugins\*.asi):
@@ -33,7 +33,7 @@ goto args
 :args_done
 
 echo.
-echo  ViceNet 2.0.87 installer (any VIctory-based build with VISE: larp, Ignition, ...)
+echo  ViceNet 2.1 installer (any VIctory-based build with VISE: larp, Ignition, ...)
 echo  ==============================
 echo.
 

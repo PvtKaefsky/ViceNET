@@ -1,4 +1,4 @@
-VICENET 2.0.87 - an AI NPC framework for GTA VI story mode (any VIctory-based build + VISE), built on SkyrimNet's design
+VICENET 2.1 - an AI NPC framework for GTA VI story mode (any VIctory-based build + VISE), built on SkyrimNet's design
 =====================================================================================================
 
 NPCs you can talk to (typed or with your microphone): ViceNet works out who you're talking to, they answer
@@ -43,9 +43,9 @@ With File Explorer: open this zip's folder, copy "bin", open your build folder, 
 
 Or copy and paste one line. Put your two folders between the quotes first:
    Command Prompt:
-      xcopy /e /i /y "C:\Downloads\ViceNet-2.0.87-vise\bin" "C:\Games\MyBuild\bin"
+      xcopy /e /i /y "C:\Downloads\ViceNet-2.1-vise\bin" "C:\Games\MyBuild\bin"
    PowerShell:
-      Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.0.87-vise\bin\*" "C:\Games\MyBuild\bin\"
+      Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.1-vise\bin\*" "C:\Games\MyBuild\bin\"
    (first path: the folder from this zip that has install.bat in it, then \bin. Second path: your build
    folder, then \bin.)
 

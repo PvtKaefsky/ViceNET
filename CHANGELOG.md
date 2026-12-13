@@ -1,5 +1,110 @@
 # ViceNet changelog
 
+## 2.1
+
+- **Fixed: your companions didn't show up near you when you started the game.** At startup, bringing them in failed for every one of them ("spawn failed: unknown"). ViceHook's spawner said yes but the person wasn't there yet when ViceNet looked, and nobody tried again.
+  - ViceNet.asi now keeps looking for the new person at the spot (within 8 m, was 4 m) every frame for up to 4 s before calling it a failure.
+  - Any companion who still couldn't be brought in is tried again: 4 more rounds, 10 s apart.
+
+- **Fixed: a companion riding in a car couldn't bring a friend.** BringFriend was only offered to someone on foot. Elena was in the car with you, so she didn't have it: she said Amber was coming, but nothing happened. Now your companions have it in a car too. The friend drives over and joins you as a companion. Other NPCs still need to be on foot.
+
+- **BringFriend can call someone they already know, or make a new friend.** Companions (and NPCs) are now told the action does both. Name one of their contacts or friends and that person comes over by car, the way a visit does, and joins whoever called them. Brought by your companion, they become your companion too. Any other name, or none, brings a new friend of the kind asked for. Companions are told plainly that this includes friends of theirs you've never met: they name and describe one, and that person really comes. They're also told to use the action rather than just saying someone's coming.
+
+(2.1 also includes what was prepared as 2.0.96:)
+
+- **BringFriend: once every 5 minutes per person.** Someone who just used it isn't offered it again for 5 minutes, and a second call in that time is skipped.
+- **They phone the friend.** The one calling (an NPC or a companion) gets their phone out: the stand_cellphone animation for 8 s, on foot only. It's the one the game plays for men and women alike.
+- **The friend arrives by car, gets out, and follows whoever called them.**
+  - **Outside:** the friend starts out of sight on a road about 150 m off. Their car is brought to them, and they drive over, park in front, get out and walk up. From then on they follow the one who called them. With no car to be had, they walk over.
+  - **Inside a building:** they start out of sight 60-75 m off on foot and come over, running while they're far. Then they follow.
+  - **A friend you already know who isn't nearby:** they come the way a visit does, by car, and follow the one who called them once they've arrived.
+
+## 2.0.95
+
+- **Fixed: Dana said she was coming, but nothing happened.** Your log showed "phone action VisitPlayer not allowed now". Dana is still down as your companion, but she wasn't anywhere near you, and companions were never allowed VisitPlayer, MeetPlayer, PickUpPlayer or GroupMeet. She wrote "we're pulling up" and the action was thrown away. Now a companion who isn't with you (not in the world, or more than 150 m away) can use those actions, so she comes over.
+- **The "overused words" memories are a setting, off by default.** These are the memories ViceNet gave everyone nearby when three or more people used the same word within 30 minutes ("say it your own way"). Dashboard toggle: "Overused words go into everyone's memory" (Notices & phone). With it off, the ones already stored are removed once, the first time someone speaks. The short note about such words in their instructions stays either way.
+
+## 2.0.94
+
+- **My Group is always in the F3 text box while you have a companion.** That's one or more, wherever they are, so Down gives you Teleport All and Dismiss All at any time. A line said to My Group still only reaches the companions near you.
+- **BringFriend: the friend follows the person who brought them, not you.** BringFriend is its own action, and any NPC (companions included) can use it in person. The friend walks over and stays with them, following them around (ViceNet_FriendFollowPackage, up to 45 minutes). They no longer become your companion just because the one who brought them did.
+  - Only a friend brought by someone who's already your companion joins you as a companion, right away.
+  - The same applies to the "bring" option of VisitPlayer, PickUpPlayer and GroupMeet: the friend comes along and sticks with their friend.
+
+## 2.0.93
+
+- **People you talk to turn round to you, the way they do when you point a gun at them.** 2.0.90 only turned their heads, which you could barely see. Now anyone on their feet, walking or standing, turns their body to face you and looks at you as soon as you speak to them. While you keep talking within 10 m, they keep facing you.
+  - When the talk is over (20 s without a line), someone who was walking sets off again. Someone who was standing about stays where they are.
+  - People sitting, lying, in a scenario (leaning, working) or in a car keep what they're doing and turn their head.
+  - Your companions are unchanged.
+
+## 2.0.92
+
+- **Fixed: lag spikes from a visit that kept spawning.** In your 22:34 log, Elena Cruz's visit failed to bring her in about every 11 s with "spawn failed (unknown)", and each try came with a game hitch. ViceHook's spawner reported success but handed back no entity, so ViceNet took it as a failure and tried again: on foot, in her car, as a passer-by, every time. People and cars piled up that never got used.
+  - ViceNet.asi now looks for the new person or car of that model at the spawn point when ViceHook returns no entity, and uses that one. For people, anyone who was already standing there doesn't count.
+  - A visit that can't bring someone in now waits longer between tries: 10 s, then 20, 40, 80, up to 2 minutes. It still never gives up.
+  - Making the group chat itself wasn't the cause: the visit happened to be retrying at the same time.
+- **TALK (F) is back to opening the text box, and what it does is now your choice.** 2.0.91 changed what F does without asking; that's undone. A new setting, "TALK prompt (F) does", is on the dashboard next to the TALK prompt switch, and on the game's ViceNet settings page (World tab, "TALK (F) Does"). It has two options:
+  - **Open the text box (default):** as before 2.0.91, the text box opens with that person picked.
+  - **Pick them for voice chat:** no text box. Your spoken lines (push-to-talk) go to them while they're within talking range and the conversation keeps going (2 minutes without a word ends it). A short tip shows who you're talking to.
+  - Every existing setting starts on "Open the text box".
+
+## 2.0.91
+
+- **Fixed: two cars, one inside the other, when someone gets their car.** Your 21:58 log showed the cause. The spawner answered "failed" without a reason while the car had in fact been made. ViceNet then tried another spot, and a basic car after that, so a second car appeared where the first already stood.
+  - ViceNet.asi now checks for a car of that model at the spawn point before calling it a failure.
+  - ViceNet.exe only tries again elsewhere when the failure says nothing was made (busy, refused, model not loaded). Any other failure stops there, and a car that turns up is noted as theirs, so the next "get your car" uses it.
+- **Fixed: a companion in your car kept trying to get out.** Kim had said she'd give you a ride in her car (GiveRide), but her car couldn't be brought. Once she sat in your car, the ride kept telling her to get out and go to her own car every 8 s, and the seat code put her back each time. Now a ride ends as soon as its driver is riding in your car with you, and GiveRide isn't offered while they already are.
+- **The text box opens only with its key.** Pressing the game's TALK prompt used to open the text box, and so did a stray press the game reported while someone was answering, which is why it popped up on its own. Now TALK makes that person the one you're talking to, so what you say or type next goes to them, and shows a short tip. Yes/no questions from people ("X wants to throw hands with Y") use the game's choice notice instead of opening the text box. The dashboard toggle "TALK also opens the text box" (off by default) brings the old behaviour back.
+- **Fixed: their car spawned indoors.** In a lobby or another interior, with no road answering, the car went "a little way off them", which was inside the building. Now no car is put there. They say their car can only be brought round once you're out on the street, and on a street it's brought to the road as usual.
+
+## 2.0.90
+
+- **Gas stops, repairs and resprays are events.** ViceNet.asi now reads your car's fuel level, engine and body health, and its paint. It reads the car you're in, or the last one while you're within 25 m of it, so getting out at the pump counts. When those numbers go up, people around you (companions first) get an event:
+  - **Gas stop:** the tank goes up by 8% or more, e.g. "Jason just stopped for gas and filled up their Rebla GTS (from 23% to 98%)".
+  - **Repair:** engine or body health jumps up.
+  - **Respray:** the paint changes. With a repair at the same time it's a body-shop fix-up. If the wanted level dropped as it happened, they know the respray shook off the cops.
+  - The fuel and paint reads use natives from VISE's research for this build. Each one is used only if the game has it.
+  - Dashboard toggle: "Gas stops, repairs and resprays are events". The events are on the event bus as car_refueled, car_repaired and car_resprayed.
+- **What everyone is wearing.**
+  - People within 15 m of someone see what that person has on: their kept outfit, else their Vision clothing description. This covers "People around", "right next to you" and the list of who's with you, so companions know each other's outfits.
+  - **You:** the Vision model reads what you're wearing from a screenshot, with you in the middle of the frame. It reads once per outfit: when the game says your outfit changed and you've stood in it a few seconds, on foot and not fighting. Everyone near you is told. Dashboard toggle: "People know what you're wearing (Vision)".
+- **"You can go home" ends a companion.** "Go home", "head out", "you're free to go", "I don't need you anymore", "that's all for today", "catch you later" and the like are now understood as letting them go (StopFollowing). "Let's go home" is still going somewhere together.
+- **Strangers stopped opening with "You always walk up to people like that?".** It was one example in the first-meeting instruction, and the model repeated it. The instruction no longer has quotable examples. Each first conversation gets one approach picked at random from ten, described rather than quoted. Commenting on how you came up to them is now ruled out.
+- **One car when someone leaves, and the right one.**
+  - Two requests for the same person's car at the same moment (being let go and "leaving by car", a visit and a ride) each spawned one. Now the second waits for the first and uses the car it got.
+  - A spawn that didn't answer in time used to try another spot, which made a second car. Now it doesn't, and if the late car turns up it's noted as theirs.
+  - "Their car, right here" only takes an empty car of their model within 12 m (was 30 m), so a stranger's parked car of the same model isn't taken.
+- **Cellerica people know what Cellerica is.** Anyone whose ped model or job ties them to Cellerica (executive, recruit, member, mansion resident, security, bartender, tour guide) is told what the game shows about it: the Cellerica Center, its mansion, its staff and following, and its branded athletic wear. They're told to talk about it like insiders and not to invent official facts. Everyone else knows about it when it comes up (world knowledge). Only what the game's own models, clothing and map show is used, nothing invented.
+- **People you talk to carry on with what they were doing.** Walkers used to be stopped and turned to face you, and afterwards they only wandered. Now nobody is stopped: walkers keep walking, people standing about or sitting stay as they are, and everyone turns their head to you while talking. Only StandUp has someone stop, face you and stay with you.
+
+## 2.0.89
+
+- **AI on/off switch.** It's at the very top of the dashboard, under the connection status, on every page, and first on the Talk tab of the game's ViceNet settings page ("AI On"). Off: ViceNet makes no AI calls at all: no talk, texts, Game Master, memories, voices or speech recognition. Your people, chats and settings stay. Things you click on the dashboard (tests, bio generation) still work. A short notice confirms each change in game.
+- **F10 no longer opens ViceNet's settings page.** It's off VISE's shared Mods page. It opens only with ViceNet's own key (F5 by default) or Up in the text box.
+- **One notice per action.** Many actions put up their own notice and then their result line was shown as a second one. Now the result line only shows when the action didn't announce itself, and the same words twice within 8 s are shown once. This applies to AI actions, the companion menu and the F3 options.
+- **Phone animation on F2 is on by default.** Since 2.0.86 it's the right animation (stand_cellphone), so existing settings are switched on once too.
+- **Manage companions is off by default.** Existing settings are switched off once. Turn it back on in Settings or on the game's settings page.
+- **Companions take their seat instead of walking into the car.** Once you're sitting in the car and a companion gets within about 2.6 m of their door, or 3.4 m of the car on any side, they're put straight into their seat. No door animation, so they can't get stuck walking into the side of the car. Further away, they still walk to their door first.
+- **My Group options: Dismiss All and Teleport All.** In the F3 text box, pick My Group and press Down. Dismiss All lets every companion go. Teleport All brings every companion to you: into free seats if you're in a vehicle, otherwise onto your path just behind you. It also ends any Wait Here. My Group now also shows when a companion is out of earshot, so you can bring them back. The F3 options no longer show a second notice either.
+- **A teleport doesn't hurt.** When ViceNet teleports someone (a companion into your car or aboard, onto your trail, back to you after a respawn, a visitor put in their car), anything that happens in the next 8 s isn't damage. Knocks, "hit by a car" and knockdowns are kept out of fights, memories and events, and health they lose then is put back (SET_ENTITY_HEALTH, VISE-verified).
+
+## 2.0.88
+
+- **The corner-menu option is now for companions only, and only up close.** It used to show PERSIST (then MANAGE) on everyone you faced. In crowds the game's interaction group was torn down and rebuilt each time you turned to someone new, which caused stutter and lag. Now nobody but your companions gets it, and only when you stand right next to one and face them (2.5 m by default; dashboard: "Manage: how close (m)"). It stays on the same companion instead of jumping between people. **PERSIST is gone.** People still become persistent through conversation, or with "Make persistent" on the dashboard.
+- **New companion options.** MANAGE opens two pages of four, since the game's group holds four:
+  - **Page 1:** **Fix Follow**, **Fix Combat**, **Wait Here / Follow**, **More**.
+    - Fix Follow clears whatever they were stuck in (a side job, waiting, being lost or stuck), puts them back in your group and restarts the follow.
+    - Fix Combat resets their fight state. If someone is fighting you, they go for that person. If nobody is, they come back to you.
+  - **Page 2:** **Follow in Car**, **Follow on Foot**, **Give Gun**, **Remove Companion**.
+    - Give Gun arms them with the game's police-officer loadout through `_GIVE_WEAPON_COLLECTION_TO_PED`, which VISE 0.5 verified for this build. It's the only loadout name known so far, so you can't choose the gun. Not tested in game yet.
+- **Fixed: NPCs said it was raining when it wasn't.** ViceNet named the weather from the game's weather *type*, such as "Showers, Thin Clouds", or the type it was changing from. Those types don't mean rain is falling where you are. ViceNet.asi now also reads the game's actual rain level (GET_RAIN_LEVEL) and how far the weather change has got (GET_CURR_WEATHER_STATE), both VISE-verified. A "showers" type with no rain falling is described as dry, and NPCs are told plainly that it's not raining. A shower that's only coming is described as "rain possible later". A weather change only counts once it has held for 20 s, so weather comments follow rain that actually starts or stops.
+- **Emote names corrected (thanks to your check against the runtime names).** 17 scenarios were mislabelled:
+  - The "Stand Cellphone" #2, (Male) and Gang Vibe entries, the two "Lying Ground Facedown Cellphone" entries and two "Generic (Male)" entries are really pull-up bars, curls, squats, a plank, push-ups and cable crossovers. They are renamed and moved to Workout, so ViceNet no longer picks them when someone should use their phone.
+  - The browse, golf, pill-bagging and dps_ lean/sit/stand entries now carry their runtime names.
+  - Five unnamed beach-chair scenarios are now named.
+  - stand_cellphone (0xA98783F1) is labelled as such.
+
 ## 2.0.87
 
 - **ViceNet's settings page in the game has its own key (F5 by default).** Until now it only opened from VISE's shared Mods page (F10 / LB + RB), or with Up in the text box. Press the key to open the page (Talk, Companions, World), and press it again to close it. Change the key on the dashboard (Settings → Keys → "ViceNet menu", and in the setup wizard's key step) or in game (F3 → Settings → "Key: ViceNet menu"). It doesn't work while you're typing. Without VISE's UI kit, the key shows a short notice instead. The page is still listed on the Mods page too. Existing settings get F5 unless you'd already set a key. If F5 clashes with something in your game or another mod, pick another key.

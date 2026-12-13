@@ -65,6 +65,9 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 |---|---|---|---|
 | `action` | NPC action | An NPC carried out an action (ViceNet action registry). | `action` (string): action name; `params` (object): action parameters |
 | `assault` | Assault | The player attacked someone. | none |
+| `car_refueled` | Gas stop | The player stopped for gas and filled up their car (2.0.90). | `from` (number): tank before (0-1); `to` (number): tank after (0-1) |
+| `car_repaired` | Car repaired | The player had their car repaired (2.0.90). | none |
+| `car_resprayed` | Car resprayed | The player had their car resprayed, maybe repaired too or to lose the cops (2.0.90). | `repaired` (bool): repaired as well; `lost_cops` (bool): the wanted level dropped with it |
 | `death` | Death | Someone died nearby. | none |
 | `dialogue` | NPC dialogue | An NPC said something (AI line). | `speaker` (string): who spoke; `dialogue` (string): the line; `listener` (string): who it was for; `source` (string): ai \| text \| voice \| vanilla |
 | `dialogue_background` | Background dialogue | Two NPCs talked to each other (Game Master scene). | `speaker` (string): who spoke; `dialogue` (string): the line; `listener` (string): who it was for; `source` (string): ai \| text \| voice \| vanilla |
