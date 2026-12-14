@@ -276,6 +276,33 @@ These are the dashboard's own endpoints (under `/api`, not `/api/v1`); read-only
   States: planned, happening, happened, expired, cancelled. Both NPCs are placed there only when the player comes
   within `meetup_radius_m` of the place within `meetup_window_h` game hours after the time.
 
+## Paired animations
+
+`POST /animations/paired`: any two people (the player or NPCs) play the two halves of a two-person animation, with
+the mod's own dictionaries and clips, through the same code as the PairedAnim actions. Mods' animations don't have to
+be in the Settings list the AI picks gestures from.
+
+```json
+{"anchor": "<id>|player", "mover": "<id>|player",
+ "anchorDict": "...", "anchorClip": "...", "moverDict": "...", "moverClip": "...",
+ "forward": 0.6, "side": 0, "heading": 180, "loop": false, "ms": 0, "maxApart": 4}
+```
+
+Dictionaries and clips are names or `0x` hashes (`anchorDict` defaults to `moverDict`). The mover is placed relative
+to the anchor (`forward`/`side` metres, turned by `heading` degrees; all 0 = the same spot, for animations built round
+one origin) and both start on the same frame. `ms` > 0 stops it after that long. `maxApart` > 0 refuses two people
+further apart than that (metres). 409 when the game isn't connected, the two are too far apart, or the game refused
+(the reason is in `error`). `POST /animations/paired/stop` stops it. One pair plays at a time.
+
+## Status tags
+
+`POST /actors/{id}/status {"text": "topless", "ttlMs": 0}`: a mod's few words on a person (`id` can be `player`).
+ViceNet shows them where it says what people have on: after the person's line in everyone's nearby list
+(`| topless`), and in their own prompt (`Right now: topless.`). It's one short line that is always current, instead of
+events that pile up. Each mod (from `X-ViceNet-Mod`, or `"mod"` in the body) has its own tag on a person, and several
+are joined with `; `. Empty text removes it, and `ttlMs` > 0 lets it run out by itself.
+`GET /actors/{id}/status` returns `{"mods": {mod: text}, "text": "..."}`.
+
 ## Game
 
 `GET /game/state` (player, world text, raw snapshot), `POST /game/command {"command": "ACT", "args": ["wait", id, "", ""]}`
