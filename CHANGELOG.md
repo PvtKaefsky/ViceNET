@@ -1,5 +1,20 @@
 # ViceNet changelog
 
+## 2.1.22
+
+**Every mod using the API is on the Plugin Hub**
+- **The problem:** the Plugin Hub only listed ViceNet's own packs. A mod like PandaMart, which adds its actions through the API without registering itself, showed up only as `api:PandaMartViceNet` tags on the Actions page. Registered mods weren't shown anywhere, and were forgotten when ViceNet restarted.
+- **Now there's a "Mods using the ViceNet API" section under the packs.** It lists every outside mod that registered itself or added actions, triggers, prompt values or event types under its name. Each card shows:
+  - its version, author and description (when it gave them)
+  - connected or not
+  - when it was last heard from and first seen
+  - how many actions (and how many are on), triggers, prompt values and event types it added, with the full list under "What it added"
+  - a switch that turns all its actions and triggers on or off at once
+- Mods are remembered in `mods.json`, so one that isn't running stays listed as not connected instead of vanishing.
+- ViceNet's own Plugin Hub packs aren't repeated in this list.
+
+Tested on the dashboard here, with a mod that only added an action and a mod that registered itself. Both showed up, and the switch turned the action off.
+
 ## 2.1.21
 
 **Companions on a boat with no seat left for them**
