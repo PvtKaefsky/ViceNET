@@ -9,6 +9,11 @@
 - `maxApart` refuses two people too far apart; `POST /api/v1/animations/paired/stop` stops it.
 - For Hot-CofVIeNet's scenes between two NPCs. API.md has the details.
 
+**Status tags for mods: `POST /api/v1/actors/{id}/status`**
+- A mod can keep a few words on a person ("topless", "in a scene with Jason, playful").
+- They show after that person's line in everyone's nearby list, and in their own prompt as "Right now: ...".
+- One short, always-current line instead of events that pile up. Empty text removes it; `ttlMs` lets it run out.
+
 Not tested in the game yet.
 
 ## 2.1.20

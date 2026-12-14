@@ -294,6 +294,15 @@ one origin) and both start on the same frame. `ms` > 0 stops it after that long.
 further apart than that (metres). 409 when the game isn't connected, the two are too far apart, or the game refused
 (the reason is in `error`). `POST /animations/paired/stop` stops it. One pair plays at a time.
 
+## Status tags
+
+`POST /actors/{id}/status {"text": "topless", "ttlMs": 0}`: a mod's few words on a person (`id` can be `player`).
+ViceNet shows them where it says what people have on: after the person's line in everyone's nearby list
+(`| topless`), and in their own prompt (`Right now: topless.`). It's one short line that is always current, instead of
+events that pile up. Each mod (from `X-ViceNet-Mod`, or `"mod"` in the body) has its own tag on a person, and several
+are joined with `; `. Empty text removes it, and `ttlMs` > 0 lets it run out by itself.
+`GET /actors/{id}/status` returns `{"mods": {mod: text}, "text": "..."}`.
+
 ## Game
 
 `GET /game/state` (player, world text, raw snapshot), `POST /game/command {"command": "ACT", "args": ["wait", id, "", ""]}`
