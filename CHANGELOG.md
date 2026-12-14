@@ -1,5 +1,16 @@
 # ViceNet changelog
 
+## Unreleased
+
+**Paired animations for mods: `POST /api/v1/animations/paired`**
+- Mods can have any two people, NPCs or the player, play a two-person animation with their own dictionaries and
+  clips. It uses the same lining-up and playback as PairedAnimWithPlayer / PairedAnimWithPerson.
+- The animations don't go into the Settings list, so the AI doesn't get them as gestures.
+- `maxApart` refuses two people too far apart; `POST /api/v1/animations/paired/stop` stops it.
+- For Hot-CofVIeNet's scenes between two NPCs. API.md has the details.
+
+Not tested in the game yet.
+
 ## 2.1.20
 
 **Companions never fight you, every frame**
