@@ -1,5 +1,23 @@
 # ViceNet changelog
 
+## 2.1.25 - mod APIs from #7 merged in
+
+Everything from 2.1.21 to 2.1.24 plus the two mod APIs merged on GitHub in #7:
+
+**Paired animations for mods: `POST /api/v1/animations/paired`**
+- Mods can have any two people, NPCs or the player, play a two-person animation with their own dictionaries and
+  clips. It uses the same lining-up and playback as PairedAnimWithPlayer / PairedAnimWithPerson.
+- The animations don't go into the Settings list, so the AI doesn't get them as gestures.
+- `maxApart` refuses two people too far apart; `POST /api/v1/animations/paired/stop` stops it.
+- For Hot-CofVIeNet's scenes between two NPCs. API.md has the details.
+
+**Status tags for mods: `POST /api/v1/actors/{id}/status`**
+- A mod can keep a few words on a person ("topless", "in a scene with Jason, playful").
+- They show after that person's line in everyone's nearby list, and in their own prompt as "Right now: ...".
+- One short, always-current line instead of events that pile up. Empty text removes it; `ttlMs` lets it run out.
+
+Not tested in the game yet.
+
 ## 2.1.24 - NPCs stop dwelling on old memories
 
 Your log from tonight (Wanda's prompts) showed why NPCs kept circling back to old events: every single prompt carried the same long "what you've been up to" summary from two hours earlier (the Harrelson Building, the sidewalk), and the memory search kept pulling the same old memories line after line. Nearby NPCs were also being handed their own "I thought:" notes from a minute ago, which fed loops like the Rebla-in-the-rain and follower-count talk.
