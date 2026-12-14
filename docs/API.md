@@ -146,6 +146,8 @@ with requests.get("http://localhost:8080/api/v1/events/stream", stream=True) as 
 ## Dialogue and narration
 
 - `POST /dialogue` `{"speaker": id, "listener": id|"player", "text": "...", "voiced": true}` - an NPC says your line (TTS, subtitles, logs, memories).
+  `"remember": false` says and shows it but keeps it out of the dialogue log and both people's histories (for moans and
+  other sounds that would push real conversation out of the history).
 - `POST /dialogue/respond` `{"npc": id, "target": "player", "trigger": "*The cop sees the cash on the dashboard.*"}` - the NPC answers in character.
 - `POST /dialogue/player` `{"text": "...", "target": ""}` - as if the player said it (empty target: ViceNet decides who hears it).
 - `POST /narration` `{"content": "A car alarm starts wailing.", "originator": id, "target": id}` - SkyrimNet DirectNarration: narrated, then an NPC reacts.

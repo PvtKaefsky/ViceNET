@@ -1,5 +1,11 @@
 # ViceNet changelog
 
+## Unreleased
+
+- `POST /api/v1/dialogue` takes `"remember": false`: the line is said (or shown) but left out of the dialogue log and
+  the speaker's and listener's histories. Mods can play moans and other sounds without pushing real conversation out
+  of the 60-line history. Without it, nothing changes.
+
 ## 2.1.25 - mod APIs from #7 merged in
 
 Everything from 2.1.21 to 2.1.24 plus the two mod APIs merged on GitHub in #7:
