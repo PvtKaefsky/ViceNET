@@ -1,5 +1,20 @@
 # ViceNet changelog
 
+## 2.1.26 - Red lights: only real ones, once per ride, never when you're a passenger
+
+Your log from tonight showed two problems with the red-light check:
+- At 01:57 you got into the Emperor Vectre as the passenger with Marisol driving, and ViceNet still reported "Jason ran a red light" at 01:59, 02:02, 02:05 and 02:08. The check never looked at who was driving.
+- It fired 9 times in about 40 minutes. It counted any car stopped at a light within 15 m of you while you were moving fast, including cross traffic waiting at its red while you had a green.
+
+Changes:
+- A red light only counts when you're the driver.
+- It only counts when a car is stopped at the lights in a lane right beside yours (within 5.5 m to the side and 8 m ahead or behind) while you go through at speed. Cars waiting on the cross street don't count.
+- At most one red light per ride. Once a companion has said something about a red light, red lights are done for that ride (speed comments still follow the old rule: two, then quiet).
+- When you're the passenger, companions in the car are told who's driving and not to blame you for the driving, the speed, the lights or anything the car does. If the companion is the one at the wheel, they're told it's them.
+- All other driving commentary is unchanged.
+
+Memories from earlier sessions that say "Jason kept running red lights" are still in the NPCs' saves. They can be deleted on the NPC page if they keep coming up.
+
 ## 2.1.25 - mod APIs from #7 merged in
 
 Everything from 2.1.21 to 2.1.24 plus the two mod APIs merged on GitHub in #7:
