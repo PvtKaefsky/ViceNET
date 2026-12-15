@@ -66,6 +66,7 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `action` | NPC action | An NPC carried out an action (ViceNet action registry). | `action` (string): action name; `params` (object): action parameters |
 | `area_change` | Entered another town or city | The player left one town or city (Vice City, Vice Beach, Port Gellhorn, the Leonida Keys...) for another (2.1.2). | `from` (string): the place they left; `to` (string): the place they're in now |
 | `assault` | Assault | The player attacked someone. | none |
+| `car_hit` | Hit by a car | Someone got hurt by the player's car (a crash with them riding along, their car hit, run into): not an attack (2.1.32). | none |
 | `car_refueled` | Gas stop | The player stopped for gas and filled up their car (2.0.90). | `from` (number): tank before (0-1); `to` (number): tank after (0-1) |
 | `car_repaired` | Car repaired | The player had their car repaired (2.0.90). | none |
 | `car_resprayed` | Car resprayed | The player had their car resprayed, maybe repaired too or to lose the cops (2.0.90). | `repaired` (bool): repaired as well; `lost_cops` (bool): the wanted level dropped with it |
