@@ -1,5 +1,19 @@
 # ViceNet changelog
 
+## 2.1.33
+
+- **Uninstaller.** uninstall.bat now ships next to install.bat in the zip. It finds your build the same way the installer does, waits for the game to close and stops ViceNet.exe. Then it removes:
+  - ViceNet.asi
+  - the plugins\ViceNet folder
+  - the scripts ViceNet.asi wrote: scripts\vicenet_ui.luau and vicenet_apps.luau, plus their scripts\.data\*.json
+
+  **K** keeps your settings, keys, saves, voices and prompts by moving them to ViceNet-backup\ViceNet-removed-<date> in the build folder. **D** deletes everything for good, after asking a second time. VISE and the game aren't touched. INSTALL.txt and the installer's last message point to it.
+- **Debug: Spawn a ped** (new dashboard page, under Game Assets). It lists every ped model ViceNet knows: the built-in list plus your pedmodels.txt.
+  - Search by words and filter by category, then pick one and click Spawn (or double-click it). Random spawns a random model from the filtered list.
+  - Options: distance in front of you (default 4 m), how many (1-5), keep them from despawning, and whether they say something to you.
+  - They go through ViceNet's normal new-NPC creation, and the result links to their NPC page.
+  - Not every name in the list is a model this build can spawn. A failure says so.
+
 ## 2.1.32
 
 - **IntelEngine visit reasons come only from what's on record.** The AI now gets the visitor's memories, diary and texts with you, and the reason has to come from one of them (it names which). If none gives a reason, it's a plain one ("was in the area and stopped by to say hi"). The old prompt listed examples like "returning something", which is how Fabienne came to return a spare tire she never borrowed and Julio to bring back a laundry bag you never gave him. The Director log now says which fact each reason came from.

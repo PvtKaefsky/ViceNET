@@ -3,7 +3,7 @@
 # runs the tests and makes ViceNet-<version>-vise.zip.
 set -e
 cd "$(dirname "$0")"
-VER=2.1.32
+VER=2.1.33
 sh plugin/build.sh
 cp companion/web/API.md docs/API.md   # docs/ACTIONS.md and docs/TRIGGERS.md are written by the Go tests (VN_DOCS)
 (cd companion && VN_DOCS=../docs go test ./... && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H=windowsgui -s -w" -o ../build/ViceNet.exe .)
@@ -16,7 +16,7 @@ cp plugin/build/ViceNet.asi "$P/"
 cp build/ViceNet.exe package/locations.txt "$P/ViceNet/"
 cp -r gamedata/runtime "$P/ViceNet/gamedata/"
 mkdir -p "$P/ViceNet/voices" && cp -r package/voices/bundled "$P/ViceNet/voices/"
-cp package/install.bat package/INSTALL.txt package/install-whisper.bat package/install-whisper.ps1 companion/web/API.md "$D/"
+cp package/install.bat package/uninstall.bat package/INSTALL.txt package/install-whisper.bat package/install-whisper.ps1 companion/web/API.md "$D/"
 cp package/licenses/* "$D/licenses/" && cp LICENSE "$D/licenses/ViceNet-LICENSE.txt"
 sed -i "s/\r*$/\r/" "$D/install.bat" "$D/INSTALL.txt" "$D/install-whisper.bat" "$D/install-whisper.ps1"
 (cd build && rm -f ViceNet-$VER-vise.zip && python3 -c "

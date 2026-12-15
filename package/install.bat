@@ -1,6 +1,6 @@
 @echo off
 rem =================================================================================================
-rem  ViceNet 2.1.32 - installer for any VIctory-based build (larp, Ignition, ...) with VISE
+rem  ViceNet 2.1.33 - installer for any VIctory-based build (larp, Ignition, ...) with VISE
 rem
 rem  ViceNet goes into the "plugins" folder next to VISE (vise_core.dll; VISE loads every plugins\*.asi).
 rem  (2.1) Wherever your build keeps VISE: a "bin" folder (larp, Ignition: bin\plugins), the build folder itself
@@ -34,7 +34,7 @@ goto args
 :args_done
 
 echo.
-echo  ViceNet 2.1.32 installer (any VIctory-based build with VISE: larp, Ignition, Vodka, ...)
+echo  ViceNet 2.1.33 installer (any VIctory-based build with VISE: larp, Ignition, Vodka, ...)
 echo  ==============================
 echo.
 
@@ -161,7 +161,7 @@ echo.
 echo  Start the game as usual (borderless or windowed, so ViceNet's overlay shows over it).
 echo  Then open http://localhost:8080 in your browser and add your OpenRouter key
 echo  (Dashboard ^> API Keys). F3 in game shows the dashboard address and the keys.
-echo  To uninstall: delete "%T%\ViceNet.asi" and the "%T%\ViceNet" folder.
+echo  To uninstall: run uninstall.bat from this zip (it keeps your settings unless you say otherwise).
 goto end
 
 :no_files
