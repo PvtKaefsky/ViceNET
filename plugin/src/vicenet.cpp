@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.31"
+#define VN_VERSION "2.1.32"
 
 namespace {
 
@@ -3519,6 +3519,26 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (veh.valid() && PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) && nativeOk(N_TEMP_ACTION))
             vh::invoke<void>(N_TEMP_ACTION, p, veh, 3, ms);
         for (auto& c : g_chase) if (c.ped == p) { c.next = nowMs() + uint64_t(ms); c.mode = 0; }  // back up first, then a fresh drive task
+    } else if (sstarts(name, "calm_down")) {
+        // (2.1.32) "Relax, we're good": a companion stops fighting. Their fight is dropped, they don't react to
+        // threats or join fights for 20 s (arg: seconds), and they follow you again
+        Companion* c = findComp(p);
+        if (!c || !ENTITY::DOES_ENTITY_EXIST(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE)) return;
+        uint64_t now = nowMs();
+        int secs = 20;
+        if (arg[0] >= '0' && arg[0] <= '9') { secs = 0; for (const char* q = arg; *q >= '0' && *q <= '9'; ++q) secs = secs * 10 + (*q - '0'); }
+        if (secs < 5) secs = 5;
+        if (secs > 120) secs = 120;
+        c->foe = Entity{};
+        c->breakUntil = now + (uint64_t)secs * 1000; c->fightAt = c->breakUntil; c->dbUntil = 0; c->dbAt = c->breakUntil;
+        if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, TRUE);
+        if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) {
+            TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+            followTask(p, me, 0);
+        } else {
+            TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);  // in a car: they stop shooting and sit
+        }
+        logLine("ViceNet: Calm Down: a companion stops fighting");
     } else if (sstarts(name, "comp_fix")) {
         // (2.0.88) the companion menu's Fix Combat / Fix Follow: a companion stuck in a task (fighting nobody,
         // standing around, lost the group) gets a clean start. arg "combat": their fight state is reset and they

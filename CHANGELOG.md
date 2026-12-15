@@ -1,5 +1,21 @@
 # ViceNet changelog
 
+## 2.1.32
+
+- **IntelEngine visit reasons come only from what's on record.** The AI now gets the visitor's memories, diary and texts with you, and the reason has to come from one of them (it names which). If none gives a reason, it's a plain one ("was in the area and stopped by to say hi"). The old prompt listed examples like "returning something", which is how Fabienne came to return a spare tire she never borrowed and Julio to bring back a laundry bag you never gave him. The Director log now says which fact each reason came from.
+- **IntelEngine visits are short, and nobody becomes your companion from them.** Before, a friendly visitor on foot within 100 m (Julio, 1.5 s after spawning) or anyone who reached you became your companion. Now they walk up, say why they came and talk. Once nobody has talked with them for 35 s (after at least 45 s there, or 5 minutes at the most), they say a quick goodbye and leave in their car, or walk off if they have no car on record. If you make them your companion yourself, they stay. Visits you set up (texts, invites) work as before.
+- **No correcting you.** NPCs and companions don't tell you what you should have done or should do instead, don't lecture and don't second-guess how you handle things. They can still react (laugh, swear, complain once), but it's your call.
+- **Pronouns.** Dialogue, combat lines and Game Master scenes now list he or she for you and everyone in the prompt (people around, people in recent events, who they're talking to). They're told to use exactly those.
+- **New IntelEngine action: EndVisit.** A visitor on a short IntelEngine visit can head off when what they came for is said, when you tell them to go, or when they've had enough. They say goodbye and leave right away instead of waiting for the quiet timer.
+- **Calm Down for companions.** There are three ways to make companions stop fighting:
+  - **Say it.** Any line like "relax, calm down guys, we're good now", "stand down", "hold your fire", "chill", "stop shooting", "cool it", "that's enough" or "put the guns down" calms every companion within 60 m at once, without waiting for the AI. It also cancels any attack you ordered.
+  - **Menu.** There's a "Calm Down" option under My Group (all companions) and in each companion's own options.
+  - **Action.** The new StandDown action covers wording the pattern misses.
+
+  A calmed companion drops their fight. For 20 s they don't react to threats, join fights or shoot from the car, then they follow you again.
+- **Car damage isn't you hitting people.** When someone gets hurt by a car and nobody is shooting, it's no longer "The player attacked X". It's told as what it was: riding in your car when it crashed, their car hit by yours, or hit by your car. It doesn't make anyone a nemesis or start a fight. Anyone hurt while sitting in a car with no shooting around isn't in a fight from it either (riding with you, a crash used to be "Jason hit you").
+- **GoOver to you by name works.** "GoOver Jason" used to find "nobody like Jason around".
+
 ## 2.1.31
 
 - **IntelEngine page rebuilt with tabs:** Now, Start a story, Stories, Who gets picked, Timing & rules, Errands, Log & nemeses, Actions.
