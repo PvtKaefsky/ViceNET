@@ -1,5 +1,14 @@
 # ViceNet changelog
 
+## 2.1.27 - #11 and #12 merged in
+
+Everything from 2.1.26 (red lights) plus the two pull requests merged on GitHub since:
+
+- (#11) `POST /api/v1/dialogue` takes `"remember": false`: the line is said (or shown) but left out of the dialogue log and
+  the speaker's and listener's histories. Mods can play moans and other sounds without pushing real conversation out
+  of the 60-line history. Without it, nothing changes.
+- (#12, shyncf-source) Companions draw and put away their guns properly again.
+
 ## 2.1.26 - Red lights: only real ones, once per ride, never when you're a passenger
 
 Your log from tonight showed two problems with the red-light check:

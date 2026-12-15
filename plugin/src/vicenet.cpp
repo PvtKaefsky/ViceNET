@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.26"
+#define VN_VERSION "2.1.27"
 
 namespace {
 
@@ -748,6 +748,8 @@ constexpr uint64_t N_INTERIOR_OF = 0xA89B909E4BE89767ull;
 constexpr uint64_t N_ON_BIKE = 0x94C74948338D2A83ull, N_VEH_USING = 0xE5D157829F6B52FEull,
                    N_SEAT_USING = 0xDDD5FF1AB18934A8ull, N_WINDOW_INTACT = 0xC1FA4ED3F186EF59ull;
 
+// "Unarmed" in the game's own weapon list (gamedata/runtime/items/weapons.tsv), not joaat("weapon_unarmed")
+constexpr uint32_t W_UNARMED = 0x5595784Fu;
 uint32_t joaat(const char* s) {
     uint32_t h = 0;
     for (; *s; ++s) {
@@ -820,6 +822,28 @@ void markWarped(Entity p) {
 bool g_drawWithMe = true;  // (2.1) companions draw their guns when you do (7th field)
 bool g_meDrawn = false; uint64_t g_drawAt = 0;
 constexpr uint64_t N_BEST_WEAPON = 0x7477751D7B7C1671ull, N_SET_CUR_WEAPON = 0xAB6883F352096D4Dull;
+// The gun someone can draw, 0 for none. GET_BEST_PED_WEAPON answers 0 for a companion whose gun HAS_PED_GOT_WEAPON
+// confirms. Then: the gun ViceNet gave them, else the first gun of the game's own list they have.
+struct GivenGun { Entity ped; uint32_t hash; } g_givenGun[16];
+int g_givenGunNext = 0;
+void rememberGun(const Entity& p, uint32_t h) {
+    for (auto& k : g_givenGun) if (k.ped.valid() && k.ped == p) { k.hash = h; return; }
+    g_givenGun[g_givenGunNext] = GivenGun{p, h};
+    g_givenGunNext = (g_givenGunNext + 1) % 16;
+}
+uint32_t gunOf(const Entity& p) {
+    auto isGun = [](uint32_t h) { return h && h != W_UNARMED && h != joaat("weapon_unarmed"); };
+    uint32_t best = nativeOk(N_BEST_WEAPON) ? vh::invoke<uint32_t>(N_BEST_WEAPON, p, FALSE, FALSE) : 0u;
+    if (isGun(best)) return best;
+    if (!nativeOk(N_HAS_WEAPON)) return 0;
+    auto has = [&](uint32_t h) { return isGun(h) && vh::invoke<bool>(N_HAS_WEAPON, p, h, 0, FALSE); };
+    for (auto& k : g_givenGun) if (k.ped.valid() && k.ped == p && has(k.hash)) return k.hash;
+    // weapons.tsv without the knives, the fishing rod and Unarmed
+    static const uint32_t guns[] = {0x01B42DD9u, 0x298D4E30u, 0x5DD5E66Du, 0xEDDA1BF8u, 0x13A8DC79u, 0xF238661Cu, 0x5EA6E528u,
+                                    0x5875B5DCu, 0x362C337Eu, 0x63701876u, 0xE685E32Fu, 0xB0942FB7u, 0xF6A49C8Cu, 0x5694B416u};
+    for (uint32_t h : guns) if (has(h)) return h;
+    return 0;
+}
 void drawWithMeTick() {
     uint64_t now = nowMs();
     if (now < g_drawAt) return;
@@ -834,10 +858,9 @@ void drawWithMeTick() {
         Entity p = c.ped;
         if (!p.valid() || !ENTITY::DOES_ENTITY_EXIST(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE) || PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) continue;
         if (drawn) {
-            uint32_t best = nativeOk(N_BEST_WEAPON) ? vh::invoke<uint32_t>(N_BEST_WEAPON, p, FALSE, FALSE) : 0u;
-            if (best && best != joaat("weapon_unarmed")) vh::invoke<void>(N_SET_CUR_WEAPON, p, best, TRUE, 0, FALSE, FALSE, 0);
+            if (uint32_t gun = gunOf(p)) vh::invoke<void>(N_SET_CUR_WEAPON, p, gun, FALSE, 0, FALSE, FALSE, 4);
         } else if (!PED::IS_PED_IN_COMBAT(p, Entity{})) {
-            vh::invoke<void>(N_SET_CUR_WEAPON, p, joaat("weapon_unarmed"), TRUE, 0, FALSE, FALSE, 0);
+            vh::invoke<void>(N_SET_CUR_WEAPON, p, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
         }
     }
 }
@@ -3166,13 +3189,13 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (noInfighting(p, t)) return;  // (2.1.9) a companion never fights you or another companion
         // a fist fight: both put their weapons away, then fight (non-lethal unless someone draws)
         TASK::CLEAR_PED_TASKS(p, TRUE, FALSE);
-        WEAPON::SET_CURRENT_PED_WEAPON(p, joaat("weapon_unarmed"), TRUE, 0, FALSE, FALSE, 0);
+        WEAPON::SET_CURRENT_PED_WEAPON(p, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
         PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_FIGHT_ARMED_UNARMED, TRUE);
         if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, TRUE);
         TASK::TASK_COMBAT_PED(p, t, 0, 0, 0, 0);
         PED::SET_PED_KEEP_TASK(p, TRUE);
         if (t != me && t.valid() && ENTITY::DOES_ENTITY_EXIST(t) && !pedProtected(t) && !isOurs(t)) {
-            WEAPON::SET_CURRENT_PED_WEAPON(t, joaat("weapon_unarmed"), TRUE, 0, FALSE, FALSE, 0);
+            WEAPON::SET_CURRENT_PED_WEAPON(t, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
             TASK::TASK_COMBAT_PED(t, p, 0, 0, 0, 0);
         }
     } else if (sstarts(name, "combat_style")) {
@@ -3313,15 +3336,15 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // (2.0.18) an NPC handing the player their gun: they drop it at the player's feet (the game's own drop,
         // DROP_PED_WEAPON), so the player can pick it up. The player can't arm an NPC that way (no native puts a
         // weapon into a ped's loadout here), so that direction stays ViceNet's ledger only.
-        if (giver != me && wh && wh != joaat("weapon_unarmed") && nativeOk(N_DROP_WEAPON) && ENTITY::DOES_ENTITY_EXIST(giver)) {
+        if (giver != me && wh && wh != W_UNARMED && nativeOk(N_DROP_WEAPON) && ENTITY::DOES_ENTITY_EXIST(giver)) {
             vh::invoke<void>(N_DROP_WEAPON, giver, FALSE, FALSE);
             ok = true;
         } else if (giver != me && nativeOk(N_DROP_WEAPON) && nativeOk(N_BEST_WEAPON) && nativeOk(N_SET_CUR_WEAPON) &&
                    ENTITY::DOES_ENTITY_EXIST(giver) && !PED::IS_PED_DEAD_OR_DYING(giver, TRUE)) {
             // (2.1.3) their gun is holstered: they draw it (in hand at once) and drop it a moment later
-            uint32_t best = vh::invoke<uint32_t>(N_BEST_WEAPON, giver, FALSE, FALSE);
-            if (best && best != joaat("weapon_unarmed")) {
-                vh::invoke<void>(N_SET_CUR_WEAPON, giver, best, TRUE, 0, FALSE, FALSE, 0);
+            uint32_t best = gunOf(giver);
+            if (best) {
+                vh::invoke<void>(N_SET_CUR_WEAPON, giver, best, TRUE, 0, FALSE, FALSE, 4);
                 g_pendDrop.ped = giver; g_pendDrop.at = nowMs() + 700;
                 wh = best; ok = true;
             }
@@ -3329,8 +3352,8 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // (2.0.20) the player hands their gun over: it goes into the player's hands-empty state first, then out
         // of the player's inventory a moment later (REMOVE_WEAPON_FROM_PED, the game's own queued removal, never
         // the weapon object in hand)
-        if (giver == me && wh && wh != joaat("weapon_unarmed") && nativeOk(N_REMOVE_WEAPON)) {
-            WEAPON::SET_CURRENT_PED_WEAPON(me, joaat("weapon_unarmed"), TRUE, 0, FALSE, FALSE, 0);
+        if (giver == me && wh && wh != W_UNARMED && nativeOk(N_REMOVE_WEAPON)) {
+            WEAPON::SET_CURRENT_PED_WEAPON(me, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
             g_pendRm.ped = me; g_pendRm.w = wh; g_pendRm.at = nowMs() + 800;
             ok = true;
         }
@@ -3493,9 +3516,9 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     } else if (sstarts(name, "show_weapon")) {
         // (2.1.3) ShowWeapon: they draw their best gun (the normal draw), and put it away about 8 s later
         if (ENTITY::DOES_ENTITY_EXIST(p) && !PED::IS_PED_DEAD_OR_DYING(p, TRUE) && nativeOk(N_BEST_WEAPON) && nativeOk(N_SET_CUR_WEAPON)) {
-            uint32_t best = vh::invoke<uint32_t>(N_BEST_WEAPON, p, FALSE, FALSE);
-            if (best && best != joaat("weapon_unarmed")) {
-                vh::invoke<void>(N_SET_CUR_WEAPON, p, best, FALSE, 0, FALSE, FALSE, 0);
+            uint32_t best = gunOf(p);
+            if (best) {
+                vh::invoke<void>(N_SET_CUR_WEAPON, p, best, FALSE, 0, FALSE, FALSE, 4);
                 PendHolster* slot = &g_pendHolster[0];
                 for (auto& hz : g_pendHolster) { if (hz.ped == p) { slot = &hz; break; } if (!hz.at) slot = &hz; }
                 slot->ped = p; slot->at = nowMs() + 8000;
@@ -4208,6 +4231,7 @@ constexpr uint64_t kGiveItemNative = 0xF6B90B9A3B4F8493ull;
 struct GiveJob { Entity p; uint32_t hash; bool active, pinned; uint64_t holder[4]; int frames, tries; uint64_t retryAt; };
 GiveJob g_giveJobs[4];
 void giveReply(GiveJob& j, bool ok, const char* why) {
+    if (ok) rememberGun(j.p, j.hash);
     Out& o = g_out; o.reset();
     o.ch('{'); o.key("t"); o.str("givewpn"); o.key("id"); o.id(j.p); o.ki("hash", int64_t(j.hash)); o.kb("ok", ok);
     o.key("why"); o.str(why); o.ch('}');
@@ -7525,7 +7549,7 @@ void frameTick() {
                 if (!ready || !hz.at || now < hz.at) continue;
                 if (hz.ped.valid() && ENTITY::DOES_ENTITY_EXIST(hz.ped) && !PED::IS_PED_DEAD_OR_DYING(hz.ped, TRUE) &&
                     !PED::IS_PED_IN_COMBAT(hz.ped, Entity{}) && nativeOk(N_SET_CUR_WEAPON))
-                    vh::invoke<void>(N_SET_CUR_WEAPON, hz.ped, joaat("weapon_unarmed"), FALSE, 0, FALSE, FALSE, 0);
+                    vh::invoke<void>(N_SET_CUR_WEAPON, hz.ped, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
                 hz.at = 0;
             }
             if (ready && g_pendRm.at && now >= g_pendRm.at) {  // (2.0.20) the handed-over gun leaves the inventory
