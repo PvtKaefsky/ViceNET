@@ -1,5 +1,13 @@
 # ViceNet changelog
 
+## 2.1.34
+
+- **Debug page fixed and rebuilt.** In 2.1.33 the spawner's back end was never hooked up, so the dashboard got "not found", the model list stayed empty and only "All categories" showed. I've checked the new page in a browser against a running ViceNet.exe without the game: the 2,462 models list, and searching "beach f" gives 28 matches. Spawning itself still needs the game. The Debug page (in the menu, under Game Assets) now has four tabs:
+  - **Status:** game connection and when the game last updated, where you are, heading, on foot or in a vehicle, indoors, health, game time, how many peds, people and companions are around, and how many ped and vehicle models were loaded.
+  - **Spawn a ped:** search words in any order with a live match count, a category filter, double-click or Spawn, Random, distance, how many (1-5), keep from despawning, and whether they say something to you.
+  - **Spawn a vehicle:** the game's vehicle list (name, model, class, make), searchable with a class filter, spawned in front of you.
+  - **Spawned:** everything you spawned this session, with Talk to me, Remove (people are taken out of the game; cars are left to the game to clear) and Remove all.
+
 ## 2.1.33
 
 - **Uninstaller.** uninstall.bat now ships next to install.bat in the zip. It finds your build the same way the installer does, waits for the game to close and stops ViceNet.exe. Then it removes:
