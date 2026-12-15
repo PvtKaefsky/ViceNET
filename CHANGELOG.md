@@ -1,5 +1,13 @@
 # ViceNet changelog
 
+## 2.1.30
+
+- **NPCs go with the flow.** When you ask someone to do something (come along, follow, help, have your back, get in, wait, go somewhere, do a job), they decide right away and act. They no longer quiz you about the plan, the reason, how long or what's in it for them. At most one short question per line, only when they really can't act without the answer, and never the same kind of question twice in a row. This applies to spoken dialogue, voice and text messages.
+- **Becoming a companion is easy.** BecomeCompanion now tells NPCs to say yes readily when asked, unless it truly goes against who they are or you wronged them. A short ask is enough. Before, it said "only if convinced, paid or loyal", which made people grill you first.
+- **Texts: meet-ups settle fast.** "Come through", "pull up" or "come over" with no time means now, at your place or where you are. Otherwise they ask one short question ("when?", "where at?") and decide.
+- **NPC-to-NPC scenes keep moving.** Game Master conversations are no longer question after question about each other's plans: questions get answered, and suggestions get a quick decision.
+- Prompts you edited yourself on the Prompts page don't update automatically. Reset them to get these rules.
+
 ## 2.1.29
 
 - **Live Feed: who did each call, in words.** Every AI line now shows the job in its colour (DIALOGUE, ACTION, META, GAME MASTER, MEMORY, CHARACTER BIO, VISION, COMBAT LINES...), then the provider, model, latency and cost. The search box also matches job, provider and model ("game master", "openrouter", "action").
