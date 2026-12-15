@@ -1,5 +1,41 @@
 # ViceNet changelog
 
+## 2.1.31
+
+- **IntelEngine page rebuilt with tabs:** Now, Start a story, Stories, Who gets picked, Timing & rules, Errands, Log & nemeses, Actions.
+  - The **Now** tab shows every story with who's coming, to whom, why, what to expect, their live state (setting off, driving over, walking over, arrived, didn't happen) and distance. It also shows whether they're in a car or on foot, their crew, whether they became your companion, and whether they've said why they came. It refreshes every 4 s.
+  - Each visit has buttons: **Bring closer** (moves them out of sight behind you), **Speak now** and **Call it off**.
+- **Friendly visits have a real reason.** Before a friend sets off, the AI picks one concrete reason from what's on record for them (their life, your texts, the last time together) and what you can expect. The Director note shows both ("Madison Carter is coming to see you: wants to ... (expect: ...)").
+  - When they walk up, they open with why they came, told it was their own idea. For 40 minutes after arriving, their lines know they came on their own. Before, Dex acted as if you had called her ("you got some explainin' to do").
+  - A visitor who became your companion on the way (within 100 m) never said anything: the visit ended before they were close. Now they say their line once they're within 8 m or in your car.
+  - New setting: "Give each friendly visit a concrete reason (AI)" (on by default).
+- **People coming after you mostly arrive by car.** New setting "People coming after you arrive by car (%)", default 80.
+  - Nemeses and grudges use it.
+  - Off-duty cops and hitmen now come in a car: it's spawned on a road out of sight about 140 m behind you, pulls up, and they get out and attack. If the car gets stuck for 40 s, they get out and come on foot.
+- **Visitors stuck far away get unstuck.**
+  - A visitor driving over out of sight who gets no closer for 2.5 minutes has their car set down on a road out of sight about 160 m behind you. Julio sat 400 to 680 m away for 20 minutes.
+  - Someone who walks to their car twice without getting in, while 100 m or more from you, is now seated in it and drives off. Julio did five rounds of this.
+- **Combat lines get the facts.** The combat model now knows:
+  - how the fight started, including that you ordered the attack ("you went after Todd because Jason told you to; Todd hadn't attacked you");
+  - how many times they've been hit;
+  - the opponent's state: fighting you, running, knocked out, armed or unarmed, and the distance;
+  - whether you're fighting too.
+
+  It's told to claim nothing beyond those facts. Before, Dex shouted that Todd had put his hands on her.
+- **A fight ends when the opponent is down.** Someone whose opponent is knocked out, dead or gone, and hasn't hit or shot in 4 s, is out of combat. In the game, a companion whose foe is downed (not only dead) goes back to following.
+- **Companions fire at the attacker beside them.**
+  - People ViceNet spawned or keeps (story attackers and their crews, visitors, persistent people) used to be left out of companions' targets completely. They count now, but only when they're actually fighting you or a companion, or you aim at them or were hit by them.
+  - Anyone fighting a companion, or in a fight within 8 m of them, comes first.
+  - A companion whose foe is 15 m or more away checks again for someone closer.
+- **Asterisks are only for roleplay beats.** The prompts now say every beat opens and closes with one asterisk, never for anything else.
+  - Game Master scenes were eating the opening asterisk of a beat ("B: *laughs*..."), so the beat was spoken aloud as part of the line ("Laughs, letting go of the door handle Mmm..."). Fixed.
+- **Live Feed:**
+  - The AI job tag (DIALOGUE, META, ACTION, GAME MASTER...) is now in the same colour as its row's coloured edge, boxed.
+  - Clicking any line opens a window with everything about it: the line, real and in-game time, kind, who, and its data. If there's an AI call behind it, the window also shows the job, role, provider, model, endpoint, HTTP status, latency, reply speed, prompt tokens (with cached tokens and %), reply tokens, cost, the full prompt and reply, and copy buttons.
+  - Name links in a line still go to the person.
+- **Text box options wrap around.** Left on the first option goes to the last ("My Group": Left from Dismiss All goes to Teleport All), and Right on the last goes back to the first.
+- **Groans aren't voiced any more.** Unconscious people's groans were a text-to-speech call each. They're silent now (a groan still shows in the feed when someone down is spoken to).
+
 ## 2.1.30
 
 - **NPCs go with the flow.** When you ask someone to do something (come along, follow, help, have your back, get in, wait, go somewhere, do a job), they decide right away and act. They no longer quiz you about the plan, the reason, how long or what's in it for them. At most one short question per line, only when they really can't act without the answer, and never the same kind of question twice in a row. This applies to spoken dialogue, voice and text messages.
