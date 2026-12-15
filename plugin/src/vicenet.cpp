@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.27"
+#define VN_VERSION "2.1.28"
 
 namespace {
 
@@ -796,6 +796,8 @@ struct Companion { Entity ped; uint64_t vzSince = 0; bool guard = false; uint32_
     uint64_t breakUntil = 0, doorAt = 0;
     bool navFar = false; float bestD = 0; uint64_t progAt = 0, warpAt = 0;
     Entity foe; uint64_t foeAt = 0;
+    uint64_t dbAt = 0, dbUntil = 0;  // (2.1.28) shooting from your car at whoever's fighting you
+    bool relSet = false;  // (2.1.28 experimental) put in the player's relationship group: theirs comes back on release
     Entity boat;  // (2.1.21) standing on your boat (attached to it): there was no free seat for them
     float goodD = 0; uint64_t goodAt = 0;  // (2.1.10) the closest they've got lately, and when  // (2.1.8) who they were set on, and when (retargeting in a fight)
     bool rt = false; uint32_t rtSeq = 0, rtSent = 0; uint64_t rtSince = 0, rtAt = 0, rtProg = 0; float rtBest = 0; int rtSkips = 0; };  // (2.1.7) retracing your path  // (2.0.75) route planner when far; progress; catch-up  // (2.0.72) broke off a fight to stay with you; walking to their car door  // (2.0.69) crouch, cover, vault, levels  // (2.0.68) caught on something: routed around it
@@ -1065,6 +1067,10 @@ void makeGuard(const Entity& p, const Entity& me) {
     PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_ALWAYS_FLEE, FALSE);
 }
 
+// (2.1.28 experimental) a companion in the player's own relationship group while they're yours; releaseComp puts
+// their own back (origGroup / origHome were kept when they joined)
+void applyPlayerRel(const Entity& p, const Entity& me);
+
 bool addComp(const Entity& p, bool guard) {
     Companion* c = findComp(p);
     if (!c) for (auto& x : g_comp) if (!x.ped.valid()) { c = &x; break; }
@@ -1087,9 +1093,29 @@ bool noInfighting(const Entity& p, const Entity& t) {
     return false;
 }
 
+void applyPlayerRel(const Entity& p, const Entity& me) {
+    extern bool g_expRel;
+    Companion* c = findComp(p);
+    if (!g_expRel || !c || !nativeOk(N_GROUP_HASH)) return;
+    uint32_t side = PED::GET_PED_RELATIONSHIP_GROUP_HASH(me);
+    if (!side) return;
+    PED::SET_PED_RELATIONSHIP_GROUP_HASH(p, side);
+    PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(p, side);
+    ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(p, FALSE, side);
+    c->relSet = true;
+}
+
 void releaseComp(const Entity& p) {
     Companion* c = findComp(p);
     if (!c) return;
+    if (ENTITY::DOES_ENTITY_EXIST(p) && c->relSet) {  // (2.1.28) their own relationship group back
+        Entity me = PLAYER::PLAYER_PED_ID();
+        uint32_t side = nativeOk(N_GROUP_HASH) ? PED::GET_PED_RELATIONSHIP_GROUP_HASH(me) : 0;
+        if (side) ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(p, TRUE, side);
+        if (c->origGroup) PED::SET_PED_RELATIONSHIP_GROUP_HASH(p, c->origGroup);
+        if (c->origHome) PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(p, c->origHome);
+        c->relSet = false;
+    }
     if (ENTITY::DOES_ENTITY_EXIST(p)) {
         if (c->boat.valid() && ENTITY::IS_ENTITY_ATTACHED(p)) ENTITY::DETACH_ENTITY(p, TRUE, TRUE);  // (2.1.21)
         PED::REMOVE_PED_FROM_GROUP(p);
@@ -1123,6 +1149,15 @@ constexpr uint64_t N_AIM_COVER = 0x95CCFF1AC6674ED8ull;      // (ped) -> int
 extern bool g_sneaking;
 uint64_t g_coverAt; float g_coverX, g_coverY;  // the player went into cover there
 bool g_compFight = true;  // (2.0.72) every companion joins your fights (FORM's 4th field)
+bool g_carShoot = true;   // (2.1.28) ... and from your car: passengers shoot out of it (FORM's 8th field)
+bool g_expRel = false;    // (2.1.28 experimental) companions join the player's relationship group (FORM's 9th field)
+constexpr uint64_t N_DRIVE_BY = 0xD88C5E8ED0750F17ull;  // TASK_DRIVE_BY (ped, targetPed, targetVeh, Vec3, f32 dist, i32 accuracy, BOOL underDriving, Hash firing): 12 cells
+// driveBy: p shoots out of the vehicle they sit in at t. The two trailing cells the game reads are passed as 0.
+void driveBy(const Entity& p, const Entity& t) {
+    if (!nativeOk(N_DRIVE_BY) || !t.valid()) return;
+    vh::invoke<void>(N_DRIVE_BY, p, t, Entity{}, v3(0.f, 0.f, 0.f), 80.f, 55, TRUE, 0xD31265F2u /* FIRING_PATTERN_BURST_FIRE_DRIVEBY */, 0, 0);
+    PED::SET_PED_KEEP_TASK(p, TRUE);
+}
 bool g_keepSeat = true;   // (2.0.72) keep you in your passenger seat if you lose the struggle for the wheel (5th field)
 float g_warpDist = 75.f;  // (2.0.75) a companion further than this (m) is brought to you (FORM's 6th field; 0 = never)
 // (2.0.75) where you've been: a spot every 2 m you move (on foot or in a car), the last 48. A companion who has
@@ -1295,6 +1330,23 @@ void maintainComps() {
             Vector3 cp = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
             float dme = dist3(cp, mc);
             uint64_t now = nowMs();
+            // (2.1.28) sitting in your car with you while you're in a fight: a passenger shoots out of the window at
+            // whoever's fighting you (every 5 s the target is checked again). Nobody climbs out for it; once you get
+            // out of the car, everything below runs as before.
+            if (g_carShoot && g_compFight && !c.waiting && veh.valid() && pedInVeh && PED::GET_VEHICLE_PED_IS_USING(c.ped, FALSE) == veh) {
+                bool driving = nativeOk(N_SEAT_PED) && vh::invoke<Entity>(N_SEAT_PED, veh, -1) == c.ped;
+                if (!driving && now >= c.dbAt && PED::IS_PED_IN_COMBAT(me, Entity{})) {
+                    c.dbAt = now + 5000;
+                    Entity foe = foeOfPlayer(me, mc, cp);
+                    if (foe.valid() && foe != me && !findComp(foe) && dist3(ENTITY::GET_ENTITY_COORDS(foe, FALSE), cp) < 70.f) {
+                        driveBy(c.ped, foe);
+                        c.dbUntil = now + 6000;
+                        c.foe = foe; c.foeAt = now;
+                    }
+                }
+                if (c.dbUntil && now < c.dbUntil) { ++slot; continue; }
+            }
+            if (c.dbUntil && (now >= c.dbUntil || !pedInVeh)) c.dbUntil = 0;
             // (2.0.76) you in a car (or getting in): they drop the fight at once, at any distance, and come along;
             // and nobody sitting in a car fights (they'd climb out to)
             if (inCombat && !c.waiting && (veh.valid() || pedInVeh || (PED::IS_PED_IN_COMBAT(me, Entity{}) == FALSE && dme > 40.f))) {
@@ -3121,6 +3173,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     if (sstarts(name, "follow")) {
         if (!addComp(p, false)) return;
         if (Companion* c = findComp(p)) c->freeUntil = 0;
+        applyPlayerRel(p, me);  // (2.1.28 experimental)
         Entity group = PED::GET_PED_GROUP_INDEX(me);
         if (group.valid()) { joinGroup(p, group); }
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
@@ -3131,6 +3184,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     } else if (sstarts(name, "bodyguard")) {
         if (!addComp(p, true)) return;
         makeGuard(p, me);
+        applyPlayerRel(p, me);  // (2.1.28 experimental) yours, not your partner's
         // (2.0.38) someone at the wheel (picked you up, driving after you) stays seated: no clearing them out
         if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) {
             TASK::CLEAR_PED_TASKS(p, TRUE, FALSE);
@@ -3150,6 +3204,8 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
                 if (c->origGroup) PED::SET_PED_RELATIONSHIP_GROUP_HASH(p, c->origGroup);
                 if (c->origHome) PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(p, c->origHome);
                 c->guard = false;
+                c->relSet = false;
+                applyPlayerRel(p, me);  // (2.1.28 experimental) still yours: your group again
             }
         }
     } else if (sstarts(name, "stop_following") || sstarts(name, "dismiss")) {
@@ -3214,9 +3270,21 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         TASK::CLEAR_PED_TASKS(p, TRUE, FALSE);
         TASK::TASK_COMBAT_PED(p, t, 0, 0, 0, 0);
         PED::SET_PED_KEEP_TASK(p, TRUE);
+        if (Companion* c = findComp(p)) { c->foe = t; c->foeAt = nowMs(); c->fightAt = nowMs() + 4000; }  // (2.1.28) AttackTarget: kept on them
         if (t != me && t.valid() && ENTITY::DOES_ENTITY_EXIST(t) && !pedProtected(t) && !isOurs(t)) {
             PED::SET_PED_COMBAT_ATTRIBUTES(t, CF_FIGHT_ARMED_UNARMED, TRUE);
             TASK::TASK_COMBAT_PED(t, p, 0, 0, 0, 0);
+        }
+    } else if (sstarts(name, "driveby")) {
+        // (2.1.28) AttackTarget from a car: shoot out of it at t (a companion never at you or another companion)
+        if (noInfighting(p, t) || t == me) return;
+        if (PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) {
+            if (Companion* c = findComp(p)) { c->dbUntil = nowMs() + 8000; c->dbAt = nowMs() + 8000; c->foe = t; c->foeAt = nowMs(); }
+            driveBy(p, t);
+        } else {
+            TASK::CLEAR_PED_TASKS(p, TRUE, FALSE);
+            TASK::TASK_COMBAT_PED(p, t, 0, 16, 0, 0);
+            PED::SET_PED_KEEP_TASK(p, TRUE);
         }
     } else if (sstarts(name, "hands_up") || sstarts(name, "surrender")) {
         TASK::TASK_HANDS_UP(p, 10000, t, -1, 0);
@@ -3624,6 +3692,18 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             leaveGroup(p);
         }
         TASK::TASK_LEAVE_ANY_VEHICLE(p, 0, 0);
+    } else if (sstarts(name, "seat_in_car")) {
+        // (2.1.28) someone far from you (out of sight) who twice couldn't walk to their own car: put in its driver's
+        // seat so they can drive over (a seat placement, nothing near you)
+        if (target.valid() && ENTITY::DOES_ENTITY_EXIST(target) && nativeOk(N_INTO_VEH) && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) &&
+            dist3(ENTITY::GET_ENTITY_COORDS(p, FALSE), ENTITY::GET_ENTITY_COORDS(me, FALSE)) > 100.f) {
+            bool free = !nativeOk(N_SEAT_PED) || !vh::invoke<Entity>(N_SEAT_PED, target, -1).valid();
+            if (free) {
+                TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+                markWarped(p);
+                vh::invoke<void>(N_INTO_VEH, p, target, -1);
+            }
+        }
     } else if (sstarts(name, "enter_vehicle")) {
         if (Companion* c = findComp(p)) { c->outUntil = 0; c->busyUntil = 0; Entity group = PED::GET_PED_GROUP_INDEX(me); if (group.valid()) joinGroup(p, group); }
         Entity veh = PED::GET_VEHICLE_PED_IS_USING(me, FALSE);
@@ -6753,6 +6833,10 @@ void handleLine(char* line) {
         if (*wd) { int m = int(parseI(wd)); g_warpDist = m <= 0 ? 0.f : (m < 30 ? 30.f : float(m)); }  // (2.0.75)
         char* dw = nextField(s);
         if (*dw) g_drawWithMe = dw[0] == '1';  // (2.1)
+        char* cs = nextField(s);
+        if (*cs) g_carShoot = cs[0] == '1';  // (2.1.28)
+        char* er = nextField(s);
+        if (*er) g_expRel = er[0] == '1';  // (2.1.28 experimental)
     } else if (sstarts(cmd, "PHONEANIM")) {
         // PHONEANIM 1|0: the player holds a phone (stand-cellphone scenario) while the ViceNet phone is open
         Entity me = PLAYER::PLAYER_PED_ID();
