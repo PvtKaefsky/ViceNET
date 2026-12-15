@@ -1,5 +1,49 @@
 # ViceNet changelog
 
+## 2.1.28 - IntelEngine crime stories and nemeses, memories, outfits, Live Feed, companions in fights
+
+Everything here builds and passes the test suite. None of it has been tried in the game yet.
+
+**IntelEngine (Plugin Hub > Intel)**
+- Nemeses: people you knock out cold or attack are written down (who, what, where, when; saves\<chain>\nemesis.json) and made persistent so they can come back. The Leonida Living World script's nemeses are merged in when it runs.
+- Ambush: a nemesis comes back for you with a crew (people of their own group) and says why, from the record ("you knocked me out at Hyper Ink two hours ago"). Otherwise gang members nearby jump you only for something you did to their people. Nothing on record: no ambush.
+- New stories: police hit (you killed a cop: off-duty cops come for you, saying so), a hit on one of your companions (someone who's their enemy, for a reason in their own memories), drive-bys and gang shootings (at you only with a reason on record, otherwise at a rival gang), fist fights, someone jacking your car while you're stopped, a friend coming to see you, a friend of a companion coming to see them, texts and group chats.
+- Carjackings now pick gang members, dealers, tweakers and the desperate. Gang models alone almost never showed up (14 of 1,780 people seen), which is why you'd never seen one.
+- Grudge visits say why, from what the person remembers about you.
+- Companions and anyone who's your friend or closer are never in these stories.
+- Someone coming after you (or a companion) says their line once they're within 10 m (a setting). Isaiah's line was dropped at 27 m and he stood there quiet.
+- Who gets picked: for close friends, friends, acquaintances, enemies and gang members, choose Anywhere, Prefer near home/work (default for friends: four times likelier there, never fewer stories) or Only near home/work.
+- Start a story now: choose the kind (ambush, gossip, drive-by, hijack, visit, texts...) and give background for it.
+- A visitor who couldn't walk to their own car twice is seated in it (they're over 100 m away, out of sight) and drives over. Isaiah spent 18 minutes trying to get into his car.
+
+**Companions**
+- AttackTarget: a companion attacks someone only when you EXPLICITLY tell them to ("shoot him", "get that guy") in your last line. In a car they shoot out of it.
+- Companions riding with you shoot out of the car at whoever's fighting you (a setting, on by default); once you're out of the car they fight on foot as before.
+- Experimental (off by default): companions join your relationship group while they follow you and go back to their own when dismissed.
+- NPCs are told plainly whether they're sitting in a car (driver or passenger) or on foot.
+- Companions in your car know the fuel level (low, the light's on, empty) and the engine's and body's condition.
+
+**Talk and memory**
+- Memories happen half as often (segment gap 4 min, 20 min max, 80 events; your own values are kept) and are 3-6 sentences instead of 1-3.
+- Only 35% of lines come with a thought (a setting). Thoughts are no longer memories of their own: they go into the next memory, which then includes what the person was thinking.
+- Memories that echoed their prompt ("25 words max. ## ...") are thrown away.
+- Money: poor people talk like money's tight; with the right traits (corruptible, greedy, opportunistic, crime-loving, materialistic) they'll do almost anything for enough of it and haggle. The well-off think in reasons and the long run. Everyone looks after their own skin.
+- Vice Hearts: desire is its own score, apart from friend or enemy (an enemy can still want someone). It starts from who the person is, flirting raises it, and it sets how frankly they talk about sex: like hunger or being tired.
+- Contact: when you ask for a number, the NPC decides even after a run-in with you, and saying a number out loud now gives it (Isaiah said his number but no action ran).
+- Who you're talking to: a line goes to the person riding with you only when they're the only one in the car, the line isn't for a group ("girls", "y'all"), and nobody else is in the conversation. The log had every line go to Ivy.
+
+**Outfits**
+- Mods can send what someone wears (POST /api/v1/actors/{id}/worn, Hot-CofVIe short ids). ViceNet names each piece from the game's clothing catalogue, and those come before the Vision description. ViceNet itself still can't list what a person wears, so Vision stays as the fallback (a setting).
+- People react to someone revealing (swimwear, underwear, topless, naked) somewhere people don't dress like that (not a beach, pool, club or home), once per person per place.
+- Bios use what someone wears as a clue to their job and money, without describing the clothes.
+
+**Dashboard and API**
+- Live Feed: each AI line shows the model, latency and cost in the line's colour, plus the in-game time. The list holds still while you're scrolled down or searching (or with "Hold the list"), with a button for new lines.
+- Mods can keep their own fields on people (POST /api/v1/actors/{id}/meta). The NPC page shows which mod set each one and when.
+- Each mod on the Plugin Hub has its own page: its actions (with YAML, run on someone), triggers (with YAML, fire a test event), decorators, event types and fields.
+- Overhead lines from people standing close together no longer overlap: older ones are lifted clear, cut to two lines and dimmed.
+- Visits re-send the walk order only when needed, and step back and retry at a door they're stuck at.
+
 ## 2.1.27 - #11 and #12 merged in
 
 Everything from 2.1.26 (red lights) plus the two pull requests merged on GitHub since:
