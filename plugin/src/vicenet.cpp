@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.30"
+#define VN_VERSION "2.1.31"
 
 namespace {
 
@@ -1212,7 +1212,13 @@ bool trailBehind(const Vector3& me, Vector3& out) {
 //  - the one you're shooting at (you aiming at them while shooting)
 //  - danger: someone armed, hostile to you (the game's relationship: dislike / hate) and fighting or shooting
 // Nearest to the companion first, after the ones fighting you.
-Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from) {
+// (2.1.31) knocked out / downed counts as out of the fight, not only dead or dying
+bool foeDown(const Entity& f) {
+    if (!f.valid() || !ENTITY::DOES_ENTITY_EXIST(f) || PED::IS_PED_DEAD_OR_DYING(f, TRUE)) return true;
+    if (nativeOk(N_DEATH_STATE)) { int ds = vh::invoke<int>(N_DEATH_STATE, f); if (ds >= 4) return true; }
+    return false;
+}
+Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from, const Entity& self) {
     Entity aim;
     int pi = PLAYER::GET_PLAYER_INDEX();
     bool meShoot = PED::IS_PED_SHOOTING(me) != FALSE;
@@ -1221,14 +1227,22 @@ Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from) {
     Entity best; float bd = 1e9f;
     for (int i = 0; i < g_pedCount; ++i) {
         Entity e = g_peds[i];
-        if (!e.valid() || e == me || isOurs(e) || !ENTITY::DOES_ENTITY_EXIST(e) || PED::IS_PED_DEAD_OR_DYING(e, TRUE)) continue;
+        if (!e.valid() || e == me || !ENTITY::DOES_ENTITY_EXIST(e) || foeDown(e)) continue;
+        // (2.1.31) people ViceNet spawned or keeps (IntelEngine attackers and their crews, visitors, persistent
+        // people) used to be skipped altogether: companions stood next to a story attacker and never shot. They
+        // count now, but only when they're really fighting you or a companion (or you aim at / were hit by them).
+        bool mine = isOurs(e);
         bool ours = false;
         for (auto& k : g_comp) if (k.ped.valid() && k.ped == e) ours = true;
         if (ours) continue;
         Vector3 ep = ENTITY::GET_ENTITY_COORDS(e, FALSE);
         if (dist3(ep, mc) > 60.f) continue;
         float rank = 2.f;  // lower wins
+        // (2.1.31) whoever is fighting this companion, or is in a fight within 8 m of them, comes first (the
+        // nearest of those wins): a companion no longer ignores the attacker right beside them for one farther off
+        float dself = dist3(ep, from);
         if (PED::IS_PED_IN_COMBAT(e, me)) rank = 0.f;
+        else if (self.valid() && PED::IS_PED_IN_COMBAT(e, self)) rank = 0.f;
         else {
             bool fighting = PED::IS_PED_IN_COMBAT(e, Entity{}) != FALSE;
             for (auto& k : g_comp) if (rank > 0.5f && k.ped.valid() && PED::IS_PED_IN_COMBAT(e, k.ped)) rank = 0.5f;
@@ -1245,8 +1259,10 @@ Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from) {
                 if (g == 0xA49E591Cu || g == joaat("REL_PLAYER_COP")) rank = 0.8f;
             }
             if (rank > 1.9f) continue;
+            if (mine && rank > 1.f) continue;
         }
-        float d = rank * 1000.f + dist3(ep, from);
+        if (rank <= 1.5f && dself < 8.f) rank = 0.f;
+        float d = rank * 1000.f + dself;
         if (d < bd) { bd = d; best = e; }
     }
     return best;
@@ -1337,7 +1353,7 @@ void maintainComps() {
                 bool driving = nativeOk(N_SEAT_PED) && vh::invoke<Entity>(N_SEAT_PED, veh, -1) == c.ped;
                 if (!driving && now >= c.dbAt && PED::IS_PED_IN_COMBAT(me, Entity{})) {
                     c.dbAt = now + 5000;
-                    Entity foe = foeOfPlayer(me, mc, cp);
+                    Entity foe = foeOfPlayer(me, mc, cp, c.ped);
                     if (foe.valid() && foe != me && !findComp(foe) && dist3(ENTITY::GET_ENTITY_COORDS(foe, FALSE), cp) < 70.f) {
                         driveBy(c.ped, foe);
                         c.dbUntil = now + 6000;
@@ -1377,13 +1393,26 @@ void maintainComps() {
             // (2.1.8) and already fighting: every 4 s they're checked against who's after you now. Someone fighting
             // the wrong person (a bystander who bumped them), or whose target is down or gone, is put on the one who
             // is: whoever fights you first, then your companions' attackers, then (you wanted) the armed cops near you.
-            bool retarget = inCombat && now >= c.fightAt && (!c.foe.valid() || !ENTITY::DOES_ENTITY_EXIST(c.foe) || PED::IS_PED_DEAD_OR_DYING(c.foe, TRUE) ||
-                            !PED::IS_PED_IN_COMBAT(c.ped, c.foe) || dist3(ENTITY::GET_ENTITY_COORDS(c.foe, FALSE), mc) > 60.f);
+            // (2.1.31) a foe who's knocked out counts as gone, and so does one 15 m+ away (someone closer may be on them)
+            bool retarget = inCombat && now >= c.fightAt && (!c.foe.valid() || foeDown(c.foe) ||
+                            !PED::IS_PED_IN_COMBAT(c.ped, c.foe) || dist3(ENTITY::GET_ENTITY_COORDS(c.foe, FALSE), mc) > 60.f ||
+                            dist3(ENTITY::GET_ENTITY_COORDS(c.foe, FALSE), cp) > 15.f);
             if (inCombat && now >= c.fightAt && !retarget) c.fightAt = now + 4000;
             if (g_compFight && !c.waiting && !c.breakUntil && (!inCombat || retarget) && !pedInVeh && !veh.valid() && dme < 60.f && now >= c.fightAt) {
-                Entity foe = foeOfPlayer(me, mc, cp);
+                Entity foe = foeOfPlayer(me, mc, cp, c.ped);
                 if (inCombat && foe.valid() && foe == c.foe) foe = Entity{};  // already on them
-                if (inCombat && !foe.valid()) c.fightAt = now + 4000;
+                if (inCombat && !foe.valid()) {
+                    c.fightAt = now + 4000;
+                    // (2.1.31) the one they were on is down (knocked out or dead) and nobody else is after you: the
+                    // fight's over for them, back to following (they stood in combat over someone out cold)
+                    if (c.foe.valid() && foeDown(c.foe)) {
+                        TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+                        c.foe = Entity{};
+                        followTask(c.ped, me, slot);
+                        logLine("ViceNet: a companion's opponent is down: back to following");
+                        ++slot; continue;
+                    }
+                }
                 if (foe.valid()) {
                     c.fightAt = now + (inCombat ? 4000 : 6000);
                     c.foe = foe; c.foeAt = now;
@@ -3509,7 +3538,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_NO_FLEE_FROM_COMBAT, TRUE);
             PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_FIGHT_ARMED_UNARMED, TRUE);
             PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_ALWAYS_FLEE, FALSE);
-            Entity foe = inVeh ? Entity{} : foeOfPlayer(me, ENTITY::GET_ENTITY_COORDS(me, FALSE), cp);
+            Entity foe = inVeh ? Entity{} : foeOfPlayer(me, ENTITY::GET_ENTITY_COORDS(me, FALSE), cp, p);
             if (foe.valid() && g_compFight) {
                 c->fightAt = now + 6000; c->foe = foe; c->foeAt = now;
                 TASK::TASK_COMBAT_PED(p, foe, 0, 16, 0, 0);  // (2.1.8) threat response 16
