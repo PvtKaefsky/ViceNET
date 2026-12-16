@@ -32,6 +32,7 @@ type Ped struct {
 	Shoot    bool     `json:"shoot"`
 	Armed    bool     `json:"armed"`
 	Ragdoll  bool     `json:"ragdoll"`
+	Wr       bool     `json:"wr,omitempty"` // 2.1.38: on the ground writhing or crawling, hurt but conscious
 	Dmg      bool     `json:"dmg"`
 	Wrp      bool     `json:"wrp"` // (2.0.89) teleported by ViceNet in the last 8 s: knocks from that aren't damage
 	Rel      int      `json:"rel"`
@@ -44,36 +45,37 @@ type Ped struct {
 	Guard    bool     `json:"guard"`    // bodyguard
 	MK       string   `json:"mk"`       // 64-bit model key (hex): what a respawn needs
 	Prot     bool     `json:"prot"`
-	Int      *int64   `json:"int"`           // interior id (0 = outside, nil/-1 = unknown)         // story character or a mission's ped: ViceNet only talks, never tasks
-	Open     *bool    `json:"open"`          // in a vehicle: window down / on a bike (they can hear the player)
-	Sees     *bool    `json:"sees"`          // while the player sneaks: has them in sight (nil = not sneaking / too far)
-	Tgt      string   `json:"tgt"`           // in a fight: who they fight ("player" or a ped id)
-	Scnt     int64    `json:"scnt"`          // the scenario type they're using (hash), 0 = none
-	Vs       float64  `json:"vs"`            // their vehicle's speed (m/s), close vehicles only
-	Inpv     bool     `json:"inpv"`          // riding in the player's vehicle
-	Bo       bool     `json:"bo"`            // their vehicle is doing a burnout
-	Hn       bool     `json:"hn"`            // pressing the horn
-	Vf       bool     `json:"vf"`            // their vehicle is on fire
-	Vr       bool     `json:"vr"`            // their vehicle rolled over
-	Vc       bool     `json:"vc"`            // their vehicle hit something
-	Bike     bool     `json:"bike"`          // on a motorbike or bicycle
-	Hitv     bool     `json:"hitv"`          // was hit by a vehicle
-	Pop      int      `json:"pop"`           // the game's population type
-	Vmk      string   `json:"vmk"`           // their vehicle's model key (close vehicles only)
-	Drv      bool     `json:"drv"`           // they're driving it
-	Ph       bool     `json:"ph"`            // in a scenario and on their phone (the game's phone task)
-	Conv     bool     `json:"conv"`          // in a scripted (story) conversation right now
-	Mv       string   `json:"mv"`            // 1.16: walk, run, sprint, still, swim, underwater, climb, ladder, fall, jump, getin, jumpout, boat
-	Aimg     bool     `json:"aimg"`          // aiming a weapon
-	Mel      bool     `json:"mel"`           // in a fist fight / melee
-	Stun     bool     `json:"stun"`          // being stunned
-	Wpn      int64    `json:"wpn"`           // weapon in hand (hash), 0 = none
-	Wat      bool     `json:"wat"`           // in water
-	Foot     string   `json:"foot"`          // road, sidewalk, offroad ("" = not read this time)
-	Gix      string   `json:"gix"`           // the game's ped group handle (same = same group)
-	Los      *bool    `json:"los,omitempty"` // 1.17: the player has a clear line of sight to them (close peds only)
-	Thr      *bool    `json:"thr,omitempty"` // 1.21: the game's AI is responding to a threat (opt-in)
-	SX       *float64 `json:"sx,omitempty"`  // head on screen (0..1), close peds only
+	Int      *int64   `json:"int"`            // interior id (0 = outside, nil/-1 = unknown)         // story character or a mission's ped: ViceNet only talks, never tasks
+	Open     *bool    `json:"open"`           // in a vehicle: window down / on a bike (they can hear the player)
+	Sees     *bool    `json:"sees"`           // while the player sneaks: has them in sight (nil = not sneaking / too far)
+	Tgt      string   `json:"tgt"`            // in a fight: who they fight ("player" or a ped id)
+	Scnt     int64    `json:"scnt"`           // the scenario type they're using (hash), 0 = none
+	Vs       float64  `json:"vs"`             // their vehicle's speed (m/s), close vehicles only
+	Inpv     bool     `json:"inpv"`           // riding in the player's vehicle
+	Bo       bool     `json:"bo"`             // their vehicle is doing a burnout
+	Hn       bool     `json:"hn"`             // pressing the horn
+	Vf       bool     `json:"vf"`             // their vehicle is on fire
+	Vr       bool     `json:"vr"`             // their vehicle rolled over
+	Vc       bool     `json:"vc"`             // their vehicle hit something
+	Bike     bool     `json:"bike"`           // on a motorbike or bicycle
+	Hitv     bool     `json:"hitv"`           // was hit by a vehicle
+	Pop      int      `json:"pop"`            // the game's population type
+	Vmk      string   `json:"vmk"`            // their vehicle's model key (close vehicles only)
+	Drv      bool     `json:"drv"`            // they're driving it
+	Ph       bool     `json:"ph"`             // in a scenario and on their phone (the game's phone task)
+	Conv     bool     `json:"conv"`           // in a scripted (story) conversation right now
+	Mv       string   `json:"mv"`             // 1.16: walk, run, sprint, still, swim, underwater, climb, ladder, fall, jump, getin, jumpout, boat
+	Aimg     bool     `json:"aimg"`           // aiming a weapon
+	Mel      bool     `json:"mel"`            // in a fist fight / melee
+	Stun     bool     `json:"stun"`           // being stunned
+	Wpn      int64    `json:"wpn"`            // weapon in hand (hash), 0 = none
+	Wat      bool     `json:"wat"`            // in water
+	Foot     string   `json:"foot"`           // road, sidewalk, offroad ("" = not read this time)
+	Gix      string   `json:"gix"`            // the game's ped group handle (same = same group)
+	Los      *bool    `json:"los,omitempty"`  // 1.17: the player has a clear line of sight to them (close peds only)
+	Csee     *bool    `json:"csee,omitempty"` // 2.1.38: a cop with a clear line of sight to the player (wanted only, 8 cops within 120 m)
+	Thr      *bool    `json:"thr,omitempty"`  // 1.21: the game's AI is responding to a threat (opt-in)
+	SX       *float64 `json:"sx,omitempty"`   // head on screen (0..1), close peds only
 	SY       *float64 `json:"sy,omitempty"`
 }
 
@@ -680,6 +682,24 @@ func handleGameLine(line []byte) {
 		onAppEvent(line)
 	case "ui_answer":
 		onUIAnswer(line)
+	case "comp_fire": // (2.1.38) a companion holding aim without firing was made to fire
+		var r struct {
+			ID  string  `json:"id"`
+			Foe string  `json:"foe"`
+			D   float64 `json:"d"`
+		}
+		if json.Unmarshal(line, &r) == nil {
+			logf("combat: %s was aiming at %s (%.0f m) without firing: made to fire", npcName(r.ID), npcName(r.Foe), r.D)
+		}
+	case "comp_advance": // (2.1.38) combat positioning sent a companion toward who they fight
+		var r struct {
+			ID  string  `json:"id"`
+			Foe string  `json:"foe"`
+			D   float64 `json:"d"`
+		}
+		if json.Unmarshal(line, &r) == nil {
+			logf("combat: %s drifted %.0f m from you while fighting %s: brought back to your side", npcName(r.ID), r.D, npcName(r.Foe))
+		}
 	case "infight_stopped": // (2.1.20) the game had a companion fighting you or another companion: stopped
 		var r struct {
 			ID string `json:"id"`

@@ -64,6 +64,9 @@ var (
 
 // playerWearing: what the player has on ("" until it's been read).
 func playerWearing() string {
+	if d, dressed := playerSeenDressed(); dressed { // (2.1.38) a picture since the mod's last word shows them dressed
+		return d
+	}
 	if w := wornNames("player"); w != "" { // (2.1.28)
 		return w
 	}

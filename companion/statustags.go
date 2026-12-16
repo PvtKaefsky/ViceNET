@@ -26,8 +26,20 @@ var (
 	statusTags = map[string]map[string]statusTag{} // person id -> mod -> tag
 )
 
-// statusTagOf: every mod's tag on this person, "; " between them ("" for none).
+// statusTagOf: every mod's tag on this person, "; " between them ("" for none). (2.1.38) For the player, when a
+// picture taken since shows them dressed, the parts saying naked/topless/underwear are left out (playercover.go).
 func statusTagOf(id string) string {
+	t := statusTagRaw(id)
+	if t != "" && strings.EqualFold(id, "player") {
+		if _, dressed := playerSeenDressed(); dressed {
+			return dropRevealWords(t)
+		}
+	}
+	return t
+}
+
+// statusTagRaw: every mod's tag on this person, as the mods sent them.
+func statusTagRaw(id string) string {
 	if id == "" {
 		return ""
 	}
@@ -62,6 +74,9 @@ func setStatusTag(id, mod, text string, ttl time.Duration) {
 	}
 	statusMu.Lock()
 	defer statusMu.Unlock()
+	if id == "player" && statusTags[id][mod].text != text {
+		notePlayerClaim() // (2.1.38) a new word about the player's clothes: checked against a picture again
+	}
 	if text == "" {
 		delete(statusTags[id], mod)
 		return

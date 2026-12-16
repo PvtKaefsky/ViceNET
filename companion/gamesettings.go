@@ -156,7 +156,7 @@ func gameSettingChanged(k, val string) {
 	updateConfig(func(cf *Config) { _ = json.Unmarshal(b, cf) })
 	logf("setting from the game's ViceNet page: %s = %v", c.K, v)
 	switch c.K {
-	case "formation", "formation_spacing", "companion_pace", "companions_fight", "keep_passenger_seat", "companion_catch_up_m", "companions_draw_guns":
+	case "formation", "formation_spacing", "companion_pace", "companions_fight", "keep_passenger_seat", "companion_catch_up_m", "companions_draw_guns", "companion_combat_nav":
 		sendFormation()
 	case "ai_on": // (2.0.89)
 		if C().AIOn {
