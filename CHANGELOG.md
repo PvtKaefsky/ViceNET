@@ -1,5 +1,26 @@
 # ViceNet changelog
 
+## 2.1.35
+
+- **Your line comes first.** When you finish a voice line or send a text, the voice line playing stops right away. Lines waiting to play and lines being written are dropped (Game Master cues wait their turn).
+  - Until the person you spoke to has answered (45 s at most), nothing else is prepared and nobody else is voiced. No text-to-speech is spent on anyone else meanwhile. The next line you hear is their reply.
+  - Talking to My Group lets any of them answer.
+  - A text on the phone stops the line playing. Replies to texts come as texts, as before.
+- **Agency runs in the background.** Its lenses still ask on their own clocks, but nothing is said straight from them anymore. What they find is lined up (topic, speaker, and for conversations who with) for the Game Master:
+  - **Companion check-ins:** the Game Master's companion check-in uses a lined-up item first (one of them raises their topic, or two of them talk), instead of its own guess and its decision call.
+  - **Scenes:** the Game Master's NPC scenes use a lined-up conversation when those two are standing together.
+  - **New Conversation lens:** finds two people (two companions, or a companion and someone close by) and what they'd talk about.
+  - **Queue:** up to "Lined up for the Game Master: at most" items (4) wait, each up to 15 minutes. A lens with something waiting doesn't ask again.
+  - **Status:** the plugin's status shows what's lined up.
+  - **Game Master off:** with the Game Master (or its companion check-ins) off, Agency cues what it lined up by itself, in a lull, with the old gaps.
+- **New plugin: Fight Summaries** (after Battle Summaries for SkyrimNet). It follows each fight involving your side (you, your companions, or anyone you hurt or who goes for you) as one battle.
+  - **When it ends:** a fight is over when nobody in it has fought for 8 s. Knocked out counts as down, like dead, and so does anyone who ran off. Fighting again within 20 s is the same fight.
+  - **The account:** everyone in it then gets one short, factual account from their own side: who was on which side, who got hurt and how badly (in words), who was knocked out or killed and by whom, who ran, and how many each took down. Bystanders within 35 m get a shorter one. It's built from what the game reported, with no AI calls.
+  - **In prompts:** the account stays in their prompt for 30 minutes, and the fight's own events (shots, hits, "fight started", knocked down...) are left out for them while it's there.
+  - **In memory:** those events aren't observed one by one. Each person gets one entry: a memory of its own for a big fight (someone on your side went down or nearly died, 3+ on the other side, or 30 s+), otherwise it joins their next memory.
+  - **Instructions:** they're told to react in character, but not to deny or change what happened or claim things they didn't do.
+  - **Settings:** everything above is a setting in the Plugin Hub.
+
 ## 2.1.34
 
 - **Debug page fixed and rebuilt.** In 2.1.33 the spawner's back end was never hooked up, so the dashboard got "not found", the model list stayed empty and only "All categories" showed. I've checked the new page in a browser against a running ViceNet.exe without the game: the 2,462 models list, and searching "beach f" gives 28 matches. Spawning itself still needs the game. The Debug page (in the menu, under Game Assets) now has four tabs:
