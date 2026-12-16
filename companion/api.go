@@ -82,6 +82,8 @@ func apiV1(mux *http.ServeMux) {
 	})
 
 	apiPaired(h)     // (pairedapi.go) two-person animations for mods
+	apiWorn(h)       // (2.1.28 outfitwear.go) a mod's list of the clothing pieces someone has on
+	apiActorMeta(h)  // (2.1.28 apimeta.go) a mod's own fields on a person, shown with where they came from
 	apiStatusTags(h) // (statustags.go) a mod's few words on a person, shown with them in prompts
 
 	// ---- mods
@@ -503,16 +505,19 @@ func apiV1(mux *http.ServeMux) {
 			Listener string `json:"listener"`
 			Text     string `json:"text"`
 			Voiced   *bool  `json:"voiced"`
+			Remember *bool  `json:"remember"` // false: said and shown, but kept out of the dialogue log and histories (moans, sounds)
 		}
 		if readJSON(r, &in) != nil || in.Speaker == "" || in.Text == "" {
 			fail(w, 400, "speaker and text are required")
 			return
 		}
 		n := npcSnapshot(in.Speaker)
-		addDialogue(in.Speaker, in.Listener, in.Text, "api", false, "")
-		addHistory(in.Speaker, n.Name, in.Text)
-		if in.Listener != "" && in.Listener != "player" {
-			addHistory(in.Listener, n.Name, in.Text)
+		if in.Remember == nil || *in.Remember {
+			addDialogue(in.Speaker, in.Listener, in.Text, "api", false, "")
+			addHistory(in.Speaker, n.Name, in.Text)
+			if in.Listener != "" && in.Listener != "player" {
+				addHistory(in.Listener, n.Name, in.Text)
+			}
 		}
 		if in.Voiced == nil || *in.Voiced {
 			say(in.Speaker, n.Name, in.Text, n)

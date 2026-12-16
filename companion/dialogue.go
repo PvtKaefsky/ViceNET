@@ -183,6 +183,8 @@ func lastExchangeText() string {
 	return npcName(sp) + " was speaking to " + npcName(tg) + "."
 }
 
+var groupLineRe = regexp.MustCompile(`(?i)\b(girls|ladies|guys|fellas|boys|y'?all|you all|you two|both of you|everyone|everybody|team|squad)\b`)
+
 // selectTarget: who answers the player's line. The Decisions LLM decides from the line, who the player
 // faces, the conversation so far and who is around (SkyrimNet's player_dialogue_target_selector); the
 // fallback is a name in the line, then who the player faces, then the ongoing exchange, then the nearest.
@@ -210,7 +212,35 @@ func selectTarget(text string) (string, string) {
 	}
 	// (1.27) the person the player is riding with (or just got out of the car with) is who they talk to, unless the
 	// line names somebody else: "Alright, get out, let's go" isn't for a stranger on the sidewalk.
-	if mate := rideMate(s, open); mate != "" && !namesSomeoneElse(open, mate, low0) {
+	// (2.1.28) only when it's clearly them: one person in the car with you, the line isn't to a group ("girls",
+	// "y'all"), and nobody else is in the conversation or being looked at (the log had every line go to the first
+	// passenger: lines for the whole car, a reply to someone else's question, a line to a man outside).
+	riders := 0
+	for _, p := range open {
+		if p.Inpv {
+			riders++
+		}
+	}
+	dlgMu.Lock()
+	lastSp0, lastAt0 := lastEx.speaker, lastEx.at
+	dlgMu.Unlock()
+	mateOK := func(mate string) bool {
+		if riders > 1 || groupLineRe.MatchString(low0) {
+			return false
+		}
+		if look != "" && look != mate {
+			return false
+		}
+		if lastSp0 != "" && lastSp0 != "player" && lastSp0 != mate && time.Since(lastAt0) < 2*time.Minute {
+			for _, p := range open {
+				if p.ID == lastSp0 {
+					return false // someone else was just talking with the player
+				}
+			}
+		}
+		return true
+	}
+	if mate := rideMate(s, open); mate != "" && !namesSomeoneElse(open, mate, low0) && mateOK(mate) {
 		docWrite("decision", fmt.Sprintf("player line %q -> %s answers (riding with them)", text, npcName(mate)))
 		return mate, "riding with them"
 	}
@@ -310,6 +340,9 @@ func selectTarget(text string) (string, string) {
 // playerSays: the player said something (typed or spoken). target "" = ViceNet decides who answers.
 func playerSays(target, text, source string) {
 	setPlayerLineAt()
+	if !noteCalmOrder(text) { // (2.1.32) "relax, we're good now": companions stop fighting at once
+		notePlayerOrder(text) // (2.1.28) an explicit "attack him" for AttackTarget
+	}
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return
@@ -320,10 +353,21 @@ func playerSays(target, text, source string) {
 	if carCommand(text) { // (2.0.6) /windows down, /lights on... (any seat)
 		return
 	}
+	// (2.1.35) the player finished a line: the voice line playing stops now, everything waiting is dropped, and
+	// nothing else is made or said until the one they spoke to has answered (who that is is worked out below)
+	cutForPlayer("", true)
 	go func() {
+		held := true
+		defer func() {
+			if held {
+				replyDone()
+			}
+		}()
 		getOutCommand(target, text) // (2.0.49) "get out, we're here": out of the car and on foot, for sure
 		how := "chosen in the menu"
 		if target == groupTarget {
+			replyDone() // to the group: whoever of them answers
+			held = false
 			if sayToGroup(text, source) {
 				return
 			}
@@ -332,6 +376,7 @@ func playerSays(target, text, source string) {
 		if target == "" || target == noID {
 			target, how = selectTarget(text)
 		}
+		replyToID.Store(target) // (2.1.35) only they may speak until they've answered
 		if target == "" {
 			showSubtitle(playerName(), text, 0)
 			addDialogue("player", "", text, source, false, "")
@@ -396,8 +441,11 @@ func playerSays(target, text, source string) {
 		sendCmd("ACT", "keep", target, noID, "") // don't despawn while we talk
 		// The reply first: the character profile (a big, slow AI call) is written after it, in the background.
 		tg := target
+		replyToID.Store(tg)
+		held = false // released once their reply is out (below), not when this goroutine ends
 		requestSpeak(P0Player, "", heard, 0, func(t *SpeechTurn) {
 			npcRespondT(tg, "player", trigger, 0, t)
+			replyDone() // (2.1.35) their answer is queued first: the others may talk again
 			ensureBio(tg)
 		})
 	}()
@@ -477,7 +525,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		g := groanLine()
 		addHistory(speaker, n.Name, g)
 		publish("speech", n.Name, g, map[string]any{"unconscious": true})
-		sayToneV(speaker, n.Name, g, "scared", n, "")
+		// (2.1.31) not voiced any more (a text-to-speech call for a groan was expensive): the feed shows it, that's all
 		return
 	}
 	if chain == 0 && target == "player" {
@@ -531,17 +579,47 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		"Bio": bioText(n), "Police": n.Police, "Combat": combat, "PersistentMemories": persistentMemories(speaker),
 		"Items": items, "Cash": p.Cash, "Bucked": n.Bucked, "PlayerItems": strings.Join(c.PlayerItems, ", "),
 		"World": worldContext(s), "Scene": scene, "Nearby": nearbyText(s, speaker, 6),
-		"Events": eventLines(recentEvents(speaker, 6)), "Since": sinceLastSpoke(speaker, 5), "Recalled": recalled, "Lately": lately,
+		"Events": eventLines(fsFoldEvents(speaker, recentEvents(speaker, 6))), "Since": sinceLastSpoke(speaker, 5), "Recalled": recalled, "Lately": lately,
 		"Location": locationOf(speaker).Text(), "Group": n.Group, "GroupMeaning": groupText(n.Group), "Relations": relationText(speaker),
 		"Identity": strings.TrimSpace(identityText(n) + "\n" + workplaceNote(n)), "SpeechStyle": speechStyleFor(n, speaker), "Manner": mannerFor(n, speaker), "PlayerBio": playerBioFor(speaker), "PhoneNumbers": numbersText(n), "FriendOfFriend": friendOfFriendNote(n), "TalkStyle": talkStyle(n), "TraitsLens": traitsLens(n, 12), "Happenings": happeningsFor(speaker, 2*time.Minute), "Shelter": weatherShelter(p), "SceneItems": sceneItemsFor(speaker), "LocalThings": localThingsText(speaker), "PluginContext": promptExtras(n, speaker, target),
 		"Packages": packageText(speaker), "Trigger": trigger, "Knowledge": knowledgeFor(speaker, trigger+" "+scene), "Emotes": c.Emotes, "EmbeddedActions": embedded,
 		"Actions": "", "ActionNames": "", "SpeechTurn": turn.vars(), "FightSides": fightSides(s, speaker),
-		"ThoughtsOn": c.Thoughts, "RecentThoughts": thoughtsText(speaker, thoughtsKept()), "SelfNow": selfNow(p) + map[bool]string{true: "; waiting here for " + playerName() + " (they told you to wait; ComeAlong when they call you or come back)", false: ""}[n.Waiting] + detourNote(n) + companionNote(n),
+		"ThoughtsOn": thoughtRoll(), "RecentThoughts": thoughtsText(speaker, thoughtsKept()), "SelfNow": selfNow(p) + map[bool]string{true: "; waiting here for " + playerName() + " (they told you to wait; ComeAlong when they call you or come back)", false: ""}[n.Waiting] + detourNote(n) + companionNote(n),
 		"Familiarity": familiarityText(speaker, target), "PlaceMood": placeMood(p), "TalkingToSelf": selfTalk && !onPhone, "OnPhone": onPhone,
 		"Today": todayText(s), "Usual": scheduleText(n, s), "Unfamiliar": unfamiliarText(n, p), "TargetPublic": targetPublicText(speaker, target), "CarsAround": carsAroundText(speaker),
 	}
 	if !c.Thoughts {
 		data["RecentThoughts"] = []string{}
+	}
+	{ // (2.1.29) names of people they don't know become their look; where the people in what just happened are now
+		evs := recentEvents(speaker, 6)
+		var actors []string
+		for _, e := range evs {
+			actors = append(actors, e.Actors...)
+		}
+		mask := npcNameMasker(s, speaker, actors...)
+		maskNPCNamesIn(data, mask, "Events", "Happenings")
+		if v, ok := data["Since"].(string); ok {
+			data["Since"] = maskSpeakerLabels(v, mask)
+		}
+		if v, ok := data["Trigger"].(string); ok {
+			data["Trigger"] = maskOutsideQuotes(v, mask)
+		}
+		if combat { // (2.1.31) the facts of the fight, so the line doesn't invent who started it
+			if f := combatFacts(s, speaker); f != "" {
+				if pc, ok := data["PluginContext"].([]string); ok {
+					data["PluginContext"] = append(pc, "Facts of your fight: "+f)
+				}
+			}
+		}
+		if note := eventPresenceNote(s, speaker, evs, mask); note != "" {
+			if pc, ok := data["PluginContext"].([]string); ok {
+				data["PluginContext"] = append(pc, note)
+			}
+		}
+		if pc, ok := data["PluginContext"].([]string); ok { // (2.1.32) he or she, for everyone in the prompt
+			data["PluginContext"] = append(pc, pronounNote(s, speaker, append(actors, target), mask))
+		}
 	}
 	if pc, ok := data["PluginContext"].([]string); ok { // (2.0.10) how they like to be talked to, rapport, contact
 		data["PluginContext"] = append(pc, rapportNote(n, speaker, target, trigger)...)
@@ -659,6 +737,21 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	if !embedded && c.ActionsEnabled && len(acts) > 0 {
 		action, params = selectAction(n, trigger, speech, acts)
+	}
+	// (2.1.28) you asked for their number and they said it out loud: that IS giving it (the AI often skipped the
+	// action and only spoke the digits). The number they said becomes theirs.
+	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && playerAskedNumber() && !hasContact(speaker) && spokenNumberRe.MatchString(speech) && !soundsLikeDecline(speech) {
+		if d := phoneDigits(speech); len(d) == 7 || len(d) == 10 {
+			if len(d) == 7 {
+				d = areaCodeFor(n) + d
+			}
+			num := formatPhone(d)
+			if _, taken := npcByPhone(num); !taken {
+				withNPC(n.Key, func(x *NPC) { x.Phone = num })
+			}
+		}
+		action, params = "GiveContactToPlayer", map[string]string{"_forced": "1"}
+		docWrite("action", n.Name+" said their number out loud, so GiveContactToPlayer runs")
 	}
 	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && agreesToComeAlong(n, p, trigger, speech) {
 		action, params = "FollowPlayer", map[string]string{} // (1.27) "okay, lead the way" is a yes to following
@@ -934,8 +1027,8 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 		acts = eligibleActions(s, n)
 	}
 	rd := map[string]any{
-		"NpcID": best.ID, "Setting": renderPrompt("setting.tmpl", nil), "Name": n.Name, "Bio": bioText(n), "World": worldContext(s), "Scene": scene, "Event": eventText,
-		"ThoughtsOn": c.Thoughts, "SelfNow": selfNow(best), "TraitsLens": traitsLens(n, 12), "TalkStyle": talkStyle(n), "SpeechStyle": speechStyleFor(n, best.ID), "Manner": mannerFor(n, best.ID), "Actions": "", "ActionNames": "",
+		"NpcID": best.ID, "Setting": renderPrompt("setting.tmpl", nil), "Name": n.Name, "Bio": bioText(n), "World": worldContext(s), "Scene": scene, "Event": reactEventText(s, best.ID, eventText),
+		"ThoughtsOn": thoughtRoll(), "SelfNow": selfNow(best), "TraitsLens": traitsLens(n, 12), "TalkStyle": talkStyle(n), "SpeechStyle": speechStyleFor(n, best.ID), "Manner": mannerFor(n, best.ID), "Actions": "", "ActionNames": "",
 	}
 	if len(acts) > 0 {
 		rd["Actions"], rd["ActionNames"] = actionListText(acts, best.ID), actionNames(acts)
@@ -1100,7 +1193,10 @@ func wearingText(n NPC) string {
 }
 
 func wearingText0(n NPC) string {
-	w := strings.TrimSpace(n.OutfitDesc)
+	w := wornNames(n.Key) // (2.1.28) the game's own pieces first
+	if w == "" {
+		w = strings.TrimSpace(n.OutfitDesc)
+	}
 	if w == "" {
 		w = strings.TrimSpace(n.Appearance.Clothing)
 	}
@@ -1273,6 +1369,9 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, carAreaNote(n)...)             // (2.0.83) your car against the neighbourhood
 	out = append(out, driveNagNote(n)...)            // (2.0.83) the driving's been commented on enough
 	out = append(out, playerMoneyNote(n)...)         // (2.0.56) the player's money
+	out = append(out, moneyNote(n)...)               // (2.1.28) their own money, disposition and self-preservation
+	out = append(out, visitIntentNote(n)...)         // (2.1.31) they came on their own, and why
+	out = append(out, modMetaNotes(n)...)            // (2.1.28) mods' fields marked for the prompt
 	out = append(out, areaNote(n)...)                // (2.1.2) the county / town / district you are in
 	out = append(out, layingLowNote(n)...)           // (2.1) hiding from a police search together
 	out = append(out, carConditionNote(speaker)...)  // (2.0.18) flat tyre, a door open

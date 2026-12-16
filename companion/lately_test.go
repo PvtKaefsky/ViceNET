@@ -39,3 +39,20 @@ func TestLatelyFor(t *testing.T) {
 		t.Fatalf("order: %+v", got)
 	}
 }
+
+func TestMemoryJunkEchoes(t *testing.T) {
+	for _, s := range []string{
+		"25 words max. ## Yaneisy Diaz Inside Peewees, mid-bite of a tostones",
+		"1 to 2 sentences. 2-3 lines max ## Ricardo Ricardo was killed by the player.",
+		"Max 25 words. ## Thought Ricardo's dead",
+	} {
+		if !memoryJunk(s) {
+			t.Errorf("should be junk: %q", s)
+		}
+	}
+	for _, s := range []string{"I saw Jason shove that girl and drove off with her, so I yelled at him.", "We waited 25 minutes for the bus, max."} {
+		if memoryJunk(s) {
+			t.Errorf("not junk: %q", s)
+		}
+	}
+}

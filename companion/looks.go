@@ -37,6 +37,7 @@ func runLooks() {
 			continue
 		}
 		captureOutfits(s)
+		checkRevealing(s) // (2.1.28)
 		describeOutfits(s)
 		watchPlayerOutfit(s) // (2.0.90)
 		adoptSeenCars(s)
@@ -377,6 +378,9 @@ func describeOutfits(s *Snapshot) {
 				d += "; " + a
 			}
 			withNPC(n.Key, func(x *NPC) { x.OutfitDesc, x.OutfitDescAt = d, time.Now() })
+			continue
+		}
+		if hasWornList(n.Key) || !C().NPCOutfitVision { // (2.1.28) the game's own pieces are known (or Vision is off for outfits)
 			continue
 		}
 		if !roleUsable("vision") || p.SX == nil || p.SY == nil || *p.SX < 0.08 || *p.SX > 0.92 || *p.SY < 0.08 || *p.SY > 0.9 || s.distToPlayer(p) > 25 {

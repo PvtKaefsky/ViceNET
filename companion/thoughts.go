@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math/rand"
 	"regexp"
 	"strings"
 	"time"
@@ -39,6 +40,19 @@ func splitThought(reply string) (rest, thought string) {
 	return strings.TrimSpace(out), t
 }
 
+// thoughtRoll (2.1.28): whether this line comes with a thought. Not every line needs one: ThoughtChance percent do.
+func thoughtRoll() bool {
+	c := C()
+	if !c.Thoughts {
+		return false
+	}
+	p := c.ThoughtChance
+	if p <= 0 || p > 100 {
+		p = 35
+	}
+	return rand.Intn(100) < p
+}
+
 func thoughtsKept() int {
 	k := C().ThoughtsKept
 	if k <= 0 {
@@ -71,7 +85,9 @@ func keepThought(id, thought, said, to string) {
 	}
 	publish("thought", name, thought, map[string]any{"said": said})
 	docWrite("thought", name+" thinks: "+thought)
-	go storeMemory(id, "I thought: "+thought, MemoryOpts{Importance: 0.35, Tags: []string{"thought"}})
+	// (2.1.28) a thought is no longer a memory of its own: it goes into the stretch the next memory is written from,
+	// so that memory carries what they were thinking, not just what happened
+	go addThoughtObservation(id, thought)
 }
 
 // thoughtsText: their recent thoughts for the prompt, oldest first (at most max).

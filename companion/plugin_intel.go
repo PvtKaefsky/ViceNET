@@ -78,6 +78,21 @@ func init() {
 			{Key: "story_carjack", Label: "Story: a carjacking", Help: "A gang member near you pulls a driver out of their car and takes it. Off by default.", Type: "bool", Default: false},
 			{Key: "story_grudge", Label: "Story: someone with a grudge comes after you", Help: "A persistent NPC who's your enemy (or really dislikes you) comes looking for you to hurt you: spawned further off, in their car or on foot, and attacks when they reach you. Off by default.", Type: "bool", Default: false},
 			{Key: "ambush_max", Label: "Ambush: at most this many attackers", Type: "number", Default: 2.0, Min: 1, Max: 6, Step: 1},
+			{Key: "story_hijack", Label: "Story: someone jacks your car", Help: "You're stopped in your car (a light, traffic): a gang member, dealer or tweaker nearby pulls you out and takes it. Off by default.", Type: "bool", Default: false},
+			{Key: "story_driveby", Label: "Story: drive-bys and shootings", Help: "A gang member shoots out of a car or opens fire on foot: at a rival gang's member nearby, or at you only for something you did to their people (on record). Off by default.", Type: "bool", Default: false},
+			{Key: "story_fistfight", Label: "Story: a fist fight", Help: "Two strangers near you (unarmed) get into it and it comes to blows.", Type: "bool", Default: true},
+			{Key: "story_police_hit", Label: "Story: cops come after you for killing one of theirs", Help: "You killed a police officer: some time later, off-duty cops come for you, saying why. Off by default.", Type: "bool", Default: false},
+			{Key: "story_companion_hit", Label: "Story: a hit on one of your companions", Help: "Someone who's an enemy of a companion of yours sends a hitman after them, for a reason in their own memories (no reason on record: no hit). Off by default.", Type: "bool", Default: false},
+			{Key: "story_friend_visit", Label: "Story: a friend comes to see you, or one of your companions", Help: "A persistent friend of yours walks or drives over to you; or a friend of one of your companions comes to see them.", Type: "bool", Default: true},
+			{Key: "hostile_line_m", Label: "Someone coming after you (or a companion) speaks once within (m)", Help: "Their opening line (why they're here) waits until they're this close, so it's never dropped for being too far.", Type: "number", Default: 10.0, Min: 3, Max: 30, Step: 1},
+			{Key: "pick_close", Label: "Close friends picked for stories", Help: "Anywhere: wherever you are. Prefer near home/work: four times likelier when you're within 300 m of their home or work, still anywhere otherwise (no fewer stories). Only near home/work: never elsewhere.", Type: "select", Default: "Prefer near home/work", Options: []string{"Anywhere", "Prefer near home/work", "Only near home/work"}},
+			{Key: "pick_friends", Label: "Friends picked for stories", Type: "select", Default: "Prefer near home/work", Options: []string{"Anywhere", "Prefer near home/work", "Only near home/work"}},
+			{Key: "pick_acq", Label: "Acquaintances picked for stories", Help: "Acquaintances can drop by too (less often than friends).", Type: "select", Default: "Prefer near home/work", Options: []string{"Anywhere", "Prefer near home/work", "Only near home/work"}},
+			{Key: "pick_enemies", Label: "Enemies and nemeses picked for stories", Type: "select", Default: "Anywhere", Options: []string{"Anywhere", "Prefer near home/work", "Only near home/work"}},
+			{Key: "pick_gang", Label: "Gang members picked for stories", Help: "Persistent people in a gang (their relationship group or model).", Type: "select", Default: "Anywhere", Options: []string{"Anywhere", "Prefer near home/work", "Only near home/work"}},
+			{Key: "story_texts", Label: "Story: texts and group chats", Help: "Someone texts you, or one of your group chats comes alive among its members.", Type: "bool", Default: true},
+			{Key: "hostile_car_pct", Label: "People coming after you arrive by car (%)", Help: "Nemeses, grudges, off-duty cops and hitmen: this share drive up (out of sight, then pull up and get out); the rest come on foot.", Type: "number", Default: 80.0, Min: 0, Max: 100, Step: 5},
+			{Key: "visit_reason_ai", Label: "Give each friendly visit a concrete reason (AI)", Help: "Before a friend sets off, the AI picks one ordinary reason from what's on record for them (returning something, a drink after their shift, a favor, news...) and what you can expect. They say it when they walk up. Off: a plain reason from your relationship.", Type: "bool", Default: true},
 			{Key: "no_story_wanted", Label: "No stories while you're wanted or fighting", Type: "bool", Default: true},
 		},
 		Actions: intelActions, Tick: inTick, Context: inContext, Status: inStatus,
@@ -87,7 +102,25 @@ func init() {
 				inMu.Lock()
 				inNextDir = time.Time{}
 				inMu.Unlock()
-				go inDirector(p, true)
+				kind := strings.TrimSpace(args["story"])
+				setStoryAbout(args["about"]) // (2.1.28) background for this one story
+				if kind != "" && kind != "any" {
+					s := currentWorld()
+					if s == nil {
+						return nil, fmt.Errorf("the game isn't running")
+					}
+					f := inStoryByKind(p, s, kind)
+					if f == nil {
+						return nil, fmt.Errorf("unknown story %q", kind)
+					}
+					ok := f()
+					setStoryAbout("")
+					if !ok {
+						return nil, fmt.Errorf("no %s story fits right now (nobody suitable around, or nothing on record for it)", strings.ReplaceAll(kind, "_", " "))
+					}
+					return "started: " + strings.ReplaceAll(kind, "_", " "), nil
+				}
+				go func() { inDirector(p, true); setStoryAbout("") }()
 				return "the Director is looking for a story", nil
 			case "cancel_all":
 				inMu.Lock()
@@ -167,6 +200,16 @@ func intelActions() []*ActionDef {
 				}
 				inStart(&intelTask{NPC: n.ID, Name: n.Name, Kind: "deliver", Target: t.ID, TName: npcName(t.ID), Message: strings.TrimSpace(prm["message"])}, p)
 				return n.Name + " goes to talk to " + npcName(t.ID)
+			}},
+		// (2.1.32) for IntelEngine's short visits: the visitor leaves when they're done or told to go
+		{Name: "EndVisit", Description: "You came to see them on your own for a short visit and you're here now: use it when you're heading off (what you came for is said, or they tell you to go, or you've had enough). Say a quick goodbye with it.",
+			Effect: "they leave: back to their car and off (or walk away)", When: "here on a short visit you made on your own",
+			eligible: func(pd Ped, n NPC, s *Snapshot) bool { return onBriefVisit(n.Key) && !pd.Combat },
+			run: func(s *Snapshot, n NPC, _ map[string]string) string {
+				briefMu.Lock()
+				briefLeave[n.Key] = true
+				briefMu.Unlock()
+				return n.Name + " is heading off"
 			}},
 		{Name: "CancelErrand", Description: "Drop the errand you're on (fetching, delivering, going to meet).",
 			Effect: "stops and comes back to normal", When: "on an errand",
@@ -389,6 +432,20 @@ func inDirector(p *Plugin, forced bool) {
 	if p.on("story_grudge") {
 		stories = append(stories, func() bool { return inGrudge(s) })
 	}
+	// (2.1.28)
+	for _, k := range []string{"story_hijack", "story_driveby", "story_fistfight", "story_police_hit", "story_companion_hit", "story_friend_visit", "story_texts"} {
+		if p.on(k) {
+			for _, kind := range storyKindsFor[k] {
+				kind := kind
+				stories = append(stories, func() bool {
+					if f := inStoryByKind(p, s, kind); f != nil {
+						return f()
+					}
+					return false
+				})
+			}
+		}
+	}
 	rand.Shuffle(len(stories), func(i, j int) { stories[i], stories[j] = stories[j], stories[i] })
 	for _, f := range stories {
 		if f() {
@@ -419,14 +476,21 @@ func inSeek(s *Snapshot) bool {
 			continue
 		}
 		// (2.0.38) only where they'd plausibly be: you're within 300 m of their home or their work
-		if !nearHomeOrWork(n, s.Player.X, s.Player.Y, 300) {
+		// (2.1.28) unless the Intel settings say this kind of person can turn up anywhere
+		pw := pickWeight(n, s)
+		if p := intelPlugin(); p != nil && strings.HasPrefix(strings.ToLower(p.str(pickCat(n))), "anywhere") {
+			pw = 1
+		} else if !nearHomeOrWork(n, s.Player.X, s.Player.Y, 300) {
+			continue
+		}
+		if pw == 0 {
 			continue
 		}
 		since := time.Since(lastWithPlayer(n))
 		if since < 15*time.Minute || n.Key == inLastSeek {
 			continue
 		}
-		w := math.Min(since.Hours(), 48) + 0.5
+		w := (math.Min(since.Hours(), 48) + 0.5) * pw
 		cands = append(cands, cand{n, w})
 		total += w
 	}
@@ -523,6 +587,25 @@ func inMarkUsed(k string) {
 
 // inGossip: two people standing near each other trade something one of them saw.
 func inGossip(s *Snapshot) bool {
+	if a := storyAbout(); a != "" { // (2.1.28) the dashboard's brief is what gets passed on, by two people near you
+		ps := storyPeds(s, nearbyR()*1.5)
+		for i := range ps {
+			for j := i + 1; j < len(ps); j++ {
+				if pedDist(ps[i], ps[j]) > 5 || ps[i].Veh || ps[j].Veh {
+					continue
+				}
+				aid, bid := ps[i].ID, ps[j].ID
+				getNPC(aid)
+				getNPC(bid)
+				addMemory(bid, npcName(aid)+" told you: "+a)
+				trig := "(You heard something and you're telling " + npcName(bid) + " about it: " + a + ")"
+				inDirNote(npcName(aid) + " gossips to " + npcName(bid))
+				requestSpeak(P1Directed, "intel-gossip", trig, 0, func(ts *SpeechTurn) { npcRespondT(aid, bid, trig, 2, ts) })
+				return true
+			}
+		}
+		return false
+	}
 	evs := recentEvents("", 20)
 	sort.Slice(evs, func(i, j int) bool { return evs[i].Importance > evs[j].Importance })
 	for _, e := range evs {
@@ -553,8 +636,17 @@ func inGossip(s *Snapshot) bool {
 	return false
 }
 
-// inAmbush: armed gang members nearby (ambient, not companions) turn on the player.
+// inAmbush (2.1.28): a nemesis (someone the player knocked out or beat up) comes back with a crew; else gang members
+// nearby jump the player for something on record. Whoever it is says why. Nothing on record: no ambush.
 func inAmbush(s *Snapshot, max int) bool {
+	if inNemesisAmbush(s, max-1) {
+		return true
+	}
+	return inGangAmbush(s, max)
+}
+
+// inAmbushOld: the pre-2.1.28 ambush (gang members nearby, no reason). Kept for reference; not used.
+func inAmbushOld(s *Snapshot, max int) bool {
 	var gang []Ped
 	for _, p := range s.Peds {
 		if p.Dead || !p.Human || p.Prot || p.Follower || p.Guard || p.PC != 0 || s.distToPlayer(p) > 45 {
@@ -630,7 +722,7 @@ func inStatus(p *Plugin) map[string]any {
 	if !inNextDir.IsZero() && p.on("director") {
 		next = time.Until(inNextDir).Round(time.Second).String()
 	}
-	return map[string]any{"errands": act, "finished": done, "director_next": next, "log": append([]string(nil), inLog...)}
+	return map[string]any{"errands": act, "finished": done, "director_next": next, "nemeses": nemStatus(), "log": append([]string(nil), inLog...)}
 }
 
 // inGrudge (2.0.2): a persistent enemy who isn't around comes after the player (a hostile visit).
@@ -651,19 +743,89 @@ func inGrudge(s *Snapshot) bool {
 		if time.Since(lastWithPlayer(n)) < 20*time.Minute {
 			continue
 		}
-		cands = append(cands, n)
+		if grudgeReason(n) == "" {
+			continue // (2.1.28) disliking someone isn't a reason to come and hurt them: something real has to have happened
+		}
+		w := pickWeight(n, s) // (2.1.28) the Intel settings: where enemies can be picked
+		for i := 0; i < int(w); i++ {
+			cands = append(cands, n)
+		}
 	}
 	if len(cands) == 0 {
 		return false
 	}
 	n := cands[rand.Intn(len(cands))]
 	inMarkUsed("grudge|" + n.Key)
-	by := []string{"car", "foot", ""}[rand.Intn(3)]
-	if _, err := startHostileVisit(n, by, "they have a grudge"); err != nil {
+	by := hostileBy() // (2.1.31) mostly by car (IntelEngine setting)
+	why := "a grudge against " + playerName() + ", because " + grudgeReason(n)
+	if _, err := startHostileVisit(n, by, why+aboutNote()); err != nil {
 		return false
 	}
-	inMu.Lock()
-	inNote("Director: " + n.Name + " is coming after you")
-	inMu.Unlock()
+	storyStart("grudge", n.Name, n.Key, playerName(), why, "hostile: they attack when they reach you", true)
 	return true
+}
+
+// (2.1.28) stories by kind, for the Director and for "Start a story now" on the dashboard
+var storyKindsFor = map[string][]string{
+	"story_hijack":        {"hijack"},
+	"story_driveby":       {"driveby", "shooting"},
+	"story_fistfight":     {"fistfight"},
+	"story_police_hit":    {"police_hit"},
+	"story_companion_hit": {"companion_hit"},
+	"story_friend_visit":  {"friend_visit", "companion_visit"},
+	"story_texts":         {"text", "group_chat"},
+}
+
+func inStoryByKind(p *Plugin, s *Snapshot, kind string) func() bool {
+	max := int(p.num("ambush_max"))
+	if max < 1 {
+		max = 2
+	}
+	switch kind {
+	case "ambush":
+		return func() bool { return inAmbush(s, max) }
+	case "police_hit":
+		return func() bool { return inPoliceHit(s, max) }
+	case "companion_hit":
+		return func() bool { return inCompanionHit(s) }
+	case "grudge":
+		return func() bool { return inGrudge(s) }
+	case "driveby":
+		return func() bool { return inDriveBy(s) }
+	case "shooting":
+		return func() bool { return inShooting(s) }
+	case "fistfight":
+		return func() bool { return inFistFight(s) }
+	case "carjack":
+		return func() bool { return inCarjack(s) }
+	case "hijack":
+		return func() bool { return inHijack(s) }
+	case "friend_visit":
+		return func() bool { return inFriendVisit(s) }
+	case "companion_visit":
+		return func() bool { return inCompanionVisit(s) }
+	case "visit":
+		return func() bool { return inNPCVisit(s) }
+	case "seek":
+		return func() bool { return inSeek(s) }
+	case "gossip":
+		return func() bool { return inGossip(s) }
+	case "argument":
+		return func() bool { return inArgument(s, p.on("story_scuffle")) }
+	case "phone":
+		return func() bool { return inPhoneCall(s) }
+	case "text":
+		return func() bool { return inTextPlayer(s) }
+	case "group_chat":
+		return func() bool { return inGroupStir(s) }
+	case "cameo":
+		return func() bool { return inPersistentCameo(s) }
+	case "errand":
+		return func() bool { return inErrand(s) }
+	case "routine":
+		return func() bool { return inRoutine(s) }
+	case "npc":
+		return func() bool { triggerGameMaster(); return true }
+	}
+	return nil
 }

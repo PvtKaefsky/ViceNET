@@ -104,6 +104,11 @@ func trackCombat(cur *Snapshot, old map[string]Ped) {
 		case p.Stun && !o.Stun:
 			hit, hitBy = true, p.Tgt
 		}
+		// (2.1.32) hurt while in a car, and nobody shooting at them: a crash or a knock, not someone hitting them.
+		// It isn't a fight (riding with you, a crash was "the player hit you").
+		if hit && p.Veh && !shotAt(cur, p.ID) {
+			hit, hitBy = false, ""
+		}
 		attack := (p.Combat && !o.Combat) || (p.Shoot && !o.Shoot) || (p.Mel && !o.Mel)
 		fighting := p.Combat || p.Shoot || p.Mel || p.Flee
 		if st == nil || !st.Active {
@@ -116,7 +121,11 @@ func trackCombat(cur *Snapshot, old map[string]Ped) {
 			} else if hitBy != "" {
 				st.Target = hitBy
 			}
+			fo, ordered := orderedFight(p.ID)
 			switch {
+			case ordered && time.Since(fo.at) < 30*time.Second && !hit:
+				st.Started = "you went after " + combatWho(fo.target) + " because " + playerName() + " told you to"
+				st.Target = fo.target
 			case hitBy == "car":
 				st.Started, st.Hits = "a car hit you", 1
 			case hit:
@@ -160,7 +169,12 @@ func trackCombat(cur *Snapshot, old map[string]Ped) {
 				what = "you've got a gun out now"
 			}
 		}
-		if hit || attack || fighting {
+		// (2.1.31) the one they fought is knocked out, dead or gone: the game's fighting flag alone no longer keeps
+		// it going, and 4 s without a hit or a shot ends it (Dex stood "in a fight" over Todd lying out cold)
+		quiet := combatQuiet
+		if opponentOut(cur, st.Target) && !hit && !p.Shoot {
+			quiet = 4 * time.Second
+		} else if hit || attack || fighting {
 			st.Last = now
 		}
 		if what != "" {
@@ -171,7 +185,7 @@ func trackCombat(cur *Snapshot, old map[string]Ped) {
 				reacts = append(reacts, react{p, "The fight goes on (" + st.Started + "): " + what + ".", false})
 			}
 		}
-		if now.Sub(st.Last) > combatQuiet {
+		if now.Sub(st.Last) > quiet {
 			st.Active, st.Ended = false, now
 			docWrite("combat", fmt.Sprintf("%s: fight over (%s; hit %d time%s, %.0f s)", npcName(p.ID), st.Started, st.Hits, plural(st.Hits), st.Ended.Sub(st.Since).Seconds()))
 		}
@@ -289,6 +303,11 @@ func combatReactAs(s *Snapshot, p Ped, text, said string, first bool) {
 	}
 	combatReactT = time.Now()
 	combatMu.Unlock()
+	text = npcNameMasker(s, p.ID)(text) // (2.1.29) a stranger they're fighting has no name to them
+	if f := combatFacts(s, p.ID); f != "" {
+		text += " Facts of this fight: " + f // (2.1.31)
+	}
+	text += " " + pronounNote(s, p.ID, nil, npcNameMasker(s, p.ID)) // (2.1.32)
 	ev := "YOU are in a fight right now. " + text + " React to what's happening to YOU, in the moment (pain, rage, fear, a threat, a plea, whatever fits you): this is not a conversation. One short line, a few words."
 	if comp {
 		ev = "YOU are in a fight right now, at " + playerName() + "'s side. " + text + " One quick line in the moment (a warning, a shout, a curse), a few words: this is not a conversation."
@@ -356,6 +375,22 @@ func injuredNow(n NPC) bool {
 	defer combatMu.Unlock()
 	if st := combats[n.ID]; st != nil && st.Hurt && (st.Active || time.Since(st.Ended) < combatMemory) {
 		return true
+	}
+	return false
+}
+
+// shotAt (2.1.32): someone is shooting at id right now (the player shooting counts, they could be the target).
+func shotAt(s *Snapshot, id string) bool {
+	if s == nil {
+		return false
+	}
+	if s.Player.Shooting {
+		return true
+	}
+	for _, q := range s.Peds {
+		if q.Shoot && (q.Tgt == id || q.Tgt == "") && q.ID != id {
+			return true
+		}
 	}
 	return false
 }

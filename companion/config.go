@@ -67,7 +67,10 @@ type Config struct {
 	// Keys (Windows virtual-key codes)
 	KeyMenu int `json:"key_menu"`
 	KeyTalk int `json:"key_talk"`
-	KeyPTT  int `json:"key_ptt"`
+	// (2.1.36) the key that talks to the person you face (the TALK prompt): F by default, which uses the game's own
+	// TALK prompt; any other key talks to them straight away (no game prompt shown)
+	KeyNPCTalk int `json:"key_npc_talk"`
+	KeyPTT     int `json:"key_ptt"`
 
 	// Behaviour
 	MuteVanillaSpeech   bool                   `json:"mute_vanilla_speech"`
@@ -123,6 +126,7 @@ type Config struct {
 	GameLines           string                 `json:"game_lines"`            // 1.10: off | short | all: NPCs say real recorded lines (their own voice) instead of TTS
 	Thoughts            bool                   `json:"thoughts"`              // 1.17: every line comes with an inner thought (kept, indexed, shown back)
 	ThoughtsKept        int                    `json:"thoughts_kept"`         // thoughts kept per NPC (default 15)
+	ThoughtChance       int                    `json:"thought_chance"`        // (2.1.28) % of lines that come with a thought (default 35)
 	DialectPass         bool                   `json:"dialect_pass"`          // 1.17: each line is re-said through the speaker's speech style (1.28: the Universal Translator page; off by default)
 	TranslatorScenes    bool                   `json:"translator_scenes"`     // 1.28: ... Game Master scenes too
 	TranslatorExtra     string                 `json:"translator_extra"`      // 1.28: the player's own extra instructions for it
@@ -158,9 +162,12 @@ type Config struct {
 	CompanionIconColour string                 `json:"companion_icon_colour"` // friendly | yellow | blue | green | none
 	BoneLipsync         bool                   `json:"bone_lipsync"`          // 2.0.21: the jaw moves with the AI voice (face rig, experimental)
 	AIOn                bool                   `json:"ai_on"`                 // 2.0.89: the master switch: off, no AI calls at all
+	CompanionsCarShoot  bool                   `json:"companions_car_shoot"`  // (2.1.28) companions riding with you shoot from the car in your fights
+	ExpPlayerRelGroup   bool                   `json:"exp_player_rel_group"`  // (2.1.28 experimental) companions join the player's relationship group while theirs
 	CompanionsDrawGuns  bool                   `json:"companions_draw_guns"`  // 2.1: companions draw their guns when the player does
 	HotWordMemories     bool                   `json:"hot_word_memories"`     // 2.0.95: words many people overuse go into everyone's memory; off by default
 	TalkPromptMode      string                 `json:"talk_prompt_mode"`      // 2.0.92: what the TALK prompt (F) does: "textbox" (open it, them picked) or "voice" (pick them for voice chat)
+	NPCOutfitVision     bool                   `json:"npc_outfit_vision"`     // (2.1.28) the Vision model reads what kept NPCs wear (when no mod sent their pieces)
 	PlayerOutfitVision  bool                   `json:"player_outfit_vision"`  // 2.0.90: the Vision model reads what the player wears (once per outfit)
 	CarStopEvents       bool                   `json:"car_stop_events"`       // 2.0.90: refuel / repair / respray events
 	AreaEvents          bool                   `json:"area_events"`           // 2.1.2: county / town / district crossings are events
@@ -361,8 +368,9 @@ func defaultConfig() *Config {
 		Actions:                  map[string]ActionSetting{},
 		Plugins:                  map[string]PluginState{"kidnap": {Enabled: true}, "syndicate": {Enabled: true}}, // 2.0.21: idle unless their VIper mod runs
 		KeyMenu:                  0x72,                                                                            // F3
-		KeyTalk:                  0,                                                                               // none: F3 opens the text box (F4 is the game's)
-		KeyPTT:                   0x4E,                                                                            // N
+		KeyNPCTalk:               0x46,
+		KeyTalk:                  0,    // none: F3 opens the text box (F4 is the game's)
+		KeyPTT:                   0x4E, // N
 		MuteVanillaSpeech:        true,
 		VanillaMute:              "persistent",
 		TranscribeVanilla:        true,
@@ -413,6 +421,7 @@ func defaultConfig() *Config {
 		Thoughts:                 true,
 		OverheadVanilla:          true,
 		ThoughtsKept:             15,
+		ThoughtChance:            35,
 		DialectPass:              false,
 		TranslatorScenes:         true,
 		SelfTalk:                 true,
@@ -440,8 +449,10 @@ func defaultConfig() *Config {
 		BoneLipsync:              false,
 		AIOn:                     true,
 		CompanionsDrawGuns:       true,
+		CompanionsCarShoot:       true,
 		TalkPromptMode:           "textbox",
 		PlayerOutfitVision:       true,
+		NPCOutfitVision:          true,
 		CarStopEvents:            true,
 		AreaEvents:               true,
 		StartupNPCWipe:           "half",
@@ -513,11 +524,11 @@ func defaultConfig() *Config {
 		TalkPackageIdleS:         20,
 		MemoryMaxRecall:          5,
 		MemoryConcurrency:        3,
-		MemMaxGapS:               120,
-		MemMaxSegmentS:           600,
+		MemMaxGapS:               240,
+		MemMaxSegmentS:           1200,
 		MemMinSegmentS:           0,
-		MemMaxEvents:             40,
-		MemMinEvents:             3,
+		MemMaxEvents:             80,
+		MemMinEvents:             5,
 		MemDecayDays:             14,
 		MemSimilarityThreshold:   0.0,
 		MemMinRelevance:          0.12,
@@ -532,7 +543,7 @@ func defaultConfig() *Config {
 		VoiceSampling:            true,
 		FeedY:                    0.30,
 		KeyPhone:                 0x71, // F2
-		KeyGameMenu:              0x74, // F5 (2.0.87)
+		KeyGameMenu:              0,    // (2.1.29) no key: the settings page is on VISE's Mods page (F10) and the dashboard
 		GMTexts:                  true,
 		GMTextMinutes:            45, // (2.0.62) was 15
 		GameNotices:              true,
@@ -942,6 +953,9 @@ func loadConfig(dir string) {
 	if versionLess(c.ConfigVersion, "1.3.4") {
 		c.VoiceSampling = true
 	}
+	if c.KeyNPCTalk == 0 { // (2.1.36) new setting: F, as it always was
+		c.KeyNPCTalk = 0x46
+	}
 	if versionLess(c.ConfigVersion, "1.4.1") && c.KeyTalk == 0x73 {
 		c.KeyTalk = 0 // F4 belongs to the game: F3 alone opens the text box
 	}
@@ -1013,6 +1027,26 @@ func loadConfig(dir string) {
 			}
 		}
 	}
+	if versionLess(c.ConfigVersion, "2.1.28") {
+		// (2.1.28) memories half as often (and twice as long, in the prompt): the old defaults doubled; your own values stay
+		if c.MemMaxGapS == 120 {
+			c.MemMaxGapS = 240
+		}
+		if c.MemMaxSegmentS == 600 {
+			c.MemMaxSegmentS = 1200
+		}
+		if c.MemMaxEvents == 40 {
+			c.MemMaxEvents = 80
+		}
+		if c.MemMinEvents == 3 {
+			c.MemMinEvents = 5
+		}
+		c.NPCOutfitVision = true // (2.1.28) new setting: on, as before
+		c.CompanionsCarShoot = true
+		if c.ThoughtChance == 0 {
+			c.ThoughtChance = 35
+		}
+	}
 	if c.PocketTTSPort == 0 { // (2.1.14) Pocket-TTS's settings
 		c.PocketTTSPort, c.PocketTTSClone, c.PocketTTSThreads = 8891, true, 2
 	}
@@ -1039,8 +1073,8 @@ func loadConfig(dir string) {
 	if versionLess(c.ConfigVersion, "2.0.88") && c.NPCManageRange == 0 {
 		c.NPCManageRange = 2.5
 	}
-	if versionLess(c.ConfigVersion, "2.0.87") && c.KeyGameMenu == 0 {
-		c.KeyGameMenu = 0x74 // F5: ViceNet's settings page on its own key
+	if versionLess(c.ConfigVersion, "2.1.29") {
+		c.KeyGameMenu = 0 // (2.1.29) F5 opening the settings page is gone
 	}
 	if versionLess(c.ConfigVersion, "2.0.86") {
 		c.VISESpatialVoices = true

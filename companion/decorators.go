@@ -627,6 +627,9 @@ func init() {
 	deco("Player", "player_is_aiming", "", "bool", "The player is aiming at someone.", "", func(a []any) (any, error) { return jTruthy(playerInfo()["isAiming"]), nil })
 	deco("Player", "player_is_shooting", "", "bool", "The player is shooting.", "", func(a []any) (any, error) { return jTruthy(playerInfo()["isShooting"]), nil })
 	deco("Player", "player_in_combat", "", "bool", "The player is fighting.", "", func(a []any) (any, error) { return jTruthy(playerInfo()["isInCombat"]), nil })
+	deco("Player", "player_asked_number", "", "bool", "(2.1.28) The player asked for a number or contact in the last minute.", "", func(a []any) (any, error) { return playerAskedNumber(), nil })
+	deco("Player", "player_said_calm_down", "", "bool", "(2.1.32) The player's last line (within 45 s) told people to calm down / stop fighting (\"relax, we're good now\").", "", func(a []any) (any, error) { return calmOrdered(), nil })
+	deco("Player", "player_ordered_attack", "", "bool", "(2.1.28) The player's last line (within 45 s) explicitly told someone to attack (\"shoot him\", \"get that guy\").", "", func(a []any) (any, error) { return attackOrdered() != "", nil })
 	deco("Player", "get_player_target", "", "string", "UUID of the ped the player aims at (empty if none).", "", func(a []any) (any, error) {
 		t := jString(playerInfo()["aimTarget"])
 		if t == noID {

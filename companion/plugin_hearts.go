@@ -60,6 +60,7 @@ type hrtState struct {
 	Dates     map[string]float64  `json:"dates"` // key -> seconds out together at a date place today
 	DateDay   map[string]string   `json:"date_day"`
 	Checked   map[string]bool     `json:"checked"` // pairs out together already considered as a couple
+	Desire    map[string]float64  `json:"desire"`  // (2.1.28) "a|b": how much a wants b sexually (0-100), apart from liking
 	lastDL    int64
 }
 
@@ -95,6 +96,7 @@ func hrtLoad() {
 			if st.Checked != nil {
 				hrt.Checked = st.Checked
 			}
+			hrt.Desire = st.Desire
 		}
 	}
 }
@@ -984,6 +986,7 @@ func hrtContext(pl *Plugin, id string) []string {
 	defer hrtMu.Unlock()
 	hrtLoad()
 	var out []string
+	out = append(out, hrtDesireContext(n)...) // (2.1.28) attraction and needs, apart from friend/enemy
 	for _, p := range hrtPartners(n.Key) {
 		other := hrtOther(p, n.Key)
 		l := fmt.Sprintf("Your relationship: %s with %s", hrtWords[p.Status], hrtName(other))

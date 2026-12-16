@@ -1,0 +1,187 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"math/rand"
+	"strings"
+	"time"
+)
+
+// (2.1.31) People coming after the player (off-duty cops, a hitman, a crew) mostly arrive by car: a car is spawned
+// on a road out of sight behind the player with them inside, drives up, and they get out and go for it. The
+// IntelEngine setting "Hostile arrivals by car (%)" decides how often (the rest come on foot as before).
+
+// hostileByCar: this arrival comes by car (the setting's share).
+func hostileByCar() bool {
+	pct := 80.0
+	if p := intelPlugin(); p != nil {
+		if v := p.num("hostile_car_pct"); v >= 0 && v <= 100 {
+			pct = v
+		}
+	}
+	return rand.Float64()*100 < pct
+}
+
+// hostileBy: "car" or "foot" for a hostile visit.
+func hostileBy() string {
+	if hostileByCar() {
+		return "car"
+	}
+	return "foot"
+}
+
+// crewCarModel: a plain four-door car for a crew (cops off duty come in an unmarked one).
+func crewCarModel(leader NPC) string {
+	if c := leader.Car; c != nil && !c.Police {
+		if mk := carMK(c); mk != "" && carSeatsFour(mk) {
+			return mk
+		}
+	}
+	for _, m := range []string{"stanierg2", "buffalo6", "lowline"} {
+		mk := modelKeyOf(m)
+		if len(rtVehicles) == 0 || rtHas(mk) {
+			return mk
+		}
+	}
+	return ""
+}
+
+func carSeatsFour(mk string) bool {
+	v, ok := rtVehicles[normKey(mk)]
+	if !ok {
+		return true
+	}
+	c := strings.ToLower(v.Class)
+	for _, no := range []string{"motorcycle", "bike", "boat", "heli", "plane", "cycle", "trailer", "industrial"} {
+		if strings.Contains(c, no) {
+			return false
+		}
+	}
+	return true
+}
+
+// spawnCrewCar: a car on a road ~120-160 m behind the player, out of sight, with these people in it (the first
+// one drives). It drives up to target ("player" or a ped id); within 18 m (or stuck) they all get out and attack.
+// Returns the driver's id.
+func spawnCrewCar(s *Snapshot, carMK string, models []string, n int, target string, onSpawn func(id string)) (string, error) {
+	if carMK == "" || len(models) == 0 || n <= 0 {
+		return "", errors.New("no car or no people")
+	}
+	if s.Player.Interior != 0 {
+		return "", errors.New("you're indoors")
+	}
+	var x, y, z, h float64
+	ok := false
+	for _, d := range []float64{140, 120, 170, 100} {
+		bx, by, bz := spawnBehindTurn(s, d, float64(rand.Intn(50)-25))
+		if rx, ry, rz, rh, good := roadNode(bx, by, bz); good {
+			x, y, z, h, ok = rx, ry, rz, rh, true
+			break
+		}
+	}
+	if !ok {
+		return "", errors.New("no road out of sight behind you")
+	}
+	// facing the player, roughly (the drive task turns them anyway)
+	if dh := math.Atan2(-(s.Player.X-x), s.Player.Y-y) * 180 / math.Pi; !math.IsNaN(dh) {
+		h = dh
+	}
+	veh, err := spawnVehAt(carMK, x, y, z+0.3, h)
+	if err != nil {
+		return "", err
+	}
+	if n > 4 {
+		n = 4
+	}
+	var ids []string
+	for i := 0; i < n; i++ {
+		id, err := spawnPedAt(models[rand.Intn(len(models))], x+2.5+float64(i), y+2, z+0.5, h)
+		if err != nil {
+			continue
+		}
+		ids = append(ids, id)
+		keepAlive(id)
+		getNPC(id)
+		if onSpawn != nil {
+			onSpawn(id)
+		}
+	}
+	if len(ids) == 0 {
+		return "", errors.New("nobody spawned")
+	}
+	for i, id := range ids {
+		if waitSeen(id, 3*time.Second) {
+			sendCmd("INTOVEH", id, veh, fmt.Sprint(i-1)) // -1 driver, 0 front passenger, 1-2 rear
+		}
+	}
+	go crewDriveUp(ids, target)
+	return ids[0], nil
+}
+
+// crewDriveUp: drives the car to the target and puts everyone out and on them once there (or stuck, or after 4
+// minutes). Anyone who never got in goes on foot.
+func crewDriveUp(ids []string, target string) {
+	tgt := target
+	if tgt == "player" {
+		tgt = noID
+	}
+	attack := func(why string) {
+		for _, id := range ids {
+			sendCmd("ACT", "leave_vehicle", id, noID, "")
+		}
+		time.Sleep(1500 * time.Millisecond)
+		for _, id := range ids {
+			sendCmd("ACT", "attack", id, tgt, "")
+		}
+		docWrite("intel", fmt.Sprintf("crew of %d out of their car: %s", len(ids), why))
+	}
+	time.Sleep(2 * time.Second)
+	best, bestAt := math.MaxFloat64, time.Now()
+	var lastCmd time.Time
+	for t0 := time.Now(); time.Since(t0) < 4*time.Minute; time.Sleep(1500 * time.Millisecond) {
+		s := currentWorld()
+		if s == nil {
+			continue
+		}
+		drv, ok := s.ped(ids[0])
+		if !ok || drv.Dead {
+			attack("their driver is gone")
+			return
+		}
+		tx, ty, tz := s.Player.X, s.Player.Y, s.Player.Z
+		if target != "player" {
+			p, ok := s.ped(target)
+			if !ok {
+				attack("lost their target")
+				return
+			}
+			tx, ty, tz = p.X, p.Y, p.Z
+		}
+		if !drv.Veh {
+			// never got in (or got out): on foot from here
+			for _, id := range ids {
+				sendCmd("ACT", "attack", id, tgt, "")
+			}
+			return
+		}
+		d := math.Hypot(drv.X-tx, drv.Y-ty)
+		if d < 18 {
+			attack("they pulled up")
+			return
+		}
+		if d < best-5 {
+			best, bestAt = d, time.Now()
+		}
+		if time.Since(bestAt) > 40*time.Second {
+			attack("stuck on the way, out on foot")
+			return
+		}
+		if time.Since(lastCmd) > 6*time.Second {
+			lastCmd = time.Now()
+			sendCmd("ACT", "drive_car", ids[0], noID, fmt.Sprintf("%.1f,%.1f,%.1f,10,fast", tx, ty, tz))
+		}
+	}
+	attack("took too long: out on foot")
+}

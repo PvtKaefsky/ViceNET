@@ -96,6 +96,10 @@ func resolveGoTarget(s *Snapshot, n NPC, me Ped, want string) (goTarget, bool) {
 	w := strings.TrimSpace(want)
 	lw := strings.ToLower(w)
 	up := strings.ToUpper(w)
+	// (2.1.32) the player by name ("Jason", "the player"): Fabienne's GoOver to Jason found "nobody like Jason around"
+	if lw == "player" || lw == "the player" || (playerFirstName() != "" && (strings.EqualFold(w, playerFirstName()) || strings.EqualFold(w, playerName()))) {
+		return goTarget{label: playerName(), x: s.Player.X, y: s.Player.Y, z: s.Player.Z}, true
+	}
 	if len(up) >= 2 && up[0] == 'P' && up[1] >= '0' && up[1] <= '9' {
 		peopleRefMu.Lock()
 		id := peopleRefs[n.ID][up]

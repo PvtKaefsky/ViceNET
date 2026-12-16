@@ -82,7 +82,6 @@ on or off and its YAML edited on the dashboard's **Actions** page (`actions\*.ya
 | `BuckPlayer` | Send the player money on BuckMe (the phone payment app). *In game:* ledger + your carried cash; the player's wallet isn't changed in 1.1. | {"amount": "dollars"} | `always` | yes |
 | `GiveItemToPerson` | Hand one of your things to someone else nearby. *In game:* ViceNet inventory. | {"item": "one of your items", "target": "who"} | `get_inventory is_not_empty; nearby_npc_count > 0` | yes |
 | `GiveItemToPlayer` | Hand the player one of the things you're carrying. *In game:* ViceNet inventory: moves the item to the player. | {"item": "one of your items"} | `get_inventory is_not_empty` | yes |
-| `PutOnItem` | Put on something you're carrying (sunglasses, cap, chain). *In game:* story only: the game can't dress NPCs from a plugin yet. | {"item": "one of your items"} | `get_inventory is_not_empty` | yes |
 | `ShowWeapon` | Pull out your gun and show it for a few seconds, then put it away (showing off, a warning, proving you're carrying). Only if you really have one on you. *In game:* draws their best gun for about 8 s, then holsters it. | none | `is_in_vehicle == false; is_in_combat == false` | yes |
 | `TakeOffAccessory` (experimental) | Take off your hat, cap or glasses. *In game:* KNOCK_OFF_PED_PROP (the game drops a worn prop). | {"item": "e.g. sunglasses, cap"} | `is_in_vehicle == false` | yes |
 

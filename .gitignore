@@ -5,4 +5,3 @@ companion/vicenet.exe
 __pycache__/
 *.pyc
 *.zip
-!companion.zip

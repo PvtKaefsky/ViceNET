@@ -60,6 +60,10 @@ func textBoxOptions(id string) []tbOpt {
 		}})
 	}
 	if companion {
+		out = append(out, tbOpt{label: "Calm Down", run: func() string { // (2.1.32)
+			calmOne(id)
+			return n.Name + " calms down"
+		}})
 		if carFollowing(n.Key) {
 			out = append(out, tbOpt{label: "Follow On Foot", run: runAct("FollowOnFoot")})
 		} else {
@@ -140,6 +144,13 @@ func groupOptions() []tbOpt {
 				return "No companions to dismiss"
 			}
 			return fmt.Sprintf("Dismissed %d companion%s", n, plural(n))
+		}},
+		{label: "Calm Down", run: func() string { // (2.1.32) every companion stops fighting
+			n := calmCompanions(0)
+			if n == 0 {
+				return "No companions to calm down"
+			}
+			return fmt.Sprintf("%d companion%s calm down", n, plural(n))
 		}},
 		{label: "Fix Follow", run: func() string { // (2.1.5) every companion: their follow restarted (Manage's Fix Follow, for all)
 			n := 0

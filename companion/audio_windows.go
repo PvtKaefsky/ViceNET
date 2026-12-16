@@ -135,6 +135,7 @@ func playWave(pcm *PCM, gains func() (float64, float64, float64), pausable bool)
 		pWaveOutWrite.Call(h, uintptr(unsafe.Pointer(hd)), uintptr(hdrSize))
 		return true
 	}
+	cut := speechCut.Load() // (2.1.35) the player spoke: this line stops
 	queued := [nbuf]bool{}
 	for i := 0; i < nbuf; i++ {
 		queued[i] = fill(i)
@@ -179,6 +180,9 @@ func playWave(pcm *PCM, gains func() (float64, float64, float64), pausable bool)
 			} else {
 				pWaveOutRestart.Call(h)
 			}
+		}
+		if pausable && speechCut.Load() != cut {
+			deadline = time.Now()
 		}
 		if time.Now().After(deadline) {
 			pWaveOutReset.Call(h)

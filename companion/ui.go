@@ -537,6 +537,9 @@ func cycleInt(v int, opts []int, dir int) int {
 	return opts[i]
 }
 
+// npcTalkKeys (2.1.36): the choices for "talk to the person you face" (F: the game's TALK prompt)
+var npcTalkKeys = []int{0x46, 0x45, 0x47, 0x48, 0x54, 0x59, 0x55, 0x4A, 0x4B, 0x42, 0x4E, 0x5A, 0x58, 0x43, 0x56}
+
 var bindKeys = []int{0x72, 0x70, 0x71, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x7B, 0x4E, 0x42, 0x54, 0x59, 0x55, 0x4A, 0x4B, 0x14, 0xC0, 0x24, 0x2D, 0x2E, 0x21, 0x22}
 
 func cycleKey(v int, d int, allowNone bool) int {
@@ -557,10 +560,18 @@ func keyLabelOrNone(v int) string {
 var settingRows = []setting{
 	{"Key: text box & menu", func(c *Config) string { return keyName(c.KeyMenu) }, func(c *Config, d int) { c.KeyMenu = cycleKey(c.KeyMenu, d, false) }},
 	{"Key: phone", func(c *Config) string { return keyLabelOrNone(c.KeyPhone) }, func(c *Config, d int) { c.KeyPhone = cycleKey(c.KeyPhone, d, true) }},
-	{"Key: ViceNet menu", func(c *Config) string { return keyLabelOrNone(c.KeyGameMenu) }, func(c *Config, d int) { c.KeyGameMenu = cycleKey(c.KeyGameMenu, d, true) }},
 	{"Key: continue the scene", func(c *Config) string { return keyLabelOrNone(c.KeyContinue) }, func(c *Config, d int) { c.KeyContinue = cycleKey(c.KeyContinue, d, true) }},
 	{"Key: push-to-talk (hold)", func(c *Config) string { return keyLabelOrNone(c.KeyPTT) }, func(c *Config, d int) { c.KeyPTT = cycleKey(c.KeyPTT, d, true) }},
 	{"Key: extra text-box key", func(c *Config) string { return keyLabelOrNone(c.KeyTalk) }, func(c *Config, d int) { c.KeyTalk = cycleKey(c.KeyTalk, d, true) }},
+	{"Key: talk to the person you face", func(c *Config) string {
+		k := c.KeyNPCTalk & 0xFF
+		if k == 0 {
+			k = 0x46
+		}
+		return keyName(k)
+	}, func(c *Config, d int) { // (2.1.36)
+		c.KeyNPCTalk = cycleInt(c.KeyNPCTalk, npcTalkKeys, d)
+	}},
 	{"Mute vanilla lines of", func(c *Config) string {
 		return map[string]string{"persistent": "persistent NPCs", "talked": "NPCs you talked to", "all": "everyone", "none": "nobody"}[c.VanillaMute]
 	}, func(c *Config, d int) {
@@ -935,10 +946,12 @@ func keyTyping(vk int, ch rune) {
 		n := len(optList)
 		uiMu.Lock()
 		switch {
-		case vk == vkLeft && optsIdx > 0:
-			optsIdx--
-		case vk == vkRight && optsIdx < n-1:
-			optsIdx++
+		// (2.1.31) the row wraps around: Left on the first option goes to the last (My Group: Teleport All), Right on
+		// the last back to the first
+		case vk == vkLeft && n > 0:
+			optsIdx = (optsIdx - 1 + n) % n
+		case vk == vkRight && n > 0:
+			optsIdx = (optsIdx + 1) % n
 		case vk == vkLeft || vk == vkRight:
 		case vk == vkReturn:
 			i := optsIdx
@@ -1361,10 +1374,11 @@ func render() string {
 		y = panelTop - 0.01
 	}
 	cw := currentWorldLocked()
+	var placed []ohBox // (2.1.28) overhead lines already placed this frame (newest first)
 	for i := len(live) - 1; i >= 0; i-- {
 		s := live[i]
 		if overheadOK(cw, s, c) {
-			drawOverhead(&f, s, c)
+			drawOverheadAt(&f, s, c, cw, &placed)
 			continue
 		}
 		// (2.1.12) an NPC close by who's just off screen: their line at the bottom, or (setting off) not at all
@@ -1448,6 +1462,112 @@ func overheadOK(w *Snapshot, s subtitle, c Config) bool {
 
 // drawOverhead: the line above the NPC's head (ViceNet.asi places it every frame where the head is), the
 // name small in the accent colour on top, like the game's own overhead text.
+// ohBox (2.1.28): the screen area an overhead line takes (fractions of the screen).
+type ohBox struct{ x0, x1, y0, y1 float64 }
+
+// drawOverheadAt (2.1.28): overhead lines from people standing close together used to be drawn on top of each
+// other. Now the newest line sits over its speaker's head as before; an older one that would overlap it is lifted
+// just clear of it, and (to keep it small) cut to its last two lines and dimmed. Nothing changes for a line that
+// doesn't overlap anything.
+func drawOverheadAt(f *frame, s subtitle, c Config, w *Snapshot, placed *[]ohBox) {
+	p, ok := w.ped(s.id)
+	if !ok || p.SX == nil || p.SY == nil {
+		drawOverhead(f, s, c)
+		return
+	}
+	sz := c.OverheadSize
+	if sz <= 0 {
+		sz = 0.021
+	}
+	lh := sz * 1.3
+	lines := overheadLines(s, 38)
+	width := 0.0
+	for _, l := range lines {
+		width = math.Max(width, textW(l, sz))
+	}
+	width = math.Max(width, textW(s.who, sz*0.82))
+	// the head's spot on screen; the block grows upward from just above it
+	x, y := *p.SX, *p.SY-0.04
+	h := float64(len(lines)+1) * lh
+	box := ohBox{x - width/2 - 0.006, x + width/2 + 0.006, y - h, y}
+	shift := 0.0
+	compact := false
+	for moved := true; moved; {
+		moved = false
+		for _, b := range *placed {
+			if box.x1 > b.x0 && box.x0 < b.x1 && box.y1-shift > b.y0 && box.y0-shift < b.y1 {
+				if !compact && len(lines) > 2 {
+					compact = true
+					lines = append([]string{"…" + strings.TrimLeft(lines[len(lines)-2], "…")}, lines[len(lines)-1])
+					h = float64(len(lines)+1) * lh
+					box.y0 = y - h
+				}
+				shift = (box.y1 - b.y0) + 0.004
+				moved = true
+				break
+			}
+		}
+		if shift > 0.5 {
+			break
+		}
+	}
+	box.y0 -= shift
+	box.y1 -= shift
+	*placed = append(*placed, box)
+	col := s.color
+	if col == 0 || col == colText {
+		col = 0xF2F2F2FF
+	}
+	if compact || shift > 0 {
+		col = col&0xFFFFFF00 | 0xBB // an older line, lifted out of the way: a little dimmer
+	}
+	up := c.OverheadHeight
+	if up == 0 {
+		up = 1.15
+	}
+	if s.vol == "whisper" {
+		sz *= 0.88
+	}
+	for k, l := range lines {
+		f.anchor(s.id, up, -shift-float64(len(lines)-k)*lh, sz, col, l)
+	}
+	if s.who != "" {
+		nc := uint32(colAccent)
+		if s.vol == "shout" {
+			nc = colShout
+		}
+		if roleplayOnly(s.text) {
+			nc = colRoleplay
+		}
+		f.anchor(s.id, up, -shift-float64(len(lines)+1)*lh+lh*0.25, sz*0.82, nc, s.who)
+	}
+}
+
+// overheadLines: the lines of an overhead subtitle as drawOverhead pages them (3 at a time with "…").
+func overheadLines(s subtitle, width int) []string {
+	lines := rpLines(wrap(s.text, width))
+	const per = 3
+	if len(lines) > per+1 {
+		pages := (len(lines) + per - 1) / per
+		total := s.until.Sub(s.start)
+		pg := 0
+		if total > 0 {
+			pg = int(float64(time.Since(s.start)) / float64(total) * float64(pages))
+		}
+		pg = max(0, min(pg, pages-1))
+		end := min((pg+1)*per, len(lines))
+		cut := append([]string(nil), lines[pg*per:end]...)
+		if end < len(lines) {
+			cut[len(cut)-1] += "…"
+		}
+		if pg > 0 {
+			cut[0] = "…" + cut[0]
+		}
+		lines = cut
+	}
+	return lines
+}
+
 func drawOverhead(f *frame, s subtitle, c Config) {
 	sz := c.OverheadSize
 	if sz <= 0 {
@@ -1669,7 +1789,6 @@ func helpLines(c Config) []infoLine {
 		{"Up in the text box: this menu. Left/Right: who you talk to. Backspace: back.", colText},
 		{"/buck 50 gives money  -  /give sunglasses an item", colText},
 		{k(c.KeyPhone) + ": your phone - text the contacts who gave you their number.", colText},
-		{k(c.KeyGameMenu) + ": ViceNet's settings page in the game.", colText},
 		{"", colText},
 		{"DASHBOARD  " + dashURL(c), colAccent},
 		{"Open it in your browser: AI keys, models, voices,", colText},

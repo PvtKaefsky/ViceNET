@@ -38,6 +38,7 @@ type MetaDef struct {
 	MinLines     int     `json:"min_lines,omitempty"`
 	ClearOnLeave bool    `json:"clear_on_leave,omitempty"`
 	Description  string  `json:"description,omitempty"`
+	Source       string  `json:"source,omitempty"` // (2.1.28) who defined it: a mod's name ("" = ViceNet or a built-in plugin)
 	// Init (2.0.34): the first value for this person, in place of Default (called under the NPC lock: no locking)
 	Init func(n NPC) any `json:"-"`
 }
@@ -265,12 +266,12 @@ func metaOf(id string) []map[string]any {
 			v = d.Default
 		}
 		seen[d.full()] = true
-		out = append(out, map[string]any{"field": d.full(), "plugin": d.Plugin, "key": d.Key, "type": d.Type, "value": v, "set": set,
+		out = append(out, map[string]any{"field": d.full(), "plugin": d.Plugin, "key": d.Key, "type": d.Type, "value": v, "set": set, "by": n.MetaBy[d.full()], "source": d.Source,
 			"min": d.Min, "max": d.Max, "description": d.Description, "min_lines": d.MinLines, "clear_on_leave": d.ClearOnLeave})
 	}
 	for k, v := range n.Meta {
 		if !seen[k] {
-			out = append(out, map[string]any{"field": k, "value": v, "set": true, "description": "(no field defined for it now)"})
+			out = append(out, map[string]any{"field": k, "value": v, "set": true, "by": n.MetaBy[k], "description": "(no field defined for it now)"})
 		}
 	}
 	return out
