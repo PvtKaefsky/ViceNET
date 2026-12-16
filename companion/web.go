@@ -281,6 +281,7 @@ func api(mux *http.ServeMux) {
 		writeJSON(w, out)
 	})
 	modelTierRoutes(mux)
+	roleTierRoutes(mux) // (2.1.37) recommended models per role
 	mux.HandleFunc("GET /api/calls/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		for _, c := range listCalls() {

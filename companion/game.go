@@ -440,6 +440,13 @@ func notify(text string) {
 	uiNote(icon, "ViceNet", t)
 }
 
+// notifyAction (2.1.37): an action's result, in the action style.
+func notifyAction(text string) {
+	if t := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(text), "📱💸📍❤️⚠️ ")); t != "" {
+		noticeAction(t)
+	}
+}
+
 // handleGameLine processes one JSON line from ViceNet.asi.
 func handleGameLine(line []byte) {
 	var head struct {

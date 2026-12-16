@@ -52,8 +52,19 @@ func runNativeGuard() {
 	}
 }
 
+// essentialNatives (2.1.37): never switched off (ViceNet can't see the world without them): PLAYER_PED_ID,
+// GET_ENTITY_COORDS, DOES_ENTITY_EXIST, GET_GAME_TIMER, GET_ENTITY_HEALTH, GET_ENTITY_HEADING, IS_ENTITY_DEAD.
+var essentialNatives = map[string]bool{"0X6471F11FF69D8A77": true, "0X6C660BB25792A0F9": true, "0XD1F0E9882BD42914": true,
+	"0X582C0998B0981713": true, "0X158C3F087DC97878": true, "0X91D0AAF83DCF226A": true, "0X18AFB44582A4E077": true}
+
+func isEssentialNative(id string) bool { return essentialNatives[strings.ToUpper(id)] }
+
 func disableNative(id, line string) {
 	id = "0x" + strings.ToUpper(id)
+	if isEssentialNative(id) {
+		logf("native guard: %s faulted, but ViceNet can't work without it: it stays on (%s)", id, strings.TrimSpace(line))
+		return
+	}
 	for _, n := range C().DisabledNatives {
 		if strings.EqualFold(n, id) {
 			return

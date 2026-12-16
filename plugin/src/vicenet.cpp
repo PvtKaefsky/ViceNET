@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.36"
+#define VN_VERSION "2.1.37"
 
 namespace {
 
@@ -129,7 +129,25 @@ bool g_voiceLos = true;  // VOICELOS 0|1 (1.17): send line of sight for close pe
 bool g_threatEv = false; // THREATEV 0|1 (1.21): the game's own threat responses of close peds (opt-in: a ped query)
 constexpr uint64_t N_RESPONDING_THREAT = 0xBCC0D32988ADA440ull;  // PED::IS_PED_RESPONDING_TO_THREAT (ViceHook's native DB)
 // The companion turns off a native that faulted (it reads ViceHook.log): "NATOFF <id hex>".
+// (2.1.37) natives ViceNet can't work without (the player, positions, entities, the clock): they're called all
+// the time, so a game that closes (or crashes elsewhere) is often "inside" one of them. Switching one off broke
+// everything for good (PLAYER_PED_ID off: no world snapshot, no NPCs around, companions never came back).
+// These are never switched off, whatever the crash crumb or a fault says.
+bool essentialNative(uint64_t id) {
+    switch (id) {
+    case 0x6471F11FF69D8A77ull:  // PLAYER_PED_ID
+    case 0x6C660BB25792A0F9ull:  // GET_ENTITY_COORDS
+    case 0xD1F0E9882BD42914ull:  // DOES_ENTITY_EXIST
+    case 0x582C0998B0981713ull:  // GET_GAME_TIMER
+    case 0x158C3F087DC97878ull:  // GET_ENTITY_HEALTH
+    case 0x91D0AAF83DCF226Aull:  // GET_ENTITY_HEADING
+    case 0x18AFB44582A4E077ull:  // IS_ENTITY_DEAD
+        return true;
+    }
+    return false;
+}
 void nativeOff(uint64_t id) {
+    if (essentialNative(id)) return;
     for (auto& c : g_checks) {
         if (c.id == id) { c.state = 2; return; }
         if (c.id == 0) { c.id = id; c.state = 2; return; }
@@ -7912,6 +7930,15 @@ void crumbInit() {
     ReadFile(f, old, sizeof(old), &rd, nullptr);
     for (int i = 0; i < 32 && i * 8 + 8 <= int(rd); ++i) {
         if (!old[i]) continue;
+        if (essentialNative(old[i])) {  // (2.1.37) never: it was only running when the game closed
+            if (i == 0) {
+                Out& o = g_out; o.reset();
+                o.raw("ViceNet: the game closed while native 0x"); o.hex(old[0], 16); o.raw(" was running; it's essential, so it stays on"); o.ch(0);
+                hostLog(o.buf);
+            }
+            old[i] = 0;
+            continue;
+        }
         nativeOff(old[i]);
         if (i == 0) {
             if (g_faultN < 8) g_faults[g_faultN++] = old[0];
@@ -8007,6 +8034,7 @@ extern "C" __declspec(dllexport) vise_status_t VISE_CALL vise_plugin_init(const 
 
 extern "C" __declspec(dllexport) void VISE_CALL vise_plugin_shutdown(const vise_host_api_v1* host) {
     g_running = false;
+    g_crumb[0] = 0;  // (2.1.37) a clean exit: whatever native was last isn't the culprit of anything
     if (host && vise_handle_valid(g_tickHandle)) host->unregister_tick(host->ctx, g_tickHandle);
     if (g_hookThread) PostThreadMessageW(g_hookThread, 0x0012 /* WM_QUIT */, 0, 0);
     closePipe();
@@ -8019,6 +8047,8 @@ extern "C" BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID) {
         DWORD n = GetModuleFileNameA(module, g_dir, sizeof(g_dir));
         while (n && g_dir[n - 1] != '\\') --n;
         g_dir[n] = 0;
+    } else if (reason == DLL_PROCESS_DETACH) {
+        g_crumb[0] = 0;  // (2.1.37) the game is closing normally (a crash never gets here)
     }
     return TRUE;
 }

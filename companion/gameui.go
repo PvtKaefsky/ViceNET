@@ -66,6 +66,11 @@ func uiText(s string) string {
 // (1.23) Never the hint box (it covers the bottom half of the screen): a "hint" becomes a card with an icon,
 // like the phone's notifications; without the Luau bridge ViceNet draws its own feed card instead.
 func gameUI(kind, title, body string, secs float64, answers []string, pic string, onAnswer func(int)) {
+	gameUIx(kind, title, body, secs, answers, pic, onAnswer, false)
+}
+
+// gameUIx: raw keeps the kind as it is (a style picked in Settings > Notices: tip, toast, hudN...).
+func gameUIx(kind, title, body string, secs float64, answers []string, pic string, onAnswer func(int), raw bool) {
 	title, body = tr(uiText(title)), tr(uiText(body)) // (2.0.76) tr: the chosen language
 	if body == "" && title == "" {
 		return
@@ -81,7 +86,9 @@ func gameUI(kind, title, body string, secs float64, answers []string, pic string
 		}
 		lastNoticeNs.Store(time.Now().UnixNano())
 	}
-	kind, pic = oneHUD(kind, pic)
+	if !raw {
+		kind, pic = oneHUD(kind, pic)
+	}
 	if kind == UIHint {
 		kind = UICard
 		if pic == "" {
@@ -256,13 +263,13 @@ func overlayFallback(kind, title, body, pic string) {
 // ---- what each kind of ViceNet notice uses
 
 // uiHintMsg: an info card (instructions, how-tos, "nobody heard you").
-func uiHintMsg(text string) { gameUI(UICard, "ViceNet", text, 6, nil, uiIcon("info"), nil) }
+func uiHintMsg(text string) { noticeInfo("", "ViceNet", text) }
 
 // uiNote: a card with one of ViceNet's icons (info, sms, money, pin, heart, alert, people, car).
-func uiNote(icon, title, text string) { gameUI(UICard, title, text, 6, nil, uiIcon(icon), nil) }
+func uiNote(icon, title, text string) { noticeInfo(icon, title, text) } // (2.1.37) the info style
 
 // uiToast: a short one-liner (money sent, an item handed over, a waypoint set).
-func uiToast(text string) { gameUI(UIToast, "", text, 5, nil, "", nil) }
+func uiToast(text string) { noticeAction(text) } // (2.1.37) the action style
 
 // uiTip: a status line (listening, thinking); a new one with the same tag replaces it, "" text takes it down.
 func uiTip(tag, text string, secs float64) {
@@ -282,7 +289,7 @@ func uiBig(head, text string) { gameUI(UIBig, head, text, 5, nil, "", nil) }
 func uiBanner(head string, pic string) { gameUI(UIBanner, head, "", 4, nil, pic, nil) }
 
 // uiCard: a person's message or payment, with their picture.
-func uiCard(npc, title, text string) { gameUI(UICard, title, text, 6, nil, avatarFor(npc), nil) }
+func uiCard(npc, title, text string) { noticePicture(npc, title, text) } // (2.1.37) the picture style
 
 // uiChoice: a question with up to four answers (1..4; 0 none; -1 can't ask).
 func uiChoice(title, text string, answers []string, secs float64, f func(int)) {

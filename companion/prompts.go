@@ -187,7 +187,7 @@ func promptGroup(name string) string {
 		return "Submodules"
 	case strings.HasPrefix(name, "dialogue"), name == "setting", name == "reaction", name == "narration":
 		return "Dialogue"
-	case strings.HasPrefix(name, "decision"), name == "action_select", name == "emote_pick":
+	case strings.HasPrefix(name, "decision"), name == "action_select", name == "action_scaffold", name == "emote_pick":
 		return "Decisions & actions"
 	case strings.HasPrefix(name, "gm_"):
 		return "Game Master"
