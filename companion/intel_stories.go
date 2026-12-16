@@ -46,7 +46,7 @@ func inArgument(s *Snapshot, mayFight bool) bool {
 			if a.Veh || b.Veh || pedDist(a, b) > 7 || isolatedFromPed(a, b) {
 				continue
 			}
-			topic := "an argument: " + argueTopics[rand.Intn(len(argueTopics))] + ". It gets heated (shouting is fine)."
+			topic := "an argument: " + firstNonEmpty(storyAbout(), argueTopics[rand.Intn(len(argueTopics))]) + ". It gets heated (shouting is fine)."
 			fight := mayFight && familiarity(a.ID, b.ID) < 0.5 && rand.Intn(3) == 0
 			if fight {
 				topic += " By the last line one of them is ready to swing."
@@ -92,7 +92,7 @@ func inPhoneCall(s *Snapshot) bool {
 			continue // (1.31) one call per person; no reruns
 		}
 		inMarkUsed(id + "|call")
-		trig := fmt.Sprintf("(Your phone just rang: it's %s. You answer. Say your side of the call: what it's about follows from your life.)", who)
+		trig := fmt.Sprintf("(Your phone just rang: it's %s. You answer. Say your side of the call: what it's about follows from your life.%s)", who, aboutNote())
 		inDirNote(npcName(id) + " takes a call from " + who)
 		requestSpeak(P3Reaction, "intel-phone", trig, 0, func(t *SpeechTurn) {
 			npcRespondT(id, "phone", trig, 1, t)
@@ -262,7 +262,7 @@ func inCarjack(s *Snapshot) bool {
 			continue
 		}
 		n := npcSnapshot(p.ID)
-		if !(strings.HasPrefix(strings.ToLower(n.ModelName), "g_") || strings.Contains(strings.ToLower(n.Group), "gang")) {
+		if !crook(p) { // (2.1.28) gang members, dealers, tweakers, the desperate (gang models alone almost never came up)
 			continue
 		}
 		v, ok := nearestCar(s, p, true, 30)

@@ -299,15 +299,33 @@ func detectSenseEvents(prev, cur *Snapshot) {
 			addEvent(cur, "walked_outside", "out", 20*time.Second, 1, playerName()+" walked back outside", pl.X, pl.Y, pl.Z, []string{"player"}, false)
 		}
 	}
-	// a red light: traffic close by waits at the lights while the player drives through fast
-	if pl.Veh && pl.Speed > 12 {
-		for _, v := range cur.Vehs {
-			if v.Lights && !v.Mine && math.Hypot(v.X-pl.X, v.Y-pl.Y) < 15 {
-				addEvent(cur, "ran_red_light", "redlight", 2*time.Minute, 2, playerName()+" ran a red light", pl.X, pl.Y, pl.Z, []string{"player"}, false)
-				break
-			}
+	// a red light: the player, at the wheel, drives through fast right beside a car on the same road that's waiting
+	// at the lights (2.1.26: only when driving; cross traffic waiting at its red while the player has a green
+	// doesn't count; once per ride)
+	if pl.Veh && pl.Drv && pl.Speed > 12 && ranRedLight(cur) && claimRedLight() {
+		addEvent(cur, "ran_red_light", "redlight", 2*time.Minute, 2, playerName()+" ran a red light", pl.X, pl.Y, pl.Z, []string{"player"}, false)
+	}
+}
+
+// ranRedLight (2.1.26): a car waiting at the lights in a lane next to the player's (within 5.5 m to the side of the
+// player's line of travel) and level with the player (within 8 m ahead or behind), standing still. Cars waiting on the
+// cross street sit well off to the side of the player's line, so passing them on a green doesn't count.
+func ranRedLight(cur *Snapshot) bool {
+	pl := cur.Player
+	h := pl.H * math.Pi / 180
+	fx, fy := -math.Sin(h), math.Cos(h)
+	for _, v := range cur.Vehs {
+		if !v.Lights || v.Mine || v.Speed > 1.5 {
+			continue
+		}
+		dx, dy := v.X-pl.X, v.Y-pl.Y
+		along := dx*fx + dy*fy
+		side := math.Abs(dx*fy - dy*fx)
+		if side < 5.5 && math.Abs(along) < 8 {
+			return true
 		}
 	}
+	return false
 }
 
 func seatOf(driver bool) string {

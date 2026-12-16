@@ -81,6 +81,7 @@ func onAppEvent(line []byte) {
 	if json.Unmarshal(line, &v) != nil {
 		return
 	}
+	logf("in-game page event: %s", v.E) // (2.1.29) every one that arrives, to find settings that don't stick
 	if strings.HasPrefix(v.E, "s=") {
 		kv := strings.SplitN(v.E[2:], "=", 2)
 		if len(kv) == 2 {

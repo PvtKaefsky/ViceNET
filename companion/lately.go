@@ -59,7 +59,7 @@ func latelyKind(m *Memory) bool {
 	return m.Source == "segment" || m.Source == "death" || m.Importance >= 0.6
 }
 
-var memJunkRe = regexp.MustCompile(`(?i)(^|\s)(max|under|at most) \d+ words\.?|^#+ |\n#+ |---`)
+var memJunkRe = regexp.MustCompile(`(?i)(^|\s)(max|under|at most) \d+ (words|sentences|lines)\.?|\b\d+(\s*(to|-)\s*\d+)? (words|sentences|lines) max\b|^\d+ to \d+ sentences|(^|\s)#+ |---|write one sh`)
 
 // memoryJunk: a model's answer that echoed its instructions ("Max 25 words. ## Examples ...") isn't a memory.
 func memoryJunk(s string) bool {

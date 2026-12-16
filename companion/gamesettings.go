@@ -46,7 +46,9 @@ var gsRows = []gsRow{
 	{Key: "takeover_cars", Tab: "World", Kind: "toggle", Label: "Visitors From Traffic", Desc: "A visitor's car takes the place of a traffic car out of sight."},
 	{Key: "stealth", Tab: "World", Kind: "toggle", Label: "Sneaking Hides You", Desc: "While crouched, NPCs only know you're there once they see you."},
 	{Key: "native_prompt", Tab: "World", Kind: "toggle", Label: "TALK Prompt", Desc: "The game's TALK prompt on the person you face."},
-	{Key: "talk_prompt_mode", Tab: "World", Kind: "choice", Label: "TALK (F) Does", Desc: "Open the text box with them picked, or pick them for voice chat.",
+	{Key: "key_npc_talk", Tab: "World", Kind: "choice", Label: "Talk Key", Desc: "The key that talks to the person you face. F uses the game's TALK prompt; any other key talks to them straight away (no game prompt shown).",
+		Options: []string{"70", "69", "71", "72", "84", "89", "85", "74", "75", "66", "78", "90", "88", "67", "86"}, OptLabels: []string{"F", "E", "G", "H", "T", "Y", "U", "J", "K", "B", "N", "Z", "X", "C", "V"}},
+	{Key: "talk_prompt_mode", Tab: "World", Kind: "choice", Label: "TALK Does", Desc: "Open the text box with them picked, or pick them for voice chat.",
 		Options: []string{"textbox", "voice"}, OptLabels: []string{"Open Text Box", "Voice Chat"}},
 	{Key: "game_phone", Tab: "World", Kind: "toggle", Label: "Phone In The Game Phone", Desc: "F2 shows the ViceNet phone inside the game's phone."},
 	{Key: "bone_lipsync", Tab: "World", Kind: "toggle", Label: "Face Lip Sync", Desc: "Experimental: the jaw moves with the AI voice."},
@@ -113,13 +115,20 @@ func gameSettingChanged(k, val string) {
 		}
 	}
 	if row == nil {
+		logf("in-game page: no setting %q (ignored)", c.K)
 		return
 	}
 	var v any
-	switch row.Kind {
-	case "toggle":
+	switch {
+	case row.Key == "key_npc_talk": // (2.1.36) a key code (the options are numbers)
+		n, err := strconv.Atoi(c.V)
+		if err != nil || n <= 0 || n > 255 {
+			return
+		}
+		v = n
+	case row.Kind == "toggle":
 		v = c.V == "1" || c.V == "true"
-	case "slider":
+	case row.Kind == "slider":
 		f, err := strconv.ParseFloat(c.V, 64)
 		if err != nil {
 			return

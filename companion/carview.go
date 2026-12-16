@@ -27,6 +27,8 @@ var (
 	lastCarY    float64
 	wasInCar    bool
 	driveNags   int
+	redNags     int  // (2.1.26) lines about a red light this ride
+	redRanRide  bool // (2.1.26) a red light was already reported this ride
 )
 
 // notePlayerCar: every snapshot (events.go): the car you're in, and a fresh ride when you get in.
@@ -35,7 +37,7 @@ func notePlayerCar(s *Snapshot) {
 	defer carViewMu.Unlock()
 	if s.Player.Veh {
 		if !wasInCar {
-			driveNags = 0 // a new ride
+			driveNags, redNags, redRanRide = 0, 0, false // a new ride
 		}
 		wasInCar = true
 		lastCarMK, lastCarTier, lastCarAt, lastCarX, lastCarY = s.Player.Vmk, playerCarTier(s), time.Now(), s.Player.X, s.Player.Y
@@ -143,7 +145,30 @@ func countDriveNag(id, text string) {
 	}
 	carViewMu.Lock()
 	driveNags++
+	if redNagRe.MatchString(text) {
+		redNags++
+	}
 	carViewMu.Unlock()
+}
+
+// (2.1.26) lines about a red light: once one companion has said it, the red light is done for the ride.
+var redNagRe = regexp.MustCompile(`(?i)red light|lights? (was|were|is) red|ran (that|the|a) (red|light)|run(ning)? (that|the|a|red) (red|light)|red-light`)
+
+func redLightNagged() bool {
+	carViewMu.Lock()
+	defer carViewMu.Unlock()
+	return redNags >= 1
+}
+
+// claimRedLight: true the first time in a ride; a ride reports at most one red light.
+func claimRedLight() bool {
+	carViewMu.Lock()
+	defer carViewMu.Unlock()
+	if redRanRide || redNags >= 1 {
+		return false
+	}
+	redRanRide = true
+	return true
 }
 
 func driveNagged() bool {
@@ -154,11 +179,32 @@ func driveNagged() bool {
 
 // driveNagNote: for a companion riding with you once the driving's been commented on twice.
 func driveNagNote(n NPC) []string {
-	if !isCompanionNPC(n) || !driveNagged() {
+	if !isCompanionNPC(n) {
 		return nil
 	}
-	if p, _, ok := nearPlayer(n); !ok || !p.Inpv {
+	p, _, ok := nearPlayer(n)
+	if !ok || !p.Inpv {
 		return nil
 	}
-	return []string{"You've already said your piece about " + playerName() + "'s driving this ride: don't bring up the speed or the red lights again. A crash, a near miss or the cops is different."}
+	var out []string
+	if w := currentWorld(); w != nil && w.Player.Veh && !w.Player.Drv {
+		// (2.1.26) the player is a passenger: whoever's at the wheel owns the driving
+		drv := "someone else"
+		for _, q := range w.Peds {
+			if q.Inpv && q.Drv && !q.Dead {
+				drv = npcName(q.ID)
+			}
+		}
+		if drv == npcName(n.ID) {
+			drv = "you"
+		}
+		out = append(out, playerName()+" is riding as a passenger, not driving: "+drv+" is at the wheel. Don't blame "+playerName()+" for the driving, the speed, the lights or anything the car does.")
+	}
+	switch {
+	case driveNagged():
+		out = append(out, "You've already said your piece about "+playerName()+"'s driving this ride: don't bring up the speed or the red lights again. A crash, a near miss or the cops is different.")
+	case redLightNagged():
+		out = append(out, "The red light's already been mentioned this ride: don't bring up red lights again.")
+	}
+	return out
 }

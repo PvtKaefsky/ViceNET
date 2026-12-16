@@ -31,8 +31,12 @@ type Visit struct {
 	Started                            time.Time
 	texted, called, outOfCar           bool
 	lastCmd                            time.Time
-	By                                 string // 1.29: "car" (spawned in their car out of sight, park, get out), "foot" or "" (auto)
-	chasing                            bool   // 1.29: driving after the player, who's driving
+	walkBest                           float64   // (2.1.28) closest they've got on foot
+	walkProg                           time.Time // when they last got closer
+	walkTX, walkTY                     float64   // where the last walk order pointed
+	backedOff                          time.Time // stuck: they stepped back to try the door again
+	By                                 string    // 1.29: "car" (spawned in their car out of sight, park, get out), "foot" or "" (auto)
+	chasing                            bool      // 1.29: driving after the player, who's driving
 	lastShout                          time.Time
 	slowSince                          time.Time
 	parkX, parkY, parkZ                float64
@@ -42,7 +46,15 @@ type Visit struct {
 	companion                          bool   // 2.0.32: became the player's companion within 100 m
 	attacked                           bool
 	DestX, DestY, DestZ                float64 // 2.0.59: where they drive to: where the target was when the visit was set up
+	Crew                               int     // (2.1.28) a hostile visitor's crew, spawned with them when they go for it
+	carTries                           int     // (2.1.28) times they were sent to their car and didn't get in
 	destSet                            bool
+	// (2.1.31)
+	Reason, Expect     string    // why they're coming, what to expect (friendly visits from the Director)
+	driveBest          float64   // the closest their car got while out of sight
+	driveBestAt        time.Time // when it last got closer
+	cancel, bring, say bool      // from the IntelEngine page: call it off, bring them closer, have them speak now
+	greeted            bool      // they said their arrival line
 }
 
 var (
@@ -319,15 +331,50 @@ func runVisit(v *Visit) {
 				}
 				d := math.Hypot(e.X-s.Player.X, e.Y-s.Player.Y)
 				if e.Veh && d < 800 {
+					// (2.1.31) driving over out of sight but getting no closer (Julio: 400-680 m for 20 minutes): after
+					// 2.5 minutes without coming 40 m closer, the car (with them at the wheel) is set down on a road
+					// out of sight behind you, about 160 m off, and drives the rest
+					visitMu.Lock()
+					if v.driveBest == 0 || d < v.driveBest-40 {
+						v.driveBest, v.driveBestAt = d, time.Now()
+					}
+					stuck := time.Since(v.driveBestAt) > 150*time.Second
+					visitMu.Unlock()
+					if stuck && s.Player.Interior == 0 {
+						bx, by, bz := spawnBehind(s, 160)
+						if rx, ry, rz, _, ok := roadNode(bx, by, bz); ok {
+							sendCmd("ACT", "relocate_car", v.Ent, noID, fmt.Sprintf("%.1f,%.1f,%.1f", rx, ry, rz+0.5))
+							visitMu.Lock()
+							v.driveBest, v.driveBestAt = math.Hypot(rx-s.Player.X, ry-s.Player.Y), time.Now()
+							visitMu.Unlock()
+							go func(ent string) {
+								time.Sleep(time.Second)
+								sendCmd("ACT", "drive_car", ent, noID, fmt.Sprintf("%.1f,%.1f,%.1f,8,fast", s.Player.X, s.Player.Y, s.Player.Z))
+							}(v.Ent)
+							docWrite("visit", v.Name+": "+why+fmt.Sprintf("; no closer for 2.5 min (%.0f m): their car was set down on a road out of sight behind you", d))
+							return
+						}
+					}
 					sendCmd("ACT", "drive_car", v.Ent, noID, fmt.Sprintf("%.1f,%.1f,%.1f,8,fast", s.Player.X, s.Player.Y, s.Player.Z))
 					docWrite("visit", v.Name+": "+why+"; still driving over ("+fmt.Sprintf("%.0f", d)+" m)")
 					return
 				}
 				if s.Player.Interior == 0 && d > 120 { // (2.0.34b) outdoors: their car comes to them, they drive over
 					if veh, _ := ownCarNearAt(pn, Ped{ID: v.Ent, X: e.X, Y: e.Y, Z: e.Z}, s); veh != "" {
-						sendCmd("ACT", "take_car", v.Ent, veh, "run")
+						visitMu.Lock()
+						v.carTries++
+						n := v.carTries
+						visitMu.Unlock()
+						if n > 2 {
+							// (2.1.28) they walked to it and never got in (18 minutes of "getting in their car" in the
+							// log): out of sight as they are, they're put in its driver's seat and drive over
+							sendCmd("ACT", "seat_in_car", v.Ent, veh, "")
+							docWrite("visit", v.Name+": "+why+"; couldn't get into their car twice, seated in it to drive over")
+						} else {
+							sendCmd("ACT", "take_car", v.Ent, veh, "run")
+							docWrite("visit", v.Name+": "+why+"; getting in their car to drive over")
+						}
 						go driveOverWhenIn(pn.Key, v.Ent)
-						docWrite("visit", v.Name+": "+why+"; getting in their car to drive over")
 						return
 					}
 				}
@@ -397,6 +444,26 @@ func runVisit(v *Visit) {
 			failWhy = v.Name + " died"
 			return
 		}
+		visitMu.Lock()
+		cancel, bring, say := v.cancel, v.bring, v.say
+		v.bring, v.say = false, false
+		visitMu.Unlock()
+		if cancel { // (2.1.31) called off from the IntelEngine page (the only way a visit ends early)
+			failWhy = "you called it off from the dashboard"
+			if v.Ent != "" {
+				sendCmd("ACT", "release", v.Ent, noID, "")
+			}
+			return
+		}
+		if bring && v.Ent != "" {
+			respawn(s, "brought closer from the dashboard")
+		}
+		if say && v.Ent != "" {
+			visitMu.Lock()
+			v.greeted = true
+			visitMu.Unlock()
+			arrivalLine(v)
+		}
 		if v.Ent == "" {
 			// (2.0.92) every 10 s, again and again, made a pile of half-made people and cars while the spawner
 			// kept saying "failed" (a lag spike): now 10 s, 20 s, 40 s... up to 2 minutes between tries. The visit
@@ -432,6 +499,12 @@ func runVisit(v *Visit) {
 			v.State = "arrived"
 			visitMu.Unlock()
 			docWrite("visit", v.Name+": with you now as your companion; the visit is done")
+			// (2.1.31) they became your companion on the way (within 100 m): they still walk up and say why they
+			// came (Madison and Dex never did: the visit ended here, before they were close)
+			if !v.greeted && !v.Hostile {
+				v.greeted = true
+				go greetWhenClose(v)
+			}
 			return
 		}
 		if seenAt.IsZero() {
@@ -499,9 +572,15 @@ func runVisit(v *Visit) {
 				v.attacked = true
 				v.State = "arrived"
 				act("attack", npcSnapshot(v.Key), "", "")
-				trig := "(You came here to hurt " + v.TargetName + " and you've found them. One short, menacing line as you go for them" + visitReason(v) + ".)"
-				ent := v.Ent
-				requestSpeak(P2Urgent, "visit-hostile", trig, 0, func(t *SpeechTurn) { npcRespondT(ent, "player", trig, 1, t) })
+				if v.Crew > 0 {
+					go spawnCrew(v, p) // (2.1.28) their crew piles out with them
+				}
+				why := ""
+				if v.Why != "" && v.Why != "texted" && v.Why != "coming after them" {
+					why = ". Why you're here, which you make clear in your own words: " + v.Why // (2.1.28) they say why
+				}
+				trig := "(You came here to hurt " + v.TargetName + " and you've found them. One short, menacing line as you go for them" + why + visitReason(v) + ".)"
+				speakWhenClose(v.Ent, v.Target, trig, "visit-hostile") // (2.1.28) said once they're close, not dropped from 27 m
 				emitEvent("npc_visit_arrived", map[string]any{"vn_id": n.VNID, "target": v.TargetName, "hostile": true}, v.Ent, v.Target, EmitOpts{Text: v.Name + " came after " + v.TargetName + " to hurt them", Importance: 4})
 				addMemory(v.Key, "You went after "+v.TargetName+" to hurt them.")
 				return
@@ -564,7 +643,7 @@ func runVisit(v *Visit) {
 		}
 		atPark := v.parkSet && math.Hypot(p.X-v.parkX, p.Y-v.parkY) < 7
 		switch {
-		case v.Target == "player" && !v.Hostile && !v.companion && !p.Veh && d <= 100:
+		case v.Target == "player" && !v.Hostile && !v.companion && !p.Veh && d <= 100 && !isBriefVisit(v.Key):
 			// (2.0.32) on foot within 100 m of you: they're your companion from here (the companion package, the
 			// map icon); the follow brings them the rest of the way. Everyone else of the same group meet joins too.
 			v.companion = true
@@ -575,7 +654,10 @@ func runVisit(v *Visit) {
 			continue
 		case d <= 6 && v.companion:
 			v.State = "arrived"
-			arrivalLine(v)
+			if !v.greeted {
+				v.greeted = true
+				arrivalLine(v)
+			}
 			emitEvent("npc_visit_arrived", map[string]any{"vn_id": n.VNID, "target": v.TargetName}, v.Ent, v.Target, EmitOpts{Text: v.Name + " came to see " + v.TargetName, Importance: 3})
 			addMemory(v.Key, "You went to see "+v.TargetName)
 			return
@@ -584,8 +666,16 @@ func runVisit(v *Visit) {
 		case d <= 4:
 			v.State = "arrived"
 			// (1.21) they say something about why they came (the texts), then stay with the player
-			arrivalLine(v)
-			if v.Target == "player" {
+			if !v.greeted {
+				v.greeted = true
+				arrivalLine(v)
+			}
+			if isBriefVisit(v.Key) {
+				// (2.1.32) an IntelEngine visit is a short one: they talk, then get back in their car and leave.
+				// Nobody becomes your companion from it.
+				applyTalkPackage(v.Ent, v.Target)
+				go briefStay(v)
+			} else if v.Target == "player" {
 				ent := v.Ent
 				go func() {
 					time.Sleep(4 * time.Second)
@@ -612,7 +702,7 @@ func runVisit(v *Visit) {
 			}
 		default:
 			v.State = "walking"
-			if time.Since(v.lastCmd) > 5*time.Second {
+			if time.Since(v.lastCmd) > 2*time.Second {
 				v.lastCmd = time.Now()
 				pace := ""
 				if v.Urgent {
@@ -622,10 +712,8 @@ func runVisit(v *Visit) {
 					travel(npcSnapshot(v.Key), dx, dy, dz, v.Urgent) // (1.20) far away on foot: their own car, to the destination
 				} else if d > travelWalkMax {
 					travel(npcSnapshot(v.Key), tx, ty, tz, v.Urgent)
-				} else if v.Target == "player" {
-					sendCmd("ACT", "approach", v.Ent, noID, strings.TrimPrefix(pace, ","))
 				} else {
-					sendCmd("ACT", "goto", v.Ent, noID, fmt.Sprintf("%.1f,%.1f,%.1f%s", tx, ty, tz, pace))
+					walkOrder(v, p, tx, ty, tz, pace, d)
 				}
 			}
 		}
@@ -681,7 +769,11 @@ func visitReason(v *Visit) string {
 
 // arrivalLine: right there with them: the first thing they say in person.
 func arrivalLine(v *Visit) {
-	trig := "(You just walked up to " + v.TargetName + " in person" + visitFrom(v) + visitReason(v) + ". Say what you'd say right now.)"
+	own := ""
+	if v.Reason != "" { // (2.1.31) a Director visit: their own idea, for a reason
+		own = ". You came on your own: nobody called or invited you. Why you came: " + v.Reason + ". Open with that, in your own words (say why you're here), don't ask them what's going on or act like they called you"
+	}
+	trig := "(You just walked up to " + v.TargetName + " in person" + visitFrom(v) + own + visitReason(v) + ". Say what you'd say right now.)"
 	ent, tgt := v.Ent, v.Target
 	requestSpeak(P1Directed, "visit-arrive", trig, 0, func(t *SpeechTurn) { npcRespondT(ent, tgt, trig, 1, t) })
 }
@@ -826,4 +918,140 @@ func driveOverWhenIn(key, id string) {
 			return
 		}
 	}
+}
+
+// walkOrder (2.1.28): the walk part of a visit. The order used to be sent again every 5 seconds; each one restarts
+// the game's route, which cut people off halfway through opening a door, so they stood at it. Now it's sent when
+// the target moved (3 m) or they stopped getting closer for 8 s; stuck that long within 15 m (usually a door),
+// they first step 2.5 m back, then walk again, so the game opens the door on a fresh approach.
+func walkOrder(v *Visit, p Ped, tx, ty, tz float64, pace string, d float64) {
+	now := time.Now()
+	if v.walkBest == 0 || d < v.walkBest-1 {
+		v.walkBest, v.walkProg = d, now
+	}
+	moved := math.Hypot(tx-v.walkTX, ty-v.walkTY) > 3
+	stuck := now.Sub(v.walkProg) > 8*time.Second
+	if !moved && !stuck {
+		return
+	}
+	if stuck && d < 15 && now.Sub(v.backedOff) > 20*time.Second {
+		v.backedOff = now
+		l := math.Max(math.Hypot(tx-p.X, ty-p.Y), 0.1)
+		bx, by := p.X-(tx-p.X)/l*2.5, p.Y-(ty-p.Y)/l*2.5
+		sendCmd("ACT", "goto", v.Ent, noID, fmt.Sprintf("%.1f,%.1f,%.1f", bx, by, p.Z))
+		v.walkProg, v.walkBest = now, d
+		v.walkTX, v.walkTY = -1e9, -1e9 // the real order goes out right after the step back
+		return
+	}
+	if stuck {
+		v.walkProg, v.walkBest = now, d
+	}
+	v.walkTX, v.walkTY = tx, ty
+	if v.Target == "player" {
+		sendCmd("ACT", "approach", v.Ent, noID, strings.TrimPrefix(pace, ","))
+	} else {
+		sendCmd("ACT", "goto", v.Ent, noID, fmt.Sprintf("%.1f,%.1f,%.1f%s", tx, ty, tz, pace))
+	}
+}
+
+// greetWhenClose (2.1.31): a visitor who became your companion on the way says their arrival line once they're
+// within 8 m (up to 3 minutes; not while you're both driving off, they say it when you're close on foot or in the car).
+func greetWhenClose(v *Visit) {
+	for t0 := time.Now(); time.Since(t0) < 3*time.Minute; time.Sleep(time.Second) {
+		s := currentWorld()
+		if s == nil {
+			continue
+		}
+		p, ok := s.ped(v.Ent)
+		if !ok || p.Dead {
+			return
+		}
+		if (v.Target == "player" && (s.distToPlayer(p) <= 8 || p.Inpv)) && !combatActive(p.ID) {
+			arrivalLine(v)
+			return
+		}
+	}
+}
+
+// (2.1.32) IntelEngine visits are brief: a quick talk (news, gossip, whatever brought them), then they leave.
+var (
+	briefMu     sync.Mutex
+	briefVisits = map[string]time.Time{} // NPC key -> when their brief visit was set up
+	briefLeave  = map[string]bool{}      // (2.1.32) EndVisit: leave now
+)
+
+// onBriefVisit: they're here (arrived) on an IntelEngine visit that hasn't ended.
+func onBriefVisit(key string) bool {
+	if !isBriefVisit(key) {
+		return false
+	}
+	v := visitOf(key)
+	return v != nil && v.State == "arrived"
+}
+
+func markBriefVisit(key string) {
+	briefMu.Lock()
+	briefVisits[key] = time.Now()
+	briefMu.Unlock()
+}
+
+func isBriefVisit(key string) bool {
+	briefMu.Lock()
+	defer briefMu.Unlock()
+	t, ok := briefVisits[key]
+	return ok && time.Since(t) < 90*time.Minute
+}
+
+// briefStay: after they arrive, they stay while the talk goes on (at least 45 s); once nobody has said anything
+// to or with them for 35 s (or after 5 minutes at most), they say a quick goodbye and leave in their car.
+func briefStay(v *Visit) {
+	arrived := time.Now()
+	for {
+		time.Sleep(3 * time.Second)
+		n := npcSnapshot(v.Key)
+		if n.Key == "" || n.Deceased || n.Following || n.Guard {
+			break // you made them your companion yourself: that's yours to keep
+		}
+		s := currentWorld()
+		if s == nil {
+			continue
+		}
+		p, ok := s.ped(v.Ent)
+		if !ok || p.Dead {
+			break
+		}
+		if combatActive(p.ID) {
+			continue
+		}
+		quiet := time.Since(n.LastTalk) > 35*time.Second
+		briefMu.Lock()
+		now := briefLeave[v.Key]
+		delete(briefLeave, v.Key)
+		briefMu.Unlock()
+		if now || (time.Since(arrived) > 45*time.Second && quiet) || time.Since(arrived) > 5*time.Minute {
+			if now {
+				time.Sleep(4 * time.Second) // their goodbye line (with the EndVisit action) is said first
+			}
+			ent, tgt := v.Ent, v.Target
+			if !now {
+				trig := "(You're heading off now: your short visit is done. Say a quick goodbye, a few words.)"
+				requestSpeak(P1Directed, "visit-leave", trig, 0, func(t *SpeechTurn) { npcRespondT(ent, tgt, trig, 1, t) })
+				time.Sleep(6 * time.Second)
+			}
+			unregisterPackage(ent, TalkPackage)
+			n = npcSnapshot(v.Key)
+			if n.Following || n.Guard {
+				break
+			}
+			if !leaveByCar(n) {
+				act("wander", n, "", "")
+			}
+			docWrite("visit", v.Name+": the short visit is over; they leave")
+			publish("action", v.Name, v.Name+" heads off", nil)
+			break
+		}
+	}
+	briefMu.Lock()
+	delete(briefVisits, v.Key)
+	briefMu.Unlock()
 }

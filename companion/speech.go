@@ -59,6 +59,12 @@ func enqueue(u *utterance) {
 	u.audio = make(chan *PCM, 1)
 	u.done = make(chan struct{})
 	u.started = make(chan struct{})
+	// (2.1.35) waiting for the reply to the player: only the one they spoke to talks (no TTS spent on anyone else)
+	if holdingForReply() && (u.narrator || u.id == "" || u.id != replyTo()) {
+		close(u.started)
+		close(u.done)
+		return
+	}
 	speakingMu.Lock()
 	speakingNow++
 	speakingMu.Unlock()
@@ -258,7 +264,10 @@ func runSpeech() {
 			if u.id != "" {
 				go faceWhileSpeaking(u.id, u.tone, nil, faceDone)
 			}
-			time.Sleep(dur)
+			cut := speechCut.Load()
+			for t0 := time.Now(); time.Since(t0) < dur && speechCut.Load() == cut; {
+				time.Sleep(50 * time.Millisecond)
+			}
 		}
 		lastAISpeech = time.Now()
 		close(faceDone)

@@ -41,7 +41,11 @@ func addDialogue(speakerID, targetID, text, source string, vanilla bool, ctx str
 	if speakerID != "" && speakerID != "player" && strings.TrimSpace(text) != "" {
 		defer noteSpoke(speakerID) // 1.18: the second line shows their full name
 	}
+	if speakerID != "" && targetID != "" && speakerID != targetID {
+		go hrtDesireFromLine(speakerID, targetID, text) // (2.1.28) flirting raises attraction
+	}
 	go noteNameHeard(speakerID, text)
+	go noteNPCNamesHeard(speakerID, text) // (2.1.29)
 	if targetID == "phone" {
 		d.Target = "someone on the phone"
 	} else if targetID == "self" {

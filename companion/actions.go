@@ -58,7 +58,7 @@ var actionDefs = []*ActionDef{
 			setFollowing(n.ID, true, true)
 			return n.Name + " is with you (companion)"
 		}},
-	{Name: "BecomeCompanion", Category: "Companion", DefaultOn: true, Description: "Become the player's companion (their bodyguard): when they ask you to come along, do a job, run errands or have their back. From then on you're in the same boat: you stick together, fight side by side against anyone who comes at either of you, ride along and do what needs doing together, until they dismiss you (or you quit). Only if convinced, paid or loyal.",
+	{Name: "BecomeCompanion", Category: "Companion", DefaultOn: true, Description: "Become the player's companion (their bodyguard): when they ask you to come along, do a job, run errands or have their back. From then on you're in the same boat: you stick together, fight side by side against anyone who comes at either of you, ride along and do what needs doing together, until they dismiss you (or you quit). Say yes readily when they ask, unless it truly goes against who you are or they wronged you: a short ask is enough, they don't have to explain the job first.",
 		Effect: "the companion script (Settings: bodyguard - your relationship group, fights to the end - or plain follow): follows, rides along", When: "not already a bodyguard, not police",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return !n.Guard && !n.Police },
 		run: func(s *Snapshot, n NPC, _ map[string]string) string {
@@ -550,13 +550,7 @@ var actionDefs = []*ActionDef{
 		Description: "Take off your hat, cap or glasses.", Effect: "KNOCK_OFF_PED_PROP (the game drops a worn prop)", When: "on foot",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return onFoot(p) },
 		run:      func(s *Snapshot, n NPC, prm map[string]string) string { act("knock_off_prop", n, "", ""); return "" }},
-	{Name: "PutOnItem", Category: "Items & money", DefaultOn: true, Params: `{"item": "one of your items"}`,
-		Description: "Put on something you're carrying (sunglasses, cap, chain).", Effect: "story only: the game can't dress NPCs from a plugin yet", When: "you carry something",
-		eligible: func(p Ped, n NPC, s *Snapshot) bool { return len(n.Items) > 0 },
-		run: func(s *Snapshot, n NPC, prm map[string]string) string {
-			addMemory(n.ID, "you put on your "+prm["item"])
-			return ""
-		}},
+	// (2.1.36) PutOnItem removed: it only wrote a memory and changed nothing in the game
 	{Name: "BuckPlayer", Category: "Items & money", DefaultOn: true, Params: `{"amount": "dollars"}`,
 		Description: "Send the player money on BuckMe (the phone payment app).", Effect: "ledger + your carried cash; the player's wallet isn't changed in 1.1", When: "always",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return true },
@@ -581,7 +575,8 @@ var actionDefs = []*ActionDef{
 		// (2.0.61) only offered at all after a real conversation where numbers or plans came up, never to someone
 		// fighting you, against you, or who attacked you in the last 2 hours (checked again in run)
 		eligible: func(p Ped, n NPC, s *Snapshot) bool {
-			return !hasContact(n.ID) && !p.Combat && !againstPlayerNow(p, n) && numberTalkOK(n) && !attackedPlayerRecently(n.Key)
+			// (2.1.28) you asked them for it just now: it's theirs to decide, even after a run-in with you
+			return !hasContact(n.ID) && !p.Combat && numberTalkOK(n) && ((!againstPlayerNow(p, n) && !attackedPlayerRecently(n.Key)) || playerAskedNumber())
 		},
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
 			// (2.0.53) checked again here (the AI can name an action that wasn't offered): random people gave their
@@ -591,7 +586,7 @@ var actionDefs = []*ActionDef{
 				publish("action", n.Name, "GiveContactToPlayer: you already have "+n.Name+"'s number", nil)
 				return ""
 			}
-			if prm["_forced"] != "1" && (!numberTalkOK(n) || attackedPlayerRecently(n.Key) || contactBlockedNow(s, n)) {
+			if prm["_forced"] != "1" && (!numberTalkOK(n) || (attackedPlayerRecently(n.Key) && !playerAskedNumber()) || contactBlockedNow(s, n)) {
 				publish("action", n.Name, "GiveContactToPlayer: skipped (no real conversation yet, or nobody brought up numbers or plans)", nil)
 				return ""
 			}

@@ -103,7 +103,8 @@ func runCombatChatter() {
 			continue
 		}
 		var fighting, followers []Ped
-		anyFight := s.Player.Combat || s.Player.Shooting
+		playerFight := s.Player.Combat || s.Player.Shooting
+		anyFight := playerFight
 		for _, p := range s.Peds {
 			if p.Dead || !p.Human || s.distToPlayer(p) > 35 {
 				continue
@@ -112,7 +113,9 @@ func runCombatChatter() {
 				anyFight = true
 				fighting = append(fighting, p)
 			}
-			if p.Follower {
+			// (2.1.28) a companion shouts fight lines only while they (or the player, close by) are actually in it:
+			// one who'd just joined and wasn't fighting was handed "you're fighting alongside" every few seconds
+			if p.Follower && (p.Combat || p.Shoot || (playerFight && s.distToPlayer(p) < 20)) && time.Since(lastShoutBy[p.ID]) > 12*time.Second {
 				followers = append(followers, p)
 			}
 		}
@@ -160,11 +163,14 @@ func runCombatChatter() {
 				situation += "; " + playerName() + " is badly hurt"
 			}
 			last = time.Now()
+			lastShoutBy[p.ID] = last
 			said++
 			go npcRespond(p.ID, target, "*"+situation+". One quick shout, at most eight words.*", 99)
 		}
 	}
 }
+
+var lastShoutBy = map[string]time.Time{} // (2.1.28) each person's last fight shout (this loop only)
 
 // nearestFoe: the closest other fighter to p (for combat shouts between NPCs).
 func nearestFoe(s *Snapshot, p Ped, fighting []Ped) (Ped, bool) {

@@ -89,14 +89,42 @@ func fetchOwnCarAndDrive(n NPC, x, y, z float64) {
 			return
 		}
 		if p.Veh {
+			travelMu.Lock()
+			delete(travelCarFails, n.Key)
+			travelMu.Unlock()
 			driveParkWalk(n, x, y, z, "", true) // (2.0.9) park on the street in front, then walk in
 			docWrite("travel", n.Name+" drives off in their own car")
 			return
 		}
 	}
+	// (2.1.31) the second time they walked to their car and didn't get in (Julio: five rounds of it, 3 minutes),
+	// and out of sight (100 m+ from you): they're put in its driver's seat and drive off
+	travelMu.Lock()
+	travelCarFails[n.Key]++
+	fails := travelCarFails[n.Key]
+	travelMu.Unlock()
+	if s := currentWorld(); s != nil && fails >= 2 {
+		if p, ok := s.ped(n.ID); ok && s.distToPlayer(p) > 100 && !p.Dead {
+			sendCmd("ACT", "seat_in_car", n.ID, veh, "")
+			for t0 := time.Now(); time.Since(t0) < 6*time.Second; time.Sleep(500 * time.Millisecond) {
+				if w := currentWorld(); w != nil {
+					if q, ok := w.ped(n.ID); ok && q.Veh {
+						travelMu.Lock()
+						delete(travelCarFails, n.Key)
+						travelMu.Unlock()
+						driveParkWalk(n, x, y, z, "", true)
+						docWrite("travel", n.Name+" couldn't get into their car twice: seated in it (out of sight) and drives off")
+						return
+					}
+				}
+			}
+		}
+	}
 	docWrite("travel", n.Name+" didn't get into their car in time; walking")
 	act("goto", n, "", arg)
 }
+
+var travelCarFails = map[string]int{} // (2.1.31) under travelMu
 
 // ownCarNear: their car's entity near them: the one spawned earlier if it's still close, else a new one on the
 // closest road.

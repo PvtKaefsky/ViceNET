@@ -24,6 +24,9 @@ func wearingOf(id string) string {
 	if n.Key == "" {
 		return ""
 	}
+	if w := wornNames(id); w != "" { // (2.1.28) the game's own pieces, named from its catalogue
+		return w
+	}
 	w := strings.TrimSpace(n.OutfitDesc)
 	if w == "" {
 		w = strings.TrimSpace(n.Appearance.Clothing)
@@ -36,8 +39,17 @@ func wearingOf(id string) string {
 
 // wearingTag: " (wearing ...)" or "".
 func wearingTag(id string) string {
+	note := ""
+	if s := currentWorld(); s != nil {
+		if p, ok := s.ped(id); ok {
+			note = revealingNote(id, p.Male, p.X, p.Y, intOf(p)) // (2.1.28)
+		}
+	}
 	if w := wearingOf(id); w != "" {
-		return " (wearing " + w + ")"
+		return " (wearing " + w + note + ")"
+	}
+	if note != "" {
+		return " (" + strings.TrimPrefix(note, "; ") + ")"
 	}
 	return ""
 }
@@ -52,6 +64,9 @@ var (
 
 // playerWearing: what the player has on ("" until it's been read).
 func playerWearing() string {
+	if w := wornNames("player"); w != "" { // (2.1.28)
+		return w
+	}
 	plOutfitMu.Lock()
 	defer plOutfitMu.Unlock()
 	return plOutfitDesc[plOutfitCur]
@@ -59,8 +74,15 @@ func playerWearing() string {
 
 // playerWearingTag: ", wearing ..." for the player's line, or "".
 func playerWearingTag() string {
+	note := ""
+	if s := currentWorld(); s != nil && !s.Player.Veh {
+		note = revealingNote("player", playerMale(), s.Player.X, s.Player.Y, s.Player.Interior) // (2.1.28)
+	}
 	if w := playerWearing(); w != "" {
-		return ", wearing " + w
+		return ", wearing " + w + note
+	}
+	if note != "" {
+		return ", " + strings.TrimPrefix(note, "; ")
 	}
 	return ""
 }

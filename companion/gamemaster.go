@@ -137,6 +137,22 @@ func gmConversation() bool {
 	forcedTopic, want := gmTopicNext, gmPairNext
 	gmTopicNext, gmPairNext = "", [2]string{}
 	gmTopicMu.Unlock()
+	// (2.1.35) an Agency conversation lined up for two people who are a pair here: this scene is theirs
+	if want[0] == "" {
+		pairOf := func(a, b string) (int, bool) {
+			for i, x := range pairs {
+				if (x.a.ID == a && x.b.ID == b) || (x.a.ID == b && x.b.ID == a) {
+					return i, true
+				}
+			}
+			return 0, false
+		}
+		if q := agTakePair(func(a, b string) bool { _, ok := pairOf(a, b); return ok }); q != nil {
+			i, _ := pairOf(q.Speaker, q.With)
+			pr, forcedTopic = pairs[i], q.Direction
+			publish("gm", "Game Master", "Scene from Agency ("+q.Lens+"): "+npcName(q.Speaker)+" and "+npcName(q.With), nil)
+		}
+	}
 	if want[0] != "" {
 		for _, x := range pairs {
 			if (x.a.ID == want[0] && x.b.ID == want[1]) || (x.a.ID == want[1] && x.b.ID == want[0]) {
@@ -216,12 +232,32 @@ func gmConversation() bool {
 	if knowsPlayerName(pr.a.ID) || knowsPlayerName(pr.b.ID) {
 		maskID = "player"
 	}
+	// (2.1.29) only one of them knows it: the other must not say it
+	if ka, kb := knowsPlayerName(pr.a.ID), knowsPlayerName(pr.b.ID); ka != kb && playerFirstName() != "" {
+		knower, other := na.Name, nb.Name
+		if kb {
+			knower, other = nb.Name, na.Name
+		}
+		scene += "\n(Only " + knower + " knows " + playerName() + "'s name; " + other + " doesn't, so " + other + " never says it.)"
+	}
+	// people neither of them knows: by their look, not their name
+	gmEvents := eventLines(recentEvents("", 6))
+	if s != nil { // (2.1.32) he or she for both of them, you, and the people around
+		pa := map[bool]string{true: "he/him", false: "she/her"}
+		scene += "\n(" + na.Name + ": " + pa[pr.a.Male] + "; " + nb.Name + ": " + pa[pr.b.Male] + ". " + pronounNote(s, pr.a.ID, []string{pr.b.ID}, nil) + ")"
+	}
+	if s != nil {
+		both := map[string]bool{pr.a.ID: true, pr.b.ID: true}
+		ma, mb := npcNameMaskerX(s, pr.a.ID, both), npcNameMaskerX(s, pr.b.ID, both)
+		gmEvents = mb(ma(gmEvents))
+		heard = mb(ma(heard))
+	}
 	out, err := chatL("default", maskPlayerName(maskID, []Msg{{Role: "user", Content: renderPrompt("gm_conversation.tmpl", map[string]any{
 		"Setting": renderPrompt("setting.tmpl", nil), "Player": playerName(), "World": worldContext(s), "Scene": scene,
-		"Events": eventLines(recentEvents("", 6)), "Heard": heard, "A": bioA, "B": bioB, "Topic": topic,
+		"Events": gmEvents, "Heard": heard, "A": bioA, "B": bioB, "Topic": topic,
 		"MannerA": mannerFor(na, pr.a.ID), "MannerB": mannerFor(nb, pr.b.ID),
 		"History": strings.Join(gmPairHistory[key], "\n"), "MinLines": 2, "MaxLines": maxLines,
-		"ThoughtsOn": c.Thoughts, "Familiarity": familiarityText(pr.a.ID, pr.b.ID), "Place": placeMood(pr.a),
+		"ThoughtsOn": thoughtRoll(), "Familiarity": familiarityText(pr.a.ID, pr.b.ID), "Place": placeMood(pr.a),
 	})}}), na.Name+" & "+nb.Name)
 	if err != nil {
 		publish("system", "", "Game Master AI error: "+err.Error(), nil)
@@ -290,7 +326,9 @@ type gmLine struct {
 
 var gmThoughtRe = regexp.MustCompile(`(?i)^\s*\**\s*([AB])\s*[-–( ]\s*(?:thought|thinks)\s*\)?\s*[:\-–]\s*(.+)$`)
 
-var gmLineRe = regexp.MustCompile(`^\s*\**\s*([AB])\s*\**\s*[:\-–]\s*\**\s*(.+)$`)
+// (2.1.31) only markdown bold ("**A:**") is stripped around the label: a single "*" after the colon opens a
+// roleplay beat ("B: *laughs* Mmm"), and eating it made the beat part of the spoken line (read out by the voice)
+var gmLineRe = regexp.MustCompile(`^\s*(?:\*\*)?\s*([AB])\s*(?:\*\*)?\s*[:\-–]\s*(?:\*\*(?:\s|$))?\s*(.+)$`)
 
 func parseGMLines(out string, max int) []gmLine {
 	var lines []gmLine
@@ -438,6 +476,30 @@ func runGMFollowers() {
 		for _, p := range s.Peds {
 			if (p.Follower || p.Guard) && !p.Dead && !unconscious(p) && !p.Combat && s.distToPlayer(p) <= nearbyR() {
 				comps = append(comps, p)
+			}
+		}
+		// (2.1.35) Agency lined something up in the background: this check-in uses it (a topic one of them
+		// raises, or two of them talking), instead of the Game Master's own guess and its decision call
+		{
+			ids := map[string]bool{}
+			for _, p := range comps {
+				ids[p.ID] = true
+			}
+			if len(ids) > 0 {
+				var q *agLined
+				if len(ids) > 1 && rand.Float64() < 0.5 {
+					q = agTakeFor(ids, true)
+				}
+				if q == nil {
+					q = agTakeFor(ids, false)
+				}
+				if q != nil {
+					if !happening {
+						gmIdleTalkAt = time.Now()
+					}
+					agSpeakLined(q)
+					continue
+				}
 			}
 		}
 		// (1.25) each companion has a CHANCE of speaking up at this check-in (gm_followers_chance, scaled by how

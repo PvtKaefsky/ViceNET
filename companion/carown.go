@@ -80,6 +80,34 @@ func carConditionNote(id string) []string {
 	if len(open) > 0 && s.Player.Speed > 2 {
 		b = append(b, strings.Join(open, " and ")+" is open while you're moving")
 	}
+	// (2.1.28) the fuel gauge and how the engine sounds: everyone in the car can tell
+	if vc := s.Player.VCare; vc != nil && vc.In {
+		if vc.Fuel != nil {
+			switch f := *vc.Fuel; {
+			case f <= 0.03:
+				b = append(b, "the tank is empty: you're running on fumes")
+			case f <= 0.12:
+				b = append(b, fmt.Sprintf("the fuel light is on (about %.0f%% left): you need gas soon", f*100))
+			case f <= 0.25:
+				b = append(b, fmt.Sprintf("fuel is getting low (about a quarter tank, %.0f%%)", f*100))
+			default:
+				b = append(b, fmt.Sprintf("fuel: about %.0f%% of a tank", f*100))
+			}
+		}
+		if vc.EH != nil {
+			switch e := *vc.EH; {
+			case e <= 0.15:
+				b = append(b, "the engine is wrecked: smoking and about to die")
+			case e <= 0.35:
+				b = append(b, "the engine is in bad shape (smoke, knocking)")
+			case e <= 0.65:
+				b = append(b, "the engine sounds rough: it's taken damage")
+			}
+		}
+		if vc.BH != nil && *vc.BH <= 0.4 {
+			b = append(b, "the body is badly banged up")
+		}
+	}
 	if len(b) == 0 {
 		return nil
 	}

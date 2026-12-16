@@ -51,7 +51,15 @@ func sendFormation() {
 	if c.CompanionsDrawGuns {
 		draw = "1" // (2.1) they draw their guns when you do
 	}
-	sendCmd("FORM", fmt.Sprint(k), fmt.Sprint(int(math.Round(sp*10))), fmt.Sprint(g), fight, seat, fmt.Sprint(warp), draw)
+	carShoot := "0"
+	if c.CompanionsCarShoot {
+		carShoot = "1" // (2.1.28) passengers shoot out of your car at whoever's fighting you
+	}
+	expRel := "0"
+	if c.ExpPlayerRelGroup {
+		expRel = "1" // (2.1.28 experimental) companions in your relationship group while they're yours
+	}
+	sendCmd("FORM", fmt.Sprint(k), fmt.Sprint(int(math.Round(sp*10))), fmt.Sprint(g), fight, seat, fmt.Sprint(warp), draw, carShoot, expRel)
 }
 
 func setFormation(kind string, spacing float64, pace string) {

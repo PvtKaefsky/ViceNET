@@ -498,7 +498,30 @@ func webV2(mux *http.ServeMux) {
 			in.Params = map[string]string{}
 		}
 		in.Params["_forced"] = "1" // (2.0.74) you ran it from the dashboard: the AI's conversation checks don't apply
-		runAction(s, npcSnapshot(in.NPC), in.Name, in.Params)
+		n := npcSnapshot(in.NPC)
+		if n.Key == "" && in.NPC != "" { // (2.1.28) a name typed on a mod's page
+			for _, x := range personas() {
+				if strings.EqualFold(x.Name, in.NPC) || strings.EqualFold(x.First, in.NPC) {
+					n = x
+					break
+				}
+			}
+		}
+		if n.Key == "" && in.NPC == "" { // nobody named: the closest person to the player
+			best := 1e9
+			for _, p := range s.Peds {
+				if p.Human && !p.Dead {
+					if d := s.distToPlayer(p); d < best {
+						best, n = d, npcSnapshot(p.ID)
+					}
+				}
+			}
+		}
+		if n.Key == "" {
+			fail(w, 404, "no such NPC")
+			return
+		}
+		runAction(s, n, in.Name, in.Params)
 		ok(w, nil)
 	})
 

@@ -62,12 +62,24 @@ func selfNow(p Ped) string {
 	if cn := combatNote(p.ID); cn != "" { // (2.0.66) the fight they're in, or just had
 		parts = append(parts, cn)
 	}
-	if p.Veh {
+	if p.Veh { // (2.1.28) said plainly: they're sitting in a car, not standing on the street
+		seat := "a passenger"
+		if p.Drv {
+			seat = "the driver"
+		}
+		car := strings.TrimPrefix(strings.TrimPrefix(pedVehicleText(p.Vmk, p.Drv), "driving "), "riding in ")
+		if car == "" {
+			car = "a vehicle"
+		}
+		parts = append(parts, "sitting in "+car+" as "+seat+" (you are IN the car, not standing outside it)")
 		if p.Open != nil && !*p.Open {
 			parts = append(parts, "inside a vehicle with the windows up: you barely hear what's said outside")
 		}
-	} else if p.Int != nil && *p.Int > 0 {
-		parts = append(parts, "indoors")
+	} else {
+		parts = append(parts, "on foot (not in a vehicle)")
+		if p.Int != nil && *p.Int > 0 {
+			parts = append(parts, "indoors")
+		}
 	}
 	if len(parts) == 0 {
 		return "standing"

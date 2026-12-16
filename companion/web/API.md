@@ -146,6 +146,8 @@ with requests.get("http://localhost:8080/api/v1/events/stream", stream=True) as 
 ## Dialogue and narration
 
 - `POST /dialogue` `{"speaker": id, "listener": id|"player", "text": "...", "voiced": true}` - an NPC says your line (TTS, subtitles, logs, memories).
+  `"remember": false` says and shows it but keeps it out of the dialogue log and both people's histories (for moans and
+  other sounds that would push real conversation out of the history).
 - `POST /dialogue/respond` `{"npc": id, "target": "player", "trigger": "*The cop sees the cash on the dashboard.*"}` - the NPC answers in character.
 - `POST /dialogue/player` `{"text": "...", "target": ""}` - as if the player said it (empty target: ViceNet decides who hears it).
 - `POST /narration` `{"content": "A car alarm starts wailing.", "originator": id, "target": id}` - SkyrimNet DirectNarration: narrated, then an NPC reacts.
@@ -302,6 +304,23 @@ ViceNet shows them where it says what people have on: after the person's line in
 events that pile up. Each mod (from `X-ViceNet-Mod`, or `"mod"` in the body) has its own tag on a person, and several
 are joined with `; `. Empty text removes it, and `ttlMs` > 0 lets it run out by itself.
 `GET /actors/{id}/status` returns `{"mods": {mod: text}, "text": "..."}`.
+
+## Your own fields on people (2.1.28)
+
+`POST /actors/{id}/meta {"key": "loyalty", "value": 72, "description": "...", "prompt": true}`: keeps a value of yours on
+a person. The field is `<mod>.<key>` (the mod from `"mod"` in the body or `X-ViceNet-Mod`), defined on first use with
+its type taken from the value (number, true/false or text). The NPC's page shows it with your mod's name and when it was
+set, and your mod's page on the Plugin Hub lists it. `"value": null` removes it. `"prompt": true` also puts it in the
+person's own prompt as `loyalty: 72 (from YourMod)`. `GET /actors/{id}/meta` lists every field on them, each with its
+source (`by`).
+
+## What someone wears (2.1.28)
+
+`POST /actors/{id}/worn {"items": ["1A2B3C4D", ...], "street": true}`: the clothing pieces a person has on, as the short
+ids Hot-CofVIe shows (`id` can be `player`). ViceNet names each piece from the game's clothing catalogue and uses those
+names for what everyone sees on that person, ahead of the Vision model's description (which then isn't asked about
+them). `"street": true` adds "plus street clothes" (unnamed pieces). Unknown ids come back in `unknown`. An empty list
+with `"street": false` removes it. `GET /actors/{id}/worn` returns `{"items": [names], "street": bool}`.
 
 ## Game
 

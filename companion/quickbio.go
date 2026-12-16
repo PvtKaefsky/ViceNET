@@ -104,6 +104,9 @@ func gameFacts(n NPC, p Ped, s *Snapshot) string {
 		}
 		f = append(f, "Time: "+clockText(s))
 	}
+	if w := wearingOf(n.ID); w != "" { // (2.1.28) a clue, not something to describe
+		f = append(f, "What they have on (reference only: let it tell you their job, money, taste, plans and where they're headed; don't describe their clothes in the bio): "+w)
+	}
 	if len(n.Items) > 0 {
 		f = append(f, "Carrying: "+strings.Join(n.Items, ", "))
 	}

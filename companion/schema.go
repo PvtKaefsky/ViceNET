@@ -72,6 +72,7 @@ func init() {
 	schema("weapon_threat", "Gun pointed", "The player is pointing a gun at someone.", true, 8*m, "{{ text }}")
 	schema("death", "Death", "Someone died nearby.", true, 15*m, "{{ text }}")
 	schema("assault", "Assault", "The player attacked someone.", true, 10*m, "{{ text }}")
+	schema("car_hit", "Hit by a car", "Someone got hurt by the player's car (a crash with them riding along, their car hit, run into): not an attack (2.1.32).", true, 8*m, "{{ text }}")
 	schema("fight", "Fight", "A ped started fighting.", true, 6*m, "{{ text }}")
 	schema("panic", "Panic", "A ped ran off in a panic.", true, 4*m, "{{ text }}")
 	schema("knockdown", "Knocked down", "A ped got knocked to the ground.", true, 4*m, "{{ text }}")

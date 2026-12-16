@@ -188,10 +188,33 @@ func memoryObserve(e Event) {
 		if len(n.History) == 0 && !n.Following && !n.Persistent {
 			continue
 		}
+		if fsCovers(e, id) { // (2.1.35) Fight Summaries: the fight is one entry for them, written when it's over
+			continue
+		}
 		memMu.Lock()
 		pending[key] = append(pending[key], Observation{Time: e.Time, Text: text, Type: e.Type, Actors: actors, Where: where})
 		memMu.Unlock()
 	}
+}
+
+// addThoughtObservation (2.1.28): a private thought joins the person's open stretch of observations, so the memory
+// written from it includes what they thought.
+func addThoughtObservation(id, thought string) {
+	key := memKey(id)
+	if key == "" || strings.TrimSpace(thought) == "" {
+		return
+	}
+	if !C().MemorySummaries || !roleUsable("memory") {
+		storeMemory(id, "I thought: "+thought, MemoryOpts{Importance: 0.35, Tags: []string{"thought"}}) // no memory writer: as before
+		return
+	}
+	where := ""
+	if s := currentWorld(); s != nil {
+		where = describeLocation(s.Player.X, s.Player.Y, s.Player.Interior)
+	}
+	memMu.Lock()
+	pending[key] = append(pending[key], Observation{Time: time.Now(), Text: "(what I was privately thinking: " + thought + ")", Type: "thought", Where: where})
+	memMu.Unlock()
 }
 
 // step 2: close segments

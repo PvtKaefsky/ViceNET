@@ -125,6 +125,9 @@ func groanTick(s *Snapshot) {
 		groanIdx = map[string]int{}
 	}
 	groanMu.Unlock()
+	// (2.1.31) groans are no longer voiced: every one was a text-to-speech call (each voice, each line), and that
+	// cost a lot for a sound. The unconscious stay silent now.
+	say = nil
 	for _, x := range say {
 		n := npcSnapshot(x.p.ID)
 		if n.Key == "" {

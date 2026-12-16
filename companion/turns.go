@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -73,7 +74,50 @@ var (
 	turnCurT    *SpeechTurn
 	recentLines []time.Time
 	p0Active    atomic.Int32
+	// (2.1.35) the player just spoke (a voice line finished or a text was sent): speechCut moves on, which stops
+	// the line playing now; and until the reply to them is spoken (or 45 s), nothing else is prepared or played
+	speechCut atomic.Int64
+	replyHold atomic.Int64 // unix ms the hold lasts until (0: none)
+	replyToID atomic.Value // string: who's answering the player
 )
+
+func replyTo() string { v, _ := replyToID.Load().(string); return v }
+
+// cutForPlayer (2.1.35): the player finished a line to someone. The voice line playing now stops, every line
+// waiting to play is dropped, every waiting request is dropped (Game Master cues wait), the line being written is
+// dropped, and nothing else is prepared until the reply to the player has been spoken.
+func cutForPlayer(target string, hold bool) {
+	replyToID.Store(target)
+	speechCut.Add(1)
+	if hold {
+		replyHold.Store(time.Now().Add(45 * time.Second).UnixMilli())
+	}
+	turnMu.Lock()
+	if turnCurT != nil {
+		turnCurT.cancelled.Store(true)
+	}
+	keep := turnQ[:0]
+	for _, r := range turnQ {
+		if r.prio == P1Directed && r.key == "gm" {
+			keep = append(keep, r) // a Game Master cue: it waits its turn after the reply
+		}
+	}
+	turnQ = keep
+	turnMu.Unlock()
+	interruptSpeech()
+	for k := 0; k < 4; k++ {
+		sendCmd("VSTOP", fmt.Sprint(k))
+	}
+}
+
+// replyDone: the reply to the player was spoken (or never will be): other lines can go again.
+func replyDone() { replyHold.Store(0); wakeTurns() }
+
+// holdingForReply: a reply to the player is still on its way.
+func holdingForReply() bool {
+	h := replyHold.Load()
+	return h != 0 && time.Now().UnixMilli() < h
+}
 
 func wakeTurns() {
 	select {
@@ -148,6 +192,10 @@ func nextTurn() *speakReq {
 		return turnQ[i].at.Before(turnQ[j].at)
 	})
 	r := turnQ[0]
+	// (2.1.35) the player spoke: their reply comes first, nothing else is prepared meanwhile
+	if holdingForReply() && r.prio > P0Player {
+		return nil
+	}
 	// a story conversation is playing: nothing but the player's own business talks over it
 	if storyTalking() && r.prio > P0Player {
 		return nil

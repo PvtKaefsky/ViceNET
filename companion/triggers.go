@@ -405,7 +405,7 @@ func fireTriggers(e Event) {
 		if !criteriaMatch(t.EventCriteria, e) {
 			continue
 		}
-		if (e.Kind == "ran_red_light" || e.Kind == "speeding") && driveNagged() {
+		if (e.Kind == "ran_red_light" || e.Kind == "speeding") && driveNagged() || e.Kind == "ran_red_light" && redLightNagged() {
 			continue // (2.0.83) the driving's been commented on twice this ride
 		}
 		if t.Probability != nil && rand.Float64() > *t.Probability {
@@ -595,8 +595,14 @@ func runTrigger(t *Trigger, e Event) (string, error) {
 			if err != nil {
 				return strings.Join(outs, " | "), err
 			}
+			if memoryJunk(out) { // (2.1.28) "Max 25 words. --- ..." / "Just the text. # Thinking": the model echoed its prompt
+				docWrite("trigger", npcName(id)+": thought dropped (it echoed its instructions)")
+				continue
+			}
 			addMemory(id, "thought: "+out)
-			storeMemory(id, out, MemoryOpts{Importance: 0.5, Emotion: "", Tags: []string{"thought"}})
+			if !memoryJunk(out) {
+				go addThoughtObservation(id, out) // (2.1.28) part of their next memory, not a memory of its own
+			}
 			emitEvent("npc_thoughts", map[string]any{"dialogue": out, "speaker": npcName(id)}, id, "", EmitOpts{Text: npcName(id) + " thought: " + out})
 			outs = append(outs, npcName(id)+": "+out)
 		}

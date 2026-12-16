@@ -221,16 +221,16 @@ func TestMemoryRecall(t *testing.T) {
 	if r[0].Parts["semantic"] <= r[1].Parts["semantic"] {
 		t.Fatalf("semantic score: %+v", r)
 	}
-	// segmentation: 3 events, then closed by force -> one segment queued
+	// segmentation: 5 events (2.1.28: the minimum), then closed by force -> one segment queued
 	withNPC(p.ID, func(n *NPC) { n.History = append(n.History, Line{Speaker: "x", Text: "y"}) })
 	updateConfig(func(c *Config) { c.MemorySummaries = true })
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 5; i++ {
 		memoryObserve(Event{Type: "dialogue", Text: "line", Originator: p.ID, Time: time.Now(), X: p.X, Y: p.Y, Z: p.Z})
 	}
 	closeSegments(true)
 	select {
 	case sg := <-segQueue:
-		if len(sg.Obs) != 3 {
+		if len(sg.Obs) != 5 {
 			t.Fatalf("segment %+v", sg)
 		}
 	default:

@@ -56,8 +56,12 @@ func playVISE(pcm *PCM, id string, vol float64, kind string) bool {
 	slot := n % 4
 	sendCmd("VPLAY", fmt.Sprint(slot), id, "vicenet_voice/"+name, fmt.Sprintf("%.1f", near), fmt.Sprintf("%.1f", far), fmt.Sprintf("%.2f", vol))
 	end := time.Now().Add(pcm.Duration())
+	cut := speechCut.Load()
 	for time.Now().Before(end) {
 		if !gameConnected() {
+			break
+		}
+		if speechCut.Load() != cut { // (2.1.35) the player spoke: stopped (cutForPlayer sent VSTOP)
 			break
 		}
 		time.Sleep(50 * time.Millisecond)

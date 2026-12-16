@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.35"
+#define VN_VERSION "2.1.36"
 
 namespace {
 
@@ -2258,8 +2258,18 @@ void promptClear() {
 }
 bool g_keyDown[256];
 uint64_t g_promptHoldUntil, g_ePressAt; bool g_eWas, g_doneSinceE;
+// (2.1.36) the key that talks to the person you face (ViceNet setting "Talk to the person you face"): F (0x46) uses
+// the game's TALK interaction prompt as before; any other key skips the game's prompt (its key is fixed by the
+// game) and a tap of that key talks to the person the prompt would be on.
+uint16_t g_npcTalkKey = 0x46;
+bool customTalkKey() { return g_npcTalkKey && g_npcTalkKey != 0x46; }
 void promptSet(const Entity& p, const char* text) {
     if (!p.valid() || !*text) { promptClear(); return; }
+    if (customTalkKey()) {  // no game prompt: just remember who it would be on
+        if (g_prompt) promptClear();
+        g_promptOn = p; scpy(g_promptText, text, sizeof(g_promptText));
+        return;
+    }
     if (nowMs() < g_promptHoldUntil) { promptClear(); return; }  // the game's own prompt needed the slot
     if (g_prompt && p == g_promptOn && seq(text, g_promptText)) return;
     promptClear();
@@ -2297,7 +2307,26 @@ void talkSend() {
     sendLine();
     g_promptFiredAt = nowMs();
 }
+uint64_t g_ckDownAt; bool g_ckWas;
+// customTalkPoll (2.1.36): a tap (under 450 ms) of the custom talk key, not while typing or just after, not on the
+// phone: talks to the person you face.
+void customTalkPoll() {
+    if (g_captureWas && !g_capture) g_captureOffAt = nowMs();
+    g_captureWas = g_capture;
+    bool k = g_keyDown[g_npcTalkKey & 0xFF];
+    uint64_t t = nowMs();
+    if (g_capture || t - g_captureOffAt < 900) { g_ckWas = k; g_ckDownAt = 0; return; }
+    if (k && !g_ckWas) g_ckDownAt = t;
+    if (!k && g_ckWas && g_ckDownAt) {
+        if (t - g_ckDownAt <= 450 && !g_phoneOut && g_promptOn.valid() && ENTITY::DOES_ENTITY_EXIST(g_promptOn) && t - g_promptFiredAt > 800)
+            talkSend();
+        g_ckDownAt = 0;
+    }
+    g_ckWas = k;
+    if (g_promptOn.valid() && !ENTITY::DOES_ENTITY_EXIST(g_promptOn)) { g_promptOn = Entity{}; g_promptText[0] = 0; }
+}
 void promptPoll() {
+    if (customTalkKey()) { customTalkPoll(); return; }
     if (!g_prompt || !nativeOk(N_INTERACTION_DONE)) return;
     bool now = vh::invoke<bool>(N_INTERACTION_DONE, g_prompt);
     // (2.0.21) While the text box has the keyboard, and for a moment after it closes, the E and F typed into a
@@ -6760,6 +6789,10 @@ void handleLine(char* line) {
         // a CAPTURE 0 that was sent before the text box key was pressed doesn't undo the early capture
         if (on || !g_capturePendingUntil || nowMs() > g_capturePendingUntil) g_capture = on;
         if (on) g_capturePendingUntil = 0;
+    } else if (sstarts(cmd, "NPCKEY")) {  // (2.1.36)
+        int v = int(parseI(nextField(s))) & 0xFF;
+        uint16_t nk = uint16_t(v > 0 ? v : 0x46);
+        if (nk != g_npcTalkKey) { g_npcTalkKey = nk; promptClear(); }
     } else if (sstarts(cmd, "KEYS")) {
         int n = 0, idx = 0;
         while (*s && n < 16) {

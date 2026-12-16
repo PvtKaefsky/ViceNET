@@ -343,6 +343,9 @@ func detectEvents(prev, cur *Snapshot) {
 				txt = who + " was killed by the player"
 			}
 			addEvent(cur, "death", "death-"+p.ID, time.Hour, 5, txt, p.X, p.Y, p.Z, []string{p.ID}, true)
+			if p.Dmg && (npcSnapshot(p.ID).Police || strings.EqualFold(groupName(uint32(p.Grp)), "COP")) {
+				recordCopKill(p) // (2.1.28) for the Director's police hit
+			}
 			go onPedDied(p.ID, p.Dmg, p.X, p.Y, p.Z) // (2.0.5) a persistent NPC: dead for good
 			companionsSeeDeath(p.ID)                 // (2.0.33) the player's companions always react
 			continue
@@ -350,13 +353,30 @@ func detectEvents(prev, cur *Snapshot) {
 		if p.Down && !o.Down && !o.Dead {
 			// (2.0.18) knocked out, not dead (the game's own death state says downed)
 			addEvent(cur, "downed", "downed-"+p.ID, 10*time.Minute, 4, who+" was knocked out cold (alive, down on the ground)", p.X, p.Y, p.Z, []string{p.ID}, true)
+			if p.Dmg || dmgSeen[p.ID] {
+				recordNemesis(p, "knocked them out cold", 25) // (2.1.28) they'll remember who did it
+			}
 		}
 		if p.Dead {
 			continue
 		}
 		if p.Dmg && !dmgSeen[p.ID] {
 			dmgSeen[p.ID] = true
-			addEvent(cur, "assault", "dmg-"+p.ID, 2*time.Minute, 4, "The player attacked "+who, p.X, p.Y, p.Z, []string{"player", p.ID}, true)
+			// (2.1.32) damage from a car (a crash with them riding along, their car hit, run into) isn't the player
+			// attacking them: unless there's shooting, it's told as what it was
+			if (p.Veh || cur.Player.Veh || p.Hitv) && !shotAt(cur, p.ID) {
+				txt := who + " was hit by " + playerName() + "'s car"
+				switch {
+				case p.Inpv:
+					txt = who + " got knocked around riding in " + playerName() + "'s car (it crashed or hit something)"
+				case p.Veh:
+					txt = who + "'s car was hit by " + playerName() + "'s car"
+				}
+				addEvent(cur, "car_hit", "dmg-"+p.ID, 2*time.Minute, 3, txt, p.X, p.Y, p.Z, []string{"player", p.ID}, true)
+			} else {
+				addEvent(cur, "assault", "dmg-"+p.ID, 2*time.Minute, 4, "The player attacked "+who, p.X, p.Y, p.Z, []string{"player", p.ID}, true)
+				recordNemesis(p, "attacked them", 10) // (2.1.28)
+			}
 		}
 		if p.Shoot && !o.Shoot {
 			// (2.0.53) one gunfire event per 150 m patch per 45 s, however many shoot (a shootout was one event per

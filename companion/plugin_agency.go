@@ -11,6 +11,12 @@ import (
 	"time"
 )
 
+// (2.1.35) Agency works in the background now: its lenses ask on their own clocks and line up what they find
+// (a topic for one companion, or a conversation between two people) in a queue. Nobody is cued to speak by
+// Agency itself: the Game Master's ticks take from the queue (companion check-ins and NPC scenes), so a lined-up
+// topic replaces the Game Master's own guess and its decision call. With the Game Master off, Agency cues on its
+// own as before.
+//
 // Agency (Plugin Hub; after AgencyEngine for SkyrimNet): companions bring things up on their own instead of only
 // reacting. Each "lens" asks one question on its own clock; the answer is usually nobody (silence by default).
 // When someone has something, that companion gets a private stage direction (only in their own prompt, not an
@@ -27,6 +33,105 @@ var agBuiltinLenses = []agLens{
 	// (2.0.68) only building on a plan the player brought up: no food runs, errands or new destinations of their own
 	{"activity", "Activity", "Did the player mention a plan in the recent conversation, and does one of them have something to add to THAT plan (an idea for it, something they know about the place, how to go about it)? If the player hasn't mentioned a plan: none."},
 	{"curiosity", "Curiosity", "Does one of them have a genuine question about the player: their past, what they're up to, why they did something?"},
+	// (2.1.35) for the Game Master's scenes: two people talking with each other
+	{"conversation", "Conversation", "Would two of them (two companions, or a companion and someone close by they know) talk with each other right now about something: the place, what just happened, someone they both know, a story, a disagreement? Name both and what they'd talk about."},
+}
+
+// agLined (2.1.35): what the lenses found, waiting for the Game Master.
+type agLined struct {
+	ID              int
+	Speaker, With   string // ids; With: another person for a conversation ("" = to the player)
+	Lens, Direction string
+	Proposal        bool
+	At              time.Time
+}
+
+var (
+	agQueue []*agLined
+	agSeq   int
+)
+
+// agPrune: drops lined-up items older than 15 minutes or whose people are gone (caller holds agMu).
+func agPrune(s *Snapshot) {
+	keep := agQueue[:0]
+	for _, q := range agQueue {
+		if time.Since(q.At) > 15*time.Minute {
+			continue
+		}
+		if s != nil {
+			if p, ok := s.ped(q.Speaker); !ok || p.Dead || s.distToPlayer(p) > nearbyR()+10 {
+				continue
+			}
+			if q.With != "" {
+				if p, ok := s.ped(q.With); !ok || p.Dead {
+					continue
+				}
+			}
+		}
+		keep = append(keep, q)
+	}
+	agQueue = keep
+}
+
+// agTakeFor (2.1.35): the Game Master's companion check-in takes the oldest lined-up item for one of these
+// people (a topic to raise, or a conversation with someone here). Its private direction goes into their prompt.
+func agTakeFor(ids map[string]bool, wantConv bool) *agLined {
+	if !pluginEnabled("agency") {
+		return nil
+	}
+	s := currentWorld()
+	agMu.Lock()
+	defer agMu.Unlock()
+	agPrune(s)
+	for i, q := range agQueue {
+		if !ids[q.Speaker] || (wantConv && q.With == "") || (q.With != "" && !wantConv && !ids[q.With]) {
+			continue
+		}
+		agQueue = append(agQueue[:i], agQueue[i+1:]...)
+		agUseLocked(q)
+		return q
+	}
+	return nil
+}
+
+// agTakePair (2.1.35): the oldest lined-up conversation whose two people pass ok (they're a pair right here).
+func agTakePair(ok func(a, b string) bool) *agLined {
+	if !pluginEnabled("agency") {
+		return nil
+	}
+	agMu.Lock()
+	defer agMu.Unlock()
+	agPrune(currentWorld())
+	for i, q := range agQueue {
+		if q.With != "" && ok(q.Speaker, q.With) {
+			agQueue = append(agQueue[:i], agQueue[i+1:]...)
+			agUseLocked(q)
+			return q
+		}
+	}
+	return nil
+}
+
+// agUseLocked: the item is being used now: it's on their mind (prompt), buried, and proposals tracked.
+func agUseLocked(q *agLined) {
+	t := agTopic{NPC: q.Speaker, Name: npcName(q.Speaker), Lens: q.Lens, Direction: q.Direction, Proposal: q.Proposal, At: time.Now()}
+	agCarry[q.Speaker] = t
+	agBury(t.Name, t.Direction)
+	if q.Proposal {
+		agOpen = append(agOpen, &t)
+	}
+	agLastCue = time.Now()
+	agNPCLast[q.Speaker] = time.Now()
+}
+
+// agQueuedLens: a lens already has something waiting (it doesn't ask again until that's used or expires).
+func agQueuedLens(lens string) bool {
+	for _, q := range agQueue {
+		if q.Lens == lens {
+			return true
+		}
+	}
+	return false
 }
 
 type agTopic struct {
@@ -116,7 +221,7 @@ func agLenses(p *Plugin) []agLens {
 func init() {
 	registerPlugin(&Plugin{
 		ID: "agency", Name: "Agency", Inspired: "AgencyEngine (SkyrimNet)",
-		Description: "Companions start topics and proposals on their own: an agenda, how they feel about someone, something to do, a question about you. Silence is the default; each lens has its own clock and cooldown.",
+		Description: "Works in the background: its lenses (stories, observations, feelings, plans, questions, conversations between two people) line up topics on their own clocks, and the Game Master's ticks use them for companion check-ins and scenes. With the Game Master off, Agency cues them itself in a lull.",
 		Settings: []PluginSetting{
 			{Key: "lens_aspiration", Label: "Lens: Stories", Help: "(2.0.68) A story from their own life the moment brings up (was: their own agenda, which made companions push errands).", Type: "bool", Default: true},
 			{Key: "lens_observation", Label: "Lens: Observation", Help: "(2.0.68) Something around you worth pointing out.", Type: "bool", Default: true},
@@ -132,6 +237,8 @@ func init() {
 			{Key: "forcing", Label: "Forcing chance (0-1)", Help: "Chance that a quiet ask still makes someone speak. 0 = only when there's a real reason. Never applies to the Activity lens.", Type: "number", Default: 0.1, Min: 0, Max: 1, Step: 0.05},
 			{Key: "activity_gap_min", Label: "Activity lens: at least (minutes) between suggestions", Help: "(2.0.9) \"Let's go do something\" is kept rare: a suggestion, then nothing of the kind for this long.", Type: "number", Default: 20.0, Min: 5, Max: 180, Step: 5},
 			{Key: "activity_chance", Label: "Activity lens: chance it asks when it's due (0-1)", Help: "(2.0.9) Even when it's due it usually stays quiet, so plans come up now and then, not on a clock.", Type: "number", Default: 0.3, Min: 0, Max: 1, Step: 0.05},
+			{Key: "lens_conversation", Label: "Lens: Conversation", Help: "(2.1.35) Two people (two companions, or a companion and someone close by) and what they'd talk about: lined up for the Game Master's scenes.", Type: "bool", Default: true},
+			{Key: "queue_max", Label: "Lined up for the Game Master: at most", Help: "(2.1.35) Agency works in the background: what its lenses find waits here (15 minutes at most) until a Game Master tick uses it. A lens with something waiting doesn't ask again.", Type: "number", Default: 4.0, Min: 1, Max: 12, Step: 1},
 			{Key: "include_friends", Label: "Also persistent friends nearby (not only followers)", Type: "bool", Default: true},
 		},
 		Tick: agTick, Context: agContext, Status: agStatus,
@@ -144,6 +251,28 @@ func init() {
 				agLastCue = time.Time{}
 				agMu.Unlock()
 				return "asking every lens now", nil
+			}
+			if cmd == "use_now" { // (2.1.36) test: the oldest lined-up item is said now
+				ids := map[string]bool{}
+				for _, c := range agCompanions(p) {
+					ids[c.ID] = true
+				}
+				q := agTakeFor(ids, false)
+				if q == nil {
+					q = agTakeFor(ids, true)
+				}
+				if q == nil {
+					return "nothing lined up for anyone here", nil
+				}
+				agSpeakLined(q)
+				return npcName(q.Speaker) + " brings it up now", nil
+			}
+			if cmd == "clear_queue" {
+				agMu.Lock()
+				n := len(agQueue)
+				agQueue = nil
+				agMu.Unlock()
+				return fmt.Sprintf("dropped %d lined-up item(s)", n), nil
 			}
 			return nil, fmt.Errorf("unknown command %q", cmd)
 		},
@@ -172,14 +301,17 @@ func agTick(p *Plugin) {
 			delete(agCarry, id)
 		}
 	}
-	gapOK := now.Sub(agLastCue) >= time.Duration(p.num("cue_gap_s"))*time.Second && !agAsking
+	agPrune(currentWorld())
+	full := len(agQueue) >= int(max(1, p.num("queue_max")))
+	asking := agAsking
 	agMu.Unlock()
 	agResolve(p)
-	if !gapOK || speechBusy() || p0Active.Load() > 0 || storyTalking() {
-		return
+	// (2.1.35) the Game Master off: Agency cues what's lined up itself, in a lull, as it used to
+	if !gmTakesAgency() {
+		agCueDirect(p)
 	}
-	// (2.0.16) only in a lull, and each person at most every npc_gap_min
-	if time.Since(lastPlayerLineAt()) < time.Duration(p.num("lull_s"))*time.Second {
+	// background: asking doesn't wait for a lull (nobody speaks from it); not while you're mid-conversation
+	if asking || full || p0Active.Load() > 0 || holdingForReply() {
 		return
 	}
 	var comps []Ped
@@ -188,9 +320,10 @@ func agTick(p *Plugin) {
 		agMu.Lock()
 		last := agNPCLast[c.ID]
 		agMu.Unlock()
-		if time.Since(last) < time.Duration(p.num("npc_gap_min")*float64(time.Minute)) || time.Since(n.LastTalk) < 20*time.Second {
+		if time.Since(last) < time.Duration(p.num("npc_gap_min")*float64(time.Minute)) {
 			continue
 		}
+		_ = n
 		if justPlacedNear(c.ID) && !(n.Following || n.Guard) { // (2.0.38) put near you: you go to them
 			continue
 		}
@@ -209,6 +342,15 @@ func agTick(p *Plugin) {
 		}
 		agMu.Unlock()
 		if !due || cool {
+			continue
+		}
+		agMu.Lock()
+		queued := agQueuedLens(l.Name)
+		agMu.Unlock()
+		if queued {
+			continue
+		}
+		if l.ID == "conversation" && len(comps) < 1 {
 			continue
 		}
 		// (2.0.8) already on the way somewhere (a ride in progress, or about to be once the destination's
@@ -230,6 +372,9 @@ func agTick(p *Plugin) {
 
 func agAsk(p *Plugin, l agLens, comps []Ped) {
 	s := currentWorld()
+	if s == nil {
+		return
+	}
 	var people []string
 	byName := map[string]string{}
 	for _, c := range comps {
@@ -250,13 +395,31 @@ func agAsk(p *Plugin, l agLens, comps []Ped) {
 		}
 		committed = "\nAlready in progress: " + what + ". Whatever comes up should fit that (conversation, catching up, something on their mind), not compete with it - don't propose a different activity or destination; that can wait until this trip's over."
 	}
+	others := ""
+	if l.ID == "conversation" && s != nil { // people close by they could talk with (beyond the companions)
+		var o []string
+		for _, x := range s.Peds {
+			if len(o) >= 4 {
+				break
+			}
+			if x.Human && !x.Dead && !x.Follower && !x.Guard && x.PC == 0 && s.distToPlayer(x) <= 12 {
+				if n := npcSnapshot(x.ID); n.Name != "" && n.Name != "someone" {
+					o = append(o, "- "+n.Name+": "+truncate(describePersona(n), 160))
+					byName[strings.ToLower(n.Name)] = x.ID
+				}
+			}
+		}
+		if len(o) > 0 {
+			others = "\n\n## Others close by\n" + strings.Join(o, "\n")
+		}
+	}
 	prompt := fmt.Sprintf(`%s
 
 You decide whether one of %s's companions brings something up on their own right now.
 Lens (%s): %s
 
 ## Companions
-%s
+%s%s
 
 ## Where and when
 %s%s
@@ -270,19 +433,19 @@ Lens (%s): %s
 ## Buried topics (already raised; by ANYONE, never again)
 %s
 
-Reply with JSON only: {"speaker": "exact name, or none", "direction": "a private stage direction for them, second person: what's on your mind and why now", "proposal": true if they will propose doing something}
+Reply with JSON only: {"speaker": "exact name, or none", "with": "for a conversation lens: the exact name of the other person they talk with; otherwise empty", "direction": "a private stage direction for them, second person: what's on your mind and why now (for a conversation: what the two of you talk about)", "proposal": true if they will propose doing something}
 Companions are talkative: usually one of them has something, from their bio, the relationship, the place or the moment. Answer none only when nothing at all fits.
 Things they already did lately are done (a drink they got, a stop they made): don't send them to do it again.
 Being together is the point. Never their own errand, food, drinks or going somewhere else (least of all right after you got somewhere): only what builds on a plan the player brought up.
 Never a question whose answer they already have (listed under each companion: what the player told them) or one they already asked: that's the most annoying thing a companion can do. A plan or suggestion right after another one is also too much: if they just made plans, answer none.
 Never pick a buried topic or a reworded version of one, for any companion (another person raising the same thing is still a repeat). Pick something new or answer none.
 A proposal is a question or a suggestion the player can turn down. Never assume the player agreed to anything, said yes earlier, or owes anyone: nothing is planned until they say so. Nobody feels guilty or awkward about the player waiting while they do something: friends wait for each other, no tension about it.`,
-		renderPrompt("setting", nil), playerName(), l.Name, l.Question, strings.Join(people, "\n"), worldContext(s), committed,
+		renderPrompt("setting", nil), playerName(), l.Name, l.Question, strings.Join(people, "\n"), others, worldContext(s), committed,
 		dialogueText(heardAround(s.Player.X, s.Player.Y, s.Player.Z, 10, 10*time.Minute)), eventLines(recentEvents("", 5)), agBuriedText())
 	out, err := chat("default", []Msg{{Role: "user", Content: prompt}}, "Agency: "+l.Name)
 	var r struct {
-		Speaker, Direction string
-		Proposal           bool
+		Speaker, With, Direction string
+		Proposal                 bool
 	}
 	if err == nil {
 		_ = json.Unmarshal([]byte(jsonObjRe.FindString(out)), &r)
@@ -305,19 +468,73 @@ A proposal is a question or a suggestion the player can turn down. Never assume 
 	if l.ID == "activity" {
 		agLastAct = time.Now()
 	}
-	t := agTopic{NPC: id, Name: npcName(id), Lens: l.Name, Direction: strings.TrimSpace(r.Direction), Proposal: r.Proposal, At: time.Now()}
-	agCarry[id] = t
-	agBury(t.Name, t.Direction)
-	if r.Proposal {
-		agOpen = append(agOpen, &t)
+	with := ""
+	if l.ID == "conversation" {
+		with = byName[strings.ToLower(strings.TrimSpace(r.With))]
+		if with == "" || with == id {
+			agMu.Unlock()
+			return // a conversation needs two people here
+		}
+		// the companion starts it (the Game Master's check-ins go by companions)
+		isComp := func(x string) bool {
+			for _, c := range comps {
+				if c.ID == x {
+					return true
+				}
+			}
+			return false
+		}
+		if !isComp(id) && isComp(with) {
+			id, with = with, id
+		}
 	}
+	agSeq++
+	q := &agLined{ID: agSeq, Speaker: id, With: with, Lens: l.Name, Direction: strings.TrimSpace(r.Direction), Proposal: r.Proposal, At: time.Now()}
+	agQueue = append(agQueue, q)
 	agCool[l.ID] = time.Now().Add(time.Duration(p.num("cooldown_min") * float64(time.Minute)))
-	agLastCue = time.Now()
-	agNPCLast[id] = time.Now()
 	agMu.Unlock()
-	publish("gm", "Agency", fmt.Sprintf("%s (%s): %s", t.Name, l.Name, t.Direction), nil)
+	who := npcName(id)
+	if with != "" {
+		who += " & " + npcName(with)
+	}
+	publish("gm", "Agency", fmt.Sprintf("Lined up for the Game Master: %s (%s): %s", who, l.Name, q.Direction), nil)
+}
+
+// gmTakesAgency: the Game Master is on and takes what Agency lines up (else Agency cues by itself).
+func gmTakesAgency() bool { c := C(); return c.GameMaster && c.GMFollowers }
+
+// agCueDirect (2.1.35): the Game Master off: the oldest lined-up topic is cued here, in a lull, with the old gaps.
+func agCueDirect(p *Plugin) {
+	agMu.Lock()
+	gapOK := time.Since(agLastCue) >= time.Duration(p.num("cue_gap_s"))*time.Second
+	agMu.Unlock()
+	if !gapOK || speechBusy() || p0Active.Load() > 0 || storyTalking() || holdingForReply() ||
+		time.Since(lastPlayerLineAt()) < time.Duration(p.num("lull_s"))*time.Second {
+		return
+	}
+	ids := map[string]bool{}
+	for _, c := range agCompanions(p) {
+		ids[c.ID] = true
+	}
+	q := agTakeFor(ids, false)
+	if q == nil {
+		if q = agTakeFor(ids, true); q == nil {
+			return
+		}
+	}
+	agSpeakLined(q)
+}
+
+// agSpeakLined: the lined-up item is said now (by the Game Master's check-in, or Agency itself).
+func agSpeakLined(q *agLined) {
+	publish("gm", "Game Master", fmt.Sprintf("%s brings up what's on their mind (Agency: %s)", npcName(q.Speaker), q.Lens), nil)
+	id, to := q.Speaker, "player"
 	trig := "(Something's on your mind and you bring it up now, in your own words, to " + playerName() + ". Don't announce it; just start talking. If it's a suggestion, ask: they haven't agreed to anything yet.)"
-	requestSpeak(P1Directed, "agency", trig, 0, func(ts *SpeechTurn) { npcRespondT(id, "player", trig, 1, ts) })
+	if q.With != "" {
+		to = q.With
+		trig = "(You start talking with " + npcName(q.With) + " about what's on your mind (it's in your notes), naturally, in your own words. Don't announce it.)"
+	}
+	requestSpeak(P1Directed, "agency", trig, 0, func(ts *SpeechTurn) { npcRespondT(id, to, trig, 1, ts) })
 }
 
 // agActivityOK (2.0.9): "something to do together" only now and then, and never over the top of something
@@ -442,6 +659,14 @@ func agStatus(p *Plugin) map[string]any {
 	for _, t := range agCarry {
 		carry = append(carry, map[string]any{"npc": t.Name, "lens": t.Lens, "direction": t.Direction})
 	}
+	var lined []map[string]any
+	for _, q := range agQueue {
+		m := map[string]any{"npc": npcName(q.Speaker), "lens": q.Lens, "direction": q.Direction, "waiting": time.Since(q.At).Round(time.Second).String()}
+		if q.With != "" {
+			m["with"] = npcName(q.With)
+		}
+		lined = append(lined, m)
+	}
 	agLoadBuried()
-	return map[string]any{"lenses": lenses, "open_proposals": open, "on_their_minds": carry, "buried_topics": len(agBuried)}
+	return map[string]any{"lined_up_for_game_master": lined, "lenses": lenses, "open_proposals": open, "on_their_minds": carry, "buried_topics": len(agBuried)}
 }

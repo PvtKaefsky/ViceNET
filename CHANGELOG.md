@@ -1,5 +1,23 @@
 # ViceNet changelog
 
+## 2.1.36
+
+- **Talk key setting.** "Talk to the person you face" is now a setting on the dashboard (Settings, keys), in the text box's settings menu and on the in-game ViceNet page (VISE Mods page, World tab: Talk Key).
+  - **F (default):** works as before, with the game's TALK prompt.
+  - **Any other key:** a tap talks to the person you face straight away. The game's own TALK prompt isn't shown with another key, because the game decides which key its prompt uses and that can't be changed.
+  - **Unchanged rules:** like before, it does nothing while you type, right after the text box closes, or with the phone out.
+- **Texts don't cut conversations.** Sending a text message no longer stops the voice line playing or drops the conversations going on around you. Only a spoken line, or one typed in the text box, does that.
+- **Agency checked and finished:**
+  - **Crash guard:** a lens could crash if the game hadn't sent its first update yet.
+  - **Conversations:** a lined-up conversation now always starts with the companion, so the Game Master's companion check-ins can use it.
+  - **New commands** on the plugin page: "Say a lined-up topic now" (to test) and "Clear what's lined up".
+- **Fight Summaries checked and finished:**
+  - **Lingering combat flag:** the game keeps someone flagged "in combat" after their opponent is down. That alone no longer keeps a fight going, so a fight now ends 8 s after the last real fighting even while a companion stands over someone knocked out or dead.
+  - **Test:** a test now plays a whole fight through (companion shoots, foe hurt, foe dead, fight over) and checks the summary: sides, who was hurt, who killed whom, and that the fight's events are folded away for those in it.
+  - **New command:** "Forget the recent fights".
+  - **Turning it on:** the plugin is off until you switch it on in the Plugin Hub, like the other plugins.
+- **PutOnItem removed.** It only wrote a memory and changed nothing in the game.
+
 ## 2.1.35
 
 - **Your line comes first.** When you finish a voice line or send a text, the voice line playing stops right away. Lines waiting to play and lines being written are dropped (Game Master cues wait their turn).
