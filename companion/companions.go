@@ -288,10 +288,7 @@ func crewText(s *Snapshot, self string) string {
 		if !(p.Follower || p.Guard || n.Following || n.Guard) {
 			continue
 		}
-		role := "with them"
-		if p.Guard || n.Guard {
-			role = "their bodyguard"
-		}
+		role := "hanging out with them" // (2.1.44) never "their bodyguard"
 		names = append(names, otherFor(self, p)+" ("+role+")"+wearingTag(p.ID))
 	}
 	if len(names) == 0 {

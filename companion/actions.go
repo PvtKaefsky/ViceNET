@@ -58,7 +58,7 @@ var actionDefs = []*ActionDef{
 			setFollowing(n.ID, true, true)
 			return n.Name + " is with you (companion)"
 		}},
-	{Name: "BecomeCompanion", Category: "Companion", DefaultOn: true, Description: "Become the player's companion (their bodyguard): when they ask you to come along, do a job, run errands or have their back. From then on you're in the same boat: you stick together, fight side by side against anyone who comes at either of you, ride along and do what needs doing together, until they dismiss you (or you quit). Say yes readily when they ask, unless it truly goes against who you are or they wronged you: a short ask is enough, they don't have to explain the job first.",
+	{Name: "BecomeCompanion", Category: "Companion", DefaultOn: true, Description: "Start hanging out with the player (spending time together, coming along with them): when they ask you to come along, do a job, run errands or have their back. From then on you're in the same boat: you stick together, fight side by side against anyone who comes at either of you, ride along and do what needs doing together, until they dismiss you (or you quit). Say yes readily when they ask, unless it truly goes against who you are or they wronged you: a short ask is enough, they don't have to explain the job first.",
 		Effect: "the companion script (Settings: bodyguard - your relationship group, fights to the end - or plain follow): follows, rides along", When: "not already a bodyguard, not police",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return !n.Guard && !n.Police },
 		run: func(s *Snapshot, n NPC, _ map[string]string) string {
@@ -66,7 +66,7 @@ var actionDefs = []*ActionDef{
 			setFollowing(n.ID, true, true)
 			return n.Name + " is now your companion"
 		}},
-	{Name: "StopFollowing", Category: "Companion", DefaultOn: true, Description: "Stop following the player / quit as their bodyguard and go back to your own life. Also when the player lets you go in any words: \"you can go home\", \"head out\", \"you're free to go\", \"I don't need you anymore\", \"that's all for today\", \"catch you later\" (not \"let's go home\", which is going together).",
+	{Name: "StopFollowing", Category: "Companion", DefaultOn: true, Description: "Stop hanging out with the player and go back to your own life. Also when the player lets you go in any words: \"you can go home\", \"head out\", \"you're free to go\", \"I don't need you anymore\", \"that's all for today\", \"catch you later\" (not \"let's go home\", which is going together).",
 		Effect: "removes the follow / bodyguard packages: leaves the group, gets their old group back, wanders off", When: "following the player",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return n.Following || p.Follower },
 		run: func(s *Snapshot, n NPC, _ map[string]string) string {
@@ -894,6 +894,25 @@ func splitAction(reply string) (speech, action string, params map[string]string)
 
 var stageRe = regexp.MustCompile(`\([^)]{1,60}\)|\[[^\]]{1,40}\]`) // (1.30) *roleplay* stays: it's shown, not spoken
 
+// (2.1.41) A label in front of the line ("Out loud:", "Say it:", "Nervous:", "Quietly -") is the model echoing
+// its instructions or naming a mood: it's taken off so it's never said. A tone word goes to the TTS tone
+// (stripToneWords) before this; anything else of the kind is just dropped. Up to 3 words, then ":" (or a dash),
+// then the line; a person's name isn't a label (name prefixes are handled above).
+var speechLabelRe = regexp.MustCompile(`^\*?\s*([A-Za-z][A-Za-z']*(?:[ -][A-Za-z']+){0,3})\s*\*?\s*[:—–]\s+(\S.*)$`)
+var speechLabelWords = regexp.MustCompile(`(?i)^(out ?loud|aloud|say it|say it out loud|said|says|spoken|speaking|in person|to \w+|whisper(ing|ed)?|quiet(ly)?|softly|loud(ly)?|under (my|his|her|their) breath|nervous(ly)?|anxious(ly)?|scared|afraid|angry|angrily|calm(ly)?|sad(ly)?|happy|excited(ly)?|annoyed|irritated|sarcastic(ally)?|teasing(ly)?|flirty|flirt(ing|atious(ly)?)|playful(ly)?|serious(ly)?|worried|shaky|shaking|panicked|panicking|tense(ly)?|cold(ly)?|warm(ly)?|dry|dryly|deadpan|laughing|smiling|grinning|crying|sobbing|yelling|shouting|muttering|mumbling|hushed|low|firm(ly)?|gentle|gently|tone|mood|emotion|line|reply|response|answer|dialogue|speech)$`)
+
+func stripSpeechLabel(l string) string {
+	m := speechLabelRe.FindStringSubmatch(l)
+	if m == nil {
+		return l
+	}
+	lab := strings.ToLower(strings.TrimSpace(m[1]))
+	if speechLabelWords.MatchString(lab) || normTone(lab) != "" {
+		return strings.TrimSpace(m[2])
+	}
+	return l
+}
+
 // cleanSpeech: one spoken line without quotes, name prefixes or stage directions.
 func cleanSpeech(s string) string {
 	s = strings.TrimSpace(s)
@@ -911,6 +930,7 @@ func cleanSpeech(s string) string {
 		if i := strings.Index(l, ":"); i > 0 && i < 30 && !strings.Contains(l[:i], " ") {
 			l = strings.TrimSpace(l[i+1:])
 		}
+		l = stripSpeechLabel(l) // (2.1.41) "Out loud: …", "Nervous: …": a label, never said
 		keep = append(keep, l)
 	}
 	s = strings.Join(keep, " ")
@@ -989,7 +1009,27 @@ func runAction(s *Snapshot, n NPC, name string, params map[string]string) {
 	}
 	data := map[string]any{"action": a.Name, "params": params}
 	emitEvent("action", data, n.ID, "", EmitOpts{Text: text, Importance: 2, ShortLived: a.File.IsShortLived || a.Source == "file"})
-	noteActorAction(n.ID, renderDescription(a, n.ID)) // (2.1.40) what they just did comes first in what they say next
+}
+
+// (2.1.41) An important action the Actions LLM chose (from a line of dialogue) comes first in what that person
+// says next, and stops a scene they're in (2.1.40 did it for every action from anywhere).
+var importantActions = map[string]bool{
+	"attackperson": true, "attackplayer": true, "attacktarget": true, "brawl": true, "buckplayer": true,
+	"callpolice": true, "clearwantedlevel": true, "raisewantedlevel": true, "dropyourgun": true, "extort": true,
+	"firewarningshots": true, "flee": true, "handsup": true, "cower": true, "fightalongsideplayer": true,
+	"hijackcarforplayer": true, "hijacknearestcar": true, "becomecompanion": true, "stopfollowing": true,
+	"followplayer": true, "breakup": true, "divorce": true, "confessaffair": true, "exposeaffair": true,
+	"giveitemtoplayer": true, "givecontacttoplayer": true, "demandpayment": true, "walkaway": true,
+	"drivetolocation": true, "driveusthere": true, "changedestination": true, "callofengagement": true,
+	"calloffengagement": true, "acceptproposal": true, "agreetodate": true, "agreetohookup": true,
+}
+
+// runActionLLM: an action the Actions LLM chose from a line.
+func runActionLLM(s *Snapshot, n NPC, name string, params map[string]string) {
+	runAction(s, n, name, params)
+	if a := actionByName(name); a != nil && importantActions[strings.ToLower(a.Name)] && actionEnabled(a.Name) {
+		noteActorAction(n.ID, renderDescription(a, n.ID))
+	}
 }
 
 func actionPast(name string) string {
@@ -997,7 +1037,7 @@ func actionPast(name string) string {
 	case "FollowPlayer":
 		return "started following the player"
 	case "BecomeCompanion":
-		return "became the player's companion (bodyguard)"
+		return "is now hanging out with the player"
 	case "StopFollowing":
 		return "stopped following the player"
 	case "WalkAway":

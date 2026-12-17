@@ -27,8 +27,9 @@ var (
 	lastCarY    float64
 	wasInCar    bool
 	driveNags   int
-	redNags     int  // (2.1.26) lines about a red light this ride
-	redRanRide  bool // (2.1.26) a red light was already reported this ride
+	redNags     int       // (2.1.26) lines about a red light this ride
+	redRanRide  bool      // (2.1.26) a red light was already reported this ride
+	redLastAt   time.Time // (2.1.41) the last red light reported (any ride)
 )
 
 // notePlayerCar: every snapshot (events.go): the car you're in, and a fresh ride when you get in.
@@ -164,10 +165,10 @@ func redLightNagged() bool {
 func claimRedLight() bool {
 	carViewMu.Lock()
 	defer carViewMu.Unlock()
-	if redRanRide || redNags >= 1 {
-		return false
+	if redRanRide || redNags >= 1 || (!redLastAt.IsZero() && time.Since(redLastAt) < 10*time.Minute) {
+		return false // (2.1.41) and at most one red light every 10 minutes, whatever the rides
 	}
-	redRanRide = true
+	redRanRide, redLastAt = true, time.Now()
 	return true
 }
 

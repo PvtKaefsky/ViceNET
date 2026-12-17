@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.40"
+#define VN_VERSION "2.1.47"
 
 namespace {
 
@@ -837,7 +837,7 @@ struct Companion { Entity ped; uint64_t vzSince = 0; bool guard = false; uint32_
     uint64_t breakUntil = 0, doorAt = 0;
     bool navFar = false; float bestD = 0; uint64_t progAt = 0, warpAt = 0;
     Entity foe; uint64_t foeAt = 0;
-    uint64_t cnAt = 0, cnLogAt = 0; Vector3 defAt{}; bool defArea = false;  // (2.1.39) combat positioning: the defensive area around you
+    uint64_t cnAt = 0, cnLogAt = 0, infAt = 0; Vector3 defAt{}; bool defArea = false;  // (2.1.39) combat positioning: the defensive area around you
     uint64_t fireAt = 0, shotAt = 0, fireLogAt = 0;  // (2.1.38) holding aim without firing: made to fire
     uint64_t dbAt = 0, dbUntil = 0;  // (2.1.28) shooting from your car at whoever's fighting you
     bool relSet = false;  // (2.1.28 experimental) put in the player's relationship group: theirs comes back on release
@@ -1309,56 +1309,77 @@ bool foeDown(const Entity& f) {
     if (nativeOk(N_DEATH_STATE)) { int ds = vh::invoke<int>(N_DEATH_STATE, f); if (ds >= 4) return true; }
     return false;
 }
-Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from, const Entity& self) {
-    Entity aim;
+// (2.1.46) the score of one possible foe for one companion (lower is better), or < 0 when they aren't one.
+// Nearest first, all the way round (behind them counts the same as in front: this is ViceNet's own scan of the
+// people around, not what the companion happens to be looking at). On top of the distance:
+//  - shooting at / fighting THIS companion, within 20 m: 8 m better (whoever's on them right now comes first)
+//  - already taken on by other companions: 6 m worse for each (they spread out instead of all shooting one man)
+//  - running away, or 35 m+ off: only when there's nobody else
+struct FoeCtx { Entity me, aim; Vector3 mc; bool wanted; };
+FoeCtx foeCtx(const Entity& me, const Vector3& mc) {
+    FoeCtx f; f.me = me; f.mc = mc;
     int pi = PLAYER::GET_PLAYER_INDEX();
-    bool meShoot = PED::IS_PED_SHOOTING(me) != FALSE;
-    bool wanted = PLAYER::GET_PLAYER_WANTED_LEVEL(me) > 0;  // (2.1.8)
-    if (meShoot && PLAYER::IS_PLAYER_FREE_AIMING(pi)) PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(pi, reinterpret_cast<Any>(&aim));
+    f.wanted = PLAYER::GET_PLAYER_WANTED_LEVEL(me) > 0;  // (2.1.8)
+    if (PED::IS_PED_SHOOTING(me) && PLAYER::IS_PLAYER_FREE_AIMING(pi)) PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(pi, reinterpret_cast<Any>(&f.aim));
+    return f;
+}
+float foeScore(const FoeCtx& f, const Entity& e, const Vector3& from, const Entity& self) {
+    const Entity& me = f.me;
+    if (!e.valid() || e == me || !ENTITY::DOES_ENTITY_EXIST(e) || foeDown(e)) return -1.f;
+    // (2.1.31) people ViceNet spawned or keeps (IntelEngine attackers and their crews, visitors, persistent
+    // people) count, but only when they're really fighting you or a companion (or you aim at / were hit by them).
+    bool mine = isOurs(e);
+    for (auto& k : g_comp) if (k.ped.valid() && k.ped == e) return -1.f;
+    Vector3 ep = ENTITY::GET_ENTITY_COORDS(e, FALSE);
+    if (dist3(ep, f.mc) > 60.f) return -1.f;
+    float dself = dist3(ep, from);
+    float rank = 2.f;  // lower wins
+    bool onSelf = false;
+    // (2.1.38) only people who are after you (or your companions) are targets: the game's "in combat with you"
+    // first, then whoever fights this companion or another one, then the one you're shooting at or who hurt you
+    // while fighting
+    if (PED::IS_PED_IN_COMBAT(e, me)) rank = 0.f;
+    if (self.valid() && PED::IS_PED_IN_COMBAT(e, self)) { onSelf = true; if (rank > 0.3f) rank = 0.3f; }
+    if (rank > 0.5f) {
+        bool fighting = PED::IS_PED_IN_COMBAT(e, Entity{}) != FALSE;
+        for (auto& k : g_comp) if (rank > 0.5f && k.ped.valid() && PED::IS_PED_IN_COMBAT(e, k.ped)) rank = 0.5f;
+        if (rank > 1.f && f.aim.valid() && f.aim == e) rank = 1.f;
+        if (rank > 1.f && fighting && nativeOk(N_DAMAGED_BY) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(me, e, TRUE, TRUE)) rank = 1.f;
+        // (2.1.46) someone in a fight, armed, who hates you (the game's relationship) and is closing in (within
+        // 25 m of you or this companion): before the game has them "in combat with you" they were ignored while
+        // they walked right up
+        if (rank > 0.7f && fighting && nativeOk(N_REL_BETWEEN) && WEAPON::IS_PED_ARMED(e, 7) &&
+            (dself < 25.f || dist3(ep, f.mc) < 25.f) && !mine) {
+            int r = int(PED::GET_RELATIONSHIP_BETWEEN_PEDS(e, me));
+            if (r == 5) rank = 0.7f;
+        }
+        // (2.1.8) you're wanted: an armed cop near you is after you (searching, drawing down, closing in)
+        if (rank > 0.8f && f.wanted && nativeOk(N_GROUP_HASH) && WEAPON::IS_PED_ARMED(e, 7)) {
+            uint32_t g = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(e));
+            if (g == 0xA49E591Cu || g == joaat("REL_PLAYER_COP")) rank = 0.8f;
+        }
+        if (rank > 1.9f) return -1.f;
+        if (mine && rank > 1.f) return -1.f;
+    }
+    float sc = dself + rank * 4.f;
+    if (onSelf && dself < 20.f) sc -= 8.f;
+    int others = 0;
+    for (auto& k : g_comp) if (k.ped.valid() && k.ped != self && k.foe.valid() && k.foe == e) ++others;
+    sc += 6.f * float(others);
+    if (dself > 35.f || PED::IS_PED_FLEEING(e)) sc += 500.f;
+    return sc < 0.f ? 0.f : sc;
+}
+Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from, const Entity& self) {
+    FoeCtx f = foeCtx(me, mc);
     Entity best; float bd = 1e9f;
     for (int i = 0; i < g_pedCount; ++i) {
-        Entity e = g_peds[i];
-        if (!e.valid() || e == me || !ENTITY::DOES_ENTITY_EXIST(e) || foeDown(e)) continue;
-        // (2.1.31) people ViceNet spawned or keeps (IntelEngine attackers and their crews, visitors, persistent
-        // people) used to be skipped altogether: companions stood next to a story attacker and never shot. They
-        // count now, but only when they're really fighting you or a companion (or you aim at / were hit by them).
-        bool mine = isOurs(e);
-        bool ours = false;
-        for (auto& k : g_comp) if (k.ped.valid() && k.ped == e) ours = true;
-        if (ours) continue;
-        Vector3 ep = ENTITY::GET_ENTITY_COORDS(e, FALSE);
-        if (dist3(ep, mc) > 60.f) continue;
-        float rank = 2.f;  // lower wins
-        // (2.1.31) whoever is fighting this companion, or is in a fight within 8 m of them, comes first (the
-        // nearest of those wins): a companion no longer ignores the attacker right beside them for one farther off
-        float dself = dist3(ep, from);
-        // (2.1.38) only people who are after you (or your companions) are targets: the game's "in combat with
-        // you" first, then whoever fights this companion or another one, then the one you're shooting at or who hurt
-        // you while fighting. Someone armed who merely dislikes you (a gang member standing around, a guard) isn't:
-        // companions went for them and ran off across the area while the people shooting at you were elsewhere.
-        if (PED::IS_PED_IN_COMBAT(e, me)) rank = 0.f;
-        else if (self.valid() && PED::IS_PED_IN_COMBAT(e, self)) rank = 0.3f;
-        else {
-            bool fighting = PED::IS_PED_IN_COMBAT(e, Entity{}) != FALSE;
-            for (auto& k : g_comp) if (rank > 0.5f && k.ped.valid() && PED::IS_PED_IN_COMBAT(e, k.ped)) rank = 0.5f;
-            if (rank > 1.f && aim.valid() && aim == e) rank = 1.f;
-            if (rank > 1.f && fighting && nativeOk(N_DAMAGED_BY) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(me, e, TRUE, TRUE)) rank = 1.f;
-            // (2.1.8) you're wanted: an armed cop near you is after you (searching, drawing down, closing in), even
-            // before the game puts them in combat with you - right after the ones fighting you and your companions
-            if (rank > 0.8f && wanted && nativeOk(N_GROUP_HASH) && WEAPON::IS_PED_ARMED(e, 7)) {
-                uint32_t g = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(e));
-                if (g == 0xA49E591Cu || g == joaat("REL_PLAYER_COP")) rank = 0.8f;
-            }
-            if (rank > 1.9f) continue;
-            if (mine && rank > 1.f) continue;
-        }
-        if (rank <= 0.5f && dself < 8.f) rank = 0.f;  // someone after you or yours right beside them: them first
-        float d = rank * 1000.f + dself;
-        if (d < bd) { bd = d; best = e; }
+        float d = foeScore(f, g_peds[i], from, self);
+        if (d >= 0.f && d < bd) { bd = d; best = g_peds[i]; }
     }
     return best;
 }
 int freeSeatN(const Entity& veh, int n);
+bool scriptRide(const Entity& veh);
 // (2.1) which free seat a companion takes: their place among the companions NOT yet in that vehicle (lowest slot
 // first), so the free seats fill in order - front passenger, rear left, rear right, then any others - with no gaps.
 // It used to be their slot among all companions: one already seated shifted everyone after them one seat on, and
@@ -1378,10 +1399,65 @@ constexpr uint64_t N_VEH_CLASS_E = 0xB9A1D69F41F0839Eull;  // GET_VEHICLE_CLASS 
 // game's own threat reactions). Every frame: a companion in combat with you or another companion drops it at
 // once, doesn't react for 2 s (so the combat AI can't pull them straight back), and is then put on whoever is
 // really after you by maintainComps, or goes back to following.
+// (2.1.47) a companion never hurts you: you stood right next to one in a fight, they hit you with their gun and
+// it killed you. Every frame:
+//  - a companion within 3 m of you in a fight: you can't be damaged by their relationship group for that moment
+//    (the game's own SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP), taken off again once nobody is that close
+//  - damage from a companion that still got through (a stray shot): your health goes back to what it was a frame
+//    before, and the game forgets who hit you
+constexpr uint64_t N_CLEAR_LAST_DMG = 0xB23102F044E65382ull;  // CLEAR_ENTITY_LAST_DAMAGE_ENTITY (entity)
+uint32_t g_ffGroups[8]; int g_ffN;
+int g_ffLastHp;
+void friendlyFireTick(const Entity& me) {
+    if (PED::IS_PED_DEAD_OR_DYING(me, TRUE)) { g_ffLastHp = 0; return; }
+    Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+    uint32_t want[8]; int wn = 0;
+    int hp = ENTITY::GET_ENTITY_HEALTH(me);
+    bool hitByComp = false;
+    for (auto& c : g_comp) {
+        if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
+        if (nativeOk(N_DAMAGED_BY) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(me, c.ped, TRUE, TRUE)) hitByComp = true;
+        if (!nativeOk(N_GROUP_HASH) || wn >= 8) continue;
+        if (dist3(ENTITY::GET_ENTITY_COORDS(c.ped, FALSE), mc) > 3.f || !PED::IS_PED_IN_COMBAT(c.ped, Entity{})) continue;
+        uint32_t g = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(c.ped));
+        if (!g || g == 0xA49E591Cu) continue;  // never against the police group
+        bool dup = false;
+        for (int i = 0; i < wn; ++i) if (want[i] == g) dup = true;
+        if (!dup) want[wn++] = g;
+    }
+    for (int i = 0; i < wn; ++i) {
+        bool have = false;
+        for (int k = 0; k < g_ffN; ++k) if (g_ffGroups[k] == want[i]) have = true;
+        if (!have && g_ffN < 8) { ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(me, FALSE, want[i]); g_ffGroups[g_ffN++] = want[i]; }
+    }
+    for (int k = 0; k < g_ffN;) {
+        bool keep = false;
+        for (int i = 0; i < wn; ++i) if (want[i] == g_ffGroups[k]) keep = true;
+        if (keep) { ++k; continue; }
+        ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(me, TRUE, g_ffGroups[k]);
+        g_ffGroups[k] = g_ffGroups[--g_ffN];
+    }
+    if (hitByComp) {
+        if (g_ffLastHp > 0 && hp > 0 && hp < g_ffLastHp && nativeOk(N_SET_HEALTH)) {
+            vh::invoke<void>(N_SET_HEALTH, me, g_ffLastHp, Entity{}, FALSE, FALSE);
+            hp = g_ffLastHp;
+            static uint64_t s_at;
+            if (nowMs() - s_at > 10000) { s_at = nowMs(); logLine("ViceNet: a companion hit you: the damage was undone"); }
+        }
+        if (nativeOk(N_CLEAR_LAST_DMG)) vh::invoke<void>(N_CLEAR_LAST_DMG, me);
+    }
+    g_ffLastHp = hp;
+}
+void friendlyFireOff() {
+    Entity me = PLAYER::PLAYER_PED_ID();
+    for (int k = 0; k < g_ffN; ++k) if (me.valid()) ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(me, TRUE, g_ffGroups[k]);
+    g_ffN = 0;
+}
 void infightTick() {
     Entity me = PLAYER::PLAYER_PED_ID();
     if (!me.valid()) return;
     uint64_t t = nowMs();
+    friendlyFireTick(me);
     for (auto& c : g_comp) {
         if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
         if (!PED::IS_PED_IN_COMBAT(c.ped, Entity{})) continue;
@@ -1389,10 +1465,26 @@ void infightTick() {
         for (auto& k : g_comp)
             if (!bad && k.ped.valid() && k.ped != c.ped && ENTITY::DOES_ENTITY_EXIST(k.ped) && PED::IS_PED_IN_COMBAT(c.ped, k.ped)) bad = true;
         if (!bad) continue;
-        TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
-        if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(c.ped, TRUE);
-        if (c.breakUntil < t + 2000) c.breakUntil = t + 2000;
-        c.foe = Entity{}; c.fightAt = t + 2000;
+        // (2.1.41) put straight onto someone who's really after you, so they keep fighting. Your log showed
+        // companions doing well at first, then being stopped again and again ("turned on you … stopped") and
+        // standing there: each stop left them out of the fight for 2 s, and the combat AI pulled them back the
+        // same way. Only when nobody is after you are they stopped and held back as before.
+        if (t < c.infAt) continue;
+        c.infAt = t + 1500;
+        Vector3 cpos = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
+        Entity real = foeOfPlayer(me, ENTITY::GET_ENTITY_COORDS(me, FALSE), cpos, c.ped);
+        if (real.valid() && real != me && !findComp(real)) {
+            TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+            combatSetup(c);
+            TASK::TASK_COMBAT_PED(c.ped, real, 0, 16, 0, 0);
+            PED::SET_PED_KEEP_TASK(c.ped, TRUE);
+            c.foe = real; c.foeAt = t; c.fightAt = t + 4000;
+        } else {
+            TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+            if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(c.ped, TRUE);
+            if (c.breakUntil < t + 2000) c.breakUntil = t + 2000;
+            c.foe = Entity{}; c.fightAt = t + 2000;
+        }
         static uint64_t s_logAt;
         if (t - s_logAt > 3000) {
             s_logAt = t;
@@ -1404,33 +1496,123 @@ void infightTick() {
     }
 }
 
-// (2.1.38) the police fight your companions too: you wanted and a companion fighting or shooting, the cops near
-// them (60 m) who are after you or who that companion is fighting add the companion to their targets
-// (REGISTER_TARGET: their own task stays, the companion is added). Every 2 s. FORM field 13.
+// (2.1.41) Your enemies fight your companions too: the police and anyone else fighting you. REGISTER_TARGET
+// (2.1.38) didn't change anything you could see. Now, every 2 s, about half of the people in combat with you
+// within 60 m (cops included) are given the nearest of your companions (within 40 m of them) to fight
+// (TASK_COMBAT_PED, the same task companions get), for 20 s at a time; anyone already fighting a companion counts
+// towards that half. With only one of them, they take on a companion who's closer to them than you are. Anyone
+// fighting a companion who dies, is gone or gets too far is left to the game again. FORM field 13.
 bool g_copsTargetComps = true;
-constexpr uint64_t N_REGISTER_TARGET = 0x05CB045DD0DA2651ull;  // REGISTER_TARGET (ped, target, bool)
+struct EnemyOnComp { Entity e, comp; uint64_t until; };
+EnemyOnComp g_eoc[16];
+// (2.1.43) While you're wanted, your companions' relationship group and the police hate each other. Your
+// 01:11-01:13 log showed why companions failed against the police after the first fight: they aimed at a cop 2 m
+// away and didn't fire ("aiming at Cody (2 m) without firing"), and the cops never went for them. The game's
+// combat AI won't open fire on, or be fired on by, a group it doesn't hate. The relationships as they were (read
+// from a companion and a cop, both ways) are put back when you're no longer wanted.
+constexpr uint64_t N_REL_GROUPS = 0xC8A5C85240DA1476ull;  // SET_RELATIONSHIP_BETWEEN_GROUPS (rel, group, group)
+struct WantedRel { uint32_t side; int sc, cs; bool on; };
+WantedRel g_wrel[4];
+void wantedRelTick(const Entity& me) {
+    bool wanted = g_copsTargetComps && PLAYER::GET_PLAYER_WANTED_LEVEL(me) > 0 && !PED::IS_PED_DEAD_OR_DYING(me, TRUE);
+    if (!wanted) {
+        for (auto& w : g_wrel) {
+            if (!w.on) continue;
+            if (nativeOk(N_REL_GROUPS)) {
+                PED::SET_RELATIONSHIP_BETWEEN_GROUPS(w.sc, w.side, 0xA49E591Cu);
+                PED::SET_RELATIONSHIP_BETWEEN_GROUPS(w.cs, 0xA49E591Cu, w.side);
+            }
+            logLine("ViceNet: not wanted any more: your companions and the police are back to how they were");
+            w = WantedRel{};
+        }
+        return;
+    }
+    if (!nativeOk(N_REL_GROUPS) || !nativeOk(N_GROUP_HASH) || !nativeOk(N_REL_BETWEEN)) return;
+    // a cop to read the relationships from
+    Entity cop;
+    for (int i = 0; i < g_pedCount && !cop.valid(); ++i) {
+        Entity e = g_peds[i];
+        if (e.valid() && ENTITY::DOES_ENTITY_EXIST(e) && !PED::IS_PED_DEAD_OR_DYING(e, TRUE) &&
+            uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(e)) == 0xA49E591Cu) cop = e;
+    }
+    if (!cop.valid()) return;
+    for (auto& c : g_comp) {
+        if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
+        uint32_t side = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(c.ped));
+        if (!side || side == 0xA49E591Cu) continue;
+        bool have = false;
+        for (auto& w : g_wrel) if (w.on && w.side == side) have = true;
+        if (have) continue;
+        WantedRel* slot = nullptr;
+        for (auto& w : g_wrel) if (!w.on) { slot = &w; break; }
+        if (!slot) break;
+        int sc = int(PED::GET_RELATIONSHIP_BETWEEN_PEDS(c.ped, cop)), cs = int(PED::GET_RELATIONSHIP_BETWEEN_PEDS(cop, c.ped));
+        if (sc < 0 || (sc > 5 && sc != 255)) sc = 3;
+        if (cs < 0 || (cs > 5 && cs != 255)) cs = 3;
+        *slot = WantedRel{side, sc, cs, true};
+        PED::SET_RELATIONSHIP_BETWEEN_GROUPS(5, side, 0xA49E591Cu);
+        PED::SET_RELATIONSHIP_BETWEEN_GROUPS(5, 0xA49E591Cu, side);
+        logLine("ViceNet: you're wanted: your companions and the police are now hostile to each other");
+    }
+}
+
 void copTargetsTick(const Entity& me) {
     static uint64_t s_at;
     uint64_t now = nowMs();
-    if (!g_copsTargetComps || now < s_at) return;
+    if (now < s_at) return;
     s_at = now + 2000;
-    if (!nativeOk(N_REGISTER_TARGET) || !nativeOk(N_GROUP_HASH) || PLAYER::GET_PLAYER_WANTED_LEVEL(me) <= 0) return;
-    static const uint32_t kPlayerCop = joaat("REL_PLAYER_COP");
-    int n = 0;
+    wantedRelTick(me);  // (2.1.43)
+    if (!g_copsTargetComps) return;
+    if (PED::IS_PED_DEAD_OR_DYING(me, TRUE) || !PED::IS_PED_IN_COMBAT(me, Entity{})) return;
+    Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+    // companions who can be fought: alive, on foot or not, near you
+    Entity comps[8]; Vector3 cpos[8]; int nc = 0;
     for (auto& c : g_comp) {
-        if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
-        if (!c.foe.valid() && !PED::IS_PED_SHOOTING(c.ped) && !PED::IS_PED_IN_COMBAT(c.ped, Entity{})) continue;
-        Vector3 cp = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
-        for (int i = 0; i < g_pedCount && n < 12; ++i) {
-            Entity e = g_peds[i];
-            if (!e.valid() || e == me || !ENTITY::DOES_ENTITY_EXIST(e) || foeDown(e) || findComp(e)) continue;
-            uint32_t g = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(e));
-            if (g != 0xA49E591Cu && g != kPlayerCop) continue;
-            if (dist3(ENTITY::GET_ENTITY_COORDS(e, FALSE), cp) > 60.f) continue;
-            if (e != c.foe && !PED::IS_PED_IN_COMBAT(e, me)) continue;
-            PED::REGISTER_TARGET(e, c.ped, FALSE);
-            ++n;
-        }
+        if (nc >= 8 || !c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
+        Vector3 p = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
+        if (dist3(p, mc) > 80.f) continue;
+        comps[nc] = c.ped; cpos[nc] = p; ++nc;
+    }
+    // forget finished assignments
+    for (auto& a : g_eoc) {
+        if (!a.e.valid()) continue;
+        bool gone = !ENTITY::DOES_ENTITY_EXIST(a.e) || foeDown(a.e) || !ENTITY::DOES_ENTITY_EXIST(a.comp) || PED::IS_PED_DEAD_OR_DYING(a.comp, TRUE) || now > a.until;
+        if (gone) a = EnemyOnComp{};
+    }
+    if (!nc) return;
+    // the people fighting you
+    Entity foes[24]; int nf = 0, onComp = 0;
+    for (int i = 0; i < g_pedCount && nf < 24; ++i) {
+        Entity e = g_peds[i];
+        if (!e.valid() || e == me || !ENTITY::DOES_ENTITY_EXIST(e) || foeDown(e) || findComp(e)) continue;
+        if (dist3(ENTITY::GET_ENTITY_COORDS(e, FALSE), mc) > 60.f) continue;
+        bool onMe = PED::IS_PED_IN_COMBAT(e, me) != FALSE, onC = false;
+        for (int k = 0; k < nc && !onC; ++k) onC = PED::IS_PED_IN_COMBAT(e, comps[k]) != FALSE;
+        for (auto& a : g_eoc) if (a.e.valid() && a.e == e) onC = true;
+        if (!onMe && !onC) continue;
+        foes[nf++] = e;
+        if (onC) ++onComp;
+    }
+    int want = nf >= 2 ? (nf + 1) / 2 : 0;
+    for (int i = 0; i < nf; ++i) {
+        Entity e = foes[i];
+        bool assigned = false;
+        for (auto& a : g_eoc) if (a.e.valid() && a.e == e) assigned = true;
+        if (assigned) continue;
+        bool alreadyOnComp = false;
+        for (int k = 0; k < nc && !alreadyOnComp; ++k) alreadyOnComp = PED::IS_PED_IN_COMBAT(e, comps[k]) != FALSE;
+        if (alreadyOnComp) continue;
+        Vector3 ep = ENTITY::GET_ENTITY_COORDS(e, FALSE);
+        int best = -1; float bd = 40.f;
+        for (int k = 0; k < nc; ++k) { float d = dist3(ep, cpos[k]); if (d < bd) { bd = d; best = k; } }
+        if (best < 0) continue;
+        bool closer = bd < dist3(ep, mc);
+        if (!(onComp < want || (nf == 1 && closer))) continue;
+        TASK::TASK_COMBAT_PED(e, comps[best], 0, 16, 0, 0);
+        for (auto& a : g_eoc) if (!a.e.valid()) { a = EnemyOnComp{e, comps[best], now + 20000}; break; }
+        ++onComp;
+        static uint64_t s_logAt;
+        if (now - s_logAt > 10000) { s_logAt = now; logLine("ViceNet: someone fighting you now takes on one of your companions too"); }
     }
 }
 
@@ -1438,7 +1620,7 @@ void maintainComps() {
     Entity me = PLAYER::PLAYER_PED_ID();
     Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
     Entity veh = PED::GET_VEHICLE_PED_IS_USING(me, FALSE);
-    if (me.valid()) copTargetsTick(me);  // (2.1.38)
+    if (me.valid()) copTargetsTick(me);  // (2.1.41) your enemies fight your companions too
     int slot = 0;
     for (auto& c : g_comp) {
         if (!c.ped.valid()) continue;
@@ -1569,7 +1751,21 @@ void maintainComps() {
             bool retarget = inCombat && now >= c.fightAt && (!c.foe.valid() || foeDown(c.foe) ||
                             !PED::IS_PED_IN_COMBAT(c.ped, c.foe) || dist3(ENTITY::GET_ENTITY_COORDS(c.foe, FALSE), mc) > 60.f ||
                             dist3(ENTITY::GET_ENTITY_COORDS(c.foe, FALSE), cp) > 15.f);
-            if (inCombat && now >= c.fightAt && !retarget) c.fightAt = now + 4000;
+            // (2.1.45) every 1.5 s in a fight: someone after you who's clearly closer to this companion (3 m+) than the
+            // one they're on, or the one they're on running away: they switch to the closest. They used to stay on
+            // their first target until it went down, even as it ran off.
+            // (2.1.46) by the same score as the choice itself (closest all the way round, whoever's shooting at this
+            // companion first, spread over the enemies): 3 m better than the one they're on and they switch, and every
+            // 1 s. Their current foe no longer counting (gone, fled, no longer after you) is a switch too.
+            if (inCombat && now >= c.fightAt && !retarget && c.foe.valid()) {
+                Entity nf = foeOfPlayer(me, mc, cp, c.ped);
+                if (nf.valid() && nf != c.foe && !findComp(nf)) {
+                    FoeCtx fc = foeCtx(me, mc);
+                    float cur = foeScore(fc, c.foe, cp, c.ped), nw = foeScore(fc, nf, cp, c.ped);
+                    if (cur < 0.f || nw + 3.f < cur) retarget = true;
+                }
+            }
+            if (inCombat && now >= c.fightAt && !retarget) c.fightAt = now + 1000;
             if (g_compFight && !c.waiting && !c.breakUntil && (!inCombat || retarget) && !pedInVeh && !veh.valid() && dme < 60.f && now >= c.fightAt) {
                 Entity foe = foeOfPlayer(me, mc, cp, c.ped);
                 if (inCombat && foe.valid() && foe == c.foe) foe = Entity{};  // already on them
@@ -1586,7 +1782,7 @@ void maintainComps() {
                     }
                 }
                 if (foe.valid()) {
-                    c.fightAt = now + (inCombat ? 4000 : 6000);
+                    c.fightAt = now + (inCombat ? 1000 : 6000);
                     c.foe = foe; c.foeAt = now;
                     PED::SET_PED_COMBAT_ATTRIBUTES(c.ped, CF_ALWAYS_FIGHT, TRUE);
                     PED::SET_PED_COMBAT_ATTRIBUTES(c.ped, CF_NO_FLEE_FROM_COMBAT, TRUE);
@@ -1682,7 +1878,8 @@ void maintainComps() {
         // into a free seat. On foot: onto a spot of your own path 14-45 m behind you, then they walk up. Not while
         // they're fighting or sitting in a car of their own (they get out first), not while you're down; at most
         // every 10 s.
-        if (g_warpDist > 0.f && !inCombat && !pedInVeh && nativeOk(N_SET_COORDS) && !PED::IS_PED_DEAD_OR_DYING(me, TRUE)) {
+        if (g_warpDist > 0.f && !inCombat && !pedInVeh && nativeOk(N_SET_COORDS) && !PED::IS_PED_DEAD_OR_DYING(me, TRUE) &&
+            !(veh.valid() && scriptRide(veh))) {  // (2.1.41) not chasing a RydeMe: they catch up when you get out
             Vector3 cp = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
             uint64_t now = nowMs();
             // (2.1) a different floor counts too (a parking garage, stairs they can't find): more than 6 m above or
@@ -3407,6 +3604,14 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (want <= cur) want = cur + 1;
         if (want > 5) want = 5;
         if (nativeOk(N_RAISE_WANTED)) PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(me, want);
+        return;
+    }
+    if (sstarts(name, "heal_full")) {
+        // (2.1.47) a companion back with you after you were wasted or busted: back to full health (their own max)
+        if (p.valid() && ENTITY::DOES_ENTITY_EXIST(p) && !PED::IS_PED_DEAD_OR_DYING(p, TRUE) && findComp(p) && nativeOk(N_SET_HEALTH)) {
+            int mx = ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE);
+            if (mx > 0 && ENTITY::GET_ENTITY_HEALTH(p) < mx) vh::invoke<void>(N_SET_HEALTH, p, mx, Entity{}, FALSE, FALSE);
+        }
         return;
     }
     if (sstarts(name, "tint")) {
@@ -7761,7 +7966,19 @@ int freePassengerSeat(const Entity& veh) {
     return -3;
 }
 // freeSeatN (2.0.15): the n-th free passenger seat (each companion its own), else the last free one, else -3
+// (2.1.41) a ride the game runs (a RydeMe, a taxi): driven by someone who isn't you or one of your companions, in
+// a vehicle a game script owns. Your companions don't get in: the first RydeMe of your last session stopped as
+// soon as they boarded, and the game crashed seconds after you got into the second while they were being seated.
+// They stay behind and catch up when you get out.
+bool scriptRide(const Entity& veh) {
+    if (!veh.valid() || !nativeOk(N_SEAT_PED)) return false;
+    Entity drv = vh::invoke<Entity>(N_SEAT_PED, veh, -1);
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!drv.valid() || drv == me || findComp(drv)) return false;
+    return nativeOk(N_IS_MISSION_ENTITY) && ENTITY::IS_ENTITY_A_MISSION_ENTITY(veh);
+}
 int freeSeatN(const Entity& veh, int n) {
+    if (scriptRide(veh)) return -1;
     int maxp = nativeOk(N_MAX_PASS) ? vh::invoke<int>(N_MAX_PASS, veh) : 1;
     if (maxp < 1 || maxp > 15) maxp = 1;
     int last = -3, k = 0;
@@ -8086,7 +8303,12 @@ DWORD WINAPI hookThread(LPVOID) {
     return 0;
 }
 
+void pauseEntryRegister(const vise_host_api_v1* host);
+bool g_pauseTried;
 void VISE_CALL onTick(void*, double) {
+    // (2.1.46) the pause menu row is added on the first tick, as VISE's own Custom Radio Settings does ("deferring
+    // VISE pause entry until first script tick"), not while the plugin is still loading
+    if (!g_pauseTried) { g_pauseTried = true; pauseEntryRegister(g_host); }
     if (!g_nativesLive) {
         int32_t present = 0;
         const char cap[] = "natives";
@@ -8210,6 +8432,58 @@ extern "C" uint32_t getGameVersion() { return 1794606036u; }           // Xbox S
 extern "C" uint32_t getHookVersion() { return (VISE_ABI_MAJOR << 16) | (VISE_ABI_MINOR << 8); }
 extern "C" void blockGameInput(uint32_t) {}                            // the keyboard hook swallows the keys
 
+// (2.1.45) "ViceNet Settings" in the game's pause menu (next to Settings and Custom Radio Settings), through VISE's
+// pause menu API (ABI 1.5, "pause_menu" capability). Our vise.h is ABI 1.1, so the functions appended to the host
+// table after resolve_native_name are laid out here exactly as VISE's own header (MIT) has them, and only used
+// when the host says it's 1.5 or newer, its table is big enough, and the capability is there.
+struct vn_pause_command_v1 { uint32_t size; uint32_t kind; uint64_t event_rva; void* router; void* event; };
+typedef int32_t (VISE_CALL* vn_pause_select_fn)(void* user, vise_handle_t entry);
+typedef int32_t (VISE_CALL* vn_pause_command_fn)(void* user, vise_handle_t entry, const vn_pause_command_v1* cmd);
+struct vn_pause_entry_desc_v1 { uint32_t size; uint32_t flags; vise_str_view_t label; vn_pause_select_fn on_select; vn_pause_command_fn on_command; void* user; };
+typedef vise_status_t (VISE_CALL* vn_any_fn)();
+struct vn_host_api_v15 {
+    vise_host_api_v1 v1;
+    vn_any_fn is_menu_open, target_image;                                 // 1.2
+    vn_any_fn subscribe_event, unsubscribe_event, emit_event;              // 1.3
+    vn_any_fn register_script, unregister_script, script_wait, register_hud, unregister_hud, register_key, unregister_key;  // 1.4
+    vise_status_t (VISE_CALL* register_pause_entry)(void* ctx, const vn_pause_entry_desc_v1* desc, vise_handle_t* out);    // 1.5
+    vise_status_t (VISE_CALL* unregister_pause_entry)(void* ctx, vise_handle_t h);
+    vise_status_t (VISE_CALL* set_pause_page_active)(void* ctx, vise_handle_t h, int32_t active);
+    vise_status_t (VISE_CALL* return_to_pause_entry)(void* ctx, vise_handle_t h);
+};
+vise_handle_t g_pauseEntry;
+bool g_pauseOn;
+// Selected in the pause menu: ViceNet's settings page opens (the same as ViceNet's own key; the script sees the
+// counter go up). Handled here, so neither VISE's default page nor the game's cloned Settings opens with it.
+int32_t VISE_CALL vnPauseSelect(void*, vise_handle_t) {
+    ++g_app.openSeq;
+    return 1;
+}
+void pauseEntryRegister(const vise_host_api_v1* host) {
+    if (!host || host->abi_minor < 5 || host->size < sizeof(vn_host_api_v15)) return;
+    int32_t present = 0;
+    static const char cap[] = "pause_menu";
+    if (host->query_capability(host->ctx, vise_str_view_t{cap, sizeof(cap) - 1}, &present) != VISE_OK || !present) {
+        hostLog("ViceNet: no pause_menu capability in this VISE: no ViceNet Settings row in the pause menu");
+        return;
+    }
+    const vn_host_api_v15* h = reinterpret_cast<const vn_host_api_v15*>(host);
+    if (!h->register_pause_entry) return;
+    static const char label[] = "ViceNet Settings";
+    vn_pause_entry_desc_v1 d{};
+    d.size = sizeof(d); d.flags = 0; d.label = vise_str_view_t{label, sizeof(label) - 1};
+    d.on_select = vnPauseSelect; d.on_command = nullptr; d.user = nullptr;
+    vise_status_t st = h->register_pause_entry(host->ctx, &d, &g_pauseEntry);
+    g_pauseOn = st == VISE_OK;
+    hostLog(g_pauseOn ? "ViceNet: ViceNet Settings registered in the pause menu (VISE pause_menu API)" : "ViceNet: the pause menu row couldn't be registered");
+}
+void pauseEntryUnregister(const vise_host_api_v1* host) {
+    if (!g_pauseOn || !host || host->abi_minor < 5 || host->size < sizeof(vn_host_api_v15)) return;
+    const vn_host_api_v15* h = reinterpret_cast<const vn_host_api_v15*>(host);
+    if (h->unregister_pause_entry) h->unregister_pause_entry(host->ctx, g_pauseEntry);
+    g_pauseOn = false;
+}
+
 extern "C" __declspec(dllexport) vise_status_t VISE_CALL vise_plugin_init(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     if (!vise_host_compatible(host)) return VISE_ERR_ABI_MISMATCH;
     g_host = host;
@@ -8236,6 +8510,7 @@ extern "C" __declspec(dllexport) void VISE_CALL vise_plugin_shutdown(const vise_
     g_running = false;
     g_crumb[0] = 0;  // (2.1.37) a clean exit: whatever native was last isn't the culprit of anything
     if (host && vise_handle_valid(g_tickHandle)) host->unregister_tick(host->ctx, g_tickHandle);
+    pauseEntryUnregister(host);
     if (g_hookThread) PostThreadMessageW(g_hookThread, 0x0012 /* WM_QUIT */, 0, 0);
     closePipe();
 }

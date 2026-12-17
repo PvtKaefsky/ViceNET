@@ -157,7 +157,7 @@ var builtinRules = map[string]string{
 
 var builtinEvent = map[string]string{
 	"FollowPlayer":        "{{ actor.name }} began following {{ player.name }}",
-	"BecomeCompanion":     "{{ actor.name }} became {{ player.name }}'s companion (bodyguard): they're in it together now",
+	"BecomeCompanion":     "{{ actor.name }} is now hanging out with {{ player.name }}: spending time together",
 	"StopFollowing":       "{{ actor.name }} stopped following {{ player.name }}",
 	"AttackPlayer":        "{{ actor.name }} attacked {{ player.name }}",
 	"ClearWantedLevel":    "{{ actor.name }} let {{ player.name }} off and called off the chase",

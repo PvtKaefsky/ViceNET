@@ -387,7 +387,7 @@ func setFollowing(id string, on, guard bool) {
 	}()
 	what := "stopped following " + playerName()
 	if on && guard {
-		what = "became " + playerName() + "'s bodyguard"
+		what = "is now hanging out with " + playerName() // (2.1.44) not "became their bodyguard"
 	} else if on {
 		what = "started following " + playerName()
 	}

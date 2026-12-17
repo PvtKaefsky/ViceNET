@@ -414,6 +414,15 @@ func agAsk(p *Plugin, l agLens, comps []Ped) {
 			others = "\n\n## Others close by\n" + strings.Join(o, "\n")
 		}
 	}
+	// (2.1.45) the player is right there with them: a topic that's about the player (or anyone else close by)
+	// would be talking about them behind their back, in front of them
+	ids := make([]string, 0, len(comps))
+	for _, c := range comps {
+		ids = append(ids, c.ID)
+	}
+	if note := earshotNote(s, ids, ""); note != "" {
+		committed += "\n" + note + " So a conversation between two of them is never about " + playerName() + " or anyone else within earshot; anything about " + playerName() + " is said TO " + playerName() + "."
+	}
 	prompt := fmt.Sprintf(`%s
 
 You decide whether one of %s's companions brings something up on their own right now.
@@ -537,7 +546,7 @@ func agSpeakLined(q *agLined) {
 	trig := "(Something's on your mind and you bring it up now, in your own words, to " + playerName() + ". Don't announce it; just start talking. If it's a suggestion, ask: they haven't agreed to anything yet.)"
 	if q.With != "" {
 		to = q.With
-		trig = "(You start talking with " + npcName(q.With) + " about what's on your mind (it's in your notes), naturally, in your own words. Don't announce it.)"
+		trig = "(You start talking with " + npcName(q.With) + " about what's on your mind (it's in your notes), naturally, in your own words. Don't announce it. Anyone within earshot hears it: don't talk about them as if they weren't there.)"
 	}
 	requestSpeak(P1Directed, "agency", trig, 0, func(ts *SpeechTurn) { npcRespondT(id, to, trig, 1, ts) })
 }

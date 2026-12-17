@@ -255,6 +255,9 @@ func gmConversation() bool {
 		pa := map[bool]string{true: "he/him", false: "she/her"}
 		scene += "\n(" + na.Name + ": " + pa[pr.a.Male] + "; " + nb.Name + ": " + pa[pr.b.Male] + ". " + pronounNote(s, pr.a.ID, []string{pr.b.ID}, nil) + ")"
 	}
+	if note := earshotNote(s, []string{pr.a.ID, pr.b.ID}, ""); note != "" { // (2.1.45)
+		scene += "\n(" + note + ")"
+	}
 	if s != nil {
 		both := map[string]bool{pr.a.ID: true, pr.b.ID: true}
 		ma, mb := npcNameMaskerX(s, pr.a.ID, both), npcNameMaskerX(s, pr.b.ID, both)

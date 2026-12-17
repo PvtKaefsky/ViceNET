@@ -1,5 +1,110 @@
 # ViceNet changelog
 
+## 2.1.47
+
+- **Companions talk in a fight.** Their fight lines used to go through the normal dialogue path, which drops every line while a companion is fighting. Your last session logged 158 of them as "no dialogue line". Now each line goes to the combat model, along with what that companion sees right now:
+  - how many are after you, and how many of them are cops;
+  - where the nearest is from them (in front, behind, left, right) and how far;
+  - anyone coming up behind them, behind another companion or behind you;
+  - who's hurt, and an enemy running off;
+  - who's on your side.
+
+  Each time they say one kind of line:
+  - a warning to someone by name;
+  - a tactical call (cover, flank, push, fall back, stick together, cover me);
+  - a callout of where they are;
+  - a taunt at the enemy;
+  - checking on whoever's hurt.
+
+  It's still at most two lines per beat and one per companion every 12 s (Combat chatter setting).
+- **Companions can't hurt you.**
+  - A companion within 3 m of you in a fight can't damage you for that moment. This uses the game's "can't be damaged by this relationship group", only against that companion's group, never the police's, and it's taken off as soon as nobody is that close.
+  - Damage from a companion that still gets through (a stray shot) is undone the same frame.
+- **After you're wasted or busted:**
+  - What happened is noted the moment it happens: a shootout with the police, a fight with a few people, an arrest at N stars.
+  - Once you're back on your feet, every companion with you is healed to full health.
+  - The first thing one of them says is about it: how you're feeling, the fight you lost or the cops who arrested you, and trying again when it makes sense.
+  - They remember it, and for 15 minutes it's part of what they know in every line.
+  - The shout at the moment it happened is gone, since nobody heard it mid-fight.
+
+## 2.1.46
+
+- **Companions spread out over the enemies.** Each enemy another companion is already on counts as 6 m farther away, so two companions take two different attackers instead of all shooting the same one. With only one enemy, they all still go for that one.
+- **Whoever's shooting at a companion comes first, behind them too.** Targets come from ViceNet's own scan of everyone around (all the way round, not only what the companion is facing). Someone fighting that companion within 20 m now counts as 8 m closer, so a companion turns on the person shooting them in the back.
+- **Enemies walking up aren't ignored any more.** Someone armed, in a fight, who hates you (the game's relationship) and is within 25 m of you or the companion now counts as a target. Before, they only counted once the game had them "in combat with you", so they could walk right up.
+- **Switching uses the same score.** Every 1 s in a fight (was 1.5 s), a companion switches when another enemy scores 3 m+ better than the one it's on, or when its target no longer counts (down, fled, not after you).
+- **ViceNet Settings pause row:** now added on the first tick instead of while the plugin loads, the same way VISE's own Custom Radio Settings row is added.
+
+## 2.1.45
+
+- **Companions switch to the closest enemy.** Before, a companion locked onto its first target and stayed on it, even after that person ran off, while others shot at them from close up. Now:
+  - the closest person who's after you wins (who's fighting you or a companion only nudges the choice a few metres);
+  - someone fleeing, or 35 m+ from that companion, only counts when nobody closer is after you;
+  - every 1.5 s in a fight (was 4 s), a companion moves to someone clearly closer (3 m+), or off a target that's running away.
+- **"ViceNet Settings" in the pause menu.** It's a new row next to Settings and Custom Radio Settings, using VISE's own pause menu API (VISE with ABI 1.5 and the pause_menu capability, as your VISE 0.5 log shows). Choosing it opens ViceNet's settings page, the same page ViceNet's own key opens. If your VISE doesn't have that API, the row is left out and the log says so.
+- **Handing a companion your gun works when they take it in words.** If you say "take this gun" (or "here, this is your gun", "use this one instead") while holding one, and they take it in their reply without refusing, AcceptItemFromPlayer runs even when the AI skipped the action. Your last session had this: Camila and Elena said they took it four times and nothing moved; only Paola's one try fired the action, and her Duke 556 was confirmed in her inventory.
+- **No talking about people behind their back in front of them.** Everyone within earshot (15 m) of a speaker is now listed in:
+  - NPC lines;
+  - Game Master scenes;
+  - Agency's topic picker.
+
+  The rule: never talk about someone within earshot in the third person as if they weren't there; say it to them or talk about something else. Agency conversations between companions are never about you while you're right there.
+
+## 2.1.44
+
+- **Companions are hanging out with you, not your bodyguards.** Everywhere a companion learns what they are, "bodyguard" is now "hanging out with {player}" / "spending time together":
+  - their tag and role in their own prompt and in other people's;
+  - their phone context;
+  - the "follower changed" event ("Yolanda is now hanging out with Jason");
+  - the BecomeCompanion action's description, event and memory;
+  - StopFollowing ("stop hanging out with the player");
+  - the companion package description.
+
+  Fighting at your side is unchanged; "bodyguard" stays only as the name of the companion script in Settings, which the AI never sees.
+  - **Older memories:** memories they already wrote with "bodyguard" in them stay as they are.
+  - **Your own actions folder:** if you edited BecomeCompanion's text there, your version still wins.
+
+## 2.1.43
+
+- **Companions vs the police: why they stopped, and the fix.** Your 01:09 fight was against a gang, and your companions did well. In the police fight from 01:11 they aimed at cops and didn't shoot: "aiming at Cody (2 m) without firing", again and again. The cops never went for them either.
+  - **The cause:** the game's combat AI won't open fire on, or be fired on by, a relationship group it doesn't hate. Your companions' group and the police weren't hostile to each other, so they held their aim.
+  - **The fix:** while you're wanted, your companions' group and the police are now hostile to each other, both ways. The relationships as they were (read from a companion and a cop beforehand) are put back as soon as you're no longer wanted.
+  - **"is attacking you":** companions did attack whenever that notice came up. It shows when a cop is actually in combat and hostile to you, which made that cop a target they would fire at.
+  - **Setting:** this is part of "Your enemies fight your companions too" (Settings, Companions). Off: no change to relationships.
+
+## 2.1.42
+
+- **Several actions per line: checked; it works, and the extras are now real actions.** Your last two sessions ran it 8 times ("the same line also does …" in the log): Simone changed her outfit and took off her sunglasses on one line, and Yolanda approached you and ended the visit on another. 6 of the 8 extras were PerformActivity, though: a small gesture like "tugs at tank top" that the line's *roleplay* already shows. That's why you never noticed. Those are no longer picked as extras, and the extra-actions prompt says so, so what's left are actions you can see happen.
+
+## 2.1.41
+
+- **"Out loud:", "Nervous:" and the like are never said.** The AI sometimes echoed its instructions or named a mood in front of the line ("Out loud: Red lights are just decoration to you, huh."); your last session had 17 of them.
+  - A label in front of a line (up to 4 words then ":" or a dash: "Out loud", "Say it", "Nervous", "Quietly"…) is now taken off before the line is shown or spoken.
+  - A tone word goes to the voice's tone, as before; anything else of the kind is dropped.
+  - This happens when the reply is cleaned, and once more just before anything is said.
+- **Companions in police fights: they keep fighting.** Your 23:49–23:53 log shows the game's combat AI pointing companions at you or each other again and again ("turned on you … stopped"). Each stop took them out of the fight for 2 s, and it kept happening, so after a while they mostly stood there.
+  - Now a companion it happens to is put straight back onto someone who's really after you.
+  - Only when nobody is after you are they stopped, as before.
+- **Less chiming in on each other's lines.** "Oh, you're carrying a gun" → "Yeah, he's carrying a gun" is gone.
+  - A companion who isn't named now only sometimes gets the chance to reply to someone else's line (1 in 4 for a line to you, 1 in 2 otherwise), and never twice in a row.
+  - Whoever does reply has to add something (an answer, a different view, something only they know); agreeing or repeating is never a reason.
+  - When the decision can't be made, nobody chimes in (it used to be the closest).
+- **Red lights:**
+  - at most one every 10 minutes, across all your rides (it was one per ride);
+  - only companions actually riding with you comment;
+  - the chance is 40% (was 60%), with 15 min between comments (was 2).
+- **Reacting to actions:** only actions the Actions AI picks from a line of dialogue, and only the important ones (attacks, fleeing, hands up, calling or calling off the police, following or leaving you, handing you something, driving somewhere, breakups and the like). Those still stop a scene and come first in what that person says next. Other actions (from mods, the dashboard, phone texts, small ones) no longer do.
+- **Fight reactions stay as they were in 2.1.40.**
+- **RydeMe (and other rides the game runs): companions stay out.** In your last session, the first RydeMe stopped as soon as your companions got in. The game then crashed about 3 s after you got into the second one, while ViceNet was dealing with them. Now a vehicle a game script owns, driven by someone who isn't you or one of your companions, gets no companions: no boarding, no putting them in a seat, no Teleport All into it. ViceNet also doesn't keep teleporting them after the ride. They stay behind, and the usual catch-up applies once you get out.
+  - **Not proven:** the crash log has no crash entry, so I can't prove the boarding caused the crash; the timing points to it. If it crashes again, the next start's `ViceHook.log` names the native that was running, so send that.
+- **Your enemies fight your companions too, the police included.** 2.1.38's REGISTER_TARGET made no difference you could see: the police and hostile gangs kept going only after you. Now, every 2 s, about half of the people fighting you within 60 m are given your nearest companion (within 40 m of them) to fight. The game's own combat task is used (the one companions get), for 20 s at a time, and anyone already fighting a companion counts towards that half.
+  - **One enemy:** they take on a companion who's closer to them than you are.
+  - **Setting:** Companions, "Your enemies fight your companions too" (on). Off: they go only after you, as before.
+  - **Police radio:** whether the dispatch then describes your companions isn't something this can change. That depends on which relationship group your bodyguards are in: your partner's, once ViceNet has seen them (2.1.39).
+- **Strangers don't know names.** Since 2.1.29, a stranger's name was hidden only in the recent events, so names still leaked through the rest of what the AI was given (the fight facts, the notes, who's around, who they're talking to). That's how Daniela knew the cop was "Dwayne". Now a stranger's name becomes their look everywhere in it ("a man in a police uniform"). Words someone said out loud stay as heard, and you learn a name by hearing it.
+  - **Your name** was already hidden from people who haven't heard it.
+  - **If someone still says your name without having heard it, send me the log:** that would be a different leak.
+
 ## 2.1.40
 
 - **In a fight, talk is about the fight.** At 21:02 Yesenia and Daniela were planning drinks at the Lucky Longhorn while people were being shot around them. A fight now counts as on when you're fighting or shooting, a companion is in a fight, or there are gunshots within 80 m, and for 20 s after the last of those.
