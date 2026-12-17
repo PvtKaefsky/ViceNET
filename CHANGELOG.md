@@ -1,5 +1,26 @@
 # ViceNet changelog
 
+## 2.1.38
+
+- **NPCs thinking you're naked.** The cause was in your logs. During the scene at 07:28, Hot-CofVIeNet marked Jason "naked" and reduced its list of what he wears to the brogues and the pendant. When you got dressed again it never took that back (at 08:07 it still said "now naked"), so NPCs kept seeing a naked man in a suit.
+  - **The check:** now, whenever a mod says you're naked, topless or in underwear, ViceNet checks it against a screenshot. This needs "Read the player's outfit" (Vision) on.
+  - **If the picture shows you dressed:** NPCs get what the picture shows and the mod's "naked" is set aside, until the mod says something new.
+  - **If the picture agrees:** the mod's word stands, and only then do the "out naked in public" reactions fire.
+  - **Dressed again:** when you get dressed after a naked moment, an event says so.
+  - **What it can't fix:** memories NPCs already wrote about it stay. You can delete them on each NPC's Memories tab.
+- **Companions in fights:**
+  - **Targets:** only the people after you count, meaning those in combat with you, then whoever is fighting a companion, then the one you're shooting at or who hurt you. An armed person who just dislikes you (a gang member standing around) no longer counts, so bodyguards no longer go after "everyone the game says they hate within 60 m".
+  - **Keeping to your side:** like the formation outside a fight. A companion more than 10 m from you for 1.5 s is brought back along the game's own walkable paths (navmesh) to 4 m from you, then fights on from there, so the cover they take is cover near you. Their combat AI is also set to defensive, so it takes and holds cover.
+  - **Aiming but not firing** (your rooftop fight with the police): the game's combat AI holds aim when it wants a better spot it can't reach. A companion with a clear line of sight to their target who hasn't fired for 3 s now fires a burst at them, using the same native as the warning shots. They never fire when you or another companion is within 1.5 m of the line of fire.
+  - **Settings:** Companions, "Companions keep to your side in a fight", with both distances. The log says each time someone is brought back.
+- **Down but conscious: begging.** Someone shot or beaten down who is still awake (the game's writhe state: on the ground, crawling or writhing, or its "dying" state while not limp) now begs for their life. They plead, bargain and apologise, in short, broken, shaky sentences, with no threats or attitude. The knocked-out still only groan.
+- **The police fight your companions too** (Settings, Companions; on by default). The game's police only go after you, even when your companions are shooting at them. Now, while you're wanted and a companion is fighting or shooting, the cops within 60 m of them who are after you, or whom that companion is fighting, add the companion to their targets (REGISTER_TARGET: their own task stays). Turn it off to have the police go only after you, as before.
+- **The police, for companions:**
+  - **Laying low / grey stars:** now goes by whether any cop can actually see you (each cop's line of sight to you, up to 8 cops within 120 m), not just "no cop within 90 m". After 6 s unseen, companions know you're laying low with the stars greyed out. ViceNet can't read the stars' colour itself, so this is how it tells.
+  - **Seen:** while a cop can see you, companions know the police are on you.
+  - **What the police have seen:** while a cop can see you, ViceNet notes your car (in one) or your clothes (on foot). Companions are told what the cops have on you and whether you've changed it since. The record is kept for the chase and 10 minutes after it.
+  - **Limit:** this is ViceNet's own record of what the cops could see. The game's own identifiers can't be read: there's no known native for them.
+
 ## 2.1.37
 
 - **Companions and "NPCs nearby" after loading in.** The last session's log showed that the game closed once while PLAYER_PED_ID was running. The crash guard then switched that native off for good, so ViceNet couldn't see the player. That caused "game not running", AI calls on hold, an empty NPCs nearby list, companions that didn't come back, and "Nobody close enough heard you".

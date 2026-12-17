@@ -119,6 +119,9 @@ func healthNote(id string) []string {
 	if !ok || p.Dead || p.HP <= 0 {
 		return nil
 	}
+	if downedAwake(p) { // (2.1.38) down on the ground but conscious: begging, not chatting
+		return []string{"You're down on the ground, hurt too badly to get up, and at the mercy of whoever is around you. You're begging for your life: plead, bargain, promise anything, apologise, say who's waiting for you at home. Short, broken, breathless sentences, voice shaking. No threats, no jokes, no attitude."}
+	}
 	psMu.Lock()
 	where := hurtWhere[id]
 	psMu.Unlock()
@@ -147,6 +150,15 @@ func wantedNote(speaker string) []string {
 		return nil
 	}
 	return []string{fmt.Sprintf("%s is currently wanted by the police (%d star%s): cops may show up, it's risky to be seen with them, and it's on your mind.", playerName(), s.Player.Wanted, plural(s.Player.Wanted))}
+}
+
+// downedAwake (2.1.38): on the ground but conscious (the game's writhe task, or its "dying" death state while not
+// limp): they can still talk, and they beg.
+func downedAwake(p Ped) bool {
+	if p.Dead || p.HP <= 0 || unconscious(p) {
+		return false
+	}
+	return p.Wr || (p.DS == 5 && !p.Ragdoll)
 }
 
 // unconscious (2.0.6): down and barely conscious: no words, only groans.

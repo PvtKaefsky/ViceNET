@@ -95,6 +95,11 @@ func apiWorn(h func(string, func(http.ResponseWriter, *http.Request))) {
 			return
 		}
 		wornMu.Lock()
+		if key == "player" { // (2.1.38) a new piece list for the player: checked against a picture again
+			if old := worn[key]; strings.Join(old.Names, "|") != strings.Join(ws.Names, "|") || old.Street != ws.Street {
+				notePlayerClaim()
+			}
+		}
 		if len(in.Items) == 0 && !in.Street {
 			delete(worn, key)
 		} else {
@@ -163,9 +168,25 @@ func outfitTextFor(id string) string {
 	return strings.TrimSpace(wearingOf(id) + " " + statusTagOf(id))
 }
 
+// revealLevelOf (2.1.38): how revealing someone is. For the player with the picture check on, a mod's word counts
+// only once a picture agrees (or says otherwise): until then it's 0, so nobody reacts to "naked" in a black suit.
+func revealLevelOf(id string, male bool) int {
+	if id == "player" && playerCoverCheckOn() {
+		if revealingLevel(rawPlayerClaimText(), male) == 0 {
+			return revealingLevel(outfitTextFor(id), male)
+		}
+		lvl, ok := playerPictureLevel(male)
+		if !ok {
+			return 0
+		}
+		return lvl
+	}
+	return revealingLevel(outfitTextFor(id), male)
+}
+
 // revealingNote: "; dressed revealingly for here" (or "; naked in public") when it fits, else "".
 func revealingNote(id string, male bool, x, y float64, interior int64) string {
-	lvl := revealingLevel(outfitTextFor(id), male)
+	lvl := revealLevelOf(id, male)
 	if lvl == 0 || dressedNormallyHere(x, y, interior) {
 		return ""
 	}
@@ -205,7 +226,7 @@ func checkRevealing(s *Snapshot) {
 		list = append(list, who{p.ID, n.Name, p.Male, p.X, p.Y, p.Z, intOf(p)})
 	}
 	for _, w := range list {
-		lvl := revealingLevel(outfitTextFor(w.id), w.male)
+		lvl := revealLevelOf(w.id, w.male)
 		if lvl == 0 || dressedNormallyHere(w.x, w.y, w.in) {
 			continue
 		}

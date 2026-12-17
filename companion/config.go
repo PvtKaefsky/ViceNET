@@ -157,36 +157,40 @@ type Config struct {
 	MaxChainDepth       int                    `json:"max_chain_depth"`      // NPC-to-NPC replies in a row
 	MaxRecentSpeech     int                    `json:"max_recent_speech"`    // lines from triggers/reactions/replies per window
 	RecentSpeechWinS    int                    `json:"recent_speech_window_s"`
-	KeyContinue         int                    `json:"key_continue"`          // continue the scene (0 = none; menu works too)
-	DecisionMoods       bool                   `json:"decision_moods"`        // the decision model sets NPC moods
-	EmoteVerify         bool                   `json:"emote_verify"`          // 1.7: the vision role checks emotes it sees played and fixes wrong labels
-	PairedAnims         string                 `json:"paired_anims"`          // 2.0.21: two-person animations (pairedanim.go), one per line
-	TakeoverCars        bool                   `json:"takeover_cars"`         // 2.0.21: a visitor's car takes an ordinary traffic car's place
-	MeetupBlips         bool                   `json:"meetup_blips"`          // 2.0.21: a named map icon on every planned meetup (gone an hour after)
-	MeetupIcon          string                 `json:"meetup_icon"`           // location | objective | dot
-	CompanionIcon       string                 `json:"companion_icon"`        // location | objective | dot
-	CompanionIconColour string                 `json:"companion_icon_colour"` // friendly | yellow | blue | green | none
-	BoneLipsync         bool                   `json:"bone_lipsync"`          // 2.0.21: the jaw moves with the AI voice (face rig, experimental)
-	AIOn                bool                   `json:"ai_on"`                 // 2.0.89: the master switch: off, no AI calls at all
-	CompanionsCarShoot  bool                   `json:"companions_car_shoot"`  // (2.1.28) companions riding with you shoot from the car in your fights
-	ExpPlayerRelGroup   bool                   `json:"exp_player_rel_group"`  // (2.1.28 experimental) companions join the player's relationship group while theirs
-	CompanionsDrawGuns  bool                   `json:"companions_draw_guns"`  // 2.1: companions draw their guns when the player does
-	HotWordMemories     bool                   `json:"hot_word_memories"`     // 2.0.95: words many people overuse go into everyone's memory; off by default
-	TalkPromptMode      string                 `json:"talk_prompt_mode"`      // 2.0.92: what the TALK prompt (F) does: "textbox" (open it, them picked) or "voice" (pick them for voice chat)
-	NPCOutfitVision     bool                   `json:"npc_outfit_vision"`     // (2.1.28) the Vision model reads what kept NPCs wear (when no mod sent their pieces)
-	PlayerOutfitVision  bool                   `json:"player_outfit_vision"`  // 2.0.90: the Vision model reads what the player wears (once per outfit)
-	CarStopEvents       bool                   `json:"car_stop_events"`       // 2.0.90: refuel / repair / respray events
-	AreaEvents          bool                   `json:"area_events"`           // 2.1.2: county / town / district crossings are events
-	StartupNPCWipe      string                 `json:"startup_npc_wipe"`      // 2.1.12: off | half | 75 | all of the non-persistent people at game start
-	SubsOffscreenBottom bool                   `json:"subs_offscreen_bottom"` // 2.1.12: a nearby NPC's line moves to the bottom when they're off screen (off: it isn't shown)
-	AreaReactions       bool                   `json:"area_reactions"`        // 2.1.2: a companion speaks up on a county or town change
-	NPCManage           bool                   `json:"npc_manage"`            // 2.0.26: MANAGE in the corner menu (2.0.88: companions only, no PERSIST)
-	NPCManageRange      float64                `json:"npc_manage_range"`      // 2.0.88: how close (m) you stand to a companion for MANAGE
-	GamePhone           bool                   `json:"game_phone"`            // 2.0.28: the F2 phone drawn inside the game phone (VISE 0.4's phone app shell)
-	SubtitleMode        string                 `json:"subtitle_mode"`         // overhead (AI lines of NPCs on screen above their head) or bottom
-	OverheadHeight      float64                `json:"overhead_height"`       // metres above the NPC's position (about the top of the head = 1.0)
-	OverheadSize        float64                `json:"overhead_size"`         // text size
-	OverheadMaxDist     float64                `json:"overhead_max_dist"`     // further than this: at the bottom
+	KeyContinue         int                    `json:"key_continue"`           // continue the scene (0 = none; menu works too)
+	DecisionMoods       bool                   `json:"decision_moods"`         // the decision model sets NPC moods
+	EmoteVerify         bool                   `json:"emote_verify"`           // 1.7: the vision role checks emotes it sees played and fixes wrong labels
+	PairedAnims         string                 `json:"paired_anims"`           // 2.0.21: two-person animations (pairedanim.go), one per line
+	TakeoverCars        bool                   `json:"takeover_cars"`          // 2.0.21: a visitor's car takes an ordinary traffic car's place
+	MeetupBlips         bool                   `json:"meetup_blips"`           // 2.0.21: a named map icon on every planned meetup (gone an hour after)
+	MeetupIcon          string                 `json:"meetup_icon"`            // location | objective | dot
+	CompanionIcon       string                 `json:"companion_icon"`         // location | objective | dot
+	CompanionIconColour string                 `json:"companion_icon_colour"`  // friendly | yellow | blue | green | none
+	BoneLipsync         bool                   `json:"bone_lipsync"`           // 2.0.21: the jaw moves with the AI voice (face rig, experimental)
+	AIOn                bool                   `json:"ai_on"`                  // 2.0.89: the master switch: off, no AI calls at all
+	CompanionsCarShoot  bool                   `json:"companions_car_shoot"`   // (2.1.28) companions riding with you shoot from the car in your fights
+	CompanionCombatNav  bool                   `json:"companion_combat_nav"`   // (2.1.38) in a fight companions keep to the player's side
+	CombatLeashM        int                    `json:"combat_leash_m"`         // farther than this from the player in a fight: brought back
+	CombatBackM         int                    `json:"combat_back_m"`          // brought back to this distance, then they fight on
+	CopsTargetComps     bool                   `json:"cops_target_companions"` // (2.1.38) the police fight your companions too
+	ExpPlayerRelGroup   bool                   `json:"exp_player_rel_group"`   // (2.1.28 experimental) companions join the player's relationship group while theirs
+	CompanionsDrawGuns  bool                   `json:"companions_draw_guns"`   // 2.1: companions draw their guns when the player does
+	HotWordMemories     bool                   `json:"hot_word_memories"`      // 2.0.95: words many people overuse go into everyone's memory; off by default
+	TalkPromptMode      string                 `json:"talk_prompt_mode"`       // 2.0.92: what the TALK prompt (F) does: "textbox" (open it, them picked) or "voice" (pick them for voice chat)
+	NPCOutfitVision     bool                   `json:"npc_outfit_vision"`      // (2.1.28) the Vision model reads what kept NPCs wear (when no mod sent their pieces)
+	PlayerOutfitVision  bool                   `json:"player_outfit_vision"`   // 2.0.90: the Vision model reads what the player wears (once per outfit)
+	CarStopEvents       bool                   `json:"car_stop_events"`        // 2.0.90: refuel / repair / respray events
+	AreaEvents          bool                   `json:"area_events"`            // 2.1.2: county / town / district crossings are events
+	StartupNPCWipe      string                 `json:"startup_npc_wipe"`       // 2.1.12: off | half | 75 | all of the non-persistent people at game start
+	SubsOffscreenBottom bool                   `json:"subs_offscreen_bottom"`  // 2.1.12: a nearby NPC's line moves to the bottom when they're off screen (off: it isn't shown)
+	AreaReactions       bool                   `json:"area_reactions"`         // 2.1.2: a companion speaks up on a county or town change
+	NPCManage           bool                   `json:"npc_manage"`             // 2.0.26: MANAGE in the corner menu (2.0.88: companions only, no PERSIST)
+	NPCManageRange      float64                `json:"npc_manage_range"`       // 2.0.88: how close (m) you stand to a companion for MANAGE
+	GamePhone           bool                   `json:"game_phone"`             // 2.0.28: the F2 phone drawn inside the game phone (VISE 0.4's phone app shell)
+	SubtitleMode        string                 `json:"subtitle_mode"`          // overhead (AI lines of NPCs on screen above their head) or bottom
+	OverheadHeight      float64                `json:"overhead_height"`        // metres above the NPC's position (about the top of the head = 1.0)
+	OverheadSize        float64                `json:"overhead_size"`          // text size
+	OverheadMaxDist     float64                `json:"overhead_max_dist"`      // further than this: at the bottom
 	OverheadVanilla     bool                   `json:"overhead_vanilla"`
 	OverheadMinAlpha    float64                `json:"overhead_min_alpha"` // overhead text at the max distance: this opaque (0..1)   // also the game's own lines (as written down)
 	KnowledgeMax        int                    `json:"knowledge_max"`      // at most this many World Knowledge entries per prompt
@@ -485,6 +489,10 @@ func defaultConfig() *Config {
 		ModelPerSpeaker:          true,
 		Qwen3TTSModel:            "0.6B",
 		CompanionsFight:          true,
+		CompanionCombatNav:       true,
+		CombatLeashM:             10,
+		CombatBackM:              4,
+		CopsTargetComps:          true,
 		KeepPassengerSeat:        true,
 		CompanionCatchUpM:        75,
 		KeepFirstVoice:           true,
@@ -972,6 +980,9 @@ func loadConfig(dir string) {
 			}
 		}
 		c.DisabledNatives = keep
+	}
+	if c.CombatBackM <= 0 || c.CombatLeashM <= 0 { // (2.1.38) new settings
+		c.CombatBackM, c.CombatLeashM = 4, 10
 	}
 	if c.ActionScaffoldMax <= 0 { // (2.1.37) new setting (off by default; 3 when on)
 		c.ActionScaffoldMax = 3

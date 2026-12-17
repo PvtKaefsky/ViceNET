@@ -40,6 +40,7 @@ func runLooks() {
 		checkRevealing(s) // (2.1.28)
 		describeOutfits(s)
 		watchPlayerOutfit(s) // (2.0.90)
+		watchPlayerCover(s)  // (2.1.38) a mod says the player is undressed: checked against a picture
 		adoptSeenCars(s)
 	}
 }

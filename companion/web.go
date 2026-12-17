@@ -500,7 +500,7 @@ func api(mux *http.ServeMux) {
 			fail(w, 400, err.Error())
 			return
 		}
-		if _, ok := in["formation"]; ok || in["formation_spacing"] != nil || in["companion_pace"] != nil || in["companions_fight"] != nil || in["keep_passenger_seat"] != nil || in["companion_catch_up_m"] != nil {
+		if _, ok := in["formation"]; ok || in["formation_spacing"] != nil || in["companion_pace"] != nil || in["companions_fight"] != nil || in["keep_passenger_seat"] != nil || in["companion_catch_up_m"] != nil || in["companions_draw_guns"] != nil || in["companions_car_shoot"] != nil || in["companion_combat_nav"] != nil || in["combat_leash_m"] != nil || in["combat_back_m"] != nil || in["cops_target_companions"] != nil {
 			sendFormation() // (2.0.19)
 		}
 		writeJSON(w, map[string]bool{"ok": true})

@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.37"
+#define VN_VERSION "2.1.38"
 
 namespace {
 
@@ -742,6 +742,7 @@ uint32_t persCharOf(const Entity& p) {
 constexpr uint64_t N_PHONE_TASK = 0x7D0DA88AD501AD08ull;
 // (2.0.18) script commands whose argument layouts VIper's notes (github.com/viper-community/viper) document for this game; called
 // here through VISE's native invoke by hash, so they work under any VISE-based launcher.
+constexpr uint64_t N_WRITHE = 0xD91829BF21492ADEull;       // IS_PED_IN_WRITHE (ped)
 constexpr uint64_t N_DEATH_STATE = 0x7B4746AD264EF619ull;   // GET_PED_DEATH_STATE (ped) -> 0 alive, 4 downed, 5 dying, 6 dead
 constexpr uint64_t N_RAIN_LEVEL = 0x3ECFDDB46CE4A0B3ull;   // (2.0.88) GET_RAIN_LEVEL () -> f32: how hard it's actually raining (VISE verified)
 constexpr uint64_t N_WEATHER_STATE = 0xCBD0EB0DF539864Dull; // (2.0.88) GET_CURR_WEATHER_STATE (Hash* prev, Hash* next, float* mix) (VISE verified)
@@ -814,6 +815,8 @@ struct Companion { Entity ped; uint64_t vzSince = 0; bool guard = false; uint32_
     uint64_t breakUntil = 0, doorAt = 0;
     bool navFar = false; float bestD = 0; uint64_t progAt = 0, warpAt = 0;
     Entity foe; uint64_t foeAt = 0;
+    uint64_t cnSampleAt = 0, cnAt = 0, advUntil = 0, cnLogAt = 0;  // (2.1.38) combat positioning
+    uint64_t fireAt = 0, shotAt = 0, fireLogAt = 0;  // (2.1.38) holding aim without firing: made to fire
     uint64_t dbAt = 0, dbUntil = 0;  // (2.1.28) shooting from your car at whoever's fighting you
     bool relSet = false;  // (2.1.28 experimental) put in the player's relationship group: theirs comes back on release
     Entity boat;  // (2.1.21) standing on your boat (attached to it): there was no free seat for them
@@ -1167,6 +1170,38 @@ constexpr uint64_t N_AIM_COVER = 0x95CCFF1AC6674ED8ull;      // (ped) -> int
 extern bool g_sneaking;
 uint64_t g_coverAt; float g_coverX, g_coverY;  // the player went into cover there
 bool g_compFight = true;  // (2.0.72) every companion joins your fights (FORM's 4th field)
+// (2.1.38) combat positioning (FORM fields 10-12): in a fight companions keep to your side: past the leash
+// (g_cnAdv) they're brought back along the game's navmesh (TASK_GO_TO_ENTITY) to g_cnStop from you, then fight on
+bool g_combatNav = true;
+float g_cnAdv = 10.f, g_cnStop = 4.f;
+constexpr uint64_t N_COMBAT_MOVE = 0x65042FA8B2635EFFull;   // SET_PED_COMBAT_MOVEMENT (ped, 0 still .. 2 offensive)
+constexpr uint64_t N_COMBAT_RANGE = 0x4DC1B684C39F98B8ull;  // SET_PED_COMBAT_RANGE (ped, 0 near .. 2 far)
+constexpr uint64_t N_REMOVE_DEFAREA = 0xEF8BAF568B2B1FD7ull; // REMOVE_PED_DEFENSIVE_AREA (ped, bool)
+float segDist(const Vector3& q, const Vector3& a, const Vector3& b) {
+    float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    float l2 = dx * dx + dy * dy + dz * dz;
+    float t = l2 > 0.f ? ((q.x - a.x) * dx + (q.y - a.y) * dy + (q.z - a.z) * dz) / l2 : 0.f;
+    if (t < 0.f) t = 0.f; else if (t > 1.f) t = 1.f;
+    Vector3 p = a; p.x += dx * t; p.y += dy * t; p.z += dz * t;
+    return dist3(q, p);
+}
+// (2.1.38) nobody of yours on the line of fire: you and the other companions at least 1.5 m from it
+bool fireLineClear(const Vector3& from, const Vector3& to, const Entity& me, const Entity& self) {
+    Vector3 mp = ENTITY::GET_ENTITY_COORDS(me, FALSE); mp.z += 0.4f;
+    if (segDist(mp, from, to) < 1.5f) return false;
+    for (auto& k : g_comp) {
+        if (!k.ped.valid() || k.ped == self || !ENTITY::DOES_ENTITY_EXIST(k.ped)) continue;
+        Vector3 kp = ENTITY::GET_ENTITY_COORDS(k.ped, FALSE); kp.z += 0.4f;
+        if (segDist(kp, from, to) < 1.5f) return false;
+    }
+    return true;
+}
+void combatSetup(Companion& c) {
+    if (!g_combatNav) return;
+    if (nativeOk(N_COMBAT_MOVE)) PED::SET_PED_COMBAT_MOVEMENT(c.ped, 1);  // defensive: takes and holds cover
+    if (nativeOk(N_COMBAT_RANGE)) PED::SET_PED_COMBAT_RANGE(c.ped, 1);
+    if (nativeOk(N_REMOVE_DEFAREA)) PED::REMOVE_PED_DEFENSIVE_AREA(c.ped, FALSE);
+}
 bool g_carShoot = true;   // (2.1.28) ... and from your car: passengers shoot out of it (FORM's 8th field)
 bool g_expRel = false;    // (2.1.28 experimental) companions join the player's relationship group (FORM's 9th field)
 constexpr uint64_t N_DRIVE_BY = 0xD88C5E8ED0750F17ull;  // TASK_DRIVE_BY (ped, targetPed, targetVeh, Vec3, f32 dist, i32 accuracy, BOOL underDriving, Hash firing): 12 cells
@@ -1259,17 +1294,17 @@ Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from, con
         // (2.1.31) whoever is fighting this companion, or is in a fight within 8 m of them, comes first (the
         // nearest of those wins): a companion no longer ignores the attacker right beside them for one farther off
         float dself = dist3(ep, from);
+        // (2.1.38) only people who are after you (or your companions) are targets: the game's "in combat with
+        // you" first, then whoever fights this companion or another one, then the one you're shooting at or who hurt
+        // you while fighting. Someone armed who merely dislikes you (a gang member standing around, a guard) isn't:
+        // companions went for them and ran off across the area while the people shooting at you were elsewhere.
         if (PED::IS_PED_IN_COMBAT(e, me)) rank = 0.f;
-        else if (self.valid() && PED::IS_PED_IN_COMBAT(e, self)) rank = 0.f;
+        else if (self.valid() && PED::IS_PED_IN_COMBAT(e, self)) rank = 0.3f;
         else {
             bool fighting = PED::IS_PED_IN_COMBAT(e, Entity{}) != FALSE;
             for (auto& k : g_comp) if (rank > 0.5f && k.ped.valid() && PED::IS_PED_IN_COMBAT(e, k.ped)) rank = 0.5f;
             if (rank > 1.f && aim.valid() && aim == e) rank = 1.f;
             if (rank > 1.f && fighting && nativeOk(N_DAMAGED_BY) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(me, e, TRUE, TRUE)) rank = 1.f;
-            if (rank > 1.f && (fighting || PED::IS_PED_SHOOTING(e)) && WEAPON::IS_PED_ARMED(e, 7) && nativeOk(N_REL_BETWEEN)) {
-                int rel = PED::GET_RELATIONSHIP_BETWEEN_PEDS(e, me);
-                if (rel == 4 || rel == 5) rank = 1.5f;
-            }
             // (2.1.8) you're wanted: an armed cop near you is after you (searching, drawing down, closing in), even
             // before the game puts them in combat with you - right after the ones fighting you and your companions
             if (rank > 0.8f && wanted && nativeOk(N_GROUP_HASH) && WEAPON::IS_PED_ARMED(e, 7)) {
@@ -1279,7 +1314,7 @@ Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from, con
             if (rank > 1.9f) continue;
             if (mine && rank > 1.f) continue;
         }
-        if (rank <= 1.5f && dself < 8.f) rank = 0.f;
+        if (rank <= 0.5f && dself < 8.f) rank = 0.f;  // someone after you or yours right beside them: them first
         float d = rank * 1000.f + dself;
         if (d < bd) { bd = d; best = e; }
     }
@@ -1331,10 +1366,41 @@ void infightTick() {
     }
 }
 
+// (2.1.38) the police fight your companions too: you wanted and a companion fighting or shooting, the cops near
+// them (60 m) who are after you or who that companion is fighting add the companion to their targets
+// (REGISTER_TARGET: their own task stays, the companion is added). Every 2 s. FORM field 13.
+bool g_copsTargetComps = true;
+constexpr uint64_t N_REGISTER_TARGET = 0x05CB045DD0DA2651ull;  // REGISTER_TARGET (ped, target, bool)
+void copTargetsTick(const Entity& me) {
+    static uint64_t s_at;
+    uint64_t now = nowMs();
+    if (!g_copsTargetComps || now < s_at) return;
+    s_at = now + 2000;
+    if (!nativeOk(N_REGISTER_TARGET) || !nativeOk(N_GROUP_HASH) || PLAYER::GET_PLAYER_WANTED_LEVEL(me) <= 0) return;
+    static const uint32_t kPlayerCop = joaat("REL_PLAYER_COP");
+    int n = 0;
+    for (auto& c : g_comp) {
+        if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
+        if (!c.foe.valid() && !PED::IS_PED_SHOOTING(c.ped) && !PED::IS_PED_IN_COMBAT(c.ped, Entity{})) continue;
+        Vector3 cp = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
+        for (int i = 0; i < g_pedCount && n < 12; ++i) {
+            Entity e = g_peds[i];
+            if (!e.valid() || e == me || !ENTITY::DOES_ENTITY_EXIST(e) || foeDown(e) || findComp(e)) continue;
+            uint32_t g = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(e));
+            if (g != 0xA49E591Cu && g != kPlayerCop) continue;
+            if (dist3(ENTITY::GET_ENTITY_COORDS(e, FALSE), cp) > 60.f) continue;
+            if (e != c.foe && !PED::IS_PED_IN_COMBAT(e, me)) continue;
+            PED::REGISTER_TARGET(e, c.ped, FALSE);
+            ++n;
+        }
+    }
+}
+
 void maintainComps() {
     Entity me = PLAYER::PLAYER_PED_ID();
     Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
     Entity veh = PED::GET_VEHICLE_PED_IS_USING(me, FALSE);
+    if (me.valid()) copTargetsTick(me);  // (2.1.38)
     int slot = 0;
     for (auto& c : g_comp) {
         if (!c.ped.valid()) continue;
@@ -1412,6 +1478,67 @@ void maintainComps() {
             // the wrong person (a bystander who bumped them), or whose target is down or gone, is put on the one who
             // is: whoever fights you first, then your companions' attackers, then (you wanted) the armed cops near you.
             // (2.1.31) a foe who's knocked out counts as gone, and so does one 15 m+ away (someone closer may be on them)
+            // (2.1.38) combat positioning: in a fight they keep to your side, like the formation does outside one.
+            // Someone fighting (c.foe) who is more than the leash from you for 1.5 s is brought back along the navmesh
+            // (TASK_GO_TO_ENTITY on you, at most 8 s, up to the back-to distance), then put back on their foe
+            // (TASK_COMBAT_PED) from there, so the cover they take is the cover near you. Their combat AI is set to
+            // defensive (holds cover rather than pushing out).
+            if (g_combatNav && c.foe.valid() && !c.waiting && !c.breakUntil && !pedInVeh && !veh.valid()) {
+                bool foeGone = foeDown(c.foe) || PED::IS_PED_IN_COMBAT(me, Entity{}) == FALSE;
+                if (foeGone) c.shotAt = 0;
+                if (c.advUntil) {
+                    if (foeGone || dme <= g_cnStop || now >= c.advUntil) {
+                        c.advUntil = 0; c.cnSampleAt = 0;
+                        if (!c.guard && nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(c.ped, FALSE);
+                        if (!foeGone) {
+                            combatSetup(c);
+                            TASK::TASK_COMBAT_PED(c.ped, c.foe, 0, 16, 0, 0);
+                            PED::SET_PED_KEEP_TASK(c.ped, TRUE);
+                        }
+                        c.fightAt = now + 4000; c.cnAt = now + 3000;
+                    }
+                    ++slot; continue;
+                }
+                // (2.1.38) aiming at their foe but not firing (a rooftop, a ledge: the combat AI holds aim when it
+                // wants a better spot it can't reach): with a clear line to them for 3 s without a shot, they fire
+                // a burst at them (SET_PED_SHOOTS_AT_COORD, as the warning shots use). Never when you or another
+                // companion is within 1.5 m of the line of fire.
+                if (!foeGone && now >= c.fireAt && nativeOk(N_SHOOT_AT) && nativeOk(N_LOS_ENTITY) && WEAPON::IS_PED_ARMED(c.ped, 6)) {
+                    c.fireAt = now + 500;
+                    if (PED::IS_PED_SHOOTING(c.ped)) c.shotAt = now;
+                    else if (!c.shotAt) c.shotAt = now;
+                    else if (now - c.shotAt > 3000) {
+                        Vector3 fp = ENTITY::GET_ENTITY_COORDS(c.foe, FALSE); fp.z += 0.4f;
+                        if (dist3(fp, cp) < 80.f && ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(c.ped, c.foe, 17, FALSE) && fireLineClear(cp, fp, me, c.ped)) {
+                            vh::invoke<void>(N_SHOOT_AT, c.ped, fp, 1500, 0u, TRUE);
+                            c.shotAt = now; c.fireAt = now + 2000;
+                            if (now >= c.fireLogAt) {
+                                c.fireLogAt = now + 15000;
+                                Out& o = g_out; o.reset();
+                                o.ch('{'); o.key("t"); o.str("comp_fire"); o.key("id"); o.id(c.ped); o.key("foe"); o.id(c.foe); o.kf("d", dist3(fp, cp)); o.ch('}');
+                                sendLine();
+                            }
+                        }
+                    }
+                }
+                if (!foeGone && now >= c.cnAt && dme > g_cnAdv && nativeOk(N_GO_TO_ENTITY)) {
+                    if (!c.cnSampleAt) c.cnSampleAt = now;
+                    if (now - c.cnSampleAt >= 1500) {
+                        if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(c.ped, TRUE);
+                        TASK::TASK_GO_TO_ENTITY(c.ped, me, -1, g_cnStop, 2.0f);
+                        PED::SET_PED_KEEP_TASK(c.ped, TRUE);
+                        c.advUntil = now + 8000;
+                        if (now >= c.cnLogAt) {
+                            c.cnLogAt = now + 10000;
+                            Out& o = g_out; o.reset();
+                            o.ch('{'); o.key("t"); o.str("comp_advance"); o.key("id"); o.id(c.ped); o.key("foe"); o.id(c.foe);
+                            o.kf("d", dme); o.ch('}');
+                            sendLine();
+                        }
+                        ++slot; continue;
+                    }
+                } else c.cnSampleAt = 0;
+            }
             bool retarget = inCombat && now >= c.fightAt && (!c.foe.valid() || foeDown(c.foe) ||
                             !PED::IS_PED_IN_COMBAT(c.ped, c.foe) || dist3(ENTITY::GET_ENTITY_COORDS(c.foe, FALSE), mc) > 60.f ||
                             dist3(ENTITY::GET_ENTITY_COORDS(c.foe, FALSE), cp) > 15.f);
@@ -1438,6 +1565,7 @@ void maintainComps() {
                     PED::SET_PED_COMBAT_ATTRIBUTES(c.ped, CF_NO_FLEE_FROM_COMBAT, TRUE);
                     PED::SET_PED_COMBAT_ATTRIBUTES(c.ped, CF_FIGHT_ARMED_UNARMED, TRUE);
                     PED::SET_PED_COMBAT_ATTRIBUTES(c.ped, CF_ALWAYS_FLEE, FALSE);
+                    combatSetup(c);
                     TASK::TASK_COMBAT_PED(c.ped, foe, 0, 16, 0, 0);  // (2.1.8) threat response 16, as VISE's npc_director
                     PED::SET_PED_KEEP_TASK(c.ped, TRUE);
                     ++slot; continue;
@@ -1571,14 +1699,20 @@ void maintainComps() {
         // (2.0.55) out of your ped group a bodyguard doesn't get the group's "defend the leader" reflex any more:
         // you in a fight, them close and not fighting yet - they take on whoever's hostile around you (tried
         // again every 8 s while it lasts; the follow below waits meanwhile)
-        if (c.guard && !inCombat && !pedInVeh && !veh.valid() && PED::IS_PED_IN_COMBAT(me, Entity{}) && nativeOk(N_HATED_TARGETS) &&
+        if (c.guard && !inCombat && !pedInVeh && !veh.valid() && PED::IS_PED_IN_COMBAT(me, Entity{}) &&
             dist3(ENTITY::GET_ENTITY_COORDS(c.ped, FALSE), mc) < 60.f) {
             uint64_t now = nowMs();
-            if (now >= c.fightAt) {
+            // (2.1.38) whoever is after you (foeOfPlayer), not everyone the game says they hate within 60 m
+            Entity gfoe = (now >= c.fightAt) ? foeOfPlayer(me, mc, ENTITY::GET_ENTITY_COORDS(c.ped, FALSE), c.ped) : Entity{};
+            if (gfoe.valid()) {
                 c.fightAt = now + 8000;
-                TASK::TASK_COMBAT_HATED_TARGETS(c.ped, mc, 60.f, 0, 0, 0, 0, 0.f);
+                c.foe = gfoe; c.foeAt = now;
+                combatSetup(c);
+                TASK::TASK_COMBAT_PED(c.ped, gfoe, 0, 16, 0, 0);
+                PED::SET_PED_KEEP_TASK(c.ped, TRUE);
+                ++slot; continue;
             }
-            ++slot; continue;
+            if (now < c.fightAt) { ++slot; continue; }
         }
         if (veh.valid() && pedInVeh && PED::GET_VEHICLE_PED_IS_USING(c.ped, FALSE) == veh) joinGroupNow(c.ped);  // (2.0.48) in your car
         if (veh.valid() && !pedInVeh && !inCombat && !(PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) && PED::GET_VEHICLE_PED_IS_USING(c.ped, FALSE) == veh)) {
@@ -2846,6 +2980,10 @@ void sendSnapshot() {
     // 1.16.1: GET_AMBIENT_VOICE_NAME_HASH crashed the game under VISE (it reads a ped's audio entity without a
     // null check). Voices come from the ViceNet ID now, so it is never called.
     bool voiceOk = false;
+    // (2.1.38) wanted: which cops have a clear line of sight to you (the 8 checked per update, within 120 m)
+    bool wantedNow = PLAYER::GET_PLAYER_WANTED_LEVEL(me) > 0;
+    int copLos = 0;
+    static const uint32_t kPlayerCop = joaat("REL_PLAYER_COP");
     for (int i = 0; i < g_pedCount; ++i) {
         const Entity& p = g_peds[i];
         Vector3 c = ENTITY::GET_ENTITY_COORDS(p, FALSE);
@@ -2890,13 +3028,22 @@ void sendSnapshot() {
         o.kb("armed", armedP);
         pedSenses(o, p, c, dist3(c, pc), inVeh, armedP, i);
         o.kb("ragdoll", PED::IS_PED_RAGDOLL(p));
+        // (2.1.38) shot or beaten down but conscious: on the ground, crawling or writhing (the game's writhe task)
+        if (nativeOk(N_WRITHE) && dist3(c, pc) < 60.f && !PED::IS_PED_DEAD_OR_DYING(p, TRUE) && TASK::IS_PED_IN_WRITHE(p)) o.kb("wr", true);
         o.kb("dmg", nativeOk(N_DAMAGED_BY) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(p, me, TRUE, TRUE));
         if (warpedRecently(p)) o.kb("wrp", true);  // (2.0.89) just teleported by ViceNet
         o.ki("rel", nativeOk(N_REL_BETWEEN) ? PED::GET_RELATIONSHIP_BETWEEN_PEDS(p, me) : 255);
         uint32_t vh = voiceOk ? uint32_t(AUDIO::GET_AMBIENT_VOICE_NAME_HASH(p)) : 0;
         g_pedVoice[i] = vh;
         o.ki("voice", int64_t(int32_t(vh)));
-        o.ki("grp", nativeOk(N_GROUP_HASH) ? int64_t(uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(p))) : 0);
+        uint32_t grpH = nativeOk(N_GROUP_HASH) ? uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(p)) : 0;
+        o.ki("grp", int64_t(grpH));
+        // (2.1.38) a cop's line of sight to you while you're wanted (the same LOS check as "los", from their side)
+        if (wantedNow && copLos < 8 && grpH && (grpH == 0xA49E591Cu || grpH == kPlayerCop) && dist3(c, pc) < 120.f &&
+            nativeOk(N_LOS_ENTITY) && !PED::IS_PED_DEAD_OR_DYING(p, TRUE)) {
+            ++copLos;
+            o.kb("csee", ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(p, me, 17, FALSE));
+        }
         uint32_t pch = persCharOf(p);
         o.ki("pc", pch);
         o.kb("prot", g_pedProt[i]);
@@ -3608,6 +3755,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             Entity foe = inVeh ? Entity{} : foeOfPlayer(me, ENTITY::GET_ENTITY_COORDS(me, FALSE), cp, p);
             if (foe.valid() && g_compFight) {
                 c->fightAt = now + 6000; c->foe = foe; c->foeAt = now;
+                combatSetup(*c);
                 TASK::TASK_COMBAT_PED(p, foe, 0, 16, 0, 0);  // (2.1.8) threat response 16
                 PED::SET_PED_KEEP_TASK(p, TRUE);
                 logLine("ViceNet: Fix Combat: a companion takes on who's fighting you");
@@ -6938,6 +7086,15 @@ void handleLine(char* line) {
         if (*cs) g_carShoot = cs[0] == '1';  // (2.1.28)
         char* er = nextField(s);
         if (*er) g_expRel = er[0] == '1';  // (2.1.28 experimental)
+        char* cn = nextField(s);
+        if (*cn) g_combatNav = cn[0] == '1';  // (2.1.38) combat positioning
+        char* ca = nextField(s);
+        if (*ca) { int m = int(parseI(ca)); g_cnAdv = m < 5 ? 5.f : (m > 40 ? 40.f : float(m)); }
+        char* cst = nextField(s);
+        if (*cst) { int m = int(parseI(cst)); g_cnStop = m < 2 ? 2.f : (m > 20 ? 20.f : float(m)); }
+        if (g_cnStop > g_cnAdv - 2.f) g_cnStop = g_cnAdv - 2.f;
+        char* ct = nextField(s);
+        if (*ct) g_copsTargetComps = ct[0] == '1';  // (2.1.38) the police fight your companions too
     } else if (sstarts(cmd, "PHONEANIM")) {
         // PHONEANIM 1|0: the player holds a phone (stand-cellphone scenario) while the ViceNet phone is open
         Entity me = PLAYER::PLAYER_PED_ID();
