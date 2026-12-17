@@ -1,5 +1,19 @@
 # ViceNet changelog
 
+## 2.1.39
+
+- **Companions fight again: 2.1.38's mistake fixed.** Your 20:31 log showed what went wrong. Whenever a companion got more than 10 m from you, 2.1.38 walked them back to you. While walking they were out of the fight, so they never fired. Then they ran off again and got walked back again, every few seconds ("drifted 22 m … 64 m: brought back"). That's gone.
+  - **How it works now:** while you're in a fight, each companion gets the game's own defensive area, a circle around you (10 m by default) that moves with you. Their combat AI keeps fighting the whole time and picks its spot and cover inside that circle, so they stay with you and shoot from there.
+  - **When it ends:** the area comes off when the fight is over.
+  - **Firing:** "aiming but not firing → made to fire" (2.1.38) stays.
+  - **Setting:** Companions, "Companions keep to your side in a fight", with the size of the circle. "Brought back to (m)" is gone.
+- **Bodyguards are wanted with you again, like your partner.** Since 2.0.5, bodyguards join your story partner's relationship group (Lucia's when you play Jason, and the other way round), so the police treat them like your partner. ViceNet only learned that group when the partner was actually with you. In a session without them, bodyguards were put in your own group, and the police ignore that one.
+  - Now ViceNet keeps the partner's group once it has seen it, per character, across sessions. Bodyguards join it from the start, and the ones you have are moved into it as soon as it's learned. The log says when it learns it.
+  - **One-time step:** until then it has to be seen once. Have your partner with you once (in your group) after updating.
+  - **Your own shots** can't hurt your bodyguards: the damage shield is against your own group now.
+  - **Unverified:** whether the police radio then describes your companions, as you remember from an earlier version, I can't check from here. This restores the setup that version had.
+- **Plugin Hub: one list, one scrollbar.** The built-in plugins and the API mods are in one list now (API mods are marked, with a Details button). The second scrollbar came from a name clash: the list used a style meant for the prompt editor's side list, which has its own scroll area.
+
 ## 2.1.38
 
 - **NPCs thinking you're naked.** The cause was in your logs. During the scene at 07:28, Hot-CofVIeNet marked Jason "naked" and reduced its list of what he wears to the brogues and the pendant. When you got dressed again it never took that back (at 08:07 it still said "now naked"), so NPCs kept seeing a naked man in a suit.

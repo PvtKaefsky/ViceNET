@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.38"
+#define VN_VERSION "2.1.39"
 
 namespace {
 
@@ -252,6 +252,10 @@ constexpr uint64_t N_VEH_FIRE = 0xAC4B03AA1BBE659Cull;      // VEHICLE::IS_VEHIC
 constexpr uint64_t N_VEH_ROLLED = 0xE8C4A6C5DC9806C9ull;    // VEHICLE::_IS_VEHICLE_ROLLED_OVER
 constexpr uint64_t N_ENGINE_HP = 0xBC4DDF7E6F240053ull;     // VEHICLE::GET_VEHICLE_ENGINE_HEALTH
 constexpr uint64_t N_DUCKING = 0xD694CD2B5ED980B4ull;      // PED::IS_PED_DUCKING (openrage native DB; 0x4A3A... is _IS_PED_EFFECT_ACTIVE)
+constexpr uint64_t N_COMBAT_MOVE = 0x65042FA8B2635EFFull;   // SET_PED_COMBAT_MOVEMENT (ped, 0 still .. 2 offensive)
+constexpr uint64_t N_COMBAT_RANGE = 0x4DC1B684C39F98B8ull;  // SET_PED_COMBAT_RANGE (ped, 0 near .. 2 far)
+constexpr uint64_t N_REMOVE_DEFAREA = 0xEF8BAF568B2B1FD7ull; // REMOVE_PED_DEFENSIVE_AREA (ped, bool)
+constexpr uint64_t N_SPHERE_DEFAREA = 0x8C68B7FB62CEAE5Cull; // SET_PED_SPHERE_DEFENSIVE_AREA (ped, Vec3, radius, bool, bool, bool)
 constexpr uint64_t N_LOS_ENTITY = 0xD2DC5E5303200848ull;   // ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY
 constexpr uint64_t N_FACING_PED = 0xF5ABA55C28E9B624ull;   // PED::IS_PED_FACING_PED
 constexpr uint64_t N_IN_COMBAT_WITH = 0x9959D871B7A60E03ull; // PED::IS_PED_IN_COMBAT(ped, target)
@@ -618,6 +622,16 @@ bool isOurs(const Entity& e) {
 }
 uint32_t persCharOf(const Entity& p);
 uint32_t g_partnerRel;  // (2.0.6) the story partner's relationship group (seen with the player), 0 until seen
+// (2.1.39) the partner's group as learned in earlier sessions, per player model (ViceNet.exe keeps them and sends
+// them back with PREL), so bodyguards are in it from the start even when the partner isn't around
+struct PrelPair { uint64_t model; uint32_t rel; };
+PrelPair g_prelStore[4];
+uint32_t partnerRelNow(const Entity& me) {
+    if (g_partnerRel) return g_partnerRel;
+    uint64_t m = modelKey(me);
+    for (auto& x : g_prelStore) if (x.model && x.model == m) return x.rel;
+    return 0;
+}
 constexpr uint64_t N_GROUP_MEMBER = 0xCB98EE6E644FE1C7ull;
 bool g_storyNear;  // a story character (other than the player) is near: probably a mission or story scene
 bool isProtected(const Entity& p) {
@@ -707,7 +721,15 @@ void scanPeds(const Entity& self, const Vector3& c) {
         // relationship group is what bodyguards join, so the police treat them like the partner.
         if (myGroup.valid() && nativeOk(N_GROUP_MEMBER) && PED::IS_PED_GROUP_MEMBER(g_peds[i], myGroup, FALSE)) {
             uint32_t rg = PED::GET_PED_RELATIONSHIP_GROUP_HASH(g_peds[i]);
-            if (rg) g_partnerRel = rg;
+            if (rg && rg != g_partnerRel) {
+                g_partnerRel = rg;
+                // (2.1.39) told to ViceNet.exe (kept for later sessions), and the bodyguards you have now join it
+                Out& o = g_out; o.reset();
+                o.ch('{'); o.key("t"); o.str("partner_rel"); o.ki("rel", int64_t(rg)); o.ki("model", int64_t(modelKey(me))); o.ch('}');
+                sendLine();
+                extern void guardsToPartnerRel();
+                guardsToPartnerRel();
+            }
         }
     }
     for (int i = 0; i < g_pedCount; ++i) g_pedProt[i] = isProtected(g_peds[i]);
@@ -815,7 +837,7 @@ struct Companion { Entity ped; uint64_t vzSince = 0; bool guard = false; uint32_
     uint64_t breakUntil = 0, doorAt = 0;
     bool navFar = false; float bestD = 0; uint64_t progAt = 0, warpAt = 0;
     Entity foe; uint64_t foeAt = 0;
-    uint64_t cnSampleAt = 0, cnAt = 0, advUntil = 0, cnLogAt = 0;  // (2.1.38) combat positioning
+    uint64_t cnAt = 0, cnLogAt = 0; Vector3 defAt{}; bool defArea = false;  // (2.1.39) combat positioning: the defensive area around you
     uint64_t fireAt = 0, shotAt = 0, fireLogAt = 0;  // (2.1.38) holding aim without firing: made to fire
     uint64_t dbAt = 0, dbUntil = 0;  // (2.1.28) shooting from your car at whoever's fighting you
     bool relSet = false;  // (2.1.28 experimental) put in the player's relationship group: theirs comes back on release
@@ -1069,11 +1091,15 @@ void makeGuard(const Entity& p, const Entity& me) {
     // (2.0.6) no "no law role" any more: a bodyguard is part of the law system like your partner, so when you're
     // wanted the police go after them too. They join your partner's relationship group (Lucia's / Jason's) when
     // it's known, else yours.
-    uint32_t side = g_partnerRel ? g_partnerRel : PED::GET_PED_RELATIONSHIP_GROUP_HASH(me);
+    uint32_t prel = partnerRelNow(me);
+    uint32_t side = prel ? prel : PED::GET_PED_RELATIONSHIP_GROUP_HASH(me);
     if (side) {
         PED::SET_PED_RELATIONSHIP_GROUP_HASH(p, side);
         PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(p, side);
-        ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(p, FALSE, side);
+        // (2.1.39) your shots don't hurt them: the shield is against your own group (the partner's group when
+        // they're in it, as before, would leave your bullets hurting them)
+        uint32_t mine = PED::GET_PED_RELATIONSHIP_GROUP_HASH(me);
+        ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(p, FALSE, mine ? mine : side);
     }
     Entity group = PED::GET_PED_GROUP_INDEX(me);
     if (group.valid()) {
@@ -1086,6 +1112,20 @@ void makeGuard(const Entity& p, const Entity& me) {
     PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_NO_FLEE_FROM_COMBAT, TRUE);
     PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_FIGHT_ARMED_UNARMED, TRUE);
     PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_ALWAYS_FLEE, FALSE);
+}
+
+// (2.1.39) the bodyguards you have now into the partner's group (not with the experimental "your relationship
+// group" setting, which puts them in yours)
+void guardsToPartnerRel() {
+    extern bool g_expRel;
+    Entity me = PLAYER::PLAYER_PED_ID();
+    uint32_t prel = partnerRelNow(me);
+    if (!prel || g_expRel) return;
+    for (auto& c : g_comp) {
+        if (!c.ped.valid() || !c.guard || !ENTITY::DOES_ENTITY_EXIST(c.ped)) continue;
+        PED::SET_PED_RELATIONSHIP_GROUP_HASH(c.ped, prel);
+        PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(c.ped, prel);
+    }
 }
 
 // (2.1.28 experimental) a companion in the player's own relationship group while they're yours; releaseComp puts
@@ -1129,6 +1169,8 @@ void applyPlayerRel(const Entity& p, const Entity& me) {
 void releaseComp(const Entity& p) {
     Companion* c = findComp(p);
     if (!c) return;
+    if (c->defArea && ENTITY::DOES_ENTITY_EXIST(p) && nativeOk(N_REMOVE_DEFAREA)) PED::REMOVE_PED_DEFENSIVE_AREA(p, FALSE);  // (2.1.39)
+    c->defArea = false;
     if (ENTITY::DOES_ENTITY_EXIST(p) && c->relSet) {  // (2.1.28) their own relationship group back
         Entity me = PLAYER::PLAYER_PED_ID();
         uint32_t side = nativeOk(N_GROUP_HASH) ? PED::GET_PED_RELATIONSHIP_GROUP_HASH(me) : 0;
@@ -1170,13 +1212,10 @@ constexpr uint64_t N_AIM_COVER = 0x95CCFF1AC6674ED8ull;      // (ped) -> int
 extern bool g_sneaking;
 uint64_t g_coverAt; float g_coverX, g_coverY;  // the player went into cover there
 bool g_compFight = true;  // (2.0.72) every companion joins your fights (FORM's 4th field)
-// (2.1.38) combat positioning (FORM fields 10-12): in a fight companions keep to your side: past the leash
-// (g_cnAdv) they're brought back along the game's navmesh (TASK_GO_TO_ENTITY) to g_cnStop from you, then fight on
+// (2.1.39) combat positioning (FORM fields 10-12): in a fight companions keep to your side: the game's defensive
+// area, a sphere of g_cnAdv around you (g_cnStop is no longer used)
 bool g_combatNav = true;
 float g_cnAdv = 10.f, g_cnStop = 4.f;
-constexpr uint64_t N_COMBAT_MOVE = 0x65042FA8B2635EFFull;   // SET_PED_COMBAT_MOVEMENT (ped, 0 still .. 2 offensive)
-constexpr uint64_t N_COMBAT_RANGE = 0x4DC1B684C39F98B8ull;  // SET_PED_COMBAT_RANGE (ped, 0 near .. 2 far)
-constexpr uint64_t N_REMOVE_DEFAREA = 0xEF8BAF568B2B1FD7ull; // REMOVE_PED_DEFENSIVE_AREA (ped, bool)
 float segDist(const Vector3& q, const Vector3& a, const Vector3& b) {
     float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
     float l2 = dx * dx + dy * dy + dz * dz;
@@ -1200,7 +1239,6 @@ void combatSetup(Companion& c) {
     if (!g_combatNav) return;
     if (nativeOk(N_COMBAT_MOVE)) PED::SET_PED_COMBAT_MOVEMENT(c.ped, 1);  // defensive: takes and holds cover
     if (nativeOk(N_COMBAT_RANGE)) PED::SET_PED_COMBAT_RANGE(c.ped, 1);
-    if (nativeOk(N_REMOVE_DEFAREA)) PED::REMOVE_PED_DEFENSIVE_AREA(c.ped, FALSE);
 }
 bool g_carShoot = true;   // (2.1.28) ... and from your car: passengers shoot out of it (FORM's 8th field)
 bool g_expRel = false;    // (2.1.28 experimental) companions join the player's relationship group (FORM's 9th field)
@@ -1478,26 +1516,28 @@ void maintainComps() {
             // the wrong person (a bystander who bumped them), or whose target is down or gone, is put on the one who
             // is: whoever fights you first, then your companions' attackers, then (you wanted) the armed cops near you.
             // (2.1.31) a foe who's knocked out counts as gone, and so does one 15 m+ away (someone closer may be on them)
-            // (2.1.38) combat positioning: in a fight they keep to your side, like the formation does outside one.
-            // Someone fighting (c.foe) who is more than the leash from you for 1.5 s is brought back along the navmesh
-            // (TASK_GO_TO_ENTITY on you, at most 8 s, up to the back-to distance), then put back on their foe
-            // (TASK_COMBAT_PED) from there, so the cover they take is the cover near you. Their combat AI is set to
-            // defensive (holds cover rather than pushing out).
+            // (2.1.39) combat positioning: while you're in a fight, each fighting companion gets the game's own
+            // defensive area, a sphere around you (SET_PED_SPHERE_DEFENSIVE_AREA, the leash as its radius), moved
+            // with you every 1.5 s. Their combat AI keeps fighting the whole time; it just picks its positions and
+            // cover inside that sphere, so they stay at your side and shoot from there. (2.1.38 walked them back
+            // with TASK_GO_TO_ENTITY instead, which took them out of the fight every few seconds: they never shot.)
+            // The area comes off when the fight is over.
             if (g_combatNav && c.foe.valid() && !c.waiting && !c.breakUntil && !pedInVeh && !veh.valid()) {
                 bool foeGone = foeDown(c.foe) || PED::IS_PED_IN_COMBAT(me, Entity{}) == FALSE;
                 if (foeGone) c.shotAt = 0;
-                if (c.advUntil) {
-                    if (foeGone || dme <= g_cnStop || now >= c.advUntil) {
-                        c.advUntil = 0; c.cnSampleAt = 0;
-                        if (!c.guard && nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(c.ped, FALSE);
-                        if (!foeGone) {
-                            combatSetup(c);
-                            TASK::TASK_COMBAT_PED(c.ped, c.foe, 0, 16, 0, 0);
-                            PED::SET_PED_KEEP_TASK(c.ped, TRUE);
+                if (!foeGone && now >= c.cnAt && nativeOk(N_SPHERE_DEFAREA)) {
+                    c.cnAt = now + 1500;
+                    if (!c.defArea || dist3(mc, c.defAt) > 3.f) {
+                        PED::SET_PED_SPHERE_DEFENSIVE_AREA(c.ped, mc, g_cnAdv, FALSE, FALSE, FALSE);
+                        c.defAt = mc; c.defArea = true;
+                        if (dme > g_cnAdv * 2.f && now >= c.cnLogAt) {
+                            c.cnLogAt = now + 15000;
+                            Out& o = g_out; o.reset();
+                            o.ch('{'); o.key("t"); o.str("comp_advance"); o.key("id"); o.id(c.ped); o.key("foe"); o.id(c.foe);
+                            o.kf("d", dme); o.ch('}');
+                            sendLine();
                         }
-                        c.fightAt = now + 4000; c.cnAt = now + 3000;
                     }
-                    ++slot; continue;
                 }
                 // (2.1.38) aiming at their foe but not firing (a rooftop, a ledge: the combat AI holds aim when it
                 // wants a better spot it can't reach): with a clear line to them for 3 s without a shot, they fire
@@ -1521,23 +1561,10 @@ void maintainComps() {
                         }
                     }
                 }
-                if (!foeGone && now >= c.cnAt && dme > g_cnAdv && nativeOk(N_GO_TO_ENTITY)) {
-                    if (!c.cnSampleAt) c.cnSampleAt = now;
-                    if (now - c.cnSampleAt >= 1500) {
-                        if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(c.ped, TRUE);
-                        TASK::TASK_GO_TO_ENTITY(c.ped, me, -1, g_cnStop, 2.0f);
-                        PED::SET_PED_KEEP_TASK(c.ped, TRUE);
-                        c.advUntil = now + 8000;
-                        if (now >= c.cnLogAt) {
-                            c.cnLogAt = now + 10000;
-                            Out& o = g_out; o.reset();
-                            o.ch('{'); o.key("t"); o.str("comp_advance"); o.key("id"); o.id(c.ped); o.key("foe"); o.id(c.foe);
-                            o.kf("d", dme); o.ch('}');
-                            sendLine();
-                        }
-                        ++slot; continue;
-                    }
-                } else c.cnSampleAt = 0;
+            }
+            if (c.defArea && (!c.foe.valid() || PED::IS_PED_IN_COMBAT(me, Entity{}) == FALSE || pedInVeh || veh.valid() || !g_combatNav)) {
+                c.defArea = false;
+                if (nativeOk(N_REMOVE_DEFAREA)) PED::REMOVE_PED_DEFENSIVE_AREA(c.ped, FALSE);
             }
             bool retarget = inCombat && now >= c.fightAt && (!c.foe.valid() || foeDown(c.foe) ||
                             !PED::IS_PED_IN_COMBAT(c.ped, c.foe) || dist3(ENTITY::GET_ENTITY_COORDS(c.foe, FALSE), mc) > 60.f ||
@@ -3419,7 +3446,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // fleeing as normal, can be hurt by your side again)
         if (Companion* c = findComp(p)) {
             if (c->guard) {
-                uint32_t side = g_partnerRel ? g_partnerRel : PED::GET_PED_RELATIONSHIP_GROUP_HASH(me);
+                uint32_t side = partnerRelNow(me) ? partnerRelNow(me) : PED::GET_PED_RELATIONSHIP_GROUP_HASH(me);
                 if (side) ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(p, TRUE, side);
                 PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_ALWAYS_FIGHT, FALSE);
                 PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_NO_FLEE_FROM_COMBAT, FALSE);
@@ -6955,6 +6982,15 @@ void handleLine(char* line) {
         // a CAPTURE 0 that was sent before the text box key was pressed doesn't undo the early capture
         if (on || !g_capturePendingUntil || nowMs() > g_capturePendingUntil) g_capture = on;
         if (on) g_capturePendingUntil = 0;
+    } else if (sstarts(cmd, "PREL")) {  // (2.1.39) a partner group learned before: PREL <model> <rel>
+        uint64_t m = uint64_t(parseI(nextField(s)));
+        uint32_t r = uint32_t(parseI(nextField(s)));
+        if (m && r) {
+            int slot = -1;
+            for (int i = 0; i < 4; ++i) if (g_prelStore[i].model == m) slot = i;
+            if (slot < 0) for (int i = 0; i < 4; ++i) if (!g_prelStore[i].model) { slot = i; break; }
+            if (slot >= 0 && g_prelStore[slot].rel != r) { g_prelStore[slot].model = m; g_prelStore[slot].rel = r; guardsToPartnerRel(); }
+        }
     } else if (sstarts(cmd, "NPCKEY")) {  // (2.1.36)
         int v = int(parseI(nextField(s))) & 0xFF;
         uint16_t nk = uint16_t(v > 0 ? v : 0x46);
