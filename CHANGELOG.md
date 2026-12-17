@@ -1,5 +1,13 @@
 # ViceNet changelog
 
+## 2.1.43
+
+- **Companions vs the police: why they stopped, and the fix.** Your 01:09 fight was against a gang, and your companions did well. In the police fight from 01:11 they aimed at cops and didn't shoot: "aiming at Cody (2 m) without firing", again and again. The cops never went for them either.
+  - **The cause:** the game's combat AI won't open fire on, or be fired on by, a relationship group it doesn't hate. Your companions' group and the police weren't hostile to each other, so they held their aim.
+  - **The fix:** while you're wanted, your companions' group and the police are now hostile to each other, both ways. The relationships as they were (read from a companion and a cop beforehand) are put back as soon as you're no longer wanted.
+  - **"is attacking you":** companions did attack whenever that notice came up. It shows when a cop is actually in combat and hostile to you, which made that cop a target they would fire at.
+  - **Setting:** this is part of "Your enemies fight your companions too" (Settings, Companions). Off: no change to relationships.
+
 ## 2.1.42
 
 - **Several actions per line: checked; it works, and the extras are now real actions.** Your last two sessions ran it 8 times ("the same line also does …" in the log): Simone changed her outfit and took off her sunglasses on one line, and Yolanda approached you and ended the visit on another. 6 of the 8 extras were PerformActivity, though: a small gesture like "tugs at tank top" that the line's *roleplay* already shows. That's why you never noticed. Those are no longer picked as extras, and the extra-actions prompt says so, so what's left are actions you can see happen.

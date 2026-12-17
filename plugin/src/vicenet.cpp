@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.42"
+#define VN_VERSION "2.1.43"
 
 namespace {
 
@@ -1430,11 +1430,64 @@ void infightTick() {
 bool g_copsTargetComps = true;
 struct EnemyOnComp { Entity e, comp; uint64_t until; };
 EnemyOnComp g_eoc[16];
+// (2.1.43) While you're wanted, your companions' relationship group and the police hate each other. Your
+// 01:11-01:13 log showed why companions failed against the police after the first fight: they aimed at a cop 2 m
+// away and didn't fire ("aiming at Cody (2 m) without firing"), and the cops never went for them. The game's
+// combat AI won't open fire on, or be fired on by, a group it doesn't hate. The relationships as they were (read
+// from a companion and a cop, both ways) are put back when you're no longer wanted.
+constexpr uint64_t N_REL_GROUPS = 0xC8A5C85240DA1476ull;  // SET_RELATIONSHIP_BETWEEN_GROUPS (rel, group, group)
+struct WantedRel { uint32_t side; int sc, cs; bool on; };
+WantedRel g_wrel[4];
+void wantedRelTick(const Entity& me) {
+    bool wanted = g_copsTargetComps && PLAYER::GET_PLAYER_WANTED_LEVEL(me) > 0 && !PED::IS_PED_DEAD_OR_DYING(me, TRUE);
+    if (!wanted) {
+        for (auto& w : g_wrel) {
+            if (!w.on) continue;
+            if (nativeOk(N_REL_GROUPS)) {
+                PED::SET_RELATIONSHIP_BETWEEN_GROUPS(w.sc, w.side, 0xA49E591Cu);
+                PED::SET_RELATIONSHIP_BETWEEN_GROUPS(w.cs, 0xA49E591Cu, w.side);
+            }
+            logLine("ViceNet: not wanted any more: your companions and the police are back to how they were");
+            w = WantedRel{};
+        }
+        return;
+    }
+    if (!nativeOk(N_REL_GROUPS) || !nativeOk(N_GROUP_HASH) || !nativeOk(N_REL_BETWEEN)) return;
+    // a cop to read the relationships from
+    Entity cop;
+    for (int i = 0; i < g_pedCount && !cop.valid(); ++i) {
+        Entity e = g_peds[i];
+        if (e.valid() && ENTITY::DOES_ENTITY_EXIST(e) && !PED::IS_PED_DEAD_OR_DYING(e, TRUE) &&
+            uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(e)) == 0xA49E591Cu) cop = e;
+    }
+    if (!cop.valid()) return;
+    for (auto& c : g_comp) {
+        if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
+        uint32_t side = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(c.ped));
+        if (!side || side == 0xA49E591Cu) continue;
+        bool have = false;
+        for (auto& w : g_wrel) if (w.on && w.side == side) have = true;
+        if (have) continue;
+        WantedRel* slot = nullptr;
+        for (auto& w : g_wrel) if (!w.on) { slot = &w; break; }
+        if (!slot) break;
+        int sc = int(PED::GET_RELATIONSHIP_BETWEEN_PEDS(c.ped, cop)), cs = int(PED::GET_RELATIONSHIP_BETWEEN_PEDS(cop, c.ped));
+        if (sc < 0 || (sc > 5 && sc != 255)) sc = 3;
+        if (cs < 0 || (cs > 5 && cs != 255)) cs = 3;
+        *slot = WantedRel{side, sc, cs, true};
+        PED::SET_RELATIONSHIP_BETWEEN_GROUPS(5, side, 0xA49E591Cu);
+        PED::SET_RELATIONSHIP_BETWEEN_GROUPS(5, 0xA49E591Cu, side);
+        logLine("ViceNet: you're wanted: your companions and the police are now hostile to each other");
+    }
+}
+
 void copTargetsTick(const Entity& me) {
     static uint64_t s_at;
     uint64_t now = nowMs();
-    if (!g_copsTargetComps || now < s_at) return;
+    if (now < s_at) return;
     s_at = now + 2000;
+    wantedRelTick(me);  // (2.1.43)
+    if (!g_copsTargetComps) return;
     if (PED::IS_PED_DEAD_OR_DYING(me, TRUE) || !PED::IS_PED_IN_COMBAT(me, Entity{})) return;
     Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
     // companions who can be fought: alive, on foot or not, near you
