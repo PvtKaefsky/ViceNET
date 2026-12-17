@@ -1,5 +1,13 @@
 # ViceNet changelog
 
+## 2.1.46
+
+- **Companions spread out over the enemies.** Each enemy another companion is already on counts as 6 m farther away, so two companions take two different attackers instead of all shooting the same one. With only one enemy, they all still go for that one.
+- **Whoever's shooting at a companion comes first, behind them too.** Targets come from ViceNet's own scan of everyone around (all the way round, not only what the companion is facing). Someone fighting that companion within 20 m now counts as 8 m closer, so a companion turns on the person shooting them in the back.
+- **Enemies walking up aren't ignored any more.** Someone armed, in a fight, who hates you (the game's relationship) and is within 25 m of you or the companion now counts as a target. Before, they only counted once the game had them "in combat with you", so they could walk right up.
+- **Switching uses the same score.** Every 1 s in a fight (was 1.5 s), a companion switches when another enemy scores 3 m+ better than the one it's on, or when its target no longer counts (down, fled, not after you).
+- **ViceNet Settings pause row:** now added on the first tick instead of while the plugin loads, the same way VISE's own Custom Radio Settings row is added.
+
 ## 2.1.45
 
 - **Companions switch to the closest enemy.** Before, a companion locked onto its first target and stayed on it, even after that person ran off, while others shot at them from close up. Now:
