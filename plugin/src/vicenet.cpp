@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.39"
+#define VN_VERSION "2.1.40"
 
 namespace {
 
@@ -3797,7 +3797,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         logLine("ViceNet: Fix Follow: a companion's follow was restarted");
     } else if (sstarts(name, "comp_bring")) {
         // (2.0.89) My Group's Teleport All: a companion brought to you now. You in a vehicle: into a free seat
-        // (none free: next to it). On foot: onto your path a few metres behind you, else 2 m behind you.
+        // (none free: next to it). On foot: (2.1.40) 1 m from you, each in their own spot around you.
         Companion* c = findComp(p);
         if (!c || !ENTITY::DOES_ENTITY_EXIST(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE) || PED::IS_PED_DEAD_OR_DYING(me, TRUE)) return;
         Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
@@ -3812,10 +3812,17 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             joinGroupNow(p);
         } else if (nativeOk(N_SET_COORDS)) {
             Vector3 to;
-            if (mv.valid() || !trailBehind(mc, to)) {
+            if (mv.valid()) {  // no free seat: next to your vehicle
                 float h = ENTITY::GET_ENTITY_HEADING(me);
                 float fx = -fsin(h), fy = fsin(h + 1.5707963f);
-                to = mc; to.x -= fx * (mv.valid() ? 4.f : 2.f) + fy * 0.8f * float(slot % 2 ? 1 : -1); to.y -= fy * (mv.valid() ? 4.f : 2.f) - fx * 0.8f * float(slot % 2 ? 1 : -1);
+                to = mc; to.x -= fx * 4.f + fy * 0.8f * float(slot % 2 ? 1 : -1); to.y -= fy * 4.f - fx * 0.8f * float(slot % 2 ? 1 : -1);
+            } else {
+                // (2.1.40) on foot: 1 m from you, each in their own spot around you (behind, behind-left,
+                // behind-right, left, right, ...), so nobody lands on you or on each other
+                static const float kAng[8] = {180.f, 135.f, 225.f, 90.f, 270.f, 157.f, 202.f, 45.f};
+                float a = ENTITY::GET_ENTITY_HEADING(me) + kAng[slot & 7] * 0.0174532925f;  // headings are radians in this build
+                float fx = -fsin(a), fy = fsin(a + 1.5707963f);
+                to = mc; to.x += fx * 1.f; to.y += fy * 1.f;
             }
             ENTITY::SET_ENTITY_COORDS(p, to, FALSE, FALSE, FALSE, FALSE, 0.f);
             c->movedAt = nowMs(); c->px = to.x; c->py = to.y; c->navFar = false; c->bestD = 0; c->unstuckUntil = 0; c->navUp = false;

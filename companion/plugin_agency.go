@@ -27,14 +27,14 @@ type agLens struct{ ID, Name, Question string }
 
 var agBuiltinLenses = []agLens{
 	// (2.0.68) "aspiration" (their own agenda) made companions push errands: now a story from their life
-	{"aspiration", "Stories", "Does one of them have a story from their own life worth telling now, prompted by where you are or what just happened: something funny, wild, embarrassing or touching that happened to them or someone they know?"},
-	{"observation", "Observation", "Does one of them notice something around you worth pointing out or remarking on: the place, a person, a car, something odd or funny going on, a memory the place brings back?"},
-	{"relationship", "Relationship", "Is something in how one of them feels about someone present (the player or another companion) worth saying now: gratitude, a grudge, attraction, worry?"},
+	{"aspiration", "Stories", "Is there a short story from one of their own lives that what's happening right now would honestly bring to mind (something funny, wild, embarrassing or touching that happened to them or someone they know)? It has to connect to something the player can see is going on."},
+	{"observation", "Observation", "Is something actually listed under Where and when or Recent events worth a quick remark from one of them (a person, a car, the place, something that just happened)? Only what's listed: nothing they'd have to make up."},
+	{"relationship", "Relationship", "Does one of them have a feeling about someone present (the player or another companion) that something recent gives them a reason to say now: thanks for something, a grudge about something, worry, attraction? Name what it's about."},
 	// (2.0.68) only building on a plan the player brought up: no food runs, errands or new destinations of their own
 	{"activity", "Activity", "Did the player mention a plan in the recent conversation, and does one of them have something to add to THAT plan (an idea for it, something they know about the place, how to go about it)? If the player hasn't mentioned a plan: none."},
-	{"curiosity", "Curiosity", "Does one of them have a genuine question about the player: their past, what they're up to, why they did something?"},
+	{"curiosity", "Curiosity", "Does one of them have a genuine question about the player (their past, what they're up to, why they did something) that something recent prompts?"},
 	// (2.1.35) for the Game Master's scenes: two people talking with each other
-	{"conversation", "Conversation", "Would two of them (two companions, or a companion and someone close by they know) talk with each other right now about something: the place, what just happened, someone they both know, a story, a disagreement? Name both and what they'd talk about."},
+	{"conversation", "Conversation", "Would two of them (two companions, or a companion and someone close by they know) naturally say a few lines to each other right now about something real: what just happened, the place you're at, someone they both know? Name both and the topic."},
 }
 
 // agLined (2.1.35): what the lenses found, waiting for the Game Master.
@@ -221,24 +221,25 @@ func agLenses(p *Plugin) []agLens {
 func init() {
 	registerPlugin(&Plugin{
 		ID: "agency", Name: "Agency", Inspired: "AgencyEngine (SkyrimNet)",
-		Description: "Works in the background: its lenses (stories, observations, feelings, plans, questions, conversations between two people) line up topics on their own clocks, and the Game Master's ticks use them for companion check-ins and scenes. With the Game Master off, Agency cues them itself in a lull.",
+		Description: "Gives your companions things to bring up on their own, so they don't only answer you. A \"lens\" is one kind of topic Agency looks for (a story from their life, something they notice, a feeling about someone, a question about you, two of them talking). Every so often each switched-on lens asks the AI: does anyone here have something like this worth saying right now? Usually the answer is no. When it's yes, the topic waits in a short queue until the Game Master gives that person a moment to say it (with the Game Master off, Agency cues it itself in a quiet moment). Nothing is said during a fight.",
 		Settings: []PluginSetting{
-			{Key: "lens_aspiration", Label: "Lens: Stories", Help: "(2.0.68) A story from their own life the moment brings up (was: their own agenda, which made companions push errands).", Type: "bool", Default: true},
-			{Key: "lens_observation", Label: "Lens: Observation", Help: "(2.0.68) Something around you worth pointing out.", Type: "bool", Default: true},
-			{Key: "lens_relationship", Label: "Lens: Relationship", Help: "How they feel about someone present.", Type: "bool", Default: true},
-			{Key: "lens_activity", Label: "Lens: Activity", Help: "(2.0.68) Only adds to a plan you mentioned; never a food run, errand or new destination of their own.", Type: "bool", Default: true},
-			{Key: "lens_curiosity", Label: "Lens: Curiosity", Help: "A real question about you.", Type: "bool", Default: true},
-			{Key: "custom_lenses", Label: "Your own lenses", Help: "Up to 3, one per line: Name: the question asked about the companions.", Type: "textarea", Default: ""},
-			{Key: "interval_min", Label: "Each lens asks every (real minutes)", Type: "number", Default: 8.0, Min: 1, Max: 60, Step: 1},
-			{Key: "cooldown_min", Label: "After a topic lands, that lens waits (real minutes)", Type: "number", Default: 15.0, Min: 0, Max: 120, Step: 1},
-			{Key: "cue_gap_s", Label: "At least (real seconds) between cues, party-wide", Type: "number", Default: 180.0, Min: 10, Max: 1800, Step: 10},
-			{Key: "npc_gap_min", Label: "One person brings something up at most every (real minutes)", Help: "(2.0.16) The same companion doesn't start topic after topic.", Type: "number", Default: 8.0, Min: 1, Max: 120, Step: 1},
+			{Key: "lens_aspiration", Label: "Topic: a story from their life", Help: "A short story of theirs that what's happening right now brings to mind.", Type: "bool", Default: true},
+			{Key: "lens_observation", Label: "Topic: something they notice", Help: "A quick remark about something that's really there or just happened (never made-up details).", Type: "bool", Default: true},
+			{Key: "lens_relationship", Label: "Topic: how they feel about someone", Help: "Thanks, a grudge, worry or attraction toward you or another companion, when something recent gives a reason.", Type: "bool", Default: true},
+			{Key: "lens_activity", Label: "Topic: adding to your plan", Help: "Only adds to a plan you mentioned; never a food run, errand or new destination of their own.", Type: "bool", Default: true},
+			{Key: "lens_curiosity", Label: "Topic: a question about you", Help: "A real question about you that something recent prompts (never one they already asked).", Type: "bool", Default: true},
+			{Key: "custom_lenses", Label: "Extra topics of your own (optional)", Help: "Add up to 3 kinds of topic of your own, one per line, as Name: the question Agency asks the AI about your companions. Example: Money: Is one of them worried about money because of something that just happened? Leave empty if you don't need any.", Type: "textarea", Default: ""},
+			{Key: "interval_min", Label: "Each topic kind is looked for every (real minutes)", Type: "number", Default: 12.0, Min: 1, Max: 60, Step: 1},
+			{Key: "cooldown_min", Label: "After a topic is used, that kind waits (real minutes)", Type: "number", Default: 25.0, Min: 0, Max: 120, Step: 1},
+			{Key: "cue_gap_s", Label: "At least (real seconds) between cues, party-wide", Type: "number", Default: 300.0, Min: 10, Max: 1800, Step: 10},
+			{Key: "npc_gap_min", Label: "One person brings something up at most every (real minutes)", Help: "The same companion doesn't start topic after topic.", Type: "number", Default: 12.0, Min: 1, Max: 120, Step: 1},
 			{Key: "lull_s", Label: "Only in a lull: nobody's talked to them for (real seconds)", Help: "(2.0.16) While you're talking with someone, the conversation runs itself; Agency waits for a quiet moment.", Type: "number", Default: 75.0, Min: 0, Max: 600, Step: 5},
-			{Key: "forcing", Label: "Forcing chance (0-1)", Help: "Chance that a quiet ask still makes someone speak. 0 = only when there's a real reason. Never applies to the Activity lens.", Type: "number", Default: 0.1, Min: 0, Max: 1, Step: 0.05},
+			{Key: "forcing", Label: "Forcing chance (0-1)", Help: "Chance that a \"nobody has anything\" answer still has someone say something short. 0 = only when there's a real reason. Never for plans or two-person conversations.", Type: "number", Default: 0.0, Min: 0, Max: 1, Step: 0.05},
 			{Key: "activity_gap_min", Label: "Activity lens: at least (minutes) between suggestions", Help: "(2.0.9) \"Let's go do something\" is kept rare: a suggestion, then nothing of the kind for this long.", Type: "number", Default: 20.0, Min: 5, Max: 180, Step: 5},
 			{Key: "activity_chance", Label: "Activity lens: chance it asks when it's due (0-1)", Help: "(2.0.9) Even when it's due it usually stays quiet, so plans come up now and then, not on a clock.", Type: "number", Default: 0.3, Min: 0, Max: 1, Step: 0.05},
-			{Key: "lens_conversation", Label: "Lens: Conversation", Help: "(2.1.35) Two people (two companions, or a companion and someone close by) and what they'd talk about: lined up for the Game Master's scenes.", Type: "bool", Default: true},
-			{Key: "queue_max", Label: "Lined up for the Game Master: at most", Help: "(2.1.35) Agency works in the background: what its lenses find waits here (15 minutes at most) until a Game Master tick uses it. A lens with something waiting doesn't ask again.", Type: "number", Default: 4.0, Min: 1, Max: 12, Step: 1},
+			{Key: "lens_conversation", Label: "Topic: two of them talk", Help: "Two people (two companions, or a companion and someone close by) and what they'd say to each other, for the Game Master's scenes. Kept short (see the line limit below).", Type: "bool", Default: true},
+			{Key: "queue_max", Label: "Topics waiting their turn: at most", Help: "Topics found wait here (15 minutes at most) until the Game Master gives someone a moment to say them. A kind of topic with something waiting isn't looked for again.", Type: "number", Default: 2.0, Min: 1, Max: 12, Step: 1},
+			{Key: "conversation_lines", Label: "Two-person talks from Agency: at most (lines)", Help: "(2.1.40) How many lines a conversation Agency lined up runs, in all, before it ends (the Game Master's own scenes keep their own limit).", Type: "number", Default: 4.0, Min: 2, Max: 10, Step: 1},
 			{Key: "include_friends", Label: "Also persistent friends nearby (not only followers)", Type: "bool", Default: true},
 		},
 		Tick: agTick, Context: agContext, Status: agStatus,
@@ -250,7 +251,7 @@ func init() {
 				}
 				agLastCue = time.Time{}
 				agMu.Unlock()
-				return "asking every lens now", nil
+				return "looking for topics now", nil
 			}
 			if cmd == "use_now" { // (2.1.36) test: the oldest lined-up item is said now
 				ids := map[string]bool{}
@@ -307,11 +308,11 @@ func agTick(p *Plugin) {
 	agMu.Unlock()
 	agResolve(p)
 	// (2.1.35) the Game Master off: Agency cues what's lined up itself, in a lull, as it used to
-	if !gmTakesAgency() {
+	if !gmTakesAgency() && !fightAround(currentWorld()) {
 		agCueDirect(p)
 	}
 	// background: asking doesn't wait for a lull (nobody speaks from it); not while you're mid-conversation
-	if asking || full || p0Active.Load() > 0 || holdingForReply() {
+	if asking || full || p0Active.Load() > 0 || holdingForReply() || fightAround(currentWorld()) { // (2.1.40) not in a fight
 		return
 	}
 	var comps []Ped
@@ -433,8 +434,11 @@ Lens (%s): %s
 ## Buried topics (already raised; by ANYONE, never again)
 %s
 
-Reply with JSON only: {"speaker": "exact name, or none", "with": "for a conversation lens: the exact name of the other person they talk with; otherwise empty", "direction": "a private stage direction for them, second person: what's on your mind and why now (for a conversation: what the two of you talk about)", "proposal": true if they will propose doing something}
-Companions are talkative: usually one of them has something, from their bio, the relationship, the place or the moment. Answer none only when nothing at all fits.
+Reply with JSON only: {"speaker": "exact name, or none", "with": "for a conversation lens: the exact name of the other person they talk with; otherwise empty", "direction": "ONE short sentence, second person, saying what they bring up and why now (for a conversation: the topic the two of you talk about)", "proposal": true if they will propose doing something}
+Think like the player standing there: would this topic make sense to them right now, coming from this person? If they'd wonder "why are you bringing that up?", answer none. Silence is fine and usually right.
+The topic has to come from something real: the recent conversation, the recent events, the place, or the person's own life and relationships. Never invent things in the scene (a parked van, someone watching, a strange noise, a suspicious car) that aren't listed above, and never build a mystery or a stakeout out of an ordinary object.
+The direction is the topic in one plain sentence (at most 25 words), not a scene description: no setting the stage, no describing light, weather or where people are leaning.
+It's something to bring up in a line or two, not a whole storyline.
 Things they already did lately are done (a drink they got, a stop they made): don't send them to do it again.
 Being together is the point. Never their own errand, food, drinks or going somewhere else (least of all right after you got somewhere): only what builds on a plan the player brought up.
 Never a question whose answer they already have (listed under each companion: what the player told them) or one they already asked: that's the most annoying thing a companion can do. A plan or suggestion right after another one is also too much: if they just made plans, answer none.
@@ -451,10 +455,11 @@ A proposal is a question or a suggestion the player can turn down. Never assume 
 		_ = json.Unmarshal([]byte(jsonObjRe.FindString(out)), &r)
 	}
 	id := byName[strings.ToLower(strings.TrimSpace(r.Speaker))]
-	if id == "" && l.ID != "activity" && rand.Float64() < p.num("forcing") && len(comps) > 0 {
+	if id == "" && l.ID != "activity" && l.ID != "conversation" && rand.Float64() < p.num("forcing") && len(comps) > 0 {
 		id = comps[rand.Intn(len(comps))].ID
-		r.Direction = "Something about " + strings.ToLower(l.Name) + " has been on your mind; bring it up."
+		r.Direction = "If something real from the last few minutes is on your mind (" + strings.ToLower(l.Name) + "), bring it up in a line; if not, a short remark about what's going on is enough."
 	}
+	r.Direction = truncate(strings.TrimSpace(r.Direction), 240) // (2.1.40) a topic, not a scene
 	agMu.Lock()
 	st := agStats[l.ID]
 	if id == "" || strings.TrimSpace(r.Direction) == "" {
@@ -643,8 +648,8 @@ func agStatus(p *Plugin) map[string]any {
 		if t := agNext[l.ID]; time.Until(t) > 0 {
 			next = time.Until(t).Round(time.Second).String()
 		}
-		lenses = append(lenses, map[string]any{"lens": l.Name, "carried": st[0], "quiet": st[1], "next_ask": next,
-			"cooldown": func() string {
+		lenses = append(lenses, map[string]any{"kind of topic": l.Name, "found something": st[0], "found nothing": st[1], "looks again in": next,
+			"resting after use": func() string {
 				if d := time.Until(agCool[l.ID]); d > 0 {
 					return d.Round(time.Second).String()
 				}
@@ -653,20 +658,20 @@ func agStatus(p *Plugin) map[string]any {
 	}
 	var open []map[string]any
 	for _, t := range agOpen {
-		open = append(open, map[string]any{"npc": t.Name, "proposal": t.Direction, "age": time.Since(t.At).Round(time.Second).String()})
+		open = append(open, map[string]any{"who": t.Name, "suggestion": t.Direction, "age": time.Since(t.At).Round(time.Second).String()})
 	}
 	var carry []map[string]any
 	for _, t := range agCarry {
-		carry = append(carry, map[string]any{"npc": t.Name, "lens": t.Lens, "direction": t.Direction})
+		carry = append(carry, map[string]any{"who": t.Name, "kind": t.Lens, "topic": t.Direction})
 	}
 	var lined []map[string]any
 	for _, q := range agQueue {
-		m := map[string]any{"npc": npcName(q.Speaker), "lens": q.Lens, "direction": q.Direction, "waiting": time.Since(q.At).Round(time.Second).String()}
+		m := map[string]any{"who": npcName(q.Speaker), "kind": q.Lens, "topic": q.Direction, "waiting": time.Since(q.At).Round(time.Second).String()}
 		if q.With != "" {
 			m["with"] = npcName(q.With)
 		}
 		lined = append(lined, m)
 	}
 	agLoadBuried()
-	return map[string]any{"lined_up_for_game_master": lined, "lenses": lenses, "open_proposals": open, "on_their_minds": carry, "buried_topics": len(agBuried)}
+	return map[string]any{"topics_waiting_their_turn": lined, "kinds_of_topic": lenses, "suggestions_you_havent_answered": open, "on_their_minds_now": carry, "topics_already_used_never_repeated": len(agBuried)}
 }

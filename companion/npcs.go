@@ -54,6 +54,7 @@ type NPC struct {
 	Deceased        bool              `json:"deceased,omitempty"` // 2.0.5: died for good (persist after death)
 	DiedAt          time.Time         `json:"died_at,omitempty"`
 	DiedHow         string            `json:"died_how,omitempty"`
+	KnownDeaths     []string          `json:"known_deaths,omitempty"`        // 2.1.40: people they know are dead ("Name: how, when"), always in their prompt
 	KeepAfterDeath  *bool             `json:"persist_after_death,omitempty"` // 2.0.5: per NPC; nil = the setting
 	Thoughts        []Thought         `json:"thoughts,omitempty"`            // 1.17: their inner thoughts, newest last (thoughts.go)
 	First           string            `json:"first,omitempty"`               // 1.18: name parts (names.go); Name is First until they've said 2 lines

@@ -71,6 +71,9 @@ func runGameMaster() {
 		if speechBusy() && !forced {
 			continue
 		}
+		if fightAround(currentWorld()) && !forced { // (2.1.40) no scenes or check-ins in a fight
+			continue
+		}
 		f := forced
 		requestSpeak(P1Directed, "gm", "Game Master scene", 0, func(t *SpeechTurn) {
 			if ok := gmConversation(); !ok && f {
@@ -137,6 +140,7 @@ func gmConversation() bool {
 	forcedTopic, want := gmTopicNext, gmPairNext
 	gmTopicNext, gmPairNext = "", [2]string{}
 	gmTopicMu.Unlock()
+	fromAgency := false
 	// (2.1.35) an Agency conversation lined up for two people who are a pair here: this scene is theirs
 	if want[0] == "" {
 		pairOf := func(a, b string) (int, bool) {
@@ -149,7 +153,7 @@ func gmConversation() bool {
 		}
 		if q := agTakePair(func(a, b string) bool { _, ok := pairOf(a, b); return ok }); q != nil {
 			i, _ := pairOf(q.Speaker, q.With)
-			pr, forcedTopic = pairs[i], q.Direction
+			pr, forcedTopic, fromAgency = pairs[i], q.Direction, true
 			publish("gm", "Game Master", "Scene from Agency ("+q.Lens+"): "+npcName(q.Speaker)+" and "+npcName(q.With), nil)
 		}
 	}
@@ -185,6 +189,11 @@ func gmConversation() bool {
 	maxLines := c.GMMaxLines
 	if maxLines < 2 {
 		maxLines = 2
+	}
+	if ap := pluginByID("agency"); fromAgency && ap != nil { // (2.1.40) Agency's talks are kept short
+		if m := int(ap.num("conversation_lines")); m >= 2 && m < maxLines {
+			maxLines = m
+		}
 	}
 	scene, _ := sceneDescription()
 	bioA := bioText(na) + "\nRight now: " + pedState(pr.a)
@@ -274,9 +283,21 @@ func gmConversation() bool {
 	// Both stop, face each other and keep together while they talk (the conversation package).
 	applyTalkPackage(pr.a.ID, pr.b.ID)
 	applyTalkPackage(pr.b.ID, pr.a.ID)
+	startHP, sceneAt := map[string]int{}, time.Now()
+	if s0 := currentWorld(); s0 != nil {
+		for _, id := range []string{pr.a.ID, pr.b.ID} {
+			if p, ok := s0.ped(id); ok {
+				startHP[id] = p.HP
+			}
+		}
+	}
 	for _, l := range lines {
 		if p0Active.Load() > 0 {
 			break // the player started talking: the overheard scene stops
+		}
+		if stop, why := sceneInterrupted(pr.a.ID, pr.b.ID, startHP, sceneAt); stop { // (2.1.40) not carrying on through it
+			publish("gm", "Game Master", "Scene between "+na.Name+" and "+nb.Name+" stopped: "+why, nil)
+			break
 		}
 		if l.b {
 			applyTalkPackage(pr.b.ID, pr.a.ID)

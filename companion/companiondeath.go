@@ -18,8 +18,14 @@ var (
 	cdTimer   *time.Timer
 )
 
+var cdWasComp = map[string]bool{} // (2.1.40) the dead who were with the player, decided at the moment of death
+
 func companionsSeeDeath(deadID string) {
+	was := wasCompanionRecently(deadID)
 	cdMu.Lock()
+	if was {
+		cdWasComp[deadID] = true
+	}
 	cdPending = append(cdPending, deadID)
 	if cdTimer == nil {
 		cdTimer = time.AfterFunc(2500*time.Millisecond, flushCompanionDeaths)
@@ -37,6 +43,7 @@ func flushCompanionDeaths() {
 		return
 	}
 	var deadNames []string
+	var plain [][2]string // (2.1.40) named dead, for the companions' records
 	anyCompanion := false
 	var dx, dy, dz float64
 	for _, id := range dead {
@@ -48,11 +55,18 @@ func flushCompanionDeaths() {
 				name = pedLabel(p)
 			}
 		}
-		if n.Following || n.Guard {
+		cdMu.Lock()
+		was := cdWasComp[id]
+		delete(cdWasComp, id)
+		cdMu.Unlock()
+		if n.Following || n.Guard || was {
 			anyCompanion = true
 			name += " (one of your crew, out with " + playerName() + " like you)"
 		}
 		deadNames = append(deadNames, name)
+		if n.Name != "" && n.Name != "someone" {
+			plain = append(plain, [2]string{n.Name, map[bool]string{true: "one of your crew, died while you were out with " + playerName(), false: "died right in front of you"}[n.Following || n.Guard || was]})
+		}
 	}
 	what := strings.Join(deadNames, " and ")
 	verb := "just died"
@@ -78,6 +92,27 @@ func flushCompanionDeaths() {
 		}
 		comps = append(comps, p)
 	}
+	// (2.1.40) a companion who died: every other companion and anyone in the crew lately has it on record,
+	// even when they weren't right there
+	if anyCompanion {
+		here := map[string]bool{}
+		for _, c := range comps {
+			here[c.ID] = true
+		}
+		compSeenMu.Lock()
+		var crew []string
+		for cid, t := range compSeenAt {
+			if time.Since(t) < 2*time.Hour && !isDead[cid] && !here[cid] {
+				crew = append(crew, cid)
+			}
+		}
+		compSeenMu.Unlock()
+		for _, cid := range crew {
+			for _, d := range plain {
+				rememberDeath(firstNonEmpty(npcSnapshot(cid).Key, cid), d[0], "one of the crew, died while out with "+playerName()+" (you weren't there)")
+			}
+		}
+	}
 	if len(comps) == 0 {
 		return
 	}
@@ -87,6 +122,9 @@ func flushCompanionDeaths() {
 	}
 	for _, c := range comps {
 		n := npcSnapshot(c.ID)
+		for _, d := range plain {
+			rememberDeath(firstNonEmpty(n.Key, c.ID), d[0], d[1])
+		}
 		mem := fmt.Sprintf("%s %s right in front of you while you were out with %s.", what, verb, playerName())
 		addMemory(c.ID, mem)
 		if n.Key != "" {

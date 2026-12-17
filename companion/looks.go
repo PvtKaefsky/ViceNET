@@ -39,8 +39,9 @@ func runLooks() {
 		captureOutfits(s)
 		checkRevealing(s) // (2.1.28)
 		describeOutfits(s)
-		watchPlayerOutfit(s) // (2.0.90)
-		watchPlayerCover(s)  // (2.1.38) a mod says the player is undressed: checked against a picture
+		watchPlayerOutfit(s)  // (2.0.90)
+		watchPlayerCover(s)   // (2.1.38) a mod says the player is undressed: checked against a picture
+		noteCompanionsSeen(s) // (2.1.40) who is with the player (for deaths)
 		adoptSeenCars(s)
 	}
 }

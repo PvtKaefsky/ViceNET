@@ -242,7 +242,7 @@ func combatNote(id string) string {
 // combatSkipsDialogue: no dialogue line for them now: a fighter, or (2.1.5) a companion while they or the
 // player are fighting (what the player says to them gets a quick fight line instead).
 func combatSkipsDialogue(id string) bool {
-	if !C().CombatState {
+	if !C().CombatState || hurtLineAllowed(id) { // (2.1.40) hit by a car: their pain line always comes
 		return false
 	}
 	if companionInFight(id) {
