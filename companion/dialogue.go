@@ -620,6 +620,11 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		if pc, ok := data["PluginContext"].([]string); ok { // (2.1.32) he or she, for everyone in the prompt
 			data["PluginContext"] = append(pc, pronounNote(s, speaker, append(actors, target), mask))
 		}
+		if pc, ok := data["PluginContext"].([]string); ok && speaker != "player" { // (2.1.45) nobody talked about behind their back in front of them
+			if note := earshotNote(s, []string{speaker}, target); note != "" {
+				data["PluginContext"] = append(pc, note)
+			}
+		}
 	}
 	if pc, ok := data["PluginContext"].([]string); ok { // (2.0.10) how they like to be talked to, rapport, contact
 		data["PluginContext"] = append(pc, rapportNote(n, speaker, target, trigger)...)
@@ -769,6 +774,14 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		}
 		action, params = "GiveContactToPlayer", map[string]string{"_forced": "1"}
 		docWrite("action", n.Name+" said their number out loud, so GiveContactToPlayer runs")
+	}
+	// (2.1.45) you held your gun out ("take this gun", "here, this is yours") and they took it in words: that IS
+	// AcceptItemFromPlayer (the AI often only narrated "*takes it*" and skipped the action, so nothing moved)
+	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && actionEnabled("AcceptItemFromPlayer") {
+		if item, ok := takesPlayersGun(trigger, speech); ok {
+			action, params = "AcceptItemFromPlayer", map[string]string{"item": item}
+			docWrite("action", n.Name+" took the gun you held out (\""+truncate(speech, 60)+"\"), so AcceptItemFromPlayer runs")
+		}
 	}
 	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && agreesToComeAlong(n, p, trigger, speech) {
 		action, params = "FollowPlayer", map[string]string{} // (1.27) "okay, lead the way" is a yes to following

@@ -250,3 +250,34 @@ func weaponHanded(from string, hash uint32, ok bool) {
 	}
 	transferItem(h.from, h.to, name)
 }
+
+// takesPlayersGun (2.1.45): the player's line hands over the gun in their hands ("take this gun", "here, this is
+// your gun", "use this one instead", "hold my pistol") and the reply takes it (not "no", "keep it", "I'm good").
+// Only while the player really holds a gun. The item is the gun's game name when known.
+var (
+	gunHandRe   = regexp.MustCompile(`(?i)\b(take|grab|hold|have|use|catch|carry)\b (this|my|the|a|it|that)\b[^."!?]{0,20}\b(gun|piece|pistol|rifle|weapon|shotgun|strap|smg|one)\b|\b(this|that|it)('?s| is) (yours|your (gun|piece|pistol|rifle|weapon))\b|\bhere'?s? ?,? (a|my|this|your) (gun|piece|pistol|rifle|weapon)\b`)
+	gunWordRe   = regexp.MustCompile(`(?i)\b(gun|piece|pistol|rifle|weapon|shotgun|strap|smg|heat)\b`)
+	gunRefuseRe = regexp.MustCompile(`(?i)\b(no|nah|nope|keep it|keep your|i'?m good|i'?m fine|don'?t want (it|that|a gun|your)|not taking|won'?t take|can'?t take|i'?ll pass|hell no|put (it|that) away|hold it out)\b`)
+)
+
+func takesPlayersGun(trigger, reply string) (string, bool) {
+	s := currentWorld()
+	if s == nil || !s.Player.Armed || s.Player.Wpn == 0 || isUnarmedHash(uint32(s.Player.Wpn)) {
+		return "", false
+	}
+	said := trigger
+	if i := strings.Index(said, "\""); i >= 0 {
+		said = said[i+1:]
+	}
+	if !gunHandRe.MatchString(said) || !gunWordRe.MatchString(said) {
+		return "", false
+	}
+	if gunRefuseRe.MatchString(reply) {
+		return "", false
+	}
+	name := weaponName(uint32(s.Player.Wpn))
+	if name == "" {
+		name = "gun"
+	}
+	return name, true
+}

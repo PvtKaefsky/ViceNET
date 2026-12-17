@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.44"
+#define VN_VERSION "2.1.45"
 
 namespace {
 
@@ -1352,8 +1352,14 @@ Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from, con
             if (rank > 1.9f) continue;
             if (mine && rank > 1.f) continue;
         }
-        if (rank <= 0.5f && dself < 8.f) rank = 0.f;  // someone after you or yours right beside them: them first
-        float d = rank * 1000.f + dself;
+        // (2.1.45) the nearest one wins. It used to be rank first (rank * 1000 + distance): someone who'd been
+        // fighting you stayed the target even after running off 40 m, while others shot at the companion from 5 m,
+        // and the companion kept aiming at the one getting away. Now the rank is only a small nudge (up to ~8 m),
+        // and someone running away from the fight (fleeing) or 35 m+ from this companion only counts when nobody
+        // closer is after you.
+        float far = 0.f;
+        if (dself > 35.f || PED::IS_PED_FLEEING(e)) far = 500.f;
+        float d = far + dself + rank * 4.f;
         if (d < bd) { bd = d; best = e; }
     }
     return best;
@@ -1676,7 +1682,16 @@ void maintainComps() {
             bool retarget = inCombat && now >= c.fightAt && (!c.foe.valid() || foeDown(c.foe) ||
                             !PED::IS_PED_IN_COMBAT(c.ped, c.foe) || dist3(ENTITY::GET_ENTITY_COORDS(c.foe, FALSE), mc) > 60.f ||
                             dist3(ENTITY::GET_ENTITY_COORDS(c.foe, FALSE), cp) > 15.f);
-            if (inCombat && now >= c.fightAt && !retarget) c.fightAt = now + 4000;
+            // (2.1.45) every 1.5 s in a fight: someone after you who's clearly closer to this companion (3 m+) than the
+            // one they're on, or the one they're on running away: they switch to the closest. They used to stay on
+            // their first target until it went down, even as it ran off.
+            if (inCombat && now >= c.fightAt && !retarget && c.foe.valid()) {
+                Entity nf = foeOfPlayer(me, mc, cp, c.ped);
+                if (nf.valid() && nf != c.foe && !findComp(nf) &&
+                    (dist3(ENTITY::GET_ENTITY_COORDS(nf, FALSE), cp) + 3.f < dist3(ENTITY::GET_ENTITY_COORDS(c.foe, FALSE), cp) || PED::IS_PED_FLEEING(c.foe)))
+                    retarget = true;
+            }
+            if (inCombat && now >= c.fightAt && !retarget) c.fightAt = now + 1500;
             if (g_compFight && !c.waiting && !c.breakUntil && (!inCombat || retarget) && !pedInVeh && !veh.valid() && dme < 60.f && now >= c.fightAt) {
                 Entity foe = foeOfPlayer(me, mc, cp, c.ped);
                 if (inCombat && foe.valid() && foe == c.foe) foe = Entity{};  // already on them
@@ -1693,7 +1708,7 @@ void maintainComps() {
                     }
                 }
                 if (foe.valid()) {
-                    c.fightAt = now + (inCombat ? 4000 : 6000);
+                    c.fightAt = now + (inCombat ? 1500 : 6000);
                     c.foe = foe; c.foeAt = now;
                     PED::SET_PED_COMBAT_ATTRIBUTES(c.ped, CF_ALWAYS_FIGHT, TRUE);
                     PED::SET_PED_COMBAT_ATTRIBUTES(c.ped, CF_NO_FLEE_FROM_COMBAT, TRUE);
@@ -8330,6 +8345,58 @@ extern "C" uint32_t getGameVersion() { return 1794606036u; }           // Xbox S
 extern "C" uint32_t getHookVersion() { return (VISE_ABI_MAJOR << 16) | (VISE_ABI_MINOR << 8); }
 extern "C" void blockGameInput(uint32_t) {}                            // the keyboard hook swallows the keys
 
+// (2.1.45) "ViceNet Settings" in the game's pause menu (next to Settings and Custom Radio Settings), through VISE's
+// pause menu API (ABI 1.5, "pause_menu" capability). Our vise.h is ABI 1.1, so the functions appended to the host
+// table after resolve_native_name are laid out here exactly as VISE's own header (MIT) has them, and only used
+// when the host says it's 1.5 or newer, its table is big enough, and the capability is there.
+struct vn_pause_command_v1 { uint32_t size; uint32_t kind; uint64_t event_rva; void* router; void* event; };
+typedef int32_t (VISE_CALL* vn_pause_select_fn)(void* user, vise_handle_t entry);
+typedef int32_t (VISE_CALL* vn_pause_command_fn)(void* user, vise_handle_t entry, const vn_pause_command_v1* cmd);
+struct vn_pause_entry_desc_v1 { uint32_t size; uint32_t flags; vise_str_view_t label; vn_pause_select_fn on_select; vn_pause_command_fn on_command; void* user; };
+typedef vise_status_t (VISE_CALL* vn_any_fn)();
+struct vn_host_api_v15 {
+    vise_host_api_v1 v1;
+    vn_any_fn is_menu_open, target_image;                                 // 1.2
+    vn_any_fn subscribe_event, unsubscribe_event, emit_event;              // 1.3
+    vn_any_fn register_script, unregister_script, script_wait, register_hud, unregister_hud, register_key, unregister_key;  // 1.4
+    vise_status_t (VISE_CALL* register_pause_entry)(void* ctx, const vn_pause_entry_desc_v1* desc, vise_handle_t* out);    // 1.5
+    vise_status_t (VISE_CALL* unregister_pause_entry)(void* ctx, vise_handle_t h);
+    vise_status_t (VISE_CALL* set_pause_page_active)(void* ctx, vise_handle_t h, int32_t active);
+    vise_status_t (VISE_CALL* return_to_pause_entry)(void* ctx, vise_handle_t h);
+};
+vise_handle_t g_pauseEntry;
+bool g_pauseOn;
+// Selected in the pause menu: ViceNet's settings page opens (the same as ViceNet's own key; the script sees the
+// counter go up). Handled here, so neither VISE's default page nor the game's cloned Settings opens with it.
+int32_t VISE_CALL vnPauseSelect(void*, vise_handle_t) {
+    ++g_app.openSeq;
+    return 1;
+}
+void pauseEntryRegister(const vise_host_api_v1* host) {
+    if (!host || host->abi_minor < 5 || host->size < sizeof(vn_host_api_v15)) return;
+    int32_t present = 0;
+    static const char cap[] = "pause_menu";
+    if (host->query_capability(host->ctx, vise_str_view_t{cap, sizeof(cap) - 1}, &present) != VISE_OK || !present) {
+        hostLog("ViceNet: no pause_menu capability in this VISE: no ViceNet Settings row in the pause menu");
+        return;
+    }
+    const vn_host_api_v15* h = reinterpret_cast<const vn_host_api_v15*>(host);
+    if (!h->register_pause_entry) return;
+    static const char label[] = "ViceNet Settings";
+    vn_pause_entry_desc_v1 d{};
+    d.size = sizeof(d); d.flags = 0; d.label = vise_str_view_t{label, sizeof(label) - 1};
+    d.on_select = vnPauseSelect; d.on_command = nullptr; d.user = nullptr;
+    vise_status_t st = h->register_pause_entry(host->ctx, &d, &g_pauseEntry);
+    g_pauseOn = st == VISE_OK;
+    hostLog(g_pauseOn ? "ViceNet: ViceNet Settings registered in the pause menu (VISE pause_menu API)" : "ViceNet: the pause menu row couldn't be registered");
+}
+void pauseEntryUnregister(const vise_host_api_v1* host) {
+    if (!g_pauseOn || !host || host->abi_minor < 5 || host->size < sizeof(vn_host_api_v15)) return;
+    const vn_host_api_v15* h = reinterpret_cast<const vn_host_api_v15*>(host);
+    if (h->unregister_pause_entry) h->unregister_pause_entry(host->ctx, g_pauseEntry);
+    g_pauseOn = false;
+}
+
 extern "C" __declspec(dllexport) vise_status_t VISE_CALL vise_plugin_init(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     if (!vise_host_compatible(host)) return VISE_ERR_ABI_MISMATCH;
     g_host = host;
@@ -8348,6 +8415,7 @@ extern "C" __declspec(dllexport) vise_status_t VISE_CALL vise_plugin_init(const 
     vise_status_t st = host->register_tick(host->ctx, onTick, nullptr, &g_tickHandle);
     if (st != VISE_OK) return st;
     CreateThread(nullptr, 0, hookThread, nullptr, 0, nullptr);
+    pauseEntryRegister(host);
     hostLog("ViceNet " VN_VERSION ": loaded; starting ViceNet.exe from plugins\\ViceNet");
     return VISE_OK;
 }
@@ -8356,6 +8424,7 @@ extern "C" __declspec(dllexport) void VISE_CALL vise_plugin_shutdown(const vise_
     g_running = false;
     g_crumb[0] = 0;  // (2.1.37) a clean exit: whatever native was last isn't the culprit of anything
     if (host && vise_handle_valid(g_tickHandle)) host->unregister_tick(host->ctx, g_tickHandle);
+    pauseEntryUnregister(host);
     if (g_hookThread) PostThreadMessageW(g_hookThread, 0x0012 /* WM_QUIT */, 0, 0);
     closePipe();
 }

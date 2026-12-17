@@ -1,5 +1,20 @@
 # ViceNet changelog
 
+## 2.1.45
+
+- **Companions switch to the closest enemy.** Before, a companion locked onto its first target and stayed on it, even after that person ran off, while others shot at them from close up. Now:
+  - the closest person who's after you wins (who's fighting you or a companion only nudges the choice a few metres);
+  - someone fleeing, or 35 m+ from that companion, only counts when nobody closer is after you;
+  - every 1.5 s in a fight (was 4 s), a companion moves to someone clearly closer (3 m+), or off a target that's running away.
+- **"ViceNet Settings" in the pause menu.** It's a new row next to Settings and Custom Radio Settings, using VISE's own pause menu API (VISE with ABI 1.5 and the pause_menu capability, as your VISE 0.5 log shows). Choosing it opens ViceNet's settings page, the same page ViceNet's own key opens. If your VISE doesn't have that API, the row is left out and the log says so.
+- **Handing a companion your gun works when they take it in words.** If you say "take this gun" (or "here, this is your gun", "use this one instead") while holding one, and they take it in their reply without refusing, AcceptItemFromPlayer runs even when the AI skipped the action. Your last session had this: Camila and Elena said they took it four times and nothing moved; only Paola's one try fired the action, and her Duke 556 was confirmed in her inventory.
+- **No talking about people behind their back in front of them.** Everyone within earshot (15 m) of a speaker is now listed in:
+  - NPC lines;
+  - Game Master scenes;
+  - Agency's topic picker.
+
+  The rule: never talk about someone within earshot in the third person as if they weren't there; say it to them or talk about something else. Agency conversations between companions are never about you while you're right there.
+
 ## 2.1.44
 
 - **Companions are hanging out with you, not your bodyguards.** Everywhere a companion learns what they are, "bodyguard" is now "hanging out with {player}" / "spending time together":
