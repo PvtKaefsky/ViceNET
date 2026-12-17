@@ -871,6 +871,9 @@ func scaffoldActions(n NPC, trigger, reply, first string, acts []*ActionDef, max
 		if !ok || seen[strings.ToLower(name)] {
 			continue // NONE, an unknown name, or a repeat
 		}
+		if strings.EqualFold(name, "PerformActivity") {
+			continue // (2.1.42) a gesture: the line's *roleplay* shows it already; 6 of your 8 extras were these
+		}
 		seen[strings.ToLower(name)] = true
 		if p == nil {
 			p = map[string]string{}

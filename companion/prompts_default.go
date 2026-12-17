@@ -9,7 +9,7 @@ var defaultPrompts = map[string]string{
 {{ name }} answered: "{{ reply }}"
 That line already does: {{ first_action }}
 
-Does the same line ALSO clearly carry out other actions from this list, besides that one? Only ones the line itself agrees to, starts or does (for example "get in, I'll drive you to the beach" is both getting in and driving there). Nothing that is only talked about, hoped for or turned down. At most {{ more }}, in the order they happen. Never the one above again.
+Does the same line ALSO clearly carry out other actions from this list, besides that one? Only ones the line itself agrees to, starts or does (for example "get in, I'll drive you to the beach" is both getting in and driving there). Nothing that is only talked about, hoped for or turned down. Not a gesture or small movement (tugging at clothes, a look, a shrug): those show on their own. At most {{ more }}, in the order they happen. Never the one above again.
 {{ actions }}
 
 Answer with one action per line, the name only; for actions with parameters write: Name PARAMS: {"param": "value"}. If there are none, answer NONE.`,

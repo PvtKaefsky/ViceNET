@@ -1,5 +1,9 @@
 # ViceNet changelog
 
+## 2.1.42
+
+- **Several actions per line: checked; it works, and the extras are now real actions.** Your last two sessions ran it 8 times ("the same line also does …" in the log): Simone changed her outfit and took off her sunglasses on one line, and Yolanda approached you and ended the visit on another. 6 of the 8 extras were PerformActivity, though: a small gesture like "tugs at tank top" that the line's *roleplay* already shows. That's why you never noticed. Those are no longer picked as extras, and the extra-actions prompt says so, so what's left are actions you can see happen.
+
 ## 2.1.41
 
 - **"Out loud:", "Nervous:" and the like are never said.** The AI sometimes echoed its instructions or named a mood in front of the line ("Out loud: Red lights are just decoration to you, huh."); your last session had 17 of them.
