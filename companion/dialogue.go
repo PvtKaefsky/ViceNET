@@ -131,7 +131,7 @@ func shortProfile(p Ped, s *Snapshot) map[string]any {
 	}
 	tags := []string{}
 	if n.Guard {
-		tags = append(tags, "BODYGUARD")
+		tags = append(tags, "HANGING OUT WITH "+strings.ToUpper(playerName())) // (2.1.44) not "bodyguard"
 	} else if n.Following {
 		tags = append(tags, "COMPANION")
 	}

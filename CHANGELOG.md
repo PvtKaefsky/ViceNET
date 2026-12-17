@@ -1,5 +1,19 @@
 # ViceNet changelog
 
+## 2.1.44
+
+- **Companions are hanging out with you, not your bodyguards.** Everywhere a companion learns what they are, "bodyguard" is now "hanging out with {player}" / "spending time together":
+  - their tag and role in their own prompt and in other people's;
+  - their phone context;
+  - the "follower changed" event ("Yolanda is now hanging out with Jason");
+  - the BecomeCompanion action's description, event and memory;
+  - StopFollowing ("stop hanging out with the player");
+  - the companion package description.
+
+  Fighting at your side is unchanged; "bodyguard" stays only as the name of the companion script in Settings, which the AI never sees.
+  - **Older memories:** memories they already wrote with "bodyguard" in them stay as they are.
+  - **Your own actions folder:** if you edited BecomeCompanion's text there, your version still wins.
+
 ## 2.1.43
 
 - **Companions vs the police: why they stopped, and the fix.** Your 01:09 fight was against a gang, and your companions did well. In the police fight from 01:11 they aimed at cops and didn't shoot: "aiming at Cody (2 m) without firing", again and again. The cops never went for them either.

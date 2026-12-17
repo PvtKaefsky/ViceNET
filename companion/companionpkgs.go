@@ -25,7 +25,7 @@ const (
 
 func init() {
 	pkgDescs[FollowPackage] = "[FOLLOWING] you go where the player goes and ride along with them"
-	pkgDescs[BodyguardPackage] = "[BODYGUARD] you stick with the player, ride along and fight anyone who comes at either of you"
+	pkgDescs[BodyguardPackage] = "[HANGING OUT] you're spending time with the player: you stick together, ride along, and have each other's back if trouble starts"
 	pkgDescs[WaitPackage] = "[WAITING] the player asked you to wait here: you stay put until they call you or come back"
 	pkgDescs[BusyPackage] = "[BUSY] doing something of your own nearby; you're still with the player and rejoin them after"
 	pkgDescs[StepOutPackage] = "[STEPPED OUT] standing outside the player's car; you get back in when they're ready to go"

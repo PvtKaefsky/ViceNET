@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "2.1.43"
+const version = "2.1.44"
 
 var (
 	baseDir string // ...\mods\ViceNet

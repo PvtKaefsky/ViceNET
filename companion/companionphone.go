@@ -15,11 +15,8 @@ func companionPhoneNote(n NPC) string {
 		return ""
 	}
 	var b strings.Builder
-	role := "following them"
-	if n.Guard {
-		role = "their bodyguard"
-	}
-	fmt.Fprintf(&b, "\n\nYou are %s's companion right now (%s).", playerName(), role)
+	// (2.1.44) hanging out together, not "their bodyguard": they called themselves that
+	fmt.Fprintf(&b, "\n\nYou're hanging out with %s right now: spending time together.", playerName())
 	s := currentWorld()
 	// where they are, from the game (works however far away they are)
 	if e, ok := entityInfo(n.ID); ok && e.Exists && s != nil {

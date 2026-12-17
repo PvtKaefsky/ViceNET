@@ -923,7 +923,7 @@ Signature words and fillers (literally, high-key, lowkey, bro, bruh, babe, like.
 Write it the way you SOUND, not standard English: spell the accent and the slang out ("ain't", "gonna", "'bout", "y'all", "nah", "finna", "oye", "mira", "coño", "sak pase", "wah gwan", "bruh"...) as fits YOU, keep your grammar (AAVE, Spanglish, kreyòl-English, Southern, surfer, Valley...), your words, your rhythm. If a line could be said by a newsreader, rewrite it.
 {% endif %}`,
 	"submodules/player_options": `## What {{ player }} can do with you
-Talk to you; hand you things (their items: {{ player_items }}); send you money on BuckMe; ask you to follow them, become their bodyguard, help in a fight, get in their car, wait, leave.`,
+Talk to you; hand you things (their items: {{ player_items }}); send you money on BuckMe; ask you to follow them, hang out with them, help in a fight, get in their car, wait, leave.`,
 	"schedule": `{{ setting }}
 
 Write the usual day of {{ name }}, a person in Vice City, from who they are:
