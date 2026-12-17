@@ -36,6 +36,15 @@ type fsPart struct {
 	Kills      []string
 	LastHP     int
 	Last       time.Time // last time they were fighting
+	// (2.1.37) what the game showed of them during the fight
+	Car                string // the vehicle they were in (last seen), "" on foot
+	Driving            bool
+	InYours            bool // riding in the player's vehicle
+	OnFootToo          bool // also seen on foot during it
+	Weapon             string
+	Shot, Swung, Aimed bool
+	DistStart, DistEnd float64 // from the player
+	DirStart, DirEnd   string  // compass, from the player
 }
 
 type fsBattle struct {
@@ -47,6 +56,8 @@ type fsBattle struct {
 	Parts      map[string]*fsPart
 	Final      bool // the merge gap passed: memories written
 	Witness    map[string]bool
+	Clock      string // game time when it started
+	Indoors    bool
 }
 
 var (
@@ -147,7 +158,8 @@ func fsTick(p *Plugin) {
 		} else {
 			fsSeq++
 			b = &fsBattle{ID: fsSeq, Start: now, Parts: map[string]*fsPart{}, Witness: map[string]bool{},
-				Where: describeLocation(s.Player.X, s.Player.Y, s.Player.Interior), X: s.Player.X, Y: s.Player.Y, Z: s.Player.Z}
+				Where: describeLocation(s.Player.X, s.Player.Y, s.Player.Interior), X: s.Player.X, Y: s.Player.Y, Z: s.Player.Z,
+				Clock: fmt.Sprintf("%02d:%02d", s.Clock.H, s.Clock.M), Indoors: s.Player.Interior != 0}
 		}
 		fsCur = b
 	}
@@ -205,6 +217,7 @@ func fsTick(p *Plugin) {
 		} else {
 			gone = !pt.Dead && !pt.Down
 		}
+		fsObserve(s, id, q, pt)
 		if hp > 0 && hp < pt.LastHP-1 {
 			pt.Hurt++
 			by := fsHurtBy(s, id, q, b)
@@ -237,6 +250,9 @@ func fsTick(p *Plugin) {
 			pt.DownBy = fsHurtBy(s, id, q, b)
 			b.LastAct = now
 		}
+		if pt.Side != "you" && fsYourSide(id, s) { // (2.1.37) a companion is always on your side
+			pt.Side = "you"
+		}
 		if gone && !pt.Dead && !pt.Down && pt.Side == "them" {
 			pt.Ran = true
 		}
@@ -263,6 +279,107 @@ func fsTick(p *Plugin) {
 		fsCur = nil
 	}
 	fsFinalizeDue(p, now)
+}
+
+// fsObserve (2.1.37): what the game shows of them this second: their car and seat, weapon, shooting or
+// swinging, and where they are from the player.
+func fsObserve(s *Snapshot, id string, q Ped, pt *fsPart) {
+	if id == "player" {
+		if s.Player.Veh {
+			pt.Car, pt.Driving = vehicleName(s.Player.Vmk), s.Player.Drv
+		} else if pt.Car != "" {
+			pt.OnFootToo = true
+		}
+		if s.Player.Wpn != 0 {
+			if w := weaponName(uint32(s.Player.Wpn)); w != "" {
+				pt.Weapon = w
+			}
+		}
+		if s.Player.Shooting {
+			pt.Shot = true
+		}
+		return
+	}
+	if q.ID == "" {
+		return
+	}
+	if q.Veh {
+		switch {
+		case q.Inpv:
+			pt.InYours = true
+			if s.Player.Veh {
+				pt.Car = vehicleName(s.Player.Vmk)
+			}
+		case q.Vmk != "":
+			pt.Car = vehicleName(q.Vmk)
+		case pt.Car == "":
+			pt.Car = "a vehicle"
+		}
+		pt.Driving = q.Drv
+	} else if pt.Car != "" {
+		pt.OnFootToo = true
+	}
+	if q.Wpn != 0 {
+		if w := weaponName(uint32(q.Wpn)); w != "" {
+			pt.Weapon = w
+		}
+	}
+	pt.Shot = pt.Shot || q.Shoot
+	pt.Swung = pt.Swung || q.Mel
+	pt.Aimed = pt.Aimed || q.Aimg
+	d := math.Hypot(q.X-s.Player.X, q.Y-s.Player.Y)
+	dir := compassDir(s.Player.X, s.Player.Y, q.X, q.Y)
+	if pt.DirStart == "" {
+		pt.DistStart, pt.DirStart = d, dir
+	}
+	pt.DistEnd, pt.DirEnd = d, dir
+}
+
+// fsHow (2.1.37): how they took part, in a few words: car and seat, weapon, what they did, where they were.
+func fsHow(pt *fsPart, pov string) string {
+	var h []string
+	if pt.Car != "" {
+		seat := "riding in"
+		if pt.Driving {
+			seat = "driving"
+		}
+		car := pt.Car
+		if pt.InYours && pt.ID != "player" {
+			if pov == "player" {
+				car = "your " + pt.Car
+			} else {
+				car = playerName() + "'s " + pt.Car
+			}
+		}
+		w := seat + " " + car
+		if pt.OnFootToo {
+			w += ", then on foot"
+		}
+		h = append(h, w)
+	} else {
+		h = append(h, "on foot")
+	}
+	wl := strings.ToLower(pt.Weapon)
+	switch {
+	case pt.Shot && wl != "":
+		h = append(h, "shooting a "+wl)
+	case pt.Shot:
+		h = append(h, "shooting")
+	case pt.Swung:
+		h = append(h, "fighting hand to hand")
+	case wl != "" && pt.Aimed:
+		h = append(h, "aiming a "+wl)
+	case wl != "":
+		h = append(h, "carrying a "+wl)
+	}
+	if pt.ID != "player" && pt.DirStart != "" {
+		of := playerName()
+		if pov == "player" {
+			of = "you"
+		}
+		h = append(h, fmt.Sprintf("about %.0f m %s of %s when it started", pt.DistStart, pt.DirStart, of))
+	}
+	return strings.Join(h, ", ")
 }
 
 // fsTargetUp: the one they're going for is still standing (not down, dead or gone).
@@ -404,6 +521,11 @@ func fsAccount(b *fsBattle, pov string, witness bool) string {
 	var yours, theirs []string
 	for _, pt := range fsSorted(b) {
 		n := fsName(b, pt.ID, pov)
+		if !witness {
+			n += " (" + fsHow(pt, pov) + ")"
+		} else if pt.Car != "" {
+			n += " (in " + pt.Car + ")"
+		}
 		if pt.Side == "you" {
 			yours = append(yours, n)
 		} else {
@@ -413,15 +535,22 @@ func fsAccount(b *fsBattle, pov string, witness bool) string {
 	me := b.Parts[pov]
 	var out []string
 	if witness {
-		out = append(out, fmt.Sprintf("You saw a fight near %s (%s): %s against %s.", b.Where, when, strings.Join(yours, ", "), strings.Join(theirs, ", ")))
+		out = append(out, fmt.Sprintf("You saw a fight near %s (%s): %s against %s.", b.Where, when, strings.Join(yours, "; "), strings.Join(theirs, "; ")))
 	} else {
 		mySide := "on " + playerName() + "'s side"
 		if me != nil && me.Side == "them" {
 			mySide = "against " + playerName() + "'s side"
 		}
 		pn := playerName()
-		out = append(out, fmt.Sprintf("The fight near %s (%s). You were in it, %s. %s's side: %s. The other side: %s.",
-			b.Where, when, mySide, strings.ToUpper(pn[:1])+pn[1:], strings.Join(yours, ", "), strings.Join(theirs, ", ")))
+		set := ""
+		if b.Clock != "" {
+			set = " at " + b.Clock
+		}
+		if b.Indoors {
+			set += ", indoors"
+		}
+		out = append(out, fmt.Sprintf("The fight near %s%s (%s). You were in it, %s. %s's side: %s. The other side: %s.",
+			b.Where, set, when, mySide, strings.ToUpper(pn[:1])+pn[1:], strings.Join(yours, "; "), strings.Join(theirs, "; ")))
 	}
 	for _, pt := range fsSorted(b) {
 		n := fsName(b, pt.ID, pov)
@@ -603,7 +732,7 @@ func fsStatus(p *Plugin) map[string]any {
 		var parts []map[string]any
 		for _, pt := range fsSorted(b) {
 			parts = append(parts, map[string]any{"name": pt.Name, "side": map[string]string{"you": "your side", "them": "other side"}[pt.Side],
-				"state": fsHurtWord(pt), "hurt_times": pt.Hurt, "kills": len(pt.Kills), "ran": pt.Ran})
+				"state": fsHurtWord(pt), "hurt_times": pt.Hurt, "kills": len(pt.Kills), "ran": pt.Ran, "how": fsHow(pt, "player")})
 		}
 		m := map[string]any{"fight": b.ID, "where": b.Where, "started": humanAgo(b.Start) + " ago", "people": parts, "witnesses": len(b.Witness)}
 		if b.End.IsZero() {

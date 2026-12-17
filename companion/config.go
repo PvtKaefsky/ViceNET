@@ -70,7 +70,11 @@ type Config struct {
 	// (2.1.36) the key that talks to the person you face (the TALK prompt): F by default, which uses the game's own
 	// TALK prompt; any other key talks to them straight away (no game prompt shown)
 	KeyNPCTalk int `json:"key_npc_talk"`
-	KeyPTT     int `json:"key_ptt"`
+	// (2.1.37) the game HUD style for each kind of notice (Settings > Notices)
+	NoticeAction  string `json:"notice_action"`
+	NoticePicture string `json:"notice_picture"`
+	NoticeInfo    string `json:"notice_info"`
+	KeyPTT        int    `json:"key_ptt"`
 
 	// Behaviour
 	MuteVanillaSpeech   bool                   `json:"mute_vanilla_speech"`
@@ -80,6 +84,8 @@ type Config struct {
 	HearingRadius       float64                `json:"hearing_radius"`
 	EmbeddedActions     bool                   `json:"embedded_actions"`
 	ActionsEnabled      bool                   `json:"actions_enabled"`
+	ActionScaffold      bool                   `json:"action_scaffold"`     // (2.1.37) more than one action per line, via a second action call
+	ActionScaffoldMax   int                    `json:"action_scaffold_max"` // most actions one line can run (default 3)
 	Subtitles           bool                   `json:"subtitles"`
 	GameMaster          bool                   `json:"game_master"`
 	GMInterval          int                    `json:"gm_interval_s"`
@@ -369,6 +375,9 @@ func defaultConfig() *Config {
 		Plugins:                  map[string]PluginState{"kidnap": {Enabled: true}, "syndicate": {Enabled: true}}, // 2.0.21: idle unless their VIper mod runs
 		KeyMenu:                  0x72,                                                                            // F3
 		KeyNPCTalk:               0x46,
+		NoticeAction:             "tip",
+		NoticePicture:            "card",
+		NoticeInfo:               "help",
 		KeyTalk:                  0,    // none: F3 opens the text box (F4 is the game's)
 		KeyPTT:                   0x4E, // N
 		MuteVanillaSpeech:        true,
@@ -378,6 +387,7 @@ func defaultConfig() *Config {
 		HearingRadius:            30,
 		EmbeddedActions:          true,
 		ActionsEnabled:           true,
+		ActionScaffoldMax:        3,
 		Subtitles:                true,
 		GameMaster:               true,
 		GMInterval:               45, // 1.16.2: twice as often
@@ -952,6 +962,24 @@ func loadConfig(dir string) {
 	}
 	if versionLess(c.ConfigVersion, "1.3.4") {
 		c.VoiceSampling = true
+	}
+	{ // (2.1.37) essential natives are never off (PLAYER_PED_ID was switched off after the game closed while it
+		// ran: no world snapshot, no NPCs around, companions never restored)
+		keep := c.DisabledNatives[:0]
+		for _, n := range c.DisabledNatives {
+			if !isEssentialNative(n) {
+				keep = append(keep, n)
+			}
+		}
+		c.DisabledNatives = keep
+	}
+	if c.ActionScaffoldMax <= 0 { // (2.1.37) new setting (off by default; 3 when on)
+		c.ActionScaffoldMax = 3
+	} else if c.ActionScaffoldMax > 5 {
+		c.ActionScaffoldMax = 5
+	}
+	if c.NoticeAction == "" { // (2.1.37) new settings
+		c.NoticeAction, c.NoticePicture, c.NoticeInfo = "tip", "card", "help"
 	}
 	if c.KeyNPCTalk == 0 { // (2.1.36) new setting: F, as it always was
 		c.KeyNPCTalk = 0x46

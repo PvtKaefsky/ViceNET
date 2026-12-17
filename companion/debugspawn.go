@@ -46,6 +46,33 @@ func inFront(s *Snapshot, d, side float64) (float64, float64, float64, float64) 
 }
 
 func webDebugSpawn(mux *http.ServeMux) {
+	// (2.1.37) Settings > Notices: a test notice in the chosen style
+	mux.HandleFunc("POST /api/fw/notice/test", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Which string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if !isConnected() {
+			fail(w, 409, "the game isn't connected")
+			return
+		}
+		switch req.Which {
+		case "notice_action":
+			noticeAction("Test: Dex Moore is following you")
+		case "notice_picture":
+			key := ""
+			if s := currentWorld(); s != nil {
+				for _, p := range s.Peds {
+					if p.Follower || p.Guard {
+						key = npcSnapshot(p.ID).Key
+						break
+					}
+				}
+			}
+			noticePicture(key, firstNonEmpty(npcName(key), "ViceNet"), "Test: a message about someone, with their picture")
+		default:
+			noticeInfo("info", "ViceNet", "Test: info and help, no picture")
+		}
+		ok(w, map[string]any{"sent": req.Which})
+	})
 	mux.HandleFunc("GET /api/fw/debug/pedmodels", func(w http.ResponseWriter, r *http.Request) {
 		loadModelNames()
 		modelMu.Lock()

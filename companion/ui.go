@@ -595,6 +595,8 @@ var settingRows = []setting{
 	{"Witnesses react to events", func(c *Config) string { return onOff(c.WitnessReactions) }, func(c *Config, d int) { c.WitnessReactions = !c.WitnessReactions }},
 	{"NPC actions", func(c *Config) string { return onOff(c.ActionsEnabled) }, func(c *Config, d int) { c.ActionsEnabled = !c.ActionsEnabled }},
 	{"Embedded actions (1 AI call)", func(c *Config) string { return onOff(c.EmbeddedActions) }, func(c *Config, d int) { c.EmbeddedActions = !c.EmbeddedActions }},
+	{"Several actions per line", func(c *Config) string { return onOff(c.ActionScaffold) }, func(c *Config, d int) { c.ActionScaffold = !c.ActionScaffold }},
+	{"Most actions per line", func(c *Config) string { return fmt.Sprint(c.ActionScaffoldMax) }, func(c *Config, d int) { c.ActionScaffoldMax = cycleInt(c.ActionScaffoldMax, []int{2, 3, 4, 5}, d) }},
 	{"Subtitles", func(c *Config) string { return onOff(c.Subtitles) }, func(c *Config, d int) { c.Subtitles = !c.Subtitles }},
 	{"NPC voices", func(c *Config) string { return ttsLabel(c.TTSEngine) }, func(c *Config, d int) {
 		opts := []string{"windows", "piper", "openai", "elevenlabs", "inworld", "gemini", "off"}
@@ -717,6 +719,16 @@ func uiKey(vk int, down bool, ch rune) {
 			answerAsk(true)
 		case vkBack, vkEscape, 'N':
 			answerAsk(false)
+		}
+		return
+	}
+	// (2.1.37) typing: a key that types a character (a letter you bound, like N) types it; it doesn't close the
+	// text box or the options row. Esc closes, Enter sends.
+	if open && ch != 0 && ch >= ' ' && (p == pgType || p == pgThread || p == pgGroup || p == pgAddNum) {
+		if p == pgType {
+			keyTyping(vk, ch)
+		} else {
+			keyPhone(p, vk, ch)
 		}
 		return
 	}

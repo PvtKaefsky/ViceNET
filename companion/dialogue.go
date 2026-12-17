@@ -770,6 +770,15 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			case <-time.After(20 * time.Second):
 			}
 			runAction(currentWorld(), npcSnapshot(speaker), action, params)
+			// (2.1.37) Action scaffolding (off by default): one line can run more than one action. The extra
+			// ones come from a second action_evaluation call after the line, never embedded in the reply.
+			if cc := C(); cc.ActionScaffold && cc.ActionsEnabled && cc.ActionScaffoldMax > 1 && len(acts) > 1 {
+				more := scaffoldActions(npcSnapshot(speaker), trigger, speech, action, acts, cc.ActionScaffoldMax-1)
+				for _, m := range more {
+					time.Sleep(1200 * time.Millisecond) // one after the other, in the order they happen
+					runAction(currentWorld(), npcSnapshot(speaker), m.name, m.params)
+				}
+			}
 		}()
 	}
 	// Someone else may chime in (SkyrimNet's dialogue_speaker_selector). A whisper is only for who it was said
@@ -805,6 +814,63 @@ func selectAction(n NPC, trigger, reply string, acts []*ActionDef) (string, map[
 		}
 	}
 	return a, p
+}
+
+type scaffAct struct {
+	name   string
+	params map[string]string
+}
+
+// scaffoldActions (2.1.37): the other actions (at most max) the same line also carries out, besides first.
+func scaffoldActions(n NPC, trigger, reply, first string, acts []*ActionDef, max int) []scaffAct {
+	if max <= 0 || !roleUsable("action_evaluation") {
+		return nil
+	}
+	out, err := chat("action_evaluation", []Msg{{Role: "user", Content: renderPrompt("action_scaffold.tmpl", map[string]any{
+		"NpcID": n.ID, "Persona": describePersona(n), "Name": n.Name, "Trigger": trigger, "Reply": reply,
+		"FirstAction": first, "More": max, "Actions": actionListText(acts, n.ID),
+	})}}, n.Name)
+	if err != nil {
+		return nil
+	}
+	known := map[string]string{}
+	for _, a := range acts {
+		known[strings.ToLower(a.Name)] = a.Name
+	}
+	seen := map[string]bool{strings.ToLower(first): true}
+	var res []scaffAct
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.Trim(strings.TrimSpace(line), "`*.-•0123456789) ")
+		if line == "" {
+			continue
+		}
+		_, a, p := splitAction("ACTION: " + line)
+		if a == "" {
+			if f := strings.Fields(line); len(f) > 0 {
+				a = strings.Trim(f[0], "`*.:")
+			}
+		}
+		name, ok := known[strings.ToLower(a)]
+		if !ok || seen[strings.ToLower(name)] {
+			continue // NONE, an unknown name, or a repeat
+		}
+		seen[strings.ToLower(name)] = true
+		if p == nil {
+			p = map[string]string{}
+		}
+		res = append(res, scaffAct{name, p})
+		if len(res) >= max {
+			break
+		}
+	}
+	if len(res) > 0 {
+		var names []string
+		for _, r := range res {
+			names = append(names, r.name)
+		}
+		docWrite("action", n.Name+": the same line also does "+strings.Join(names, ", ")+" (action scaffolding)")
+	}
+	return res
 }
 
 // nextSpeaker: after a line, the Decisions LLM picks whether someone else speaks, and to whom.

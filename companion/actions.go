@@ -975,7 +975,7 @@ func runAction(s *Snapshot, n NPC, name string, params map[string]string) {
 		}
 	}
 	if msg != "" && !noticeShownSince(t0) { // (2.0.89) the action already put up its own notice: not a second one
-		notify(msg)
+		notifyAction(msg) // (2.1.37) the action style (Settings > Notices)
 	}
 	addMemory(n.ID, "you decided to: "+strings.ToLower(strings.TrimSuffix(renderDescription(a, n.ID), ".")))
 	pj, _ := json.Marshal(params)

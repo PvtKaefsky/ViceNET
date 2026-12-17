@@ -1,5 +1,36 @@
 # ViceNet changelog
 
+## 2.1.37
+
+- **Companions and "NPCs nearby" after loading in.** The last session's log showed that the game closed once while PLAYER_PED_ID was running. The crash guard then switched that native off for good, so ViceNet couldn't see the player. That caused "game not running", AI calls on hold, an empty NPCs nearby list, companions that didn't come back, and "Nobody close enough heard you".
+  - The natives everything depends on (player ped, coordinates, entity exists, game timer, health, heading, is dead) can no longer be switched off.
+  - Any that were switched off before are switched back on when you update.
+  - Closing the game normally no longer counts as a crash.
+- **Typing in the text box.** While you type, or pick an option under the box, letters type even when one of them is your menu or talk key (for example N). Esc closes the box and Enter sends.
+- **Native notices only.** Every ViceNet message is now one of the game's own HUD messages, in three kinds you choose on the dashboard (Notices & phone):
+  - **Actions:** the white tip text by default.
+  - **With a picture:** the card with the NPC's picture by default.
+  - **Info without a picture**, such as a companion starting to follow you: the game's help text by default.
+  - **Testing positions:** each kind has a "Show a test" button, so you can see where each style shows up in your game before you pick.
+  - **One message per action:** an action shows a single message when it has worked (and one when it fails, where you need to know), not one when it starts and another when it's done.
+- **Fight Summaries take in much more.** Each person's part now says:
+  - what car they were in, whether they were driving, and whether it was your car;
+  - their weapon, and whether they shot, swung or only aimed;
+  - how far away and in which direction they were at the start and at the end.
+  - The summary also gives the time of day and whether the fight was indoors.
+  - **Your side:** companions are always counted on your side, every update.
+- **Recommended models per role** (AI Roles page) replaces "per provider". For each role:
+  - **Default:** the default setup.
+  - **Low-end:** the cheapest model that still works.
+  - **High-end:** the best one.
+  - **Applying them:** one role at a time or all at once. Voice models stay under "Recommended voice models".
+- **Action scaffolding** (Settings, Dialogue; also in the text box's settings menu). Off by default. When it's on, after a line's action a second Action-evaluation call picks any other actions the same line also does, at most 3 in all by default (2 to 5). The extra actions are never embedded in the line, and they run one after another.
+- **Settings page:** tabs, a search that looks through every tab, and a tidier layout.
+- **Plugin Hub:**
+  - The hub is now a list.
+  - Leaving a plugin's page (Back, another page, or the Plugin Hub link) always brings you back to the hub.
+  - "Back" on an API mod's page goes to the hub.
+
 ## 2.1.36
 
 - **Talk key setting.** "Talk to the person you face" is now a setting on the dashboard (Settings, keys), in the text box's settings menu and on the in-game ViceNet page (VISE Mods page, World tab: Talk Key).
