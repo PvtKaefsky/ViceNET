@@ -894,6 +894,25 @@ func splitAction(reply string) (speech, action string, params map[string]string)
 
 var stageRe = regexp.MustCompile(`\([^)]{1,60}\)|\[[^\]]{1,40}\]`) // (1.30) *roleplay* stays: it's shown, not spoken
 
+// (2.1.41) A label in front of the line ("Out loud:", "Say it:", "Nervous:", "Quietly -") is the model echoing
+// its instructions or naming a mood: it's taken off so it's never said. A tone word goes to the TTS tone
+// (stripToneWords) before this; anything else of the kind is just dropped. Up to 3 words, then ":" (or a dash),
+// then the line; a person's name isn't a label (name prefixes are handled above).
+var speechLabelRe = regexp.MustCompile(`^\*?\s*([A-Za-z][A-Za-z']*(?:[ -][A-Za-z']+){0,3})\s*\*?\s*[:—–]\s+(\S.*)$`)
+var speechLabelWords = regexp.MustCompile(`(?i)^(out ?loud|aloud|say it|say it out loud|said|says|spoken|speaking|in person|to \w+|whisper(ing|ed)?|quiet(ly)?|softly|loud(ly)?|under (my|his|her|their) breath|nervous(ly)?|anxious(ly)?|scared|afraid|angry|angrily|calm(ly)?|sad(ly)?|happy|excited(ly)?|annoyed|irritated|sarcastic(ally)?|teasing(ly)?|flirty|flirt(ing|atious(ly)?)|playful(ly)?|serious(ly)?|worried|shaky|shaking|panicked|panicking|tense(ly)?|cold(ly)?|warm(ly)?|dry|dryly|deadpan|laughing|smiling|grinning|crying|sobbing|yelling|shouting|muttering|mumbling|hushed|low|firm(ly)?|gentle|gently|tone|mood|emotion|line|reply|response|answer|dialogue|speech)$`)
+
+func stripSpeechLabel(l string) string {
+	m := speechLabelRe.FindStringSubmatch(l)
+	if m == nil {
+		return l
+	}
+	lab := strings.ToLower(strings.TrimSpace(m[1]))
+	if speechLabelWords.MatchString(lab) || normTone(lab) != "" {
+		return strings.TrimSpace(m[2])
+	}
+	return l
+}
+
 // cleanSpeech: one spoken line without quotes, name prefixes or stage directions.
 func cleanSpeech(s string) string {
 	s = strings.TrimSpace(s)
@@ -911,6 +930,7 @@ func cleanSpeech(s string) string {
 		if i := strings.Index(l, ":"); i > 0 && i < 30 && !strings.Contains(l[:i], " ") {
 			l = strings.TrimSpace(l[i+1:])
 		}
+		l = stripSpeechLabel(l) // (2.1.41) "Out loud: …", "Nervous: …": a label, never said
 		keep = append(keep, l)
 	}
 	s = strings.Join(keep, " ")
@@ -989,7 +1009,27 @@ func runAction(s *Snapshot, n NPC, name string, params map[string]string) {
 	}
 	data := map[string]any{"action": a.Name, "params": params}
 	emitEvent("action", data, n.ID, "", EmitOpts{Text: text, Importance: 2, ShortLived: a.File.IsShortLived || a.Source == "file"})
-	noteActorAction(n.ID, renderDescription(a, n.ID)) // (2.1.40) what they just did comes first in what they say next
+}
+
+// (2.1.41) An important action the Actions LLM chose (from a line of dialogue) comes first in what that person
+// says next, and stops a scene they're in (2.1.40 did it for every action from anywhere).
+var importantActions = map[string]bool{
+	"attackperson": true, "attackplayer": true, "attacktarget": true, "brawl": true, "buckplayer": true,
+	"callpolice": true, "clearwantedlevel": true, "raisewantedlevel": true, "dropyourgun": true, "extort": true,
+	"firewarningshots": true, "flee": true, "handsup": true, "cower": true, "fightalongsideplayer": true,
+	"hijackcarforplayer": true, "hijacknearestcar": true, "becomecompanion": true, "stopfollowing": true,
+	"followplayer": true, "breakup": true, "divorce": true, "confessaffair": true, "exposeaffair": true,
+	"giveitemtoplayer": true, "givecontacttoplayer": true, "demandpayment": true, "walkaway": true,
+	"drivetolocation": true, "driveusthere": true, "changedestination": true, "callofengagement": true,
+	"calloffengagement": true, "acceptproposal": true, "agreetodate": true, "agreetohookup": true,
+}
+
+// runActionLLM: an action the Actions LLM chose from a line.
+func runActionLLM(s *Snapshot, n NPC, name string, params map[string]string) {
+	runAction(s, n, name, params)
+	if a := actionByName(name); a != nil && importantActions[strings.ToLower(a.Name)] && actionEnabled(a.Name) {
+		noteActorAction(n.ID, renderDescription(a, n.ID))
+	}
 }
 
 func actionPast(name string) string {

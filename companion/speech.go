@@ -131,6 +131,15 @@ func volumeOf(tone string, self bool) string {
 }
 
 func sayToneV(id, name, text, tone string, n NPC, vol string) *utterance {
+	if id != "" { // (2.1.41) last safety net: a label in front ("Out loud:", "Nervous:") is never said
+		if t2, tn := stripToneWords(text); tn != "" {
+			text = t2
+			if tone == "" {
+				tone = tn
+			}
+		}
+		text = stripSpeechLabel(strings.TrimSpace(text))
+	}
 	nn := n
 	u := &utterance{id: id, name: name, text: text, voice: voiceFor(n), npc: &nn, tone: tone, vol: vol}
 	if dead, out := speakerState(id); dead || out { // (2.1.9) the dead say nothing; the unconscious only groan

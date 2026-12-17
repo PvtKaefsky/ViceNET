@@ -494,6 +494,15 @@ func audienceActors(t *Trigger, e Event) []string {
 		for _, n := range allNPCs() {
 			if n.Following {
 				if _, _, ok := resolveActor(n.ID); ok {
+					// (2.1.41) a red light is "with you in the car": only companions riding with the player
+					if e.Kind == "ran_red_light" {
+						if s == nil {
+							continue
+						}
+						if p, ok := s.ped(n.ID); !ok || !p.Inpv {
+							continue
+						}
+					}
 					out = append(out, n.ID)
 				}
 			}

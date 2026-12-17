@@ -37,7 +37,7 @@ func init() {
 		Trigger{Name: "vicenet_passenger_red_light", Description: "A passenger comments when the player runs a red light.",
 			RawCriteria: map[string]any{"eventType": "ran_red_light"},
 			Response:    TriggerResponse{Type: "npc_dialogue", Content: "*{{ player.name }} just blew through a red light with you in the car.*", TargetScope: "followers"},
-			Audience:    "followers", Enabled: true, Probability: pf(0.6), CooldownSeconds: 120, Priority: 2},
+			Audience:    "followers", Enabled: true, Probability: pf(0.4), CooldownSeconds: 900, Priority: 2},
 		Trigger{Name: "vicenet_siren_comment", Description: "People near a passing siren sometimes remark on it.",
 			RawCriteria: map[string]any{"eventType": "siren_passing"},
 			Response:    TriggerResponse{Type: "npc_thought", Content: "{{ event.text }}.", TargetScope: "nearby", NearbyRadius: 30},

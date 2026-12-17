@@ -624,6 +624,23 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if pc, ok := data["PluginContext"].([]string); ok { // (2.0.10) how they like to be talked to, rapport, contact
 		data["PluginContext"] = append(pc, rapportNote(n, speaker, target, trigger)...)
 	}
+	if speaker != "" && speaker != "player" { // (2.1.41) the rest of the prompt too: fight facts, notes, who's
+		// around and who they're talking to. A stranger's name (an enemy, a cop, someone across the street)
+		// becomes their look everywhere, not only in the events (2.1.29); words someone said stay as heard.
+		m2 := npcNameMasker(s, speaker, target)
+		if pc, ok := data["PluginContext"].([]string); ok {
+			cp := make([]string, len(pc))
+			for i, t := range pc {
+				cp[i] = maskOutsideQuotes(t, m2)
+			}
+			data["PluginContext"] = cp
+		}
+		for _, k := range []string{"FightSides", "Nearby", "TargetName", "Lately", "Relations"} {
+			if v, ok := data[k].(string); ok {
+				data[k] = maskOutsideQuotes(v, m2)
+			}
+		}
+	}
 	if embedded {
 		data["Actions"] = actionListText(acts, speaker)
 		data["ActionNames"] = actionNames(acts)
@@ -665,7 +682,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		docWrite("guardrail", n.Name+" would have repeated (in a fight): "+speech)
 		keepThought(speaker, thought, "", target)
 		if embedded && action != "" {
-			runAction(s, n, action, params)
+			runActionLLM(s, n, action, params)
 		}
 		return
 	} else if prev != "" {
@@ -769,14 +786,14 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			case <-u.started:
 			case <-time.After(20 * time.Second):
 			}
-			runAction(currentWorld(), npcSnapshot(speaker), action, params)
+			runActionLLM(currentWorld(), npcSnapshot(speaker), action, params)
 			// (2.1.37) Action scaffolding (off by default): one line can run more than one action. The extra
 			// ones come from a second action_evaluation call after the line, never embedded in the reply.
 			if cc := C(); cc.ActionScaffold && cc.ActionsEnabled && cc.ActionScaffoldMax > 1 && len(acts) > 1 {
 				more := scaffoldActions(npcSnapshot(speaker), trigger, speech, action, acts, cc.ActionScaffoldMax-1)
 				for _, m := range more {
 					time.Sleep(1200 * time.Millisecond) // one after the other, in the order they happen
-					runAction(currentWorld(), npcSnapshot(speaker), m.name, m.params)
+					runActionLLM(currentWorld(), npcSnapshot(speaker), m.name, m.params)
 				}
 			}
 		}()
@@ -945,8 +962,14 @@ func nextSpeakerT(lastSpeaker, lastTarget, line string, chain int, turn *SpeechT
 		far := sp.ID != "" && otherFloorPed(p, sp) // (2.0.13) another floor: rarely joins in
 		with := sp.ID != "" && isTogether(p.ID, lastSpeaker)
 		switch {
-		case named(p) || p.Follower || p.Guard:
+		case named(p):
 			keep = append(keep, p)
+		case p.Follower || p.Guard:
+			// (2.1.41) companions chimed in on almost every line ("Oh, you're carrying a gun" → "Yeah, he's
+			// carrying a gun"): now only sometimes, and never twice in a chain
+			if chain == 0 && rand.Float64() < map[bool]float64{true: 0.25, false: 0.5}[lastTarget == "player"] {
+				keep = append(keep, p)
+			}
 		case with && lastTarget == "player" && rand.Float64() < 0.3:
 			keep = append(keep, p) // (2.0.13) their company sometimes chimes in, even on a line to the player
 		case lastTarget == "player":
@@ -987,12 +1010,11 @@ func nextSpeakerT(lastSpeaker, lastTarget, line string, chain int, turn *SpeechT
 	crit["none"] = "No one speaks: nobody has a concrete reason to, or the exchange has run its course."
 	choice, err := decideOrMeta("speaker", state, DecisionQuestion{Type: "choice", Criteria: crit,
 		Instructions: renderPrompt("decision_speaker.tmpl", map[string]any{"Player": playerName(), "Strictness": C().SpeakerStrictness, "Depth": chain}) +
-			" Candidates are listed closest to the speaker first (c1 is closest): with equal reasons, the closer one speaks."}, "next speaker")
+			" Candidates are listed closest to the speaker first (c1 is closest): with equal reasons, the closer one speaks." +
+			" Someone only speaks if they ADD something: an answer to a question put to them, a different opinion, a fact only they know, a real reaction of their own." +
+			" Agreeing, echoing or repeating what was just said (\"yeah, he's carrying a gun\" after \"you're carrying a gun\") is never a reason: then the answer is none. When in doubt, none."}, "next speaker")
 	if err != nil {
-		choice = "s1_tlast" // the closest one who could react
-		if lastSpeaker == "player" {
-			choice = "s1_tplayer"
-		}
+		choice = "none" // (2.1.41) no decision: nobody chimes in (was: the closest one did)
 	}
 	if choice == "none" {
 		return
@@ -1112,7 +1134,7 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 	if line == "" {
 		keepThought(best.ID, thought, "", "")
 		if action != "" {
-			runAction(s, n, action, params)
+			runActionLLM(s, n, action, params)
 		}
 		return
 	}
@@ -1138,7 +1160,7 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 			case <-u.started:
 			case <-time.After(20 * time.Second):
 			}
-			runAction(currentWorld(), npcSnapshot(best.ID), action, params)
+			runActionLLM(currentWorld(), npcSnapshot(best.ID), action, params)
 		}()
 	}
 }

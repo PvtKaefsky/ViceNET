@@ -722,7 +722,7 @@ func handleGameLine(line []byte) {
 			ID string `json:"id"`
 		}
 		if json.Unmarshal(line, &r) == nil {
-			logf("combat: %s turned on you or another companion (the game's combat AI): stopped", npcName(r.ID))
+			logf("combat: %s turned on you or another companion (the game's combat AI): put back on whoever is after you (stopped if nobody is)", npcName(r.ID))
 		}
 	case "lost":
 		var v struct {

@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.40"
+#define VN_VERSION "2.1.41"
 
 namespace {
 
@@ -837,7 +837,7 @@ struct Companion { Entity ped; uint64_t vzSince = 0; bool guard = false; uint32_
     uint64_t breakUntil = 0, doorAt = 0;
     bool navFar = false; float bestD = 0; uint64_t progAt = 0, warpAt = 0;
     Entity foe; uint64_t foeAt = 0;
-    uint64_t cnAt = 0, cnLogAt = 0; Vector3 defAt{}; bool defArea = false;  // (2.1.39) combat positioning: the defensive area around you
+    uint64_t cnAt = 0, cnLogAt = 0, infAt = 0; Vector3 defAt{}; bool defArea = false;  // (2.1.39) combat positioning: the defensive area around you
     uint64_t fireAt = 0, shotAt = 0, fireLogAt = 0;  // (2.1.38) holding aim without firing: made to fire
     uint64_t dbAt = 0, dbUntil = 0;  // (2.1.28) shooting from your car at whoever's fighting you
     bool relSet = false;  // (2.1.28 experimental) put in the player's relationship group: theirs comes back on release
@@ -1359,6 +1359,7 @@ Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from, con
     return best;
 }
 int freeSeatN(const Entity& veh, int n);
+bool scriptRide(const Entity& veh);
 // (2.1) which free seat a companion takes: their place among the companions NOT yet in that vehicle (lowest slot
 // first), so the free seats fill in order - front passenger, rear left, rear right, then any others - with no gaps.
 // It used to be their slot among all companions: one already seated shifted everyone after them one seat on, and
@@ -1389,10 +1390,26 @@ void infightTick() {
         for (auto& k : g_comp)
             if (!bad && k.ped.valid() && k.ped != c.ped && ENTITY::DOES_ENTITY_EXIST(k.ped) && PED::IS_PED_IN_COMBAT(c.ped, k.ped)) bad = true;
         if (!bad) continue;
-        TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
-        if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(c.ped, TRUE);
-        if (c.breakUntil < t + 2000) c.breakUntil = t + 2000;
-        c.foe = Entity{}; c.fightAt = t + 2000;
+        // (2.1.41) put straight onto someone who's really after you, so they keep fighting. Your log showed
+        // companions doing well at first, then being stopped again and again ("turned on you … stopped") and
+        // standing there: each stop left them out of the fight for 2 s, and the combat AI pulled them back the
+        // same way. Only when nobody is after you are they stopped and held back as before.
+        if (t < c.infAt) continue;
+        c.infAt = t + 1500;
+        Vector3 cpos = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
+        Entity real = foeOfPlayer(me, ENTITY::GET_ENTITY_COORDS(me, FALSE), cpos, c.ped);
+        if (real.valid() && real != me && !findComp(real)) {
+            TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+            combatSetup(c);
+            TASK::TASK_COMBAT_PED(c.ped, real, 0, 16, 0, 0);
+            PED::SET_PED_KEEP_TASK(c.ped, TRUE);
+            c.foe = real; c.foeAt = t; c.fightAt = t + 4000;
+        } else {
+            TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+            if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(c.ped, TRUE);
+            if (c.breakUntil < t + 2000) c.breakUntil = t + 2000;
+            c.foe = Entity{}; c.fightAt = t + 2000;
+        }
         static uint64_t s_logAt;
         if (t - s_logAt > 3000) {
             s_logAt = t;
@@ -1682,7 +1699,8 @@ void maintainComps() {
         // into a free seat. On foot: onto a spot of your own path 14-45 m behind you, then they walk up. Not while
         // they're fighting or sitting in a car of their own (they get out first), not while you're down; at most
         // every 10 s.
-        if (g_warpDist > 0.f && !inCombat && !pedInVeh && nativeOk(N_SET_COORDS) && !PED::IS_PED_DEAD_OR_DYING(me, TRUE)) {
+        if (g_warpDist > 0.f && !inCombat && !pedInVeh && nativeOk(N_SET_COORDS) && !PED::IS_PED_DEAD_OR_DYING(me, TRUE) &&
+            !(veh.valid() && scriptRide(veh))) {  // (2.1.41) not chasing a RydeMe: they catch up when you get out
             Vector3 cp = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
             uint64_t now = nowMs();
             // (2.1) a different floor counts too (a parking garage, stairs they can't find): more than 6 m above or
@@ -7761,7 +7779,19 @@ int freePassengerSeat(const Entity& veh) {
     return -3;
 }
 // freeSeatN (2.0.15): the n-th free passenger seat (each companion its own), else the last free one, else -3
+// (2.1.41) a ride the game runs (a RydeMe, a taxi): driven by someone who isn't you or one of your companions, in
+// a vehicle a game script owns. Your companions don't get in: the first RydeMe of your last session stopped as
+// soon as they boarded, and the game crashed seconds after you got into the second while they were being seated.
+// They stay behind and catch up when you get out.
+bool scriptRide(const Entity& veh) {
+    if (!veh.valid() || !nativeOk(N_SEAT_PED)) return false;
+    Entity drv = vh::invoke<Entity>(N_SEAT_PED, veh, -1);
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!drv.valid() || drv == me || findComp(drv)) return false;
+    return nativeOk(N_IS_MISSION_ENTITY) && ENTITY::IS_ENTITY_A_MISSION_ENTITY(veh);
+}
 int freeSeatN(const Entity& veh, int n) {
+    if (scriptRide(veh)) return -1;
     int maxp = nativeOk(N_MAX_PASS) ? vh::invoke<int>(N_MAX_PASS, veh) : 1;
     if (maxp < 1 || maxp > 15) maxp = 1;
     int last = -3, k = 0;

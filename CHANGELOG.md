@@ -1,5 +1,30 @@
 # ViceNet changelog
 
+## 2.1.41
+
+- **"Out loud:", "Nervous:" and the like are never said.** The AI sometimes echoed its instructions or named a mood in front of the line ("Out loud: Red lights are just decoration to you, huh."); your last session had 17 of them.
+  - A label in front of a line (up to 4 words then ":" or a dash: "Out loud", "Say it", "Nervous", "Quietly"…) is now taken off before the line is shown or spoken.
+  - A tone word goes to the voice's tone, as before; anything else of the kind is dropped.
+  - This happens when the reply is cleaned, and once more just before anything is said.
+- **Companions in police fights: they keep fighting.** Your 23:49–23:53 log shows the game's combat AI pointing companions at you or each other again and again ("turned on you … stopped"). Each stop took them out of the fight for 2 s, and it kept happening, so after a while they mostly stood there.
+  - Now a companion it happens to is put straight back onto someone who's really after you.
+  - Only when nobody is after you are they stopped, as before.
+- **Less chiming in on each other's lines.** "Oh, you're carrying a gun" → "Yeah, he's carrying a gun" is gone.
+  - A companion who isn't named now only sometimes gets the chance to reply to someone else's line (1 in 4 for a line to you, 1 in 2 otherwise), and never twice in a row.
+  - Whoever does reply has to add something (an answer, a different view, something only they know); agreeing or repeating is never a reason.
+  - When the decision can't be made, nobody chimes in (it used to be the closest).
+- **Red lights:**
+  - at most one every 10 minutes, across all your rides (it was one per ride);
+  - only companions actually riding with you comment;
+  - the chance is 40% (was 60%), with 15 min between comments (was 2).
+- **Reacting to actions:** only actions the Actions AI picks from a line of dialogue, and only the important ones (attacks, fleeing, hands up, calling or calling off the police, following or leaving you, handing you something, driving somewhere, breakups and the like). Those still stop a scene and come first in what that person says next. Other actions (from mods, the dashboard, phone texts, small ones) no longer do.
+- **Fight reactions stay as they were in 2.1.40.**
+- **RydeMe (and other rides the game runs): companions stay out.** In your last session, the first RydeMe stopped as soon as your companions got in. The game then crashed about 3 s after you got into the second one, while ViceNet was dealing with them. Now a vehicle a game script owns, driven by someone who isn't you or one of your companions, gets no companions: no boarding, no putting them in a seat, no Teleport All into it. ViceNet also doesn't keep teleporting them after the ride. They stay behind, and the usual catch-up applies once you get out.
+  - **Not proven:** the crash log has no crash entry, so I can't prove the boarding caused the crash; the timing points to it. If it crashes again, the next start's `ViceHook.log` names the native that was running, so send that.
+- **Strangers don't know names.** Since 2.1.29, a stranger's name was hidden only in the recent events, so names still leaked through the rest of what the AI was given (the fight facts, the notes, who's around, who they're talking to). That's how Daniela knew the cop was "Dwayne". Now a stranger's name becomes their look everywhere in it ("a man in a police uniform"). Words someone said out loud stay as heard, and you learn a name by hearing it.
+  - **Your name** was already hidden from people who haven't heard it.
+  - **If someone still says your name without having heard it, send me the log:** that would be a different leak.
+
 ## 2.1.40
 
 - **In a fight, talk is about the fight.** At 21:02 Yesenia and Daniela were planning drinks at the Lucky Longhorn while people were being shot around them. A fight now counts as on when you're fighting or shooting, a companion is in a fight, or there are gunshots within 80 m, and for 20 s after the last of those.
