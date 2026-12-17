@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.47"
+#define VN_VERSION "2.1.48"
 
 namespace {
 
@@ -1655,10 +1655,23 @@ void maintainComps() {
             // out of the car, everything below runs as before.
             if (g_carShoot && g_compFight && !c.waiting && veh.valid() && pedInVeh && PED::GET_VEHICLE_PED_IS_USING(c.ped, FALSE) == veh) {
                 bool driving = nativeOk(N_SEAT_PED) && vh::invoke<Entity>(N_SEAT_PED, veh, -1) == c.ped;
+                // (2.1.48) checked every 1 s (was 5 s, and then stuck on that target for 6 s): the same choice as on
+                // foot (foeScore: closest to them all the way round, whoever's shooting at them first, spread over the
+                // enemies). They stay on their target unless another scores 3 m+ better or theirs no longer counts.
                 if (!driving && now >= c.dbAt && PED::IS_PED_IN_COMBAT(me, Entity{})) {
-                    c.dbAt = now + 5000;
+                    c.dbAt = now + 1000;
                     Entity foe = foeOfPlayer(me, mc, cp, c.ped);
-                    if (foe.valid() && foe != me && !findComp(foe) && dist3(ENTITY::GET_ENTITY_COORDS(foe, FALSE), cp) < 70.f) {
+                    if (foe.valid() && (foe == me || findComp(foe) || dist3(ENTITY::GET_ENTITY_COORDS(foe, FALSE), cp) >= 70.f)) foe = Entity{};
+                    bool keep = false;
+                    if (c.dbUntil && now < c.dbUntil && c.foe.valid()) {
+                        FoeCtx fc = foeCtx(me, mc);
+                        float cur = foeScore(fc, c.foe, cp, c.ped);
+                        keep = cur >= 0.f && dist3(ENTITY::GET_ENTITY_COORDS(c.foe, FALSE), cp) < 70.f &&
+                               (!foe.valid() || foe == c.foe || foeScore(fc, foe, cp, c.ped) + 3.f >= cur);
+                    }
+                    if (keep) {
+                        c.dbUntil = now + 6000;
+                    } else if (foe.valid()) {
                         driveBy(c.ped, foe);
                         c.dbUntil = now + 6000;
                         c.foe = foe; c.foeAt = now;

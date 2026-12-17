@@ -1,5 +1,9 @@
 # ViceNet changelog
 
+## 2.1.48
+
+- **In a car, companions go for the closest enemy too.** Passengers shooting out of your car now pick their target the same way as on foot: the closest person after you, whoever's shooting at them first, spread over the enemies. They check every 1 s; before, it was every 5 s, and then they were stuck on that target for 6 s. A passenger stays on their target unless another one is 3 m+ better, or theirs is down, gone, fled or 70 m+ away. The driver still only drives.
+
 ## 2.1.47
 
 - **Companions talk in a fight.** Their fight lines used to go through the normal dialogue path, which drops every line while a companion is fighting. Your last session logged 158 of them as "no dialogue line". Now each line goes to the combat model, along with what that companion sees right now:
