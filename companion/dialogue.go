@@ -1464,6 +1464,7 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, crashNote(speaker)...)        // (2.0.9) they keep hitting things
 	out = append(out, healthNote(speaker)...)
 	out = append(out, wantedNote(speaker)...)
+	out = append(out, defeatNote(speaker)...) // (2.1.47)
 	out = append(out, backNote(n)...)
 	out = append(out, fixationNote(n)...)
 	out = append(out, playerKnownNote(n, target)...) // (2.0.16)

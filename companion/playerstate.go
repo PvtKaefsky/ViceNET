@@ -43,12 +43,12 @@ func detectPlayerState(prev, cur *Snapshot) {
 	// busted / wasted
 	if pl.Arr && !pp.Arr {
 		addEventData(cur, "player_busted", "busted", time.Minute, 5, playerName()+" got arrested by the police (busted)", pl.X, pl.Y, pl.Z, []string{"player"}, true, map[string]any{"stars": pp.Wanted})
-		companionsReact(cur, "(The police just arrested "+playerName()+": busted. React out loud right now.)")
+		noteDefeat(cur, "busted", pp.Wanted) // (2.1.47) they talk about it once you're back, not while it happens
 		go regroupAfterRespawn("busted", pl.X, pl.Y)
 	}
 	if pl.PDead && !pp.PDead {
 		addEventData(cur, "player_wasted", "wasted", time.Minute, 5, playerName()+" went down (wasted)", pl.X, pl.Y, pl.Z, []string{"player"}, true, nil)
-		companionsReact(cur, "("+playerName()+" just went down, badly hurt or dead: wasted. React out loud right now.)")
+		noteDefeat(prev, "wasted", pp.Wanted) // (2.1.47) the fight as it was the moment before
 		go regroupAfterRespawn("wasted", pl.X, pl.Y)
 	}
 	// an NPC pointing a gun at another NPC

@@ -1,5 +1,32 @@
 # ViceNet changelog
 
+## 2.1.47
+
+- **Companions talk in a fight.** Their fight lines used to go through the normal dialogue path, which drops every line while a companion is fighting. Your last session logged 158 of them as "no dialogue line". Now each line goes to the combat model, along with what that companion sees right now:
+  - how many are after you, and how many of them are cops;
+  - where the nearest is from them (in front, behind, left, right) and how far;
+  - anyone coming up behind them, behind another companion or behind you;
+  - who's hurt, and an enemy running off;
+  - who's on your side.
+
+  Each time they say one kind of line:
+  - a warning to someone by name;
+  - a tactical call (cover, flank, push, fall back, stick together, cover me);
+  - a callout of where they are;
+  - a taunt at the enemy;
+  - checking on whoever's hurt.
+
+  It's still at most two lines per beat and one per companion every 12 s (Combat chatter setting).
+- **Companions can't hurt you.**
+  - A companion within 3 m of you in a fight can't damage you for that moment. This uses the game's "can't be damaged by this relationship group", only against that companion's group, never the police's, and it's taken off as soon as nobody is that close.
+  - Damage from a companion that still gets through (a stray shot) is undone the same frame.
+- **After you're wasted or busted:**
+  - What happened is noted the moment it happens: a shootout with the police, a fight with a few people, an arrest at N stars.
+  - Once you're back on your feet, every companion with you is healed to full health.
+  - The first thing one of them says is about it: how you're feeling, the fight you lost or the cops who arrested you, and trying again when it makes sense.
+  - They remember it, and for 15 minutes it's part of what they know in every line.
+  - The shout at the moment it happened is gone, since nobody heard it mid-fight.
+
 ## 2.1.46
 
 - **Companions spread out over the enemies.** Each enemy another companion is already on counts as 6 m farther away, so two companions take two different attackers instead of all shooting the same one. With only one enemy, they all still go for that one.

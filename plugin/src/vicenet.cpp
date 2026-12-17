@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.46"
+#define VN_VERSION "2.1.47"
 
 namespace {
 
@@ -1399,10 +1399,65 @@ constexpr uint64_t N_VEH_CLASS_E = 0xB9A1D69F41F0839Eull;  // GET_VEHICLE_CLASS 
 // game's own threat reactions). Every frame: a companion in combat with you or another companion drops it at
 // once, doesn't react for 2 s (so the combat AI can't pull them straight back), and is then put on whoever is
 // really after you by maintainComps, or goes back to following.
+// (2.1.47) a companion never hurts you: you stood right next to one in a fight, they hit you with their gun and
+// it killed you. Every frame:
+//  - a companion within 3 m of you in a fight: you can't be damaged by their relationship group for that moment
+//    (the game's own SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP), taken off again once nobody is that close
+//  - damage from a companion that still got through (a stray shot): your health goes back to what it was a frame
+//    before, and the game forgets who hit you
+constexpr uint64_t N_CLEAR_LAST_DMG = 0xB23102F044E65382ull;  // CLEAR_ENTITY_LAST_DAMAGE_ENTITY (entity)
+uint32_t g_ffGroups[8]; int g_ffN;
+int g_ffLastHp;
+void friendlyFireTick(const Entity& me) {
+    if (PED::IS_PED_DEAD_OR_DYING(me, TRUE)) { g_ffLastHp = 0; return; }
+    Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+    uint32_t want[8]; int wn = 0;
+    int hp = ENTITY::GET_ENTITY_HEALTH(me);
+    bool hitByComp = false;
+    for (auto& c : g_comp) {
+        if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
+        if (nativeOk(N_DAMAGED_BY) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(me, c.ped, TRUE, TRUE)) hitByComp = true;
+        if (!nativeOk(N_GROUP_HASH) || wn >= 8) continue;
+        if (dist3(ENTITY::GET_ENTITY_COORDS(c.ped, FALSE), mc) > 3.f || !PED::IS_PED_IN_COMBAT(c.ped, Entity{})) continue;
+        uint32_t g = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(c.ped));
+        if (!g || g == 0xA49E591Cu) continue;  // never against the police group
+        bool dup = false;
+        for (int i = 0; i < wn; ++i) if (want[i] == g) dup = true;
+        if (!dup) want[wn++] = g;
+    }
+    for (int i = 0; i < wn; ++i) {
+        bool have = false;
+        for (int k = 0; k < g_ffN; ++k) if (g_ffGroups[k] == want[i]) have = true;
+        if (!have && g_ffN < 8) { ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(me, FALSE, want[i]); g_ffGroups[g_ffN++] = want[i]; }
+    }
+    for (int k = 0; k < g_ffN;) {
+        bool keep = false;
+        for (int i = 0; i < wn; ++i) if (want[i] == g_ffGroups[k]) keep = true;
+        if (keep) { ++k; continue; }
+        ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(me, TRUE, g_ffGroups[k]);
+        g_ffGroups[k] = g_ffGroups[--g_ffN];
+    }
+    if (hitByComp) {
+        if (g_ffLastHp > 0 && hp > 0 && hp < g_ffLastHp && nativeOk(N_SET_HEALTH)) {
+            vh::invoke<void>(N_SET_HEALTH, me, g_ffLastHp, Entity{}, FALSE, FALSE);
+            hp = g_ffLastHp;
+            static uint64_t s_at;
+            if (nowMs() - s_at > 10000) { s_at = nowMs(); logLine("ViceNet: a companion hit you: the damage was undone"); }
+        }
+        if (nativeOk(N_CLEAR_LAST_DMG)) vh::invoke<void>(N_CLEAR_LAST_DMG, me);
+    }
+    g_ffLastHp = hp;
+}
+void friendlyFireOff() {
+    Entity me = PLAYER::PLAYER_PED_ID();
+    for (int k = 0; k < g_ffN; ++k) if (me.valid()) ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(me, TRUE, g_ffGroups[k]);
+    g_ffN = 0;
+}
 void infightTick() {
     Entity me = PLAYER::PLAYER_PED_ID();
     if (!me.valid()) return;
     uint64_t t = nowMs();
+    friendlyFireTick(me);
     for (auto& c : g_comp) {
         if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
         if (!PED::IS_PED_IN_COMBAT(c.ped, Entity{})) continue;
@@ -3549,6 +3604,14 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (want <= cur) want = cur + 1;
         if (want > 5) want = 5;
         if (nativeOk(N_RAISE_WANTED)) PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(me, want);
+        return;
+    }
+    if (sstarts(name, "heal_full")) {
+        // (2.1.47) a companion back with you after you were wasted or busted: back to full health (their own max)
+        if (p.valid() && ENTITY::DOES_ENTITY_EXIST(p) && !PED::IS_PED_DEAD_OR_DYING(p, TRUE) && findComp(p) && nativeOk(N_SET_HEALTH)) {
+            int mx = ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE);
+            if (mx > 0 && ENTITY::GET_ENTITY_HEALTH(p) < mx) vh::invoke<void>(N_SET_HEALTH, p, mx, Entity{}, FALSE, FALSE);
+        }
         return;
     }
     if (sstarts(name, "tint")) {

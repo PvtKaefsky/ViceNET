@@ -142,6 +142,13 @@ func runCombatChatter() {
 			if b {
 				continue
 			}
+			if p.Follower || p.Guard { // (2.1.47) companions: the combat model, with what's going on around them
+				last = time.Now()
+				lastShoutBy[p.ID] = last
+				said++
+				go companionCallout(s, p, fighting)
+				continue
+			}
 			target, situation := "player", "The fight is still going on around you"
 			switch {
 			case p.Follower:

@@ -119,8 +119,10 @@ func regroupAfterRespawn(why string, x0, y0 float64) {
 		lx, ly = s.Player.X, s.Player.Y
 	}
 	if math.Hypot(lx-x0, ly-y0) < 100 {
+		afterDefeat() // (2.1.47) got up where you fell: everyone's still here
 		return
 	}
+	defer afterDefeat() // (2.1.47) once they're back with you
 	var back []string
 	for _, n := range personas() {
 		if !(n.Following || n.Guard) || n.VNID == "" || n.Deceased {
