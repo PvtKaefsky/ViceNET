@@ -1421,33 +1421,70 @@ void infightTick() {
     }
 }
 
-// (2.1.38) the police fight your companions too: you wanted and a companion fighting or shooting, the cops near
-// them (60 m) who are after you or who that companion is fighting add the companion to their targets
-// (REGISTER_TARGET: their own task stays, the companion is added). Every 2 s. FORM field 13.
+// (2.1.41) Your enemies fight your companions too: the police and anyone else fighting you. REGISTER_TARGET
+// (2.1.38) didn't change anything you could see. Now, every 2 s, about half of the people in combat with you
+// within 60 m (cops included) are given the nearest of your companions (within 40 m of them) to fight
+// (TASK_COMBAT_PED, the same task companions get), for 20 s at a time; anyone already fighting a companion counts
+// towards that half. With only one of them, they take on a companion who's closer to them than you are. Anyone
+// fighting a companion who dies, is gone or gets too far is left to the game again. FORM field 13.
 bool g_copsTargetComps = true;
-constexpr uint64_t N_REGISTER_TARGET = 0x05CB045DD0DA2651ull;  // REGISTER_TARGET (ped, target, bool)
+struct EnemyOnComp { Entity e, comp; uint64_t until; };
+EnemyOnComp g_eoc[16];
 void copTargetsTick(const Entity& me) {
     static uint64_t s_at;
     uint64_t now = nowMs();
     if (!g_copsTargetComps || now < s_at) return;
     s_at = now + 2000;
-    if (!nativeOk(N_REGISTER_TARGET) || !nativeOk(N_GROUP_HASH) || PLAYER::GET_PLAYER_WANTED_LEVEL(me) <= 0) return;
-    static const uint32_t kPlayerCop = joaat("REL_PLAYER_COP");
-    int n = 0;
+    if (PED::IS_PED_DEAD_OR_DYING(me, TRUE) || !PED::IS_PED_IN_COMBAT(me, Entity{})) return;
+    Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+    // companions who can be fought: alive, on foot or not, near you
+    Entity comps[8]; Vector3 cpos[8]; int nc = 0;
     for (auto& c : g_comp) {
-        if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
-        if (!c.foe.valid() && !PED::IS_PED_SHOOTING(c.ped) && !PED::IS_PED_IN_COMBAT(c.ped, Entity{})) continue;
-        Vector3 cp = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
-        for (int i = 0; i < g_pedCount && n < 12; ++i) {
-            Entity e = g_peds[i];
-            if (!e.valid() || e == me || !ENTITY::DOES_ENTITY_EXIST(e) || foeDown(e) || findComp(e)) continue;
-            uint32_t g = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(e));
-            if (g != 0xA49E591Cu && g != kPlayerCop) continue;
-            if (dist3(ENTITY::GET_ENTITY_COORDS(e, FALSE), cp) > 60.f) continue;
-            if (e != c.foe && !PED::IS_PED_IN_COMBAT(e, me)) continue;
-            PED::REGISTER_TARGET(e, c.ped, FALSE);
-            ++n;
-        }
+        if (nc >= 8 || !c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
+        Vector3 p = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
+        if (dist3(p, mc) > 80.f) continue;
+        comps[nc] = c.ped; cpos[nc] = p; ++nc;
+    }
+    // forget finished assignments
+    for (auto& a : g_eoc) {
+        if (!a.e.valid()) continue;
+        bool gone = !ENTITY::DOES_ENTITY_EXIST(a.e) || foeDown(a.e) || !ENTITY::DOES_ENTITY_EXIST(a.comp) || PED::IS_PED_DEAD_OR_DYING(a.comp, TRUE) || now > a.until;
+        if (gone) a = EnemyOnComp{};
+    }
+    if (!nc) return;
+    // the people fighting you
+    Entity foes[24]; int nf = 0, onComp = 0;
+    for (int i = 0; i < g_pedCount && nf < 24; ++i) {
+        Entity e = g_peds[i];
+        if (!e.valid() || e == me || !ENTITY::DOES_ENTITY_EXIST(e) || foeDown(e) || findComp(e)) continue;
+        if (dist3(ENTITY::GET_ENTITY_COORDS(e, FALSE), mc) > 60.f) continue;
+        bool onMe = PED::IS_PED_IN_COMBAT(e, me) != FALSE, onC = false;
+        for (int k = 0; k < nc && !onC; ++k) onC = PED::IS_PED_IN_COMBAT(e, comps[k]) != FALSE;
+        for (auto& a : g_eoc) if (a.e.valid() && a.e == e) onC = true;
+        if (!onMe && !onC) continue;
+        foes[nf++] = e;
+        if (onC) ++onComp;
+    }
+    int want = nf >= 2 ? (nf + 1) / 2 : 0;
+    for (int i = 0; i < nf; ++i) {
+        Entity e = foes[i];
+        bool assigned = false;
+        for (auto& a : g_eoc) if (a.e.valid() && a.e == e) assigned = true;
+        if (assigned) continue;
+        bool alreadyOnComp = false;
+        for (int k = 0; k < nc && !alreadyOnComp; ++k) alreadyOnComp = PED::IS_PED_IN_COMBAT(e, comps[k]) != FALSE;
+        if (alreadyOnComp) continue;
+        Vector3 ep = ENTITY::GET_ENTITY_COORDS(e, FALSE);
+        int best = -1; float bd = 40.f;
+        for (int k = 0; k < nc; ++k) { float d = dist3(ep, cpos[k]); if (d < bd) { bd = d; best = k; } }
+        if (best < 0) continue;
+        bool closer = bd < dist3(ep, mc);
+        if (!(onComp < want || (nf == 1 && closer))) continue;
+        TASK::TASK_COMBAT_PED(e, comps[best], 0, 16, 0, 0);
+        for (auto& a : g_eoc) if (!a.e.valid()) { a = EnemyOnComp{e, comps[best], now + 20000}; break; }
+        ++onComp;
+        static uint64_t s_logAt;
+        if (now - s_logAt > 10000) { s_logAt = now; logLine("ViceNet: someone fighting you now takes on one of your companions too"); }
     }
 }
 
@@ -1455,7 +1492,7 @@ void maintainComps() {
     Entity me = PLAYER::PLAYER_PED_ID();
     Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
     Entity veh = PED::GET_VEHICLE_PED_IS_USING(me, FALSE);
-    if (me.valid()) copTargetsTick(me);  // (2.1.38)
+    if (me.valid()) copTargetsTick(me);  // (2.1.41) your enemies fight your companions too
     int slot = 0;
     for (auto& c : g_comp) {
         if (!c.ped.valid()) continue;
