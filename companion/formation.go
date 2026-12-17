@@ -67,6 +67,9 @@ func sendFormation() {
 	if c.CompanionCombatNav {
 		nav = "1" // (2.1.38) combat positioning
 	}
+	for m, r := range c.PartnerRels { // (2.1.39) bodyguards go into the partner's group from the start
+		sendCmd("PREL", m, fmt.Sprint(r))
+	}
 	sendCmd("FORM", fmt.Sprint(k), fmt.Sprint(int(math.Round(sp*10))), fmt.Sprint(g), fight, seat, fmt.Sprint(warp), draw, carShoot, expRel, nav, fmt.Sprint(c.CombatLeashM), fmt.Sprint(c.CombatBackM), cops)
 }
 

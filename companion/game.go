@@ -682,6 +682,23 @@ func handleGameLine(line []byte) {
 		onAppEvent(line)
 	case "ui_answer":
 		onUIAnswer(line)
+	case "partner_rel": // (2.1.39) the story partner's relationship group, seen with the player: kept for later sessions
+		var r struct {
+			Rel   int64 `json:"rel"`
+			Model int64 `json:"model"`
+		}
+		if json.Unmarshal(line, &r) == nil && r.Rel != 0 && r.Model != 0 {
+			key := fmt.Sprint(r.Model)
+			if C().PartnerRels[key] != r.Rel {
+				updateConfig(func(c *Config) {
+					if c.PartnerRels == nil {
+						c.PartnerRels = map[string]int64{}
+					}
+					c.PartnerRels[key] = r.Rel
+				})
+				logf("companions: learned your partner's relationship group (%#x); bodyguards join it from now on, so the police treat them like your partner", uint32(r.Rel))
+			}
+		}
 	case "comp_fire": // (2.1.38) a companion holding aim without firing was made to fire
 		var r struct {
 			ID  string  `json:"id"`
@@ -698,7 +715,7 @@ func handleGameLine(line []byte) {
 			D   float64 `json:"d"`
 		}
 		if json.Unmarshal(line, &r) == nil {
-			logf("combat: %s drifted %.0f m from you while fighting %s: brought back to your side", npcName(r.ID), r.D, npcName(r.Foe))
+			logf("combat: %s is %.0f m from you while fighting %s: kept to the area around you", npcName(r.ID), r.D, npcName(r.Foe))
 		}
 	case "infight_stopped": // (2.1.20) the game had a companion fighting you or another companion: stopped
 		var r struct {

@@ -173,6 +173,7 @@ type Config struct {
 	CombatLeashM        int                    `json:"combat_leash_m"`         // farther than this from the player in a fight: brought back
 	CombatBackM         int                    `json:"combat_back_m"`          // brought back to this distance, then they fight on
 	CopsTargetComps     bool                   `json:"cops_target_companions"` // (2.1.38) the police fight your companions too
+	PartnerRels         map[string]int64       `json:"partner_rels,omitempty"` // (2.1.39) the story partner's relationship group per player model, learned in game
 	ExpPlayerRelGroup   bool                   `json:"exp_player_rel_group"`   // (2.1.28 experimental) companions join the player's relationship group while theirs
 	CompanionsDrawGuns  bool                   `json:"companions_draw_guns"`   // 2.1: companions draw their guns when the player does
 	HotWordMemories     bool                   `json:"hot_word_memories"`      // 2.0.95: words many people overuse go into everyone's memory; off by default
