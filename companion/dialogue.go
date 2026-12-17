@@ -1440,9 +1440,14 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, modMetaNotes(n)...)            // (2.1.28) mods' fields marked for the prompt
 	out = append(out, areaNote(n)...)                // (2.1.2) the county / town / district you are in
 	out = append(out, layingLowNote(n)...)           // (2.1) hiding from a police search together
-	out = append(out, carConditionNote(speaker)...)  // (2.0.18) flat tyre, a door open
-	out = append(out, formationNote(n)...)           // (2.0.19) how they're walking with the player
-	out = append(out, storyNote(n)...)               // (2.0.19) the player's criminal profile, their partner
+	out = append(out, fightFocusNote(n)...)          // (2.1.40) in a fight, talk is about the fight
+	out = append(out, recentActionNote(speaker)...)  // (2.1.40) what they just did comes first
+	if kd := knownDeathsNote(n); kd != "" {          // (2.1.40) who they know is dead
+		out = append(out, kd)
+	}
+	out = append(out, carConditionNote(speaker)...) // (2.0.18) flat tyre, a door open
+	out = append(out, formationNote(n)...)          // (2.0.19) how they're walking with the player
+	out = append(out, storyNote(n)...)              // (2.0.19) the player's criminal profile, their partner
 	out = append(out, hotWordsNote()...)
 	return append(out, groupChatNote(n.Key, target)...)
 }

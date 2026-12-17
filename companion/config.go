@@ -850,6 +850,18 @@ func loadConfig(dir string) {
 			}
 		}
 	}
+	if versionLess(c.ConfigVersion, "2.1.40") {
+		// (2.1.40) Agency's new, calmer defaults: settings still at the old default move to the new one (ones you
+		// changed stay as you set them)
+		if st, ok := c.Plugins["agency"]; ok && st.Settings != nil {
+			for k, old := range map[string]float64{"interval_min": 8, "cooldown_min": 15, "cue_gap_s": 180, "npc_gap_min": 8, "forcing": 0.1, "queue_max": 4} {
+				if v, ok := st.Settings[k].(float64); ok && v == old {
+					delete(st.Settings, k)
+				}
+			}
+			c.Plugins["agency"] = st
+		}
+	}
 	if versionLess(c.ConfigVersion, "2.0.16") {
 		// (2.0.16) Agency was far too eager (a topic every ~30 s): new pacing, real minutes
 		if st, ok := c.Plugins["agency"]; ok && st.Settings != nil {

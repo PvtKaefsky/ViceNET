@@ -989,6 +989,7 @@ func runAction(s *Snapshot, n NPC, name string, params map[string]string) {
 	}
 	data := map[string]any{"action": a.Name, "params": params}
 	emitEvent("action", data, n.ID, "", EmitOpts{Text: text, Importance: 2, ShortLived: a.File.IsShortLived || a.Source == "file"})
+	noteActorAction(n.ID, renderDescription(a, n.ID)) // (2.1.40) what they just did comes first in what they say next
 }
 
 func actionPast(name string) string {

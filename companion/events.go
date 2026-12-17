@@ -94,6 +94,9 @@ func addEventData(s *Snapshot, kind, key string, cooldown time.Duration, importa
 	radius := 25.0 + float64(importance)*12
 	if kind == "gunfire" {
 		radius = 150 // (2.0.53) gunshots carry: everyone around hears them, not only who sees the shooter
+		if cur := currentWorld(); cur != nil && dist(x, y, z, cur.Player.X, cur.Player.Y, cur.Player.Z) < 80 {
+			noteGunfireNear() // (2.1.40) a fight around: talk stays on it
+		}
 	}
 	e := Event{ID: evID, Time: time.Now(), Kind: kind, Text: text, Importance: importance, X: x, Y: y, Z: z,
 		Actors: actors, Expires: time.Now().Add(ttl * time.Duration(importance+1) / 3), Narrate: narrate,

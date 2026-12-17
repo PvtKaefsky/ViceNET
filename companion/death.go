@@ -56,6 +56,7 @@ func onPedDied(id string, byPlayer bool, x, y, z float64) {
 			continue
 		}
 		addMemory(other, fmt.Sprintf("%s died (%s, %s).", n.Name, strings.TrimPrefix(how, "was "), time.Now().Format("Jan 2")))
+		rememberDeath(other, n.Name, strings.TrimPrefix(how, "was ")) // (2.1.40) on their record for good
 	}
 	// direct narration, always
 	go narrate(Event{Text: text, Kind: "npc_death", Time: time.Now(), Importance: 5})

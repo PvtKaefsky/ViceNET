@@ -245,8 +245,9 @@ func accidentReact(victim, what string, byPlayer bool) {
 	}
 	known := vp.Follower || vp.Guard || npcSnapshot(victim).VNID != "" || relationLevel(getRelation(npcSnapshot(victim).Key, "player")) != "stranger"
 	if !vp.Dead && vp.Human && known && s.distToPlayer(vp) <= nearbyR()+3 {
-		trig := "(You just got hit by a car" + map[bool]string{true: " that " + playerName() + " was driving", false: ""}[byPlayer] + ". It hurts. React out loud right now, in pain and shock" + map[bool]string{true: ", at " + playerName(), false: ""}[byPlayer] + ".)"
-		requestSpeak(P2Urgent, "accident-victim", trig, 0, func(t *SpeechTurn) { npcRespondT(victim, "player", trig, 1, t) })
+		trig := "(You just got hit by a car" + map[bool]string{true: " that " + playerName() + " was driving", false: ""}[byPlayer] + ". It hurts. React out loud right now, in pain and shock" + map[bool]string{true: ", at " + playerName(), false: ""}[byPlayer] + ". Only that: whatever you were talking about before can wait.)"
+		allowHurtLine(victim) // (2.1.40) the game counts the hit as a fight: their line comes anyway
+		requestSpeak(P1Directed, "accident-victim", trig, 0, func(t *SpeechTurn) { npcRespondT(victim, "player", trig, 1, t) })
 	}
 	state := "they're down"
 	if vp.Dead {

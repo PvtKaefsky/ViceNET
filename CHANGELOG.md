@@ -1,5 +1,40 @@
 # ViceNet changelog
 
+## 2.1.40
+
+- **In a fight, talk is about the fight.** At 21:02 Yesenia and Daniela were planning drinks at the Lucky Longhorn while people were being shot around them. A fight now counts as on when you're fighting or shooting, a companion is in a fight, or there are gunshots within 80 m, and for 20 s after the last of those.
+  - **What people say:** everyone's prompt says a fight is going on, and what they say stays on it or close to it: the shooting, who's hurt, getting out. No small talk or plans for later.
+  - **Scenes and check-ins:** the Game Master starts none, and Agency lines nothing up.
+  - **Scenes already playing:** a scene stops when a fight starts.
+- **Hit by a car: they react to that, now.** At 22:43 Simone was knocked flat by a car mid-conversation, and her next line was the rest of the conversation ("*amused* Rental company gonna charge her…"). Two things were wrong:
+  - the scene kept playing its pre-written lines;
+  - the game counts a car hit as a fight, which blocked her pain line.
+
+  Now a scene stops the moment one of the two is hit, knocked down, hurt or pulled into a fight. Their pain line always comes, ahead of other chatter, and they only react to the hit.
+- **Actions come first.** When someone does an action, a scene they're in stops, and for 25 s their prompt says what they just did. If it matters, that's what they talk about next, not the earlier topic.
+- **Companions remember who died.** Each person now keeps a record of the deaths they know about, and every prompt of theirs lists it: "People you know are dead…". Memories alone come and go with what's retrieved. What goes on the record:
+  - a death they saw;
+  - someone they knew dying;
+  - a companion dying while they were out with you, even if they weren't right there.
+
+  A companion who just died is now recognised as one of the crew. Before, they had already stopped following by the time the reaction ran, so it was treated like a stranger's death.
+- **Agency, calmer and making sense from where you stand.**
+  - **No made-up details:** topics have to come from something real (the conversation, what just happened, the place, their own life). Agency no longer invents details in the scene, like the parked van "with someone inside watching" that a conversation ran on for minutes.
+  - **One sentence:** a topic is one short sentence, not a scene description.
+  - **No vague forced topics:** "Something about relationship has been on your mind" is gone.
+  - **Short talks:** two-person talks Agency lines up are capped at 4 lines (new setting).
+  - **New defaults:**
+    - each kind of topic is looked for every 12 min (was 8);
+    - after a topic is used, that kind rests 25 min (was 15);
+    - at least 5 min between cues (was 3);
+    - one person at most every 12 min (was 8);
+    - forced topics off (was 0.1);
+    - at most 2 topics waiting (was 4).
+
+    Settings you left at the old default move to the new one; ones you changed stay.
+  - **No more "lenses":** the word is gone. The plugin now explains what it does, and each "lens" is a "kind of topic" ("Topic: a story from their life", "Topic: something they notice"…). "Your own lenses" is now "Extra topics of your own (optional)", with an example. Its status table uses plain words too.
+- **Teleport All:** on foot, each companion lands 1 m from you, each in their own spot (behind, behind-left, behind-right, left, right…). In a vehicle with no free seat it's next to the vehicle, as before.
+
 ## 2.1.39
 
 - **Companions fight again: 2.1.38's mistake fixed.** Your 20:31 log showed what went wrong. Whenever a companion got more than 10 m from you, 2.1.38 walked them back to you. While walking they were out of the fight, so they never fired. Then they ran off again and got walked back again, every few seconds ("drifted 22 m … 64 m: brought back"). That's gone.
