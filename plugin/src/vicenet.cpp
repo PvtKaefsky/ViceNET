@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.51"
+#define VN_VERSION "2.1.52"
 
 namespace {
 
@@ -6634,7 +6634,14 @@ local function gamePhoneOpen()
   local ok, r = pcall(vise.gameui.phone.is_open)
   return ok and r == true
 end
-local function phoneOk() return NOW - hudAt < 3000 and phoneOpenNow end  -- (2.1.51) drawn on the glass by this script
+-- (2.1.52) ViceNet tells ViceNet.exe its phone app is drawn only when it really is (drawn in the last 1.5 s, or a
+-- screen just asked for): otherwise ViceNet.exe draws its own panel. A phone app open but not drawn held the
+-- phone's keys (Up, Down, Enter) for nothing, and no app on the phone opened.
+local phoneDrewAt, viewAt = -100000, -100000
+local function phoneOk()
+  if not (NOW - hudAt < 3000 and phoneOpenNow) then return false end
+  return NOW - phoneDrewAt < 1500 or NOW - viewAt < 1200
+end
 local function hudOk() return NOW - hudAt < 3000 end  -- (2.0.77) the HUD callback is being drawn
 -- (2.0.86) VISE 0.5's sounds in the world (vise.audio.play_at): NPC voices come from the speaker
 local function audOk() return vise.audio ~= nil and vise.audio.play_at ~= nil and vise.audio.listener ~= nil end
@@ -6967,16 +6974,24 @@ local function parseRect(s)
   if x and y and w and h and w > 0.02 and h > 0.02 and x + w <= 1.001 and y + h <= 1.001 then return { x, y, w, h } end
   return nil
 end
+-- (2.1.52) the game is read only from the script tick (glassTick, every 0.5 s while the phone is open), never from
+-- the HUD callback: 2.1.51 called natives from the drawing callback, and with it no app on the phone opened
+-- (the game's own, Hot CofVIe's, PandaMart's, ViceNet's)
 local glassKey, glassAt = "foot", -100000
+local upAt, upNow = -100000, true
+local function glassTick()
+  if not phoneOpenNow or NOW - glassAt < 500 then return end
+  glassAt = NOW
+  local me = nat("PLAYER::PLAYER_PED_ID", "->h")
+  local inCar = me ~= nil and nat("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", me, false) == true
+  local fp = nat("CAMERA::IS_FIRST_PERSON_CAMERA_ACTIVE", "->b") == true
+  local lucia = nat("PLAYER::_GET_PLAYER_CHARACTER_HASH", "i32->u32", 0) == 0xD058819F
+  glassKey = (fp and "fp" or "") .. (lucia and "lucia" or "") .. (inCar and "car" or "")
+  -- the handset really held up (the home object exists without it): the game's phone state 9, when readable
+  local st = me ~= nil and nat("MOBILE::_GET_MOBILE_PHONE_STATE_FOR_PED", "h->i32", me) or nil
+  upNow = st == nil or st == 9
+end
 local function glassRect()
-  if NOW - glassAt > 500 then  -- natives from the HUD callback are cheap reads, but not every frame
-    glassAt = NOW
-    local me = nat("PLAYER::PLAYER_PED_ID", "->h")
-    local inCar = me ~= nil and nat("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", me, false) == true
-    local fp = nat("CAMERA::IS_FIRST_PERSON_CAMERA_ACTIVE", "->b") == true
-    local lucia = nat("PLAYER::_GET_PLAYER_CHARACTER_HASH", "i32->u32", 0) == 0xD058819F
-    glassKey = (fp and "fp" or "") .. (lucia and "lucia" or "") .. (inCar and "car" or "")
-  end
   local g = view and view.glass
   local fpOn = string.sub(glassKey, 1, 2) == "fp"
   local car = string.find(glassKey, "car", 1, true) ~= nil
@@ -6994,18 +7009,9 @@ local function glassRect()
   local x = 0.5 + (r[1] - 0.5) * k
   return { x = x * vw, y = r[2] * vh, w = r[3] * k * vw, h = r[4] * vh }
 end
--- the handset really held up (the home object exists without it): the game's phone state 9, when it can be read
-local function handsetUp()
-  local me = nat("PLAYER::PLAYER_PED_ID", "->h")
-  if me == nil then return true end
-  local st = nat("MOBILE::_GET_MOBILE_PHONE_STATE_FOR_PED", "h->i32", me)
-  return st == nil or st == 9
-end
-local upAt, upNow = -100000, true
 if vise.ui ~= nil and vise.ui.on_hud ~= nil then
   vise.ui.on_hud(function()
     if view == nil or not phoneOpenNow then return end
-    if NOW - upAt > 250 then upAt = NOW; upNow = handsetUp() end
     if not upNow then return end
     -- (2.0.65) drawn by ViceNet itself on the game phone's screen: no "VISE OS" bar, no second footer
     local okR, r = pcall(glassRect)
@@ -7026,6 +7032,7 @@ if vise.ui ~= nil and vise.ui.on_hud ~= nil then
     if view.sub ~= "" then text(x + 10, y + 5 + lh, fit(view.sub, w - 20), DIM) end
     drawBody(x + 5, y + hh + 4, w - 10, h - hh - 8)
     vise.ui.pop_clip_rect()
+    phoneDrewAt = NOW
     if pushed then vise.ui.pop_font() end
     LH = 0
   end)
@@ -7284,7 +7291,11 @@ vise.on_tick(function(dt)
   local t = readBlock(8, 32, 16384)
   if t ~= nil then setModel = t end
   t = readBlock(16, 32 + 16384, 16384)
-  if t ~= nil then view = parseView(t) end
+  if t ~= nil then
+    local was = view
+    view = parseView(t)
+    if was == nil and view ~= nil then viewAt = NOW end
+  end
   t = readBlock(HUD_SEQ, HUD_DATA, HUD_CAP)  -- (2.0.77)
   if t ~= nil then HUD = hparse(t) end
   if audOk() then
@@ -7304,6 +7315,7 @@ vise.on_tick(function(dt)
     end
   end
   phoneOpenNow = gamePhoneOpen()
+  pcall(glassTick)  -- (2.1.52) the game read here, on the script tick
   local p = phoneOk() and 2 or 0
   if hudOk() then p += 1 end
   if p ~= wasPhone or now - lastSave > 5000 then wasPhone = p; save() end

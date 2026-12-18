@@ -1,5 +1,12 @@
 # ViceNet changelog
 
+## 2.1.52
+
+- **Phone apps open again.** In 2.1.51, ViceNet's script read the game (which view you're in, whether the handset is up) from its drawing callback. With that, no app on the phone opened: the game's own, Hot CofVIe's, PandaMart's and ViceNet's.
+  - The game is now read only from the script tick, every 0.5 s while the phone is open. The drawing only uses what the tick read.
+  - ViceNet.exe is told its app is on the phone only when the script really drew it in the last 1.5 s. Otherwise ViceNet.exe draws its own panel.
+  - Before, an app that was open but not drawn could hold the phone's keys (Up, Down, Enter) with nothing on screen.
+
 ## 2.1.51
 
 - **ViceNet's phone app is drawn on the phone.**
