@@ -863,6 +863,11 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		go applyVibe(speaker, n, vibe) // (2.0.10) rapport moves for real
 	}
 	publish("speech", n.Name+" → "+targetName, speech, map[string]any{"tone": toneOf(tone).Name, "volume": vol, "call": lastCallFor(n.Name)})
+	if prev := echoesOther(speaker, speech); prev != "" { // (2.1.53) only backing up what someone else said
+		docWrite("guardrail", n.Name+" would only have agreed with \""+truncate(prev, 60)+"\" ("+truncate(speech, 60)+"): not said")
+		keepThought(speaker, thought, "", target)
+		return
+	}
 	if prev := tooLikeOthers(speaker, speech); prev != "" { // (2.1.53) the same answer someone just gave
 		docWrite("guardrail", n.Name+" would have said much the same as was just said ("+truncate(prev, 60)+"): stayed quiet")
 		keepThought(speaker, thought, "", target)
@@ -1279,6 +1284,11 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 		if action != "" {
 			runActionLLM(s, n, action, params)
 		}
+		return
+	}
+	if prev := echoesOther(best.ID, line); prev != "" { // (2.1.53) only backing up what someone else said
+		docWrite("guardrail", n.Name+" would only have agreed with \""+truncate(prev, 60)+"\" (reaction): not said")
+		keepThought(best.ID, thought, "", "")
 		return
 	}
 	if prev := repeatOf(n, best.ID, line); prev != "" { // (2.0.34) no saying the same thing again

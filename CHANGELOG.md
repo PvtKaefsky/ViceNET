@@ -1,5 +1,9 @@
 # ViceNet changelog
 
+## 2.1.54
+
+- No more lines that only back up what someone else just said, like "She's right. Rockridge is a bad place", "Exactly", "Facts" or "What he said". If a line opens by agreeing with another person's line from the last 30 s, and that line wasn't said to them, it isn't said at all. Answering a question someone put to you ("Yeah, I'm in") and agreeing with you are left alone. The prompt also tells them not to repeat someone else's point in other words: say something of their own, or nothing. (In the session that showed it, two companions reacted to two events from the same drive, the district and the county line, and the second one echoed the first.)
+
 ## 2.1.53
 
 - Phone: the ViceNet app is drawn on the phone's screen again instead of ViceNet.exe's panel beside it. 2.1.52 waited for a drawn frame before telling ViceNet.exe the phone was ready, but ViceNet.exe only sends what to draw once it's ready, so nothing was ever drawn. Now the app counts as ready as soon as the phone is open, and only falls back to the side panel if a frame really fails to draw (the VISE log says why). Accent line under the app's title bar.
