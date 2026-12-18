@@ -173,6 +173,11 @@ func allEvents() []Event {
 	return out
 }
 
+var (
+	kdSince = map[string]time.Time{} // (2.1.49) when they went down (ragdoll), for the knockdown event
+	kdTold  = map[string]bool{}
+)
+
 func ago(t time.Time) string {
 	d := time.Since(t)
 	switch {
@@ -204,6 +209,9 @@ var (
 
 // detectEvents compares two snapshots (4 per second) and records what changed.
 func detectEvents(prev, cur *Snapshot) {
+	if len(kdSince) > 400 { // (2.1.49) people long gone
+		kdSince, kdTold = map[string]time.Time{}, map[string]bool{}
+	}
 	if prev == nil || cur == nil {
 		return
 	}
@@ -396,8 +404,18 @@ func detectEvents(prev, cur *Snapshot) {
 		if p.Flee && !o.Flee {
 			addEvent(cur, "panic", "flee-"+p.ID, time.Minute, 2, who+" ran off in a panic", p.X, p.Y, p.Z, []string{p.ID}, false)
 		}
-		if p.Ragdoll && !o.Ragdoll && !p.Veh && !p.Wrp && !o.Wrp { // (2.0.89) not a knock from a ViceNet teleport
+		// (2.1.49) knocked down = on the ground for 1.5 s+ (still ragdolled), not a stumble, a shove or a jolt the
+		// game ragdolls for a moment: "you're still on the ground" was said to people who'd only stumbled
+		if !p.Ragdoll || p.Veh || p.Wrp {
+			delete(kdSince, p.ID)
+		} else if _, ok := kdSince[p.ID]; !ok {
+			kdSince[p.ID] = time.Now()
+		} else if !kdTold[p.ID] && time.Since(kdSince[p.ID]) >= 1500*time.Millisecond && o.Ragdoll {
+			kdTold[p.ID] = true
 			addEvent(cur, "knockdown", "rag-"+p.ID, 30*time.Second, 2, who+" got knocked to the ground", p.X, p.Y, p.Z, []string{p.ID}, false)
+		}
+		if !p.Ragdoll {
+			delete(kdTold, p.ID)
 		}
 	}
 	// A robbery/mugging look: an armed ped (not police-looking, not the player) near someone panicking.

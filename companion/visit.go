@@ -583,6 +583,9 @@ func runVisit(v *Visit) {
 				speakWhenClose(v.Ent, v.Target, trig, "visit-hostile") // (2.1.28) said once they're close, not dropped from 27 m
 				emitEvent("npc_visit_arrived", map[string]any{"vn_id": n.VNID, "target": v.TargetName, "hostile": true}, v.Ent, v.Target, EmitOpts{Text: v.Name + " came after " + v.TargetName + " to hurt them", Importance: 4})
 				addMemory(v.Key, "You went after "+v.TargetName+" to hurt them.")
+				if v.Why != "" && v.Why != "texted" && v.Why != "coming after them" {
+					go companionsLearnWhy(v.Name, v.TargetName, v.Why) // (2.1.49)
+				}
 				return
 			}
 		}

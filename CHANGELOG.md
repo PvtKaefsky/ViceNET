@@ -1,5 +1,29 @@
 # ViceNet changelog
 
+## 2.1.49
+
+- **Riding with you isn't being hit.**
+  - The cause: at 20:04 the game flagged Camila as "hit by a vehicle" while she sat in your car. ViceNet turned that into "Jason hit Camila Tucker with their vehicle", and she said "You hit me. With the car."
+  - "Hit by a car" now only counts someone on foot who actually went down or lost health. Passengers never count.
+  - Anyone riding while you drive is also told that bumps, jolts and crashes are rough driving: nobody hit them, and a knock taken in the car is nothing to complain about.
+- **In a car, much less fight talk, about cars.**
+  - The car gets one line every 20 s at most, and each companion speaks at most every 40 s.
+  - Enemies are cars ("the police Buffalo on your tail"), never counted one by one or "how many are left".
+  - Each line is a driving call, a warning about that car, a taunt, or a word on your driving.
+  - Companions are told not to repeat what was just said.
+- **Up arrow no longer opens the settings page.** In the text box, Up opened ViceNet's settings page in the game. That's gone. The page is on its own key (Settings, keys) and in the pause menu (ViceNet Settings).
+- **Whose car you're in.**
+  - Before, a companion whose car you got into was told "the car Jason is in, not yours".
+  - When you get into a companion's own car (the one ViceNet spawned for them), they now know it's THEIR car and that you're driving it. Everyone else knows it's that companion's car: not yours, and not stolen.
+  - Your own car and stolen cars work as before.
+  - Getting into someone's car is a new world event ("Player takes someone's car").
+- **No more made-up falls.** "Got knocked to the ground" now needs someone on the ground for 1.5 s or more. A stumble, a shove or a moment's ragdoll doesn't count.
+- **Companions know why an IntelEngine attack is happening.** The moment one starts, every companion near you gets a memory of who came after whom and why, taken from the record that started it, in case you didn't hear the attacker's line. This covers:
+  - a nemesis or grudge visitor attacking;
+  - a gang ambush;
+  - off-duty cops;
+  - a hitman sent at a companion.
+
 ## 2.1.48
 
 - **In a car, companions go for the closest enemy too.** Passengers shooting out of your car now pick their target the same way as on foot: the closest person after you, whoever's shooting at them first, spread over the enemies. They check every 1 s; before, it was every 5 s, and then they were stuck on that target for 6 s. A passenger stays on their target unless another one is 3 m+ better, or theirs is down, gone, fled or 70 m+ away. The driver still only drives.

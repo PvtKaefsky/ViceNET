@@ -466,6 +466,7 @@ func inPoliceHit(s *Snapshot, max int) bool {
 	}
 	trig := "(You're a cop and you came after " + playerName() + " off the books, because " + why + ". One short, cold line as you close in that makes it clear that's why.)" + aboutNote()
 	speakWhenClose(first, "player", trig, "intel-copHit")
+	go companionsLearnWhy(fmt.Sprintf("%d off-duty cops", n), playerName(), strings.Replace(why, ": one of yours", ": one of theirs", 1)) // (2.1.49)
 	storyStart("police_hit", fmt.Sprintf("%d off-duty cops", n), "", playerName(), why, "hostile: they attack on sight, one says why as they close in", true)
 	return true
 }
@@ -545,6 +546,7 @@ func inCompanionHit(s *Snapshot) bool {
 			inMarkUsed("hit|" + x.Key + "|" + cn.Key)
 			trig := "(" + why + ". You've found " + cn.Name + ". One short line, to them, that says who sent you and why.)" + aboutNote()
 			speakWhenClose(id, c.ID, trig, "intel-hit")
+			go companionsLearnWhy("a hitman sent by "+x.Name, cn.Name, strings.Replace(why, " paid you to hurt ", " paid a hitman to hurt ", 1)) // (2.1.49)
 			storyStart("companion_hit", "a hitman sent by "+x.Name, "", cn.Name, why, "hostile: goes for "+cn.Name+", says who sent them", true)
 			return true
 		}
@@ -618,6 +620,7 @@ func inGangAmbush(s *Snapshot, max int) bool {
 				speakWhenClose(p.ID, "player", trig, "intel-ambush")
 			}
 		}
+		go companionsLearnWhy(fmt.Sprintf("%d people from %s", len(list), g), playerName(), why) // (2.1.49)
 		inDirNote(fmt.Sprintf("ambush by %d of %s: %s", len(list), g, why))
 		return true
 	}
@@ -1047,4 +1050,36 @@ func grudgeReason(n NPC) string {
 		}
 	}
 	return ""
+}
+
+// companionsLearnWhy (2.1.49): the moment an IntelEngine attack starts (an ambush, a hostile visitor, off-duty
+// cops, a hitman), every companion near you remembers why it's happening, from the record that started it. You
+// might not have heard the attacker's line; they know what it's about anyway.
+func companionsLearnWhy(attacker, target, why string) {
+	why = strings.TrimSpace(why)
+	if i := strings.Index(why, " What it's about (the player's brief"); i >= 0 {
+		why = strings.TrimSpace(why[:i])
+	}
+	if why == "" {
+		return
+	}
+	s := currentWorld()
+	if s == nil {
+		return
+	}
+	tn := target
+	if tn == "" || tn == "player" {
+		tn = playerName()
+	}
+	why = strings.TrimSuffix(why, ".")
+	for _, p := range s.Peds {
+		if !(p.Follower || p.Guard) || p.Dead || s.distToPlayer(p) > 80 {
+			continue
+		}
+		n := npcSnapshot(p.ID)
+		if n.Key == "" {
+			continue
+		}
+		addMemory(p.ID, attacker+" came after "+tn+", and why: "+why+".")
+	}
 }

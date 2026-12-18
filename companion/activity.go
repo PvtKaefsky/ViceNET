@@ -142,6 +142,12 @@ func runCombatChatter() {
 			if b {
 				continue
 			}
+			if (p.Follower || p.Guard) && s.Player.Veh { // (2.1.49) in a car: far fewer lines (one in the car every 20 s, each companion every 40 s)
+				if time.Since(lastShoutBy[p.ID]) < 40*time.Second || time.Since(lastCarShout) < 20*time.Second {
+					continue
+				}
+				lastCarShout = time.Now()
+			}
 			if p.Follower || p.Guard { // (2.1.47) companions: the combat model, with what's going on around them
 				last = time.Now()
 				lastShoutBy[p.ID] = last
