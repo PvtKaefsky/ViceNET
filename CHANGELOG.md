@@ -1,5 +1,13 @@
 # ViceNet changelog
 
+## 2.1.57
+
+- People know whether they're under cover or out in the open. ViceNet.asi checks straight up from each person's head (30 m against buildings, objects and foliage): you, and everyone within 30 m of you, each re-checked every 3 s, one check at a time. It goes into their sense of themselves, and into everyone's view of you:
+  - "under cover: in the shade, out of the sun" on a clear day; "sheltered from the rain, staying dry" when it's raining;
+  - "out in the open: standing in the direct sun"; "getting rained on".
+  - Indoors and in vehicles are left as they were.
+  - A tree only counts if the game gives its canopy collision. The check is about what's directly overhead, not which way the sun's shadow falls.
+
 ## 2.1.56
 
 Phone actions, from your 17:45 session with Daniela:

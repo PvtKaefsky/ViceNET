@@ -79,6 +79,8 @@ func selfNow(p Ped) string {
 		parts = append(parts, "on foot (not in a vehicle)")
 		if p.Int != nil && *p.Int > 0 {
 			parts = append(parts, "indoors")
+		} else if ct := coverText(p.Cov, false, false, currentWorld()); ct != "" { // (2.1.57)
+			parts = append(parts, ct)
 		}
 	}
 	if len(parts) == 0 {

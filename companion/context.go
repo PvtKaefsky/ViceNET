@@ -224,6 +224,9 @@ func worldContext(s *Snapshot) string {
 	}
 	fmt.Fprintf(&b, "; temperature %s (estimated)\n", temperatureText(s, w))
 	fmt.Fprintf(&b, "The player: %s\n", playerText(s))
+	if ct := coverText(s.Player.Cov, s.Player.Interior > 0, s.Player.Veh, s); ct != "" { // (2.1.57)
+		fmt.Fprintf(&b, "The player is %s\n", ct)
+	}
 	if l := lookText(s); l != "" {
 		fmt.Fprintf(&b, "The player is looking at: %s\n", l)
 	}

@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.56"
+#define VN_VERSION "2.1.57"
 
 namespace {
 
@@ -2630,6 +2630,53 @@ void lookOut(Out& o, const Vector3& pc) {
     o.ch('}');
 }
 
+// (2.1.57) Under cover or out in the open: a line-of-sight probe straight up from someone's head (30 m) against the
+// world, objects and foliage. Something above them (a roof, an awning, a bridge, a tree's canopy where the game
+// gives it collision) = covered: out of the sun and the rain. One probe at a time, round-robin over you and the
+// people near you (each one re-checked every 3 s); the answer goes in the snapshot as "cov" (1 covered, 0 open).
+struct CovEnt { Entity e; uint64_t at; int8_t cov; };
+CovEnt g_cov[32];
+int g_covProbe; uint64_t g_covProbeAt; Entity g_covFor;
+int covOf(const Entity& e) {
+    uint64_t now = nowMs();
+    for (auto& c : g_cov) if (c.e.valid() && c.e == e) return (c.cov >= 0 && now - c.at < 10000) ? c.cov : -1;
+    return -1;
+}
+void covWant(const Entity& e) {  // keep e on the list to check
+    for (auto& c : g_cov) if (c.e.valid() && c.e == e) return;
+    CovEnt* old = &g_cov[0];
+    for (auto& c : g_cov) { if (!c.e.valid()) { old = &c; break; } if (c.at < old->at) old = &c; }
+    *old = CovEnt{e, 0, -1};
+}
+void covTick() {
+    if (!nativeOk(N_LOS_PROBE) || !nativeOk(N_SHAPE_RESULT)) return;
+    uint64_t now = nowMs();
+    if (g_covProbe) {
+        alignas(16) uint64_t hit[2] = {0, 0}, endc[2] = {0, 0}, norm[2] = {0, 0};
+        alignas(16) Entity ent;
+        int st = vh::invoke<int>(N_SHAPE_RESULT, g_covProbe, reinterpret_cast<Any>(hit), reinterpret_cast<Any>(endc), reinterpret_cast<Any>(norm), reinterpret_cast<Any>(&ent));
+        if (st == 1 && now - g_covProbeAt < 1000) return;  // not ready yet
+        g_covProbe = 0;
+        if (st == 2)
+            for (auto& c : g_cov) if (c.e.valid() && c.e == g_covFor) { c.cov = (hit[0] & 0xFF) != 0 ? 1 : 0; c.at = now; }
+        return;
+    }
+    if (now - g_covProbeAt < 100) return;
+    CovEnt* next = nullptr;
+    for (auto& c : g_cov) {
+        if (!c.e.valid()) continue;
+        if (goneEnt(c.e) || !ENTITY::DOES_ENTITY_EXIST(c.e)) { c = CovEnt{}; continue; }
+        if (now - c.at < 3000) continue;
+        if (!next || c.at < next->at) next = &c;
+    }
+    if (!next) return;
+    Vector3 h = ENTITY::GET_ENTITY_COORDS(next->e, FALSE);
+    next->at = now;  // tried (the result lands in a tick or two)
+    g_covFor = next->e;
+    g_covProbe = vh::invoke<int>(N_LOS_PROBE, v3(h.x, h.y, h.z + 0.9f), v3(h.x, h.y, h.z + 30.f), 1 | 16 | 256, next->e, 7);
+    g_covProbeAt = now;
+}
+
 // ---------------------------------------------------------------- 1.16: the game's own UI (plan phase 5, route A)
 // World interaction prompts ("TALK" on the person you face), the game's list menu for ViceNet's F3 menu, and map
 // blips. VISE's own natives (VISE::_SET_TEXT_LABEL, _SET_INTERACTION_PROMPT_TEXT) are found by name.
@@ -3211,6 +3258,8 @@ void sendSnapshot() {
         walletOut(o);  // (2.0.56) your money, as the game counts it
         lookProbe(me);
         lookOut(o, pc);
+        covWant(me); covTick();  // (2.1.57)
+        { int cv = covOf(me); if (cv >= 0) o.ki("cov", cv); }
     }
     o.ch('}');
 
@@ -3317,6 +3366,7 @@ void sendSnapshot() {
         o.ki("pc", pch);
         o.kb("prot", g_pedProt[i]);
         o.ki("int", nativeOk(N_INTERIOR_OF) ? INTERIOR::GET_INTERIOR_FROM_ENTITY(p) : -1);
+        if (dist3(c, pc) < 30.f) { covWant(p); int cv = covOf(p); if (cv >= 0) o.ki("cov", cv); }  // (2.1.57) under cover
         // (1.17) line of sight from the player, for voice occlusion (close peds only; the same check stealth uses)
         if (g_threatEv && dist3(c, pc) < 25.f && nativeOk(N_RESPONDING_THREAT) && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE))
             o.kb("thr", vh::invoke<bool>(N_RESPONDING_THREAT, p));
