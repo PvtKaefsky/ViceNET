@@ -170,7 +170,10 @@ func svActions() []*ActionDef {
 				if amt <= 0 || float64(amt) > p.num("max_loan") {
 					return ""
 				}
-				npcBucksPlayer(n.ID, amt)
+				if _, why := npcBucksPlayer(n.Key, amt); why != "" { // nothing sent: nothing owed
+					prm["_failed"] = why
+					return ""
+				}
 				svMu.Lock()
 				svLoad()
 				d := svAdd(n, "player", amt, prm["why"])
@@ -278,23 +281,24 @@ func svActions() []*ActionDef {
 			eligible: func(pd Ped, n NPC, s *Snapshot) bool { return debts() && owedBy(n, "npc") > 0 },
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
 				amt := svAmount(prm["amount"])
-				svMu.Lock()
-				svLoad()
-				d := svDebtOf(n.Key, "npc")
-				if d == nil || amt <= 0 {
-					svMu.Unlock()
+				amt = min(amt, owedBy(n, "npc"))
+				if amt <= 0 {
 					return ""
 				}
-				if amt > d.Amount {
-					amt = d.Amount
+				if _, why := npcBucksPlayer(n.Key, amt); why != "" { // nothing sent: they still owe it
+					prm["_failed"] = why
+					return ""
 				}
-				d.Amount -= amt
-				if d.Amount <= 0 {
-					delete(svDebts, n.Key+"|npc")
+				svMu.Lock()
+				svLoad()
+				if d := svDebtOf(n.Key, "npc"); d != nil {
+					d.Amount -= amt
+					if d.Amount <= 0 {
+						delete(svDebts, n.Key+"|npc")
+					}
+					svSave()
 				}
-				svSave()
 				svMu.Unlock()
-				npcBucksPlayer(n.ID, amt)
 				return ""
 			}},
 		{Name: "StartBrawl", Params: `{"target": "who to fight; empty = the player"}`, Category: "Fists",

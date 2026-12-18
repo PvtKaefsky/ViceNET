@@ -1,5 +1,15 @@
 # ViceNet changelog
 
+## Next
+
+- **BuckMe takes the money for real.** What you send leaves your bank first, then your wallet, and the HUD shows the new totals. Game build 1.0.2.1 only; on any other build BuckMe stays a ledger, as before.
+  - Without enough money nothing is sent: you see a notice and the NPC gets nothing.
+  - A /buck followed by the NPC's own AcceptBuck is charged once. A /buck typed again is a new payment.
+  - The amount can be what you said ("buck her 10000", "$10k", "5 grand") when the AI leaves it out.
+- **NPCs can't send more than they have.** With $50 on them, "I sent you $200" sends nothing. This covers BuckPlayer in person and by text, loans and repayments. A failed loan makes no debt and a failed repayment leaves it as it was.
+- **An NPC's cash is remembered.** A respawn or a restart no longer fills an empty pocket again.
+- **An action written into the spoken line** ("...no story. AcceptBuck PARAMS: {...}") is run, not read out.
+
 ## 2.1.48
 
 - **In a car, companions go for the closest enemy too.** Passengers shooting out of your car now pick their target the same way as on foot: the closest person after you, whoever's shooting at them first, spread over the enemies. They check every 1 s; before, it was every 5 s, and then they were stuck on that target for 6 s. A passenger stays on their target unless another one is 3 m+ better, or theirs is down, gone, fled or 70 m+ away. The driver still only drives.

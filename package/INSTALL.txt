@@ -178,8 +178,8 @@ WHAT THE GAME ALLOWS (and what's ViceNet's own)
 - Items: NPC inventories can't be read, so ViceNet keeps its own (what they carry, what you hand over).
   TakeOffAccessory uses the game's KNOCK_OFF_PED_PROP (untested in GTA VI). Putting clothes on NPCs isn't
   possible from a plugin yet.
-- Money: an NPC's carried cash changes in game; your own wallet / BuckMe balance doesn't yet (only
-  through game-internal functions that VISE doesn't offer plugins).
+- Money: an NPC's carried cash changes in game. What you send on BuckMe leaves your bank, then your wallet
+  (game build 1.0.2.1 only). What NPCs send you isn't added to your balance.
 - Vanilla lines: the game reports the kind of line (a greeting, an insult...), not the words. With
   "Mute vanilla NPC speech" on, the lines still start silently, so they're still logged.
 - Police are recognised by their relationship group (COP); only they get the wanted-level actions.
