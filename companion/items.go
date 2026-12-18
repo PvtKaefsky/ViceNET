@@ -13,8 +13,8 @@ import (
 //
 // What the game allows: an NPC's carried cash is readable and writable (GET/SET_PED_MONEY, a small field);
 // a hat or glasses can be knocked off (KNOCK_OFF_PED_PROP, unconfirmed in GTA VI); the player's wallet and
-// BuckMe balance can only be changed through the game's internal inventory functions (Kerosene's wallet code,
-// build 1.0.2.1 only), and other NPCs' inventories can't be listed. So ViceNet keeps its own inventory for
+// bank can only be changed through the game's internal inventory functions (the plugin's PAY command, build
+// 1.0.2.1 only), and other NPCs' inventories can't be listed. So ViceNet keeps its own inventory for
 // each NPC (what they carry, shown to the AI) and a ledger of money and items passed around; the real
 // effects are applied where the game allows them.
 
@@ -96,10 +96,21 @@ func transferItem(from, to, item string) string {
 	return msg
 }
 
-// buck: the player sends an NPC money on BuckMe (ledger + the NPC's carried cash in game, where possible).
+// buck: the player sends an NPC money on BuckMe (ledger + the NPC's carried cash in game, where possible). Returns why
+// nothing was sent, "" when it went through.
 func buck(npcID string, amount int) string {
-	if amount <= 0 {
+	if amount <= 0 || !payOnce(npcID, amount) { // the same sum twice in 90 s is one payment
 		return ""
+	}
+	switch takeFromPlayer(amount) { // taken from the player for real
+	case payShort:
+		unpay(npcID)
+		uiToast(fmt.Sprintf("Not enough money to Buck %s $%s.", npcName(npcID), commas(amount)))
+		return "they don't have that much"
+	case payFailed:
+		unpay(npcID)
+		uiToast(fmt.Sprintf("Your $%s to %s didn't go through.", commas(amount), npcName(npcID)))
+		return "the payment failed"
 	}
 	withNPC(npcID, func(n *NPC) { n.Bucked += amount })
 	sendCmd("ACT", "add_money", npcID, noID, strconv.Itoa(amount))
@@ -109,17 +120,22 @@ func buck(npcID string, amount int) string {
 	uiToast(fmt.Sprintf("You Bucked %s $%s.", npcName(npcID), commas(amount)))
 	addMemory(npcID, fmt.Sprintf("%s sent you $%d on BuckMe", playerName(), amount))
 	emitEvent("money_sent", map[string]any{"amount": amount}, "player", npcID, EmitOpts{Text: msg, ShortLived: true, Importance: 3})
-	return msg
+	return ""
 }
 
-// npcBucksPlayer: an NPC sends the player money (ledger; the player's real wallet isn't changed in 1.1).
-func npcBucksPlayer(npcID string, amount int) string {
-	if amount <= 0 {
-		return ""
+// npcBucksPlayer: an NPC sends the player money (ledger; the player's real wallet isn't changed).
+// They can only send what they carry. Returns what happened, or why nothing was sent.
+func npcBucksPlayer(npcID string, amount int) (msg, why string) {
+	if why := debitNPCBuck(npcID, amount); why != "" {
+		if n := npcSnapshot(npcID); n.Key != "" {
+			addMemory(n.Key, fmt.Sprintf("You tried to send %s $%d on BuckMe, but it failed: %s.", playerName(), amount, why))
+		}
+		return "", why
 	}
-	withNPC(npcID, func(n *NPC) { n.Bucked -= amount })
-	sendCmd("ACT", "add_money", npcID, noID, strconv.Itoa(-amount))
-	msg := fmt.Sprintf("%s bucked %s $%d", npcName(npcID), playerName(), amount)
+	if n := npcSnapshot(npcID); n.ID != "" {
+		sendCmd("ACT", "add_money", n.ID, noID, strconv.Itoa(-amount))
+	}
+	msg = fmt.Sprintf("%s bucked %s $%d", npcName(npcID), playerName(), amount)
 	publish("money", "", msg, nil)
 	docDialogue("[money] " + msg)
 	if C().GameNotices {
@@ -128,7 +144,7 @@ func npcBucksPlayer(npcID string, amount int) string {
 		notify(fmt.Sprintf("BuckMe: %s sent you $%d", npcName(npcID), amount))
 	}
 	emitEvent("money_sent", map[string]any{"amount": amount}, npcID, "player", EmitOpts{Text: msg, ShortLived: true, Importance: 3})
-	return msg
+	return msg, ""
 }
 
 // parseCommand: "/buck 50", "/give sunglasses" typed in the text box. Returns the line the NPC hears
@@ -148,7 +164,10 @@ func parseCommand(npcID, text string) (string, bool) {
 		if amt <= 0 {
 			return "", true
 		}
-		buck(npcID, amt)
+		unpay(npcID) // typed again: a new payment, not the same one twice
+		if buck(npcID, amt) != "" {
+			return "", true // nothing was sent: nobody to tell
+		}
 		return fmt.Sprintf("(%s just sent you $%d on BuckMe.)", playerName(), amt), true
 	case "/give":
 		if len(f) < 2 {

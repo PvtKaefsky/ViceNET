@@ -582,19 +582,27 @@ var actionDefs = []*ActionDef{
 		run:      func(s *Snapshot, n NPC, prm map[string]string) string { act("knock_off_prop", n, "", ""); return "" }},
 	// (2.1.36) PutOnItem removed: it only wrote a memory and changed nothing in the game
 	{Name: "BuckPlayer", Category: "Items & money", DefaultOn: true, Params: `{"amount": "dollars"}`,
-		Description: "Send the player money on BuckMe (the phone payment app).", Effect: "ledger + your carried cash; the player's wallet isn't changed in 1.1", When: "always",
-		eligible: func(p Ped, n NPC, s *Snapshot) bool { return true },
+		Description: "Send the player money on BuckMe (the phone payment app), only what you have on you: if you can't afford the whole amount, nothing is sent.", Effect: "ledger + your carried cash; the player's wallet isn't changed", When: "you have money on you",
+		eligible: func(p Ped, n NPC, s *Snapshot) bool { return pocketCash(n.Key) > 0 },
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
 			amt, _ := strconv.Atoi(strings.Trim(prm["amount"], "$ "))
-			npcBucksPlayer(n.ID, amt)
+			if _, why := npcBucksPlayer(n.Key, amt); why != "" {
+				prm["_failed"] = why
+			}
 			return ""
 		}},
 	{Name: "AcceptBuck", Category: "Items & money", DefaultOn: true, Params: `{"amount": "dollars"}`,
-		Description: "Accept money the player sends you on BuckMe when they offer it.", Effect: "ledger + your carried cash (SET_PED_MONEY)", When: "always",
+		Description: "Accept money the player sends you on BuckMe when they offer it.", Effect: "ledger + your carried cash (SET_PED_MONEY); the amount leaves the player's bank, then their wallet (build 1.0.2.1)", When: "always",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return true },
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
-			amt, _ := strconv.Atoi(strings.Trim(prm["amount"], "$ "))
-			buck(n.ID, amt)
+			amt := amountParam(prm["amount"])
+			if amt == 0 {
+				amt = lastPlayerAmount(n) // no amount from the model: what the player said
+			}
+			if why := buck(n.ID, amt); why != "" {
+				buckRefused(n.ID, amt, why)
+				prm["_failed"] = why
+			}
 			return ""
 		}},
 
@@ -895,6 +903,9 @@ var actionLineRe = regexp.MustCompile("(?mi)^\\s*[*_`]*ACTION[*_`]*:[*_`]*\\s*`?
 func splitAction(reply string) (speech, action string, params map[string]string) {
 	m := actionLineRe.FindStringSubmatchIndex(reply)
 	if m == nil {
+		m = inlineAction(reply) // "...said. AcceptBuck PARAMS: {...}" written into the line itself
+	}
+	if m == nil {
 		return cleanSpeech(reply), "", nil
 	}
 	action = reply[m[2]:m[3]]
@@ -1017,6 +1028,13 @@ func runAction(s *Snapshot, n NPC, name string, params map[string]string) {
 	t0 := time.Now()
 	msg := a.run(s, n, params)
 	delete(params, "_forced")
+	if why := params["_failed"]; why != "" { // it didn't happen: not noted as done, and it may be tried again
+		phoneActMu.Lock()
+		delete(phoneActLast, "act|"+sig)
+		phoneActMu.Unlock()
+		publish("action", n.Name, n.Name+": "+a.Name+" didn't happen: "+why, nil)
+		return
+	}
 	noteDone(n.Key, a.Name, params)
 	vars := map[string]any{"actor": actorInfo(n.ID), "player": playerInfo(), "params": params, "npc": actorInfo(n.ID)}
 	if a.File.Notification != "" {

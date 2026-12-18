@@ -875,6 +875,10 @@ void markWarped(Entity p) {
 // both VISE-verified for 1.0.2.1); you put it away: they put theirs away (not while they're fighting). Only someone
 // who has a gun can draw one; checked every 300 ms, acted on when it changes.
 bool g_drawWithMe = true;  // (2.1) companions draw their guns when you do (7th field)
+enum PayResult { PAY_FAIL = -2, PAY_OFF = -1, PAY_SHORT = 0, PAY_OK = 1 };
+PayResult playerPay(int64_t amount);  // the player's money, taken for BuckMe (defined with the wallet)
+void appendU(char* d, size_t cap, uint64_t v);
+void appendS(char* d, size_t cap, const char* s);
 bool g_meDrawn = false; uint64_t g_drawAt = 0;
 constexpr uint64_t N_BEST_WEAPON = 0x7477751D7B7C1671ull, N_SET_CUR_WEAPON = 0xAB6883F352096D4Dull;
 // The gun someone can draw, 0 for none. GET_BEST_PED_WEAPON answers 0 for a companion whose gun HAS_PED_GOT_WEAPON
@@ -5360,6 +5364,165 @@ bool nhRemoveSubtitle(uint32_t id) {
 
 
 
+// ---------------------------------------------------------------- the player's money, changed
+// The money is the inventory item CURRENCY_CASH, one or more per pathset, with its quantity at +0x18 (from VISE's
+// cash.cpp and vise-menu, github.com/letilav0/VISE, MIT, (c) 2026 letilav0). Build 1.0.2.1 only; code checked byte for
+// byte, every call guarded.
+//   - The game's own bank getter (RVA 0xB7C940) adds up TWO pathsets, 0x545AA73A and 0x3CC9BCDC. Looking at the first
+//     one only (as VISE does) sees a part of what the HUD calls the bank, so every item of both is used here, found the
+//     way the game's own sum (0xB1EF00, callback 0x2ECB9F0) walks them.
+//   - The HUD shows its script's own copy: two int32 cells (wallet, bank) right after a class pointer of type
+//     0x8DEBFB98. It's only moved by the game's own payments, so the new totals are written there and each changed cell
+//     is announced under the scripts' UI lock, as VISE does.
+struct CashItem { uint8_t pad[0x18]; int64_t qty; };
+struct CashList { CashItem* it[16]; int n; };
+struct alignas(16) CashFindCtx { CashList* out; uint64_t pad0; uint8_t pad[0x40]; void* callback; uint64_t tail; };
+static_assert(sizeof(CashFindCtx) == 0x60 && __builtin_offsetof(CashFindCtx, callback) == 0x50, "CashFindCtx");
+constexpr uint32_t kCash = 0x7C407083u;  // CURRENCY_CASH
+constexpr uint32_t kPsWallet = 0x96F2DE61u, kPsBank = 0x545AA73Au, kPsBank2 = 0x3CC9BCDCu;
+uint8_t* g_cashBase;
+int g_cashOk = -1;  // -1 unchecked, 0 no, 1 yes
+bool cashCode() {
+    if (g_cashOk >= 0) return g_cashOk == 1;
+    g_cashOk = 0;
+    g_cashBase = vhsGameBase();
+    if (!g_cashBase || getGameVersion() != kVhsBuild) return false;
+    static const NhSite sites[] = {
+        {"local inventory", 0x02EDE700u, {0x48, 0x8B, 0x05, 0x31, 0x87, 0xC7, 0x07, 0x48}, 8},
+        {"pathset definition", 0x03338D40u, {0x56, 0x48, 0x8B, 0x05, 0x58, 0xE8, 0x87, 0x07}, 8},
+        {"for each", 0x02EB7360u, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x81, 0xEC}, 8},
+        {"item in slot", 0x02EB6CA0u, {0x56, 0x57, 0x66, 0x85, 0xD2, 0x74, 0x6D, 0x0F}, 8},
+        {"script memory", 0x03E89870u, {0x48, 0x2B, 0x0D, 0x71, 0x49, 0xD4, 0x06}, 7},
+        {"field changed", 0x01517F10u, {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x89, 0xCE}, 10},
+        {"ui lock", 0x00004B40u, {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53}, 8},
+        {"ui unlock", 0x04D9DAB0u, {0x48, 0x8B, 0x01, 0xFF, 0x49, 0x10, 0x75, 0x2A}, 8},
+    };
+    for (const NhSite& st : sites) {
+        const uint8_t* a = g_cashBase + st.rva;
+        bool ok = readable(uint64_t(a), size_t(st.n));
+        for (int k = 0; ok && k < st.n; ++k) if (a[k] != st.b[k]) ok = false;
+        if (!ok) {
+            char m[120]; scpy(m, "ViceNet: player_cash: off, the game's code is different at: ", sizeof m);
+            appendS(m, sizeof m, st.name);
+            logLine(m);
+            return false;
+        }
+    }
+    g_cashOk = 1;
+    return true;
+}
+// the for-each's callback, the same walk as the game's sum: each slot's first CURRENCY_CASH item
+int cashEach(CashFindCtx* c, const uint8_t* slot, uint32_t key) {
+    auto inSlot = reinterpret_cast<CashItem* (*)(void*, uint16_t, uint32_t, uint32_t)>(g_cashBase + 0x02EB6CA0u);
+    CashItem* it = inSlot(*reinterpret_cast<void* const*>(slot + 8), *reinterpret_cast<const uint16_t*>(slot + 0x10), kCash, key);
+    CashList* l = c->out;
+    if (it && l->n < 16) {
+        for (int i = 0; i < l->n; ++i) if (l->it[i] == it) return 1;
+        l->it[l->n++] = it;
+    }
+    return 1;
+}
+// the items of one pathset (n 0: none, or it couldn't be read)
+void cashItems(uint32_t pathset, CashList& l) {
+    l.n = 0;
+    __try {
+        void* inv = reinterpret_cast<void* (*)()>(g_cashBase + 0x02EDE700u)();
+        const void* def = inv ? reinterpret_cast<const void* (*)(uint32_t)>(g_cashBase + 0x03338D40u)(pathset) : nullptr;
+        if (!def) return;
+        CashFindCtx ctx{};
+        ctx.out = &l;
+        ctx.callback = reinterpret_cast<void*>(&cashEach);
+        reinterpret_cast<void (*)(void*, const void*, CashFindCtx*)>(g_cashBase + 0x02EB7360u)(inv, def, &ctx);
+    } __except (1) { l.n = 0; }
+}
+int64_t cashSum(const CashList& l) {
+    int64_t v = 0;
+    __try { for (int i = 0; i < l.n; ++i) v += l.it[i]->qty; } __except (1) { return -1; }
+    return v;
+}
+// takes up to `want` from these items; returns what was taken
+int64_t cashTake(CashList& l, int64_t want) {
+    int64_t got = 0;
+    __try {
+        for (int i = 0; i < l.n && got < want; ++i) {
+            const int64_t q = l.it[i]->qty;
+            if (q <= 0) continue;
+            const int64_t t = q < want - got ? q : want - got;
+            l.it[i]->qty = q - t;
+            got += t;
+        }
+    } __except (1) {}
+    return got;
+}
+bool cashHudType(const int32_t* wallet) {
+    uint64_t klass = *reinterpret_cast<const uint64_t*>(reinterpret_cast<const uint8_t*>(wallet) - 8);
+    return readable(klass + 0x18, 4) && *reinterpret_cast<const uint32_t*>(klass + 0x18) == 0x8DEBFB98u;
+}
+// The HUD's copy: every money object in script memory whose wallet is what the wallet held gets the new totals.
+// Returns how many were changed; the first one's old bank number goes to `shown`.
+int cashHud(int64_t w0, int64_t b0, int64_t w1, int64_t b1, int64_t& shown) {
+    if (w0 < 0 || b0 < 0 || w1 < 0 || b1 < 0 || w0 > 999999999 || b0 > 999999999 || w1 > 999999999 || b1 > 999999999) return 0;
+    auto lock = reinterpret_cast<void (*)(void*)>(g_cashBase + 0x00004B40u);
+    auto unlock = reinterpret_cast<void (*)(void*)>(g_cashBase + 0x04D9DAB0u);
+    auto changed = reinterpret_cast<void (*)(void*)>(g_cashBase + 0x01517F10u);
+    void* const ui = g_cashBase + 0x0AAD44E0u;
+    int done = 0, looked = 0;
+    __try {
+        const uint64_t start = *reinterpret_cast<const uint64_t*>(g_cashBase + 0x0ABCE1E8u);  // (the sub rcx,[rip+d] above)
+        if (!start) return 0;
+        const uint64_t stop = start + 0x1000000ull;
+        for (uint64_t pg = start & ~0xFFFull; pg < stop && done < 4 && looked < 20000; pg += 0x1000) {
+            if (!readable(pg, 0x1000)) continue;
+            uint64_t q = pg < start ? start : pg;
+            if (q < start + 8) q = start + 8;
+            for (q = (q + 7) & ~7ull; q + 8 <= pg + 0x1000 && q + 8 <= stop; q += 8) {
+                int32_t* c = reinterpret_cast<int32_t*>(q);
+                if (c[0] != int32_t(w0) || (q == pg && !readable(q - 8, 8))) continue;
+                if (*reinterpret_cast<const uint64_t*>(q - 8) < 0x10000) continue;
+                if (++looked >= 20000) break;
+                if (!cashHudType(c)) continue;
+                if (!done) shown = c[1];
+                const bool cw = c[0] != int32_t(w1), cb = c[1] != int32_t(b1);
+                c[0] = int32_t(w1);
+                c[1] = int32_t(b1);
+                for (int k = 0; k < 2; ++k) {
+                    if (!(k ? cb : cw)) continue;
+                    lock(ui);
+                    __try { changed(c + k); } __except (1) { logLine("ViceNet: player_cash: telling the HUD failed"); }
+                    unlock(ui);
+                }
+                if (++done >= 4) break;
+            }
+        }
+    } __except (1) {}
+    return done;
+}
+// The player pays `amount`, for real: out of the bank first, then the wallet. All of it or nothing.
+bool walletGet(int i, int64_t& v);  // the game's own getters (2.0.56 section): 0 cash, 1 bank
+PayResult playerPay(int64_t amount) {
+    if (amount <= 0 || !cashCode()) return PAY_OFF;
+    int64_t w0 = -1, b0 = -1, w1 = -1, b1 = -1;
+    if (!walletGet(0, w0) || !walletGet(1, b0)) { logLine("ViceNet: player_cash: the game's balance could not be read"); return PAY_FAIL; }
+    if (w0 + b0 < amount) { logLine("ViceNet: player_cash: not enough money, nothing taken"); return PAY_SHORT; }
+    CashList bank, bank2, wal;
+    cashItems(kPsBank, bank); cashItems(kPsBank2, bank2); cashItems(kPsWallet, wal);
+    if (cashSum(bank) + cashSum(bank2) + cashSum(wal) < amount) { logLine("ViceNet: player_cash: the items hold less than the game's balance, nothing taken"); return PAY_FAIL; }
+    int64_t moved = cashTake(bank, amount);
+    if (moved < amount) moved += cashTake(bank2, amount - moved);
+    if (moved < amount) moved += cashTake(wal, amount - moved);
+    const bool read = walletGet(0, w1) && walletGet(1, b1);
+    int64_t shown = -1;
+    const int huds = read && moved ? cashHud(w0, b0, w1, b1, shown) : 0;
+    char m[400]; scpy(m, "ViceNet: player_cash: wallet ", sizeof m);
+    auto num = [&](const char* t, int64_t v) { appendS(m, sizeof m, t); if (v < 0) { appendS(m, sizeof m, "-"); v = -v; } appendU(m, sizeof m, uint64_t(v)); };
+    num("", w0); num(" -> ", w1); num(", bank ", b0); num(" -> ", b1);
+    num("; asked ", amount); num(", taken ", moved);
+    num("; items: bank ", bank.n); num(" + ", bank2.n); num(" (", cashSum(bank)); num(" + ", cashSum(bank2)); num(" now), wallet ", wal.n);
+    num("; HUD copies refreshed: ", huds); num(" (its bank said ", shown); appendS(m, sizeof m, ")");
+    logLine(m);
+    return moved == amount ? PAY_OK : PAY_FAIL;
+}
+
 // ---------------------------------------------------------------- (2.0.56) the player's money
 // The game's own wallet getters in build 1.0.2.1 (layout facts from VIper's viper-layout game.rs: Wallet_LocalCash,
 // Wallet_LocalBank, Wallet_LocalStash, Wallet_LocalTotal; each takes no arguments, reads the local player's
@@ -5377,7 +5540,7 @@ uint8_t* g_wlBase;
 int64_t g_wlVal[4];
 bool g_wlHave;
 uint64_t g_wlAt;
-void walletOut(Out& o) {
+void walletCheck() {
     if (!g_wlChecked) {
         g_wlChecked = true;
         g_wlBase = vhsGameBase();
@@ -5391,6 +5554,9 @@ void walletOut(Out& o) {
             }
         }
     }
+}
+void walletOut(Out& o) {
+    walletCheck();
     uint64_t now = nowMs();
     if (now - g_wlAt >= 5000) {
         g_wlAt = now;
@@ -5405,6 +5571,15 @@ void walletOut(Out& o) {
     if (!g_wlHave) return;
     static const char* keys[4] = {"cash", "bank", "stash", "wtot"};
     for (int i = 0; i < 4; ++i) if (g_wlOk[i] && g_wlVal[i] >= 0 && g_wlVal[i] < 100000000000ll) o.ki(keys[i], g_wlVal[i]);
+}
+
+// one getter read now (player_cash checks the item it would write against it)
+bool walletGet(int i, int64_t& v) {
+    walletCheck();
+    if (i < 0 || i > 3 || !g_wlOk[i]) return false;
+    __try { v = reinterpret_cast<int64_t (*)()>(g_wlBase + g_wlSites[i].rva)(); }
+    __except (1) { return false; }
+    return v >= 0;
 }
 
 // ---------------------------------------------------------------- (2.0.65) the map waypoint, the game's own way
@@ -7799,6 +7974,14 @@ void handleLine(char* line) {
         o.ch('{'); o.key("t"); o.str("outfit"); o.key("req"); o.str(req); o.kb("ok", ok); o.key("k"); o.ch('"');
         for (int i = 0; ok && i < 12; ++i) o.hex(k[i], 2);
         o.ch('"'); o.ch('}');
+        sendLine();
+    } else if (sstarts(cmd, "PAY")) {
+        // PAY <req> <dollars>: the player pays that much on BuckMe. ok 1: taken; 0: they have less than that, nothing
+        // taken; -1: it can't be done on this build; -2: it failed, nothing taken
+        char* req = nextField(s);
+        const PayResult r = playerPay(parseI(nextField(s)));
+        Out& o = g_out; o.reset();
+        o.ch('{'); o.key("t"); o.str("pay"); o.key("req"); o.str(req); o.ki("ok", int(r)); o.ch('}');
         sendLine();
     } else if (sstarts(cmd, "VLOOK")) {
         // VLOOK <req> <vehicle>: (2.0.67) what makes this car look like it does: the part in each slot, the body paint

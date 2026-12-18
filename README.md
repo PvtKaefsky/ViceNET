@@ -478,7 +478,7 @@ ViceNet only does what the game and VISE actually allow:
   a talking facial clip (`PLAY_FACIAL_ANIM`, experimental) fills in when that doesn't play.
 - Clothing can't be read or re-applied, so a returning persistent NPC may wear a different outfit.
 - NPCs can't be given real game weapons. Items they receive live in ViceNet's own inventory.
-- The player's real wallet isn't changed. Money given and received is tracked by ViceNet.
+- Money you send on BuckMe leaves your bank, then your wallet (game build 1.0.2.1 only). Money you receive is only tracked by ViceNet.
 - The game doesn't expose which save is loaded, so you pick a save chain.
 - VISE has no drawing API for plugins, so the text box, phone and subtitles are a see-through overlay window
   (borderless or windowed mode).

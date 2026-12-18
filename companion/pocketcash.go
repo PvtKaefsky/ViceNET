@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"hash/fnv"
 	"strings"
 	"sync"
@@ -59,12 +60,23 @@ func pocketCash(id string) int64 {
 	if id == "" {
 		return 0
 	}
-	wealth, bucked := "mid", 0
 	npcMu.Lock()
-	if n := lookup(id); n != nil {
+	defer npcMu.Unlock()
+	return pocketCashLocked(id)
+}
+
+// pocketCashLocked: pocketCash for a caller that holds npcMu. The starting amount is kept in their record, so a
+// respawn or a restart can't fill an empty pocket again.
+func pocketCashLocked(id string) int64 {
+	wealth, bucked := "mid", 0
+	n := lookup(id)
+	if n != nil {
 		wealth, bucked = wealthOf(*n, 0), n.Bucked
+		if n.CashBase != nil {
+			return max(0, *n.CashBase+int64(bucked))
+		}
+		id = firstNonEmpty(n.ID, n.Key) // the amount shown for them so far
 	}
-	npcMu.Unlock()
 	cashMu.Lock()
 	e, ok := cashCache[id]
 	if !ok || e.wealth != wealth {
@@ -75,11 +87,34 @@ func pocketCash(id string) int64 {
 		cashCache[id] = e
 	}
 	cashMu.Unlock()
+	if n != nil {
+		base := e.base
+		n.CashBase = &base
+	}
 	v := e.base + int64(bucked)
 	if v < 0 {
 		v = 0
 	}
 	return v
+}
+
+// debitNPCBuck takes the amount from what they carry, checked and taken in one go: all of it or nothing. Returns why
+// it wasn't taken, "" when it was.
+func debitNPCBuck(id string, amount int) string {
+	if amount <= 0 {
+		return "the amount must be positive"
+	}
+	npcMu.Lock()
+	defer npcMu.Unlock()
+	n := lookup(id)
+	if n == nil {
+		return "the sender's balance is unavailable"
+	}
+	if available := pocketCashLocked(id); int64(amount) > available {
+		return fmt.Sprintf("insufficient funds: requested $%d, available $%d; no money was sent", amount, available)
+	}
+	n.Bucked -= amount
+	return ""
 }
 
 // drunkStart: how drunk someone is when ViceNet first notes it (0 for most). Late night and party people more.
