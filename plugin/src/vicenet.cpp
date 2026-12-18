@@ -1278,15 +1278,20 @@ float g_warpDist = 75.f;  // (2.0.75) a companion further than this (m) is broug
 // (2.1.7) a crumb also when you go up or down 1.5 m without moving across (a ladder, a lift, stairs on the spot),
 // numbered (seq) so a companion can walk your path crumb by crumb: through the door you took, to the ladder you
 // climbed
-struct Trail { float x, y, z; uint32_t seq; };
+// (2.1.58) "climb": a crumb dropped going up or down on the spot (on a ladder): a step of your path, but no
+// ground to stand on, so nobody is ever put there
+struct Trail { float x, y, z; uint32_t seq; bool climb; };
 Trail g_trail[48]; int g_trailN = 0, g_trailHead = 0; uint32_t g_trailSeq = 0;
 void trailAdd(const Vector3& p) {
+    bool climb = false;
     if (g_trailN) {
         const Trail& l = g_trail[(g_trailHead + 47) % 48];
         float dz = l.z - p.z; if (dz < 0) dz = -dz;
-        if ((l.x - p.x) * (l.x - p.x) + (l.y - p.y) * (l.y - p.y) < 4.f && dz < 1.5f) return;
+        float h2 = (l.x - p.x) * (l.x - p.x) + (l.y - p.y) * (l.y - p.y);
+        if (h2 < 4.f && dz < 1.5f) return;
+        climb = h2 < 4.f;  // up or down without going across
     }
-    g_trail[g_trailHead] = Trail{p.x, p.y, p.z, ++g_trailSeq};
+    g_trail[g_trailHead] = Trail{p.x, p.y, p.z, ++g_trailSeq, climb};
     g_trailHead = (g_trailHead + 1) % 48;
     if (g_trailN < 48) ++g_trailN;
 }
@@ -1315,7 +1320,21 @@ bool trailBehind(const Vector3& me, Vector3& out) {
         const Trail& c = g_trail[(g_trailHead + 48 - k) % 48];
         float d2 = (c.x - me.x) * (c.x - me.x) + (c.y - me.y) * (c.y - me.y);
         if (d2 > 45.f * 45.f) break;
-        if (d2 >= 14.f * 14.f) { out = me; out.x = c.x; out.y = c.y; out.z = c.z; return true; }
+        if (d2 >= 14.f * 14.f && !c.climb) { out = me; out.x = c.x; out.y = c.y; out.z = c.z; return true; }
+    }
+    return false;
+}
+// floorSpot (2.1.58): a spot on YOUR floor, 1.5-15 m from you, where you actually stood (so there's ground under
+// it): the newest crumb within 1 m of your height, not one dropped on a ladder. Coming up after you onto a roof,
+// a companion was put 2 m behind you (past the edge, over the drop) and fell.
+bool floorSpot(const Vector3& me, Vector3& out) {
+    for (int k = 1; k <= g_trailN; ++k) {
+        const Trail& c = g_trail[(g_trailHead + 48 - k) % 48];
+        float d2 = (c.x - me.x) * (c.x - me.x) + (c.y - me.y) * (c.y - me.y);
+        float dz = c.z - me.z; if (dz < 0) dz = -dz;
+        if (d2 > 15.f * 15.f) break;
+        if (c.climb || dz > 1.f || d2 < 1.5f * 1.5f) continue;
+        out = me; out.x = c.x; out.y = c.y; out.z = c.z; return true;
     }
     return false;
 }
@@ -1942,8 +1961,14 @@ void maintainComps() {
                     // the floor below in a garage), 2 m behind you
                     float tz = to.z - mc.z; if (tz < 0) tz = -tz;
                     if (otherFloor && (tz > 3.f || (to.x == 0.f && to.y == 0.f))) {
-                        float hh = ENTITY::GET_ENTITY_HEADING(me);
-                        to = mc; to.x += fsin(hh) * 2.f; to.y -= fsin(hh + 1.5707963f) * 2.f;
+                        // (2.1.58) onto a spot of your floor you walked on (ground under it); none yet (you've only
+                        // just stepped off the ladder): right where you are, a step to the side, never out over
+                        // the edge behind you
+                        if (!floorSpot(mc, to)) {
+                            float hh = ENTITY::GET_ENTITY_HEADING(me);
+                            to = mc; to.x -= fsin(hh) * 0.7f; to.y += fsin(hh + 1.5707963f) * 0.7f;  // a step ahead of you
+                        }
+                        to.z += 0.3f;
                     }
                     TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
                     markWarped(c.ped);
@@ -2247,12 +2272,22 @@ void maintainFootFollow(uint64_t now) {
                 if (ladder) {
                     float bx = cpos.x - cur.x, by = cpos.y - cur.y;
                     bool atFoot = bx * bx + by * by < 2.5f * 2.5f;
-                    if (atFoot && now - c.rtProg > 3000 && g_warpDist > 0.f && nativeOk(N_SET_COORDS)) {
+                    // (2.1.58) put where you stepped OFF the ladder (the first crumb after the climb that has
+                    // ground under it), not on a crumb dropped on the ladder itself: that's beside the ladder, in
+                    // the air, and they fell. Still on the ladder (no step-off yet): they wait at the foot.
+                    Trail off; uint32_t offSeq = c.rtSeq + 1; bool offOk = false;
+                    for (int g = 0; g < 24; ++g) {
+                        Trail t2;
+                        if (!trailAt(offSeq, t2)) break;
+                        if (!t2.climb) { off = t2; offOk = true; break; }
+                        ++offSeq;
+                    }
+                    if (atFoot && offOk && now - c.rtProg > 3000 && g_warpDist > 0.f && nativeOk(N_SET_COORDS)) {
                         TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
                         markWarped(c.ped);
-                        ENTITY::SET_ENTITY_COORDS(c.ped, v3(nx.x, nx.y, nx.z), FALSE, FALSE, FALSE, FALSE, 0.f);
-                        c.rtSeq++; c.rtProg = now; c.rtBest = 1e9f; c.px = nx.x; c.py = nx.y; c.movedAt = now;
-                        logLine("ViceNet: a companion followed you up/down a ladder");
+                        ENTITY::SET_ENTITY_COORDS(c.ped, v3(off.x, off.y, off.z + 0.2f), FALSE, FALSE, FALSE, FALSE, 0.f);
+                        c.rtSeq = offSeq; c.rtProg = now; c.rtBest = 1e9f; c.px = off.x; c.py = off.y; c.movedAt = now;
+                        logLine("ViceNet: a companion followed you up/down a ladder (put where you stepped off it)");
                         continue;
                     }
                     if (!atFoot && (c.rtSent != c.rtSeq || now - c.rtAt > 3000) && nativeOk(N_NAV_TO_COORD)) {

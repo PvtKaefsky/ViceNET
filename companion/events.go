@@ -160,6 +160,9 @@ func recentEvents(witness string, max int) []Event {
 		if now.After(e.Expires) {
 			continue
 		}
+		if witness != "" && witness != "player" && wantedEvent(e.Type) && !knowsWanted(witness) { // (2.1.58)
+			continue
+		}
 		if witness != "" && e.Importance >= 4 && wpOK && (e.X != 0 || e.Y != 0) && !inList(e.Witnesses, witness) && !inList(e.Actors, witness) {
 			loud := strings.Contains(e.Kind, "gun") || strings.Contains(e.Kind, "shot") || strings.Contains(e.Kind, "explo")
 			d := math.Hypot(wp.X-e.X, wp.Y-e.Y)

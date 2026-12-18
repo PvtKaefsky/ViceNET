@@ -177,7 +177,7 @@ func companionsOf(s *Snapshot, id string) []Ped {
 	var out []Ped
 	selfWork := -1 // (2.0.13) at work: only the game's grouping or a shared car makes someone their company
 	for _, p := range s.Peds {
-		if p.ID != id && p.Human && !p.Dead && math.Hypot(p.X-self.X, p.Y-self.Y) < 12 && isTogether(id, p.ID) {
+		if p.ID != id && p.Human && !p.Dead && math.Hypot(p.X-self.X, p.Y-self.Y) < 12 && isTogether(id, p.ID) && !crewPair(self, p) {
 			if !strongTogether(id, p.ID) {
 				if selfWork < 0 {
 					selfWork = map[bool]int{true: 1, false: 0}[atWorkNow(s, self)]
@@ -289,6 +289,9 @@ func crewText(s *Snapshot, self string) string {
 			continue
 		}
 		role := "hanging out with them" // (2.1.44) never "their bodyguard"
+		if sn := npcSnapshot(self); sn.Following || sn.Guard {
+			role += "; " + crewmateKnown(self, p.ID) // (2.1.58) how well YOU know them, not "friends" by default
+		}
 		names = append(names, otherFor(self, p)+" ("+role+")"+wearingTag(p.ID))
 	}
 	if len(names) == 0 {
@@ -324,4 +327,38 @@ func groupTag(s *Snapshot, self string, p Ped) string {
 		return ""
 	}
 	return "together with " + strings.Join(with, ", ")
+}
+
+// (2.1.58) Two of your companions aren't friends just because they're both with you. Walking behind you side by
+// side made them "together" (as if they'd come out together: "a partner, family or friend") and "close", so they
+// called each other friends right after meeting. Companions of yours are each other's crewmates; how well they
+// know each other is what's really between them (their own relationship, built from time actually spent talking).
+
+// crewPair: both are out with the player.
+func crewPair(a, b Ped) bool {
+	return (a.Follower || a.Guard) && (b.Follower || b.Guard)
+}
+
+func crewPairIDs(a, b string) bool {
+	pa, ok1 := currentWorldPed(a)
+	pb, ok2 := currentWorldPed(b)
+	return ok1 && ok2 && crewPair(pa, pb)
+}
+
+// crewmateKnown: how well self knows another of the player's companions, in words for self's prompt.
+func crewmateKnown(self, other string) string {
+	r := getRelation(self, other)
+	switch relationLevel(r) {
+	case "enemy":
+		return "there's bad blood between you two"
+	case "close friend", "confidant", "partner":
+		return "you two are close"
+	case "friend":
+		return "you two have become friends"
+	case "acquaintance":
+		return "you know each other a bit, through " + playerName()
+	case "met once":
+		return "you've only just met, through " + playerName() + ": not friends, you barely know each other"
+	}
+	return "you don't know them: you only met through " + playerName() + " (not your friend; don't call them one)"
 }

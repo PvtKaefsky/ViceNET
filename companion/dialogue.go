@@ -695,7 +695,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	data := map[string]any{
 		"NpcID": speaker, "Name": n.Name, "TargetName": targetName, "TargetID": target, "IsMan": n.Male, "IsWoman": !n.Male,
 		"Job": n.Occupation,
-		"Bio": bioText(n), "Police": n.Police, "Combat": combat, "PersistentMemories": persistentMemories(speaker),
+		"Bio": bioTextFor(n, trigger), "Police": n.Police, "Combat": combat, "PersistentMemories": persistentMemories(speaker), // (2.1.58) rotated
 		"Items": items, "Cash": p.Cash, "Bucked": n.Bucked, "PlayerItems": strings.Join(c.PlayerItems, ", "),
 		"World": worldContext(s), "Scene": scene, "Nearby": nearbyText(s, speaker, 6),
 		"Events": eventLines(fsFoldEvents(speaker, recentEvents(speaker, 6))), "Since": sinceLastSpoke(speaker, 5), "Recalled": recalled, "Lately": lately,

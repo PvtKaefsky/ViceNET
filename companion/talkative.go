@@ -102,7 +102,7 @@ func familiarity(a, b string) float64 {
 		if p, ok := currentWorldPed(other); ok && (p.Follower || p.Guard) {
 			return 1
 		}
-	} else if isTogether(a, b) {
+	} else if isTogether(a, b) && !crewPairIDs(a, b) { // (2.1.58) two of your companions: only what's really between them
 		return 1
 	}
 	switch relationLevel(getRelation(a, b)) {

@@ -195,9 +195,8 @@ func playerText(s *Snapshot) string {
 	if p.Aim != "" && p.Aim != noID {
 		st = append(st, "aiming at someone")
 	}
-	if p.Wanted > 0 {
-		st = append(st, fmt.Sprintf("wanted by the police (%d star%s)", p.Wanted, plural(p.Wanted)))
-	}
+	// (2.1.58) the wanted level isn't here (this goes to everyone): only companions (and cops) are told, in
+	// wantedNote
 	if p.MaxHP > 0 && float64(p.HP) < float64(p.MaxHP)*0.5 {
 		st = append(st, "visibly hurt")
 	}
@@ -283,7 +282,7 @@ func nearbyText(s *Snapshot, self string, max int) string {
 		if n >= max {
 			break
 		}
-		if isPed && (isTogether(self, x.p.ID) || x.d < 2.5) {
+		if isPed && ((isTogether(self, x.p.ID) && !crewPair(sp, x.p)) || x.d < 2.5) {
 			continue // already listed above
 		}
 		// (2.1.51) someone who isn't with you knows only the people they can see (or who are right by them)

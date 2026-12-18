@@ -115,6 +115,7 @@ type Config struct {
 	MeetupWindowH       float64                `json:"meetup_window_h"`       // 1.31: ... within this many game hours after the time
 	GroupChatterMin     int                    `json:"group_chatter_min"`     // ... at most every N minutes      // 1.26: a follower busy with something else is free within this radius     // 1.25: NPCs in your car talk this much louder over the radio (1 = off)
 	MeetingWaypoint     bool                   `json:"meeting_waypoint"`      // 1.14: a meeting sets the map waypoint
+	BioBlocksPerLine    int                    `json:"bio_blocks_per_line"`   // (2.1.58) extra bio parts per dialogue line, in turn (0 = the whole bio)
 	QuickBios           bool                   `json:"quick_bios"`            // 1.15: Meta role sketches ambient NPCs before they talk
 	BioBudget           int                    `json:"bio_budget"`            // 2.0.31: bios started per 5 minutes at most (the person you talk to always gets one)
 	BridgeLines         bool                   `json:"bridge_lines"`          // 1.16: a real game line while the AI reply is made
@@ -427,6 +428,7 @@ func defaultConfig() *Config {
 		MeetupWindowH:            4,
 		MeetingWaypoint:          true,
 		QuickBios:                true,
+		BioBlocksPerLine:         3,
 		BridgeLines:              false,
 		NativePrompt:             true,
 		NativeMenu:               false,
@@ -1137,6 +1139,9 @@ func loadConfig(dir string) {
 	}
 	if versionLess(c.ConfigVersion, "2.0.88") && c.NPCManageRange == 0 {
 		c.NPCManageRange = 2.5
+	}
+	if versionLess(c.ConfigVersion, "2.1.58") && c.BioBlocksPerLine == 0 {
+		c.BioBlocksPerLine = 3 // (2.1.58) new setting
 	}
 	if versionLess(c.ConfigVersion, "2.1.53") && c.TalkPackageIdleS == 20 {
 		c.TalkPackageIdleS = 10 // (2.1.53) people carry on after 10 s of quiet (the old default only; a value you set stays)

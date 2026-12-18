@@ -162,6 +162,9 @@ func wantedNote(speaker string) []string {
 	if _, _, here := nearPlayer(npcSnapshot(speaker)); !here {
 		return nil
 	}
+	if !knowsWanted(speaker) { // (2.1.58) only companions (and cops) know
+		return nil
+	}
 	return []string{fmt.Sprintf("%s is currently wanted by the police (%d star%s): cops may show up, it's risky to be seen with them, and it's on your mind.", playerName(), s.Player.Wanted, plural(s.Player.Wanted))}
 }
 
@@ -514,4 +517,18 @@ func plural2(k int) string {
 		return "twice"
 	}
 	return fmt.Sprintf("%d times", k)
+}
+
+// knowsWanted (2.1.58): your wanted level and the chase are known to your companions, and to cops; not to
+// strangers on the street.
+func knowsWanted(id string) bool {
+	if p, ok := currentWorldPed(id); ok {
+		return p.Follower || p.Guard || p.Grp == 0xA49E591C
+	}
+	n := npcSnapshot(id)
+	return n.Following || n.Guard || n.Police
+}
+
+func wantedEvent(t string) bool {
+	return t == "wanted" || t == "wanted_level_changed" || t == "wanted_lost"
 }
