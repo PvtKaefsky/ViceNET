@@ -1,5 +1,43 @@
 # ViceNet changelog
 
+## 2.1.58
+
+Includes 2.1.49 to 2.1.57, and the BuckMe change merged into main (PR #46, by shyncf-source):
+
+- **BuckMe takes the money for real.** What you send leaves your bank first, then your wallet, and the HUD shows the new totals. Game build 1.0.2.1 only; on any other build BuckMe stays a ledger, as before.
+  - Without enough money nothing is sent: you see a notice and the NPC gets nothing.
+  - A /buck followed by the NPC's own AcceptBuck is charged once. A /buck typed again is a new payment.
+  - The amount can be what you said ("buck her 10000", "$10k", "5 grand") when the AI leaves it out.
+- **NPCs can't send more than they have.** With $50 on them, "I sent you $200" sends nothing. This covers BuckPlayer in person and by text, loans and repayments. A failed loan makes no debt and a failed repayment leaves it as it was.
+- **An NPC's cash is remembered.** A respawn or a restart no longer fills an empty pocket again.
+- **An action written into the spoken line** ("...no story. AcceptBuck PARAMS: {...}") is run, not read out.
+
+And PR #6 (two-person animations, by shyncf-source; written against 2.1.25, merged in here):
+- **They ended as they began:** the animation block had the duration and flags at the wrong offsets, so the game read a duration of 0. The layout is corrected.
+- **Hug, kiss and handshake are the game's own pairs now.** The catalog's lines were photo poses and a dismissive wave. Those three lines are updated in your list if you haven't changed them. New: kiss on the cheek, passionate kiss, long kiss, supportive hug, fist bump.
+- **The two stand where the clip has them,** read from the animation files, so the lips and hands meet.
+- **The long kiss goes on until you move** (W/A/S/D or the left stick).
+- **Faces kiss too:** eyes shut, lips puckered; in a deep kiss the lips open and close.
+- **The AI sees the list of animations.** It never reached the prompt, so it nearly always picked "kiss".
+- **An animation that didn't play isn't noted as done,** and the first minute after loading no longer drops them silently.
+- **Adults only, checked on both people right before it plays.** If it can't be shown, it doesn't play. The adult/child model tables come from Modmee (KLVS and Z-ROX, GPL-3.0-or-later, credited in licenses/Modmee-LICENSE.txt and plugin/third_party/modmee).
+
+New in 2.1.58:
+- **Only companions (and cops) know your wanted level.** The stars were in what every NPC is told about you, so strangers on the street knew you were wanted. Now only your companions get it, and police officers. Strangers also no longer get the "police are after the player" / "lost the cops" news.
+- **Your companions aren't automatically friends with each other.** Two companions walking behind you side by side counted as "together", as if they'd come out together ("a partner, family or friend"), and as close. So they called each other friends right after meeting. Now they're each other's crewmates, and how well they know each other comes from their own relationship, built by actually talking ("you've only just met, through Jason: not friends").
+- **No more companions put in mid-air after a ladder.**
+  - Following you up a ladder, a companion was put on the last spot of your path dropped while you climbed: beside the ladder, in the air. Now they're put where you stepped off it, where there's ground. While you're still on the ladder, they wait at the bottom.
+  - Brought up to your floor (a roof), they go to a spot of that floor you actually walked on, never 2 m behind you over the edge. If there isn't one yet, they go a step ahead of you.
+  - Spots dropped on a ladder are never used to place anyone.
+- **Bios rotate.** A dialogue line gets the core of the bio (summary, job, personality, how they talk, traits) plus 3 of the other parts (car, background, looks, skills, relationships, aspirations, home, birthday, quirks), a different 3 each line. A part the line is about is always included. Setting: "Bio parts per line" (World events; 0 = the whole bio, as before).
+- **Crime Syndicate plugin:**
+  - Its badge on the Plugin Hub says if the mod is connected, installed but not running, or not installed. It checks the game's mods folder for the mod too (the game's folder is remembered between runs), not only whether the mod is running right now.
+  - Soldiers know the roster: who's free, away on a job or locked up (and the bail), the fallen, and morale.
+  - Your companions know you run a crew, can call in backup and send it home, and can be recruited.
+  - The crew's news is typed (event "syndicate", field "kind": recruit, arrest, released, job_back, loss, morale, rep, ops_log) for triggers. New trigger: companions take a loss hard.
+  - A soldier with you, or a companion, says something about the big news.
+  - What's not possible: the mod has no way for another mod to ask it for anything except its three keys (recruit, backup, send home). Jobs, payday, bail, the garage, investments and managers stay in its own menu and phone. Recruiting takes the mod's own best prospect within 12 m of you, so ViceNet checks afterwards who actually joined and says so.
+
 ## 2.1.57
 
 - People know whether they're under cover or out in the open. ViceNet.asi checks straight up from each person's head (30 m against buildings, objects and foliage): you, and everyone within 30 m of you, each re-checked every 3 s, one check at a time. It goes into their sense of themselves, and into everyone's view of you:

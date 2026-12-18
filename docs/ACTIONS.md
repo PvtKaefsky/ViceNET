@@ -80,7 +80,7 @@ on or off and its YAML edited on the dashboard's **Actions** page (`actions\*.ya
 |---|---|---|---|---|
 | `AcceptBuck` | Accept money the player sends you on BuckMe when they offer it. *In game:* ledger + your carried cash (SET_PED_MONEY); the amount leaves the player's bank, then their wallet (build 1.0.2.1). | {"amount": "dollars"} | `always` | yes |
 | `AcceptItemFromPlayer` | Take something the player is handing you ("here, take my sunglasses", "take my gun"). *In game:* ViceNet inventory: moves it from the player to you (a gun leaves the player's inventory for real and goes into yours: you can draw and use it once the game confirms it). | {"item": "what the player hands you"} | `always` | yes |
-| `BuckPlayer` | Send the player money on BuckMe (the phone payment app), only what you have on you: if you can't afford the whole amount, nothing is sent. *In game:* ledger + your carried cash; the player's wallet isn't changed. | {"amount": "dollars"} | `you have money on you` | yes |
+| `BuckPlayer` | Send the player money on BuckMe (the phone payment app), only what you have on you: if you can't afford the whole amount, nothing is sent. *In game:* ledger + your carried cash; the player's wallet isn't changed. | {"amount": "dollars"} | `always` | yes |
 | `GiveItemToPerson` | Hand one of your things to someone else nearby. *In game:* ViceNet inventory. | {"item": "one of your items", "target": "who"} | `get_inventory is_not_empty; nearby_npc_count > 0` | yes |
 | `GiveItemToPlayer` | Hand the player one of the things you're carrying. *In game:* ViceNet inventory: moves the item to the player. | {"item": "one of your items"} | `get_inventory is_not_empty` | yes |
 | `ShowWeapon` | Pull out your gun and show it for a few seconds, then put it away (showing off, a warning, proving you're carrying). Only if you really have one on you. *In game:* draws their best gun for about 8 s, then holsters it. | none | `is_in_vehicle == false; is_in_combat == false` | yes |
@@ -214,7 +214,7 @@ Only offered while their plugin is on (Plugin Hub). Their rules are checked in c
 
 | Action | What it does | Parameters | When |
 |---|---|---|---|
-| `SyndicateCallBackup` | As one of the boss's crew: call in backup from the syndicate (up to 3 armed soldiers come and follow the boss). Use when the boss asks for backup or trouble's coming. | none | you're in the player's crime syndicate |
-| `SyndicateSendBackupHome` | As one of the boss's crew: send the backup soldiers home (all of them, yourself included). Use when the boss says to go home, stand down or that they're done. | none | you're in the player's crime syndicate |
+| `SyndicateCallBackup` | Call in backup from the boss's syndicate (up to 3 armed soldiers come and follow the boss). Use when the boss asks you to get the crew / backup / the boys, or trouble's coming. | none | you're in the player's crime syndicate, or with the player (2.1.58) |
+| `SyndicateSendBackupHome` | Send the syndicate's backup soldiers home (all of them at once; the mod can't send just one). Use when the boss tells the crew to go home, stand down or that they're done. | none | you're in the player's crime syndicate, or with the player (2.1.58) |
 | `JoinSyndicate` | Join the player's crime syndicate as a soldier: only when they ask you to join their crew (or you ask them) and you say yes. | none | the player runs a crime syndicate, you're close and not a cop |
 

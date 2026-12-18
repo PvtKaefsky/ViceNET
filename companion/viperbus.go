@@ -40,15 +40,30 @@ var (
 
 func setGameExe(p string) {
 	vbMu.Lock()
+	changed := gameExe != p
 	gameExe = p
 	vbMu.Unlock()
+	if changed && p != "" && baseDir != "" { // (2.1.58) remembered: mods can be checked for before the game runs
+		_ = os.WriteFile(filepath.Join(baseDir, "game_exe.txt"), []byte(p), 0o644)
+	}
+}
+
+// lastGameExe (2.1.58): the game's exe from this run, or the one remembered from the last.
+func lastGameExe() string {
+	vbMu.Lock()
+	ex := gameExe
+	vbMu.Unlock()
+	if ex == "" && baseDir != "" {
+		if b, err := os.ReadFile(filepath.Join(baseDir, "game_exe.txt")); err == nil {
+			ex = strings.TrimSpace(string(b))
+		}
+	}
+	return ex
 }
 
 // gameDirs: the game executable's folder and the folders above it (a VIper mod's files are in <game>\mods\<package>).
 func gameDirs() []string {
-	vbMu.Lock()
-	ex := gameExe
-	vbMu.Unlock()
+	ex := lastGameExe()
 	var out []string
 	if ex != "" {
 		d := filepath.Dir(strings.ReplaceAll(ex, "\\", string(filepath.Separator)))

@@ -836,6 +836,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	speech = varyOpener(n, tameSpanish(n, tameFillers(n, speech)))
 	speech = stripSpokenNumber(n, speech, action) // (2.0.61) numbers only through the contact actions
+	written := speech                             // with every beat still in it
 	speech = capRoleplay(n, speech)               // (1.31) balanced asterisks; a beat only now and then
 	if strings.TrimSpace(speech) == "" {
 		return
@@ -914,6 +915,16 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && agreesToComeAlong(n, p, trigger, speech) {
 		action, params = "FollowPlayer", map[string]string{} // (1.27) "okay, lead the way" is a yes to following
+	}
+	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && !selfTalk && !combat {
+		if an := pairedFromLine(trigger, written); an != "" { // you kissed them and they kissed back, in words only
+			for _, x := range acts {
+				if x.Name == "PairedAnimWithPlayer" {
+					docWrite("paired", n.Name+" does it in their line without an ACTION: "+an)
+					action, params = x.Name, map[string]string{"anim": an}
+				}
+			}
+		}
 	}
 	// (2.0.6) a meet/visit/ride/plan action shouldn't fire on a line that's actually turning it down
 	meetActs := map[string]bool{"meetplayer": true, "visitplayer": true, "pickupplayer": true, "planmeetup": true}

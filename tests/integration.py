@@ -117,6 +117,8 @@ def reader():
                 send({"t": "exists", "req": f[1], "exists": False})
             elif f[0] == "SPAWN":
                 send({"t": "spawned", "req": f[1], "ok": True, "id": "9" * 32, "why": ""})
+            elif f[0] == "PAY":  # 2.1.58: BuckMe asks the game to take the money; this fake game is "another build" (a ledger)
+                send({"t": "pay", "req": f[1], "ok": -1})
 threading.Thread(target=reader, daemon=True).start()
 send_lock = threading.Lock()
 game_paused = [False]

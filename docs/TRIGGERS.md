@@ -120,6 +120,7 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `short_lived_event` | Short-lived event | A custom short-lived event (RegisterShortLivedEvent). | none |
 | `siren_passing` | Siren | A vehicle with its siren on is near. | none |
 | `started_running` | Started running | Someone nearby broke into a run. | none |
+| `syndicate` | Crime syndicate news | News from the Crime Syndicate mod (recruits, arrests, releases, losses, jobs back, morale, Rep, the Ops Log) (2.0.21; kind 2.1.58). | `news` (string): the news; `kind` (string): recruit, arrest, released, job_back, loss, morale, rep, ops_log, other |
 | `vehicle_crash` | Crash | The player crashed their vehicle. | none |
 | `walked_inside` | Went inside | The player went into a building. | `place` (string): where |
 | `walked_outside` | Went outside | The player came out of a building. | none |
@@ -140,6 +141,7 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `vicenet_gift_diary` | An NPC who receives a gift writes about it in their diary (diaries become memories). | `item_given` | `diary_entry` | yes |
 | `vicenet_death_thought` | People who see someone die nearby have a dark thought about it (kept as a memory). | `death` | `npc_thought` | yes |
 | `vicenet_mod_event_narration` | Example for mod authors: POST /api/v1/events/mod with event_name "ViceNet_Narrate" and str_arg as the text. | `mod_event` | `direct_narration` | yes |
+| `vicenet_syndicate_loss_thought` | Your companions take it hard when the crime syndicate loses someone (Crime Syndicate mod). | `syndicate` | `npc_thought` | yes |
 | `vicenet_armed_nearby_nervous` | People near someone who pulls a weapon get nervous and say so. | `weapon_drawn` | `npc_dialogue` | yes |
 | `vicenet_aimed_at_reacts` | Someone the player points a gun at reacts before the player says anything. | `weapon_threat` | `npc_dialogue` | yes |
 | `vicenet_passenger_red_light` | A passenger comments when the player runs a red light. | `ran_red_light` | `npc_dialogue` | yes |
