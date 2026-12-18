@@ -1,5 +1,13 @@
 # ViceNet changelog
 
+## 2.1.55
+
+- **A lone companion talks much less.** In your last session Rachel spoke 9 times in 2 minutes of driving. There were two causes:
+  - Losing the cops set off three separate reactions from her within 5 s: the built-in one, the relief trigger, and another. Each was its own AI call. Now a companion who spoke in the last 15 s gets no unprompted line: no reaction, no trigger meant for whoever's around, no check-in.
+  - The Game Master's companion check-in picked her every 15 s (your gm_followers_s), because while you drive there's always "something going on": horns, places you pass, the GPS. Now a check-in skips a companion until 60 s after their last line, or 90 s when they're your only companion. Your check-in setting is unchanged: it still checks every 15 s, it just won't pick someone who has talked recently.
+  - Answers to you, and anything urgent (a gun on them, a fight, a visit), are never held back.
+- **No harping on the same ache.** Her shoulder came up in 5 of 8 lines. Once someone has mentioned an ache twice in their last 8 lines (in words, or acting it out like "*rolls her shoulder*"), their prompt tells them to drop it. They don't bring it up again unless someone asks how they are or they get hurt again.
+
 ## 2.1.54
 
 - No more lines that only back up what someone else just said, like "She's right. Rockridge is a bad place", "Exactly", "Facts" or "What he said". If a line opens by agreeing with another person's line from the last 30 s, and that line wasn't said to them, it isn't said at all. Answering a question someone put to you ("Yeah, I'm in") and agreeing with you are left alone. The prompt also tells them not to repeat someone else's point in other words: say something of their own, or nothing. (In the session that showed it, two companions reacted to two events from the same drive, the district and the county line, and the second one echoed the first.)

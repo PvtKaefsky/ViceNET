@@ -74,7 +74,12 @@ func companionsReact(s *Snapshot, trig string) {
 	for _, p := range s.Peds {
 		if (p.Follower || p.Guard) && !p.Dead && s.distToPlayer(p) < nearbyR()+3 {
 			id := p.ID
-			go requestSpeak(P2Urgent, "state", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "player", trig, 1, t) })
+			go requestSpeak(P2Urgent, "state", trig, 0, func(t *SpeechTurn) {
+				if unpromptedHeld(id, "reaction") { // (2.1.55)
+					return
+				}
+				npcRespondT(id, "player", trig, 1, t)
+			})
 			return
 		}
 	}
@@ -127,6 +132,14 @@ func healthNote(id string) []string {
 	psMu.Unlock()
 	// (2.0.15) only someone ViceNet SAW get hurt (or really near death): plenty of people spawn below full health,
 	// and every one of them was moaning about aches. And it colours the talk; it isn't the topic.
+	// (2.1.55) already brought it up: they drop it (a lone companion said her shoulder hurt in 5 of 8 lines)
+	if part, k := harpedOn(npcSnapshot(id)); k >= 2 {
+		what := "your injury"
+		if part != "" {
+			what = "your " + part
+		}
+		return []string{"You've already mentioned " + what + " (and that it hurts) " + plural2(k) + " lately. Drop it: don't mention, act out or hint at the pain again (no wincing, rubbing or rolling it) unless someone asks how you are or you get hurt again. Talk about something else."}
+	}
 	switch {
 	case p.HP < 120 || (where != "" && p.HP < 130):
 		if where == "" {
@@ -494,4 +507,11 @@ func transportNote(n NPC) []string {
 		return []string{"You don't have a car: you get around by bus, on foot or by bumming rides."}
 	}
 	return []string{"You don't talk about Ubers, cabs or buses: you get around on your own."}
+}
+
+func plural2(k int) string {
+	if k == 2 {
+		return "twice"
+	}
+	return fmt.Sprintf("%d times", k)
 }

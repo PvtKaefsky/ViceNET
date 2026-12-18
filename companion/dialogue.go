@@ -1248,6 +1248,9 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 	if visitorHolding(best.ID, "") {
 		return
 	}
+	if !fight && (best.Follower || best.Guard) && unpromptedHeld(best.ID, "reaction") { // (2.1.55)
+		return
+	}
 	getNPC(best.ID)
 	n := npcSnapshot(best.ID)
 	scene, _ := sceneDescription()
