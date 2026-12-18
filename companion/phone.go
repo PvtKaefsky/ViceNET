@@ -303,10 +303,9 @@ var phoneActions = []phoneAction{
 			return lv != "enemy" && lv != "stranger" && (!(n.Following || n.Guard) || companionAway(n)) // (2.0.95)
 		}, ""},
 	{"GiveDirections", `{"place": "the place they asked the way to: a business, landmark, street or district"}`,
-		"The player asked you the way somewhere (they're driving): tell them, and the place goes on their map (GPS).",
+		"The player asked you the way somewhere, or to put it on their GPS: tell them, and the place goes on their map. Only a real place (from the list of real places, or one the game knows).",
 		func(n NPC, r Relation) bool {
-			s := currentWorld()
-			return s != nil && s.Player.Veh && relationLevel(r) != "enemy"
+			return currentWorld() != nil && relationLevel(r) != "enemy" // (2.1.56) on foot too: it's their map
 		}, ""},
 	{"GroupMeet", `{"members": ["the ViceNet IDs (vn-...) of everyone in this group who said they're coming, you included"], "time": "when: \"now\" or a game time like \"9 PM\", \"Saturday at 9 PM\", \"in an hour\"", "where": "\"player\" to come to where the player is, or a place: a business, landmark, street or district", "bring": "optional: someone YOU (the one setting this up) bring along: a person the player knows, by name (not one of their companions, and not someone busy with something), or someone new as asked (e.g. \"one of my girlfriends\", \"an older guy I know\"); they come along and stay with you (they follow you, not the player)"}`,
 		"Set up the group's meet-up for everyone who's in: ONLY once it's settled in the chat who is coming (each of them said yes), when, and where. One call for the whole group, not one each.",
@@ -524,7 +523,7 @@ func npcAnswersText(key string) {
 		"thread": phoneThreadText(key, 20), "time": gameClock(), "whereabouts": npcWhereabouts(n) + companionPhoneNote(n), "player_location": where, // (2.0.63)
 		"meeting": meet, "actions": strings.Join(actLines, "\n"), "in_person": inPerson, "hidden": playerHidden(),
 		"since_text": inPersonSince(n, lastTextTime(key), 24),
-		"knowledge":  knowledgeForText(key, phoneThreadText(key, 4)), // (2.0.11) only what the texts bring up
+		"knowledge":  withMeetSpots(knowledgeForText(key, phoneThreadText(key, 4))), // (2.0.11) only what the texts bring up; (2.1.56) real places to meet
 	})
 	out, err := chat("default", withLang([]Msg{{Role: "user", Content: prompt}}), n.Name+" (text)")
 	if err != nil {
@@ -571,6 +570,12 @@ func npcAnswersText(key string) {
 			if ok {
 				runAction(currentWorld(), n, a.Name, params) // a game action, done on the text's word
 				actText = withActionDetails(a.Name, params)  // (2.0.64) with its details, in green under the text
+			} else { // (2.1.56) not one they can do in person right now: as a phone action (it was dropped without a word)
+				if params == nil {
+					params = map[string]string{}
+				}
+				params["_reply"], params["_player"] = text, last
+				actText = withActionDetails(runPhoneAction(n, action, params), params)
 			}
 		} else {
 			if params == nil {
@@ -580,12 +585,22 @@ func npcAnswersText(key string) {
 			actText = withActionDetails(runPhoneAction(n, action, params), params)
 		}
 	}
+	if actText == "" && (action == "" || strings.EqualFold(action, "MeetPlayer") || strings.EqualFold(action, "VisitPlayer")) {
+		actText = retryHeldPlan(n, text, last) // (2.1.56) "k see you in 20": the held meet-up goes ahead
+	}
 	if text != "" {
 		npcTexts(key, text, actText, "reply")
 	}
 }
 
 func runPhoneAction(n NPC, action string, params map[string]string) string {
+	// (2.1.56) already on their way to you: a meet-up "where you are" is the same trip
+	if strings.EqualFold(action, "MeetPlayer") {
+		if v := visitOf(n.Key); v != nil && v.Target == "player" && v.State != "arrived" && v.State != "failed" {
+			publish("action", n.Name, "MeetPlayer: already on the way to "+playerName()+" (the visit carries on)", nil)
+			return ""
+		}
+	}
 	ok := false
 	for _, a := range eligiblePhoneActionsIn(n, params["_group"] != "") {
 		if strings.EqualFold(a.Name, action) {
@@ -604,7 +619,19 @@ func runPhoneAction(n NPC, action string, params map[string]string) string {
 	// (1.27) coming over / meeting up waits until the when (and, for a meet, the where) is settled
 	if why := missingPlanInfo(action, params); why != "" {
 		publish("action", n.Name, action+" held: "+why, nil)
+		if why == "no time agreed yet" { // (2.1.56) goes through when a later text settles the time
+			holdPlan(n.Key, action, params)
+		}
 		return ""
+	}
+	// (2.1.56) a meet-up somewhere that doesn't exist: nobody could go there
+	if strings.EqualFold(action, "MeetPlayer") {
+		if pl, ok := realPlace(params["place"]); ok {
+			params["place"] = pl.Name
+		} else if _, ok := resolvePlace(params["place"], ""); !ok {
+			publish("action", n.Name, "MeetPlayer held: \""+params["place"]+"\" isn't a place the game knows", nil)
+			return ""
+		}
 	}
 	// (2.0.6) the text/line itself was a "no" — don't let the plan go through anyway
 	meetKinds := map[string]bool{"meetplayer": true, "visitplayer": true, "pickupplayer": true, "groupmeet": true}
@@ -1096,6 +1123,9 @@ func gmText(force bool) (string, error) {
 	}
 	prompt := renderPrompt("gamemaster_text", map[string]any{"setting": renderPrompt("setting", nil), "player": playerName(), "world": world,
 		"contacts": strings.Join(lines, "\n"), "events": eventLines(recentEvents("", 6)), "force": force})
+	if ms := meetSpotsText(); ms != "" { // (2.1.56) a meet-up only at a real place
+		prompt += "\n\n" + ms + " An invite names one of these in the message and in \"meet\"."
+	}
 	role := "gamemaster_evaluation"
 	if !roleUsable(role) {
 		role = "default"
@@ -1126,6 +1156,20 @@ func gmText(force bool) (string, error) {
 		nn, err := contactKey(pick.Contact)
 		if err != nil {
 			break
+		}
+		if m := strings.TrimSpace(pick.Meet); m != "" {
+			if pl, ok := realPlace(m); ok {
+				pick.Meet = pl.Name
+			} else { // (2.1.56) a made-up place: nobody could go there
+				docWrite("phone", fmt.Sprintf("%s's invite to %q: not a real place", nn.Name, m))
+				if try == 1 {
+					pick.Contact = ""
+					pick.Reason = "only had a made-up place to meet"
+					break
+				}
+				prompt += fmt.Sprintf("\n\nNOT this: %q isn't a real place in Vice City. A meet-up is at one of the real places listed, by its exact name, or it's a text without a meet-up.", m)
+				continue
+			}
 		}
 		if old := repeatsOpener(nn.Key, pick.Message); old != "" {
 			docWrite("phone", fmt.Sprintf("%s's text %q repeats an earlier opener %q: asked again", nn.Name, truncate(pick.Message, 80), truncate(old, 80)))

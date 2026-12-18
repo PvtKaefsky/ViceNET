@@ -46,6 +46,22 @@ func inFront(s *Snapshot, d, side float64) (float64, float64, float64, float64) 
 }
 
 func webDebugSpawn(mux *http.ServeMux) {
+	// (2.1.51) Settings > Persistent NPCs: new names now (the AI), or names typed in
+	mux.HandleFunc("POST /api/fw/names/generate", func(w http.ResponseWriter, r *http.Request) {
+		before, bl := nameCounts()
+		if err := genNames(C().NameGenCount); err != nil {
+			fail(w, 500, err.Error())
+			return
+		}
+		after, al := nameCounts()
+		writeJSON(w, map[string]any{"msg": fmt.Sprintf("%d new first names and %d new last names", after-before, al-bl)})
+	})
+	mux.HandleFunc("POST /api/fw/names/add", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Names string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		n := addTypedNames(req.Names)
+		writeJSON(w, map[string]any{"msg": fmt.Sprintf("%d names added", n)})
+	})
 	// (2.1.37) Settings > Notices: a test notice in the chosen style
 	mux.HandleFunc("POST /api/fw/notice/test", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Which string }

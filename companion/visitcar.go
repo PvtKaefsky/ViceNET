@@ -33,7 +33,7 @@ func spawnVisitorOnFootFar(n NPC, s *Snapshot, far bool) (string, string, error)
 	for _, d := range dists {
 		for _, turn := range []float64{0, 40, -40, 80, -80} {
 			bx, by, bz := spawnBehindTurn(s, d, turn)
-			if rx, ry, rz, rh, good := roadNode(bx, by, bz); good {
+			if rx, ry, rz, rh, good := roadNode(bx, by, bz); good && !aheadOfDriver(s, rx, ry) { // (2.1.50)
 				if dd := math.Hypot(rx-s.Player.X, ry-s.Player.Y); dd >= 260 && dd <= 420 {
 					hr := rh * math.Pi / 180
 					x, y, z, h, ok = rx+math.Cos(hr)*3.5, ry+math.Sin(hr)*3.5, rz, rh, true // the curb, not the lane
@@ -46,7 +46,7 @@ func spawnVisitorOnFootFar(n NPC, s *Snapshot, far bool) (string, string, error)
 		}
 	}
 	if !ok {
-		if rx, ry, rz, rh, good := trailSpot(s.Player.X, s.Player.Y, 260, 420, 320, math.NaN(), 0, 0); good {
+		if rx, ry, rz, rh, good := trailSpot(s.Player.X, s.Player.Y, 260, 420, 320, math.NaN(), 0, 0); good && !aheadOfDriver(s, rx, ry) {
 			x, y, z, h, ok = rx, ry, rz, rh, true
 		}
 	}

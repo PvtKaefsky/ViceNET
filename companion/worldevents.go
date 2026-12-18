@@ -35,6 +35,7 @@ var worldEventCatalog = []worldEventDef{
 	{"vehicle_fire", "Vehicle on fire", "A vehicle nearby is on fire.", 4, true},
 	{"rollover", "Vehicle rolled over", "A vehicle nearby rolled over.", 4, true},
 	{"speeding", "Speeding past", "A vehicle tears past very fast close by.", 1, false},
+	{"player_in_their_car", "Player takes someone's car", "The player gets into a car that belongs to someone (a companion's own car).", 3, false},
 }
 
 func worldEventOn(id string) bool {
@@ -125,6 +126,13 @@ func detectWorldEvents(prev, cur *Snapshot) {
 	}
 	pl, pp := cur.Player, prev.Player
 	near := nearbyR() * 2.5
+	// (2.1.49) the player got into someone's own car (a companion's that ViceNet spawned for them): everyone
+	// around knows whose car that is
+	if pl.Veh && !pp.Veh {
+		if own, ok := playerCarOwner(cur); ok {
+			fireWorldEvent(cur, "player_in_their_car", "pown-"+own.Key, 2*time.Minute, playerName()+" got into "+own.Name+"'s own car"+map[bool]string{true: " and is driving it", false: ""}[pl.Drv], pl.X, pl.Y, pl.Z, []string{"player"})
+		}
+	}
 	// the player's vehicle: driven by the player, or (2.0.6) by an NPC with the player as a passenger
 	if pl.Veh && pp.Veh {
 		drop := pp.Speed - pl.Speed
@@ -174,7 +182,10 @@ func detectWorldEvents(prev, cur *Snapshot) {
 		}
 		who := pedLabel(p)
 		// hit by a vehicle: by the player's (driving close and fast) or someone else's
-		if p.Hitv && !o.Hitv && !p.Wrp && !o.Wrp { // (2.0.89) not from a ViceNet teleport into a car
+		// (2.1.49) only someone on foot who really went down or lost health: a passenger in a car (yours included:
+		// "you hit me with the car" from Camila riding with you) or someone the game flags without anything
+		// happening isn't hit by a car
+		if p.Hitv && !o.Hitv && !p.Wrp && !o.Wrp && !p.Veh && !o.Veh && !p.Inpv && !o.Inpv && (p.Ragdoll || (o.HP > 0 && p.HP < o.HP)) { // (2.0.89) not from a ViceNet teleport into a car
 			if pl.Veh && pp.Speed > 3 && dist(p.X, p.Y, p.Z, pl.X, pl.Y, pl.Z) < 8 {
 				fireWorldEvent(cur, "player_hit_ped", "phit-"+p.ID, time.Minute, fmt.Sprintf("%s hit %s with their vehicle", playerName(), who), p.X, p.Y, p.Z, []string{"player", p.ID})
 				go accidentReact(p.ID, fmt.Sprintf("%s hit %s with their vehicle", playerName(), who), true)
@@ -265,7 +276,8 @@ func witnessesReact(x, y, z float64, exclude, what string) {
 	}
 	var w []Ped
 	for _, p := range s.Peds {
-		if p.ID == exclude || p.Dead || !p.Human || p.Prot || s.distToPlayer(p) > nearbyR()+3 || dist(p.X, p.Y, p.Z, x, y, z) > 35 {
+		// (2.1.51) not someone indoors: a crash out on the street isn't seen from inside a building
+		if p.ID == exclude || p.Dead || !p.Human || p.Prot || intOf(p) != 0 || s.distToPlayer(p) > nearbyR()+3 || dist(p.X, p.Y, p.Z, x, y, z) > 35 {
 			continue
 		}
 		w = append(w, p)

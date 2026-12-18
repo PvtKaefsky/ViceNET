@@ -1,6 +1,8 @@
 # ViceNet changelog
 
-## Next
+## 2.1.58
+
+Includes 2.1.49 to 2.1.57, and the BuckMe change merged into main (PR #46, by shyncf-source):
 
 - **BuckMe takes the money for real.** What you send leaves your bank first, then your wallet, and the HUD shows the new totals. Game build 1.0.2.1 only; on any other build BuckMe stays a ledger, as before.
   - Without enough money nothing is sent: you see a notice and the NPC gets nothing.
@@ -9,6 +11,192 @@
 - **NPCs can't send more than they have.** With $50 on them, "I sent you $200" sends nothing. This covers BuckPlayer in person and by text, loans and repayments. A failed loan makes no debt and a failed repayment leaves it as it was.
 - **An NPC's cash is remembered.** A respawn or a restart no longer fills an empty pocket again.
 - **An action written into the spoken line** ("...no story. AcceptBuck PARAMS: {...}") is run, not read out.
+
+And PR #6 (two-person animations, by shyncf-source; written against 2.1.25, merged in here):
+- **They ended as they began:** the animation block had the duration and flags at the wrong offsets, so the game read a duration of 0. The layout is corrected.
+- **Hug, kiss and handshake are the game's own pairs now.** The catalog's lines were photo poses and a dismissive wave. Those three lines are updated in your list if you haven't changed them. New: kiss on the cheek, passionate kiss, long kiss, supportive hug, fist bump.
+- **The two stand where the clip has them,** read from the animation files, so the lips and hands meet.
+- **The long kiss goes on until you move** (W/A/S/D or the left stick).
+- **Faces kiss too:** eyes shut, lips puckered; in a deep kiss the lips open and close.
+- **The AI sees the list of animations.** It never reached the prompt, so it nearly always picked "kiss".
+- **An animation that didn't play isn't noted as done,** and the first minute after loading no longer drops them silently.
+- **Adults only, checked on both people right before it plays.** If it can't be shown, it doesn't play. The adult/child model tables come from Modmee (KLVS and Z-ROX, GPL-3.0-or-later, credited in licenses/Modmee-LICENSE.txt and plugin/third_party/modmee).
+
+New in 2.1.58:
+- **Only companions (and cops) know your wanted level.** The stars were in what every NPC is told about you, so strangers on the street knew you were wanted. Now only your companions get it, and police officers. Strangers also no longer get the "police are after the player" / "lost the cops" news.
+- **Your companions aren't automatically friends with each other.** Two companions walking behind you side by side counted as "together", as if they'd come out together ("a partner, family or friend"), and as close. So they called each other friends right after meeting. Now they're each other's crewmates, and how well they know each other comes from their own relationship, built by actually talking ("you've only just met, through Jason: not friends").
+- **No more companions put in mid-air after a ladder.**
+  - Following you up a ladder, a companion was put on the last spot of your path dropped while you climbed: beside the ladder, in the air. Now they're put where you stepped off it, where there's ground. While you're still on the ladder, they wait at the bottom.
+  - Brought up to your floor (a roof), they go to a spot of that floor you actually walked on, never 2 m behind you over the edge. If there isn't one yet, they go a step ahead of you.
+  - Spots dropped on a ladder are never used to place anyone.
+- **Bios rotate.** A dialogue line gets the core of the bio (summary, job, personality, how they talk, traits) plus 3 of the other parts (car, background, looks, skills, relationships, aspirations, home, birthday, quirks), a different 3 each line. A part the line is about is always included. Setting: "Bio parts per line" (World events; 0 = the whole bio, as before).
+- **Crime Syndicate plugin:**
+  - Its badge on the Plugin Hub says if the mod is connected, installed but not running, or not installed. It checks the game's mods folder for the mod too (the game's folder is remembered between runs), not only whether the mod is running right now.
+  - Soldiers know the roster: who's free, away on a job or locked up (and the bail), the fallen, and morale.
+  - Your companions know you run a crew, can call in backup and send it home, and can be recruited.
+  - The crew's news is typed (event "syndicate", field "kind": recruit, arrest, released, job_back, loss, morale, rep, ops_log) for triggers. New trigger: companions take a loss hard.
+  - A soldier with you, or a companion, says something about the big news.
+  - What's not possible: the mod has no way for another mod to ask it for anything except its three keys (recruit, backup, send home). Jobs, payday, bail, the garage, investments and managers stay in its own menu and phone. Recruiting takes the mod's own best prospect within 12 m of you, so ViceNet checks afterwards who actually joined and says so.
+
+## 2.1.57
+
+- People know whether they're under cover or out in the open. ViceNet.asi checks straight up from each person's head (30 m against buildings, objects and foliage): you, and everyone within 30 m of you, each re-checked every 3 s, one check at a time. It goes into their sense of themselves, and into everyone's view of you:
+  - "under cover: in the shade, out of the sun" on a clear day; "sheltered from the rain, staying dry" when it's raining;
+  - "out in the open: standing in the direct sun"; "getting rained on".
+  - Indoors and in vehicles are left as they were.
+  - A tree only counts if the game gives its canopy collision. The check is about what's directly overhead, not which way the sun's shadow falls.
+
+## 2.1.56
+
+Phone actions, from your 17:45 session with Daniela:
+- **"20 min" now counts as a time.** Her meet-up was held as "no time agreed yet" even though she texted "20 min" and the action said "in 20 minutes": the time check didn't understand "minutes", "20 min" or "see you in 20". Fixed. A meet-up held for want of a time is also kept, and goes through as soon as a later text settles the time, instead of being forgotten.
+- **Only real places.** The Game Master made up the invite: "Green Gento in Morningwood". Neither exists in Vice City, so her meet-up and the GPS directions had nowhere to point, and nothing happened.
+  - Texts (the Game Master's and their replies) now get a list of real places near you to meet at: food, drink, fun, landmarks, shops.
+  - A Game Master invite to a place the game doesn't know is asked for again, then dropped.
+  - A MeetPlayer to a made-up place is held, with the reason in the log.
+- **GiveDirections works on foot too** ("put it on my GPS"), and says in the log why when it can't: an unknown place, or the marker couldn't be set. Before, it failed silently.
+- **No more silently dropped actions.** A text action from someone close by that wasn't one they could do in person was thrown away silently. It now goes through as a phone action, or the log says why not. A MeetPlayer at your spot while they're already on their way to you keeps the visit going, and says so.
+
+## 2.1.55
+
+- **A lone companion talks much less.** In your last session Rachel spoke 9 times in 2 minutes of driving. There were two causes:
+  - Losing the cops set off three separate reactions from her within 5 s: the built-in one, the relief trigger, and another. Each was its own AI call. Now a companion who spoke in the last 15 s gets no unprompted line: no reaction, no trigger meant for whoever's around, no check-in.
+  - The Game Master's companion check-in picked her every 15 s (your gm_followers_s), because while you drive there's always "something going on": horns, places you pass, the GPS. Now a check-in skips a companion until 60 s after their last line, or 90 s when they're your only companion. Your check-in setting is unchanged: it still checks every 15 s, it just won't pick someone who has talked recently.
+  - Answers to you, and anything urgent (a gun on them, a fight, a visit), are never held back.
+- **No harping on the same ache.** Her shoulder came up in 5 of 8 lines. Once someone has mentioned an ache twice in their last 8 lines (in words, or acting it out like "*rolls her shoulder*"), their prompt tells them to drop it. They don't bring it up again unless someone asks how they are or they get hurt again.
+
+## 2.1.54
+
+- No more lines that only back up what someone else just said, like "She's right. Rockridge is a bad place", "Exactly", "Facts" or "What he said". If a line opens by agreeing with another person's line from the last 30 s, and that line wasn't said to them, it isn't said at all. Answering a question someone put to you ("Yeah, I'm in") and agreeing with you are left alone. The prompt also tells them not to repeat someone else's point in other words: say something of their own, or nothing. (In the session that showed it, two companions reacted to two events from the same drive, the district and the county line, and the second one echoed the first.)
+
+## 2.1.53
+
+- Phone: the ViceNet app is drawn on the phone's screen again instead of ViceNet.exe's panel beside it. 2.1.52 waited for a drawn frame before telling ViceNet.exe the phone was ready, but ViceNet.exe only sends what to draw once it's ready, so nothing was ever drawn. Now the app counts as ready as soon as the phone is open, and only falls back to the side panel if a frame really fails to draw (the VISE log says why). Accent line under the app's title bar.
+- Companions no longer teleport when they get out of a car. The "stuck for 20 s" catch-up counted the time they sat in the car, and moved them onto the road you'd driven the moment they got out. Time in a car no longer counts, and the catch-up waits at least 15 s after they get out.
+- People carry on with what they were doing after a conversation. The conversation ends after 10 s without a line (it was 20; changed only if you had the old default). A walker walks on. Someone StandUp took off a bench or out of a scenario goes back to the nearest one within 8 m, or walks on if there isn't one. Before, they stood where they'd talked. Someone a "face" had already stopped before the conversation started also counts as a walker now.
+- Several people answering you:
+  - Who answers is decided by name first. A line with no names that's said to several people ("you two", "guys") now goes only to people already in it with you: your companions, the first one's company, and anyone who's talked with you in the last 3 minutes. Before, it went to anyone near you.
+  - They answer one after another. Each waits for the answers before theirs, hears exactly what was said, and either adds something of their own (reacting to it, building on it, disagreeing) or stays quiet. A line too close to one just given ("I'm good, man" twice) isn't said. The same goes for the second companion answering a line to My Group.
+- Visits (friendly, hostile, ambush, off-duty cops, hitman): the visitor's first line, and its voice, are made while they're on their way (from 300 m, or when the attack is set up). It's said the moment they're within earshot. A friend on foot now speaks at 15 m instead of 4 to 8 m. If the line isn't ready in time, it's made then, as before.
+
+## 2.1.52
+
+- **Phone apps open again.** In 2.1.51, ViceNet's script read the game (which view you're in, whether the handset is up) from its drawing callback. With that, no app on the phone opened: the game's own, Hot CofVIe's, PandaMart's and ViceNet's.
+  - The game is now read only from the script tick, every 0.5 s while the phone is open. The drawing only uses what the tick read.
+  - ViceNet.exe is told its app is on the phone only when the script really drew it in the last 1.5 s. Otherwise ViceNet.exe draws its own panel.
+  - Before, an app that was open but not drawn could hold the phone's keys (Up, Down, Enter) with nothing on screen.
+
+## 2.1.51
+
+- **ViceNet's phone app is drawn on the phone.**
+  - It was drawn in VISE's default phone rectangle (0.775, 0.445 of the window), which is beside the handset, not on it.
+  - Now it's drawn on the phone's glass, from where the glass sits at 16:9. There are separate places for on foot and at a car's wheel, and for Jason and Lucia (they hold it differently). Other window shapes are scaled about the middle.
+  - It shows only while the handset is really held up (the game's phone state 9). The phone's home object also exists when the phone isn't up.
+  - You can set each place by hand in Settings, Notices & phone ("x y w h", 0..1 of the window). There's a separate one for the first-person camera.
+  - The tile's icon is now drawn at 64 x 64. A script callback only gets 20,000 loop steps.
+- **Provoke someone and they answer it.**
+  - Threaten or insult someone who isn't with you ("fuck you", "I'll kill you", "bitch"...), and they don't let it slide.
+  - Depending on the odds (you have a gun out and they don't, you've got people with you, they're armed), they go for you (AttackPlayer, or AimAt with a gun), or they back off with a threat of their own ("fuck you too", "I'll get you one day").
+  - Either way it counts toward a grudge. A threat back counts more. Enough of it makes them a nemesis who comes back (IntelEngine). They remember it.
+  - Police and your companions aren't affected.
+- **People who aren't with you only know what they can see.**
+  - Their nearby people are only those they can see: within 8 m, or within 45 m in the same place (both outside, or the same interior) and not behind them. Their cars around are only the ones they can see.
+  - The people they're with are always known.
+  - Companions still know everything around you.
+- **Nobody hears a crash from deep inside a building.**
+  - A big event (importance 4+, a crash) used to be known to everyone. Now someone indoors doesn't get it, and neither does anyone more than 120 m away.
+  - Gunfire and explosions still carry up to 250 m, through walls too.
+  - People in a different place from where it happened (inside while it's out on the street) only count as witnesses from within 8 m.
+  - Nobody indoors reacts to a crash they "saw".
+- **Teleported companions stay with you.** A companion moved by ViceNet (Teleport All, a warp to you) drops what pinned them to where they were: their fight area (the defensive circle around where you were) and their old target. They used to run back there.
+- **No more imaginary dogs.**
+  - Any animal within 2.6 m (a bird, a rat, an unknown model) made people "walking a dog on a leash".
+  - Now it takes a pet the game's model says is one (a dog or a cat), moving along with them (both walking, or both standing).
+- **Crew count.** The IntelEngine page said "crew of 1" for two people (the one who came and 1 more). It now says "2 people (them and 1 more)".
+- **Names on the dashboard.**
+  - "Make new names now" asks the character model for a batch at once.
+  - A box takes typed names ("Maria Lopez, Tony, Reyes"): the first word is a first name, a second word a last name.
+  - Both are in Settings, Persistent NPCs.
+- **VISE DevBridge (VISE 0.8.0's local debug API).**
+  - When it's switched on in vise.ini ([dev_bridge] enabled = true), ViceNet checks its own work in the game: a picture a moment after an AimAt starts (up to 6 a session), and one when its phone app is first shown. They're saved next to the session's logs.
+  - The session log says whether it's there.
+  - The settings (on, address, token) are in Settings.
+
+## 2.1.50
+
+- **AimAt (new action).** Someone pulls their gun and holds it on a person without firing, to threaten them or to defend themselves or someone else. Companions and NPCs can both use it; a companion never aims at you or another companion.
+  - Nobody opens fire just because someone's aiming.
+  - When someone aims at you or a companion, up to two of your companions may draw on the aimer in return, each with a short line ("drop it").
+  - Someone else who's aimed at and carries a gun may draw back.
+  - If the person aimed at gets shot or hit by the aimer, they go after the aimer at once, and the aimer fights.
+  - If the aimer gets hurt by the person they're aiming at, they fight back.
+  - How it works: it uses the game's go-to-coord-while-aiming-at-entity task (in this build's script command table), standing in place, with the shoot rate at 0 while they only aim. The task's arguments come from how the game's own scripts call it, not from a log yet. If someone fires while only aiming, the log says so and their aim is dropped.
+- **Hostile visits and ambushes aim first.** A hostile visitor, gang ambushers, off-duty cops and a hitman now hold their guns on the target and say one or two lines first: who they are and exactly why they're here (the actual thing). Then they open fire about 7 s later, or at once if they get hurt. Someone more than 35 m away, or without a gun, attacks as before.
+- **Visitors say why they came first.**
+  - Jessica's "You ain't dead yet" was a passing remark on her way over. Her arrival line, with the reason (the gunshots you both saw), came later, and by then you had a gun on her.
+  - Someone on a visit to you now says nothing to you until their arrival line, unless you talk to them.
+  - The arrival line has to name the actual thing that brought them.
+- **No more visitors set down in front of your car.** While you drive (3 m/s+), nobody and no car is placed within 300 m ahead of you (75 degrees either side of where the vehicle is heading).
+  - This covers road spots, cars taken over from traffic, driven-road spots and crew cars.
+  - "Behind you" is now behind the vehicle, not wherever the camera points.
+- **Speaking to several people at once.**
+  - "Hi Johnathan and Frederick": everyone the line names answers, one after the other.
+  - "You two", "guys", "everyone": the decisions model picks who else it's for (one person, or everyone nearby).
+  - Up to 4 more people besides the first.
+- **HijackCarForPlayer works with any car near them.** It used to need you to be looking at the car, so it hardly ever fired.
+  - "Cars around" now lists up to 10 cars within 60 m, nearest first, with where each is from you and which one you're looking at.
+  - The action picks one of them.
+  - When the companion can't tell which car you mean, they ask, naming the nearest few.
+- **A gun is news once.** The first time you draw a gun, people react. After that, companions know you carry one and don't comment on you drawing it or putting it away (unless you point it at them or use it).
+- **A glass isn't a gun, and a throw isn't a shot.**
+  - Food and drink in your hand (the game's food and drink items) is "holding a drink", not a weapon.
+  - Only a real gun firing counts as gunshots. Throwing something is "the player threw something".
+- **Your trunk.** When you're on foot by the car you were last in and its trunk opens, people know you're getting something out of it or putting something in.
+  - How it works: it reads the game's "door fully open" for door 5, the boot's index in the game's scripts as in V. It's unconfirmed for VI until a log shows it.
+- **Whose car is really here.**
+  - Companions and NPCs know whether their own car is actually nearby (spawned, how far) or not anywhere near.
+  - When ViceNet brings their car in next to them, it's understood as delivered by Scooter Bros: they remember it, and it's part of what they know.
+- **Many more names, and more as you play.**
+  - There are about 50 more first names for each sex in each of the three main backgrounds, 30 more for Caribbean and Asian, and last names by background (about 35 to 70 each; there were 30 for everyone). New people get a last name that fits their background.
+  - Every 60 minutes of play (paused time doesn't count), the character model adds 30 new names. They're kept in names_extra.json and used for everyone new.
+  - On or off, how often and how many are in Settings, Persistent NPCs.
+- **People who come after you know they started it.**
+  - Dwayne Rivera came on a payback visit. His fight began as "you got into a fight with Jason" and then "Jason hit you again", so his first line sounded like you'd jumped him.
+  - Hostile visitors and their crews, ambushers, off-duty cops and hitmen are now marked as the ones who came after you, with the reason. Their side of the fight says so: they started it, you're defending yourself, and when you hit them it's you hitting back.
+  - Every line of theirs carries it for 30 minutes.
+- **Deleted peds are never asked about again.** VISE 0.7.1 found that on 1.0.2.1 a deleted entity's handle still finds the freed entity, and any native called on it reads freed memory (their Clear Area crash).
+  - When ViceNet deletes a ped (ChangeOutfit's despawn), it takes it out of every list it keeps.
+  - Any later command from ViceNet.exe naming that ped is ignored.
+- **ViceNet on the phone's home grid.**
+  - There's now a ViceNet tile (its own icon, drawn by the script) on the game phone's app grid, using VISE's phone app tiles, the same way Hot CofVIe adds its tile.
+  - Opening it brings up ViceNet's phone (your texts and contacts) inside the game phone.
+  - VISE's log says when the tile is asked for. If VISE refuses it, ViceNet tries again every 5 s and logs why.
+  - **Not possible yet:** putting ViceNet's texts into the game's own WhatUp app. VISE 0.8.0 lists WhatUp message sending as not supported (it can only read stored messages), so texts stay in ViceNet's phone screen inside the game phone.
+- **Not possible: duffel bags.** ViceNet can't see what bags you carry or move them to someone else. No known game call reads or hands over a carried bag in this build.
+
+## 2.1.49
+
+- **Riding with you isn't being hit.**
+  - The cause: at 20:04 the game flagged Camila as "hit by a vehicle" while she sat in your car. ViceNet turned that into "Jason hit Camila Tucker with their vehicle", and she said "You hit me. With the car."
+  - "Hit by a car" now only counts someone on foot who actually went down or lost health. Passengers never count.
+  - Anyone riding while you drive is also told that bumps, jolts and crashes are rough driving: nobody hit them, and a knock taken in the car is nothing to complain about.
+- **In a car, much less fight talk, about cars.**
+  - The car gets one line every 20 s at most, and each companion speaks at most every 40 s.
+  - Enemies are cars ("the police Buffalo on your tail"), never counted one by one or "how many are left".
+  - Each line is a driving call, a warning about that car, a taunt, or a word on your driving.
+  - Companions are told not to repeat what was just said.
+- **Up arrow no longer opens the settings page.** In the text box, Up opened ViceNet's settings page in the game. That's gone. The page is on its own key (Settings, keys) and in the pause menu (ViceNet Settings).
+- **Whose car you're in.**
+  - Before, a companion whose car you got into was told "the car Jason is in, not yours".
+  - When you get into a companion's own car (the one ViceNet spawned for them), they now know it's THEIR car and that you're driving it. Everyone else knows it's that companion's car: not yours, and not stolen.
+  - Your own car and stolen cars work as before.
+  - Getting into someone's car is a new world event ("Player takes someone's car").
+- **No more made-up falls.** "Got knocked to the ground" now needs someone on the ground for 1.5 s or more. A stumble, a shove or a moment's ragdoll doesn't count.
+- **Companions know why an IntelEngine attack is happening.** The moment one starts, every companion near you gets a memory of who came after whom and why, taken from the record that started it, in case you didn't hear the attacker's line. This covers:
+  - a nemesis or grudge visitor attacking;
+  - a gang ambush;
+  - off-duty cops;
+  - a hitman sent at a companion.
 
 ## 2.1.48
 

@@ -53,7 +53,7 @@ func phoneActionDup(key, action string, params map[string]string) bool {
 	return false
 }
 
-var nowWords = regexp.MustCompile(`(?i)\b(now|right now|rn|asap|right away|on my way|omw|be (right )?there|coming over|come over|pull up|swing by|tonight|this (afternoon|evening|morning)|in (a|an|\d+) (min|minute|hour|sec)|at \d|\d ?(am|pm)|noon|midnight|tomorrow)\b`)
+var nowWords = regexp.MustCompile(`(?i)\b(now|right now|rn|asap|right away|on my way|omw|be (right )?there|coming over|come over|pull up|swing by|tonight|this (afternoon|evening|morning)|in (a|an|\d+) (mins?|minutes?|hours?|hrs?|secs?|seconds?)|\d+ ?(mins?|minutes?|hours?|hrs?)|(see|meet) (you|u|ya) (in|at) \d+|in a (bit|few)|soon|at \d|\d ?(am|pm)|noon|midnight|tomorrow)\b`)
 
 // missingPlanInfo: why a meet-up or a visit can't be set up yet ("" = it can).
 func missingPlanInfo(action string, params map[string]string) string {
@@ -166,14 +166,19 @@ func groupMeet(caller NPC, params map[string]string) string {
 // giveDirections: the place they named goes on the player's map.
 func giveDirections(n NPC, params map[string]string) string {
 	s := currentWorld()
-	if s == nil || !s.Player.Veh {
+	if s == nil {
 		return ""
 	}
-	pl, ok := resolvePlace(strings.TrimSpace(params["place"]), "")
+	pl, ok := realPlace(params["place"])
 	if !ok {
+		pl, ok = resolvePlace(strings.TrimSpace(params["place"]), "")
+	}
+	if !ok {
+		publish("action", n.Name, "GiveDirections: \""+params["place"]+"\" isn't a place the game knows", nil) // (2.1.56)
 		return ""
 	}
 	if err := setWaypoint(pl.X, pl.Y, pl.Z); err != nil {
+		publish("action", n.Name, "GiveDirections: the map marker couldn't be set ("+err.Error()+")", nil)
 		return ""
 	}
 	addMemory(n.Key, "You gave "+playerName()+" directions to "+pl.Name+".")

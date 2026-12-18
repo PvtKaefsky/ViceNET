@@ -79,6 +79,8 @@ func selfNow(p Ped) string {
 		parts = append(parts, "on foot (not in a vehicle)")
 		if p.Int != nil && *p.Int > 0 {
 			parts = append(parts, "indoors")
+		} else if ct := coverText(p.Cov, false, false, currentWorld()); ct != "" { // (2.1.57)
+			parts = append(parts, ct)
 		}
 	}
 	if len(parts) == 0 {
@@ -100,7 +102,7 @@ func familiarity(a, b string) float64 {
 		if p, ok := currentWorldPed(other); ok && (p.Follower || p.Guard) {
 			return 1
 		}
-	} else if isTogether(a, b) {
+	} else if isTogether(a, b) && !crewPairIDs(a, b) { // (2.1.58) two of your companions: only what's really between them
 		return 1
 	}
 	switch relationLevel(getRelation(a, b)) {

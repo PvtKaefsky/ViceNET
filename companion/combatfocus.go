@@ -76,7 +76,7 @@ func fightFocusNote(n NPC) []string {
 		what = append(what, "shots are being fired")
 	}
 	cfMu.Unlock()
-	if s.Player.Wanted > 0 {
+	if s.Player.Wanted > 0 && knowsWanted(n.ID) { // (2.1.58)
 		what = append(what, fmt.Sprintf("the police are on you (%d star%s)", s.Player.Wanted, plural(s.Player.Wanted)))
 	}
 	w := "there's fighting"

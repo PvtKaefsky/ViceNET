@@ -115,6 +115,7 @@ type Config struct {
 	MeetupWindowH       float64                `json:"meetup_window_h"`       // 1.31: ... within this many game hours after the time
 	GroupChatterMin     int                    `json:"group_chatter_min"`     // ... at most every N minutes      // 1.26: a follower busy with something else is free within this radius     // 1.25: NPCs in your car talk this much louder over the radio (1 = off)
 	MeetingWaypoint     bool                   `json:"meeting_waypoint"`      // 1.14: a meeting sets the map waypoint
+	BioBlocksPerLine    int                    `json:"bio_blocks_per_line"`   // (2.1.58) extra bio parts per dialogue line, in turn (0 = the whole bio)
 	QuickBios           bool                   `json:"quick_bios"`            // 1.15: Meta role sketches ambient NPCs before they talk
 	BioBudget           int                    `json:"bio_budget"`            // 2.0.31: bios started per 5 minutes at most (the person you talk to always gets one)
 	BridgeLines         bool                   `json:"bridge_lines"`          // 1.16: a real game line while the AI reply is made
@@ -294,6 +295,15 @@ type Config struct {
 	NameTagY                 float64           `json:"name_tag_y"`
 	CombatChatter            bool              `json:"combat_chatter"` // NPCs keep talking during fights
 	CombatChatterS           int               `json:"combat_chatter_s"`
+	DevBridge                bool              `json:"dev_bridge"`       // (2.1.51) use VISE DevBridge to check ViceNet's work
+	DevBridgeURL             string            `json:"dev_bridge_url"`   // default http://127.0.0.1:19660
+	DevBridgeToken           string            `json:"dev_bridge_token"` // vise.ini's [dev_bridge] token, when set
+	PhoneGlassFoot           string            `json:"phone_glass_foot"` // (2.1.51) "x y w h", 0..1 of the window; empty: measured
+	PhoneGlassCar            string            `json:"phone_glass_car"`
+	PhoneGlassFP             string            `json:"phone_glass_fp"`
+	NameGen                  bool              `json:"name_gen"`             // (2.1.50) the AI adds new names while you play
+	NameGenEveryMin          int               `json:"name_gen_every_min"`   // minutes of play between batches
+	NameGenCount             int               `json:"name_gen_count"`       // names per batch
 	DynamicBios              bool              `json:"dynamic_bios"`         // 2.0.53: companions' bios rewritten once per in-game day
 	CompKnowMoney            bool              `json:"comp_know_money"`      // 2.0.56: companions know how much money the player has
 	CombatState              bool              `json:"combat_state"`         // 2.0.66: fighters react to their fight instead of chatting
@@ -418,6 +428,7 @@ func defaultConfig() *Config {
 		MeetupWindowH:            4,
 		MeetingWaypoint:          true,
 		QuickBios:                true,
+		BioBlocksPerLine:         3,
 		BridgeLines:              false,
 		NativePrompt:             true,
 		NativeMenu:               false,
@@ -540,7 +551,7 @@ func defaultConfig() *Config {
 		TriggersEnabled:          true,
 		TriggerStates:            map[string]bool{},
 		TalkPackage:              true,
-		TalkPackageIdleS:         20,
+		TalkPackageIdleS:         10,
 		MemoryMaxRecall:          5,
 		MemoryConcurrency:        3,
 		MemMaxGapS:               240,
@@ -586,6 +597,10 @@ func defaultConfig() *Config {
 		NameTagY:                 0.941,
 		CombatChatter:            true,
 		CombatChatterS:           4,
+		NameGen:                  true,
+		DevBridge:                true,
+		NameGenEveryMin:          60,
+		NameGenCount:             30,
 		FollowerIdleS:            240,
 		CarFollowNearS:           5,
 		CarFollowMidS:            10,
@@ -1099,6 +1114,9 @@ func loadConfig(dir string) {
 			c.ThoughtChance = 35
 		}
 	}
+	if versionLess(c.ConfigVersion, "2.1.58") { // (2.1.58: PR #6 lands here; it only changes lines still as they came)
+		c.PairedAnims = fixPairedList(c.PairedAnims) // the game's own hug, kiss and handshake
+	}
 	if c.PocketTTSPort == 0 { // (2.1.14) Pocket-TTS's settings
 		c.PocketTTSPort, c.PocketTTSClone, c.PocketTTSThreads = 8891, true, 2
 	}
@@ -1124,6 +1142,12 @@ func loadConfig(dir string) {
 	}
 	if versionLess(c.ConfigVersion, "2.0.88") && c.NPCManageRange == 0 {
 		c.NPCManageRange = 2.5
+	}
+	if versionLess(c.ConfigVersion, "2.1.58") && c.BioBlocksPerLine == 0 {
+		c.BioBlocksPerLine = 3 // (2.1.58) new setting
+	}
+	if versionLess(c.ConfigVersion, "2.1.53") && c.TalkPackageIdleS == 20 {
+		c.TalkPackageIdleS = 10 // (2.1.53) people carry on after 10 s of quiet (the old default only; a value you set stays)
 	}
 	if versionLess(c.ConfigVersion, "2.1.29") {
 		c.KeyGameMenu = 0 // (2.1.29) F5 opening the settings page is gone

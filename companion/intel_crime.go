@@ -372,13 +372,14 @@ func spawnCrew(v *Visit, leader Ped) {
 		keepAlive(id)
 		getNPC(id)
 		addMemory(id, "You came with "+n.Name+" to settle a score with "+v.TargetName+": "+v.Why)
+		markAggressor(id, v.Target, "you came with "+n.Name+" to settle a score: "+v.Why) // (2.1.50)
 		tgt := target
 		if tgt == "player" {
 			tgt = noID
 		}
 		sendCmd("ACT", "attack", id, tgt, "")
 	}
-	docWrite("nemesis", fmt.Sprintf("%s brought %d with them", n.Name, v.Crew))
+	docWrite("nemesis", fmt.Sprintf("%s brought %d with them (%d people in all)", n.Name, v.Crew, v.Crew+1))
 }
 
 // crewModels: looks for a crew: people of the leader's relationship group seen before, else the leader's own model.
@@ -456,7 +457,8 @@ func inPoliceHit(s *Snapshot, max int) bool {
 		keepAlive(id)
 		getNPC(id)
 		addMemory(id, "You came after "+playerName()+" off the books, because "+why+".")
-		sendCmd("ACT", "attack", id, noID, "")
+		markAggressor(id, "player", strings.Replace(why, ": one of yours", ": one of yours, a cop", 1))
+		go aimThenAttack(id, "player") // (2.1.50)
 		if first == "" {
 			first = id
 		}
@@ -466,6 +468,7 @@ func inPoliceHit(s *Snapshot, max int) bool {
 	}
 	trig := "(You're a cop and you came after " + playerName() + " off the books, because " + why + ". One short, cold line as you close in that makes it clear that's why.)" + aboutNote()
 	speakWhenClose(first, "player", trig, "intel-copHit")
+	go companionsLearnWhy(fmt.Sprintf("%d off-duty cops", n), playerName(), strings.Replace(why, ": one of yours", ": one of theirs", 1)) // (2.1.49)
 	storyStart("police_hit", fmt.Sprintf("%d off-duty cops", n), "", playerName(), why, "hostile: they attack on sight, one says why as they close in", true)
 	return true
 }
@@ -523,7 +526,7 @@ func inCompanionHit(s *Snapshot) bool {
 			why := x.Name + " paid you to hurt " + cn.Name + ", because of this (what " + x.Name + " remembers): " + truncate(reason, 220)
 			id := ""
 			if hostileByCar() { // (2.1.31) mostly the hitman drives up
-				if cid, err := spawnCrewCar(s, crewCarModel(x), models, 1, c.ID, func(id string) { addMemory(id, why) }); err == nil {
+				if cid, err := spawnCrewCar(s, crewCarModel(x), models, 1, c.ID, func(id string) { addMemory(id, why); markAggressor(id, c.ID, why) }); err == nil {
 					id = cid
 				}
 			}
@@ -540,11 +543,13 @@ func inCompanionHit(s *Snapshot) bool {
 				keepAlive(id)
 				getNPC(id)
 				addMemory(id, why)
-				sendCmd("ACT", "attack", id, c.ID, "")
+				markAggressor(id, c.ID, why)
+				go aimThenAttack(id, c.ID) // (2.1.50)
 			}
 			inMarkUsed("hit|" + x.Key + "|" + cn.Key)
 			trig := "(" + why + ". You've found " + cn.Name + ". One short line, to them, that says who sent you and why.)" + aboutNote()
 			speakWhenClose(id, c.ID, trig, "intel-hit")
+			go companionsLearnWhy("a hitman sent by "+x.Name, cn.Name, strings.Replace(why, " paid you to hurt ", " paid a hitman to hurt ", 1)) // (2.1.49)
 			storyStart("companion_hit", "a hitman sent by "+x.Name, "", cn.Name, why, "hostile: goes for "+cn.Name+", says who sent them", true)
 			return true
 		}
@@ -612,12 +617,14 @@ func inGangAmbush(s *Snapshot, max int) bool {
 			list = list[:max]
 		}
 		for i, p := range list {
-			act("attack", npcSnapshot(p.ID), "", "")
+			markAggressor(p.ID, "player", why)
+			aimThenAttack(p.ID, "player") // (2.1.50) guns on them first, the reason said, then they open fire
 			if i == 0 {
-				trig := "(You and your people are jumping " + playerName() + " right now, because of this: " + why + ". One short line that makes that clear.)" + aboutNote()
+				trig := "(You and your people are holding your guns on " + playerName() + " right now and are about to open fire, because of this: " + why + ". One or two lines, to them, that say exactly what this is about (the actual thing they did) before the shooting starts.)" + aboutNote()
 				speakWhenClose(p.ID, "player", trig, "intel-ambush")
 			}
 		}
+		go companionsLearnWhy(fmt.Sprintf("%d people from %s", len(list), g), playerName(), why) // (2.1.49)
 		inDirNote(fmt.Sprintf("ambush by %d of %s: %s", len(list), g, why))
 		return true
 	}
@@ -928,6 +935,7 @@ func inGroupStir(s *Snapshot) bool {
 // speakWhenClose (2.1.28): someone coming after the player (or a companion) says their piece the first time they
 // get within the Intel setting's distance (10 m by default), at most a minute after it's started. A line started from 27 m away was dropped ("too far: no line") and they stood there quiet.
 func speakWhenClose(id, target, trig, tag string) {
+	go prepArrival(id, trig, true) // (2.1.53) the line and its voice made now, on their way
 	go func() {
 		for i := 0; i < 120; i++ {
 			time.Sleep(500 * time.Millisecond)
@@ -951,6 +959,9 @@ func speakWhenClose(id, target, trig, tag string) {
 				tgt := target
 				if tgt == "" || tgt == noID {
 					tgt = "player"
+				}
+				if speakPrepped(id, tgt) { // (2.1.53) ready ahead: said the moment they're close
+					return
 				}
 				// already fighting: the fight model says it (a dialogue line in a fight was dropped: Jen said nothing)
 				if combatSkipsDialogue(id) {
@@ -1047,4 +1058,36 @@ func grudgeReason(n NPC) string {
 		}
 	}
 	return ""
+}
+
+// companionsLearnWhy (2.1.49): the moment an IntelEngine attack starts (an ambush, a hostile visitor, off-duty
+// cops, a hitman), every companion near you remembers why it's happening, from the record that started it. You
+// might not have heard the attacker's line; they know what it's about anyway.
+func companionsLearnWhy(attacker, target, why string) {
+	why = strings.TrimSpace(why)
+	if i := strings.Index(why, " What it's about (the player's brief"); i >= 0 {
+		why = strings.TrimSpace(why[:i])
+	}
+	if why == "" {
+		return
+	}
+	s := currentWorld()
+	if s == nil {
+		return
+	}
+	tn := target
+	if tn == "" || tn == "player" {
+		tn = playerName()
+	}
+	why = strings.TrimSuffix(why, ".")
+	for _, p := range s.Peds {
+		if !(p.Follower || p.Guard) || p.Dead || s.distToPlayer(p) > 80 {
+			continue
+		}
+		n := npcSnapshot(p.ID)
+		if n.Key == "" {
+			continue
+		}
+		addMemory(p.ID, attacker+" came after "+tn+", and why: "+why+".")
+	}
 }

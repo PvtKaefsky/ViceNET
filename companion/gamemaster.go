@@ -502,12 +502,28 @@ func runGMFollowers() {
 				comps = append(comps, p)
 			}
 		}
+		var freeIDs map[string]bool
+		// (2.1.55) a companion who spoke in the last 60 s (90 s when they're your only one) sits this check-in out
+		{
+			gap := checkInGap(len(comps))
+			freeIDs = map[string]bool{}
+			for _, p := range comps {
+				if !spokeWithin(p.ID, gap) {
+					freeIDs[p.ID] = true
+				}
+			}
+			if len(freeIDs) == 0 {
+				continue
+			}
+		}
 		// (2.1.35) Agency lined something up in the background: this check-in uses it (a topic one of them
 		// raises, or two of them talking), instead of the Game Master's own guess and its decision call
 		{
 			ids := map[string]bool{}
 			for _, p := range comps {
-				ids[p.ID] = true
+				if freeIDs[p.ID] { // (2.1.55) only someone who hasn't just spoken raises it
+					ids[p.ID] = true
+				}
 			}
 			if len(ids) > 0 {
 				var q *agLined
@@ -530,7 +546,7 @@ func runGMFollowers() {
 		// talkative and extroverted they are); nobody rolls it: nothing is said and no AI call is made.
 		var rolled []Ped
 		for _, p := range comps {
-			if rand.Float64() < talkChance(npcSnapshot(p.ID), c.GMFollowersChance) {
+			if freeIDs[p.ID] && rand.Float64() < talkChance(npcSnapshot(p.ID), c.GMFollowersChance) {
 				rolled = append(rolled, p)
 			}
 		}
@@ -617,7 +633,12 @@ func runGMFollowers() {
 		trig := fmt.Sprintf("(You're spending time with %s. Say something to %s now, naturally: something you notice around you, someone passing, what just happened, a question, a jab or a joke, a story from your own life. Not a new plan, an errand, food, or going somewhere else; not a question you already asked.)", playerName(), npcName(pk.b))
 		publish("gm", "Game Master", npcName(pk.a)+" talks to "+npcName(pk.b), nil)
 		a, b := pk.a, pk.b
-		requestSpeak(P1Directed, "gmf", trig, 0, func(t *SpeechTurn) { npcRespondT(a, b, trig, 1, t) })
+		requestSpeak(P1Directed, "gmf", trig, 0, func(t *SpeechTurn) {
+			if unpromptedHeld(a, "check-in") { // (2.1.55)
+				return
+			}
+			npcRespondT(a, b, trig, 1, t)
+		})
 	}
 }
 

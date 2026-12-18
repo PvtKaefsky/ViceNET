@@ -81,7 +81,11 @@ func onAppEvent(line []byte) {
 	if json.Unmarshal(line, &v) != nil {
 		return
 	}
-	logf("in-game page event: %s", v.E) // (2.1.29) every one that arrives, to find settings that don't stick
+	logf("in-game page event: %s", v.E)       // (2.1.29) every one that arrives, to find settings that don't stick
+	if strings.HasSuffix(v.E, "phone_open") { // (2.1.50) the ViceNet tile on the game phone's home grid
+		go openPhone()
+		return
+	}
 	if strings.HasPrefix(v.E, "s=") {
 		kv := strings.SplitN(v.E[2:], "=", 2)
 		if len(kv) == 2 {
@@ -301,5 +305,9 @@ func phoneViewLocked(now time.Time) string {
 		}
 	}
 	title, hint, st = tr(title), tr(hint), tr(st)
+	// (2.1.51) where the phone's glass is (0..1 of the window: "x y w h"), when set by hand in Settings; empty: the
+	// measured places (on foot, at a wheel, Jason or Lucia) in the script
+	c := C()
+	items = append(items, pvItem("g", c.PhoneGlassFoot, c.PhoneGlassCar, c.PhoneGlassFP))
 	return strings.Join(append([]string{pvItem(title, sub, hint, st, gameClock())}, items...), "\x1D") // (2.0.65) + the time
 }

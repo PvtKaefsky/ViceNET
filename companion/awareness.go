@@ -179,19 +179,24 @@ func animalWith(s *Snapshot, p Ped) string {
 		if math.Hypot(a.X-p.X, a.Y-p.Y) > 2.6 {
 			continue
 		}
-		kind := "a dog"
+		// (2.1.51) only a pet the game's model says is one (a dog or a cat), moving along with them: any animal
+		// within 2.6 m (a bird, a rat, an unknown model) made people "walking a dog on a leash" they didn't have
 		m := strings.ToLower(modelNameFor(a.MK))
+		kind := ""
 		switch {
+		case strings.Contains(m, "dog") || strings.Contains(m, "k9") || strings.HasPrefix(m, "a_c_") && (strings.Contains(m, "retriev") || strings.Contains(m, "shepherd") || strings.Contains(m, "pug") || strings.Contains(m, "poodle") || strings.Contains(m, "husky") || strings.Contains(m, "rottweiler") || strings.Contains(m, "chop") || strings.Contains(m, "westy") || strings.Contains(m, "terrier")):
+			kind = "a dog"
 		case strings.Contains(m, "cat"):
 			kind = "a cat"
-		case strings.Contains(m, "snake") || strings.Contains(m, "python"):
-			kind = "a snake"
-		case strings.Contains(m, "iguana"):
-			kind = "an iguana"
-		case m != "" && !strings.Contains(m, "dog") && !strings.Contains(m, "k9") && !strings.Contains(m, "_c_"):
-			kind = "an animal"
 		}
-		if p.Mv == "walk" || p.Mv == "run" {
+		if kind == "" || p.Veh {
+			continue
+		}
+		moving := p.Mv == "walk" || p.Mv == "run"
+		if moving != (a.Mv == "walk" || a.Mv == "run") {
+			continue // one walks, the other stands: not walking together
+		}
+		if moving {
 			return "walking " + kind + " on a leash"
 		}
 		return "with " + kind + " (yours, on a leash)"

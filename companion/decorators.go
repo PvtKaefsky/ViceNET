@@ -324,6 +324,14 @@ func actorInfo(id string) map[string]any {
 		_, dc := nearestCar(s, p, true, 30)
 		m["emptyCarNearby"], m["drivenCarNearby"] = ec, dc
 		m["carNearby"] = len(s.Vehs) > 0
+		near60 := false // (2.1.50) a car (not the player's) within 60 m: HijackCarForPlayer
+		for _, v := range s.Vehs {
+			if v.ID != "" && !v.Mine && math.Hypot(v.X-p.X, v.Y-p.Y) < 60 {
+				near60 = true
+				break
+			}
+		}
+		m["carWithin60"] = near60
 		m["othersNearby"] = otherPeople(s, p.ID) > 0
 		m["posture"] = postureOf(p)
 		m["chattiness"] = math.Round(chattiness(p)*100) / 100
@@ -436,6 +444,7 @@ func init() {
 	boolDeco("in_player_vehicle", "Riding in the player's vehicle.", func(m map[string]any) bool { return jTruthy(m["inPlayerVehicle"]) })
 	boolDeco("is_dead", "Dead.", func(m map[string]any) bool { return jTruthy(m["isDead"]) })
 	boolDeco("is_in_vehicle", "Sitting in a vehicle.", func(m map[string]any) bool { return jTruthy(m["inVehicle"]) })
+	boolDeco("car_within_60m", "A car that isn't the player's within 60 m (2.1.50).", func(m map[string]any) bool { return jTruthy(m["carWithin60"]) })
 	boolDeco("empty_car_nearby", "An empty car within 40 m (1.17).", func(m map[string]any) bool { return jTruthy(m["emptyCarNearby"]) })
 	boolDeco("driven_car_nearby", "Someone driving a car within 30 m (1.17).", func(m map[string]any) bool { return jTruthy(m["drivenCarNearby"]) })
 	boolDeco("car_nearby", "Any vehicle close by (1.21).", func(m map[string]any) bool { return jTruthy(m["carNearby"]) })

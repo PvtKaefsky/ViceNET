@@ -177,11 +177,16 @@ func playerText(s *Snapshot) string {
 		st = append(st, foot)
 	}
 	w := weaponText(p.Wpn)
+	if h := heldText(p.Wpn); h != "" { // (2.1.50) a glass in the hand
+		st = append(st, h)
+	}
 	switch {
-	case p.Shooting && w != "":
+	case p.Shooting && w != "" && isGunHash(uint32(p.Wpn)):
 		st = append(st, "shooting "+w)
-	case p.Shooting:
-		st = append(st, "shooting")
+	case p.Shooting && w != "":
+		st = append(st, "threw or swung "+w)
+	case p.Shooting && w == "":
+		st = append(st, "threw something")
 	case w != "":
 		st = append(st, "holding "+w)
 	case p.Armed:
@@ -190,9 +195,8 @@ func playerText(s *Snapshot) string {
 	if p.Aim != "" && p.Aim != noID {
 		st = append(st, "aiming at someone")
 	}
-	if p.Wanted > 0 {
-		st = append(st, fmt.Sprintf("wanted by the police (%d star%s)", p.Wanted, plural(p.Wanted)))
-	}
+	// (2.1.58) the wanted level isn't here (this goes to everyone): only companions (and cops) are told, in
+	// wantedNote
 	if p.MaxHP > 0 && float64(p.HP) < float64(p.MaxHP)*0.5 {
 		st = append(st, "visibly hurt")
 	}
@@ -219,6 +223,9 @@ func worldContext(s *Snapshot) string {
 	}
 	fmt.Fprintf(&b, "; temperature %s (estimated)\n", temperatureText(s, w))
 	fmt.Fprintf(&b, "The player: %s\n", playerText(s))
+	if ct := coverText(s.Player.Cov, s.Player.Interior > 0, s.Player.Veh, s); ct != "" { // (2.1.57)
+		fmt.Fprintf(&b, "The player is %s\n", ct)
+	}
 	if l := lookText(s); l != "" {
 		fmt.Fprintf(&b, "The player is looking at: %s\n", l)
 	}
@@ -275,8 +282,12 @@ func nearbyText(s *Snapshot, self string, max int) string {
 		if n >= max {
 			break
 		}
-		if isPed && (isTogether(self, x.p.ID) || x.d < 2.5) {
+		if isPed && ((isTogether(self, x.p.ID) && !crewPair(sp, x.p)) || x.d < 2.5) {
 			continue // already listed above
+		}
+		// (2.1.51) someone who isn't with you knows only the people they can see (or who are right by them)
+		if isPed && !(sp.Follower || sp.Guard) && !seesSpot(sp, x.p.X, x.p.Y, intOf(x.p)) {
+			continue
 		}
 		where := "from you"
 		if !isPed {
@@ -415,4 +426,17 @@ func pedVehicleText(vmk string, driving bool) string {
 		return "driving a " + name
 	}
 	return "riding in a " + name
+}
+
+// seesSpot (2.1.51): whether p can see a place: right beside them (8 m) always; otherwise within 45 m, in the
+// same place (both outside, or the same interior) and in front of them (110 degrees either side of where they face).
+func seesSpot(p Ped, x, y float64, in int64) bool {
+	d := math.Hypot(x-p.X, y-p.Y)
+	if d <= 8 {
+		return true
+	}
+	if d > 45 || intOf(p) != in {
+		return false
+	}
+	return directionFrom(p.X, p.Y, p.H, x, y) != "behind"
 }

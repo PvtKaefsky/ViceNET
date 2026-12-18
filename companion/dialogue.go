@@ -398,6 +398,7 @@ func playerSays(target, text, source string) {
 		if whisper {
 			trigger = fmt.Sprintf("%s whispers to you: \"%s\". Answer quietly.", playerName(), heard)
 		}
+		trigger += provokeNote(target, heard) // (2.1.51) threatened or insulted: they don't let it slide
 		speakerLabel := playerName()
 		if playerHidden() {
 			// hidden: the unaware hear a voice from nowhere; someone who can see the player answers first
@@ -443,12 +444,126 @@ func playerSays(target, text, source string) {
 		tg := target
 		replyToID.Store(tg)
 		held = false // released once their reply is out (below), not when this goroutine ends
+		// (2.1.50) said to more than one person ("Hi Johnathan and Frederick", "you two"): each of them answers,
+		// in turn, after the first
+		others := extraAddressees(text, tg)
+		if len(others) > 0 {
+			var names []string
+			for _, o := range others {
+				names = append(names, npcName(o))
+			}
+			docWrite("target", fmt.Sprintf("%q is also for %s", text, strings.Join(names, ", ")))
+		}
+		since := time.Now()
 		requestSpeak(P0Player, "", heard, 0, func(t *SpeechTurn) {
 			npcRespondT(tg, "player", trigger, 0, t)
 			replyDone() // (2.1.35) their answer is queued first: the others may talk again
 			ensureBio(tg)
 		})
+		for _, o := range others {
+			addHistory(o, speakerLabel, histLine)
+			sendCmd("ACT", "keep", o, noID, "")
+		}
+		if len(others) > 0 { // (2.1.53) one after another, each hearing the answers before theirs
+			var all []string
+			for _, o := range append([]string{tg}, others...) {
+				all = append(all, npcName(o))
+			}
+			answerInTurn(tg, others, playerName()+" says to "+strings.Join(all, ", ")+" (you among them)", heard, since)
+		}
 	}()
+}
+
+// extraAddressees (2.1.50): the other people a line is said to, besides first: everyone it names ("Hi
+// Johnathan and Frederick"), and when it speaks to several at once ("you two", "guys", "everyone"), the decisions
+// model picks who, among the people who can hear it. At most 4 more.
+func extraAddressees(text, first string) []string {
+	s := currentWorld()
+	if s == nil || first == "" {
+		return nil
+	}
+	low := strings.ToLower(text)
+	var open []Ped
+	for _, p := range s.Peds {
+		if p.ID == first || p.Dead || !p.Human || unconscious(p) || s.distToPlayer(p) > nearbyR() || sealedIn(p) {
+			continue
+		}
+		open = append(open, p)
+	}
+	if len(open) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(id string) {
+		if !seen[id] && len(out) < 4 {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, p := range open {
+		name := npcName(p.ID)
+		first := strings.ToLower(strings.Fields(name + " x")[0])
+		if len(first) > 2 && first != "someone" && first != "stranger" && regexp.MustCompile(`\b`+regexp.QuoteMeta(first)+`\b`).MatchString(low) {
+			add(p.ID)
+		}
+	}
+	if len(out) > 0 || !groupLineRe.MatchString(low) || !(decisionsUsable() || roleUsable("meta")) {
+		return out
+	}
+	// to several at once without names: who, besides the first? (2.1.53) Not just anyone near you: only people
+	// already in it with you (your companions, the first one's company, anyone who's talked with you in the last
+	// 3 minutes). Names come first, always (above).
+	inIt := map[string]bool{}
+	for _, d := range lastDLines(40) {
+		if time.Since(d.Time) > 3*time.Minute {
+			continue
+		}
+		if d.TargetID == "player" {
+			inIt[d.SpeakerID] = true
+		}
+		if d.SpeakerID == "player" && d.TargetID != "" {
+			inIt[d.TargetID] = true
+		}
+	}
+	var close2 []Ped
+	for _, p := range open {
+		if p.Follower || p.Guard || inIt[p.ID] || isTogether(p.ID, first) {
+			close2 = append(close2, p)
+		}
+	}
+	open = close2
+	if len(open) == 0 {
+		return out
+	}
+	state := map[string]any{"player_line": playerName() + ": " + text, "answering_first": npcName(first), "recent_dialogue": recentDialogueState(6)}
+	nearby := map[string]any{}
+	crit := map[string]string{"none": "the line is only for " + npcName(first)}
+	keys := map[string][]string{}
+	var all []string
+	for i, p := range open {
+		if i >= 6 {
+			break
+		}
+		k := fmt.Sprintf("s%d", i+1)
+		nearby[k] = shortProfile(p, s)
+		crit[k] = "the line is for " + npcName(first) + " and " + npcName(p.ID)
+		keys[k] = []string{p.ID}
+		all = append(all, p.ID)
+	}
+	if len(all) > 1 {
+		crit["all"] = "the line is for everyone listed in nearby (they're all part of it)"
+		keys["all"] = all
+	}
+	state["nearby"] = nearby
+	choice, err := decideOrMeta("target_more", state, DecisionQuestion{Type: "choice", Criteria: crit,
+		Instructions: "Who else is " + playerName() + " speaking to with this line, besides " + npcName(first) + "? Pick the option that fits: words like \"you two\", \"guys\", \"everyone\" mean several people."}, "player line, more listeners")
+	if err == nil {
+		for _, id := range keys[choice] {
+			add(id)
+		}
+	}
+	return out
 }
 
 // npcRespond: speaker answers target ("player" or an NPC id) after trigger. chain counts follow-ups.
@@ -458,6 +573,10 @@ func npcRespond(speaker, target, trigger string, chain int) {
 
 // npcRespondT: the same within a speech turn (turns.go): the line is dropped if a higher priority replaced it.
 func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
+	if visitorHolding(speaker, trigger) { // (2.1.50) their first words to you are why they came
+		docWrite("visit", npcName(speaker)+": held back a line before their arrival line")
+		return
+	}
 	// (1.23) guardrail: animals never talk
 	if w := currentWorld(); w != nil {
 		if p, ok := w.ped(speaker); ok && !p.Human {
@@ -576,7 +695,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	data := map[string]any{
 		"NpcID": speaker, "Name": n.Name, "TargetName": targetName, "TargetID": target, "IsMan": n.Male, "IsWoman": !n.Male,
 		"Job": n.Occupation,
-		"Bio": bioText(n), "Police": n.Police, "Combat": combat, "PersistentMemories": persistentMemories(speaker),
+		"Bio": bioTextFor(n, trigger), "Police": n.Police, "Combat": combat, "PersistentMemories": persistentMemories(speaker), // (2.1.58) rotated
 		"Items": items, "Cash": p.Cash, "Bucked": n.Bucked, "PlayerItems": strings.Join(c.PlayerItems, ", "),
 		"World": worldContext(s), "Scene": scene, "Nearby": nearbyText(s, speaker, 6),
 		"Events": eventLines(fsFoldEvents(speaker, recentEvents(speaker, 6))), "Since": sinceLastSpoke(speaker, 5), "Recalled": recalled, "Lately": lately,
@@ -717,6 +836,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	speech = varyOpener(n, tameSpanish(n, tameFillers(n, speech)))
 	speech = stripSpokenNumber(n, speech, action) // (2.0.61) numbers only through the contact actions
+	written := speech                             // with every beat still in it
 	speech = capRoleplay(n, speech)               // (1.31) balanced asterisks; a beat only now and then
 	if strings.TrimSpace(speech) == "" {
 		return
@@ -744,6 +864,16 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		go applyVibe(speaker, n, vibe) // (2.0.10) rapport moves for real
 	}
 	publish("speech", n.Name+" → "+targetName, speech, map[string]any{"tone": toneOf(tone).Name, "volume": vol, "call": lastCallFor(n.Name)})
+	if prev := echoesOther(speaker, speech); prev != "" { // (2.1.53) only backing up what someone else said
+		docWrite("guardrail", n.Name+" would only have agreed with \""+truncate(prev, 60)+"\" ("+truncate(speech, 60)+"): not said")
+		keepThought(speaker, thought, "", target)
+		return
+	}
+	if prev := tooLikeOthers(speaker, speech); prev != "" { // (2.1.53) the same answer someone just gave
+		docWrite("guardrail", n.Name+" would have said much the same as was just said ("+truncate(prev, 60)+"): stayed quiet")
+		keepThought(speaker, thought, "", target)
+		return
+	}
 	u := sayToneV(speaker, n.Name, speech, tone, n, vol)
 	if vol == "shout" {
 		go shoutHeard(speaker, target, speech)
@@ -785,6 +915,16 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && agreesToComeAlong(n, p, trigger, speech) {
 		action, params = "FollowPlayer", map[string]string{} // (1.27) "okay, lead the way" is a yes to following
+	}
+	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && !selfTalk && !combat {
+		if an := pairedFromLine(trigger, written); an != "" { // you kissed them and they kissed back, in words only
+			for _, x := range acts {
+				if x.Name == "PairedAnimWithPlayer" {
+					docWrite("paired", n.Name+" does it in their line without an ACTION: "+an)
+					action, params = x.Name, map[string]string{"anim": an}
+				}
+			}
+		}
 	}
 	// (2.0.6) a meet/visit/ride/plan action shouldn't fire on a line that's actually turning it down
 	meetActs := map[string]bool{"meetplayer": true, "visitplayer": true, "pickupplayer": true, "planmeetup": true}
@@ -1116,6 +1256,12 @@ func witnessReact(e Event) {
 // reactAs (2.0.66): best says one short line reacting to what happened (the witness reaction; a fighter's own
 // reaction to their fight with fight = true: the combat model, never the dialogue one). The caller holds claim.
 func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
+	if visitorHolding(best.ID, "") {
+		return
+	}
+	if !fight && (best.Follower || best.Guard) && unpromptedHeld(best.ID, "reaction") { // (2.1.55)
+		return
+	}
 	getNPC(best.ID)
 	n := npcSnapshot(best.ID)
 	scene, _ := sceneDescription()
@@ -1152,6 +1298,11 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 		if action != "" {
 			runActionLLM(s, n, action, params)
 		}
+		return
+	}
+	if prev := echoesOther(best.ID, line); prev != "" { // (2.1.53) only backing up what someone else said
+		docWrite("guardrail", n.Name+" would only have agreed with \""+truncate(prev, 60)+"\" (reaction): not said")
+		keepThought(best.ID, thought, "", "")
 		return
 	}
 	if prev := repeatOf(n, best.ID, line); prev != "" { // (2.0.34) no saying the same thing again
@@ -1465,6 +1616,7 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, healthNote(speaker)...)
 	out = append(out, wantedNote(speaker)...)
 	out = append(out, defeatNote(speaker)...) // (2.1.47)
+	out = append(out, trunkNote()...)         // (2.1.50)
 	out = append(out, backNote(n)...)
 	out = append(out, fixationNote(n)...)
 	out = append(out, playerKnownNote(n, target)...) // (2.0.16)

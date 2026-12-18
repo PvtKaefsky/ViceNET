@@ -38,6 +38,7 @@ type Plugin struct {
 	Context                         func(p *Plugin, id string) []string // lines for an NPC's prompt
 	Status                          func(p *Plugin) map[string]any
 	Command                         func(p *Plugin, cmd string, args map[string]string) (any, error)
+	Conn                            func() (state, label string) // (2.1.58) another mod it needs: "on" connected, "off" installed but not running, "none" not installed, "unknown"
 }
 
 type PluginState struct {
@@ -199,8 +200,13 @@ func pluginAPI(mux *http.ServeMux) {
 			if st.Enabled && p.Status != nil {
 				status = p.Status(p)
 			}
-			out = append(out, map[string]any{"id": p.ID, "name": p.Name, "inspired": p.Inspired, "description": p.Description,
-				"enabled": st.Enabled, "settings": p.Settings, "values": vals, "actions": acts, "status": status, "experimental": true})
+			m := map[string]any{"id": p.ID, "name": p.Name, "inspired": p.Inspired, "description": p.Description,
+				"enabled": st.Enabled, "settings": p.Settings, "values": vals, "actions": acts, "status": status, "experimental": true}
+			if p.Conn != nil {
+				cs, cl := p.Conn()
+				m["conn"], m["conn_label"] = cs, cl
+			}
+			out = append(out, m)
 		}
 		ok(w, out)
 	})

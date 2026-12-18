@@ -40,6 +40,11 @@ func carOwnNote(id string) []string {
 	mine := ent != "" && ent == ownCarEnt(n)
 	sameModel := n.Car != nil && n.Car.MK != "" && strings.EqualFold(strings.TrimLeft(n.Car.MK, "0"), strings.TrimLeft(p.Vmk, "0"))
 	switch {
+	case p.Inpv && mine: // (2.1.49) the player got into their car
+		if s.Player.Drv {
+			return []string{fmt.Sprintf("You're in %s: YOUR own car, and %s is driving it.", what, playerName())}
+		}
+		return []string{fmt.Sprintf("You're in %s: your own car, with %s in it.", what, playerName())}
 	case p.Inpv:
 		return []string{fmt.Sprintf("You're in %s: the car %s is in, not yours.", what, playerName())} // (2.0.56) whether it's stolen: playerCarNote
 	case mine || (sameModel && (ownCarEnt(n) == "" || ent == "")):
@@ -108,10 +113,16 @@ func carConditionNote(id string) []string {
 			b = append(b, "the body is badly banged up")
 		}
 	}
-	if len(b) == 0 {
-		return nil
+	var out []string
+	if len(b) > 0 {
+		out = append(out, "The car: "+strings.Join(b, "; ")+".")
 	}
-	return []string{"The car: " + strings.Join(b, "; ") + "."}
+	// (2.1.49) riding while the player drives: bumps, jolts, crashes and a bit of health lost on the way are rough
+	// driving, never "you hit me" (the game counts the car's knocks against the people inside)
+	if s.Player.Drv {
+		out = append(out, "Bumps, jolts, hard stops and crashes while "+playerName()+" drives are rough driving: nobody hit you, and a knock you took in the car is nothing to complain about as if you'd been hit. Comment on the driving if you like, but you weren't hit by anyone.")
+	}
+	return out
 }
 
 // Car colours (2.0.20): an NPC's own car, when ViceNet spawns it, gets the colour on their record (SET_VEHICLE_TINT_RGB,

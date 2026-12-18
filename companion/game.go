@@ -45,6 +45,7 @@ type Ped struct {
 	Guard    bool     `json:"guard"`    // bodyguard
 	MK       string   `json:"mk"`       // 64-bit model key (hex): what a respawn needs
 	Prot     bool     `json:"prot"`
+	Cov      *int     `json:"cov"`            // (2.1.57) something overhead: 1 covered, 0 out in the open, nil unknown
 	Int      *int64   `json:"int"`            // interior id (0 = outside, nil/-1 = unknown)         // story character or a mission's ped: ViceNet only talks, never tasks
 	Open     *bool    `json:"open"`           // in a vehicle: window down / on a bike (they can hear the player)
 	Sees     *bool    `json:"sees"`           // while the player sneaks: has them in sight (nil = not sneaking / too far)
@@ -94,6 +95,7 @@ type Player struct {
 	Shooting bool     `json:"shooting"`
 	Combat   bool     `json:"combat"`
 	Interior int64    `json:"interior"`
+	Cov      *int     `json:"cov"` // (2.1.57) something overhead: 1 covered, 0 out in the open
 	Male     bool     `json:"male"`
 	Model    int64    `json:"model"`
 	Aim      string   `json:"aim"`
@@ -124,6 +126,7 @@ type Player struct {
 	Drv      bool     `json:"drv"`               // driving it
 	Carry    string   `json:"carry"`             // 2.0.6: the person the player is carrying
 	Jkd      bool     `json:"jkd"`               // 2.0.6: being pulled out of their vehicle
+	Trunk    bool     `json:"trunk"`             // 2.1.50: on foot by the car they were last in, its trunk open
 	Arr      bool     `json:"arr"`               // 2.0.6: being arrested (busted)
 	PDead    bool     `json:"pdead"`             // 2.0.6: dead / dying (wasted)
 	SRel     *int     `json:"srel,omitempty"`    // 2.0.19: Jason & Lucia's relationship tier (0-3)

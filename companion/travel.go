@@ -288,6 +288,7 @@ func ownCarNearAt0(n NPC, p Ped, s *Snapshot) (string, string) {
 		return "", "spawn failed: " + err.Error()
 	}
 	noteOwnCar(n.Key, id)
+	scooterDelivered(n) // (2.1.50) a car brought in next to them came by Scooter Bros
 	if n.Car.Police {
 		return id, "their " + n.Car.Name
 	}
@@ -462,4 +463,34 @@ func carSpawnPending(key string) bool {
 	pendCarMu.Lock()
 	defer pendCarMu.Unlock()
 	return pendCar[key]
+}
+
+// scooterDelivered (2.1.50): a car ViceNet brings in next to someone (theirs, which wasn't anywhere near) is
+// understood as delivered by Scooter Bros, the service that drops your car off near you.
+func scooterDelivered(n NPC) {
+	car := "car"
+	if n.Car != nil {
+		car = firstNonEmpty(strings.TrimSpace(n.Car.Color+" "+n.Car.Name), "car")
+	}
+	withNPC(n.Key, func(x *NPC) { x.ScooterAt = time.Now() })
+	addMemory(n.Key, "You had Scooter Bros deliver your "+car+" to you; it was dropped off nearby.")
+}
+
+// ownCarWhere (2.1.50): whether their own car is really nearby (spawned in the game, how far), or not here.
+func ownCarWhere(n NPC, s *Snapshot) (near bool, d float64) {
+	ent := ownCarEnt(n)
+	if ent == "" || s == nil {
+		return false, 0
+	}
+	px, py := s.Player.X, s.Player.Y
+	if p, ok := s.ped(n.ID); ok {
+		px, py = p.X, p.Y
+	}
+	for _, v := range s.Vehs {
+		if v.ID == ent {
+			d = math.Hypot(v.X-px, v.Y-py)
+			return d < 200, d
+		}
+	}
+	return false, 0
 }

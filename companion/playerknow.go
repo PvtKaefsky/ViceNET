@@ -67,6 +67,17 @@ func playerCarNote(n NPC) []string {
 	}
 	line += "."
 	out := []string{line}
+	// (2.1.49) it's a car ViceNet knows the owner of: theirs, or another person's they know
+	if own, ok := playerCarOwner(s); ok {
+		verb := "in"
+		if s.Player.Drv {
+			verb = "driving"
+		}
+		if own.Key == n.Key {
+			return []string{line, "That's YOUR car: " + playerName() + " is " + verb + " your " + strings.TrimPrefix(car, "a ") + ". Not " + playerName() + "'s own, and not stolen."}
+		}
+		return []string{line, "It's " + own.Name + "'s car: " + playerName() + " is " + verb + " " + own.Name + "'s. Not " + playerName() + "'s own, and not stolen."}
+	}
 	took := csPlayerTook()
 	stolen := took || (s.Player.VStl != nil && *s.Player.VStl)
 	known := comp && C().CompKnowCar

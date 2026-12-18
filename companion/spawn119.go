@@ -119,6 +119,12 @@ func roadNodeMiss() {
 
 // spawnBehind: a point d metres behind the camera's view of the player (out of sight).
 func spawnBehind(s *Snapshot, d float64) (float64, float64, float64) {
+	// (2.1.50) in a vehicle: behind the vehicle (its heading), never by the camera, which you can swing round
+	// while driving: people were set down on the road in front of your car and you ran them over
+	if s.Player.Veh {
+		h := s.Player.H * math.Pi / 180
+		return s.Player.X + math.Sin(h)*d, s.Player.Y - math.Cos(h)*d, s.Player.Z
+	}
 	// (1.28) behind the camera itself (it turns on its own), else behind the player's back
 	if cx, cy := s.Cam.X-s.Player.X, s.Cam.Y-s.Player.Y; s.Cam.X != 0 && math.Hypot(cx, cy) > 0.5 {
 		l := math.Hypot(cx, cy)
@@ -126,6 +132,21 @@ func spawnBehind(s *Snapshot, d float64) (float64, float64, float64) {
 	}
 	h := s.Player.H * math.Pi / 180
 	return s.Player.X + math.Sin(h)*d, s.Player.Y - math.Cos(h)*d, s.Player.Z
+}
+
+// aheadOfDriver (2.1.50): a spot on the road in front of you while you drive (within 300 m and 75 degrees of
+// where the vehicle is heading). Nobody and no car is set down there: you'd drive straight into them.
+func aheadOfDriver(s *Snapshot, x, y float64) bool {
+	if s == nil || !s.Player.Veh || s.Player.Speed < 3 {
+		return false
+	}
+	dx, dy := x-s.Player.X, y-s.Player.Y
+	l := math.Hypot(dx, dy)
+	if l < 0.5 || l > 300 {
+		return false
+	}
+	h := s.Player.H * math.Pi / 180
+	return (dx*-math.Sin(h)+dy*math.Cos(h))/l > 0.26
 }
 
 // spawnBehindTurn (1.31): like spawnBehind, turned by deg around the player.
@@ -205,7 +226,7 @@ func spawnInCarMin(n NPC, s *Snapshot, far bool, minD float64) (string, string, 
 			mn, mx = 140, 280
 		}
 		mn = math.Max(mn, minD)
-		if tc, ok := takeTrafficCar(mn, mx); ok {
+		if tc, ok := takeTrafficCar(mn, mx); ok && !aheadOfDriver(s, tc.X, tc.Y) {
 			if veh, ped, err := pair(tc.X, tc.Y, tc.Z+0.3, tc.H, tc.X+2, tc.Y+2, tc.Z+0.5); err == nil {
 				if waitSeen(ped, 3*time.Second) {
 					sendCmd("INTOVEH", ped, veh, "-1")
@@ -232,7 +253,7 @@ func spawnInCarMin(n NPC, s *Snapshot, far bool, minD float64) (string, string, 
 	for _, d := range dists {
 		for _, turn := range []float64{0, 40, -40} {
 			bx, by, bz := spawnBehindTurn(s, d, turn)
-			if rx, ry, rz, rh, good := roadNode(bx, by, bz); good && math.Hypot(rx-s.Player.X, ry-s.Player.Y) >= math.Max(50, minD) && math.Hypot(rx-s.Player.X, ry-s.Player.Y) <= 260 {
+			if rx, ry, rz, rh, good := roadNode(bx, by, bz); good && !aheadOfDriver(s, rx, ry) && math.Hypot(rx-s.Player.X, ry-s.Player.Y) >= math.Max(50, minD) && math.Hypot(rx-s.Player.X, ry-s.Player.Y) <= 260 {
 				x, y, z, h, ok = rx, ry, rz, rh, true
 				break
 			}
@@ -244,7 +265,7 @@ func spawnInCarMin(n NPC, s *Snapshot, far bool, minD float64) (string, string, 
 	if !ok {
 		// (2.0.34b) a car always: no road node answered, so a spot cars have driven on this session, out of
 		// sight (50-260 m off); none of those either: behind you at 110 m, as before 2.0.34
-		if rx, ry, rz, rh, good := trailSpot(s.Player.X, s.Player.Y, math.Max(50, minD), 260, math.Max(120, minD+20), math.NaN(), 0, 0); good {
+		if rx, ry, rz, rh, good := trailSpot(s.Player.X, s.Player.Y, math.Max(50, minD), 260, math.Max(120, minD+20), math.NaN(), 0, 0); good && !aheadOfDriver(s, rx, ry) {
 			x, y, z, h, ok = rx, ry, rz, rh, true
 			docWrite("spawn", n.Name+": no road node answered; car starts on a road you've driven")
 		} else {

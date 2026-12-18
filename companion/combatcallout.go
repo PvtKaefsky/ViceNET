@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand"
 	"strings"
+	"time"
 )
 
 // (2.1.47) Companions talk in a fight. Before, their fight lines went through the dialogue path, which drops
@@ -14,6 +15,8 @@ import (
 // far, someone coming up behind another companion, who's hurt, the enemy running off, the police. Each time
 // it's one kind of line: a tactical call (cover, flank, push, fall back, stick together), a warning to someone
 // by name, a callout of where they are, a taunt at the enemy, or checking on a hurt friend.
+
+var lastCarShout time.Time // (2.1.49)
 
 func companionCallout(s *Snapshot, p Ped, fighting []Ped) {
 	if s == nil || unconscious(p) || p.Dead {
@@ -42,6 +45,10 @@ func companionCallout(s *Snapshot, p Ped, fighting []Ped) {
 				cops++
 			}
 		}
+	}
+	if s.Player.Veh && (p.Inpv || p.Veh) {
+		carCallout(s, p, foes, cops > 0)
+		return
 	}
 	var facts []string
 	var near Ped
@@ -155,5 +162,82 @@ func companionCallout(s *Snapshot, p Ped, fighting []Ped) {
 			return
 		}
 		reactAs(w, q, "YOU are in a fight right now, at "+playerName()+"'s side. "+ev, true)
+	})
+}
+
+// carCallout (2.1.49): in a car, enemies are cars ("the black Buffalo on our tail"), not people counted one by
+// one ("two cops left"), and a line is rare: a warning, a driving call, a taunt.
+func carCallout(s *Snapshot, p Ped, foes []Ped, police bool) {
+	type car struct {
+		desc string
+		d    float64
+		dir  string
+	}
+	var cars []car
+	seen := map[string]bool{}
+	onFoot := 0
+	for _, q := range foes {
+		if !q.Veh || q.Vmk == "" {
+			onFoot++
+			continue
+		}
+		d := math.Hypot(q.X-p.X, q.Y-p.Y)
+		key := fmt.Sprintf("%s-%.0f-%.0f", q.Vmk, q.X/6, q.Y/6) // the people in one car are one car
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		desc := strings.TrimPrefix(carDesc(q.Vmk), "a ")
+		if q.Grp == 0xA49E591C {
+			desc = "police " + desc
+		}
+		cars = append(cars, car{desc, d, directionFrom(s.Player.X, s.Player.Y, s.Player.H, q.X, q.Y)})
+	}
+	var what string
+	switch {
+	case len(cars) > 0:
+		best := cars[0]
+		for _, c := range cars {
+			if c.d < best.d {
+				best = c
+			}
+		}
+		where := map[string]string{"behind": "on your tail", "in front": "up ahead"}[best.dir]
+		if where == "" {
+			where = "off to the " + best.dir
+		}
+		what = fmt.Sprintf("the closest is a %s, %s (%.0f m)", best.desc, where, best.d)
+	case onFoot > 0:
+		what = "they're on foot by the road"
+	case police:
+		what = "the police are after you"
+	default:
+		return
+	}
+	kinds := []string{
+		"a driving call to " + playerName() + " (lose them, cut left, floor it, watch that car)",
+		"a warning about that car",
+		"a taunt at them (in your own style; no slurs)",
+	}
+	if s.Player.Drv {
+		kinds = append(kinds, "a quick word on "+playerName()+"'s driving under fire")
+	}
+	ev := "You're in the car with " + playerName() + ", in a fight: " + what + ". Say " + kinds[rand.Intn(len(kinds))] +
+		". Talk about cars, not people: don't count enemies or say how many are left. At most eight words, and not what you or anyone said a moment ago."
+	id := p.ID
+	go requestSpeak(P2Urgent, "combat-"+id, ev, 0, func(t *SpeechTurn) {
+		if !claim(id) {
+			return
+		}
+		defer release(id)
+		w := currentWorld()
+		if w == nil {
+			return
+		}
+		q, ok := w.ped(id)
+		if !ok || q.Dead || unconscious(q) {
+			return
+		}
+		reactAs(w, q, "YOU are in a fight right now, riding with "+playerName()+". "+ev, true)
 	})
 }

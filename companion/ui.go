@@ -96,6 +96,7 @@ func phoneViewing(key string) bool {
 }
 
 func openPhone() {
+	go devBridgePhoneCheck() // (2.1.51) a picture of where the app sits, once a session (DevBridge on)
 	rows := phoneList()
 	uiMu.Lock()
 	if !phoneAnimOn && C().PhoneAnim {
@@ -1051,13 +1052,8 @@ func keyTyping(vk int, ch rune) {
 		uiMu.Unlock()
 		closeMenu()
 		return
-	case vk == vkUp && gameSettingsPageOn():
-		// (2.0.30) Up: ViceNet's settings page in the game's own look (VISE's UI kit); the text box closes so
-		// the page gets the keys. Tab still opens ViceNet's own menu (people, phone, Game Master).
-		uiMu.Unlock()
-		closeMenu()
-		sendCmd("APPOPEN")
-		return
+	// (2.1.49) Up no longer opens ViceNet's settings page from the text box (it kept opening by accident): that's
+	// on its own key (Settings, keys) and in the pause menu (ViceNet Settings)
 	case vk == vkUp || vk == vkTab:
 		// (2.0.32) ViceNet's old overlay menu (instructions, the dashboard address, settings) is gone: the
 		// settings page in the game (VISE's UI kit) replaces it, and the dashboard has everything

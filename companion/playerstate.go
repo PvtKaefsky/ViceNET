@@ -74,7 +74,12 @@ func companionsReact(s *Snapshot, trig string) {
 	for _, p := range s.Peds {
 		if (p.Follower || p.Guard) && !p.Dead && s.distToPlayer(p) < nearbyR()+3 {
 			id := p.ID
-			go requestSpeak(P2Urgent, "state", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "player", trig, 1, t) })
+			go requestSpeak(P2Urgent, "state", trig, 0, func(t *SpeechTurn) {
+				if unpromptedHeld(id, "reaction") { // (2.1.55)
+					return
+				}
+				npcRespondT(id, "player", trig, 1, t)
+			})
 			return
 		}
 	}
@@ -127,6 +132,14 @@ func healthNote(id string) []string {
 	psMu.Unlock()
 	// (2.0.15) only someone ViceNet SAW get hurt (or really near death): plenty of people spawn below full health,
 	// and every one of them was moaning about aches. And it colours the talk; it isn't the topic.
+	// (2.1.55) already brought it up: they drop it (a lone companion said her shoulder hurt in 5 of 8 lines)
+	if part, k := harpedOn(npcSnapshot(id)); k >= 2 {
+		what := "your injury"
+		if part != "" {
+			what = "your " + part
+		}
+		return []string{"You've already mentioned " + what + " (and that it hurts) " + plural2(k) + " lately. Drop it: don't mention, act out or hint at the pain again (no wincing, rubbing or rolling it) unless someone asks how you are or you get hurt again. Talk about something else."}
+	}
 	switch {
 	case p.HP < 120 || (where != "" && p.HP < 130):
 		if where == "" {
@@ -147,6 +160,9 @@ func wantedNote(speaker string) []string {
 		return nil
 	}
 	if _, _, here := nearPlayer(npcSnapshot(speaker)); !here {
+		return nil
+	}
+	if !knowsWanted(speaker) { // (2.1.58) only companions (and cops) know
 		return nil
 	}
 	return []string{fmt.Sprintf("%s is currently wanted by the police (%d star%s): cops may show up, it's risky to be seen with them, and it's on your mind.", playerName(), s.Player.Wanted, plural(s.Player.Wanted))}
@@ -451,23 +467,68 @@ func companionCalmNote(n NPC) []string {
 		return nil
 	}
 	s := currentWorld()
-	if s == nil || !(s.Player.Armed || s.Player.Shooting) {
+	if s == nil {
 		return nil
 	}
-	if s.Player.Aim != "" && s.Player.Aim == n.ID {
+	if s.Player.Aim != "" && s.Player.Aim == n.ID && playerHasGun(s) {
 		return nil // pointed at YOU: that's different
 	}
-	return []string{"You're out with " + playerName() + " and you're used to them carrying: a gun in their hand doesn't scare or worry you, and you don't make a thing of it (unless they point it at you)."}
+	// (2.1.50) once you've seen the gun, it's known: drawing it again isn't news
+	if playerGunKnown() || playerHasGun(s) {
+		return []string{"You know " + playerName() + " carries a gun (you've seen it). It's nothing new: don't comment on them having it, drawing it or putting it away, unless they point it at you or use it."}
+	}
+	return nil
+}
+
+// trunkNote (2.1.50): while the player stands at the open trunk of their car.
+func trunkNote() []string {
+	if s := currentWorld(); s != nil && s.Player.Trunk && !s.Player.Veh {
+		return []string{playerName() + " has the trunk of the car open: they're getting something out of it or putting something in. That's all it is."}
+	}
+	return nil
 }
 
 // transportNote (2.0.34): how they get around. Someone with a car drives (no Ubers, cabs or buses in what they
 // say); only the very poor without one talk about buses and rides.
 func transportNote(n NPC) []string {
 	if n.Car != nil && strings.TrimSpace(n.Car.Name) != "" {
-		return []string{"You have your own car (" + strings.TrimSpace(n.Car.Color+" "+n.Car.Name) + ") and drive everywhere: you never wait for an Uber, a cab or a bus, and you don't talk about them."}
+		car := strings.TrimSpace(n.Car.Color + " " + n.Car.Name)
+		out := []string{"You have your own car (" + car + ") and drive everywhere: you never wait for an Uber, a cab or a bus, and you don't talk about them."}
+		// (2.1.50) whether it's really here
+		if near, d := ownCarWhere(n, currentWorld()); near {
+			w := fmt.Sprintf("Your car is here, about %.0f m away.", d)
+			if !n.ScooterAt.IsZero() && time.Since(n.ScooterAt) < 2*time.Hour {
+				w += " Scooter Bros dropped it off for you."
+			}
+			out = append(out, w)
+		} else {
+			out = append(out, "Your car isn't anywhere near here right now. When you need it, you have Scooter Bros (the car delivery service) drop it off near you: it takes a minute or two.")
+		}
+		return out
 	}
 	if wealthOf(n, 0) == "low" {
 		return []string{"You don't have a car: you get around by bus, on foot or by bumming rides."}
 	}
 	return []string{"You don't talk about Ubers, cabs or buses: you get around on your own."}
+}
+
+func plural2(k int) string {
+	if k == 2 {
+		return "twice"
+	}
+	return fmt.Sprintf("%d times", k)
+}
+
+// knowsWanted (2.1.58): your wanted level and the chase are known to your companions, and to cops; not to
+// strangers on the street.
+func knowsWanted(id string) bool {
+	if p, ok := currentWorldPed(id); ok {
+		return p.Follower || p.Guard || p.Grp == 0xA49E591C
+	}
+	n := npcSnapshot(id)
+	return n.Following || n.Guard || n.Police
+}
+
+func wantedEvent(t string) bool {
+	return t == "wanted" || t == "wanted_level_changed" || t == "wanted_lost"
 }

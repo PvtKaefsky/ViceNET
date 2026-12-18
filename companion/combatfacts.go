@@ -85,9 +85,9 @@ func combatFacts(s *Snapshot, id string) string {
 func opponentState(s *Snapshot, self Ped, target string) string {
 	if target == "player" {
 		st := playerName()
-		if s.Player.Shooting {
+		if s.Player.Shooting && playerHasGun(s) {
 			st += ", shooting"
-		} else if s.Player.Armed {
+		} else if playerHasGun(s) {
 			st += ", armed"
 		}
 		return st

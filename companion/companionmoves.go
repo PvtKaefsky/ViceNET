@@ -5,6 +5,7 @@ import (
 	"math"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -260,17 +261,33 @@ func init() {
 				return n.Name + " waits in the car"
 			}},
 		&ActionDef{Name: "HijackCarForPlayer", Category: "Crime", DefaultOn: true, Experimental: true,
-			Description: "Take the car the player is looking at for them: run over, pull out whoever's driving (if anyone) and bring it to the player.",
-			Effect:      "TASK_ENTER_VEHICLE with jacking on the vehicle the player looks at; then drives it over to the player and stops",
-			When:        "on foot, not fighting, the player is looking at a car",
+			Params:      `{"car": "the car's ID from 'Cars around' (C1, C2...) that the player means: the one they're looking at, or the one they describe (colour, model, where). Empty when you can't tell which one they mean"}`,
+			Description: "Take a car for the player when they ask: run over to it, pull out whoever's driving (if anyone) and bring it to them. Pick the car from 'Cars around'. Not sure which one they mean? Leave car empty: you'll ask them which.",
+			Effect:      "TASK_ENTER_VEHICLE with jacking on that car; then drives it over to the player and stops",
+			When:        "on foot, not fighting, cars nearby",
+			// (2.1.50) any car near them, not only the one the player happens to look at (it hardly ever fired)
 			eligible: func(p Ped, n NPC, s *Snapshot) bool {
-				return !p.Veh && !p.Combat && s.Player.Look != nil && s.Player.Look.T == 2 && s.Player.Look.ID != ""
-			},
-			run: func(s *Snapshot, n NPC, _ map[string]string) string {
-				if s.Player.Look == nil || s.Player.Look.T != 2 {
-					return ""
+				if p.Veh || p.Combat {
+					return false
 				}
-				veh := s.Player.Look.ID
+				for _, v := range s.Vehs {
+					if v.ID != "" && !v.Mine && math.Hypot(v.X-p.X, v.Y-p.Y) < 60 {
+						return true
+					}
+				}
+				return false
+			},
+			run: func(s *Snapshot, n NPC, prm map[string]string) string {
+				veh := ""
+				if v, ok := carByRef(n.Key, prm["car"]); ok {
+					veh = v.ID
+				} else if s.Player.Look != nil && s.Player.Look.T == 2 && s.Player.Look.ID != "" {
+					veh = s.Player.Look.ID
+				}
+				if veh == "" {
+					go askWhichCar(n)
+					return n.Name + " asks which car you mean"
+				}
 				act("jack_car", n, veh, "run")
 				go bringCarToPlayer(n.Key, veh)
 				go emitEvent("carjacking", map[string]any{"for": playerName()}, n.ID, "", EmitOpts{Text: n.Name + " is taking a car for " + playerName(), ShortLived: true, Importance: 4})
@@ -459,4 +476,26 @@ func carFollowTimes() string {
 		return v
 	}
 	return fmt.Sprintf("%d,%d,%d", clamp(c.CarFollowNearS, 5), clamp(c.CarFollowMidS, 10), clamp(c.CarFollowFarS, 20))
+}
+
+// askWhichCar (2.1.50): the player asked for a car without saying which: the companion names the nearest few
+// and asks which one.
+func askWhichCar(n NPC) {
+	time.Sleep(1200 * time.Millisecond)
+	carsMu.Lock()
+	refs := append([]carRef(nil), carsShown[n.Key]...)
+	carsMu.Unlock()
+	var opts []string
+	for _, r := range refs {
+		if r.V.Mine || len(opts) >= 3 {
+			continue
+		}
+		opts = append(opts, r.Label)
+	}
+	if len(opts) == 0 {
+		return
+	}
+	trig := "(" + playerName() + " wants you to take a car for them, but you can't tell which one. Ask which, naming these (short, by model and where they are): " + strings.Join(opts, "; ") + ".)"
+	id := n.ID
+	requestSpeak(P1Directed, "which-car", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "player", trig, 1, t) })
 }

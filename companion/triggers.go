@@ -579,7 +579,14 @@ func runTrigger(t *Trigger, e Event) (string, error) {
 			return content, fmt.Errorf("no NPC in the audience")
 		}
 		sp := closestTo(npcTargets)
-		requestSpeak(P2Urgent, "trigger:"+t.Name, content, 0, func(tt *SpeechTurn) { npcRespondT(sp, "player", content, 0, tt) })
+		scope := t.Response.TargetScope
+		requestSpeak(P2Urgent, "trigger:"+t.Name, content, 0, func(tt *SpeechTurn) {
+			// (2.1.55) a trigger for whoever's around (not one aimed at them): not right after they spoke
+			if (scope == "followers" || scope == "nearby" || scope == "") && unpromptedHeld(sp, "trigger") {
+				return
+			}
+			npcRespondT(sp, "player", content, 0, tt)
+		})
 		return npcName(sp) + ": " + content, nil
 	case "player_thought":
 		out, err := generateThought("player", content)

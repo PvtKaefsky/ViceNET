@@ -1,0 +1,133 @@
+package main
+
+import (
+	"strings"
+	"sync"
+	"time"
+)
+
+// (2.1.53) Visitors' lines made before they get there. As soon as someone on a visit (a friend, a hostile one, an
+// ambush, off-duty cops, a hitman) is on their way and within 300 m, their first line is written (the same quick
+// line model and prompt as a reaction, with why they came) and its voice is made. The moment they're within
+// earshot (15 m), it's said at once: no waiting on the AI or the voice. Not ready yet: the line is made then, as
+// before.
+
+type preppedLine struct {
+	line, tone string
+	at         time.Time
+}
+
+var (
+	prepMu    sync.Mutex
+	prepLines = map[string]preppedLine{} // ped id -> their ready line
+	prepBusy  = map[string]bool{}
+	prepAudio = map[string]*PCM{} // voice + "\x00" + spoken text -> the voice, made ahead
+)
+
+// prepArrival: write id's first line for eventText (what they're there for) and make its voice, now.
+func prepArrival(id, eventText string, fight bool) {
+	prepMu.Lock()
+	if prepBusy[id] {
+		prepMu.Unlock()
+		return
+	}
+	if pl, ok := prepLines[id]; ok && time.Since(pl.at) < 4*time.Minute {
+		prepMu.Unlock()
+		return
+	}
+	prepBusy[id] = true
+	prepMu.Unlock()
+	defer func() { prepMu.Lock(); delete(prepBusy, id); prepMu.Unlock() }()
+	s := currentWorld()
+	if s == nil {
+		return
+	}
+	best, ok := s.ped(id)
+	if !ok || best.Dead {
+		return
+	}
+	getNPC(id)
+	n := npcSnapshot(id)
+	scene, _ := sceneDescription()
+	role := "default"
+	if fight {
+		role = "combat"
+	}
+	rd := map[string]any{
+		"NpcID": id, "Setting": renderPrompt("setting.tmpl", nil), "Name": n.Name, "Bio": bioText(n), "World": worldContext(s), "Scene": scene,
+		"Event": strings.Trim(eventText, "()"), "ThoughtsOn": false, "SelfNow": selfNow(best), "TraitsLens": traitsLens(n, 12), "TalkStyle": talkStyle(n),
+		"SpeechStyle": speechStyleFor(n, id), "Manner": mannerFor(n, id), "Actions": "", "ActionNames": "",
+	}
+	t0 := time.Now()
+	line, err := chat(role, withLang(maskPlayerName(id, []Msg{{Role: "user", Content: renderPrompt("reaction.tmpl", rd)}})), n.Name)
+	if err != nil {
+		docWrite("prep", n.Name+": the line couldn't be made ahead ("+truncate(err.Error(), 80)+"); it's made when they get there")
+		return
+	}
+	line, _ = splitThought(line)
+	line, tone := splitTone(line)
+	line, _, _ = splitAction(line)
+	line = stripSpeechLabel(strings.TrimSpace(line))
+	if line == "" {
+		return
+	}
+	prepMu.Lock()
+	prepLines[id] = preppedLine{line, tone, time.Now()}
+	prepMu.Unlock()
+	// the voice too
+	c := C()
+	spoken := spokenPart(line)
+	if c.TTSEngine != "off" && c.TTSEngine != "" && spoken != "" {
+		voice := voiceFor(n)
+		if pcm, err := synthesizeNPC(spoken, n, voice, tone); err == nil && pcm != nil {
+			prepMu.Lock()
+			prepAudio[voice+"\x00"+spoken] = pcm
+			if len(prepAudio) > 24 {
+				for k := range prepAudio {
+					delete(prepAudio, k)
+					break
+				}
+			}
+			prepMu.Unlock()
+		}
+	}
+	docWrite("prep", n.Name+": first line ready ahead ("+time.Since(t0).Round(100*time.Millisecond).String()+"): "+truncate(line, 80))
+}
+
+// takePrepAudio: a voice made ahead for this line (once).
+func takePrepAudio(voice, spoken string) *PCM {
+	prepMu.Lock()
+	defer prepMu.Unlock()
+	k := voice + "\x00" + spoken
+	p := prepAudio[k]
+	if p != nil {
+		delete(prepAudio, k)
+	}
+	return p
+}
+
+// speakPrepped: say id's ready line to target now; false when there's none (the caller makes one as before).
+func speakPrepped(id, target string) bool {
+	prepMu.Lock()
+	pl, ok := prepLines[id]
+	if ok {
+		delete(prepLines, id)
+	}
+	prepMu.Unlock()
+	if !ok || time.Since(pl.at) > 10*time.Minute {
+		return false
+	}
+	n := npcSnapshot(id)
+	if target == "" || target == noID {
+		target = "player"
+	}
+	addHistory(id, n.Name, pl.line)
+	addDialogue(id, target, pl.line, "visit", false, "")
+	publish("speech", n.Name, pl.line, map[string]any{"prepared": true, "call": lastCallFor(n.Name)})
+	sayTone(id, n.Name, pl.line, pl.tone, n)
+	if volumeOf(pl.tone, false) == "shout" {
+		go shoutHeard(id, target, pl.line)
+	}
+	docWrite("prep", n.Name+": said the line made ahead")
+	return true
+}
