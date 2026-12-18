@@ -43,7 +43,7 @@ on or off and its YAML edited on the dashboard's **Actions** page (`actions\*.ya
 | Action | What it does | Parameters | Rules | On by default |
 |---|---|---|---|---|
 | `ForcedToFollow` | The player is holding you at gunpoint and makes you come with them: you follow them, scared and unwilling (no fighting for them, no friendship). Only when you're actually being forced. *In game:* the plain follower package (as before 2.0.16): follows the player without joining their side; ends with StopFollowing (let go). | none | `is_follower == false; is_police == false; player_is_armed == true` | yes |
-| `HijackCarForPlayer` (experimental) | Take the car the player is looking at for them: run over, pull out whoever's driving (if anyone) and bring it to the player. *In game:* TASK_ENTER_VEHICLE with jacking on the vehicle the player looks at; then drives it over to the player and stops. | none | `is_in_vehicle == false; is_in_combat == false; player_looking_at_vehicle == true` | yes |
+| `HijackCarForPlayer` (experimental) | Take a car for the player when they ask: run over to it, pull out whoever's driving (if anyone) and bring it to them. Pick the car from 'Cars around'. Not sure which one they mean? Leave car empty: you'll ask them which. *In game:* TASK_ENTER_VEHICLE with jacking on that car; then drives it over to the player and stops. | {"car": "the car's ID from 'Cars around' (C1, C2...) that the player means: the one they're looking at, or the one they describe (colour, model, where). Empty when you can't tell which one they mean"} | `is_in_vehicle == false; is_in_combat == false; car_within_60m == true` | yes |
 | `HijackNearestCar` (experimental) | Carjack: run to the nearest car someone is driving, pull them out and take it. *In game:* TASK_ENTER_VEHICLE with jacking on the closest occupied vehicle within 30 m. | none | `is_in_vehicle == false; driven_car_nearby == true` | yes |
 
 ### Emotes
@@ -56,6 +56,7 @@ on or off and its YAML edited on the dashboard's **Actions** page (`actions\*.ya
 
 | Action | What it does | Parameters | Rules | On by default |
 |---|---|---|---|---|
+| `AimAt` | Pull your gun and point it at someone, without firing: to threaten them, or to defend yourself or someone else from them. Only if you have a gun. Nobody opens fire just because of it. *In game:* draws their gun and holds the aim on that person (the game's aim task), no shots; ends after the time. | {"target": "who you point your gun at: a name or description, or the player", "seconds": "how long you hold it, 5-60 (optional)"} | `is_in_vehicle == false; has_gun == true` | yes |
 | `AttackPerson` | Attack another person nearby. *In game:* TASK_COMBAT_PED on them. | {"target": "name or description of who"} | `nearby_npc_count > 0; is_follower == false` | yes |
 | `AttackPlayer` | Start a fight with the player. Only if truly provoked. *In game:* TASK_COMBAT_PED on the player. | none | `is_follower == false` | yes |
 | `CalmDown` | Stop fighting (or fleeing, or cowering) and calm down, because you were talked down, convinced it's not worth it, or the threat is gone. Use it when {{ player.name }} de-escalates and you believe them. *In game:* clears the fight, ignores the fighting around them for 15 s, faces the player. | none | `is_in_combat == true \| is_fleeing == true \| is_knocked_down == true` | yes |

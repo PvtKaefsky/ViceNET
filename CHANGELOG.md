@@ -1,5 +1,57 @@
 # ViceNet changelog
 
+## 2.1.50
+
+- **AimAt (new action).** Someone pulls their gun and holds it on a person without firing, to threaten them or to defend themselves or someone else. Companions and NPCs can both use it; a companion never aims at you or another companion.
+  - Nobody opens fire just because someone's aiming.
+  - When someone aims at you or a companion, up to two of your companions may draw on the aimer in return, each with a short line ("drop it").
+  - Someone else who's aimed at and carries a gun may draw back.
+  - If the person aimed at gets shot or hit by the aimer, they go after the aimer at once, and the aimer fights.
+  - If the aimer gets hurt by the person they're aiming at, they fight back.
+  - How it works: it uses the game's go-to-coord-while-aiming-at-entity task (in this build's script command table), standing in place, with the shoot rate at 0 while they only aim. The task's arguments come from how the game's own scripts call it, not from a log yet. If someone fires while only aiming, the log says so and their aim is dropped.
+- **Hostile visits and ambushes aim first.** A hostile visitor, gang ambushers, off-duty cops and a hitman now hold their guns on the target and say one or two lines first: who they are and exactly why they're here (the actual thing). Then they open fire about 7 s later, or at once if they get hurt. Someone more than 35 m away, or without a gun, attacks as before.
+- **Visitors say why they came first.**
+  - Jessica's "You ain't dead yet" was a passing remark on her way over. Her arrival line, with the reason (the gunshots you both saw), came later, and by then you had a gun on her.
+  - Someone on a visit to you now says nothing to you until their arrival line, unless you talk to them.
+  - The arrival line has to name the actual thing that brought them.
+- **No more visitors set down in front of your car.** While you drive (3 m/s+), nobody and no car is placed within 300 m ahead of you (75 degrees either side of where the vehicle is heading).
+  - This covers road spots, cars taken over from traffic, driven-road spots and crew cars.
+  - "Behind you" is now behind the vehicle, not wherever the camera points.
+- **Speaking to several people at once.**
+  - "Hi Johnathan and Frederick": everyone the line names answers, one after the other.
+  - "You two", "guys", "everyone": the decisions model picks who else it's for (one person, or everyone nearby).
+  - Up to 4 more people besides the first.
+- **HijackCarForPlayer works with any car near them.** It used to need you to be looking at the car, so it hardly ever fired.
+  - "Cars around" now lists up to 10 cars within 60 m, nearest first, with where each is from you and which one you're looking at.
+  - The action picks one of them.
+  - When the companion can't tell which car you mean, they ask, naming the nearest few.
+- **A gun is news once.** The first time you draw a gun, people react. After that, companions know you carry one and don't comment on you drawing it or putting it away (unless you point it at them or use it).
+- **A glass isn't a gun, and a throw isn't a shot.**
+  - Food and drink in your hand (the game's food and drink items) is "holding a drink", not a weapon.
+  - Only a real gun firing counts as gunshots. Throwing something is "the player threw something".
+- **Your trunk.** When you're on foot by the car you were last in and its trunk opens, people know you're getting something out of it or putting something in.
+  - How it works: it reads the game's "door fully open" for door 5, the boot's index in the game's scripts as in V. It's unconfirmed for VI until a log shows it.
+- **Whose car is really here.**
+  - Companions and NPCs know whether their own car is actually nearby (spawned, how far) or not anywhere near.
+  - When ViceNet brings their car in next to them, it's understood as delivered by Scooter Bros: they remember it, and it's part of what they know.
+- **Many more names, and more as you play.**
+  - There are about 50 more first names for each sex in each of the three main backgrounds, 30 more for Caribbean and Asian, and last names by background (about 35 to 70 each; there were 30 for everyone). New people get a last name that fits their background.
+  - Every 60 minutes of play (paused time doesn't count), the character model adds 30 new names. They're kept in names_extra.json and used for everyone new.
+  - On or off, how often and how many are in Settings, Persistent NPCs.
+- **People who come after you know they started it.**
+  - Dwayne Rivera came on a payback visit. His fight began as "you got into a fight with Jason" and then "Jason hit you again", so his first line sounded like you'd jumped him.
+  - Hostile visitors and their crews, ambushers, off-duty cops and hitmen are now marked as the ones who came after you, with the reason. Their side of the fight says so: they started it, you're defending yourself, and when you hit them it's you hitting back.
+  - Every line of theirs carries it for 30 minutes.
+- **Deleted peds are never asked about again.** VISE 0.7.1 found that on 1.0.2.1 a deleted entity's handle still finds the freed entity, and any native called on it reads freed memory (their Clear Area crash).
+  - When ViceNet deletes a ped (ChangeOutfit's despawn), it takes it out of every list it keeps.
+  - Any later command from ViceNet.exe naming that ped is ignored.
+- **ViceNet on the phone's home grid.**
+  - There's now a ViceNet tile (its own icon, drawn by the script) on the game phone's app grid, using VISE's phone app tiles, the same way Hot CofVIe adds its tile.
+  - Opening it brings up ViceNet's phone (your texts and contacts) inside the game phone.
+  - VISE's log says when the tile is asked for. If VISE refuses it, ViceNet tries again every 5 s and logs why.
+  - **Not possible yet:** putting ViceNet's texts into the game's own WhatUp app. VISE 0.8.0 lists WhatUp message sending as not supported (it can only read stored messages), so texts stay in ViceNet's phone screen inside the game phone.
+- **Not possible: duffel bags.** ViceNet can't see what bags you carry or move them to someone else. No known game call reads or hands over a carried bag in this build.
+
 ## 2.1.49
 
 - **Riding with you isn't being hit.**

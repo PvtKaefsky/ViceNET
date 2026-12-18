@@ -174,6 +174,14 @@ func allEvents() []Event {
 }
 
 var (
+	gunKnownMu sync.Mutex
+	gunKnownAs string // (2.1.50) the gun everyone's seen the player with, this session
+)
+
+func playerGunKnown() bool       { gunKnownMu.Lock(); defer gunKnownMu.Unlock(); return gunKnownAs != "" }
+func setPlayerGunKnown(w string) { gunKnownMu.Lock(); gunKnownAs = w; gunKnownMu.Unlock() }
+
+var (
 	kdSince = map[string]time.Time{} // (2.1.49) when they went down (ragdoll), for the knockdown event
 	kdTold  = map[string]bool{}
 )
@@ -252,12 +260,18 @@ func detectEvents(prev, cur *Snapshot) {
 	}
 	// (2.0.19) more of what VIper's game events cover: drawing / putting away a weapon, switching character,
 	// reaching the GPS destination (same approach as VIper: compare with the last snapshot)
+	// (2.1.50) a gun the first time only: after that everyone with you knows you carry one, and drawing it again is
+	// nothing new (it was a reaction every time). A glass, a bottle, a coffee in your hand isn't a weapon at all.
 	if pl.Wpn != pp.Wpn && !pl.Veh {
 		w, was := weaponText(pl.Wpn), weaponText(pp.Wpn)
+		gun := isGunHash(uint32(pl.Wpn))
 		switch {
-		case pl.Wpn != 0 && w != "" && pp.Wpn == 0:
+		case pl.Wpn != 0 && w != "" && pp.Wpn == 0 && (!gun || !playerGunKnown()):
+			if gun {
+				setPlayerGunKnown(w)
+			}
 			addEvent(cur, "weapon_out", "wpn-out", 20*time.Second, 3, "The player pulled out a "+w, pl.X, pl.Y, pl.Z, []string{"player"}, false)
-		case pl.Wpn == 0 && was != "":
+		case pl.Wpn == 0 && was != "" && !isGunHash(uint32(pp.Wpn)):
 			addEvent(cur, "weapon_away", "wpn-away", 15*time.Second, 1, "The player put the "+was+" away", pl.X, pl.Y, pl.Z, []string{"player"}, false)
 		}
 	}
@@ -278,8 +292,18 @@ func detectEvents(prev, cur *Snapshot) {
 	watchArea(cur)  // (2.1.2) county / town / district crossings
 	rearmGiven(cur) // (2.1.3) given guns back to people who reappear
 	groanTick(cur)  // (2.1.9) the unconscious groan (local lines, no AI)
+	// (2.1.50) the player opened the trunk of the car they were in: going in for something
+	if pl.Trunk && !pp.Trunk && !pl.Veh {
+		addEvent(cur, "player_trunk", "trunk", 30*time.Second, 2, playerName()+" opened the trunk of the car to get something out (or put something in)", pl.X, pl.Y, pl.Z, []string{"player"}, false)
+	}
 	if pl.Shooting && !pp.Shooting {
-		addEvent(cur, "gunfire", gunfireKey(pl.X, pl.Y), 45*time.Second, 4, "Gunshots: the player fired a gun", pl.X, pl.Y, pl.Z, []string{"player"}, true)
+		// (2.1.50) only a gun fires shots: throwing something (a bottle, a glass, a thrown weapon) isn't shooting
+		if isGunHash(uint32(pl.Wpn)) || isGunHash(uint32(pp.Wpn)) {
+			addEvent(cur, "gunfire", gunfireKey(pl.X, pl.Y), 45*time.Second, 4, "Gunshots: the player fired a gun", pl.X, pl.Y, pl.Z, []string{"player"}, true)
+		} else {
+			what := firstNonEmpty(foodName(uint32(pp.Wpn)), foodName(uint32(pl.Wpn)), weaponName(uint32(pp.Wpn)), weaponName(uint32(pl.Wpn)), "something")
+			addEvent(cur, "player_threw", "threw", 20*time.Second, 1, "The player threw "+what+" (a throw, not a gunshot)", pl.X, pl.Y, pl.Z, []string{"player"}, false)
+		}
 	}
 	if pl.Veh != pp.Veh {
 		// (1.27) player_entered_vehicle / player_left_vehicle, with the seat, for triggers

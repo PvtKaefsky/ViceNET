@@ -294,6 +294,9 @@ type Config struct {
 	NameTagY                 float64           `json:"name_tag_y"`
 	CombatChatter            bool              `json:"combat_chatter"` // NPCs keep talking during fights
 	CombatChatterS           int               `json:"combat_chatter_s"`
+	NameGen                  bool              `json:"name_gen"`             // (2.1.50) the AI adds new names while you play
+	NameGenEveryMin          int               `json:"name_gen_every_min"`   // minutes of play between batches
+	NameGenCount             int               `json:"name_gen_count"`       // names per batch
 	DynamicBios              bool              `json:"dynamic_bios"`         // 2.0.53: companions' bios rewritten once per in-game day
 	CompKnowMoney            bool              `json:"comp_know_money"`      // 2.0.56: companions know how much money the player has
 	CombatState              bool              `json:"combat_state"`         // 2.0.66: fighters react to their fight instead of chatting
@@ -586,6 +589,9 @@ func defaultConfig() *Config {
 		NameTagY:                 0.941,
 		CombatChatter:            true,
 		CombatChatterS:           4,
+		NameGen:                  true,
+		NameGenEveryMin:          60,
+		NameGenCount:             30,
 		FollowerIdleS:            240,
 		CarFollowNearS:           5,
 		CarFollowMidS:            10,

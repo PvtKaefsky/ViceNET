@@ -244,7 +244,7 @@ Where you are: {{ location }}
 {% endif %}
 {% if cars_around %}
 
-### Cars around (IDs for GetInCar)
+### Cars around (IDs for GetInCar and HijackCarForPlayer)
 {{ cars_around }}
 {% endif %}
 {% if local_things %}

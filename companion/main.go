@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "2.1.49"
+const version = "2.1.50"
 
 var (
 	baseDir string // ...\mods\ViceNet
@@ -122,6 +122,7 @@ func main() {
 	go runGMTexts()
 	go runGroupChatter() // 1.27
 	go runCombatChatter()
+	go runNameGen() // (2.1.50) new names while you play
 	go runAmbient()
 	go runVoicePrep()
 	go runScheduleBackfill()

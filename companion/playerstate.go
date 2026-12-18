@@ -451,20 +451,44 @@ func companionCalmNote(n NPC) []string {
 		return nil
 	}
 	s := currentWorld()
-	if s == nil || !(s.Player.Armed || s.Player.Shooting) {
+	if s == nil {
 		return nil
 	}
-	if s.Player.Aim != "" && s.Player.Aim == n.ID {
+	if s.Player.Aim != "" && s.Player.Aim == n.ID && playerHasGun(s) {
 		return nil // pointed at YOU: that's different
 	}
-	return []string{"You're out with " + playerName() + " and you're used to them carrying: a gun in their hand doesn't scare or worry you, and you don't make a thing of it (unless they point it at you)."}
+	// (2.1.50) once you've seen the gun, it's known: drawing it again isn't news
+	if playerGunKnown() || playerHasGun(s) {
+		return []string{"You know " + playerName() + " carries a gun (you've seen it). It's nothing new: don't comment on them having it, drawing it or putting it away, unless they point it at you or use it."}
+	}
+	return nil
+}
+
+// trunkNote (2.1.50): while the player stands at the open trunk of their car.
+func trunkNote() []string {
+	if s := currentWorld(); s != nil && s.Player.Trunk && !s.Player.Veh {
+		return []string{playerName() + " has the trunk of the car open: they're getting something out of it or putting something in. That's all it is."}
+	}
+	return nil
 }
 
 // transportNote (2.0.34): how they get around. Someone with a car drives (no Ubers, cabs or buses in what they
 // say); only the very poor without one talk about buses and rides.
 func transportNote(n NPC) []string {
 	if n.Car != nil && strings.TrimSpace(n.Car.Name) != "" {
-		return []string{"You have your own car (" + strings.TrimSpace(n.Car.Color+" "+n.Car.Name) + ") and drive everywhere: you never wait for an Uber, a cab or a bus, and you don't talk about them."}
+		car := strings.TrimSpace(n.Car.Color + " " + n.Car.Name)
+		out := []string{"You have your own car (" + car + ") and drive everywhere: you never wait for an Uber, a cab or a bus, and you don't talk about them."}
+		// (2.1.50) whether it's really here
+		if near, d := ownCarWhere(n, currentWorld()); near {
+			w := fmt.Sprintf("Your car is here, about %.0f m away.", d)
+			if !n.ScooterAt.IsZero() && time.Since(n.ScooterAt) < 2*time.Hour {
+				w += " Scooter Bros dropped it off for you."
+			}
+			out = append(out, w)
+		} else {
+			out = append(out, "Your car isn't anywhere near here right now. When you need it, you have Scooter Bros (the car delivery service) drop it off near you: it takes a minute or two.")
+		}
+		return out
 	}
 	if wealthOf(n, 0) == "low" {
 		return []string{"You don't have a car: you get around by bus, on foot or by bumming rides."}

@@ -117,13 +117,21 @@ func footText(f string) string {
 
 // weaponText: "a pistol" from a weapon hash ("a weapon" when the name isn't known).
 func weaponText(h int64) string {
-	if h == 0 {
+	if h == 0 || isFoodHash(uint32(h)) { // (2.1.50) a glass, a bottle, a coffee: not a weapon
 		return ""
 	}
 	if n := weaponName(uint32(h)); n != "" {
 		return n
 	}
 	return "a weapon"
+}
+
+// heldText (2.1.50): food or a drink in their hand, for what people see ("holding a Martini"), or "".
+func heldText(h int64) string {
+	if n := foodName(uint32(h)); n != "" {
+		return "holding " + n + " (a drink or food, not a weapon)"
+	}
+	return ""
 }
 
 // vehStateText: what a vehicle's state looks like from outside.

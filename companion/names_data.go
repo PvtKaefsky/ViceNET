@@ -58,8 +58,8 @@ func backgroundMix(district, group string) map[string]float64 {
 	return m
 }
 
-// pickFirstName: a first name for a new person, seeded (the same person gets the same name).
-func pickFirstName(r uint32, male bool, x, y float64, group string) string {
+// pickBackground (2.1.50): the likely background for a new person (seeded: the same person, the same one).
+func pickBackground(r uint32, x, y float64, group string) string {
 	district := ""
 	if l := nearestPlaces(x, y, 1, nil); len(l) > 0 && math.Hypot(l[0].X-x, l[0].Y-y) < 2500 {
 		district = l[0].District + " " + l[0].Area
@@ -75,18 +75,20 @@ func pickFirstName(r uint32, male bool, x, y float64, group string) string {
 			break
 		}
 	}
-	lists := firstNames[bg]
-	l := lists[0]
-	if !male {
-		l = lists[1]
-	}
+	return bg
+}
+
+// pickFirstName: a first name for a new person, seeded (the same person gets the same name). (2.1.50) From the
+// much bigger pool: the built-in names, more of them, and the ones the AI added while you played.
+func pickFirstName(r uint32, male bool, x, y float64, group string) string {
+	l := namePool(pickBackground(r, x, y, group), male)
 	return l[(r>>14)%uint32(len(l))]
 }
 
 func firstNameCount() (m, f int) {
-	for _, v := range firstNames {
-		m += len(v[0])
-		f += len(v[1])
+	for bg := range firstNames {
+		m += len(namePool(bg, true))
+		f += len(namePool(bg, false))
 	}
 	return
 }

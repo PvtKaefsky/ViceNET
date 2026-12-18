@@ -372,6 +372,7 @@ func spawnCrew(v *Visit, leader Ped) {
 		keepAlive(id)
 		getNPC(id)
 		addMemory(id, "You came with "+n.Name+" to settle a score with "+v.TargetName+": "+v.Why)
+		markAggressor(id, v.Target, "you came with "+n.Name+" to settle a score: "+v.Why) // (2.1.50)
 		tgt := target
 		if tgt == "player" {
 			tgt = noID
@@ -456,7 +457,8 @@ func inPoliceHit(s *Snapshot, max int) bool {
 		keepAlive(id)
 		getNPC(id)
 		addMemory(id, "You came after "+playerName()+" off the books, because "+why+".")
-		sendCmd("ACT", "attack", id, noID, "")
+		markAggressor(id, "player", strings.Replace(why, ": one of yours", ": one of yours, a cop", 1))
+		go aimThenAttack(id, "player") // (2.1.50)
 		if first == "" {
 			first = id
 		}
@@ -524,7 +526,7 @@ func inCompanionHit(s *Snapshot) bool {
 			why := x.Name + " paid you to hurt " + cn.Name + ", because of this (what " + x.Name + " remembers): " + truncate(reason, 220)
 			id := ""
 			if hostileByCar() { // (2.1.31) mostly the hitman drives up
-				if cid, err := spawnCrewCar(s, crewCarModel(x), models, 1, c.ID, func(id string) { addMemory(id, why) }); err == nil {
+				if cid, err := spawnCrewCar(s, crewCarModel(x), models, 1, c.ID, func(id string) { addMemory(id, why); markAggressor(id, c.ID, why) }); err == nil {
 					id = cid
 				}
 			}
@@ -541,7 +543,8 @@ func inCompanionHit(s *Snapshot) bool {
 				keepAlive(id)
 				getNPC(id)
 				addMemory(id, why)
-				sendCmd("ACT", "attack", id, c.ID, "")
+				markAggressor(id, c.ID, why)
+				go aimThenAttack(id, c.ID) // (2.1.50)
 			}
 			inMarkUsed("hit|" + x.Key + "|" + cn.Key)
 			trig := "(" + why + ". You've found " + cn.Name + ". One short line, to them, that says who sent you and why.)" + aboutNote()
@@ -614,9 +617,10 @@ func inGangAmbush(s *Snapshot, max int) bool {
 			list = list[:max]
 		}
 		for i, p := range list {
-			act("attack", npcSnapshot(p.ID), "", "")
+			markAggressor(p.ID, "player", why)
+			aimThenAttack(p.ID, "player") // (2.1.50) guns on them first, the reason said, then they open fire
 			if i == 0 {
-				trig := "(You and your people are jumping " + playerName() + " right now, because of this: " + why + ". One short line that makes that clear.)" + aboutNote()
+				trig := "(You and your people are holding your guns on " + playerName() + " right now and are about to open fire, because of this: " + why + ". One or two lines, to them, that say exactly what this is about (the actual thing they did) before the shooting starts.)" + aboutNote()
 				speakWhenClose(p.ID, "player", trig, "intel-ambush")
 			}
 		}

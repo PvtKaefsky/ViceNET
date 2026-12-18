@@ -36,6 +36,8 @@ var (
 	rtDistricts []rtSpot                 // Name = district
 	rtSpots     []rtSpot
 	rtWeapons   = map[uint32]string{}
+	rtMelee     = map[uint32]bool{}   // (2.1.50) melee_weapons.tsv
+	rtFood      = map[uint32]string{} // (2.1.50) food and drink you can hold: a glass isn't a gun
 	rtScenarios = map[uint32]string{}
 	rtStatus    string
 )
@@ -145,10 +147,27 @@ func loadRuntimeData() {
 			}
 		})
 		for _, f := range []string{"weapons", "weapons_and_variants", "weapons_and_variants_2", "melee_weapons"} {
+			melee := f == "melee_weapons"
 			readTSV(filepath.Join(dir, "items", f+".tsv"), func(c []string) {
 				if len(c) >= 3 && c[2] != "" {
 					if h, err := strconv.ParseUint(c[1], 16, 32); err == nil {
 						rtWeapons[uint32(h)] = enName(c[2])
+						if melee {
+							rtMelee[uint32(h)] = true
+						}
+					}
+				}
+			})
+		}
+		for _, f := range []string{"food_and_drink", "food_and_drink_2"} {
+			readTSV(filepath.Join(dir, "items", f+".tsv"), func(c []string) {
+				if len(c) >= 2 {
+					if h, err := strconv.ParseUint(c[0], 16, 32); err == nil {
+						name := ""
+						if len(c) >= 2 {
+							name = enName(c[1])
+						}
+						rtFood[uint32(h)] = firstNonEmpty(name, "a drink")
 					}
 				}
 			})
@@ -217,6 +236,37 @@ func vehicleInfo(mk string) string {
 }
 
 func weaponName(h uint32) string { loadRuntimeData(); return rtWeapons[h] }
+
+// (2.1.50) what's in a hand: a gun, a melee weapon, food or a drink (a glass, a bottle, a coffee), or nothing.
+func foodName(h uint32) string { loadRuntimeData(); return rtFood[h] }
+
+func isFoodHash(h uint32) bool { return h != 0 && foodName(h) != "" }
+
+// isGunHash: a firearm (a weapon that isn't melee, a fishing rod, food, or empty hands).
+func isGunHash(h uint32) bool {
+	if h == 0 || isUnarmedHash(h) || isFoodHash(h) {
+		return false
+	}
+	loadRuntimeData()
+	if rtMelee[h] {
+		return false
+	}
+	n := strings.ToLower(weaponName(h))
+	if n == "" {
+		return false // not a weapon ViceNet knows: never treated as a gun
+	}
+	for _, w := range []string{"knife", "faca", "canivete", "rod", "vara", "bat", "taco", "machete", "hatchet", "machado", "grenade", "granada", "molotov", "bomb", "bomba", "flare", "sinalizador", "ball", "bola"} {
+		if strings.Contains(n, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// playerHasGun: the player is holding a real gun right now (not a glass, a bottle, a knife or a thrown item).
+func playerHasGun(s *Snapshot) bool {
+	return s != nil && s.Player.Wpn != 0 && isGunHash(uint32(s.Player.Wpn))
+}
 
 // spotsNear: named shops and places within r metres, closest first, one per name.
 func spotsNear(x, y, r float64, max int, kinds map[string]bool) []rtSpot {

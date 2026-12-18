@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -602,9 +603,15 @@ func carsAroundText(id string) string {
 	mine := ownCars[n.Key]
 	travelMu.Unlock()
 	var refs []carRef
-	for _, v := range s.Vehs {
+	// (2.1.50) all the cars near them, nearest first (was the first 6 within 40 m in no order), and where each is
+	// from the player, so "that one" / "the red one over there" can be matched
+	vs := append([]VehInfo(nil), s.Vehs...)
+	sort.Slice(vs, func(i, j int) bool {
+		return math.Hypot(vs[i].X-p.X, vs[i].Y-p.Y) < math.Hypot(vs[j].X-p.X, vs[j].Y-p.Y)
+	})
+	for _, v := range vs {
 		d := math.Hypot(v.X-p.X, v.Y-p.Y)
-		if v.ID == "" || d > 40 {
+		if v.ID == "" || d > 60 {
 			continue
 		}
 		label := vehicleName(v.MK)
@@ -618,8 +625,14 @@ func carsAroundText(id string) string {
 		default:
 			label += ", parked"
 		}
-		refs = append(refs, carRef{V: v, Label: fmt.Sprintf("%s, %.0f m", label, d)})
-		if len(refs) >= 6 {
+		where := ""
+		if s.Player.Look != nil && s.Player.Look.T == 2 && s.Player.Look.ID == v.ID {
+			where = ", the one " + playerName() + " is looking at"
+		} else if dp := math.Hypot(v.X-s.Player.X, v.Y-s.Player.Y); dp > 1 {
+			where = fmt.Sprintf(", %s of %s", directionFrom(s.Player.X, s.Player.Y, s.Player.H, v.X, v.Y), playerName())
+		}
+		refs = append(refs, carRef{V: v, Label: fmt.Sprintf("%s, %.0f m from you%s", label, d, where)})
+		if len(refs) >= 10 {
 			break
 		}
 	}

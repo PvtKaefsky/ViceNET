@@ -122,7 +122,11 @@ func trackCombat(cur *Snapshot, old map[string]Ped) {
 				st.Target = hitBy
 			}
 			fo, ordered := orderedFight(p.ID)
+			ag, isAg := aggressorOf(p.ID)
 			switch {
+			case isAg: // (2.1.50) they came after someone: they started it, whoever landed the first blow
+				st.Started = "YOU came after " + combatWho(ag.target) + " to hurt them, because " + ag.why + ". You started this; they're defending themselves"
+				st.Target = ag.target
 			case ordered && time.Since(fo.at) < 30*time.Second && !hit:
 				st.Started = "you went after " + combatWho(fo.target) + " because " + playerName() + " told you to"
 				st.Target = fo.target
@@ -149,6 +153,9 @@ func trackCombat(cur *Snapshot, old map[string]Ped) {
 				st.Target = hitBy
 			}
 			what = combatWho(hitBy) + " hit you again"
+			if ag, ok := aggressorOf(p.ID); ok && hitBy == ag.target {
+				what = combatWho(hitBy) + " hit you back (you came after them)"
+			}
 			if hitBy == "car" {
 				what = "a car hit you"
 			}
@@ -393,4 +400,55 @@ func shotAt(s *Snapshot, id string) bool {
 		}
 	}
 	return false
+}
+
+// (2.1.50) Aggressors: people ViceNet sends after someone (a hostile visitor, ambushers, off-duty cops, a hitman).
+// Their side of the fight always says THEY came after that person and why, so the first thing they say isn't as
+// if they'd been attacked (Dwayne Rivera, on a payback visit: "You think you're somethin'?" after the player hit
+// back).
+type aggressor struct {
+	target, why string
+	at          time.Time
+}
+
+var (
+	aggMu sync.Mutex
+	aggs  = map[string]aggressor{}
+)
+
+func markAggressor(id, target, why string) {
+	if id == "" {
+		return
+	}
+	if target == "" || target == noID {
+		target = "player"
+	}
+	why = strings.TrimSpace(why)
+	if i := strings.Index(why, " What it's about (the player's brief"); i >= 0 {
+		why = strings.TrimSpace(why[:i])
+	}
+	why = strings.TrimSuffix(firstNonEmpty(why, "you had a score to settle"), ".")
+	aggMu.Lock()
+	aggs[id] = aggressor{target, why, time.Now()}
+	aggMu.Unlock()
+}
+
+func aggressorOf(id string) (aggressor, bool) {
+	aggMu.Lock()
+	defer aggMu.Unlock()
+	a, ok := aggs[id]
+	if ok && time.Since(a.at) > 30*time.Minute {
+		delete(aggs, id)
+		return aggressor{}, false
+	}
+	return a, ok
+}
+
+// aggressorNote: in every line of theirs while it lasts.
+func aggressorNote(id string) []string {
+	a, ok := aggressorOf(id)
+	if !ok {
+		return nil
+	}
+	return []string{"YOU came after " + combatWho(a.target) + " to hurt them, because " + a.why + ". You started this: they didn't attack you first, they're defending themselves. Talk like the one who came for them (say why), never like the one who was jumped."}
 }

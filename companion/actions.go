@@ -345,6 +345,36 @@ var actionDefs = []*ActionDef{
 			}()
 			return n.Name + " changes into a different outfit"
 		}},
+	{Name: "AimAt", Category: "Fear & fight", DefaultOn: true, Params: `{"target": "who you point your gun at: a name or description, or the player", "seconds": "how long you hold it, 5-60 (optional)"}`,
+		// (2.1.50)
+		Description: "Pull your gun and point it at someone, without firing: to threaten them, or to defend yourself or someone else from them. Only if you have a gun. Nobody opens fire just because of it.",
+		Effect:      "draws their gun and holds the aim on that person (the game's aim task), no shots; ends after the time",
+		When:        "on foot, they have a gun",
+		eligible:    func(p Ped, n NPC, s *Snapshot) bool { return onFoot(p) && (p.Armed || hasGameWeapon(n)) },
+		run: func(s *Snapshot, n NPC, prm map[string]string) string {
+			w := strings.ToLower(strings.TrimSpace(prm["target"]))
+			target := ""
+			if w == "" || w == "player" || w == "you" || strings.Contains(w, strings.ToLower(playerName())) {
+				target = "player"
+			} else if t, ok := findPedByDescription(s, n.ID, w); ok {
+				target = t.ID
+			}
+			if target == "" {
+				return ""
+			}
+			secs := 25
+			if v, err := fmt.Sscanf(prm["seconds"], "%d", &secs); v != 1 || err != nil || secs < 5 || secs > 60 {
+				secs = 25
+			}
+			if !startAim(n, target, secs, 0, true) {
+				return ""
+			}
+			tn := playerName()
+			if target != "player" {
+				tn = npcName(target)
+			}
+			return n.Name + " points a gun at " + tn
+		}},
 	{Name: "ShowWeapon", Category: "Items & money", DefaultOn: true,
 		Description: "Pull out your gun and show it for a few seconds, then put it away (showing off, a warning, proving you're carrying). Only if you really have one on you.",
 		Effect:      "draws their best gun for about 8 s, then holsters it", When: "on foot, not fighting, and they have a gun on them",

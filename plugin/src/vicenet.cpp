@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.49"
+#define VN_VERSION "2.1.50"
 
 namespace {
 
@@ -101,9 +101,15 @@ uint64_t parseHex(const char* s, int digits) {
     }
     return v;
 }
+// (2.1.51) peds ViceNet deleted: on 1.0.2.1 a deleted entity's handle still finds the freed entity, and any
+// native called on it (DOES_ENTITY_EXIST too) reads freed memory (VISE 0.7.1's Clear Area crash, #305). An id from
+// ViceNet.exe that names one of them comes back invalid, so nothing is ever asked about it again.
+Entity g_gone[64]; int g_goneN;
+bool goneEnt(const Entity& e) { for (int i = 0; i < 64; ++i) if (g_gone[i].a == e.a && g_gone[i].b == e.b && (e.a || e.b)) return true; return false; }
 Entity parseId(const char* s) {
     Entity e;
     if (slen(s) >= 32) { e.a = parseHex(s, 16); e.b = parseHex(s + 16, 16); }
+    if (goneEnt(e)) return Entity{};
     return e;
 }
 float parseF(const char* s) {
@@ -786,6 +792,7 @@ void giveWeaponCmd(const Entity& p, uint32_t h);  // (2.1.3) givewpn
 struct PendHolster { Entity ped; uint64_t at; } g_pendHolster[4];    // GET_VEHICLE_DOOR_ANGLE_RATIO (veh, i32 door) -> f32 0..1
 constexpr uint64_t N_PLAY_FACIAL = 0x5363FF121E19A357ull, N_REQ_DICT = 0xCDE06B4B579D5D52ull, N_DICT_LOADED = 0xFF64BF35D8009017ull;
 constexpr uint64_t N_INTERIOR_OF = 0xA89B909E4BE89767ull;
+constexpr uint64_t N_DOOR_FULLY_OPEN = 0xC3856EF8851E6EEBull;  // (2.1.50) IS_VEHICLE_DOOR_FULLY_OPEN (vehicle, door)
 constexpr uint64_t N_ON_BIKE = 0x94C74948338D2A83ull, N_VEH_USING = 0xE5D157829F6B52FEull,
                    N_SEAT_USING = 0xDDD5FF1AB18934A8ull, N_WINDOW_INTACT = 0xC1FA4ED3F186EF59ull;
 
@@ -3138,6 +3145,13 @@ void sendSnapshot() {
         // (2.0.6) carrying someone, being pulled out of a car, being arrested, wasted
         if (nativeOk(N_CARRYING)) { Entity c = vh::invoke<Entity>(N_CARRYING, me); if (c.valid() && ENTITY::DOES_ENTITY_EXIST(c) && ENTITY::IS_ENTITY_A_PED(c)) { o.key("carry"); o.id(c); } }
         if (nativeOk(N_BEING_JACKED)) o.kb("jkd", vh::invoke<bool>(N_BEING_JACKED, me));
+        // (2.1.50) on foot by the car you were last in, its trunk open (door 5, the boot: the door index the game's
+        // own scripts use for it, as in V; unconfirmed for VI until it's seen in a log)
+        if (!veh.valid() && nativeOk(N_VEH_USING) && nativeOk(N_DOOR_FULLY_OPEN)) {
+            Entity lv = PED::GET_VEHICLE_PED_IS_USING(me, TRUE);
+            if (lv.valid() && ENTITY::DOES_ENTITY_EXIST(lv) && dist3(ENTITY::GET_ENTITY_COORDS(lv, FALSE), pc) < 6.f)
+                o.kb("trunk", vh::invoke<bool>(N_DOOR_FULLY_OPEN, lv, 5));
+        }
         if (nativeOk(N_PED_ARRESTED)) o.kb("arr", vh::invoke<int>(N_PED_ARRESTED, me) != 0);
         o.kb("pdead", PED::IS_PED_DEAD_OR_DYING(me, TRUE) != FALSE);
         // (2.0.19) story state, every 5 s: Jason & Lucia's relationship tier and each one's criminal profile
@@ -3604,6 +3618,66 @@ bool standingFree(const Entity& p);
 void headLook(const Entity& p, const Entity& t);
 void pkgEngage(const Entity& p);
 bool pkgEngaged(const Entity& p);
+// (2.1.50) AimAt: someone pulls their gun and holds it on a person (a threat, or to defend themselves), without
+// firing. The game's go-to-coord-while-aiming-at-entity task (0x152651B84D5E9BBB, in this build's script
+// command table) with the spot they stand on as the destination, re-issued every 2 s so they keep the aim; their
+// shoot rate is 0 while they only aim (back to 100 after). The task's argument list is the one its script call
+// sites use (ped, coord, entity, float, float, int, int, hash, entity); everything past the aim target is 0.
+// Until it's confirmed in a log, a ped that fires while only aiming is logged and their aim is dropped.
+//  - the one aimed at is shot or hit by them: they (a person, not the player) fight back at once, and the
+//    aimer fights too
+//  - the aimer is hurt by the one they aim at: they fight back
+//  - fireAt (hostile visitors and ambushes): after their line they open fire
+constexpr uint64_t N_GOTO_AIM_ENT = 0x152651B84D5E9BBBull;  // TASK_GO_TO_COORD_WHILE_AIMING_AT_ENTITY
+constexpr uint64_t N_SHOOT_RATE = 0x66F8AD239EB25FDDull;    // SET_PED_SHOOT_RATE (ped, int)
+struct AimState { Entity aimer, target; uint64_t until, fireAt, issued; bool warned; };
+AimState g_aims[16];
+void aimIssue(AimState& a) {
+    Vector3 at = ENTITY::GET_ENTITY_COORDS(a.aimer, FALSE);
+    vh::invoke<void>(N_GOTO_AIM_ENT, a.aimer, at, a.target, 0.0f, 0.5f, 0, 0, 0u, Entity{});
+    a.issued = nowMs();
+}
+void aimEnd(AimState& a, bool clear) {
+    if (a.aimer.valid() && ENTITY::DOES_ENTITY_EXIST(a.aimer)) {
+        if (nativeOk(N_SHOOT_RATE)) vh::invoke<void>(N_SHOOT_RATE, a.aimer, 100);
+        if (clear && !PED::IS_PED_DEAD_OR_DYING(a.aimer, TRUE)) TASK::CLEAR_PED_TASKS(a.aimer, FALSE, FALSE);
+    }
+    a = AimState{};
+}
+void aimFight(AimState& a, const char* why) {
+    Entity aimer = a.aimer, target = a.target;
+    aimEnd(a, false);
+    if (ENTITY::DOES_ENTITY_EXIST(aimer) && !PED::IS_PED_DEAD_OR_DYING(aimer, TRUE)) TASK::TASK_COMBAT_PED(aimer, target, 0, 16, 0, 0);
+    char b[160]; scpy(b, "ViceNet: AimAt turned into a fight: ", sizeof(b)); size_t n = slen(b); scpy(b + n, why, sizeof(b) - n); logLine(b);
+}
+void aimTick() {
+    Entity me = PLAYER::PLAYER_PED_ID();
+    uint64_t now = nowMs();
+    for (auto& a : g_aims) {
+        if (!a.aimer.valid()) continue;
+        if (!ENTITY::DOES_ENTITY_EXIST(a.aimer) || PED::IS_PED_DEAD_OR_DYING(a.aimer, TRUE)) { aimEnd(a, false); continue; }
+        if (!ENTITY::DOES_ENTITY_EXIST(a.target) || (ENTITY::IS_ENTITY_A_PED(a.target) && PED::IS_PED_DEAD_OR_DYING(a.target, TRUE))) { aimEnd(a, true); continue; }
+        // shot or hit by the one aiming at them: the target fights back (a person; you decide for yourself)
+        if (nativeOk(N_DAMAGED_BY) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(a.target, a.aimer, TRUE, TRUE)) {
+            if (a.target != me && ENTITY::IS_ENTITY_A_PED(a.target)) TASK::TASK_COMBAT_PED(a.target, a.aimer, 0, 16, 0, 0);
+            aimFight(a, "the one aimed at got hurt by them");
+            continue;
+        }
+        if (nativeOk(N_DAMAGED_BY) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(a.aimer, a.target, TRUE, TRUE)) { aimFight(a, "the aimer got hurt by the one they aimed at"); continue; }
+        if (a.fireAt && now >= a.fireAt) { aimFight(a, "they opened fire after their line"); continue; }
+        if (now >= a.until) { aimEnd(a, true); continue; }
+        if (!a.fireAt && !a.warned && PED::IS_PED_SHOOTING(a.aimer)) {
+            a.warned = true;
+            logLine("ViceNet: AimAt: someone fired while only aiming (the aim task's arguments need a look): their aim is dropped");
+            aimEnd(a, true);
+            continue;
+        }
+        if (now - a.issued > 2000) aimIssue(a);
+    }
+}
+bool aimingNow(const Entity& p) { for (auto& a : g_aims) if (a.aimer == p) return true; return false; }
+
+void purgeEnt(const Entity& p);
 void runAction(const char* name, const Entity& p, const Entity& target, const char* arg) {
     Entity me = PLAYER::PLAYER_PED_ID();
     // (2.0.39) anything that gives a follower-in-their-car another job ends the chasing
@@ -3617,6 +3691,38 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (want <= cur) want = cur + 1;
         if (want > 5) want = 5;
         if (nativeOk(N_RAISE_WANTED)) PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(me, want);
+        return;
+    }
+    if (sstarts(name, "aim_at")) {
+        // (2.1.50) arg "secs[,fireMs]": hold a gun on target for secs (max 120); fireMs > 0: open fire after that
+        Entity tg = target.valid() ? target : PLAYER::PLAYER_PED_ID();  // no target: the player
+        if (!p.valid() || !tg.valid() || tg == p || !ENTITY::DOES_ENTITY_EXIST(p) || !ENTITY::DOES_ENTITY_EXIST(tg) || PED::IS_PED_DEAD_OR_DYING(p, TRUE)) return;
+        if (PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) || !nativeOk(N_GOTO_AIM_ENT) || !nativeOk(N_SET_CUR_WEAPON)) return;
+        if (findComp(p) && (tg == PLAYER::PLAYER_PED_ID() || findComp(tg))) return;  // a companion never aims at you or another companion
+        uint32_t gun = gunOf(p);
+        if (!gun) { logLine("ViceNet: AimAt: they have no gun"); return; }
+        int secs = 25; int64_t fireMs = 0;
+        if (arg && *arg >= '0' && *arg <= '9') {
+            secs = int(parseI(arg));
+            const char* c = arg; while (*c && *c != ',') ++c;
+            if (*c == ',') fireMs = parseI(c + 1);
+        }
+        if (secs < 3) secs = 3;
+        if (secs > 120) secs = 120;
+        vh::invoke<void>(N_SET_CUR_WEAPON, p, gun, TRUE, 0, FALSE, FALSE, 4);
+        AimState* slot = nullptr;
+        for (auto& a : g_aims) if (a.aimer == p) slot = &a;
+        if (!slot) for (auto& a : g_aims) if (!a.aimer.valid()) { slot = &a; break; }
+        if (!slot) return;
+        uint64_t now = nowMs();
+        *slot = AimState{p, tg, now + uint64_t(secs) * 1000, fireMs > 0 ? now + uint64_t(fireMs) : 0, 0, false};
+        if (Companion* c = findComp(p)) c->busyUntil = now + uint64_t(secs) * 1000;
+        if (nativeOk(N_SHOOT_RATE) && fireMs <= 0) vh::invoke<void>(N_SHOOT_RATE, p, 0);
+        aimIssue(*slot);
+        return;
+    }
+    if (sstarts(name, "aim_stop")) {
+        for (auto& a : g_aims) if (a.aimer == p) aimEnd(a, true);
         return;
     }
     if (sstarts(name, "heal_full")) {
@@ -4070,7 +4176,11 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             if (nativeOk(N_DELETE_DEFERRED)) {
                 TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
                 ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
+                for (auto& a : g_aims) if (a.aimer == p || a.target == p) a = AimState{};
+                for (auto& hz : g_pendHolster) if (hz.ped == p) hz = PendHolster{};
                 vh::invoke<void>(N_DELETE_DEFERRED, p);
+                g_gone[g_goneN++ % 64] = p;  // (2.1.51) never asked about again
+                purgeEnt(p);
                 logLine("ViceNet: a ped was removed (despawn)");
             } else {
                 Entity q = p; ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&q));
@@ -7034,11 +7144,67 @@ local function vaudTick()
   vsInit = true
 end
 
+-- (2.1.50) ViceNet's tile on the game phone's home grid (VISE's phone app tiles, GameUI.phone.app): opening it
+-- brings up ViceNet's phone (your texts and contacts), drawn inside the game phone. Its icon is drawn here
+-- (picture_rgba): a dark disc with a green ring and a chat bubble. Tried every 5 s until VISE takes it.
+local okG, GameUI = pcall(require, "game_ui")
+if not okG or type(GameUI) ~= "table" or type(GameUI.phone) ~= "table" then GameUI = nil end
+local tileId, tileTry, tileSaid = nil, 0, false
+local function tileIcon()
+  if type(vise.gameui) ~= "table" or vise.gameui.picture_rgba == nil then return nil end
+  local W = 128
+  local b = buffer.create(W * W * 4)
+  for y = 0, W - 1 do
+    for x = 0, W - 1 do
+      local dx, dy = x - 63.5, y - 63.5
+      local d = math.sqrt(dx * dx + dy * dy)
+      local r, g, bl, a = 0, 0, 0, 0
+      if d <= 62 then
+        r, g, bl, a = 18, 22, 30, 255
+        if d >= 54 then r, g, bl = 40, 210, 120 end
+        -- the bubble: a rounded box in the middle and its tail
+        local bx, by = math.abs(dx), dy + 6
+        if (bx <= 30 and by >= -20 and by <= 16) or (dx >= -22 and dx <= -8 and dy >= 22 and dy <= 34 and dx + 22 >= (dy - 22)) then
+          r, g, bl = 245, 245, 245
+          if by >= -6 and by <= 2 and (math.abs(dx + 14) <= 4 or math.abs(dx) <= 4 or math.abs(dx - 14) <= 4) then r, g, bl = 40, 210, 120 end
+        end
+      end
+      local o = (y * W + x) * 4
+      buffer.writeu8(b, o, r); buffer.writeu8(b, o + 1, g); buffer.writeu8(b, o + 2, bl); buffer.writeu8(b, o + 3, a)
+    end
+  end
+  local ok, key = pcall(vise.gameui.picture_rgba, "vicenet_tile", W, W, b)
+  if ok and key then return key end
+  return nil
+end
+local tileKey = nil
+local function tileTick()
+  if GameUI == nil or tileId ~= nil or NOW < tileTry then return end
+  tileTry = NOW + 5000
+  if tileKey == nil then tileKey = tileIcon() end
+  local opts = { id = "vicenet", label = "ViceNet", on_open = function()
+      event("phone_open")
+    end }
+  if tileKey ~= nil then opts.icon = tileKey else opts.icon_key = "0x59F80CD85776D231" end
+  local ok, id, err = pcall(GameUI.phone.app, opts)
+  if ok and type(id) == "number" then
+    tileId = id
+    vise.log("ViceNet: the phone tile asked for (" .. id .. ")")
+  elseif not tileSaid then
+    tileSaid = true
+    vise.log("ViceNet: no phone tile yet (" .. tostring(if ok then err else id) .. "); trying again")
+  end
+end
+
 local wasPhone = false
 local openSeen = nil
 vise.on_tick(function(dt)
   NOW += (tonumber(dt) or 0) * 1000
   if UI ~= nil then pcall(UI.tick, dt) end
+  if GameUI ~= nil then
+    pcall(tileTick)
+    if GameUI.update ~= nil then pcall(GameUI.update) end  -- the tile's launches (app_poll)
+  end
   local now = NOW
   if hudFrames ~= hudSeen then hudSeen = hudFrames; hudAt = now end
   local t = readBlock(8, 32, 16384)
@@ -8205,6 +8371,7 @@ void frameTick() {
         }
         if (g_pipe != INVALID_HANDLE_VALUE) { lookNames(); promptPoll(); prompt2Poll(); lmenuPoll(); }  // decorTest(): off (1.16.1, too risky for what it gives)
         if (ready) infightTick();  // (2.1.20) every frame
+        if (ready) aimTick();      // (2.1.50) AimAt
         if (now >= nextComps) { nextComps = now + 2000; maintainComps(); compBlips(); }
         if (now >= nextFoot) { nextFoot = now + 400; maintainFootFollow(now); apprTick(); }  // (2.0.59); (2.0.84) apprTick
         if (now >= g_nextBlipMove) { g_nextBlipMove = now + 250; compBlipMove(); }
@@ -8244,6 +8411,32 @@ void frameTick() {
             scpy(m, o.buf, sizeof(m)); logLine(m);
         }
     }
+}
+
+// (2.1.51) a ped ViceNet just deleted is taken out of every list ViceNet keeps, so no tick asks the game about
+// its (freed) handle again
+void purgeEnt(const Entity& p) {
+    auto same = [&](const Entity& e) { return e.valid() && e.a == p.a && e.b == p.b; };
+    for (auto& e : g_vsPed) if (same(e)) e = Entity{};
+    for (int i = 0; i < g_needPedCount && i < 32; ++i) if (same(g_needPeds[i])) g_needPeds[i] = Entity{};
+    for (auto& e : g_ours) if (same(e)) e = Entity{};
+    for (auto& e : g_muteIds) if (same(e)) e = Entity{};
+    for (auto& e : g_speaking) if (same(e)) e = Entity{};
+    for (auto& e : g_calmed) if (same(e)) e = Entity{};
+    for (auto& e : g_compBlipOn) if (same(e)) e = Entity{};
+    for (auto& e : g_compNameFor) if (same(e)) e = Entity{};
+    for (auto& e : g_visEnt) if (same(e)) e = Entity{};
+    for (auto& e : g_engaged) if (same(e)) e = Entity{};
+    for (int i = 0; i < MAXPEDS; ++i) if (same(g_peds[i])) g_peds[i] = Entity{};
+    for (auto& x : g_warped) if (same(x.p)) x = Warped{};
+    for (auto& x : g_emoteHold) if (same(x.ped)) x = EmoteHold{};
+    for (auto& x : g_eoc) if (same(x.e) || same(x.comp)) x = EnemyOnComp{};
+    for (auto& x : g_track) if (same(x.ped)) x = SpeechTrack{};
+    for (auto& x : g_chase) if (same(x.ped)) x = Chaser{};
+    for (auto& x : g_inside) if (same(x.ped)) x = Inside{};
+    for (auto& x : g_appr) if (same(x.p) || same(x.t)) x = Appr{};
+    for (auto& x : g_pkg) if (same(x.ped) || same(x.target)) x = Pkg{};
+    for (auto& x : g_settle) if (same(x.e)) x = Settle{};
 }
 
 }  // namespace

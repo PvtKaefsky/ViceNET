@@ -95,6 +95,7 @@ var builtinRules = map[string]string{
 	"LocalInteraction":     "is_in_vehicle == false; is_in_combat == false",
 	"Brawl":                "is_in_vehicle == false; is_in_combat == false; is_police == false",
 	"ShowWeapon":           "is_in_vehicle == false; is_in_combat == false",                                              // (2.1.3)
+	"AimAt":                "is_in_vehicle == false; has_gun == true",                                                    // (2.1.50)
 	"ChangeOutfit":         "is_in_vehicle == false; is_in_combat == false; is_persistent == true | is_follower == true", // (2.1.8)
 	"PerformActivity":      "is_in_vehicle == false; is_in_combat == false",
 	"ShareNumber":          "knows_numbers == true; is_in_combat == false; is_hostile_to_player == false; asked_for_number == true",
@@ -103,7 +104,7 @@ var builtinRules = map[string]string{
 	"FollowInCar":          "is_follower == true; is_in_combat == false",
 	"FollowOnFoot":         "is_follower == true",
 	"WaitInCar":            "is_follower == true; is_waiting == false; is_in_combat == false",
-	"HijackCarForPlayer":   "is_in_vehicle == false; is_in_combat == false; player_looking_at_vehicle == true",
+	"HijackCarForPlayer":   "is_in_vehicle == false; is_in_combat == false; car_within_60m == true", // (2.1.50) any car near them
 	"ForcedToFollow":       "is_follower == false; is_police == false; player_is_armed == true",
 	"StepOutOfCar":         "in_player_vehicle == true; player_in_vehicle == true; is_in_combat == false",
 	"GiveNickname":         "is_in_combat == false",

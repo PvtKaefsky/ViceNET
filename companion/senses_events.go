@@ -129,6 +129,15 @@ func init() {
 		}
 		return strings.Join(out, ", ")
 	})
+	deco("Senses", "has_gun", "actor", "bool", "Has a gun on them (in hand or carried).", "", func(a []any) (any, error) { // (2.1.50)
+		s := currentWorld()
+		id := actorID(argOr(a, 0))
+		if s == nil || id == "player" {
+			return id == "player" && playerHasGun(s), nil
+		}
+		p, ok := pedOf(id, s)
+		return ok && (p.Armed || hasGameWeapon(npcSnapshot(id))), nil
+	})
 	deco("Senses", "is_armed", "actor", "bool", "Holding a weapon right now.", "", func(a []any) (any, error) {
 		s := currentWorld()
 		id := actorID(argOr(a, 0))
@@ -136,7 +145,7 @@ func init() {
 			return false, nil
 		}
 		if id == "player" {
-			return s.Player.Armed, nil
+			return playerHasGun(s) || (s.Player.Armed && !isFoodHash(uint32(s.Player.Wpn))), nil // (2.1.50) a glass isn't arming
 		}
 		p, ok := pedOf(id, s)
 		return ok && p.Armed, nil

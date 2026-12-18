@@ -55,6 +55,7 @@ type Visit struct {
 	driveBestAt        time.Time // when it last got closer
 	cancel, bring, say bool      // from the IntelEngine page: call it off, bring them closer, have them speak now
 	greeted            bool      // they said their arrival line
+	arrivalSaid        bool      // (2.1.50) the arrival line (with why they came) has been asked for
 }
 
 var (
@@ -571,7 +572,8 @@ func runVisit(v *Visit) {
 				}
 				v.attacked = true
 				v.State = "arrived"
-				act("attack", npcSnapshot(v.Key), "", "")
+				markAggressor(v.Ent, v.Target, v.Why) // (2.1.50) they know THEY came for them
+				aimThenAttack(v.Ent, v.Target)        // (2.1.50) gun on them, their piece said, then they open fire
 				if v.Crew > 0 {
 					go spawnCrew(v, p) // (2.1.28) their crew piles out with them
 				}
@@ -579,7 +581,7 @@ func runVisit(v *Visit) {
 				if v.Why != "" && v.Why != "texted" && v.Why != "coming after them" {
 					why = ". Why you're here, which you make clear in your own words: " + v.Why // (2.1.28) they say why
 				}
-				trig := "(You came here to hurt " + v.TargetName + " and you've found them. One short, menacing line as you go for them" + why + visitReason(v) + ".)"
+				trig := "(You came here to hurt " + v.TargetName + " and you've found them. You're holding your gun on them right now, and in a few seconds you open fire. Before that, one or two lines, to them: who you are to them and exactly why you're here (the actual thing they did: what, who, when), so there's no mistake about it" + why + visitReason(v) + ".)"
 				speakWhenClose(v.Ent, v.Target, trig, "visit-hostile") // (2.1.28) said once they're close, not dropped from 27 m
 				emitEvent("npc_visit_arrived", map[string]any{"vn_id": n.VNID, "target": v.TargetName, "hostile": true}, v.Ent, v.Target, EmitOpts{Text: v.Name + " came after " + v.TargetName + " to hurt them", Importance: 4})
 				addMemory(v.Key, "You went after "+v.TargetName+" to hurt them.")
@@ -775,6 +777,10 @@ func arrivalLine(v *Visit) {
 	own := ""
 	if v.Reason != "" { // (2.1.31) a Director visit: their own idea, for a reason
 		own = ". You came on your own: nobody called or invited you. Why you came: " + v.Reason + ". Open with that, in your own words (say why you're here), don't ask them what's going on or act like they called you"
+	}
+	v.arrivalSaid = true
+	if v.Reason != "" {
+		own += ". Be specific: name the actual thing that brought you (what happened, who, where), not a vague hello"
 	}
 	trig := "(You just walked up to " + v.TargetName + " in person" + visitFrom(v) + own + visitReason(v) + ". Say what you'd say right now.)"
 	ent, tgt := v.Ent, v.Target
@@ -1057,4 +1063,21 @@ func briefStay(v *Visit) {
 	briefMu.Lock()
 	delete(briefVisits, v.Key)
 	briefMu.Unlock()
+}
+
+// visitorHolding (2.1.50): someone on their way to you on a visit says nothing to you before their arrival line
+// (it was a passing remark, "you ain't dead yet", and the reason they came never got said).
+func visitorHolding(id, trigger string) bool {
+	n := npcSnapshot(id)
+	if n.Key == "" {
+		return false
+	}
+	v := visitOf(n.Key)
+	if v == nil || v.Target != "player" || v.arrivalSaid || v.State == "failed" || v.State == "" || time.Since(v.Started) > 20*time.Minute {
+		return false
+	}
+	if strings.Contains(trigger, " says to you") || strings.Contains(trigger, " whispers to you") || strings.Contains(trigger, "says to you and") {
+		return false // the player spoke to them: they answer
+	}
+	return !strings.HasPrefix(trigger, "(You just walked up") && !strings.HasPrefix(trigger, "(You came here to hurt")
 }

@@ -76,7 +76,7 @@ func spawnCrewCar(s *Snapshot, carMK string, models []string, n int, target stri
 	ok := false
 	for _, d := range []float64{140, 120, 170, 100} {
 		bx, by, bz := spawnBehindTurn(s, d, float64(rand.Intn(50)-25))
-		if rx, ry, rz, rh, good := roadNode(bx, by, bz); good {
+		if rx, ry, rz, rh, good := roadNode(bx, by, bz); good && !aheadOfDriver(s, rx, ry) { // (2.1.50)
 			x, y, z, h, ok = rx, ry, rz, rh, true
 			break
 		}

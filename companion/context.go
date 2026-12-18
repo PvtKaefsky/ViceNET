@@ -177,11 +177,16 @@ func playerText(s *Snapshot) string {
 		st = append(st, foot)
 	}
 	w := weaponText(p.Wpn)
+	if h := heldText(p.Wpn); h != "" { // (2.1.50) a glass in the hand
+		st = append(st, h)
+	}
 	switch {
-	case p.Shooting && w != "":
+	case p.Shooting && w != "" && isGunHash(uint32(p.Wpn)):
 		st = append(st, "shooting "+w)
-	case p.Shooting:
-		st = append(st, "shooting")
+	case p.Shooting && w != "":
+		st = append(st, "threw or swung "+w)
+	case p.Shooting && w == "":
+		st = append(st, "threw something")
 	case w != "":
 		st = append(st, "holding "+w)
 	case p.Armed:

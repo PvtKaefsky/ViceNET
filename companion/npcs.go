@@ -51,7 +51,8 @@ type NPC struct {
 	Car             *Car              `json:"car,omitempty"`       // 1.16.2: their own car (cars.go)
 	CarEnt          string            `json:"car_ent,omitempty"`   // 2.0.2: the game entity of their car once it was spawned or tagged as theirs
 	CarEntAt        time.Time         `json:"car_ent_at,omitempty"`
-	Deceased        bool              `json:"deceased,omitempty"` // 2.0.5: died for good (persist after death)
+	ScooterAt       time.Time         `json:"scooter_at,omitempty"` // (2.1.50) when Scooter Bros last dropped their car off
+	Deceased        bool              `json:"deceased,omitempty"`   // 2.0.5: died for good (persist after death)
 	DiedAt          time.Time         `json:"died_at,omitempty"`
 	DiedHow         string            `json:"died_how,omitempty"`
 	KnownDeaths     []string          `json:"known_deaths,omitempty"`        // 2.1.40: people they know are dead ("Name: how, when"), always in their prompt
@@ -218,7 +219,7 @@ func newNPC(p Ped) *NPC {
 		Persistent: p.PC != 0,
 		Male:       p.Male,
 		First:      pickFirstName(r, p.Male, p.X, p.Y, groupName(uint32(p.Grp))), // 1.21: by likely background
-		Last:       lastNames[(r>>8)%uint32(len(lastNames))],                     // a placeholder until the quick bio's last name
+		Last:       pickLastName(r, p.X, p.Y, groupName(uint32(p.Grp))),          // (2.1.50) fits their background; the quick bio can still change it
 		Age:        19 + int((r>>16)%50),
 		Occupation: occupations[(r>>4)%uint32(len(occupations))],
 		Model:      p.Model,

@@ -124,6 +124,7 @@ type Player struct {
 	Drv      bool     `json:"drv"`               // driving it
 	Carry    string   `json:"carry"`             // 2.0.6: the person the player is carrying
 	Jkd      bool     `json:"jkd"`               // 2.0.6: being pulled out of their vehicle
+	Trunk    bool     `json:"trunk"`             // 2.1.50: on foot by the car they were last in, its trunk open
 	Arr      bool     `json:"arr"`               // 2.0.6: being arrested (busted)
 	PDead    bool     `json:"pdead"`             // 2.0.6: dead / dying (wasted)
 	SRel     *int     `json:"srel,omitempty"`    // 2.0.19: Jason & Lucia's relationship tier (0-3)
