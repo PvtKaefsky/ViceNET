@@ -454,17 +454,22 @@ func playerSays(target, text, source string) {
 			}
 			docWrite("target", fmt.Sprintf("%q is also for %s", text, strings.Join(names, ", ")))
 		}
+		since := time.Now()
 		requestSpeak(P0Player, "", heard, 0, func(t *SpeechTurn) {
 			npcRespondT(tg, "player", trigger, 0, t)
 			replyDone() // (2.1.35) their answer is queued first: the others may talk again
 			ensureBio(tg)
 		})
 		for _, o := range others {
-			oid := o
-			addHistory(oid, speakerLabel, histLine)
-			sendCmd("ACT", "keep", oid, noID, "")
-			trig2 := fmt.Sprintf("%s says to you and %s: \"%s\". It was said to you too: answer %s yourself (briefly, in your own words; don't repeat what %s said).", playerName(), npcName(tg), heard, playerName(), npcName(tg))
-			requestSpeak(P1Directed, "also-"+oid, heard, 0, func(t *SpeechTurn) { npcRespondT(oid, "player", trig2, 0, t) })
+			addHistory(o, speakerLabel, histLine)
+			sendCmd("ACT", "keep", o, noID, "")
+		}
+		if len(others) > 0 { // (2.1.53) one after another, each hearing the answers before theirs
+			var all []string
+			for _, o := range append([]string{tg}, others...) {
+				all = append(all, npcName(o))
+			}
+			answerInTurn(tg, others, playerName()+" says to "+strings.Join(all, ", ")+" (you among them)", heard, since)
 		}
 	}()
 }
@@ -506,7 +511,31 @@ func extraAddressees(text, first string) []string {
 	if len(out) > 0 || !groupLineRe.MatchString(low) || !(decisionsUsable() || roleUsable("meta")) {
 		return out
 	}
-	// to several at once without names: who, besides the first?
+	// to several at once without names: who, besides the first? (2.1.53) Not just anyone near you: only people
+	// already in it with you (your companions, the first one's company, anyone who's talked with you in the last
+	// 3 minutes). Names come first, always (above).
+	inIt := map[string]bool{}
+	for _, d := range lastDLines(40) {
+		if time.Since(d.Time) > 3*time.Minute {
+			continue
+		}
+		if d.TargetID == "player" {
+			inIt[d.SpeakerID] = true
+		}
+		if d.SpeakerID == "player" && d.TargetID != "" {
+			inIt[d.TargetID] = true
+		}
+	}
+	var close2 []Ped
+	for _, p := range open {
+		if p.Follower || p.Guard || inIt[p.ID] || isTogether(p.ID, first) {
+			close2 = append(close2, p)
+		}
+	}
+	open = close2
+	if len(open) == 0 {
+		return out
+	}
 	state := map[string]any{"player_line": playerName() + ": " + text, "answering_first": npcName(first), "recent_dialogue": recentDialogueState(6)}
 	nearby := map[string]any{}
 	crit := map[string]string{"none": "the line is only for " + npcName(first)}
@@ -834,6 +863,11 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		go applyVibe(speaker, n, vibe) // (2.0.10) rapport moves for real
 	}
 	publish("speech", n.Name+" → "+targetName, speech, map[string]any{"tone": toneOf(tone).Name, "volume": vol, "call": lastCallFor(n.Name)})
+	if prev := tooLikeOthers(speaker, speech); prev != "" { // (2.1.53) the same answer someone just gave
+		docWrite("guardrail", n.Name+" would have said much the same as was just said ("+truncate(prev, 60)+"): stayed quiet")
+		keepThought(speaker, thought, "", target)
+		return
+	}
 	u := sayToneV(speaker, n.Name, speech, tone, n, vol)
 	if vol == "shout" {
 		go shoutHeard(speaker, target, speech)

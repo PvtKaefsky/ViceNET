@@ -935,6 +935,7 @@ func inGroupStir(s *Snapshot) bool {
 // speakWhenClose (2.1.28): someone coming after the player (or a companion) says their piece the first time they
 // get within the Intel setting's distance (10 m by default), at most a minute after it's started. A line started from 27 m away was dropped ("too far: no line") and they stood there quiet.
 func speakWhenClose(id, target, trig, tag string) {
+	go prepArrival(id, trig, true) // (2.1.53) the line and its voice made now, on their way
 	go func() {
 		for i := 0; i < 120; i++ {
 			time.Sleep(500 * time.Millisecond)
@@ -958,6 +959,9 @@ func speakWhenClose(id, target, trig, tag string) {
 				tgt := target
 				if tgt == "" || tgt == noID {
 					tgt = "player"
+				}
+				if speakPrepped(id, tgt) { // (2.1.53) ready ahead: said the moment they're close
+					return
 				}
 				// already fighting: the fight model says it (a dialogue line in a fight was dropped: Jen said nothing)
 				if combatSkipsDialogue(id) {

@@ -1,5 +1,15 @@
 # ViceNet changelog
 
+## 2.1.53
+
+- Phone: the ViceNet app is drawn on the phone's screen again instead of ViceNet.exe's panel beside it. 2.1.52 waited for a drawn frame before telling ViceNet.exe the phone was ready, but ViceNet.exe only sends what to draw once it's ready, so nothing was ever drawn. Now the app counts as ready as soon as the phone is open, and only falls back to the side panel if a frame really fails to draw (the VISE log says why). Accent line under the app's title bar.
+- Companions no longer teleport when they get out of a car. The "stuck for 20 s" catch-up counted the time they sat in the car, and moved them onto the road you'd driven the moment they got out. Time in a car no longer counts, and the catch-up waits at least 15 s after they get out.
+- People carry on with what they were doing after a conversation. The conversation ends after 10 s without a line (it was 20; changed only if you had the old default). A walker walks on. Someone StandUp took off a bench or out of a scenario goes back to the nearest one within 8 m, or walks on if there isn't one. Before, they stood where they'd talked. Someone a "face" had already stopped before the conversation started also counts as a walker now.
+- Several people answering you:
+  - Who answers is decided by name first. A line with no names that's said to several people ("you two", "guys") now goes only to people already in it with you: your companions, the first one's company, and anyone who's talked with you in the last 3 minutes. Before, it went to anyone near you.
+  - They answer one after another. Each waits for the answers before theirs, hears exactly what was said, and either adds something of their own (reacting to it, building on it, disagreeing) or stays quiet. A line too close to one just given ("I'm good, man" twice) isn't said. The same goes for the second companion answering a line to My Group.
+- Visits (friendly, hostile, ambush, off-duty cops, hitman): the visitor's first line, and its voice, are made while they're on their way (from 300 m, or when the attack is set up). It's said the moment they're within earshot. A friend on foot now speaks at 15 m instead of 4 to 8 m. If the line isn't ready in time, it's made then, as before.
+
 ## 2.1.52
 
 - **Phone apps open again.** In 2.1.51, ViceNet's script read the game (which view you're in, whether the handset is up) from its drawing callback. With that, no app on the phone opened: the game's own, Hot CofVIe's, PandaMart's and ViceNet's.

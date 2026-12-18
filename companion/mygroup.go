@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 )
 
 // "My Group" (2.0.33): with two or more companions around, the people strip under the text box has My Group
@@ -58,18 +59,18 @@ func sayToGroup(text, source string) bool {
 	publish("player", playerName()+" → my group ("+strings.Join(names, ", ")+")", heard, map[string]string{"why": "My Group"})
 	trigger := fmt.Sprintf("%s says to all of you (the whole group: %s): \"%s\". Answer for yourself; the others hear it too.", playerName(), strings.Join(names, ", "), heard)
 	a := first.ID
+	since := time.Now()
 	requestSpeak(P0Player, "", heard, 0, func(t *SpeechTurn) {
 		npcRespondT(a, "player", trigger, 0, t)
 		ensureBio(a)
 	})
+	// (2.1.53) one more of the group may add their own take, after hearing the first answer (or stays quiet)
 	if len(comps) > 1 {
 		second := comps[0]
 		if second.ID == first.ID {
 			second = comps[1]
 		}
-		b := second.ID
-		trig2 := fmt.Sprintf("(%s just said to the whole group: \"%s\" and %s answered. Add your own short take, in your own way - agree, disagree, joke, or answer what was asked of you.)", playerName(), heard, npcName(a))
-		requestSpeak(P1Directed, "my-group", trig2, 0, func(t *SpeechTurn) { npcRespondT(b, "player", trig2, 1, t) })
+		answerInTurn(a, []string{second.ID}, playerName()+" says to the whole group ("+strings.Join(names, ", ")+")", heard, since)
 	}
 	return true
 }

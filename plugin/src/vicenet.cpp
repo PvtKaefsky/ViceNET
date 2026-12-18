@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.52"
+#define VN_VERSION "2.1.53"
 
 namespace {
 
@@ -849,6 +849,7 @@ struct Companion { Entity ped; uint64_t vzSince = 0; bool guard = false; uint32_
     uint64_t dbAt = 0, dbUntil = 0;  // (2.1.28) shooting from your car at whoever's fighting you
     bool relSet = false;  // (2.1.28 experimental) put in the player's relationship group: theirs comes back on release
     Entity boat;  // (2.1.21) standing on your boat (attached to it): there was no free seat for them
+    uint64_t inVehAt = 0;  // (2.1.53) last seen in a vehicle
     float goodD = 0; uint64_t goodAt = 0;  // (2.1.10) the closest they've got lately, and when  // (2.1.8) who they were set on, and when (retargeting in a fight)
     bool rt = false; uint32_t rtSeq = 0, rtSent = 0; uint64_t rtSince = 0, rtAt = 0, rtProg = 0; float rtBest = 0; int rtSkips = 0; };  // (2.1.7) retracing your path  // (2.0.75) route planner when far; progress; catch-up  // (2.0.72) broke off a fight to stay with you; walking to their car door  // (2.0.69) crouch, cover, vault, levels  // (2.0.68) caught on something: routed around it
 Companion g_comp[8];
@@ -1655,6 +1656,7 @@ void maintainComps() {
         c.footOk = false;  // (2.0.59) set again below only when they're simply walking with you
         bool inCombat = PED::IS_PED_IN_COMBAT(c.ped, Entity{}) != FALSE;
         bool pedInVeh = PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) != FALSE;
+        if (pedInVeh || veh.valid()) { c.inVehAt = nowMs(); c.goodAt = 0; }  // (2.1.53) riding isn't being stuck
         // (2.1.21) standing on your boat: they stay put (nothing else moves them) while you're aboard it; you off
         // it (or in another vehicle), and they're let go where they stand, on the deck or the dock beside it
         if (c.boat.valid()) {
@@ -2178,7 +2180,9 @@ void maintainFootFollow(uint64_t now) {
             // catch-up teleports are on): onto your own path behind you, or 2 m behind you.
             if (!c.goodAt || d < c.goodD - 2.f || d <= 5.f) { c.goodD = d; c.goodAt = now; }
             if (c.rt && now - c.rtProg < 5000) c.goodAt = now;  // walking your path: that's progress
-            if (d > 6.f && now - c.goodAt > 20000 && ENTITY::GET_ENTITY_SPEED(c.ped) < 1.f && g_warpDist > 0.f && nativeOk(N_SET_COORDS)) {
+            // (2.1.53) not within 15 s of getting out of a car: the time they sat in it counted as "stuck", and the
+            // moment they got out they were put somewhere on the road you'd driven (9 times in one session)
+            if (d > 6.f && now - c.goodAt > 20000 && now - c.inVehAt > 15000 && ENTITY::GET_ENTITY_SPEED(c.ped) < 1.f && g_warpDist > 0.f && nativeOk(N_SET_COORDS)) {
                 Vector3 to;
                 if (!trailBehind(mc, to)) { float hh = ENTITY::GET_ENTITY_HEADING(me); to = mc; to.x += fsin(hh) * 2.f; to.y -= fsin(hh + 1.5707963f) * 2.f; }
                 TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
@@ -4496,6 +4500,7 @@ void pkgApply(const Entity& p, const char* kind, const Entity& target, bool run)
             k->nextTask = nowMs() + 2500;
         }
     }
+    if (!fresh && nowMs() < k->freshUntil && ENTITY::GET_ENTITY_SPEED(p) > 0.4f && !findComp(p)) k->walked = true;  // (2.1.53)
     if (pkgEngaged(p)) k->busy = k->scen = false;  // (2.0.80) StandUp got them up
 }
 
@@ -4517,8 +4522,15 @@ void pkgClear(const Entity& p) {
     if (ENTITY::DOES_ENTITY_EXIST(p) && !PED::IS_PED_DEAD_OR_DYING(p, TRUE) && !findComp(p) &&
         !PED::IS_PED_IN_COMBAT(p, Entity{}) && !k->scen && !emoting(p) && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) {
         // (2.0.93) a walker walks on; someone who was standing about just stays as they are (their turn task ends)
-        if (k->walked) { TASK::CLEAR_PED_TASKS(p, FALSE, FALSE); TASK::TASK_WANDER_STANDARD(p, 10.f, 10); }
+        // (2.1.53) StandUp took them out of what they were doing (a bench, a lean, a scenario): they go back to the
+        // nearest one within 8 m; nothing there, they walk on. Before, they just stood where they'd talked.
+        bool engaged = pkgEngaged(p);
+        if (engaged && nativeOk(N_NEAREST_SCENARIO)) {
+            TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+            TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(p, ENTITY::GET_ENTITY_COORDS(p, FALSE), 8.f, -1, FALSE, TRUE, FALSE, FALSE);
+        } else if (k->walked || engaged) { TASK::CLEAR_PED_TASKS(p, FALSE, FALSE); TASK::TASK_WANDER_STANDARD(p, 10.f, 10); }
     }
+    for (auto& e : g_engaged) if (e.valid() && e == p) e = Entity{};  // (2.1.53) the next talk starts fresh
     *k = Pkg{};
 }
 
@@ -6637,10 +6649,14 @@ end
 -- (2.1.52) ViceNet tells ViceNet.exe its phone app is drawn only when it really is (drawn in the last 1.5 s, or a
 -- screen just asked for): otherwise ViceNet.exe draws its own panel. A phone app open but not drawn held the
 -- phone's keys (Up, Down, Enter) for nothing, and no app on the phone opened.
-local phoneDrewAt, viewAt = -100000, -100000
+-- (2.1.53) 2.1.52 waited for a drawn frame before saying so, but ViceNet.exe only sends the screen once it's said:
+-- nothing was ever drawn. Now: the phone up and the HUD alive is "yes"; only a screen that came and wasn't drawn
+-- within 1.5 s turns it to "no", until the phone is put away (and the reason is logged once).
+local phoneDrewAt, viewAt, phoneFailed, failSaid = -100000, -100000, false, false
+local hudWhy = "?"
 local function phoneOk()
   if not (NOW - hudAt < 3000 and phoneOpenNow) then return false end
-  return NOW - phoneDrewAt < 1500 or NOW - viewAt < 1200
+  return not phoneFailed
 end
 local function hudOk() return NOW - hudAt < 3000 end  -- (2.0.77) the HUD callback is being drawn
 -- (2.0.86) VISE 0.5's sounds in the world (vise.audio.play_at): NPC voices come from the speaker
@@ -7009,13 +7025,14 @@ local function glassRect()
   local x = 0.5 + (r[1] - 0.5) * k
   return { x = x * vw, y = r[2] * vh, w = r[3] * k * vw, h = r[4] * vh }
 end
+hudWhy = "the drawing callback never ran"
 if vise.ui ~= nil and vise.ui.on_hud ~= nil then
   vise.ui.on_hud(function()
     if view == nil or not phoneOpenNow then return end
-    if not upNow then return end
+    if not upNow then hudWhy = "the handset isn't held up (phone state)"; return end
     -- (2.0.65) drawn by ViceNet itself on the game phone's screen: no "VISE OS" bar, no second footer
     local okR, r = pcall(glassRect)
-    if not okR or r == nil or (r.w or 0) < 60 then return end
+    if not okR or r == nil or (r.w or 0) < 60 then hudWhy = "no place for it: " .. tostring(r); return end
     local pushed = useFont()
     if pushed ~= lastPushed then lastPushed = pushed; twc = {}; wcache = {}; wcount = 0 end
     LH = 0
@@ -7025,14 +7042,15 @@ if vise.ui ~= nil and vise.ui.on_hud ~= nil then
     local lh = lineH()
     local hh = (view.sub ~= "" and lh * 2 or lh) + 10
     vise.ui.draw_rect(x, y, w, hh, 0.10, 0.11, 0.15, 1, 12)
+    vise.ui.draw_rect(x, y + hh - 2, w, 2, 0.97, 0.70, 0.82, 1, 0)  -- (2.1.53) the app's accent under its title bar
     local clock = view.clock or ""
     local cw = clock ~= "" and tw(clock) + 10 or 0
     text(x + 10, y + 5, fit(view.title, w - 20 - cw), WHITE)
     if clock ~= "" then text(x + w - 10 - tw(clock), y + 5, clock, DIM) end
     if view.sub ~= "" then text(x + 10, y + 5 + lh, fit(view.sub, w - 20), DIM) end
-    drawBody(x + 5, y + hh + 4, w - 10, h - hh - 8)
+    local okB, errB = pcall(drawBody, x + 5, y + hh + 4, w - 10, h - hh - 8)
     vise.ui.pop_clip_rect()
-    phoneDrewAt = NOW
+    if okB then phoneDrewAt = NOW else hudWhy = "drawing failed: " .. tostring(errB) end
     if pushed then vise.ui.pop_font() end
     LH = 0
   end)
@@ -7316,6 +7334,14 @@ vise.on_tick(function(dt)
   end
   phoneOpenNow = gamePhoneOpen()
   pcall(glassTick)  -- (2.1.52) the game read here, on the script tick
+  if not phoneOpenNow then phoneFailed = false
+  elseif view ~= nil and not phoneFailed and NOW - viewAt > 1500 and NOW - phoneDrewAt > 1500 then
+    phoneFailed = true
+    if not failSaid then
+      failSaid = true
+      vise.log("ViceNet: the phone app wasn't drawn on the phone (" .. tostring(hudWhy) .. "): ViceNet.exe draws its panel instead")
+    end
+  end
   local p = phoneOk() and 2 or 0
   if hudOk() then p += 1 end
   if p ~= wasPhone or now - lastSave > 5000 then wasPhone = p; save() end

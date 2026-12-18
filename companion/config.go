@@ -549,7 +549,7 @@ func defaultConfig() *Config {
 		TriggersEnabled:          true,
 		TriggerStates:            map[string]bool{},
 		TalkPackage:              true,
-		TalkPackageIdleS:         20,
+		TalkPackageIdleS:         10,
 		MemoryMaxRecall:          5,
 		MemoryConcurrency:        3,
 		MemMaxGapS:               240,
@@ -1137,6 +1137,9 @@ func loadConfig(dir string) {
 	}
 	if versionLess(c.ConfigVersion, "2.0.88") && c.NPCManageRange == 0 {
 		c.NPCManageRange = 2.5
+	}
+	if versionLess(c.ConfigVersion, "2.1.53") && c.TalkPackageIdleS == 20 {
+		c.TalkPackageIdleS = 10 // (2.1.53) people carry on after 10 s of quiet (the old default only; a value you set stays)
 	}
 	if versionLess(c.ConfigVersion, "2.1.29") {
 		c.KeyGameMenu = 0 // (2.1.29) F5 opening the settings page is gone

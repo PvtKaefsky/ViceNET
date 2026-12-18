@@ -85,6 +85,10 @@ func enqueue(u *utterance) {
 				return
 			}
 		}
+		if pp := takePrepAudio(u.voice, spokenPart(u.text)); pp != nil { // (2.1.53) made ahead (a visitor's first line)
+			u.audio <- pp
+			return
+		}
 		if u.npc != nil {
 			pcm, err = synthesizeNPC(spokenPart(u.text), *u.npc, u.voice, u.tone) // (1.30) *roleplay* isn't said
 		} else {
