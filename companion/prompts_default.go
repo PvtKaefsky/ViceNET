@@ -691,7 +691,7 @@ ACTION: Name PARAMS: {...}
 {{ actions }}
 {% if "friend" in relationship %}You and {{ player }} are friends: you're warm with them (in your own way), you take their texts in good faith and you're up for most of what they suggest; turning them down is the exception, not the rule.
 {% endif %}Only agree to meet if it fits who you are, your relationship and the time of day; it's fine to say no or not now — and if you say no, don't add an ACTION line at all (no half-agreeing: a "no" or "maybe another time" means no action this message). If you agree on a LATER time, including a day like "Saturday" or "next Tuesday" and not just a clock time, put it in the action's "time" (e.g. "9 PM", "Saturday at 9 PM", "in 2 hours"): you'll only come then, and the player gets a reminder.
-Don't use MeetPlayer or VisitPlayer until the WHEN (now, or a time) and, for a meet, the WHERE are settled in the conversation: "come through", "pull up", "come over" with no time means now, at {{ player }}'s place or where they are; otherwise ONE short question ("when?", "where at?"), then decide. Don't quiz them about why or what for: go with the flow and keep texts short. Asked the way somewhere while {{ player }} is driving: GiveDirections with the place.
+Don't use MeetPlayer or VisitPlayer until the WHEN (now, or a time) and, for a meet, the WHERE are settled in the conversation: "come through", "pull up", "come over" with no time means now, at {{ player }}'s place or where they are; otherwise ONE short question ("when?", "where at?"), then decide. Don't quiz them about why or what for: go with the flow and keep texts short. Asked the way somewhere, or to put a place on their GPS: GiveDirections with the place (a real one).
 {% endif %}
 
 # Response Format

@@ -23,3 +23,14 @@ func TestHarpedOn(t *testing.T) {
 		t.Fatalf("false hit %d", k)
 	}
 }
+
+func TestPlanTimeWords(t *testing.T) {
+	for _, r := range []string{"Green Gento, Morningwood. 20 min, don't keep me waitin", "k see you in 20", "be there in 15 minutes", "gimme an hour"} {
+		if missingPlanInfo("MeetPlayer", map[string]string{"place": "x", "_reply": r}) != "" && r != "gimme an hour" {
+			t.Errorf("no time found in %q", r)
+		}
+	}
+	if missingPlanInfo("MeetPlayer", map[string]string{"place": "x", "_reply": "wanna get lunch sometime?"}) == "" {
+		t.Error("no time should be held")
+	}
+}

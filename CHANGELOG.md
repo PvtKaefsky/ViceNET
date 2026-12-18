@@ -1,5 +1,16 @@
 # ViceNet changelog
 
+## 2.1.56
+
+Phone actions, from your 17:45 session with Daniela:
+- **"20 min" now counts as a time.** Her meet-up was held as "no time agreed yet" even though she texted "20 min" and the action said "in 20 minutes": the time check didn't understand "minutes", "20 min" or "see you in 20". Fixed. A meet-up held for want of a time is also kept, and goes through as soon as a later text settles the time, instead of being forgotten.
+- **Only real places.** The Game Master made up the invite: "Green Gento in Morningwood". Neither exists in Vice City, so her meet-up and the GPS directions had nowhere to point, and nothing happened.
+  - Texts (the Game Master's and their replies) now get a list of real places near you to meet at: food, drink, fun, landmarks, shops.
+  - A Game Master invite to a place the game doesn't know is asked for again, then dropped.
+  - A MeetPlayer to a made-up place is held, with the reason in the log.
+- **GiveDirections works on foot too** ("put it on my GPS"), and says in the log why when it can't: an unknown place, or the marker couldn't be set. Before, it failed silently.
+- **No more silently dropped actions.** A text action from someone close by that wasn't one they could do in person was thrown away silently. It now goes through as a phone action, or the log says why not. A MeetPlayer at your spot while they're already on their way to you keeps the visit going, and says so.
+
 ## 2.1.55
 
 - **A lone companion talks much less.** In your last session Rachel spoke 9 times in 2 minutes of driving. There were two causes:
