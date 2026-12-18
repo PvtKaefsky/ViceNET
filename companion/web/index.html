@@ -403,7 +403,7 @@ async omnisight(){
 },
 async player(){
   const s = await get('/api/state');
-  return `<h1>Player &amp; Items</h1><p class="lead">What ViceNet knows about you, for NPCs. The game doesn't let a plugin read or change everyone's inventory, so ViceNet keeps its own: the items here are what you can hand to NPCs ("here, take my sunglasses" or <code>/give sunglasses</code>), and what they give you lands here. BuckMe transfers are kept as a ledger; an NPC's carried cash is changed in game (EXP), your own wallet isn't in 1.1.</p>
+  return `<h1>Player &amp; Items</h1><p class="lead">What ViceNet knows about you, for NPCs. The game doesn't let a plugin read or change everyone's inventory, so ViceNet keeps its own: the items here are what you can hand to NPCs ("here, take my sunglasses" or <code>/give sunglasses</code>), and what they give you lands here. BuckMe transfers are kept as a ledger; an NPC's carried cash is changed in game (EXP), and what you send leaves your bank, then your wallet. What you receive isn't added to your balance.</p>
   <div class="kv"><div>Your name</div><input id="pl-name" value="${esc(s.player_name)}" placeholder="empty = Jason / Lucia from the game"><div>Your items (comma separated)</div><input id="pl-items" value="${esc((s.player_items||[]).join(', '))}" style="width:100%"></div>
   <p><button class="primary" onclick="post('/api/player',{items:document.getElementById('pl-items').value.split(',').map(x=>x.trim()).filter(Boolean),name:document.getElementById('pl-name').value}).then(()=>toast('Saved'))">Save</button></p>`;
 },

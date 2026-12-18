@@ -43,9 +43,10 @@ type NPC struct {
 	Mood            string            `json:"mood"`
 	History         []Line            `json:"history"`
 	Memories        []string          `json:"memories"`
-	Summarized      int               `json:"summarized"` // history lines already turned into memories
-	Items           []string          `json:"items"`      // ViceNet's inventory for them (the game's isn't readable per NPC)
-	Bucked          int               `json:"bucked"`     // money the player sent them via BuckMe (ViceNet ledger)
+	Summarized      int               `json:"summarized"`          // history lines already turned into memories
+	Items           []string          `json:"items"`               // ViceNet's inventory for them (the game's isn't readable per NPC)
+	Bucked          int               `json:"bucked"`              // money the player sent them via BuckMe (ViceNet ledger)
+	CashBase        *int64            `json:"cash_base,omitempty"` // what they started out with; Bucked is what came and went since
 	Bio             *Bio              `json:"bio,omitempty"`
 	Quick           *QuickBio         `json:"quick_bio,omitempty"` // 1.15: the Meta role's short sketch (quickbio.go)
 	Car             *Car              `json:"car,omitempty"`       // 1.16.2: their own car (cars.go)

@@ -648,7 +648,7 @@ func handleGameLine(line []byte) {
 		if json.Unmarshal(line, &w) == nil {
 			go weaponHanded(w.From, uint32(w.Hash), w.OK)
 		}
-	case "spawned", "spawnedveh", "node", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
+	case "spawned", "spawnedveh", "node", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
 		var v struct {
 			Req string `json:"req"`
 		}

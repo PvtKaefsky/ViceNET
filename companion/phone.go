@@ -285,8 +285,8 @@ var phoneActions = []phoneAction{
 			lv := relationLevel(r)
 			return lv != "enemy" && lv != "stranger" && (!(n.Following || n.Guard) || companionAway(n)) // (2.0.95) an away companion too
 		}, ""},
-	{"BuckPlayer", `{"amount": "dollars, a whole number"}`, "Send the player money on BuckMe (only if you really would).",
-		func(n NPC, r Relation) bool { return r.Affinity >= 30 }, ""},
+	{"BuckPlayer", `{"amount": "dollars, a whole number"}`, "Send the player money on BuckMe (only if you really would, and only what you have: if you can't afford the whole amount, nothing is sent).",
+		func(n NPC, r Relation) bool { return r.Affinity >= 30 && pocketCash(n.Key) > 0 }, ""},
 	// (2.0.30) never offered: someone who agreed to come always comes (only the player calls a plan off)
 	{"CancelMeeting", "", "Call off a meeting you agreed to.", func(n NPC, r Relation) bool { return false }, ""},
 	{"VisitPlayer", `{"time": "when: \"now\", or a later game time like \"9 PM\", \"Saturday morning\", \"in an hour\", \"tomorrow morning\"", "bring": "optional: someone you bring along: a person the player knows, by name (not one of their companions, and not someone busy with something), or someone new as asked (e.g. \"one of my girlfriends\", \"an older guy I know\"); they come along and stay with you (they follow you, not the player)", "by": "optional: \"car\" to drive over, park nearby and walk up; \"foot\" to walk; empty = whatever fits", "intent": "optional: \"hostile\" only if you're coming over to hurt them (you hate them, a debt, a beef)"}`, "Come over to where the player is (now, or at the time you agree on: you'll only come then; you text when you're close and call out when you see them).",
@@ -446,6 +446,9 @@ func npcAnswersText(key string) {
 	var actLines []string
 	for _, a := range acts {
 		l := "- " + a.Name + ": " + a.Description
+		if a.Name == "BuckPlayer" {
+			l += fmt.Sprintf(" You have $%d.", pocketCash(key))
+		}
 		if a.Params != "" {
 			l += " PARAMS: " + a.Params
 		}
@@ -674,7 +677,13 @@ func runPhoneAction(n NPC, action string, params map[string]string) string {
 		if amt <= 0 || amt > 5000 {
 			return ""
 		}
-		npcBucksPlayer(n.Key, amt)
+		if _, why := npcBucksPlayer(n.Key, amt); why != "" {
+			phoneActMu.Lock()
+			delete(phoneActLast, actionSig(n.Key, action, params)) // it didn't happen: it may be tried again
+			phoneActMu.Unlock()
+			params["_failed"] = why
+			return "BuckPlayer failed: " + why
+		}
 		return fmt.Sprintf("BuckPlayer: $%d", amt)
 	case "pickupplayer":
 		var dest *Place
