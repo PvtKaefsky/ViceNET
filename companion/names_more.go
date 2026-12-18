@@ -224,3 +224,35 @@ func nameCounts() (first, last int) {
 	}
 	return
 }
+
+// addTypedNames (2.1.51): names typed on the dashboard ("Maria Lopez, Tony, Reyes"): a first and last name adds
+// both; one word is a first name (for both sexes, as the background isn't known: Latino, Vice City's most).
+func addTypedNames(list string) int {
+	loadExtraNames()
+	added := 0
+	extraMu.Lock()
+	defer extraMu.Unlock()
+	addTo := func(m map[string][]string, nm string) {
+		for _, x := range m["latino"] {
+			if strings.EqualFold(x, nm) {
+				return
+			}
+		}
+		m["latino"] = append(m["latino"], nm)
+		added++
+	}
+	for _, part := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ';' || r == '\n' }) {
+		w := strings.Fields(strings.TrimSpace(part))
+		if len(w) == 0 || !nameOK.MatchString(w[0]) {
+			continue
+		}
+		addTo(extra.Male, w[0])
+		addTo(extra.Female, w[0])
+		if len(w) >= 2 && nameOK.MatchString(w[len(w)-1]) {
+			addTo(extra.Last, w[len(w)-1])
+		}
+	}
+	b, _ := json.MarshalIndent(extra, "", "  ")
+	_ = os.WriteFile(extraNamesPath(), b, 0o644)
+	return added
+}

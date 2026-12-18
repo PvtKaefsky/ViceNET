@@ -283,6 +283,10 @@ func nearbyText(s *Snapshot, self string, max int) string {
 		if isPed && (isTogether(self, x.p.ID) || x.d < 2.5) {
 			continue // already listed above
 		}
+		// (2.1.51) someone who isn't with you knows only the people they can see (or who are right by them)
+		if isPed && !(sp.Follower || sp.Guard) && !seesSpot(sp, x.p.X, x.p.Y, intOf(x.p)) {
+			continue
+		}
 		where := "from you"
 		if !isPed {
 			where = "from the player"
@@ -420,4 +424,17 @@ func pedVehicleText(vmk string, driving bool) string {
 		return "driving a " + name
 	}
 	return "riding in a " + name
+}
+
+// seesSpot (2.1.51): whether p can see a place: right beside them (8 m) always; otherwise within 45 m, in the
+// same place (both outside, or the same interior) and in front of them (110 degrees either side of where they face).
+func seesSpot(p Ped, x, y float64, in int64) bool {
+	d := math.Hypot(x-p.X, y-p.Y)
+	if d <= 8 {
+		return true
+	}
+	if d > 45 || intOf(p) != in {
+		return false
+	}
+	return directionFrom(p.X, p.Y, p.H, x, y) != "behind"
 }

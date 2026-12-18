@@ -398,6 +398,7 @@ func playerSays(target, text, source string) {
 		if whisper {
 			trigger = fmt.Sprintf("%s whispers to you: \"%s\". Answer quietly.", playerName(), heard)
 		}
+		trigger += provokeNote(target, heard) // (2.1.51) threatened or insulted: they don't let it slide
 		speakerLabel := playerName()
 		if playerHidden() {
 			// hidden: the unaware hear a voice from nowhere; someone who can see the player answers first

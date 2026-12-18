@@ -70,6 +70,7 @@ func startAim(n NPC, target string, secs, fireMs int, respond bool) bool {
 	if respond {
 		go aimResponses(n.ID, target)
 	}
+	go devBridgeAimCheck(n.Name, tn) // (2.1.51) a picture of it, when DevBridge is on
 	return true
 }
 

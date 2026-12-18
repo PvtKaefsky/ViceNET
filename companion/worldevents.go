@@ -276,7 +276,8 @@ func witnessesReact(x, y, z float64, exclude, what string) {
 	}
 	var w []Ped
 	for _, p := range s.Peds {
-		if p.ID == exclude || p.Dead || !p.Human || p.Prot || s.distToPlayer(p) > nearbyR()+3 || dist(p.X, p.Y, p.Z, x, y, z) > 35 {
+		// (2.1.51) not someone indoors: a crash out on the street isn't seen from inside a building
+		if p.ID == exclude || p.Dead || !p.Human || p.Prot || intOf(p) != 0 || s.distToPlayer(p) > nearbyR()+3 || dist(p.X, p.Y, p.Z, x, y, z) > 35 {
 			continue
 		}
 		w = append(w, p)

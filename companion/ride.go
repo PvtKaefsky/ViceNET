@@ -614,6 +614,9 @@ func carsAroundText(id string) string {
 		if v.ID == "" || d > 60 {
 			continue
 		}
+		if !(p.Follower || p.Guard) && !seesSpot(p, v.X, v.Y, 0) { // (2.1.51) only the cars they can see
+			continue
+		}
 		label := vehicleName(v.MK)
 		switch {
 		case v.ID == mine:

@@ -1,5 +1,41 @@
 # ViceNet changelog
 
+## 2.1.51
+
+- **ViceNet's phone app is drawn on the phone.**
+  - It was drawn in VISE's default phone rectangle (0.775, 0.445 of the window), which is beside the handset, not on it.
+  - Now it's drawn on the phone's glass, from where the glass sits at 16:9. There are separate places for on foot and at a car's wheel, and for Jason and Lucia (they hold it differently). Other window shapes are scaled about the middle.
+  - It shows only while the handset is really held up (the game's phone state 9). The phone's home object also exists when the phone isn't up.
+  - You can set each place by hand in Settings, Notices & phone ("x y w h", 0..1 of the window). There's a separate one for the first-person camera.
+  - The tile's icon is now drawn at 64 x 64. A script callback only gets 20,000 loop steps.
+- **Provoke someone and they answer it.**
+  - Threaten or insult someone who isn't with you ("fuck you", "I'll kill you", "bitch"...), and they don't let it slide.
+  - Depending on the odds (you have a gun out and they don't, you've got people with you, they're armed), they go for you (AttackPlayer, or AimAt with a gun), or they back off with a threat of their own ("fuck you too", "I'll get you one day").
+  - Either way it counts toward a grudge. A threat back counts more. Enough of it makes them a nemesis who comes back (IntelEngine). They remember it.
+  - Police and your companions aren't affected.
+- **People who aren't with you only know what they can see.**
+  - Their nearby people are only those they can see: within 8 m, or within 45 m in the same place (both outside, or the same interior) and not behind them. Their cars around are only the ones they can see.
+  - The people they're with are always known.
+  - Companions still know everything around you.
+- **Nobody hears a crash from deep inside a building.**
+  - A big event (importance 4+, a crash) used to be known to everyone. Now someone indoors doesn't get it, and neither does anyone more than 120 m away.
+  - Gunfire and explosions still carry up to 250 m, through walls too.
+  - People in a different place from where it happened (inside while it's out on the street) only count as witnesses from within 8 m.
+  - Nobody indoors reacts to a crash they "saw".
+- **Teleported companions stay with you.** A companion moved by ViceNet (Teleport All, a warp to you) drops what pinned them to where they were: their fight area (the defensive circle around where you were) and their old target. They used to run back there.
+- **No more imaginary dogs.**
+  - Any animal within 2.6 m (a bird, a rat, an unknown model) made people "walking a dog on a leash".
+  - Now it takes a pet the game's model says is one (a dog or a cat), moving along with them (both walking, or both standing).
+- **Crew count.** The IntelEngine page said "crew of 1" for two people (the one who came and 1 more). It now says "2 people (them and 1 more)".
+- **Names on the dashboard.**
+  - "Make new names now" asks the character model for a batch at once.
+  - A box takes typed names ("Maria Lopez, Tony, Reyes"): the first word is a first name, a second word a last name.
+  - Both are in Settings, Persistent NPCs.
+- **VISE DevBridge (VISE 0.8.0's local debug API).**
+  - When it's switched on in vise.ini ([dev_bridge] enabled = true), ViceNet checks its own work in the game: a picture a moment after an AimAt starts (up to 6 a session), and one when its phone app is first shown. They're saved next to the session's logs.
+  - The session log says whether it's there.
+  - The settings (on, address, token) are in Settings.
+
 ## 2.1.50
 
 - **AimAt (new action).** Someone pulls their gun and holds it on a person without firing, to threaten them or to defend themselves or someone else. Companions and NPCs can both use it; a companion never aims at you or another companion.

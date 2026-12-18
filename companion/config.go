@@ -294,6 +294,12 @@ type Config struct {
 	NameTagY                 float64           `json:"name_tag_y"`
 	CombatChatter            bool              `json:"combat_chatter"` // NPCs keep talking during fights
 	CombatChatterS           int               `json:"combat_chatter_s"`
+	DevBridge                bool              `json:"dev_bridge"`       // (2.1.51) use VISE DevBridge to check ViceNet's work
+	DevBridgeURL             string            `json:"dev_bridge_url"`   // default http://127.0.0.1:19660
+	DevBridgeToken           string            `json:"dev_bridge_token"` // vise.ini's [dev_bridge] token, when set
+	PhoneGlassFoot           string            `json:"phone_glass_foot"` // (2.1.51) "x y w h", 0..1 of the window; empty: measured
+	PhoneGlassCar            string            `json:"phone_glass_car"`
+	PhoneGlassFP             string            `json:"phone_glass_fp"`
 	NameGen                  bool              `json:"name_gen"`             // (2.1.50) the AI adds new names while you play
 	NameGenEveryMin          int               `json:"name_gen_every_min"`   // minutes of play between batches
 	NameGenCount             int               `json:"name_gen_count"`       // names per batch
@@ -590,6 +596,7 @@ func defaultConfig() *Config {
 		CombatChatter:            true,
 		CombatChatterS:           4,
 		NameGen:                  true,
+		DevBridge:                true,
 		NameGenEveryMin:          60,
 		NameGenCount:             30,
 		FollowerIdleS:            240,

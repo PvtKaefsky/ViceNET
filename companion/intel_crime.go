@@ -379,7 +379,7 @@ func spawnCrew(v *Visit, leader Ped) {
 		}
 		sendCmd("ACT", "attack", id, tgt, "")
 	}
-	docWrite("nemesis", fmt.Sprintf("%s brought %d with them", n.Name, v.Crew))
+	docWrite("nemesis", fmt.Sprintf("%s brought %d with them (%d people in all)", n.Name, v.Crew, v.Crew+1))
 }
 
 // crewModels: looks for a crew: people of the leader's relationship group seen before, else the leader's own model.

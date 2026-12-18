@@ -96,6 +96,7 @@ func phoneViewing(key string) bool {
 }
 
 func openPhone() {
+	go devBridgePhoneCheck() // (2.1.51) a picture of where the app sits, once a session (DevBridge on)
 	rows := phoneList()
 	uiMu.Lock()
 	if !phoneAnimOn && C().PhoneAnim {

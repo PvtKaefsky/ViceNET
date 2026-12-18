@@ -61,7 +61,15 @@ func (s *Snapshot) witnessesOf(x, y, z, radius float64) []string {
 		if p.Dead || !p.Human {
 			continue
 		}
-		if dist(p.X, p.Y, p.Z, x, y, z) <= radius {
+		d := dist(p.X, p.Y, p.Z, x, y, z)
+		// (2.1.51) someone in a different place than where it happened (inside a building while it's out on the
+		// street, by the player's interior) only gets it from right by the wall
+		if p.Int != nil && *p.Int >= 0 && *p.Int != s.Player.Interior && math.Hypot(s.Player.X-x, s.Player.Y-y) < 15 {
+			if d > 8 {
+				continue
+			}
+		}
+		if d <= radius {
 			w = append(w, p.ID)
 		}
 	}
@@ -138,10 +146,26 @@ func recentEvents(witness string, max int) []Event {
 	defer evMu.Unlock()
 	now := time.Now()
 	var out []Event
+	// (2.1.51) where the witness is: a big event (a crash) isn't heard deep inside a building, or far away; only
+	// gunfire and explosions carry through walls and over distance
+	var wp Ped
+	wpOK := false
+	if witness != "" {
+		if s := currentWorld(); s != nil {
+			wp, wpOK = s.ped(witness)
+		}
+	}
 	for i := len(events) - 1; i >= 0 && len(out) < max; i-- {
 		e := events[i]
 		if now.After(e.Expires) {
 			continue
+		}
+		if witness != "" && e.Importance >= 4 && wpOK && (e.X != 0 || e.Y != 0) && !inList(e.Witnesses, witness) && !inList(e.Actors, witness) {
+			loud := strings.Contains(e.Kind, "gun") || strings.Contains(e.Kind, "shot") || strings.Contains(e.Kind, "explo")
+			d := math.Hypot(wp.X-e.X, wp.Y-e.Y)
+			if (loud && d > 250) || (!loud && (d > 120 || intOf(wp) != 0)) {
+				continue
+			}
 		}
 		if witness != "" && e.Importance < 4 {
 			seen := false
@@ -606,4 +630,13 @@ func s2d(s *Snapshot, p Ped) float64 { return s.distToPlayer(p) }
 // gunfireKey (2.0.53): the 150 m patch of the map a shot was fired in (the cooldown key for gunfire events).
 func gunfireKey(x, y float64) string {
 	return fmt.Sprintf("gunfire-%d-%d", int(math.Floor(x/150)), int(math.Floor(y/150)))
+}
+
+func inList(l []string, x string) bool {
+	for _, v := range l {
+		if v == x {
+			return true
+		}
+	}
+	return false
 }

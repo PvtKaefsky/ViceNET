@@ -27,7 +27,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.50"
+#define VN_VERSION "2.1.51"
 
 namespace {
 
@@ -859,7 +859,9 @@ Companion g_comp[8];
 constexpr uint64_t N_SET_HEALTH = 0x742054EA53D89812ull; // ENTITY::SET_ENTITY_HEALTH (entity, i32, instigator, b, b): VISE verified
 struct Warped { Entity p; uint64_t t; int hp; };
 Warped g_warped[16];
+void compWarpReset(const Entity& p);
 void markWarped(Entity p) {
+    compWarpReset(p);  // (2.1.51)
     uint64_t now = nowMs(); int slot = 0; uint64_t oldest = ~0ull;
     for (int i = 0; i < 16; ++i) {
         if (g_warped[i].p == p) { slot = i; break; }
@@ -1171,6 +1173,18 @@ void applyPlayerRel(const Entity& p, const Entity& me) {
     PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(p, side);
     ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(p, FALSE, side);
     c->relSet = true;
+}
+
+// (2.1.51) a companion moved by ViceNet (Teleport All, a warp to you): whatever pinned them to where they were
+// is dropped, so they don't run back there. Their fight area (the defensive sphere around where you were) and
+// their old fight target go; the next tick sets them up around you again.
+void compWarpReset(const Entity& p) {
+    Companion* c = findComp(p);
+    if (!c) return;
+    if (c->defArea && ENTITY::DOES_ENTITY_EXIST(p) && nativeOk(N_REMOVE_DEFAREA)) PED::REMOVE_PED_DEFENSIVE_AREA(p, FALSE);
+    c->defArea = false;
+    c->foe = Entity{};
+    c->fightAt = 0;
 }
 
 void releaseComp(const Entity& p) {
@@ -6620,7 +6634,7 @@ local function gamePhoneOpen()
   local ok, r = pcall(vise.gameui.phone.is_open)
   return ok and r == true
 end
-local function phoneOk() return PhoneApp ~= nil and NOW - hudAt < 3000 and phoneOpenNow end
+local function phoneOk() return NOW - hudAt < 3000 and phoneOpenNow end  -- (2.1.51) drawn on the glass by this script
 local function hudOk() return NOW - hudAt < 3000 end  -- (2.0.77) the HUD callback is being drawn
 -- (2.0.86) VISE 0.5's sounds in the world (vise.audio.play_at): NPC voices come from the speaker
 local function audOk() return vise.audio ~= nil and vise.audio.play_at ~= nil and vise.audio.listener ~= nil end
@@ -6728,7 +6742,7 @@ local function parseView(text)
     local f = string.split(items[i], "\31")
     local it = { k = f[1] or "", a = f[2] or "", b = f[3] or "", c = f[4] or "" }
     if it.k == "i" then v.thread = true end
-    table.insert(v.items, it)
+    if it.k == "g" then v.glass = it else table.insert(v.items, it) end
   end
   return v
 end
@@ -6930,11 +6944,71 @@ local function drawBody(x, y, w, h)
   end
   for k, l in ipairs(hls) do text(x + (w - tw(l)) / 2, fy + 2 + (k - 1) * lh, l, DIM) end  -- (2.0.65) all of it, wrapped
 end
-if PhoneApp ~= nil and vise.ui ~= nil and vise.ui.on_hud ~= nil then
+-- (2.1.51) Where the phone's glass is on the window, 0..1 (x, y, w, h): the upright part of the handset's screen,
+-- from the glass's corners measured at 16:9 (on foot, at a car's wheel; Jason and Lucia hold it differently), so
+-- ViceNet's app is drawn ON the phone. VISE's own phone rectangle (0.775, 0.445: beside the handset) was where it
+-- drew before. Settings (Notices & phone) can set each by hand; first person uses its own when set.
+local GLASS = {
+  foot = { 0.4125, 0.1900, 0.1325, 0.5875 },
+  car = { 0.5790, 0.2190, 0.2025, 0.6265 },
+  lucia = { 0.4950, 0.1290, 0.1580, 0.6440 },
+  luciacar = { 0.5640, 0.2290, 0.2040, 0.6370 },
+}
+local function nat(name, sig, ...)
+  if vise.native == nil or vise.native.call == nil then return nil end
+  local ok, r = pcall(vise.native.call, name, sig, ...)
+  if ok then return r end
+  return nil
+end
+local function parseRect(s)
+  if type(s) ~= "string" then return nil end
+  local x, y, w, h = string.match(s, "^%s*([%d.]+)[%s,]+([%d.]+)[%s,]+([%d.]+)[%s,]+([%d.]+)%s*$")
+  x, y, w, h = tonumber(x), tonumber(y), tonumber(w), tonumber(h)
+  if x and y and w and h and w > 0.02 and h > 0.02 and x + w <= 1.001 and y + h <= 1.001 then return { x, y, w, h } end
+  return nil
+end
+local glassKey, glassAt = "foot", -100000
+local function glassRect()
+  if NOW - glassAt > 500 then  -- natives from the HUD callback are cheap reads, but not every frame
+    glassAt = NOW
+    local me = nat("PLAYER::PLAYER_PED_ID", "->h")
+    local inCar = me ~= nil and nat("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", me, false) == true
+    local fp = nat("CAMERA::IS_FIRST_PERSON_CAMERA_ACTIVE", "->b") == true
+    local lucia = nat("PLAYER::_GET_PLAYER_CHARACTER_HASH", "i32->u32", 0) == 0xD058819F
+    glassKey = (fp and "fp" or "") .. (lucia and "lucia" or "") .. (inCar and "car" or "")
+  end
+  local g = view and view.glass
+  local fpOn = string.sub(glassKey, 1, 2) == "fp"
+  local car = string.find(glassKey, "car", 1, true) ~= nil
+  local lucia = string.find(glassKey, "lucia", 1, true) ~= nil
+  local r = nil
+  if fpOn and g then r = parseRect(g.c) end
+  if r == nil and g then r = parseRect(car and g.b or g.a) end
+  if r == nil then
+    if lucia then r = car and GLASS.luciacar or GLASS.lucia else r = car and GLASS.car or GLASS.foot end
+  end
+  local vw, vh = vise.ui.viewport_size()
+  vw, vh = tonumber(vw) or 1920, tonumber(vh) or 1080
+  -- another shape than 16:9: the x places scaled about the middle (the handset is held before the camera)
+  local k = (16 / 9) / (vw / vh)
+  local x = 0.5 + (r[1] - 0.5) * k
+  return { x = x * vw, y = r[2] * vh, w = r[3] * k * vw, h = r[4] * vh }
+end
+-- the handset really held up (the home object exists without it): the game's phone state 9, when it can be read
+local function handsetUp()
+  local me = nat("PLAYER::PLAYER_PED_ID", "->h")
+  if me == nil then return true end
+  local st = nat("MOBILE::_GET_MOBILE_PHONE_STATE_FOR_PED", "h->i32", me)
+  return st == nil or st == 9
+end
+local upAt, upNow = -100000, true
+if vise.ui ~= nil and vise.ui.on_hud ~= nil then
   vise.ui.on_hud(function()
     if view == nil or not phoneOpenNow then return end
+    if NOW - upAt > 250 then upAt = NOW; upNow = handsetUp() end
+    if not upNow then return end
     -- (2.0.65) drawn by ViceNet itself on the game phone's screen: no "VISE OS" bar, no second footer
-    local okR, r = pcall(PhoneApp.screen_pixels)
+    local okR, r = pcall(glassRect)
     if not okR or r == nil or (r.w or 0) < 60 then return end
     local pushed = useFont()
     if pushed ~= lastPushed then lastPushed = pushed; twc = {}; wcache = {}; wcount = 0 end
@@ -7152,11 +7226,11 @@ if not okG or type(GameUI) ~= "table" or type(GameUI.phone) ~= "table" then Game
 local tileId, tileTry, tileSaid = nil, 0, false
 local function tileIcon()
   if type(vise.gameui) ~= "table" or vise.gameui.picture_rgba == nil then return nil end
-  local W = 128
+  local W = 64  -- a callback's budget is 20,000 loop steps
   local b = buffer.create(W * W * 4)
   for y = 0, W - 1 do
     for x = 0, W - 1 do
-      local dx, dy = x - 63.5, y - 63.5
+      local dx, dy = (x - 31.5) * 2, (y - 31.5) * 2
       local d = math.sqrt(dx * dx + dy * dy)
       local r, g, bl, a = 0, 0, 0, 0
       if d <= 62 then

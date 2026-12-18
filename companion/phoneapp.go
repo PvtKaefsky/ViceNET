@@ -305,5 +305,9 @@ func phoneViewLocked(now time.Time) string {
 		}
 	}
 	title, hint, st = tr(title), tr(hint), tr(st)
+	// (2.1.51) where the phone's glass is (0..1 of the window: "x y w h"), when set by hand in Settings; empty: the
+	// measured places (on foot, at a wheel, Jason or Lucia) in the script
+	c := C()
+	items = append(items, pvItem("g", c.PhoneGlassFoot, c.PhoneGlassCar, c.PhoneGlassFP))
 	return strings.Join(append([]string{pvItem(title, sub, hint, st, gameClock())}, items...), "\x1D") // (2.0.65) + the time
 }
