@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.63"
+#define VN_VERSION "2.1.64"
 
 namespace {
 
@@ -4422,6 +4422,12 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
                 for (auto& hz : g_pendHolster) { if (hz.ped == p) { slot = &hz; break; } if (!hz.at) slot = &hz; }
                 slot->ped = p; slot->at = nowMs() + 8000;
             }
+        }
+    } else if (sstarts(name, "arm_if_unarmed")) {
+        // (2.1.64) a Guard hired with no gun of their own: the police-officer loadout (as Give Gun); with one, nothing
+        if (ENTITY::DOES_ENTITY_EXIST(p) && !PED::IS_PED_DEAD_OR_DYING(p, TRUE) && !gunOf(p) && nativeOk(N_GIVE_WPN_COLL)) {
+            vh::invoke<void>(N_GIVE_WPN_COLL, p, 0xADBC0C67u, 0x066532DDu);  // lo_police_officer, LoadOut
+            logLine("ViceNet: arm_if_unarmed: they had no gun; given the police-officer loadout");
         }
     } else if (sstarts(name, "give_gun")) {
         // (2.0.88) the companion menu's Give Gun: arms them with the game's police-officer loadout (lo_police_officer,
