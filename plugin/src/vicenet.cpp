@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.61"
+#define VN_VERSION "2.1.62"
 
 namespace {
 
@@ -1458,7 +1458,7 @@ int g_ffLastHp;
 // registered (STAFF): kept, in your partner's relationship group (yours if none), your shots don't hurt them, a hit
 // from them on you is undone, they join a fight you're in within 60 m, and at work they keep to their workplace
 // (the game's wander-in-area there, back to it when they stray), holding their gun out when told to.
-struct Staff { Entity ped; Vector3 work; float radius; int mode; bool armed; uint32_t origGroup; uint64_t next, wanderAt; int lastHp; };
+struct Staff { Entity ped; Vector3 work; float radius; int mode; bool armed; uint32_t origGroup; uint64_t next, wanderAt, idleFor; int lastHp, step; };
 Staff g_staff[32];
 bool staffHitPlayer(const Entity& me) {
     bool hit = false;
@@ -1525,10 +1525,29 @@ void staffTick() {
                 if (nativeOk(N_NAV_TO_COORD)) { vh::invoke<void>(N_NAV_TO_COORD, f.ped, f.work, 1.2f); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
                 else if (nativeOk(N_GO_ANY_MEANS)) TASK::TASK_GO_TO_COORD_ANY_MEANS(f.ped, f.work, 1.2f, Entity{}, FALSE, 786603u, -1.f);
             }
-        } else if (now - f.wanderAt > 60000) {
+        } else {
+            // (2.1.62) settled at work: the game's own activity spots around the workplace first (a bench, a wall to
+            // lean on, a smoke, a drink), with stretches on the phone and a short walk around in between. Someone
+            // already in one is left to it: never walked off every minute.
+            bool scen = nativeOk(N_USING_SCENARIO) && PED::IS_PED_USING_ANY_SCENARIO(f.ped, FALSE);
+            // in one, or you right next to them (talking): left be
+            if (scen || emoting(f.ped) || dist3(pc, mc) < 6.f) { f.wanderAt = now; f.idleFor = 20000; continue; }
+            if (now - f.wanderAt < f.idleFor) continue;
             f.wanderAt = now;
-            TASK::TASK_WANDER_IN_AREA(f.ped, f.work, f.radius, 4.f, 8.f, FALSE);
-            PED::SET_PED_KEEP_TASK(f.ped, TRUE);
+            switch (f.step++ % 4) {
+            case 0: case 2:
+                if (nativeOk(N_NEAREST_SCENARIO)) { TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(f.ped, f.work, f.radius, -1, FALSE, TRUE, FALSE, FALSE); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
+                f.idleFor = 12000;  // none free there: the next step comes soon
+                break;
+            case 1:
+                TASK::TASK_START_SCENARIO_IN_PLACE_HASH(f.ped, 0xA98783F1u, 30000, TRUE, 0, -1.0f, FALSE);  // stand_cellphone
+                f.idleFor = 32000;
+                break;
+            default:
+                TASK::TASK_WANDER_IN_AREA(f.ped, f.work, f.radius, 4.f, 8.f, FALSE);
+                PED::SET_PED_KEEP_TASK(f.ped, TRUE);
+                f.idleFor = 25000;
+            }
         }
     }
 }

@@ -36,7 +36,7 @@ func bioTextFor(n NPC, context string) string {
 	fmt.Fprintf(&b, "## %s\n", n.Name)
 	sec("What the game made you", n.PedType)
 	sec("Summary", n.Bio.Summary)
-	sec("Occupation", n.Bio.Occupation)
+	sec("Occupation", occupationNow(n)) // (2.1.62) their job for the player, in every prompt
 	sec("Personality", n.Bio.Personality)
 	sec("Speech style", n.Bio.SpeechStyle)
 	b.WriteString(traitsSection(n))

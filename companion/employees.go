@@ -1159,17 +1159,17 @@ func staffWorld(s *Snapshot) {
 		// let go as a companion: back to work or home by their hours
 		if wasComp && !comp {
 			if duty {
-				sendCmd("ACT", "goto", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f", e.WorkX, e.WorkY, e.WorkZ))
+				travel(n, e.WorkX, e.WorkY, e.WorkZ, false) // (2.1.62) on foot when it's close, their car when it's far
 				docWrite("staff", n.Name+": no longer with you: back to work at "+e.WorkName)
 			} else if h := homeOf(n); h != nil && h.X != 0 {
-				sendCmd("ACT", "goto", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f", h.X, h.Y, h.Z))
+				travel(n, h.X, h.Y, h.Z, false)
 				docWrite("staff", n.Name+": no longer with you: off duty, heading home")
 			}
 		}
 		// off duty (not with you): they head home once
 		if !duty && !comp && !homeSent {
 			if h := homeOf(n); h != nil && h.X != 0 && math.Hypot(p.X-e.WorkX, p.Y-e.WorkY) < 40 {
-				sendCmd("ACT", "goto", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f", h.X, h.Y, h.Z))
+				travel(n, h.X, h.Y, h.Z, false) // (2.1.62) their car when home is far
 			}
 			staffMu.Lock()
 			staffHomeSent[e.Key] = true
@@ -1687,4 +1687,61 @@ func afterJob(e Employee) {
 	_, _ = metaSet(e.Key, "employment.previous_job", fmt.Sprintf("%s for %s at %s", e.Role, playerName(), e.WorkName), true)
 	_, _ = metaSet(e.Key, "employment.role", "", true)
 	_, _ = metaSet(e.Key, "employment.workplace", "", true)
+}
+
+// employeeStays (2.1.62): an employee on their hours, not your companion and not out on a visit: their workplace
+// comes first. Their usual day, leaving by car after being let go, a meet-up: none of it takes them off it (they
+// kept walking to their car and back to their spot instead of settling in).
+func employeeStays(n NPC) (Employee, bool) {
+	e, ok := employeeOf(n.Key)
+	if !ok || e.WorkX == 0 && e.WorkY == 0 {
+		return Employee{}, false
+	}
+	s := currentWorld()
+	if s == nil || !e.onDuty(s) || n.Following || n.Guard || isCompanionNPC(n) {
+		return Employee{}, false
+	}
+	if v := visitOf(e.Key); v != nil && v.State != "arrived" && v.State != "failed" {
+		return Employee{}, false
+	}
+	return e, true
+}
+
+// occupationNow (2.1.62): what they do, for the bio in every prompt (texts, reactions, visits, memories): an
+// employee's job for the player first (with what they did before); a former employee's says they used to.
+func occupationNow(n NPC) string {
+	occ := ""
+	if n.Bio != nil {
+		occ = n.Bio.Occupation
+	}
+	if e, ok := employeeByKey(n.Key); ok {
+		now := fmt.Sprintf("%s for %s at %s", e.Role, playerName(), e.WorkName)
+		if e.Desc != "" {
+			now += " (" + e.Desc + ")"
+		}
+		if strings.Contains(strings.ToLower(occ), strings.ToLower(e.Role)) {
+			return occ + ". Right now: " + now + "."
+		}
+		before := firstNonEmpty(e.PrevJob, occ)
+		if before != "" {
+			return now + ". Before this job: " + before + "."
+		}
+		return now + "."
+	}
+	return occ
+}
+
+// employeeByKey: the active record by NPC key alone (no NPC-store lock: safe from inside prompt building).
+func employeeByKey(key string) (Employee, bool) {
+	if key == "" {
+		return Employee{}, false
+	}
+	loadStaff()
+	staffMu.Lock()
+	defer staffMu.Unlock()
+	e, ok := staff.Employees[key]
+	if !ok || e.Status != "active" {
+		return Employee{}, false
+	}
+	return *e, true
 }

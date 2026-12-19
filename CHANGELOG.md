@@ -1,5 +1,34 @@
 # ViceNet changelog
 
+## 2.1.62
+
+**IntelEngine: someone turns up at your business.**
+
+- **"Start a story" always failed. Fixed.** The list of people it could spawn read only your persistent characters, then skipped every one of them. So it never had anyone to use, and you got "no business story fits right now".
+  - It now uses everyone ViceNet has met (cops for the police), then the people the game has around you.
+  - It never spawns a copy of someone with a name.
+- **"Start a story" works wherever you are.** It picks your nearest workplace.
+  - Within 200 m, they're brought in at once.
+  - Further away, you get the notice and the map pin now, and they're brought in when you get there.
+- **The daily visits came too late in the day.** They were planned for "some time before 22:00", but a game day passes in under an hour of play, so the time often hadn't come yet when you stopped.
+  - They're now planned for 1 to 4 game hours after the day's roll, between 7:00 and 23:00. If that's too late tonight, tomorrow morning.
+  - Each roll is written to the log, hit or miss, so you can check it.
+- **The plan is written by the default model,** not the decisions one (on your setup that's a classifier that answered "choice: none" or 404). If the AI doesn't answer, a stock plan for the place is used instead of nothing happening.
+
+**Employees.**
+
+- **They know they work for you in every prompt.** The job was only in the face-to-face conversation prompt. Texts, reactions, visits, combat lines and memories still had their old job ("sugar baby"), so Tamika came over not knowing she worked for you.
+  - The Occupation in their bio is now their job for you, at the workplace, with what they did before. That bio goes into all of them.
+- **On their hours, their workplace comes first.**
+  - Their usual day, leaving by car after you let them go, and other trips no longer take them away from it.
+  - At work, they stay. Elsewhere, they head to work instead.
+  - Off duty, they head home on foot, or by car when home is far.
+  - This was the walking between their car and their spot.
+- **At work they settle in.**
+  - They use the game's own activity spots around the workplace: a bench, a wall to lean on, a smoke.
+  - In between, a stretch on the phone and a short walk.
+  - Someone in one is left alone, and so is someone you're standing next to (talking). Before, they were re-tasked to wander every minute.
+
 ## 2.1.61
 
 **Employees.**

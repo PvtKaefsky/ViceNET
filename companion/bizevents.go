@@ -134,19 +134,31 @@ func bizTick(s *Snapshot) {
 		rolled := bizRolled[k] == day
 		bizRolled[k] = day
 		bizMu.Unlock()
-		if rolled || rand.Float64()*100 >= pct {
+		if rolled {
 			continue
 		}
-		lo := now + 30
-		if lo < 8*60 {
-			lo = 8 * 60
+		if rand.Float64()*100 >= pct {
+			docWrite("intel", fmt.Sprintf("business events: nobody turns up at %s today (rolled against %.0f%%)", w.Name, pct))
+			continue
 		}
-		hi := 22 * 60
+		// (2.1.62) within the next 1 to 4 game hours (between 7:00 and 23:00): a game day goes by in under an
+		// hour, and "some time before 22:00" often never came while you were playing. Too late tonight: tomorrow
+		// morning.
+		pday := day
+		lo, hi := now+60, now+240
+		if lo < 7*60 {
+			lo, hi = 7*60, 10*60
+		}
+		if hi > 23*60 {
+			hi = 23 * 60
+		}
 		if lo >= hi {
-			continue // too late in the day for it
+			t := time.Date(s.Clock.Yr, time.Month(s.Clock.Mon), s.Clock.Day+1, 0, 0, 0, 0, time.UTC)
+			pday = t.Format("2006-01-02")
+			lo, hi = 9*60, 12*60
 		}
 		at := lo + rand.Intn(hi-lo)
-		go func(name string, x, y, z float64, at int) {
+		go func(name string, x, y, z float64, at int, day string) {
 			pick, err := planBiz(name, "", fmt.Sprintf("%02d:%02d", at/60, at%60))
 			if err != nil {
 				docWrite("intel", "business event at "+name+" not planned: "+err.Error())
@@ -155,8 +167,8 @@ func bizTick(s *Snapshot) {
 			bizMu.Lock()
 			bizPlans = append(bizPlans, &bizPlan{Place: name, X: x, Y: y, Z: z, Day: day, Hour: at / 60, Min: at % 60, Pick: pick})
 			bizMu.Unlock()
-			docWrite("intel", fmt.Sprintf("business event planned at %s for %02d:%02d: %s (%s)", name, at/60, at%60, pick.Group, pick.Purpose))
-		}(w.Name, w.X, w.Y, w.Z, at)
+			docWrite("intel", fmt.Sprintf("business event planned at %s for %s %02d:%02d: %s (%s)", name, day, at/60, at%60, pick.Group, pick.Purpose))
+		}(w.Name, w.X, w.Y, w.Z, at, pday)
 	}
 	type step struct {
 		p    *bizPlan
@@ -290,16 +302,16 @@ Kinds: %s%s.
 Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three men from a rival crew')","count":2-4,"purpose":"why they came, specific, one sentence","talk_to":"player or employee","mood":"friendly | businesslike | tense | threatening","opener":"the first thing their leader says when they walk up, in their own voice, one or two sentences"}`,
 		playerName(), place, strings.Join(staffLines, "\n"), tod, strings.Join(bizKinds, ", "),
 		map[bool]string{true: " (use: " + kind + ")", false: ""}[kind != ""])
-	out, err := chat("decisions", withLang([]Msg{{Role: "user", Content: prompt}}), "IntelEngine")
+	// (2.1.62) the default model: the decisions one is a classifier on some setups ("choice: none") and errored
+	out, err := chat("default", withLang([]Msg{{Role: "user", Content: prompt}}), "IntelEngine")
 	if err != nil {
-		out, err = chat("default", withLang([]Msg{{Role: "user", Content: prompt}}), "IntelEngine")
-		if err != nil {
-			return bizPick{}, err
-		}
+		docWrite("intel", "business event at "+place+": the AI didn't answer ("+err.Error()+"); a stock one is used")
+		out = ""
 	}
 	var pick bizPick
 	if json.Unmarshal([]byte(looseJSON(out)), &pick) != nil || pick.Group == "" || pick.Purpose == "" {
-		return bizPick{}, fmt.Errorf("the event couldn't be planned")
+		docWrite("intel", "business event at "+place+": the AI's plan didn't come back usable; a stock one is used")
+		pick = stockBiz(place, kind)
 	}
 	if kind != "" {
 		pick.Kind = kind
@@ -433,47 +445,89 @@ func bizWalkUp(ev *bizEvent, target, trig string) {
 	}
 }
 
-// bizModels: who the game can make for that kind of group, from the people ViceNet has met (cops for the police;
-// the gang's own for a racket or a rival crew; people in work or business clothes otherwise).
+// bizModels: who the game can make for that kind of group, from the people ViceNet has met this save (cops for the
+// police; gang members for a racket or a rival crew; people in work or business clothes otherwise), then anyone
+// grown-up the game has made around you now. (2.1.62) It read only the persistent characters and then skipped
+// every one of them, so it never had a single model: "Start a story" always failed.
 func bizModels(kind string) []string {
-	if kind == "police_inquiry" {
-		return policeModels()
-	}
+	seen := map[string]bool{}
 	var out []string
-	want := []string{"business", "suit", "office", "exec", "manager", "worker", "delivery"}
+	add := func(mk string) {
+		if mk != "" && !seen[mk] && len(out) < 12 {
+			seen[mk] = true
+			out = append(out, mk)
+		}
+	}
+	all := allNPCs()
 	gangy := kind == "protection_racket" || kind == "rival_crew"
-	for _, x := range personas() {
-		if x.ModelKey == "" || x.Police || x.VNID != "" {
+	want := []string{"business", "suit", "office", "exec", "manager", "worker", "delivery"}
+	for _, x := range all {
+		if x.ModelKey == "" || x.Deceased || x.VNID != "" && func() bool { _, ok := employeeByKey(x.Key); return ok }() {
 			continue
 		}
 		hay := strings.ToLower(x.ModelName + " " + x.PedType + " " + x.Group)
-		if gangy {
-			if strings.Contains(hay, "gang") || strings.Contains(hay, "thug") || strings.Contains(hay, "street") {
-				out = append(out, x.ModelKey)
+		switch {
+		case kind == "police_inquiry":
+			if x.Police {
+				add(x.ModelKey)
 			}
-			continue
-		}
-		for _, w := range want {
-			if strings.Contains(hay, w) {
-				out = append(out, x.ModelKey)
-				break
+		case gangy:
+			if !x.Police && (strings.Contains(hay, "gang") || strings.Contains(hay, "thug") || strings.Contains(hay, "street")) {
+				add(x.ModelKey)
 			}
-		}
-		if len(out) >= 10 {
-			break
-		}
-	}
-	if len(out) == 0 { // anyone grown-up the game has made near here
-		for _, x := range personas() {
-			if x.ModelKey != "" && !x.Police && x.VNID == "" {
-				out = append(out, x.ModelKey)
-				if len(out) >= 10 {
+		default:
+			if x.Police {
+				continue
+			}
+			for _, w := range want {
+				if strings.Contains(hay, w) {
+					add(x.ModelKey)
 					break
 				}
 			}
 		}
 	}
+	if kind == "police_inquiry" && len(out) > 0 {
+		return out
+	}
+	if len(out) < 3 { // anyone grown-up the game has made: around you now, then anyone met
+		if s := currentWorld(); s != nil {
+			for _, p := range s.Peds {
+				if p.Human && !p.Dead && p.MK != "" && p.Grp != 0xA49E591C && !p.Follower && p.ID != "player" {
+					if n := npcSnapshot(p.ID); n.Key != "" && n.VNID != "" {
+						continue // never a copy of someone with a name
+					}
+					add(p.MK)
+				}
+			}
+		}
+		for _, x := range all {
+			if x.ModelKey != "" && !x.Police && x.VNID == "" && !x.Deceased {
+				add(x.ModelKey)
+			}
+		}
+	}
 	return out
+}
+
+// stockBiz: a plan without the AI (it didn't answer): fitted to the kind asked for, else a business visit.
+func stockBiz(place, kind string) bizPick {
+	stock := map[string]bizPick{
+		"business_visit":    {Group: "two people in business clothes", Purpose: "they heard about " + place + " and want to talk about working together", TalkTo: "player", Mood: "businesslike", Opener: "You the one who runs this place? We'd like a minute."},
+		"police_inquiry":    {Group: "two plainclothes detectives", Purpose: "they got a tip about what goes on at " + place + " and want to ask some questions", TalkTo: "employee", Mood: "tense", Opener: "Vice City PD. Who's in charge here?"},
+		"protection_racket": {Group: "three men from a local crew", Purpose: "they want a weekly payment to keep " + place + " safe", TalkTo: "player", Mood: "threatening", Opener: "Nice spot. Be a shame if something happened to it."},
+		"rival_crew":        {Group: "a rival crew", Purpose: "they're sizing up " + place + " and want to know who's backing it", TalkTo: "employee", Mood: "tense", Opener: "Who you working for? Somebody better start talking."},
+		"insurance":         {Group: "an insurance assessor and an assistant", Purpose: "they're checking " + place + " for the policy", TalkTo: "employee", Mood: "businesslike", Opener: "Morning. We're here about the policy on this property."},
+		"delivery":          {Group: "a delivery crew", Purpose: "they've got a big delivery for " + place + " and need someone to sign", TalkTo: "employee", Mood: "friendly", Opener: "Got a load for you. Who's signing?"},
+		"inspector":         {Group: "a city inspector", Purpose: "a routine inspection of " + place, TalkTo: "employee", Mood: "businesslike", Opener: "City inspection. I'll need to look around."},
+		"customer_trouble":  {Group: "two unhappy customers", Purpose: "they say they got ripped off at " + place + " and want it made right", TalkTo: "employee", Mood: "tense", Opener: "Hey! We need to talk about what happened last time."},
+	}
+	if kind == "" || stock[kind].Group == "" {
+		kind = bizKinds[rand.Intn(len(bizKinds))]
+	}
+	p := stock[kind]
+	p.Kind, p.Count = kind, 2+rand.Intn(2)
+	return p
 }
 
 func capFirst(s string) string {
@@ -484,22 +538,43 @@ func capFirst(s string) string {
 	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
 
-// inBusinessNow: "Start a story" at the nearest workplace of yours (within 300 m).
+// inBusinessNow: "Start a story": at the nearest of your workplaces, wherever you are. (2.1.62) Within 200 m they're
+// brought in now; further away it's called like the daily ones (a notice with who and why, a pin on the place) and
+// they're brought in once you get there.
 func inBusinessNow(s *Snapshot) bool {
-	best, bd := -1, 300.0
 	ws := workplaces()
+	if len(ws) == 0 {
+		docWrite("intel", "business story: nobody works for you anywhere yet (hire someone first)")
+		return false
+	}
+	best, bd := 0, math.MaxFloat64
 	for i, w := range ws {
 		if d := math.Hypot(s.Player.X-w.X, s.Player.Y-w.Y); d < bd {
 			best, bd = i, d
 		}
 	}
-	if best < 0 {
-		return false
-	}
 	w := ws[best]
 	bizMu.Lock()
 	bizLastAt[strings.ToLower(w.Name)] = time.Now()
 	bizMu.Unlock()
-	_, err := startBizEvent(w.Name, w.X, w.Y, w.Z, "")
-	return err == nil
+	if bd < 200 {
+		if _, err := startBizEvent(w.Name, w.X, w.Y, w.Z, ""); err != nil {
+			docWrite("intel", "business story at "+w.Name+": "+err.Error())
+			noticeInfo("", "At "+w.Name, "Couldn't bring them in: "+err.Error())
+			return false
+		}
+		return true
+	}
+	tod := fmt.Sprintf("%02d:%02d", s.Clock.H, s.Clock.M)
+	pick, err := planBiz(w.Name, "", tod)
+	if err != nil {
+		docWrite("intel", "business story at "+w.Name+": "+err.Error())
+		return false
+	}
+	bizMu.Lock()
+	bizPlans = append(bizPlans, &bizPlan{Place: w.Name, X: w.X, Y: w.Y, Z: w.Z, Day: gameDayKey(s), Hour: s.Clock.H, Min: s.Clock.M, Pick: pick})
+	bizMu.Unlock()
+	bizCheck = time.Time{}
+	staffNudge()
+	return true
 }

@@ -39,6 +39,15 @@ func travel(n NPC, x, y, z float64, run bool) string {
 		docWrite("travel", n.Name+" is your companion: stays with you instead of going off somewhere")
 		return ""
 	}
+	// (2.1.62) an employee on their hours goes nowhere but work: already there, they stay put
+	if e, ok := employeeStays(n); ok && math.Hypot(x-e.WorkX, y-e.WorkY) > 60 {
+		if math.Hypot(p.X-e.WorkX, p.Y-e.WorkY) < 60 {
+			docWrite("travel", n.Name+" is at work ("+e.WorkName+") on their hours: stays instead of going off somewhere")
+			return ""
+		}
+		x, y, z = e.WorkX, e.WorkY, e.WorkZ
+		docWrite("travel", n.Name+" is due at work: heads to "+e.WorkName+" instead")
+	}
 	arg := fmt.Sprintf("%.1f,%.1f,%.1f", x, y, z)
 	d := math.Hypot(p.X-x, p.Y-y)
 	switch {
@@ -358,6 +367,10 @@ func s0PlayerY() float64 {
 // they're at the wheel of, else their own (the one right there, else brought to the road by them). Never on foot.
 // false when there's nowhere on record to go.
 func leaveByCar(n NPC) bool {
+	if e, ok := employeeStays(n); ok { // (2.1.62) on their hours: to work (or staying there), not off by car
+		travel(n, e.WorkX, e.WorkY, e.WorkZ, false)
+		return true
+	}
 	dest, ok := ownDestination(n)
 	if !ok {
 		if h := homeOf(n); h != nil && (h.X != 0 || h.Y != 0) {
