@@ -960,6 +960,11 @@ func speakWhenClose(id, target, trig, tag string) {
 				if tgt == "" || tgt == noID {
 					tgt = "player"
 				}
+				// (2.1.59) the line being made ahead isn't ready yet: wait for it (up to 10 s more) rather than
+				// asking again, which a fight then dropped (Damian Reyes said nothing; his line came 4 s late)
+				for w := 0; w < 25 && !prepReady(id) && prepBusyNow(id); w++ {
+					time.Sleep(400 * time.Millisecond)
+				}
 				if speakPrepped(id, tgt) { // (2.1.53) ready ahead: said the moment they're close
 					return
 				}

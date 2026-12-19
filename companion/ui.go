@@ -95,11 +95,17 @@ func phoneViewing(key string) bool {
 	return menuOpen && cur() == pgThread && phoneKey == key
 }
 
-func openPhone() {
+func openPhone() { openPhoneFrom(false) }
+
+// openPhoneFrom (2.1.59): fromGamePhone = opened from the ViceNet tile on the game's own phone. The "hold a
+// phone" animation (phone_anim) is never started then: it's a scenario task, and starting it took the game's
+// phone task away, so the handset (and ViceNet's app on it) vanished the moment the tile was tapped (seen in the
+// VISE log: "phone_open", then "the handset isn't held up"). Closing it cleared the player's tasks the same way.
+func openPhoneFrom(fromGamePhone bool) {
 	go devBridgePhoneCheck() // (2.1.51) a picture of where the app sits, once a session (DevBridge on)
 	rows := phoneList()
 	uiMu.Lock()
-	if !phoneAnimOn && C().PhoneAnim {
+	if !fromGamePhone && !phoneAnimOn && C().PhoneAnim {
 		// off by default since 1.6: the animation brings up the game's own phone, which ViceNet can't fill
 		phoneAnimOn = true
 		sendCmd("PHONEANIM", "1", fmt.Sprint(bestPhoneScenario()))

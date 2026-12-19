@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.58"
+#define VN_VERSION "2.1.59"
 
 namespace {
 
@@ -3741,6 +3741,10 @@ constexpr uint64_t N_SHOOT_RATE = 0x66F8AD239EB25FDDull;    // SET_PED_SHOOT_RAT
 struct AimState { Entity aimer, target; uint64_t until, fireAt, issued; bool warned; };
 AimState g_aims[16];
 void aimIssue(AimState& a) {
+    // (2.1.59) while only aiming, a hostile visitor or ambusher ignores the game's own threat reactions: they went
+    // straight into a fight on their own the moment they saw you (so they never said their piece, and your
+    // companions joined in before a word). Their line first; the fight when it's time, or when someone's hurt.
+    if (!findComp(a.aimer) && nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(a.aimer, TRUE);
     Vector3 at = ENTITY::GET_ENTITY_COORDS(a.aimer, FALSE);
     vh::invoke<void>(N_GOTO_AIM_ENT, a.aimer, at, a.target, 0.0f, 0.5f, 0, 0, 0u, Entity{});
     a.issued = nowMs();
@@ -3748,6 +3752,7 @@ void aimIssue(AimState& a) {
 void aimEnd(AimState& a, bool clear) {
     if (a.aimer.valid() && ENTITY::DOES_ENTITY_EXIST(a.aimer)) {
         if (nativeOk(N_SHOOT_RATE)) vh::invoke<void>(N_SHOOT_RATE, a.aimer, 100);
+        if (!findComp(a.aimer) && nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(a.aimer, FALSE);  // (2.1.59)
         if (clear && !PED::IS_PED_DEAD_OR_DYING(a.aimer, TRUE)) TASK::CLEAR_PED_TASKS(a.aimer, FALSE, FALSE);
     }
     a = AimState{};
@@ -3784,6 +3789,7 @@ void aimTick() {
     }
 }
 bool aimingNow(const Entity& p) { for (auto& a : g_aims) if (a.aimer == p) return true; return false; }
+void aimDrop(const Entity& p) { for (auto& a : g_aims) if (a.aimer.valid() && a.aimer == p) aimEnd(a, false); }  // (2.1.59) another order ends the aim
 
 void purgeEnt(const Entity& p);
 bool pairing(const Entity& p);  // defined with the paired animations (PR #6)
@@ -3953,6 +3959,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_NO_FLEE_FROM_COMBAT, aggro);
         PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_ALWAYS_FLEE, careful);
     } else if (sstarts(name, "attack")) {
+        aimDrop(p);  // (2.1.59) the aim re-issued every 2 s would take the fight back off them
         if (noInfighting(p, t)) return;  // (2.1.9) a companion never fights you or another companion
         // a fight the NPC chose: it sticks (no ambient reaction pulls them off it), they fight even unarmed and
         // even someone of their own group; a target NPC fights back
@@ -7919,6 +7926,17 @@ end
 
 local wasPhone = false
 local openSeen = nil
+local PHONE_CTLS = {}
+for _, n in ipairs({ "INPUT_CELLPHONE_UP", "INPUT_CELLPHONE_DOWN", "INPUT_CELLPHONE_LEFT", "INPUT_CELLPHONE_RIGHT",
+    "INPUT_CELLPHONE_SELECT", "INPUT_CELLPHONE_CANCEL", "INPUT_FRONTEND_UP", "INPUT_FRONTEND_DOWN", "INPUT_FRONTEND_LEFT",
+    "INPUT_FRONTEND_RIGHT", "INPUT_FRONTEND_ACCEPT", "INPUT_FRONTEND_CANCEL", "INPUT_FRONTEND_RDOWN", "INPUT_FRONTEND_RRIGHT",
+    "INPUT_FRONTEND_NAV_UP", "INPUT_FRONTEND_NAV_DOWN", "INPUT_FRONTEND_NAV_LEFT", "INPUT_FRONTEND_NAV_RIGHT" }) do
+  table.insert(PHONE_CTLS, vise.joaat(n))
+end
+-- the controls GTA VI's phone hears (measured on vodka's bindings; names not known)
+for _, h in ipairs({ 0x6BE9C207, 0x8F87BFD6, 0x911CB09E, 0x4403F97F, 0x8A7B8833, 0xAD7FCC5B, 0x65F9EC5B, 0x43DBF61F, 0x308588E6 }) do
+  table.insert(PHONE_CTLS, h)
+end
 vise.on_tick(function(dt)
   NOW += (tonumber(dt) or 0) * 1000
   if UI ~= nil then pcall(UI.tick, dt) end
@@ -7962,6 +7980,14 @@ vise.on_tick(function(dt)
     if not failSaid then
       failSaid = true
       vise.log("ViceNet: the phone app wasn't drawn on the phone (" .. tostring(hudWhy) .. "): ViceNet.exe draws its panel instead")
+    end
+  end
+  -- (2.1.59) while ViceNet's app shows on the phone, the phone's own controls are off (as Hot CofVIe does for its
+  -- pages): otherwise Enter / Backspace / the arrows also worked the phone's home screen under the app
+  if phoneOpenNow and view ~= nil and not phoneFailed and vise.native ~= nil and vise.native.call ~= nil then
+    for _, c in ipairs(PHONE_CTLS) do
+      pcall(vise.native.call, "PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, c, true)
+      pcall(vise.native.call, "PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 2, c, true)
     end
   end
   local p = phoneOk() and 2 or 0

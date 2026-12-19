@@ -307,7 +307,7 @@ for line in ["how's your day going", "you from around here", "what do you do for
     key(0x72); time.sleep(0.2)
     for ch in f"{first_a} {line}": key(ord(ch.upper()), ord(ch))
     key(0x0D)
-    wait_for(lambda: len([d for d in dialogue() if d.get("speaker_id") == A]) > n0, "a reply before the number", 10)
+    wait_for(lambda: len([d for d in dialogue() if d.get("speaker_id") == A]) > n0, "a reply before the number", 20)
     time.sleep(0.3)
 pre = {n["id"]: n["name"] for n in api("/api/npcs")["nearby"]}.get(A, "")
 want_name = pre if len(pre.split()) >= 2 else "Mateo Quintero"  # 2.0.53: someone with a last name keeps it

@@ -83,7 +83,7 @@ func onAppEvent(line []byte) {
 	}
 	logf("in-game page event: %s", v.E)       // (2.1.29) every one that arrives, to find settings that don't stick
 	if strings.HasSuffix(v.E, "phone_open") { // (2.1.50) the ViceNet tile on the game phone's home grid
-		go openPhone()
+		go openPhoneFrom(true) // (2.1.59) no phone animation over the game's own phone
 		return
 	}
 	if strings.HasPrefix(v.E, "s=") {

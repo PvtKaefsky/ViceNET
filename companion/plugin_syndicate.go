@@ -75,6 +75,7 @@ func init() {
 			{Key: "key_scan", Label: "The mod's Scan / Recruit key", Help: "Same as in the mod's key bindings (default O; pressed twice recruits).", Type: "text", Default: "O"},
 			{Key: "key_backup", Label: "The mod's Call Backup key", Type: "text", Default: "I"},
 			{Key: "key_dismiss", Label: "The mod's Send Backup Home key", Type: "text", Default: "U"},
+			{Key: "key_menu", Label: "The mod's menu key", Help: "Only named in ViceNet's notices (where to pick someone in its menu). Default F7.", Type: "text", Default: "F7"},
 			{Key: "store_path", Label: "The mod's store.txt (only if ViceNet can't find it)", Help: "Normally <game folder>\\mods\\viper-crime-syndicate\\store.txt, found on its own.", Type: "text", Default: ""},
 			{Key: "events", Label: "Crew news as events (recruits, losses, jobs, Ops Log)", Type: "bool", Default: true},
 		},
@@ -545,6 +546,27 @@ func syndicateActions() []*ActionDef {
 				}
 				return n.Name + " and the backup head home"
 			}},
+		{Name: "SyndicateSendMeHome", Category: "Crime syndicate", DefaultOn: true,
+			Description: "As one of the boss's backup soldiers with them: go home yourself (only you), when the boss tells YOU to go home or that they don't need you any more.",
+			Effect:      "you alone leave: if you're the only backup soldier with the boss, the mod's send-home key; with others, the boss is told where to send just you home in the mod's menu", When: "you're one of the syndicate's backup soldiers with the player (2.1.59)",
+			eligible: func(p Ped, n NPC, s *Snapshot) bool {
+				return syndicateOn() && viperModRunning(syndicatePkg) && crewHere(n)
+			},
+			run: func(s *Snapshot, n NPC, _ map[string]string) string {
+				so, _ := synSoldierOf(n.ID)
+				// (2.1.59) the mod sends one soldier home only from its menu (Crew Roster → them → Send Home);
+				// its key sends all of them. Alone with you: the key is the same as just them.
+				if synCrewWithYou() <= 1 {
+					if !pressModKey(key("key_dismiss"), 200) {
+						return "no send-home key set"
+					}
+					return so.Codename + " heads home"
+				}
+				msg := fmt.Sprintf("To send only %s home: open Crime Syndicate (%s) → Crew → Crew Roster → %s → Send Home. (Its send-home key sends all of them.)", so.Codename, firstNonEmpty(key("key_menu"), "its menu key"), so.Codename)
+				noticeInfo("", "Crime Syndicate", msg)
+				docWrite("syndicate", msg)
+				return so.Codename + " is ready to go home: send them from the Crew Roster"
+			}},
 		{Name: "JoinSyndicate", Category: "Crime syndicate", DefaultOn: true,
 			Description: "Join the player's crime syndicate as a soldier: only when they ask you to join their crew (or you ask them) and you say yes.",
 			Effect:      "the Crime Syndicate mod recruits (its own pick among the people within 12 m; ViceNet checks it was you)", When: "the player runs a crime syndicate, you're close and not a cop",
@@ -553,19 +575,30 @@ func syndicateActions() []*ActionDef {
 			},
 			run: func(s *Snapshot, n NPC, _ map[string]string) string {
 				k := key("key_scan")
-				if !pressModKey(k, 200) || !pressModKey(k, 900) {
-					return "no recruit key set"
-				}
 				id, name := n.ID, n.Name
-				// (2.1.58) honest about the mod's pick: it takes its own best prospect within 12 m of you
+				// (2.1.59) the mod's own way: a scan of the people within 12 m, then a pick. Its second scan
+				// key press recruits only the top of its list, so: alone with them, scan twice (they're the
+				// only one, so the top); with others around, one scan, then the pick is yours in its Scan &
+				// Recruit list, by their distance (ViceNet can't choose a row in another mod's menu for you).
 				others := 0
 				for _, q := range s.Peds {
-					if q.ID != id && q.Human && !q.Dead && !q.Follower && !q.Guard && q.Grp != 0xA49E591C && uint32(q.Grp) != playerGroupHash && s.distToPlayer(q) < 12 {
+					if q.ID != id && q.Human && !q.Dead && !q.Follower && !q.Guard && q.Grp != 0xA49E591C && uint32(q.Grp) != playerGroupHash && s.distToPlayer(q) < 12.5 {
 						others++
 					}
 				}
+				p, _ := s.ped(id)
+				dm := int(s.distToPlayer(p))
 				if others > 0 {
-					docWrite("syndicate", fmt.Sprintf("recruiting %s with %d other people within 12 m: the mod picks its own best prospect, it may not be them", name, others))
+					if !pressModKey(k, 200) {
+						return "no recruit key set"
+					}
+					msg := fmt.Sprintf("Scanned %d people within 12 m. To recruit %s: open Crime Syndicate (%s) → Crew → Scan & Recruit and pick the row ending (%dm): that's them.", others+1, name, firstNonEmpty(key("key_menu"), "its menu key"), dm)
+					noticeInfo("", "Crime Syndicate", msg)
+					docWrite("syndicate", msg)
+					return name + " is up for joining: pick them in the Scan & Recruit list (" + fmt.Sprint(dm) + " m away)"
+				}
+				if !pressModKey(k, 200) || !pressModKey(k, 900) {
+					return "no recruit key set"
 				}
 				go func() {
 					time.Sleep(3 * time.Second)

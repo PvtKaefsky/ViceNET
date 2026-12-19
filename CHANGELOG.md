@@ -1,5 +1,20 @@
 # ViceNet changelog
 
+## 2.1.59
+
+- **The ViceNet phone app no longer makes the phone disappear.** Your settings have "hold a phone" animation on (phone_anim). Opening ViceNet started that animation, and because it's a scenario task, it replaced the game's own phone task: the handset went away the moment you tapped the tile. The VISE log shows it: "phone_open", then "the handset isn't held up". Opened from the game phone's tile, the animation is now never started. While ViceNet's app is on the phone, the phone's own controls are switched off, the same way Hot CofVIe does it for its pages, so Enter, Backspace and the arrows don't also work the home screen underneath.
+- **IntelEngine attackers say their piece before they shoot.**
+  - Damian Reyes got out of his car and went straight into a fight. The game's own threat reaction pulled him off the aim task before he'd said a word, and your companions joined in at once.
+  - While someone is only aiming, they now ignore the game's own reactions. They open fire about 2 to 4 s after their line has actually been said (at most 25 s in), not on a 7 s clock that could run out before the line was even written. If someone gets hurt, it turns into a fight at once, as before.
+  - Visitors' first lines are now written as they set off, at any distance, even before they're near you. Ambushers who are close by when their line isn't ready yet wait up to 10 s more for it, instead of asking again and having the fight drop it.
+- **Crime Syndicate recruiting works the way the mod does: a scan, then a pick.**
+  - If the person is the only one within 12 m, ViceNet scans twice: they're top of the list, so the mod's quick recruit takes them.
+  - With other people around, ViceNet does the scan and tells you which row is them in the mod's Scan & Recruit list (by their distance, e.g. "(3m)"). The mod only lets you pick a row in its own menu; it gives other mods no way to choose one.
+- **New: SyndicateSendMeHome.** A backup soldier you tell to go home goes on their own. If they're the only backup soldier with you, the send-home key does it. With others, you're told where to send just them in the menu (Crew → Crew Roster → them → Send Home), because the mod's key sends everyone.
+- **New: SetHome and SetWork, for companions.** "This is your place now" / "you work here now": where you're standing becomes their home or their workplace, and they remember it.
+  - Dashboard: on their page, Set Home here, Set Work here, Reset home and Reset work. Each one asks you to confirm first.
+  - The first change keeps what they had, so Reset puts it back.
+
 ## 2.1.58
 
 Includes 2.1.49 to 2.1.57, and the BuckMe change merged into main (PR #46, by shyncf-source):

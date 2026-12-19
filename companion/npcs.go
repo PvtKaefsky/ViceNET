@@ -58,8 +58,11 @@ type NPC struct {
 	DiedHow         string            `json:"died_how,omitempty"`
 	KnownDeaths     []string          `json:"known_deaths,omitempty"`        // 2.1.40: people they know are dead ("Name: how, when"), always in their prompt
 	KeepAfterDeath  *bool             `json:"persist_after_death,omitempty"` // 2.0.5: per NPC; nil = the setting
-	Thoughts        []Thought         `json:"thoughts,omitempty"`            // 1.17: their inner thoughts, newest last (thoughts.go)
-	First           string            `json:"first,omitempty"`               // 1.18: name parts (names.go); Name is First until they've said 2 lines
+	HomeOrig        *Address          `json:"home_orig,omitempty"`           // 2.1.59: their home before the player set a new one
+	WorkOrig        []ScheduleItem    `json:"work_orig,omitempty"`           // 2.1.59: their schedule before the player set a new workplace
+	WorkSet         bool              `json:"work_set,omitempty"`
+	Thoughts        []Thought         `json:"thoughts,omitempty"` // 1.17: their inner thoughts, newest last (thoughts.go)
+	First           string            `json:"first,omitempty"`    // 1.18: name parts (names.go); Name is First until they've said 2 lines
 	Middle          string            `json:"middle,omitempty"`
 	Last            string            `json:"last,omitempty"`
 	Spoken          int               `json:"spoken,omitempty"`         // lines they've said

@@ -135,6 +135,8 @@ var builtinRules = map[string]string{
 	"AttackPlayer":         "is_follower == false",
 	"AttackTarget":         "is_follower == true; player_ordered_attack() == true",
 	"StandDown":            "is_follower == true; player_said_calm_down() == true",
+	"SetHome":              "is_follower == true",
+	"SetWork":              "is_follower == true",
 	"AttackPerson":         "nearby_npc_count > 0; is_follower == false",
 	"FightAlongsidePlayer": "player_in_combat() == true | player_is_shooting() == true | player_is_aiming() == true | nearby_npc_count > 0; is_hostile_to_player == false; is_in_vehicle == false; is_follower == false",
 	"CalmDown":             "is_in_combat == true | is_fleeing == true | is_knocked_down == true",

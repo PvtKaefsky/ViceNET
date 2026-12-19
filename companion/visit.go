@@ -164,6 +164,14 @@ func startVisitFull(n NPC, target string, urgent bool, why, bring, by string, ho
 	ensureCar(n.Key)
 	docWrite("visit", fmt.Sprintf("%s visits %s (%s; %s)", n.Name, tname, how, why))
 	publish("action", n.Name, fmt.Sprintf("%s is coming to see %s (%s)", n.Name, tname, how), nil)
+	if ent != "" && target == "player" { // (2.1.59) their first line made now, as they set off
+		v.prepped = true
+		if hostile {
+			go prepArrival(ent, hostileTrig(v), true)
+		} else {
+			go prepArrival(ent, arrivalTrig(v), false)
+		}
+	}
 	go runVisit(v)
 	return n.Name + " is on the way", nil
 }
@@ -560,7 +568,7 @@ func runVisit(v *Visit) {
 		}
 		// (2.1.53) on their way and within 300 m: their first line is made now (text and voice), so it's said the
 		// moment they're within earshot
-		if !v.prepped && d <= 300 && v.Target == "player" {
+		if !v.prepped && v.Target == "player" { // (2.1.59) at any distance: made long before they get there
 			v.prepped = true
 			if v.Hostile {
 				go prepArrival(v.Ent, hostileTrig(v), true)
