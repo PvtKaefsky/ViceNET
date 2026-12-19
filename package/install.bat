@@ -140,6 +140,8 @@ if exist "%T%\ViceNet.asi" (
 )
 copy /y "%SRC%\bin\plugins\ViceNet.asi" "%T%\ViceNet.asi" >nul 2>&1 || goto copy_failed
 xcopy /e /i /q /y "%SRC%\bin\plugins\ViceNet" "%T%\ViceNet" >nul 2>&1 || goto copy_failed
+rem the module that draws ViceNet on the game phone's display (without it ViceNet keeps its panel over the phone)
+if exist "%SRC%\bin\scripts\lib\vicenet_phone_screen.luau" xcopy /i /q /y "%SRC%\bin\scripts\lib\vicenet_phone_screen.luau" "%VD%\scripts\lib" >nul 2>&1
 fc /b "%SRC%\bin\plugins\ViceNet.asi" "%T%\ViceNet.asi" >nul 2>&1 || goto copy_failed
 fc /b "%SRC%\bin\plugins\ViceNet\ViceNet.exe" "%T%\ViceNet\ViceNet.exe" >nul 2>&1 || goto copy_failed
 echo.
