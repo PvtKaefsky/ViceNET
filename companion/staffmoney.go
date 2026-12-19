@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -65,6 +67,7 @@ func termsKey(label string) string {
 }
 
 // makesADay: what they make a day now (0 for sworn).
+// makesADay: what they bring in on an average day (each real day varies: businessDay).
 func (e Employee) makesADay() int {
 	if e.Terms == "sworn" {
 		return 0
@@ -135,7 +138,9 @@ func setManagerLocked(key string) {
 	}
 }
 
-// businessDay: the day's earnings at every place (called once per game day, after the wages).
+// businessDay: the day's earnings at every place (called once per game day, after the wages). (2.1.61) What each
+// person brings in varies from day to day (60% to 140% of what they make on an average day); a bad day's loss comes
+// out of what the manager is holding, sized by how bad it was.
 func businessDay(day string) {
 	byPlace := map[string][]Employee{}
 	for _, e := range activeEmployees() {
@@ -145,39 +150,26 @@ func businessDay(day string) {
 	}
 	for place, es := range byPlace {
 		made := 0
+		got := map[string]int{}
 		for _, e := range es {
-			made += e.makesADay()
+			v := int(float64(e.makesADay()) * (0.6 + 0.4*(rand.Float64()+rand.Float64())))
+			got[e.Key] = v
+			made += v
 		}
 		if made <= 0 {
 			continue
 		}
-		// a bad day now and then
-		loss, reason := 0, ""
-		var hit []Employee
-		if rand.Float64() < 0.18 {
-			loss = int(float64(made) * (0.15 + rand.Float64()*0.45))
-			n := 1 + rand.Intn(2)
-			perm := rand.Perm(len(es))
-			for i := 0; i < n && i < len(perm); i++ {
-				hit = append(hit, es[perm[i]])
-			}
-			reason = badDayReason(place, es, hit, loss)
-		}
-		keep := float64(made-loss) / float64(made)
-		staffMu.Lock()
-		l := ledgerLocked(place)
-		l.add(day, "made", made, fmt.Sprintf("%d working", len(es)))
-		if loss > 0 {
-			l.add(day, "loss", -loss, reason)
-		}
-		net := made - loss
 		var cuts []struct {
 			key string
 			amt int
 		}
+		staffMu.Lock()
+		l := ledgerLocked(place)
+		l.add(day, "made", made, fmt.Sprintf("%d working", len(es)))
+		net := made
 		for _, e := range es {
 			if e.Terms == "partner" && e.Cut > 0 {
-				c := int(float64(e.makesADay()) * keep * float64(e.Cut) / 100)
+				c := got[e.Key] * e.Cut / 100
 				if c > 0 {
 					net -= c
 					l.add(day, "cut", -c, e.Name+"'s "+strconv.Itoa(e.Cut)+"% (partner)")
@@ -189,12 +181,7 @@ func businessDay(day string) {
 			}
 		}
 		l.Balance += net
-		for _, h := range hit {
-			staff.WorkLog = append(staff.WorkLog, WorkEntry{Day: day, Key: h.Key, Name: h.Name, Place: place, Text: reason, Loss: loss / len(hit)})
-		}
-		if len(staff.WorkLog) > 400 {
-			staff.WorkLog = staff.WorkLog[len(staff.WorkLog)-400:]
-		}
+		holding := l.Balance
 		saveStaffLocked()
 		staffMu.Unlock()
 		for _, c := range cuts {
@@ -202,18 +189,77 @@ func businessDay(day string) {
 			withNPC(c.key, func(x *NPC) { x.Bucked += amt })
 			addMemory(c.key, fmt.Sprintf("Your partner's cut for the day came in: $%d.", amt))
 		}
+		docWrite("staff", fmt.Sprintf("%s %s: made $%d, kept $%d, holding $%d", day, place, made, net, holding))
+		// a bad day now and then, out of the holdings
+		if rand.Float64() >= 0.18 || holding <= 0 {
+			continue
+		}
+		n := 1 + rand.Intn(2)
+		var hit []Employee
+		for i, j := range rand.Perm(len(es)) {
+			if i >= n {
+				break
+			}
+			hit = append(hit, es[j])
+		}
+		reason, sev := badDayReason(place, es, hit, holding)
+		lo, hi := badDayShare(sev)
+		loss := int(float64(holding) * (lo + rand.Float64()*(hi-lo)))
+		if loss <= 0 {
+			continue
+		}
+		staffMu.Lock()
+		l = ledgerLocked(place)
+		if loss > l.Balance {
+			loss = l.Balance
+		}
+		l.Balance -= loss
+		l.add(day, "loss", -loss, sevWord(sev)+": "+reason)
 		for _, h := range hit {
-			addMemory(h.Key, "A bad day at work at "+place+": "+reason)
+			staff.WorkLog = append(staff.WorkLog, WorkEntry{Day: day, Key: h.Key, Name: h.Name, Place: place, Text: sevWord(sev) + ": " + reason, Loss: loss / len(hit)})
 		}
-		if loss > 0 {
-			noticeInfo("", place, fmt.Sprintf("A bad day: $%d lost (%s).", loss, truncate(reason, 90)))
+		if len(staff.WorkLog) > 400 {
+			staff.WorkLog = staff.WorkLog[len(staff.WorkLog)-400:]
 		}
-		docWrite("staff", fmt.Sprintf("%s %s: made $%d, lost $%d, kept $%d", day, place, made, loss, net))
+		left := l.Balance
+		saveStaffLocked()
+		staffMu.Unlock()
+		for _, h := range hit {
+			addMemory(h.Key, fmt.Sprintf("A bad day at work at %s (%s): %s It cost $%d of the takings.", place, strings.ToLower(sevWord(sev)), reason, loss))
+		}
+		noticeInfo("", place, fmt.Sprintf("%s: $%d lost from the takings (%s). $%d left with the manager.", sevWord(sev), loss, truncate(reason, 90), left))
+		docWrite("staff", fmt.Sprintf("%s %s: bad day (%s) cost $%d: %s", day, place, sevWord(sev), loss, reason))
 	}
 }
 
-// badDayReason: why the money was lost, written to fit the place and the people it happened to.
-func badDayReason(place string, es, hit []Employee, loss int) string {
+// badDayShare: how much of the holdings a bad day takes, by how bad it was (1 minor .. 4 a disaster).
+func badDayShare(sev int) (float64, float64) {
+	switch sev {
+	case 1:
+		return 0.03, 0.10
+	case 3:
+		return 0.25, 0.45
+	case 4:
+		return 0.45, 0.75
+	}
+	return 0.10, 0.25
+}
+
+func sevWord(sev int) string {
+	switch sev {
+	case 1:
+		return "Minor setback"
+	case 3:
+		return "Serious trouble"
+	case 4:
+		return "Disaster"
+	}
+	return "Bad day"
+}
+
+// badDayReason: why money was lost and how bad it was (1 minor .. 4 a disaster), written to fit the place and the
+// people it happened to.
+func badDayReason(place string, es, hit []Employee, holding int) (string, int) {
 	var roles, who []string
 	for _, e := range es {
 		roles = append(roles, e.Role+" ("+e.Desc+")")
@@ -221,19 +267,27 @@ func badDayReason(place string, es, hit []Employee, loss int) string {
 	for _, h := range hit {
 		who = append(who, h.Name+" the "+h.Role)
 	}
-	prompt := fmt.Sprintf(`A business in Vice City (GTA VI): %s. The staff: %s. Today something went wrong there that cost $%d, and it involved %s. Write the reason, specific and believable for this kind of place and these people (a supplier shorted them, a fight scared customers off, a cop shakedown, equipment broke, someone skimmed, bad weather, a rival undercut them...). One sentence, plain, no quotes. Answer only JSON: {"reason":"..."}`,
-		place, strings.Join(roles, "; "), loss, strings.Join(who, " and "))
+	prompt := fmt.Sprintf(`A business in Vice City (GTA VI): %s. The staff: %s. The manager is holding $%d in takings. Today something went wrong there that cost money, and it involved %s. Pick what happened, specific and believable for this kind of place and these people (a supplier shorted them, a fight scared customers off, a cop shakedown, equipment broke, someone skimmed, a robbery, bad weather, a rival undercut them...), and how bad it was: 1 a minor setback, 2 a bad day, 3 serious trouble, 4 a disaster. Mostly 1 or 2; 3 and 4 are rare and need a reason that big. One plain sentence, no quotes. Answer only JSON: {"reason":"...","severity":1}`,
+		place, strings.Join(roles, "; "), holding, strings.Join(who, " and "))
 	out, err := chat("default", withLang([]Msg{{Role: "user", Content: prompt}}), "IntelEngine")
 	if err == nil {
 		var r struct {
-			Reason string `json:"reason"`
+			Reason   string `json:"reason"`
+			Severity int    `json:"severity"`
 		}
 		if json.Unmarshal([]byte(looseJSON(out)), &r) == nil && strings.TrimSpace(r.Reason) != "" {
-			return strings.TrimSpace(r.Reason)
+			if r.Severity < 1 || r.Severity > 4 {
+				r.Severity = 2
+			}
+			return strings.TrimSpace(r.Reason), r.Severity
 		}
 	}
-	fallback := []string{"a delivery came up short and had to be paid for anyway", "a fight out front scared the customers off for the night", "equipment broke down and the place lost half the day", "someone's register came up short at closing"}
-	return who[0] + ": " + fallback[rand.Intn(len(fallback))]
+	fallback := []struct {
+		t string
+		s int
+	}{{"a delivery came up short and had to be paid for anyway.", 1}, {"a fight out front scared the customers off for the night.", 2}, {"equipment broke down and the place lost half the day.", 2}, {"someone's register came up short at closing.", 1}, {"the place got robbed after closing.", 3}}
+	f := fallback[rand.Intn(len(fallback))]
+	return who[0] + ": " + f.t, f.s
 }
 
 // giveToPlayer: money into the player's bank (PAYIN); the same answers as takeFromPlayer.
@@ -414,4 +468,34 @@ func init() {
 				return "the training form is open"
 			}},
 	)
+}
+
+// staffTag: an active employee's role and whether they manage their place (for the phone's contact rows).
+func staffTag(key string) (string, bool) {
+	e, ok := employeeOf(key)
+	if !ok {
+		return "", false
+	}
+	m, ok := placeManager(e.WorkName)
+	return e.Role, ok && m.Key == e.Key
+}
+
+// isJobOffer: the player's line offers them a job.
+var jobOfferRe = regexp.MustCompile(`(?i)\b(hire you|hiring you|i'?m hiring|want to hire|wanna hire|gonna hire|employ you|come work (for|with) me|work for me|work with me|work at my|job for you|got a job|have a job|want a job|need a job\?|a job offer|offer(ing)? you a (job|position|gig|spot)|on my payroll|join my (crew|team|staff|business|company|operation)|be my (employee|bodyguard|driver|manager|assistant|maid|butler|bartender|bouncer|dealer|partner)|work for my|put you to work|position for you|gig for you)\b`)
+
+func isJobOffer(line string) bool { return jobOfferRe.MatchString(line) }
+
+var (
+	hireOfferMu sync.Mutex
+	hireOfferAt = map[string]time.Time{}
+)
+
+func hireOfferNew(key string) bool {
+	hireOfferMu.Lock()
+	defer hireOfferMu.Unlock()
+	if time.Since(hireOfferAt[key]) < 3*time.Minute {
+		return false
+	}
+	hireOfferAt[key] = time.Now()
+	return true
 }

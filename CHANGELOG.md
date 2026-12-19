@@ -1,5 +1,54 @@
 # ViceNet changelog
 
+## 2.1.61
+
+**Employees.**
+
+- **The hiring and job forms change with the terms.**
+  - Partnership: no Pay field. "Worker's cut (%)" shows instead: the share of what they make that the worker keeps, up to 100.
+  - Sworn: no "Makes" and no cut, because they don't bring money in. They keep their daily pay.
+  - Employed: pay and "Makes".
+  - The job-change form has the pay field too. GiveRaise for a partner is a bigger cut.
+- **"Makes" can be set on the dashboard:** a box per employee on the Employees tab. Leave it blank to work it out from the pay.
+- **Daily takings vary.** Each person brings in 60–140% of their average each day.
+- **Bad days come out of the manager's holdings,** sized by how bad it was:
+  - minor setback: 3–10%
+  - bad day: 10–25%
+  - serious trouble: 25–45%
+  - disaster: 45–75%
+
+  The reason and the severity are written to fit the place and the people. The notice says what's left with the manager.
+- **Employees stay in the world.**
+  - They're never let go to make room for other people. ViceNet renews its hold on them every minute.
+  - Clearing NPC records on the NPCs page skips them.
+  - If the game removes one, they're made again where they should be: at work on their hours, at home off them. This happens once you're within 200 m, so the spot is loaded.
+- **Directions button** per employee on the dashboard: their location goes on your map with the GPS route to them.
+- **Every employee knows** their manager and who they work with (names and roles).
+- **SeverActions page:** tabs at the top. Settings & actions, Employees, Locations & ledger, Work log, Roles.
+- **Phone:** in the Messages list and at the top of a chat, an employee's role is shown in bold next to their name and relationship, with a green **M** for a manager.
+- **HireNPC triggers.**
+  - When you offer someone a job ("come work for me", "I want to hire you", "I've got a job for you", "join my crew"...), the hiring form opens on their reply, even if they answer with questions. Their questions get answered while you fill in the form, and Deny is always there.
+  - Once per person every 3 minutes.
+  - The action's description now tells the AI to choose it even while it has questions.
+
+**Live location.** Text someone "send me your location" / "drop me a pin" / "where you at?" (ShareLocation). A pin with their name goes on your map with the GPS route to them. It follows them as they move: checked every few seconds, and the route moves when they've gone more than 25 m. It ends when you reach them (20 m), after 15 minutes, or when someone else sends theirs.
+
+**IntelEngine.**
+
+- **Someone turns up at your business every day, not only when you're near.**
+  - Each game day, each of your places rolls a chance (40% by default; setting "Chance per place per game day"). If it hits, someone is planned for a time later that day.
+  - At that time you get a notice with who, why and where, and a pin on the place.
+  - They're brought in once you're within 200 m: car parked nearby, the group walks up and talks first. They wait up to 30 minutes.
+  - If you don't come, your manager deals with it. It goes in the work log and your staff remember it.
+  - Your companions know while it's waiting.
+- **Friendly visits speak on time, like hostile ones.**
+  - Their first line is made as they set off, also when IntelEngine sends them to someone else.
+  - They get out of the car at 30 m instead of parking at the curb first, and speak within 18 m.
+  - Told to get out again every 5 s while still in the car. After two tries they speak from the car, never sitting there silent.
+- **Fixed: "Vy Wu".** She was a second copy of one of your employees. Tamika was out on an IntelEngine visit, driving over. The employee code saw she wasn't near her workplace and brought "her" to work: a new body, with her record moved to it. The first body went on with the visit as a stranger the game named Vy: driving up, sitting in the car, saying nothing.
+  - Employees on a visit are now left to the visit. They're only brought back when the game really removed them.
+  - A visit whose person's record moves to another body now goes on with that body. The old one is taken away if it's out of sight (over 80 m off); otherwise it's left to the game.
+
 ## 2.1.60
 
 **Employees.**

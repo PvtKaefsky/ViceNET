@@ -394,7 +394,7 @@ func keepAlive(ent string) {
 	}
 	sort.Slice(kept, func(i, j int) bool { return kept[i].LastSeen.Before(kept[j].LastSeen) })
 	for _, n := range kept[:len(kept)-max] {
-		if n.ID != ent && !n.Following {
+		if n.ID != ent && !n.Following && !isEmployee(n.Key) { // (2.1.61) employees are always kept
 			sendCmd("ACT", "release", n.ID, noID, "")
 		}
 	}

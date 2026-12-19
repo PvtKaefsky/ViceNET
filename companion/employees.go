@@ -408,9 +408,9 @@ func hireForm(subject NPC, role, desc string, pay int) {
 			{Key: "role", Label: "Role", Kind: "text", Value: role, Options: roleNames()},
 			{Key: "desc", Label: "Description", Kind: "text", Value: desc},
 			{Key: "terms", Label: "Terms", Kind: "choice", Value: "Employed", Options: []string{"Employed", "Partnership", "Sworn"}},
-			{Key: "pay", Label: "Pay ($ a day)", Kind: "number", Value: payTxt},
-			{Key: "cut", Label: "Partner's cut (%)", Kind: "number"},
-			{Key: "output", Label: "Makes ($ a day)", Kind: "number"},
+			{Key: "pay", Label: "Pay ($ a day)", Kind: "number", Value: payTxt, When: notPartner},
+			{Key: "cut", Label: "Worker's cut (%)", Kind: "number", Max: 100, Help: "of what they make, theirs to keep (up to 100)", When: isPartnerForm},
+			{Key: "output", Label: "Makes ($ a day)", Kind: "number", Help: "blank: worked out from the pay", When: notSworn},
 			{Key: "manager", Label: "Manager of the place?", Kind: "toggle", Value: "no"},
 			{Key: "start", Label: "Start time", Kind: "text", Value: "9:00"},
 			{Key: "end", Label: "End time", Kind: "text", Value: "17:00"},
@@ -643,8 +643,9 @@ func roleForm(n NPC) {
 			{Key: "role", Label: "Role", Kind: "text", Value: e.Role, Options: roleNames()},
 			{Key: "desc", Label: "Description", Kind: "text", Value: e.Desc},
 			{Key: "terms", Label: "Terms", Kind: "choice", Value: termsLabel(e.Terms), Options: []string{"Employed", "Partnership", "Sworn"}},
-			{Key: "cut", Label: "Partner's cut (%)", Kind: "number", Value: map[bool]string{true: strconv.Itoa(e.Cut), false: ""}[e.Cut > 0]},
-			{Key: "output", Label: "Makes ($ a day)", Kind: "number", Value: map[bool]string{true: strconv.Itoa(e.Output), false: ""}[e.Output > 0]},
+			{Key: "pay", Label: "Pay ($ a day)", Kind: "number", Value: map[bool]string{true: strconv.Itoa(e.Pay), false: ""}[e.Pay > 0], When: notPartner},
+			{Key: "cut", Label: "Worker's cut (%)", Kind: "number", Max: 100, Help: "of what they make, theirs to keep (up to 100)", Value: map[bool]string{true: strconv.Itoa(e.Cut), false: ""}[e.Cut > 0], When: isPartnerForm},
+			{Key: "output", Label: "Makes ($ a day)", Kind: "number", Help: "blank: worked out from the pay", Value: map[bool]string{true: strconv.Itoa(e.Output), false: ""}[e.Output > 0], When: notSworn},
 			{Key: "manager", Label: "Manager of the place?", Kind: "toggle", Value: map[bool]string{true: "yes", false: "no"}[e.Manager]},
 			{Key: "start", Label: "Start time", Kind: "text", Value: staffClock(e.Start)},
 			{Key: "end", Label: "End time", Kind: "text", Value: staffClock(e.End)},
@@ -687,8 +688,13 @@ func roleForm(n NPC) {
 		if c, err := strconv.Atoi(strings.TrimSuffix(ff.val("cut"), "%")); err == nil && c >= 0 && c <= 100 {
 			x.Cut = c
 		}
-		if o, err := strconv.Atoi(strings.TrimPrefix(ff.val("output"), "$")); err == nil && o >= 0 {
+		if ov := strings.TrimPrefix(ff.val("output"), "$"); ov == "" {
+			x.Output = 0 // blank: worked out from the pay
+		} else if o, err := strconv.Atoi(ov); err == nil && o >= 0 {
 			x.Output = o
+		}
+		if p, err := strconv.Atoi(strings.TrimPrefix(ff.val("pay"), "$")); err == nil && p >= 0 {
+			x.Pay = p
 		}
 		if x.Terms == "partner" {
 			x.Pay = 0
@@ -720,6 +726,11 @@ func roleForm(n NPC) {
 	openForm(f)
 }
 
+// what the terms field says: which of the pay / cut / makes fields go with it
+func isPartnerForm(f *formDef) bool { return termsKey(f.val("terms")) == "partner" }
+func notPartner(f *formDef) bool    { return !isPartnerForm(f) }
+func notSworn(f *formDef) bool      { return termsKey(f.val("terms")) != "sworn" }
+
 func countAt(work string) int {
 	n := 0
 	for _, e := range activeEmployees() {
@@ -738,6 +749,10 @@ func raiseForm(n NPC, said int) {
 	v := ""
 	if said > 0 {
 		v = strconv.Itoa(said)
+	}
+	if e.Terms == "partner" {
+		raiseCutForm(e, said)
+		return
 	}
 	f := &formDef{
 		Title: "Raise for " + e.Name,
@@ -774,6 +789,44 @@ func raiseForm(n NPC, said int) {
 		},
 	}
 	openForm(f)
+}
+
+// raiseCutForm: a partner's raise is a bigger cut.
+func raiseCutForm(e Employee, said int) {
+	v := ""
+	if said > 0 && said <= 100 {
+		v = strconv.Itoa(said)
+	}
+	openForm(&formDef{
+		Title: "Bigger cut for " + e.Name,
+		Fields: []formField{
+			{Key: "info", Label: "Now", Kind: "info", Value: fmt.Sprintf("%d%% of what they make (partner, %s)", e.Cut, e.Role)},
+			{Key: "cut", Label: "New cut (%)", Kind: "number", Max: 100, Help: "of what they make, theirs to keep (up to 100)", Value: v},
+		},
+		OnDone: func(btn int, ff *formDef) {
+			if btn == 2 {
+				return
+			}
+			if btn == 1 {
+				addMemory(e.Key, playerName()+" turned down giving you a bigger cut.")
+				return
+			}
+			nc, err := strconv.Atoi(strings.TrimSuffix(ff.val("cut"), "%"))
+			if err != nil || nc < 0 || nc > 100 {
+				noticeInfo("", "Cut", "No new cut (0 to 100%) was filled in: nothing changed.")
+				return
+			}
+			staffMu.Lock()
+			if x := staff.Employees[e.Key]; x != nil {
+				x.Cut = nc
+				saveStaffLocked()
+			}
+			staffMu.Unlock()
+			employmentMeta(e.Key)
+			addMemory(e.Key, fmt.Sprintf("%s changed your partner's cut: %d%% now (it was %d%%).", playerName(), nc, e.Cut))
+			noticeInfo("", "Cut", fmt.Sprintf("%s's cut is %d%% now (was %d%%).", e.Name, nc, e.Cut))
+		},
+	})
 }
 
 // ---------------------------------------------------------------- outfits
@@ -981,6 +1034,7 @@ var (
 	staffSentAt   = map[string]time.Time{}
 	staffFollow   = map[string]bool{}
 	staffSpawnAt  = map[string]time.Time{}
+	staffKeptAt   = map[string]time.Time{}
 	staffHomeSent = map[string]bool{}
 	staffKick     = make(chan struct{}, 1)
 )
@@ -1034,6 +1088,12 @@ func staffWorld(s *Snapshot) {
 			employeeDied(e, "killed")
 			continue
 		}
+		// (2.1.61) on a visit (IntelEngine, or coming to you): the visit has them. Bringing them "back to work"
+		// while their body was out driving over made a second copy, and the first went on as a nameless stranger
+		// ("Vy Wu" sitting in her car, saying nothing).
+		if v := visitOf(e.Key); v != nil && v.State != "arrived" && v.State != "failed" {
+			continue
+		}
 		duty := e.onDuty(s)
 		comp := isCompanionNPC(n)
 		staffMu.Lock()
@@ -1041,20 +1101,41 @@ func staffWorld(s *Snapshot) {
 		staffFollow[e.Key] = comp
 		staffMu.Unlock()
 		if !here {
-			// on duty, you near their workplace, them not around: brought there (one at a time, not too often)
-			if duty && !comp && math.Hypot(s.Player.X-e.WorkX, s.Player.Y-e.WorkY) < 110 {
-				staffMu.Lock()
-				last := staffSpawnAt[e.Key]
-				ok := time.Since(last) > 45*time.Second
-				if ok {
-					staffSpawnAt[e.Key] = time.Now()
+			// (2.1.61) kept in the world: an employee the game removed (or never brought in) is made again where
+			// they should be: at work on their hours, at home off them. Only once you're close enough for the game
+			// to have that spot loaded (200 m), so nobody is dropped into an empty map; one at a time, not too often.
+			gone := n.ID == "" || n.Despawned
+			if gone && !comp {
+				sx, sy, sz, ok := e.WorkX, e.WorkY, e.WorkZ, duty
+				if !duty {
+					if h := homeOf(n); h != nil && h.X != 0 && !h.Homeless {
+						sx, sy, sz, ok = h.X, h.Y, h.Z, true
+					}
 				}
-				staffMu.Unlock()
-				if ok {
-					go bringToWork(e)
+				if ok && math.Hypot(s.Player.X-sx, s.Player.Y-sy) < 200 {
+					staffMu.Lock()
+					last := staffSpawnAt[e.Key]
+					go1 := time.Since(last) > 30*time.Second
+					if go1 {
+						staffSpawnAt[e.Key] = time.Now()
+					}
+					staffMu.Unlock()
+					if go1 {
+						go bringBack(e, sx, sy, sz, duty)
+					}
 				}
 			}
 			continue
+		}
+		// (2.1.61) still theirs to keep: the game's hold on them is renewed every minute
+		staffMu.Lock()
+		renew := time.Since(staffKeptAt[e.Key]) > time.Minute
+		if renew {
+			staffKeptAt[e.Key] = time.Now()
+		}
+		staffMu.Unlock()
+		if renew {
+			sendCmd("ACT", "keep", n.ID, noID, "")
 		}
 		mode := "2"
 		if duty && !comp {
@@ -1102,23 +1183,27 @@ func staffWorld(s *Snapshot) {
 	}
 }
 
-// bringToWork: an employee on duty, not in the world, brought into it at their workplace (out of your sight where
-// possible: a little off the spot).
-func bringToWork(e Employee) {
+// bringBack: an employee the game removed, made again at work (on their hours) or at home (off them), a little off
+// the spot.
+func bringBack(e Employee, x, y, z float64, atWork bool) {
 	n := npcSnapshot(e.Key)
 	if n.ModelKey == "" {
 		return
 	}
-	id, err := spawnPersonAt(n, e.WorkX+2, e.WorkY+2, e.WorkZ+0.5, 0)
+	where := "home"
+	if atWork {
+		where = "work at " + e.WorkName
+	}
+	id, err := spawnPersonAt(n, x+2, y+2, z+0.5, 0)
 	if err != nil {
-		docWrite("staff", n.Name+": couldn't be brought to work ("+err.Error()+")")
+		docWrite("staff", n.Name+": couldn't be brought back to "+where+" ("+err.Error()+")")
 		return
 	}
 	linkEntity(n.Key, id)
 	keepAlive(id)
 	withNPC(n.Key, func(x *NPC) { x.Despawned = false })
 	staffForget(n.Key)
-	docWrite("staff", n.Name+": at work at "+e.WorkName)
+	docWrite("staff", n.Name+": back in the world, at "+where)
 	staffNudge()
 }
 
@@ -1170,14 +1255,33 @@ func employeeNote(id string) []string {
 		terms = fmt.Sprintf("sworn to them, $%d a day", e.Pay)
 	}
 	mgr := ""
-	if m, ok := placeManager(e.WorkName); ok && m.Key == e.Key {
+	m, hasM := placeManager(e.WorkName)
+	if hasM && m.Key != e.Key { // (2.1.61) who they answer to there
+		mgr = fmt.Sprintf(" Your manager at %s is %s (%s).", e.WorkName, m.Name, m.Role)
+	}
+	var mates []string // (2.1.61) who they work with
+	for _, o := range activeEmployees() {
+		if o.Key != e.Key && strings.EqualFold(o.WorkName, e.WorkName) {
+			x := o.Name + " (" + o.Role
+			if hasM && o.Key == m.Key {
+				x += ", the manager"
+			}
+			mates = append(mates, x+")")
+		}
+	}
+	if len(mates) > 0 {
+		mgr += " You work there with " + strings.Join(mates, ", ") + "."
+	} else {
+		mgr += " Nobody else of " + playerName() + "'s works there with you."
+	}
+	if hasM && m.Key == e.Key {
 		staffMu.Lock()
 		bal := 0
 		if l := staff.Ledgers[strings.ToLower(e.WorkName)]; l != nil {
 			bal = l.Balance
 		}
 		staffMu.Unlock()
-		mgr = fmt.Sprintf(" You manage %s and you're holding $%d in takings for %s.", e.WorkName, bal, playerName())
+		mgr += fmt.Sprintf(" You manage %s and you're holding $%d in takings for %s.", e.WorkName, bal, playerName())
 	}
 	before := ""
 	if e.PrevJob != "" {
@@ -1221,7 +1325,7 @@ func staffNote(n NPC) []string {
 func init() {
 	actionDefs = append(actionDefs,
 		&ActionDef{Name: "HireNPC", Category: "Work", DefaultOn: true, Params: `{"role": "optional: the job the player offered", "pay": "optional: dollars a day the player said", "description": "optional: what the job is"}`,
-			Description: "The player wants to hire you (\"come work for me\", \"I've got a job for you\", \"I need you on my crew at the club\") and you're up for it: a form opens for them to set the role, pay, hours and where you work.",
+			Description: "The player offers you a job (\"come work for me\", \"I've got a job for you\", \"I need you on my crew at the club\"). Use it right away, on the line where you answer the offer, EVEN IF you still have questions (pay, hours, what the work is): ask them in your line and choose this anyway. It opens a form for the player to fill in the role, pay, hours and where you work; nothing is settled until they accept it.",
 			Effect:      "the player gets the hiring form, filled in with you (and anything they already said)", When: "not already working for the player (2.1.60)",
 			eligible: func(p Ped, n NPC, s *Snapshot) bool {
 				return !isEmployee(n.ID) && p.Human && !p.Dead && !p.Combat // anyone
@@ -1416,12 +1520,44 @@ func staffAPI(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/fw/employees/{key}", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Do string `json:"do"`
+			Do    string `json:"do"`
+			Makes *int   `json:"makes"`
+			Pay   *int   `json:"pay"`
+			Cut   *int   `json:"cut"`
 		}
 		_ = readJSON(r, &in)
 		key := r.PathValue("key")
 		var msg string
 		switch in.Do {
+		case "directions": // (2.1.61) their location on your map, GPS to it, following them
+			m, err := startLivePin(key)
+			if err != nil {
+				fail(w, 400, err.Error())
+				return
+			}
+			msg = m
+		case "set": // (2.1.61) what they make on an average day (0: worked out from the pay), pay, cut
+			staffMu.Lock()
+			x := staff.Employees[key]
+			if x == nil || x.Status != "active" {
+				staffMu.Unlock()
+				fail(w, 400, "not an employee")
+				return
+			}
+			if in.Makes != nil && *in.Makes >= 0 {
+				x.Output = *in.Makes
+			}
+			if in.Pay != nil && *in.Pay >= 0 && x.Terms != "partner" {
+				x.Pay = *in.Pay
+			}
+			if in.Cut != nil && *in.Cut >= 0 && *in.Cut <= 100 {
+				x.Cut = *in.Cut
+			}
+			cp := *x
+			saveStaffLocked()
+			staffMu.Unlock()
+			employmentMeta(key)
+			msg = fmt.Sprintf("%s: makes $%d on an average day, pay $%d, cut %d%%", cp.Name, cp.makesADay(), cp.Pay, cp.Cut)
 		case "fire":
 			if !fireEmployee(key, "") {
 				fail(w, 400, "not an employee")

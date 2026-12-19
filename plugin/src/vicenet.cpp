@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.60"
+#define VN_VERSION "2.1.61"
 
 namespace {
 
@@ -7498,10 +7498,10 @@ local function parseView(text)
   if text == nil or text == "" then return nil end
   local items = string.split(text, "\29")
   local head = string.split(items[1], "\31")
-  local v = { title = head[1] or "", sub = head[2] or "", hint = head[3] or "", status = head[4] or "", clock = head[5] or "", items = {}, thread = false }
+  local v = { title = head[1] or "", sub = head[2] or "", hint = head[3] or "", status = head[4] or "", clock = head[5] or "", role = head[6] or "", mgr = head[7] == "1", items = {}, thread = false }
   for i = 2, #items do
     local f = string.split(items[i], "\31")
-    local it = { k = f[1] or "", a = f[2] or "", b = f[3] or "", c = f[4] or "" }
+    local it = { k = f[1] or "", a = f[2] or "", b = f[3] or "", c = f[4] or "", role = f[5] or "", mgr = f[6] == "1" }
     if it.k == "i" then v.thread = true end
     if it.k == "g" then v.glass = it else table.insert(v.items, it) end
   end
@@ -7560,6 +7560,15 @@ local function tail(s, maxw)
   while #s > 1 and tw(s) > maxw do s = string.sub(s, 2) end
   return s
 end
+-- (2.1.61) an employee's role, bold (drawn twice a pixel apart), and a green M for a manager, after x; returns the width
+local function roleTag(x, y, role, mgr, maxw)
+  if role == "" then return 0 end
+  local s = fit(role, maxw - (mgr and 18 or 0))
+  text(x, y, s, WHITE); text(x + 1, y, s, WHITE)
+  local w = tw(s) + 1
+  if mgr then text(x + w + 6, y, "M", GOOD); text(x + w + 7, y, "M", GOOD); w = w + 6 + tw("M") + 1 end
+  return w
+end
 local function noteCol(c) if c == "good" then return GOOD elseif c == "warn" then return WARN end return DIM end
 local function drawList(x, y, w, h, items)
   local lh = lineH()
@@ -7598,7 +7607,9 @@ local function drawList(x, y, w, h, items)
         text(x + w - bw, cy + 7, s, WHITE)
         right = bw + 14
       end
-      text(x + 10, cy + 5, fit(it.a, w - 20 - right), WHITE)
+      local nm = fit(it.a, w - 20 - right - (it.role ~= "" and 60 or 0))
+      text(x + 10, cy + 5, nm, WHITE)
+      if it.role ~= "" then roleTag(x + 10 + tw(nm) + 8, cy + 5, it.role, it.mgr, w - 28 - right - tw(nm)) end
       text(x + 10, cy + 5 + lh, fit(it.b, w - 20), badge > 0 and WHITE or (it.b == "typing..." and GOOD or DIM))
     elseif it.k == "R" or it.k == "r" then
       local rw = 0
@@ -7785,7 +7796,11 @@ if vise.ui ~= nil and vise.ui.on_hud ~= nil then
     local cw = clock ~= "" and tw(clock) + 10 or 0
     text(x + 10, y + 5, fit(view.title, w - 20 - cw), WHITE)
     if clock ~= "" then text(x + w - 10 - tw(clock), y + 5, clock, DIM) end
-    if view.sub ~= "" then text(x + 10, y + 5 + lh, fit(view.sub, w - 20), DIM) end
+    if view.sub ~= "" then
+      local sb = fit(view.sub, w - 20 - (view.role ~= "" and 70 or 0))
+      text(x + 10, y + 5 + lh, sb, DIM)
+      if view.role ~= "" then roleTag(x + 10 + tw(sb) + 8, y + 5 + lh, view.role, view.mgr, w - 28 - tw(sb)) end
+    end
     local okB, errB = pcall(drawBody, x + 5, y + hh + 4, w - 10, h - hh - 8)
     vise.ui.pop_clip_rect()
     if okB then phoneDrewAt = NOW else hudWhy = "drawing failed: " .. tostring(errB) end

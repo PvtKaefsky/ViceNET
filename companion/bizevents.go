@@ -10,8 +10,11 @@ import (
 	"time"
 )
 
-// (2.1.60) IntelEngine at your operations. While you're near a place where your employees work, now and then
-// someone turns up there, picked to fit what goes on there (the roles and descriptions of the people you've put
+// (2.1.60) IntelEngine at your operations. (2.1.61) Every game day each of your places has a chance (IntelEngine
+// setting, 40% by default) that someone turns up there later that day, wherever you are. When the time comes you get
+// a notice with who, why and where, and a map pin on the place, so you can go; they're brought into the world once
+// you're near (200 m), and wait there up to 30 minutes for you. Missed: your staff dealt with it (their work log
+// and memories say so). Someone turns up, picked to fit what goes on there (the roles and descriptions of the people you've put
 // there): businessmen wanting to see a legit operation, the police asking questions, a gang after protection money,
 // a rival crew sizing it up, an insurance assessor, a big delivery... A car is parked nearby, a group of 2 to 4 gets
 // out and walks up; their first line is written (and voiced) the moment they're spawned, so it's said as soon as
@@ -42,61 +45,202 @@ var bizKinds = []string{"business_visit", "police_inquiry", "protection_racket",
 func bizBlips() [][4]string {
 	bizMu.Lock()
 	defer bizMu.Unlock()
-	if bizNow == nil || time.Since(bizNow.At) > 20*time.Minute {
-		return nil
+	var out [][4]string
+	for _, p := range bizPlans { // (2.1.61) called, waiting for you to come
+		if !p.Announced.IsZero() && !p.Spawned && !p.Done {
+			out = append(out, [4]string{fmt.Sprintf("%.1f", p.X), fmt.Sprintf("%.1f", p.Y), fmt.Sprintf("%.1f", p.Z), truncate(capFirst(p.Pick.Group)+" at "+p.Place+": "+p.Pick.Purpose, 90)})
+		}
 	}
-	return [][4]string{{fmt.Sprintf("%.1f", bizNow.X), fmt.Sprintf("%.1f", bizNow.Y), fmt.Sprintf("%.1f", bizNow.Z), bizNow.Group + " at " + bizNow.Place}}
+	if bizNow != nil && time.Since(bizNow.At) < 20*time.Minute {
+		out = append(out, [4]string{fmt.Sprintf("%.1f", bizNow.X), fmt.Sprintf("%.1f", bizNow.Y), fmt.Sprintf("%.1f", bizNow.Z), truncate(capFirst(bizNow.Group)+" at "+bizNow.Place+": "+bizNow.Purpose, 90)})
+	}
+	return out
+}
+
+// bizAnnounced: an event called for that place in the last hour (its notice already went out).
+func bizAnnounced(place string) bool {
+	bizMu.Lock()
+	defer bizMu.Unlock()
+	for _, p := range bizPlans {
+		if strings.EqualFold(p.Place, place) && !p.Announced.IsZero() && time.Since(p.Announced) < time.Hour {
+			return true
+		}
+	}
+	return false
 }
 
 // bizNote: your companions know what's going on at your place.
 func bizNote(n NPC) []string {
 	bizMu.Lock()
 	defer bizMu.Unlock()
-	if bizNow == nil || time.Since(bizNow.At) > 20*time.Minute || !isCompanionNPC(n) {
+	if !isCompanionNPC(n) {
+		return nil
+	}
+	for _, p := range bizPlans {
+		if !p.Announced.IsZero() && !p.Spawned && !p.Done {
+			return []string{fmt.Sprintf("At %s, one of %s's places of business, %s turned up %s ago and is waiting there: %s. %s was told about it.", p.Place, playerName(), p.Pick.Group, humanAgo(p.Announced), p.Pick.Purpose, playerName())}
+		}
+	}
+	if bizNow == nil || time.Since(bizNow.At) > 20*time.Minute {
 		return nil
 	}
 	return []string{fmt.Sprintf("At %s, one of %s's places of business, %s turned up %s ago: %s.", bizNow.Place, playerName(), bizNow.Group, humanAgo(bizNow.At), bizNow.Purpose)}
 }
 
+// bizPlan: someone who'll turn up at a place later today (planned at the day's roll, announced at its hour).
+type bizPlan struct {
+	Place     string
+	X, Y, Z   float64
+	Day       string
+	Hour, Min int
+	Pick      bizPick
+	Announced time.Time
+	Spawned   bool
+	Done      bool
+}
+
+type bizPick struct {
+	Kind    string `json:"kind"`
+	Group   string `json:"group"`
+	Count   int    `json:"count"`
+	Purpose string `json:"purpose"`
+	TalkTo  string `json:"talk_to"`
+	Mood    string `json:"mood"`
+	Opener  string `json:"opener"`
+}
+
+var (
+	bizPlans  []*bizPlan
+	bizRolled = map[string]string{} // place -> the game day it was rolled for
+)
+
+func gameDayKey(s *Snapshot) string {
+	return fmt.Sprintf("%04d-%02d-%02d", s.Clock.Yr, s.Clock.Mon, s.Clock.Day)
+}
+
 func bizTick(s *Snapshot) {
 	ip := pluginByID("intel")
-	if ip == nil || !pluginEnabled("intel") || !ip.on("story_business") || s == nil || time.Since(bizCheck) < time.Minute {
+	if ip == nil || !pluginEnabled("intel") || !ip.on("story_business") || s == nil || time.Since(bizCheck) < 20*time.Second {
 		return
 	}
 	bizCheck = time.Now()
-	if s.Player.Wanted > 0 || combatActive("player") || s.Player.Interior != 0 {
-		return
+	day := gameDayKey(s)
+	now := s.Clock.H*60 + s.Clock.M
+	pct := ip.num("story_business_daily_pct")
+	// the day's roll, per place: maybe someone comes later today
+	for _, w := range workplaces() {
+		k := strings.ToLower(w.Name)
+		bizMu.Lock()
+		rolled := bizRolled[k] == day
+		bizRolled[k] = day
+		bizMu.Unlock()
+		if rolled || rand.Float64()*100 >= pct {
+			continue
+		}
+		lo := now + 30
+		if lo < 8*60 {
+			lo = 8 * 60
+		}
+		hi := 22 * 60
+		if lo >= hi {
+			continue // too late in the day for it
+		}
+		at := lo + rand.Intn(hi-lo)
+		go func(name string, x, y, z float64, at int) {
+			pick, err := planBiz(name, "", fmt.Sprintf("%02d:%02d", at/60, at%60))
+			if err != nil {
+				docWrite("intel", "business event at "+name+" not planned: "+err.Error())
+				return
+			}
+			bizMu.Lock()
+			bizPlans = append(bizPlans, &bizPlan{Place: name, X: x, Y: y, Z: z, Day: day, Hour: at / 60, Min: at % 60, Pick: pick})
+			bizMu.Unlock()
+			docWrite("intel", fmt.Sprintf("business event planned at %s for %02d:%02d: %s (%s)", name, at/60, at%60, pick.Group, pick.Purpose))
+		}(w.Name, w.X, w.Y, w.Z, at)
+	}
+	type step struct {
+		p    *bizPlan
+		what string
+	}
+	var steps []step
+	bizMu.Lock()
+	for _, p := range bizPlans {
+		if p.Done {
+			continue
+		}
+		due := p.Day < day || (p.Day == day && now >= p.Hour*60+p.Min)
+		switch {
+		case !due:
+		case p.Announced.IsZero():
+			p.Announced = time.Now()
+			steps = append(steps, step{p, "announce"})
+		case !p.Spawned && math.Hypot(s.Player.X-p.X, s.Player.Y-p.Y) < 200 && s.Player.Wanted == 0:
+			p.Spawned = true
+			steps = append(steps, step{p, "spawn"})
+		case !p.Spawned && time.Since(p.Announced) > 30*time.Minute:
+			p.Done = true
+			steps = append(steps, step{p, "missed"})
+		}
+	}
+	bizMu.Unlock()
+	for _, st := range steps {
+		p := st.p
+		switch st.what {
+		case "announce":
+			when := fmt.Sprintf("%02d:%02d", p.Hour, p.Min)
+			noticeInfo("", "At "+p.Place, fmt.Sprintf("%s turned up (%s): %s Get over there; it's on your map.", capFirst(p.Pick.Group), when, p.Pick.Purpose))
+			emitEvent("business_event_called", map[string]any{"kind": p.Pick.Kind, "place": p.Place, "group": p.Pick.Group, "purpose": p.Pick.Purpose}, "", "player",
+				EmitOpts{Text: fmt.Sprintf("At %s (%s's place), %s turned up: %s. %s is being told to come.", p.Place, playerName(), p.Pick.Group, p.Pick.Purpose, playerName()), Importance: 4, TTL: 40 * time.Minute})
+			all, _ := staffAt(p.Place)
+			for _, e := range all {
+				addMemory(e.Key, fmt.Sprintf("At work at %s, %s turned up: %s. %s was told.", p.Place, p.Pick.Group, p.Pick.Purpose, playerName()))
+			}
+			docWrite("intel", "business event called: "+p.Place+": "+p.Pick.Group)
+		case "spawn":
+			go func(p *bizPlan) {
+				if _, err := spawnBiz(p.Place, p.X, p.Y, p.Z, p.Pick); err != nil {
+					docWrite("intel", "business event at "+p.Place+": couldn't bring them in: "+err.Error())
+				}
+				bizMu.Lock()
+				p.Done = true
+				bizMu.Unlock()
+			}(p)
+		case "missed":
+			missedBiz(p, day)
+		}
 	}
 	bizMu.Lock()
-	busy := bizNow != nil && time.Since(bizNow.At) < 15*time.Minute
+	keep := bizPlans[:0]
+	for _, p := range bizPlans {
+		if !p.Done || time.Since(p.Announced) < time.Hour {
+			keep = append(keep, p)
+		}
+	}
+	bizPlans = keep
 	bizMu.Unlock()
-	if busy {
-		return
+}
+
+// missedBiz: you didn't show; your people there dealt with it.
+func missedBiz(p *bizPlan, day string) {
+	all, _ := staffAt(p.Place)
+	who := "your people"
+	if m, ok := placeManager(p.Place); ok {
+		who = m.Name
 	}
-	every := time.Duration(ip.num("story_business_every_min")) * time.Minute
-	if every < 5*time.Minute {
-		every = 5 * time.Minute
+	txt := fmt.Sprintf("%s came by (%s); %s wasn't there, so %s dealt with them.", capFirst(p.Pick.Group), p.Pick.Purpose, playerName(), who)
+	mgr, hasMgr := placeManager(p.Place) // (read before staffMu: it takes it)
+	staffMu.Lock()
+	for _, e := range all {
+		if (hasMgr && mgr.Key == e.Key) || len(all) == 1 {
+			staff.WorkLog = append(staff.WorkLog, WorkEntry{Day: day, Key: e.Key, Name: e.Name, Place: p.Place, Text: txt})
+		}
 	}
-	for _, w := range workplaces() {
-		if math.Hypot(s.Player.X-w.X, s.Player.Y-w.Y) > 160 {
-			continue
-		}
-		bizMu.Lock()
-		last := bizLastAt[strings.ToLower(w.Name)]
-		bizMu.Unlock()
-		if time.Since(last) < every {
-			continue
-		}
-		// about once in every "every" minutes while you're there
-		if rand.Float64() > 1.0/math.Max(1, every.Minutes()) && !last.IsZero() {
-			continue
-		}
-		bizMu.Lock()
-		bizLastAt[strings.ToLower(w.Name)] = time.Now()
-		bizMu.Unlock()
-		go startBizEvent(w.Name, w.X, w.Y, w.Z, "")
-		return
+	saveStaffLocked()
+	staffMu.Unlock()
+	for _, e := range all {
+		addMemory(e.Key, "At work: "+txt)
 	}
+	noticeInfo("", "At "+p.Place, "You didn't make it: "+txt)
 }
 
 // staffAt: the active employees at a workplace (and the ones in the world now).
@@ -116,24 +260,32 @@ func staffAt(place string) (all []Employee, here []string) {
 	return
 }
 
-// startBizEvent: the AI picks who turns up (kind "" = its choice), then they're brought in.
+// startBizEvent: the AI picks who turns up (kind "" = its choice), then they're brought in now.
 func startBizEvent(place string, x, y, z float64, kind string) (string, error) {
-	all, here := staffAt(place)
+	tod := ""
+	if s := currentWorld(); s != nil {
+		tod = fmt.Sprintf("%02d:%02d", s.Clock.H, s.Clock.M)
+	}
+	pick, err := planBiz(place, kind, tod)
+	if err != nil {
+		return "", err
+	}
+	return spawnBiz(place, x, y, z, pick)
+}
+
+// planBiz: who turns up and why (the AI, fitted to the place).
+func planBiz(place, kind, tod string) (bizPick, error) {
+	all, _ := staffAt(place)
 	if len(all) == 0 {
-		return "", fmt.Errorf("nobody works at %s", place)
+		return bizPick{}, fmt.Errorf("nobody works at %s", place)
 	}
 	var staffLines []string
 	for _, e := range all {
 		staffLines = append(staffLines, fmt.Sprintf("%s: %s (%s)", e.Name, e.Role, e.Desc))
 	}
-	s := currentWorld()
-	tod := ""
-	if s != nil {
-		tod = fmt.Sprintf("%02d:%02d", s.Clock.H, s.Clock.M)
-	}
 	prompt := fmt.Sprintf(`%s runs an operation at %s (Vice City, GTA VI). The people working there:
 %s
-Time: %s. Pick ONE believable thing that happens now: a small group turns up there. Fit it to what the place is (from the roles and descriptions): a legit business gets businessmen, investors, inspectors, insurance, a big delivery, customers; a shady one gets the police asking questions, a gang wanting protection money, a rival crew sizing it up, a supplier. They come to TALK first, not to attack.
+Time: %s. Pick ONE believable thing that happens then: a small group turns up there. Fit it to what the place is (from the roles and descriptions): a legit business gets businessmen, investors, inspectors, insurance, a big delivery, customers; a shady one gets the police asking questions, a gang wanting protection money, a rival crew sizing it up, a supplier. They come to TALK first, not to attack.
 Kinds: %s%s.
 Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three men from a rival crew')","count":2-4,"purpose":"why they came, specific, one sentence","talk_to":"player or employee","mood":"friendly | businesslike | tense | threatening","opener":"the first thing their leader says when they walk up, in their own voice, one or two sentences"}`,
 		playerName(), place, strings.Join(staffLines, "\n"), tod, strings.Join(bizKinds, ", "),
@@ -142,20 +294,12 @@ Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three men fr
 	if err != nil {
 		out, err = chat("default", withLang([]Msg{{Role: "user", Content: prompt}}), "IntelEngine")
 		if err != nil {
-			return "", err
+			return bizPick{}, err
 		}
 	}
-	var pick struct {
-		Kind    string `json:"kind"`
-		Group   string `json:"group"`
-		Count   int    `json:"count"`
-		Purpose string `json:"purpose"`
-		TalkTo  string `json:"talk_to"`
-		Mood    string `json:"mood"`
-		Opener  string `json:"opener"`
-	}
+	var pick bizPick
 	if json.Unmarshal([]byte(looseJSON(out)), &pick) != nil || pick.Group == "" || pick.Purpose == "" {
-		return "", fmt.Errorf("the event couldn't be planned")
+		return bizPick{}, fmt.Errorf("the event couldn't be planned")
 	}
 	if kind != "" {
 		pick.Kind = kind
@@ -169,6 +313,12 @@ Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three men fr
 	if pick.Count > 4 {
 		pick.Count = 4
 	}
+	return pick, nil
+}
+
+// spawnBiz: the group brought in at the place: their car parked nearby, them walking up.
+func spawnBiz(place string, x, y, z float64, pick bizPick) (string, error) {
+	_, here := staffAt(place)
 	models := bizModels(pick.Kind)
 	if len(models) == 0 {
 		return "", fmt.Errorf("no people models known yet for that")
@@ -229,7 +379,9 @@ Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three men fr
 	bizMu.Lock()
 	bizNow = ev
 	bizMu.Unlock()
-	noticeInfo("", "At "+place, fmt.Sprintf("%s showed up: %s", capFirst(pick.Group), pick.Purpose))
+	if !bizAnnounced(place) {
+		noticeInfo("", "At "+place, fmt.Sprintf("%s showed up: %s", capFirst(pick.Group), pick.Purpose))
+	}
 	emitEvent("business_event", map[string]any{"kind": pick.Kind, "place": place, "group": pick.Group, "purpose": pick.Purpose}, leader, target,
 		EmitOpts{Text: fmt.Sprintf("At %s (%s's place), %s turned up: %s", place, playerName(), pick.Group, pick.Purpose), Importance: 4, TTL: 30 * time.Minute})
 	storyStart("business", pick.Group, "", tname, pick.Purpose, "they came to talk first", false)

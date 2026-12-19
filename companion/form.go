@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -18,7 +19,19 @@ type formField struct {
 	Value      string   // what's in it (people: "id|Name" joined by ";")
 	Options    []string // choice: the choices; text: what Left/Right go through (Role: past roles)
 	Help       string
+	Max        int // number: the most it takes (0: no limit)
 	pick       int // people / place: the choice Left/Right is on
+	// When: shown only while this says so (nil: always), e.g. the cut only for a partnership
+	When func(f *formDef) bool
+}
+
+func (f *formDef) shown(i int) bool {
+	return f.Fields[i].When == nil || f.Fields[i].When(f)
+}
+
+// skip: a row Up/Down passes over (info rows, hidden rows)
+func (f *formDef) skip(i int) bool {
+	return f.Fields[i].Kind == "info" || !f.shown(i)
 }
 
 type formDef struct {
@@ -70,7 +83,7 @@ func openForm(f *formDef) bool {
 		formCur = nil // closed some other way: let it go
 	}
 	formCur, formRow, formBtn = f, 0, 0
-	for formRow < len(f.Fields) && f.Fields[formRow].Kind == "info" {
+	for formRow < len(f.Fields) && f.skip(formRow) {
 		formRow++
 	}
 	formMu.Unlock()
@@ -130,8 +143,8 @@ func keyForm(vk int, ch rune) {
 			formRow += d
 			if formRow < 0 {
 				formRow = 0
-				if f.Fields[0].Kind == "info" {
-					formRow = 1
+				for formRow < n && f.skip(formRow) {
+					formRow++
 				}
 				return
 			}
@@ -139,7 +152,7 @@ func keyForm(vk int, ch rune) {
 				formRow = n
 				return
 			}
-			if formRow == n || f.Fields[formRow].Kind != "info" {
+			if formRow == n || !f.skip(formRow) {
 				return
 			}
 		}
@@ -287,6 +300,11 @@ func keyForm(vk int, ch rune) {
 				if len([]rune(fl.Value)) < 160 {
 					fl.Value += string(ch)
 				}
+				if fl.Kind == "number" && fl.Max > 0 {
+					if v, err := strconv.Atoi(fl.Value); err == nil && v > fl.Max {
+						fl.Value = strconv.Itoa(fl.Max)
+					}
+				}
 			}
 		}
 	}
@@ -317,6 +335,14 @@ func drawForm(fr *frame) {
 	}
 	row, btn := formRow, formBtn
 	fields := append([]formField(nil), f.Fields...)
+	vis := make([]bool, len(fields))
+	nVis := 0
+	for i := range fields {
+		vis[i] = f.shown(i)
+		if vis[i] {
+			nVis++
+		}
+	}
 	formMu.Unlock()
 	var cands, places []string
 	if row < len(fields) {
@@ -337,7 +363,7 @@ func drawForm(fr *frame) {
 	}
 	const rowH = 0.034
 	x, w := 0.26, 0.48
-	h := 0.05 + rowH*float64(len(fields)) + 0.075
+	h := 0.05 + rowH*float64(nVis) + 0.075
 	y := 0.5 - h/2
 	if y < 0.04 {
 		y = 0.04
@@ -349,6 +375,9 @@ func drawForm(fr *frame) {
 	fr.text(x+w-0.012, y+0.012, smallS, colDim, 2, "Up/Down: move  -  Left/Right: choose  -  Enter: next / press  -  Esc: close")
 	yy := y + 0.046
 	for i, fl := range fields {
+		if !vis[i] {
+			continue
+		}
 		sel := i == row
 		if sel {
 			fr.rect(x+0.006, yy-0.002, w-0.012, rowH-0.002, colSel)
@@ -407,6 +436,9 @@ func drawForm(fr *frame) {
 				v += "|"
 				if len(fl.Options) > 0 {
 					v += "   < > past ones"
+				}
+				if fl.Help != "" {
+					v += "   (" + fl.Help + ")"
 				}
 			}
 		}

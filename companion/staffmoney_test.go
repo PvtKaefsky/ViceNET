@@ -23,3 +23,16 @@ func TestMakesADay(t *testing.T) {
 		t.Error("termsKey")
 	}
 }
+
+func TestJobOffer(t *testing.T) {
+	for _, s := range []string{"Danielle, come work for me", "I want to hire you as a bartender", "I've got a job for you at the club", "you should join my crew", "want a job?", "I'm offering you a position"} {
+		if !isJobOffer(s) {
+			t.Error("missed:", s)
+		}
+	}
+	for _, s := range []string{"how's work going", "you're fired", "what do you do for work", "nice job back there"} {
+		if isJobOffer(s) {
+			t.Error("false:", s)
+		}
+	}
+}
