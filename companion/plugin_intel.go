@@ -724,7 +724,7 @@ func inStatus(p *Plugin) map[string]any {
 	if !inNextDir.IsZero() && p.on("director") {
 		next = time.Until(inNextDir).Round(time.Second).String()
 	}
-	return map[string]any{"errands": act, "finished": done, "director_next": next, "nemeses": nemStatus(), "log": append([]string(nil), inLog...)}
+	return map[string]any{"errands": act, "finished": done, "director_next": next, "nemeses": nemStatus(), "log": append([]string{}, inLog...)}
 }
 
 // inGrudge (2.0.2): a persistent enemy who isn't around comes after the player (a hostile visit).

@@ -410,7 +410,6 @@ func hireForm(subject NPC, role, desc string, pay int) {
 			{Key: "terms", Label: "Terms", Kind: "choice", Value: "Employed", Options: []string{"Employed", "Partnership", "Sworn"}},
 			{Key: "pay", Label: "Pay ($ a day)", Kind: "number", Value: payTxt, When: notPartner},
 			{Key: "cut", Label: "Worker's cut (%)", Kind: "number", Max: 100, Help: "of what they make, theirs to keep (up to 100)", When: isPartnerForm},
-			{Key: "output", Label: "Makes ($ a day)", Kind: "number", Help: "blank: worked out from the pay", When: notSworn},
 			{Key: "manager", Label: "Manager of the place?", Kind: "toggle", Value: "no"},
 			{Key: "start", Label: "Start time", Kind: "text", Value: "9:00"},
 			{Key: "end", Label: "End time", Kind: "text", Value: "17:00"},
@@ -461,7 +460,6 @@ func hireDone(btn int, f *formDef) {
 	if cut > 100 {
 		cut = 100
 	}
-	output, _ := strconv.Atoi(strings.TrimPrefix(f.val("output"), "$"))
 	if terms == "partner" {
 		pay = 0
 	}
@@ -526,7 +524,7 @@ func hireDone(btn int, f *formDef) {
 		}
 		e := &Employee{Key: n.Key, Name: n.Name, Role: role, Desc: desc, Pay: pay, Start: start, End: end, AllDay: allDay,
 			Armed: armed, Outfit: outfit, WorkName: wn, WorkX: wx, WorkY: wy, WorkZ: wz, HiredAt: time.Now(), Status: "active",
-			Terms: terms, Cut: cut, Output: output, Level: 1, PrevJob: jobOf(n), PrevOutfit: n.Outfit, PrevOutfitMK: n.OutfitMK}
+			Terms: terms, Cut: cut, Level: 1, PrevJob: jobOf(n), PrevOutfit: n.Outfit, PrevOutfitMK: n.OutfitMK}
 		if old, had := employeeRecord(n.Key); had && old.Status != "active" && old.PrevJob != "" {
 			e.PrevJob = old.PrevJob // hired again: what they did before the first time
 		}
@@ -645,7 +643,6 @@ func roleForm(n NPC) {
 			{Key: "terms", Label: "Terms", Kind: "choice", Value: termsLabel(e.Terms), Options: []string{"Employed", "Partnership", "Sworn"}},
 			{Key: "pay", Label: "Pay ($ a day)", Kind: "number", Value: map[bool]string{true: strconv.Itoa(e.Pay), false: ""}[e.Pay > 0], When: notPartner},
 			{Key: "cut", Label: "Worker's cut (%)", Kind: "number", Max: 100, Help: "of what they make, theirs to keep (up to 100)", Value: map[bool]string{true: strconv.Itoa(e.Cut), false: ""}[e.Cut > 0], When: isPartnerForm},
-			{Key: "output", Label: "Makes ($ a day)", Kind: "number", Help: "blank: worked out from the pay", Value: map[bool]string{true: strconv.Itoa(e.Output), false: ""}[e.Output > 0], When: notSworn},
 			{Key: "manager", Label: "Manager of the place?", Kind: "toggle", Value: map[bool]string{true: "yes", false: "no"}[e.Manager]},
 			{Key: "start", Label: "Start time", Kind: "text", Value: staffClock(e.Start)},
 			{Key: "end", Label: "End time", Kind: "text", Value: staffClock(e.End)},
@@ -687,11 +684,6 @@ func roleForm(n NPC) {
 		x.Terms = termsKey(ff.val("terms"))
 		if c, err := strconv.Atoi(strings.TrimSuffix(ff.val("cut"), "%")); err == nil && c >= 0 && c <= 100 {
 			x.Cut = c
-		}
-		if ov := strings.TrimPrefix(ff.val("output"), "$"); ov == "" {
-			x.Output = 0 // blank: worked out from the pay
-		} else if o, err := strconv.Atoi(ov); err == nil && o >= 0 {
-			x.Output = o
 		}
 		if p, err := strconv.Atoi(strings.TrimPrefix(ff.val("pay"), "$")); err == nil && p >= 0 {
 			x.Pay = p
@@ -1520,10 +1512,9 @@ func staffAPI(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/fw/employees/{key}", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Do    string `json:"do"`
-			Makes *int   `json:"makes"`
-			Pay   *int   `json:"pay"`
-			Cut   *int   `json:"cut"`
+			Do  string `json:"do"`
+			Pay *int   `json:"pay"`
+			Cut *int   `json:"cut"`
 		}
 		_ = readJSON(r, &in)
 		key := r.PathValue("key")
@@ -1536,16 +1527,13 @@ func staffAPI(mux *http.ServeMux) {
 				return
 			}
 			msg = m
-		case "set": // (2.1.61) what they make on an average day (0: worked out from the pay), pay, cut
+		case "set": // (2.1.61) pay, cut (what they make is never set by hand: 2.1.63)
 			staffMu.Lock()
 			x := staff.Employees[key]
 			if x == nil || x.Status != "active" {
 				staffMu.Unlock()
 				fail(w, 400, "not an employee")
 				return
-			}
-			if in.Makes != nil && *in.Makes >= 0 {
-				x.Output = *in.Makes
 			}
 			if in.Pay != nil && *in.Pay >= 0 && x.Terms != "partner" {
 				x.Pay = *in.Pay

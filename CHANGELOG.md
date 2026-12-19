@@ -1,5 +1,14 @@
 # ViceNet changelog
 
+## 2.1.63
+
+- **The IntelEngine page broke with "Cannot read properties of null (reading 'length')".** When the Director's log is still empty, as it is at the start of a session, the server sent `null` instead of an empty list, and the page fell over on it. Fixed on both sides: the server sends an empty list, and the page copes with either.
+- **What an employee makes can't be set by hand any more.**
+  - The "Makes ($ a day)" field is gone from the hiring and job-change forms.
+  - The box is gone from the dashboard, and the server no longer accepts it.
+  - It's always worked out from their terms and pay: twice the pay (at least $150), or $400 a day for a partner, plus 25% per training level. It still varies from day to day.
+  - Any figure set by hand before is ignored.
+
 ## 2.1.62
 
 **IntelEngine: someone turns up at your business.**

@@ -121,7 +121,7 @@ func webIntelStories(mux *http.ServeMux) {
 			out = append(out, storyView(list[i], s))
 		}
 		inMu.Lock()
-		logc := append([]string(nil), inLog...)
+		logc := append([]string{}, inLog...) // (2.1.63) [] not null when nothing's logged yet: the page broke on it
 		next := ""
 		if !inNextDir.IsZero() {
 			next = time.Until(inNextDir).Round(time.Second).String()

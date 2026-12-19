@@ -72,13 +72,10 @@ func (e Employee) makesADay() int {
 	if e.Terms == "sworn" {
 		return 0
 	}
-	base := e.Output
-	if base <= 0 {
-		if e.Terms == "partner" {
-			base = 400
-		} else {
-			base = int(math.Max(150, float64(e.Pay*2)))
-		}
+	// (2.1.63) never set by hand: worked out from the terms and the pay (an old hand-set figure is ignored)
+	base := int(math.Max(150, float64(e.Pay*2)))
+	if e.Terms == "partner" {
+		base = 400
 	}
 	lv := e.Level
 	if lv < 1 {
