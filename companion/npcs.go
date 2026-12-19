@@ -33,6 +33,8 @@ type NPC struct {
 	Occupation      string            `json:"occupation"`
 	Model           int64             `json:"model"`
 	GameVoice       int64             `json:"game_voice"`
+	GameBank        uint32            `json:"game_bank,omitempty"`  // (2.1.65) the game voice bank they speak with (learned from their lines)
+	BankVotes       map[string]int    `json:"bank_votes,omitempty"` // (2.1.65) each voice heard from them, and how often
 	Group           string            `json:"group"`
 	Police          bool              `json:"police"`
 	FirstSeen       time.Time         `json:"first_seen"`

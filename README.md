@@ -5,7 +5,7 @@ out loud, remember you, text you, come over and get on with their own lives.
 
 [**⬇ Download the latest release**](../../releases/latest) · [Changelog](CHANGELOG.md) · [Actions](docs/ACTIONS.md) · [Triggers](docs/TRIGGERS.md) · [API](docs/API.md)
 
-Current version: **2.1.64**
+Current version: **2.1.65**
 
 ---
 
@@ -64,7 +64,7 @@ can extend it through an HTTP API.
 
 You need GTA VI (story mode) on any **VIctory-based build** (larp, Ignition or another) with **VISE** installed in it (see [Requirements](#requirements)). **Where ViceNet goes:** find `vise_core.dll` in your build. The `plugins` folder next to it is where mods go, and where ViceNet goes. In most builds now `vise_core.dll` and `plugins` sit in the build folder itself (`<build folder>\plugins\`); in others they're in `bin` (`<build folder>\bin\plugins\`) or a fork folder such as `vodka\bin`. The installer finds all of these.
 
-1. **Download** `ViceNet-2.1.64-vise.zip` from the [Releases](../../releases/latest) page and unzip it anywhere.
+1. **Download** `ViceNet-2.1.65-vise.zip` from the [Releases](../../releases/latest) page and unzip it anywhere.
 2. **Close the game and run `install.bat`** from the unzipped folder. It looks for `vise_core.dll` (in the build folder, its `bin`, or a fork folder) and installs into the `plugins` folder next to it. It searches next to the zip, the running game, your usual folders, the top of each drive. If it can't find it, drag the build folder onto the window or paste its path.
 3. **Start your game** the way you always do.
 4. **Open [http://localhost:8080](http://localhost:8080)** in your browser and follow the Setup Wizard.
@@ -86,11 +86,11 @@ and `<plugins folder>\ViceNet\`. If there's no `plugins` folder next to `vise_co
 settings and saves there are kept. Or paste one line, with your two folders filled in:
 
 ```bat
-xcopy /e /i /y "C:\Downloads\ViceNet-2.1.64-vise\bin\plugins" "C:\Games\MyBuild\plugins"
+xcopy /e /i /y "C:\Downloads\ViceNet-2.1.65-vise\bin\plugins" "C:\Games\MyBuild\plugins"
 ```
 
 ```powershell
-Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.1.64-vise\bin\plugins\*" "C:\Games\MyBuild\plugins\"
+Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.1.65-vise\bin\plugins\*" "C:\Games\MyBuild\plugins\"
 ```
 
 The first path is the unzipped folder that has `install.bat` in it, then `\bin\plugins`; the second is the
@@ -253,7 +253,7 @@ Ctrl / Shift / Alt.
 |---|---|
 | **F3** | Text box at the bottom of the screen. Type and press Enter. Everyone nearby is listed under it: press Down, then Left/Right to pick who hears you (teal; they still get it after walking off, *Auto* lets ViceNet decide). Up opens the menu above it (settings, instructions); Backspace goes back and Esc closes. Commands: `/buck 50`, `/give sunglasses`. |
 | **N** (hold) | Push-to-talk. Speak, then release to send. |
-| **F2** | The ViceNet phone: contacts, texts, group chats, add a contact by number. Enter opens or sends, Esc goes back, `@` mentions someone in a group. |
+| **ViceNet app (phone)** | The ViceNet phone, opened from the ViceNet app on the game's phone (no F2 key since 2.1.65): contacts, texts, group chats, add a contact by number. Enter opens or sends, Esc goes back, `@` mentions someone in a group. |
 | *(none)* | Extra text-box key. |
 | *(none)* | Continue the scene: the next person in the conversation says their line. |
 

@@ -184,7 +184,7 @@ def has(prefix): return any(l.startswith(prefix) for l in list(rx))
 def dialogue(): return api("/api/dialogue")
 
 send({"t": "hello", "v": "1.1.0", "pid": 1, "game": 1021, "hook": 302})
-wait_for(lambda: has("KEYS\t114,0,78,113,0"), "settings on hello")
+wait_for(lambda: has("KEYS\t114,0,78,0,0"), "settings on hello")  # (2.1.65) no phone key (F2) any more
 peds = [ped(A, 2, True), ped(B, 4, False), ped(COP, 7, True, grp=0xA49E591C)]
 send(snapshot(peds)); time.sleep(0.3); send(snapshot(peds))
 wait_for(lambda: any(n["police"] for n in api("/api/npcs")["nearby"]), "cop recognised by group")
@@ -361,8 +361,8 @@ wait_for(lambda: any(l.startswith("UI\tcard\t") for l in rx) or any(l.startswith
 r = api("/api/v1/phone/gamemaster", {})
 assert r["contact"] == pp["vn_id"], r
 assert any(m["source"] == "gamemaster" for m in api("/api/v1/phone/threads/" + pp["vn_id"])["messages"])
-# the in-game phone: F2, Enter on the contact, type, Enter
-key(0x71); time.sleep(0.3)
+# the in-game phone: the ViceNet tile on the game phone (no F2 any more), Enter on the contact, type, Enter
+send({"t": "app_ev", "e": "phone_open"}); time.sleep(0.3)
 wait_for(lambda: any(l.startswith("T\t") and l.endswith("Messages") for l in rx), "phone open")
 key(0x0D); time.sleep(0.2)
 for ch in "on my way": key(ord(ch.upper()), ord(ch))

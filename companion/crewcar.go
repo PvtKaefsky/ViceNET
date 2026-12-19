@@ -62,6 +62,36 @@ func carSeatsFour(mk string) bool {
 	return true
 }
 
+// spawnCrewCars (2.1.65): n people carpooling, at most 4 to a car, in as many cars as it takes (up to 3); the
+// cars are carMK (a crew car when that's empty). Returns the first one spawned.
+func spawnCrewCars(s *Snapshot, carMK string, models []string, n int, target string, onSpawn func(id string)) (string, error) {
+	first := ""
+	var lastErr error
+	for cars := 0; n > 0 && cars < 3; cars++ {
+		k := n
+		if k > 4 {
+			k = 4
+		}
+		mk := carMK
+		if mk == "" {
+			mk = bizCarModel("rival_crew")
+		}
+		id, err := spawnCrewCar(s, mk, models, k, target, onSpawn)
+		if err != nil {
+			lastErr = err
+			break
+		}
+		if first == "" {
+			first = id
+		}
+		n -= k
+	}
+	if first == "" {
+		return "", lastErr
+	}
+	return first, nil
+}
+
 // spawnCrewCar: a car on a road ~120-160 m behind the player, out of sight, with these people in it (the first
 // one drives). It drives up to target ("player" or a ped id); within 18 m (or stuck) they all get out and attack.
 // Returns the driver's id.

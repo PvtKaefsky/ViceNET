@@ -266,13 +266,31 @@ func webTTS(mux *http.ServeMux) {
 		ok(w, qwenStatus())
 	})
 	mux.HandleFunc("POST /api/fw/qwen3tts/settings", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Model, Language string }
+		var in struct {
+			Model, Language string
+			Stream, Pocket  *bool   // (2.1.65)
+			LearnBanks      *bool   `json:"learn_banks"`
+			BankRefs        *string `json:"bank_refs"`
+		}
 		if readJSON(r, &in) != nil {
 			fail(w, 400, "bad request")
 			return
 		}
 		was := C().Qwen3TTSModel
+		wasLearn := C().LearnVoiceBanks
 		updateConfig(func(c *Config) {
+			if in.Stream != nil {
+				c.Qwen3TTSStream = *in.Stream
+			}
+			if in.Pocket != nil {
+				c.Qwen3TTSPocketFallback = *in.Pocket
+			}
+			if in.LearnBanks != nil {
+				c.LearnVoiceBanks = *in.LearnBanks
+			}
+			if in.BankRefs != nil {
+				c.VoiceBankRefs = strings.Trim(strings.TrimSpace(*in.BankRefs), "\"")
+			}
 			if strings.Contains(in.Model, "1.7") {
 				c.Qwen3TTSModel = "1.7B"
 			} else if in.Model != "" {
@@ -282,6 +300,14 @@ func webTTS(mux *http.ServeMux) {
 				c.Qwen3TTSLanguage = l
 			}
 		})
+		if C().LearnVoiceBanks != wasLearn {
+			sendVoiceBankSetting()
+		}
+		if in.BankRefs != nil {
+			vbkMu.Lock()
+			vbFiles, vbUnrar = nil, false
+			vbkMu.Unlock()
+		}
 		if C().Qwen3TTSModel != was {
 			stopQwen() // started again with the other model
 			qwMu.Lock()

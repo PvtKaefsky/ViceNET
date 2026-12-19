@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.64"
+#define VN_VERSION "2.1.65"
 
 namespace {
 
@@ -2489,6 +2489,94 @@ void maintainFootFollow(uint64_t now) {
     }
 }
 
+// ---------------------------------------------------------------- voice banks (2.1.65)
+// Which game voice bank a ped speaks with. The ambient-voice native returns a pointer on this build (and crashed),
+// so it isn't used. Instead the game's line function (RVA 0x02A91C10, VISE's ambient-speech notes: its first
+// argument is the speaker id, whose low 32 bits are the voice hash = joaat of the voice bank's file name) is hooked
+// through VISE's hook API (ABI 1.6, "hooks"); the hook only copies the two arguments into a ring and jumps on to
+// the game's own code, every register as it was. Each call is then paired with a ped whose line started at the same
+// moment (trackSpeech), and only when it can't be anyone else: exactly one line start within 0.4 s of exactly one
+// call. Off unless ViceNet.exe asks for it (VBANK 1).
+extern "C" void vbankHook(bool on);
+struct SpkEv { uint64_t spk, key, ms; };
+SpkEv g_spk[64];
+volatile uint32_t g_spkW, g_spkR;
+extern "C" void* g_spkOrig;
+void* g_spkOrig;
+volatile bool g_spkOn;
+extern "C" void vnSpkRecord(uint64_t spk, uint64_t key) {
+    if (!g_spkOn) return;
+    uint32_t i = __atomic_fetch_add(&g_spkW, 1, __ATOMIC_ACQ_REL) & 63;
+    g_spk[i].ms = 0;  // marked unfinished while it's written
+    g_spk[i].spk = spk;
+    g_spk[i].key = key;
+    __atomic_store_n(&g_spk[i].ms, GetTickCount64(), __ATOMIC_RELEASE);
+}
+// the detour: keep the four argument registers and xmm0-3, record, restore, then on to the game's function
+__asm__(
+    ".text\n"
+    ".globl vnSpkDetour\n"
+    "vnSpkDetour:\n"
+    ".intel_syntax noprefix\n"
+    "  push rcx\n  push rdx\n  push r8\n  push r9\n"
+    "  sub rsp, 0x68\n"
+    "  movdqu [rsp+0x20], xmm0\n  movdqu [rsp+0x30], xmm1\n  movdqu [rsp+0x40], xmm2\n  movdqu [rsp+0x50], xmm3\n"
+    "  call vnSpkRecord\n"
+    "  movdqu xmm0, [rsp+0x20]\n  movdqu xmm1, [rsp+0x30]\n  movdqu xmm2, [rsp+0x40]\n  movdqu xmm3, [rsp+0x50]\n"
+    "  add rsp, 0x68\n"
+    "  pop r9\n  pop r8\n  pop rdx\n  pop rcx\n"
+    "  jmp qword ptr [rip+g_spkOrig]\n"
+    ".att_syntax prefix\n");
+extern "C" void vnSpkDetour();
+
+struct LineStart { Entity ped; uint64_t ms; bool player; };
+LineStart g_lstart[32];
+uint32_t g_lstartW;
+vise_handle_t g_spkHook;
+bool g_spkHooked;
+void vbankStart(const Entity& p, bool isPlayer) {
+    if (!g_spkHooked || !g_spkOn) return;
+    g_lstart[g_lstartW++ & 31] = LineStart{p, nowMs(), isPlayer};
+}
+// pairs calls at least 0.6 s old with the line starts around them; each call is looked at once
+void vbankMatch() {
+    if (!g_spkHooked || !g_spkOn || g_pipe == INVALID_HANDLE_VALUE) return;
+    uint64_t now = nowMs();
+    uint32_t w = __atomic_load_n(&g_spkW, __ATOMIC_ACQUIRE);
+    if (w - g_spkR > 64) g_spkR = w - 64;  // fell behind: the oldest are gone
+    while (g_spkR != w) {
+        SpkEv e = g_spk[g_spkR & 63];
+        uint64_t ems = __atomic_load_n(&g_spk[g_spkR & 63].ms, __ATOMIC_ACQUIRE);
+        if (!ems) break;                // still being written
+        if (now - ems < 600) break;     // line starts after it may still come
+        ++g_spkR;
+        int n = 0, near = 0;
+        LineStart hit{};
+        for (auto& l : g_lstart) {
+            if (!l.ped.valid() || l.ms == 0) continue;
+            int64_t dt = int64_t(l.ms) - int64_t(ems);
+            if (dt < -400 || dt > 400) continue;
+            ++n;
+            hit = l;
+        }
+        if (n == 1) {  // and no other call around that line start
+            for (uint32_t k = w - 64; k != w; ++k) {
+                uint64_t m = __atomic_load_n(&g_spk[k & 63].ms, __ATOMIC_ACQUIRE);
+                if (m && (int64_t(m) - int64_t(hit.ms)) > -400 && (int64_t(m) - int64_t(hit.ms)) < 400) ++near;
+            }
+        }
+        Out& o = g_out; o.reset();
+        o.ch('{'); o.key("t"); o.str("vbank");
+        if (n == 1 && near == 1 && !hit.player) { o.key("id"); o.id(hit.ped); }
+        o.ki("voice", int64_t(uint32_t(e.spk & 0xFFFFFFFFu)));
+        o.ki("spkhi", int64_t(uint32_t(e.spk >> 32)));
+        o.ki("key", int64_t(uint32_t(e.key & 0xFFFFFFFFu)));
+        o.ki("starts", n); o.ki("calls", near); o.kb("player", n == 1 && hit.player);
+        o.ch('}');
+        sendLine();
+    }
+}
+
 // ---------------------------------------------------------------- vanilla speech (logged, then muted)
 struct SpeechTrack { Entity ped; bool on = false; uint32_t seen = 0; };
 SpeechTrack g_track[48];
@@ -2505,6 +2593,7 @@ void trackSpeech(const Entity& p, bool isPlayer) {
     }
     t->seen = g_frame;
     if (on && !t->on) {
+        vbankStart(p, isPlayer);  // (2.1.65) which voice bank said it: paired with the line function's speaker id
         Out& o = g_out; o.reset();
         o.ch('{'); o.key("t"); o.str("vspeech"); o.key("id"); o.id(p);
         o.ki("h", nativeOk(N_LAST_SPEECH) ? int64_t(uint32_t(AUDIO::_GET_LAST_PLAYED_SPEECH_FOR_PED(p))) : 0);
@@ -8609,6 +8698,9 @@ void handleLine(char* line) {
         for (int i = 0; ok && i < 12; ++i) o.hex(k[i], 2);
         o.ch('"'); o.ch('}');
         sendLine();
+    } else if (sstarts(cmd, "VBANK")) {
+        // VBANK <1|0>: (2.1.65) learn which voice bank each ped speaks with (the speech line hook)
+        vbankHook(parseI(nextField(s)) != 0);
     } else if (sstarts(cmd, "PAYIN")) {
         // PAYIN <req> <dollars>: (2.1.60) money into the player's bank. ok 1: there; -1: can't be done on this build; -2: failed
         char* req = nextField(s);
@@ -9394,6 +9486,7 @@ void frameTick() {
             }
         }
         if (g_pipe != INVALID_HANDLE_VALUE) { lookNames(); promptPoll(); prompt2Poll(); lmenuPoll(); }  // decorTest(): off (1.16.1, too risky for what it gives)
+        vbankMatch();              // (2.1.65)
         if (ready) infightTick();  // (2.1.20) every frame
         if (ready) aimTick();      // (2.1.50) AimAt
         if (now >= nextComps) { nextComps = now + 2000; maintainComps(); compBlips(); }
@@ -9686,6 +9779,33 @@ struct vn_host_api_v15 {
     vise_status_t (VISE_CALL* set_pause_page_active)(void* ctx, vise_handle_t h, int32_t active);
     vise_status_t (VISE_CALL* return_to_pause_entry)(void* ctx, vise_handle_t h);
 };
+struct vn_hook_desc_v1 { uint32_t size, flags; uint64_t target_rva; void* detour; void** original; const uint8_t* expected; uint32_t expected_len, reserved; };
+struct vn_host_api_v16 {
+    vn_host_api_v15 v15;
+    vise_status_t (VISE_CALL* register_hook)(void* ctx, const vn_hook_desc_v1* desc, vise_handle_t* out);  // 1.6
+    vise_status_t (VISE_CALL* unregister_hook)(void* ctx, vise_handle_t h);
+};
+// (2.1.65) the speech line function hooked (VBANK 1) or let go (VBANK 0); answers {"t":"vbankhook",...}
+extern "C" void vbankHook(bool on) {
+    const char* why = "";
+    if (on && !g_spkHooked) {
+        int32_t present = 0;
+        static const char cap[] = "hooks";
+        if (!g_host || g_host->abi_minor < 6 || g_host->size < sizeof(vn_host_api_v16)) why = "VISE is older than ABI 1.6 (no game function hooks)";
+        else if (g_host->query_capability(g_host->ctx, vise_str_view_t{cap, sizeof(cap) - 1}, &present) != VISE_OK || !present) why = "VISE reports no hooks capability";
+        else {
+            const vn_host_api_v16* h = (const vn_host_api_v16*)g_host;
+            vn_hook_desc_v1 d{sizeof(vn_hook_desc_v1), 0, 0x02A91C10ull, (void*)&vnSpkDetour, &g_spkOrig, nullptr, 0, 0};
+            vise_status_t st = h->register_hook(g_host->ctx, &d, &g_spkHook);
+            if (st == VISE_OK && g_spkOrig) g_spkHooked = true;
+            else why = st == VISE_ERR_NOT_SUPPORTED ? "the function can't be hooked (VISE refused it)" : st == VISE_ERR_ALREADY_REGISTERED ? "another plugin hooks it" : "VISE couldn't place the hook";
+        }
+    }
+    g_spkOn = on && g_spkHooked;
+    Out& o = g_out; o.reset();
+    o.ch('{'); o.key("t"); o.str("vbankhook"); o.kb("on", g_spkOn); o.key("why"); o.str(why); o.ch('}');
+    sendLine();
+}
 vise_handle_t g_pauseEntry;
 bool g_pauseOn;
 // Selected in the pause menu: ViceNet's settings page opens (the same as ViceNet's own key; the script sees the

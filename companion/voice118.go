@@ -78,7 +78,7 @@ func fallbackSpeechStyle(n NPC) string {
 
 // savePreview: the new voice saying its preview line, kept next to the library (voices\library\<id>.wav).
 func savePreview(provider, id string, n NPC) {
-	pcm, err := synthesizeT(previewLine(n), id, "", false)
+	pcm, err := synthesizeT(previewLine(n), id, "", false, false)
 	if err != nil || pcm == nil || len(pcm.Data) == 0 {
 		return
 	}

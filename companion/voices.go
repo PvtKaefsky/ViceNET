@@ -85,6 +85,11 @@ func voiceHex(n NPC) string {
 
 // referenceFor: the sample key and WAV files for an NPC ("" when there's none).
 func referenceFor(n NPC) (string, []string) {
+	if n.GameBank != 0 { // (2.1.65) the recording of the game voice bank they speak with comes first
+		if p := bankWAV(n.GameBank); p != "" {
+			return fmt.Sprintf("bank:%08X", n.GameBank), []string{p}
+		}
+	}
 	if n.Key != "" {
 		p := filepath.Join(voicesDir(), "npc", npcFileKey(n.Key)+".wav")
 		if st, err := os.Stat(p); err == nil && st.Size() > 1000 {
@@ -605,6 +610,11 @@ func elevenClone(name string, files []string) (string, error) {
 
 // synthesizeNPC: TTS for one NPC line, with its cloned voice when the engine clones.
 func synthesizeNPC(text string, n NPC, fallback, tone string) (*PCM, error) {
+	return synthesizeNPCOpt(text, n, fallback, tone, false)
+}
+
+// synthesizeNPCOpt: with stream, Qwen3-TTS may hand back a line that's still being made (PCM.Stream).
+func synthesizeNPCOpt(text string, n NPC, fallback, tone string, stream bool) (*PCM, error) {
 	if err := aiGate(""); err != nil {
 		return nil, err
 	}
@@ -620,7 +630,7 @@ func synthesizeNPC(text string, n NPC, fallback, tone string) (*PCM, error) {
 					withNPC(n.Key, func(x *NPC) { x.FirstVoice = eng + "|" + best })
 				}
 			}
-			pcm, err := synthesizeTone(text, v, tone)
+			pcm, err := synthesizeToneS(text, v, tone, stream)
 			if err == nil {
 				return pcm, nil
 			}
@@ -637,8 +647,17 @@ func synthesizeNPC(text string, n NPC, fallback, tone string) (*PCM, error) {
 		}
 	}
 	if c.TTSEngine == "qwen3tts" && !hasVoiceOverride(n) {
+		pv := ""
+		if c.Qwen3TTSPocketFallback {
+			pv = pocketVoiceFor(n) // (2.1.65) Pocket-TTS speaks when Qwen3-TTS can't
+		}
 		if sk, _ := referenceFor(n); sk != "" {
 			voice = "qref:" + sk // (2.0.71) their own voice, cloned locally from their reference
+			if pv != "" {
+				voice += "|" + pv
+			}
+		} else if pv != "" {
+			voice = "qpocket:" + pv // no reference yet: Pocket-TTS's voice for them, not a Windows one
 		}
 	}
 	if c.TTSEngine == "pockettts" && (!hasVoiceOverride(n) || !pocketUsable(voice)) {
@@ -672,7 +691,7 @@ func synthesizeNPC(text string, n NPC, fallback, tone string) (*PCM, error) {
 			}
 		}
 	}
-	pcm, err := synthesizeTone(text, voice, tone)
+	pcm, err := synthesizeToneS(text, voice, tone, stream)
 	if err != nil && c.TTSEngine == "inworld" && isLibraryVoice(voice) && voiceRefused(err) {
 		// (1.23) a library voice this Inworld account can't use (a bundled voice made on another account):
 		// cloned here from its sample, or dropped so a new one is designed

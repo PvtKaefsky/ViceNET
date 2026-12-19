@@ -491,7 +491,8 @@ func handleGameLine(line []byte) {
 		logf("game connected: ViceNet.asi %s, game build %d, ViceHook %d", h.V, h.Game, h.Hook)
 		publish("system", "", "Game connected (ViceNet.asi "+h.V+")", nil)
 		sendGameSettings()
-		sendFormation() // (2.0.19)
+		sendVoiceBankSetting() // (2.1.65)
+		sendFormation()        // (2.0.19)
 		uiResend()
 		go restoreCompanions() // (1.29) followers and bodyguards from before come back
 	case "radiomenu":
@@ -572,6 +573,16 @@ func handleGameLine(line []byte) {
 		if json.Unmarshal(line, &v) == nil {
 			onVanillaSpeech(v.ID, uint32(v.H), v.Player)
 			harvestStart(v.ID, v.Player)
+		}
+	case "vbank": // (2.1.65)
+		handleVoiceBankLine(line)
+	case "vbankhook":
+		var v struct {
+			On  bool   `json:"on"`
+			Why string `json:"why"`
+		}
+		if json.Unmarshal(line, &v) == nil {
+			onVoiceBankHook(v.On, v.Why)
 		}
 	case "vspeechend":
 		var v struct {

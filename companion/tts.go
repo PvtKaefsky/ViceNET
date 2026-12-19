@@ -54,17 +54,29 @@ func defaultVoicePool(male bool) []string {
 // synthesize turns text into audio with the chosen engine.
 func synthesize(text, voice string) (*PCM, error) { return synthesizeTone(text, voice, "") }
 
-// synthesizeTone: synthesize with a tone of voice (see tone.go). If the engine rejects the tone settings the
-// line is made again without them.
-func synthesizeTone(text, voice, tone string) (*PCM, error) {
-	pcm, err := synthesizeT(text, voice, tone, true)
+// synthesizeToneS (2.1.65): with stream, a Qwen3-TTS line may come back still being made.
+func synthesizeToneS(text, voice, tone string, stream bool) (*PCM, error) {
+	if !stream || C().TTSEngine != "qwen3tts" {
+		return synthesizeTone(text, voice, tone)
+	}
+	pcm, err := synthesizeT(text, voice, tone, true, true)
 	if err != nil && C().ToneVoices && strings.Contains(err.Error(), "HTTP 4") {
-		pcm, err = synthesizeT(text, voice, tone, false)
+		pcm, err = synthesizeT(text, voice, tone, false, true)
 	}
 	return pcm, err
 }
 
-func synthesizeT(text, voice, tone string, useTone bool) (*PCM, error) {
+// synthesizeTone: synthesize with a tone of voice (see tone.go). If the engine rejects the tone settings the
+// line is made again without them.
+func synthesizeTone(text, voice, tone string) (*PCM, error) {
+	pcm, err := synthesizeT(text, voice, tone, true, false)
+	if err != nil && C().ToneVoices && strings.Contains(err.Error(), "HTTP 4") {
+		pcm, err = synthesizeT(text, voice, tone, false, false)
+	}
+	return pcm, err
+}
+
+func synthesizeT(text, voice, tone string, useTone, stream bool) (*PCM, error) {
 	if err := aiGate(""); err != nil {
 		return nil, err
 	}
@@ -105,10 +117,37 @@ func synthesizeT(text, voice, tone string, useTone bool) (*PCM, error) {
 		rec.Model = geminiModel(c) + " / " + voice
 		pcm, err = geminiSpeech(c, text, voice, t)
 	case "qwen3tts":
-		// (2.0.71) a clone of their reference on the local Qwen3-TTS; no reference yet: a Windows voice for now
-		if sk, ok := strings.CutPrefix(voice, "qref:"); ok {
+		// (2.0.71) a clone of their reference on the local Qwen3-TTS; no reference yet: a Windows voice for now.
+		// (2.1.65) "qref:<sample>|<pocket voice>": streamed when it can be, and Pocket-TTS speaks it when Qwen3-TTS
+		// can't; "qpocket:<voice>": no reference yet, so Pocket-TTS's voice for them.
+		if rest, ok := strings.CutPrefix(voice, "qref:"); ok {
+			sk, pv, _ := strings.Cut(rest, "|")
 			rec.Provider, rec.Model = "qwen3tts", qwenModelID()+" / "+sk
-			pcm, err = qwenSpeech(text, sk)
+			if stream && c.Qwen3TTSStream {
+				pcm, err = qwenSpeechStream(text, sk)
+				if err == nil {
+					rec.Model += " (streamed)"
+				} else if !strings.Contains(err.Error(), "isn't answering") && !strings.Contains(err.Error(), "isn't installed") {
+					logf("Qwen3-TTS streaming: %v (the line is made whole)", err)
+					pcm, err = qwenSpeech(text, sk)
+				}
+			} else {
+				pcm, err = qwenSpeech(text, sk)
+			}
+			if err != nil && pv != "" {
+				rec.Error = err.Error()
+				if p2, e2 := pocketSpeech(text, pv); e2 == nil {
+					logf("Qwen3-TTS: %v; Pocket-TTS spoke the line", err)
+					rec.Provider, rec.Model, pcm, err = "pockettts", pv+" (Qwen3-TTS fallback)", p2, nil
+				}
+			}
+		} else if pv, ok := strings.CutPrefix(voice, "qpocket:"); ok {
+			rec.Provider, rec.Model = "pockettts", pv+" (Qwen3-TTS: no reference recording yet)"
+			pcm, err = pocketSpeech(text, pv)
+			if err != nil {
+				rec.Provider, rec.Model = "windows", "(no reference recording yet; Pocket-TTS isn't ready)"
+				pcm, err = sapiSpeak(text, sapiVoicePool(pocketMale(pv))[0])
+			}
 		} else {
 			rec.Provider, rec.Model = "windows", voice+" (no reference recording yet)"
 			pcm, err = sapiSpeak(text, voice)

@@ -274,7 +274,7 @@ func runPocket() {
 		running := ptCmd != nil && ptCmd.ProcessState == nil
 		busy, fails := ptInstalling, ptFails
 		ptMu.Unlock()
-		on := c.TTSEngine == "pockettts"
+		on := c.TTSEngine == "pockettts" || (c.TTSEngine == "qwen3tts" && c.Qwen3TTSPocketFallback) // (2.1.65) Qwen3-TTS's fallback
 		ptMu.Lock()
 		failed := ptErr != ""
 		ptMu.Unlock()

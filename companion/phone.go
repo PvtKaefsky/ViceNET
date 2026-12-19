@@ -271,7 +271,23 @@ func npcTexts(key, text, action, source string) {
 	if !phoneViewing(key) && C().GameNotices {
 		feedNotice(key, n.Name, text, "sms")
 	}
+	if !phoneViewing(key) { // (2.1.65) where to read it, now and then (there's no F2 key any more)
+		phoneTipMu.Lock()
+		tip := time.Since(phoneTipAt) > 5*time.Minute
+		if tip {
+			phoneTipAt = time.Now()
+		}
+		phoneTipMu.Unlock()
+		if tip {
+			uiHintMsg(fmt.Sprintf("New text from %s: open the ViceNet app on your phone (%d unread).", n.Name, unreadTotal()))
+		}
+	}
 }
+
+var (
+	phoneTipMu sync.Mutex
+	phoneTipAt time.Time
+)
 
 // ---------------------------------------------------------------- replies
 

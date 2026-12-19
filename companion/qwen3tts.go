@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -122,6 +123,10 @@ func qwenStatus() map[string]any {
 		state = "installed (starts when Qwen3-TTS is the voice engine)"
 	}
 	out["state"] = state
+	c := C()
+	out["stream"], out["pocket_fallback"], out["learn_banks"], out["bank_refs"] = c.Qwen3TTSStream, c.Qwen3TTSPocketFallback, c.LearnVoiceBanks, c.VoiceBankRefs
+	out["streaming_installed"] = fileExists(filepath.Join(qwenDir(), "stream.ok"))
+	out["banks"] = voiceBankStatus()
 	return out
 }
 
@@ -251,6 +256,9 @@ func runQwen() {
 		busy, fails := qwInstalling, qwFails
 		qwMu.Unlock()
 		want := c.TTSEngine == "qwen3tts" && qwenInstalled()
+		if want && c.Qwen3TTSStream && !busy {
+			qwenAddStreaming() // (2.1.65) once: faster-qwen3-tts, for lines that start before they're finished
+		}
 		if want && !running && !busy && fails < 3 {
 			if err := startQwen(); err != nil {
 				logf("Qwen3-TTS: %v", err)
@@ -315,6 +323,43 @@ func stopQwen() {
 	}
 }
 
+// qwenAddStreaming (2.1.65): faster-qwen3-tts (MIT, github.com/andimarafioti/faster-qwen3-tts) added to the
+// Qwen3-TTS install once, for streaming: a line starts playing after its first piece (~0.7 s of audio) is made, not
+// once all of it is. Tried once (qwen3tts\stream.ok or stream.failed, with stream.log); without it lines are made
+// whole as before. The server is restarted to pick it up.
+var qwStreamTried bool
+
+func qwenAddStreaming() {
+	dir := qwenDir()
+	if qwStreamTried || fileExists(filepath.Join(dir, "stream.ok")) || fileExists(filepath.Join(dir, "stream.failed")) || !runtimeIsWindows {
+		return
+	}
+	qwStreamTried = true
+	qwMu.Lock()
+	qwInstalling = true
+	qwMu.Unlock()
+	go func() {
+		defer func() { qwMu.Lock(); qwInstalling = false; qwMu.Unlock() }()
+		qwenSetProgress("Adding streaming (faster-qwen3-tts)", 0, 0)
+		cmd := exec.Command(qwenUV(), "pip", "install", "--python", qwenPython(), "faster-qwen3-tts")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "UV_PYTHON_INSTALL_DIR="+filepath.Join(dir, "python"), "UV_CACHE_DIR="+filepath.Join(dir, "uv-cache"), "UV_LINK_MODE=copy")
+		hideWindow(cmd)
+		out, err := cmd.CombinedOutput()
+		_ = os.WriteFile(filepath.Join(dir, "stream.log"), out, 0o644)
+		if err != nil {
+			_ = os.WriteFile(filepath.Join(dir, "stream.failed"), []byte(err.Error()+"\n"), 0o644)
+			logf("Qwen3-TTS: streaming couldn't be added (%v); lines are made whole (qwen3tts\\stream.log says why)", err)
+			qwenSetProgress("", 0, 0)
+			return
+		}
+		_ = os.WriteFile(filepath.Join(dir, "stream.ok"), []byte("faster-qwen3-tts\n"), 0o644)
+		logf("Qwen3-TTS: streaming added (faster-qwen3-tts); restarting the server")
+		qwenSetProgress("", 0, 0)
+		stopQwen()
+	}()
+}
+
 // ---- references
 
 // qwenRefFiles: the WAV files behind a sample key ("npc:<key>" or "game:<voice>").
@@ -327,6 +372,12 @@ func qwenRefFiles(sk string) []string {
 		}
 	case strings.HasPrefix(sk, "game:"):
 		return sampleFiles(strings.TrimPrefix(sk, "game:"))
+	case strings.HasPrefix(sk, "bank:"): // (2.1.65)
+		if v, err := strconv.ParseUint(strings.TrimPrefix(sk, "bank:"), 16, 32); err == nil {
+			if p := bankWAV(uint32(v)); p != "" {
+				return []string{p}
+			}
+		}
 	}
 	return nil
 }
@@ -405,6 +456,90 @@ func qwenFirstReference() string {
 }
 
 // qwenSpeech: one line in the voice of the reference behind sk.
+// qwenSpeechStream (2.1.65): the line as it's made. The PCM comes back at once with its Stream filling in the
+// background (playWave plays it as it arrives); its first piece is waited for here, so a server that can't make it
+// fails now (and Pocket-TTS can speak instead). A server without streaming sends it whole: the same, just later.
+func qwenSpeechStream(text, sk string) (*PCM, error) {
+	wav, refText, err := qwenReference(sk)
+	if err != nil {
+		return nil, err
+	}
+	lang := strings.TrimSpace(C().Qwen3TTSLanguage)
+	if lang == "" {
+		lang = "English"
+	}
+	body, _ := json.Marshal(map[string]any{"text": text, "ref_audio": wav, "ref_text": refText, "language": lang, "key": sk})
+	cl := &http.Client{Timeout: 90 * time.Second}
+	resp, err := cl.Post(qwenURL()+"/clone_stream", "application/json", bytes.NewReader(body))
+	if err != nil {
+		if !qwenInstalled() {
+			return nil, errors.New("Qwen3-TTS isn't installed (Voices page > Qwen3-TTS > Install)")
+		}
+		return nil, fmt.Errorf("the Qwen3-TTS server isn't answering yet: %v", err)
+	}
+	if resp.StatusCode == 404 { // an older server.py: whole lines
+		resp.Body.Close()
+		return qwenSpeech(text, sk)
+	}
+	if resp.StatusCode != 200 {
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		var e struct{ Error string }
+		_ = json.Unmarshal(b, &e)
+		return nil, fmt.Errorf("Qwen3-TTS HTTP %d: %s", resp.StatusCode, firstNonEmpty(e.Error, truncate(string(b), 200)))
+	}
+	rate, _ := strconv.Atoi(resp.Header.Get("X-Sample-Rate"))
+	if rate <= 0 {
+		rate = 24000
+	}
+	st := &pcmStream{}
+	pcm := &PCM{Rate: rate, Stream: st}
+	first := make(chan error, 1)
+	go func() {
+		defer resp.Body.Close()
+		buf := make([]byte, 8192)
+		var odd []byte
+		sent := false
+		for {
+			n, rerr := resp.Body.Read(buf)
+			if n > 0 {
+				b := append(odd, buf[:n]...)
+				m := len(b) / 2 * 2
+				smp := make([]int16, m/2)
+				for i := 0; i < m/2; i++ {
+					smp[i] = int16(uint16(b[2*i]) | uint16(b[2*i+1])<<8)
+				}
+				odd = append([]byte(nil), b[m:]...)
+				st.add(smp)
+				if !sent {
+					sent = true
+					first <- nil
+				}
+			}
+			if rerr != nil {
+				if rerr != io.EOF && !sent {
+					first <- rerr
+				}
+				st.finish(rerr)
+				if !sent {
+					sent = true
+					first <- errors.New("Qwen3-TTS sent no audio")
+				}
+				return
+			}
+		}
+	}()
+	select {
+	case err := <-first:
+		if err != nil {
+			return nil, err
+		}
+	case <-time.After(30 * time.Second):
+		return nil, errors.New("Qwen3-TTS took over 30 s to start the line")
+	}
+	return pcm, nil
+}
+
 func qwenSpeech(text, sk string) (*PCM, error) {
 	wav, refText, err := qwenReference(sk)
 	if err != nil {

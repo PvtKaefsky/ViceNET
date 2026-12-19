@@ -1,5 +1,43 @@
 # ViceNet changelog
 
+## 2.1.65
+
+**Game voice banks: which of the game's own voices each person speaks with.**
+
+- **How it works.** VISE's notes for 1.0.2.1 show that the game's speech line function (RVA `0x02A91C10`) gets a speaker id whose low 32 bits are the voice hash: the joaat of the voice bank's file name.
+  - ViceNet.asi hooks that function through VISE's hook API (ABI 1.6, the "hooks" capability). The hook only copies the two arguments into a ring buffer and jumps on to the game's own code, with every register as it was.
+  - Each call is then paired with a person whose line started at the same moment, and only when it can't be anyone else: exactly one line start within 0.4 s of exactly one call. The player never counts.
+  - The old ambient-voice native isn't used. It returns a pointer on this build and caused crashes.
+- **Matching.** Each pairing is a vote. A voice becomes someone's once it has been heard from them twice and has at least two thirds of their votes. Every pairing is logged (`[voicebank]`: who, the voice, its bank, how many times, the line key and the speaker id's high bits), as are lines that couldn't be tied to one person, so you can check it stays consistent and nobody gets swapped.
+- **Reference recordings.** The lookup table from the reference archive (704 banks) is built in: voice hash → bank, role, sex and age, and the WAV's name in the archive.
+  - Put `npc_refs.rar` (or its WAVs) in `ViceNet\voices\bank`, or set another folder on the dashboard (Qwen3-TTS box, "Game voice banks"). A `.rar` there is unpacked once with Windows' own tar (Windows 11 reads RAR); if that can't, extract it there yourself.
+  - The WAVs aren't shipped with ViceNet.
+  - Once someone's bank is known and its WAV is there, it's the reference that Qwen3-TTS and Pocket-TTS clone for them, ahead of any recording ViceNet harvested.
+- **Settings:** on by default ("Learn game voice banks"). If VISE is older than ABI 1.6 or won't place the hook, the reason is shown and logged, and nothing else changes.
+
+**Qwen3-TTS: streaming, with Pocket-TTS as the fallback.**
+
+- **Streaming:** a line starts playing once its first piece is made (about 0.7 s of audio), instead of when the whole line is done.
+  - It uses faster-qwen3-tts (MIT), which ViceNet adds to the Qwen3-TTS install by itself once and then restarts the server. The result is in `qwen3tts\stream.log`.
+  - Without it, lines are made whole, as before.
+  - Streamed lines skip the game-voice treatment, the jaw envelope and VISE's spatial audio, because those need the whole line. They're positioned by ViceNet.exe's own playback.
+- **Pocket-TTS fallback:** when Qwen3-TTS can't speak a line (still loading, out of video memory, an error), Pocket-TTS speaks it on the CPU, cloned from the same recording when it can. Someone with no reference yet gets Pocket-TTS's voice for them instead of a Windows voice. Pocket-TTS is set up and started alongside Qwen3-TTS while this is on (default on).
+- **Not measured in the game.** The README's benchmark (first audio after about 0.15 s on an RTX 4090) was taken with the game closed.
+
+**IntelEngine.**
+
+- **Crews carpool.** A nemesis who comes by car brings their crew in cars, four to a car, in as many cars as it takes (up to three), driven up from out of sight behind you. They pile out and go for you when they get there. The off-duty police hit also fills more than one car now; before, anyone past the fourth was dropped.
+- **A crew on foot no longer stands in a row saying nothing.**
+  - They turn up spread around the leader and draw on you while the leader has their say.
+  - One or two of them speak up too.
+  - They open fire when the leader does, or after 20 s.
+
+**Phone.** The F2 key is gone. Your texts are in the ViceNet app on the game's phone (or F3 → Phone).
+
+- The first time each session you take out the phone, the hint box says where your messages are and how many are unread.
+- When a text arrives, a hint (at most every 5 minutes) says who it's from and to open the ViceNet app.
+- Dashboard, README and INSTALL updated. A saved phone key is cleared.
+
 ## 2.1.64
 
 **Employees.**

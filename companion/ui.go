@@ -499,13 +499,14 @@ var phoneWasOut, phoneHintShown bool
 
 func uiOnSnapshot() {
 	// (1.22) the game's phone came out: the game's hint box points at ViceNet's Messages
-	if s := currentWorld(); s != nil && C().KeyPhone != 0 {
-		// (2.0.14) once a session: the game's hint box opening with the phone slowed the phone's own UI down
+	if s := currentWorld(); s != nil {
+		// (2.0.14) once a session: the game's hint box opening with the phone slowed the phone's own UI down.
+		// (2.1.65) points at the ViceNet app on the phone (the F2 key is gone)
 		if s.Player.Phone && !phoneWasOut && !phoneHintShown {
 			phoneHintShown = true
-			t := "ViceNet Messages: " + keyName(C().KeyPhone) + " for texts with your contacts."
+			t := "Your texts with ViceNet contacts are in the ViceNet app on this phone."
 			if un := unreadTotal(); un > 0 {
-				t = fmt.Sprintf("ViceNet Messages: %s - %d unread.", keyName(C().KeyPhone), un)
+				t = fmt.Sprintf("ViceNet app: %d unread message(s) from your contacts.", un)
 			}
 			uiHintMsg(t)
 		}
@@ -569,7 +570,6 @@ func keyLabelOrNone(v int) string {
 
 var settingRows = []setting{
 	{"Key: text box & menu", func(c *Config) string { return keyName(c.KeyMenu) }, func(c *Config, d int) { c.KeyMenu = cycleKey(c.KeyMenu, d, false) }},
-	{"Key: phone", func(c *Config) string { return keyLabelOrNone(c.KeyPhone) }, func(c *Config, d int) { c.KeyPhone = cycleKey(c.KeyPhone, d, true) }},
 	{"Key: continue the scene", func(c *Config) string { return keyLabelOrNone(c.KeyContinue) }, func(c *Config, d int) { c.KeyContinue = cycleKey(c.KeyContinue, d, true) }},
 	{"Key: push-to-talk (hold)", func(c *Config) string { return keyLabelOrNone(c.KeyPTT) }, func(c *Config, d int) { c.KeyPTT = cycleKey(c.KeyPTT, d, true) }},
 	{"Key: extra text-box key", func(c *Config) string { return keyLabelOrNone(c.KeyTalk) }, func(c *Config, d int) { c.KeyTalk = cycleKey(c.KeyTalk, d, true) }},
@@ -1816,7 +1816,7 @@ func helpLines(c Config) []infoLine {
 		{"  their name, who you face and the conversation.", colDim},
 		{"Up in the text box: this menu. Left/Right: who you talk to. Backspace: back.", colText},
 		{"/buck 50 gives money  -  /give sunglasses an item", colText},
-		{k(c.KeyPhone) + ": your phone - text the contacts who gave you their number.", colText},
+		{"Your phone: the ViceNet app - text the contacts who gave you their number.", colText},
 		{"", colText},
 		{"DASHBOARD  " + dashURL(c), colAccent},
 		{"Open it in your browser: AI keys, models, voices,", colText},

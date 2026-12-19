@@ -352,6 +352,10 @@ func inNemesisAmbush(s *Snapshot, crew int) bool {
 }
 
 // spawnCrew: a hostile visitor's crew turns up with them (people of their kind) and goes for the target.
+// (2.1.65) Came by car: the crew carpools, at most 4 to a car, in as many cars as it takes (up to 3), driven up from
+// out of sight behind you; they pile out and go for you when they get there. On foot (or no road for a car): they
+// turn up around the leader spread out, draw on you while the leader has their say, open fire when the leader does
+// (or after 20 s), and one or two of them speak up too, instead of standing in a row saying nothing.
 func spawnCrew(v *Visit, leader Ped) {
 	if v.Crew <= 0 {
 		return
@@ -362,24 +366,80 @@ func spawnCrew(v *Visit, leader Ped) {
 		return
 	}
 	target := v.Target
-	for i := 0; i < v.Crew; i++ {
+	tgt := target
+	if tgt == "player" {
+		tgt = noID
+	}
+	onSpawn := func(id string) {
+		addMemory(id, "You came with "+n.Name+" to settle a score with "+v.TargetName+": "+v.Why)
+		markAggressor(id, v.Target, "you came with "+n.Name+" to settle a score: "+v.Why) // (2.1.50)
+	}
+	left := v.Crew
+	if v.outOfCar || v.By == "car" {
+		if s := currentWorld(); s != nil {
+			for cars := 0; left > 0 && cars < 3; cars++ {
+				k := left
+				if k > 4 {
+					k = 4
+				}
+				mk := crewCarModel(n)
+				if cars > 0 || mk == "" {
+					mk = bizCarModel([]string{"rival_crew", "protection_racket"}[rand.Intn(2)])
+				}
+				if _, err := spawnCrewCar(s, mk, models, k, target, onSpawn); err != nil {
+					docWrite("nemesis", n.Name+"'s crew: no car ("+err.Error()+"); the rest come on foot")
+					break
+				}
+				left -= k
+				docWrite("nemesis", fmt.Sprintf("%s's crew: a car of %d driving up", n.Name, k))
+			}
+		}
+	}
+	var foot []string
+	for i := 0; i < left; i++ {
 		a := rand.Float64() * 2 * math.Pi
-		x, y := leader.X+math.Cos(a)*(2.5+float64(i)), leader.Y+math.Sin(a)*(2.5+float64(i))
+		r := 3.5 + rand.Float64()*4
+		x, y := leader.X+math.Cos(a)*r, leader.Y+math.Sin(a)*r
 		id, err := spawnPedAt(models[rand.Intn(len(models))], x, y, leader.Z+0.3, 0)
 		if err != nil {
 			continue
 		}
 		keepAlive(id)
 		getNPC(id)
-		addMemory(id, "You came with "+n.Name+" to settle a score with "+v.TargetName+": "+v.Why)
-		markAggressor(id, v.Target, "you came with "+n.Name+" to settle a score: "+v.Why) // (2.1.50)
-		tgt := target
-		if tgt == "player" {
-			tgt = noID
-		}
-		sendCmd("ACT", "attack", id, tgt, "")
+		onSpawn(id)
+		foot = append(foot, id)
 	}
-	docWrite("nemesis", fmt.Sprintf("%s brought %d with them (%d people in all)", n.Name, v.Crew, v.Crew+1))
+	if len(foot) > 0 {
+		go func() {
+			for _, id := range foot {
+				waitSeen(id, 3*time.Second)
+				sendCmd("ACT", "aim_at", id, tgt, "20,0") // guns on them while the leader talks
+			}
+			// one or two of them have something to say as well
+			for i, id := range foot {
+				if i >= 2 {
+					break
+				}
+				who, line := id, fmt.Sprintf("(You came with %s to settle a score with %s: %s. Back %s up with one short, hard line of your own, in your own words.)", n.Name, v.TargetName, v.Why, n.Name)
+				go func(d time.Duration) {
+					time.Sleep(d)
+					requestSpeak(P3Reaction, "crew-bark", line, 0, func(t *SpeechTurn) { npcRespondT(who, target, line, 0, t) })
+				}(time.Duration(4+i*3) * time.Second)
+			}
+			// they open fire when the leader does
+			for t0 := time.Now(); time.Since(t0) < 20*time.Second; time.Sleep(500 * time.Millisecond) {
+				if s := currentWorld(); s != nil {
+					if lp, ok := s.ped(v.Ent); !ok || lp.Dead || lp.Combat {
+						break
+					}
+				}
+			}
+			for _, id := range foot {
+				sendCmd("ACT", "attack", id, tgt, "")
+			}
+		}()
+	}
+	docWrite("nemesis", fmt.Sprintf("%s brought %d with them (%d people in all; %d on foot)", n.Name, v.Crew, v.Crew+1, len(foot)))
 }
 
 // crewModels: looks for a crew: people of the leader's relationship group seen before, else the leader's own model.
@@ -437,7 +497,7 @@ func inPoliceHit(s *Snapshot, max int) bool {
 	why := fmt.Sprintf("%s killed %s at %s, %s ago: one of yours", playerName(), kill.Name, kill.Where, humanAgo(kill.At))
 	var first string
 	if hostileByCar() { // (2.1.31) mostly they drive up, in an unmarked car
-		if id, err := spawnCrewCar(s, crewCarModel(NPC{}), models, n, "player", func(id string) {
+		if id, err := spawnCrewCars(s, crewCarModel(NPC{}), models, n, "player", func(id string) { // (2.1.65) 4 to a car
 			addMemory(id, "You came after "+playerName()+" off the books, because "+why+".")
 		}); err == nil {
 			first = id
