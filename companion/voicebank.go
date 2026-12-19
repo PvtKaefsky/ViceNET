@@ -247,7 +247,7 @@ func voiceBankStatus() map[string]any {
 	files := len(vbFiles)
 	vbkMu.Unlock()
 	return map[string]any{"hook": vbHook.On, "why": vbHook.Why, "tied": vbStats.Tied, "untied": vbStats.Untied, "player": vbStats.Player,
-		"people": n, "with_ref": refs, "banks": len(voiceBanks()), "dir": voiceBankDir(), "wavs": files}
+		"people": n, "with_ref": refs, "banks": len(voiceBanks()), "dir": voiceBankDir(), "wavs": files, "install": voiceBankInstallStatus()}
 }
 
 func handleVoiceBankLine(line []byte) {
@@ -263,4 +263,104 @@ func handleVoiceBankLine(line []byte) {
 	if json.Unmarshal(line, &v) == nil {
 		onVoiceBank(v.ID, uint32(v.Voice), uint32(v.SpkHi), uint32(v.Key), v.Starts, v.Calls, v.Player)
 	}
+}
+
+// ---- installing the reference recordings (2.1.66)
+
+var vbInst struct {
+	sync.Mutex
+	Busy           bool
+	Step, Err, Msg string
+	Done, Total    int64
+}
+
+func vbSetProgress(step string, done, total int64) {
+	vbInst.Lock()
+	vbInst.Step, vbInst.Done, vbInst.Total = step, done, total
+	vbInst.Unlock()
+}
+
+// installVoiceBanks: the reference recordings from an archive on this PC (a .zip, or a .rar that Windows' tar can
+// read) or from a web address you give, unpacked into the bank folder. ViceNet doesn't host them.
+func installVoiceBanks(src string) error {
+	src = strings.Trim(strings.TrimSpace(src), "\"")
+	if src == "" {
+		return fmt.Errorf("give the path of npc_refs.zip / npc_refs.rar on this PC, or a web address to download it from")
+	}
+	vbInst.Lock()
+	if vbInst.Busy {
+		vbInst.Unlock()
+		return fmt.Errorf("already installing")
+	}
+	vbInst.Busy, vbInst.Err, vbInst.Msg = true, "", ""
+	vbInst.Unlock()
+	go func() {
+		err := doInstallVoiceBanks(src)
+		vbInst.Lock()
+		vbInst.Busy, vbInst.Step = false, ""
+		if err != nil {
+			vbInst.Err = err.Error()
+			logf("voice banks: install failed: %v", err)
+		}
+		vbInst.Unlock()
+	}()
+	return nil
+}
+
+func doInstallVoiceBanks(src string) error {
+	dir := voiceBankDir()
+	out := filepath.Join(dir, "refs")
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		return err
+	}
+	arch := src
+	if strings.HasPrefix(strings.ToLower(src), "http://") || strings.HasPrefix(strings.ToLower(src), "https://") {
+		ext := ".zip"
+		if strings.Contains(strings.ToLower(src), ".rar") {
+			ext = ".rar"
+		}
+		arch = filepath.Join(dir, "download"+ext)
+		if err := downloadP(src, arch, "Downloading the voice bank recordings", "", vbSetProgress); err != nil {
+			return err
+		}
+		defer os.Remove(arch)
+	} else if !fileExists(arch) {
+		return fmt.Errorf("%s isn't there", arch)
+	}
+	vbSetProgress("Unpacking", 0, 0)
+	if strings.HasSuffix(strings.ToLower(arch), ".zip") {
+		if err := unzip(arch, out); err != nil {
+			return fmt.Errorf("unpacking: %v", err)
+		}
+	} else {
+		cmd := exec.Command("tar", "-xf", arch, "-C", out)
+		hideWindow(cmd)
+		if b, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("Windows' tar couldn't unpack it (%v: %s); use a .zip, or extract it into %s yourself", err, truncate(strings.TrimSpace(string(b)), 160), out)
+		}
+	}
+	vbkMu.Lock()
+	vbFiles, vbUnrar = nil, true
+	vbkMu.Unlock()
+	found := 0
+	for h := range voiceBanks() {
+		if bankWAV(h) != "" {
+			found++
+		}
+	}
+	msg := fmt.Sprintf("%d of %d voice bank recordings installed in %s", found, len(voiceBanks()), out)
+	vbInst.Lock()
+	vbInst.Msg = msg
+	vbInst.Unlock()
+	logf("voice banks: %s", msg)
+	if found == 0 {
+		return fmt.Errorf("no recordings with the expected names were in it")
+	}
+	return nil
+}
+
+func voiceBankInstallStatus() map[string]any {
+	vbInst.Lock()
+	defer vbInst.Unlock()
+	return map[string]any{"busy": vbInst.Busy, "step": vbInst.Step, "done": vbInst.Done, "total": vbInst.Total, "error": vbInst.Err, "msg": vbInst.Msg}
 }

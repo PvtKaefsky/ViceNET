@@ -1289,9 +1289,12 @@ async function qwenBox(){
    <div style="margin-top:10px"><b>Game voice banks</b>${I('Which of the game\'s own voice banks each person speaks with, learned while they talk (a hook on the game\'s speech line function, through VISE). Once a voice has been heard from someone twice it\'s theirs, and its reference recording is the one cloned for them. Put npc_refs.rar (or its WAVs) in the folder below: a .rar there is unpacked once by Windows\' own tar (Windows 11), or extract it there yourself.')}
     <div class="row" style="margin-top:4px"><label><input type="checkbox" id="qwen-b" ${q.learn_banks?'checked':''} onchange="qwenSave()"> Learn game voice banks</label>
      <input id="qwen-br" style="width:360px" placeholder="${esc((q.banks||{}).dir||'')}" value="${esc(q.bank_refs||'')}" onchange="qwenSave()"></div>
+    <div class="row" style="margin-top:4px"><input id="vb-src" style="width:360px" placeholder="npc_refs.zip / .rar on this PC, or a download link"><button ${((q.banks||{}).install||{}).busy?'disabled':''} onclick="vbInstall()">Install voice banks</button></div>
+    ${(()=>{const i=(q.banks||{}).install||{};return i.busy?`<div class="muted">${esc(i.step||'')} ${i.total?Math.round(i.done*100/i.total)+'%':''}</div>`:i.error?`<div class="err">${esc(i.error)}</div>`:i.msg?`<div class="ok">${esc(i.msg)}</div>`:''})()}
     <div class="muted" style="font-size:12px">${(()=>{const b=q.banks||{};return `${b.hook?'Hook on':'Hook off'+(b.why?': '+esc(b.why):'')} · ${b.banks||0} banks in the table · ${b.wavs||0} reference WAVs found · ${b.people||0} people tied to a bank (${b.with_ref||0} with its recording) · lines tied ${b.tied||0}, not tied ${b.untied||0}`})()}</div></div>`;
-  if(q.installing||(q.running&&!q.ready)) setTimeout(()=>{if($('#tts-e')&&$('#tts-e').value==='qwen3tts')qwenBox()},2000);
+  if(q.installing||(q.running&&!q.ready)||((q.banks||{}).install||{}).busy) setTimeout(()=>{if($('#tts-e')&&$('#tts-e').value==='qwen3tts')qwenBox()},2000);
 }
+async function vbInstall(){try{await post('/api/fw/voicebanks/install',{source:$('#vb-src').value});toast('Installing the voice banks…');setTimeout(qwenBox,800)}catch(e){toast(e.message,true)}}
 async function pocketBox(){
   const b=$('#pocket-box'); if(!b) return; let q; try{q=await get('/api/fw/pockettts')}catch(e){b.textContent=e.message;return}
   const pr=q.progress||{}, sv=q.server||{}, saved=ttsData().engine==='pockettts';

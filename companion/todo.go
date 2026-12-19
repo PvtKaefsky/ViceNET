@@ -316,6 +316,18 @@ func webTTS(mux *http.ServeMux) {
 		}
 		ok(w, qwenStatus())
 	})
+	mux.HandleFunc("POST /api/fw/voicebanks/install", func(w http.ResponseWriter, r *http.Request) { // (2.1.66)
+		var in struct{ Source string }
+		if readJSON(r, &in) != nil {
+			fail(w, 400, "bad request")
+			return
+		}
+		if err := installVoiceBanks(in.Source); err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+		ok(w, voiceBankStatus())
+	})
 	mux.HandleFunc("POST /api/fw/qwen3tts/restart", func(w http.ResponseWriter, r *http.Request) {
 		stopQwen()
 		qwMu.Lock()

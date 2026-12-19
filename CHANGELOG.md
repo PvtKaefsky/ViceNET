@@ -1,5 +1,10 @@
 # ViceNet changelog
 
+## 2.1.66
+
+- **Install voice banks** (dashboard, Qwen3-TTS box, "Game voice banks"): give the path of `npc_refs.zip` / `npc_refs.rar` on your PC, or a download link, and press the button. ViceNet downloads the archive if you gave a link, unpacks it into `ViceNet\voices\bank\refs`, and says how many of the 704 recordings it found. A `.zip` is unpacked by ViceNet itself; a `.rar` needs Windows' own tar (Windows 11).
+- ViceNet doesn't ship or host the recordings.
+
 ## 2.1.65
 
 **Game voice banks: which of the game's own voices each person speaks with.**
