@@ -83,6 +83,8 @@ func init() {
 			{Key: "story_fistfight", Label: "Story: a fist fight", Help: "Two strangers near you (unarmed) get into it and it comes to blows.", Type: "bool", Default: true},
 			{Key: "story_police_hit", Label: "Story: cops come after you for killing one of theirs", Help: "You killed a police officer: some time later, off-duty cops come for you, saying why. Off by default.", Type: "bool", Default: false},
 			{Key: "story_companion_hit", Label: "Story: a hit on one of your companions", Help: "Someone who's an enemy of a companion of yours sends a hitman after them, for a reason in their own memories (no reason on record: no hit). Off by default.", Type: "bool", Default: false},
+			{Key: "story_business", Label: "Story: someone turns up at your business (your employees' workplace)", Help: "While you're near a place where your employees work: businessmen, the police, a gang after protection money, a rival crew, insurance, a big delivery... picked to fit what goes on there (the roles you gave). A car parked nearby, a group walks up and talks first. A notice and a map icon; your companions know. (2.1.60)", Type: "bool", Default: true},
+			{Key: "story_business_every_min", Label: "Someone turns up at a business of yours at most every (minutes)", Help: "Per place, while you're near it. 5 at least.", Type: "number", Default: 30.0, Min: 5, Max: 240, Step: 5},
 			{Key: "story_friend_visit", Label: "Story: a friend comes to see you, or one of your companions", Help: "A persistent friend of yours walks or drives over to you; or a friend of one of your companions comes to see them.", Type: "bool", Default: true},
 			{Key: "hostile_line_m", Label: "Someone coming after you (or a companion) speaks once within (m)", Help: "Their opening line (why they're here) waits until they're this close, so it's never dropped for being too far.", Type: "number", Default: 10.0, Min: 3, Max: 30, Step: 1},
 			{Key: "pick_close", Label: "Close friends picked for stories", Help: "Anywhere: wherever you are. Prefer near home/work: four times likelier when you're within 300 m of their home or work, still anywhere otherwise (no fewer stories). Only near home/work: never elsewhere.", Type: "select", Default: "Prefer near home/work", Options: []string{"Anywhere", "Prefer near home/work", "Only near home/work"}},
@@ -782,6 +784,8 @@ func inStoryByKind(p *Plugin, s *Snapshot, kind string) func() bool {
 		max = 2
 	}
 	switch kind {
+	case "business": // (2.1.60) at the nearest workplace of yours
+		return func() bool { return inBusinessNow(s) }
 	case "ambush":
 		return func() bool { return inAmbush(s, max) }
 	case "police_hit":

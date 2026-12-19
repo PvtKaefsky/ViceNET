@@ -56,6 +56,7 @@ const (
 	pgAsk    // 1.23: a yes/no question in the text box (a follower asking permission)
 	pgGroup  // 1.23: a group chat's settings (name, members) / a new group
 	pgAddNum // 1.23: add a contact by typing their number
+	pgForm   // 2.1.60: a form (hire, fire, role, raise)
 )
 
 type subtitle struct {
@@ -674,6 +675,12 @@ func uiKey(vk int, down bool, ch rune) {
 	uiMu.Lock()
 	open, p := menuOpen, cur()
 	uiMu.Unlock()
+	if open && p == pgForm { // (2.1.60) a form takes every key while it's up
+		if down {
+			keyForm(vk, ch)
+		}
+		return
+	}
 
 	// (2.0.8) the car-control menu (opened from the real radio-wheel hotkey while a passenger) takes every
 	// key while it's up, same as the game's own wheel would - whether or not ViceNet's own menu is open.
@@ -1166,6 +1173,11 @@ func render() string {
 	now := time.Now()
 	phoneView = "" // (2.0.28) the phone app's screen; empty: closed
 
+	if menuOpen && cur() == pgForm {
+		drawForm(&f)
+		drawNotices(&f, now)
+		return f.b.String()
+	}
 	if menuOpen && cur() == pgAsk {
 		drawAsk(&f)
 		drawNotices(&f, now)

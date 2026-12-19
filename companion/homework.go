@@ -58,6 +58,14 @@ func setHomeHere(id, what string) (string, error) {
 		return "", fmt.Errorf("no such person")
 	}
 	saveNPCStore()
+	if k := npcSnapshot(id).Key; isEmployee(k) { // (2.1.60) a home that came with the job goes when the job does
+		staffMu.Lock()
+		if x := staff.Employees[k]; x != nil {
+			x.HomeByJob = true
+			saveStaffLocked()
+		}
+		staffMu.Unlock()
+	}
 	addMemory(npcSnapshot(id).Key, playerName()+" made "+label+" your new home. You live there now.")
 	return name + "'s home is now " + label, nil
 }

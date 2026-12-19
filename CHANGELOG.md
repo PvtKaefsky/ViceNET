@@ -1,5 +1,64 @@
 # ViceNet changelog
 
+## 2.1.60
+
+**Employees.**
+
+- **HireNPC (anyone).** "Come work for me" opens a hiring form in the text box's style. Up and Down move between the fields and the buttons (the one you're on is lit, with a teal bar). Typing fills a text field and Backspace deletes a letter. Left and Right go through a field's choices. Enter moves to the next field, or presses the lit button. Esc is Deny (silent).
+  - **Who:** the person you're talking to. Left/Right picks someone else within 15 m; Enter adds or removes them, so you can hire several people at once.
+  - **Role:** Left/Right goes through roles you've given before and fills in their description too. **Description.**
+  - **Terms:**
+    - **Employed:** your daily pay, and they make money.
+    - **Partnership:** no daily pay. They take the cut (%) you set from what they make.
+    - **Sworn:** your daily pay, and they make nothing (butlers, maids, janitors).
+  - **Pay ($ a day), Partner's cut (%), Makes ($ a day):** left blank, it's worked out from the pay (twice the pay, at least $150; $400 for a partner).
+  - **Manager of the place?** One manager per place. If none is set, the first person hired there is the manager.
+  - **Start time, End time, 24 hours?, Hold weapon.**
+  - **Outfit:** None, Role outfit, or "Like <someone nearby>".
+  - **Work location:** Here (where you are), the places your staff already work (with how many are there), or a place you type to search for.
+  - **The buttons:**
+    - **Accept** sets the terms. They get a detailed memory of being hired, including what they did before, and their employment data is filled in (employer, role, terms, pay, workplace, status). Their bio's job becomes the new one.
+    - **Deny** gives them a memory that you decided not to hire them after all.
+    - **Deny (silent)** closes the form.
+  - Hiring someone also gives you their number and makes them a persistent character, if they weren't already.
+- **FireNPC, UpdateNPCRole, GiveRaise, TrainEmployee and CollectEarnings** each open their own form with the same controls and buttons.
+  - GiveRaise fills in the new pay if you said it out loud, and leaves it blank otherwise.
+  - TrainEmployee costs $500 times their level and makes them 25% more productive per level, up to level 5. The money comes from your account.
+- **Fired:** they take off the work outfit. Their own outfit goes back on, or a fresh look of their own model if theirs was never recorded. Their bio's job goes back to what they did before, with what they used to do for you noted. A home that came with the job is put back. Their employment data keeps the previous job. They know the job is over and what they do now.
+- **Payroll and earnings,** when the game's day changes:
+  - **Wages** for employed and sworn staff come out of your money (BuckMe) and go onto each employee's balance in ViceNet, with a notice saying how much was paid. If you can't pay, a notice says so and they remember it.
+  - **Earnings:** employed staff and partners make money, which goes to their workplace. Partners get their cut onto their balance. The rest is held by the place's manager. Go to the manager and ask for the takings: a form opens, and Accept puts the money into your bank.
+  - **Bad days:** now and then, not every day and not everyone, something at a place costs part of the day's takings. The reason is written to fit the place and the people involved: a short delivery, a shakedown, a fight out front. It goes in their work log, they remember it, and you get a notice.
+  - Employees who die come off the payroll.
+- **On your side, like companions.**
+  - Your shots don't hurt them and theirs don't hurt you (any damage is undone).
+  - They join a fight you're in when they're within 60 m.
+  - At work they stay around their workplace, wandering within about 15 m of it the way the game's own people do, and they go back to it if they stray. "Hold weapon" keeps their gun out.
+  - During their hours, if you're near their workplace and they aren't around, they're brought there. After hours they head home.
+  - They can still become companions. When you let them go, they head back to work or home depending on their hours.
+  - The game can still let you aim at them. ViceNet has no verified way to stop that, but your shots won't hurt them.
+- **SetRoleOutfit and FixRoleOutfit,** by talking or from the dashboard. "Make this the outfit for everyone on the door" makes what that employee is wearing the role's outfit: others in the role, including new hires, put it on, and you get a notice. "Fix your uniform" puts it back on.
+  - Limit: GTA VI keeps an outfit per body model, and nothing known moves clothes between different models. A role outfit only goes on employees of the same model as the person who wore it. Everyone else keeps their own, and the notice says how many.
+- **What people know.** Employees know their job now (terms, hours, workplace, on duty or not, the takings if they manage the place) and what they used to do. Your companions know who's on your payroll, and where.
+- **SeverActions plugin page,** in tabs, each with a search box:
+  - **Employees:** terms, pay, level and what they make, hours and on/off duty, workplace, home, where they are now, the manager badge, and their previous job. Buttons for outfits and firing, each with a confirmation.
+  - **Locations & ledger:** each place's manager and what they're holding, and the ledger of what was made, bad days, partner cuts and collections.
+  - **Work log:** what went wrong at work, and for whom.
+  - **Roles:** each role's description and outfit.
+- **Paying into your bank** (CollectEarnings) uses the same money items the BuckMe change in #46 takes from. The amount is added to your bank item, then the game's own balance is read back to check it went up by exactly that much. On any other game build, BuckMe stays a ledger.
+
+**Fixes.**
+
+- The mute list (vanilla speech muted only for ViceNet's people) never reached the game: the command carrying it was read as the plain mute command, which also switched pain-sound muting off each time the list was sent. It's read properly now.
+- The integration test's "a reply before the number" failure was the test's fake AI not recognising "hows" without the apostrophe the test types, not ViceNet.
+
+**IntelEngine: someone turns up at your business.**
+
+- While you're near a place where your employees work, now and then a group of people turns up there. They're picked to fit what goes on at the place, judging from the roles and descriptions you gave: businessmen to see a legit operation, the police asking questions, a gang after protection money, a rival crew sizing it up, an insurance assessor, an inspector, a big delivery, a customer with a problem.
+- Their car is parked on a road nearby, and two to four of them get out and walk up. The leader's first line is written and voiced as soon as they appear, so it's said the moment they're within earshot of who they came for: one of your people there, or you. They come to talk, not to attack.
+- You get a notice and a map icon, and your companions know about it.
+- IntelEngine settings: "Story: someone turns up at your business" (on), and at most once every 30 minutes per place. It's also under "Start a story".
+
 ## 2.1.59
 
 - **The ViceNet phone app no longer makes the phone disappear.** Your settings have "hold a phone" animation on (phone_anim). Opening ViceNet started that animation, and because it's a scenario task, it replaced the game's own phone task: the handset went away the moment you tapped the tile. The VISE log shows it: "phone_open", then "the handset isn't held up". Opened from the game phone's tile, the animation is now never started. While ViceNet's app is on the phone, the phone's own controls are switched off, the same way Hot CofVIe does it for its pages, so Enter, Backspace and the arrows don't also work the home screen underneath.

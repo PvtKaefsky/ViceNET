@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.59"
+#define VN_VERSION "2.1.60"
 
 namespace {
 
@@ -1454,12 +1454,92 @@ constexpr uint64_t N_VEH_CLASS_E = 0xB9A1D69F41F0839Eull;  // GET_VEHICLE_CLASS 
 constexpr uint64_t N_CLEAR_LAST_DMG = 0xB23102F044E65382ull;  // CLEAR_ENTITY_LAST_DAMAGE_ENTITY (entity)
 uint32_t g_ffGroups[8]; int g_ffN;
 int g_ffLastHp;
+// (2.1.60) Employees (ViceNet's hire system): on your side like companions without following you. While one is
+// registered (STAFF): kept, in your partner's relationship group (yours if none), your shots don't hurt them, a hit
+// from them on you is undone, they join a fight you're in within 60 m, and at work they keep to their workplace
+// (the game's wander-in-area there, back to it when they stray), holding their gun out when told to.
+struct Staff { Entity ped; Vector3 work; float radius; int mode; bool armed; uint32_t origGroup; uint64_t next, wanderAt; int lastHp; };
+Staff g_staff[32];
+bool staffHitPlayer(const Entity& me) {
+    bool hit = false;
+    for (auto& f : g_staff) {
+        if (!f.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(f.ped)) continue;
+        if (nativeOk(N_DAMAGED_BY) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(me, f.ped, TRUE, TRUE)) hit = true;
+    }
+    return hit;
+}
+Staff* findStaff(const Entity& p) { for (auto& f : g_staff) if (f.ped.valid() && f.ped == p) return &f; return nullptr; }
+void staffSide(const Entity& p, const Entity& me, bool on, uint32_t orig) {
+    if (!nativeOk(N_GROUP_HASH)) return;
+    uint32_t prel = partnerRelNow(me);
+    uint32_t mine = PED::GET_PED_RELATIONSHIP_GROUP_HASH(me);
+    uint32_t side = prel ? prel : mine;
+    if (on && side) {
+        PED::SET_PED_RELATIONSHIP_GROUP_HASH(p, side);
+        PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(p, side);
+        ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(p, FALSE, mine ? mine : side);
+        PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_FIGHT_ARMED_UNARMED, TRUE);
+        PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_ALWAYS_FLEE, FALSE);
+    } else if (!on) {
+        if (mine) ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(p, TRUE, mine ? mine : side);
+        if (orig) { PED::SET_PED_RELATIONSHIP_GROUP_HASH(p, orig); PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(p, orig); }
+    }
+}
+void staffTick() {
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!me.valid()) return;
+    uint64_t now = nowMs();
+    Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+    bool fight = PED::IS_PED_IN_COMBAT(me, Entity{}) != FALSE;
+    for (auto& f : g_staff) {
+        if (!f.ped.valid()) continue;
+        if (now < f.next) continue;
+        f.next = now + 1000;
+        if (goneEnt(f.ped) || !ENTITY::DOES_ENTITY_EXIST(f.ped)) { f = Staff{}; continue; }
+        if (PED::IS_PED_DEAD_OR_DYING(f.ped, TRUE) || findComp(f.ped)) continue;  // a companion now: the companion code runs them
+        // your shots never hurt them: health put back
+        int hp = ENTITY::GET_ENTITY_HEALTH(f.ped);
+        if (nativeOk(N_DAMAGED_BY) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(f.ped, me, TRUE, TRUE)) {
+            if (f.lastHp > 0 && hp < f.lastHp && nativeOk(N_SET_HEALTH)) { vh::invoke<void>(N_SET_HEALTH, f.ped, f.lastHp, Entity{}, FALSE, FALSE); hp = f.lastHp; }
+            if (nativeOk(N_CLEAR_LAST_DMG)) vh::invoke<void>(N_CLEAR_LAST_DMG, f.ped);
+        }
+        f.lastHp = hp;
+        Vector3 pc = ENTITY::GET_ENTITY_COORDS(f.ped, FALSE);
+        bool inVeh = PED::IS_PED_IN_ANY_VEHICLE(f.ped, FALSE, FALSE, FALSE) != FALSE;
+        bool busy = PED::IS_PED_IN_COMBAT(f.ped, Entity{}) != FALSE;
+        // your fight, near them: they join it
+        if (fight && !busy && !inVeh && dist3(pc, mc) < 60.f && nativeOk(N_HATED_TARGETS)) {
+            TASK::TASK_COMBAT_HATED_TARGETS(f.ped, mc, 60.f, 0, 0, 0, 0, 0.f);
+            continue;
+        }
+        if (busy) continue;
+        if (f.armed && nativeOk(N_SET_CUR_WEAPON)) {
+            uint32_t g = gunOf(f.ped);
+            if (g) vh::invoke<void>(N_SET_CUR_WEAPON, f.ped, g, TRUE, 0, FALSE, FALSE, 4);
+        }
+        if (f.mode != 1 || inVeh) continue;  // 1 = at work; otherwise ViceNet.exe sends them where they go
+        float d = dist3(pc, f.work);
+        if (d > f.radius + 8.f) {
+            if (now - f.wanderAt > 15000) {
+                f.wanderAt = now;
+                if (nativeOk(N_NAV_TO_COORD)) { vh::invoke<void>(N_NAV_TO_COORD, f.ped, f.work, 1.2f); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
+                else if (nativeOk(N_GO_ANY_MEANS)) TASK::TASK_GO_TO_COORD_ANY_MEANS(f.ped, f.work, 1.2f, Entity{}, FALSE, 786603u, -1.f);
+            }
+        } else if (now - f.wanderAt > 60000) {
+            f.wanderAt = now;
+            TASK::TASK_WANDER_IN_AREA(f.ped, f.work, f.radius, 4.f, 8.f, FALSE);
+            PED::SET_PED_KEEP_TASK(f.ped, TRUE);
+        }
+    }
+}
+
 void friendlyFireTick(const Entity& me) {
     if (PED::IS_PED_DEAD_OR_DYING(me, TRUE)) { g_ffLastHp = 0; return; }
     Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
     uint32_t want[8]; int wn = 0;
     int hp = ENTITY::GET_ENTITY_HEALTH(me);
     bool hitByComp = false;
+    if (staffHitPlayer(me)) hitByComp = true;  // (2.1.60) your employees never hurt you either
     for (auto& c : g_comp) {
         if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
         if (nativeOk(N_DAMAGED_BY) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(me, c.ped, TRUE, TRUE)) hitByComp = true;
@@ -1504,6 +1584,7 @@ void infightTick() {
     if (!me.valid()) return;
     uint64_t t = nowMs();
     friendlyFireTick(me);
+    staffTick();  // (2.1.60)
     for (auto& c : g_comp) {
         if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
         if (!PED::IS_PED_IN_COMBAT(c.ped, Entity{})) continue;
@@ -5541,6 +5622,34 @@ PayResult playerPay(int64_t amount) {
     return moved == amount ? PAY_OK : PAY_FAIL;
 }
 
+// (2.1.60) money INTO the player's bank (a business's earnings collected from its manager): the same items the
+// payment above takes from, raised by the amount on the first bank item (or the wallet's when there's no bank item),
+// then read back through the game's own getters: OK only when the balance went up by exactly that much.
+PayResult playerReceive(int64_t amount) {
+    if (amount <= 0 || !cashCode()) return PAY_OFF;
+    int64_t w0 = -1, b0 = -1, w1 = -1, b1 = -1;
+    if (!walletGet(0, w0) || !walletGet(1, b0)) { logLine("ViceNet: player_cash: the game's balance could not be read"); return PAY_FAIL; }
+    CashList l;
+    cashItems(kPsBank, l);
+    if (l.n == 0) cashItems(kPsWallet, l);
+    if (l.n == 0) { logLine("ViceNet: player_cash: no money item to add to"); return PAY_FAIL; }
+    bool put = false;
+    __try { l.it[0]->qty += amount; put = true; } __except (1) { put = false; }
+    if (!put) return PAY_FAIL;
+    const bool read = walletGet(0, w1) && walletGet(1, b1);
+    if (read && w1 == w0 && b1 == b0) {  // the game didn't take it: undo, so it can't turn up later on top of a retry
+        __try { l.it[0]->qty -= amount; } __except (1) {}
+        logLine("ViceNet: player_cash: the balance didn't change, nothing added");
+        return PAY_FAIL;
+    }
+    int64_t shown = -1;
+    if (read) cashHud(w0, b0, w1, b1, shown);
+    char m[200]; scpy(m, "ViceNet: player_cash: received ", sizeof m);
+    appendU(m, sizeof m, uint64_t(amount)); appendS(m, sizeof m, !read ? " (the balance couldn't be read back)" : (w1 - w0) + (b1 - b0) == amount ? " (the balance shows it)" : " (the balance changed by a different amount)");
+    logLine(m);
+    return PAY_OK;  // the item holds it: reporting a failure here would leave it with the manager too (paid twice)
+}
+
 // ---------------------------------------------------------------- (2.0.56) the player's money
 // The game's own wallet getters in build 1.0.2.1 (layout facts from VIper's viper-layout game.rs: Wallet_LocalCash,
 // Wallet_LocalBank, Wallet_LocalStash, Wallet_LocalTotal; each takes no arguments, reads the local player's
@@ -8159,14 +8268,6 @@ void handleLine(char* line) {
             if (v > 0) g_watch[n++] = uint16_t(v);
         }
         g_watchCount = n;
-    } else if (sstarts(cmd, "MUTE")) {
-        bool sp = parseI(nextField(s)) != 0, pain = parseI(nextField(s)) != 0;
-        char* mode = nextField(s);
-        g_muteList = mode[0] == 'l';  // "list": only the peds in MUTEIDS
-        if (g_muteSpeech && !sp) applyMute(false);
-        if (g_mutePain && !pain && nativeOk(N_DISABLE_PAIN))
-            for (int i = 0; i < g_pedCount; ++i) AUDIO::DISABLE_PED_PAIN_AUDIO(g_peds[i], FALSE);
-        g_muteSpeech = sp; g_mutePain = pain;
     } else if (sstarts(cmd, "MUTEIDS")) {
         int n = 0;
         char* f = nextField(s);
@@ -8177,6 +8278,14 @@ void handleLine(char* line) {
             g_muteIds[n++] = parseId(q);
         }
         g_muteN = n;
+    } else if (sstarts(cmd, "MUTE")) {
+        bool sp = parseI(nextField(s)) != 0, pain = parseI(nextField(s)) != 0;
+        char* mode = nextField(s);
+        g_muteList = mode[0] == 'l';  // "list": only the peds in MUTEIDS
+        if (g_muteSpeech && !sp) applyMute(false);
+        if (g_mutePain && !pain && nativeOk(N_DISABLE_PAIN))
+            for (int i = 0; i < g_pedCount; ++i) AUDIO::DISABLE_PED_PAIN_AUDIO(g_peds[i], FALSE);
+        g_muteSpeech = sp; g_mutePain = pain;
     } else if (sstarts(cmd, "RADIUS")) {
         float r = parseF(nextField(s));
         if (r >= 5.f && r <= 150.f) g_radius = r;
@@ -8354,6 +8463,30 @@ void handleLine(char* line) {
         }
         o.ch(']'); o.ch('}');
         sendLine();
+    } else if (sstarts(cmd, "STAFF")) {
+        // STAFF <ped> <mode 0 off | 1 at work | 2 on their own time> <armed 0|1> <x,y,z> <radius>: (2.1.60) an employee
+        Entity e = parseId(nextField(s));
+        int mode = int(parseI(nextField(s)));
+        bool armed = parseI(nextField(s)) != 0;
+        Vector3 w = parseXYZ(nextField(s));
+        float r = float(parseI(nextField(s)));
+        Entity me = PLAYER::PLAYER_PED_ID();
+        if (e.valid() && ENTITY::DOES_ENTITY_EXIST(e) && ENTITY::IS_ENTITY_A_PED(e) && e != me) {
+            Staff* f = findStaff(e);
+            if (mode == 0) {
+                if (f) { if (!findComp(e)) staffSide(e, me, false, f->origGroup); *f = Staff{}; }
+            } else {
+                if (!f) for (auto& x : g_staff) if (!x.ped.valid()) { f = &x; *f = Staff{}; f->ped = e; f->origGroup = nativeOk(N_GROUP_HASH) ? uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(e)) : 0; break; }
+                if (f) {
+                    bool wasWork = f->mode == 1;
+                    f->mode = mode; f->armed = armed; f->work = w; f->radius = r < 3.f ? 3.f : (r > 60.f ? 60.f : r);
+                    if (!wasWork && mode == 1) f->wanderAt = 0;
+                    markOurs(e);
+                    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(e, TRUE, TRUE);
+                    if (!findComp(e)) staffSide(e, me, true, 0);
+                }
+            }
+        }
     } else if (sstarts(cmd, "OUTFIT")) {
         // OUTFIT <req> <ped>: (2.0.67) the ped's 12-byte outfit key (hex), ok=false when it can't be read here
         char* req = nextField(s);
@@ -8364,6 +8497,13 @@ void handleLine(char* line) {
         o.ch('{'); o.key("t"); o.str("outfit"); o.key("req"); o.str(req); o.kb("ok", ok); o.key("k"); o.ch('"');
         for (int i = 0; ok && i < 12; ++i) o.hex(k[i], 2);
         o.ch('"'); o.ch('}');
+        sendLine();
+    } else if (sstarts(cmd, "PAYIN")) {
+        // PAYIN <req> <dollars>: (2.1.60) money into the player's bank. ok 1: there; -1: can't be done on this build; -2: failed
+        char* req = nextField(s);
+        const PayResult r = playerReceive(parseI(nextField(s)));
+        Out& o = g_out; o.reset();
+        o.ch('{'); o.key("t"); o.str("pay"); o.key("req"); o.str(req); o.ki("ok", int(r)); o.ch('}');
         sendLine();
     } else if (sstarts(cmd, "PAY")) {
         // PAY <req> <dollars>: the player pays that much on BuckMe. ok 1: taken; 0: they have less than that, nothing
@@ -9192,6 +9332,7 @@ void frameTick() {
 // (2.1.51) a ped ViceNet just deleted is taken out of every list ViceNet keeps, so no tick asks the game about
 // its (freed) handle again
 void purgeEnt(const Entity& p) {
+    for (auto& f : g_staff) if (f.ped.valid() && f.ped == p) f = Staff{};  // (2.1.60)
     auto same = [&](const Entity& e) { return e.valid() && e.a == p.a && e.b == p.b; };
     for (auto& e : g_vsPed) if (same(e)) e = Entity{};
     for (int i = 0; i < g_needPedCount && i < 32; ++i) if (same(g_needPeds[i])) g_needPeds[i] = Entity{};

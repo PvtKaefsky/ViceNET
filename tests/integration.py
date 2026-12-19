@@ -67,7 +67,7 @@ class LLM(BaseHTTPRequestHandler):
         elif "on-duty Vice City police officer" in t and "let me go" in t: out = "Alright, get out of here before I change my mind.\nACTION: ClearWantedLevel"
         elif "your number" not in t and "what do you do for work" in t and "## Your turn" in t: out = "I fix boats down at the marina."
         elif "your number" not in t and "you from around here" in t and "## Your turn" in t: out = "Born and raised in Little Haiti."
-        elif "your number" not in t and "how's your day going" in t and "## Your turn" in t: out = "Long day, but it's getting better."
+        elif "your number" not in t and re.search(r"how'?s your day going", t) and "## Your turn" in t: out = "Long day, but it's getting better."
         elif "your number" in t and "## Your turn" in t: out = "Yeah, sure, put it in your phone.\nACTION: GiveContactToPlayer"
         elif "texting" in t and "## The conversation so far" in t:
             out = "lol yeah im around. meet me right where you are\nACTION: MeetPlayer PARAMS: {\"place\": \"here\"}" if "you around" in t else "haha ok"
@@ -161,7 +161,13 @@ def wait_for(pred, what, t=8):
             if pred(): return
         except Exception: pass
         time.sleep(0.05)
-    print("FAIL:", what); print("\n".join(rx[-30:])); sys.exit(1)
+    print("FAIL:", what); print("\n".join(rx[-30:]))
+    if os.environ.get("VN_DUMP"):
+        for root, _, fs in os.walk(docs):
+            for f in fs:
+                if f.endswith(".log"):
+                    print("=== " + f); print("".join(open(os.path.join(root, f), errors="replace").readlines()[-60:]))
+    sys.exit(1)
 def noticed(sub):
     # notices are drawn (help box, wrapped over lines) or sent as NOTIFY
     # (1.22) or shown with the game's own UI: UI <kind> <title> <body> ...

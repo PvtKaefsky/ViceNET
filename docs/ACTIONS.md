@@ -142,6 +142,19 @@ on or off and its YAML edited on the dashboard's **Actions** page (`actions\*.ya
 | `PlanMeetup` | Agree with the person you're talking to (not the player) to meet somewhere at a later time. Only when you both actually agreed on it. *In game:* an NPC-to-NPC plan: if the player is near the place around that time, both are there together. | {"with": "the name of the person you're talking to (or someone else you both know) you'll meet", "place": "where: a business, landmark, street or district", "time": "when, later: \"tonight at 9\", \"in two hours\", \"tomorrow at noon\""} | `is_police == false; is_follower == false` | yes |
 | `ShareNumber` | Give {{ player.name }} SOMEONE ELSE's phone number (a friend's, someone you know), when they ask for it and you'd share it. Say the number out loud too. *In game:* that person is saved to the player's phone. | {"whose": "whose number to give the player: someone you have the number of (by name)"} | `knows_numbers == true; is_in_combat == false; is_hostile_to_player == false; asked_for_number == true` | yes |
 
+### Work
+
+| Action | What it does | Parameters | Rules | On by default |
+|---|---|---|---|---|
+| `CollectEarnings` | As the manager of one of the player's places: the player asks you for the takings ("what've we made?", "hand over the money"). A form opens for them to take it. *In game:* the player gets the form to collect what you're keeping from the place; it goes into their bank. | none | `is_employee == true` | yes |
+| `FireNPC` | The player fires you ("you're fired", "you don't work for me anymore", "clear out your stuff"): a form opens for them to confirm. *In game:* the player gets the firing form. | none | `is_employee == true` | yes |
+| `FixRoleOutfit` | The player tells you to put your role's outfit back on ("fix your uniform", "get back in your work clothes"). *In game:* you change back into your role's outfit (same build only). | none | `is_employee == true; is_in_vehicle == false; role_has_outfit == true` | yes |
+| `GiveRaise` | The player gives you a raise (or changes your pay): "I'm bumping you to 300 a day". *In game:* the player gets the raise form, with the new pay they said filled in. | {"pay": "optional: the new daily pay the player said, in dollars"} | `is_employee == true` | yes |
+| `HireNPC` | The player wants to hire you ("come work for me", "I've got a job for you", "I need you on my crew at the club") and you're up for it: a form opens for them to set the role, pay, hours and where you work. *In game:* the player gets the hiring form, filled in with you (and anything they already said). | {"role": "optional: the job the player offered", "pay": "optional: dollars a day the player said", "description": "optional: what the job is"} | `is_employee == false; is_in_combat == false` | yes |
+| `SetRoleOutfit` | The player tells you the outfit you're wearing is the uniform for your role ("make this the outfit for everyone on the door"). *In game:* your outfit becomes your role's: the others in your role with the same build put it on. | none | `is_employee == true; is_in_vehicle == false` | yes |
+| `TrainEmployee` | The player puts you through training to get better at your job ("I'm sending you to get trained", "let's level you up"). *In game:* the player gets the training form ($500 times your level; you make more after). | none | `is_employee == true` | yes |
+| `UpdateNPCRole` | The player changes your job: a new role, hours, workplace or duties ("I'm moving you to security", "you'll work nights now"). *In game:* the player gets the form to change your job. | none | `is_employee == true` | yes |
+
 ## Phone actions
 
 What a contact can do in a text reply (one per reply). Group-only ones work in group chats only.
