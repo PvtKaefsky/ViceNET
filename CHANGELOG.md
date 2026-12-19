@@ -43,6 +43,8 @@
   - Everyone else gets a car that fits them, picked at random from that kind each time: a luxury car or SUV for business people, a lowrider or muscle car for a crew, a truck or van for a delivery. Before, it was always the same car.
   - It's parked at the kerb on the side nearer the place, facing along the road, not in the middle of the road.
 
+**Phone (PR #55, by shyncf-source, merged in).** ViceNet opened from its icon on the game phone is drawn on the phone's own display (the new `scripts\lib\vicenet_phone_screen.luau`, installed and removed by install.bat / uninstall.bat). Without that module, ViceNet keeps its panel over the phone.
+
 **Visits.**
 
 - **A short visit doesn't end before you've talked to them.** Vy Wu's first real line was her goodbye: after her opener she chose "EndVisit" without you having said a word. Now:
