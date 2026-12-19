@@ -226,6 +226,9 @@ func bioTextBase(n NPC) string {
 	}
 	if n.Bio == nil {
 		fmt.Fprintf(&b, "%s\n", describePersona(n))
+		if e, ok := employeeByKey(n.Key); ok { // (2.1.62)
+			fmt.Fprintf(&b, "You work for %s as their %s at %s.\n", playerName(), e.Role, e.WorkName)
+		}
 		if n.Police {
 			b.WriteString("You are a Vice City police officer (VCPD) on duty.\n")
 		}
@@ -242,7 +245,7 @@ func bioTextBase(n NPC) string {
 		sec("Your car", carText(n.Car))
 	}
 	sec("Summary", n.Bio.Summary)
-	sec("Occupation", n.Bio.Occupation)
+	sec("Occupation", occupationNow(n)) // (2.1.62) their job for the player, in every prompt
 	sec("Personality", n.Bio.Personality)
 	sec("Background", n.Bio.Background)
 	sec("Appearance", n.Bio.Appearance)

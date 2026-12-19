@@ -24,6 +24,10 @@ func clearNPCKeys(keys []string) int {
 	}
 	var release []string
 	removed := map[string]bool{}
+	onPayroll := map[string]bool{} // (read before npcMu: employeeOf takes it)
+	for _, e := range activeEmployees() {
+		onPayroll[e.Key] = true
+	}
 	npcMu.Lock()
 	for k, n := range npcs {
 		if !want[k] && !(n.UUID != "" && want[n.UUID]) {
@@ -31,6 +35,9 @@ func clearNPCKeys(keys []string) int {
 		}
 		if n.Following || n.Guard {
 			continue // a companion with you stays
+		}
+		if onPayroll[k] {
+			continue // (2.1.61) and so does anyone on your payroll (fire them first)
 		}
 		if n.ID != "" {
 			if n.VNID != "" {

@@ -43,8 +43,11 @@ func prepArrival(id, eventText string, fight bool) {
 		return
 	}
 	best, ok := s.ped(id)
-	if !ok || best.Dead {
+	if ok && best.Dead {
 		return
+	}
+	if !ok { // (2.1.59) not in the game near you yet (still on their way): made anyway, from who they are
+		best = Ped{ID: id, Human: true}
 	}
 	getNPC(id)
 	n := npcSnapshot(id)
@@ -130,4 +133,17 @@ func speakPrepped(id, target string) bool {
 	}
 	docWrite("prep", n.Name+": said the line made ahead")
 	return true
+}
+
+func prepReady(id string) bool {
+	prepMu.Lock()
+	defer prepMu.Unlock()
+	_, ok := prepLines[id]
+	return ok
+}
+
+func prepBusyNow(id string) bool {
+	prepMu.Lock()
+	defer prepMu.Unlock()
+	return prepBusy[id]
 }

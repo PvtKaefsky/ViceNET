@@ -45,6 +45,17 @@ func drawPhone(f *frame, now time.Time) {
 			f.image(sx+0.008, ry+0.004, 0.026, 0, 0xFF, avatarFor(c.Key))
 			tx := sx + 0.042
 			f.text(tx, ry+0.004, 0.019, 0xFFFFFFFF, 0, truncate(c.Name, 22))
+			if c.Role != "" { // (2.1.61) their job for you, bold; a green M for a manager
+				rx := sx + sw - 0.010
+				if c.Unread > 0 {
+					rx -= 0.026
+				}
+				if c.Manager {
+					f.textB(rx, ry+0.006, 0.016, colGood, 2, "M")
+					rx -= 0.012
+				}
+				f.textB(rx, ry+0.006, 0.015, 0xE8ECF2FF, 2, truncate(c.Role, 16))
+			}
 			sub := c.Last
 			col := uint32(0x9AA4B2FF)
 			if c.Typing {
@@ -82,6 +93,14 @@ func drawPhone(f *frame, now time.Time) {
 				sub = "Died " + n.DiedAt.Format("Jan 2") + " - archived"
 			}
 			f.text(sx+0.040, top+0.027, 0.014, colDim, 0, truncate(sub, 30))
+			if role, mgr := staffTag(phoneKey); role != "" && !n.Deceased {
+				rx := sx + sw - 0.010
+				if mgr {
+					f.textB(rx, top+0.027, 0.015, colGood, 2, "M")
+					rx -= 0.012
+				}
+				f.textB(rx, top+0.027, 0.014, 0xE8ECF2FF, 2, truncate(role, 16))
+			}
 		}
 		// input bar
 		iy := bottom - 0.078

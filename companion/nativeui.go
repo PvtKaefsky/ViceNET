@@ -262,6 +262,17 @@ func syncBlips(on bool) {
 			slot++
 		}
 	}
+	for _, b := range bizBlips() { // (2.1.60) an IntelEngine event at one of your places
+		if slot >= 12 {
+			break
+		}
+		want[slot] = fmt.Sprintf("%s,%s,%s,%08x,%08x", b[0], b[1], b[2], blipTypes["objective"], blipColours["yellow"]) + "\t" + b[3]
+		slot++
+	}
+	if b := livePinBlip(); b != nil && slot < 13 { // (2.1.61) someone's live location
+		want[slot] = fmt.Sprintf("%s,%s,%s,%08x,%08x", b[0], b[1], b[2], blipTypes["objective"], blipColours["green"]) + "\t" + b[3]
+		slot++
+	}
 	if on {
 		for _, n := range allNPCs() {
 			if slot >= 16 {

@@ -83,7 +83,7 @@ func onAppEvent(line []byte) {
 	}
 	logf("in-game page event: %s", v.E)       // (2.1.29) every one that arrives, to find settings that don't stick
 	if strings.HasSuffix(v.E, "phone_open") { // (2.1.50) the ViceNet tile on the game phone's home grid
-		go openPhone()
+		go openPhoneFrom(true) // (2.1.59) no phone animation over the game's own phone
 		return
 	}
 	if strings.HasPrefix(v.E, "s=") {
@@ -159,6 +159,8 @@ func pvSel(on bool, k string) string {
 func phoneViewLocked(now time.Time) string {
 	var title, sub, hint string
 	var items []string
+	var hRole string // (2.1.61) the open thread's person's job for the player, and the manager mark
+	var hMgr bool
 	switch cur() {
 	case pgPhone:
 		title = "Messages"
@@ -176,7 +178,7 @@ func phoneViewLocked(now time.Time) string {
 			} else if s == "" {
 				s = c.Label + " - " + c.Level
 			}
-			items = append(items, pvItem(pvSel(i == cursor[pgPhone], "c"), c.Name, phoneText(s), fmt.Sprint(c.Unread)))
+			items = append(items, pvItem(pvSel(i == cursor[pgPhone], "c"), c.Name, phoneText(s), fmt.Sprint(c.Unread), asciiOnly(c.Role), b01(c.Manager)))
 		}
 		hint = "Up/Down choose · Enter open · Del remove · Backspace close"
 	case pgGroup:
@@ -230,6 +232,8 @@ func phoneViewLocked(now time.Time) string {
 			sub = phoneOf(phoneKey) + " - " + relationLevel(getRelation(phoneKey, "player"))
 			if n.Deceased {
 				sub = "Died " + n.DiedAt.Format("Jan 2") + " - archived"
+			} else {
+				hRole, hMgr = staffTag(phoneKey)
 			}
 			hint = "Enter send · Up/Down scroll · /l your location · Backspace back"
 		}
@@ -309,5 +313,5 @@ func phoneViewLocked(now time.Time) string {
 	// measured places (on foot, at a wheel, Jason or Lucia) in the script
 	c := C()
 	items = append(items, pvItem("g", c.PhoneGlassFoot, c.PhoneGlassCar, c.PhoneGlassFP))
-	return strings.Join(append([]string{pvItem(title, sub, hint, st, gameClock())}, items...), "\x1D") // (2.0.65) + the time
+	return strings.Join(append([]string{pvItem(title, sub, hint, st, gameClock(), asciiOnly(hRole), b01(hMgr))}, items...), "\x1D") // (2.0.65) + the time; (2.1.61) + role, manager
 }

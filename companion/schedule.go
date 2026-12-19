@@ -451,6 +451,9 @@ func inRoutine(s *Snapshot) bool {
 			continue
 		}
 		n := npcSnapshot(p.ID)
+		if _, ok := employeeStays(n); ok {
+			continue // (2.1.62) at work on their hours: their old usual day doesn't take them off it
+		}
 		it, ok := scheduleNow(n, h, s.Clock.Dow)
 		if !ok {
 			continue

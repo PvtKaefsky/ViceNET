@@ -332,6 +332,13 @@ func actorInfo(id string) map[string]any {
 			}
 		}
 		m["carWithin60"] = near60
+		if e, ok := employeeOf(p.ID); ok { // (2.1.60)
+			m["isEmployee"] = true
+			r, have := staffRoleOf(e.Role)
+			m["roleHasOutfit"] = have && r.OutfitKey != ""
+		} else {
+			m["isEmployee"], m["roleHasOutfit"] = false, false
+		}
 		m["othersNearby"] = otherPeople(s, p.ID) > 0
 		m["posture"] = postureOf(p)
 		m["chattiness"] = math.Round(chattiness(p)*100) / 100
@@ -444,6 +451,8 @@ func init() {
 	boolDeco("in_player_vehicle", "Riding in the player's vehicle.", func(m map[string]any) bool { return jTruthy(m["inPlayerVehicle"]) })
 	boolDeco("is_dead", "Dead.", func(m map[string]any) bool { return jTruthy(m["isDead"]) })
 	boolDeco("is_in_vehicle", "Sitting in a vehicle.", func(m map[string]any) bool { return jTruthy(m["inVehicle"]) })
+	boolDeco("is_employee", "Works for the player (hired, 2.1.60).", func(m map[string]any) bool { return jTruthy(m["isEmployee"]) })
+	boolDeco("role_has_outfit", "Their role (as the player's employee) has an outfit set (2.1.60).", func(m map[string]any) bool { return jTruthy(m["roleHasOutfit"]) })
 	boolDeco("car_within_60m", "A car that isn't the player's within 60 m (2.1.50).", func(m map[string]any) bool { return jTruthy(m["carWithin60"]) })
 	boolDeco("empty_car_nearby", "An empty car within 40 m (1.17).", func(m map[string]any) bool { return jTruthy(m["emptyCarNearby"]) })
 	boolDeco("driven_car_nearby", "Someone driving a car within 30 m (1.17).", func(m map[string]any) bool { return jTruthy(m["drivenCarNearby"]) })

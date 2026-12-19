@@ -913,6 +913,17 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			docWrite("action", n.Name+" took the gun you held out (\""+truncate(speech, 60)+"\"), so AcceptItemFromPlayer runs")
 		}
 	}
+	// (2.1.61) you offered them a job: the hiring form opens, whatever they said back (questions about the pay, the
+	// hours, what the work is: those get answered while you fill it in, and Deny is always there). The AI kept
+	// asking question after question instead of choosing HireNPC. Once per person every 3 minutes.
+	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && !combat && isJobOffer(trigger) && hireOfferNew(n.Key) {
+		for _, x := range acts {
+			if x.Name == "HireNPC" {
+				action, params = "HireNPC", map[string]string{}
+				docWrite("action", n.Name+": you offered them a job (\""+truncate(trigger, 60)+"\"), so the hiring form opens")
+			}
+		}
+	}
 	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && agreesToComeAlong(n, p, trigger, speech) {
 		action, params = "FollowPlayer", map[string]string{} // (1.27) "okay, lead the way" is a yes to following
 	}
@@ -1615,8 +1626,11 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, crashNote(speaker)...)        // (2.0.9) they keep hitting things
 	out = append(out, healthNote(speaker)...)
 	out = append(out, wantedNote(speaker)...)
-	out = append(out, defeatNote(speaker)...) // (2.1.47)
-	out = append(out, trunkNote()...)         // (2.1.50)
+	out = append(out, employeeNote(speaker)...) // (2.1.60) their job for you
+	out = append(out, staffNote(n)...)          // (2.1.60) your companions know your staff
+	out = append(out, bizNote(n)...)            // (2.1.60) and what's going on at your place
+	out = append(out, defeatNote(speaker)...)   // (2.1.47)
+	out = append(out, trunkNote()...)           // (2.1.50)
 	out = append(out, backNote(n)...)
 	out = append(out, fixationNote(n)...)
 	out = append(out, playerKnownNote(n, target)...) // (2.0.16)

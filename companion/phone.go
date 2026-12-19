@@ -105,6 +105,8 @@ type Contact struct {
 	LastTime time.Time `json:"last_time"`
 	Typing   bool      `json:"typing"`
 	Nearby   bool      `json:"nearby"`
+	Role     string    `json:"role,omitempty"` // (2.1.61) their job for the player
+	Manager  bool      `json:"manager,omitempty"`
 }
 
 // contacts: persistent NPCs who gave you their number, newest conversation first.
@@ -119,6 +121,7 @@ func contacts() []Contact {
 			continue
 		}
 		c := Contact{Key: n.Key, VNID: n.VNID, Name: n.Name, Label: n.GameLabel, Level: relationLevel(r), Typing: phoneTyping[n.Key]}
+		c.Role, c.Manager = staffTag(n.Key)
 		th := phoneData.Threads[n.Key]
 		for _, m := range th {
 			if m.From == "npc" && !m.Read {
@@ -307,6 +310,8 @@ var phoneActions = []phoneAction{
 		func(n NPC, r Relation) bool {
 			return currentWorld() != nil && relationLevel(r) != "enemy" // (2.1.56) on foot too: it's their map
 		}, ""},
+	{"ShareLocation", "", "The player asked where you are or to send them your location (\"send me your location\", \"drop me a pin\", \"where you at?\"): send it. It shows on their map with directions to you, following you if you move.",
+		func(n NPC, r Relation) bool { return relationLevel(r) != "enemy" }, ""},
 	{"GroupMeet", `{"members": ["the ViceNet IDs (vn-...) of everyone in this group who said they're coming, you included"], "time": "when: \"now\" or a game time like \"9 PM\", \"Saturday at 9 PM\", \"in an hour\"", "where": "\"player\" to come to where the player is, or a place: a business, landmark, street or district", "bring": "optional: someone YOU (the one setting this up) bring along: a person the player knows, by name (not one of their companions, and not someone busy with something), or someone new as asked (e.g. \"one of my girlfriends\", \"an older guy I know\"); they come along and stay with you (they follow you, not the player)"}`,
 		"Set up the group's meet-up for everyone who's in: ONLY once it's settled in the chat who is coming (each of them said yes), when, and where. One call for the whole group, not one each.",
 		func(n NPC, r Relation) bool {
@@ -655,6 +660,14 @@ func runPhoneAction(n NPC, action string, params map[string]string) string {
 		return groupMeet(n, params)
 	case "givedirections":
 		return giveDirections(n, params)
+	case "sharelocation": // (2.1.61)
+		msg, err := startLivePin(n.Key)
+		if err != nil {
+			publish("action", n.Name, "ShareLocation: "+err.Error(), nil)
+			return ""
+		}
+		noticeInfo("", n.Name, msg+".")
+		return "Sent their location"
 	}
 	// (1.22) a later time (in the action, else in what was texted): it's planned for then, not done now
 	if k := map[string]string{"meetplayer": "meet", "visitplayer": "visit", "pickupplayer": "ride"}[strings.ToLower(action)]; k != "" {

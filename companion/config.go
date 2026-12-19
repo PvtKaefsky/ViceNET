@@ -115,6 +115,8 @@ type Config struct {
 	MeetupWindowH       float64                `json:"meetup_window_h"`       // 1.31: ... within this many game hours after the time
 	GroupChatterMin     int                    `json:"group_chatter_min"`     // ... at most every N minutes      // 1.26: a follower busy with something else is free within this radius     // 1.25: NPCs in your car talk this much louder over the radio (1 = off)
 	MeetingWaypoint     bool                   `json:"meeting_waypoint"`      // 1.14: a meeting sets the map waypoint
+	BizEvents           bool                   `json:"biz_events"`            // (2.1.60) IntelEngine events at your workplaces
+	BizEventEveryMin    int                    `json:"biz_event_every_min"`   // (2.1.60) at most one per place this often
 	BioBlocksPerLine    int                    `json:"bio_blocks_per_line"`   // (2.1.58) extra bio parts per dialogue line, in turn (0 = the whole bio)
 	QuickBios           bool                   `json:"quick_bios"`            // 1.15: Meta role sketches ambient NPCs before they talk
 	BioBudget           int                    `json:"bio_budget"`            // 2.0.31: bios started per 5 minutes at most (the person you talk to always gets one)

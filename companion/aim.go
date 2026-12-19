@@ -154,7 +154,10 @@ func aimThenAttack(id, target string) {
 	if n.ID == "" {
 		n.ID = id
 	}
-	fire := 6500 + rand.Intn(2500)
+	// (2.1.59) they open fire after they've said their piece (a couple of seconds after their line), not on a clock
+	// that ran out before the line was even made; 25 s at most (the game side fires then anyway)
+	fire := 25000
+	since := time.Now()
 	far := false
 	if s := currentWorld(); s != nil {
 		if p, ok := s.ped(id); ok {
@@ -176,7 +179,12 @@ func aimThenAttack(id, target string) {
 		return
 	}
 	go func() {
-		time.Sleep(time.Duration(fire+1500) * time.Millisecond)
+		for t0 := time.Now(); time.Since(t0) < 23*time.Second; time.Sleep(400 * time.Millisecond) {
+			if saidSince(id, since) {
+				time.Sleep(time.Duration(2200+rand.Intn(1800)) * time.Millisecond) // their piece sinks in
+				break
+			}
+		}
 		if s := currentWorld(); s != nil {
 			if p, ok := s.ped(id); ok && !p.Dead && !p.Combat && !p.Shoot {
 				t := target
@@ -219,3 +227,13 @@ func aimNote(speaker string) []string {
 }
 
 var _ = strings.TrimSpace
+
+// saidSince (2.1.59): id has said a line since t.
+func saidSince(id string, t time.Time) bool {
+	for _, d := range lastDLines(20) {
+		if d.SpeakerID == id && d.Time.After(t) {
+			return true
+		}
+	}
+	return false
+}

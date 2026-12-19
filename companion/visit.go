@@ -30,6 +30,7 @@ type Visit struct {
 	State                              string // setting_off, driving, walking, arrived, failed
 	Started                            time.Time
 	texted, called, outOfCar           bool
+	leaveTries                         int // (2.1.61) times told to get out of the car at the end
 	lastCmd                            time.Time
 	walkBest                           float64   // (2.1.28) closest they've got on foot
 	walkProg                           time.Time // when they last got closer
@@ -164,6 +165,14 @@ func startVisitFull(n NPC, target string, urgent bool, why, bring, by string, ho
 	ensureCar(n.Key)
 	docWrite("visit", fmt.Sprintf("%s visits %s (%s; %s)", n.Name, tname, how, why))
 	publish("action", n.Name, fmt.Sprintf("%s is coming to see %s (%s)", n.Name, tname, how), nil)
+	if ent != "" { // (2.1.59) their first line made now, as they set off; (2.1.61) whoever they're visiting
+		v.prepped = true
+		if hostile {
+			go prepArrival(ent, hostileTrig(v), true)
+		} else {
+			go prepArrival(ent, arrivalTrig(v), false)
+		}
+	}
 	go runVisit(v)
 	return n.Name + " is on the way", nil
 }
@@ -466,6 +475,23 @@ func runVisit(v *Visit) {
 			visitMu.Unlock()
 			arrivalLine(v)
 		}
+		// (2.1.61) their record moved to another body (something else brought them into the world): the visit
+		// goes on with that one, and the old body is taken away (out of sight) instead of driving on as a stranger
+		if f := npcSnapshot(v.Key); f.ID != "" && v.Ent != "" && f.ID != v.Ent && !f.Despawned {
+			old := v.Ent
+			if e, ok := entityInfo(old); ok && e.Exists {
+				if math.Hypot(e.X-s.Player.X, e.Y-s.Player.Y) > 80 {
+					sendCmd("ACT", "despawn", old, noID, "")
+				} else {
+					sendCmd("ACT", "release", old, noID, "")
+				}
+			}
+			visitMu.Lock()
+			v.Ent = f.ID
+			visitMu.Unlock()
+			seenAt, best, bestAt = time.Time{}, math.MaxFloat64, time.Now()
+			docWrite("visit", v.Name+": now played by the body their record points to; the old one was taken away")
+		}
 		if v.Ent == "" {
 			// (2.0.92) every 10 s, again and again, made a pile of half-made people and cars while the spawner
 			// kept saying "failed" (a lag spike): now 10 s, 20 s, 40 s... up to 2 minutes between tries. The visit
@@ -560,7 +586,7 @@ func runVisit(v *Visit) {
 		}
 		// (2.1.53) on their way and within 300 m: their first line is made now (text and voice), so it's said the
 		// moment they're within earshot
-		if !v.prepped && d <= 300 && v.Target == "player" {
+		if !v.prepped { // (2.1.59) at any distance: made long before they get there; (2.1.61) whoever they're visiting
 			v.prepped = true
 			if v.Hostile {
 				go prepArrival(v.Ent, hostileTrig(v), true)
@@ -569,9 +595,20 @@ func runVisit(v *Visit) {
 			}
 		}
 		// (2.1.53) a friend on foot within earshot (15 m): their line now, not once they're at 4 m
-		if !v.Hostile && v.Target == "player" && !v.greeted && !p.Veh && d <= 15 && !combatActive(p.ID) {
+		// (2.1.61) whoever they came to see (you, or someone else for IntelEngine), on foot within 18 m: the line now,
+		// the way a hostile visitor speaks the moment they've found you. Still in their car after being told twice to
+		// get out: said from the car (never sitting there saying nothing)
+		if !v.Hostile && !v.greeted && d <= 18 && (!p.Veh || v.leaveTries >= 2) && !combatActive(p.ID) {
 			v.greeted = true
 			arrivalLine(v)
+		}
+		// (2.1.61) a friendly visitor by car, 30 m off: out of the car now (the way a hostile one gets out), not
+		// after parking at the curb; you driving off is the chase below
+		if !v.Hostile && p.Veh && d <= 30 && !v.chasing && !(v.Target == "player" && s.Player.Veh && s.Player.Speed > 4.47) && time.Since(v.lastCmd) > 5*time.Second {
+			v.outOfCar, v.lastCmd = true, time.Now()
+			v.leaveTries++
+			sendCmd("ACT", "leave_vehicle", v.Ent, noID, "")
+			continue
 		}
 		dx, dy, dz := v.DestX, v.DestY, v.DestZ
 		// the text, when they set off from further away
@@ -713,8 +750,11 @@ func runVisit(v *Visit) {
 				sendCmd("ACT", "drive_car", v.Ent, noID, fmt.Sprintf("%.1f,%.1f,%.1f,3", v.parkX, v.parkY, v.parkZ))
 			}
 		case p.Veh:
-			if !v.outOfCar && time.Since(v.lastCmd) > 3*time.Second {
+			// (2.1.61) told again every 5 s while they're still in it: once wasn't always enough, and a visitor
+			// sat in their car for good
+			if time.Since(v.lastCmd) > 5*time.Second {
 				v.outOfCar, v.lastCmd = true, time.Now()
+				v.leaveTries++
 				sendCmd("ACT", "leave_vehicle", v.Ent, noID, "")
 			}
 		default:

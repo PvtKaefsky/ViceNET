@@ -66,6 +66,8 @@ func runWeb() {
 	npcClearAPI(mux) // (2.1.12)
 	translatorAPI(mux)
 	traitsAPI(mux)
+	homeWorkAPI(mux) // (2.1.59)
+	staffAPI(mux)    // (2.1.60)
 	setupAPI(mux)
 	base := C().Port
 	for p := base; p < base+10; p++ {
