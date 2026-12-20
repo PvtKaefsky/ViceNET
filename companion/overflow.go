@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"math/rand"
+	"sort"
 	"sync"
 	"time"
 )
@@ -19,6 +21,8 @@ type overflowRun struct {
 	driver     string   // NPC key at the wheel
 	passengers []string // NPC keys riding with them
 	veh        string
+	full       bool           // (2.1.82) someone couldn't get in: no more riders for this car
+	tries      map[string]int // (2.1.82) passenger key -> times told to get in
 }
 
 var (
@@ -46,6 +50,16 @@ func onCarFull(pedID string) {
 				ofMu.Unlock()
 				return
 			}
+		}
+	}
+	// (2.1.82) carpool: an overflow car with a seat left takes them before anyone else drives
+	for _, r := range ofActive {
+		if len(r.passengers) < 3 && !r.full {
+			r.passengers = append(r.passengers, n.Key)
+			ofMu.Unlock()
+			boardOverflow(n, r)
+			docWrite("companion", fmt.Sprintf("%s rides with %s (your car is full)", n.Name, npcName(npcSnapshot(r.driver).ID)))
+			return
 		}
 	}
 	first := len(ofPending) == 0
@@ -76,15 +90,21 @@ func assignOverflow() {
 		return
 	}
 	rand.Shuffle(len(keys), func(i, j int) { keys[i], keys[j] = keys[j], keys[i] })
-	// last time's drivers first (their car may still be here), then the rest in random order
-	for i := len(last) - 1; i >= 0; i-- {
-		for j, k := range keys {
-			if k == last[i] {
-				keys = append([]string{k}, append(keys[:j:j], keys[j+1:]...)...)
-				break
+	// (2.1.82) whose car is: 2 here near you, 1 last time's driver, 0 anyone else (in random order). A car that's
+	// still standing nearby is used again rather than another one being brought.
+	rank := func(k string) int {
+		r := 0
+		for _, l := range last {
+			if l == k {
+				r = 1
 			}
 		}
+		if carNearPlayer(npcSnapshot(k), s) {
+			r = 2
+		}
+		return r
 	}
+	sort.SliceStable(keys, func(i, j int) bool { return rank(keys[i]) > rank(keys[j]) })
 	left := keys
 	var drivers []string
 	for len(left) > 0 {
@@ -133,12 +153,31 @@ func startOverflow(r *overflowRun) {
 		if pn.ID == "" {
 			continue
 		}
-		sendCmd("ACT", "busy", pn.ID, noID, "600000,3000") // held off the walk-with-you follow while they ride
-		registerPackage(pn.ID, BusyPackage, 40, 0, false, "none", "", "overflow")
-		sendCmd("ACT", "ride_in", pn.ID, r.veh, "run")
+		boardOverflow(pn, r)
 		names += ", " + pn.Name
 	}
 	docWrite("companion", fmt.Sprintf("your car is full: %s drives their car after you%s", dn.Name, map[bool]string{true: ", with " + trimLead(names), false: ""}[names != ""]))
+}
+
+// boardOverflow: held off the walk-with-you follow while they ride, and into the car.
+func boardOverflow(pn NPC, r *overflowRun) {
+	sendCmd("ACT", "busy", pn.ID, noID, "600000,3000")
+	registerPackage(pn.ID, BusyPackage, 40, 0, false, "none", "", "overflow")
+	sendCmd("ACT", "ride_in", pn.ID, r.veh, "run")
+}
+
+// carNearPlayer (2.1.82): their own car is standing within 100 m of you, nobody in it.
+func carNearPlayer(n NPC, s *Snapshot) bool {
+	id := ownCarEnt(n)
+	if id == "" {
+		return false
+	}
+	for _, v := range s.Vehs {
+		if v.ID == id && v.Driver == "" && math.Hypot(v.X-s.Player.X, v.Y-s.Player.Y) < 100 {
+			return true
+		}
+	}
+	return false
 }
 
 func trimLead(s string) string {
@@ -157,6 +196,7 @@ func watchOverflow() {
 		ofMu.Unlock()
 	}()
 	retry := time.Now()
+	var outSince time.Time
 	for {
 		time.Sleep(time.Second)
 		ofMu.Lock()
@@ -169,26 +209,70 @@ func watchOverflow() {
 		if s == nil {
 			continue
 		}
+		if s.Player.Veh {
+			outSince = time.Time{}
+		} else if outSince.IsZero() {
+			outSince = time.Now()
+		}
+		// (2.1.82) you only stepped out: they stay in their car. On foot and walking off (20 m from their car)
+		// or out for 20 s: they get out and walk with you.
+		away := false
 		if !s.Player.Veh {
+			for _, r := range runs {
+				if dn := npcSnapshot(r.driver); dn.ID != "" {
+					if p, ok := s.ped(dn.ID); ok && math.Hypot(p.X-s.Player.X, p.Y-s.Player.Y) > 20 {
+						away = true
+					}
+				}
+			}
+		}
+		if !s.Player.Veh && (away || time.Since(outSince) > 20*time.Second) {
 			for _, r := range runs {
 				endOverflow(r)
 			}
 			ofMu.Lock()
 			ofActive = nil
 			ofMu.Unlock()
-			docWrite("companion", "you got out: the people in the other car get out and walk with you")
+			docWrite("companion", "you got out and walked off: the people in the other car get out and walk with you")
 			return
 		}
-		if time.Since(retry) > 8*time.Second { // a passenger not in yet: told again
-			retry = time.Now()
+		if time.Since(retry) > 8*time.Second { // a passenger not in yet: told again; after 3 tries (no seat left
+			retry = time.Now() // in that car: a two-seater) they get a car of their own
+			var stranded []string
+			ofMu.Lock()
 			for _, r := range runs {
-				for _, k := range r.passengers {
-					if pn := npcSnapshot(k); pn.ID != "" {
-						if p, ok := s.ped(pn.ID); ok && !p.Veh && !p.Dead {
-							sendCmd("ACT", "ride_in", pn.ID, r.veh, "run")
-						}
-					}
+				if r.tries == nil {
+					r.tries = map[string]int{}
 				}
+				keep := r.passengers[:0]
+				for _, k := range r.passengers {
+					pn := npcSnapshot(k)
+					p, ok := s.ped(pn.ID)
+					if pn.ID == "" || !ok || p.Veh || p.Dead {
+						keep = append(keep, k)
+						continue
+					}
+					if r.tries[k]++; r.tries[k] > 3 {
+						r.full = true
+						stranded = append(stranded, k)
+						sendCmd("ACT", "unbusy", pn.ID, noID, "")
+						unregisterPackage(pn.ID, BusyPackage)
+						continue
+					}
+					keep = append(keep, k)
+					sendCmd("ACT", "ride_in", pn.ID, r.veh, "run")
+				}
+				r.passengers = keep
+			}
+			ofMu.Unlock()
+			for _, k := range stranded {
+				docWrite("companion", npcName(npcSnapshot(k).ID)+": no seat left in that car either: their own car after you")
+				ofMu.Lock()
+				ofPending[k] = time.Now()
+				ofMu.Unlock()
+			}
+			if len(stranded) > 0 {
+				go assignOverflow()
 			}
 		}
 	}

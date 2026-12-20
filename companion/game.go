@@ -692,6 +692,11 @@ func handleGameLine(line []byte) {
 		if json.Unmarshal(line, &m) == nil && !m.On {
 			pausePageOn.Store(false)
 		}
+	case "comp_turned": // (2.1.82) the game had put a companion in a fight against you: taken off you
+		var m struct{ ID string }
+		if json.Unmarshal(line, &m) == nil {
+			docWrite("combat", npcName(m.ID)+" had been turned on you by the game's own reaction (aiming at you): taken off you, back on their foe")
+		}
 	case "car_full": // (2.1.81) no seat left for this companion in your car: another car after you
 		var m struct{ ID string }
 		if json.Unmarshal(line, &m) == nil && C().OverflowCars {

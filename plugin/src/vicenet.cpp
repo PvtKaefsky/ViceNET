@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.81"
+#define VN_VERSION "2.1.82"
 
 namespace {
 
@@ -1819,6 +1819,23 @@ void maintainComps() {
         c.footOk = false;  // (2.0.59) set again below only when they're simply walking with you
         bool inCombat = PED::IS_PED_IN_COMBAT(c.ped, Entity{}) != FALSE;
         bool pedInVeh = PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) != FALSE;
+        // (2.1.82) a companion is never in a fight with you. The game's own reactions (your gun swinging past them,
+        // a stray hit, a group they share with someone you're fighting) could put them in combat against you: they
+        // aimed at you in your fights. Caught on every pass: their fight with you is taken off them at once, and
+        // they're put back on the foe they had, if that one is still standing.
+        if (PED::IS_PED_IN_COMBAT(c.ped, me)) {
+            TASK::CLEAR_PED_TASKS(c.ped, TRUE, FALSE);
+            if (c.foe.valid() && c.foe != me && ENTITY::DOES_ENTITY_EXIST(c.foe) && !foeDown(c.foe) && !findComp(c.foe))
+                TASK::TASK_COMBAT_PED(c.ped, c.foe, 0, 16, 0, 0);
+            if (nowMs() >= c.fireLogAt) {
+                c.fireLogAt = nowMs() + 15000;
+                logLine("ViceNet: a companion had turned on you (the game's reaction): taken off you");
+                Out& o = g_out; o.reset();
+                o.ch('{'); o.key("t"); o.str("comp_turned"); o.key("id"); o.id(c.ped); o.ch('}');
+                sendLine();
+            }
+            ++slot; continue;
+        }
         // (2.1.78) holding a gun on someone (AimAt): nothing here touches them (no follow, no combat positioning,
         // no burst of fire), or the aim and those took turns every couple of seconds. You getting in a car ends it.
         if (aimingNow(c.ped)) {
@@ -3905,7 +3922,9 @@ void maintainPendingFollow(uint64_t now) {
     PendingFollow& f = g_pendingFollow;
     if (!f.ped.valid() || now > f.until) { f = PendingFollow{}; return; }
     if (!ENTITY::DOES_ENTITY_EXIST(f.ped) || !PED::IS_PED_IN_ANY_VEHICLE(f.ped, FALSE, FALSE, FALSE)) return;
-    driveAfter(f.ped);  // (2.0.38) the same driving as FollowInCar (was a law-abiding escort at 30)
+    // (2.1.82) in their car: ViceNet.exe drives them now, with the IntelEngine crew's exact drive_car every 6 s
+    // (the chaser that took over here drove differently)
+    PED::SET_PED_KEEP_TASK(f.ped, TRUE);
     f = PendingFollow{};
 }
 

@@ -1,5 +1,18 @@
 # ViceNet changelog
 
+## 2.1.82
+
+- **Companions follow you in their car with the IntelEngine crews' exact driving.**
+  - **What was still different:** 2.1.80 only matched the drive call inside ViceNet.asi's own follow-in-car "chaser". That system was re-evaluated twice a second and handled differently on top of it, while the crew is simply sent one command every 6 s.
+  - **Now:** a companion after you in their car is sent exactly what the crew is sent. It's the same command from the same place (ViceNet.exe), with the same values: drive_car to where you are, stopping 10 m short, ",fast", every 6 s. The chaser no longer takes over when they get in.
+- **Overflow cars carpool.**
+  - **What happened:** your last session made two cars, Dulce with Elena, then Isabel on her own, because Isabel's no-seat report came 2 s later.
+  - **Joining:** a companion with no seat in your car now gets into an overflow car that still has room (up to 3 riders) before anyone else drives. With 2 extra followers and one with a 4-seater, both go in that car.
+  - **No room after all:** a rider who still isn't in after 3 tries (a 2-seater) gets their own car after you.
+- **Their car is used again.** When you get in and it's full, whoever's own car is standing within 100 m of you drives (last time's driver first), so the car that's still there is used rather than another one being brought.
+- **They get out when you walk off, not the moment you step out.** They stay in their car while you're out next to it. Once you're 20 m from their car, or out for 20 s, they get out and walk with you.
+- **Companions never aim at you or fight you.** The game's own reactions (your gun swinging past them, a stray hit, a group they share with someone you're fighting) could put a companion in combat against you. ViceNet.asi now checks every companion on every pass: a fight with you is taken off them at once, and they're put back on the foe they had. It's written to the log when it happens.
+
 ## 2.1.81
 
 - **"ViceNet Settings" in the pause menu works.**
