@@ -49,6 +49,13 @@ C4Context
 | `uiKey` in `companion/ui.go` (service) | hands push-to-talk in a conversation to `dictateKey` in `companion/fork_dictate.go`, and phone keys to `forkPhoneKey` in `companion/fork_phonepad.go`, which turns controller codes into the keys of | `keyPhone` in `companion/ui.go` (service) |
 | `suggestAsk` in `companion/fork_suggest.go` (service) | sends the conversation's context: the last 20 messages, the relation, open plans and what the contact knows, to | the `meta` role's provider (external service) |
 | `dictateText` in `companion/fork_dictate.go` (service) | sends the dictation audio and the known names through `transcribeHint` to | the speech-to-text provider (external service) |
+| `displayName` in `companion/fork_names.go` (service) | reads a name form under the key `\x00name:<name>` from, and has `askNameForm` write one into, | `i18n\ru.json` in the install folder (store) |
+| `askNameForm` in `companion/fork_names.go` (service) | sends one person's name, asking for its Cyrillic form, to | the `meta` role's provider (external service) |
+| `i18nGet` in `companion/fork_i18n.go` (service) | puts the cached name forms in place of the names in a template's or the cache's translation through `nameFormsIn` for | `tr()` and `hudText` (service) |
+| `companion/web/fork_i18n_ext.js` (script) | shows the name form from the `dict` of `GET /api/i18n` in place of a text node that is exactly a name, from | `GET /api/i18n` in `companion/i18n.go` (service) |
+| `render()` in `companion/ui.go` (service) | sends a bottom subtitle's first line as one `T` item holding the name run `\x03RRGGBBAA<speaker label>\x04` and the line, over the game link, to | `hsegs` and `htext` in the Luau HUD of `ViceNet.asi`, and `ovSplit` and `ovPlace` in `companion/fork_ovruns.go` for ViceNet.exe's overlay (library) |
+| `harvestEnd` in `companion/voices.go` and `transcribeVanilla` in `companion/vanilla.go` (service) | hand the reason a game line was dropped through `vanillaUnheard` to `logVanillaPlaceholder`, which writes it to | `ViceNet.log` (store) |
+| `probe/luau_scripts.py` (script) | rebuilds `vicenet_ui.luau` and `vicenet_apps.luau` from the `appendS` and `appendU` calls in `plugin/src/vicenet.cpp` for | `probe/luau_load.cpp`, run by `probe/luau_load.sh` in the `luau-load` check (test) |
 | The key event handler in `companion/game.go` (service) | records held buttons through `padTrack` for | `padIs` in `companion/fork_keys.go`, called from `keyIs` (library) |
 | `companion/web/fork_pad.js` (script) | reads the browser's Gamepad API and `GET /api/fork/state` for | the dashboard's keybind buttons and language setting (UI) |
 | Dashboard and API handlers (service) | read and write through `C()` and `updateConfig` | `config.json` (store) |
@@ -86,4 +93,12 @@ C4Context
 | A conversation gets three suggested replies from the `meta` role on open, after each new message and on Square, and none with no provider | `companion/fork_suggest.go` |
 | While ViceNet's phone is open, in either version, the game phone's own controls are off | `phoneCtl` in `companion/fork_phonepad.go`, and the `PHONECTL` handler in `plugin/src/vicenet.cpp` |
 | Of the controller bindings one press completes, only those with the most buttons match, and a binding ends on its firing button's release | `padIs` in `companion/fork_keys.go` |
+| With the language `ru`, a name with no Cyrillic letter is shown as its cached name form, or as it is until `meta` has answered, and `You`, `someone` and `stranger` through the dictionary | `displayName` in `companion/fork_names.go` |
+| The name writer asks `meta` at most once at a time per name, again no sooner than 60 seconds after a failed call or a rejected answer, and at most three times per name while the companion runs | `askNameForm` in `companion/fork_names.go` |
+| A name form is accepted only as one line of valid UTF-8, at most 80 bytes after trimming, with a Cyrillic letter and no control character | `nameFormAnswer` in `companion/fork_names.go` |
+| A name form is for display only: stored names, AI prompts, saves, `ViceNet.log` and API replies keep the original, except the `dict` of `GET /api/i18n` | `displayName` and its callers `speakerLabel`, `phoneRowName` and `talkLabel`, and `i18nGet` |
+| A speaker label is the display name with ` (whispering)`, ` (to themselves)` or ` (on the phone)` translated through the dictionary's templates `{1} (whispering)`, `{1} (to themselves)` and `{1} (on the phone)` | `speakerLabel` in `companion/fork_names.go` |
+| A name run is drawn in its own colour, or in the pass colour in a dark pass, and the next run starts at its measured end | `ovSplit`, `ovPlace` and `ovPieceRGB` in `companion/fork_ovruns.go`, and `hsegs` and `htext` in the Luau of `plugin/src/vicenet.cpp` |
+| A game line that is not written down is logged with the first reason that applies, of 13 | `vanillaTextWhy`, `vanillaCheckWhy`, `vanillaClipWhy` and `vanillaWords` in `companion/vanilla.go`, `vanillaPend` and `flushVanillaPending` |
+| The written Luau uses no global VISE does not provide: `utf8`, `os`, `io`, `debug`, `coroutine`, `loadfile`, `dofile` or `print` | `luau-load` in `probe/checks.sh`, through `probe/luau_load.cpp` |
 | Saving a provider keeps its stored key when `api_key` is absent or masked | `POST /api/providers/{id}` in `api` of `companion/web.go` |
