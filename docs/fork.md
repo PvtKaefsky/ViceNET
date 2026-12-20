@@ -57,7 +57,7 @@ It worked when the command exits 0 and its last line reads `Built build/ViceNet-
 - Unit tests: `go test ./...` in `companion/`.
 - End-to-end test after a build: `python3 tests/integration.py build/vicenet-linux`.
 - Headless dashboard check, with Node and Playwright, which `build.sh` does not run: `go build -o <bin> .` in `companion/`, then `node tests/fork_dashboard_i18n.js <bin>` from the root. It exits 0 on pass, 1 on fail and 2 on a setup failure, and uses port 18093.
-- Font remap check: `bash plugin/tests/fork_cmap_check.sh`. It downloads VISE's font and the imgui headers, pinned by SHA-256.
+- Font remap check: `bash plugin/tests/fork_cmap_check.sh [<font.ttf>]`. It needs network access, `curl`, `sha256sum` and `clang++`, or the compiler `CXX` names. It downloads VISE's `overlay_asset_validation.hpp` and imgui's `imstb_truetype.h`, both pinned by SHA-256, and tests a TrueType font with Cyrillic: the one its argument names, or `/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`. It exits 2 where that font file is absent.
 
 ## Syncing with upstream
 
