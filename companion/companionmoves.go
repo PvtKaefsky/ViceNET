@@ -82,6 +82,7 @@ func runCarFollow(key string, st *carFollowState) {
 	}()
 	var lastCmd, lastHold time.Time
 	missing := 0
+	parked := false
 	for !st.stopped {
 		if lastCmd.IsZero() {
 			time.Sleep(500 * time.Millisecond)
@@ -190,7 +191,16 @@ func runCarFollow(key string, st *carFollowState) {
 		}
 		// the crew's driving: to where you are, every 6 s; you on foot, only once you're 60 m off
 		d := math.Hypot(p.X-s.Player.X, p.Y-s.Player.Y)
-		if !p.Combat && (s.Player.Veh || d > 60) && time.Since(lastCmd) > 6*time.Second {
+		// (2.1.89) up with you and you're stopped (or on foot): they pull up and stop (brake) instead of circling
+		// round you; on again once you're 35 m off or moving (on foot: 60 m, as before)
+		if parked && ((s.Player.Veh && (d > 35 || s.Player.Speed >= 4)) || (!s.Player.Veh && d > 60)) {
+			parked, lastCmd = false, time.Time{}
+		}
+		if !p.Combat && !parked && d <= 25 && s.Player.Speed < 4 {
+			parked = true
+			sendCmd("ACT", "park", n.ID, noID, "")
+		}
+		if !p.Combat && !parked && (s.Player.Veh || d > 60) && time.Since(lastCmd) > 6*time.Second {
 			lastCmd = time.Now()
 			sendCmd("ACT", "drive_car", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,15,fast,%.1f%s", s.Player.X, s.Player.Y, s.Player.Z, ofSpeed(), ofRush()))
 		}

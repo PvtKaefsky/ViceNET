@@ -1,5 +1,15 @@
 # ViceNet changelog
 
+## 2.1.89
+
+Only companions' driving changed. Faces and combat are untouched.
+
+- **No more reversing.** 2.1.88 let your companions' cars back up when stuck, and they did it far too much, sometimes whole stretches in reverse. That's taken out. They still go through lights and steer round traffic.
+- **No more circling round you.** Once their car was up with you, the drive order every 6 s still sent them to the spot they were already at, so they circled.
+  - **Now:** within 25 m of you while you're stopped or on foot, they pull up and brake, and stay put.
+  - **Driving on:** they drive again once you're 35 m away or moving. On foot with Follow in car, they drive up again past 60 m, as before.
+  - **Covers:** the extra car when yours is full, and Follow in car.
+
 ## 2.1.88
 
 - **Companions' car speed is 100 mph by default.** This is the top speed their drive task gets, for the extra car when yours is full and for Follow in car. If your config still had the old default of 60, it's moved to 100. Any other value you set is kept. The setting goes up to 134 mph, the most ViceNet.asi takes. The game still slows them for traffic and corners.

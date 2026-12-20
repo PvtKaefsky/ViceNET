@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.88"
+#define VN_VERSION "2.1.89"
 
 namespace {
 
@@ -4121,9 +4121,10 @@ constexpr uint32_t kChase = kCalm;
 // (2.1.88) your companions' cars after you (drive_car ",rush"): no stopping at lights and no queuing behind cars,
 // they steer round cars, people and things instead, and back up when stuck. Still on their side of the road (no
 // wrong way: the old chase style's chaos). The bits as GTA V's driving styles have them (786603, kCalm, reads the
-// same way here): 4 round vehicles, 8 round empty vehicles, 16 round peds, 32 round objects, 1024 reverse,
+// same way here): 4 round vehicles, 8 round empty vehicles, 16 round peds, 32 round objects,
 // 262144 + 524288 as in kCalm; left out from kCalm: 1 stop for vehicles, 2 stop for peds, 128 stop at lights.
-constexpr uint32_t kRush = 4u | 8u | 16u | 32u | 1024u | 262144u | 524288u;
+// (2.1.89) no 1024 (reverse) any more: with it they reversed far too much, whole stretches backwards
+constexpr uint32_t kRush = 4u | 8u | 16u | 32u | 262144u | 524288u;
 void chaseTask(Chaser& c, bool force) {
     Entity p = c.ped;
     Entity me = PLAYER::PLAYER_PED_ID();

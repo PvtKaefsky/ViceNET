@@ -224,6 +224,7 @@ func ofSpeed() float64 {
 func driveOverflow(r *overflowRun) {
 	var lastCmd, lastHold time.Time
 	var missing int
+	parked := false
 	for {
 		ofMu.Lock()
 		ended := r.ended
@@ -315,7 +316,18 @@ func driveOverflow(r *overflowRun) {
 		}
 		// exactly the crew's driving: to where you are, every 6 s (not while they fight, or while you're out
 		// next to the car: they wait)
-		if drv.Veh && !drv.Combat && s.Player.Veh && time.Since(lastCmd) > 6*time.Second {
+		// (2.1.89) up with you and you're stopped (or on foot): they pull up and stop there (brake), instead of a
+		// drive order to the spot they're already at, which had them circling round you. On again once you're
+		// 35 m off or moving.
+		dd := math.Hypot(drv.X-s.Player.X, drv.Y-s.Player.Y)
+		if parked && (dd > 35 || s.Player.Speed >= 4) {
+			parked, lastCmd = false, time.Time{}
+		}
+		if drv.Veh && !drv.Combat && !parked && dd <= 25 && s.Player.Speed < 4 {
+			parked = true
+			sendCmd("ACT", "park", dn.ID, noID, "")
+		}
+		if drv.Veh && !drv.Combat && !parked && s.Player.Veh && time.Since(lastCmd) > 6*time.Second {
 			lastCmd = time.Now()
 			sendCmd("ACT", "drive_car", dn.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,15,fast,%.1f%s", s.Player.X, s.Player.Y, s.Player.Z, ofSpeed(), ofRush()))
 		}
