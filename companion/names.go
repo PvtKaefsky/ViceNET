@@ -140,7 +140,7 @@ func cleanNamePart(s string) string {
 		return ""
 	}
 	if len(s) > 40 {
-		s = s[:40]
+		s = cutBytes(s, 40)
 	}
 	return s
 }

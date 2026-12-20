@@ -113,9 +113,11 @@ func listMenuRows() ([]string, int) {
 	switch cur() {
 	case pgSettings, pgMain, pgHelp:
 		var rows []string
-		rows = append(rows, menuActions...)
+		for _, a := range menuActions {
+			rows = append(rows, hudText(a))
+		}
 		for _, sr := range settingRows {
-			rows = append(rows, sr.label+": "+sr.get(&c))
+			rows = append(rows, hudText(sr.label)+": "+hudText(sr.get(&c)))
 		}
 		return rows, cursor[pgSettings]
 	case pgNPCs:

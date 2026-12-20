@@ -28,7 +28,7 @@ func playerBioFor(npcID string) string {
 	if known {
 		for _, f := range []string{"summary", "occupation", "personality", "background"} {
 			if v := strings.TrimSpace(b[f]); v != "" {
-				parts = append(parts, strings.ToUpper(f[:1])+f[1:]+": "+v)
+				parts = append(parts, upFirst(f)+": "+v)
 			}
 		}
 	}

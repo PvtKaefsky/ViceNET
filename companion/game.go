@@ -681,6 +681,7 @@ func handleGameLine(line []byte) {
 		onUIBridge(line)
 	case "app_bridge":
 		onAppBridge(line) // (2.0.28)
+		padReport(line)
 	case "app_ev":
 		onAppEvent(line)
 	case "ui_answer":
@@ -754,6 +755,7 @@ func handleGameLine(line []byte) {
 			if k.Alt {
 				keyMods |= modAlt
 			}
+			padTrack(k.VK, k.Down)
 			if k.Ch == 0 && k.Down {
 				k.Ch = vkChar(k.VK, k.Shift) // the plugin couldn't translate it (keyboard state): plain letters, digits, space
 			}

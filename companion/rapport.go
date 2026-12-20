@@ -167,7 +167,7 @@ func rapportNote(n NPC, speaker, target string, trigger string) []string {
 	ex := rpExchanges[n.Key]
 	offered := rpOffered[n.Key]
 	rpMu.Unlock()
-	if ex < 2 && (r.Familiarity <= 2 || rpIntroRe.MatchString(trigger)) {
+	if ex < 2 && (r.Familiarity <= 2 || introducesSelf(trigger)) {
 		// (2.0.90) no quotable examples: the model kept saying the example ("You always walk up to people like
 		// that?") to everyone. One angle per conversation, picked at random, described not quoted.
 		out = append(out, "You've only just met. After you answer, you may leave an opening that hints at who you are and how you like to be talked to: "+rapportAngle()+". Say it in your own words, tied to what was actually said and to the place; not every reply needs one. Never comment on the way they came up to you or started talking (no \"do you always walk up to people like that\" or anything like it): it's been said far too often.")
