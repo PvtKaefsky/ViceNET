@@ -117,6 +117,10 @@
 | Проверки удалением ловят каждую замену | С `utf8.char` проверка падает на строке 214, с одним `utf8.offset` называет глобальную `utf8`, а тесты `LUAU-1`, `LUAU-2`, `LUAU-3` и `SUBNAME-4` падают без своей правки | Запуски на `f959b15`, pull request [#52](https://github.com/PvtKaefsky/ViceNET/pull/52) |
 | Новый `RMAP` совпадает с `utf8.char` | Строка `Привет, Ёж ё` даёт `C3 8F C3 B0 C3 A8 C3 A2 C3 A5 C3 B2 2C 20 C2 A8 C3 A6 20 C2 B8`, а 20 274 случая `fit` и `tail` совпали с версиями на `utf8.offset` | Запуск в Luau CLI на `ed236fc`, pull request [#51](https://github.com/PvtKaefsky/ViceNET/pull/51) |
 | Сборка проходит | `bash build.sh` вывел `ALL PASSED` и завершился с кодом 0 | Запуск в чистом рабочем дереве на `ed236fc`, pull request [#51](https://github.com/PvtKaefsky/ViceNET/pull/51) |
+| `luau-load` в образе пробы показывает исправление | В образе из `probe/Dockerfile`, в контейнере без сети, на `3e07390` с `probe/` кандидата проверка падает с `vicenet_apps.luau:214: attempt to index nil with 'char'`, а на `f959b15` проходит. На `a4206dd` проходят оба скрипта, тест Luau и `LUAU-4`, `LUAU-5`, `LUAU-6` | Проверка pull request [#52](https://github.com/PvtKaefsky/ViceNET/pull/52) 2026-12-20, Docker 29.10.1 на Windows |
+| Сборка проходит в образе пробы | `bash build.sh` в чистом клоне внутри образа пробы без сети на `d9f447b` завершился с кодом 0, вывел `ALL PASSED` и `Built build/ViceNet-2.1.63-vise.zip` | Проверка pull request [#51](https://github.com/PvtKaefsky/ViceNET/pull/51) |
+| Панель показывает форму имени | `node tests/fork_dashboard_i18n.js` на `1a17085` в контейнере `mcr.microsoft.com/playwright:v1.49.1-jammy` завершился с кодом 0 и вывел `CYRNAME-10: the list row and the person's page show the name form from /api/i18n ["Рэй Рейес","Рэй Рейес (Ray Reyes)"]` | Проверка pull request [#53](https://github.com/PvtKaefsky/ViceNET/pull/53) |
+| Компаньон собирается и проходит тесты в контейнере | `go build ./...` и `go test ./...` в `companion/` на `1a17085` в `golang:1.24-bookworm` (Go 1.24.13) без сети: `ok vicenet 7.931s` | Проверка pull request [#53](https://github.com/PvtKaefsky/ViceNET/pull/53) |
 | В проверенном словаре 2933 записи | Число записей `companion/fork_i18n_ru.json` на `fc6f9f0` против 2459 на `3e07390` | Подсчёт ключей JSON |
 
 ## Риски и непроверенное
@@ -131,8 +135,8 @@
   7. При включённой «Показывать и собственные реплики игры над головой» заглушки по-русски, а у каждой строки `game line not written down` в `ViceNet.log` есть причина.
 - Настоящих ответов роли `meta` на промпт `Write this person's name in Cyrillic letters, the way Russian text writes it: <name>` нет: у облачных потоков нет поставщика модели, и тесты используют заглушку с ответом `Рэй Рейес`.
 - Сведения о VISE взяты из постановки задачи и в этом репозитории не проверялись: набор библиотек `Script::install_api`, `print` с ошибкой и закреплённый коммит Luau.
-- Образ пробы с новым `probe/Dockerfile` в облаке не собирался, потому что демона Docker там нет. A/B-проба сводной ветки ещё не запускалась.
-- CYRNAME-4 проверен для субтитра, строки журнала и ключа кэша, а сохранения, промпты и ответы `/api/npcs` прямым тестом не проверены ([ADR-VIC-53](nested/ADR-VIC-53-subtitle-names-placeholders.md)).
+- A/B-проба сводной ветки ещё не запускалась.
+- `Test_CYRNAME_4_OriginalKept` проверяет CYRNAME-4 для субтитра, строки журнала, ключа кэша, имени сохранённого NPC и строки `dialogueText` для промпта ([#53](https://github.com/PvtKaefsky/ViceNET/pull/53), `1a17085`). Файлы сохранений и ответы `/api/npcs` прямым тестом не проверены.
 - Остальные ограничения перечислены в разделе `Known limits` файла `docs/fork.md`. Среди них:
   - Панель заменяет имя только в текстовом узле, который целиком равен исходному имени.
   - Субтитр, уже показанный на экране, сохраняет латинское имя, когда приходит его форма.
