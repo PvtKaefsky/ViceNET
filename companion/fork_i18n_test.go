@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func withLanguage(t *testing.T, code string, cache map[string]string) {
@@ -377,6 +378,31 @@ func Test_I18N_5_SpeechAndNamesUntranslated(t *testing.T) {
 	}
 	if got := hudText("Fight"); got != "Fight" {
 		t.Errorf("a wrapped line lost its mark after the next wrap: %q", got)
+	}
+}
+
+func Test_I18N_5_ContactPreviewUntranslated(t *testing.T) {
+	withLanguage(t, "ru", map[string]string{})
+	if forkRu["Yes"] == "" || forkRu["typing..."] == "" {
+		t.Fatal("Yes or typing... is not a dictionary key")
+	}
+	uiMu.Lock()
+	oldStack, oldRows := stack, phoneRows
+	stack, phoneRows = []page{pgPhone}, []Contact{{Key: "a", Name: "Mike Lowry", Last: "Yes"}, {Key: "b", Name: "Ana Diaz", Typing: true}}
+	uiMu.Unlock()
+	clearMarks := func() { hudRawMu.Lock(); hudRawSet = nil; hudRawMu.Unlock() }
+	t.Cleanup(func() { uiMu.Lock(); stack, phoneRows = oldStack, oldRows; uiMu.Unlock(); clearMarks() })
+	clearMarks()
+	var f frame
+	uiMu.Lock()
+	drawPhone(&f, time.Now())
+	uiMu.Unlock()
+	out := f.b.String()
+	if !strings.Contains(out, "\tYes\n") || strings.Contains(out, "\t"+forkRu["Yes"]+"\n") {
+		t.Errorf("a contact's last message that is a dictionary key changed: %s", out)
+	}
+	if !strings.Contains(out, "\t"+forkRu["typing..."]+"\n") {
+		t.Errorf("the typing row is not in Russian: %s", out)
 	}
 }
 
