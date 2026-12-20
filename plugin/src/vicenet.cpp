@@ -7403,7 +7403,7 @@ void appWriteScript() {
         forkRemapFont(dst, dir);
     }
     char path[600]; scpy(path, g_scriptsDir, sizeof(path)); appendS(path, sizeof(path), "vicenet_apps.luau");
-    static char src[48000]; src[0] = 0;
+    static char src[64000]; src[0] = 0;
     appendS(src, sizeof(src), "-- ViceNet " VN_VERSION ": written by ViceNet.asi at every game start (don't edit).\n"
         "-- ViceNet's settings page (its own key, and on the UI kit's Mods page) and the ViceNet phone in the game phone. Needs VISE 0.4+.\n"
         "local APP = ");
