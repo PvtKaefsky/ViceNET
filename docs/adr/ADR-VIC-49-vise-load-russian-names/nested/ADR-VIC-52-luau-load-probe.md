@@ -1,6 +1,6 @@
 # ADR-VIC-52: проверка `luau-load`, которая загружает Luau плагина в VM, как у VISE
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-20
 - Pull request: [#52](https://github.com/PvtKaefsky/ViceNET/pull/52)
 - Задачи: #45, #46
