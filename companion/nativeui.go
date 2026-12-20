@@ -295,7 +295,7 @@ func syncBlips(on bool) {
 				sendCmd("BLIP", fmt.Sprint(i), "off")
 			} else {
 				coords, name, _ := strings.Cut(want[i], "\t")
-				sendCmd("BLIP", fmt.Sprint(i), coords, name)
+				sendCmd("BLIP", fmt.Sprint(i), coords, hudText(name))
 			}
 			if want[i] == "" {
 				delete(blipSigs, i)

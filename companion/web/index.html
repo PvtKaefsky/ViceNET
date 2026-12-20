@@ -1162,7 +1162,7 @@ async function render(){
   if(page==='spawn'){spawnFilter();vehFilter()}
   if(page==='emotes') efixDraw();
   if(page==='settings') settingsEnhance();
-  if(page==='settings') get('/api/apps').then(a=>{const e=$('#app-st');if(e)e.textContent=!a.seen?'Waiting for the game (needs VISE 0.4+ with scripts\\lib\\ui_kit.luau and phone_app.luau)':`Settings page: ${a.kit?'on the Mods page':'not available (no UI kit)'} · phone app: ${a.phone?'ready':'not available (needs enable_overlay = true in VISE\'s vise.ini)'}`}).catch(()=>{});
+  if(page==='settings') get('/api/apps').then(a=>{const e=$('#app-st');if(e)e.textContent=!a.seen?'Waiting for the game (needs VISE 0.4+ with scripts\\lib\\ui_kit.luau and phone_app.luau)':`Settings page: ${a.kit?'on the Mods page':'not available (no UI kit)'} · phone app: ${a.phone?'ready':a.hud?'the game phone is put away':'not available (needs enable_overlay = true in VISE\'s vise.ini)'}`}).catch(()=>{});
   if(page==='settings') get('/api/nativeui').then(u=>{const e=$('#nui-st');if(e)e.textContent=!u.reported?'Waiting for the game':`Text labels: ${u.text_labels?'yes':'no'} · prompt text: ${u.prompt_text?'yes':'no'}${u.entity_decorators!==undefined?' · entity decorators: '+(u.entity_decorators?'work':'not available'):''}`}).catch(()=>{});
   if(page==='settings') get('/api/state').then(st=>{const e=$('#vt-st');if(e)e.innerHTML='Writing down game lines: <b>'+esc(st.vanilla_text||'')+'</b><br>Game dialogue loudness (AI voices follow it): <b>'+esc(st.speech_curve||'')+'</b>'}).catch(()=>{});
   if(page==='providers'&&$('#tts-e')) ttsEngineChanged(true);
@@ -2038,5 +2038,6 @@ get('/api/feed').then(f=>{feed=f;$('#b-feed').textContent=f.length}).catch(()=>{
 i18nInit().finally(()=>{status();setInterval(status,3000);stream();wzMaybe().then(render)});
 </script>
 <script src="fork_pad.js"></script>
+<script src="fork_i18n_ext.js"></script>
 </body>
 </html>

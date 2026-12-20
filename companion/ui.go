@@ -1172,6 +1172,7 @@ func render() string {
 	var f frame
 	now := time.Now()
 	phoneView = "" // (2.0.28) the phone app's screen; empty: closed
+	hudRawFrame()
 
 	if menuOpen && cur() == pgForm {
 		drawForm(&f)
