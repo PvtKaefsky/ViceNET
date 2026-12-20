@@ -130,7 +130,7 @@ func meetupIcons() []meetupIcon {
 			lbl += " · " + p
 		}
 		if len(lbl) > 118 {
-			lbl = lbl[:115] + "..."
+			lbl = cutBytes(lbl, 115) + "..."
 		}
 		out = append(out, meetupIcon{X: g.x, Y: g.y, Z: g.z, Label: lbl})
 	}

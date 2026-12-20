@@ -71,7 +71,7 @@ func gameUI(kind, title, body string, secs float64, answers []string, pic string
 
 // gameUIx: raw keeps the kind as it is (a style picked in Settings > Notices: tip, toast, hudN...).
 func gameUIx(kind, title, body string, secs float64, answers []string, pic string, onAnswer func(int), raw bool) {
-	title, body = tr(uiText(title)), tr(uiText(body)) // (2.0.76) tr: the chosen language
+	title, body = uiText(tr(uiText(title))), uiText(tr(uiText(body))) // (2.0.76) tr: the chosen language
 	if body == "" && title == "" {
 		return
 	}
@@ -146,7 +146,7 @@ func gameUIx(kind, title, body string, secs float64, answers []string, pic strin
 
 // gameUIReq: a notice with a fixed request tag (tips that replace each other).
 func gameUIReq(kind, title, body string, secs float64, answers []string, pic, req string) {
-	title, body = tr(uiText(title)), tr(uiText(body)) // (2.0.76) tr: the chosen language
+	title, body = uiText(tr(uiText(title))), uiText(tr(uiText(body))) // (2.0.76) tr: the chosen language
 	if body == "" || !gameConnected() || errorRepeat(title+" "+body) {
 		return
 	}

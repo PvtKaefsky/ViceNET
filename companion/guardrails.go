@@ -13,7 +13,7 @@ import (
 //   - fillers: signature words (literally, babe, high-key, lowkey...) at most once per line and not in two
 //     lines in a row.
 
-var grWordRe = regexp.MustCompile(`[a-z0-9']+`)
+var grWordRe = regexp.MustCompile(`[\pL\pM\pN']+`)
 
 func grWords(s string) []string { return grWordRe.FindAllString(strings.ToLower(s), -1) }
 
@@ -128,7 +128,7 @@ func varyOpener(n NPC, line string) string {
 			if rest == "" {
 				return line
 			}
-			return line[m[2]:m[3]] + strings.ToUpper(rest[:1]) + rest[1:]
+			return line[m[2]:m[3]] + upFirst(rest)
 		}
 	}
 	return line
@@ -221,7 +221,7 @@ func tameFillers(n NPC, line string) string {
 	line = regexp.MustCompile(`^[,\s]+`).ReplaceAllString(line, "")
 	line = regexp.MustCompile(`,\s*,`).ReplaceAllString(line, ",")
 	if line != "" {
-		line = strings.ToUpper(line[:1]) + line[1:]
+		line = upFirst(line)
 	}
 	return strings.TrimSpace(line)
 }
@@ -237,7 +237,7 @@ func plainThought(t string) string {
 	t = regexp.MustCompile(`^[,\s]+`).ReplaceAllString(t, "")
 	t = strings.TrimSpace(t)
 	if t != "" {
-		t = strings.ToUpper(t[:1]) + t[1:]
+		t = upFirst(t)
 	}
 	return t
 }

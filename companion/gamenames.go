@@ -77,10 +77,9 @@ func gameNameFor(model string) (first, last string, ok bool) {
 			return "", "", false
 		}
 	}
-	title := func(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
-	first = title(words[0])
+	first = upFirst(words[0])
 	if len(words) > 1 {
-		last = title(words[len(words)-1])
+		last = upFirst(words[len(words)-1])
 	}
 	return first, last, true
 }
