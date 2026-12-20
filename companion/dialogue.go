@@ -1102,6 +1102,9 @@ func scaffoldActions(n NPC, trigger, reply, first string, acts []*ActionDef, max
 		if strings.EqualFold(name, "PerformActivity") {
 			continue // (2.1.42) a gesture: the line's *roleplay* shows it already; 6 of your 8 extras were these
 		}
+		if clothesAction[strings.ToLower(first)] && (clothesAction[strings.ToLower(name)] || strings.EqualFold(name, "TakeOffAccessory")) {
+			continue // (2.1.76) one clothes change per line: Shelby's bandana was followed by "knock off the hat"
+		}
 		seen[strings.ToLower(name)] = true
 		if p == nil {
 			p = map[string]string{}
@@ -1120,6 +1123,9 @@ func scaffoldActions(n NPC, trigger, reply, first string, acts []*ActionDef, max
 	}
 	return res
 }
+
+var clothesAction = map[string]bool{"wearclothes": true, "takeoffclothes": true, "changeoutfititem": true, "dressinstyle": true,
+	"removeoutfit": true, "copyoutfit": true, "putownclothesback": true}
 
 // nextSpeaker: after a line, the Decisions LLM picks whether someone else speaks, and to whom.
 func nextSpeaker(lastSpeaker, lastTarget, line string, chain int) {

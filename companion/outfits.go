@@ -22,7 +22,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -218,76 +217,10 @@ func clothTokens(t string) []string {
 	return out
 }
 
-// matchCloth: the catalogue piece that best fits desc for a man or a woman (skip: ids not to pick).
+// matchCloth: the catalogue piece that best fits desc for a man or a woman (skip: ids not to pick). (2.1.76)
+// clothmatch.go: kind first, then colour, then the words of the piece's real name.
 func matchCloth(desc string, male bool, skip map[string]bool) (clothingItem, bool) {
-	toks := clothTokens(desc)
-	if len(toks) == 0 {
-		return clothingItem{}, false
-	}
-	wantCats := map[string]bool{}
-	var colours, rest []string
-	for _, w := range toks {
-		if cs := catsFor(w); cs != nil {
-			for _, c := range cs {
-				wantCats[c] = true
-			}
-			continue
-		}
-		isCol := false
-		for _, c := range clothColours {
-			if w == c {
-				colours = append(colours, w)
-				isCol = true
-			}
-		}
-		if !isCol {
-			rest = append(rest, w)
-		}
-	}
-	type cand struct {
-		it    clothingItem
-		score float64
-	}
-	var best []cand
-	top := 0.0
-	for _, it := range clothingItems() {
-		if skip[it.ID] || !fitsSex(it, male) || strings.HasPrefix(it.Category, "Other") || strings.HasPrefix(it.Category, "Unknown") || strings.HasPrefix(it.Category, "Named") {
-			continue
-		}
-		name := strings.ToLower(it.Name + " " + it.MenuName)
-		style := strings.ToLower(it.Style)
-		sc := 0.0
-		if len(wantCats) > 0 {
-			if !wantCats[it.Category] {
-				continue
-			}
-			sc += 3
-		}
-		for _, c := range colours {
-			if strings.Contains(style, c) || strings.Contains(name, c) {
-				sc += 2
-			}
-		}
-		for _, w := range rest {
-			if strings.Contains(name, w) {
-				sc += 2.5
-			} else if strings.Contains(style, w) {
-				sc += 1
-			}
-		}
-		if sc <= 0 || (len(wantCats) == 0 && sc < 2.5) {
-			continue
-		}
-		if sc > top+0.01 {
-			top, best = sc, []cand{{it, sc}}
-		} else if sc > top-0.01 {
-			best = append(best, cand{it, sc})
-		}
-	}
-	if len(best) == 0 {
-		return clothingItem{}, false
-	}
-	return best[rand.Intn(len(best))].it, true
+	return findCloth(desc, male, skip)
 }
 
 // ---- reading and dressing (ViceNet.asi)
@@ -307,6 +240,28 @@ func clothPedID(who string) string {
 	if n, ok := personaOrNPC(who); ok {
 		if id := npcPedID(n); id != "" {
 			return id
+		}
+	}
+	// (2.1.76) a name ("Shelby", "Erin Webb", the player's name): the closest person around called that
+	w := strings.ToLower(strings.TrimSpace(who))
+	if s := currentWorld(); s != nil && w != "" {
+		if strings.EqualFold(w, playerName()) || w == "me" || w == "you" {
+			return s.Player.ID
+		}
+		best, bd := "", 1e9
+		for _, p := range s.Peds {
+			nm := strings.ToLower(npcName(p.ID))
+			if nm == "" || p.Dead {
+				continue
+			}
+			if nm == w || strings.HasPrefix(nm, w+" ") || strings.HasSuffix(nm, " "+w) {
+				if d := s.distToPlayer(p); d < bd {
+					best, bd = p.ID, d
+				}
+			}
+		}
+		if best != "" {
+			return best
 		}
 	}
 	return ""
@@ -386,13 +341,33 @@ func clothSet(pedID string, add, rm []string) error {
 	if !r.Ok {
 		return errors.New(firstNonEmpty(r.Why, "the game refused"))
 	}
+	clothChanged.Store(pedID, time.Now()) // (2.1.76) the keep check leaves a fresh change alone
 	return nil
+}
+
+// clothChanged (2.1.76): ped id -> when their clothes last changed. "Their kept outfit is back on" undid
+// Shelby's new bandana 1.2 s after she put it on: the kept outfit hadn't been updated yet.
+var clothChanged sync.Map
+
+func clothIsBusy(pedID string) bool { _, b := clothBusy.Load(pedID); return b }
+
+func changedRecently(pedID string, d time.Duration) bool {
+	if v, ok := clothChanged.Load(pedID); ok {
+		return time.Since(v.(time.Time)) < d
+	}
+	return false
 }
 
 // afterChange: what they wear now, told to everyone (their pieces by name) and kept for a companion.
 func afterChange(who, pedID string, keep bool) []clothPiece {
-	time.Sleep(600 * time.Millisecond)
-	items, err := listWorn(pedID)
+	var items []string
+	var err error
+	for try := 0; try < 4; try++ { // (2.1.76) read until it answers, so the kept outfit is the new one
+		time.Sleep(600 * time.Millisecond)
+		if items, err = listWorn(pedID); err == nil {
+			break
+		}
+	}
 	if err != nil {
 		return nil
 	}
@@ -483,7 +458,18 @@ func wearDescribed(who string, descs []string) (string, error) {
 	male := pedIsMale(pid)
 	var add, rm, names []string
 	skip := map[string]bool{}
+	var parts []string
 	for _, d := range descs {
+		for _, x := range splitPieces(d) {
+			// (2.1.76) "a red bikini" on a woman: the top and the bottoms
+			if q := parseClothDesc(x); q.kind == "bikini" && !male {
+				parts = append(parts, x+" bikini top", strings.Replace(strings.ToLower(x), "bikini", "bikini bottoms", 1))
+				continue
+			}
+			parts = append(parts, x)
+		}
+	}
+	for _, d := range parts {
 		d = strings.TrimSpace(d)
 		if d == "" {
 			continue
@@ -623,16 +609,28 @@ func copyOutfit(who, from string) error {
 	}
 	// (2.1.74) only the pieces that fit them (men's for a man, women's for a woman)
 	male := pedIsMale(clothPedID(who))
-	var keep []clothPiece
+	// (2.1.76) a piece made for the other sex: the closest one that fits them (same kind, same colour)
+	var want []string
+	skip := map[string]bool{}
 	for _, p := range wornPieces(items) {
-		if it, ok := clothItemByID(p.ID); ok && fitsSex(it, male) {
-			keep = append(keep, p)
+		it, ok := clothItemByID(p.ID)
+		if !ok {
+			continue
+		}
+		if fitsSex(it, male) {
+			want = append(want, p.Item)
+			skip[it.ID] = true
+			continue
+		}
+		if alt, ok := findCloth(it.Name+" "+it.Style, male, skip); ok && alt.Category == it.Category {
+			want = append(want, alt.ID)
+			skip[alt.ID] = true
 		}
 	}
-	if len(keep) == 0 {
-		return errors.New("none of their pieces fit " + map[bool]string{true: "a man", false: "a woman"}[male])
+	if len(want) == 0 {
+		return errors.New("none of their pieces (or anything like them) fit " + map[bool]string{true: "a man", false: "a woman"}[male])
 	}
-	return setPieces(who, pieceItems(keep))
+	return setPieces(who, want)
 }
 
 func pedIsMale(pedID string) bool {
@@ -698,7 +696,7 @@ func companionPeds(s *Snapshot, r float64) []Ped {
 func outfitKeepTick(s *Snapshot) {
 	for _, p := range companionPeds(s, 40) {
 		n := npcSnapshot(p.ID)
-		if n.Key == "" || len(n.KeptClothes) == 0 || keptFails[n.Key] >= 3 || time.Since(keptTry[n.Key]) < 2*time.Minute {
+		if n.Key == "" || len(n.KeptClothes) == 0 || keptFails[n.Key] >= 3 || time.Since(keptTry[n.Key]) < 2*time.Minute || changedRecently(p.ID, 90*time.Second) || clothIsBusy(p.ID) {
 			continue
 		}
 		envMu.Lock()
@@ -928,7 +926,7 @@ func outfitActions() []*ActionDef {
 	elig := func(p Ped, n NPC, s *Snapshot) bool { return !p.Combat }
 	who := `"who": "self (default), the player, or a person nearby by name"`
 	return []*ActionDef{
-		{Name: "WearClothes", Category: "Social", DefaultOn: true, Params: `{"what": "the piece(s) to put on, described: a black bandana, a red bikini, white sneakers (several comma-separated)", ` + who + `}`,
+		{Name: "WearClothes", Category: "Social", DefaultOn: true, Params: `{"what": "the piece(s) to put on, described plainly: a red bandana, black heels, a white tank top (several comma-separated). For a whole look use DressInStyle", ` + who + `}`,
 			Description: "Put on a piece of clothing (or several) on yourself, or dress someone else in it. A piece of the same kind comes off (a new shirt replaces the shirt). When asked, or on your own when what you have on doesn't suit where you are or what you're doing.",
 			Effect:      "the game's own clothes: the closest piece in its catalogue, put on with its outfit tasks", When: "not fighting",
 			eligible: elig,
@@ -973,6 +971,52 @@ func outfitActions() []*ActionDef {
 				}()
 				return ""
 			}},
+		{Name: "DressInStyle", Category: "Social", DefaultOn: true, Params: `{"style": "the look, in plain words: something fancy, something sexy, formal and black, beach clothes, gym clothes, club outfit, all white casual, street, comfy, business, biker, country (colours and things like leather or satin are taken into account)", ` + who + `}`,
+			Description: "Change into a whole outfit in a style (asked to wear \"something fancy\", \"something sexy\", \"formal and black\", or on your own when you're going somewhere that calls for it). The best pieces for that look are found and put on; your current outfit comes off.",
+			Effect:      "the game's own clothes: a whole look (a dress and heels, a blazer, shirt, trousers and dress shoes…) picked from its catalogue for a man or a woman", When: "not fighting (2.1.76)",
+			eligible: elig,
+			run: func(s *Snapshot, n NPC, prm map[string]string) string {
+				pid, name := outfitTarget(n, prm["who"])
+				if pid == "" {
+					prm["_failed"] = "nobody like that around"
+					return ""
+				}
+				st := firstNonEmpty(prm["style"], prm["what"])
+				if st0, _, _ := readOutfitStyle(st); st0 == "" {
+					prm["_failed"] = "that's not a style (fancy, formal, sexy, club, casual, sporty, beach, business, street, lounge, warm, biker, country)"
+					return ""
+				}
+				go func() {
+					time.Sleep(1200 * time.Millisecond)
+					got, err := dressInStyle(pid, st)
+					if err != nil {
+						publish("action", n.Name, "DressInStyle: "+err.Error(), nil)
+						return
+					}
+					emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: fmt.Sprintf("%s changed into %s (%s)", name, got, st), ShortLived: true, Importance: 2})
+				}()
+				return ""
+			}},
+		{Name: "RemoveOutfit", Category: "Social", DefaultOn: true, Params: `{` + who + `}`,
+			Description: "Take ALL clothing off: every piece, underwear included (yourself, or someone else). Only when asked to or when it really fits the moment.",
+			Effect:      "every piece of clothing comes off (the game's outfit tasks); hair, skin and tattoos stay", When: "not fighting (2.1.76)",
+			eligible: elig,
+			run: func(s *Snapshot, n NPC, prm map[string]string) string {
+				pid, name := outfitTarget(n, prm["who"])
+				if pid == "" {
+					prm["_failed"] = "nobody like that around"
+					return ""
+				}
+				go func() {
+					time.Sleep(1200 * time.Millisecond)
+					if _, err := takeOff(pid, "everything"); err != nil {
+						publish("action", n.Name, "RemoveOutfit: "+err.Error(), nil)
+						return
+					}
+					emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: name + " took all their clothes off", ShortLived: true, Importance: 2})
+				}()
+				return ""
+			}},
 		{Name: "TakeOffClothes", Category: "Social", DefaultOn: true, Params: `{"what": "top, bottom, shoes, hat, glasses, jewelry, underwear, the outfit (all but underwear), everything, or a piece's name", ` + who + `}`,
 			Description: "Take off a piece of clothing, a group of them, or everything (yourself, or someone else's).",
 			Effect:      "those pieces come off (the game's outfit tasks)", When: "not fighting",
@@ -1009,7 +1053,7 @@ func outfitActions() []*ActionDef {
 				return ""
 			}},
 		{Name: "CopyOutfit", Category: "Social", DefaultOn: true, Params: `{"from": "whose outfit to copy: a name, or the player", ` + who + `}`,
-			Description: "Dress like someone else: put on everything they're wearing (and take off what doesn't match).",
+			Description: "Copy someone's outfit: put on everything they're wearing (a piece made for the other sex becomes the closest one that fits), and take off what doesn't match. Asked to (\"dress like her\", \"copy my outfit\"), or on your own.",
 			Effect:      "their pieces become the same as that person's", When: "not fighting, that person nearby",
 			eligible: elig,
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
@@ -1108,7 +1152,7 @@ func webOutfits(mux *http.ServeMux) {
 		pid := clothPedID(id)
 		items, err := listWorn(pid)
 		n := npcSnapshot(pid)
-		out := map[string]any{"ok": err == nil, "kept": n.KeptClothes, "orig": n.OrigClothes}
+		out := map[string]any{"ok": err == nil, "kept": n.KeptClothes, "orig": n.OrigClothes, "male": pedIsMale(pid)}
 		if err != nil {
 			out["error"] = err.Error()
 		} else {
@@ -1144,10 +1188,32 @@ func webOutfits(mux *http.ServeMux) {
 			} else {
 				got, err = takeOff(id, in.What)
 			}
+		case "style": // (2.1.76) "something fancy", "formal and black"
+			got, err = dressInStyle(id, in.What)
+		case "change": // (2.1.76) one piece swapped for the one described
+			pid := clothPedID(id)
+			if len(in.Items) > 0 {
+				if err = clothSet(pid, nil, in.Items); err == nil {
+					time.Sleep(700 * time.Millisecond)
+				}
+			}
+			what := in.What
+			if q := parseClothDesc(what); q.kind == "" && len(q.cats) == 0 && len(in.Items) > 0 {
+				if it, ok := clothItemByID(in.Items[0]); ok {
+					what += " " + it.Name // "a black one": the same kind of piece in black
+				}
+			}
+			if err == nil {
+				got, err = wearDescribed(id, []string{what})
+			}
 		case "original":
 			err = putOriginalBack(id)
 		case "copy":
-			err = copyOutfit(id, in.From)
+			if clothPedID(in.From) == "" {
+				err = errors.New("nobody called " + in.From + " is around")
+			} else {
+				err = copyOutfit(id, in.From)
+			}
 		case "keep":
 			pid := clothPedID(id)
 			n := npcSnapshot(pid)

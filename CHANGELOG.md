@@ -1,5 +1,34 @@
 # ViceNet changelog
 
+## 2.1.76
+
+- **Finding clothes from a description, rebuilt.** Runs on your PC, no AI call.
+  - **What happened:** Shelby was told to put on a bandana and got "Drip Drops Cap, Red". "Bandana" only narrowed it to Hats & caps, so every red cap scored the same. The second try was a green headscarf, because "tied" and "head" (in "headscarf") outweighed "red".
+  - **What's indexed:** every piece once, by the words of its English name from the game's assets (clothing.tsv), its colour/style, and its internal name split into words (Hot-CofVIe's GARMENT_S01_BANDANAPIRATE_FR1 → bandana, pirate).
+  - **The kind comes first:** bandana, heels, tank top, crop top, sports bra, cocktail dress, dress shoes, flip flops, knee-high boots and 120 more. Only pieces of that kind can win, and pieces whose real name says it beat pieces that only match by internal name.
+  - **Then the colour:** colour families count, so scarlet and burgundy are red and charcoal is grey; the very word counts a little more.
+  - **Then where it's worn:** "around the face" puts a bandana on the face; on its own it goes on the head.
+  - **Then any word of the piece's real name:** "ringer", "satin", "joggers", "leather".
+  - **Tested against your 4,859 pieces:** "a red bandana", "black heels", "white tank top", "red bikini", "knee high boots", "dress shoes" and 20 more all return the right kind of piece, and the asked-for colour when one exists for that person. Women's head bandanas don't come in red, so the closest one goes on.
+  - **Several pieces in one go:** "a black dress and heels, gold earrings" is three pieces.
+  - **Bikinis:** "a red bikini" on a woman is the top and the bottoms.
+- **New action, DressInStyle:** "wear something fancy", "something sexy", "formal and black", "beach clothes", "gym clothes", "club outfit", "all white casual", "street", "comfy", "business", "biker", "country".
+  - **The look:** a whole outfit for a woman or a man (a dress and heels; a blazer, shirt, trousers and dress shoes…), each piece found by the matcher in the colours asked for (leather, satin and the like count too).
+  - **What comes off:** the current outfit; underwear, socks and jewelry stay unless the look has its own.
+  - **All or nothing:** if a look can't be put together, the next one is tried; if none fits, nothing changes.
+- **New action, RemoveOutfit:** every piece of clothing comes off, underwear included.
+- **CopyOutfit:** a piece made for the other sex now becomes the closest one that fits (same kind and colour) instead of being left out. The dashboard's copy box also finds people by name, and has "Dress like you".
+- **ChangeOutfitItem, WearClothes, TakeOffClothes:** unchanged, now on the new matcher.
+- **The kept outfit no longer undoes a change.** Shelby's headscarf was swapped back 1.2 s after it went on: the keep check ran before her kept outfit was updated. Someone whose clothes changed in the last 90 s, or are changing now, is left alone, and the new outfit is read until the game answers.
+- **One clothes change per line:** action scaffolding no longer adds TakeOffAccessory or a second clothes action to a line that already changes clothes. It had knocked off the "hat" right after the bandana went on.
+- **NPC page tabs:** Identity (first), Meta Data, Packages, Usual day, Outfit, then the rest. The Meta Data tab is now just the metadata, items, "say something" and plugin data.
+- **Outfit tab:**
+  - **Each piece:** Change (describe what it becomes, e.g. "a black one") and Take off.
+  - **Take off:** the outfit, all clothes, or a group.
+  - **Dress in a style:** one-click styles with an optional colour box, or a style in your own words.
+  - **Also:** put on pieces, copy someone's outfit (or yours), their own clothes back on, keep or forget the outfit.
+  - **Settings for everyone:** folded away below.
+
 ## 2.1.75
 
 - **Men's and women's clothes (MR / FR).**
