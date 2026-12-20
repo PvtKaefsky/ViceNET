@@ -118,6 +118,8 @@ WINIMPORT unsigned char WINAPI TryAcquireSRWLockShared(void*);
 WINIMPORT void   WINAPI ReleaseSRWLockShared(void*);
 WINIMPORT BOOL   WINAPI GetKeyboardState(BYTE*);
 WINIMPORT int    WINAPI ToUnicode(UINT, UINT, const BYTE*, WCHAR*, int, UINT);
+WINIMPORT int    WINAPI ToUnicodeEx(UINT, UINT, const BYTE*, WCHAR*, int, UINT, void*);
+WINIMPORT void*  WINAPI GetKeyboardLayout(DWORD);
 WINIMPORT short  WINAPI GetAsyncKeyState(int);
 WINIMPORT short  WINAPI GetKeyState(int);
 WINIMPORT void*  WINAPI GetForegroundWindow(void);
