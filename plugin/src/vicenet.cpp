@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.83"
+#define VN_VERSION "2.1.84"
 
 namespace {
 
@@ -1389,9 +1389,12 @@ bool floorSpot(const Vector3& me, Vector3& out) {
 //  - danger: someone armed, hostile to you (the game's relationship: dislike / hate) and fighting or shooting
 // Nearest to the companion first, after the ones fighting you.
 // (2.1.31) knocked out / downed counts as out of the fight, not only dead or dying
+// (2.1.84) and writhing on the ground, wounded (IS_PED_IN_WRITHE): companions stood over Lazaro Cruz for two
+// minutes, guns on him, while he lay there groaning; a writhing foe is out of the fight for them now
 bool foeDown(const Entity& f) {
     if (!f.valid() || !ENTITY::DOES_ENTITY_EXIST(f) || PED::IS_PED_DEAD_OR_DYING(f, TRUE)) return true;
     if (nativeOk(N_DEATH_STATE)) { int ds = vh::invoke<int>(N_DEATH_STATE, f); if (ds >= 4) return true; }
+    if (nativeOk(N_WRITHE) && TASK::IS_PED_IN_WRITHE(f)) return true;
     return false;
 }
 // (2.1.46) the score of one possible foe for one companion (lower is better), or < 0 when they aren't one.
@@ -1748,7 +1751,11 @@ void copTargetsTick(const Entity& me) {
     s_at = now + 2000;
     wantedRelTick(me);  // (2.1.43)
     if (!g_copsTargetComps) return;
-    if (PED::IS_PED_DEAD_OR_DYING(me, TRUE) || !PED::IS_PED_IN_COMBAT(me, Entity{})) return;
+    if (PED::IS_PED_DEAD_OR_DYING(me, TRUE)) return;
+    // (2.1.84) also when only your companions are fighting (you not in it yourself): it only ran while you were
+    bool anyFight = PED::IS_PED_IN_COMBAT(me, Entity{}) != FALSE;
+    for (auto& c : g_comp) if (!anyFight && c.ped.valid() && ENTITY::DOES_ENTITY_EXIST(c.ped) && PED::IS_PED_IN_COMBAT(c.ped, Entity{})) anyFight = true;
+    if (!anyFight) return;
     Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
     // companions who can be fought: alive, on foot or not, near you
     Entity comps[8]; Vector3 cpos[8]; int nc = 0;
@@ -1778,7 +1785,8 @@ void copTargetsTick(const Entity& me) {
         foes[nf++] = e;
         if (onC) ++onComp;
     }
-    int want = nf >= 2 ? (nf + 1) / 2 : 0;
+    // (2.1.84) about two in three of them go for your companions (it was one in two), always one left on you
+    int want = nf >= 2 ? nf - (nf / 3 > 1 ? nf / 3 : 1) : 0;
     for (int i = 0; i < nf; ++i) {
         Entity e = foes[i];
         bool assigned = false;

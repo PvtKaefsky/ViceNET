@@ -99,14 +99,67 @@ func aboutPlayerThird(text string) bool {
 	if strangerRe.MatchString(sp) {
 		return true
 	}
-	first := playerFirstName()
+	return aboutNameThird(text, playerFirstName())
+}
+
+// presentNames (2.1.85): the first names of the people with a name (companions and anyone ViceNet knows) within
+// earshot of the speakers, the speakers themselves not included: talking about them in the third person while
+// they stand right there is gossip behind their back in front of them.
+func presentNames(s *Snapshot, speakers []string) []string {
+	if s == nil {
+		return nil
+	}
+	skip := map[string]bool{}
+	var sp []Ped
+	for _, id := range speakers {
+		skip[id] = true
+		if p, ok := s.ped(id); ok {
+			sp = append(sp, p)
+		}
+	}
+	var out []string
+	for _, x := range s.Peds {
+		if skip[x.ID] || !x.Human || x.Dead {
+			continue
+		}
+		close := false
+		for _, p := range sp {
+			if dist3(p.X, p.Y, p.Z, x.X, x.Y, x.Z) <= earshotM {
+				close = true
+			}
+		}
+		if !close {
+			continue
+		}
+		if n := npcSnapshot(x.ID); n.Key != "" && n.Name != "" {
+			if f := strings.Fields(n.Name)[0]; len(f) >= 3 {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+// aboutPresentThird (2.1.85): the first of those names the line talks about (not to), or "".
+func aboutPresentThird(text string, names []string) string {
+	for _, f := range names {
+		if aboutNameThird(text, f) {
+			return f
+		}
+	}
+	return ""
+}
+
+// aboutNameThird (2.1.85): the line mentions that first name without saying it to them.
+func aboutNameThird(text, first string) bool {
+	sp := spokenPart(text)
 	if first == "" || len(first) < 3 {
 		return false
 	}
 	re := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(first) + `\b`)
 	for _, m := range re.FindAllStringIndex(sp, -1) {
-		before := strings.TrimSpace(sp[:m[0]])
-		after := strings.TrimSpace(sp[m[1]:])
+		before := strings.Trim(sp[:m[0]], " \t\"“”'")
+		after := strings.Trim(sp[m[1]:], " \t\"“”")
 		// "Jason, ..." / "..., Jason." / "Hey Jason": said to them, not about them
 		vocative := before == "" && strings.HasPrefix(after, ",") ||
 			strings.HasSuffix(before, ",") && (after == "" || strings.HasPrefix(after, ".") || strings.HasPrefix(after, "!") || strings.HasPrefix(after, "?")) ||

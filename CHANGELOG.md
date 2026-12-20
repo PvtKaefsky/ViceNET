@@ -1,5 +1,27 @@
 # ViceNet changelog
 
+## 2.1.84
+
+- **Visitors walk straight up to you and talk when they're with you.**
+  - **What happened (Miller Pruitt, 11:03):** he said his piece from 32 m off, by his car. ViceNet then decided he was "stuck" every 3 s, because walking round his own car didn't bring him closer, and sent him on a 5 m sidestep each time. That's the back and forth. When he finally reached you he had already "said his line", so nothing was said.
+  - **The line:** a friendly visitor's reason for coming is now said face to face, within 6 m, not from 18–35 m away. From further off they only call out to you ("Hey! Coming over") and keep the real line for when they're with you.
+  - **Stuck:** someone only counts as stuck when they themselves haven't moved 2.5 m in 8 s and got no closer. Walking round their car isn't stuck. After a sidestep the 8 s count starts again, so the sidestep can't repeat every 3 s.
+- **No gossip about a companion who's standing right there.**
+  - Lines that talk about anyone present (a companion, or anyone else ViceNet has a name for, within earshot) in the third person are now caught, the same way lines about you already were. In a conversation they're asked once more: say it to them or say something else. Still the same, the line isn't said. In a Game Master scene the line is dropped; a scene that was mostly about them isn't played.
+  - Fixed along the way: "Natasha, you good?" in quotes wasn't recognised as said *to* Natasha. That also applied to lines with your name.
+
+- **Companions stop aiming at people who are down.**
+  - **What happened (your 10:56–10:59 fight):** Elena, Essence, Natasha, Dulce, Renee and Isabel stood around Lazaro Cruz for two minutes with their guns on him while he lay there groaning. ViceNet only counted a foe as out of the fight when the game said dead or knocked out; a wounded enemy writhing on the ground still counted as a target.
+  - **Now:** writhing on the ground (the game's IS_PED_IN_WRITHE) counts as down too, everywhere companions pick or keep a foe: choosing who to fight, switching to someone closer, and the "aiming but not firing: made to fire" burst. They move to someone still fighting, or go back to following when nobody is left.
+- **Enemies go for your companions too.**
+  - **When:** sending enemies at your companions only ran while you yourself were in the fight. Now it also runs when only your companions are fighting.
+  - **How many:** about two in three enemies now go for your companions (it was one in two), always leaving at least one on you.
+  - **Setting:** this is "Your enemies fight your companions too", which is on in your config.
+- **Busted or wasted wipes the slate, and companions know it.**
+  - **Cleared at once:** the wanted level, the chase, what the police had seen of you (the car, the clothes), and the laying-low state.
+  - **What companions are told:** for the 15 minutes they remember the bust or the death, unless you're wanted again since: the wanted level is gone, no cops are after you, and the old chase is over. They don't talk as if the police are still looking for you or know your car.
+  - **Their first line after:** also knows the chase is wiped.
+
 ## 2.1.83
 
 - **Overflow cars rebuilt on the IntelEngine crew car's own loop.**

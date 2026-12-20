@@ -864,6 +864,33 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			return
 		}
 	}
+	// (2.1.85) the same for anyone else standing right there (one companion to another about a third who's right
+	// beside them): asked once more, then not said
+	if !combat && s != nil {
+		present := presentNames(s, []string{speaker, target})
+		if who := aboutPresentThird(speech, present); who != "" {
+			msgs := dialogueMessages(n, data)
+			msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: who + " is RIGHT HERE and hears every word. That line talks about " + who + " as if they weren't there. Say it TO " + who + " (\"you\"), or say something else (same format), or answer NOTHING."})
+			if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
+				again, _ = splitThought(again)
+				again, _, _ = splitVibe(again)
+				again, t2 := splitTone(again)
+				again, _ = splitEmote(again)
+				s2, a2, p2 := splitAction(again)
+				if strings.EqualFold(strings.TrimSpace(s2), "nothing") || s2 == "" || aboutPresentThird(s2, present) != "" {
+					docWrite("guardrail", n.Name+" would have talked about "+who+" in the third person right in front of them: "+speech)
+					keepThought(speaker, thought, "", target)
+					return
+				}
+				speech, tone = s2, firstNonEmpty(t2, tone)
+				if embedded && a2 != "" {
+					action, params = a2, p2
+				}
+			} else {
+				return
+			}
+		}
+	}
 	// (2.1.75) guardrail: a made-up shared past ("you remember that clown from the Robinson file?") with someone
 	// who never heard of it. Asked once more; still made up: those sentences aren't said.
 	if bad := inventedSharedPast(speaker, target, speech); len(bad) > 0 && !combat {

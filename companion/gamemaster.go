@@ -298,6 +298,24 @@ func gmConversation() bool {
 		}
 		lines = kept
 	}
+	// (2.1.85) and about anyone else standing right there (companions gossiping about each other in front of each
+	// other): those lines aren't said either
+	if present := presentNames(s, []string{pr.a.ID, pr.b.ID}); len(present) > 0 && len(lines) > 0 {
+		kept := lines[:0]
+		n0 := len(lines)
+		for _, l := range lines {
+			if who := aboutPresentThird(l.text, present); who != "" {
+				docWrite("guardrail", fmt.Sprintf("scene line about %s in the third person while they're right there, dropped: %s", who, l.text))
+				continue
+			}
+			kept = append(kept, l)
+		}
+		if len(kept) < 2 && n0 >= 2 {
+			docWrite("guardrail", "the scene was about someone standing right there: not played")
+			return true
+		}
+		lines = kept
+	}
 	if len(lines) == 0 {
 		return true
 	}
