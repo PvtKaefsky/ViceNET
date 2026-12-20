@@ -117,6 +117,8 @@ func qwenStatus() map[string]any {
 		state = "installing"
 	case out["ready"] == true:
 		state = "ready"
+	case running && out["error"] != nil && out["error"] != "":
+		state = "the model couldn't load" // (2.1.69) not "loading" forever when it has failed
 	case running:
 		state = "loading the model (the first start downloads it)"
 	case qwenInstalled():
@@ -243,6 +245,7 @@ func doInstallQwen() error {
 		return fmt.Errorf("PyTorch is installed but doesn't see an NVIDIA GPU (%s). Qwen3-TTS needs one; update the NVIDIA driver and install again", strings.TrimSpace(string(out)))
 	}
 	_ = os.WriteFile(filepath.Join(dir, "installed.ok"), []byte(strings.TrimSpace(string(out))+"\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "deps2.ok"), []byte("ok\n"), 0o644) // a fresh install already has the right set
 	logf("Qwen3-TTS installed: %s", strings.TrimSpace(string(out)))
 	return nil
 }
@@ -250,6 +253,7 @@ func doInstallQwen() error {
 // runQwen: the server runs while Qwen3-TTS is the voice engine (restarted if it dies, 3 tries).
 func runQwen() {
 	time.Sleep(3 * time.Second)
+	qwenRepairDeps()
 	for {
 		c := C()
 		qwMu.Lock()
@@ -324,6 +328,52 @@ func stopQwen() {
 	}
 }
 
+// qwenStreamPkgs (2.1.69): faster-qwen3-tts 0.4+ moved to transformers 5 and swaps qwen-tts for qwen-tts-hf, which
+// installs over the same qwen_tts files; Qwen3-TTS then fails to load ("property 'upsample' of
+// 'Qwen3TTSTokenizerV2Encoder' object has no setter"). 0.3.2 is the last release built on qwen-tts and
+// transformers 4.57 (what qwen-tts 0.1.1 itself pins), and it has the same streaming calls.
+var qwenStreamPkgs = []string{"faster-qwen3-tts==0.3.2", "transformers==4.57.3", "huggingface-hub<1", "tokenizers<1"}
+
+// qwenRepairDeps (2.1.69): once per install, puts back the package set Qwen3-TTS works with: qwen-tts-hf removed,
+// qwen-tts reinstalled over whatever it left, transformers 4.57.3, and faster-qwen3-tts 0.3.2 if streaming was
+// added. Fixes installs broken by 2.1.65-2.1.68's streaming add-on. Marked done in qwen3tts\deps2.ok.
+func qwenRepairDeps() {
+	dir := qwenDir()
+	mark := filepath.Join(dir, "deps2.ok")
+	if !runtimeIsWindows || !qwenInstalled() || fileExists(mark) {
+		return
+	}
+	qwMu.Lock()
+	if qwInstalling {
+		qwMu.Unlock()
+		return
+	}
+	qwInstalling = true
+	qwMu.Unlock()
+	defer func() {
+		qwMu.Lock()
+		qwInstalling, qwFails, qwErr = false, 0, ""
+		qwMu.Unlock()
+		qwenSetProgress("", 0, 0)
+	}()
+	stopQwen()
+	qwenSetProgress("Fixing Qwen3-TTS's packages (a few minutes, once)", 0, 0)
+	_, _ = uvPip("qwen", "uninstall", "qwen-tts-hf")
+	pk := []string{"install", "--reinstall-package", "qwen-tts", "qwen-tts", "soundfile", "numpy", "transformers==4.57.3", "huggingface-hub<1", "tokenizers<1"}
+	if fileExists(filepath.Join(dir, "stream.ok")) {
+		pk = append(pk, "faster-qwen3-tts==0.3.2")
+	}
+	if _, err := uvPip("qwen", pk...); err != nil {
+		logf("Qwen3-TTS: fixing its packages failed: %v (Reinstall on the dashboard starts it clean)", err)
+		qwMu.Lock()
+		qwErr = "fixing Qwen3-TTS's packages failed: " + err.Error() + " (press Reinstall under Manage the Qwen3-TTS install)"
+		qwMu.Unlock()
+		return
+	}
+	_ = os.WriteFile(mark, []byte("ok\n"), 0o644)
+	logf("Qwen3-TTS: packages fixed (qwen-tts with transformers 4.57.3%s)", map[bool]string{true: ", faster-qwen3-tts 0.3.2", false: ""}[fileExists(filepath.Join(dir, "stream.ok"))])
+}
+
 // qwenAddStreaming (2.1.65): faster-qwen3-tts (MIT, github.com/andimarafioti/faster-qwen3-tts) added to the
 // Qwen3-TTS install once, for streaming: a line starts playing after its first piece (~0.7 s of audio) is made, not
 // once all of it is. Tried once (qwen3tts\stream.ok or stream.failed, with stream.log); without it lines are made
@@ -342,7 +392,7 @@ func qwenAddStreaming() {
 	go func() {
 		defer func() { qwMu.Lock(); qwInstalling = false; qwMu.Unlock() }()
 		qwenSetProgress("Adding streaming (faster-qwen3-tts)", 0, 0)
-		cmd := exec.Command(qwenUV(), "pip", "install", "--python", qwenPython(), "faster-qwen3-tts", pinnedPkgs[0])
+		cmd := exec.Command(qwenUV(), append([]string{"pip", "install", "--python", qwenPython()}, qwenStreamPkgs...)...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "UV_PYTHON_INSTALL_DIR="+filepath.Join(dir, "python"), "UV_CACHE_DIR="+filepath.Join(dir, "uv-cache"), "UV_LINK_MODE=copy")
 		hideWindow(cmd)

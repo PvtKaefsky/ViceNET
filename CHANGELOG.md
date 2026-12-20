@@ -1,5 +1,13 @@
 # ViceNet changelog
 
+## 2.1.69
+
+- **Fixed: Qwen3-TTS not loading ("property 'upsample' of 'Qwen3TTSTokenizerV2Encoder' object has no setter").** The streaming add-on was to blame.
+  - **What broke it:** since version 0.4, faster-qwen3-tts installs transformers 5 and swaps qwen-tts for a fork, qwen-tts-hf. The fork writes over qwen-tts's own files, and Qwen3-TTS can't load after that.
+  - **The fix:** ViceNet now installs faster-qwen3-tts 0.3.2. It's the last release built on qwen-tts and transformers 4.57.3 (the version qwen-tts asks for), and it streams the same way.
+  - **Broken installs repair themselves:** the next time ViceNet starts, it fixes an install once. It removes qwen-tts-hf, reinstalls qwen-tts, and puts transformers back to 4.57.3. The status line says "Fixing Qwen3-TTS's packages" while this runs; it takes a few minutes. If it fails, press Reinstall under "Manage the Qwen3-TTS install".
+- **The Qwen3-TTS status says "the model couldn't load" when it failed,** instead of "loading the model" forever.
+
 ## 2.1.68
 
 - **Fixed: the Qwen3-TTS box stuck on "checking…".** This was a mistake in 2.1.67: the line that loads its status was accidentally commented out.

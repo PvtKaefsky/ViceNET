@@ -257,9 +257,9 @@ func manageAction(engine, action, model string, keepModels bool) error {
 	case "qwen/update":
 		return mgRun("qwen", "Updating the Qwen3-TTS packages", func() (string, error) {
 			qwenSetProgress("Updating the Qwen3-TTS packages", 0, 0)
-			pk := append([]string{"install", "--upgrade", "qwen-tts", "soundfile", "numpy"}, pinnedPkgs...)
+			pk := []string{"install", "--upgrade", "qwen-tts", "soundfile", "numpy", "transformers==4.57.3", "huggingface-hub<1", "tokenizers<1"}
 			if fileExists(filepath.Join(qwenDir(), "stream.ok")) {
-				pk = append(pk, "faster-qwen3-tts")
+				pk = append(pk, "faster-qwen3-tts==0.3.2") // (2.1.69) later releases break qwen-tts (qwenStreamPkgs)
 			}
 			if _, err := uvPip("qwen", pk...); err != nil {
 				return "", err
