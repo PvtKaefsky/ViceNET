@@ -1,5 +1,16 @@
 # ViceNet changelog
 
+## 2.1.67
+
+- **One notification per text.** 2.1.65 added a second one, a hint saying where to read it. That hint is gone. The text's own notice now says it: "<name> (ViceNet app)".
+- **The voice bank recordings install themselves.**
+  - **Automatic:** with Qwen3-TTS or Pocket-TTS as the voice engine and none installed yet, ViceNet downloads npc_refs.rar (about 200 MB) from the author's Google Drive link about 45 s after it starts, and unpacks it into `ViceNet\voices\bank\refs`. If that fails, it doesn't keep trying by itself; the dashboard button tries again. You can turn it off.
+  - **Download and install** on the dashboard does the same thing on demand.
+  - **Choose the file…** lets you pick npc_refs.rar (or a .zip) you downloaded in your browser, and installs it from there.
+  - **By hand:** step-by-step instructions are on the dashboard: where to put the .rar, or where to unpack the .wav files (don't rename them).
+  - **If something goes wrong:** if Google Drive sends a web page instead of the file (not shared publicly, or its download limit is reached), the dashboard says so and tells you to download it in the browser. A .rar is unpacked with Windows' own tar (Windows 11). If that can't, re-zip it or unpack it there yourself.
+- **The folder field no longer resets while you type in it.** The box was redrawn every couple of seconds. The folder setting moved under "A different folder", with its own Save button.
+
 ## 2.1.66
 
 - **Install voice banks** (dashboard, Qwen3-TTS box, "Game voice banks"): give the path of `npc_refs.zip` / `npc_refs.rar` on your PC, or a download link, and press the button. ViceNet downloads the archive if you gave a link, unpacks it into `ViceNet\voices\bank\refs`, and says how many of the 704 recordings it found. A `.zip` is unpacked by ViceNet itself; a `.rar` needs Windows' own tar (Windows 11).

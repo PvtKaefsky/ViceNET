@@ -324,6 +324,8 @@ type Config struct {
 	Qwen3TTSStream           bool              `json:"qwen3tts_stream"`          // 2.1.65: lines start playing as Qwen3-TTS makes them (faster-qwen3-tts)
 	Qwen3TTSPocketFallback   bool              `json:"qwen3tts_pocket_fallback"` // 2.1.65: Pocket-TTS speaks when Qwen3-TTS can't
 	LearnVoiceBanks          bool              `json:"learn_voice_banks"`        // 2.1.65: tie each ped to the game voice bank it speaks with (speech line hook)
+	VoiceBankURL             string            `json:"voice_bank_url"`           // 2.1.67: where the voice-bank recordings are downloaded from
+	VoiceBankAuto            bool              `json:"voice_bank_auto"`          // 2.1.67: downloaded and installed by itself when they're missing
 	VoiceBankRefs            string            `json:"voice_bank_refs"`          // 2.1.65: folder (or .rar) of the voice-bank reference WAVs; "" = ViceNet\voices\bank
 	PocketTTSPort            int               `json:"pockettts_port"`           // 2.1.14: the local Pocket-TTS server's port (127.0.0.1)
 	PocketTTSClone           bool              `json:"pockettts_clone"`          // clone people from their recordings (off: stock voices only)
@@ -522,6 +524,8 @@ func defaultConfig() *Config {
 		Qwen3TTSStream:           true,
 		Qwen3TTSPocketFallback:   true,
 		LearnVoiceBanks:          true,
+		VoiceBankURL:             defaultVoiceBankURL,
+		VoiceBankAuto:            true,
 		PocketTTSPort:            8891,
 		PocketTTSClone:           true,
 		PocketTTSThreads:         2,

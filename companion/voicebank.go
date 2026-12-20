@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -280,6 +281,88 @@ func vbSetProgress(step string, done, total int64) {
 	vbInst.Unlock()
 }
 
+// defaultVoiceBankURL (2.1.67): the voice-bank recordings (npc_refs.rar), as shared by ViceNet's author.
+const defaultVoiceBankURL = "https://drive.google.com/file/d/1Aobajk8TGGW1MHp78_T8xdUSaqUsRTEP/view?usp=sharing"
+
+// driveDirect: a Google Drive share link turned into its direct download (big files skip Drive's "can't scan for
+// viruses" page with confirm=t); anything else as it is.
+func driveDirect(u string) string {
+	if !strings.Contains(u, "drive.google.com") {
+		return u
+	}
+	id := ""
+	if i := strings.Index(u, "/d/"); i >= 0 {
+		id = u[i+3:]
+		if j := strings.IndexAny(id, "/?#"); j >= 0 {
+			id = id[:j]
+		}
+	} else if i := strings.Index(u, "id="); i >= 0 {
+		id = u[i+3:]
+		if j := strings.IndexAny(id, "&#"); j >= 0 {
+			id = id[:j]
+		}
+	}
+	if id == "" {
+		return u
+	}
+	return "https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t"
+}
+
+// archiveKind: "zip", "rar" or "" (something else: a web page instead of the file) from the first bytes.
+func archiveKind(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b := make([]byte, 4)
+	if n, _ := f.Read(b); n < 4 {
+		return ""
+	}
+	switch {
+	case string(b[:2]) == "PK":
+		return "zip"
+	case string(b) == "Rar!":
+		return "rar"
+	}
+	return ""
+}
+
+// autoVoiceBanks (2.1.67): the recordings downloaded and installed once by themselves when none are there (learning
+// voice banks on, auto-install on, on Windows). A failed try isn't repeated (voices\bank\auto-install.failed);
+// the dashboard's button tries again.
+func autoVoiceBanks() {
+	time.Sleep(45 * time.Second)
+	c := C()
+	if !runtimeIsWindows || !c.LearnVoiceBanks || !c.VoiceBankAuto || strings.TrimSpace(c.VoiceBankURL) == "" ||
+		(c.TTSEngine != "qwen3tts" && c.TTSEngine != "pockettts") { // only the local engines clone from them
+		return
+	}
+	for h := range voiceBanks() {
+		if bankWAV(h) != "" {
+			return // already there
+		}
+	}
+	if fileExists(filepath.Join(voiceBankDir(), "auto-install.failed")) {
+		return
+	}
+	logf("voice banks: no reference recordings yet: downloading them (%s)", c.VoiceBankURL)
+	if err := installVoiceBanks(c.VoiceBankURL); err != nil {
+		return
+	}
+	for {
+		time.Sleep(2 * time.Second)
+		st := voiceBankInstallStatus()
+		if st["busy"] != true {
+			if e, _ := st["error"].(string); e != "" {
+				_ = os.MkdirAll(voiceBankDir(), 0o755)
+				_ = os.WriteFile(filepath.Join(voiceBankDir(), "auto-install.failed"), []byte(e+"\n"), 0o644)
+			}
+			return
+		}
+	}
+}
+
 // installVoiceBanks: the reference recordings from an archive on this PC (a .zip, or a .rar that Windows' tar can
 // read) or from a web address you give, unpacked into the bank folder. ViceNet doesn't host them.
 func installVoiceBanks(src string) error {
@@ -320,15 +403,29 @@ func doInstallVoiceBanks(src string) error {
 			ext = ".rar"
 		}
 		arch = filepath.Join(dir, "download"+ext)
-		if err := downloadP(src, arch, "Downloading the voice bank recordings", "", vbSetProgress); err != nil {
+		if err := downloadP(driveDirect(src), arch, "Downloading the voice bank recordings", "", vbSetProgress); err != nil {
 			return err
 		}
 		defer os.Remove(arch)
+		switch archiveKind(arch) {
+		case "zip":
+			if ext != ".zip" {
+				_ = os.Rename(arch, strings.TrimSuffix(arch, ext)+".zip")
+				arch = strings.TrimSuffix(arch, ext) + ".zip"
+			}
+		case "rar":
+			if ext != ".rar" {
+				_ = os.Rename(arch, strings.TrimSuffix(arch, ext)+".rar")
+				arch = strings.TrimSuffix(arch, ext) + ".rar"
+			}
+		default:
+			return fmt.Errorf("the link sent a web page, not the file (Google Drive does that when the file isn't shared with \"Anyone with the link\" or its download limit is reached). Download it in your browser and pick it with \"Choose the file\"")
+		}
 	} else if !fileExists(arch) {
 		return fmt.Errorf("%s isn't there", arch)
 	}
 	vbSetProgress("Unpacking", 0, 0)
-	if strings.HasSuffix(strings.ToLower(arch), ".zip") {
+	if archiveKind(arch) == "zip" {
 		if err := unzip(arch, out); err != nil {
 			return fmt.Errorf("unpacking: %v", err)
 		}
@@ -363,4 +460,32 @@ func voiceBankInstallStatus() map[string]any {
 	vbInst.Lock()
 	defer vbInst.Unlock()
 	return map[string]any{"busy": vbInst.Busy, "step": vbInst.Step, "done": vbInst.Done, "total": vbInst.Total, "error": vbInst.Err, "msg": vbInst.Msg}
+}
+
+// saveVoiceBankUpload: the archive picked in the browser, saved into the bank folder, then installed from there.
+func saveVoiceBankUpload(name string, body io.Reader) (string, error) {
+	name = filepath.Base(strings.TrimSpace(name))
+	ext := strings.ToLower(filepath.Ext(name))
+	if ext != ".zip" && ext != ".rar" {
+		return "", fmt.Errorf("pick npc_refs.rar or a .zip of the recordings")
+	}
+	dir := voiceBankDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	dst := filepath.Join(dir, "upload"+ext)
+	f, err := os.Create(dst)
+	if err != nil {
+		return "", err
+	}
+	_, err = io.Copy(f, io.LimitReader(body, 1<<30))
+	f.Close()
+	if err != nil {
+		return "", err
+	}
+	if archiveKind(dst) == "" {
+		os.Remove(dst)
+		return "", fmt.Errorf("that file isn't a .zip or .rar archive")
+	}
+	return dst, nil
 }

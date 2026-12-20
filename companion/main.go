@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "2.1.66"
+const version = "2.1.67"
 
 var (
 	baseDir string // ...\mods\ViceNet
@@ -108,6 +108,7 @@ func main() {
 	go runPackages()
 	go runWhisper()
 	go runQwen()        // (2.1) the local Qwen3-TTS server while it is the voice engine
+	go autoVoiceBanks() // (2.1.67) the voice-bank recordings, once, when they're missing
 	go runPocket()      // (2.1.14) the local Pocket-TTS: set up when picked, running while it is the voice engine
 	go runLivingWorld() // (2.1.21) RageMC's Leonida Living World script, when turned on
 	go runHarvester()

@@ -269,25 +269,9 @@ func npcTexts(key, text, action, source string) {
 	publish("phone", n.Name, text, map[string]any{"call": lastCallFor(n.Name)})
 	docDialogue(fmt.Sprintf("[text] %s -> %s: %s", n.Name, playerName(), text))
 	if !phoneViewing(key) && C().GameNotices {
-		feedNotice(key, n.Name, text, "sms")
-	}
-	if !phoneViewing(key) { // (2.1.65) where to read it, now and then (there's no F2 key any more)
-		phoneTipMu.Lock()
-		tip := time.Since(phoneTipAt) > 5*time.Minute
-		if tip {
-			phoneTipAt = time.Now()
-		}
-		phoneTipMu.Unlock()
-		if tip {
-			uiHintMsg(fmt.Sprintf("New text from %s: open the ViceNet app on your phone (%d unread).", n.Name, unreadTotal()))
-		}
+		feedNotice(key, n.Name+" (ViceNet app)", text, "sms") // (2.1.67) ONE notice per text, saying where to read it
 	}
 }
-
-var (
-	phoneTipMu sync.Mutex
-	phoneTipAt time.Time
-)
 
 // ---------------------------------------------------------------- replies
 

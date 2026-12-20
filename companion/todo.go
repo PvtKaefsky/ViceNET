@@ -271,6 +271,7 @@ func webTTS(mux *http.ServeMux) {
 			Stream, Pocket  *bool   // (2.1.65)
 			LearnBanks      *bool   `json:"learn_banks"`
 			BankRefs        *string `json:"bank_refs"`
+			BankAuto        *bool   `json:"bank_auto"` // (2.1.67)
 		}
 		if readJSON(r, &in) != nil {
 			fail(w, 400, "bad request")
@@ -290,6 +291,9 @@ func webTTS(mux *http.ServeMux) {
 			}
 			if in.BankRefs != nil {
 				c.VoiceBankRefs = strings.Trim(strings.TrimSpace(*in.BankRefs), "\"")
+			}
+			if in.BankAuto != nil {
+				c.VoiceBankAuto = *in.BankAuto
 			}
 			if strings.Contains(in.Model, "1.7") {
 				c.Qwen3TTSModel = "1.7B"
@@ -323,6 +327,18 @@ func webTTS(mux *http.ServeMux) {
 			return
 		}
 		if err := installVoiceBanks(in.Source); err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+		ok(w, voiceBankStatus())
+	})
+	mux.HandleFunc("POST /api/fw/voicebanks/upload", func(w http.ResponseWriter, r *http.Request) { // (2.1.67) picked in the browser
+		path, err := saveVoiceBankUpload(r.URL.Query().Get("name"), r.Body)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		if err := installVoiceBanks(path); err != nil {
 			fail(w, 409, err.Error())
 			return
 		}

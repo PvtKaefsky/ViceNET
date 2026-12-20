@@ -20,3 +20,13 @@ func TestVoiceBankTable(t *testing.T) {
 		t.Error(bankName(0xA3DA7309))
 	}
 }
+
+func TestDriveDirect(t *testing.T) {
+	got := driveDirect("https://drive.google.com/file/d/1Aobajk8TGGW1MHp78_T8xdUSaqUsRTEP/view?usp=sharing")
+	if got != "https://drive.usercontent.google.com/download?id=1Aobajk8TGGW1MHp78_T8xdUSaqUsRTEP&export=download&confirm=t" {
+		t.Error(got)
+	}
+	if driveDirect("https://example.com/a.zip") != "https://example.com/a.zip" {
+		t.Error("non-drive changed")
+	}
+}

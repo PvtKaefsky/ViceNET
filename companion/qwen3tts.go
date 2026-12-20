@@ -125,6 +125,7 @@ func qwenStatus() map[string]any {
 	out["state"] = state
 	c := C()
 	out["stream"], out["pocket_fallback"], out["learn_banks"], out["bank_refs"] = c.Qwen3TTSStream, c.Qwen3TTSPocketFallback, c.LearnVoiceBanks, c.VoiceBankRefs
+	out["bank_url"], out["bank_auto"] = c.VoiceBankURL, c.VoiceBankAuto
 	out["streaming_installed"] = fileExists(filepath.Join(qwenDir(), "stream.ok"))
 	out["banks"] = voiceBankStatus()
 	return out
