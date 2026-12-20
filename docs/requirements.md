@@ -135,7 +135,7 @@ These requirements cover the language setting (`setLanguage` in `companion/i18n.
 
 These requirements cover the Luau that `plugin/src/vicenet.cpp` writes for the HUD and the phone. An atlas is the glyph set of a font that `vise.ui.load_font` returns.
 
-- A line that holds a character neither its font's atlas nor the remap draws, judged on the line before any recoding, is drawn unrecoded in VISE's default font, and its width is measured in that font, so wrapping and fitting match what is drawn. Check: in game with the language `ru`, subtitles, overhead lines, the text box, the phone and notices show Cyrillic with no `?`.
+- A line that holds a character neither its font's atlas nor the remap draws, judged, in a line that holds a remapped letter, after the punctuation replacements and before any recoding, is drawn unrecoded in VISE's default font, and its width is measured in that font, so wrapping and fitting match what is drawn. Check: in game with the language `ru`, subtitles, overhead lines, the text box, the phone and notices show Cyrillic with no `?`.
 - Whether an atlas draws Cyrillic is checked once per font handle, and a handle whose atlas draws Cyrillic draws every line in its own font, with no remap. Check: the in-game check of the line above, and a read of the Luau the plugin writes.
 - `HSUB` stays as it is. Check: the diff of `plugin/src/vicenet.cpp`.
 - `fit` and `tail` cut text on code point boundaries. Check: in game, a cut Russian line ends in a whole letter with no `?`.
@@ -217,7 +217,7 @@ A combination is named by its PlayStation names joined with ` + `, held buttons 
 
 ## Select choices saved in any language
 
-These requirements cover the select settings: `default_tone`, whose options are the keys of `tones` in `companion/tone.go`; `speaker_strictness`, whose options are `chatty`, `balanced` and `strict`; and each Plugin Hub setting of type `select`, whose options are its `Options`. A translation of an option is the reviewed dictionary's value for it, or the value any `i18n\<code>.json` cache holds for it. A value is an option where it equals one exactly. A value matches a translation where the two are equal after case folding and trimming surrounding spaces. A stored choice is a select setting's value in `config.json`.
+These requirements cover the select settings: `default_tone`, whose options are the values for which `normTone` in `companion/tone.go` returns a tone; `speaker_strictness`, whose options are `chatty`, `balanced` and `strict`; and each Plugin Hub setting of type `select`, whose options are its `Options`. A translation of an option is the reviewed dictionary's value for it, or the value any `i18n\<code>.json` cache holds for it. A `default_tone` value is an option where `normTone` returns a tone for it. A value of another select setting is an option where it equals one exactly. A value matches a translation where the two are equal after case folding and trimming surrounding spaces. A stored choice is a select setting's value in `config.json`.
 
 ## Scenarios
 
@@ -233,13 +233,14 @@ These requirements cover the select settings: `default_tone`, whose options are 
 | CHOICE-8 | The one when a save carries a value that matches nothing | `speaker_strictness` `balanced` | a client sends `POST /api/settings` with `speaker_strictness` `zzz`, then `POST /api/fw/plugins/intel` with `pick_gang` `zzz` | each gets HTTP 400 with an error naming the setting, and `config.json` is unchanged |
 | CHOICE-9 | The one when a category filter is used in Russian | the language `ru` | the player picks a category in the knowledge, ped or vehicle filter | the list shows the entries of that category |
 | CHOICE-10 | The one when a stored strictness other than balanced is a label | `config.json` holds `"language": "ru"` and `speaker_strictness` `строгий`, the translation of `strict` in the cache | the companion starts | `speaker_strictness` is `strict`, and `config.json` holds `strict` |
+| CHOICE-11 | The one when a stored tone differs from a tone key in case | `default_tone` `Sarcastic` | the companion starts, and a client saves the settings unchanged | `default_tone` stays `Sarcastic` |
 
 ## Requirements
 
 - Before the dashboard's translation walker changes the text of an `<option>` that has no `value` attribute, the option gets its English text as its value, so a select reports the same value in every language. Check: the headless browser check of `CHOICE-1`, `CHOICE-2` and `CHOICE-9`.
 - A stored choice that is no option and matches the translation of exactly one option becomes that option when the companion starts, and `config.json` holds the option after the start. Check: the tests named for `CHOICE-3` and `CHOICE-4`, and the probe's `ru-choices` check.
 - `POST /api/settings` and `POST /api/fw/plugins/{id}` turn a select value that is no option and matches the translation of exactly one option into that option before they store it. Check: the tests named for `CHOICE-5`.
-- A stored choice that is an option stays as it is. Check: the tests named for `CHOICE-6`.
+- A stored choice that is an option stays as it is. Check: the tests named for `CHOICE-6` and `CHOICE-11`.
 - At start, a stored choice that is no option and matches the translation of no option, or of more than one, becomes the setting's default, and `ViceNet.log` gets one line naming the setting and the old value. Check: the tests named for `CHOICE-7`.
 - A save that carries a select value that is no option and matches the translation of no option, or of more than one, gets HTTP 400 with an error naming the setting, and stores nothing. Check: the tests named for `CHOICE-8`.
 - The repair runs before `loadConfig` checks `speaker_strictness`, so a stored translation of `chatty` or `strict` is kept and not reset to `balanced`. Check: the tests named for `CHOICE-10`.
@@ -257,7 +258,8 @@ These requirements cover the Luau that `plugin/src/vicenet.cpp` writes and the f
 ## Requirements
 
 - The plugin writes the remap font with the bytes of `vicenet.ttf` plus one appended (3,1) format-4 `cmap` table built from the source font's own format-4 table, with the table directory's `cmap` record pointing to the new table, and with U+00A8, U+00B8 and U+00C0 to U+00FF mapped to the glyphs of `Ё`, `ё` and `А` to `я`. Check: the tests named for `FONT-1`.
-- A line that holds a remapped letter and no character outside the font's atlas and the remapped letters, drawn with a font whose atlas lacks Cyrillic, is recoded once and drawn and measured with a remap font handle at the size Latin text gets in the same place: the snapped `HSIZES` size in the HUD and the phone's text size in the phone. Check: in game with the language `ru`, Russian and Latin text in one panel are the same size.
+- In a line that holds a remapped letter, the Luau first replaces `…` with `...`, `—` and `–` with `-`, `„`, `“` and `”` with `"`, and `’` with `'`, and judges the line for the fallback only after that. `«` and `»` are Latin-1 and stay. Check: a read of the Luau the plugin writes.
+- A line that holds a remapped letter and, after those replacements, no character outside the font's atlas and the remapped letters, drawn with a font whose atlas lacks Cyrillic, is recoded once and drawn and measured with a remap font handle at the size Latin text gets in the same place: the snapped `HSIZES` size in the HUD and the phone's text size in the phone. Check: in game with the language `ru`, Russian and Latin text in one panel are the same size.
 - A line with no remapped letter is drawn as before this change. Check: a read of the Luau the plugin writes, and in game, Latin subtitles unchanged.
 - The plugin loads a remap font handle only for a size that is drawn, and loads no font past VISE's 32-font cap. Check: a read of the Luau the plugin writes.
 - A Latin-1 letter such as `é` inside a recoded line draws as the Cyrillic letter in its slot. This is a known limit. Check: a read of the Luau the plugin writes.
