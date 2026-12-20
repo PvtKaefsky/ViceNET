@@ -342,14 +342,40 @@ func listWorn(pedID string) ([]string, error) {
 		return nil, errors.New("the game didn't answer")
 	}
 	var r struct {
-		Ok    bool     `json:"ok"`
-		Items []string `json:"items"`
+		Ok      bool     `json:"ok"`
+		Items   []string `json:"items"`
+		Clothes []string `json:"clothes"` // (2.1.79) the game's own clothing-only list (no body, head, hands, hair)
 	}
 	if json.Unmarshal(b, &r) != nil || !r.Ok {
 		return nil, errors.New("what they wear can't be read here")
 	}
+	if r.Clothes != nil {
+		gameClothMu.Lock()
+		gameClothSeen = true
+		for _, c := range r.Clothes {
+			if len(c) == 16 {
+				gameCloth[strings.ToUpper(c[8:])] = true
+			}
+		}
+		gameClothMu.Unlock()
+	}
 	noteBody(pedID, r.Items) // (2.1.77)
 	return r.Items, nil
+}
+
+// (2.1.79) kits the game itself lists as clothing (its outfit list without the managed kits: body, head,
+// hands, hair, body shape), from every reading so far. A kit is the same item on anyone, so one set does.
+// This is how the Outfit tab shows every piece of clothing, named or not, and never a face or a hand.
+var (
+	gameClothMu   sync.Mutex
+	gameCloth     = map[string]bool{}
+	gameClothSeen bool
+)
+
+func gameSaysCloth(kit string) (cloth, known bool) {
+	gameClothMu.Lock()
+	defer gameClothMu.Unlock()
+	return gameCloth[strings.ToUpper(kit)], gameClothSeen
 }
 
 // wornPieces: the clothes among the items (the ones the catalogue knows); the rest are the body's own.
@@ -361,7 +387,14 @@ func wornPieces(items []string) []clothPiece {
 		}
 		id := strings.ToUpper(it[8:])
 		ci, ok := clothItemByID(id)
+		cloth, known := gameSaysCloth(id)
+		if known && !cloth {
+			continue // (2.1.79) the game says it's body, head, hands or hair
+		}
 		if !ok || strings.HasPrefix(ci.Category, "Unknown") {
+			if cloth { // (2.1.79) clothing by the game's word, with no name in any catalogue: shown by its id
+				out = append(out, clothPiece{Item: strings.ToUpper(it), ID: id, Name: "Clothing " + id + " (no name)", Category: "Clothing (no name)"})
+			}
 			continue
 		}
 		out = append(out, clothPiece{Item: strings.ToUpper(it), ID: id, Name: clothingName(id), Category: ci.Category})
@@ -438,6 +471,9 @@ var (
 )
 
 func isClothKit(kit string) bool {
+	if cloth, known := gameSaysCloth(kit); known { // (2.1.79) the game's own word
+		return cloth
+	}
 	if it, ok := clothItemByID(kit); ok && !strings.HasPrefix(it.Category, "Unknown") {
 		return true
 	}
@@ -499,7 +535,8 @@ func bodyRepair(pedID string, rm []string, refresh bool) {
 		bodyMu.Lock()
 		for kit, item := range bodyKits[pedID] {
 			code := clothCodeName(kit)
-			if !have[kit] && !gone[kit] && (strings.HasPrefix(code, "GROOM") || strings.HasPrefix(code, "COSMETIC")) {
+			_, known := gameSaysCloth(kit)
+			if !have[kit] && !gone[kit] && (known && !isClothKit(kit) || strings.HasPrefix(code, "GROOM") || strings.HasPrefix(code, "COSMETIC")) {
 				missing = append(missing, item)
 			}
 		}
@@ -1330,26 +1367,9 @@ func webOutfits(mux *http.ServeMux) {
 			pcs := wornPieces(items)
 			rememberOriginal(pid, pcs)
 			out["pieces"] = pcs
-			// (2.1.78) everything they have on is listed: a piece with no name anywhere shows by its id (a helmet
-			// like Tara's, motocross gear from an outfit set); only what the catalogue names as body (hair, face,
-			// tattoos, nails, teeth) stays hidden
-			all := append([]clothPiece(nil), pcs...)
-			for _, it := range items {
-				if len(it) != 16 || isClothKit(it[8:]) {
-					continue
-				}
-				kit := strings.ToUpper(it[8:])
-				code := clothCodeName(kit)
-				if code != "" { // named: body (GROOM…, COSMETIC…, nails, teeth) or something that isn't clothing
-					if strings.HasPrefix(code, "GROOM") || strings.HasPrefix(code, "COSMETIC") || strings.Contains(code, "NAILS") || strings.Contains(code, "TEETH") {
-						continue
-					}
-					all = append(all, clothPiece{Item: strings.ToUpper(it), ID: kit, Name: code, Category: "Other items"})
-					continue
-				}
-				all = append(all, clothPiece{Item: strings.ToUpper(it), ID: kit, Name: "Unnamed item " + kit, Category: "Not in any catalogue (could be part of their body)"})
-			}
-			out["pieces"] = all
+			// (2.1.79) every piece of clothing they have on: the game's own clothing list (no face, body, hands
+			// or hair), named from the catalogue when it can be, by its id when not
+			out["pieces"] = pcs
 		}
 		ok(w, out)
 	})

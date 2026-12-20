@@ -1,5 +1,13 @@
 # ViceNet changelog
 
+## 2.1.79
+
+- **Outfit tab: clothing only, every piece of it.**
+  - **What happened:** 2.1.78 listed every item with no name, and some of them were face and body parts.
+  - **How it's decided now:** the game itself says which items are clothing, the way Hot-CofVIe gets its clothing list. ViceNet.asi lists each person's outfit twice in the same moment: everything (needed for dressing), and the game's clothing-only list, which leaves out the body, head, hands, hair and body shape.
+  - **What's shown:** only clothing, named from the catalogue when it can be and by its id when not ("Clothing 1A2B3C4D (no name)"). Face and body parts never show.
+  - **Also using it:** "take off the outfit / all clothes", a new outfit replacing the old pieces (unnamed clothing included), and the face repair, which now knows exactly which kits are body.
+
 ## 2.1.78
 
 - **Attack a peaceful visitor at your business, and they all turn on you.**

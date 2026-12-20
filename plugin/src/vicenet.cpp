@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.78"
+#define VN_VERSION "2.1.79"
 
 namespace {
 
@@ -5430,7 +5430,8 @@ void giveStep() {
 //     _ADD_INVENTORY_ITEM_TO_PED(ped, collection, 0, token), held until done, then the collection is released.
 //     Both are async tasks made with the calling script program's OUTFIT task type token (0xAF22FD63D109E336;
 //     the ped token there crashed the game) and pinned like a spawn.
-// CLOTHLS <req> <ped>  -> {"t":"clothls","req","id","ok","items":["<16 hex>",...]}
+// CLOTHLS <req> <ped>  -> {"t":"clothls","req","id","ok","items":["<16 hex>",...],"clothes":[...]} (clothes: 2.1.79,
+//   the same list with flag 0: clothing only)
 // CLOTHSET <req> <ped> <add: 16-hex items, comma-separated | -> <remove: 8-hex kits, comma-separated | -> [all]
 //   -> {"t":"clothset","req","id","ok","why","n"}; "all" as the 5th field: every item that isn't a managed kit
 //   goes too (ViceNet.exe can't tell those apart here, so it lists the ones to remove itself; "all" is unused).
@@ -5442,10 +5443,10 @@ bool ocValid(uint32_t c) { return c != 0 && (c & 0xFFFF) != 0xFFFF; }
 uint32_t ocReq() { if (!nativeOk(N_OC_REQ)) return 0xFFFF; nativeInit(N_OC_REQ); return uint32_t(nativeCall()[0]); }
 void ocRel(uint32_t c) { if (!ocValid(c) || !nativeOk(N_OC_REL)) return; nativeInit(N_OC_REL); nativePush64(c); nativeCall(); }
 bool ocIns(uint32_t c, uint64_t item) { nativeInit(N_OC_INS); nativePush64(c); nativePush64(item); return (nativeCall()[0] & 0xFF) != 0; }
-int ocList(uint32_t c, uint64_t* out, int max) {
+int ocList(uint32_t c, uint64_t* out, int max, uint64_t flags = 1) {
     if (!nativeOk(N_OC_LIST)) return -1;
     alignas(16) uint64_t buf[4] = {};
-    nativeInit(N_OC_LIST); nativePush64(c); nativePush64(uint64_t(buf)); nativePush64(1);
+    nativeInit(N_OC_LIST); nativePush64(c); nativePush64(uint64_t(buf)); nativePush64(flags);
     if ((nativeCall()[0] & 0xFF) == 0) return 0;
     uint64_t arr = buf[0];
     if (!arr || !readable(arr, 0x28)) return -1;
@@ -5458,14 +5459,19 @@ int ocList(uint32_t c, uint64_t* out, int max) {
     }
     return k;
 }
-// everything the ped has on (managed kits included); -1: can't be read here
-int pedOutfitItems(const Entity& p, uint64_t* out, int max) {
+// everything the ped has on (managed kits included); -1: can't be read here. clothes/nClothes (2.1.79): the same
+// collection listed again with flag 0, which leaves the managed kits (body, head, hands, hair, body shape) out:
+// the game's own word on which items are clothing. Copied out before the next list call (each list gets its own
+// array, reclaimed at the next wait).
+int pedOutfitItems(const Entity& p, uint64_t* out, int max, uint64_t* clothes = nullptr, int* nClothes = nullptr, int maxClothes = 0) {
+    if (nClothes) *nClothes = -1;
     if (!nativeOk(N_OC_COPY) || !ENTITY::DOES_ENTITY_EXIST(p)) return -1;
     uint32_t c = ocReq();
     if (!ocValid(c)) return -1;
     nativeInit(N_OC_COPY); nativePush64(p.a); nativePush64(p.b); nativePush64(c);
     bool ok = (nativeCall()[0] & 0xFF) != 0;
     int n = ok ? ocList(c, out, max) : -1;
+    if (ok && n >= 0 && clothes && nClothes) *nClothes = ocList(c, clothes, maxClothes, 0);  // 0: no clothing on at all
     ocRel(c);
     return n;
 }
@@ -5560,13 +5566,21 @@ uint64_t parseHex64(const char* t, const char** end) {
     return v;
 }
 void clothListCmd(const char* req, const Entity& p) {
-    uint64_t items[160];
-    int n = (p.valid() && ENTITY::IS_ENTITY_A_PED(p)) ? pedOutfitItems(p, items, 160) : -1;
+    uint64_t items[160], clothes[160];
+    int nc = -1;
+    int n = (p.valid() && ENTITY::IS_ENTITY_A_PED(p)) ? pedOutfitItems(p, items, 160, clothes, &nc, 160) : -1;
     Out& o = g_out; o.reset();
     o.ch('{'); o.key("t"); o.str("clothls"); o.key("req"); o.str(req); o.key("id"); o.id(p); o.kb("ok", n >= 0);
     o.key("items"); o.ch('[');
     for (int i = 0; i < n; ++i) { if (i) o.ch(','); o.ch('"'); o.hex(items[i], 16); o.ch('"'); }
-    o.ch(']'); o.ch('}');
+    o.ch(']');
+    // (2.1.79) the clothing among them, by the game's own filter (absent when it couldn't be listed)
+    if (nc >= 0) {
+        o.key("clothes"); o.ch('[');
+        for (int i = 0; i < nc; ++i) { if (i) o.ch(','); o.ch('"'); o.hex(clothes[i], 16); o.ch('"'); }
+        o.ch(']');
+    }
+    o.ch('}');
     sendLine();
 }
 void clothSetCmd(const char* req, const Entity& p, const char* add, const char* rm) {
