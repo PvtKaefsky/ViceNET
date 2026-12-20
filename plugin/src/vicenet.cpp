@@ -7634,7 +7634,7 @@ local function cyrOk(fnt)
 end
 local function nonLatin1(s) return string.find(s, "[\196-\244]") ~= nil end
 local RMAP = { ["\u{401}"] = "\u{A8}", ["\u{451}"] = "\u{B8}" }
-for cp = 0x410, 0x44F do RMAP[utf8.char(cp)] = utf8.char(0xC0 + cp - 0x410) end
+for cp = 0x410, 0x44F do RMAP[string.char(0xC0 + cp // 64, 0x80 + cp % 64)] = string.char(0xC3, 0x80 + cp - 0x410) end
 local RPUNCT = { ["\u{2026}"] = "...", ["\u{2014}"] = "-", ["\u{2013}"] = "-", ["\u{201E}"] = '"', ["\u{201C}"] = '"', ["\u{201D}"] = '"', ["\u{2019}"] = "'" }
 local function rmCode(s)
   for k, r in pairs(RPUNCT) do s = string.gsub(s, k, r) end
@@ -7727,19 +7727,26 @@ local function wrap(s, maxw)
   if v == nil then v = wrap0(s, maxw); wcache[k] = v; wcount += 1 end
   return v
 end
+local function isCont(s, i)
+  local b = string.byte(s, i)
+  return b ~= nil and b >= 0x80 and b < 0xC0
+end
 local function fit(s, maxw)
   if tw(s) <= maxw then return s end
   while tw(s .. "...") > maxw do
-    local i = utf8.offset(s, -1)
-    if i == nil or i <= 1 then break end
+    local i = #s
+    while i > 1 and isCont(s, i) do i -= 1 end
+    if i <= 1 then break end
     s = string.sub(s, 1, i - 1)
   end
   return s .. "..."
 end
 local function tail(s, maxw)
   while tw(s) > maxw do
-    local ok, i = pcall(utf8.offset, s, 2)
-    if not ok or i == nil or i > #s then break end
+    if isCont(s, 1) then break end
+    local i = 2
+    while isCont(s, i) do i += 1 end
+    if i > #s then break end
     s = string.sub(s, i)
   end
   return s
@@ -8024,8 +8031,15 @@ local function hclean(s)
   for k, v in pairs(HSUB) do s = string.gsub(s, k, v) end
   return s
 end
-local function hsegs(s)
+local function hsegs(s, inRun)
   s = hclean(s)
+  local nc, nl, rest
+  if not inRun then nc, nl, rest = string.match(s, "^\3(%x%x%x%x%x%x%x%x)([^\4]*)\4(.*)$") end
+  if nc then
+    local out = hsegs(rest, true)
+    table.insert(out, 1, { nl, false, hcol(nc) })
+    return out
+  end
   if string.byte(s, 1) == 2 then return { { string.sub(s, 2), false } } end
   if not string.find(s, "*", 1, true) then return { { s, false } } end
   local out, rp, i, n = {}, false, 1, #s
@@ -8043,7 +8057,7 @@ local function hsegsNl(s)
   g.nl = nonLatin1(hclean(s))
   if g.nl and rmLine(hclean(s)) then
     g.rm = {}
-    for i, sg in ipairs(g) do g.rm[i] = { rmCode(sg[1]), sg[2] } end
+    for i, sg in ipairs(g) do g.rm[i] = { rmCode(sg[1]), sg[2], sg[3] } end
   end
   return g
 end
@@ -8111,7 +8125,7 @@ local function htext(x, y, px, col, align, segs, alphaMul)
   local a = col[4] * (alphaMul or 1)
   for i, g in ipairs(segs) do
     if g[1] ~= "" then
-      local c = (g[2] and not dark) and RPC or col
+      local c = (g[3] and not dark) and g[3] or (g[2] and not dark) and RPC or col
       vise.ui.draw_text(math.floor(x + 0.5), math.floor(y + 0.5), g[1], c[1], c[2], c[3], a, fnt)  -- whole pixels: crisp
     end
     x += ws[i]
