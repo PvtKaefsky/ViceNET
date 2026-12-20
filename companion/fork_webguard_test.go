@@ -45,8 +45,10 @@ func Test_GUARD_1_ForeignHostRefusedForEveryMethod(t *testing.T) {
 }
 
 func Test_GUARD_2_ForeignOriginWriteRefused(t *testing.T) {
-	if code, ran := forkGuardServe(t, http.MethodPost, "127.0.0.1:8080", "https://attacker.example"); code != http.StatusForbidden || ran {
-		t.Fatalf("got %d, handler ran %v", code, ran)
+	for _, m := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
+		if code, ran := forkGuardServe(t, m, "127.0.0.1:8080", "https://attacker.example"); code != http.StatusForbidden || ran {
+			t.Errorf("%s: got %d, handler ran %v", m, code, ran)
+		}
 	}
 	for _, o := range []string{"http://localhost:8080", "http://127.0.0.1:8080", "http://localhost"} {
 		if code, ran := forkGuardServe(t, http.MethodPost, "localhost:8080", o); code != http.StatusOK || !ran {
