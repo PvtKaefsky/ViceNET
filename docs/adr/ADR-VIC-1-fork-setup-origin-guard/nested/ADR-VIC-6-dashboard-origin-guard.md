@@ -1,6 +1,6 @@
 # ADR-VIC-6: защита панели по заголовкам Host и Origin в коде компаньона
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-20
 - Pull request: [#6](https://github.com/PvtKaefsky/ViceNET/pull/6)
 - Задачи: #3
