@@ -32,15 +32,15 @@ These requirements hold in every language. A first letter is the first Unicode c
 | --- | --- | --- | --- | --- |
 | TEXT-1 | The one when an NPC line starts with a Cyrillic letter | the NPC `Maria` | the companion calls `tameFillers` on `привет, как дела?` | `Привет, как дела?`, valid UTF-8 |
 | TEXT-2 | The one when a thought starts with a Cyrillic letter | none | the companion calls `plainThought` on `он опять опоздал` | `Он опять опоздал`, valid UTF-8 |
-| TEXT-3 | The one when the other capitalizing sites get Cyrillic | each of `varyOpener`, `gameNameFor`, `jobLabel`, `playerBioFor` and both sites in `fsAccount` | the companion passes it text whose first letter is a lower-case Cyrillic letter | the result starts with that letter upper-cased, and is valid UTF-8 |
-| TEXT-4 | The one when English text is capitalized | each of the eight sites of TEXT-1 to TEXT-3 | the companion passes it ASCII text whose first letter is lower case, such as `hey, what's up?` | the same result as at `0d1ae59` |
+| TEXT-3 | The one when the other capitalizing sites get Cyrillic | each of `varyOpener`, `gameNameFor`, `jobLabel` and both sites in `fsAccount` | the companion passes it text whose first letter is a lower-case Cyrillic letter | the result starts with that letter upper-cased, and is valid UTF-8 |
+| TEXT-4 | The one when English text is capitalized | each of the eight capitalizing sites: those of TEXT-1 to TEXT-3, and `playerBioFor` | the companion passes it ASCII text whose first letter is lower case, such as `hey, what's up?` | the same result as at `0d1ae59` |
 | TEXT-5 | The one when a Cyrillic label is cut | a meetup icon label in `mapicons.go` and a name in `names.go`, each in Cyrillic and longer than its byte limit | the companion shortens it | at most the existing byte limit, valid UTF-8, and a prefix of the input apart from the `...` the icon label adds |
 | TEXT-6 | The one when a translated notice is at its longest | the language `ru`, and a choice notice whose title and body each translate to Russian longer than 250 bytes, with the answers `Yes`, `No`, `Later` and `Never` | the companion packs the notice for the plugin | the title and the body are each at most 250 bytes and valid UTF-8, and the kind, title, body, secs, answers, pic and req all fit in the plugin's 700-byte `UiEntry` |
 | TEXT-7 | The one when text is already in Russian | none | the companion calls `translatable` on `Мария прислала сообщение` and on `Mike sent a message` | `false` for the first, `true` for the second |
 
 ## Requirements
 
-- Each of the eight capitalizing sites (`tameFillers`, `plainThought`, `varyOpener`, `gameNameFor`, `jobLabel`, `playerBioFor`, and the two in `fsAccount`) upper-cases the first letter of its text and returns valid UTF-8. Check: the tests named for `TEXT-1`, `TEXT-2` and `TEXT-3`.
+- Each of the eight capitalizing sites (`tameFillers`, `plainThought`, `varyOpener`, `gameNameFor`, `jobLabel`, `playerBioFor`, and the two in `fsAccount`) upper-cases the first letter of its text and returns valid UTF-8. `playerBioFor` capitalizes only four fixed English field names, so no Cyrillic text reaches it. Check: the tests named for `TEXT-1`, `TEXT-2`, `TEXT-3` and `TEXT-4`.
 - ASCII input to those eight sites gives the same result as before this change. Check: the tests named for `TEXT-4`.
 - The cuts in `mapicons.go` and `names.go` keep their byte limits and never split a UTF-8 sequence. Check: the tests named for `TEXT-5`.
 - A notice's title and body are each capped to 250 bytes after translation, as the English ones are before it, so translation adds no bytes beyond the English caps to the plugin's 700-byte entry. Check: the tests named for `TEXT-6`.
@@ -65,7 +65,7 @@ These requirements cover `tokens()` in `companion/memory.go`, `grWords()` in `co
 - `tokens()` and `grWords()` find words in any script. Check: the tests named for `MEM-1` and `MEM-5`.
 - `tokens()` and `grWords()` give the same tokens as at `0d1ae59` for ASCII text. Check: the tests named for `MEM-2`, and `TestGroupMentionsAndMembers` in `companion/v122_test.go`, which scores English lines with `grSimilar`.
 - `localEmbed` of text that holds a word returns a vector that is not all zero. Check: the tests named for `MEM-3`.
-- With no embedding provider, a memory stored with a zero vector before this change is recalled by a query that shares its words. Check: the tests named for `MEM-4`.
+- At load, the companion re-embeds each offline memory whose stored vector has 384 dimensions and differs from `localEmbed` of its text, where the new vector is not all zero. An offline memory is one saved by `local-hash-384`, or one saved with no model name while no remote embedding provider is configured. With no embedding provider, a memory stored with a zero vector before this change is then recalled by a query that shares its words. Check: the tests named for `MEM-4`.
 
 ## Reviewed Russian dictionary
 
@@ -183,7 +183,7 @@ A combination is named by its PlayStation names joined with ` + `, held buttons 
 | PAD-10 | The one when VISE reads no controller | none | the apps script's status report says VISE reads no controller | the companion logs it, and the dashboard's state shows that no controller is read |
 | PAD-11 | The one when a HUD hint names a button | push-to-talk bound to `0xC6` | the companion builds the HUD hint that names the push-to-talk key | the hint names `Triangle / Y` |
 | PAD-12 | The one when the talk key is a combination | the talk key bound to L1 + Triangle | the companion sends `NPCKEY` | the field is `198` |
-| PAD-13 | The one when two combinations tie | the phone bound to L1 + Triangle and push-to-talk to R1 + Triangle | the player holds L1 and R1 and presses Triangle | both bindings fire |
+| PAD-13 | The one when two combinations tie | the phone bound to L1 + Triangle and push-to-talk to R1 + Triangle | the player holds L1 and R1 and presses Triangle | `keyIs` matches both bindings, and the companion runs push-to-talk, the one of the two it checks first |
 | PAD-14 | The one when a keyboard binding has modifiers | the text box bound to Ctrl + Shift + N (`0x34E`) | the companion matches an N press with Ctrl and Shift held, then an N press with no modifier held, and calls `keyName` on the binding | the first matches, the second does not, and the name is `Ctrl+Shift+N`, as at `0d1ae59` |
 
 ## Requirements
@@ -195,7 +195,7 @@ A combination is named by its PlayStation names joined with ` + `, held buttons 
 - `KEYS` keeps its format and carries each stored binding value. `NPCKEY` keeps its format and carries the low byte of the talk binding, its firing button. Check: the tests named for `PAD-4` and `PAD-12`.
 - The encoding of keyboard bindings already in `config.json` is unchanged. Check: the tests named for `PAD-14`.
 - A combination fires when its firing button goes down while every held button of its mask is down, whatever other buttons are down, and ends when its firing button is released. Check: the tests named for `PAD-6`, `PAD-8` and `PAD-9`.
-- Of the bindings one press completes, only those with the most buttons fire, and two such bindings with the same count both fire. Check: the tests named for `PAD-6`, `PAD-7` and `PAD-13`.
+- Of the bindings one press completes, only those with the most buttons match. Where two such bindings have the same count, both match, and the companion runs the first in its own order, as it does for two actions bound to one key. Check: the tests named for `PAD-6`, `PAD-7` and `PAD-13`, which check the match. Which of two tied bindings runs has no automated check.
 - Push-to-talk on a button or combination stops on the firing button's release, as it does for a key. Check: the tests named for `PAD-2` and `PAD-9`.
 - A Luau script the plugin writes reads the controller through `vise.input.pad_*` each tick and emits an event on each button's press and release. Check: a read of the Luau the plugin writes, and in game, push-to-talk on Triangle.
 - The plugin subscribes to those events where VISE reports the `"events"` capability, and turns every button's press and release, bound or not, into the key event a key gives, through a path into its key ring that is safe for a second producer. Check: in game, push-to-talk on Triangle, and the build of the plugin.
