@@ -23,3 +23,10 @@
 | Trigger | companion | A rule that reacts to game events, defined in code or as YAML in the install folder. | `Trigger` | hook, listener |
 | External mod | companion | A separate process that registers decorators, actions, triggers and events through `/api/v1`, sending no `Origin` header. | `/api/v1` | client |
 | Living World | companion | RageMC's Leonida extension pack, embedded from `companion/llw/`. | `companion/livingworld.go` | |
+| Reviewed dictionary | companion | The fork's embedded Russian translations of the in-game and dashboard text, keyed as `tr()` keys its strings, which win over the AI translator's cache. | `companion/fork_i18n_ru.json`, `i18nGet` | Russian cache, ru.json |
+| Translation key | companion | A trimmed UI string with every number replaced by `#`, the key of the dictionary and the `i18n\<code>.json` cache. | `i18nNum` | |
+| HUD font fallback | game | Drawing a HUD or phone line that holds a character beyond U+00FF in VISE's default font while ViceNet's font atlas lacks Cyrillic. | `cyrOk` | font patch |
+| Controller binding | companion | A ViceNet key field set to a controller button or a button combination instead of a keyboard key. | `isPad` | gamepad key, pad key |
+| Button combination | companion | A controller binding of held buttons and one firing button, stored as the firing button's code in the low byte and the held buttons as a mask in bits 12 to 27. | `padMask` | chord, combo |
+| Firing button | companion | The button of a combination whose press fires the binding and whose release ends it. | low byte of the binding | trigger button |
+| `vicenet_pad` | game | The VISE event that ViceNet's apps script emits on each controller button's press and release, with the button's code and state. | `vicenet_pad` | pad message |
