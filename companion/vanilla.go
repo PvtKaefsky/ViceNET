@@ -40,13 +40,23 @@ type vanillaPending struct {
 	at                 time.Time
 }
 
-func vanillaUnheard(id string) {
+func vanillaUnheard(id, why string) {
 	vanMu.Lock()
 	p, ok := vanPending[id]
 	delete(vanPending, id)
 	vanMu.Unlock()
 	if ok {
-		logVanillaPlaceholder(id, p)
+		logVanillaPlaceholder(id, p, why)
+	}
+}
+
+func vanillaPend(id string, p vanillaPending) {
+	vanMu.Lock()
+	old, ok := vanPending[id]
+	vanPending[id] = p
+	vanMu.Unlock()
+	if ok {
+		logVanillaPlaceholder(id, old, "replaced by a newer line")
 	}
 }
 
@@ -55,9 +65,9 @@ func vanillaUnheard(id string) {
 // Feed (1.13). Only the log file counts it; Settings shows the transcription status.
 var vanUnwritten atomic.Int64
 
-func logVanillaPlaceholder(id string, p vanillaPending) {
+func logVanillaPlaceholder(id string, p vanillaPending, why string) {
 	vanUnwritten.Add(1)
-	logf("game line not written down: %s [%s]", npcName(p.speaker), p.ctx)
+	logf("game line not written down: %s [%s]: %s", npcName(p.speaker), p.ctx, why)
 }
 
 // flushVanillaPending: placeholders whose text never came (say, speech-to-text is slow or failed).
@@ -71,7 +81,14 @@ func flushVanillaPending() {
 	}
 	vanMu.Unlock()
 	for _, id := range due {
-		vanillaUnheard(id)
+		harvMu.Lock()
+		_, capturing := harvActive[id]
+		harvMu.Unlock()
+		why := "not written within 20 s"
+		if capturing {
+			why = "no end within 20 s"
+		}
+		vanillaUnheard(id, why)
 	}
 }
 
@@ -79,22 +96,9 @@ var whisperJunk = []string{"you", "thank you", "thanks for watching", "subtitles
 
 func transcribeVanilla(id, hex, who string, player bool, pcm *PCM) {
 	text, err := transcribe(resample(pcm, 16000))
-	text = strings.TrimSpace(text)
-	low := strings.ToLower(strings.Trim(text, ".!?, "))
-	junk := err != nil || len([]rune(low)) < 2 || len([]rune(text)) > 240
-	for _, j := range whisperJunk {
-		if low == j || strings.Contains(low, "subtitles by") {
-			junk = true
-		}
-	}
-	if !junk {
-		var ok bool
-		if text, ok = cleanVanillaText(id, text); !ok {
-			junk = true // (1.27) music, lyrics, "(upbeat music)": not speech
-		}
-	}
-	if junk {
-		vanillaUnheard(id)
+	text, why := vanillaWords(id, text, err)
+	if why != "" {
+		vanillaUnheard(id, why)
 		return
 	}
 	vanMu.Lock()
@@ -124,6 +128,63 @@ func transcribeVanilla(id, hex, who string, player bool, pcm *PCM) {
 	docDialogue(fmt.Sprintf("[game] %s: %s", name, text))
 	// the people around heard it: an event like any other, so they can react
 	emitEvent("vanilla_line", map[string]any{"speaker": name, "text": text, "context": ctx}, speaker, "", EmitOpts{Text: fmt.Sprintf("%s said: \"%s\"", name, text), ShortLived: true, Importance: 3, Source: "game"})
+}
+
+func vanillaWords(id, text string, err error) (string, string) {
+	if err != nil {
+		return "", "speech-to-text error: " + err.Error()
+	}
+	text = strings.TrimSpace(text)
+	low := strings.ToLower(strings.Trim(text, ".!?, "))
+	junk := len([]rune(low)) < 2 || len([]rune(text)) > 240
+	for _, j := range whisperJunk {
+		if low == j || strings.Contains(low, "subtitles by") {
+			junk = true
+		}
+	}
+	if !junk {
+		var ok bool
+		if text, ok = cleanVanillaText(id, text); !ok {
+			junk = true // (1.27) music, lyrics, "(upbeat music)": not speech
+		}
+	}
+	if junk {
+		return "", "taken as noise"
+	}
+	return text, ""
+}
+
+func vanillaTextWhy(id string, d time.Duration) string {
+	if !transcribeWanted() {
+		return "speech-to-text off"
+	}
+	return vanillaCheckWhy(d, time.Since(lastAISpeech), func() bool { return speakerNear(id) }, sttSlot)
+}
+
+func vanillaCheckWhy(d, sinceAI time.Duration, near, slot func() bool) string {
+	switch {
+	case d < 400*time.Millisecond:
+		return fmt.Sprintf("too short (%.1f s)", d.Seconds())
+	case d > 15*time.Second:
+		return fmt.Sprintf("too long (%.1f s)", d.Seconds())
+	case sinceAI < d+time.Second:
+		return "an AI voice was playing"
+	case !near():
+		return "too far"
+	case !slot():
+		return "three lines already being written down"
+	}
+	return ""
+}
+
+func vanillaClipWhy(raw *PCM) string {
+	if raw == nil {
+		return "no audio captured"
+	}
+	if l := rms(raw); l < 300 {
+		return fmt.Sprintf("too quiet (level %.0f)", l)
+	}
+	return ""
 }
 
 // ---------------------------------------------------------------- the game's dialogue level
