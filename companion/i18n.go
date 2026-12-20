@@ -98,7 +98,7 @@ var (
 	i18nLoaded  = map[string]bool{}
 	i18nQueue   = map[string]bool{} // game text waiting (current language)
 	i18nBusy    bool
-	i18nLetters = regexp.MustCompile(`\pL`)
+	i18nLetters = regexp.MustCompile(`[A-Za-z]`)
 )
 
 func i18nFile(code string) string { return filepath.Join(baseDir, "i18n", code+".json") }
@@ -245,7 +245,7 @@ func tr(s string) string {
 	key := i18nNum.ReplaceAllString(whole, "#") // numbers aside: "$#" once, not every amount
 	i18nMu.Lock()
 	d := i18nLoadLocked(l.Code)
-	t, ok := d[key]
+	t, ok := i18nGet(l.Code, d, key)
 	if !ok {
 		i18nQueue[key] = true
 		if !i18nBusy {
@@ -323,6 +323,7 @@ func setLanguage(code string) bool {
 }
 
 func registerI18n(mux *http.ServeMux) {
+	registerForkRoutes(mux)
 	mux.HandleFunc("GET /api/i18n", func(w http.ResponseWriter, r *http.Request) {
 		l := curLang()
 		d := map[string]string{}
@@ -332,6 +333,7 @@ func registerI18n(mux *http.ServeMux) {
 				d[k] = v
 			}
 			i18nMu.Unlock()
+			i18nOverlay(l.Code, d)
 		}
 		writeJSON(w, map[string]any{"lang": l.Code, "languages": languages, "dict": d})
 	})
@@ -356,7 +358,7 @@ func registerI18n(mux *http.ServeMux) {
 			s = strings.TrimSpace(s)
 			if translatable(s) && !seen[s] {
 				seen[s] = true
-				if _, ok := d[s]; !ok {
+				if _, ok := i18nGet(l.Code, d, s); !ok {
 					need = append(need, s)
 				}
 			}

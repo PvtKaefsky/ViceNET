@@ -66,6 +66,7 @@ func gsModel() string {
 	_ = json.Unmarshal(b, &m)
 	var rows []string
 	for _, r := range gsRows {
+		r = gsLocal(r)
 		val := ""
 		switch v := m[r.Key].(type) {
 		case bool:

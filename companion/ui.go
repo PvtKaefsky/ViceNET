@@ -1112,7 +1112,7 @@ func (f *frame) panel(x, y, w, h float64) {
 }
 
 func (f *frame) text(x, y, size float64, c uint32, align int, s string) {
-	s = strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(s)
+	s = strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(hudText(s))
 	fmt.Fprintf(&f.b, "T\t%.4f\t%.4f\t%.4f\t%08X\t%d\t%s\n", x, y, size, c, align, s)
 }
 
@@ -1136,7 +1136,7 @@ func wrap(s string, max int) []string {
 	if cur != "" {
 		lines = append(lines, cur)
 	}
-	return balanceRP(lines)
+	return hudRaw(balanceRP(lines))
 }
 
 // balanceRP (1.30): a *roleplay* part split over lines is closed at the end of one line and opened again on the
@@ -1336,7 +1336,7 @@ func render() string {
 			hx := bx + lw + 0.018
 			ly := y + 0.008
 			for _, l := range info {
-				f.text(hx, ly, smallS, l.col, 0, truncate(l.s, 64))
+				f.text(hx, ly, smallS, l.col, 0, truncate(hudText(l.s), 64))
 				ly += lh
 			}
 			ly += 0.006
@@ -1670,7 +1670,7 @@ func rpLines(lines []string) []string {
 		}
 		out[i] = l
 	}
-	return out
+	return hudRaw(out)
 }
 
 func (f *frame) anchor(id string, up, dy, size float64, c uint32, s string) {
@@ -1752,6 +1752,9 @@ var keyMods int // the modifiers held with the key event being handled
 // keyIs: the key event (vk with keyMods held) is this keybind. A bind without modifiers matches the key alone
 // (Shift is ignored for it, so typing capitals doesn't break it); a combo needs its modifiers held.
 func keyIs(vk, bind int) bool {
+	if isPad(bind) {
+		return padIs(vk, bind)
+	}
 	if bind == 0 || vk != bind&0xFF {
 		return false
 	}
@@ -1763,6 +1766,9 @@ func keyIs(vk, bind int) bool {
 }
 
 func keyName(k int) string {
+	if isPad(k) {
+		return padName(k)
+	}
 	var p []string
 	if k&modCtrl != 0 {
 		p = append(p, "Ctrl")

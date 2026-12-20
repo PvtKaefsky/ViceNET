@@ -56,7 +56,7 @@ func drawPhone(f *frame, now time.Time) {
 				}
 				f.textB(rx, ry+0.006, 0.015, 0xE8ECF2FF, 2, truncate(c.Role, 16))
 			}
-			sub := c.Last
+			sub := hudRaw([]string{phoneText(c.Last)})[0]
 			col := uint32(0x9AA4B2FF)
 			if c.Typing {
 				sub, col = "typing...", colGood
