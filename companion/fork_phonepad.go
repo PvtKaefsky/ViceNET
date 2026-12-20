@@ -166,12 +166,16 @@ func phoneLast(s string) string {
 
 var phonePseudo = map[string]bool{"newgroup": true, "addnum": true, "archived": true, "archback": true}
 
-// phoneRowName returns a phone list row's name: fixed rows in the language, people's and groups' names as they are.
+// phoneRowName returns a phone list row's name: fixed rows in the language, people's display names, and groups' names as
+// they are.
 func phoneRowName(c Contact) string {
-	if phonePseudo[c.Key] {
+	switch {
+	case phonePseudo[c.Key]:
 		return tr(c.Name)
+	case isGroupKey(c.Key):
+		return c.Name
 	}
-	return c.Name
+	return displayName(c.Name)
 }
 
 // phoneMsgText returns a message's text for the phone: an in-person note stored in English in the language, else as it is.

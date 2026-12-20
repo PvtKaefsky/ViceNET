@@ -13,7 +13,11 @@ function forkHardSkip(el){return !el||!el.closest||!!el.closest('script,style,te
  (forkRoute()==='#apidoc'&&!!el.closest('#main .md'))}
 i18nSkip=function(el){if(forkHardSkip(el))return true;return !!el.closest('#main')&&I18N_RAW.includes(forkRoute())&&!el.closest(FORK_CHROME)};
 
-i18nText=function(t){const o=t.parentElement;if(o&&o.tagName==='OPTION'&&!o.hasAttribute('value'))o.setAttribute('value',o.value);
+const FORK_NAME='\u0000name:';
+function forkName(t){const k=(t.nodeValue||'').trim(),v=k&&I18N.dict[FORK_NAME+k];if(!v||v===k||forkHardSkip(t.parentElement))return false;
+ const s=t.parentElement.closest('.card.detail h2')?v+' ('+k+')':v;I18N.out.add(s);t.nodeValue=t.nodeValue.replace(k,()=>s);return true}
+
+i18nText=function(t){const o=t.parentElement;if(o&&o.tagName==='OPTION'&&!o.hasAttribute('value'))o.setAttribute('value',o.value);if(forkName(t))return;
  const raw=t.nodeValue,k=raw.trim();if(FORK_IDENT.test(k))return;
  if(k.length<=600){forkBaseText(t);return}
  if(I18N.out.has(k)||i18nSkip(o))return;const v=forkDict(k);if(v!==undefined&&v!==k){I18N.out.add(v);t.nodeValue=raw.replace(k,()=>v)}};

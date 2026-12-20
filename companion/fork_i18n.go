@@ -24,14 +24,17 @@ var forkRu = func() map[string]string {
 }()
 
 // i18nGet returns the translation of key k into code: for Russian the reviewed dictionary's value, then a reviewed
-// template's, otherwise the cache d's.
+// template's, then the cache d's, with the name forms d holds in place of the names. Otherwise the cache d's.
 func i18nGet(code string, d map[string]string, k string) (string, bool) {
 	if code == "ru" {
 		if v, ok := forkRu[k]; ok {
 			return v, true
 		}
 		if v, ok := tmplLookup(k); ok {
-			return v, true
+			return nameFormsIn(d, v), true
+		}
+		if v, ok := d[k]; ok {
+			return nameFormsIn(d, v), true
 		}
 	}
 	v, ok := d[k]
@@ -343,11 +346,11 @@ func hudAll(l []string) []string {
 	return out
 }
 
-// talkLabel returns the game's TALK prompt for name: Cyrillic letters kept, other text through asciiOnly, upper case,
+// talkLabel returns the game's TALK prompt for name's display name: Cyrillic letters kept, other text through asciiOnly, upper case,
 // cut on a letter to 60 bytes.
 func talkLabel(name string) string {
 	var b strings.Builder
-	for _, r := range name {
+	for _, r := range displayName(name) {
 		if unicode.Is(unicode.Cyrillic, r) {
 			b.WriteRune(r)
 		} else {
