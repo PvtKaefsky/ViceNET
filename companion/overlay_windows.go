@@ -279,6 +279,8 @@ type ovRun struct {
 	u     []uint16
 	emoji bool
 	rp    bool // (1.30) *roleplay*: italic, light pink
+	name  bool
+	col   uint32
 	w, h  int32
 }
 
@@ -317,88 +319,54 @@ func (s *ovSurface) text(x, y, size float64, c uint32, align int, txt string) {
 	}
 	px := int(math.Round(size * float64(s.h)))
 	// runs of ordinary text, emoji and *roleplay* (the asterisks themselves aren't drawn)
-	var runs []ovRun
-	cur, curE, rp := []rune{}, false, false
-	flush := func() {
-		if len(cur) == 0 {
-			return
-		}
-		runs = append(runs, ovRun{u: utf16.Encode(cur), emoji: curE, rp: rp})
-		cur = cur[:0]
-	}
 	// (1.31) only a complete pair is roleplay: an asterisk opens one only if another closes it later
-	rs := []rune(txt)
-	raw := len(rs) > 0 && rs[0] == 0x02 // (2.0.23) typed text: asterisks are drawn as they are
-	if raw {
-		rs = rs[1:]
+	// (2.0.23) typed text: asterisks are drawn as they are
+	// a stray asterisk isn't drawn
+	var runs []ovRun
+	for _, p := range ovSplit(txt, isEmojiRune) {
+		runs = append(runs, ovRun{u: utf16.Encode(p.rs), emoji: p.emoji, rp: p.rp, name: p.name, col: p.col})
 	}
-	for i, r := range rs {
-		if r == '*' && !raw {
-			if rp || strings.ContainsRune(string(rs[i+1:]), '*') {
-				flush()
-				rp = !rp
-			}
-			continue // a stray asterisk isn't drawn
-		}
-		e := isEmojiRune(r)
-		if (r == 0xFE0F || r == 0x200D) && len(cur) > 0 {
-			e = curE
-		}
-		if e != curE {
-			flush()
-			curE = e
-		}
-		cur = append(cur, r)
-	}
-	flush()
-	var tw, th int32
+	var th int32
+	widths := make([]int32, len(runs))
 	for i := range runs {
 		pSelectObject.Call(s.mdc, s.runFont(runs[i], px))
 		var sz struct{ cx, cy int32 }
 		pGetTextExtentPoint32W.Call(s.mdc, uintptr(unsafe.Pointer(&runs[i].u[0])), uintptr(len(runs[i].u)), uintptr(unsafe.Pointer(&sz)))
 		runs[i].w, runs[i].h = sz.cx, sz.cy
-		tw += sz.cx
+		widths[i] = sz.cx
 		if sz.cy > th {
 			th = sz.cy
 		}
 	}
-	ix, iy := int(math.Round(x*float64(s.w))), int(math.Round(y*float64(s.h)))
-	switch align {
-	case 1:
-		ix -= int(tw) / 2
-	case 2:
-		ix -= int(tw)
-	}
+	xs := ovPlace(int(math.Round(x*float64(s.w))), align, widths)
+	iy := int(math.Round(y * float64(s.h)))
 	// a shadow pass (dark colour) stays dark; the text itself is pink where it's roleplay
-	r0, g0, b0, a0 := c>>24, (c>>16)&0xFF, (c>>8)&0xFF, c&0xFF
-	dark := r0+g0+b0 < 0x60
-	cx := ix
-	for _, r := range runs {
-		x0, y0, x1, y1 := max(0, cx-1), max(0, iy-1), min(s.w, cx+int(r.w)+2), min(s.h, iy+int(th)+2)
-		if x1 > x0 && y1 > y0 {
-			for yy := y0; yy < y1; yy++ {
-				row := s.mpix[yy*s.w+x0 : yy*s.w+x1]
-				for i := range row {
-					row[i] = 0
+	a0 := c & 0xFF
+	for i, r := range runs {
+		for k := 0; k < 1 || (r.name && k < 2); k++ {
+			cx := xs[i] + k*int(math.Round(0.0006*float64(s.w)))
+			x0, y0, x1, y1 := max(0, cx-1), max(0, iy-1), min(s.w, cx+int(r.w)+2), min(s.h, iy+int(th)+2)
+			if x1 > x0 && y1 > y0 {
+				for yy := y0; yy < y1; yy++ {
+					row := s.mpix[yy*s.w+x0 : yy*s.w+x1]
+					for i := range row {
+						row[i] = 0
+					}
 				}
-			}
-			pSelectObject.Call(s.mdc, s.runFont(r, px))
-			pTextOutW.Call(s.mdc, uintptr(cx), uintptr(iy+int(th-r.h)/2), uintptr(unsafe.Pointer(&r.u[0])), uintptr(len(r.u)))
-			pGdiFlush.Call()
-			cr, cg, cb := r0, g0, b0
-			if r.rp && !dark {
-				cr, cg, cb = ovRoleplayRGB>>16, (ovRoleplayRGB>>8)&0xFF, ovRoleplayRGB&0xFF
-			}
-			for yy := y0; yy < y1; yy++ {
-				base := yy * s.w
-				for xx := x0; xx < x1; xx++ {
-					if cov := (s.mpix[base+xx] >> 8) & 0xFF; cov != 0 {
-						s.blend(base+xx, cr, cg, cb, a0, cov)
+				pSelectObject.Call(s.mdc, s.runFont(r, px))
+				pTextOutW.Call(s.mdc, uintptr(cx), uintptr(iy+int(th-r.h)/2), uintptr(unsafe.Pointer(&r.u[0])), uintptr(len(r.u)))
+				pGdiFlush.Call()
+				cr, cg, cb := ovPieceRGB(ovPiece{rp: r.rp, name: r.name, col: r.col}, c)
+				for yy := y0; yy < y1; yy++ {
+					base := yy * s.w
+					for xx := x0; xx < x1; xx++ {
+						if cov := (s.mpix[base+xx] >> 8) & 0xFF; cov != 0 {
+							s.blend(base+xx, cr, cg, cb, a0, cov)
+						}
 					}
 				}
 			}
 		}
-		cx += int(r.w)
 	}
 }
 

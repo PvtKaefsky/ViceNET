@@ -1120,7 +1120,16 @@ func (f *frame) panel(x, y, w, h float64) {
 }
 
 func (f *frame) text(x, y, size float64, c uint32, align int, s string) {
-	s = strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(hudText(s))
+	f.textRaw(x, y, size, c, align, hudText(s))
+}
+
+func (f *frame) textRawS(x, y, size float64, c uint32, align int, s string) {
+	f.textRaw(x+0.0011, y+0.0016, size, 0x000000A8, align, s)
+	f.textRaw(x, y, size, c, align, s)
+}
+
+func (f *frame) textRaw(x, y, size float64, c uint32, align int, s string) {
+	s = strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(s)
 	fmt.Fprintf(&f.b, "T\t%.4f\t%.4f\t%.4f\t%08X\t%d\t%s\n", x, y, size, c, align, s)
 }
 
@@ -1449,10 +1458,7 @@ func render() string {
 				if roleplayOnly(s.text) {
 					nameCol = colRoleplay // (1.30) a line that's only roleplay: the name is pink too
 				}
-				full := textW(l, 0.022)
-				x0 := 0.5 - full/2
-				f.textB(x0, y, 0.022, nameCol, 0, s.who+":")
-				f.textS(x0+textW(s.who+": ", 0.022), y, 0.022, col, 0, strings.TrimPrefix(l, s.who+": "))
+				f.textRawS(0.5, y, 0.022, col, 1, fmt.Sprintf("\x03%08X%s:\x04", nameCol, s.who)+strings.TrimPrefix(l, s.who+":"))
 				continue
 			}
 			f.textS(0.5, y+float64(k)*0.03, 0.022, col, 1, l)
