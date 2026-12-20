@@ -192,7 +192,7 @@ func runCarFollow(key string, st *carFollowState) {
 		d := math.Hypot(p.X-s.Player.X, p.Y-s.Player.Y)
 		if !p.Combat && (s.Player.Veh || d > 60) && time.Since(lastCmd) > 6*time.Second {
 			lastCmd = time.Now()
-			sendCmd("ACT", "drive_car", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,15,fast,%.1f", s.Player.X, s.Player.Y, s.Player.Z, ofSpeed()))
+			sendCmd("ACT", "drive_car", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,15,fast,%.1f%s", s.Player.X, s.Player.Y, s.Player.Z, ofSpeed(), ofRush()))
 		}
 	}
 }

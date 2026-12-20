@@ -179,6 +179,9 @@ func groupOptions() []tbOpt {
 			setFormation(next, -1, "")
 			return "Companions' formation: " + formLabel(next)
 		}},
+		{label: "Give All Gun", run: func() string { // (2.1.88) the gun in your hand, one for each companion
+			return giveAllGun(ids())
+		}},
 		{label: "Teleport All", run: func() string {
 			n := 0
 			for _, id := range ids() {

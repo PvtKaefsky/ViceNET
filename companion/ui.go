@@ -955,7 +955,46 @@ func buildPickRows(s *Snapshot) []pickRow {
 		}
 		rows = append(rows[:1], append([]pickRow{{ID: typeTarget, Name: npcName(typeTarget), D: d}}, rows[1:]...)...)
 	}
-	return rows
+	// (2.1.88) only the ones the strip has room for: Left/Right went on to names past its right edge, so the pick
+	// could be someone you couldn't see
+	fit := func() int {
+		x, maxW := 0.0, 0.66
+		for i, r := range rows {
+			w := textW(pickLabel(r), smallS) + 0.016
+			if x+w > maxW {
+				return i
+			}
+			x += w + 0.005
+		}
+		return len(rows)
+	}
+	cut := fit()
+	// whoever is picked is always among them: moved up front (after Auto and My Group) if they'd be cut off
+	for k := cut; k < len(rows); k++ {
+		if typeTarget != "" && rows[k].ID == typeTarget {
+			t := rows[k]
+			rows = append(rows[:k], rows[k+1:]...)
+			at := 1
+			if len(rows) > 1 && rows[1].ID == groupTarget {
+				at = 2
+			}
+			rows = append(rows[:at], append([]pickRow{t}, rows[at:]...)...)
+			cut = fit()
+			break
+		}
+	}
+	return rows[:cut]
+}
+
+// pickLabel: a name in the people strip (with how far, past earshot)
+func pickLabel(r pickRow) string {
+	label := r.Name
+	if r.ID != "" && r.D > nearbyR()+3 {
+		label += fmt.Sprintf(" (%.0f m)", r.D)
+	} else if r.ID != "" && r.D < 0 {
+		label += " (far)"
+	}
+	return label
 }
 
 func keyTyping(vk int, ch rune) {
@@ -1014,10 +1053,12 @@ func keyTyping(vk int, ch rune) {
 			}
 		}
 		switch {
-		case vk == vkLeft && i > 0:
-			typeTarget = rows[i-1].ID
-		case vk == vkRight && i < len(rows)-1:
-			typeTarget = rows[i+1].ID
+		// (2.1.88) the strip wraps around: Left on the first name goes to the last one shown, Right on the last
+		// back to the first
+		case vk == vkLeft && len(rows) > 0:
+			typeTarget = rows[(i-1+len(rows))%len(rows)].ID
+		case vk == vkRight && len(rows) > 0:
+			typeTarget = rows[(i+1)%len(rows)].ID
 		case vk == vkLeft || vk == vkRight:
 		case vk == vkDown && typeTarget != "": // (2.0.89) My Group too: Dismiss All, Teleport All
 			optsOn, optsIdx = true, 0 // (2.0.32) the options for them
@@ -1051,10 +1092,10 @@ func keyTyping(vk int, ch rune) {
 				i = k
 			}
 		}
-		if vk == vkLeft && i > 0 {
-			typeTarget = rows[i-1].ID
-		} else if vk == vkRight && i < len(rows)-1 {
-			typeTarget = rows[i+1].ID
+		if n := len(rows); n > 0 && vk == vkLeft { // (2.1.88) wraps around, as in the strip
+			typeTarget = rows[(i-1+n)%n].ID
+		} else if n > 0 && vk == vkRight {
+			typeTarget = rows[(i+1)%n].ID
 		}
 		pickOn = true
 		uiMu.Unlock()
@@ -1212,7 +1253,8 @@ func render() string {
 			to = npcName(typeTarget)
 		}
 		near := len(earshot(s, 50, ""))
-		hint := fmt.Sprintf("To: %s  -  %d in earshot  -  Enter: say it  -  Left/Right: pick who  -  Up: settings  -  Esc: close", to, near)
+		// (2.1.88) no "Up: settings" any more (Up hasn't opened them since 2.1.49)
+		hint := fmt.Sprintf("To: %s  -  %d in earshot  -  Enter: say it  -  Left/Right: pick who  -  Esc: close", to, near)
 		if pickOn {
 			hint = "Left/Right: pick who hears it (teal)  -  Down: options for them  -  any key: back to typing"
 		}
@@ -1229,7 +1271,19 @@ func render() string {
 		}
 		f.rect(bx, by-0.032, bw, 0.03, 0x0E1117B0)
 		f.text(bx+0.01, by-0.027, smallS, colDim, 0, hint)
-		f.text(bx+bw-0.01, by-0.027, smallS, 0x6E7889FF, 2, "ViceNet "+version)
+		// (2.1.88) the game's day and time, right-hand side
+		right := "ViceNet " + version
+		if s != nil && s.Clock.Dow >= 0 && s.Clock.Dow < 7 {
+			h12, ap := s.Clock.H%12, "AM"
+			if h12 == 0 {
+				h12 = 12
+			}
+			if s.Clock.H >= 12 {
+				ap = "PM"
+			}
+			right = fmt.Sprintf("%s %d:%02d %s", dayNames[s.Clock.Dow], h12, s.Clock.M, ap)
+		}
+		f.text(bx+bw-0.01, by-0.027, smallS, 0xC9D1DEFF, 2, right)
 		bg, bar := uint32(0x0E1117EE), uint32(colAccent)
 		if !typing {
 			bg, bar = 0x0E1117B8, 0x5A6478FF
@@ -1261,12 +1315,7 @@ func render() string {
 				f.rect(bx, y-0.002, bw, 0.032, 0x0E1117C8)
 			}
 			for _, r := range rows {
-				label := r.Name
-				if r.ID != "" && r.D > nearbyR()+3 {
-					label += fmt.Sprintf(" (%.0f m)", r.D)
-				} else if r.ID != "" && r.D < 0 {
-					label += " (far)"
-				}
+				label := pickLabel(r)
 				w := textW(label, smallS) + 0.016
 				if x+w > bx+bw {
 					break

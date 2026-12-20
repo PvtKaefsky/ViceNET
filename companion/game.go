@@ -697,6 +697,21 @@ func handleGameLine(line []byte) {
 		if json.Unmarshal(line, &m) == nil {
 			docWrite("combat", npcName(m.ID)+" had been turned on you by the game's own reaction (aiming at you): taken off you, back on their foe")
 		}
+	case "comp_turn_why": // (2.1.88) what the game says between a companion who turned on you and you
+		var m struct {
+			ID               string
+			R1, R2           int
+			Hurt, Own        bool
+			Side, Mine, Prel int64
+		}
+		if json.Unmarshal(line, &m) == nil {
+			fix := "their group and yours set to friends"
+			if !m.Own {
+				fix = "their group is one strangers share: left as it is"
+			}
+			docWrite("combat", fmt.Sprintf("%s turned on you: the game has them %s to you (you %s to them), hurt by you: %v; their group %08X, yours %08X, your partner's %08X; %s",
+				npcName(m.ID), relWord(m.R1), relWord(m.R2), m.Hurt, uint32(m.Side), uint32(m.Mine), uint32(m.Prel), fix))
+		}
 	case "car_full": // (2.1.81) no seat left for this companion in your car: another car after you
 		var m struct{ ID string }
 		if json.Unmarshal(line, &m) == nil && C().OverflowCars {
@@ -1001,4 +1016,25 @@ func vkChar(vk int, shift bool) rune {
 		return rune('0' + vk - 0x60)
 	}
 	return 0
+}
+
+// relWord: the game's relationship numbers (0 companion ... 5 hate, 255 none)
+func relWord(r int) string {
+	switch r {
+	case 0:
+		return "companion"
+	case 1:
+		return "respect"
+	case 2:
+		return "like"
+	case 3:
+		return "neutral"
+	case 4:
+		return "dislike"
+	case 5:
+		return "hate"
+	case 255:
+		return "none"
+	}
+	return fmt.Sprintf("%d", r)
 }

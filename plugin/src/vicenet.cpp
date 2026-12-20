@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.87"
+#define VN_VERSION "2.1.88"
 
 namespace {
 
@@ -857,6 +857,7 @@ struct Companion { Entity ped; bool ofCar = false; /* (2.1.85) driving or riding
     uint64_t cnAt = 0, cnLogAt = 0, infAt = 0; Vector3 defAt{}; bool defArea = false;  // (2.1.39) combat positioning: the defensive area around you
     uint64_t fireAt = 0, shotAt = 0, fireLogAt = 0;  // (2.1.38) holding aim without firing: made to fire
     uint64_t dbAt = 0, dbUntil = 0;  // (2.1.28) shooting from your car at whoever's fighting you
+    uint64_t offMeAt = 0;  // (2.1.88) taken off you by the per-frame check (offMeTick)
     bool relSet = false;  // (2.1.28 experimental) put in the player's relationship group: theirs comes back on release
     Entity boat;  // (2.1.21) standing on your boat (attached to it): there was no free seat for them
     uint64_t inVehAt = 0;  // (2.1.53) last seen in a vehicle
@@ -1455,6 +1456,13 @@ float foeScore(const FoeCtx& f, const Entity& e, const Vector3& from, const Enti
     }
     float sc = dself + rank * 4.f;
     if (onSelf && dself < 20.f) sc -= 8.f;
+    // (2.1.88) how dangerous they are, not only how near: shooting right now 10 m better, holding a gun 4 m better,
+    // nothing in their hands (fists) 8 m worse
+    if (PED::IS_PED_SHOOTING(e)) sc -= 10.f;
+    if (WEAPON::IS_PED_ARMED(e, 4)) sc -= 4.f;          // 4: guns
+    else if (!WEAPON::IS_PED_ARMED(e, 7)) sc += 8.f;   // 7: any weapon at all; none
+    // and far off counts more: past 20 m every metre counts double
+    if (dself > 20.f) sc += dself - 20.f;
     int others = 0;
     for (auto& k : g_comp) if (k.ped.valid() && k.ped != self && k.foe.valid() && k.foe == e) ++others;
     sc += 6.f * float(others);
@@ -1463,10 +1471,26 @@ float foeScore(const FoeCtx& f, const Entity& e, const Vector3& from, const Enti
 }
 Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from, const Entity& self) {
     FoeCtx f = foeCtx(me, mc);
-    Entity best; float bd = 1e9f;
+    // (2.1.88) the best 3 by score, then: one this companion can't see (a wall, a car between them) 12 m worse, so
+    // they take the one they can actually shoot
+    Entity top[3]; float ts[3] = {1e9f, 1e9f, 1e9f};
     for (int i = 0; i < g_pedCount; ++i) {
         float d = foeScore(f, g_peds[i], from, self);
-        if (d >= 0.f && d < bd) { bd = d; best = g_peds[i]; }
+        if (d < 0.f) continue;
+        for (int k = 0; k < 3; ++k) {
+            if (d < ts[k]) {
+                for (int m = 2; m > k; --m) { ts[m] = ts[m - 1]; top[m] = top[m - 1]; }
+                ts[k] = d; top[k] = g_peds[i];
+                break;
+            }
+        }
+    }
+    Entity best; float bd = 1e9f;
+    for (int k = 0; k < 3; ++k) {
+        if (!top[k].valid()) continue;
+        float d = ts[k];
+        if (self.valid() && nativeOk(N_LOS_ENTITY) && !ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(self, top[k], 17, FALSE)) d += 12.f;
+        if (d < bd) { bd = d; best = top[k]; }
     }
     return best;
 }
@@ -1775,19 +1799,31 @@ void hostileSeesCompTick(const Entity& me, uint64_t now) {
     for (int i = 0; i < g_pedCount && checks < 12; ++i) {
         Entity e = g_peds[i];
         if (!e.valid() || e == me || !ENTITY::DOES_ENTITY_EXIST(e) || foeDown(e) || findComp(e) || findStaff(e)) continue;
-        if (!PED::IS_PED_HUMAN(e) || PED::IS_PED_IN_COMBAT(e, Entity{})) continue;
+        if (!PED::IS_PED_HUMAN(e)) continue;
+        // (2.1.88) also someone already coming for you: they walked straight past your companions to get to you.
+        // Fighting you with a companion clearly nearer to them (5 m or more) in plain view: they take that
+        // companion on instead. Fighting someone else: left alone.
+        bool inCombat = PED::IS_PED_IN_COMBAT(e, Entity{}) != FALSE;
+        bool vsMe = inCombat && PED::IS_PED_IN_COMBAT(e, me) != FALSE;
+        if (inCombat && !vsMe) continue;
         // a mission's own people (a game script owns them, ViceNet didn't make them) are left to their script:
         // re-tasking them could break the mission
         if (nativeOk(N_IS_MISSION_ENTITY) && ENTITY::IS_ENTITY_A_MISSION_ENTITY(e) && !isOurs(e)) continue;
-        if (int(PED::GET_RELATIONSHIP_BETWEEN_PEDS(e, me)) != 5) continue;
+        if (!vsMe && int(PED::GET_RELATIONSHIP_BETWEEN_PEDS(e, me)) != 5) continue;
         bool assigned = false;
         for (auto& a : g_eoc) if (a.e.valid() && a.e == e) assigned = true;
         if (assigned) continue;
         Vector3 ep = ENTITY::GET_ENTITY_COORDS(e, FALSE);
+        float dMe = dist3(ep, ENTITY::GET_ENTITY_COORDS(me, FALSE));
         int best = -1; float bd = 50.f;
         for (int k = 0; k < nc && checks < 12; ++k) {
             float d = dist3(ep, cpos[k]);
-            if (d >= bd || !PED::IS_PED_FACING_PED(e, comps[k], 120.f)) continue;
+            if (d >= bd) continue;
+            if (vsMe) {
+                if (d > dMe - 5.f) continue;  // you're as near: they stay on you
+            } else if (d > 20.f && !PED::IS_PED_FACING_PED(e, comps[k], 120.f)) {
+                continue;  // (2.1.88) within 20 m a companion is noticed whichever way they face
+            }
             ++checks;
             if (!ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(e, comps[k], 17, FALSE)) continue;
             bd = d; best = k;
@@ -1796,7 +1832,7 @@ void hostileSeesCompTick(const Entity& me, uint64_t now) {
         TASK::TASK_COMBAT_PED(e, comps[best], 0, 16, 0, 0);
         for (auto& a : g_eoc) if (!a.e.valid()) { a = EnemyOnComp{e, comps[best], now + 20000}; break; }
         static uint64_t s_logAt;
-        if (now - s_logAt > 10000) { s_logAt = now; logLine("ViceNet: someone hostile to you saw one of your companions and went for them"); }
+        if (now - s_logAt > 10000) { s_logAt = now; logLine(vsMe ? "ViceNet: someone coming for you had a companion nearer and in sight: they went for the companion" : "ViceNet: someone hostile to you saw one of your companions and went for them"); }
     }
 }
 void copTargetsTick(const Entity& me) {
@@ -1807,7 +1843,6 @@ void copTargetsTick(const Entity& me) {
     wantedRelTick(me);  // (2.1.43)
     if (!g_copsTargetComps) return;
     if (PED::IS_PED_DEAD_OR_DYING(me, TRUE)) return;
-    hostileSeesCompTick(me, now);  // (2.1.85) also when nobody is fighting yet
     // (2.1.84) also when only your companions are fighting (you not in it yourself): it only ran while you were
     bool anyFight = PED::IS_PED_IN_COMBAT(me, Entity{}) != FALSE;
     for (auto& c : g_comp) if (!anyFight && c.ped.valid() && ENTITY::DOES_ENTITY_EXIST(c.ped) && PED::IS_PED_IN_COMBAT(c.ped, Entity{})) anyFight = true;
@@ -1888,6 +1923,34 @@ void maintainComps() {
         // aimed at you in your fights. Caught on every pass: their fight with you is taken off them at once, and
         // they're put back on the foe they had, if that one is still standing.
         if (PED::IS_PED_IN_COMBAT(c.ped, me)) {
+            // (2.1.88) why the game keeps doing it (your 17:27 log: Kayla turned on you every 3 s): what the game
+            // says the two of you are to each other, and whether you hurt them, goes in the log; and whatever it
+            // was, it's undone at the root, not just the task: their side and yours become friends (when their
+            // side is a group of their own: your partner's or yours, never a group strangers share), and the hit
+            // they remember from you is cleared
+            {
+                int r1 = nativeOk(N_REL_BETWEEN) ? int(PED::GET_RELATIONSHIP_BETWEEN_PEDS(c.ped, me)) : -1;
+                int r2 = nativeOk(N_REL_BETWEEN) ? int(PED::GET_RELATIONSHIP_BETWEEN_PEDS(me, c.ped)) : -1;
+                bool hurt = nativeOk(N_DAMAGED_BY) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(c.ped, me, TRUE, TRUE);
+                uint32_t side = nativeOk(N_GROUP_HASH) ? uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(c.ped)) : 0;
+                uint32_t mine = nativeOk(N_GROUP_HASH) ? uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(me)) : 0;
+                uint32_t prel = partnerRelNow(me);
+                bool own = side && (side == mine || (prel && side == prel));
+                if (own && side != mine && mine && nativeOk(N_REL_GROUPS)) {
+                    PED::SET_RELATIONSHIP_BETWEEN_GROUPS(0, side, mine);  // 0: companion
+                    PED::SET_RELATIONSHIP_BETWEEN_GROUPS(0, mine, side);
+                }
+                if (hurt && nativeOk(N_CLEAR_LAST_DMG)) vh::invoke<void>(N_CLEAR_LAST_DMG, c.ped);
+                static uint64_t s_whyAt;
+                if (nowMs() - s_whyAt > 5000) {  // to ViceNet.exe's log (comp_turn_why)
+                    s_whyAt = nowMs();
+                    Out& o = g_out; o.reset();
+                    o.ch('{'); o.key("t"); o.str("comp_turn_why"); o.key("id"); o.id(c.ped);
+                    o.ki("r1", r1); o.ki("r2", r2); o.kb("hurt", hurt); o.ki("side", int64_t(side)); o.ki("mine", int64_t(mine));
+                    o.ki("prel", int64_t(prel)); o.kb("own", own); o.ch('}');
+                    sendLine();
+                }
+            }
             TASK::CLEAR_PED_TASKS(c.ped, TRUE, FALSE);
             if (c.foe.valid() && c.foe != me && ENTITY::DOES_ENTITY_EXIST(c.foe) && !foeDown(c.foe) && !findComp(c.foe))
                 TASK::TASK_COMBAT_PED(c.ped, c.foe, 0, 16, 0, 0);
@@ -2359,6 +2422,111 @@ void maintainComps() {
 // be told. Every 0.4 s, for a car you're sitting in: a companion simply following you (not fighting, not held by
 // another action, not waiting, not off on their own), on foot, at their seat's door or right against the car,
 // takes the seat at once (the same seat and the same check maintainComps uses). Nothing else is done here.
+// (2.1.88) Riders in the other car after you (the overflow car, Follow in car: OFCAR) shoot out of it, as your own
+// passengers do (2.1.28): the companion loop skips those cars, so they sat there through every fight. Every 1 s,
+// each armed rider (not the driver): you in a fight, the one the same choice as your passengers makes
+// (foeOfPlayer); else anyone fighting them or another companion within 70 m in plain view. The drive-by task
+// keeps the car's driver driving. Same settings: "Companions join your fights" and "Companions shoot from the car".
+void ofCarShootTick(uint64_t now) {
+    if (!g_carShoot || !g_compFight || !nativeOk(N_DRIVE_BY) || !nativeOk(N_SEAT_PED)) return;
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!me.valid() || PED::IS_PED_DEAD_OR_DYING(me, TRUE)) return;
+    Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+    bool meFight = PED::IS_PED_IN_COMBAT(me, Entity{}) != FALSE;
+    for (auto& c : g_comp) {
+        if (!c.ped.valid() || !c.ofCar || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
+        if (!PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) || now < c.dbAt) continue;
+        c.dbAt = now + 1000;
+        Entity veh = PED::GET_VEHICLE_PED_IS_USING(c.ped, FALSE);
+        if (!veh.valid() || vh::invoke<Entity>(N_SEAT_PED, veh, -1) == c.ped || !gunOf(c.ped)) continue;
+        Vector3 cp = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
+        if (c.dbUntil && now < c.dbUntil && c.foe.valid() && ENTITY::DOES_ENTITY_EXIST(c.foe) && !foeDown(c.foe) &&
+            dist3(ENTITY::GET_ENTITY_COORDS(c.foe, FALSE), cp) < 70.f) continue;  // still on a good one
+        Entity foe;
+        if (meFight) foe = foeOfPlayer(me, mc, cp, c.ped);
+        if (foe.valid() && (foe == me || findComp(foe) || dist3(ENTITY::GET_ENTITY_COORDS(foe, FALSE), cp) >= 70.f)) foe = Entity{};
+        if (!foe.valid()) {
+            float bd = 70.f;
+            for (int i = 0; i < g_pedCount; ++i) {
+                Entity e = g_peds[i];
+                if (!e.valid() || e == me || findComp(e) || !ENTITY::DOES_ENTITY_EXIST(e) || foeDown(e) || !PED::IS_PED_IN_COMBAT(e, Entity{})) continue;
+                bool onUs = PED::IS_PED_IN_COMBAT(e, me) != FALSE;
+                for (auto& k : g_comp) if (!onUs && k.ped.valid() && ENTITY::DOES_ENTITY_EXIST(k.ped) && PED::IS_PED_IN_COMBAT(e, k.ped)) onUs = true;
+                if (!onUs) continue;
+                float d = dist3(ENTITY::GET_ENTITY_COORDS(e, FALSE), cp);
+                if (d >= bd) continue;
+                if (nativeOk(N_LOS_ENTITY) && !ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(c.ped, e, 17, FALSE)) continue;
+                bd = d; foe = e;
+            }
+        }
+        if (!foe.valid()) { c.dbUntil = 0; continue; }
+        driveBy(c.ped, foe);
+        c.foe = foe; c.foeAt = now; c.dbUntil = now + 6000;
+        static uint64_t s_logAt;
+        if (now - s_logAt > 10000) { s_logAt = now; logLine("ViceNet: a rider in the other car after you is shooting out of it"); }
+    }
+}
+
+// (2.1.88) A companion's target, looked at again every 0.5 s in a fight (it was once per 2 s companion pass):
+// the one they're on is down (dead, dying, writhing, knocked out), or someone clearly better by foeScore (nearer,
+// shooting, armed, in sight: 3 m or more better), and they switch at once. Only companions simply fighting on
+// foot near you (not aiming on an order, not held, not waiting, not in a car).
+void compFoeTick(uint64_t now) {
+    if (!g_compFight) return;
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!me.valid() || PED::IS_PED_DEAD_OR_DYING(me, TRUE)) return;
+    Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+    FoeCtx fc = foeCtx(me, mc);
+    for (auto& c : g_comp) {
+        if (!c.ped.valid() || c.ofCar || c.waiting || (c.busyUntil && now < c.busyUntil) || (c.breakUntil && now < c.breakUntil)) continue;
+        if (!ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE) || aimingNow(c.ped)) continue;
+        if (PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) || !PED::IS_PED_IN_COMBAT(c.ped, Entity{}) || PED::IS_PED_IN_COMBAT(c.ped, me)) continue;
+        Vector3 cp = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
+        if (dist3(cp, mc) > 60.f) continue;
+        bool down = !c.foe.valid() || foeDown(c.foe);
+        Entity nf = foeOfPlayer(me, mc, cp, c.ped);
+        if (!nf.valid() || nf == c.foe || findComp(nf)) continue;
+        if (!down) {
+            float cur = foeScore(fc, c.foe, cp, c.ped), nw = foeScore(fc, nf, cp, c.ped);
+            if (cur >= 0.f && nw + 3.f >= cur) continue;
+        }
+        TASK::TASK_COMBAT_PED(c.ped, nf, 0, 16, 0, 0);
+        PED::SET_PED_KEEP_TASK(c.ped, TRUE);
+        c.foe = nf; c.foeAt = now; c.fightAt = now + 1000;
+    }
+}
+
+// (2.1.88) You aimed at a companion by accident and they aimed back and shot at you: the game's threat reaction to
+// being aimed at puts them in combat with you, and the check for that ran once per 2 s companion pass, long
+// enough for shots. Now every frame: a companion in combat with you is taken off you at once (back on their foe,
+// if they have one standing) - at most every 0.3 s per companion; and while your aim is on one of them, their
+// side and yours are made friends right away (as the 2 s check does), so the game has no reason to react.
+void offMeTick(uint64_t now) {
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!me.valid()) return;
+    int pi = PLAYER::GET_PLAYER_INDEX();
+    Entity aimed;
+    if (PLAYER::IS_PLAYER_FREE_AIMING(pi)) PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(pi, reinterpret_cast<Any>(&aimed));
+    for (auto& c : g_comp) {
+        if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
+        if (aimed.valid() && aimed == c.ped && now >= c.offMeAt && nativeOk(N_REL_GROUPS) && nativeOk(N_GROUP_HASH)) {
+            uint32_t side = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(c.ped)), mine = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(me));
+            uint32_t prel = partnerRelNow(me);
+            if (side && mine && side != mine && prel && side == prel) {  // their own group (your partner's): never one strangers share
+                PED::SET_RELATIONSHIP_BETWEEN_GROUPS(0, side, mine);
+                PED::SET_RELATIONSHIP_BETWEEN_GROUPS(0, mine, side);
+            }
+        }
+        if (now < c.offMeAt || !PED::IS_PED_IN_COMBAT(c.ped, me)) continue;
+        c.offMeAt = now + 300;
+        TASK::CLEAR_PED_TASKS(c.ped, TRUE, FALSE);
+        if (c.foe.valid() && c.foe != me && ENTITY::DOES_ENTITY_EXIST(c.foe) && !foeDown(c.foe) && !findComp(c.foe))
+            TASK::TASK_COMBAT_PED(c.ped, c.foe, 0, 16, 0, 0);
+        static uint64_t s_logAt;
+        if (now - s_logAt > 5000) { s_logAt = now; logLine("ViceNet: a companion went for you (aimed at, or the game's reaction): taken off you at once"); }
+    }
+}
+
 void boardTick() {
     Entity me = PLAYER::PLAYER_PED_ID();
     if (!me.valid() || !nativeOk(N_INTO_VEH) || !nativeOk(N_SEAT_PED)) return;
@@ -3950,6 +4118,12 @@ constexpr uint32_t kCalm = 786603u;
 constexpr float kCalmSpeed = 15.f;      // m/s (~34 mph): to a place
 constexpr float kCalmFollowSpeed = 20.f;  // m/s (~45 mph): after your car, so they keep up a little
 constexpr uint32_t kChase = kCalm;
+// (2.1.88) your companions' cars after you (drive_car ",rush"): no stopping at lights and no queuing behind cars,
+// they steer round cars, people and things instead, and back up when stuck. Still on their side of the road (no
+// wrong way: the old chase style's chaos). The bits as GTA V's driving styles have them (786603, kCalm, reads the
+// same way here): 4 round vehicles, 8 round empty vehicles, 16 round peds, 32 round objects, 1024 reverse,
+// 262144 + 524288 as in kCalm; left out from kCalm: 1 stop for vehicles, 2 stop for peds, 128 stop at lights.
+constexpr uint32_t kRush = 4u | 8u | 16u | 32u | 1024u | 262144u | 524288u;
 void chaseTask(Chaser& c, bool force) {
     Entity p = c.ped;
     Entity me = PLAYER::PLAYER_PED_ID();
@@ -4188,6 +4362,19 @@ void aimTick() {
         if (!a.aimer.valid()) continue;
         if (!ENTITY::DOES_ENTITY_EXIST(a.aimer) || PED::IS_PED_DEAD_OR_DYING(a.aimer, TRUE)) { aimEnd(a, false); continue; }
         if (!ENTITY::DOES_ENTITY_EXIST(a.target) || (ENTITY::IS_ENTITY_A_PED(a.target) && PED::IS_PED_DEAD_OR_DYING(a.target, TRUE))) { aimEnd(a, true); continue; }
+        // (2.1.88) a companion holding a gun on someone (AimAt) while a fight is on: the companion loop skips anyone
+        // aiming, so they stood next to enemies doing nothing, the aim on one person for 25 s (17:24:53: the AI
+        // chose AimAt mid-fight). The one they aim at is down (dead, dying, writhing, knocked out): the aim ends and
+        // the companion loop picks the next one. A fight on (you, the one aimed at, or the companion in combat, or
+        // the one aimed at shooting): they fight that one instead of holding the aim.
+        if (findComp(a.aimer) && ENTITY::IS_ENTITY_A_PED(a.target)) {
+            if (foeDown(a.target)) { aimEnd(a, true); logLine("ViceNet: AimAt: the one a companion aimed at is down: aim ended"); continue; }
+            if (PED::IS_PED_IN_COMBAT(me, Entity{}) || PED::IS_PED_IN_COMBAT(a.target, Entity{}) || PED::IS_PED_SHOOTING(a.target) ||
+                (PED::IS_PED_IN_COMBAT(a.aimer, Entity{}) && now - a.issued > 1500)) {
+                aimFight(a, "a fight is on: the companion fights instead of only aiming");
+                continue;
+            }
+        }
         // shot or hit by the one aiming at them: the target fights back (a person; you decide for yourself)
         if (nativeOk(N_DAMAGED_BY) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(a.target, a.aimer, TRUE, TRUE)) {
             if (a.target != me && ENTITY::IS_ENTITY_A_PED(a.target)) TASK::TASK_COMBAT_PED(a.target, a.aimer, 0, 16, 0, 0);
@@ -4926,6 +5113,8 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // you; everything else about the task is the same)
         float speed = 0.f;
         { int cm = 0; for (const char* q = arg; *q; ++q) if (*q == ',' && ++cm == 5) { speed = parseF(q + 1); break; } }
+        bool rush = false;
+        for (const char* q = arg; *q; ++q) if (q[0] == 'r' && q[1] == 'u' && q[2] == 's' && q[3] == 'h') { rush = true; break; }
         if (speed < 5.f || speed > 60.f) speed = 0.f;
         Entity veh = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
         if (veh.valid() && nativeOk(N_DRIVE_TO_COORD)) {
@@ -4933,7 +5122,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             // lights, shortcuts, lane changes (no wrong way); else the calm everyday driving (with you aboard)
             // (2.0.60) ",fast" is only a little quicker now, in the same normal driving style
             if (nativeOk(N_DRIVER_ABILITY)) vh::invoke<void>(N_DRIVER_ABILITY, p, 1.0f);
-            vh::invoke<void>(N_DRIVE_TO_COORD, p, veh, d, speed > 0.f ? speed : (fast ? 18.f : kCalmSpeed), 1, 0u, int(kCalm), stop < 2.f ? 2.f : stop, -1.f);
+            vh::invoke<void>(N_DRIVE_TO_COORD, p, veh, d, speed > 0.f ? speed : (fast ? 18.f : kCalmSpeed), 1, 0u, int(rush ? kRush : kCalm), stop < 2.f ? 2.f : stop, -1.f);
             PED::SET_PED_KEEP_TASK(p, TRUE);
         } else if (nativeOk(N_GO_ANY_MEANS)) {
             TASK::TASK_GO_TO_COORD_ANY_MEANS(p, d, veh.valid() ? kCalmSpeed : 1.2f, veh, veh.valid(), kCalm, -1.f);
@@ -5604,7 +5793,11 @@ void giveStep() {
 //   goes too (ViceNet.exe can't tell those apart here, so it lists the ones to remove itself; "all" is unused).
 constexpr uint64_t N_OC_REQ = 0xF3C87E2F9F2FF6B1ull, N_OC_REL = 0x8D7FC24751107432ull, N_OC_INS = 0x702229C7017811F7ull,
                    N_OC_LIST = 0x279EBA5C6B88DD2Full, N_OC_COPY = 0xB50C7619AE6B8700ull, N_OC_FETCH = 0x7CB2C44217AD78A0ull,
-                   N_OC_ADD = 0xCB938A84ADA7AA53ull;
+                   N_OC_ADD = 0xCB938A84ADA7AA53ull,
+                   // (2.1.88) _COPY_PED_BASE_OUTFIT_TO_COLLECTION: the look the ped was made with. Called the way
+                   // _COPY_PED_OUTFIT_TO_COLLECTION is (ped, collection -> bool): the two natives end in the same
+                   // game function (VISE's native index); its arguments aren't documented anywhere else.
+                   N_OC_BASE = 0x01905CE10F8F2159ull;
 constexpr uint64_t kOutfitTask = 0xAF22FD63D109E336ull;
 bool ocValid(uint32_t c) { return c != 0 && (c & 0xFFFF) != 0xFFFF; }
 uint32_t ocReq() { if (!nativeOk(N_OC_REQ)) return 0xFFFF; nativeInit(N_OC_REQ); return uint32_t(nativeCall()[0]); }
@@ -5642,12 +5835,17 @@ int pedOutfitItems(const Entity& p, uint64_t* out, int max, uint64_t* clothes = 
     ocRel(c);
     return n;
 }
-struct ClothJob { char req[24]; Entity p; uint64_t add[48]; int nAdd; uint32_t rm[128]; int nRm; int stage; uint32_t coll; uint64_t holder[4]; int frames, n; bool active; };
+struct ClothJob { char req[24]; Entity p; uint64_t add[48]; int nAdd; uint32_t rm[128]; int nRm; int stage; uint32_t coll; uint64_t holder[4]; int frames, n; bool active;
+                 bool base; uint32_t bad[16]; int nBad, nBase; };  // (2.1.88) base: start from the look they were made with; bad: items the outfit wouldn't take
 ClothJob g_cloth[3];
 void clothReply(ClothJob& j, bool ok, const char* why) {
     ocRel(j.coll); j.coll = 0xFFFF;  // (callers set it to 0xFFFF first when a task may still be using it)
     Out& o = g_out; o.reset();
     o.ch('{'); o.key("t"); o.str("clothset"); o.key("req"); o.str(j.req); o.key("id"); o.id(j.p); o.kb("ok", ok); o.ki("n", j.n);
+    o.ki("nbase", j.nBase);
+    o.key("bad"); o.ch('[');
+    for (int i = 0; i < j.nBad; ++i) { if (i) o.ch(','); o.ch('"'); o.hex(j.bad[i], 8); o.ch('"'); }
+    o.ch(']');
     o.key("why"); o.str(why); o.ch('}');
     sendLine();
     j.active = false;
@@ -5679,6 +5877,29 @@ void clothStep() {
             if (!nativeOk(N_OC_FETCH) || !nativeOk(N_OC_ADD) || !nativeOk(N_OC_INS)) { clothReply(j, false, "the game's outfit natives aren't there"); continue; }
             uint32_t token = vhsTokenFor(kOutfitTask);
             if (!token) { if (++j.frames > 240) clothReply(j, false, "no script program on VISE's tick to dress them from"); continue; }
+            if (j.base) {
+                // (2.1.88) the look they were made with (their own hair and face in it, put there by the game, not
+                // item by item), with the clothes ViceNet.exe lists put in on top
+                if (!nativeOk(N_OC_BASE)) { clothReply(j, false, "the game's base-look native isn't there"); continue; }
+                j.coll = ocReq();
+                if (!ocValid(j.coll)) { clothReply(j, false, "no outfit collection free"); continue; }
+                nativeInit(N_OC_BASE); nativePush64(j.p.a); nativePush64(j.p.b); nativePush64(j.coll);
+                if ((nativeCall()[0] & 0xFF) == 0) { clothReply(j, false, "the look they were made with couldn't be read"); continue; }
+                uint64_t bl[160];
+                int nb = ocList(j.coll, bl, 160);
+                j.nBase = nb < 0 ? 0 : nb;
+                if (j.nBase <= 0) { clothReply(j, false, "the look they were made with is empty"); continue; }
+                int ins = j.nBase;
+                for (int a = 0; a < j.nAdd; ++a) {
+                    if (ocIns(j.coll, j.add[a])) ++ins;
+                    else if (j.nBad < 16) j.bad[j.nBad++] = uint32_t(j.add[a]);
+                }
+                j.n = ins;
+                nativeInit(N_OC_FETCH); nativePush64(j.coll); nativePush64(0); nativePush64(token);
+                if (!clothTask(j, nativeCall()[0])) { clothReply(j, false, "the outfit couldn't be loaded (no task)"); continue; }
+                j.stage = 1;
+                continue;
+            }
             uint64_t cur[160];
             int n = pedOutfitItems(j.p, cur, 160);
             if (n <= 0) { clothReply(j, false, "what they wear couldn't be read"); continue; }
@@ -5693,7 +5914,10 @@ void clothStep() {
             j.coll = ocReq();
             if (!ocValid(j.coll)) { clothReply(j, false, "no outfit collection free"); continue; }
             int ins = 0;
-            for (int i = 0; i < nf; ++i) if (ocIns(j.coll, fin[i])) ++ins;
+            for (int i = 0; i < nf; ++i) {
+                if (ocIns(j.coll, fin[i])) ++ins;
+                else if (j.nBad < 16) j.bad[j.nBad++] = uint32_t(fin[i]);  // (2.1.88) reported back
+            }
             j.n = ins;
             if (!ins) { clothReply(j, false, "nothing could be put in the outfit"); continue; }
             nativeInit(N_OC_FETCH); nativePush64(j.coll); nativePush64(0); nativePush64(token);
@@ -5760,6 +5984,7 @@ void clothSetCmd(const char* req, const Entity& p, const char* add, const char* 
     j->p = p; j->coll = 0xFFFF;
     if (j == &tmp) { clothReply(*j, false, "three outfit changes already under way"); return; }
     if (!p.valid() || !ENTITY::DOES_ENTITY_EXIST(p) || !ENTITY::IS_ENTITY_A_PED(p)) { clothReply(*j, false, "no such person"); return; }
+    if (add && add[0] == 'b' && add[1] == 'a' && add[2] == 's' && add[3] == 'e' && add[4] == ':') { j->base = true; add += 5; }
     for (const char* t = add; t && *t && *t != '-' && j->nAdd < 48;) {
         const char* e; uint64_t v = parseHex64(t, &e);
         if (uint32_t(v)) j->add[j->nAdd++] = (v >> 32) ? v : (v | (0x44E21C90ull << 32));  // the base state when none is given
@@ -5774,7 +5999,7 @@ void clothSetCmd(const char* req, const Entity& p, const char* add, const char* 
         t = (*e == ',') ? e + 1 : e;
         if (!*e) break;
     }
-    if (!j->nAdd && !j->nRm) { clothReply(*j, false, "nothing to change"); return; }
+    if (!j->nAdd && !j->nRm && !j->base) { clothReply(*j, false, "nothing to change"); return; }
     j->active = true;
 }
 
@@ -10174,6 +10399,16 @@ void frameTick() {
             if ((vUsing && !s_vUsing) || (vIn && !s_vIn)) nextComps = now;
             s_vUsing = vUsing; s_vIn = vIn;
             if (vIn && now >= s_nextBoard) { s_nextBoard = now + 400; boardTick(); }
+            // (2.1.88) hostiles who see a companion: checked every 1 s from here (it ran with the 2 s companion pass)
+            offMeTick(now);  // (2.1.88) every frame
+            static uint64_t s_nextFoe;
+            if (now >= s_nextFoe) { s_nextFoe = now + 500; compFoeTick(now); }  // (2.1.88)
+            static uint64_t s_nextSee;
+            if (now >= s_nextSee) {
+                s_nextSee = now + 1000;
+                ofCarShootTick(now);  // (2.1.88) riders in the other car shoot out of it
+                if (g_copsTargetComps && meP.valid() && !PED::IS_PED_DEAD_OR_DYING(meP, TRUE)) hostileSeesCompTick(meP, now);
+            }
         }
         if (now >= nextComps) { nextComps = now + 2000; maintainComps(); compBlips(); }
         if (now >= nextFoot) { nextFoot = now + 400; maintainFootFollow(now); apprTick(); }  // (2.0.59); (2.0.84) apprTick

@@ -1,5 +1,61 @@
 # ViceNet changelog
 
+## 2.1.88
+
+- **Companions' car speed is 100 mph by default.** This is the top speed their drive task gets, for the extra car when yours is full and for Follow in car. If your config still had the old default of 60, it's moved to 100. Any other value you set is kept. The setting goes up to 134 mph, the most ViceNet.asi takes. The game still slows them for traffic and corners.
+- **Companions' cars no longer follow the traffic rules.**
+  - **Honest account:** the drive-by crews and your companions both drove with the game's everyday driving style, which stops at red lights and queues behind cars. I claimed they drove "exactly the same" when the speed differed, and that same style is what made your companions stop at every light. What you saw the crews doing (going straight at you through traffic) is most likely the game's own combat driving once they're fighting, which a follow task doesn't give.
+  - **Now:** your companions' cars after you (the other car when yours is full, and Follow in car) run red lights, don't queue behind cars, steer round cars, people and things instead, and back up when stuck. They stay on their own side of the road; the wrong-way driving was the chaos of the old chase style. The style bits are GTA V's, which the everyday style ViceNet already uses matches.
+  - **Setting:** a new dashboard setting, "Companions' cars don't stop for lights or traffic", is on by default. Turn it off for the old rules.
+- **Alejandra's hair: a new way back, from the look the game made her with.**
+  - **What your 17:18 log shows:** Fix face put her two missing items (44E21C9012EFF88F, 44E21C905321E0F8) back three times. Each time nothing was in the way, and each time they were still missing afterwards. So the items themselves don't go back in item by item.
+  - **2.1.87's later tries made it worse:** they also took off unnamed pieces, and at 17:18:40 that took 5 of her clothes off. That's removed.
+  - **Now, when one try fails:** Fix face builds her outfit from the look the game made her with. The game puts her own hair and face in that look itself, not item by item. Her current clothes go on top, then any clothes from that look she wasn't wearing come off again.
+  - **If that look has a face or hair that isn't hers** (the model's stock look, for someone ViceNet dressed differently), those come off and her own go back on, so Fix face never leaves someone with another face.
+  - **The native this uses:** the game's _COPY_PED_BASE_OUTFIT_TO_COLLECTION. It's called with the same arguments as the outfit-copy native ViceNet already uses, because the two end in the same game function. Nothing else documents its arguments, and it has not been run in the game yet.
+  - **The log now records:** how many items that look has, whether her hair was back right after it, whether it was still there after the leftover clothes came off, and any item the game's outfit refuses on any change of clothes ("the game's outfit wouldn't take …").
+- **Companions stop standing next to enemies holding an aim.**
+  - **Cause, from your 17:23–17:25 log:** mid-fight, the AI kept choosing AimAt for companions (Odette, Kayla, Ashley). That holds a gun on one person for 10–25 s without firing. ViceNet's companion loop leaves anyone who's aiming alone, so they stood there and nothing reassessed their target.
+  - **Now:** when a companion is aiming at someone who goes down (dead, dying, writhing or knocked out), the aim ends and the companion loop picks the next target. When a fight is on, the companion fights the person they were aiming at instead of just holding the aim. A fight counts as on when you, the person aimed at, or the companion is in combat, or the person aimed at is shooting. AimAt as a threat with no fight going works as before.
+- **"Put their own clothes back on":**
+  - **What your log shows:** the outfit a companion keeps wasn't switched to their own clothes until after the change. Twice (17:20:27, 17:23:07) the keep check put Alejandra's last outfit back on ("their kept outfit is back on"). The 5 pieces 2.1.87 wrongly took off were part of that too.
+  - **Now:** their own clothes become the kept outfit before the change, so the keep check holds them.
+  - **Waiting instead of failing:** a change that comes while the face-and-hair check from the last one is still running now waits up to 20 s for its turn, instead of failing with "already changing".
+  - **Logging:** every attempt is logged, so if it fails the log says why.
+- **Companions turning their guns on you.**
+  - **What your 17:26–17:27 log shows:** the game's own combat AI kept putting companions in a fight against you. Kayla was taken off you and turned back on you again 8 times in 20 s. ViceNet only undid the task each time, never the cause.
+  - **Now, each time it happens:**
+    - **Groups set to friends:** when the companion's relationship group is their own (your partner's or yours, the bodyguard setup you have), the game is told that group and yours are friends, both ways. A group that strangers share is never changed, because that would make every stranger in it your friend.
+    - **Hits forgotten:** a hit they took from you is wiped from their memory.
+    - **Logged:** what the game says the two of you are to each other, whether you hurt them, and which groups are involved. That way the log shows the real cause if it happens again.
+- **Aiming at a companion by accident doesn't make them shoot you.**
+  - **Why it happened:** being aimed at triggers the game's threat reaction, which puts them in a fight with you. ViceNet only checked for that once per 2 s pass, which was long enough for them to aim and fire.
+  - **Now, every frame:** a companion in a fight with you is taken off you at once, back on their own foe if they have one standing. While your aim is on one of your bodyguards (who are in your partner's group), that group and yours are set as friends straight away, so the game has nothing to react to.
+- **Enemies go for a companion they can see instead of walking past to you.**
+  - **Someone already coming for you:** if a companion is at least 5 m nearer to them and in plain view, they now take that companion on instead.
+  - **Someone hostile who hasn't noticed you yet:** they now notice a companion within 20 m whichever way they're facing, and up to 50 m in front of them.
+  - **How often:** the check runs every 1 s, not every 2 s.
+  - **Left alone:** a mission's own people, and anyone fighting someone else.
+  - **Setting:** this is part of "Your enemies fight your companions too".
+- **Riders in the other car shoot out of it.**
+  - **Before:** armed companions riding in the overflow car or in a Follow in car car sat through every fight, because the companion loop skips those cars.
+  - **Now:** every 1 s, each armed rider (not the driver) shoots out of the window. When you're in a fight, they pick a target the same way your own passengers do. Otherwise they go for anyone fighting them or another companion within 70 m and in plain view. The drive-by task keeps the driver driving.
+  - **Settings:** the same as your own car: "Companions join your fights" and "Companions shoot from the car".
+- **Companions pick the closest, most dangerous target they can see.**
+  - **How a target is scored now:**
+    - someone shooting right now counts 10 m nearer;
+    - someone holding a gun counts 4 m nearer;
+    - someone with nothing in their hands counts 8 m further;
+    - past 20 m, every metre counts double;
+    - of the best three, one with something in the way (a wall, a car) counts 12 m further, so they take the one they can actually shoot.
+  - **How often:** a fighting companion's target is looked at again every 0.5 s (it was once per 2 s pass). The moment the person they're on goes down (dead, dying, writhing or knocked out), they switch. They also switch when someone else is clearly better, by 3 m or more on that score.
+- **Give All Gun** under My Group in the text box options: every companion gets a gun like the one in your hand, in their own game inventory with ammo, checked by the game as with any hand-over. You keep yours. There's one notice for all of them.
+- **The people strip under the text box:**
+  - It wraps around: Left on the first name goes to the last one, and Right on the last name goes back to the first.
+  - It only holds the names that fit in the box, so Left/Right can't land on a name you can't see.
+  - Whoever is picked is always shown.
+- **The text box hint** no longer says "Up: settings". Up hasn't opened them since 2.1.49. The right side now shows the game's day and time (e.g. "Saturday 9:41 PM").
+
 ## 2.1.87
 
 - **Follow in car now uses the overflow car's loop.** Only the 2.1.86 overflow car drives decently, so FollowInCar has been rebuilt on that loop.

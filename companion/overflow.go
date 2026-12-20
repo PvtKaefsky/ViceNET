@@ -197,11 +197,25 @@ func ofRelease(id string) {
 	unregisterPackage(id, BusyPackage)
 }
 
+// ofRush: (2.1.88) ",rush" (through lights, round traffic) unless "Companions' cars stop for lights and traffic"
+func ofRush() string {
+	if C().CompanionCarRush {
+		return ",rush"
+	}
+	return ""
+}
+
 // ofSpeed: (2.1.85) the speed their drive task gets, from "Companions' car speed" (mph), in m/s.
 func ofSpeed() float64 {
 	mph := C().CompanionCarMPH
 	if mph <= 0 {
-		mph = 60
+		mph = 100
+	}
+	if mph < 12 {
+		mph = 12
+	}
+	if mph > 134 { // ViceNet.asi takes up to 60 m/s
+		mph = 134
 	}
 	return float64(mph) * 0.44704
 }
@@ -303,7 +317,7 @@ func driveOverflow(r *overflowRun) {
 		// next to the car: they wait)
 		if drv.Veh && !drv.Combat && s.Player.Veh && time.Since(lastCmd) > 6*time.Second {
 			lastCmd = time.Now()
-			sendCmd("ACT", "drive_car", dn.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,15,fast,%.1f", s.Player.X, s.Player.Y, s.Player.Z, ofSpeed()))
+			sendCmd("ACT", "drive_car", dn.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,15,fast,%.1f%s", s.Player.X, s.Player.Y, s.Player.Z, ofSpeed(), ofRush()))
 		}
 		// (2.1.85) until they've set off: a look every 0.5 s (seated, then driving at once), then every 1.5 s
 		if lastCmd.IsZero() {
