@@ -33,7 +33,7 @@ These requirements hold in every language. A first letter is the first Unicode c
 | TEXT-1 | The one when an NPC line starts with a Cyrillic letter | the NPC `Maria` | the companion calls `tameFillers` on `привет, как дела?` | `Привет, как дела?`, valid UTF-8 |
 | TEXT-2 | The one when a thought starts with a Cyrillic letter | none | the companion calls `plainThought` on `он опять опоздал` | `Он опять опоздал`, valid UTF-8 |
 | TEXT-3 | The one when the other capitalizing sites get Cyrillic | each of `varyOpener`, `gameNameFor`, `jobLabel`, `playerBioFor` and both sites in `fsAccount` | the companion passes it text whose first letter is a lower-case Cyrillic letter | the result starts with that letter upper-cased, and is valid UTF-8 |
-| TEXT-4 | The one when English text is capitalized | each of the eight sites of TEXT-1 to TEXT-3 | the companion passes it the ASCII inputs of the existing tests | the same result as before this change |
+| TEXT-4 | The one when English text is capitalized | each of the eight sites of TEXT-1 to TEXT-3 | the companion passes it ASCII text whose first letter is lower case, such as `hey, what's up?` | the same result as at `0d1ae59` |
 | TEXT-5 | The one when a Cyrillic label is cut | a meetup icon label in `mapicons.go` and a name in `names.go`, each in Cyrillic and longer than its byte limit | the companion shortens it | at most the existing byte limit, valid UTF-8, and a prefix of the input apart from the `...` the icon label adds |
 | TEXT-6 | The one when a translated notice is at its longest | the language `ru`, and a choice notice whose title and body each translate to Russian longer than 250 bytes, with the answers `Yes`, `No`, `Later` and `Never` | the companion packs the notice for the plugin | the title and the body are each at most 250 bytes and valid UTF-8, and the kind, title, body, secs, answers, pic and req all fit in the plugin's 700-byte `UiEntry` |
 | TEXT-7 | The one when text is already in Russian | none | the companion calls `translatable` on `Мария прислала сообщение` and on `Mike sent a message` | `false` for the first, `true` for the second |
@@ -63,7 +63,7 @@ These requirements cover `tokens()` in `companion/memory.go`, `grWords()` in `co
 ## Requirements
 
 - `tokens()` and `grWords()` find words in any script. Check: the tests named for `MEM-1` and `MEM-5`.
-- `tokens()` and `grWords()` give the same tokens as at `0d1ae59` for ASCII text. Check: the tests named for `MEM-2`, and the existing tests of both functions.
+- `tokens()` and `grWords()` give the same tokens as at `0d1ae59` for ASCII text. Check: the tests named for `MEM-2`, and `TestGroupMentionsAndMembers` in `companion/v122_test.go`, which scores English lines with `grSimilar`.
 - `localEmbed` of text that holds a word returns a vector that is not all zero. Check: the tests named for `MEM-3`.
 - With no embedding provider, a memory stored with a zero vector before this change is recalled by a query that shares its words. Check: the tests named for `MEM-4`.
 
@@ -92,7 +92,7 @@ The dictionary is the fork-owned file `companion/fork_i18n_ru.json`, loaded by `
 - The dictionary has an entry for every fixed string of the dashboard (`companion/web/index.html`): its text and its `placeholder`, `title` and `data-tip` attributes. Check: the dashboard screenshots in Russian, which show no English fixed string.
 - The HUD from `companion/ui.go` and the settings page from `companion/gamesettings.go` show the dictionary's Russian for their fixed strings, and send NPC speech and names to no translator. Check: the tests named for `I18N-5`.
 - Names of people, places and brands, and the name ViceNet, stay untranslated in the dictionary. Check: the tests named for `I18N-3`, for ViceNet.
-- Text upstream keeps ASCII with `asciiOnly`, such as the `TALK - NAME` prompt and the phone roles, stays as it is. Check: the existing tests of `asciiOnly`.
+- Text upstream keeps ASCII with `asciiOnly`, such as the `TALK - NAME` prompt and the phone roles, stays as it is. Check: `TestPitch` in `companion/pitch_test.go`, which tests `asciiOnly`.
 - With a language other than `ru`, translation behaves as before this change. Check: the tests named for `I18N-6`.
 - Every page of the dashboard in Russian, at a 1280-pixel-wide window and at its narrowest supported width, shows no clipped, overlapping or cut-off text. Check: the dashboard screenshots in Russian at both widths.
 
@@ -117,9 +117,19 @@ These requirements cover `speechLabelRe` (`companion/actions.go`), `payWordRe` (
 
 ## Voices and speech recognition in Russian
 
+These requirements cover the language setting (`setLanguage` in `companion/i18n.go`) and the dashboard's note next to it.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| VOICE-1 | The one when Russian is chosen with an English-only voice | the TTS engine `elevenlabs`, the ElevenLabs model `eleven_flash_v2` and the speech recognition provider `whisper_local` | the companion calls `setLanguage("ru")` | the TTS engine, the ElevenLabs model and the speech recognition provider are unchanged |
+
+## Requirements
+
 - With the language `ru`, where the selected TTS engine or model cannot speak Russian, the dashboard says so next to the language setting, naming the engine or model. Check: a dashboard screenshot with such a model selected.
 - With the language `ru`, where the selected speech recognition cannot recognize Russian, the dashboard says so next to the language setting. Check: a dashboard screenshot with such a provider selected.
-- Choosing a language switches no TTS engine, TTS model or speech recognition provider. Check: the existing tests of `setLanguage`.
+- Choosing a language switches no TTS engine, TTS model or speech recognition provider. Check: the tests named for `VOICE-1`.
 
 ## Cyrillic in ViceNet's HUD
 
@@ -174,6 +184,7 @@ A combination is named by its PlayStation names joined with ` + `, held buttons 
 | PAD-11 | The one when a HUD hint names a button | push-to-talk bound to `0xC6` | the companion builds the HUD hint that names the push-to-talk key | the hint names `Triangle / Y` |
 | PAD-12 | The one when the talk key is a combination | the talk key bound to L1 + Triangle | the companion sends `NPCKEY` | the field is `198` |
 | PAD-13 | The one when two combinations tie | the phone bound to L1 + Triangle and push-to-talk to R1 + Triangle | the player holds L1 and R1 and presses Triangle | both bindings fire |
+| PAD-14 | The one when a keyboard binding has modifiers | the text box bound to Ctrl + Shift + N (`0x34E`) | the companion matches an N press with Ctrl and Shift held, then an N press with no modifier held, and calls `keyName` on the binding | the first matches, the second does not, and the name is `Ctrl+Shift+N`, as at `0d1ae59` |
 
 ## Requirements
 
@@ -182,7 +193,7 @@ A combination is named by its PlayStation names joined with ` + `, held buttons 
 - `keyIs` matches a button binding on that button's press and release events. Check: the tests named for `PAD-2`.
 - `bindKeys` holds every code from `0xC3` to `0xD2`, so the in-game settings rows cycle through single buttons as well as keys, and a row whose binding is a combination shows its name. Check: the tests named for `PAD-3`.
 - `KEYS` keeps its format and carries each stored binding value. `NPCKEY` keeps its format and carries the low byte of the talk binding, its firing button. Check: the tests named for `PAD-4` and `PAD-12`.
-- The encoding of keyboard bindings already in `config.json` is unchanged. Check: the existing tests of `keyIs` and `keyName`.
+- The encoding of keyboard bindings already in `config.json` is unchanged. Check: the tests named for `PAD-14`.
 - A combination fires when its firing button goes down while every held button of its mask is down, whatever other buttons are down, and ends when its firing button is released. Check: the tests named for `PAD-6`, `PAD-8` and `PAD-9`.
 - Of the bindings one press completes, only those with the most buttons fire, and two such bindings with the same count both fire. Check: the tests named for `PAD-6`, `PAD-7` and `PAD-13`.
 - Push-to-talk on a button or combination stops on the firing button's release, as it does for a key. Check: the tests named for `PAD-2` and `PAD-9`.
@@ -190,7 +201,7 @@ A combination is named by its PlayStation names joined with ` + `, held buttons 
 - The plugin subscribes to those events where VISE reports the `"events"` capability, and turns every button's press and release, bound or not, into the key event a key gives, through a path into its key ring that is safe for a second producer. Check: in game, push-to-talk on Triangle, and the build of the plugin.
 - A button or combination bound to the text box starts capturing typed keys at once, as the keyboard key does. Check: in game, keys typed right after the button arrive in the text box.
 - Push-to-talk on a button starts and stops within two frames of the press and the release. Check: in game, holding Triangle records and releasing it sends with no word lost at either end, and the delay the report gives.
-- Without VISE 0.5.0 or later, without the `"events"` capability or without a controller, every keyboard binding works as before this change. Check: in game with the controller unplugged, and the existing tests of `keyIs`.
+- Without VISE 0.5.0 or later, without the `"events"` capability or without a controller, every keyboard binding works as before this change. Check: in game with the controller unplugged, and the tests named for `PAD-14`.
 - The companion learns from the apps script's status report whether VISE reads a controller, and logs it. Check: the tests named for `PAD-10`.
 - The dashboard says next to a controller binding that the game still sees every bound button, and, where VISE reads no controller, that none is read. Check: a dashboard screenshot of the keybind section.
 - While a keybind button listens, the dashboard reads the browser's standard Gamepad mapping, maps each button to its code, and turns buttons pressed together into a combination when one of them is released, with the last one pressed as the firing button. Check: on the dashboard, holding L1 and pressing Triangle while the phone's keybind button listens gives `L1 + Triangle / LB + Y`.
