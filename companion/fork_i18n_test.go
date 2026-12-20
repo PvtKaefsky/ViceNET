@@ -2,16 +2,22 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 func withLanguage(t *testing.T, code string, cache map[string]string) {
@@ -462,5 +468,426 @@ func Test_VOICE_1_LanguageKeepsVoices(t *testing.T) {
 	c.ElevenLabsModel, c.WhisperModel = "eleven_flash_v2_5", "ggml-small.bin"
 	if n := ruVoiceNotes(c); len(n) != 0 {
 		t.Errorf("multilingual models noted: %v", n)
+	}
+}
+
+func Test_I18N_4_FormsAndPhoneRowsCovered(t *testing.T) {
+	var keys strings.Builder
+	for k := range forkRu {
+		keys.WriteString(k + "\n")
+	}
+	all := keys.String()
+	verb := regexp.MustCompile(`%[-+ #0-9.]*[sdvqf]`)
+	shownField := map[string]bool{"Title": true, "Label": true, "Help": true, "Options": true}
+	shownCall := map[string]bool{"text": true, "textB": true, "uiNote": true, "uiToast": true, "notify": true, "setStatus": true,
+		"noticeAction": true, "uiTip": true, "gameUI": true, "gameUIx": true, "uiChoice": true, "uiAsk": true}
+	for _, file := range []string{"form.go", "ask.go", "employees.go", "staffmoney.go", "phonegroupsui.go"} {
+		fs := token.NewFileSet()
+		f, err := parser.ParseFile(fs, file, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown, skip := map[ast.Node]bool{}, map[ast.Node]bool{}
+		mark := func(set map[ast.Node]bool, x ast.Node) {
+			ast.Inspect(x, func(m ast.Node) bool { set[m] = true; return true })
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.KeyValueExpr:
+				if id, ok := x.Key.(*ast.Ident); ok && shownField[id.Name] {
+					mark(shown, x.Value)
+				}
+			case *ast.CallExpr:
+				name := ""
+				switch fn := x.Fun.(type) {
+				case *ast.Ident:
+					name = fn.Name
+				case *ast.SelectorExpr:
+					name = fn.Sel.Name
+				}
+				if shownCall[name] {
+					for _, a := range x.Args {
+						mark(shown, a)
+					}
+				}
+			case *ast.BinaryExpr:
+				if x.Op == token.EQL || x.Op == token.NEQ {
+					mark(skip, x)
+				}
+			case *ast.CaseClause:
+				for _, e := range x.List {
+					mark(skip, e)
+				}
+			}
+			return true
+		})
+		ast.Inspect(f, func(n ast.Node) bool {
+			b, ok := n.(*ast.BasicLit)
+			if !ok || b.Kind != token.STRING || !shown[n] || skip[n] {
+				return true
+			}
+			s, _ := strconv.Unquote(b.Value)
+			if !translatable(s) || len(i18nLetters.FindAllString(s, -1)) < 2 {
+				return true
+			}
+			for _, frag := range verb.Split(i18nNum.ReplaceAllString(s, "#"), -1) {
+				if frag = strings.Trim(frag, " \"'.,:;-()<>"); len(i18nLetters.FindAllString(frag, -1)) >= 2 && !strings.Contains(all, frag) {
+					t.Errorf("%s:%d: %q has no dictionary entry holding %q", file, fs.Position(b.Pos()).Line, s, frag)
+				}
+			}
+			return true
+		})
+	}
+}
+
+func resetTmplCache(t *testing.T) {
+	t.Helper()
+	reset := func() {
+		tmplMu.Lock()
+		tmplList, tmplCache, tmplMiss = buildTmpls(forkRu), map[string]string{}, map[string]bool{}
+		tmplMu.Unlock()
+	}
+	reset()
+	t.Cleanup(reset)
+}
+
+func Test_TEXT_8_PromptLabelKeepsCyrillic(t *testing.T) {
+	long := strings.Repeat("Мариана", 6)
+	names := []string{"Михаил", "Mateo", "José", long}
+	var peds []Ped
+	for i := range names {
+		peds = append(peds, Ped{ID: fmt.Sprintf("%032x", 0x9100+i), Human: true, HP: 200, X: float64(2 + i)})
+	}
+	s := snap(peds...)
+	setWorld(s)
+	observeNPCs(s)
+	for i, p := range peds {
+		n := getNPC(p.ID)
+		if n == nil {
+			t.Fatalf("no NPC for %s", names[i])
+		}
+		npcMu.Lock()
+		n.Name = names[i]
+		npcMu.Unlock()
+	}
+	cut := []byte("TALK - " + strings.ToUpper(long))[:60]
+	for !utf8.Valid(cut) {
+		cut = cut[:len(cut)-1]
+	}
+	want := []string{"TALK - МИХАИЛ", "TALK - MATEO", "TALK - JOSE", string(cut)}
+	for i, p := range peds {
+		if got := promptLabel(p.ID); got != want[i] {
+			t.Errorf("%s: %q, want %q", names[i], got, want[i])
+		}
+	}
+}
+
+func Test_I18N_7_HUDRowWithName(t *testing.T) {
+	withLanguage(t, "ru", map[string]string{})
+	resetTmplCache(t)
+	k := "To: {1}  -  # in earshot  -  Enter: say it  -  Left/Right: pick who  -  Up: settings  -  Esc: close"
+	if forkRu[k] == "" {
+		t.Fatal("the To: template is not a dictionary key")
+	}
+	in := strings.NewReplacer("{1}", "Mike", "#", "3").Replace(k)
+	want := strings.NewReplacer("{1}", "Mike", "#", "3").Replace(forkRu[k])
+	if got := hudText(in); got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+func Test_I18N_8_CapturedPartTranslated(t *testing.T) {
+	withLanguage(t, "ru", map[string]string{})
+	resetTmplCache(t)
+	if forkRu["{1} - {2}"] == "" || forkRu["man, fighting"] == "" {
+		t.Fatal("the separator template or man, fighting is not a dictionary key")
+	}
+	if got, want := hudText("Mike - man, fighting"), "Mike - "+forkRu["man, fighting"]; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+	if got := hudText("Mike - Anna"); got != "Mike - Anna" {
+		t.Errorf("a separator line with no translated part changed: %q", got)
+	}
+	if v, ok := i18nGet("ru", map[string]string{}, "Mike - Anna"); ok {
+		t.Errorf("the separator template claimed a line with no translated part: %q", v)
+	}
+}
+
+func Test_I18N_9_NoticeWithNameNotQueued(t *testing.T) {
+	withLanguage(t, "ru", map[string]string{})
+	resetTmplCache(t)
+	v := forkRu["{1} is dead"]
+	if v == "" {
+		t.Fatal("{1} is dead is not a dictionary key")
+	}
+	for _, name := range []string{"Mike", "Anna"} {
+		want := strings.Replace(v, "{1}", name, 1)
+		if got, ok := i18nGet("ru", map[string]string{}, name+" is dead"); !ok || got != want {
+			t.Errorf("i18nGet %s: %q %v, want %q", name, got, ok, want)
+		}
+		if got := tr(name + " is dead"); got != want {
+			t.Errorf("tr %s: %q, want %q", name, got, want)
+		}
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %v", q)
+	}
+}
+
+func Test_I18N_10_TemplateMatchCached(t *testing.T) {
+	withLanguage(t, "ru", map[string]string{})
+	resetTmplCache(t)
+	k := "Bigger cut for {1}"
+	v := forkRu[k]
+	if v == "" {
+		t.Fatal("the template is not a dictionary key")
+	}
+	first := hudText("Bigger cut for Mike")
+	if first == "Bigger cut for Mike" {
+		t.Fatal("the template did not match")
+	}
+	delete(forkRu, k)
+	t.Cleanup(func() { forkRu[k] = v })
+	tmplMu.Lock()
+	tmplList = buildTmpls(forkRu)
+	tmplMu.Unlock()
+	if got := hudText("Bigger cut for Mike"); got != first {
+		t.Errorf("second match %q, first %q", got, first)
+	}
+}
+
+func uiConnected(t *testing.T) {
+	t.Helper()
+	worldMu.Lock()
+	prevConn, prevSnap := connected, lastSnapAt
+	connected, lastSnapAt = true, time.Now()
+	worldMu.Unlock()
+	guiMu.Lock()
+	prevBridge := guiBridge
+	guiBridge = true
+	guiMu.Unlock()
+	t.Cleanup(func() {
+		worldMu.Lock()
+		connected, lastSnapAt = prevConn, prevSnap
+		worldMu.Unlock()
+		guiMu.Lock()
+		guiBridge = prevBridge
+		guiMu.Unlock()
+	})
+	for len(cmdCh) > 0 {
+		<-cmdCh
+	}
+}
+
+func Test_I18N_11_ChoiceAnswersTranslated(t *testing.T) {
+	withLanguage(t, "ru", map[string]string{})
+	uiConnected(t)
+	answers := []string{"Yes", "No", "Accept", "Decline", "Follow", "Wait Here"}
+	for _, a := range answers {
+		if forkRu[a] == "" {
+			t.Fatalf("%s is not a dictionary key", a)
+		}
+	}
+	picked := make(chan int, 1)
+	gameUIx(UIChoice, "Job offer", "Want it?", 15, answers[:4], "", func(a int) { picked <- a }, true)
+	f := sentCmd(t, "UI")
+	if want := strings.Join([]string{forkRu["Yes"], forkRu["No"], forkRu["Accept"], forkRu["Decline"]}, "|"); f[5] != want {
+		t.Errorf("choice answers %q, want %q", f[5], want)
+	}
+	onUIAnswer([]byte(`{"t":"ui_answer","req":"` + f[7] + `","a":1}`))
+	select {
+	case a := <-picked:
+		if a != 1 {
+			t.Errorf("first answer ran callback %d", a)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("the first answer ran no callback")
+	}
+	showCtxGroup("Manage", []string{"Follow", "Wait Here"}, func(int) {})
+	f = sentCmd(t, "UI")
+	if f[2] != forkRu["Manage"] || f[5] != forkRu["Follow"]+"|"+forkRu["Wait Here"] {
+		t.Errorf("group heading %q, choices %q", f[2], f[5])
+	}
+	showCtxGroup("Mike Lowry", []string{"Follow"}, func(int) {})
+	if f = sentCmd(t, "UI"); f[2] != "Mike Lowry" {
+		t.Errorf("a name heading changed: %q", f[2])
+	}
+	for _, q := range queued() {
+		if q == "Mike Lowry" || slices.Contains(answers, q) {
+			t.Errorf("queued for the AI translator: %q", q)
+		}
+	}
+}
+
+func Test_I18N_12_BlipLabelsTranslated(t *testing.T) {
+	withLanguage(t, "ru", map[string]string{})
+	resetTmplCache(t)
+	updateConfig(func(c *Config) { c.MeetupBlips = false })
+	for len(cmdCh) > 0 {
+		<-cmdCh
+	}
+	pinMu.Lock()
+	oldPin := pinCur
+	pinCur = &livePin{Key: "k", Name: "Mike", X: 1, Y: 2, Z: 3, Until: time.Now().Add(time.Hour)}
+	pinMu.Unlock()
+	nuiMu.Lock()
+	oldSigs := blipSigs
+	blipSigs = map[int]string{}
+	nuiMu.Unlock()
+	t.Cleanup(func() {
+		pinMu.Lock()
+		pinCur = oldPin
+		pinMu.Unlock()
+		nuiMu.Lock()
+		blipSigs = oldSigs
+		nuiMu.Unlock()
+	})
+	syncBlips(false)
+	want := strings.Replace(forkRu["{1}'s location"], "{1}", "Mike", 1)
+	if f := sentCmd(t, "BLIP"); len(f) < 4 || f[3] != want {
+		t.Errorf("BLIP %q, want label %q", f, want)
+	}
+	place := "Leaf Links"
+	if v, ok := forkRu[place]; ok {
+		place = v
+	}
+	placeMeetBlip(&meetSpot{key: "test-meet", place: "Leaf Links", names: []string{"Mike"}, x: 1, y: 2, z: 3})
+	t.Cleanup(func() { mbMu.Lock(); delete(mbShown, "test-meet"); mbMu.Unlock() })
+	want = strings.NewReplacer("{1}", "Mike", "{2}", place).Replace(forkRu["Meet {1} - {2}"])
+	if f := sentCmd(t, "UI"); f[1] != "blip" || f[2] != want {
+		t.Errorf("UI blip %q, want label %q", f, want)
+	}
+}
+
+func Test_I18N_13_SpeechMarkLastsOneFrame(t *testing.T) {
+	withLanguage(t, "ru", map[string]string{})
+	if forkRu["Yes"] == "" {
+		t.Fatal("Yes is not a dictionary key")
+	}
+	t.Cleanup(func() { uiMu.Lock(); subs = nil; uiMu.Unlock(); hudRawFrame() })
+	showSubtitle("", "Yes", 0)
+	if out := render(); !strings.Contains(out, "\tYes\n") {
+		t.Errorf("the speech line Yes changed in its frame: %s", out)
+	}
+	uiMu.Lock()
+	subs = nil
+	uiMu.Unlock()
+	render()
+	if got := hudText("Yes"); got != forkRu["Yes"] {
+		t.Errorf("the mark outlived its frame: %q", got)
+	}
+	var many []string
+	for i := 0; i < 600; i++ {
+		many = append(many, fmt.Sprintf("line %c%c", 'a'+i%26, 'a'+i/26))
+	}
+	hudRaw([]string{"Yes"})
+	hudRaw(many)
+	if got := hudText("Yes"); got != "Yes" {
+		t.Errorf("a mark was dropped within its frame after %d more: %q", len(many), got)
+	}
+}
+
+func Test_I18N_14_BuiltInsInDictionary(t *testing.T) {
+	has := func(where, s string) {
+		if k := i18nNum.ReplaceAllString(strings.TrimSpace(s), "#"); k != "" && forkRu[k] == "" {
+			t.Errorf("%s: %q has no dictionary entry", where, k)
+		}
+	}
+	for _, a := range registeredActions() {
+		if a.Source != "file" {
+			continue
+		}
+		has("action category", a.Category)
+		has("action", a.Description)
+	}
+	for _, tr := range triggerList() {
+		has("trigger", tr.Description)
+	}
+	for _, k := range defaultKnowledge() {
+		has("knowledge title", k.Title)
+		has("knowledge category", k.Category)
+	}
+	for _, p := range plugins {
+		has("plugin name", p.Name)
+		has("plugin", p.Description)
+		if p.Actions != nil {
+			for _, a := range p.Actions() {
+				has("plugin action", a.Description)
+			}
+		}
+	}
+}
+
+func Test_I18N_15_ExcludedRouteChromeServed(t *testing.T) {
+	withLanguage(t, "ru", map[string]string{})
+	mux := http.NewServeMux()
+	registerI18n(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/i18n", nil))
+	var got struct {
+		Dict map[string]string `json:"dict"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if v := got.Dict["Open segments"]; v == "" || !strings.ContainsFunc(v, func(r rune) bool { return unicode.Is(unicode.Cyrillic, r) }) {
+		t.Errorf("Open segments: %q", v)
+	}
+}
+
+func Test_I18N_17_SeparatorTwiceSplitsAtFirst(t *testing.T) {
+	withLanguage(t, "ru", map[string]string{})
+	k := "man - fighting"
+	if _, ok := forkRu[k]; ok {
+		t.Fatal("the test entry is a dictionary key")
+	}
+	forkRu[k] = "мужчина - дерётся"
+	t.Cleanup(func() { delete(forkRu, k) })
+	resetTmplCache(t)
+	if got, want := hudText("Mike - man - fighting"), "Mike - мужчина - дерётся"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+func TestTemplatePlaceholdersKept(t *testing.T) {
+	for k, v := range forkRu {
+		ks, vs := tmplPH.FindAllString(k, -1), tmplPH.FindAllString(v, -1)
+		if len(ks) == 0 && len(vs) == 0 {
+			continue
+		}
+		sort.Strings(ks)
+		sort.Strings(vs)
+		if strings.Join(ks, "") != strings.Join(vs, "") {
+			t.Errorf("%q -> %q: placeholders %v and %v", k, v, ks, vs)
+		}
+		for i := 1; i < len(ks); i++ {
+			if ks[i] == ks[i-1] {
+				t.Errorf("%q repeats %s", k, ks[i])
+			}
+		}
+	}
+}
+
+func sentCmd(t *testing.T, cmd string) []string {
+	t.Helper()
+	for {
+		select {
+		case s := <-cmdCh:
+			if f := strings.Split(s, "\t"); f[0] == cmd {
+				return f
+			}
+		default:
+			t.Fatalf("no %s command sent", cmd)
+			return nil
+		}
+	}
+}
+
+func TestTemplatePartWithPlaceholderText(t *testing.T) {
+	withLanguage(t, "ru", nil)
+	resetTmplCache(t)
+	want := strings.NewReplacer("{1}", "{2}", "{2}", "Mateo").Replace(forkRu["Meet {1} - {2}"])
+	if got, ok := tmplLookup("Meet {2} - Mateo"); !ok || got != want {
+		t.Fatalf("%q, %v, want %q", got, ok, want)
 	}
 }

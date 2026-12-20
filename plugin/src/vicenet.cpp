@@ -15,6 +15,7 @@
 #include "natives.h"
 #include "vise.h"
 #include "modmee/adult_tables.inc"  // the adults-only check of the two-person animations
+#include "fork_cmap.h"
 
 extern "C" int _fltused = 0;
 extern "C" void* memcpy(void* d, const void* s, size_t n) {
@@ -500,6 +501,10 @@ struct AppMail {
     // (2.0.86) NPC voices played by the script with VISE 0.5's spatial audio (vise.audio.play_at): per slot, the
     // file, its range and loudness, and where the speaker is (updated every frame)
     struct VSlot { volatile uint32_t seq, stop; float x, y, z, nearM, farM, vol; char path[192]; } vs[4];
+    volatile uint32_t phoneCtl;
+    volatile uint32_t kitSeq;
+    uint32_t kitLen;
+    char kit[256];
 };
 alignas(16) AppMail g_app = {{'V', 'N', 'A', 'P', 'P', 'S', '1', 0}, 0, 0, 0, 0, 0, 0, {0}, {0}, 0, 0, 0, 0, {0}, {0}, {}};
 bool g_hudLive = false;  // (2.0.77) the script reports it draws the HUD
@@ -7359,6 +7364,26 @@ void appStore(bool phone, const char* s) {
     else { g_app.setLen = uint32_t(n); ++g_app.setSeq; }
 }
 
+uint8_t g_forkFont[4u << 20];
+uint16_t g_forkMap[0x10000];
+void forkRemapFont(const char* src, const char* dir) {
+    HANDLE f = CreateFileA(src, GENERIC_READ, 7, nullptr, OPEN_EXISTING, 0x80, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    DWORD n = 0, cap = DWORD(sizeof(g_forkFont) - 0x20000);
+    BOOL ok = ReadFile(f, g_forkFont, cap, &n, nullptr);
+    CloseHandle(f);
+    size_t m = ok && n < cap ? forkcmap::remap(g_forkFont, n, sizeof(g_forkFont), g_forkMap) : 0;
+    if (!m) { logLine("ViceNet: vicenet_ru.ttf not written: Russian draws in VISE's default font"); return; }
+    char dst[700]; scpy(dst, dir, sizeof(dst)); appendS(dst, sizeof(dst), "\\vicenet_ru.ttf");
+    HANDLE o = CreateFileA(dst, GENERIC_WRITE, 1, nullptr, 2, 0x80, nullptr);
+    if (o == INVALID_HANDLE_VALUE) { logLine("ViceNet: vicenet_ru.ttf not written: Russian draws in VISE's default font"); return; }
+    DWORD w = 0; BOOL wrote = WriteFile(o, g_forkFont, DWORD(m), &w, nullptr); CloseHandle(o);
+    if (wrote && w == m) return;
+    o = CreateFileA(dst, GENERIC_WRITE, 1, nullptr, 2, 0x80, nullptr);
+    if (o != INVALID_HANDLE_VALUE) CloseHandle(o);
+    logLine("ViceNet: vicenet_ru.ttf not written: Russian draws in VISE's default font");
+}
+
 void appWriteScript() {
     if (!g_scriptsDir[0]) return;
     // (2.0.65) a real font for the phone screen (VISE's load_font only reads fonts under scripts\): Windows' own
@@ -7375,9 +7400,10 @@ void appWriteScript() {
                 if (!CopyFileA(src1, dst, TRUE)) CopyFileA(src2, dst, TRUE);
             }
         }
+        forkRemapFont(dst, dir);
     }
     char path[600]; scpy(path, g_scriptsDir, sizeof(path)); appendS(path, sizeof(path), "vicenet_apps.luau");
-    static char src[48000]; src[0] = 0;
+    static char src[64000]; src[0] = 0;
     appendS(src, sizeof(src), "-- ViceNet " VN_VERSION ": written by ViceNet.asi at every game start (don't edit).\n"
         "-- ViceNet's settings page (its own key, and on the UI kit's Mods page) and the ViceNet phone in the game phone. Needs VISE 0.4+.\n"
         "local APP = ");
@@ -7394,6 +7420,11 @@ void appWriteScript() {
     appendS(src, sizeof(src), "\nlocal VS_BASE, VS_SIZE = ");
     appendU(src, sizeof(src), __builtin_offsetof(AppMail, vs)); appendS(src, sizeof(src), ", ");
     appendU(src, sizeof(src), sizeof(AppMail::VSlot));
+    appendS(src, sizeof(src), "\nlocal CTL_AT, KIT_SEQ, KIT_DATA, KIT_CAP = ");
+    appendU(src, sizeof(src), __builtin_offsetof(AppMail, phoneCtl)); appendS(src, sizeof(src), ", ");
+    appendU(src, sizeof(src), __builtin_offsetof(AppMail, kitSeq)); appendS(src, sizeof(src), ", ");
+    appendU(src, sizeof(src), __builtin_offsetof(AppMail, kit)); appendS(src, sizeof(src), ", ");
+    appendU(src, sizeof(src), sizeof(g_app.kit));
     appendS(src, sizeof(src), "\nlocal SESSION = \"");
     appendS(src, sizeof(src), g_appSession);
     appendS(src, sizeof(src), "\"\n");
@@ -7433,7 +7464,8 @@ local function hudOk() return NOW - hudAt < 3000 end  -- (2.0.77) the HUD callba
 local function audOk() return vise.audio ~= nil and vise.audio.play_at ~= nil and vise.audio.listener ~= nil end
 local function padOk() return vise.input ~= nil and vise.input.pad_connected ~= nil and vise.input.pad_connected() == true end
 local PADB = { { 0xC3, "A" }, { 0xC4, "B" }, { 0xC5, "X" }, { 0xC6, "Y" }, { 0xC7, "RB" }, { 0xC8, "LB" }, { 0xC9, "LT" }, { 0xCA, "RT" },
-  { 0xCB, "DPAD_UP" }, { 0xCC, "DPAD_DOWN" }, { 0xCD, "DPAD_LEFT" }, { 0xCE, "DPAD_RIGHT" }, { 0xCF, "START" }, { 0xD0, "BACK" }, { 0xD1, "LS" }, { 0xD2, "RS" } }
+  { 0xCB, "DPAD_UP" }, { 0xCC, "DPAD_DOWN" }, { 0xCD, "DPAD_LEFT" }, { 0xCE, "DPAD_RIGHT" }, { 0xCF, "START" }, { 0xD0, "BACK" }, { 0xD1, "LS" }, { 0xD2, "RS" },
+  { 0xD3, "PS" }, { 0xD4, "TOUCHPAD" } }
 local padWas = {}
 local function padTick()
   if vise.events == nil or vise.events.emit == nil or vise.input == nil or vise.input.pad_is_down == nil then return end
@@ -7530,6 +7562,33 @@ local function togglePage()
   end
   openPage()
 end
+local pageOn = false
+local function pageTick()
+  local o = curPage ~= nil and UI ~= nil and UI.is_open ~= nil and UI.is_open(curPage) == true
+  if o == pageOn then return end
+  pageOn = o
+  if vise.events ~= nil and vise.events.emit ~= nil then vise.events.emit("vicenet_page", { open = o }) end
+end
+local KITW, KIT = { "Select", "Exit", "Back", "On", "Off" }, {}
+local function kitUp(w)
+  w = string.gsub(string.upper(w), "\208([\176-\191])", function(b) return "\208" .. string.char(string.byte(b) - 32) end)
+  w = string.gsub(w, "\209([\128-\143])", function(b) return "\208" .. string.char(string.byte(b) + 32) end)
+  return (string.gsub(w, "\209\145", "\208\129"))
+end
+local function kitSet(t)
+  KIT = {}
+  for i, w in ipairs(string.split(t, "\31")) do
+    local en = KITW[i]
+    if en ~= nil and w ~= "" and w ~= en then KIT[en] = w; KIT[string.upper(en)] = kitUp(w) end
+  end
+end
+local function kw(s) if pageOn then return KIT[s] or s end return s end
+local okD, Draw = pcall(require, "ui_kit_draw")
+if okD and type(Draw) == "table" and Draw.text ~= nil and Draw.measure ~= nil then
+  local drawText, drawMeasure = Draw.text, Draw.measure
+  Draw.text = function(s, ...) return drawText(kw(s), ...) end
+  Draw.measure = function(s, ...) return drawMeasure(kw(s), ...) end
+end
 -- (2.0.89) not on VISE's shared Mods page any more (F10 / LB+RB opened it there): the page opens only with
 -- ViceNet's own key (and Up in the text box). The UI kit still runs it (UI.tick below).
 registered = UI ~= nil
@@ -7548,7 +7607,7 @@ local function parseView(text)
   local v = { title = head[1] or "", sub = head[2] or "", hint = head[3] or "", status = head[4] or "", clock = head[5] or "", role = head[6] or "", mgr = head[7] == "1", items = {}, thread = false }
   for i = 2, #items do
     local f = string.split(items[i], "\31")
-    local it = { k = f[1] or "", a = f[2] or "", b = f[3] or "", c = f[4] or "", role = f[5] or "", mgr = f[6] == "1" }
+    local it = { k = f[1] or "", a = f[2] or "", b = f[3] or "", c = f[4] or "", role = f[5] or "", mgr = f[6] == "1", typ = f[7] == "1" }
     if it.k == "i" then v.thread = true end
     if it.k == "g" then v.glass = it else table.insert(v.items, it) end
   end
@@ -7574,6 +7633,42 @@ local function cyrOk(fnt)
   return v
 end
 local function nonLatin1(s) return string.find(s, "[\196-\244]") ~= nil end
+local RMAP = { ["\u{401}"] = "\u{A8}", ["\u{451}"] = "\u{B8}" }
+for cp = 0x410, 0x44F do RMAP[utf8.char(cp)] = utf8.char(0xC0 + cp - 0x410) end
+local RPUNCT = { ["\u{2026}"] = "...", ["\u{2014}"] = "-", ["\u{2013}"] = "-", ["\u{201E}"] = '"', ["\u{201C}"] = '"', ["\u{201D}"] = '"', ["\u{2019}"] = "'" }
+local function rmCode(s)
+  for k, r in pairs(RPUNCT) do s = string.gsub(s, k, r) end
+  return (string.gsub(s, "[\208\209][\128-\191]", RMAP))
+end
+local rmc, rmn = {}, 0
+local function rmLine(s)
+  local v = rmc[s]
+  if v == nil then
+    v = false
+    if string.find(s, "\208[\129\144-\191]") or string.find(s, "\209[\128-\143\145]") then
+      local t = rmCode(s)
+      if not nonLatin1(t) then v = t end
+    end
+    if rmn > 3000 then rmc = {}; rmn = 0 end
+    rmc[s] = v
+    rmn += 1
+  end
+  return v or nil
+end
+local RFONT, RREADY = {}, {}
+local function rfont(px)
+  if vise.ui.load_font == nil then return nil end
+  local f = RFONT[px]
+  if f == nil then f = vise.ui.load_font("vicenet_fonts/vicenet_ru.ttf", px) or false; RFONT[px] = f end
+  if f == false then return nil end
+  if not RREADY[f] then
+    local w = tonumber((vise.ui.measure_text("A", f)))
+    if w == nil or w <= 0 then return nil end
+    RREADY[f] = true
+    twc = {}; wcache = {}; wcount = 0
+  end
+  return f
+end
 local function useFont()
   if vise.ui.load_font == nil or vise.ui.push_font == nil then return false end
   local _, vh = vise.ui.viewport_size()
@@ -7585,8 +7680,17 @@ local function useFont()
 end
 local lastPushed = nil
 local function phoneFb(s) return lastPushed and nonLatin1(s) and not cyrOk(FONT) end
+local function phoneRm(s)
+  local r = phoneFb(s) and rmLine(s)
+  local f = r and rfont(FONTPX)
+  if f then return r, f end
+  return nil
+end
 local function text(x, y, s, c)
-  if phoneFb(s) then
+  local r, f = phoneRm(s)
+  if r then
+    vise.ui.draw_text(x, y, r, c[1], c[2], c[3], c[4], f)
+  elseif phoneFb(s) then
     vise.ui.pop_font(); vise.ui.draw_text(x, y, s, c[1], c[2], c[3], c[4]); vise.ui.push_font(FONT)
   else
     vise.ui.draw_text(x, y, s, c[1], c[2], c[3], c[4])
@@ -7596,7 +7700,9 @@ local function tw(s)
   local v = twc[s]
   if v ~= nil then return v end
   local w
-  if phoneFb(s) then vise.ui.pop_font(); w = vise.ui.measure_text(s); vise.ui.push_font(FONT) else w = vise.ui.measure_text(s) end
+  local r, f = phoneRm(s)
+  if r then w = vise.ui.measure_text(r, f)
+  elseif phoneFb(s) then vise.ui.pop_font(); w = vise.ui.measure_text(s); vise.ui.push_font(FONT) else w = vise.ui.measure_text(s) end
   v = tonumber(w) or (#s * 7)
   wcount += 1
   if wcount > 4000 then twc = {}; wcache = {}; wcount = 0 end
@@ -7688,7 +7794,7 @@ local function drawList(x, y, w, h, items)
       local nm = fit(it.a, w - 20 - right - (it.role ~= "" and 60 or 0))
       text(x + 10, cy + 5, nm, WHITE)
       if it.role ~= "" then roleTag(x + 10 + tw(nm) + 8, cy + 5, it.role, it.mgr, w - 28 - right - tw(nm)) end
-      text(x + 10, cy + 5 + lh, fit(it.b, w - 20), badge > 0 and WHITE or (it.b == "typing..." and GOOD or DIM))
+      text(x + 10, cy + 5 + lh, fit(it.b, w - 20), badge > 0 and WHITE or (it.typ and GOOD or DIM))
     elseif it.k == "R" or it.k == "r" then
       local rw = 0
       if it.b ~= "" then rw = tw(it.b) + 10; text(x + w - rw, cy + 5, it.b, ACC) end
@@ -7707,9 +7813,10 @@ local function drawList(x, y, w, h, items)
 end
 local function drawThread(x, y, w, h, items)
   local lh = lineH()
-  local inp, ments, msgs, top = nil, {}, {}, nil
+  local inp, ments, msgs, top, sugs = nil, {}, {}, nil, {}
   for _, it in ipairs(items) do
     if it.k == "i" then inp = it
+    elseif it.k == "s" or it.k == "S" then table.insert(sugs, it)
     elseif it.k == "@" or it.k == "@!" then table.insert(ments, it)
     elseif it.k == "n" then top = it
     else table.insert(msgs, it) end
@@ -7722,6 +7829,17 @@ local function drawThread(x, y, w, h, items)
   else text(x + 10, iy + 6, tail(inp.a, w - 28) .. caret, WHITE) end
   local miny = y + (top and lh + 4 or 0)
   if top then text(x + (w - tw(top.a)) / 2, y, top.a, DIM) end
+  for k = #sugs, 1, -1 do
+    local it = sugs[k]
+    if iy - lh - 8 < miny then break end
+    iy -= lh + 8
+    vise.ui.draw_rect(x + 4, iy, w - 8, lh + 6, 0.12, 0.14, 0.18, 0.98, 8)
+    if it.k == "S" then
+      vise.ui.draw_rect(x + 4, iy, w - 8, lh + 6, SEL[1], SEL[2], SEL[3], SEL[4], 8)
+      vise.ui.draw_rect(x + 4, iy + 4, 3, lh - 2, ACC[1], ACC[2], ACC[3], ACC[4], 2)
+    end
+    text(x + 12, iy + 3, fit(it.a, w - 24), it.k == "S" and WHITE or DIM)
+  end
   local cy = iy - 6
   local maxw = math.floor(w * 0.86)
   for i = #msgs, 1, -1 do
@@ -7923,6 +8041,10 @@ end
 local function hsegsNl(s)
   local g = hsegs(s)
   g.nl = nonLatin1(hclean(s))
+  if g.nl and rmLine(hclean(s)) then
+    g.rm = {}
+    for i, sg in ipairs(g) do g.rm[i] = { rmCode(sg[1]), sg[2] } end
+  end
   return g
 end
 local function hparse(t)
@@ -7963,7 +8085,7 @@ local function hfont(px)
   return fnt, px
 end
 local function hw(fnt, px, s)
-  local key = (fnt and px or 0) .. "|" .. s
+  local key = (fnt and tostring(fnt) .. ":" .. px or 0) .. "|" .. s
   local v = hwc[key]
   if v == nil then
     local w = tonumber((vise.ui.measure_text(s, fnt)))
@@ -7977,7 +8099,10 @@ local function htext(x, y, px, col, align, segs, alphaMul)
   -- (2.0.78) the overlay's sizes are Windows font heights (the letters); this font's size is the whole line,
   -- about a third more: without that, text came out a quarter smaller
   local fnt, fpx = hfont(math.floor(px * 1.25 + 0.5))
-  if fnt ~= nil and segs.nl and not cyrOk(fnt) then fnt = nil end
+  if fnt ~= nil and segs.nl and not cyrOk(fnt) then
+    local rf = segs.rm and rfont(fpx)
+    if rf then fnt = rf; segs = segs.rm else fnt = nil end
+  end
   local total = 0
   local ws = {}
   for i, g in ipairs(segs) do ws[i] = hw(fnt, fpx, g[1]); total += ws[i] end
@@ -8149,6 +8274,7 @@ vise.on_tick(function(dt)
   NOW += (tonumber(dt) or 0) * 1000
   pcall(padTick)
   if UI ~= nil then pcall(UI.tick, dt) end
+  pcall(pageTick)
   if GameUI ~= nil then
     pcall(tileTick)
     if GameUI.update ~= nil then pcall(GameUI.update) end  -- the tile's launches (app_poll)
@@ -8165,6 +8291,10 @@ vise.on_tick(function(dt)
   end
   t = readBlock(HUD_SEQ, HUD_DATA, HUD_CAP)  -- (2.0.77)
   if t ~= nil then HUD = hparse(t) end
+  t = readBlock(KIT_SEQ, KIT_DATA, KIT_CAP)
+  if t ~= nil then kitSet(t) end
+  local cb = vise.memory.read(APP + CTL_AT, 4)
+  local phoneCtl = cb ~= nil and buffer.readu32(cb, 0) == 1
   if audOk() then
     local okv, errv = pcall(vaudTick)
     if not okv and (NOW // 1000) % 30 == 0 then vise.log("ViceNet voices: " .. tostring(errv)) end
@@ -8193,7 +8323,7 @@ vise.on_tick(function(dt)
   end
   -- (2.1.59) while ViceNet's app shows on the phone, the phone's own controls are off (as Hot CofVIe does for its
   -- pages): otherwise Enter / Backspace / the arrows also worked the phone's home screen under the app
-  if phoneOpenNow and view ~= nil and not phoneFailed and vise.native ~= nil and vise.native.call ~= nil then
+  if (phoneCtl or (phoneOpenNow and view ~= nil and not phoneFailed)) and vise.native ~= nil and vise.native.call ~= nil then
     for _, c in ipairs(PHONE_CTLS) do
       pcall(vise.native.call, "PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, c, true)
       pcall(vise.native.call, "PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 2, c, true)
@@ -8218,6 +8348,7 @@ void appPoll() {
     uint64_t now = nowMs();
     if (now < g_appNextPoll) return;
     g_appNextPoll = now + 500;
+    if (g_pipe == INVALID_HANDLE_VALUE) g_app.phoneCtl = 0;
     char path[600]; scpy(path, g_scriptsDir, sizeof(path)); appendS(path, sizeof(path), ".data\\vicenet_apps.json");
     HANDLE f = CreateFileA(path, GENERIC_READ, 7, nullptr, OPEN_EXISTING, 0x80, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
@@ -8242,7 +8373,7 @@ void appPoll() {
     if (!(sstarts(fld[1], g_appInst) && slen(fld[1]) == slen(g_appInst))) {  // the script (re)loaded: its events count from 1 again
         scpy(g_appInst, fld[1], sizeof(g_appInst));
         g_appLastEv = 0;
-        for (int vk = 0xC3; vk <= 0xD2; ++vk) padKey(vk, false);
+        for (int vk = 0xC3; vk <= 0xD4; ++vk) padKey(vk, false);
     }
     int kit = fld[2][0] == '1', ph = fld[3][0] == '1';
     bool hud = fld[4][0] == '1';
@@ -8276,6 +8407,18 @@ void appPoll() {
     g_appLastEv = top;
 }
 
+char g_pauseWant[256];
+void pauseLabelSet(const char* s) {
+    size_t n = 0;
+    while (s[n] && n < sizeof(g_pauseWant) - 1) {
+        uint8_t c = uint8_t(s[n]);
+        if (c < 0x20 || c == 0x7F || (c == 0xC2 && uint8_t(s[n + 1]) >= 0x80 && uint8_t(s[n + 1]) <= 0x9F)) return;
+        ++n;
+    }
+    if (s[n]) while (n && (uint8_t(s[n]) & 0xC0) == 0x80) --n;
+    if (!n) return;
+    memcpy(g_pauseWant, s, n); g_pauseWant[n] = 0;
+}
 void handleLine(char* line) {
     char* s = line;
     char* cmd = nextField(s);
@@ -8936,6 +9079,15 @@ void handleLine(char* line) {
     } else if (sstarts(cmd, "COMPNAME")) {
         Entity p = parseId(nextField(s));
         compName(p, s);
+    } else if (sstarts(cmd, "PAUSELABEL")) {
+        pauseLabelSet(s);
+    } else if (sstarts(cmd, "KITWORDS")) {
+        size_t n = slen(s) < sizeof(g_app.kit) - 1 ? slen(s) : sizeof(g_app.kit) - 1;
+        if (s[n]) while (n && (uint8_t(s[n]) & 0xC0) == 0x80) --n;
+        memcpy(g_app.kit, s, n); g_app.kit[n] = 0;
+        g_app.kitLen = uint32_t(n); ++g_app.kitSeq;
+    } else if (sstarts(cmd, "PHONECTL")) {
+        g_app.phoneCtl = s[0] == '1';
     } else if (sstarts(cmd, "APPSET")) {
         appStore(false, s);
     } else if (sstarts(cmd, "APPPHONE")) {
@@ -9534,6 +9686,7 @@ DWORD WINAPI hookThread(LPVOID) {
 
 void pauseEntryRegister(const vise_host_api_v1* host);
 void padSubscribe(const vise_host_api_v1* host);
+void pauseTick();
 bool g_pauseTried;
 void VISE_CALL onTick(void*, double) {
     // (2.1.46) the pause menu row is added on the first tick, as VISE's own Custom Radio Settings does ("deferring
@@ -9557,6 +9710,7 @@ void VISE_CALL onTick(void*, double) {
     frameTick();
     uiPoll();
     appPoll();
+    pauseTick();
 }
 
 // ---- the ViceHook-style API the code above was written against, on VISE
@@ -9683,11 +9837,24 @@ struct vn_host_api_v15 {
 };
 vise_handle_t g_pauseEntry;
 bool g_pauseOn;
+char g_pauseLabel[256] = "ViceNet Settings";
+volatile bool g_pageOpen, g_pageClose, g_pageFromPause, g_pageSeen;
+uint64_t g_pageAskAt;
 // Selected in the pause menu: ViceNet's settings page opens (the same as ViceNet's own key; the script sees the
 // counter go up). Handled here, so neither VISE's default page nor the game's cloned Settings opens with it.
-int32_t VISE_CALL vnPauseSelect(void*, vise_handle_t) {
+int32_t VISE_CALL vnPauseSelect(void*, vise_handle_t entry) {
+    hostLog("ViceNet: ViceNet Settings selected in the pause menu");
+    const vn_host_api_v15* h = reinterpret_cast<const vn_host_api_v15*>(g_host);
+    if (h->set_pause_page_active) h->set_pause_page_active(g_host->ctx, entry, 1);
+    g_pageOpen = true;
+    g_pageFromPause = true;
+    g_pageSeen = false;
+    g_pageAskAt = nowMs();
     ++g_app.openSeq;
     return 1;
+}
+int32_t VISE_CALL vnPauseCommand(void*, vise_handle_t, const vn_pause_command_v1*) {
+    return g_pageOpen ? 1 : 0;
 }
 void pauseEntryRegister(const vise_host_api_v1* host) {
     if (!host || host->abi_minor < 5 || host->size < sizeof(vn_host_api_v15)) return;
@@ -9699,10 +9866,10 @@ void pauseEntryRegister(const vise_host_api_v1* host) {
     }
     const vn_host_api_v15* h = reinterpret_cast<const vn_host_api_v15*>(host);
     if (!h->register_pause_entry) return;
-    static const char label[] = "ViceNet Settings";
+    if (g_pauseWant[0]) scpy(g_pauseLabel, g_pauseWant, sizeof(g_pauseLabel));
     vn_pause_entry_desc_v1 d{};
-    d.size = sizeof(d); d.flags = 0; d.label = vise_str_view_t{label, sizeof(label) - 1};
-    d.on_select = vnPauseSelect; d.on_command = nullptr; d.user = nullptr;
+    d.size = sizeof(d); d.flags = 0; d.label = vise_str_view_t{g_pauseLabel, slen(g_pauseLabel)};
+    d.on_select = vnPauseSelect; d.on_command = vnPauseCommand; d.user = nullptr;
     vise_status_t st = h->register_pause_entry(host->ctx, &d, &g_pauseEntry);
     g_pauseOn = st == VISE_OK;
     hostLog(g_pauseOn ? "ViceNet: ViceNet Settings registered in the pause menu (VISE pause_menu API)" : "ViceNet: the pause menu row couldn't be registered");
@@ -9713,14 +9880,33 @@ void pauseEntryUnregister(const vise_host_api_v1* host) {
     if (h->unregister_pause_entry) h->unregister_pause_entry(host->ctx, g_pauseEntry);
     g_pauseOn = false;
 }
+void pauseTick() {
+    if (!g_pauseOn) return;
+    const vn_host_api_v15* h = reinterpret_cast<const vn_host_api_v15*>(g_host);
+    if (g_pageFromPause && !g_pageSeen && nowMs() - g_pageAskAt > 3000) { g_pageOpen = false; g_pageClose = true; }
+    if (g_pageClose) {
+        g_pageClose = false;
+        if (g_pageFromPause && h->return_to_pause_entry) h->return_to_pause_entry(g_host->ctx, g_pauseEntry);
+        g_pageFromPause = false;
+    }
+    if (!g_pauseWant[0] || g_pageOpen || g_pageFromPause || g_gtSame != 0) return;
+    if (seq(g_pauseLabel, g_pauseWant)) return;
+    pauseEntryUnregister(g_host);
+    pauseEntryRegister(g_host);
+    if (g_pauseOn) return;
+    g_pauseWant[0] = 0;
+    scpy(g_pauseLabel, "ViceNet Settings", sizeof(g_pauseLabel));
+    pauseEntryRegister(g_host);
+}
 
 typedef void (VISE_CALL* vn_event_fn)(void* user, vise_str_view_t name, vise_str_view_t payload);
 typedef vise_status_t (VISE_CALL* vn_subscribe_fn)(void* ctx, vise_str_view_t name, vn_event_fn fn, void* user, vise_handle_t* out);
 typedef vise_status_t (VISE_CALL* vn_unsubscribe_fn)(void* ctx, vise_handle_t h);
-vise_handle_t g_padSub;
+vise_handle_t g_padSub, g_pageSub;
+bool g_pageSubOn;
 uint32_t g_padHeld;
 int padBindButtons(uint32_t b, uint16_t vk) {
-    uint32_t held = (b >> 12) & 0xFFFF;
+    uint32_t held = (b >> 12) & 0x3FFFF;
     if ((b & 0xFF) != vk || (b & 0x700) || (held & ~g_padHeld)) return -1;
     return __builtin_popcount(held) + 1;
 }
@@ -9743,8 +9929,20 @@ void VISE_CALL padEvent(void*, vise_str_view_t, vise_str_view_t p) {
     }
     padKey(vk, down);
 }
+void VISE_CALL pageEvent(void*, vise_str_view_t, vise_str_view_t p) {
+    bool open = false;
+    for (size_t i = 0; i + 6 <= p.len; ++i) {
+        if (!sstarts(p.data + i, "\"open\"")) continue;
+        size_t j = i + 6;
+        while (j < p.len && (p.data[j] == ':' || p.data[j] == ' ')) ++j;
+        open = j + 4 <= p.len && sstarts(p.data + j, "true");
+    }
+    if (open) g_pageSeen = true;
+    if (!open && g_pageOpen) g_pageClose = true;
+    g_pageOpen = open;
+}
 void padKey(int vk, bool down) {
-    if (vk < 0xC3 || vk > 0xD2 || g_keyDown[vk] == down) return;
+    if (vk < 0xC3 || vk > 0xD4 || g_keyDown[vk] == down) return;
     if (!keyPush(KeyEv{uint16_t(vk), uint8_t(down ? 1 : 0), 0, 0})) return;
     g_keyDown[vk] = down;
     uint32_t bit = 1u << (vk - 0xC3);
@@ -9762,12 +9960,16 @@ void padSubscribe(const vise_host_api_v1* host) {
     const vn_host_api_v15* h = reinterpret_cast<const vn_host_api_v15*>(host);
     static const char name[] = "vicenet_pad";
     g_padOn = reinterpret_cast<vn_subscribe_fn>(h->subscribe_event)(host->ctx, vise_str_view_t{name, sizeof(name) - 1}, padEvent, nullptr, &g_padSub) == VISE_OK;
+    static const char page[] = "vicenet_page";
+    g_pageSubOn = reinterpret_cast<vn_subscribe_fn>(h->subscribe_event)(host->ctx, vise_str_view_t{page, sizeof(page) - 1}, pageEvent, nullptr, &g_pageSub) == VISE_OK;
 }
 void padUnsubscribe(const vise_host_api_v1* host) {
     if (!g_padOn || !host) return;
     const vn_host_api_v15* h = reinterpret_cast<const vn_host_api_v15*>(host);
     if (h->unsubscribe_event) reinterpret_cast<vn_unsubscribe_fn>(h->unsubscribe_event)(host->ctx, g_padSub);
+    if (h->unsubscribe_event && g_pageSubOn) reinterpret_cast<vn_unsubscribe_fn>(h->unsubscribe_event)(host->ctx, g_pageSub);
     g_padOn = false;
+    g_pageSubOn = false;
 }
 
 extern "C" __declspec(dllexport) vise_status_t VISE_CALL vise_plugin_init(const vise_host_api_v1* host, vise_plugin_info_v1* info) {

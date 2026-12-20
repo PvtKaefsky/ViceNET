@@ -9,7 +9,7 @@ import (
 
 const (
 	padFirst = 0xC3
-	padLast  = 0xD2
+	padLast  = 0xD4
 	padShift = 12
 )
 
@@ -18,6 +18,7 @@ var padNames = [...][2]string{
 	{"R1", "RB"}, {"L1", "LB"}, {"L2", "LT"}, {"R2", "RT"},
 	{"D-pad Up", "D-pad Up"}, {"D-pad Down", "D-pad Down"}, {"D-pad Left", "D-pad Left"}, {"D-pad Right", "D-pad Right"},
 	{"Options", "Menu"}, {"Create", "View"}, {"L3", "LS"}, {"R3", "RS"},
+	{"PS", "Guide"}, {"Touchpad", "Touchpad"},
 }
 
 var (
@@ -39,7 +40,7 @@ func isPad(bind int) bool {
 	return vk >= padFirst && vk <= padLast
 }
 
-func padMask(bind int) int { return bind >> padShift & 0xFFFF }
+func padMask(bind int) int { return bind >> padShift & (1<<len(padNames) - 1) }
 
 func padCount(bind int) int { return bits.OnesCount(uint(padMask(bind))) + 1 }
 
@@ -80,7 +81,7 @@ func padIs(vk, bind int) bool {
 // padName names a button or combination: PlayStation names, then " / ", then Xbox names, held buttons first.
 func padName(bind int) string {
 	var ps, xb []string
-	for i := 0; i < 16; i++ {
+	for i := range padNames {
 		if padMask(bind)&(1<<i) != 0 {
 			ps, xb = append(ps, padNames[i][0]), append(xb, padNames[i][1])
 		}

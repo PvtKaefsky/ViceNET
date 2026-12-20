@@ -148,7 +148,7 @@ func placeMeetBlip(sp *meetSpot) {
 		}
 	}
 	guiMu.Unlock()
-	sendCmd("UI", "blip", label, fmt.Sprintf("%s|%.2f,%.2f,%.2f", sp.key, sp.x, sp.y, sp.z), "0", "", "", req)
+	sendCmd("UI", "blip", hudText(label), fmt.Sprintf("%s|%.2f,%.2f,%.2f", sp.key, sp.x, sp.y, sp.z), "0", "", "", req)
 	if !had {
 		lines := []string{"Where: " + sp.place, "Who: " + joinNames(sp.names), "When: " + sp.when}
 		if sp.plan != "" {
