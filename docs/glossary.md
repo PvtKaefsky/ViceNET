@@ -25,8 +25,19 @@
 | Living World | companion | RageMC's Leonida extension pack, embedded from `companion/llw/`. | `companion/livingworld.go` | |
 | Reviewed dictionary | companion | The fork's embedded Russian translations of the in-game and dashboard text, keyed as `tr()` keys its strings, which win over the AI translator's cache. | `companion/fork_i18n_ru.json`, `i18nGet` | Russian cache, ru.json |
 | Translation key | companion | A trimmed UI string with every number replaced by `#`, the key of the dictionary and the `i18n\<code>.json` cache. | `i18nNum` | |
-| HUD font fallback | game | Drawing a HUD or phone line that holds a character beyond U+00FF in VISE's default font while ViceNet's font atlas lacks Cyrillic. | `cyrOk` | font patch |
+| Translation template | companion | A reviewed dictionary entry whose key and value hold the placeholders `{1}`, `{2}` and so on, which translates text built at runtime around names, places and numbers. | `buildTmpls`, `tmplLookup` | pattern, format string |
+| Speech mark | companion | A mark `hudRaw` puts on a speech line, message or notice so that `hudText` leaves it untranslated in the HUD frame that marks it. | `hudRaw`, `hudRawFrame` | |
+| Remap font | game | `vicenet_ru.ttf`, the copy of `vicenet.ttf` the plugin writes with the Cyrillic glyphs in U+00C0 to U+00FF in CP1251 order, `Ё` in U+00A8 and `ё` in U+00B8. | `plugin/src/fork_cmap.h`, `rfont` | Russian font |
+| Recoded line | game | A HUD or phone line whose Cyrillic letters are replaced by their slots in the remap font before it is drawn with it. | `rmLine` | |
+| HUD font fallback | game | Drawing a HUD or phone line in VISE's default font where its font's atlas lacks Cyrillic and the line holds a character beyond Latin-1 that the remap font does not draw. | `cyrOk` | font patch |
+| Choice repair | companion | Putting a select setting stored or saved as the translation of exactly one option back to that option, at start and on save. | `repairChoices`, `forkChoices` | migration |
+| Suggested reply | companion | One of three replies the `meta` role writes for the player in a phone conversation, picked with the D-pad and sent with Cross. | `companion/fork_suggest.go` | quick reply, autocomplete |
+| Dictation | companion | Push-to-talk in a phone conversation, which puts the recognized text into the message field and talks to no NPC. | `dictateKey` | voice input |
+| `PAUSELABEL` | game | The game-link message that carries the pause row's label, `ViceNet Settings` as `hudText` gives it. | `sendPauseLabel` | |
+| `KITWORDS` | game | The game-link message that carries the translations of VISE ui_kit's `Select`, `Exit`, `Back`, `On` and `Off` for ViceNet's settings page. | `sendPauseLabel` | |
+| `vicenet_page` | game | The VISE event that ViceNet's settings page emits with `{ open = <bool> }` when it opens or closes. | `vicenet_page` | |
+| `PHONECTL` | game | The game-link message that turns the game phone's own controls off with `1` while ViceNet's phone is open and on with `0`. | `phoneCtl` | |
 | Controller binding | companion | A ViceNet key field set to a controller button or a button combination instead of a keyboard key. | `isPad` | gamepad key, pad key |
-| Button combination | companion | A controller binding of held buttons and one firing button, stored as the firing button's code in the low byte and the held buttons as a mask in bits 12 to 27. | `padMask` | chord, combo |
+| Button combination | companion | A controller binding of held buttons and one firing button, stored as the firing button's code in the low byte and the held buttons as a mask in bits 12 to 29. | `padMask` | chord, combo |
 | Firing button | companion | The button of a combination whose press fires the binding and whose release ends it. | low byte of the binding | trigger button |
 | `vicenet_pad` | game | The VISE event that ViceNet's apps script emits on each controller button's press and release, with the button's code and state. | `vicenet_pad` | pad message |
