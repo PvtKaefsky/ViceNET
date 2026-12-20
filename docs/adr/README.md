@@ -6,6 +6,7 @@
 
 | Решение | Pull request | Дата | Статус | О чём |
 | --- | --- | --- | --- | --- |
+| [ADR-VIC-49](ADR-VIC-49-vise-load-russian-names/ADR-VIC-49-vise-load-russian-names.md) | [#49](https://github.com/PvtKaefsky/ViceNET/pull/49) | 2026-12-20 | На рассмотрении | Загрузка скрипта приложений на VISE без библиотеки `utf8` и проверка `luau-load`, имя в нижних субтитрах без разрыва, кириллические имена с переведёнными пометками, русские заглушки игровых реплик и причины их потери в журнале |
 | [ADR-VIC-32](ADR-VIC-32-russian-followup/ADR-VIC-32-russian-followup.md) | [#32](https://github.com/PvtKaefsky/ViceNET/pull/32) | 2026-12-20 | Принято | Восстановление выборов, сохранённых русскими подписями, русский текст в полный размер, страница паузы, телефон под контроллер с предложенными ответами и диктовкой, оставшийся английский, кнопка PS и тачпад |
 | [ADR-VIC-15](ADR-VIC-15-russian-ui-controller-bindings/ADR-VIC-15-russian-ui-controller-bindings.md) | [#15](https://github.com/PvtKaefsky/ViceNET/pull/15) | 2026-12-20 | Принято | Проверенный русский интерфейс, кириллица без потерь в компаньоне и HUD, привязки кнопок и сочетаний кнопок контроллера |
 | [ADR-VIC-1](ADR-VIC-1-fork-setup-origin-guard/ADR-VIC-1-fork-setup-origin-guard.md) | [#1](https://github.com/PvtKaefsky/ViceNET/pull/1) | 2026-12-20 | Принято | Настройка форка для работы, совместимой с апстримом, и защита панели от записи с чужих origin |
