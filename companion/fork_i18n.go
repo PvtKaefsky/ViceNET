@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 )
 
 //go:embed fork_i18n_ru.json
@@ -188,4 +190,23 @@ func registerForkRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]any{"pad_reported": reported, "pad": on, "voice_notes": notes})
 	})
+}
+
+// talkLabel returns the game's TALK prompt for name: Cyrillic letters kept, other text through asciiOnly, upper case,
+// cut on a letter to 60 bytes.
+func talkLabel(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		if unicode.Is(unicode.Cyrillic, r) {
+			b.WriteRune(r)
+		} else {
+			b.WriteString(asciiOnly(string(r)))
+		}
+	}
+	l := "TALK - " + strings.ToUpper(b.String())
+	for len(l) > 60 {
+		_, n := utf8.DecodeLastRuneInString(l)
+		l = l[:len(l)-n]
+	}
+	return l
 }

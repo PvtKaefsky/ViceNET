@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func withLanguage(t *testing.T, code string, cache map[string]string) {
@@ -462,5 +464,36 @@ func Test_VOICE_1_LanguageKeepsVoices(t *testing.T) {
 	c.ElevenLabsModel, c.WhisperModel = "eleven_flash_v2_5", "ggml-small.bin"
 	if n := ruVoiceNotes(c); len(n) != 0 {
 		t.Errorf("multilingual models noted: %v", n)
+	}
+}
+
+func Test_TEXT_8_PromptLabelKeepsCyrillic(t *testing.T) {
+	long := strings.Repeat("Мариана", 6)
+	names := []string{"Михаил", "Mateo", "José", long}
+	var peds []Ped
+	for i := range names {
+		peds = append(peds, Ped{ID: fmt.Sprintf("%032x", 0x9100+i), Human: true, HP: 200, X: float64(2 + i)})
+	}
+	s := snap(peds...)
+	setWorld(s)
+	observeNPCs(s)
+	for i, p := range peds {
+		n := getNPC(p.ID)
+		if n == nil {
+			t.Fatalf("no NPC for %s", names[i])
+		}
+		npcMu.Lock()
+		n.Name = names[i]
+		npcMu.Unlock()
+	}
+	cut := []byte("TALK - " + strings.ToUpper(long))[:60]
+	for !utf8.Valid(cut) {
+		cut = cut[:len(cut)-1]
+	}
+	want := []string{"TALK - МИХАИЛ", "TALK - MATEO", "TALK - JOSE", string(cut)}
+	for i, p := range peds {
+		if got := promptLabel(p.ID); got != want[i] {
+			t.Errorf("%s: %q, want %q", names[i], got, want[i])
+		}
 	}
 }

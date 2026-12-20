@@ -319,11 +319,7 @@ func promptLabel(id string) string {
 	if name == "" || name == "someone" {
 		return "TALK"
 	}
-	l := "TALK - " + strings.ToUpper(asciiOnly(name))
-	if len(l) > 60 {
-		l = l[:60]
-	}
-	return l
+	return talkLabel(name)
 }
 
 // promptShowing: the game's TALK prompt is on someone (the overlay's name tag then stays off).
