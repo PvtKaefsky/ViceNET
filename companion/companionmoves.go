@@ -194,7 +194,7 @@ func runCarFollow(key string, st *carFollowState) {
 					w, _ := strconv.Atoi(wait)
 					time.Sleep(time.Duration(w+300) * time.Millisecond)
 					if w := currentWorld(); w != nil { // (2.1.82) the crew's drive again
-						sendCmd("ACT", "drive_car", id, noID, fmt.Sprintf("%.1f,%.1f,%.1f,10,fast", w.Player.X, w.Player.Y, w.Player.Z))
+						sendCmd("ACT", "drive_car", id, noID, fmt.Sprintf("%.1f,%.1f,%.1f,10,fast,%.1f", w.Player.X, w.Player.Y, w.Player.Z, ofSpeed()))
 					}
 				}(n.ID, ms)
 				docWrite("companion", fmt.Sprintf("%s: stuck in their car (%.0f m behind you): backing up, then after you again", n.Name, d))
@@ -215,7 +215,8 @@ func runCarFollow(key string, st *carFollowState) {
 			mode := map[bool]string{true: "after_car", false: "after_foot"}[s.Player.Veh]
 			if st.mode != mode || time.Since(st.lastCmd) > 6*time.Second {
 				st.mode, st.lastCmd = mode, time.Now()
-				sendCmd("ACT", "drive_car", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,10,fast", s.Player.X, s.Player.Y, s.Player.Z))
+				// (2.1.85) at "Companions' car speed" (they drove too slow at the fixed 40 mph)
+				sendCmd("ACT", "drive_car", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,10,fast,%.1f", s.Player.X, s.Player.Y, s.Player.Z, ofSpeed()))
 			}
 		case d <= 50:
 			if st.mode != "park" {
@@ -396,6 +397,7 @@ func carSpotBehind(s *Snapshot) (float64, float64, float64, bool) {
 // a car you're in for a moment).
 func followOnFoot(n NPC, why string) {
 	stopCarFollow(n.Key)
+	leaveOverflow(n.Key) // (2.1.85)
 	if r := activeRide(n.Key); r != nil {
 		rideMu.Lock()
 		r.State = "failed"

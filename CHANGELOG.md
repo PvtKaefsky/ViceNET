@@ -1,5 +1,22 @@
 # ViceNet changelog
 
+## 2.1.86
+
+- **The overflow car is driven only by the IntelEngine crew's drive loop.** I went back through what else was still acting on its driver and riders:
+  - **The companion loop still ran on them.** 2.1.83–2.1.85 only held them with the "busy" hold. That loop's fight handling still ran first: any fight around them cleared their driving task and took the hold off. The hold also kept the ped-group logic going.
+    - **Now:** ViceNet.asi has an overflow flag (OFCAR). While it's on, the companion loop skips them completely, the way nothing touches a crew in their car. That means no follow, no getting into your car, no catch-up, no fight handling and no ped group. Their own drive loop is all that moves them.
+    - The flag comes off when the run ends, when they're told to get out, and whenever ViceNet.exe reconnects.
+  - **Every spoken line turned them in their seat.** A companion talking turned to face who they spoke to, and that replaced a driver's driving task for 3 s on every line.
+    - **Now:** nobody in a car is turned. Their head still turns.
+  - **"Get out" fought the overflow loop.** FollowOnFoot or "get out" took them out, and the overflow loop sat them straight back in.
+    - **Now:** telling the driver stops that car and everyone in it walks with you. Telling a rider takes only them out.
+  - **What's left is the crew's loop:** every 6 s, drive_car to where you are, stopping 10 m short, with the same drive task, driving style 786603 and driver ability 1.0. The two differences, both asked for:
+    - anyone out of their seat is put back in (you OK'd that);
+    - the speed (below).
+- **Companions drive faster after you.**
+  - **Before:** the drive task had a fixed 18 m/s (40 mph).
+  - **Now:** a new dashboard setting, "Companions' car speed (mph)", next to the other companion settings. It defaults to 60 mph and covers both the overflow car and Follow in car. Everything else about the driving stays the same. The game still slows them for traffic and corners.
+
 ## 2.1.85
 
 - **Hostiles who see a companion go for them, even before they've noticed you.**

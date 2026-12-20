@@ -179,10 +179,31 @@ func assignOverflow() {
 	}
 }
 
-// ofHold: kept off the walk-with-you follow (and the rest of the companion loop) while they're in the car.
+// ofHold: (2.1.85) out of the companion loop altogether while they're in the car (OFCAR 1), the way the
+// IntelEngine crew in their car are touched by nothing but their own drive loop. 2.1.83-84 used the "busy" hold:
+// the companion loop still ran its fight handling on them (a fight cleared the hold and their driving task) and
+// kept the ped-group logic going. The busy package stays on for the dashboard and the AI ("busy").
 func ofHold(id string) {
-	sendCmd("ACT", "busy", id, noID, "600000,3000")
-	registerPackage(id, BusyPackage, 40, 0, false, "none", "", "overflow")
+	sendCmd("OFCAR", id, "1")
+	if !hasPackage(id, BusyPackage) {
+		registerPackage(id, BusyPackage, 40, 0, false, "none", "", "overflow")
+	}
+}
+
+// ofRelease: back in the companion loop.
+func ofRelease(id string) {
+	sendCmd("OFCAR", id, "0")
+	sendCmd("ACT", "unbusy", id, noID, "")
+	unregisterPackage(id, BusyPackage)
+}
+
+// ofSpeed: (2.1.85) the speed their drive task gets, from "Companions' car speed" (mph), in m/s.
+func ofSpeed() float64 {
+	mph := C().CompanionCarMPH
+	if mph <= 0 {
+		mph = 60
+	}
+	return float64(mph) * 0.44704
 }
 
 // driveOverflow: the crew car's loop (crewcar.go), for one overflow car.
@@ -271,6 +292,9 @@ func driveOverflow(r *overflowRun) {
 		ofMu.Unlock()
 		if len(stranded) > 0 {
 			for _, k := range stranded {
+				if id := npcSnapshot(k).ID; id != "" {
+					sendCmd("OFCAR", id, "0") // until their own car takes them
+				}
 				docWrite("companion", npcName(npcSnapshot(k).ID)+": no seat left in that car: their own car after you")
 			}
 			go assignOverflow()
@@ -279,7 +303,7 @@ func driveOverflow(r *overflowRun) {
 		// next to the car: they wait)
 		if drv.Veh && !drv.Combat && s.Player.Veh && time.Since(lastCmd) > 6*time.Second {
 			lastCmd = time.Now()
-			sendCmd("ACT", "drive_car", dn.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,10,fast", s.Player.X, s.Player.Y, s.Player.Z))
+			sendCmd("ACT", "drive_car", dn.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,10,fast,%.1f", s.Player.X, s.Player.Y, s.Player.Z, ofSpeed()))
 		}
 		// (2.1.85) until they've set off: a look every 0.5 s (seated, then driving at once), then every 1.5 s
 		if lastCmd.IsZero() {
@@ -377,8 +401,7 @@ func endRun(r *overflowRun, why string) {
 		if n.ID == "" {
 			continue
 		}
-		sendCmd("ACT", "unbusy", n.ID, noID, "")
-		unregisterPackage(n.ID, BusyPackage)
+		ofRelease(n.ID)
 		sendCmd("ACT", "leave_vehicle", n.ID, noID, "")
 	}
 	if why != "" {
@@ -392,15 +415,57 @@ func forgetOverflow(key string) {
 	ofMu.Lock()
 	defer ofMu.Unlock()
 	for _, r := range ofActive {
+		if r.ended {
+			continue
+		}
 		if r.driver == key {
 			r.ended = true // the car is theirs now (FollowInCar drives it); riders stay aboard
+			for _, k := range append([]string{key}, r.passengers...) {
+				if id := npcSnapshot(k).ID; id != "" {
+					sendCmd("OFCAR", id, "0")
+				}
+			}
 			return
 		}
 		for j, p := range r.passengers {
 			if p == key {
 				r.passengers = append(r.passengers[:j:j], r.passengers[j+1:]...)
+				if id := npcSnapshot(key).ID; id != "" {
+					sendCmd("OFCAR", id, "0")
+				}
 				return
 			}
 		}
+	}
+}
+
+// leaveOverflow: (2.1.85) told to get out (FollowOnFoot, "get out"): the driver told: the whole car stops and
+// everyone in it walks with you; a rider: out of that car, the rest drive on. Before, the overflow loop put them
+// straight back in their seat.
+func leaveOverflow(key string) {
+	ofMu.Lock()
+	var run *overflowRun
+	for _, r := range ofActive {
+		if r.ended {
+			continue
+		}
+		if r.driver == key {
+			run = r
+			break
+		}
+		for j, p := range r.passengers {
+			if p == key {
+				r.passengers = append(r.passengers[:j:j], r.passengers[j+1:]...)
+				ofMu.Unlock()
+				if id := npcSnapshot(key).ID; id != "" {
+					ofRelease(id)
+				}
+				return
+			}
+		}
+	}
+	ofMu.Unlock()
+	if run != nil {
+		endRun(run, "you told the driver to get out")
 	}
 }

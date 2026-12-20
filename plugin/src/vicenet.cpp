@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.85"
+#define VN_VERSION "2.1.86"
 
 namespace {
 
@@ -439,6 +439,7 @@ void launchCompanion() {
     g_launchedAt = nowMs();
 }
 
+void ofCarClearAll();  // (2.1.85) below g_comp
 void tryConnect() {
     uint64_t now = nowMs();
     if (now < g_nextConnect) return;
@@ -454,6 +455,8 @@ void tryConnect() {
     g_pipe = h;
     g_inlen = 0;
     g_pendN = 0;
+    // (2.1.85) a new ViceNet.exe has no overflow cars running: nobody stays out of the companion loop for one
+    ofCarClearAll();
     Out& o = g_out; o.reset();
     o.ch('{'); o.key("t"); o.str("hello"); o.key("v"); o.str(VN_VERSION);
     o.ki("pid", GetCurrentProcessId()); o.ki("game", getGameVersion()); o.ki("hook", getHookVersion());
@@ -844,7 +847,7 @@ void applyMute(bool on) {
 // ---------------------------------------------------------------- companions (followers and bodyguards)
 bool aimingNow(const Entity& p);  // (2.1.78) AimAt, below
 void aimDrop(const Entity& p);
-struct Companion { Entity ped; uint64_t vzSince = 0; bool guard = false; uint32_t origGroup = 0, origHome = 0; bool waiting = false; uint64_t nextHold = 0; uint64_t freeUntil = 0; uint64_t outUntil = 0; uint64_t busyUntil = 0; float leash = 100.f; int lastGait = 0; int lastForm = -1; uint64_t groupAt = 0; bool inGroup = false; float freeFar = 90.f; bool freeStay = false; bool freeArmed = false; uint64_t fightAt = 0; uint64_t followAt = 0; bool footOk = false, idle = false, hasSlot = false; float sx = 0, sy = 0; uint64_t slotAt = 0, faceAt = 0;
+struct Companion { Entity ped; bool ofCar = false; /* (2.1.85) driving or riding in the other car after you: the companion loop leaves them alone */ uint64_t vzSince = 0; bool guard = false; uint32_t origGroup = 0, origHome = 0; bool waiting = false; uint64_t nextHold = 0; uint64_t freeUntil = 0; uint64_t outUntil = 0; uint64_t busyUntil = 0; float leash = 100.f; int lastGait = 0; int lastForm = -1; uint64_t groupAt = 0; bool inGroup = false; float freeFar = 90.f; bool freeStay = false; bool freeArmed = false; uint64_t fightAt = 0; uint64_t followAt = 0; bool footOk = false, idle = false, hasSlot = false; float sx = 0, sy = 0; uint64_t slotAt = 0, faceAt = 0;
     float px = 0, py = 0; uint64_t movedAt = 0, unstuckUntil = 0; int stuckN = 0;
     bool crouched = false, climbTried = false, navUp = false; uint64_t navAt = 0, coverAt = 0;
     uint64_t breakUntil = 0, doorAt = 0;
@@ -860,6 +863,7 @@ struct Companion { Entity ped; uint64_t vzSince = 0; bool guard = false; uint32_
     float goodD = 0; uint64_t goodAt = 0;  // (2.1.10) the closest they've got lately, and when  // (2.1.8) who they were set on, and when (retargeting in a fight)
     bool rt = false; uint32_t rtSeq = 0, rtSent = 0; uint64_t rtSince = 0, rtAt = 0, rtProg = 0; float rtBest = 0; int rtSkips = 0; };  // (2.1.7) retracing your path  // (2.0.75) route planner when far; progress; catch-up  // (2.0.72) broke off a fight to stay with you; walking to their car door  // (2.0.69) crouch, cover, vault, levels  // (2.0.68) caught on something: routed around it
 Companion g_comp[8];
+void ofCarClearAll() { for (auto& c : g_comp) c.ofCar = false; }
 // (2.0.89) people ViceNet just teleported (into your car, aboard, onto your trail, back to you after a respawn,
 // placed by a command): the knocks and "hit by a car" a warp can cause aren't real damage, so for 8 s their
 // snapshot says "wrp" and ViceNet.exe keeps it out of memories, fights and events.
@@ -1483,7 +1487,7 @@ int boardRank(const Entity& veh, int slot) {
         // wait; stepped out or off on their own for a bit) doesn't keep a seat from the ones behind them
         const Companion& qc = g_comp[i];
         uint64_t tn = nowMs();
-        if (qc.waiting || (qc.busyUntil && tn < qc.busyUntil) || (qc.outUntil && tn < qc.outUntil) || (qc.freeUntil && tn < qc.freeUntil)) continue;
+        if (qc.ofCar || qc.waiting || (qc.busyUntil && tn < qc.busyUntil) || (qc.outUntil && tn < qc.outUntil) || (qc.freeUntil && tn < qc.freeUntil)) continue;
         ++r;
     }
     return r;
@@ -1896,6 +1900,11 @@ void maintainComps() {
             }
             ++slot; continue;
         }
+        // (2.1.85) in the other car after you (ViceNet.exe's overflow car, OFCAR): nothing here touches them, the
+        // way nothing touches the IntelEngine crew in their car. No follow, no boarding your car, no catch-up, no
+        // fight handling (which cleared their driving task and their hold), no ped group (the group AI pulls a
+        // member out of their car to follow you).
+        if (c.ofCar) { ++slot; continue; }
         // (2.1.78) holding a gun on someone (AimAt): nothing here touches them (no follow, no combat positioning,
         // no burst of fire), or the aim and those took turns every couple of seconds. You getting in a car ends it.
         if (aimingNow(c.ped)) {
@@ -2367,7 +2376,7 @@ void boardTick() {
         if (!c.ped.valid()) continue;
         if (!ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;  // not counted, as in maintainComps
         int mySlot = slot++;
-        if (c.waiting || c.boat.valid() || (c.busyUntil && now < c.busyUntil) || c.outUntil || c.freeUntil) continue;
+        if (c.ofCar || c.waiting || c.boat.valid() || (c.busyUntil && now < c.busyUntil) || c.outUntil || c.freeUntil) continue;
         if (PED::IS_PED_IN_COMBAT(c.ped, Entity{}) || PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) || aimingNow(c.ped)) continue;
         int rank = boardRank(veh, mySlot);
         if (rank >= freeSeatCount(veh)) continue;
@@ -4453,7 +4462,8 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // (2.0.93) like someone you point a gun at: anyone on their feet turns round to you and looks at you;
         // sitting, lying, in a scenario or a car: the head turns and they keep what they're doing
         headLook(p, t);
-        if ((findComp(p) || PED::IS_PED_IN_COMBAT(p, Entity{}) || pkgEngaged(p) || standingFree(p)) && nativeOk(N_TURN_TO_FACE)) turnToFace(p, t, 3000);
+        // (2.1.85) never someone in a car: the turn task replaced a companion's driving task for 3 s at every line
+        if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) && (findComp(p) || PED::IS_PED_IN_COMBAT(p, Entity{}) || pkgEngaged(p) || standingFree(p)) && nativeOk(N_TURN_TO_FACE)) turnToFace(p, t, 3000);
     } else if (sstarts(name, "approach")) {
         // walk over; run only when asked (arg "run")
         // (2.0.75) the game's route planner (around obstacles) when there is one; the plain go-to otherwise
@@ -4830,7 +4840,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             leaveGroup(p);
         }
     } else if (sstarts(name, "unbusy")) {
-        if (Companion* c = findComp(p)) c->busyUntil = nowMs();  // ends on the next pass
+        if (Companion* c = findComp(p)) { c->busyUntil = nowMs(); c->ofCar = false; }  // ends on the next pass
     } else if (sstarts(name, "step_out")) {
         // (1.25) get out and wait beside the car; a follower stays yours (maintainComps keeps them out for arg ms)
         uint64_t ms = 300000;
@@ -4912,13 +4922,18 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         bool fast = false;
         for (const char* q = arg; *q; ++q) if (*q == ',' && ++commas == 3) { stop = parseF(q + 1); break; }
         for (const char* q = arg; *q; ++q) if (q[0] == 'f' && q[1] == 'a' && q[2] == 's' && q[3] == 't') { fast = true; break; }
+        // (2.1.85) "x,y,z,stop,fast,<m/s>": that speed instead of the 18 m/s of ",fast" (your companions' cars after
+        // you; everything else about the task is the same)
+        float speed = 0.f;
+        { int cm = 0; for (const char* q = arg; *q; ++q) if (*q == ',' && ++cm == 5) { speed = parseF(q + 1); break; } }
+        if (speed < 5.f || speed > 60.f) speed = 0.f;
         Entity veh = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
         if (veh.valid() && nativeOk(N_DRIVE_TO_COORD)) {
             // (2.0.40) ",fast": on their way to you right now (a pick-up, a visit) - quicker, round traffic, through
             // lights, shortcuts, lane changes (no wrong way); else the calm everyday driving (with you aboard)
             // (2.0.60) ",fast" is only a little quicker now, in the same normal driving style
             if (nativeOk(N_DRIVER_ABILITY)) vh::invoke<void>(N_DRIVER_ABILITY, p, 1.0f);
-            vh::invoke<void>(N_DRIVE_TO_COORD, p, veh, d, fast ? 18.f : kCalmSpeed, 1, 0u, int(kCalm), stop < 2.f ? 2.f : stop, -1.f);
+            vh::invoke<void>(N_DRIVE_TO_COORD, p, veh, d, speed > 0.f ? speed : (fast ? 18.f : kCalmSpeed), 1, 0u, int(kCalm), stop < 2.f ? 2.f : stop, -1.f);
             PED::SET_PED_KEEP_TASK(p, TRUE);
         } else if (nativeOk(N_GO_ANY_MEANS)) {
             TASK::TASK_GO_TO_COORD_ANY_MEANS(p, d, veh.valid() ? kCalmSpeed : 1.2f, veh, veh.valid(), kCalm, -1.f);
@@ -9294,6 +9309,15 @@ void handleLine(char* line) {
                     if (!findComp(e)) staffSide(e, me, true, 0);
                 }
             }
+        }
+    } else if (sstarts(cmd, "OFCAR")) {
+        // OFCAR <ped> <0|1>: (2.1.85) in the other car after you (1) or back to the companion loop (0)
+        Entity p = parseId(nextField(s));
+        char* v = nextField(s);
+        if (Companion* c = findComp(p)) {
+            bool on = v && *v == '1';
+            if (on && !c->ofCar) { c->busyUntil = 0; leaveGroup(p); }
+            c->ofCar = on;
         }
     } else if (sstarts(cmd, "SEATS")) {
         // SEATS <0|1>: (2.1.81) companions may use a car's outside seats

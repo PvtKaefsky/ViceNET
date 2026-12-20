@@ -329,6 +329,7 @@ type Config struct {
 	KeepPassengerSeat        bool              `json:"keep_passenger_seat"`      // 2.0.72: lose the struggle for the wheel as their passenger: kept in your seat
 	OverflowCars             bool              `json:"overflow_cars"`            // 2.1.81: your car is full: the rest follow in one of their cars
 	OutsideSeats             bool              `json:"outside_seats"`            // 2.1.81: companions may ride on a car's outside seats (hood, back)
+	CompanionCarMPH          int               `json:"companion_car_mph"`        // 2.1.85: how fast companions drive after you in their own car (mph)
 	CompanionCatchUpM        int               `json:"companion_catch_up_m"`     // 2.0.75: a companion further than this is brought to you (0 = never)
 	KeepFirstVoice           bool              `json:"keep_first_voice"`         // 2.0.76: an NPC keeps the voice they were first heard in
 	NewVoiceOnPersist        bool              `json:"new_voice_on_persist"`     // 2.0.76: except: a new voice when they become persistent
@@ -544,6 +545,7 @@ func defaultConfig() *Config {
 		CopsTargetComps:          true,
 		KeepPassengerSeat:        true,
 		OverflowCars:             true,
+		CompanionCarMPH:          60,
 		CompanionCatchUpM:        75,
 		KeepFirstVoice:           true,
 		Language:                 "en",
@@ -900,6 +902,9 @@ func loadConfig(dir string) {
 	}
 	if versionLess(c.ConfigVersion, "2.1.74") && c.KeepAliveMax == 16 {
 		c.KeepAliveMax = 32 // (2.1.74) 32 persistent people alive at once (16 was the old default)
+	}
+	if c.CompanionCarMPH <= 0 { // (2.1.85) companions' car speed: 60 mph (it was a fixed 40)
+		c.CompanionCarMPH = 60
 	}
 	if versionLess(c.ConfigVersion, "2.1.81") { // (2.1.81) the rest of your followers follow in another car when yours is full
 		c.OverflowCars = true
