@@ -498,7 +498,8 @@ These requirements cover the placeholder `onVanillaSpeech` in `companion/convo.g
 | --- | --- |
 | speech-to-text for game lines is off when the line starts or ends | `speech-to-text off` |
 | the same speaker starts a new line before this one is written down | `replaced by a newer line` |
-| no end, or no written text, within 20 seconds | `no end within 20 s` |
+| 20 seconds after the line started, it is still being captured, with its entry still in `harvActive` | `no end within 20 s` |
+| 20 seconds after the line started, it has no entry in `harvActive` and no text has been written | `not written within 20 s` |
 | the line is shorter than 400 ms | `too short (<seconds> s)` |
 | the line is longer than 15 s | `too long (<seconds> s)` |
 | an AI voice played within the line's length plus one second | `an AI voice was playing` |
