@@ -175,6 +175,11 @@ type Config struct {
 	OutfitEnv           bool                   `json:"outfit_env"`             // 2.1.74: companions dress for the place (OutfitRules)
 	OutfitEnvSay        bool                   `json:"outfit_env_say"`         // 2.1.74: ... and say so
 	OutfitRules         []OutfitRule           `json:"outfit_rules"`           // 2.1.74
+	OutfitJudge         bool                   `json:"outfit_judge"`           // 2.1.75: people change by themselves when their clothes don't suit the place
+	OutfitJudgeSay      bool                   `json:"outfit_judge_say"`       // 2.1.75: ... and say so
+	OutfitJudgeOthers   bool                   `json:"outfit_judge_others"`    // 2.1.75: also people talking with the player (not just companions)
+	OutfitJudgeGapMin   float64                `json:"outfit_judge_gap_min"`   // 2.1.75: at most one check every N minutes
+	OutfitJudgeChance   float64                `json:"outfit_judge_chance"`    // 2.1.75: when someone would change, how often they really do
 	BankMakeRoom        bool                   `json:"bank_make_room"`         // 2.1.73: at the plan's voice limit, ViceNet's own older voices make way for voice-bank clones
 	VoiceBankVotes      int                    `json:"voice_bank_votes"`       // 2.1.73: how many of someone's lines must agree on a voice bank before it's theirs
 	LipsyncDelayMs      int                    `json:"lipsync_delay_ms"`       // 2.1.71: VISE starts a line's audio this long after it's asked to; the mouth waits as long
@@ -497,6 +502,11 @@ func defaultConfig() *Config {
 		OutfitEnv:                true,
 		OutfitEnvSay:             true,
 		OutfitRules:              defaultOutfitRules(),
+		OutfitJudge:              true,
+		OutfitJudgeSay:           true,
+		OutfitJudgeOthers:        true,
+		OutfitJudgeGapMin:        8,
+		OutfitJudgeChance:        1,
 		LipsyncStrength:          100,
 		AIOn:                     true,
 		CompanionsDrawGuns:       true,
@@ -887,6 +897,15 @@ func loadConfig(dir string) {
 	}
 	if versionLess(c.ConfigVersion, "2.1.74") && c.KeepAliveMax == 16 {
 		c.KeepAliveMax = 32 // (2.1.74) 32 persistent people alive at once (16 was the old default)
+	}
+	if versionLess(c.ConfigVersion, "2.1.75") { // (2.1.75) people change by themselves when their clothes don't suit the place
+		c.OutfitJudge, c.OutfitJudgeSay, c.OutfitJudgeOthers = true, true, true
+		if c.OutfitJudgeGapMin <= 0 {
+			c.OutfitJudgeGapMin = 8
+		}
+		if c.OutfitJudgeChance <= 0 {
+			c.OutfitJudgeChance = 1
+		}
 	}
 	if versionLess(c.ConfigVersion, "2.1.74") { // (2.1.74) ViceNet's own clothes
 		c.OutfitKeep, c.OutfitEnv, c.OutfitEnvSay = true, true, true

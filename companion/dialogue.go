@@ -856,6 +856,45 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			return
 		}
 	}
+	// (2.1.75) guardrail: a made-up shared past ("you remember that clown from the Robinson file?") with someone
+	// who never heard of it. Asked once more; still made up: those sentences aren't said.
+	if bad := inventedSharedPast(speaker, target, speech); len(bad) > 0 && !combat {
+		listener := playerName()
+		if target != "player" && target != "" {
+			listener = npcName(target)
+		}
+		msgs := dialogueMessages(n, data)
+		msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: "\"" + truncate(bad[0], 140) + "\" talks about something as if you and " + listener + " shared it or talked about it before, but that never happened: it's not in your memories or your conversations. Say it again (same format) without pretending they know it: tell a story from your own life as new (\"I had this client once…\"), or say something else, or answer NOTHING."})
+		if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
+			again, _ = splitThought(again)
+			again, _, _ = splitVibe(again)
+			again, t2 := splitTone(again)
+			again, _ = splitEmote(again)
+			s2, a2, p2 := splitAction(again)
+			if strings.EqualFold(strings.TrimSpace(s2), "nothing") || strings.TrimSpace(s2) == "" {
+				docWrite("guardrail", n.Name+" would have made up a shared past: "+speech)
+				keepThought(speaker, thought, "", target)
+				return
+			}
+			if b2 := inventedSharedPast(speaker, target, s2); len(b2) > 0 {
+				s2 = dropSentences(s2, b2)
+				docWrite("guardrail", n.Name+" made up a shared past twice; left out: "+strings.Join(b2, " "))
+				if strings.TrimSpace(s2) == "" {
+					keepThought(speaker, thought, "", target)
+					return
+				}
+			}
+			speech, tone = s2, firstNonEmpty(t2, tone)
+			if embedded && a2 != "" {
+				action, params = a2, p2
+			}
+		} else {
+			speech = dropSentences(speech, bad)
+			if speech == "" {
+				return
+			}
+		}
+	}
 	if !combat && c.DialectPass {
 		speech = dialectPass(n, speaker, speech, tone)
 	}

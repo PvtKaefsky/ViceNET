@@ -1,5 +1,29 @@
 # ViceNet changelog
 
+## 2.1.75
+
+- **Men's and women's clothes (MR / FR).**
+  - **How it's decided:** the piece's internal name comes first: MR is men's, FR is women's ("GARMENT_S01_TSHIRTCREWNECK_MR1_013_024"). The names are read from Hot-CofVIe's catalogue_names.tsv (5,602 pieces carry the code). After that come Hot-CofVIe's L/J fits, then words in the piece's name.
+  - **Picking a piece by hand:** a piece for the other sex is refused.
+  - **Copying an outfit:** only the pieces that fit the person go on.
+- **People change clothes by themselves.**
+  - **New action, ChangeOutfitItem:** take something off and/or put something else on. It's used when you ask, and on their own when what they have on doesn't suit where they are or what they're doing (they say so in the line). WearClothes says the same now.
+  - **When the place changes:** somewhere new for 20 s, going inside, rain starting or stopping, or night falling. One quick check then looks at the companions near you (and people talking with you) and what each has on. Someone whose clothes clearly don't fit, and who would care going by who they are, says so in a line and changes. Most of the time nobody does.
+  - **Place rules go first:** anyone a rule dressed is left alone.
+  - **Settings:** NPC page > Clothes tab > Outfits: on/off, "and say so", also people talking with you, at most one check every N minutes (8), and how often they really change.
+  - **Already in every person's context:** what they have on and where they are.
+- **No made-up shared past.**
+  - **What happened:** Marcus said "you remember that clown from the Robinson file?". Agency's Stories topic was a story from his own life (a client in a red bandana), but it was said as if Jason already knew it.
+  - **Stories:** a story is now always told as new ("I had this client once…").
+  - **Every line:** each person's rules now say their past with anyone is only what's in their memories and conversations.
+  - **New guardrail:** a line with "you remember…", "like I told you" or "we talked about…" about something that's nowhere in their conversations or memories is asked again once; if it's still made up, those sentences aren't said.
+- **Visits to your business.**
+  - **What happened:** the two plainclothes detectives at Gas Station Xero waited by their car 47 m from Flor, never moving or saying anything. Then "they left" came up 3 minutes later while nobody went anywhere.
+  - **Coming for one of your people:** they now walk over to that person and have it out (the leader says why they came, your employee answers).
+  - **Coming to talk to you:** they walk up to you once you're within 80 m of them, or 45 m of the place.
+  - **Ending:** it counts as talked out only after lines said during this visit. With nobody saying anything, it waits the full 10 minutes.
+  - **The notice:** it comes once they're really going: back in their car, or walked off.
+
 ## 2.1.74
 
 - **Lip sync on the face stays on by default.** It's been the default since 2.1.71, and your config has it on.

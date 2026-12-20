@@ -27,7 +27,7 @@ type agLens struct{ ID, Name, Question string }
 
 var agBuiltinLenses = []agLens{
 	// (2.0.68) "aspiration" (their own agenda) made companions push errands: now a story from their life
-	{"aspiration", "Stories", "Is there a short story from one of their own lives that what's happening right now would honestly bring to mind (something funny, wild, embarrassing or touching that happened to them or someone they know)? It has to connect to something the player can see is going on."},
+	{"aspiration", "Stories", "Is there a short story from one of their own lives that what's happening right now would honestly bring to mind (something funny, wild, embarrassing or touching that happened to them or someone they know)? It has to connect to something the player can see is going on. The player wasn't there and has never heard it: it's told as new, never as something they talked about before."},
 	{"observation", "Observation", "Is something actually listed under Where and when or Recent events worth a quick remark from one of them (a person, a car, the place, something that just happened)? Only what's listed: nothing they'd have to make up."},
 	{"relationship", "Relationship", "Does one of them have a feeling about someone present (the player or another companion) that something recent gives them a reason to say now: thanks for something, a grudge about something, worry, attraction? Name what it's about."},
 	// (2.0.68) only building on a plan the player brought up: no food runs, errands or new destinations of their own
@@ -544,6 +544,9 @@ func agSpeakLined(q *agLined) {
 	publish("gm", "Game Master", fmt.Sprintf("%s brings up what's on their mind (Agency: %s)", npcName(q.Speaker), q.Lens), nil)
 	id, to := q.Speaker, "player"
 	trig := "(Something's on your mind and you bring it up now, in your own words, to " + playerName() + ". Don't announce it; just start talking. If it's a suggestion, ask: they haven't agreed to anything yet.)"
+	if q.Lens == "Stories" { // (2.1.75) "you remember the Robinson file?": a story they've never heard, told as new
+		trig = "(A story from your own life comes to mind and you tell it to " + playerName() + " now, in your own words. " + playerName() + " wasn't there and has never heard it: tell it as new (\"I had this client once…\"), never \"you remember…\" or as if you talked about it before. Don't announce it; just start talking.)"
+	}
 	if q.With != "" {
 		to = q.With
 		trig = "(You start talking with " + npcName(q.With) + " about what's on your mind (it's in your notes), naturally, in your own words. Don't announce it. Anyone within earshot hears it: don't talk about them as if they weren't there.)"

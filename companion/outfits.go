@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -145,8 +146,40 @@ func clothFits(id string) string {
 var femaleWords = []string{"bikini", "bra", "dress", "skirt", "blouse", "heels", "camisole", "panties", "thong", "lingerie", "leggings", "one-piece", "bralette", "crop top", "halter", "tube top", "pumps", "stiletto", "sundress", "gown"}
 var maleWords = []string{"trunks", "boxers", "board shorts", "tie", "suit jacket"}
 
-// fitsSex: the piece can go on a man (male) or a woman.
+// clothCodeName: the piece's internal name ("GARMENT_S01_TSHIRTCREWNECK_MR1_013_024"), from Hot-CofVIe's
+// catalogue_names.tsv when it's installed; "" otherwise.
+var (
+	codeOnce sync.Once
+	codeMap  map[string]string
+	sexCode  = regexp.MustCompile(`_(M|F)R\d*_`)
+)
+
+func clothCodeName(id string) string {
+	codeOnce.Do(func() {
+		codeMap = map[string]string{}
+		f, err := os.Open(filepath.Join(filepath.Dir(baseDir), "hotcofvie", "catalogue_names.tsv"))
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			c := strings.Split(sc.Text(), "\t")
+			if len(c) >= 2 && len(c[0]) == 8 {
+				codeMap[strings.ToUpper(c[0])] = strings.ToUpper(strings.TrimSpace(c[1]))
+			}
+		}
+		logf("outfits: internal piece names read for %d pieces from Hot-CofVIe's catalogue (MR = men's, FR = women's)", len(codeMap))
+	})
+	return codeMap[strings.ToUpper(id)]
+}
+
+// fitsSex: the piece can go on a man (male) or a woman. (2.1.74) First the internal name's MR (men's) or FR
+// (women's), the surest sign; then Hot-CofVIe's L/J fits; then words in the piece's name.
 func fitsSex(it clothingItem, male bool) bool {
+	if m := sexCode.FindStringSubmatch(clothCodeName(it.ID)); m != nil {
+		return (m[1] == "M") == male
+	}
 	if f := clothFits(it.ID); f != "" {
 		if male {
 			return strings.Contains(f, "J")
@@ -459,6 +492,9 @@ func wearDescribed(who string, descs []string) (string, error) {
 		ok := false
 		if id := strings.ToUpper(strings.TrimPrefix(strings.TrimPrefix(d, "0x"), "0X")); len(id) == 8 || len(id) == 16 {
 			it, ok = clothItemByID(id[len(id)-8:])
+			if ok && !fitsSex(it, male) { // (2.1.74) a men's piece never goes on a woman, nor the other way round
+				return "", fmt.Errorf("%s is a %s piece", clothingName(it.ID), map[bool]string{true: "women's", false: "men's"}[male])
+			}
 		}
 		if !ok {
 			it, ok = matchCloth(d, male, skip)
@@ -585,7 +621,18 @@ func copyOutfit(who, from string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %v", npcName(from), err)
 	}
-	return setPieces(who, pieceItems(wornPieces(items)))
+	// (2.1.74) only the pieces that fit them (men's for a man, women's for a woman)
+	male := pedIsMale(clothPedID(who))
+	var keep []clothPiece
+	for _, p := range wornPieces(items) {
+		if it, ok := clothItemByID(p.ID); ok && fitsSex(it, male) {
+			keep = append(keep, p)
+		}
+	}
+	if len(keep) == 0 {
+		return errors.New("none of their pieces fit " + map[bool]string{true: "a man", false: "a woman"}[male])
+	}
+	return setPieces(who, pieceItems(keep))
 }
 
 func pedIsMale(pedID string) bool {
@@ -627,6 +674,9 @@ func runOutfits() {
 		}
 		if c.OutfitEnv {
 			outfitEnvTick(s, c)
+		}
+		if c.OutfitJudge { // (2.1.75) people change by themselves when their clothes don't suit the place
+			outfitJudgeTick(s, c)
 		}
 		if c.OutfitKeep && n%4 == 0 {
 			outfitKeepTick(s)
@@ -879,7 +929,7 @@ func outfitActions() []*ActionDef {
 	who := `"who": "self (default), the player, or a person nearby by name"`
 	return []*ActionDef{
 		{Name: "WearClothes", Category: "Social", DefaultOn: true, Params: `{"what": "the piece(s) to put on, described: a black bandana, a red bikini, white sneakers (several comma-separated)", ` + who + `}`,
-			Description: "Put on a piece of clothing (or several) on yourself, or dress someone else in it. A piece of the same kind comes off (a new shirt replaces the shirt).",
+			Description: "Put on a piece of clothing (or several) on yourself, or dress someone else in it. A piece of the same kind comes off (a new shirt replaces the shirt). When asked, or on your own when what you have on doesn't suit where you are or what you're doing.",
 			Effect:      "the game's own clothes: the closest piece in its catalogue, put on with its outfit tasks", When: "not fighting",
 			eligible: elig,
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
@@ -896,6 +946,30 @@ func outfitActions() []*ActionDef {
 						return
 					}
 					emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: fmt.Sprintf("%s put on %s%s", name, got, map[bool]string{true: " (" + n.Name + " dressed them)"}[pid != n.ID]), ShortLived: true, Importance: 2})
+				}()
+				return ""
+			}},
+		{Name: "ChangeOutfitItem", Category: "Social", DefaultOn: true, Params: `{"wear": "the piece(s) to put on, described: black dress, heels (comma-separated; empty for none)", "off": "what to take off first: top, outerwear, bottom, shoes, hat, glasses, the outfit, or a piece's name (empty for none)", ` + who + `}`,
+			Description: "Change part of an outfit: take something off and/or put something else on (a piece of the same kind is swapped). Use it when you're asked to, and on your own when what you (or they) have on doesn't suit where you are or what you're doing: say so in your line.",
+			Effect:      "the game's own clothes: those pieces come off and the closest pieces in its catalogue go on", When: "not fighting (2.1.75)",
+			eligible: elig,
+			run: func(s *Snapshot, n NPC, prm map[string]string) string {
+				pid, name := outfitTarget(n, prm["who"])
+				if pid == "" {
+					prm["_failed"] = "nobody like that around"
+					return ""
+				}
+				if strings.TrimSpace(prm["wear"]) == "" && strings.TrimSpace(prm["off"]) == "" {
+					prm["_failed"] = "nothing to change"
+					return ""
+				}
+				go func() {
+					time.Sleep(1200 * time.Millisecond)
+					if err := changeOutfitItem(pid, prm["wear"], prm["off"]); err != nil {
+						publish("action", n.Name, "ChangeOutfitItem: "+err.Error(), nil)
+						return
+					}
+					emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: fmt.Sprintf("%s changed clothes%s", name, map[bool]string{true: " (" + n.Name + " changed them)"}[pid != n.ID]), ShortLived: true, Importance: 2})
 				}()
 				return ""
 			}},
@@ -981,12 +1055,18 @@ func webOutfits(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/fw/outfits/rules", func(w http.ResponseWriter, r *http.Request) {
 		c := C()
-		ok(w, map[string]any{"rules": c.OutfitRules, "keep": c.OutfitKeep, "env": c.OutfitEnv, "say": c.OutfitEnvSay})
+		ok(w, map[string]any{"rules": c.OutfitRules, "keep": c.OutfitKeep, "env": c.OutfitEnv, "say": c.OutfitEnvSay,
+			"judge": c.OutfitJudge, "judge_say": c.OutfitJudgeSay, "judge_others": c.OutfitJudgeOthers, "judge_gap": c.OutfitJudgeGapMin, "judge_chance": c.OutfitJudgeChance})
 	})
 	mux.HandleFunc("POST /api/fw/outfits/rules", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Rules          []OutfitRule `json:"rules"`
 			Keep, Env, Say *bool
+			Judge          *bool    `json:"judge"`
+			JudgeSay       *bool    `json:"judge_say"`
+			JudgeOthers    *bool    `json:"judge_others"`
+			JudgeGap       *float64 `json:"judge_gap"`
+			JudgeChance    *float64 `json:"judge_chance"`
 		}
 		if readJSON(r, &in) != nil {
 			fail(w, 400, "bad request")
@@ -1004,6 +1084,21 @@ func webOutfits(mux *http.ServeMux) {
 			}
 			if in.Say != nil {
 				c.OutfitEnvSay = *in.Say
+			}
+			if in.Judge != nil {
+				c.OutfitJudge = *in.Judge
+			}
+			if in.JudgeSay != nil {
+				c.OutfitJudgeSay = *in.JudgeSay
+			}
+			if in.JudgeOthers != nil {
+				c.OutfitJudgeOthers = *in.JudgeOthers
+			}
+			if in.JudgeGap != nil && *in.JudgeGap >= 2 && *in.JudgeGap <= 120 {
+				c.OutfitJudgeGapMin = *in.JudgeGap
+			}
+			if in.JudgeChance != nil && *in.JudgeChance >= 0 && *in.JudgeChance <= 1 {
+				c.OutfitJudgeChance = *in.JudgeChance
 			}
 		})
 		ok(w, map[string]any{"saved": true})

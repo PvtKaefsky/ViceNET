@@ -36,6 +36,8 @@ type bizEvent struct {
 	Purpose string
 	Stage   string
 	Leader  string
+	Met     bool      // (2.1.75) they've reached the employee they came for
+	MetAt   time.Time // (2.1.75)
 	IDs     []string
 	Car     string
 	CarX    float64
@@ -611,13 +613,47 @@ func bizWalkUp(ev *bizEvent, trig string) {
 			}
 			return
 		}
+		// (2.1.75) came for one of your people: they walk over to them and have it out with them (it used to wait
+		// by the car for you, 47 m off, saying nothing)
+		if !ev.Met && ev.Target != "" && ev.Target != "player" && (ev.Stage == "arrived" || ev.Stage == "waiting") && i%3 == 0 {
+			if t, ok := s.ped(ev.Target); ok && !t.Dead {
+				if math.Hypot(lp.X-t.X, lp.Y-t.Y) > 3.5 {
+					for k, id := range ev.IDs {
+						sendCmd("ACT", "goto", id, noID, fmt.Sprintf("%.1f,%.1f,%.1f", t.X+1.8+float64(k)*0.9, t.Y+1.2, t.Z))
+					}
+				} else {
+					ev.Met = true
+					bizTalkStaff(ev)
+				}
+				continue
+			}
+		}
 		// you're coming: the ones just pulling up or waiting walk up to you; an argument carries on until you're close
-		if d <= 45 && (ev.Stage == "arrived" || ev.Stage == "waiting" || d <= 25) && i%3 == 0 {
+		dp := math.Hypot(ev.X-s.Player.X, ev.Y-s.Player.Y)
+		if (d <= 80 || dp <= 45) && (ev.Stage == "arrived" || ev.Stage == "waiting" || d <= 25) && i%3 == 0 && (!ev.Met || time.Since(ev.MetAt) > 25*time.Second) {
 			for k, id := range ev.IDs {
 				sendCmd("ACT", "goto", id, noID, fmt.Sprintf("%.1f,%.1f,%.1f", s.Player.X+float64(k)*0.8, s.Player.Y+1, s.Player.Z))
 			}
 		}
 	}
+}
+
+// bizTalkStaff (2.1.75): they've reached the one of your people they came for: the leader says why they came,
+// the employee answers.
+func bizTalkStaff(ev *bizEvent) {
+	ev.MetAt = time.Now()
+	leader, tgt := ev.Leader, ev.Target
+	for _, id := range ev.IDs {
+		sendCmd("ACT", "face", id, tgt, "")
+	}
+	sendCmd("ACT", "face", tgt, leader, "")
+	trig := fmt.Sprintf("(You speak for %s. You've walked up to %s at %s, %s's place, because: %s. Say it to them, in your own words, the way people like you would.)", ev.Group, npcName(tgt), ev.Place, playerName(), ev.Purpose)
+	requestSpeak(P1Directed, "biz-staff", trig, 0, func(t *SpeechTurn) { npcRespondT(leader, tgt, trig, 1, t) })
+	go func() {
+		time.Sleep(7 * time.Second)
+		reply := fmt.Sprintf("(At work at %s, %s just walked up to you: %s. Answer them, as yourself.)", ev.Place, ev.Group, ev.Purpose)
+		requestSpeak(P1Directed, "biz-staff", reply, 0, func(t *SpeechTurn) { npcRespondT(tgt, leader, reply, 1, t) })
+	}()
 }
 
 // bizRun: it plays out with you there, then ends: they're all down, or it's been talked out and they leave, or you
@@ -703,12 +739,21 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 		}
 		// talked out: you were there and nobody's said anything to or from them for a minute (after at least 3
 		// minutes), or it's gone on 10 minutes
-		if came && ((time.Since(start) > 3*time.Minute && !lastTalk.IsZero() && time.Since(lastTalk) > time.Minute) || time.Since(start) > 10*time.Minute) {
-			out := fmt.Sprintf("%s said their piece and left.", capFirst(ev.Group))
-			if alive < len(ev.IDs) {
-				out = fmt.Sprintf("%s left, %d of them fewer than they came with.", capFirst(ev.Group), len(ev.IDs)-alive)
+		// (2.1.75) only lines said during this visit count (an old line made it end after 3 minutes with nobody
+		// having said a word); never said anything at all: it runs until the 10 minutes
+		talked := lastTalk.After(start)
+		if came && ((time.Since(start) > 3*time.Minute && talked && time.Since(lastTalk) > time.Minute) || time.Since(start) > 10*time.Minute) {
+			out := fmt.Sprintf("%s said their piece and headed off.", capFirst(ev.Group))
+			if !talked {
+				out = fmt.Sprintf("%s gave up waiting and headed off.", capFirst(ev.Group))
 			}
-			end(out, true)
+			if alive < len(ev.IDs) {
+				out = fmt.Sprintf("%s headed off, %d of them fewer than they came with.", capFirst(ev.Group), len(ev.IDs)-alive)
+			}
+			// (2.1.75) the notice once they're really on their way: back in their car or walking off
+			bizLeave(ev)
+			bizLeaving(ev, 25*time.Second)
+			end(out, false)
 			return
 		}
 	}
@@ -734,6 +779,40 @@ func bizLeave(ev *bizEvent) {
 			sendCmd("ACT", "wander", id, noID, "")
 			sendCmd("ACT", "release", id, noID, "")
 		}(id)
+	}
+}
+
+// bizLeaving (2.1.75): waits (up to max) until the leader is in their car or they've all moved 8 m off.
+func bizLeaving(ev *bizEvent, max time.Duration) {
+	deadline := time.Now().Add(max)
+	from := map[string][2]float64{}
+	if s := currentWorld(); s != nil {
+		for _, id := range ev.IDs {
+			if q, ok := s.ped(id); ok {
+				from[id] = [2]float64{q.X, q.Y}
+			}
+		}
+	}
+	for time.Now().Before(deadline) {
+		time.Sleep(time.Second)
+		s := currentWorld()
+		if s == nil {
+			continue
+		}
+		lp, ok := s.ped(ev.Leader)
+		if !ok || lp.Dead || lp.Veh {
+			return
+		}
+		gone := true
+		for _, id := range ev.IDs {
+			f, had := from[id]
+			if q, ok := s.ped(id); ok && !q.Dead && had && math.Hypot(q.X-f[0], q.Y-f[1]) < 8 {
+				gone = false
+			}
+		}
+		if gone {
+			return
+		}
 	}
 }
 

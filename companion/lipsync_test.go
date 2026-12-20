@@ -57,3 +57,29 @@ func TestSharedContentWords(t *testing.T) {
 		t.Errorf("different lines caught: %d", n)
 	}
 }
+
+func TestSexCode(t *testing.T) {
+	if m := sexCode.FindStringSubmatch("GARMENT_S01_TSHIRTCREWNECK_MR1_013_024"); m == nil || m[1] != "M" {
+		t.Error("MR")
+	}
+	if m := sexCode.FindStringSubmatch("GARMENT_S01_TANKTOPCROPPED_FR1_004_008"); m == nil || m[1] != "F" {
+		t.Error("FR")
+	}
+	if sexCode.MatchString("GROOMCOLOR_S01_HAIR_PLATINUM_ROSE_000") {
+		t.Error("no code")
+	}
+}
+
+func TestSharedPastRe(t *testing.T) {
+	for _, s := range []string{"Yo Jason, you remember that clown from the Robinson file?", "Like I told you, the boat's a wreck.", "We talked about this last week."} {
+		if !sharedPastRe.MatchString(s) {
+			t.Error("missed:", s)
+		}
+	}
+	if sharedPastRe.MatchString("I had this client once who wore a red bandana to court.") {
+		t.Error("false hit")
+	}
+	if got := dropSentences("Yo, you remember the Robinson file? Wild day.", []string{"Yo, you remember the Robinson file?"}); got != "Wild day." {
+		t.Error(got)
+	}
+}
