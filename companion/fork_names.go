@@ -34,13 +34,13 @@ var (
 )
 
 // displayName returns the form of the person's name n that ViceNet shows: with the language ru, the name form the cache
-// holds, asking the meta role for it in the background where the cache has none yet, and n otherwise. "You" is the
-// dictionary's.
+// holds, asking the meta role for it in the background where the cache has none yet, and n otherwise. "You", "someone" and
+// "stranger" are the dictionary's.
 func displayName(n string) string {
 	if n == "" || curLang().Code != "ru" {
 		return n
 	}
-	if n == "You" {
+	if n == "You" || n == "someone" || n == "stranger" {
 		return hudText(n)
 	}
 	if strings.ContainsFunc(n, isCyrillic) {

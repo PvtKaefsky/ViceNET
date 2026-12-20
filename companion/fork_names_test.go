@@ -175,6 +175,23 @@ func Test_CYRNAME_4_OriginalKept(t *testing.T) {
 	if plain {
 		t.Error("the name form is cached under the original name")
 	}
+	npcMu.Lock()
+	npcs["cyrname-4"] = &NPC{Key: "cyrname-4", ID: "entity-cyrname-4", Name: "Ray Reyes"}
+	byEntity["entity-cyrname-4"] = "cyrname-4"
+	npcMu.Unlock()
+	t.Cleanup(func() {
+		npcMu.Lock()
+		delete(npcs, "cyrname-4")
+		delete(byEntity, "entity-cyrname-4")
+		npcMu.Unlock()
+	})
+	if n := getNPC("entity-cyrname-4"); n == nil || n.Name != "Ray Reyes" {
+		t.Errorf("stored NPC %+v", n)
+	}
+	prompt := dialogueText([]DLine{{Time: time.Now(), Speaker: npcName("entity-cyrname-4"), Text: "Hi"}})
+	if !strings.Contains(prompt, "Ray Reyes") || strings.Contains(prompt, "Рэй") {
+		t.Errorf("prompt %q", prompt)
+	}
 }
 
 func Test_CYRNAME_5_OtherLanguage(t *testing.T) {
@@ -279,6 +296,11 @@ func Test_CYRNAME_12_NoFormNeeded(t *testing.T) {
 	}
 	if out := bottomSub(t, "You", "Hi", ""); !strings.Contains(out, "\x03F2C14EFF"+forkRu["You"]+":\x04") {
 		t.Errorf("%s", out)
+	}
+	for _, n := range []string{"someone", "stranger"} {
+		if got := displayName(n); got != forkRu[n] {
+			t.Errorf("%q shows as %q", n, got)
+		}
 	}
 	time.Sleep(100 * time.Millisecond)
 	if st.calls() != 0 {
