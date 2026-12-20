@@ -341,9 +341,10 @@ void OnKeyboard(DWORD key, WORD, BYTE scanCode, BOOL, BOOL isWithAlt, BOOL wasDo
         if (shift) { ks[0x10] = 0x80; ks[0xA0] = 0x80; }
         if (g_ctrl && (g_alt || isWithAlt)) { ks[0x11] = 0x80; ks[0x12] = 0x80; ks[0xA2] = 0x80; ks[0xA5] = 0x80; }  // AltGr
         if (g_caps) ks[0x14] = 0x01;
-        int r = ToUnicode(UINT(key), UINT(scanCode), ks, w, 4, 0);
+        void* hkl = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), nullptr));
+        int r = ToUnicodeEx(UINT(key), UINT(scanCode), ks, w, 4, 0, hkl);
         if (r == 1 && w[0] >= 0x20) ch = uint32_t(w[0]);
-        else if (r < 0) { ToUnicode(UINT(key), UINT(scanCode), ks, w, 4, 0); }  // a dead key: clear it, no char
+        else if (r < 0) { ToUnicodeEx(UINT(key), UINT(scanCode), ks, w, 4, 0, hkl); }  // a dead key: clear it, no char
     }
     if (opener) { g_capture = true; g_capturePendingUntil = nowMs() + 1500; }
     uint32_t h = __atomic_load_n(&g_keyHead, __ATOMIC_RELAXED);
@@ -7531,6 +7532,21 @@ local WHITE, DIM, ACC, SEL, GOOD, WARN = { 0.95, 0.96, 0.99, 1 }, { 0.6, 0.64, 0
 -- measured text cached: re-measuring every word of every message every frame was the lag
 local FONT, FONTPX = nil, 0
 local wcache, wcount = {}, 0
+local twc = {}
+local CYR = {}
+local function cyrOk(fnt)
+  if fnt == nil then return true end
+  local v = CYR[fnt]
+  if v == nil then
+    local a, b = tonumber((vise.ui.measure_text("\u{416}\u{416}\u{416}", fnt))), tonumber((vise.ui.measure_text("\u{433}\u{433}\u{433}", fnt)))
+    if a == nil or b == nil or a <= 0 or b <= 0 then return false end
+    v = a ~= b
+    CYR[fnt] = v
+    twc = {}
+  end
+  return v
+end
+local function nonLatin1(s) return string.find(s, "[\196-\244]") ~= nil end
 local function useFont()
   if vise.ui.load_font == nil or vise.ui.push_font == nil then return false end
   local _, vh = vise.ui.viewport_size()
@@ -7540,19 +7556,27 @@ local function useFont()
   if FONT == nil then return false end
   return vise.ui.push_font(FONT)
 end
-local function text(x, y, s, c) vise.ui.draw_text(x, y, s, c[1], c[2], c[3], c[4]) end
-local twc = {}
+local lastPushed = nil
+local function phoneFb(s) return lastPushed and nonLatin1(s) and not cyrOk(FONT) end
+local function text(x, y, s, c)
+  if phoneFb(s) then
+    vise.ui.pop_font(); vise.ui.draw_text(x, y, s, c[1], c[2], c[3], c[4]); vise.ui.push_font(FONT)
+  else
+    vise.ui.draw_text(x, y, s, c[1], c[2], c[3], c[4])
+  end
+end
 local function tw(s)
   local v = twc[s]
   if v ~= nil then return v end
-  local w = vise.ui.measure_text(s); v = tonumber(w) or (#s * 7)
+  local w
+  if phoneFb(s) then vise.ui.pop_font(); w = vise.ui.measure_text(s); vise.ui.push_font(FONT) else w = vise.ui.measure_text(s) end
+  v = tonumber(w) or (#s * 7)
   wcount += 1
   if wcount > 4000 then twc = {}; wcache = {}; wcount = 0 end
   twc[s] = v
   return v
 end
 local LH = 0
-local lastPushed = nil
 local function lineH() if LH == 0 then local _, h = vise.ui.measure_text("Ag"); LH = math.max(12, (tonumber(h) or 14)) + 2 end return LH end
 local function wrap0(s, maxw)
   local out, line = {}, ""
@@ -7572,11 +7596,19 @@ local function wrap(s, maxw)
 end
 local function fit(s, maxw)
   if tw(s) <= maxw then return s end
-  while #s > 1 and tw(s .. "...") > maxw do s = string.sub(s, 1, #s - 1) end
+  while tw(s .. "...") > maxw do
+    local i = utf8.offset(s, -1)
+    if i == nil or i <= 1 then break end
+    s = string.sub(s, 1, i - 1)
+  end
   return s .. "..."
 end
 local function tail(s, maxw)
-  while #s > 1 and tw(s) > maxw do s = string.sub(s, 2) end
+  while tw(s) > maxw do
+    local ok, i = pcall(utf8.offset, s, 2)
+    if not ok or i == nil or i > #s then break end
+    s = string.sub(s, i)
+  end
   return s
 end
 -- (2.1.61) an employee's role, bold (drawn twice a pixel apart), and a green M for a manager, after x; returns the width
@@ -7861,6 +7893,11 @@ local function hsegs(s)
   end
   return out
 end
+local function hsegsNl(s)
+  local g = hsegs(s)
+  g.nl = nonLatin1(hclean(s))
+  return g
+end
 local function hparse(t)
   local list = {}
   for _, l in ipairs(string.split(t, "\n")) do
@@ -7873,13 +7910,13 @@ local function hparse(t)
       -- (2.0.78) the overlay's "bold" is the same text drawn twice a hair apart: one crisp copy here
       local p = list[#list]
       if not (p ~= nil and p.k == "T" and p.t == c.t and p.h == c.h and p.y == c.y and math.abs(p.x - c.x) < 0.001) then
-        c.c = hcol(c.h); c.g = hsegs(c.t)
+        c.c = hcol(c.h); c.g = hsegsNl(c.t)
         table.insert(list, c)
       end
     elseif k == "I" and #f >= 7 then
       table.insert(list, { k = "I", x = tonumber(f[2]) or 0, y = tonumber(f[3]) or 0, w = tonumber(f[4]) or 0, h = tonumber(f[5]) or 0, al = (tonumber(f[6], 16) or 255) / 255, p = f[7] })
     elseif k == "A" and #f >= 6 then
-      table.insert(list, { k = "A", i = tonumber(f[2]) or 0, dy = tonumber(f[3]) or 0, s = tonumber(f[4]) or 0.02, c = hcol(f[5]), g = hsegs(table.concat(f, " ", 6)) })
+      table.insert(list, { k = "A", i = tonumber(f[2]) or 0, dy = tonumber(f[3]) or 0, s = tonumber(f[4]) or 0.02, c = hcol(f[5]), g = hsegsNl(table.concat(f, " ", 6)) })
     end
   end
   return list
@@ -7899,7 +7936,7 @@ local function hfont(px)
   return fnt, px
 end
 local function hw(fnt, px, s)
-  local key = px .. "|" .. s
+  local key = (fnt and px or 0) .. "|" .. s
   local v = hwc[key]
   if v == nil then
     local w = tonumber((vise.ui.measure_text(s, fnt)))
@@ -7913,6 +7950,7 @@ local function htext(x, y, px, col, align, segs, alphaMul)
   -- (2.0.78) the overlay's sizes are Windows font heights (the letters); this font's size is the whole line,
   -- about a third more: without that, text came out a quarter smaller
   local fnt, fpx = hfont(math.floor(px * 1.25 + 0.5))
+  if fnt ~= nil and segs.nl and not cyrOk(fnt) then fnt = nil end
   local total = 0
   local ws = {}
   for i, g in ipairs(segs) do ws[i] = hw(fnt, fpx, g[1]); total += ws[i] end
