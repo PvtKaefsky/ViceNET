@@ -44,7 +44,7 @@ func drawPhone(f *frame, now time.Time) {
 			}
 			f.image(sx+0.008, ry+0.004, 0.026, 0, 0xFF, avatarFor(c.Key))
 			tx := sx + 0.042
-			f.text(tx, ry+0.004, 0.019, 0xFFFFFFFF, 0, truncate(c.Name, 22))
+			f.text(tx, ry+0.004, 0.019, 0xFFFFFFFF, 0, truncate(phoneRowName(c), 22))
 			if c.Role != "" { // (2.1.61) their job for you, bold; a green M for a manager
 				rx := sx + sw - 0.010
 				if c.Unread > 0 {
@@ -56,22 +56,20 @@ func drawPhone(f *frame, now time.Time) {
 				}
 				f.textB(rx, ry+0.006, 0.015, 0xE8ECF2FF, 2, truncate(c.Role, 16))
 			}
-			sub := hudRaw([]string{phoneText(c.Last)})[0]
+			sub := hudRaw([]string{phoneSub(c)})[0]
 			col := uint32(0x9AA4B2FF)
 			if c.Typing {
-				sub, col = "typing...", colGood
-			} else if sub == "" {
-				sub = c.Label + " - " + c.Level
+				col = colGood
 			}
 			if c.Unread > 0 {
 				col = 0xE8ECF2FF
 				f.rect(sx+sw-0.024, ry+0.006, 0.016, 0.026, colAccent)
 				f.text(sx+sw-0.016, ry+0.009, 0.016, 0xFFFFFFFF, 1, fmt.Sprint(c.Unread))
 			}
-			f.text(tx, ry+0.032, 0.015, col, 0, truncate(phoneText(sub), 27))
+			f.text(tx, ry+0.032, 0.015, col, 0, truncate(sub, 27))
 			f.rect(tx, ry+rowH-0.006, sw-0.05, 0.001, 0x2A2F3AFF)
 		}
-		f.text(sx+sw/2, bottom-0.030, 0.014, colDim, 1, "Enter: open  -  Del: remove  -  Backspace: close")
+		f.text(sx+sw/2, bottom-0.030, 0.014, colDim, 1, phoneHint("Enter: open  -  Del: remove  -  Backspace: close"))
 	case pgGroup:
 		drawGroupEdit(f, sx, top, sw, bottom)
 	case pgAddNum:
@@ -82,7 +80,7 @@ func drawPhone(f *frame, now time.Time) {
 		if grp != nil {
 			f.image(sx+0.008, top, 0.024, 0, 0xFF, uiIcon("people"))
 			f.text(sx+0.040, top+0.002, 0.020, 0xFFFFFFFF, 0, truncate(grp.Name, 21))
-			f.text(sx+0.040, top+0.027, 0.014, colDim, 0, truncate("You, "+strings.Join(memberNames(grp.Members), ", "), 30))
+			f.text(sx+0.040, top+0.027, 0.014, colDim, 0, truncate(hudText("You, "+strings.Join(memberNames(grp.Members), ", ")), 30))
 		} else {
 			n, _ := personaByKey(phoneKey)
 			f.image(sx+0.008, top, 0.024, 0, 0xFF, avatarFor(phoneKey))
@@ -92,7 +90,7 @@ func drawPhone(f *frame, now time.Time) {
 			if n.Deceased {
 				sub = "Died " + n.DiedAt.Format("Jan 2") + " - archived"
 			}
-			f.text(sx+0.040, top+0.027, 0.014, colDim, 0, truncate(sub, 30))
+			f.text(sx+0.040, top+0.027, 0.014, colDim, 0, truncate(hudText(sub), 30))
 			if role, mgr := staffTag(phoneKey); role != "" && !n.Deceased {
 				rx := sx + sw - 0.010
 				if mgr {
@@ -122,13 +120,13 @@ func drawPhone(f *frame, now time.Time) {
 		if grp != nil {
 			help = "@: mention - Tab: name & members - /name X"
 		}
-		f.text(sx+sw/2, bottom-0.030, 0.013, colDim, 1, help)
+		f.text(sx+sw/2, bottom-0.030, 0.013, colDim, 1, phoneHint(help))
 		// messages, newest at the bottom
 		msgs := stamped(thread(phoneKey)) // (2.0.10) with "2 hours ago" / "Saturday, 9:41 PM" stamps
 		phoneMu.Lock()
 		typing := phoneTyping[phoneKey]
 		phoneMu.Unlock()
-		y := iy - 0.012
+		y := drawSuggestions(f, sx, sw, iy) - 0.012
 		if typing {
 			y -= 0.034
 			f.rect(sx+0.010, y, 0.040, 0.030, 0x2C2F37FF)
@@ -141,7 +139,7 @@ func drawPhone(f *frame, now time.Time) {
 		const lineH, sz = 0.023, 0.016
 		for i := end - 1; i >= 0; i-- {
 			m := msgs[i]
-			txt := phoneText(m.Text)
+			txt := phoneMsgText(m)
 			if grp != nil && m.From == "npc" {
 				txt = strings.Fields(hrtName(m.Who) + " x")[0] + ": " + txt // who wrote it, in a group
 			}
@@ -149,7 +147,7 @@ func drawPhone(f *frame, now time.Time) {
 			bh := float64(len(lines))*lineH + 0.014
 			var actLines []string // (2.0.32) the whole action line, wrapped (it was cut at 30 letters)
 			if m.Action != "" {
-				actLines = wrap(strings.ReplaceAll(m.Action, "MeetPlayer: ", "Meeting at "), 30)
+				actLines = wrap(hudText(strings.ReplaceAll(m.Action, "MeetPlayer: ", "Meeting at ")), 30)
 				bh += float64(len(actLines)) * lineH
 			}
 			stampH := 0.0

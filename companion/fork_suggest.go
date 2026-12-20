@@ -1,0 +1,182 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"unicode/utf8"
+)
+
+type suggestSet struct {
+	sig  string
+	gen  int
+	list []string
+	pick int
+	busy bool
+}
+
+var (
+	suggestMu sync.Mutex
+	suggests  = map[string]*suggestSet{}
+)
+
+// suggestSig names the state of a conversation: its length and its last message's time.
+func suggestSig(key string) string {
+	th := thread(key)
+	if len(th) == 0 {
+		return "0"
+	}
+	return fmt.Sprint(len(th), " ", th[len(th)-1].Time.UnixNano())
+}
+
+// suggestFor returns the conversation's suggestions and the picked one. It asks the meta role for new ones when the
+// conversation changed since the last ask, and returns none while it waits or when no AI provider is set up.
+func suggestFor(key string) ([]string, int) {
+	if !roleUsable("meta") {
+		return nil, 0
+	}
+	sig := suggestSig(key)
+	suggestMu.Lock()
+	defer suggestMu.Unlock()
+	s := suggests[key]
+	if s == nil {
+		s = &suggestSet{}
+		suggests[key] = s
+	}
+	if s.sig != sig && !s.busy {
+		suggestStart(key, s, sig)
+	}
+	if s.sig != sig || s.busy {
+		return nil, 0
+	}
+	return s.list, s.pick
+}
+
+// suggestStart asks for new suggestions for the conversation at sig. suggestMu is held.
+func suggestStart(key string, s *suggestSet, sig string) {
+	s.sig, s.list, s.pick, s.busy = sig, nil, 0, true
+	s.gen++
+	go suggestAsk(key, s.gen)
+}
+
+// suggestAsk writes the suggestions of ask gen and stores them, unless a later ask replaced it.
+func suggestAsk(key string, gen int) {
+	out, err := chatMin("meta", withLang([]Msg{{Role: "user", Content: suggestPrompt(key)}}), "phone suggestions", 300)
+	var list []string
+	if err == nil {
+		list = suggestParse(out)
+	} else {
+		logf("phone suggestions: %v", err)
+	}
+	suggestMu.Lock()
+	if s := suggests[key]; s != nil && s.gen == gen {
+		s.list, s.busy = list, false
+	}
+	suggestMu.Unlock()
+	uiDirty()
+}
+
+// suggestPrompt is the meta role's prompt: the context the contact's own reply gets, and the ask for three replies.
+func suggestPrompt(key string) string {
+	var b strings.Builder
+	if g := groupByKey(key); g != nil {
+		fmt.Fprintf(&b, "%s is texting in the group chat %q with %s.\n\nThe chat so far:\n%s\n", playerName(), g.Name,
+			strings.Join(memberNames(g.Members), ", "), groupThreadText(key, 20))
+	} else {
+		n, _ := personaByKey(key)
+		fmt.Fprintf(&b, "%s is texting %s.\n%s is to %s: %s\n", playerName(), n.Name, n.Name, playerName(), playerRelationWords(key))
+		if r := relationText(key); r != "" {
+			fmt.Fprintf(&b, "%s's relations: %s\n", n.Name, r)
+		}
+		if m := pendingMeeting(key); m != nil {
+			fmt.Fprintf(&b, "They have a plan to meet at %s (%s).\n", m.Place, m.State)
+		}
+		if k := playerKnownText(n); k != "" {
+			fmt.Fprintf(&b, "Notes from %s's side:\n%s\n", n.Name, k)
+		}
+		fmt.Fprintf(&b, "\nThe texts so far:\n%s\n", phoneThreadText(key, 20))
+	}
+	fmt.Fprintf(&b, "\nWrite 3 different short replies %s could send next, in their voice, each at most 12 words: one friendly, one neutral, one blunt. If the last text asks something, answer it. Answer with exactly 3 lines, one reply per line, and nothing else: no numbers, quotes or labels.", playerName())
+	return b.String()
+}
+
+// suggestParse returns up to three replies from the model's answer, one per line, without numbering or quotes.
+func suggestParse(out string) []string {
+	var l []string
+	for _, s := range strings.Split(stripThinking(out), "\n") {
+		s = strings.TrimLeft(strings.TrimSpace(s), "0123456789.)-*• ")
+		s = strings.TrimSpace(strings.Trim(s, `"“”«»`))
+		if s != "" && !strings.Contains(s, "/") && utf8.RuneCountInString(s) <= 120 {
+			l = append(l, s)
+		}
+		if len(l) == 3 {
+			break
+		}
+	}
+	return l
+}
+
+// suggestMove moves the pick by d within the conversation's suggestions.
+func suggestMove(key string, d int) {
+	suggestMu.Lock()
+	if s := suggests[key]; s != nil && !s.busy && len(s.list) > 0 {
+		s.pick = min(max(s.pick+d, 0), len(s.list)-1)
+	}
+	suggestMu.Unlock()
+	uiDirty()
+}
+
+// suggestPicked returns the picked suggestion of the conversation, or "".
+func suggestPicked(key string) string {
+	suggestMu.Lock()
+	defer suggestMu.Unlock()
+	if s := suggests[key]; s != nil && !s.busy && s.pick < len(s.list) {
+		return s.list[s.pick]
+	}
+	return ""
+}
+
+// suggestRefresh asks for new suggestions for the conversation now, where an AI provider is set up.
+func suggestRefresh(key string) {
+	if !roleUsable("meta") {
+		return
+	}
+	sig := suggestSig(key)
+	suggestMu.Lock()
+	s := suggests[key]
+	if s == nil {
+		s = &suggestSet{}
+		suggests[key] = s
+	}
+	if !s.busy {
+		suggestStart(key, s, sig)
+	}
+	suggestMu.Unlock()
+	uiDirty()
+}
+
+// suggestItems returns the conversation's suggestions as APPPHONE items of kind s, S for the picked one.
+func suggestItems(key string) []string {
+	l, pick := suggestFor(key)
+	out := make([]string, len(l))
+	for i, s := range l {
+		out[i] = pvItem(pvSel(i == pick, "s"), s)
+	}
+	return out
+}
+
+// drawSuggestions draws the open conversation's suggestions above the text bar at iy, and returns their top.
+// uiMu is held.
+func drawSuggestions(f *frame, sx, sw, iy float64) float64 {
+	l, pick := suggestFor(phoneKey)
+	const rowH = 0.026
+	y := iy
+	for i := len(l) - 1; i >= 0; i-- {
+		y -= rowH
+		if i == pick {
+			f.rect(sx+0.006, y, sw-0.012, rowH-0.002, colSel)
+		}
+		f.text(sx+0.014, y+0.004, 0.014, 0xC8CED8FF, 0, hudRaw([]string{truncate(l[i], 30)})[0])
+	}
+	return y
+}

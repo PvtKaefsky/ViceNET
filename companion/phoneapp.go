@@ -68,7 +68,7 @@ func onAppBridge(line []byte) {
 	}
 	if changed {
 		logf("in-game apps: settings page %s, phone app %s", map[bool]string{true: "on the Mods page", false: "not available (needs VISE 0.4's UI kit)"}[v.Kit],
-			map[bool]string{true: "ready", false: "not available (needs VISE 0.4's phone_app and its overlay)"}[v.Phone])
+			phoneState(v.Phone, v.HUD))
 		uiResend()
 	}
 }
@@ -124,7 +124,7 @@ func syncGameApps() {
 func appStatus() map[string]any {
 	appMu.Lock()
 	defer appMu.Unlock()
-	return map[string]any{"seen": appSeen, "kit": appKit, "phone": appPhone}
+	return map[string]any{"seen": appSeen, "kit": appKit, "phone": appPhone, "hud": hudInGame.Load()}
 }
 
 // ---- the phone's screen as rows: head "title, subtitle, hint, status", then one item per row (fields 0x1F,
@@ -172,13 +172,7 @@ func phoneViewLocked(now time.Time) string {
 			items = append(items, pvItem("n", "No contacts yet. Ask someone you get on with for their number. They show up here.", "dim"))
 		}
 		for i, c := range phoneRows {
-			s := c.Last
-			if c.Typing {
-				s = "typing..."
-			} else if s == "" {
-				s = c.Label + " - " + c.Level
-			}
-			items = append(items, pvItem(pvSel(i == cursor[pgPhone], "c"), c.Name, phoneText(s), fmt.Sprint(c.Unread), asciiOnly(c.Role), b01(c.Manager)))
+			items = append(items, pvItem(pvSel(i == cursor[pgPhone], "c"), phoneRowName(c), phoneSub(c), fmt.Sprint(c.Unread), asciiOnly(c.Role), b01(c.Manager), b01(c.Typing)))
 		}
 		hint = "Up/Down choose · Enter open · Del remove · Backspace close"
 	case pgGroup:
@@ -282,6 +276,7 @@ func phoneViewLocked(now time.Time) string {
 		for i := len(ms) - 1; i >= 0; i-- {
 			items = append(items, ms[i])
 		}
+		items = append(items, suggestItems(phoneKey)...)
 		phoneMu.Lock()
 		typing := phoneTyping[phoneKey]
 		phoneMu.Unlock()
@@ -301,17 +296,11 @@ func phoneViewLocked(now time.Time) string {
 	}
 	// (2.0.76) the chosen language: the screen's title, hint and status, and its buttons and notes (not names,
 	// contacts or messages)
-	for i, it := range items {
-		f := strings.Split(it, "\x1F")
-		if len(f) >= 2 && (f[0] == "b" || f[0] == "B" || f[0] == "n") {
-			f[1] = tr(f[1])
-			items[i] = strings.Join(f, "\x1F")
-		}
-	}
-	title, hint, st = tr(title), tr(hint), tr(st)
+	pvLocal(items)
+	title, sub, hint, st = tr(title), hudText(sub), tr(phoneHint(hint)), tr(st)
 	// (2.1.51) where the phone's glass is (0..1 of the window: "x y w h"), when set by hand in Settings; empty: the
 	// measured places (on foot, at a wheel, Jason or Lucia) in the script
 	c := C()
 	items = append(items, pvItem("g", c.PhoneGlassFoot, c.PhoneGlassCar, c.PhoneGlassFP))
-	return strings.Join(append([]string{pvItem(title, sub, hint, st, gameClock(), asciiOnly(hRole), b01(hMgr))}, items...), "\x1D") // (2.0.65) + the time; (2.1.61) + role, manager
+	return strings.Join(append([]string{pvItem(title, sub, hint, st, tr(gameClock()), asciiOnly(hRole), b01(hMgr))}, items...), "\x1D") // (2.0.65) + the time; (2.1.61) + role, manager
 }

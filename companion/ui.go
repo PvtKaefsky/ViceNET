@@ -103,6 +103,9 @@ func openPhone() { openPhoneFrom(false) }
 // phone task away, so the handset (and ViceNet's app on it) vanished the moment the tile was tapped (seen in the
 // VISE log: "phone_open", then "the handset isn't held up"). Closing it cleared the player's tasks the same way.
 func openPhoneFrom(fromGamePhone bool) {
+	if fromGamePhone && phoneOpenNow() {
+		return
+	}
 	go devBridgePhoneCheck() // (2.1.51) a picture of where the app sits, once a session (DevBridge on)
 	rows := phoneList()
 	uiMu.Lock()
@@ -119,6 +122,7 @@ func openPhoneFrom(fromGamePhone bool) {
 	}
 	uiMu.Unlock()
 	sendCmd("CAPTURE", "1")
+	phoneCtl(true)
 	uiDirty()
 }
 
@@ -445,6 +449,7 @@ var phoneAnimOn bool
 var lastTypedSend time.Time
 
 func closeMenu() {
+	phoneCtlOff()
 	uiMu.Lock()
 	pickOn, optsOn = false, false
 	if phoneAnimOn {
@@ -688,6 +693,9 @@ func uiKey(vk int, down bool, ch rune) {
 		return
 	}
 
+	if (dictHeld || open && p == pgThread) && dictateKey(vk, down, ch) {
+		return
+	}
 	// Push-to-talk works everywhere except while typing.
 	if (keyIs(vk, c.KeyPTT) || (pttHeld && c.KeyPTT != 0 && vk == c.KeyPTT&0xFF)) && !(open && (p == pgType || p == pgThread || p == pgGroup || p == pgAddNum)) {
 		if down && !pttHeld {
@@ -751,7 +759,7 @@ func uiKey(vk int, down bool, ch rune) {
 			closeMenu()
 			return
 		}
-		keyPhone(p, vk, ch)
+		forkPhoneKey(p, vk, ch)
 		return
 	}
 	if keyIs(vk, c.KeyMenu) {

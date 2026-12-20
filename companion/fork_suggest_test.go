@@ -1,0 +1,227 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type suggestStub struct {
+	mu    sync.Mutex
+	calls int
+	body  string
+}
+
+func (s *suggestStub) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls
+}
+
+func withSuggestAI(t *testing.T, reply string) *suggestStub {
+	t.Helper()
+	st := &suggestStub{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		content := reply
+		if strings.Contains(string(b), "short replies") {
+			st.mu.Lock()
+			st.calls++
+			st.body = string(b)
+			st.mu.Unlock()
+		} else {
+			content = "ok"
+		}
+		w.Write([]byte(`{"choices":[{"message":{"content":` + jsonQuote(content) + `}}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	var oldRole Role
+	var oldBase string
+	updateConfig(func(c *Config) {
+		oldRole = c.Roles["meta"]
+		c.Roles["meta"] = Role{Provider: "lmstudio", Models: []ModelParam{{"local-model", 0}}}
+		for i := range c.Providers {
+			if c.Providers[i].ID == "lmstudio" {
+				oldBase = c.Providers[i].BaseURL
+				c.Providers[i].BaseURL = srv.URL + "/v1"
+			}
+		}
+	})
+	t.Cleanup(func() {
+		updateConfig(func(c *Config) {
+			c.Roles["meta"] = oldRole
+			for i := range c.Providers {
+				if c.Providers[i].ID == "lmstudio" {
+					c.Providers[i].BaseURL = oldBase
+				}
+			}
+		})
+		suggestMu.Lock()
+		suggests = map[string]*suggestSet{}
+		suggestMu.Unlock()
+	})
+	return st
+}
+
+func jsonQuote(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
+	return `"` + r.Replace(s) + `"`
+}
+
+func waitSuggest(t *testing.T, key string) []string {
+	t.Helper()
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if l, _ := suggestFor(key); l != nil {
+			return l
+		}
+	}
+	t.Fatal("no suggestions arrived")
+	return nil
+}
+
+func threadPlayerText(key string) string {
+	th := thread(key)
+	for i := len(th) - 1; i >= 0; i-- {
+		if th[i].From == "player" {
+			return th[i].Text
+		}
+	}
+	return ""
+}
+
+func waitPlayerText(t *testing.T, key, want string) {
+	t.Helper()
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if threadPlayerText(key) == want {
+			return
+		}
+	}
+	t.Fatalf("the conversation's last player text is %q, want %q", threadPlayerText(key), want)
+}
+
+const threeReplies = "1. On my way\n2. \"Give me ten minutes\"\n3. Not tonight"
+
+func Test_PHONE_5_SuggestionsOnOpen(t *testing.T) {
+	withLanguage(t, "ru", nil)
+	st := withSuggestAI(t, threeReplies)
+	keys := phoneContacts(t, 2)
+	eachVersion(t, func(t *testing.T, native bool) {
+		key := keys[map[bool]int{true: 0, false: 1}[native]]
+		openThread(key)
+		before := st.count()
+		phoneScreen(native)
+		got := waitSuggest(t, key)
+		if want := []string{"On my way", "Give me ten minutes", "Not tonight"}; strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Fatalf("suggestions %q", got)
+		}
+		if st.count() != before+1 {
+			t.Fatalf("meta asked %d times, want once", st.count()-before)
+		}
+		st.mu.Lock()
+		body := st.body
+		st.mu.Unlock()
+		if !strings.Contains(body, "(LANGUAGE:") {
+			t.Fatal("the prompt has no langNote")
+		}
+		screen := phoneScreen(native)
+		for _, s := range got {
+			if !strings.Contains(screen, s) {
+				t.Fatalf("the phone does not show %q", s)
+			}
+		}
+		if native && !strings.Contains(screen, "\x1DS\x1FOn my way") {
+			t.Fatal("the picked suggestion is not an S item")
+		}
+	})
+}
+
+func Test_PHONE_6_SuggestionSentAsTypedText(t *testing.T) {
+	withSuggestAI(t, threeReplies)
+	keys := phoneContacts(t, 2)
+	g, err := createGroup("crew", keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withPhone(t, false)
+	for _, key := range []string{keys[0], groupPrefix + g.ID} {
+		openThread(key)
+		phoneScreen(false)
+		waitSuggest(t, key)
+		press(vkDDown)
+		press(vkCross)
+		waitPlayerText(t, key, "Give me ten minutes")
+	}
+}
+
+func Test_PHONE_7_NewMessageAsksAgain(t *testing.T) {
+	st := withSuggestAI(t, threeReplies)
+	keys := phoneContacts(t, 1)
+	withPhone(t, false)
+	openThread(keys[0])
+	phoneScreen(false)
+	waitSuggest(t, keys[0])
+	n := st.count()
+	appendMsg(keys[0], PhoneMsg{From: "npc", Text: "where are you?", Time: time.Now().Add(time.Second), Read: true})
+	if l, _ := suggestFor(keys[0]); l != nil {
+		t.Fatalf("old suggestions shown after a new message: %q", l)
+	}
+	waitSuggest(t, keys[0])
+	if st.count() != n+1 {
+		t.Fatalf("meta asked %d more times, want 1", st.count()-n)
+	}
+}
+
+func Test_PHONE_8_SquareAsksAgain(t *testing.T) {
+	st := withSuggestAI(t, threeReplies)
+	keys := phoneContacts(t, 1)
+	withPhone(t, false)
+	openThread(keys[0])
+	phoneScreen(false)
+	waitSuggest(t, keys[0])
+	n := st.count()
+	press(vkSquare)
+	waitSuggest(t, keys[0])
+	if st.count() != n+1 {
+		t.Fatalf("meta asked %d more times, want 1", st.count()-n)
+	}
+}
+
+func Test_PHONE_9_NoProviderNoSuggestions(t *testing.T) {
+	st := withSuggestAI(t, threeReplies)
+	updateConfig(func(c *Config) { c.Roles["meta"] = Role{Provider: "nosuchprovider", Models: []ModelParam{{"m", 0}}} })
+	keys := phoneContacts(t, 1)
+	eachVersion(t, func(t *testing.T, native bool) {
+		openThread(keys[0])
+		phoneScreen(native)
+		press(vkSquare)
+		time.Sleep(50 * time.Millisecond)
+		if l, _ := suggestFor(keys[0]); l != nil {
+			t.Fatalf("suggestions shown: %q", l)
+		}
+		if strings.Contains(phoneScreen(native), "\x1Ds\x1F") {
+			t.Fatal("a suggestion item was sent")
+		}
+	})
+	if st.count() != 0 {
+		t.Fatalf("%d AI calls made", st.count())
+	}
+}
+
+func TestSuggestParse(t *testing.T) {
+	got := suggestParse("<think>x</think>\n1) «Sure»\n- Later\n\n* No way\n4. extra")
+	if strings.Join(got, "|") != "Sure|Later|No way" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestSuggestParseDropsCommandsAndLongLines(t *testing.T) {
+	long := strings.Repeat("ok ", 41)
+	got := suggestParse("sure, see you /l\n/name Crew\n" + long + "\nOn my way\nLater")
+	if strings.Join(got, "|") != "On my way|Later" {
+		t.Fatalf("%q", got)
+	}
+}
