@@ -1,12 +1,12 @@
 'use strict';
-const PAD_FIRST=0xC3,PAD_LAST=0xD2;
-const PAD_NAMES=[['Cross','A'],['Circle','B'],['Square','X'],['Triangle','Y'],['R1','RB'],['L1','LB'],['L2','LT'],['R2','RT'],['D-pad Up','D-pad Up'],['D-pad Down','D-pad Down'],['D-pad Left','D-pad Left'],['D-pad Right','D-pad Right'],['Options','Menu'],['Create','View'],['L3','LS'],['R3','RS']];
-const PAD_STD=[0xC3,0xC4,0xC5,0xC6,0xC8,0xC7,0xC9,0xCA,0xD0,0xCF,0xD1,0xD2,0xCB,0xCC,0xCD,0xCE];
+const PAD_FIRST=0xC3,PAD_LAST=0xD4;
+const PAD_NAMES=[['Cross','A'],['Circle','B'],['Square','X'],['Triangle','Y'],['R1','RB'],['L1','LB'],['L2','LT'],['R2','RT'],['D-pad Up','D-pad Up'],['D-pad Down','D-pad Down'],['D-pad Left','D-pad Left'],['D-pad Right','D-pad Right'],['Options','Menu'],['Create','View'],['L3','LS'],['R3','RS'],['PS','Guide'],['Touchpad','Touchpad']];
+const PAD_STD=[0xC3,0xC4,0xC5,0xC6,0xC8,0xC7,0xC9,0xCA,0xD0,0xCF,0xD1,0xD2,0xCB,0xCC,0xCD,0xCE,0xD3,0xD4];
 const PAD_PROMPT='Press a key, a key combination, a controller button or a button combination';
 let FORK={pad_reported:false,pad:false,voice_notes:[]};
 
 function padIsBind(v){const k=(+v||0)&0xFF;return k>=PAD_FIRST&&k<=PAD_LAST}
-function padLabel(v){v=+v||0;const ids=[];for(let i=0;i<16;i++)if((v>>(12+i))&1)ids.push(i);ids.push((v&0xFF)-PAD_FIRST);
+function padLabel(v){v=+v||0;const ids=[];for(let i=0;i<PAD_NAMES.length;i++)if((v>>(12+i))&1)ids.push(i);ids.push((v&0xFF)-PAD_FIRST);
  const ps=ids.map(i=>PAD_NAMES[i][0]).join(' + '),xb=ids.map(i=>PAD_NAMES[i][1]).join(' + ');return ps===xb?ps:ps+' / '+xb}
 function padCode(pressed,fire){let v=fire;for(const b of pressed)if(b!==fire)v|=1<<(12+b-PAD_FIRST);return v}
 

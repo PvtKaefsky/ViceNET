@@ -11,6 +11,8 @@ const (
 	vkR1       = 0xC7
 	vkL1       = 0xC8
 	vkTriangle = 0xC6
+	vkPS       = 0xD3
+	vkTouchpad = 0xD4
 	l1Triangle = 131270
 	r1Triangle = vkTriangle | 1<<(12+vkR1-0xC3)
 )
@@ -68,7 +70,8 @@ func sentField(t *testing.T, cmd string, i int) string {
 
 func Test_PAD_1_ButtonNames(t *testing.T) {
 	want := []string{"Cross / A", "Circle / B", "Square / X", "Triangle / Y", "R1 / RB", "L1 / LB", "L2 / LT", "R2 / RT",
-		"D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Options / Menu", "Create / View", "L3 / LS", "R3 / RS"}
+		"D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Options / Menu", "Create / View", "L3 / LS", "R3 / RS",
+		"PS / Guide", "Touchpad"}
 	for i, w := range want {
 		if got := keyName(0xC3 + i); got != w {
 			t.Errorf("keyName(0x%02X) = %q, want %q", 0xC3+i, got, w)
@@ -233,6 +236,55 @@ func Test_PAD_14_KeyboardModifiersUnchanged(t *testing.T) {
 	}
 	if got := keyName(bind); got != "Ctrl+Shift+N" {
 		t.Fatalf("keyName = %q", got)
+	}
+}
+
+func Test_PAD_15_TouchpadPSCombination(t *testing.T) {
+	withKeys(t, func(c *Config) { c.KeyPhone = vkPS | 1<<29 })
+	loadConfig(baseDir)
+	if got := C().KeyPhone; got != 536871123 {
+		t.Fatalf("key_phone after reload = %d, want 536871123", got)
+	}
+	if got := keyName(C().KeyPhone); got != "Touchpad + PS / Touchpad + Guide" {
+		t.Fatalf("keyName = %q", got)
+	}
+	padTrack(vkPS, true)
+	if keyIs(vkPS, 536871123) {
+		t.Fatal("PS alone matched Touchpad + PS")
+	}
+	padTrack(vkTouchpad, true)
+	padTrack(vkPS, true)
+	if !keyIs(vkPS, 536871123) {
+		t.Fatal("Touchpad held and PS pressed did not match Touchpad + PS")
+	}
+}
+
+func Test_PAD_16_EveryButtonHeldWithPS(t *testing.T) {
+	want := vkPS
+	for b := 12; b <= 29; b++ {
+		if b != 28 {
+			want |= 1 << b
+		}
+	}
+	withKeys(t, func(c *Config) { c.KeyPhone = want })
+	for vk := 0xC3; vk <= 0xD4; vk++ {
+		if vk != vkPS {
+			padTrack(vk, true)
+		}
+	}
+	padTrack(vkPS, true)
+	bind := vkPS | padHeld&^(1<<(vkPS-0xC3))<<12
+	if bind != want {
+		t.Fatalf("binding formed = %#x, want %#x", bind, want)
+	}
+	if padMask(bind) != want>>12 {
+		t.Fatalf("padMask = %#x, want %#x", padMask(bind), want>>12)
+	}
+	if bind >= 1<<31 {
+		t.Fatalf("binding %#x is not below 2^31", bind)
+	}
+	if !keyIs(vkPS, bind) {
+		t.Fatal("PS with every other button held did not match the binding")
 	}
 }
 
