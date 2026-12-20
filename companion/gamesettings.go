@@ -51,7 +51,7 @@ var gsRows = []gsRow{
 	{Key: "talk_prompt_mode", Tab: "World", Kind: "choice", Label: "TALK Does", Desc: "Open the text box with them picked, or pick them for voice chat.",
 		Options: []string{"textbox", "voice"}, OptLabels: []string{"Open Text Box", "Voice Chat"}},
 	{Key: "game_phone", Tab: "World", Kind: "toggle", Label: "Phone In The Game Phone", Desc: "The ViceNet app opens inside the game's phone."},
-	{Key: "bone_lipsync", Tab: "World", Kind: "toggle", Label: "Face Lip Sync", Desc: "Experimental: the jaw moves with the AI voice."},
+	{Key: "bone_lipsync", Tab: "World", Kind: "toggle", Label: "Face Lip Sync", Desc: "Mouths move with the AI voice (the game's FaceEngine: jaw, lip shapes, mood face)."},
 }
 
 var (

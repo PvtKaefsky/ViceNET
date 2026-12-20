@@ -170,6 +170,9 @@ type Config struct {
 	CompanionIcon       string                 `json:"companion_icon"`         // location | objective | dot
 	CompanionIconColour string                 `json:"companion_icon_colour"`  // friendly | yellow | blue | green | none
 	BoneLipsync         bool                   `json:"bone_lipsync"`           // 2.0.21: the jaw moves with the AI voice (face rig, experimental)
+	PreferBankVoice     bool                   `json:"prefer_bank_voice"`      // 2.1.71: Inworld/ElevenLabs: a person with a game voice-bank recording speaks with its clone, before a designed or first voice
+	LipsyncDelayMs      int                    `json:"lipsync_delay_ms"`       // 2.1.71: VISE starts a line's audio this long after it's asked to; the mouth waits as long
+	LipsyncStrength     int                    `json:"lipsync_strength"`       // 2.1.71: how far mouths open and shape (%)
 	AIOn                bool                   `json:"ai_on"`                  // 2.0.89: the master switch: off, no AI calls at all
 	CompanionsCarShoot  bool                   `json:"companions_car_shoot"`   // (2.1.28) companions riding with you shoot from the car in your fights
 	CompanionCombatNav  bool                   `json:"companion_combat_nav"`   // (2.1.38) in a fight companions keep to the player's side
@@ -480,7 +483,10 @@ func defaultConfig() *Config {
 		MeetupIcon:               "location",
 		CompanionIcon:            "location",
 		CompanionIconColour:      "friendly",
-		BoneLipsync:              false,
+		BoneLipsync:              true, // (2.1.71) FaceEngine lip sync
+		LipsyncDelayMs:           95,
+		PreferBankVoice:          true,
+		LipsyncStrength:          100,
 		AIOn:                     true,
 		CompanionsDrawGuns:       true,
 		CompanionsCarShoot:       true,
@@ -856,6 +862,17 @@ func loadConfig(dir string) {
 	}
 	if versionLess(c.ConfigVersion, "2.0.24") {
 		c.BoneLipsync = false // (2.0.24) lip sync on the face rig: off unless switched on
+	}
+	if versionLess(c.ConfigVersion, "2.1.71") {
+		// (2.1.71) lip sync works now (FaceEngine): on, with VISE's measured start delay
+		c.BoneLipsync = true
+		c.PreferBankVoice = true // the game's voice-bank recordings first
+		if c.LipsyncDelayMs == 0 {
+			c.LipsyncDelayMs = 95
+		}
+		if c.LipsyncStrength == 0 {
+			c.LipsyncStrength = 100
+		}
 	}
 	if versionLess(c.ConfigVersion, "2.0.22") {
 		// (2.0.22) map icons for meetups and companions, lip sync on the face rig

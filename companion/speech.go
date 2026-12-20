@@ -311,8 +311,9 @@ func runSpeech() {
 				}
 				go faceWhileSpeaking(u.id, u.tone, words, faceDone)
 			}
-			if u.id != "" && c.BoneLipsync { // (2.0.21) the jaw on the face rig follows this line's loudness
-				sendCmd("JAW", u.id, "40", jawEnvelope(pcm, 40))
+			if u.id != "" && c.BoneLipsync { // (2.1.71) FaceEngine lip sync: jaw, mouth shapes and mood face
+				sendFaceHook()
+				sendLipsync(u.id, pcm, pcm.Words, u.text, u.tone, !u.narrator && u.vol != "phone" && viseVoiceOn())
 			}
 			vol := c.Volume * volGain(u.vol) * radioBoost(u.id, u.vol)
 			if u.narrator && c.NarratorVolume > 0 {

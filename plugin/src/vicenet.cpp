@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.69"
+#define VN_VERSION "2.1.71"
 
 namespace {
 
@@ -2498,6 +2498,7 @@ void maintainFootFollow(uint64_t now) {
 // moment (trackSpeech), and only when it can't be anyone else: exactly one line start within 0.4 s of exactly one
 // call. Off unless ViceNet.exe asks for it (VBANK 1).
 extern "C" void vbankHook(bool on);
+extern "C" void faceHookOn();
 struct SpkEv { uint64_t spk, key, ms; };
 SpkEv g_spk[64];
 volatile uint32_t g_spkW, g_spkR;
@@ -6255,8 +6256,132 @@ bool xfOk(const Xf& x) {
 struct JawRig {
     Entity p; uint8_t lv[1600]; int n, step; uint64_t start, until; float cur; bool on, restore;
     uint64_t skel; int jaw; int kids[24]; int nk; Xf base, wrote; bool haveWrote;
+    uint8_t sh[1600]; int nsh; float mood[6]; float strength; float gw[9]; float face; uint64_t armed;  // (2.1.71)
 };
 JawRig g_jaw[4];
+
+// ---- (2.1.71) lip sync through the game's FaceEngine (issue #38's findings, after VISF's method; facts only)
+// Writing bones doesn't move GTA VI lips: the skeleton is posed again after animation. FaceEngine reads its face
+// controls from each ped's animation frame in crExpressions::ProcessAll (RVA 0x0011B580, args exprs, frame_proxy,
+// ...; [frame_proxy+8] = the ped's skeleton, [frame_proxy+0x20] = crFrame {values, desc}; desc: DOF entries at
+// [desc], count u32 at desc+0x30; entry = {u32 id, u32 track, u8 format, u8 pad, u16 dword offset}, sorted by
+// (track, id)). The hook (through VISE, ABI 1.6) writes the speaking ped's controls into that frame right before
+// the game evaluates it, so the game itself moves jaw, lips, teeth and tongue. Values come from the main thread
+// (jawTick) through a seqlock per slot; the hook only reads them. Peds whose frame has no FaceEngine jaw control
+// keep the old bone jaw.
+enum { FG_UPPER, FG_LOWER, FG_FUNNEL, FG_PUSH, FG_PUCKER, FG_SMILE, FG_STRETCH, FG_BITE, FG_SEAL,  // mouth (9)
+       FG_LID, FG_SQUINT, FG_BROW, FG_FURROW, FG_CHEEK, FG_NOSE, FG_N };                          // mood (6)
+struct FaceCtl { uint32_t id; uint8_t g; float k; };
+const FaceCtl kFaceCtl[] = {
+    {0x69C86D97u, FG_UPPER, 1}, {0x9E7C5DA4u, FG_UPPER, 1}, {0x3F1E068Au, FG_LOWER, 1}, {0x56833078u, FG_LOWER, 1},
+    {0xEC2033EFu, FG_FUNNEL, 1}, {0x8004659Du, FG_FUNNEL, 1}, {0xC560CD5Au, FG_FUNNEL, 1}, {0x3CCC960Bu, FG_FUNNEL, 1},
+    {0x2D4DB96Cu, FG_PUSH, 1}, {0x7B67F060u, FG_PUSH, 1}, {0xFAD2D740u, FG_PUSH, 1}, {0xFE27E5DDu, FG_PUSH, 1},
+    {0xEA1ACBAFu, FG_PUCKER, 1}, {0xC20A6996u, FG_PUCKER, 1}, {0xBC11FCBEu, FG_PUCKER, 1}, {0x19D649D2u, FG_PUCKER, 1},
+    {0x922D157Au, FG_SMILE, 1}, {0xDAA5FD3Fu, FG_SMILE, 1}, {0xD7BEE4C8u, FG_STRETCH, 1}, {0xDC5215F2u, FG_STRETCH, 1},
+    {0x993E9DFDu, FG_BITE, 1}, {0xA5B32220u, FG_BITE, 1}, {0x960E1EE5u, FG_BITE, -0.78f},
+    {0x2B0AAF63u, FG_SEAL, 1}, {0x5919A1A2u, FG_SEAL, 1}, {0x7C41602Eu, FG_SEAL, 1}, {0x9443172Bu, FG_SEAL, 1},
+    {0x3CAA0E93u, FG_LID, 1}, {0xA2DB6D0Au, FG_LID, 1}, {0x91D29CB2u, FG_SQUINT, 1}, {0x9DEFBF9Bu, FG_SQUINT, 1},
+    {0x0F6B4EC1u, FG_BROW, 1}, {0x5992383Au, FG_BROW, 1}, {0x1EE05830u, FG_FURROW, 1}, {0x1F12B8C4u, FG_FURROW, 1},
+    {0xD280E051u, FG_CHEEK, 1}, {0xD94D3CADu, FG_CHEEK, 1}, {0xD5FD2521u, FG_NOSE, 1}, {0xDDC94A1Cu, FG_NOSE, 1},
+};
+constexpr uint32_t FT_FACIAL = 0x364D3BDBu, FT_GENERIC = 0x2DEEFADDu, FD_JAW = 0xFFA72C3Eu;
+const uint32_t kFaceOn[2] = {0xFA019324u, 0x37FA9CFDu};
+// mouth shapes (codes the companion sends per step): weights of the 9 mouth groups, and how far the jaw may open
+struct MouthShape { char c; float w[9]; float jaw; };
+const MouthShape kShapes[] = {
+    //      upper lower funnel push pucker smile stretch bite seal   jaw
+    {'0', {0, 0, 0, 0, 0, 0, 0, 0, 0}, 1.0f},                                     // rest: the jaw alone
+    {'a', {0.30f, 0.40f, 0, 0, 0, 0, 0.10f, 0, 0}, 1.0f},                         // aei: open
+    {'o', {0.20f, 0.30f, 0.60f, 0, 0.20f, 0, 0, 0, 0}, 0.8f},                     // o: rounded
+    {'e', {0.25f, 0.30f, 0, 0, 0, 0.45f, 0.35f, 0, 0}, 0.55f},                    // ee: wide
+    {'m', {0, 0, 0, 0, 0, 0, 0, 0, 0.90f}, 0.0f},                                 // b m p: lips shut
+    {'f', {0.35f, 0, 0, 0, 0, 0, 0, 0.70f, 0}, 0.25f},                            // f v: lower lip to the teeth
+    {'w', {0, 0, 0.30f, 0.40f, 0.70f, 0, 0, 0, 0}, 0.35f},                        // w q u: puckered
+    {'c', {0.30f, 0.30f, 0.40f, 0.50f, 0, 0, 0, 0, 0}, 0.40f},                    // ch j sh: pushed out
+    {'s', {0.20f, 0.25f, 0, 0, 0, 0, 0.15f, 0, 0}, 0.45f},                        // other consonants, r, l, th
+};
+const MouthShape& shapeOf(uint8_t c) { for (auto& m : kShapes) if (m.c == char(c)) return m; return kShapes[0]; }
+struct FaceShare { volatile uint64_t skel; volatile uint32_t seq; float jaw, face, g[FG_N]; volatile uint32_t hits; };
+FaceShare g_fs[4];
+volatile bool g_faceAny;        // any slot live (the hook does nothing else when not)
+bool g_faceHooked; vise_handle_t g_faceHook;
+extern "C" void* g_faceOrig;
+void* g_faceOrig;
+struct DofE { uint32_t id, track; uint8_t fmt, pad; uint16_t off; };
+float* faceDof(uint8_t* vals, const DofE* e, uint32_t n, uint32_t track, uint32_t id, uint8_t* fmt) {
+    uint64_t key = (uint64_t(track) << 32) | id;
+    uint32_t lo = 0, hi = n;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        uint64_t k = (uint64_t(e[mid].track) << 32) | e[mid].id;
+        if (k < key) lo = mid + 1; else if (k > key) hi = mid;
+        else { *fmt = e[mid].fmt; return (e[mid].fmt == 3 || e[mid].fmt == 4) ? reinterpret_cast<float*>(vals + uint32_t(e[mid].off) * 4) : nullptr; }
+    }
+    return nullptr;
+}
+extern "C" void vnFacePre(uint64_t, uint64_t fp) {
+    if (!g_faceAny || !fp) return;
+    __try {
+        uint64_t sk = *reinterpret_cast<const uint64_t*>(fp + 8);
+        if (!sk) return;
+        for (int i = 0; i < 4; ++i) {
+            FaceShare& f = g_fs[i];
+            if (f.skel != sk) continue;
+            uint32_t s1 = __atomic_load_n(&f.seq, __ATOMIC_ACQUIRE);
+            if (s1 & 1) return;
+            float jaw = f.jaw, face = f.face, g[FG_N];
+            for (int k = 0; k < FG_N; ++k) g[k] = f.g[k];
+            __atomic_thread_fence(__ATOMIC_ACQUIRE);
+            if (__atomic_load_n(&f.seq, __ATOMIC_ACQUIRE) != s1 || face <= 0.001f) return;
+            uint64_t fr = *reinterpret_cast<const uint64_t*>(fp + 0x20);
+            if (!fr) return;
+            uint8_t* vals = *reinterpret_cast<uint8_t* const*>(fr);
+            uint64_t desc = *reinterpret_cast<const uint64_t*>(fr + 8);
+            if (!vals || !desc) return;
+            const DofE* e = *reinterpret_cast<const DofE* const*>(desc);
+            uint32_t n = *reinterpret_cast<const uint32_t*>(desc + 0x30);
+            if (!e || n == 0 || n > 16384) return;
+            uint8_t fmt = 0;
+            float* jv = faceDof(vals, e, n, FT_FACIAL, FD_JAW, &fmt);
+            if (!jv) return;  // no FaceEngine jaw on this ped: the bone jaw does it
+            for (uint32_t id : kFaceOn) if (float* v = faceDof(vals, e, n, FT_GENERIC, id, &fmt)) *v += (1.f - *v) * face;
+            float* y = fmt == 3 ? jv + 1 : jv;
+            *y += (jaw - *y) * face;
+            for (const FaceCtl& c : kFaceCtl) {
+                float* v = faceDof(vals, e, n, FT_FACIAL, c.id, &fmt);
+                if (!v) continue;
+                float t = g[c.g] * c.k;
+                if (c.g >= FG_LID) { float m = t * face; if (t >= 0 ? m > *v : m < *v) *v = m; }  // mood: the game's blinks stay
+                else *v += (t - *v) * face;
+            }
+            __atomic_fetch_add(&f.hits, 1u, __ATOMIC_RELAXED);
+            return;
+        }
+    } __except (1) {}
+}
+__asm__(
+    ".text\n"
+    ".globl vnFaceDetour\n"
+    "vnFaceDetour:\n"
+    ".intel_syntax noprefix\n"
+    "  push rcx\n  push rdx\n  push r8\n  push r9\n"
+    "  sub rsp, 0x68\n"
+    "  movdqu [rsp+0x20], xmm0\n  movdqu [rsp+0x30], xmm1\n  movdqu [rsp+0x40], xmm2\n  movdqu [rsp+0x50], xmm3\n"
+    "  call vnFacePre\n"
+    "  movdqu xmm0, [rsp+0x20]\n  movdqu xmm1, [rsp+0x30]\n  movdqu xmm2, [rsp+0x40]\n  movdqu xmm3, [rsp+0x50]\n"
+    "  add rsp, 0x68\n"
+    "  pop r9\n  pop r8\n  pop rdx\n  pop rcx\n"
+    "  jmp qword ptr [rip+g_faceOrig]\n"
+    ".att_syntax prefix\n");
+extern "C" void vnFaceDetour();
+void facePublish(int i, uint64_t sk, float jaw, float face, const float* g) {
+    FaceShare& f = g_fs[i];
+    __atomic_fetch_add(&f.seq, 1u, __ATOMIC_ACQ_REL);
+    f.skel = sk; f.jaw = jaw; f.face = face;
+    for (int k = 0; k < FG_N; ++k) f.g[k] = g[k];
+    __atomic_fetch_add(&f.seq, 1u, __ATOMIC_ACQ_REL);
+}
+void faceOff(int i) { FaceShare& f = g_fs[i]; __atomic_fetch_add(&f.seq, 1u, __ATOMIC_ACQ_REL); f.skel = 0; f.face = 0; __atomic_fetch_add(&f.seq, 1u, __ATOMIC_ACQ_REL); }
 constexpr uint32_t BONE_FB_JAW = 0x067C5ECAu, BONE_RT_JAW = 0x1BF67716u;
 struct SkelView { uint8_t* buf; int active, total, primary; int nsub; uint64_t base[8]; int cnt[8]; const int16_t* par[8]; };
 bool skelView(uint64_t sk, SkelView& v) {
@@ -6328,15 +6453,39 @@ bool pairMouth(const Entity& p);  // kissing right now: the kiss has the mouth, 
 void jawTick(uint64_t now) {
     if (g_faceBroken) return;
     bool any = false; for (auto& j : g_jaw) if (j.on) any = true;
-    if (!any) return;
+    if (!any) { g_faceAny = false; return; }
     mmCheck();
-    if (!g_mmFace) { for (auto& j : g_jaw) j.on = false; return; }
+    if (!g_mmFace) { for (auto& j : g_jaw) j.on = false; for (int i = 0; i < 4; ++i) faceOff(i); g_faceAny = false; return; }
     __try {
-        for (auto& j : g_jaw) {
-            if (!j.on) continue;
+        bool faceLive = false;
+        for (int ji = 0; ji < 4; ++ji) {
+            JawRig& j = g_jaw[ji];
+            if (!j.on) { if (g_fs[ji].skel) faceOff(ji); continue; }
             uint64_t ent = reinterpret_cast<uint64_t (*)(const Entity*)>(g_mmBase + 0x00350170u)(&j.p);
-            if (!ent) { j.on = false; continue; }
+            if (!ent) { j.on = false; faceOff(ji); continue; }
             uint64_t sk = reinterpret_cast<uint64_t (*)(uint64_t)>(g_mmBase + 0x04E258A0u)(ent);
+            // (2.1.71) FaceEngine: while the hook writes this ped's frame (or for the first 0.5 s, to find out)
+            if (g_faceHooked && sk && (g_fs[ji].hits > 0 || now < j.armed + 500)) {
+                float target = 0;
+                int k = -1;
+                bool ended = now >= j.until;
+                if (!ended && j.step > 0 && now >= j.start && !pairMouth(j.p)) { k = int((now - j.start) / uint64_t(j.step)); if (k >= 0 && k < j.n) target = float(j.lv[k]) / 15.f; else k = -1; }
+                j.cur += (target - j.cur) * (target > j.cur ? 0.55f : 0.3f);
+                const MouthShape& ms = shapeOf(k >= 0 && k < j.nsh ? j.sh[k] : '0');
+                for (int g = 0; g < 9; ++g) { float t = ms.w[g] * (k >= 0 ? 0.35f + 0.65f * (target > 0.08f || ms.c == 'm' || ms.c == 'f' ? 1.f : 0.f) : 0.f); j.gw[g] += (t - j.gw[g]) * 0.45f; }
+                bool live = !ended || j.cur > 0.02f;
+                j.face += ((live ? 1.f : 0.f) - j.face) * (live ? 0.35f : 0.2f);
+                float g[FG_N];
+                for (int q = 0; q < 9; ++q) g[q] = j.gw[q] * j.strength;
+                for (int q = 0; q < 6; ++q) g[9 + q] = j.mood[q];
+                float jawOpen = -(j.cur * ms.jaw * 0.7f * j.strength);
+                if (jawOpen < -1.f) jawOpen = -1.f;
+                if (ended && j.face < 0.02f) { j.on = false; faceOff(ji); continue; }
+                facePublish(ji, sk, jawOpen, j.face, g);
+                faceLive = true;
+                continue;
+            }
+            if (g_fs[ji].skel) faceOff(ji);
             SkelView v;
             if (!sk || !skelView(sk, v)) { j.on = false; continue; }
             if (sk != j.skel) jawResolve(j, sk, v);
@@ -6346,7 +6495,7 @@ void jawTick(uint64_t now) {
             // loudness now (attack fast, release slower)
             float target = 0;
             bool ended = now >= j.until;
-            if (!ended && j.step > 0 && !pairMouth(j.p)) { int k = int((now - j.start) / uint64_t(j.step)); if (k >= 0 && k < j.n) target = float(j.lv[k]) / 15.f; }
+            if (!ended && j.step > 0 && now >= j.start && !pairMouth(j.p)) { int k = int((now - j.start) / uint64_t(j.step)); if (k >= 0 && k < j.n) target = float(j.lv[k]) / 15.f; }
             j.cur += (target - j.cur) * (target > j.cur ? 0.6f : 0.35f);
             Xf* L = skLocal(v, sl);
             Xf curL; memcpy(&curL, L, 48);
@@ -6370,13 +6519,15 @@ void jawTick(uint64_t now) {
             skRecompute(v, j.jaw);
             for (int k = 0; k < j.nk; ++k) skRecompute(v, j.kids[k]);
         }
+        g_faceAny = faceLive;
     } __except (1) {
-        g_faceBroken = true;
+        g_faceBroken = true; g_faceAny = false;
+        for (int i = 0; i < 4; ++i) faceOff(i);
         for (auto& j : g_jaw) j.on = false;
         Out& o = g_out; o.reset(); o.raw("{\"t\":\"mmem\",\"face_fault\":true}"); sendLine();
     }
 }
-void jawSet(const Entity& p, int step, const char* lv) {
+void jawSet(const Entity& p, int step, const char* lv, const char* sh, const char* mood, int delay, int strength) {
     JawRig* slot = nullptr;
     for (auto& j : g_jaw) if (j.on && j.p == p) slot = &j;
     if (step <= 0 || !*lv) {  // stop: let it ease shut
@@ -6385,13 +6536,26 @@ void jawSet(const Entity& p, int step, const char* lv) {
     }
     if (!slot) for (auto& j : g_jaw) if (!j.on) { slot = &j; break; }
     if (!slot) return;
-    if (!(slot->on && slot->p == p)) { slot->skel = 0; slot->cur = 0; slot->haveWrote = false; }
+    bool fresh = !(slot->on && slot->p == p);
+    if (fresh) { slot->skel = 0; slot->cur = 0; slot->haveWrote = false; slot->face = 0; for (float& w : slot->gw) w = 0; }
     slot->p = p; slot->step = step; slot->n = 0;
     for (; lv[slot->n] && slot->n < int(sizeof(slot->lv)); ++slot->n) {
         char c = lv[slot->n];
         slot->lv[slot->n] = uint8_t(c >= '0' && c <= '9' ? c - '0' : (c >= 'a' && c <= 'f' ? c - 'a' + 10 : 0));
     }
-    slot->start = nowMs(); slot->until = slot->start + uint64_t(slot->n) * uint64_t(step) + 100;
+    // (2.1.71) mouth shapes per step, the mood face (6 hex digits) and the start delay (VISE starts the WAV a
+    // little after it's asked to)
+    slot->nsh = 0;
+    if (sh && sh[0] != '-') for (; sh[slot->nsh] && slot->nsh < int(sizeof(slot->sh)); ++slot->nsh) slot->sh[slot->nsh] = uint8_t(sh[slot->nsh]);
+    for (int q = 0; q < 6; ++q) {
+        char c = mood && mood[0] != '-' ? mood[q] : 0; if (!c) { for (; q < 6; ++q) slot->mood[q] = 0; break; }
+        slot->mood[q] = float(c >= '0' && c <= '9' ? c - '0' : (c >= 'a' && c <= 'f' ? c - 'a' + 10 : 0)) / 15.f;
+    }
+    if (delay < 0) delay = 0; if (delay > 1000) delay = 1000;
+    slot->strength = strength > 0 && strength <= 200 ? float(strength) / 100.f : 1.f;
+    uint64_t now = nowMs();
+    slot->start = now + uint64_t(delay); slot->until = slot->start + uint64_t(slot->n) * uint64_t(step) + 100;
+    if (fresh) { slot->armed = now; int ix = int(slot - g_jaw); g_fs[ix].hits = 0; }
     slot->on = true;
 }
 
@@ -8698,6 +8862,9 @@ void handleLine(char* line) {
         for (int i = 0; ok && i < 12; ++i) o.hex(k[i], 2);
         o.ch('"'); o.ch('}');
         sendLine();
+    } else if (sstarts(cmd, "XPRHOOK")) {
+        // XPRHOOK: (2.1.71) lip sync through FaceEngine (the crExpressions::ProcessAll hook); answers {"t":"facehook",...}
+        faceHookOn();
     } else if (sstarts(cmd, "VBANK")) {
         // VBANK <1|0>: (2.1.65) learn which voice bank each ped speaks with (the speech line hook)
         vbankHook(parseI(nextField(s)) != 0);
@@ -8881,8 +9048,10 @@ void handleLine(char* line) {
         vhsQueue(req, true, key, at, h);
     } else if (sstarts(cmd, "JAW")) {
         // JAW <ped> <ms per step> <levels 0-f> (step 0: stop)
+        // (2.1.71) ... [<mouth shapes>|-] [<mood 6 hex>|-] [<delay ms>] [<strength %>]
         Entity p = parseId(nextField(s)); int step = int(parseI(nextField(s))); char* lv = nextField(s);
-        if (p.valid() && !g_faceBroken) jawSet(p, step, lv);
+        char* sh = nextField(s); char* md = nextField(s); int dl = int(parseI(nextField(s))); int st = int(parseI(nextField(s)));
+        if (p.valid() && !g_faceBroken) jawSet(p, step, lv, sh, md, dl, st);
     } else if (sstarts(cmd, "COMPBLIP")) {
         // COMPBLIP <type hex> <style hex>: the icon companions get on the map
         g_compBlipType = uint32_t(parseHex(nextField(s), 8)); g_compBlipStyle = uint32_t(parseHex(nextField(s), 8));
@@ -9785,6 +9954,28 @@ struct vn_host_api_v16 {
     vise_status_t (VISE_CALL* register_hook)(void* ctx, const vn_hook_desc_v1* desc, vise_handle_t* out);  // 1.6
     vise_status_t (VISE_CALL* unregister_hook)(void* ctx, vise_handle_t h);
 };
+// (2.1.71) crExpressions::ProcessAll hooked once (it stays: with nobody speaking it only checks one flag)
+extern "C" void faceHookOn() {
+    const char* why = "";
+    if (!g_faceHooked) {
+        int32_t present = 0;
+        static const char cap[] = "hooks";
+        static const uint8_t pro[16] = {0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x78};
+        if (getGameVersion() != kVhsBuild) why = "not game build 1.0.2.1";
+        else if (!g_host || g_host->abi_minor < 6 || g_host->size < sizeof(vn_host_api_v16)) why = "VISE is older than ABI 1.6 (no game function hooks)";
+        else if (g_host->query_capability(g_host->ctx, vise_str_view_t{cap, sizeof(cap) - 1}, &present) != VISE_OK || !present) why = "VISE reports no hooks capability";
+        else {
+            const vn_host_api_v16* h = (const vn_host_api_v16*)g_host;
+            vn_hook_desc_v1 d{sizeof(vn_hook_desc_v1), 0, 0x0011B580ull, (void*)&vnFaceDetour, &g_faceOrig, pro, sizeof(pro), 0};
+            vise_status_t st = h->register_hook(g_host->ctx, &d, &g_faceHook);
+            if (st == VISE_OK && g_faceOrig) g_faceHooked = true;
+            else why = st == VISE_ERR_NOT_FOUND ? "the function doesn't start with the expected bytes (another game build?)" : st == VISE_ERR_NOT_SUPPORTED ? "the function can't be hooked (VISE refused it)" : st == VISE_ERR_ALREADY_REGISTERED ? "another mod (VISF?) already hooks it" : "VISE couldn't place the hook";
+        }
+    }
+    Out& o = g_out; o.reset();
+    o.ch('{'); o.key("t"); o.str("facehook"); o.kb("on", g_faceHooked); o.key("why"); o.str(why); o.ch('}');
+    sendLine();
+}
 // (2.1.65) the speech line function hooked (VBANK 1) or let go (VBANK 0); answers {"t":"vbankhook",...}
 extern "C" void vbankHook(bool on) {
     const char* why = "";

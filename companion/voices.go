@@ -214,6 +214,56 @@ func clonedVoiceReady(provider string, n NPC) string {
 	return ""
 }
 
+// bankRefFor (2.1.71): the sample key of their voice bank's recording, when it comes first: Inworld or ElevenLabs
+// is the voice engine, "Game voice banks first" is on and you haven't set a voice for them yourself.
+func bankRefFor(n NPC) string {
+	c := C()
+	if !c.PreferBankVoice || (c.TTSEngine != "inworld" && c.TTSEngine != "elevenlabs") || hasVoiceOverride(n) {
+		return ""
+	}
+	if sk, _ := referenceFor(n); strings.HasPrefix(sk, "bank:") {
+		return sk
+	}
+	return ""
+}
+
+// bankClone (2.1.71): the clone of their voice bank's recording, made the first time (the game's own studio
+// recording of that voice, so no sex check and no minimum of street samples). The first line waits for it up to
+// 8 s unless it's urgent; meanwhile, or if cloning fails, the usual voice speaks.
+func bankClone(provider string, n NPC, sk string) string {
+	key := provider + "|" + sk
+	cloneMu.Lock()
+	id := clones[key]
+	cloneMu.Unlock()
+	if id != "" {
+		return id
+	}
+	_, files := referenceFor(n)
+	if len(files) == 0 {
+		return ""
+	}
+	done := make(chan string, 1)
+	go func() {
+		id, err := cloneFor(provider, sk, files, n.Name)
+		if err == nil && id != "" {
+			registerClone(provider, id, n, files)
+		} else if err != nil {
+			logf("voice bank clone for %s (%s): %v", n.Name, sk, err)
+		}
+		done <- id
+	}()
+	wait := 8 * time.Second
+	if talkUrgent(npcPedID(n)) {
+		wait = 0
+	}
+	select {
+	case id = <-done:
+		return id
+	case <-time.After(wait):
+		return ""
+	}
+}
+
 // clonedVoice: the provider's voice id for this NPC's reference, cloning it the first time.
 func clonedVoice(provider string, n NPC) (string, error) {
 	sk, files := referenceFor(n)
@@ -619,10 +669,11 @@ func synthesizeNPCOpt(text string, n NPC, fallback, tone string, stream bool) (*
 		return nil, err
 	}
 	c := C()
+	bankSK := bankRefFor(n) // (2.1.71) their game voice bank's recording: its clone comes first (Inworld, ElevenLabs)
 	// (2.0.76) the voice they were first heard in stays theirs: being made persistent re-keyed their record, which
 	// dropped their voice match and design, and their new bio got them a different voice. Unless the setting says a
 	// new voice on becoming persistent (then the lock is cleared there), or you set a voice for them yourself.
-	if c.KeepFirstVoice && !hasVoiceOverride(n) {
+	if c.KeepFirstVoice && !hasVoiceOverride(n) && bankSK == "" {
 		if eng, v, ok := strings.Cut(n.FirstVoice, "|"); ok && eng == c.TTSEngine && v != "" {
 			if eng == "pockettts" { // (2.1.19) a better voice for them now (their recording, or a bundled one): it's theirs
 				if best := pocketVoiceFor(n); pocketVoiceRank(best) > pocketVoiceRank(v) {
@@ -668,7 +719,13 @@ func synthesizeNPCOpt(text string, n NPC, fallback, tone string, stream bool) (*
 			voice = v
 		}
 	}
-	if (c.TTSEngine == "inworld" || c.TTSEngine == "elevenlabs") && !hasVoiceOverride(n) {
+	bankVoice := ""
+	if bankSK != "" {
+		bankVoice = bankClone(c.TTSEngine, n, bankSK)
+	}
+	if bankVoice != "" {
+		voice = bankVoice
+	} else if (c.TTSEngine == "inworld" || c.TTSEngine == "elevenlabs") && !hasVoiceOverride(n) {
 		// 1.15.1: a voice designed from their speech style, or a clone of their game voice (whichever comes first
 		// in the settings and is ready; the other is the fallback)
 		designed := designedVoiceReady(c.TTSEngine, n)
@@ -702,11 +759,11 @@ func synthesizeNPCOpt(text string, n NPC, fallback, tone string, stream bool) (*
 		}
 		pcm, err = synthesizeTone(text, voice, tone)
 	}
-	if err == nil && voice != "" && c.KeepFirstVoice && !hasVoiceOverride(n) && n.FirstVoice == "" && n.Key != "" {
+	if err == nil && voice != "" && c.KeepFirstVoice && !hasVoiceOverride(n) && n.Key != "" && (n.FirstVoice == "" || bankVoice != "") {
 		lock := c.TTSEngine + "|" + voice
 		withNPC(n.Key, func(x *NPC) {
-			if x.FirstVoice == "" {
-				x.FirstVoice = lock
+			if x.FirstVoice == "" || bankVoice != "" {
+				x.FirstVoice = lock // (2.1.71) their voice-bank clone replaces whatever they had
 			}
 		})
 	}

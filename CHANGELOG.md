@@ -1,5 +1,24 @@
 # ViceNet changelog
 
+## 2.1.71
+
+(2.1.70 was built elsewhere; this version follows 2.1.69.)
+
+- **Lip sync through the game's FaceEngine** (issue #38's findings, after VISF's method; reimplemented, no code copied).
+  - **Why the old method failed:** writing the jaw bone barely moved GTA VI mouths, because the game poses the skeleton again after animation.
+  - **How it works now:** ViceNet.asi hooks crExpressions::ProcessAll (through VISE's hook API, ABI 1.6). Right before the game evaluates a speaking person's face, it writes their face controls into the animation frame, so the game itself moves the jaw, lips, teeth and tongue.
+  - **Jaw:** follows the line's loudness.
+  - **Lips:** take a shape per 40 ms: shut on M, B and P, lower lip to the teeth on F and V, rounded on O, puckered on W and U, pushed on CH and SH, wide on EE. With Inworld (Visemes from TTS on), the shapes are Inworld's own per-word visemes. Other engines get shapes guessed from the text's spelling, spread over where the voice is heard.
+  - **Mood face:** the line's tone sets eyelids, squint, brows, cheeks and nose. It's blended with max/min so the game's own blinks keep going.
+  - **Lip sync delay** (default 95 ms): the mouth waits this long when VISE plays the line, because VISE starts the audio about 80-110 ms after it's asked to. This is a fixed setting; issue #38 measured the delay live from the loopback recording, and ViceNet doesn't.
+  - **Lip sync strength** (default 100%).
+  - **Fallbacks:** people whose animation frame has no FaceEngine jaw control get the older jaw-bone movement. So does everyone, if the hook can't be placed, for example when VISF already hooks the same function. The settings page says which.
+  - **On by default:** "Lip sync on the face" is switched on once by this update. Streamed Qwen3-TTS lines still get no lip sync.
+- **Game voice banks first (Inworld, ElevenLabs), on by default.**
+  - **What it does:** someone whose game voice bank has been learned, with the recording installed, now speaks with a clone of that recording. It comes before a designed voice, a matched library voice and the voice they were first heard in, and it's cloned even when "use each NPC's reference voice" is off.
+  - **Waiting for the clone:** their first line waits up to 8 s for it. Until it's ready, or if cloning fails, they keep their usual voice.
+  - **Where to switch it:** in the voice settings next to cloning, and on the Settings page.
+
 ## 2.1.69
 
 - **Fixed: Qwen3-TTS not loading ("property 'upsample' of 'Qwen3TTSTokenizerV2Encoder' object has no setter").** The streaming add-on was to blame.

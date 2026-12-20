@@ -492,7 +492,11 @@ func handleGameLine(line []byte) {
 		publish("system", "", "Game connected (ViceNet.asi "+h.V+")", nil)
 		sendGameSettings()
 		sendVoiceBankSetting() // (2.1.65)
-		sendFormation()        // (2.0.19)
+		faceHookMu.Lock()
+		faceHookOn = false // a new game session: asked again
+		faceHookMu.Unlock()
+		sendFaceHook()  // (2.1.71)
+		sendFormation() // (2.0.19)
 		uiResend()
 		go restoreCompanions() // (1.29) followers and bodyguards from before come back
 	case "radiomenu":
@@ -680,6 +684,8 @@ func handleGameLine(line []byte) {
 		}
 	case "mmem":
 		onMapMem(line)
+	case "facehook":
+		onFaceHook(line) // (2.1.71)
 	case "vmods":
 		onViperMods(line)
 	case "vev":
