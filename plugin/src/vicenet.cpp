@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.79"
+#define VN_VERSION "2.1.80"
 
 namespace {
 
@@ -3808,13 +3808,12 @@ void chaseTask(Chaser& c, bool force) {
     // 10 s within 300 m, 20 s further off (the seconds come with drive_after from ViceNet.exe's settings)
     int mode = 3;  // 2 you're driving, 3 you're on foot
     Vector3 pv = ENTITY::GET_ENTITY_COORDS(inCar ? mine : me, FALSE), cv = ENTITY::GET_ENTITY_COORDS(veh, FALSE);
+    // (2.1.80) exactly the IntelEngine crew's driving (crewcar.go: drive_car "x,y,z,10,fast"), which drives well:
+    // to where you ARE (not a point worked out 10 m behind your car, which could fall off the road or in the
+    // other lane and kept changing the route), 18 m/s, the everyday style, driver ability 1.0, stopping 10 m
+    // short, a fresh route every 6 s, no cruise-speed override
     Vector3 dest = pv;
-    if (inCar) {
-        float hp = ENTITY::GET_ENTITY_HEADING(mine);  // radians
-        float fx = -fsin(hp), fy = fsin(hp + 1.5707963f);
-        dest = v3(pv.x - fx * 10.f, pv.y - fy * 10.f, pv.z);
-        mode = 2;
-    }
+    if (inCar) mode = 2;
     float dx = cv.x - pv.x, dy = cv.y - pv.y;
     float d = __builtin_sqrtf(dx * dx + dy * dy);
     // (2.0.55) you on foot: they pull up and stop within 50 m of you (mode 4, parked; driving again past 60 m).
@@ -3827,19 +3826,16 @@ void chaseTask(Chaser& c, bool force) {
         PED::SET_PED_KEEP_TASK(p, TRUE);
         return;
     }
-    int every = d <= 100.f ? c.nearS : d <= 300.f ? c.midS : c.farS;
-    if (every < 1) every = 1;
+    int every = 6;  // (2.1.80) the crew's 6 s (the near/mid/far seconds aren't used for this any more)
     bool due = force || mode != c.mode || now >= c.retask;
     if (!due) return;
     c.mode = mode;
     c.retask = now + uint64_t(every) * 1000;
     c.tx = dest.x; c.ty = dest.y;
-    float speed = inCar ? kCalmFollowSpeed : kCalmSpeed;
     if (nativeOk(N_DRIVER_ABILITY)) vh::invoke<void>(N_DRIVER_ABILITY, p, 1.0f);  // skill (steering), not aggression
     PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, TRUE);
-    if (nativeOk(N_DRIVE_TO_COORD))
-        vh::invoke<void>(N_DRIVE_TO_COORD, p, veh, dest, speed, 1, 0u, int(kChase), inCar ? 6.f : 40.f, -1.f);  // (2.0.55) on foot: arrive 40 m out
-    if (nativeOk(N_CRUISE_SPEED)) vh::invoke<void>(N_CRUISE_SPEED, p, speed);
+    if (nativeOk(N_DRIVE_TO_COORD))  // the same call drive_car makes with ",fast" (2.1.80)
+        vh::invoke<void>(N_DRIVE_TO_COORD, p, veh, dest, 18.f, 1, 0u, int(kCalm), inCar ? 10.f : 40.f, -1.f);  // (2.0.55) on foot: arrive 40 m out
     PED::SET_PED_KEEP_TASK(p, TRUE);
 }
 void chaseDrop(const Entity& p) {

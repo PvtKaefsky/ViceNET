@@ -1,5 +1,14 @@
 # ViceNet changelog
 
+## 2.1.80
+
+- **Companions following you in their car now drive exactly like the IntelEngine crews.** That's the same call the crew car makes (crewcar.go's drive_car "…,10,fast"), which drove sensibly in your drive-by. What changed:
+  - **Where they drive to:** where you actually are. Before, it was a point worked out 10 m behind your car, which could fall off the road or in the other lane and kept changing their route.
+  - **Speed:** 18 m/s with no cruise-speed override (was 20 m/s plus an override).
+  - **Stopping:** 10 m short of you (was 6 m).
+  - **New route:** every 6 s (was 5, 10 or 20 s by distance; the "follow in car" seconds in Settings no longer apply to this).
+  - **Unchanged:** the everyday driving style and driver ability 1.0, which were already the same. Pulling up near you when you're on foot and backing out when stuck for 30 s stay as they were.
+
 ## 2.1.79
 
 - **Outfit tab: clothing only, every piece of it.**
