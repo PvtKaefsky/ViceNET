@@ -390,6 +390,7 @@ func sendGameSettings() {
 	}
 	lastModKeys = keys
 	sendCmd("KEYS", keys)
+	sendPauseLabel()
 	nk := c.KeyNPCTalk & 0xFF // (2.1.36) the key that talks to the person you face (none: F)
 	if nk == 0 {
 		nk = 0x46

@@ -146,7 +146,7 @@ func drawGroupEdit(f *frame, sx, top, sw, bottom float64) {
 		f.rect(sx, y-0.004, sw, rh, colSel)
 	}
 	f.text(sx+0.012, y, 0.016, colAccent, 0, "Name: ")
-	f.text(sx+0.012+textW("Name: ", 0.016), y, 0.016, 0xFFFFFFFF, 0, truncate(name, 24))
+	f.text(sx+0.012+textW(hudText("Name: "), 0.016), y, 0.016, 0xFFFFFFFF, 0, truncate(hudText(name), 24))
 	y += rh
 	maxRows := int((bottom - 0.08 - y) / rh)
 	first := 0
@@ -171,7 +171,7 @@ func drawGroupEdit(f *frame, sx, top, sw, bottom float64) {
 		f.rect(sx, sy-0.004, sw, rh, colSel)
 	}
 	f.textB(sx+sw/2, sy, 0.017, colGood, 1, map[bool]string{true: "Create group", false: "Save"}[grpEditID == ""])
-	f.text(sx+sw/2, bottom-0.030, 0.012, colDim, 1, "Enter: add/remove - type the name - Backspace: back")
+	f.text(sx+sw/2, bottom-0.030, 0.012, colDim, 1, phoneHint("Enter: add/remove - type the name - Backspace: back"))
 }
 
 // drawMentions: the @ picker above the text box.
@@ -253,7 +253,7 @@ func drawAddNum(f *frame, sx, top, sw, bottom float64, now time.Time) {
 		if addNumMsg == "Save failed" {
 			col = colWarn
 		}
-		f.textB(sx+sw/2, y+0.070, 0.019, col, 1, truncate(addNumMsg, 30))
+		f.textB(sx+sw/2, y+0.070, 0.019, col, 1, truncate(hudText(addNumMsg), 30))
 	}
-	f.text(sx+sw/2, bottom-0.030, 0.013, colDim, 1, "Numbers only - Enter: save - Backspace: back")
+	f.text(sx+sw/2, bottom-0.030, 0.013, colDim, 1, phoneHint("Numbers only - Enter: save - Backspace: back"))
 }

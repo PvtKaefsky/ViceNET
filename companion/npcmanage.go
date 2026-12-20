@@ -66,7 +66,7 @@ func showCtxGroup(heading string, choices []string, onAnswer func(int)) {
 	req := fmt.Sprintf("r%d", guiSeq)
 	guiWaiting[req] = onAnswer
 	guiMu.Unlock()
-	sendCmd("UI", UIGroup, uiText(heading), "", "600", strings.Join(choices, "|"), "", ctxTag+"/"+req)
+	sendCmd("UI", UIGroup, uiText(hudText(heading)), "", "600", strings.Join(hudAll(choices), "|"), "", ctxTag+"/"+req)
 }
 
 func closeCtxGroup() {

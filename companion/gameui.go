@@ -119,7 +119,7 @@ func gameUIx(kind, title, body string, secs float64, answers []string, pic strin
 		if i >= 4 {
 			break
 		}
-		if a = uiText(a); a != "" {
+		if a = uiText(tr(a)); a != "" {
 			ans = append(ans, a)
 		}
 	}

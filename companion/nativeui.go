@@ -295,7 +295,7 @@ func syncBlips(on bool) {
 				sendCmd("BLIP", fmt.Sprint(i), "off")
 			} else {
 				coords, name, _ := strings.Cut(want[i], "\t")
-				sendCmd("BLIP", fmt.Sprint(i), coords, name)
+				sendCmd("BLIP", fmt.Sprint(i), coords, hudText(name))
 			}
 			if want[i] == "" {
 				delete(blipSigs, i)
@@ -319,11 +319,7 @@ func promptLabel(id string) string {
 	if name == "" || name == "someone" {
 		return "TALK"
 	}
-	l := "TALK - " + strings.ToUpper(asciiOnly(name))
-	if len(l) > 60 {
-		l = l[:60]
-	}
-	return l
+	return talkLabel(name)
 }
 
 // promptShowing: the game's TALK prompt is on someone (the overlay's name tag then stays off).

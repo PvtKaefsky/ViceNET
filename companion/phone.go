@@ -1391,7 +1391,7 @@ func msgStamp(m PhoneMsg, gameNow time.Time) string {
 	if d < 0 {
 		d = 0
 	}
-	clock := at.Format("3:04 PM")
+	clock := at.Format(stampClock())
 	sameDay := at.Year() == now.Year() && at.YearDay() == now.YearDay()
 	switch {
 	case d < time.Minute:
