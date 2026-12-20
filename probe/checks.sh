@@ -90,3 +90,26 @@ if git clone -q "$WORK" "$scratch/tree" && (cd "$scratch/tree/companion" && time
 fi
 rm -rf -- "$scratch"
 record dashboard-guard "$status" "$(elapsed "$start")"
+
+start=$EPOCHREALTIME
+status=fail
+scratch=$(mktemp -d)
+url=http://127.0.0.1:8091
+if git clone -q "$WORK" "$scratch/tree" && (cd "$scratch/tree/companion" && timeout "$LIMIT" go build -o "$scratch/vicenet-linux" .); then
+  mkdir "$scratch/data"
+  echo '{"port":8091}' > "$scratch/data/config.json"
+  "$scratch/vicenet-linux" -dir "$scratch/data" > "$scratch/companion.log" 2>&1 &
+  pid=$!
+  for _ in $(seq 300); do
+    curl -s -o /dev/null "$url/api/i18n" && break
+    sleep 0.1
+  done
+  language=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{"code":"ru"}' "$url/api/language")
+  value=$(curl -s "$url/api/i18n" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(d.get("lang", "") + " " + (d.get("dict") or {}).get("Subtitles", ""))')
+  kill "$pid" 2> /dev/null
+  wait "$pid" 2> /dev/null
+  echo "ru-dictionary -> POST /api/language: ${language:-none}, GET /api/i18n lang and Subtitles: ${value:-none}"
+  [ "$language" = 200 ] && [ "$value" = "ru Субтитры" ] && status=pass
+fi
+rm -rf -- "$scratch"
+record ru-dictionary "$status" "$(elapsed "$start")"
