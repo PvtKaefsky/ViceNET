@@ -51,7 +51,7 @@ C4Context
 | `dictateText` in `companion/fork_dictate.go` (service) | sends the dictation audio and the known names through `transcribeHint` to | the speech-to-text provider (external service) |
 | `displayName` in `companion/fork_names.go` (service) | reads a name form under the key `\x00name:<name>` from, and has `askNameForm` write one into, | `i18n\ru.json` in the install folder (store) |
 | `askNameForm` in `companion/fork_names.go` (service) | sends one person's name, asking for its Cyrillic form, to | the `meta` role's provider (external service) |
-| `i18nGet` in `companion/fork_i18n.go` (service) | puts the cached name forms in place of the names in a template's or the cache's translation through `nameFormsIn` for | `tr()` and `hudText` (service) |
+| `i18nGet` in `companion/fork_i18n.go` (service) | puts the cached name forms in place of the names in a template's or the cache's translation through `nameFormsIn` for | `tr()` in `companion/i18n.go` (service) |
 | `companion/web/fork_i18n_ext.js` (script) | shows the name form from the `dict` of `GET /api/i18n` in place of a text node that is exactly a name, from | `GET /api/i18n` in `companion/i18n.go` (service) |
 | `render()` in `companion/ui.go` (service) | sends a bottom subtitle's first line as one `T` item holding the name run `\x03RRGGBBAA<speaker label>\x04` and the line, over the game link, to | `hsegs` and `htext` in the Luau HUD of `ViceNet.asi`, and `ovSplit` and `ovPlace` in `companion/fork_ovruns.go` for ViceNet.exe's overlay (library) |
 | `harvestEnd` in `companion/voices.go` and `transcribeVanilla` in `companion/vanilla.go` (service) | hand the reason a game line was dropped through `vanillaUnheard` to `logVanillaPlaceholder`, which writes it to | `ViceNet.log` (store) |
