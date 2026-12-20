@@ -111,7 +111,7 @@ func loadMemories() {
 			memories = m
 			for _, l := range m {
 				for _, x := range l {
-					reembedZero(x)
+					reembedLocal(x)
 					if x.ID > memID {
 						memID = x.ID
 					}

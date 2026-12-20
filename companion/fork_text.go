@@ -2,6 +2,7 @@ package main
 
 import (
 	"regexp"
+	"slices"
 	"unicode"
 	"unicode/utf8"
 )
@@ -42,14 +43,11 @@ func introducesSelf(line string) bool {
 	return rpIntroRe.MatchString(line) || ruIntroRe.MatchString(line)
 }
 
-func reembedZero(m *Memory) {
+func reembedLocal(m *Memory) {
 	if m.EmbedModel != "" && m.EmbedModel != "local-hash-384" || len(m.Embedding) != localEmbedDim {
 		return
 	}
-	if !allZero(m.Embedding) {
-		return
-	}
-	if v := localEmbed(m.Content); !allZero(v) {
+	if v := localEmbed(m.Content); !allZero(v) && !slices.Equal(v, m.Embedding) {
 		m.Embedding, m.EmbedModel = v, "local-hash-384"
 		memDirty = true
 	}

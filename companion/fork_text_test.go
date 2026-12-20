@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"hash/fnv"
 	"os"
 	"regexp"
 	"strings"
@@ -211,7 +212,7 @@ func Test_MEM_4_ZeroVectorMemoryRecalled(t *testing.T) {
 	const npc = "mem4_test_npc"
 	prevFile, fileErr := os.ReadFile(memFile())
 	memMu.Lock()
-	prevMem := memories
+	prevMem, prevDirty := memories, memDirty
 	memMu.Unlock()
 	prevP, prevTh := C().EmbeddingProvider, C().MemSimilarityThreshold
 	t.Cleanup(func() {
@@ -221,7 +222,7 @@ func Test_MEM_4_ZeroVectorMemoryRecalled(t *testing.T) {
 			os.Remove(memFile())
 		}
 		memMu.Lock()
-		memories, memDirty = prevMem, false
+		memories, memDirty = prevMem, prevDirty
 		memMu.Unlock()
 		updateConfig(func(c *Config) { c.EmbeddingProvider, c.MemSimilarityThreshold = prevP, prevTh })
 	})
@@ -302,5 +303,63 @@ func Test_HEUR_4_RussianSelfIntroduction(t *testing.T) {
 	}
 	if justMet("Привет, как дела?") {
 		t.Fatal("noticed without an introduction")
+	}
+}
+
+func oldLocalEmbed(s string) []float32 {
+	v := make([]float32, localEmbedDim)
+	add := func(f string, w float32) {
+		h := fnv.New32a()
+		h.Write([]byte(f))
+		x := h.Sum32()
+		sign := float32(1)
+		if x&1 == 1 {
+			sign = -1
+		}
+		v[(x>>1)%localEmbedDim] += sign * w
+	}
+	tk := oldTokens(s)
+	for i, t := range tk {
+		add("w:"+t, 1)
+		if i > 0 {
+			add("b:"+tk[i-1]+" "+t, 0.5)
+		}
+		r := []rune(" " + t + " ")
+		for j := 0; j+3 <= len(r); j++ {
+			add("c:"+string(r[j:j+3]), 0.25)
+		}
+	}
+	normalize(v)
+	return v
+}
+
+func Test_MEM_4_AccentedMemoryReembedded(t *testing.T) {
+	const npc = "mem4_accent_test_npc"
+	const content = "Mädchen am Strand"
+	prevFile, fileErr := os.ReadFile(memFile())
+	memMu.Lock()
+	prevMem, prevDirty := memories, memDirty
+	memMu.Unlock()
+	prevP, prevTh := C().EmbeddingProvider, C().MemSimilarityThreshold
+	t.Cleanup(func() {
+		if fileErr == nil {
+			os.WriteFile(memFile(), prevFile, 0o644)
+		} else {
+			os.Remove(memFile())
+		}
+		memMu.Lock()
+		memories, memDirty = prevMem, prevDirty
+		memMu.Unlock()
+		updateConfig(func(c *Config) { c.EmbeddingProvider, c.MemSimilarityThreshold = prevP, prevTh })
+	})
+	stored := map[string][]*Memory{npc: {{ID: 1, Content: content, Importance: 0.6, Time: time.Now().Add(-time.Hour), Source: "segment", Embedding: oldLocalEmbed(content), EmbedModel: "local-hash-384"}}}
+	b, _ := json.Marshal(stored)
+	if err := os.WriteFile(memFile(), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	updateConfig(func(c *Config) { c.EmbeddingProvider, c.MemSimilarityThreshold = "", 0.6 })
+	loadMemories()
+	if got := recallMemories(npc, "Mädchen", 5); len(got) != 1 || got[0].Content != content {
+		t.Fatalf("recalled %v", got)
 	}
 }
