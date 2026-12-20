@@ -1124,7 +1124,7 @@ func scaffoldActions(n NPC, trigger, reply, first string, acts []*ActionDef, max
 	return res
 }
 
-var clothesAction = map[string]bool{"wearclothes": true, "takeoffclothes": true, "changeoutfititem": true, "dressinstyle": true,
+var clothesAction = map[string]bool{"wearclothes": true, "takeoffclothes": true, "changeoutfititem": true, "dressinstyle": true, "changeoutfit": true,
 	"removeoutfit": true, "copyoutfit": true, "putownclothesback": true}
 
 // nextSpeaker: after a line, the Decisions LLM picks whether someone else speaks, and to whom.

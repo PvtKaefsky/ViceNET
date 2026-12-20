@@ -153,6 +153,9 @@ var clothKinds = map[string]kindDef{
 	"glove":         {[]string{"glove"}, []string{"Hand items"}, ""},
 	"headphone":     {[]string{"headphone", "earbud", "clef"}, []string{"Headphones"}, ""},
 	"towel":         {[]string{"towel"}, []string{"Towels"}, ""},
+	"armor":         {[]string{"armor", "armour", "guard", "chest"}, []string{"Body armour"}, ""},
+	"armour":        {[]string{"armor", "armour", "guard", "chest"}, []string{"Body armour"}, ""},
+	"combatboot":    {[]string{"tactical", "combat", "military", "work", "logger"}, []string{"Shoes"}, "boot"},
 }
 
 // phrases people use for one kind, joined before reading the words
@@ -170,6 +173,9 @@ var clothPhrases = strings.NewReplacer(
 	"baseball cap", "baseball", "knee high boots", "kneeboot", "knee-high boots", "kneeboot", "thigh high boots", "kneeboot",
 	"track pants", "trackpant", "track suit", "trackpant", "denim jacket", "denimjacket", "jean jacket", "denimjacket",
 	"leather jacket", "leatherjacket", "du-rag", "durag", "do-rag", "durag", "doo rag", "durag",
+	"tactical vest", "armor", "bulletproof vest", "armor", "bullet proof vest", "armor", "body armor", "armor", "body armour", "armor",
+	"plate carrier", "armor", "kevlar vest", "armor", "kevlar", "armor", "combat boots", "combatboot", "tactical boots", "combatboot",
+	"military boots", "combatboot", "work boots", "combatboot",
 )
 
 // the words of internal names (greedy longest match splits "BANDANAHEADBAND" into bandana + headband)
@@ -181,7 +187,7 @@ beanie beaded bead specs loafers masks mask tactical cycle headphones over inner
 fedora fullbody romper bodice corset bustier sun thong zipneck cardigan kneehigh halter safety moccasin chore biker army tunic
 cocktail balcony headband pirate raglan hoop novelty racer bodysuit ankle monk pendant lingerie gstring vneck slippers cowboy signet
 boilersuit woven tights baseball bomber fur shacket harrington field chelsea oxford hotpants board butterfly duty drop dangle cateye
-gilet jumpsuit casual sleeveless vest crowex earrings piercings tights`)
+gilet jumpsuit casual sleeveless vest crowex earrings piercings tights gloves glove armour plate carrier piercing`)
 
 var (
 	cmOnce  sync.Once
@@ -261,6 +267,19 @@ func cmBuild() {
 						x.colours = append(x.colours, f)
 					}
 				}
+			}
+			cmIndex = append(cmIndex, x)
+		}
+		// (2.1.77) garments that only have an internal name (not in the game's clothing list)
+		for _, id := range codeOnlyIDs() {
+			it, ok := codeOnlyItem(id)
+			if !ok || it.Category == "Outfit sets" || it.Category == "Other clothes" {
+				continue
+			}
+			x := cmItem{it: it, words: map[string]bool{}, named: map[string]bool{}, style: map[string]bool{}}
+			for _, w := range splitCode(clothCodeName(id)) {
+				x.words[cmStem(w)] = true
+				x.named[cmStem(w)] = true
 			}
 			cmIndex = append(cmIndex, x)
 		}

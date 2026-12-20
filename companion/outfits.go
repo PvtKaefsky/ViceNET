@@ -111,8 +111,54 @@ func clothItemByID(id string) (clothingItem, bool) {
 	if i < len(l) && l[i].ID == id {
 		return l[i], true
 	}
-	return clothingItem{}, false
+	return codeOnlyItem(id) // (2.1.77) a garment the game's clothing list doesn't have (Tara's helmet)
 }
+
+// codeOnlyItem (2.1.77): a piece that isn't in the game's clothing list but is a garment by its internal name
+// (Hot-CofVIe's catalogue_names.tsv: GARMENT_S01_HELMETMOTOR_FR1_…), named and sorted from that name.
+func codeOnlyItem(id string) (clothingItem, bool) {
+	code := clothCodeName(id)
+	if !strings.HasPrefix(code, "GARMENT_") && !strings.HasPrefix(code, "COSTUME_") {
+		return clothingItem{}, false
+	}
+	if strings.Contains(code, "FINGERNAILS") || strings.Contains(code, "TOENAILS") || strings.Contains(code, "TEETH") {
+		return clothingItem{}, false // the body's own (nails, teeth): never shown or taken off
+	}
+	words := splitCode(code)
+	cat := "Other clothes"
+	for _, w := range words {
+		if c := codeCategory[w]; c != "" {
+			cat = c
+			break
+		}
+	}
+	if strings.HasPrefix(code, "COSTUME_") {
+		cat = "Outfit sets"
+	}
+	name := ""
+	for _, w := range words {
+		name += strings.ToUpper(w[:1]) + w[1:] + " "
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = "Piece"
+	}
+	return clothingItem{ID: strings.ToUpper(id), Category: cat, Name: name, Style: "not in the game's clothing list", MenuName: name + " (" + code + ")"}, true
+}
+
+var codeCategory = map[string]string{"helmet": "Helmets", "hat": "Hats & caps", "cap": "Hats & caps", "beanie": "Hats & caps", "bucket": "Hats & caps",
+	"visor": "Hats & caps", "fedora": "Hats & caps", "bandana": "Hats & caps", "headband": "Hats & caps", "cowboy": "Hats & caps",
+	"mask": "Masks", "masks": "Masks", "balaclava": "Masks", "wrap": "Masks", "gaiter": "Masks", "shades": "Glasses & face", "specs": "Glasses & face",
+	"aviators": "Glasses & face", "headphones": "Headphones", "tshirt": "T-shirts & shirts", "shirt": "T-shirts & shirts", "polo": "T-shirts & shirts",
+	"tanktop": "Undershirts & tanks", "bra": "Undershirts & tanks", "bikini": "Undershirts & tanks", "bodice": "Undershirts & tanks", "corset": "Undershirts & tanks",
+	"bustier": "Undershirts & tanks", "jacket": "Jackets", "blazer": "Jackets", "bomber": "Jackets", "cardigan": "Jackets", "gilet": "Vests", "vest": "Vests",
+	"hoodie": "Hoodies", "sweatshirt": "Sweatshirts", "pants": "Pants & jeans", "jeans": "Pants & jeans", "leggings": "Pants & jeans", "chinos": "Pants & jeans",
+	"shorts": "Shorts", "skirt": "Skirts", "dress": "Dresses", "swimsuit": "Swimwear", "fullbody": "Jumpsuits", "jumpsuit": "Jumpsuits", "romper": "Jumpsuits",
+	"boilersuit": "Jumpsuits", "bodysuit": "Jumpsuits", "undies": "Underwear", "thong": "Underwear", "gstring": "Underwear", "tights": "Underwear", "lingerie": "Underwear",
+	"socks": "Socks", "shoes": "Shoes", "boots": "Shoes", "sneakers": "Shoes", "sandals": "Shoes", "flipflops": "Shoes", "loafers": "Shoes", "brogues": "Shoes",
+	"clogs": "Shoes", "slippers": "Shoes", "watch": "Watches & bracelets", "bracelet": "Watches & bracelets", "bangle": "Watches & bracelets",
+	"necklace": "Necklaces", "chain": "Necklaces", "pendant": "Necklaces", "earrings": "Earrings", "piercings": "Earrings", "piercing": "Earrings", "hoop": "Earrings",
+	"armor": "Body armour", "gloves": "Hand items"}
 
 // ---- men's and women's pieces
 
@@ -171,6 +217,23 @@ func clothCodeName(id string) string {
 		logf("outfits: internal piece names read for %d pieces from Hot-CofVIe's catalogue (MR = men's, FR = women's)", len(codeMap))
 	})
 	return codeMap[strings.ToUpper(id)]
+}
+
+// codeOnlyIDs (2.1.77): pieces with an internal name that the game's clothing list doesn't have.
+func codeOnlyIDs() []string {
+	clothCodeName("")
+	known := map[string]bool{}
+	for _, it := range clothingItems() {
+		known[it.ID] = true
+	}
+	var out []string
+	for id := range codeMap {
+		if !known[id] {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // fitsSex: the piece can go on a man (male) or a woman. (2.1.74) First the internal name's MR (men's) or FR
@@ -285,6 +348,7 @@ func listWorn(pedID string) ([]string, error) {
 	if json.Unmarshal(b, &r) != nil || !r.Ok {
 		return nil, errors.New("what they wear can't be read here")
 	}
+	noteBody(pedID, r.Items) // (2.1.77)
 	return r.Items, nil
 }
 
@@ -342,7 +406,127 @@ func clothSet(pedID string, add, rm []string) error {
 		return errors.New(firstNonEmpty(r.Why, "the game refused"))
 	}
 	clothChanged.Store(pedID, time.Now()) // (2.1.76) the keep check leaves a fresh change alone
+	if len(add) > 0 && !clothRepairing(pedID) {
+		clothExpect.Store(pedID, len(add))
+	}
+	if !clothRepairing(pedID) {
+		headOff := false
+		for _, r := range rm {
+			if it, ok := clothItemByID(r); ok && (it.Category == "Helmets" || it.Category == "Hats & caps" || it.Category == "Masks" || it.Category == "Glasses & face" || it.Category == "Outfit sets") {
+				headOff = true
+			}
+		}
+		go bodyRepair(pedID, rm, headOff)
+	}
 	return nil
+}
+
+// clothExpect (2.1.77): ped id -> pieces just put on. Tara was announced "out naked" after copying Erin's
+// outfit: her clothes were read 0.6 s after the change, before the game had them on, and nothing was there.
+var clothExpect sync.Map
+
+// ---- the face and hair kept (2.1.77)
+// The body's own kits (face, hair, skin, tattoos: everything that isn't clothing) are remembered the first
+// times they're read with nothing on the head. After any change, once nothing is on the head (no helmet,
+// mask or hat), any of them that went missing is put straight back: taking a helmet off sometimes left them
+// without a face.
+
+var (
+	bodyMu    sync.Mutex
+	bodyKits  = map[string]map[string]string{} // ped id -> kit -> the 16-hex item
+	bodyFixMu sync.Map                         // ped id -> true while a repair runs
+)
+
+func isClothKit(kit string) bool {
+	if it, ok := clothItemByID(kit); ok && !strings.HasPrefix(it.Category, "Unknown") {
+		return true
+	}
+	return false
+}
+
+func headCovered(items []string) bool {
+	for _, p := range wornPieces(items) {
+		if p.Category == "Helmets" || p.Category == "Masks" || p.Category == "Hats & caps" {
+			return true
+		}
+	}
+	return false
+}
+
+// noteBody: the body kits in a reading, remembered (only with nothing on the head).
+func noteBody(pedID string, items []string) {
+	if pedID == "" || headCovered(items) {
+		return
+	}
+	bodyMu.Lock()
+	defer bodyMu.Unlock()
+	m := bodyKits[pedID]
+	if m == nil {
+		m = map[string]string{}
+		bodyKits[pedID] = m
+	}
+	for _, it := range items {
+		if len(it) == 16 && !isClothKit(it[8:]) {
+			m[strings.ToUpper(it[8:])] = strings.ToUpper(it)
+		}
+	}
+}
+
+func clothRepairing(pedID string) bool { _, b := bodyFixMu.Load(pedID); return b }
+
+// bodyRepair: after a change, the body's own named kits (hair, face, tattoos: GROOM… and COSMETIC… in the
+// catalogue) that went missing go back on (rm: kits taken off on purpose). refresh (a head piece came off): what
+// they wear is applied once more as it is, which redraws a face the game left blank. Unnamed kits are never
+// put back on their own: one of them could be the very helmet that was taken off.
+func bodyRepair(pedID string, rm []string, refresh bool) {
+	gone := map[string]bool{}
+	for _, r := range rm {
+		gone[strings.ToUpper(r)] = true
+	}
+	time.Sleep(1200 * time.Millisecond)
+	items, err := listWorn(pedID)
+	if err != nil {
+		return
+	}
+	have := map[string]bool{}
+	for _, it := range items {
+		if len(it) == 16 {
+			have[strings.ToUpper(it[8:])] = true
+		}
+	}
+	var missing []string
+	if !headCovered(items) {
+		bodyMu.Lock()
+		for kit, item := range bodyKits[pedID] {
+			code := clothCodeName(kit)
+			if !have[kit] && !gone[kit] && (strings.HasPrefix(code, "GROOM") || strings.HasPrefix(code, "COSMETIC")) {
+				missing = append(missing, item)
+			}
+		}
+		bodyMu.Unlock()
+	}
+	add := missing
+	if refresh {
+		for _, it := range items { // their body's own kits applied again as they are
+			if len(it) == 16 && !isClothKit(it[8:]) {
+				add = append(add, it)
+			}
+		}
+	}
+	if len(add) == 0 {
+		return
+	}
+	bodyFixMu.Store(pedID, true)
+	defer bodyFixMu.Delete(pedID)
+	if err := clothSet(pedID, add, nil); err != nil {
+		docWrite("outfits", fmt.Sprintf("%s: their face and hair couldn't be redone after the change: %v", npcName(pedID), err))
+		return
+	}
+	if len(missing) > 0 {
+		docWrite("outfits", fmt.Sprintf("%s: %d of their own kits (face, hair…) went missing with the change: put back", npcName(pedID), len(missing)))
+	} else {
+		docWrite("outfits", npcName(pedID)+": face and hair redone after a head piece came off")
+	}
 }
 
 // clothChanged (2.1.76): ped id -> when their clothes last changed. "Their kept outfit is back on" undid
@@ -372,6 +556,19 @@ func afterChange(who, pedID string, keep bool) []clothPiece {
 		return nil
 	}
 	pcs := wornPieces(items)
+	// (2.1.77) pieces were just put on and none are read yet: the game hasn't caught up; read again (never
+	// "naked" from one early reading)
+	if v, ok := clothExpect.LoadAndDelete(pedID); ok && v.(int) > 0 && len(pcs) == 0 {
+		for try := 0; try < 6 && len(pcs) == 0; try++ {
+			time.Sleep(700 * time.Millisecond)
+			if it2, e2 := listWorn(pedID); e2 == nil {
+				pcs = wornPieces(it2)
+			}
+		}
+		if len(pcs) == 0 {
+			return nil // still nothing read: leave what's known as it was
+		}
+	}
 	var names []string
 	for _, p := range pcs {
 		names = append(names, p.Name)
@@ -926,7 +1123,7 @@ func outfitActions() []*ActionDef {
 	elig := func(p Ped, n NPC, s *Snapshot) bool { return !p.Combat }
 	who := `"who": "self (default), the player, or a person nearby by name"`
 	return []*ActionDef{
-		{Name: "WearClothes", Category: "Social", DefaultOn: true, Params: `{"what": "the piece(s) to put on, described plainly: a red bandana, black heels, a white tank top (several comma-separated). For a whole look use DressInStyle", ` + who + `}`,
+		{Name: "WearClothes", Category: "Social", DefaultOn: true, Params: `{"what": "the piece(s) to put on, described plainly: a red bandana, black heels, a white tank top (several comma-separated). For a whole look use ChangeOutfit", ` + who + `}`,
 			Description: "Put on a piece of clothing (or several) on yourself, or dress someone else in it. A piece of the same kind comes off (a new shirt replaces the shirt). When asked, or on your own when what you have on doesn't suit where you are or what you're doing.",
 			Effect:      "the game's own clothes: the closest piece in its catalogue, put on with its outfit tasks", When: "not fighting",
 			eligible: elig,
@@ -968,32 +1165,6 @@ func outfitActions() []*ActionDef {
 						return
 					}
 					emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: fmt.Sprintf("%s changed clothes%s", name, map[bool]string{true: " (" + n.Name + " changed them)"}[pid != n.ID]), ShortLived: true, Importance: 2})
-				}()
-				return ""
-			}},
-		{Name: "DressInStyle", Category: "Social", DefaultOn: true, Params: `{"style": "the look, in plain words: something fancy, something sexy, formal and black, beach clothes, gym clothes, club outfit, all white casual, street, comfy, business, biker, country (colours and things like leather or satin are taken into account)", ` + who + `}`,
-			Description: "Change into a whole outfit in a style (asked to wear \"something fancy\", \"something sexy\", \"formal and black\", or on your own when you're going somewhere that calls for it). The best pieces for that look are found and put on; your current outfit comes off.",
-			Effect:      "the game's own clothes: a whole look (a dress and heels, a blazer, shirt, trousers and dress shoes…) picked from its catalogue for a man or a woman", When: "not fighting (2.1.76)",
-			eligible: elig,
-			run: func(s *Snapshot, n NPC, prm map[string]string) string {
-				pid, name := outfitTarget(n, prm["who"])
-				if pid == "" {
-					prm["_failed"] = "nobody like that around"
-					return ""
-				}
-				st := firstNonEmpty(prm["style"], prm["what"])
-				if st0, _, _ := readOutfitStyle(st); st0 == "" {
-					prm["_failed"] = "that's not a style (fancy, formal, sexy, club, casual, sporty, beach, business, street, lounge, warm, biker, country)"
-					return ""
-				}
-				go func() {
-					time.Sleep(1200 * time.Millisecond)
-					got, err := dressInStyle(pid, st)
-					if err != nil {
-						publish("action", n.Name, "DressInStyle: "+err.Error(), nil)
-						return
-					}
-					emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: fmt.Sprintf("%s changed into %s (%s)", name, got, st), ShortLived: true, Importance: 2})
 				}()
 				return ""
 			}},
@@ -1159,6 +1330,14 @@ func webOutfits(mux *http.ServeMux) {
 			pcs := wornPieces(items)
 			rememberOriginal(pid, pcs)
 			out["pieces"] = pcs
+			// (2.1.77) items no catalogue names: a helmet like Tara's is one of these (so are some body parts)
+			var other []string
+			for _, it := range items {
+				if len(it) == 16 && !isClothKit(it[8:]) && clothCodeName(it[8:]) == "" {
+					other = append(other, strings.ToUpper(it[8:]))
+				}
+			}
+			out["other"] = other
 		}
 		ok(w, out)
 	})
@@ -1190,6 +1369,12 @@ func webOutfits(mux *http.ServeMux) {
 			}
 		case "style": // (2.1.76) "something fancy", "formal and black"
 			got, err = dressInStyle(id, in.What)
+		case "outfit": // (2.1.77) the look and its pieces
+			var missing []string
+			got, missing, err = dressOutfit(id, in.What, strings.Join(in.Items, ","))
+			if err == nil && len(missing) > 0 {
+				got += " (not found: " + strings.Join(missing, ", ") + ")"
+			}
 		case "change": // (2.1.76) one piece swapped for the one described
 			pid := clothPedID(id)
 			if len(in.Items) > 0 {
@@ -1206,6 +1391,8 @@ func webOutfits(mux *http.ServeMux) {
 			if err == nil {
 				got, err = wearDescribed(id, []string{what})
 			}
+		case "fixface": // (2.1.77) their face or hair went blank: their body's own kits applied again
+			go bodyRepair(clothPedID(id), nil, true)
 		case "original":
 			err = putOriginalBack(id)
 		case "copy":

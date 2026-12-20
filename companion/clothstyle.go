@@ -224,3 +224,93 @@ func dressInStyle(who, desc string) (string, error) {
 	go afterChange(who, pid, true)
 	return strings.Join(names, ", "), nil
 }
+
+// (2.1.77) Dressing for whatever was asked: "a raid outfit", "something for the beach", "what a nurse wears".
+// The person's own AI (in the same line it's already writing: no extra call) names the pieces that make that
+// look for their body; each is found with the matcher. Colours said for the whole outfit ("all black raid
+// gear") go on every piece that has none of its own. Only when no pieces were named does a known style
+// (fancy, sexy, beach…) fill them in; anything else without pieces is refused, so nothing random goes on.
+func dressOutfit(who, outfit, pieces string) (string, []string, error) {
+	pid := clothPedID(who)
+	if pid == "" {
+		return "", nil, errors.New("they aren't around")
+	}
+	male := pedIsMale(pid)
+	var want []string
+	for _, p := range splitPieces(pieces) {
+		if strings.TrimSpace(p) != "" {
+			want = append(want, p)
+		}
+	}
+	if len(want) == 0 { // pieces said in the outfit itself ("a red dress and heels")
+		for _, p := range splitPieces(outfit) {
+			if q := parseClothDesc(p); q.kind != "" {
+				want = append(want, p)
+			}
+		}
+	}
+	if len(want) == 0 {
+		if st, _, _ := readOutfitStyle(outfit); st != "" {
+			got, err := dressInStyle(pid, outfit)
+			return got, nil, err
+		}
+		return "", nil, errors.New("no pieces named for \"" + outfit + "\"")
+	}
+	var outfitCols []string
+	for _, w := range cmWord.FindAllString(strings.ToLower(outfit), -1) {
+		if colourFamily(w) != "" {
+			outfitCols = append(outfitCols, w)
+		}
+	}
+	items, err := listWorn(pid)
+	if err != nil {
+		return "", nil, err
+	}
+	cur := wornPieces(items)
+	rememberOriginal(pid, cur)
+	skip := map[string]bool{}
+	usedCat := map[string]bool{}
+	var picks []clothingItem
+	var missing []string
+	for _, w := range want {
+		if q := parseClothDesc(w); len(q.colours) == 0 && len(outfitCols) > 0 {
+			w = strings.Join(outfitCols, " ") + " " + w
+		}
+		it, ok := findCloth(w, male, skip)
+		if !ok {
+			missing = append(missing, w)
+			continue
+		}
+		jewel := it.Category == "Watches & bracelets" || it.Category == "Rings" || it.Category == "Necklaces" || it.Category == "Earrings"
+		if usedCat[it.Category] && !jewel {
+			continue // one piece of each kind (two tops don't go on at once)
+		}
+		usedCat[it.Category] = true
+		skip[it.ID] = true
+		picks = append(picks, it)
+	}
+	if len(picks) == 0 {
+		return "", missing, errors.New("none of those pieces are in the game's clothes for a " + map[bool]string{true: "man", false: "woman"}[male])
+	}
+	keepCats := map[string]bool{"Underwear": true, "Socks": true, "Watches & bracelets": true, "Rings": true, "Earrings": true, "Necklaces": true, "Glasses & face": true}
+	newCats := map[string]bool{}
+	var add, names []string
+	for _, it := range picks {
+		add = append(add, it.ID)
+		names = append(names, clothingName(it.ID))
+		for c := range conflicts(it.Category) {
+			newCats[c] = true
+		}
+	}
+	var rm []string
+	for _, p := range cur {
+		if !keepCats[p.Category] || newCats[p.Category] {
+			rm = append(rm, p.ID)
+		}
+	}
+	if err := clothSet(pid, add, rm); err != nil {
+		return "", missing, err
+	}
+	go afterChange(who, pid, true)
+	return strings.Join(names, ", "), missing, nil
+}

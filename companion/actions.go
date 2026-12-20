@@ -326,24 +326,39 @@ var actionDefs = []*ActionDef{
 			return n.Name + " gave you: " + prm["item"]
 		}},
 	{Name: "ChangeOutfit", Category: "Social", DefaultOn: true,
-		Description: "Change into different clothes on purpose (getting ready to go out, freshening up, a disguise, ditching clothes the cops saw). You come back the same person in another of your looks: the clothes change, and often the hair too. Only when it really fits the moment.",
-		Effect:      "swaps them for a fresh copy of themselves at the same spot in another look the game picks (the old ped is removed); memories, car and companionship carry over; once per 10 minutes", When: "on foot, not fighting, persistent or your companion",
-		eligible: func(p Ped, n NPC, s *Snapshot) bool {
-			return onFoot(p) && !p.Combat && (n.Persistent || isCompanionNPC(n))
-		},
+		Params: `{"outfit": "the look in plain words, as asked (a raid outfit, something sexy, formal and black, beach clothes, what a nurse wears)", "pieces": "YOU decide the pieces that make that look on your body, comma-separated, each with its colour: e.g. black tactical vest, black cargo pants, black combat boots, black balaclava, gloves", "who": "self (default), the player, or a person nearby by name"}`,
+		// (2.1.77) the old one swapped them for a freshly spawned copy in a look the game picked (Natasha)
+		Description: "Change into a whole different outfit: when asked to wear something (\"wear a raid outfit\", \"something sexy\", \"formal and black\"), or on your own when the moment calls for it (going out, the beach, a disguise). Name the pieces that make the look: they're found in the game's clothes and put on, and your current outfit comes off.",
+		Effect:      "the game's own clothes: each piece you name is found in its catalogue for a man or a woman and put on with its outfit tasks; the same person, no one new is spawned",
+		When:        "not fighting",
+		eligible:    func(p Ped, n NPC, s *Snapshot) bool { return !p.Combat },
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
-			if outfitChangeCooling(n.Key) {
-				publish("action", n.Name, "ChangeOutfit: once every 10 minutes (skipped)", nil)
+			pid, name := outfitTarget(n, prm["who"])
+			if pid == "" {
+				prm["_failed"] = "nobody like that around"
 				return ""
 			}
-			key := n.Key
+			outfit := firstNonEmpty(prm["outfit"], prm["style"], prm["what"])
+			pieces := prm["pieces"]
+			if strings.TrimSpace(outfit) == "" && strings.TrimSpace(pieces) == "" {
+				prm["_failed"] = "no outfit or pieces named"
+				return ""
+			}
 			go func() {
-				time.Sleep(1500 * time.Millisecond) // their line first
-				if why := changeOutfit(key); why != "" {
-					publish("action", npcName(key), "ChangeOutfit: "+why, nil)
+				time.Sleep(1200 * time.Millisecond)
+				got, missing, err := dressOutfit(pid, outfit, pieces)
+				if err != nil {
+					publish("action", n.Name, "ChangeOutfit: "+err.Error(), nil)
+					return
 				}
+				note := ""
+				if len(missing) > 0 {
+					note = " (nothing like " + strings.Join(missing, ", ") + " in the game's clothes for them)"
+				}
+				docWrite("outfits", fmt.Sprintf("%s changed into %s for %q%s", name, got, outfit, note))
+				emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: fmt.Sprintf("%s changed into %s", name, got), ShortLived: true, Importance: 2})
 			}()
-			return n.Name + " changes into a different outfit"
+			return ""
 		}},
 	{Name: "AimAt", Category: "Fear & fight", DefaultOn: true, Params: `{"target": "who you point your gun at: a name or description, or the player", "seconds": "how long you hold it, 5-60 (optional)"}`,
 		// (2.1.50)
@@ -577,9 +592,21 @@ var actionDefs = []*ActionDef{
 			return n.Name + " is driving you to " + pl.Name
 		}},
 	{Name: "TakeOffAccessory", Category: "Items & money", DefaultOn: true, Experimental: true, Params: `{"item": "e.g. sunglasses, cap"}`,
-		Description: "Take off your hat, cap or glasses.", Effect: "KNOCK_OFF_PED_PROP (the game drops a worn prop)", When: "on foot",
+		Description: "Take off your hat, cap, helmet or glasses.", Effect: "the piece comes off with the game's outfit tasks (a prop it doesn't list is knocked off: KNOCK_OFF_PED_PROP)", When: "on foot",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return onFoot(p) },
-		run:      func(s *Snapshot, n NPC, prm map[string]string) string { act("knock_off_prop", n, "", ""); return "" }},
+		run: func(s *Snapshot, n NPC, prm map[string]string) string {
+			// (2.1.77) the clothes system first (a helmet or cap is a piece of clothing there); the old knock-off
+			// only for a prop it doesn't have, and the face and hair checked after
+			id := n.ID
+			what := firstNonEmpty(prm["item"], "hat")
+			go func() {
+				if _, err := takeOff(id, what); err != nil {
+					act("knock_off_prop", n, "", "")
+					bodyRepair(id, nil, true)
+				}
+			}()
+			return ""
+		}},
 	// (2.1.36) PutOnItem removed: it only wrote a memory and changed nothing in the game
 	{Name: "BuckPlayer", Category: "Items & money", DefaultOn: true, Params: `{"amount": "dollars"}`,
 		Description: "Send the player money on BuckMe (the phone payment app), only what you have on you: if you can't afford the whole amount, nothing is sent.", Effect: "ledger + your carried cash; the player's wallet isn't changed", When: "you have money on you",

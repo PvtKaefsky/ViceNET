@@ -94,16 +94,15 @@ var builtinRules = map[string]string{
 	"FindSeat":             "is_in_vehicle == false; is_in_combat == false",
 	"LocalInteraction":     "is_in_vehicle == false; is_in_combat == false",
 	"Brawl":                "is_in_vehicle == false; is_in_combat == false; is_police == false",
-	"ShowWeapon":           "is_in_vehicle == false; is_in_combat == false",                                              // (2.1.3)
-	"AimAt":                "is_in_vehicle == false; has_gun == true",                                                    // (2.1.50)
-	"ChangeOutfit":         "is_in_vehicle == false; is_in_combat == false; is_persistent == true | is_follower == true", // (2.1.8)
+	"ShowWeapon":           "is_in_vehicle == false; is_in_combat == false", // (2.1.3)
+	"AimAt":                "is_in_vehicle == false; has_gun == true",       // (2.1.50)
+	"ChangeOutfit":         "is_in_combat == false",                         // (2.1.8; 2.1.77 the clothes system, no respawn)
 	"PerformActivity":      "is_in_vehicle == false; is_in_combat == false",
 	"ShareNumber":          "knows_numbers == true; is_in_combat == false; is_hostile_to_player == false; asked_for_number == true",
 	"BringFriend":          "is_in_vehicle == false | is_follower == true; is_in_combat == false; is_police == false", // (2.1) on foot, or your companion (in a car too)
 	"UseOwnCar":            "is_in_vehicle == false; is_in_combat == false",
 	"WearClothes":          "is_in_combat == false", // (2.1.74)
 	"ChangeOutfitItem":     "is_in_combat == false", // (2.1.75)
-	"DressInStyle":         "is_in_combat == false", // (2.1.76)
 	"RemoveOutfit":         "is_in_combat == false", // (2.1.76)
 	"TakeOffClothes":       "is_in_combat == false",
 	"PutOwnClothesBack":    "is_in_combat == false",

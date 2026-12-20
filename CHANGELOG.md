@@ -1,5 +1,31 @@
 # ViceNet changelog
 
+## 2.1.77
+
+- **ChangeOutfit no longer spawns a new person.**
+  - **What happened:** when Natasha was asked for a raid outfit, she used the old ChangeOutfit. It swapped her for a freshly spawned copy in a look the game picked.
+  - **Now:** it works through the clothes system and takes any outfit asked for ("a raid outfit", "something sexy", "formal and black", "what a nurse wears"). The person's own AI names the pieces for their body in the line it's already writing (e.g. black tactical vest, black cargo pants, black combat boots, black balaclava, gloves), so there's no extra AI call. Each piece is found in the game's clothes.
+  - **Colours for the whole outfit** ("all black") go on every piece without a colour of its own.
+  - **Fallback:** a known style (fancy, sexy, beach…) fills in the pieces only when none were named; anything else without pieces is refused, so nothing random goes on.
+  - **DressInStyle:** merged into ChangeOutfit.
+  - **Letting an employee go:** their own clothes go back on through the clothes system too, instead of a respawn.
+- **The matcher knows raid gear:** tactical, bulletproof and kevlar vests and plate carriers (body armour), combat, tactical, military and work boots, and gloves.
+- **Pieces the game's clothing list doesn't have:** a garment that only has an internal name (in Hot-CofVIe's catalogue) is now listed, named from that name, and can be taken off or matched. Fingernails and teeth grills count as body and are never shown or taken off.
+- **Items no catalogue names at all:** listed under "more items no catalogue names", where Tara's helmet would be (some body parts show up there too, so there's a warning).
+- **Never "naked" from one early reading.**
+  - **What happened:** Tara copied Erin's outfit and was announced "out naked", which set off a whole conversation about it. Her clothes were read 0.6 s after the change, before the game had them on.
+  - **Now:** clothes just put on are read again until they show (up to about 4 s); if they still don't, nothing is announced.
+- **Face and hair kept.**
+  - **Put back:** the body's own named kits (face, hair, tattoos) are remembered whenever nothing is on the head. After a change, any that went missing go straight back on.
+  - **Redrawn:** when a helmet, hat, mask, glasses or outfit set comes off, what they wear is applied once more as it is, which redraws a face the game left blank.
+  - **Unnamed kits are never put back on their own:** one could be the helmet that was just taken off.
+  - **Fix face:** a button on the Outfit tab does the same by hand.
+- **TakeOffAccessory:** "take off your helmet" now uses the clothes system. The old knock-off is only for a prop it doesn't have, and the face is checked after it.
+- **Leaving in the car they came in.**
+  - **What happened:** Flor's visit ended, she didn't get into her car within 35 s, and she walked off into a bush.
+  - **Now:** a person who doesn't get in walks right up to the car and is told to get in again. Still not in, they wait by the car, and are seated in it once you're 60 m off (never in front of you). They only walk if the car is gone.
+- **Outfit tab:** "Any outfit" (the look and its pieces), Fix face, and the list of unnamed items.
+
 ## 2.1.76
 
 - **Finding clothes from a description, rebuilt.** Runs on your PC, no AI call.

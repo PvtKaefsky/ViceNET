@@ -1686,7 +1686,10 @@ func afterJob(e Employee) {
 			_ = wearOutfit(e.Key, e.PrevOutfit, e.PrevOutfitMK)
 		} else if s := currentWorld(); s != nil {
 			if _, here := s.ped(n.ID); here {
-				_ = changeOutfit(e.Key) // the game dresses them in one of their model's own looks
+				// (2.1.77) their own clothes back on with the clothes system (the old way respawned them as a new ped)
+				if err := putOriginalBack(n.ID); err != nil {
+					withNPC(e.Key, func(x *NPC) { x.Outfit, x.OutfitMK = "", "" })
+				}
 			} else {
 				withNPC(e.Key, func(x *NPC) { x.Outfit, x.OutfitMK = "", "" })
 			}
