@@ -16,7 +16,7 @@ import (
 // them at random with a car. Everybody is put straight into their seat (no walking over to it).
 //
 // The driving is the IntelEngine crew car's loop (crewcar.go) and nothing else: every 1.5 s a look; every 6 s
-// drive_car to where you are, stopping 10 m short, ",fast". The FollowInCar machinery isn't used for it any
+// drive_car to where you are, stopping 10 m short (15 m since 2.1.87), ",fast". The FollowInCar machinery isn't used for it any
 // more (2.1.81-82 did, and its "that isn't their car" check put Natasha out of her car every 9 s).
 //
 // You step out: they wait in the car. You walk off (20 m from their car) or stay out 20 s: they get out and
@@ -303,7 +303,7 @@ func driveOverflow(r *overflowRun) {
 		// next to the car: they wait)
 		if drv.Veh && !drv.Combat && s.Player.Veh && time.Since(lastCmd) > 6*time.Second {
 			lastCmd = time.Now()
-			sendCmd("ACT", "drive_car", dn.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,10,fast,%.1f", s.Player.X, s.Player.Y, s.Player.Z, ofSpeed()))
+			sendCmd("ACT", "drive_car", dn.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,15,fast,%.1f", s.Player.X, s.Player.Y, s.Player.Z, ofSpeed()))
 		}
 		// (2.1.85) until they've set off: a look every 0.5 s (seated, then driving at once), then every 1.5 s
 		if lastCmd.IsZero() {

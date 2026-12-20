@@ -394,9 +394,6 @@ func wornPieces(items []string) []clothPiece {
 		if known && !cloth {
 			continue // (2.1.79) the game says it's body, head, hands or hair
 		}
-		if strings.HasPrefix(clothCodeName(id), "GROOM") {
-			continue // (2.1.85) hair, facial hair, their colour: never a piece of clothing
-		}
 		if !ok || strings.HasPrefix(ci.Category, "Unknown") {
 			if cloth { // (2.1.79) clothing by the game's word, with no name in any catalogue: shown by its id
 				out = append(out, clothPiece{Item: strings.ToUpper(it), ID: id, Name: "Clothing " + id + " (no name)", Category: "Clothing (no name)"})
@@ -434,7 +431,9 @@ func clothSet(pedID string, add, rm []string) error {
 			if len(k) == 16 {
 				k = k[8:]
 			}
-			if own[k] || strings.HasPrefix(clothCodeName(k), "GROOM") {
+			// (2.1.87) only their own: 2.1.85 also kept every GROOM-named item on, and one the game puts on
+			// with a hat (not theirs) then stayed on after the hat came off
+			if own[k] {
 				continue
 			}
 			keep = append(keep, r)
@@ -636,11 +635,13 @@ func fixFace(pedID string) error {
 	bodyFixMu.Store(pedID, true)
 	defer bodyFixMu.Delete(pedID)
 	var miss []string
-	for try := 0; try < 2; try++ {
+	for try := 0; try < 3; try++ {
 		items, err := listWorn(pedID)
 		if err != nil {
 			return err
 		}
+		// what can be standing in for their own: anything on them that isn't theirs and is body (the game's
+		// word), or hair by its catalogue name (GROOM…), or (second try) a piece with no name in any catalogue
 		var rm []string
 		for _, it := range items {
 			if len(it) != 16 {
@@ -650,8 +651,11 @@ func fixFace(pedID string) error {
 			if ownKit[kit] {
 				continue
 			}
-			if cloth, known := gameSaysCloth(kit); known && !cloth {
-				rm = append(rm, kit) // a body item that isn't theirs: a stand-in
+			cloth, known := gameSaysCloth(kit)
+			ci, named := clothItemByID(kit)
+			unnamed := !named || strings.HasPrefix(ci.Category, "Unknown")
+			if (known && !cloth) || strings.HasPrefix(clothCodeName(kit), "GROOM") || (try > 0 && unnamed) {
+				rm = append(rm, kit)
 			}
 		}
 		// what isn't on exactly as it was (a kit missing, or on in another state); nothing: all of it once more,
@@ -681,7 +685,18 @@ func fixFace(pedID string) error {
 			return err
 		}
 		miss = bodyMissing(own, after)
-		docWrite("outfits", fmt.Sprintf("%s: face and hair put back (%d of their own items on, %d stand-ins off); still missing after: %d %v", npcName(pedID), len(own), len(rm), len(miss), miss))
+		named := func(l []string) string {
+			var out []string
+			for _, x := range l {
+				k := strings.ToUpper(x)
+				if len(k) == 16 {
+					k = k[8:]
+				}
+				out = append(out, k+"="+firstNonEmpty(clothCodeName(k), "?"))
+			}
+			return strings.Join(out, " ")
+		}
+		docWrite("outfits", fmt.Sprintf("%s: face and hair, try %d: put on %d of their own [%s], took off %d [%s]; still missing after: %d [%s]", npcName(pedID), try+1, len(add), named(add), len(rm), named(rm), len(miss), named(miss)))
 		if len(miss) == 0 {
 			return nil
 		}

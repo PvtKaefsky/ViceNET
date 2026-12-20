@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -64,93 +63,103 @@ func stopCarFollow(key string) {
 	}
 }
 
-// runCarFollow: they keep to their car and stay with the player. The plugin's follow loop leaves them alone
-// (the busy package, 1 km leash); a fight ends that (the game's combat AI takes over) and it's taken up again
-// once the fight is over.
+// runCarFollow: (2.1.87) FollowInCar on the overflow car's loop (overflow.go), the one that works: out of the
+// companion loop altogether (OFCAR), straight into their own car at the wheel (no walking to it, and back in at
+// once if they come out), and every 6 s the crew's drive to where you are, stopping 15 m short, at "Companions'
+// car speed". Gone from the old loop: the busy hold (a fight cleared it and their driving task), the "that isn't
+// their car: get out" check every 8 s, walking over to the car, the back-up-when-stuck moves and pulling up
+// 50 m from you. You on foot: they wait in the car, and drive up again once you're 60 m off. Kept: they drive
+// you when you get in their car as the passenger, and they get out and walk once you've both reached your map
+// pin.
 func runCarFollow(key string, st *carFollowState) {
+	var veh, held string
 	defer func() {
-		n := npcSnapshot(key)
-		if n.ID != "" {
-			sendCmd("ACT", "unbusy", n.ID, noID, "")
-			unregisterPackage(n.ID, BusyPackage)
+		if held != "" {
+			sendCmd("OFCAR", held, "0")
+			sendCmd("ACT", "unbusy", held, noID, "")
+			unregisterPackage(held, BusyPackage)
 		}
 	}()
+	var lastCmd, lastHold time.Time
+	missing := 0
 	for !st.stopped {
-		time.Sleep(1500 * time.Millisecond)
+		if lastCmd.IsZero() {
+			time.Sleep(500 * time.Millisecond)
+		} else {
+			time.Sleep(1500 * time.Millisecond)
+		}
+		if st.stopped { // told something else meanwhile (get out, wait in the car): nothing more from here
+			return
+		}
 		n := npcSnapshot(key)
 		if !(n.Following || n.Guard) || n.Deceased {
 			stopCarFollow(key)
 			return
 		}
 		s := currentWorld()
-		if s == nil || !gameActive() {
+		if s == nil || !gameActive() || n.ID == "" {
 			continue
 		}
 		p, ok := s.ped(n.ID)
-		if !ok {
-			continue // (2.0.55) out of the game's picture: they keep driving to you (no moving their car any more)
+		if !ok { // out of the nearby list (far behind): asked directly, as the overflow car does
+			if e, got := entityInfo(n.ID); got && e.Exists {
+				p, ok, missing = Ped{ID: n.ID, X: e.X, Y: e.Y, Z: e.Z, Veh: e.Veh, Drv: e.Veh}, true, 0
+			} else if missing++; missing >= 3 {
+				docWrite("companion", n.Name+": FollowInCar stopped: they're gone")
+				stopCarFollow(key)
+				return
+			} else {
+				continue
+			}
 		}
 		if p.Dead {
 			continue
 		}
-		if p.Combat || s.Player.Combat {
-			st.lastBusy = time.Time{} // a fight: the combat AI has them; the busy package is taken up again after
-			continue
-		}
-		if time.Since(st.lastBusy) > 60*time.Second || !hasPackage(n.ID, BusyPackage) { // (2.0.53) at once if something took it
-			st.lastBusy = time.Now()
-			sendCmd("ACT", "busy", n.ID, noID, "600000,3000") // (2.0.42) leash 3 km: the catch-up below brings them back
-			registerPackage(n.ID, BusyPackage, 40, 0, false, "none", "", "car_follow")
-		}
-		d := math.Hypot(p.X-s.Player.X, p.Y-s.Player.Y)
-		if !p.Veh {
-			// (2.0.38) out of the car without being told (the game's own reaction to a crash): straight back in,
-			// and no "stuck" judgement from where they were before
-			st.sAt, st.stuckSince, st.unsticks = time.Time{}, time.Time{}, 0
-			if st.wasIn {
-				st.wasIn, st.lastCar = false, time.Time{}
-				docWrite("companion", n.Name+": got out of their car on their own (a crash?): back in and after you")
-			}
-			// to their car (their own, parked or brought here), then in at the wheel
-			if time.Since(st.lastCar) > 30*time.Second {
-				st.lastCar = time.Now()
-				st.mode = "car"
-				if veh, why := ownCarNear(n); veh != "" {
-					sendCmd("ACT", "car_follow", n.ID, veh, "")
-				} else {
-					docWrite("companion", n.Name+": FollowInCar: no car for them ("+why+"); trying again in 30 s")
-				}
-			}
-			continue
-		}
-		if !st.wasIn {
-			st.wasIn, st.mode = true, "car" // just (back) in: the drive order goes out on this tick
-		}
-		// (2.0.34) in a car that isn't theirs (riding with you, or any other): out, and to THEIR car. Riding in
-		// yours while you drive, they get out at your next stop.
-		mk := ""
-		if n.Car != nil {
-			mk = carMK(n.Car)
-		}
-		// (2.0.46) at the wheel of their own car with you aboard as the passenger: they're driving you - nothing
-		// to do here (the 2.0.34 check read "you're both in the same car" as "they're in your car" and put them
-		// out of their own car the moment you got in: the "hijack")
-		ownCar := mk == "" || p.Vmk == "" || sameModel(p.Vmk, mk)
-		if p.Drv && ownCar && p.Inpv {
-			continue
-		}
-		if (p.Inpv && !p.Drv) || !ownCar || !p.Drv {
-			if p.Inpv && s.Player.Veh && s.Player.Speed > 2 {
+		if veh == "" {
+			// no car yet: they keep following on foot meanwhile (still in the companion loop); asked again every 30 s
+			if time.Since(st.lastCar) < 30*time.Second {
 				continue
 			}
-			if time.Since(st.lastExit) > 8*time.Second {
-				st.lastExit, st.lastCar, st.mode = time.Now(), time.Time{}, "car"
-				sendCmd("ACT", "leave_vehicle", n.ID, noID, "")
+			st.lastCar = time.Now()
+			v, why := ownCarNear(n)
+			if v == "" {
+				docWrite("companion", n.Name+": FollowInCar: no car for them ("+why+"); trying again in 30 s")
+				continue
+			}
+			veh = v
+		}
+		if held != n.ID || time.Since(lastHold) > 5*time.Second {
+			if held != "" && held != n.ID {
+				sendCmd("OFCAR", held, "0")
+			}
+			held, lastHold = n.ID, time.Now()
+			sendCmd("OFCAR", n.ID, "1")
+			if !hasPackage(n.ID, BusyPackage) {
+				registerPackage(n.ID, BusyPackage, 40, 0, false, "none", "", "car_follow")
+			}
+		}
+		if !p.Veh || !p.Drv {
+			// not at the wheel (just told, a crash, the game's reaction): straight in at the wheel of their car
+			if p.Inpv && s.Player.Veh && !p.Drv {
+				continue // riding in yours while you drive: they change cars at your next stop
+			}
+			if time.Since(st.lastExit) > 3*time.Second {
+				st.lastExit = time.Now()
+				if e, got := entityInfo(veh); !got || !e.Exists {
+					veh, st.lastCar = "", time.Time{} // their car is gone: another one at once, on foot meanwhile
+					sendCmd("OFCAR", n.ID, "0")
+					held = ""
+					continue
+				}
+				sendCmd("INTOVEH", n.ID, veh, "-1")
+				lastCmd = time.Time{}
 			}
 			continue
 		}
-		// (2.0.33) where your map pin is, remembered while you drive: the game takes the pin away when you get
-		// there, so asking for it when you got out found nothing (2.0.32 never let them out)
+		if p.Inpv {
+			continue // you're riding in their car: they're driving you
+		}
+		// at your map pin, both of you (2.0.33): they park and walk with you
 		if s.Player.Veh && time.Since(st.wpAt) > 5*time.Second {
 			if wx, wy, _, ok := waypointNow(); ok {
 				st.wpX, st.wpY, st.wpSeen = wx, wy, time.Now()
@@ -159,15 +168,18 @@ func runCarFollow(key string, st *carFollowState) {
 		}
 		if st.playerInCar && !s.Player.Veh && !st.wpSeen.IsZero() && time.Since(st.wpSeen) < 15*time.Minute &&
 			math.Hypot(s.Player.X-st.wpX, s.Player.Y-st.wpY) <= 200 {
-			st.dismount = true // you got out at your destination: once they're within 200 m of it too, they walk
+			st.dismount = true
 		}
 		if s.Player.Veh {
 			st.dismount = false
 		}
+		st.playerInCar = s.Player.Veh
 		if st.dismount && math.Hypot(p.X-st.wpX, p.Y-st.wpY) <= 200 {
 			stopCarFollow(key)
+			sendCmd("OFCAR", n.ID, "0")
 			sendCmd("ACT", "unbusy", n.ID, noID, "")
 			unregisterPackage(n.ID, BusyPackage)
+			held = ""
 			sendCmd("ACT", "park", n.ID, noID, "")
 			go func(id string) {
 				time.Sleep(2 * time.Second)
@@ -176,53 +188,11 @@ func runCarFollow(key string, st *carFollowState) {
 			publish("action", n.Name, n.Name+" parks and follows you on foot (you're there)", nil)
 			return
 		}
-		st.playerInCar = s.Player.Veh
-		// (2.0.36) crashed or wedged: no more than 3 m in 30 s while you're 20+ m off - they back up for a moment,
-		// then get the drive order again (behind your car). Tried again every 20 s while it lasts. (2.0.60: was 4 s;
-		// they drive normally now and wait at red lights, which isn't being stuck)
-		if d > 60 || (d > 20 && s.Player.Speed > 2) {
-			if st.sAt.IsZero() || math.Hypot(p.X-st.sX, p.Y-st.sY) > 3 {
-				st.sX, st.sY, st.sAt, st.stuckSince = p.X, p.Y, time.Now(), time.Time{}
-			} else if time.Since(st.sAt) > 30*time.Second && time.Since(st.lastUnstick) > 20*time.Second {
-				if st.stuckSince.IsZero() {
-					st.stuckSince = st.sAt
-				}
-				st.lastUnstick, st.lastCmd, st.unsticks = time.Now(), time.Now(), st.unsticks+1
-				ms := []string{"1800", "2600", "1200"}[st.unsticks%3]
-				sendCmd("ACT", "unstick", n.ID, noID, ms)
-				go func(id string, wait string) {
-					w, _ := strconv.Atoi(wait)
-					time.Sleep(time.Duration(w+300) * time.Millisecond)
-					if w := currentWorld(); w != nil { // (2.1.82) the crew's drive again
-						sendCmd("ACT", "drive_car", id, noID, fmt.Sprintf("%.1f,%.1f,%.1f,10,fast,%.1f", w.Player.X, w.Player.Y, w.Player.Z, ofSpeed()))
-					}
-				}(n.ID, ms)
-				docWrite("companion", fmt.Sprintf("%s: stuck in their car (%.0f m behind you): backing up, then after you again", n.Name, d))
-				continue
-			}
-		} else {
-			st.sAt, st.stuckSince, st.unsticks = time.Time{}, time.Time{}, 0
-		}
-		switch {
-		// (2.0.55) you on foot: they pull up and stop within 50 m of you (ViceNet.asi brakes them there); driving
-		// again once you're more than 60 m off. You getting out sends the new destination at once (mode change).
-		case s.Player.Veh || d > 60 || (d > 50 && st.mode != "park"):
-			// (2.0.32) after you, quick and skilled (TASK_VEHICLE_FOLLOW): it was the law-abiding escort before,
-			// which crawled behind you
-			// (2.1.82) EXACTLY the IntelEngine crew's driving (crewcar.go): the same command (drive_car to where you
-			// are, stopping 10 m short, ",fast"), sent the same way, every 6 s. ViceNet.asi's own follow-in-car
-			// "chaser" (drive_after) isn't used for this any more: drive_car takes them off it.
-			mode := map[bool]string{true: "after_car", false: "after_foot"}[s.Player.Veh]
-			if st.mode != mode || time.Since(st.lastCmd) > 6*time.Second {
-				st.mode, st.lastCmd = mode, time.Now()
-				// (2.1.85) at "Companions' car speed" (they drove too slow at the fixed 40 mph)
-				sendCmd("ACT", "drive_car", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,10,fast,%.1f", s.Player.X, s.Player.Y, s.Player.Z, ofSpeed()))
-			}
-		case d <= 50:
-			if st.mode != "park" {
-				st.mode, st.lastCmd = "park", time.Now()
-				sendCmd("ACT", "park", n.ID, noID, "")
-			}
+		// the crew's driving: to where you are, every 6 s; you on foot, only once you're 60 m off
+		d := math.Hypot(p.X-s.Player.X, p.Y-s.Player.Y)
+		if !p.Combat && (s.Player.Veh || d > 60) && time.Since(lastCmd) > 6*time.Second {
+			lastCmd = time.Now()
+			sendCmd("ACT", "drive_car", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,15,fast,%.1f", s.Player.X, s.Player.Y, s.Player.Z, ofSpeed()))
 		}
 	}
 }

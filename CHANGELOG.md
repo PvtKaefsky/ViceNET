@@ -1,5 +1,31 @@
 # ViceNet changelog
 
+## 2.1.87
+
+- **Follow in car now uses the overflow car's loop.** Only the 2.1.86 overflow car drives decently, so FollowInCar has been rebuilt on that loop.
+  - **Now, like the overflow car:**
+    - ViceNet's companion loop leaves them alone completely.
+    - They go straight into their own car at the wheel, with no walking to it, and are put back in at once if they come out.
+    - Every 6 s they drive to where you are, the IntelEngine crews' way, at "Companions' car speed".
+  - **Removed from the old loop:**
+    - the busy hold, which any fight cleared, along with their driving;
+    - the "that isn't their car: get out" check every 8 s;
+    - walking over to their car;
+    - the back-up-when-stuck moves;
+    - pulling up 50 m from you.
+  - **When you're on foot:** they wait in the car and drive up again once you're more than 60 m away.
+  - **Kept:** they drive you when you get in their car as the passenger. When you've both reached your map pin, they park and walk with you.
+- **They stop 15 m from you, not 10 m.** This applies to the overflow car and to Follow in car.
+- **Fix face: still not fixed for Alejandra.** Your 12:01–12:02 log:
+  - **What happened:** the robbery outfit had a beanie, and after the swimsuit change two of her own items (44E21C9012EFF88F, 44E21C905321E0F8) were gone. Fix face put them back twice. The game reported each change done, and both items were still missing.
+  - **The repair found nothing in their place.** It only looked at items the game lists as body.
+  - **Why I think it failed, not confirmed:** 2.1.85 kept every hair-named (GROOM) item on through a change of clothes and hid them from the list. If the beanie brought one with it (a hair-under-hat item), it stayed after the beanie came off and kept her own hair from going back.
+  - **Changes:**
+    - That guard now only protects their own items, so anything that came with a hat can come off with it.
+    - Fix face now makes three tries. The first takes off non-own body and hair items. The next two also take off any unnamed piece that isn't theirs.
+    - The log names every item put on, taken off and still missing, so if it still fails the next log shows exactly what's in the way.
+  - **Not verified in game.** If her hair still doesn't come back, the log line "face and hair, try 3" is what I need.
+
 ## 2.1.86
 
 - **The overflow car is driven only by the IntelEngine crew's drive loop.** I went back through what else was still acting on its driver and riders:
