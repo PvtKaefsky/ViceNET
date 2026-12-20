@@ -5,6 +5,7 @@ import (
 	"hash/fnv"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -361,5 +362,48 @@ func Test_MEM_4_AccentedMemoryReembedded(t *testing.T) {
 	loadMemories()
 	if got := recallMemories(npc, "Mädchen", 5); len(got) != 1 || got[0].Content != content {
 		t.Fatalf("recalled %v", got)
+	}
+}
+
+func Test_MEM_4_RemoteVectorWithoutModelKept(t *testing.T) {
+	const npc = "mem4_remote_test_npc"
+	prevFile, fileErr := os.ReadFile(memFile())
+	memMu.Lock()
+	prevMem, prevDirty := memories, memDirty
+	memMu.Unlock()
+	setEmbed := func(p, m string) {
+		cfgMu.Lock()
+		cfg.EmbeddingProvider, cfg.EmbeddingModel = p, m
+		cfgMu.Unlock()
+	}
+	c := C()
+	prevP, prevM := c.EmbeddingProvider, c.EmbeddingModel
+	t.Cleanup(func() {
+		if fileErr == nil {
+			os.WriteFile(memFile(), prevFile, 0o644)
+		} else {
+			os.Remove(memFile())
+		}
+		memMu.Lock()
+		memories, memDirty = prevMem, prevDirty
+		memMu.Unlock()
+		setEmbed(prevP, prevM)
+	})
+	remote := make([]float32, localEmbedDim)
+	for i := range remote {
+		remote[i] = float32(i%7+1) / 100
+	}
+	stored := map[string][]*Memory{npc: {{ID: 1, Content: ruMemory, Importance: 0.6, Time: time.Now().Add(-time.Hour), Source: "segment", Embedding: slices.Clone(remote)}}}
+	b, _ := json.Marshal(stored)
+	if err := os.WriteFile(memFile(), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	setEmbed("ollama", "")
+	loadMemories()
+	memMu.Lock()
+	got := memories[npc][0]
+	memMu.Unlock()
+	if !slices.Equal(got.Embedding, remote) || got.EmbedModel != "" {
+		t.Fatalf("remote vector replaced: model %q", got.EmbedModel)
 	}
 }

@@ -44,13 +44,20 @@ func introducesSelf(line string) bool {
 }
 
 func reembedLocal(m *Memory) {
-	if m.EmbedModel != "" && m.EmbedModel != "local-hash-384" || len(m.Embedding) != localEmbedDim {
+	if m.EmbedModel != "local-hash-384" && (m.EmbedModel != "" || !localEmbedder()) || len(m.Embedding) != localEmbedDim {
 		return
 	}
 	if v := localEmbed(m.Content); !allZero(v) && !slices.Equal(v, m.Embedding) {
 		m.Embedding, m.EmbedModel = v, "local-hash-384"
 		memDirty = true
 	}
+}
+
+func localEmbedder() bool {
+	cfgMu.RLock()
+	p := cfg.EmbeddingProvider
+	cfgMu.RUnlock()
+	return p == "" || p == "local"
 }
 
 func allZero(v []float32) bool {
