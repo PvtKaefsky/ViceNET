@@ -11,7 +11,7 @@
 
 ## How it works
 
-The in-game plugin `ViceNet.asi` talks to the companion `ViceNet.exe` over the named pipe `\\.\pipe\ViceNet`. The companion calls the LLM, TTS and STT providers the user configures, and serves the dashboard and HTTP API on `127.0.0.1`. The fork's dashboard guard refuses a foreign `Host` and cross-origin writes before a request reaches the dashboard. With the language set to Russian, the fork's reviewed dictionary supplies the in-game and dashboard text, and the in-game HUD draws Cyrillic in VISE's default font. Controller buttons and button combinations can be bound to ViceNet's keys. [architecture.md](architecture.md) has the details.
+The in-game plugin `ViceNet.asi` talks to the companion `ViceNet.exe` over the named pipe `\\.\pipe\ViceNet`. The companion calls the LLM, TTS and STT providers the user configures, and serves the dashboard and HTTP API on `127.0.0.1`. The fork's dashboard guard refuses a foreign `Host` and cross-origin writes before a request reaches the dashboard. With the language set to Russian, the fork's reviewed dictionary supplies the in-game and dashboard text, its templates translate text built at runtime around names and numbers, and the in-game HUD and phone draw Cyrillic at full size in `vicenet_ru.ttf`, a copy of ViceNet's font whose Latin-1 slots hold the Cyrillic letters. Select settings saved as their Russian labels are put back to their values at start and on save. Controller buttons, the PS button and the touchpad included, and button combinations can be bound to ViceNet's keys, and both phone versions work with a controller. In a phone conversation, the `meta` role gets the thread's context and writes three suggested replies, and push-to-talk sends the dictation audio and the known names to the speech-to-text provider. [architecture.md](architecture.md) has the details.
 
 ## Structure
 
@@ -21,11 +21,19 @@ The in-game plugin `ViceNet.asi` talks to the companion `ViceNet.exe` over the n
 | `companion/` | upstream, and the fork's `fork_*.go` files | The Go companion, its dashboard and its tests |
 | `companion/fork_webguard.go` | fork | The dashboard guard |
 | `companion/fork_text.go` | fork | Rune-safe capitalization and byte cuts, the offline re-embedding of memories, and the Russian forms of three text heuristics |
-| `companion/fork_i18n.go`, `companion/fork_i18n_ru.json` | fork | The reviewed Russian dictionary, its lookup for the HUD and the in-game settings page, and `GET /api/fork/state` |
+| `companion/fork_i18n.go`, `companion/fork_i18n_ru.json` | fork | The reviewed Russian dictionary with its templates, its lookup for the HUD and the in-game settings page, the per-frame speech marks, the `PAUSELABEL` and `KITWORDS` messages, the native `TALK` prompt's label, and `GET /api/fork/state` |
+| `companion/fork_choices.go` | fork | The repair of select choices saved as translations, at start and in `POST /api/settings` and `POST /api/fw/plugins/{id}` |
+| `companion/fork_phonepad.go` | fork | The phone's controller buttons, `PHONECTL`, the phone's hints, 24-hour stamps and translated rows |
+| `companion/fork_suggest.go` | fork | The three suggested replies in a phone conversation |
+| `companion/fork_dictate.go` | fork | Push-to-talk dictation into a phone conversation's message field |
 | `companion/fork_keys.go` | fork | Controller bindings: held buttons, combination matching and button names |
 | `companion/web/fork_pad.js` | fork | The dashboard's controller capture, button names and notes next to bindings and the language setting |
+| `companion/web/fork_i18n_ext.js` | fork | The dashboard's option values, page chrome on excluded routes, page title, dialogs and display-only translation of memories and bios |
+| `plugin/src/fork_cmap.h` | fork | The `cmap` rewrite that writes `vicenet_ru.ttf` |
+| `plugin/tests/` | fork | The check of the `cmap` rewrite, `fork_cmap_check.sh` |
 | `gamedata/`, `package/` | upstream | Game data tables and the release's installers, licences and voices |
 | `tests/` | upstream | The end-to-end test `tests/integration.py` |
+| `tests/fork_dashboard_i18n.js` | fork | The headless browser check of the Russian dashboard |
 | `tools/` | upstream | Developer tools: game data extractors, launchers and the Living World script |
 | `src/`, `sdk/`, `CMakeLists.txt` | upstream | The HelloMenu sample, which `build.sh` does not build |
 | `docs/` | upstream, and the fork's documents | Documentation, indexed in [README.md](README.md) |
@@ -48,6 +56,8 @@ It worked when the command exits 0 and its last line reads `Built build/ViceNet-
 - Install a build with `install.bat` from the built zip, with the game closed, as upstream's `INSTALL.txt` in the zip describes.
 - Unit tests: `go test ./...` in `companion/`.
 - End-to-end test after a build: `python3 tests/integration.py build/vicenet-linux`.
+- Headless dashboard check, with Node and Playwright, which `build.sh` does not run: `go build -o <bin> .` in `companion/`, then `node tests/fork_dashboard_i18n.js <bin>` from the root. It exits 0 on pass, 1 on fail and 2 on a setup failure, and uses port 18093.
+- Font remap check: `bash plugin/tests/fork_cmap_check.sh`. It downloads VISE's font and the imgui headers, pinned by SHA-256.
 
 ## Syncing with upstream
 
@@ -64,43 +74,60 @@ It worked when the command exits 0 and its last line reads `Built build/ViceNet-
 | --- | --- | --- |
 | `companion/actions.go` | `speechLabelRe` accepts letters of any script, and the label check calls `isSpeechLabel` | [ADR-VIC-18](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-18-russian-text-companion.md) |
 | `companion/buckmoney.go` | The payment check calls `paidBefore` | [ADR-VIC-18](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-18-russian-text-companion.md) |
-| `companion/game.go` | The key event handler calls `padTrack`, and the status report handler calls `padReport` | [ADR-VIC-19](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-19-russian-dictionary-controller-ui.md) |
+| `companion/config.go` | `loadConfig` calls `repairChoices` before it checks `speaker_strictness` | [ADR-VIC-36](adr/ADR-VIC-32-russian-followup/nested/ADR-VIC-36-russian-choice-repair.md) |
+| `companion/game.go` | The key event handler calls `padTrack`, the status report handler calls `padReport`, and `sendGameSettings` calls `sendPauseLabel` | [ADR-VIC-19](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-19-russian-dictionary-controller-ui.md), [ADR-VIC-39](adr/ADR-VIC-32-russian-followup/nested/ADR-VIC-39-russian-companion-phone-pad.md) |
 | `companion/gamenames.go` | Capitalization calls `upFirst` | [ADR-VIC-18](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-18-russian-text-companion.md) |
 | `companion/gamesettings.go` | Each in-game settings row passes through `gsLocal` | [ADR-VIC-19](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-19-russian-dictionary-controller-ui.md) |
-| `companion/gameui.go` | `gameUIx` and `gameUIReq` cap a translated title and body with `uiText` again | [ADR-VIC-18](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-18-russian-text-companion.md) |
+| `companion/gameui.go` | `gameUIx` and `gameUIReq` cap a translated title and body with `uiText` again, and `gameUIx` translates choice answers with `tr` | [ADR-VIC-18](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-18-russian-text-companion.md), [ADR-VIC-39](adr/ADR-VIC-32-russian-followup/nested/ADR-VIC-39-russian-companion-phone-pad.md) |
 | `companion/guardrails.go` | `grWordRe` matches words in any script, and `tameFillers`, `plainThought` and `varyOpener` call `upFirst` | [ADR-VIC-18](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-18-russian-text-companion.md) |
 | `companion/hub.go` | `jobLabel` calls `upFirst` | [ADR-VIC-18](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-18-russian-text-companion.md) |
 | `companion/hudnotices.go` | The help notice caps its translated text with `uiText` again | [ADR-VIC-18](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-18-russian-text-companion.md) |
 | `companion/i18n.go` | `translatable` needs a Latin letter, lookups go through `i18nGet`, `GET /api/i18n` overlays the dictionary, and `registerI18n` calls `registerForkRoutes` | [ADR-VIC-19](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-19-russian-dictionary-controller-ui.md) |
 | `companion/mapicons.go` | `meetupIcons` cuts with `cutBytes` | [ADR-VIC-18](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-18-russian-text-companion.md) |
+| `companion/meetblips.go` | `placeMeetBlip` passes the blip label through `hudText` | [ADR-VIC-39](adr/ADR-VIC-32-russian-followup/nested/ADR-VIC-39-russian-companion-phone-pad.md) |
 | `companion/memory.go` | `tokenRe` matches words in any script, one-letter words are counted in runes, and `loadMemories` calls `reembedLocal` | [ADR-VIC-18](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-18-russian-text-companion.md) |
 | `companion/names.go` | `cleanNamePart` cuts with `cutBytes` | [ADR-VIC-18](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-18-russian-text-companion.md) |
-| `companion/nativeui.go` | Menu rows and settings rows pass through `hudText` | [ADR-VIC-19](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-19-russian-dictionary-controller-ui.md) |
-| `companion/phoneui.go` | A contact's last message in the phone list is marked with `hudRaw` | [ADR-VIC-19](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-19-russian-dictionary-controller-ui.md) |
+| `companion/nativeui.go` | Menu rows, settings rows and `BLIP` labels pass through `hudText`, and `promptLabel` calls `talkLabel` | [ADR-VIC-19](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-19-russian-dictionary-controller-ui.md), [ADR-VIC-39](adr/ADR-VIC-32-russian-followup/nested/ADR-VIC-39-russian-companion-phone-pad.md) |
+| `companion/npcmanage.go` | `showCtxGroup` passes the heading and the choices through `hudText` | [ADR-VIC-39](adr/ADR-VIC-32-russian-followup/nested/ADR-VIC-39-russian-companion-phone-pad.md) |
+| `companion/phone.go` | `msgStamp` takes its clock format from `stampClock` | [ADR-VIC-39](adr/ADR-VIC-32-russian-followup/nested/ADR-VIC-39-russian-companion-phone-pad.md) |
+| `companion/phoneapp.go` | The phone view's contact rows, items and header pass through `phoneRowName`, `phoneSub`, `pvLocal`, `phoneHint` and `tr`, a conversation gets `suggestItems`, a contact item carries the typing flag, `appStatus` reports `hud`, and the status log line calls `phoneState` | [ADR-VIC-39](adr/ADR-VIC-32-russian-followup/nested/ADR-VIC-39-russian-companion-phone-pad.md) |
+| `companion/phonegroupsui.go` | Group and number pages pass their labels through `hudText` and their hints through `phoneHint` | [ADR-VIC-39](adr/ADR-VIC-32-russian-followup/nested/ADR-VIC-39-russian-companion-phone-pad.md) |
+| `companion/phoneui.go` | A contact's last message in the phone list is marked with `hudRaw`, and the standalone phone's rows, hints, header and messages pass through `phoneRowName`, `phoneSub`, `phoneHint`, `phoneMsgText`, `hudText` and `drawSuggestions` | [ADR-VIC-19](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-19-russian-dictionary-controller-ui.md), [ADR-VIC-39](adr/ADR-VIC-32-russian-followup/nested/ADR-VIC-39-russian-companion-phone-pad.md) |
 | `companion/playerbio.go` | `playerBioFor` calls `upFirst` | [ADR-VIC-18](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-18-russian-text-companion.md) |
 | `companion/plugin_fightsum.go` | `fsAccount` calls `upFirst` in two places | [ADR-VIC-18](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-18-russian-text-companion.md) |
 | `companion/rapport.go` | The introduction check calls `introducesSelf` | [ADR-VIC-18](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-18-russian-text-companion.md) |
-| `companion/ui.go` | HUD text passes through `hudText`, wrapped speech is marked with `hudRaw`, and `keyIs` and `keyName` hand controller bindings to `padIs` and `padName` | [ADR-VIC-19](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-19-russian-dictionary-controller-ui.md) |
-| `companion/web/index.html` | The last line loads `fork_pad.js` | [ADR-VIC-19](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-19-russian-dictionary-controller-ui.md) |
-| `companion/web.go` | `runWeb` wraps the dashboard handler in `forkWebGuard` | [ADR-VIC-6](adr/ADR-VIC-1-fork-setup-origin-guard/nested/ADR-VIC-6-dashboard-origin-guard.md) |
+| `companion/ui.go` | HUD text passes through `hudText`, wrapped speech is marked with `hudRaw`, `keyIs` and `keyName` hand controller bindings to `padIs` and `padName`, `render` calls `hudRawFrame`, opening and closing the phone call `phoneCtl` and `phoneCtlOff`, the tile keeps an open phone, and `uiKey` hands phone keys to `dictateKey` and `forkPhoneKey` | [ADR-VIC-19](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-19-russian-dictionary-controller-ui.md), [ADR-VIC-39](adr/ADR-VIC-32-russian-followup/nested/ADR-VIC-39-russian-companion-phone-pad.md) |
+| `companion/web/index.html` | The last lines load `fork_pad.js` and `fork_i18n_ext.js`, and the phone app's status line says when the game phone is put away | [ADR-VIC-19](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-19-russian-dictionary-controller-ui.md), [ADR-VIC-39](adr/ADR-VIC-32-russian-followup/nested/ADR-VIC-39-russian-companion-phone-pad.md) |
+| `companion/web.go` | `runWeb` wraps the dashboard handler in `forkWebGuard` and `forkChoices` | [ADR-VIC-6](adr/ADR-VIC-1-fork-setup-origin-guard/nested/ADR-VIC-6-dashboard-origin-guard.md), [ADR-VIC-36](adr/ADR-VIC-32-russian-followup/nested/ADR-VIC-36-russian-choice-repair.md) |
 | `plugin/defs/user32.def` | Imports `ToUnicodeEx` and `GetKeyboardLayout` | [ADR-VIC-17](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-17-plugin-cyrillic-pad-input.md) |
 | `plugin/shim/windows.h` | Declares `ToUnicodeEx` and `GetKeyboardLayout` | [ADR-VIC-17](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-17-plugin-cyrillic-pad-input.md) |
-| `plugin/src/vicenet.cpp` | The HUD font fallback, codepoint-safe `fit` and `tail`, the game window's keyboard layout, and controller buttons through the `vicenet_pad` event | [ADR-VIC-17](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-17-plugin-cyrillic-pad-input.md) |
+| `plugin/src/vicenet.cpp` | The HUD font fallback, codepoint-safe `fit` and `tail`, the game window's keyboard layout, and controller buttons through the `vicenet_pad` event, `vicenet_ru.ttf` and the Luau recoding into it, the pause row's log line, its `vicenet_page` subscriber with `return_to_pause_entry`, its command handler and its label registered again, the ui_kit word swap, the phone's `typing...` colour, suggestion rows and game-phone switch-off, the PS button and the touchpad, and a 64,000-byte apps script buffer | [ADR-VIC-17](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-17-plugin-cyrillic-pad-input.md), [ADR-VIC-37](adr/ADR-VIC-32-russian-followup/nested/ADR-VIC-37-russian-plugin-font-pause.md) |
 
 ## Known limits
 
 | Area | Limit |
 | --- | --- |
-| HUD font | Until VISE's `load_font` atlas has Cyrillic, a HUD or phone line holding a character beyond U+00FF draws in VISE's default font, which is smaller than ViceNet's. The fallback switches itself off for a font whose atlas draws Cyrillic. |
+| HUD font | A HUD or phone line holding a Cyrillic letter and a character that neither the font's atlas nor the remap draws, such as `№`, draws in VISE's default font, which is smaller than ViceNet's. The check runs after `…`, `—`, `–`, `„`, `“`, `”` and `’` are replaced. |
+| HUD font | A Latin-1 letter such as `é` inside a line that also holds Cyrillic draws as the Cyrillic letter in its slot of `vicenet_ru.ttf`. |
+| HUD font | Where the plugin cannot write `vicenet_ru.ttf`, it logs `vicenet_ru.ttf not written`, and Russian draws in VISE's default font. |
+| Apps script | An apps script over 64,000 bytes is written cut off. |
+| Pause menu | The `ViceNet Settings` row opens ViceNet's page only on VISE 0.9.1 or later. VISE 0.9.0 never calls the row's select callback (VISE #357). |
+| Pause menu | The row registered again with a translated label may move below other mods' rows. |
 | Notices | A translated notice title and body are capped at 250 bytes, about 123 Cyrillic letters, where English ones reach 247 letters. |
-| ASCII text | Text upstream keeps ASCII with `asciiOnly`, such as the `TALK - NAME` prompt and phone roles, stays ASCII. |
+| ASCII text | Text upstream keeps ASCII with `asciiOnly`, such as phone roles, stays ASCII. |
+| Talk prompt | The native `TALK - NAME` prompt sends a Cyrillic name upper-cased, other letters through `asciiOnly`, cut to 60 bytes on a letter boundary. Only a look in game shows whether the game's font draws the Cyrillic letters. |
 | Text heuristics | Only `speechLabelRe`, `payWordRe` and `rpIntroRe` have Russian forms. The fillers, vocatives and openers in `guardrails.go`, `affirmThirdRe`, the emote and tone patterns, `placeWordRe` and `styleWordRe` stay English-only. |
 | Text heuristics | Like the English ones, the Russian forms match wrongly on lines such as `Дам адрес: дом 400`, counted as a payment, and `Зови меня когда понадобится`, counted as an introduction. |
-| HUD translation | HUD rows built at runtime from names stay English. |
-| HUD translation | A fixed HUD string equal to a recent speech line stays English until the speech marks reset, which happens above 512 marks. |
+| HUD translation | A HUD row built at runtime stays English where no template in the reviewed dictionary matches it. |
+| HUD translation | A fixed HUD string equal to a speech line drawn in the same HUD frame stays English in that frame. |
+| HUD translation | The `Allow? ` label's width is measured on the English text in `ask.go`. |
+| HUD translation | The in-game settings' select values, such as `auto`, `bottom` and `walk`, have no dictionary entries. |
 | HUD translation | `Run` has one translation, `Бег`, for both the walking pace and the dashboard's button that runs an action. |
+| Dashboard translation | Memories and bios on `#memory` and `#npc` are machine-translated for display only, the stored text stays English, and one over 600 bytes shows in English. |
+| Dashboard translation | The generated API reference text on `#apidoc` stays English. |
+| Dashboard translation | `POST /api/i18n/translate` returns no template matches, so a `confirm` or `prompt` text with a name in it stays English. |
+| Dashboard | Upstream's `memory()` in `index.html` throws on a new data folder, whose memory reply carries no NPC list. |
 | Controller | The game still sees every bound button. VISE's Luau API at `9fea479` (v0.9.1) has no call that keeps a button from the game. |
-| Controller | The PS button and the touchpad have no virtual-key code and cannot be bound. |
 | Controller | A combination holds controller buttons only, never keys mixed with buttons. |
 | Controller | An upstream build reads a combination as its last button alone. |
 | Controller | A talk key bound to a combination fires on its last button alone, whatever buttons are held, because `NPCKEY` carries one byte. |
@@ -108,6 +135,9 @@ It worked when the command exits 0 and its last line reads `Built build/ViceNet-
 | Controller | If the game closes while a button is held, the companion keeps that button held until it sees the button's release or a status report with no controller. |
 | Controller | Any VISE script or plugin can emit `vicenet_pad`, so a forged press of a bound button can start text-box capture for up to 1.5 s. |
 | Controller | A controller binding needs VISE 0.5.0 or later with ABI 1.3 and the `"events"` capability. VISE reads DualSense and DualShock pads through the runner's own SDL3, and other pads through XInput, as VISE's `docs/luau-cookbook.md` section "Gamepad" at `9fea479` states. |
+| Phone | A form that opens while push-to-talk dictation is held keeps the microphone recording until the next push-to-talk release in a conversation. |
+| Phone | A dead contact's conversation still asks the `meta` role for suggestions when it opens. |
+| Tests | `TestRolesAndMigration` fails under `go test -count=2`, on `main` too. |
 
 ## Documentation
 
