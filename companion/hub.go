@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 )
@@ -125,7 +124,7 @@ func jobLabel(role, kind string) string {
 		}
 	}
 	if role == "" && kind != "" {
-		return strings.ToUpper(kind[:1]) + kind[1:]
+		return upFirst(kind)
 	}
 	return role
 }

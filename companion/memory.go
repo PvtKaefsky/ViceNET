@@ -84,7 +84,7 @@ var (
 	memDirty  bool
 	knowledge []*Knowledge
 	knowMu    sync.Mutex
-	tokenRe   = regexp.MustCompile(`[a-z0-9']+`)
+	tokenRe   = regexp.MustCompile(`[\pL\pM\pN']+`)
 	stopWords = map[string]bool{"the": true, "a": true, "an": true, "and": true, "or": true, "to": true, "of": true, "in": true, "on": true, "at": true, "is": true, "was": true, "it": true, "i": true, "you": true, "me": true, "my": true, "that": true, "this": true, "for": true, "with": true, "be": true, "are": true, "he": true, "she": true, "they": true, "we": true, "his": true, "her": true, "said": true, "says": true}
 )
 
@@ -111,6 +111,7 @@ func loadMemories() {
 			memories = m
 			for _, l := range m {
 				for _, x := range l {
+					reembedLocal(x)
 					if x.ID > memID {
 						memID = x.ID
 					}
@@ -466,7 +467,7 @@ const localEmbedDim = 384
 func tokens(s string) []string {
 	var out []string
 	for _, t := range tokenRe.FindAllString(strings.ToLower(s), -1) {
-		if !stopWords[t] && len(t) > 1 {
+		if !stopWords[t] && len([]rune(t)) > 1 {
 			out = append(out, strings.TrimSuffix(strings.TrimSuffix(t, "'s"), "s"))
 		}
 	}

@@ -550,7 +550,7 @@ func fsAccount(b *fsBattle, pov string, witness bool) string {
 			set += ", indoors"
 		}
 		out = append(out, fmt.Sprintf("The fight near %s%s (%s). You were in it, %s. %s's side: %s. The other side: %s.",
-			b.Where, set, when, mySide, strings.ToUpper(pn[:1])+pn[1:], strings.Join(yours, "; "), strings.Join(theirs, "; ")))
+			b.Where, set, when, mySide, upFirst(pn), strings.Join(yours, "; "), strings.Join(theirs, "; ")))
 	}
 	for _, pt := range fsSorted(b) {
 		n := fsName(b, pt.ID, pov)
@@ -583,7 +583,7 @@ func fsAccount(b *fsBattle, pov string, witness bool) string {
 		if !witness && len(pt.Kills) > 0 && !(pt.Dead || pt.Down) {
 			line += fmt.Sprintf("; %d down for good by %s hand", len(pt.Kills), map[bool]string{true: "your", false: "their"}[pt.ID == pov])
 		}
-		out = append(out, strings.ToUpper(line[:1])+line[1:]+".")
+		out = append(out, upFirst(line)+".")
 	}
 	if !witness {
 		out = append(out, "That's what happened: react to it in character as you feel, but don't deny or change it, and don't claim things you didn't do.")
