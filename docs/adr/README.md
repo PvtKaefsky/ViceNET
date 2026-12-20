@@ -6,3 +6,4 @@
 
 | Решение | Pull request | Дата | Статус | О чём |
 | --- | --- | --- | --- | --- |
+| [ADR-VIC-1](ADR-VIC-1-fork-setup-origin-guard/ADR-VIC-1-fork-setup-origin-guard.md) | [#1](https://github.com/PvtKaefsky/ViceNET/pull/1) | 2026-12-20 | На рассмотрении | Настройка форка для работы, совместимой с апстримом, и защита панели от записи с чужих origin |
