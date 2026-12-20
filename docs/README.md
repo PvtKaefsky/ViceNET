@@ -1,0 +1,13 @@
+# Documentation
+
+| Path | Contents |
+| --- | --- |
+| [fork.md](fork.md) | The fork's front page: purpose, structure, Quick Start, sync procedure and the upstream files the fork changes |
+| [architecture.md](architecture.md) | The parts of ViceNET, their responsibilities and dependencies, and where each domain rule lives |
+| [glossary.md](glossary.md) | ViceNET's domain terms with their meaning and code names |
+| [requirements.md](requirements.md) | The spec: the fork's testable requirements |
+| [adr/](adr/README.md) | Decision records, indexed in `adr/README.md` |
+| [ACTIONS.md](ACTIONS.md) | Upstream's reference of NPC actions, written by the Go tests that `bash build.sh` runs |
+| [TRIGGERS.md](TRIGGERS.md) | Upstream's reference of triggers, written by the Go tests that `bash build.sh` runs |
+| [API.md](API.md) | Upstream's HTTP API reference, copied from `companion/web/API.md` by `bash build.sh` |
+| [GAME_FILES.md](GAME_FILES.md) | Upstream's notes on what the GTA VI files show |
