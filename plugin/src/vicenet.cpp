@@ -678,11 +678,13 @@ Entity g_reshow; uint64_t g_reshowUntil;  // a just-spawned ped is made visible 
 
 bool readable(uint64_t p, size_t n) {
     if (p < 0x10000 || p + n < p) return false;
-    MEMORY_BASIC_INFORMATION mi;
-    for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000)
-        if (!VirtualQuery(reinterpret_cast<void*>(q), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
-            (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
-            return false;
+    // One byte of each page is read through the system, which says no instead of faulting. VirtualQuery did this
+    // before: it walks the whole region to tell its size, 1.2 ms a call in the game's 500 MB blocks (measured in game
+    // 2026-12-20), against 0.002 ms for this.
+    for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000) {
+        char one; SIZE_T got = 0;
+        if (!ReadProcessMemory(reinterpret_cast<HANDLE>(-1ll), reinterpret_cast<const void*>(q < p ? p : q), &one, 1, &got) || got != 1) return false;
+    }
     return true;
 }
 
