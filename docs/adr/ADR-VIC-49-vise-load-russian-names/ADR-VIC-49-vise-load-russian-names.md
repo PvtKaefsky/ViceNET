@@ -122,6 +122,7 @@
 | Панель показывает форму имени | `node tests/fork_dashboard_i18n.js` на `1a17085` в контейнере `mcr.microsoft.com/playwright:v1.49.1-jammy` завершился с кодом 0 и вывел `CYRNAME-10: the list row and the person's page show the name form from /api/i18n ["Рэй Рейес","Рэй Рейес (Ray Reyes)"]` | Проверка pull request [#53](https://github.com/PvtKaefsky/ViceNET/pull/53) |
 | Компаньон собирается и проходит тесты в контейнере | `go build ./...` и `go test ./...` в `companion/` на `1a17085` в `golang:1.24-bookworm` (Go 1.24.13) без сети: `ok vicenet 7.931s` | Проверка pull request [#53](https://github.com/PvtKaefsky/ViceNET/pull/53) |
 | В проверенном словаре 2933 записи | Число записей `companion/fork_i18n_ru.json` на `fc6f9f0` против 2459 на `3e07390` | Подсчёт ключей JSON |
+| A/B-проба сводной ветки не находит регрессий | Проверен коммит `c104609` против `main` `3e07390`, по одному запуску на дерево, по 7 проверок. Раннер завершился с кодом 0, вердикт «no regression», `regressions=0 shown=1 failing=0`. Проверка `luau-load` не проходит на `3e07390` и проходит на `c104609`, а `dashboard-guard`, `quickstart`, `ru-choices`, `ru-chrome`, `ru-dictionary` и `spec-trace` проходят на обоих деревьях. Коммит, добавивший эту строку, меняет только этот ADR | `scripts/ab-probe.sh` на компьютере пользователя, 2026-12-20, Docker 29.10.1, Compose 5.8.1 |
 
 ## Риски и непроверенное
 
@@ -135,7 +136,6 @@
   7. При включённой «Показывать и собственные реплики игры над головой» заглушки по-русски, а у каждой строки `game line not written down` в `ViceNet.log` есть причина.
 - Настоящих ответов роли `meta` на промпт `Write this person's name in Cyrillic letters, the way Russian text writes it: <name>` нет: у облачных потоков нет поставщика модели, и тесты используют заглушку с ответом `Рэй Рейес`.
 - Сведения о VISE взяты из постановки задачи и в этом репозитории не проверялись: набор библиотек `Script::install_api`, `print` с ошибкой и закреплённый коммит Luau.
-- A/B-проба сводной ветки ещё не запускалась.
 - `Test_CYRNAME_4_OriginalKept` проверяет CYRNAME-4 для субтитра, строки журнала, ключа кэша, имени сохранённого NPC и строки `dialogueText` для промпта ([#53](https://github.com/PvtKaefsky/ViceNET/pull/53), `1a17085`). Файлы сохранений и ответы `/api/npcs` прямым тестом не проверены.
 - Остальные ограничения перечислены в разделе `Known limits` файла `docs/fork.md`. Среди них:
   - Панель заменяет имя только в текстовом узле, который целиком равен исходному имени.
