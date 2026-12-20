@@ -160,3 +160,13 @@ if [ "$built" = pass ]; then
 fi
 record ru-choices "$status" "$(elapsed "$start")"
 rm -rf -- "$scratch"
+
+start=$EPOCHREALTIME
+status=fail
+if bash "$WORK/probe/luau_load.sh" "$WORK/plugin/src/vicenet.cpp" "$WORK/plugin/tests"; then
+  status=pass
+  if [ -f "$WORK/plugin/tests/fork_luau_load_test.sh" ]; then
+    bash "$WORK/plugin/tests/fork_luau_load_test.sh" || status=fail
+  fi
+fi
+record luau-load "$status" "$(elapsed "$start")"
