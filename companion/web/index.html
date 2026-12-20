@@ -319,6 +319,7 @@ async providers(){
   const [d,tiers,rrec] = await Promise.all([get('/api/providers'),get('/api/models/tiers').catch(()=>[]),get('/api/models/roles-rec').catch(()=>[])]);
   const opts = (sel, f=p=>p.chat) => d.providers.filter(f).map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(p.name)}</option>`).join('');
   return `<h1>LLM Roles &amp; Providers</h1><p class="lead">SkyrimNet's framework: every job has its own LLM role, each with a provider and a <b>rotation</b> of models (each call uses the next one). Each model has its own <b>temperature</b> slider: low = steady and predictable, high = loose and creative. The defaults are SkyrimNet's OpenRouter "Balanced" preset.</p>
+  <h2>LLM roles</h2>
   <table><tr><th>Role</th><th>Provider</th><th>Models (rotation)</th><th>Max tokens</th><th>Timeout s</th><th></th></tr>
   ${d.roles.map(r=>`<tr data-role="${r.name}"><td><b>${esc(r.label)}</b> <code>${esc(r.name)}</code> ${r.in_use?'':'<span class="pill">not used yet</span>'} ${r.usable?'':'<span class="pill warn">no key</span>'}<br><span class="muted">${esc(r.used_for)}</span></td>
    <td><select class="rp">${opts(r.provider, p=>r.name==='decisions'?(p.decisions||p.chat):p.chat)}</select>${r.name==='decisions'?I('The Decisions API (OpenRouter\'s TypeSafe Jev, or your own server on Custom Decisions API) returns typed choices. Any chat provider works too (NVIDIA, Groq, OpenAI, LM Studio, Ollama, Custom...): the decision is asked as a short chat that answers with the option. Set a model that provider has.'):''}</td>
@@ -1156,7 +1157,7 @@ async function render(){
   if(!pages[page]) page='overview';
   document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+(page==='npc'?'npcs':page)));
   try{ const h=await pages[page](); window._lastHTML=h; $('#main').innerHTML = h; }catch(e){ $('#main').innerHTML=`<h1>${esc(page)}</h1><p class="err">${esc(e.message)}</p>`; }
-  decorate();
+  decorate(); autoTabs();
   if(page==='feed') drawFeed(true);
   if(page==='knowledge') knFilter();
   if(page==='spawn'){spawnFilter();vehFilter()}
@@ -1169,7 +1170,7 @@ async function render(){
   clearInterval(refreshTimer);
   if(['overview','npcs','events','scripts','conversations','bus','packages','whisper','phone'].includes(page)) refreshTimer=setInterval(()=>{ if(mouseDown||String(window.getSelection&&window.getSelection())!==''||$('#modal.show'))return; if(!document.activeElement||!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)) softRender(); },5000);
 }
-async function softRender(){ const y=scrollY; const keep={}; document.querySelectorAll('#main input[id],#main textarea[id],#main select[id]').forEach(x=>{if(x.type!=='checkbox'&&x.value)keep[x.id]=x.value}); try{const h=await pages[page](); if(h===window._lastHTML) return; window._lastHTML=h; $('#main').innerHTML=h; decorate(); for(const [k,v] of Object.entries(keep)){const x=document.getElementById(k); if(x&&!x.value) x.value=v;}}catch(e){} scrollTo(0,y); }
+async function softRender(){ const y=scrollY; const keep={}; document.querySelectorAll('#main input[id],#main textarea[id],#main select[id]').forEach(x=>{if(x.type!=='checkbox'&&x.value)keep[x.id]=x.value}); try{const h=await pages[page](); if(h===window._lastHTML) return; window._lastHTML=h; $('#main').innerHTML=h; decorate(); autoTabs(); for(const [k,v] of Object.entries(keep)){const x=document.getElementById(k); if(x&&!x.value) x.value=v;}}catch(e){} scrollTo(0,y); }
 document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('nav a[href="#plugins"]');if(a&&location.hash==='#plugins'&&sessionStorage.getItem('vn-plugin')){sessionStorage.removeItem('vn-plugin');render()}});
 window.addEventListener('hashchange',()=>{sessionStorage.removeItem('vn-plugin');render().then(()=>window.scrollTo(0,0))});
 let mouseDown=false;document.addEventListener('mousedown',()=>mouseDown=true);document.addEventListener('mouseup',()=>setTimeout(()=>mouseDown=false,300));
@@ -1275,13 +1276,14 @@ async function piperBox(){
 }
 async function qwenBox(){
   const b=$('#qwen-box'); if(!b) return;
-  { const ae=document.activeElement; if(ae&&b.contains(ae)&&(ae.tagName==='INPUT'&&ae.type!=='checkbox'&&ae.type!=='file'||ae.tagName==='SELECT')){setTimeout(qwenBox,1500);return} } // (2.1.67) never redrawn under your typing let q; try{q=await get('/api/fw/qwen3tts')}catch(e){b.textContent=e.message;return}
+  { const ae=document.activeElement; if(ae&&b.contains(ae)&&(ae.tagName==='INPUT'&&ae.type!=='checkbox'&&ae.type!=='file'||ae.tagName==='SELECT')){setTimeout(qwenBox,1500);return} } // (2.1.67) never redrawn under your typing
+  let q,mg; try{[q,mg]=await Promise.all([get('/api/fw/qwen3tts'),get('/api/fw/ttsmanage/qwen').catch(()=>null)])}catch(e){b.textContent=e.message;return}
   const pr=q.progress||{}, sv=q.server||{}; QWEN_LAST=q;
   b.innerHTML=`<div class="row"><span class="pill ${q.ready?'good':q.installing||q.running?'warn':''}">${esc(q.state)}</span>${sv.device?`<span class="muted">${esc(sv.model||'')} · ${esc(sv.device)} · ${esc(sv.dtype||'')}</span>`:''}</div>
    ${q.installing?`<div class="muted" style="margin-top:6px">${esc(pr.step||'')} ${pr.total?Math.round(pr.done*100/pr.total)+'%':''}</div><div class="bar"><div style="width:${pr.total?Math.min(100,pr.done*100/pr.total):5}%"></div></div>`:''}
    ${q.error?`<div class="err">${esc(q.error)}</div>`:''}
    <div class="row" style="margin-top:6px">${q.installed?'':`<button class="primary" ${q.installing?'disabled':''} onclick="qwenInstall()">Install Qwen3-TTS (several GB)</button>`}
-    <label>Model <select id="qwen-m" onchange="qwenSave()"><option value="0.6B" ${q.model.includes('0.6B')?'selected':''}>0.6B: light, fast</option><option value="1.7B" ${q.model.includes('1.7B')?'selected':''}>1.7B: better, more video memory</option></select></label>
+    <label>Model <select id="qwen-m" onchange="qwenSave()"><option value="0.6B" ${q.model.includes('0.6B')?'selected':''}>Light (0.6B): fast, less video memory</option><option value="1.7B" ${q.model.includes('1.7B')?'selected':''}>Full (1.7B): better, more video memory</option></select></label>
     <label>Language <select id="qwen-l" onchange="qwenSave()">${['English','Spanish','Portuguese','French','German','Italian','Russian','Chinese','Japanese','Korean','Auto'].map(l=>`<option ${l===(ttsData().qwen3tts_language||'English')?'selected':''}>${l}</option>`).join('')}</select></label>
     ${q.installed?'<button onclick="qwenRestart()">Restart the server</button>':''}</div>
    <div class="row" style="margin-top:6px">
@@ -1303,14 +1305,14 @@ async function qwenBox(){
      ${i.busy?`<div class="muted" style="margin-top:4px">${esc(i.step||'Working…')} ${i.total?Math.round(i.done*100/i.total)+'%':''}</div><div class="bar"><div style="width:${i.total?Math.min(100,i.done*100/i.total):5}%"></div></div>`:i.error?`<div class="err" style="margin-top:4px">${esc(i.error)}</div>`:i.msg?`<div class="ok" style="margin-top:4px">${esc(i.msg)}</div>`:''}
      <details style="margin-top:6px"><summary class="muted">A different folder</summary><div class="row"><input id="qwen-br" style="width:380px" placeholder="${esc(bk.dir||'')}" value="${esc(q.bank_refs||'')}"><button onclick="qwenSave()">Save folder</button></div></details>
     </div>
-    <div class="muted" style="font-size:12px">${bk.hook?'Hook on':'Hook off'+(bk.why?': '+esc(bk.why):'')} · ${bk.people||0} people tied to a voice bank (${bk.with_ref||0} with its recording) · lines tied ${bk.tied||0}, not tied ${bk.untied||0}</div>`})()}</div>`;
-  if(q.installing||(q.running&&!q.ready)||((q.banks||{}).install||{}).busy) setTimeout(()=>{if($('#tts-e')&&$('#tts-e').value==='qwen3tts')qwenBox()},2000);
+    <div class="muted" style="font-size:12px">${bk.hook?'Hook on':'Hook off'+(bk.why?': '+esc(bk.why):'')} · ${bk.people||0} people tied to a voice bank (${bk.with_ref||0} with its recording) · lines tied ${bk.tied||0}, not tied ${bk.untied||0}</div>`})()}</div>`+mgHTML('qwen',mg,q.installed);
+  if(q.installing||(q.running&&!q.ready)||((q.banks||{}).install||{}).busy||(mg&&mg.job)) setTimeout(()=>{if($('#tts-e')&&$('#tts-e').value==='qwen3tts')qwenBox()},2000);
 }
 async function vbInstall(){try{await post('/api/fw/voicebanks/install',{source:ttsQwenURL()});toast('Downloading the voice bank recordings…');setTimeout(qwenBox,800)}catch(e){toast(e.message,true)}}
 let QWEN_LAST={};function ttsQwenURL(){return QWEN_LAST.bank_url||''}
 async function vbUpload(f){if(!f)return;toast('Copying '+f.name+' into ViceNet…');try{const r=await fetch('/api/fw/voicebanks/upload?name='+encodeURIComponent(f.name),{method:'POST',body:f});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));toast('Installing the voice banks…');setTimeout(qwenBox,800)}catch(e){toast(e.message,true)}}
 async function pocketBox(){
-  const b=$('#pocket-box'); if(!b) return; let q; try{q=await get('/api/fw/pockettts')}catch(e){b.textContent=e.message;return}
+  const b=$('#pocket-box'); if(!b) return; let q,mg; try{[q,mg]=await Promise.all([get('/api/fw/pockettts'),get('/api/fw/ttsmanage/pocket').catch(()=>null)])}catch(e){b.textContent=e.message;return}
   const pr=q.progress||{}, sv=q.server||{}, saved=ttsData().engine==='pockettts';
   b.innerHTML=`<div class="row"><span class="pill ${q.ready?'good':q.installing||q.running?'warn':''}">${esc(q.state)}</span>${sv.ready?`<span class="muted">${sv.threads} CPU threads · ${q.voices_measured} of 21 voices sorted by pitch</span>`:''}</div>
    ${pr.step?`<div class="muted" style="margin-top:6px">${esc(pr.step)} ${pr.total?Math.round(pr.done*100/pr.total)+'%':''}</div><div class="bar"><div style="width:${pr.total?Math.min(100,pr.done*100/pr.total):5}%"></div></div>`:''}
@@ -1322,9 +1324,30 @@ async function pocketBox(){
     ${q.installed?'<button onclick="pocketRestart()">Restart the server</button>':''}</div>
    ${sv.ready&&sv.cloning&&!q.harvest?`<div class="warn" style="margin-top:6px">The Voice Sample Harvester is off, so nobody gets recorded and nobody speaks in their own game voice: people get one of ViceNet's ${q.library} bundled voices instead. <button onclick="post('/api/settings',{harvest_samples:true}).then(()=>{toast('Harvester on');pocketBox()})">Turn the harvester on</button></div>`:''}
    ${sv.ready?(sv.cloning?'<div class="ok" style="margin-top:6px">✓ Voice cloning is available. People speak in a clone of their own game voice as soon as the Voice Sample Harvester has recorded them; the recordings are listed on Voices &amp; Cloning (ElevenLabs or Inworld tab, the same recordings).</div>':`<div style="margin-top:8px"><span class="pill warn">voice cloning not available</span> <span class="muted">Pocket-TTS's own voices work. Kyutai only shares the cloning part with people who accept its terms on Hugging Face (free). To turn it on: 1) sign in at huggingface.co and accept the terms on <b>huggingface.co/kyutai/pocket-tts</b>, 2) make a <b>Read</b> token at huggingface.co/settings/tokens, 3) paste it here. ${q.has_token?'A token is saved, but it doesn\'t have access yet (check step 1).':''}</span>
-    <div class="row" style="margin-top:4px"><input id="pocket-hf" type="password" style="width:300px" placeholder="${q.has_token?'•••••• (saved; paste to replace)':'hf_… token'}"><button onclick="pocketToken()">Save token</button></div></div>`):''}`;
-  if(q.installing||pr.step||(q.running&&!q.ready)||(saved&&!q.installed&&!q.error)) setTimeout(()=>{if($('#tts-e')&&$('#tts-e').value==='pockettts')pocketBox()},2000);
+    <div class="row" style="margin-top:4px"><input id="pocket-hf" type="password" style="width:300px" placeholder="${q.has_token?'•••••• (saved; paste to replace)':'hf_… token'}"><button onclick="pocketToken()">Save token</button></div></div>`):''}`+mgHTML('pocket',mg,q.installed);
+  if(q.installing||pr.step||(q.running&&!q.ready)||(saved&&!q.installed&&!q.error&&!(mg&&mg.removed))||(mg&&mg.job)) setTimeout(()=>{if($('#tts-e')&&$('#tts-e').value==='pockettts')pocketBox()},2000);
 }
+// (2.1.68) managing the local engines' installs
+function gb(n){n=n||0;return n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?Math.round(n/1e6)+' MB':n?Math.round(n/1e3)+' KB':'0'}
+function mgHTML(e,m,installed){if(!m)return '';const z=m.sizes||{},name=e==='qwen'?'Qwen3-TTS':'Pocket-TTS',busy=!!m.job,dis=busy?'disabled':'';
+ const models=(z.models||[]);
+ return `<details class="card" style="margin-top:10px" ${busy||m.error||sessionStorage.getItem('vn-mg-'+e)?'open':''} ontoggle="this.open?sessionStorage.setItem('vn-mg-${e}','1'):sessionStorage.removeItem('vn-mg-${e}')"><summary><b>Manage the ${name} install</b> <span class="muted">${m.exists?gb(z.total)+' on disk':'nothing installed'}</span></summary>
+  <div class="muted" style="font-size:12px;margin:6px 0">Folder: <code>${esc(m.dir)}</code> · packages ${gb(z.packages)} · download cache ${gb(z.cache)}</div>
+  ${busy?`<div class="warn" style="margin:6px 0">${esc(m.job)}…</div>`:m.error?`<div class="err" style="margin:6px 0">${esc(m.error)}</div>`:m.msg?`<div class="ok" style="margin:6px 0">${esc(m.msg)}</div>`:''}
+  ${e==='qwen'?`<div style="margin-top:6px"><b>Models</b>${I('Light (0.6B) is fast and leaves the game more video memory. Full (1.7B) sounds better and needs more. The one picked in Model above is the one used; it downloads by itself the first time it starts. You can download the other one ahead of time, or delete one to free the disk space.')}
+   <table style="margin-top:4px">${(m.variants||[]).map(v=>{const mm=models.find(x=>x.id===v.id);return `<tr><td>${esc(v.label)} ${v.id===m.model?'<span class="pill cy">in use</span>':''}</td><td class="muted">${v.downloaded?gb(mm&&mm.bytes):'not downloaded'}</td><td>${v.id===m.model?'':`<button ${dis} onclick="qwenUse('${v.key}')">Use this one</button>`} ${v.downloaded?`<button ${dis} onclick="mgDo('qwen','model_delete','${v.key}')">Delete</button>`:installed?`<button ${dis} onclick="mgDo('qwen','model_download','${v.key}')">Download now</button>`:''}</td></tr>`}).join('')}</table>
+   <div style="margin-top:8px"><b>Streaming add-on</b> (faster-qwen3-tts): ${m.stream_ok?'<span class="pill good">installed</span>':m.stream_failed?'<span class="pill warn">failed to install</span>':'<span class="pill">not installed</span>'}
+    ${installed?(m.stream_ok?`<button ${dis} onclick="mgDo('qwen','stream_remove')">Remove it</button>`:`<button ${dis} onclick="mgDo('qwen','stream_add')">${m.stream_failed?'Try again':'Add it'}</button>`):''}</div>`
+  :`${models.length?`<div style="margin-top:6px"><b>Downloaded models</b>: ${models.map(x=>esc(x.id)+' ('+gb(x.bytes)+')').join(', ')} <button ${dis} onclick="mgDo('pocket','models_delete')">Delete them</button></div>`:''}${m.removed?'<div class="muted" style="margin-top:6px">Uninstalled: it won\'t set itself up again until you press Set up.</div>':''}`}
+  <div class="row" style="margin-top:10px">
+   ${installed?`<button ${dis} onclick="mgDo('${e}','update')">Update the packages</button>${I('Upgrades '+name+'\'s Python packages to their latest versions (the models aren\'t touched). The server restarts afterwards.')}
+   <button ${dis} onclick="if(confirm('Reinstall ${name}? Its packages are deleted and installed fresh. The downloaded models and the download cache are kept, so it\'s quicker than the first install.'))mgDo('${e}','reinstall')">Reinstall</button>`:(e==='pocket'&&m.removed?`<button class="primary" ${dis} onclick="pocketInstall()">Set up Pocket-TTS</button>`:'')}
+   ${m.exists?`<label><input type="checkbox" id="mg-keep-${e}" checked> keep the downloaded models</label>
+   <button class="danger" ${dis} onclick="mgUninstall('${e}','${name}')">Uninstall ${name}</button>`:''}</div>
+ </details>`}
+async function mgDo(e,a,model,keep){try{await post('/api/fw/ttsmanage/'+e,{action:a,model:model||'',keep_models:!!keep});toast('Working on it…');setTimeout(e==='qwen'?qwenBox:pocketBox,600)}catch(x){toast(x.message,true)}}
+function mgUninstall(e,name){const k=($('#mg-keep-'+e)||{}).checked;if(!confirm('Uninstall '+name+'? This permanently deletes '+(k?'its packages (the downloaded models are kept)':'everything in its folder, including the downloaded models')+'. You can install it again later.'))return;mgDo(e,'uninstall','',k)}
+async function qwenUse(k){const s=$('#qwen-m');if(s){s.value=k;await qwenSave()}}
 async function pocketInstall(){try{await post('/api/fw/pockettts/install',{});toast('Setting up Pocket-TTS…');setTimeout(pocketBox,500)}catch(e){toast(e.message,true)}}
 async function pocketSave(){try{await post('/api/fw/pockettts/settings',{clone:$('#pocket-c').checked,threads:+$('#pocket-t').value});toast('Saved');pocketBox()}catch(e){toast(e.message,true)}}
 async function pocketToken(){const t=$('#pocket-hf').value.trim();if(!t)return;try{await post('/api/fw/pockettts/settings',{hf_token:t});toast('Token saved: Pocket-TTS restarts and fetches the cloning part');setTimeout(pocketBox,1500)}catch(e){toast(e.message,true)}}
@@ -1545,6 +1568,36 @@ async function embedCard(){
 }
 async function embedSave(){const e=await get('/api/fw/embedding');const p=e.presets.find(x=>x.id===$('#em-p').value);if(!p)return;try{await post('/api/fw/embedding',{provider:p.provider,model:p.model});toast('Switching the embedding model…');setTimeout(render,800)}catch(err){toast(err.message,true)}}
 
+// (2.1.68) long pages in tabs: a page taller than the window, with sections under h2 headings, shows one section at a
+// time (a page with its own tabs keeps them). What sits before the first heading, past the title and intro, gets its
+// own "Overview" tab when it's big. The tab you're on is remembered per page.
+function autoTabs(){
+  const m=$('#main'); if(!m||['settings','npc','voices'].includes(page)||m.querySelector('.tabs')||m.scrollHeight<innerHeight*1.3) return;
+  const isH=k=>k.tagName==='H2';
+  const label=h=>{const c=h.cloneNode(true);c.querySelectorAll('.i,.pill,.badge,button,select,input').forEach(x=>x.remove());let t=c.textContent.replace(/\s+/g,' ').trim();const ci=t.indexOf(': ');if(ci>3)t=t.slice(0,ci);return t.slice(0,40)||'Section'};
+  let groups=null, host=m;
+  const byHeads=box=>{const kids=[...box.children],heads=kids.filter(isH);if(heads.length<2)return null;
+    const first=kids.indexOf(heads[0]);let start=0;
+    while(start<first&&(kids[start].tagName==='H1'||kids[start].classList.contains('lead')||kids[start].classList.contains('row')&&box!==m)) start++;
+    const g=[],pre=kids.slice(start,first);
+    if(pre.length&&pre.reduce((a,e)=>a+e.offsetHeight,0)>220) g.push({label:'Overview',els:pre});
+    heads.forEach((h,j)=>{const end=j+1<heads.length?kids.indexOf(heads[j+1]):kids.length;g.push({label:label(h),els:kids.slice(kids.indexOf(h),end),head:h})});
+    return g};
+  const bySections=box=>{const secs=[...box.children].filter(k=>k.firstElementChild&&isH(k.firstElementChild));
+    return secs.length>=2?secs.map(k=>({label:label(k.firstElementChild).replace(/^\d+\s*·\s*/,''),els:[k],head:k.firstElementChild})):null};
+  groups=byHeads(m)||bySections(m);
+  if(!groups){const inner=[...m.children].find(k=>[...k.children].filter(isH).length>=3);if(inner){host=inner;groups=byHeads(inner)}}
+  if(!groups) return;
+  const key='vn-autotab-'+page, want=sessionStorage.getItem(key);
+  const on=Math.max(0,groups.findIndex(g=>g.label===want));
+  const bar=document.createElement('div'); bar.className='tabs autotabs'; bar.style.margin='12px 0 14px';
+  groups.forEach((g,i)=>{const pane=document.createElement('div');pane.className='auto-pane';g.els[0].before(pane);g.els.forEach(e=>pane.appendChild(e));
+    if(g.head&&!g.head.querySelector('button,select,input,a'))g.head.style.display='none';
+    g.pane=pane;const a=document.createElement('a');a.textContent=g.label;a.onclick=()=>{show(i);scrollTo(0,0)};bar.appendChild(a);g.a=a});
+  groups[0].pane.before(bar);
+  function show(i){groups.forEach((g,k)=>{g.pane.style.display=k===i?'':'none';g.a.classList.toggle('on',k===i)});sessionStorage.setItem(key,groups[i].label)}
+  show(on);
+}
 function decorate(){
   const m=$('#main'); if(!m) return;
   hlAttach($('#pe'),'jinja'); hlAttach($('#ye'),'yaml'); hlAttach($('#dt'),'jinja');

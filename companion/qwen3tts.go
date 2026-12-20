@@ -217,14 +217,14 @@ func doInstallQwen() error {
 	}
 	// PyTorch built for this PC's NVIDIA driver (uv picks the CUDA build), then Qwen3-TTS
 	err := run("Installing PyTorch for your GPU and Qwen3-TTS (several GB, takes a while)",
-		"pip", "install", "--python", qwenPython(), "--torch-backend", "auto", "torch", "qwen-tts", "soundfile", "numpy")
+		"pip", "install", "--python", qwenPython(), "--torch-backend", "auto", "torch", "qwen-tts", "soundfile", "numpy", pinnedPkgs[0])
 	if err != nil {
 		// an older uv without --torch-backend: the CUDA 12.8 build of PyTorch first, then the rest
 		if err2 := run("Installing PyTorch (CUDA 12.8)", "pip", "install", "--python", qwenPython(), "torch",
 			"--index-url", "https://download.pytorch.org/whl/cu128"); err2 != nil {
 			return err
 		}
-		if err2 := run("Installing Qwen3-TTS", "pip", "install", "--python", qwenPython(), "qwen-tts", "soundfile", "numpy"); err2 != nil {
+		if err2 := run("Installing Qwen3-TTS", "pip", "install", "--python", qwenPython(), "qwen-tts", "soundfile", "numpy", pinnedPkgs[0]); err2 != nil {
 			return err2
 		}
 	}
@@ -342,7 +342,7 @@ func qwenAddStreaming() {
 	go func() {
 		defer func() { qwMu.Lock(); qwInstalling = false; qwMu.Unlock() }()
 		qwenSetProgress("Adding streaming (faster-qwen3-tts)", 0, 0)
-		cmd := exec.Command(qwenUV(), "pip", "install", "--python", qwenPython(), "faster-qwen3-tts")
+		cmd := exec.Command(qwenUV(), "pip", "install", "--python", qwenPython(), "faster-qwen3-tts", pinnedPkgs[0])
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "UV_PYTHON_INSTALL_DIR="+filepath.Join(dir, "python"), "UV_CACHE_DIR="+filepath.Join(dir, "uv-cache"), "UV_LINK_MODE=copy")
 		hideWindow(cmd)

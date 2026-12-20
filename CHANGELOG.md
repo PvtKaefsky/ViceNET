@@ -1,5 +1,21 @@
 # ViceNet changelog
 
+## 2.1.68
+
+- **Fixed: the Qwen3-TTS box stuck on "checking…".** This was a mistake in 2.1.67: the line that loads its status was accidentally commented out.
+- **Fixed: Pocket-TTS setup failing with "'tokenizers.Tokenizer' object has no attribute 'get_vocab_size'".** tokenizers 1.0, just released, removed that call, and Pocket-TTS still uses it. Every Pocket-TTS and Qwen3-TTS install and update now keeps tokenizers below 1.0. Press "Try the setup again" to repair an install that failed.
+- **Managing the Qwen3-TTS and Pocket-TTS installs:** the voice settings have a new "Manage the … install" section. It shows how much disk space each part takes.
+  - **Uninstall:** you can keep the downloaded models or delete them too. An uninstalled Pocket-TTS doesn't set itself up again until you press Set up.
+  - **Reinstall:** the packages are installed fresh. The models and the download cache are kept, so no re-download.
+  - **Update the packages.**
+  - **Qwen3-TTS models:** switch between Light (0.6B) and Full (1.7B), download either one ahead of time, or delete one.
+  - **Qwen3-TTS streaming add-on:** add it, remove it, or try again after it failed.
+  - **Pocket-TTS models:** delete the downloaded models.
+- **Long pages are in tabs:**
+  - **Which pages:** a page taller than the window shows one section at a time, with a tab for each. This applies to LLM Roles & Providers (LLM roles, the recommended models, Speech-to-text, Text-to-speech, All providers), API Keys, Dashboard, Actions, Triggers and ViceNet API.
+  - **Remembered tab:** each page remembers the tab you were on.
+  - **Pages that already had tabs keep theirs:** Settings, Voices and the NPC pages.
+
 ## 2.1.67
 
 - **One notification per text.** 2.1.65 added a second one, a hint saying where to read it. That hint is gone. The text's own notice now says it: "<name> (ViceNet app)".
