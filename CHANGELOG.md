@@ -1,5 +1,17 @@
 # ViceNet changelog
 
+## 2.1.83
+
+- **Overflow cars rebuilt on the IntelEngine crew car's own loop.**
+  - **What happened (your 2.1.82 log):** the overflow car was run by the "follow in their own car" system. Its "that isn't their car" check put Natasha out of her car every 9 s for a minute (10:46:23–10:47:17); she got back in and was put out again. That's the stuck, wrong-way driving.
+  - **What also happened:** Natasha's report came while the first car was still being set up, so she got her own car instead of riding along. Dulce never reached Elena's car on foot and ended up driving a third one.
+  - **Now:** that system isn't used for overflow cars at all. Each overflow car runs a copy of crewcar.go's loop: a look every 1.5 s, and every 6 s drive_car to where you are, stopping 10 m short, ",fast". Nothing else is sent to the driver.
+  - **Carpool:** one assignment at a time. Anyone whose report arrives while a car is being set up goes into that car if it has a seat (up to 3 riders); a second car is only for the ones who don't fit.
+  - **Seating:** everybody is put straight into their seat (driver at the wheel, riders in seats 0, 1, 2). Nobody walks over to the car.
+  - **Getting out on their own:** a driver who gets out (a crash, the game's reaction) is put straight back at the wheel.
+  - **No seat after all:** a rider who still isn't in after 2 tries (a 2-seater) gets their own car.
+  - **Kept as before:** they wait in the car while you're out beside it, and get out once you're 20 m from it or out for 20 s. A car still standing near you is used again.
+
 ## 2.1.82
 
 - **Companions follow you in their car with the IntelEngine crews' exact driving.**
