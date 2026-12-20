@@ -2,7 +2,7 @@
 
 | Path | Contents |
 | --- | --- |
-| [fork.md](fork.md) | The fork's front page: purpose, structure, Quick Start, sync procedure and the upstream files the fork changes |
+| [fork.md](fork.md) | The fork's front page: purpose, structure, Quick Start, usage, sync procedure, the upstream files the fork changes and known limits |
 | [architecture.md](architecture.md) | The parts of ViceNET, their responsibilities and dependencies, and where each domain rule lives |
 | [glossary.md](glossary.md) | ViceNET's domain terms with their meaning and code names |
 | [requirements.md](requirements.md) | The spec: the fork's testable requirements |

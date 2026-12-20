@@ -274,6 +274,7 @@ var hudNotUI = map[string]string{
 	"ViceNet Messages: %s - %d unread.": "a game notice, through tr", "ViceNet Messages: ": "a game notice, through tr",
 	" for texts with your contacts.": "a game notice, through tr",
 	"The settings page in the game needs VISE's UI kit (VISE 0.4 or later). Everything is on the dashboard too.": "a game notice, through tr",
+	"\x03%08X%s:\x04": "the wire format of a subtitle's name run",
 }
 
 func Test_I18N_4_HUDAndSettingsCovered(t *testing.T) {
@@ -363,7 +364,7 @@ func Test_I18N_5_SpeechAndNamesUntranslated(t *testing.T) {
 		subs = nil
 		uiMu.Unlock()
 		showSubtitle(who, "Yes", 0)
-		if out := render(); !strings.Contains(out, "\tYes\n") || strings.Contains(out, "\t"+forkRu["Yes"]+"\n") {
+		if out := render(); !strings.Contains(out, "Yes\n") || strings.Contains(out, forkRu["Yes"]+"\n") {
 			t.Errorf("a one-word line that is a dictionary key changed (speaker %q): %s", who, out)
 		}
 	}

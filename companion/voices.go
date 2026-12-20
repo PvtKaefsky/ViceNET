@@ -781,28 +781,31 @@ func harvestEnd(id string) {
 	}
 	// the words: also when two NPCs overlap (speech-to-text picks the louder one), not while an AI voice plays,
 	// and only for speakers near enough to be heard
-	wantText := transcribeWanted() && d >= 400*time.Millisecond && d <= 15*time.Second &&
-		time.Since(lastAISpeech) >= d+time.Second && speakerNear(id) && sttSlot()
+	textWhy := vanillaTextWhy(id, d)
+	wantText := textWhy == ""
 	if !wantSample && !wantText {
 		if !clean && harvestFor(id) {
 			harvMu.Lock()
 			harvStats.Discarded++
 			harvMu.Unlock()
 		}
-		vanillaUnheard(id)
+		vanillaUnheard(id, textWhy)
 		return
 	}
 	go func() {
 		time.Sleep(400 * time.Millisecond) // the tail of the line reaches the loopback buffer
 		raw := loopbackClip(t.start.Add(-150*time.Millisecond), end.Add(250*time.Millisecond))
-		if raw == nil || rms(raw) < 300 {
+		if why := vanillaClipWhy(raw); why != "" {
 			if wantSample {
 				harvMu.Lock()
 				harvStats.Discarded++
 				harvMu.Unlock()
 				sampleDone(id, false)
 			}
-			vanillaUnheard(id)
+			if textWhy == "" {
+				textWhy = why
+			}
+			vanillaUnheard(id, textWhy)
 			return
 		}
 		if clean {
@@ -812,7 +815,7 @@ func harvestEnd(id string) {
 		if wantText {
 			go transcribeVanilla(id, h, n.Name, t.player, pcm)
 		} else {
-			vanillaUnheard(id)
+			vanillaUnheard(id, textWhy)
 		}
 		if !wantSample {
 			return

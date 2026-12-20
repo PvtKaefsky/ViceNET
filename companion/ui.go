@@ -63,6 +63,7 @@ type subtitle struct {
 	vol       string // 1.17: shout (name in orange, ends with !), whisper (dim), self (muttering)
 	id        string // the speaking NPC (overhead subtitles)
 	who, text string
+	name      string
 	color     uint32
 	until     time.Time
 	start     time.Time // 1.31: when it went up (long overhead lines page through as they're spoken)
@@ -376,6 +377,7 @@ func showSubtitleV(id, who, text string, color uint32, vol string) {
 	}(), text, d) {
 		return // (2.0.20) the game's own subtitles
 	}
+	name := speakerLabel(who, vol)
 	uiMu.Lock()
 	if id != "" {
 		// (1.16.2) one line over a head at a time: the new line replaces what that person said before
@@ -404,7 +406,7 @@ func showSubtitleV(id, who, text string, color uint32, vol string) {
 			who += " (on the phone)"
 		}
 	}
-	subs = append(subs, subtitle{id: id, who: who, text: text, color: color, until: time.Now().Add(d), vol: vol, start: time.Now()})
+	subs = append(subs, subtitle{id: id, who: who, name: name, text: text, color: color, until: time.Now().Add(d), vol: vol, start: time.Now()})
 	if len(subs) > 3 {
 		subs = subs[len(subs)-3:]
 	}
@@ -1120,7 +1122,16 @@ func (f *frame) panel(x, y, w, h float64) {
 }
 
 func (f *frame) text(x, y, size float64, c uint32, align int, s string) {
-	s = strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(hudText(s))
+	f.textRaw(x, y, size, c, align, hudText(s))
+}
+
+func (f *frame) textRawS(x, y, size float64, c uint32, align int, s string) {
+	f.textRaw(x+0.0011, y+0.0016, size, 0x000000A8, align, s)
+	f.textRaw(x, y, size, c, align, s)
+}
+
+func (f *frame) textRaw(x, y, size float64, c uint32, align int, s string) {
+	s = strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(s)
 	fmt.Fprintf(&f.b, "T\t%.4f\t%.4f\t%.4f\t%08X\t%d\t%s\n", x, y, size, c, align, s)
 }
 
@@ -1422,7 +1433,7 @@ func render() string {
 		}
 		txt := s.text
 		if s.who != "" {
-			txt = s.who + ": " + txt
+			txt = s.name + ": " + txt
 		}
 		lines := rpLines(wrap(txt, 78))
 		y -= float64(len(lines))*0.03 + 0.012
@@ -1438,7 +1449,7 @@ func render() string {
 			if col == 0 || col == 0xFFFFFFFF {
 				col = 0xF2F2F2FF
 			}
-			if k == 0 && s.who != "" && strings.HasPrefix(l, s.who+":") {
+			if k == 0 && s.who != "" && strings.HasPrefix(l, s.name+":") {
 				nameCol := uint32(colAccent)
 				if s.who == "You" {
 					nameCol = 0xF2C14EFF
@@ -1449,10 +1460,7 @@ func render() string {
 				if roleplayOnly(s.text) {
 					nameCol = colRoleplay // (1.30) a line that's only roleplay: the name is pink too
 				}
-				full := textW(l, 0.022)
-				x0 := 0.5 - full/2
-				f.textB(x0, y, 0.022, nameCol, 0, s.who+":")
-				f.textS(x0+textW(s.who+": ", 0.022), y, 0.022, col, 0, strings.TrimPrefix(l, s.who+": "))
+				f.textRawS(0.5, y, 0.022, col, 1, fmt.Sprintf("\x03%08X%s:\x04", nameCol, s.name)+strings.TrimPrefix(l, s.name+":"))
 				continue
 			}
 			f.textS(0.5, y+float64(k)*0.03, 0.022, col, 1, l)
@@ -1520,7 +1528,7 @@ func drawOverheadAt(f *frame, s subtitle, c Config, w *Snapshot, placed *[]ohBox
 	for _, l := range lines {
 		width = math.Max(width, textW(l, sz))
 	}
-	width = math.Max(width, textW(s.who, sz*0.82))
+	width = math.Max(width, textW(s.name, sz*0.82))
 	// the head's spot on screen; the block grows upward from just above it
 	x, y := *p.SX, *p.SY-0.04
 	h := float64(len(lines)+1) * lh
@@ -1574,7 +1582,7 @@ func drawOverheadAt(f *frame, s subtitle, c Config, w *Snapshot, placed *[]ohBox
 		if roleplayOnly(s.text) {
 			nc = colRoleplay
 		}
-		f.anchor(s.id, up, -shift-float64(len(lines)+1)*lh+lh*0.25, sz*0.82, nc, s.who)
+		f.anchor(s.id, up, -shift-float64(len(lines)+1)*lh+lh*0.25, sz*0.82, nc, s.name)
 	}
 }
 
@@ -1658,7 +1666,7 @@ func drawOverhead(f *frame, s subtitle, c Config) {
 		if roleplayOnly(s.text) {
 			nc = colRoleplay
 		}
-		f.anchor(s.id, up, -float64(len(lines)+1)*lh+lh*0.25, sz*0.82, nc, s.who)
+		f.anchor(s.id, up, -float64(len(lines)+1)*lh+lh*0.25, sz*0.82, nc, s.name)
 	}
 }
 

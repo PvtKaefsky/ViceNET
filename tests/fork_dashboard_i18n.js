@@ -12,6 +12,8 @@ fs.writeFileSync(path.join(work, 'config.json'), JSON.stringify({
   default_tone: 'sarcastic', speaker_strictness: 'strict',
   plugins: {intel: {settings: {pick_close: 'Only near home/work'}}},
 }));
+fs.mkdirSync(path.join(work, 'i18n'));
+fs.writeFileSync(path.join(work, 'i18n', 'ru.json'), JSON.stringify({'\u0000name:Ray Reyes': 'Рэй Рейес'}));
 const saved = () => JSON.parse(fs.readFileSync(path.join(work, 'config.json'), 'utf8'));
 const fails = [], errs = [], sent = [];
 const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fails.push(what); };
@@ -83,6 +85,13 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
 
     const title = await pg.title();
     check(cyr(title), `the page title is translated: ${title}`);
+
+    const dict = (await (await fetch(URL + '/api/i18n')).json()).dict;
+    await pg.goto(URL + '/#npcs'); await pg.waitForTimeout(1500);
+    const names = await pg.evaluate(`(()=>{const m=document.querySelector('#main');m.insertAdjacentHTML('afterbegin','<div class="card detail"><h2 id="fn-h">Ray Reyes <span></span></h2></div><table><tr><td><b id="fn-row">Ray Reyes</b></td></tr></table>');
+      i18nWalk(m);return [document.querySelector('#fn-row').textContent,document.querySelector('#fn-h').textContent.trim()]})()`);
+    check(dict['\u0000name:Ray Reyes'] === 'Рэй Рейес' && names[0] === 'Рэй Рейес' && names[1] === 'Рэй Рейес (Ray Reyes)' && !sent.some(s => s.includes('Ray Reyes')),
+      `CYRNAME-10: the list row and the person's page show the name form from /api/i18n ${JSON.stringify(names)}`);
 
     const longKey = 'Support for the Crime Syndicate mod';
     await pg.goto(URL + '/#plugins'); await pg.waitForTimeout(2500);

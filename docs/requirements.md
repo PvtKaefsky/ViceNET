@@ -81,7 +81,7 @@ The dictionary is the fork-owned file `companion/fork_i18n_ru.json`, loaded by `
 | I18N-2 | The one when the cache disagrees with the dictionary | the cache holds an AI translation for a key the dictionary has, and an entry for a key it lacks | the companion translates both keys into `ru` | the first gets the dictionary's value, the second the cache's |
 | I18N-3 | The one when the dictionary file is read | none | the test reads `companion/fork_i18n_ru.json` | valid JSON, no empty value, each value holds as many `#` as its key, and each value whose key holds `ViceNet` holds `ViceNet` |
 | I18N-4 | The one when an in-game string has no entry | none | the test collects every fixed string of the HUD from `companion/ui.go`, of the settings page from `companion/gamesettings.go`, and of `companion/form.go`, `companion/ask.go`, `companion/employees.go`, `companion/staffmoney.go` and `companion/phonegroupsui.go` | each has an entry in the dictionary |
-| I18N-5 | The one when an NPC's words reach the HUD in Russian | the language `ru`, and a HUD surface from `companion/ui.go` showing an NPC's name and speech | the companion builds that surface | the name and the speech are shown as they are, and neither is queued for the AI translator |
+| I18N-5 | The one when an NPC's words reach the HUD in Russian | the language `ru`, and a HUD surface from `companion/ui.go` showing an NPC's name and speech | the companion builds that surface | the speech is shown as it is, the name as `CYRNAME-2` states, and neither is queued for `tr()`'s AI translator. A game-line placeholder is no speech and follows `VANILLA-2` |
 | I18N-6 | The one when another language is chosen | the language `de`, and a cache entry for a key the Russian dictionary has | the companion translates that key | the cache's German value, as before this change |
 
 ## Requirements
@@ -92,7 +92,7 @@ The dictionary is the fork-owned file `companion/fork_i18n_ru.json`, loaded by `
 - The dictionary is valid JSON, has no empty value, and each value holds as many `#` as its key. Check: the tests named for `I18N-3`.
 - The dictionary has an entry for every fixed string of the in-game UI: notices, the phone, the HUD from `companion/ui.go`, the settings page from `companion/gamesettings.go`, the hire, change and fire forms, the staff forms, `Allow?` and the phone's fixed rows. Check: the tests named for `I18N-4`.
 - The dictionary has an entry for every fixed string of the dashboard (`companion/web/index.html`): its text and its `placeholder`, `title` and `data-tip` attributes. Check: the dashboard screenshots in Russian, which show no English fixed string.
-- The HUD from `companion/ui.go` and the settings page from `companion/gamesettings.go` show the dictionary's Russian for their fixed strings, and send NPC speech and names to no translator. Check: the tests named for `I18N-5`.
+- The HUD from `companion/ui.go` and the settings page from `companion/gamesettings.go` show the dictionary's Russian for their fixed strings, and send NPC speech and names to no `tr()` translator. A name is sent to an AI for its Cyrillic form only by the name writer of "Names in Cyrillic". Check: the tests named for `I18N-5`.
 - Names of people, places and brands, and the name ViceNet, stay untranslated in the dictionary. Check: the tests named for `I18N-3`, for ViceNet.
 - Text upstream keeps ASCII with `asciiOnly`, such as the phone roles, stays as it is. The `TALK - NAME` prompt follows `TEXT-8`. Check: `TestPitch` in `companion/pitch_test.go`, which tests `asciiOnly`.
 - With a language other than `ru`, translation behaves as before this change. Check: the tests named for `I18N-6`.
@@ -140,7 +140,7 @@ These requirements cover the Luau that `plugin/src/vicenet.cpp` writes for the H
 - A line that holds a character neither its font's atlas nor the remap draws, judged, in a line that holds a remapped letter, after the punctuation replacements and before any recoding, is drawn unrecoded in VISE's default font, and its width is measured in that font, so wrapping and fitting match what is drawn. Check: in game with the language `ru`, subtitles, overhead lines, the text box, the phone and notices show Cyrillic with no `?`.
 - Whether an atlas draws Cyrillic is checked once per font handle, and a handle whose atlas draws Cyrillic draws every line in its own font, with no remap. Check: the in-game check of the line above, and a read of the Luau the plugin writes.
 - `HSUB` stays as it is. Check: the diff of `plugin/src/vicenet.cpp`.
-- `fit` and `tail` cut text on code point boundaries. Check: in game, a cut Russian line ends in a whole letter with no `?`.
+- `fit` and `tail` cut text on code point boundaries. Check: the tests named for `LUAU-2` and `LUAU-3`, and in game, a cut Russian line ends in a whole letter with no `?`.
 - Typed keys are converted with the keyboard layout of the foreground window's thread, so the Russian layout types Cyrillic and the English layout types Latin. Check: in game, typing in the text box with each layout.
 - Dead keys and AltGr behave as before this change. Check: in game, typing an accented letter through a dead key and a letter through AltGr in the text box.
 
@@ -392,3 +392,139 @@ These requirements cover the dashboard (`companion/web/index.html` and fork Java
 - The dashboard shows `confirm` and `prompt` texts through the dictionary, with numbers matched as `#`. Check: the tests named for `I18N-16`, through the headless browser check.
 - The dashboard's translation walker translates text over 600 characters through the dictionary only, and sends it to no translator. Check: the headless browser check, with a dictionary entry over 600 characters.
 - The page title is translated, from the dictionary's entry for `ViceNet Dashboard`. Check: the headless browser check.
+
+## The written Luau loads on VISE
+
+These requirements cover the two scripts `plugin/src/vicenet.cpp` writes at every game start, `scripts\vicenet_ui.luau` and `scripts\vicenet_apps.luau`, and the probe check `luau-load`. A written script is the text the plugin writes, with its run-time values filled in. VISE's VM is a Luau VM built at the commit VISE 0.9.1 pins, `3d91c9d5c280c95bfc4be63aac46012cf861d394`, opened as VISE's `Script::install_api` opens it: the libraries `base`, `math`, `string`, `table`, `bit32` and `buffer`, no `utf8` and no `os` global, a `print` that raises an error, and stub `vise`, `WAIT` and `require` globals. A forbidden global is one of `utf8`, `os`, `io`, `debug`, `coroutine`, `loadfile`, `dofile` and `print`. A continuation byte is a byte from `80` to `BF`.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| LUAU-1 | The one when a Russian line is recoded | VISE's VM running the top level of the written `vicenet_apps.luau` | a Luau test passes `Привет, Ёж ё` to `rmCode` | the bytes `C3 8F C3 B0 C3 A8 C3 A2 C3 A5 C3 B2 2C 20 C2 A8 C3 A6 20 C2 B8`, the bytes `utf8.char` gave |
+| LUAU-2 | The one when a Cyrillic line is cut at its end | VISE's VM, the written `fit`, and a stub width that counts bytes | a Luau test passes `fit` a Cyrillic line, a mixed Latin and Cyrillic line, an empty line and a line of only continuation bytes, each with a width shorter than the line | each result is what `fit` gave with `utf8.offset(s, -1)` at `3e07390`, and a Cyrillic letter is never split |
+| LUAU-3 | The one when a Cyrillic line is cut at its start | VISE's VM, the written `tail`, and a stub width that counts bytes | a Luau test passes `tail` a Cyrillic line, a mixed line, a one-letter line and a line that starts with a continuation byte, each with a width shorter than the line | each result is what `tail` gave with `pcall(utf8.offset, s, 2)` at `3e07390`, and the line that starts with a continuation byte comes back unchanged |
+| LUAU-4 | The one when the scripts are loaded at `3e07390` | the probe's `luau-load` check | the A/B probe runs it on `main` at `3e07390` and on the candidate | it fails on the baseline naming `vicenet_apps.luau:214` and the error `attempt to index nil with 'char'`, and passes on the candidate |
+| LUAU-5 | The one when a forbidden global hides in a function | a written script in which a function body, never run at load, calls `utf8.offset` | `luau-load` checks it | it fails naming the script, `utf8` and the line |
+| LUAU-6 | The one when both scripts run their top level | the written `vicenet_ui.luau` and `vicenet_apps.luau` of the candidate | `luau-load` runs each top level in VISE's VM | both run to their end, and no forbidden global appears in either |
+
+## Requirements
+
+- The written Luau uses no `utf8` library. `RMAP` maps the two UTF-8 bytes of each code point from U+0410 to U+044F to the UTF-8 encoding of U+00C0 to U+00FF, built with `string.char`, `string.byte` and arithmetic, so its values are the two bytes `C3 80` to `C3 BF` and not one byte. Check: the tests named for `LUAU-1`.
+- `fit` finds the first byte of the line's last character by skipping continuation bytes back from the line's end, and `tail` finds the second character's first byte by skipping continuation bytes forward from the second byte. Each gives the same string and index as the `utf8.offset` call it replaces on every input the script can pass it, and `tail` stops on a line that starts with a continuation byte, as the `pcall` made it stop. Check: the tests named for `LUAU-2` and `LUAU-3`.
+- Nothing else in the written scripts changes for these requirements. Check: the diff of `plugin/src/vicenet.cpp`.
+- `luau-load` loads each written script in VISE's VM, runs its top level, and fails naming the script, the line and the error where the top level raises one. Check: the tests named for `LUAU-4` and `LUAU-6`.
+- `luau-load` also fails on any use of a forbidden global anywhere in a written script, inside functions included, naming the script, the global and the line. A local variable or a table field with a forbidden name is no use of the global. Check: the tests named for `LUAU-5`.
+- `luau-load` takes the scripts from what the plugin writes at the commit under test, with no hand copy of their text. Check: a read of `probe/`, and the tests named for `LUAU-4`.
+- The probe image builds Luau at VISE's pinned commit while the image builds, and the check downloads nothing of VISE. Check: a read of `probe/Dockerfile`, and the probe run with no network.
+- `luau-load` runs the fork's Luau tests in the same VM. Check: the tests named for `LUAU-1`, `LUAU-2`, `LUAU-3` and `SUBNAME-4` run under `luau-load`.
+
+## The speaker's name in bottom subtitles
+
+These requirements cover bottom subtitles, which `render` in `companion/ui.go` builds and two drawers draw: the Luau HUD (`hudDraw` in the Luau `plugin/src/vicenet.cpp` writes) and ViceNet.exe's overlay (`companion/overlay_windows.go`). A speaker label is the speaker's name with its label, such as `Ray Reyes (to themselves)`, followed by `:`. A name run is an inline run in a `T` item: the byte `0x03`, eight hex digits `RRGGBBAA` of its colour, the speaker label, then the byte `0x04`.
+
+| Speaker | Name run colour |
+| --- | --- |
+| a line that is only roleplay | `colRoleplay`, `F7B2D2FF` |
+| a shouted line | `colShout`, `FF8A1EFF` |
+| `You`, with no label | `F2C14EFF` |
+| anyone else | `colAccent`, `5DE0C9FF` |
+
+The first row that matches decides the colour.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| SUBNAME-1 | The one when a Latin subtitle is built | the language `en`, `subtitle_mode` `bottom`, and `Dustin` saying `Hey there` | the companion builds the HUD frame | the first line is one centred `T` item, and its shadow pass, holding the name run `Dustin:` in `5DE0C9FF` followed by ` Hey there` |
+| SUBNAME-2 | The one when the name's colour comes from the line | the lines of `You`, of a shouting NPC, and of an NPC whose line is only `*shrugs*` | the companion builds the HUD frame | the name runs are `F2C14EFF`, `FF8A1EFF` and `F7B2D2FF` |
+| SUBNAME-3 | The one when ViceNet.exe's overlay lays out the runs | a stub measure that gives each character a fixed width, and the items of SUBNAME-1 and of a Russian line from `Рэй Рейес (про себя):` | the overlay's run layout places them | the line's first run starts at the name run's start plus the name run's measured width, in both |
+| SUBNAME-4 | The one when the Luau HUD lays out the runs | a stub `vise.ui.measure_text` that gives each byte a fixed width, and the items of SUBNAME-3 | a Luau test run by `luau-load` passes them to `htext` | `draw_text` gets the line's first run at the name run's x plus the name run's measured width, in both |
+| SUBNAME-5 | The one when the shadow pass is drawn | the shadow pass of SUBNAME-1, in colour `000000A8` | each drawer draws it | the name run is drawn in `000000A8`, as a roleplay run is in a dark pass |
+
+## Requirements
+
+- A bottom subtitle's first line is one `T` item that holds the name run and the line, centred as one text, so the line starts right after the name's real width as the drawer measures it. Check: the tests named for `SUBNAME-1`, `SUBNAME-3` and `SUBNAME-4`, and in game, no gap after the name.
+- The name run's colour follows the colour table. Check: the tests named for `SUBNAME-2`.
+- The companion builds the speaker label as "Names in Cyrillic" states and the line as the HUD shows it before this change, each on its own, and sends the joined item without translating it again. Check: the tests named for `SUBNAME-3` and `CYRNAME-3`.
+- Each drawer measures the name run in the font it draws it with, after any recoding, and places the next run at the name run's end. Check: the tests named for `SUBNAME-3` and `SUBNAME-4`.
+- The name run keeps the bold look names had: ViceNet.exe's overlay draws it twice, the second copy 0.0006 of the screen width to the right as `textB` did, and the Luau HUD draws it once, as it drew `textB`'s copies. Check: in game and in ViceNet.exe's overlay, the name looks as bold as before this change.
+- In a pass whose colour is dark by the rule each drawer uses for roleplay runs, the name run takes the pass's colour. Check: the tests named for `SUBNAME-5`.
+- `*roleplay*` runs in the line after the name run are drawn as before this change, and the name run's text is not parsed for `*`. Check: the tests named for `SUBNAME-2`.
+- The overlay's run layout is code that builds on every platform, so its test runs in `go test ./...` on Linux. Check: the tests named for `SUBNAME-3`.
+- Overhead lines, the phone and other `T` items hold no name run and are drawn as before this change. Check: a read of the diff of `companion/ui.go`.
+
+## Names in Cyrillic
+
+These requirements hold with the language `ru`. A person's name is the name ViceNet stores and shows for an NPC or for the player. A display name is the form of a name that ViceNet shows a Russian player. The name writer is the companion code that asks the AI `meta` role for a name's Cyrillic form. A name form is the Cyrillic form the name writer received and accepted.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| CYRNAME-1 | The one when a name is first seen | the language `ru`, a stub `chat` for the `meta` role that returns `Рэй Рейес`, and the NPC `Ray Reyes` with no name form | the NPC speaks twice, the second time after the stub has answered | the first subtitle shows `Ray Reyes`, the second `Рэй Рейес`, `meta` is asked once with `Ray Reyes` in the prompt, and the cache `i18n\ru.json` holds the name form |
+| CYRNAME-2 | The one when the name form is shown everywhere | CYRNAME-1 after the answer | the companion builds a bottom subtitle, an overhead line, the phone's contact row, the notice `Ray Reyes is dead` and the talk prompt | each shows `Рэй Рейес`, the talk prompt `TALK - РЭЙ РЕЙЕС` |
+| CYRNAME-3 | The one when a label follows the name | CYRNAME-1 after the answer | `Ray Reyes` whispers, talks to themselves, and talks on the phone | the name runs are the dictionary's Russian of the templates `{1} (whispering)`, `{1} (to themselves)` and `{1} (on the phone)` with `Рэй Рейес` in place, each followed by `:` |
+| CYRNAME-4 | The one when the original is kept | CYRNAME-2 | the companion saves the NPC, builds a prompt for any AI role that names the NPC, logs a line that names the NPC, and answers each API request the `#npcs` page and the NPC's page send | each holds `Ray Reyes` and no `Рэй Рейес` |
+| CYRNAME-5 | The one when another language is chosen | the language `en`, or `de` | the NPC `Ray Reyes` speaks | the subtitle shows `Ray Reyes`, and `meta` is not asked for a name |
+| CYRNAME-6 | The one when no AI can answer | the language `ru` and no usable `meta` role | the NPC `Ray Reyes` speaks | the subtitle shows `Ray Reyes`, and no AI call is made |
+| CYRNAME-7 | The one when the answer is no name | the language `ru`, and in turn four stubs for `meta`, each always returning one answer: two lines, a line with no Cyrillic letter, 81 bytes, and a Cyrillic name holding the byte `0x04` | with each stub, `Ray Reyes` speaks 50 times over five minutes | with each stub, `meta` is asked three times, at least 60 seconds apart, no answer is cached, and the subtitle shows `Ray Reyes` |
+| CYRNAME-8 | The one when a name equals a dictionary key | the language `ru`, the dictionary entry `Driver`, and an NPC named `Driver` whose name form is `Драйвер` | the companion shows the NPC's subtitle and a fixed string `Driver` | the subtitle's name is `Драйвер`, and the fixed string is the dictionary's value |
+| CYRNAME-9 | The one when the companion starts again | CYRNAME-1 after the answer | the companion restarts and the NPC speaks | the subtitle shows `Рэй Рейес`, and `meta` is not asked again |
+| CYRNAME-10 | The one when the dashboard shows names | the language `ru`, and CYRNAME-1 after the answer | a headless browser opens `#npcs`, then the NPC's page | the list shows `Рэй Рейес`, the NPC's page shows `Рэй Рейес` and `Ray Reyes`, the name form comes from the `dict` of `GET /api/i18n`, and every other API reply the pages read holds `Ray Reyes` |
+| CYRNAME-11 | The one when a name is shown again before the answer | the language `ru`, a stub `meta` that answers after two seconds, and the NPC `Ray Reyes` with no name form | the NPC speaks three times within one second | `meta` is asked once |
+| CYRNAME-12 | The one when no name form is needed | the language `ru`, the NPC `Михаил`, and the player's own lines labelled `You` | each speaks | no `meta` call is made, the NPC's subtitle shows `Михаил`, and `You` shows the dictionary's Russian |
+
+## Requirements
+
+- The name writer asks `meta` for a name's Cyrillic form the first time ViceNet shows that name to a Russian player, at most one call at a time per name, and never again once the cache holds the name form. Check: the tests named for `CYRNAME-1`, `CYRNAME-9` and `CYRNAME-11`.
+- A name that holds a Cyrillic letter, and the label `You`, which the dictionary translates, get no call and no name form. Check: the tests named for `CYRNAME-12`.
+- After a failed call or a rejected answer, the name writer asks for that name again no sooner than 60 seconds later, and at most three times in all per name while the companion runs. Check: the tests named for `CYRNAME-7`.
+- The name writer's prompt gives the original name and asks for that name written in Cyrillic as Russian text writes it, and for nothing else. Check: the tests named for `CYRNAME-1`, and the prompt in the implementing part's report.
+- The name writer accepts an answer only where it is one line, valid UTF-8, at most 80 bytes after trimming, holds a Cyrillic letter, and holds no control character. Any other answer is not cached, and the name shows as it is. Check: the tests named for `CYRNAME-7`.
+- The name form is kept in the cache `i18n\ru.json` under a key that no `tr()` key and no dashboard key can equal, and the cache keeps its format and the entries it holds. Check: the tests named for `CYRNAME-8` and `CYRNAME-9`.
+- Until the cache holds a name form, the name shows as it is. Check: the tests named for `CYRNAME-1` and `CYRNAME-6`.
+- With a language other than `ru`, or with no usable `meta` role, names show as they are and no AI call is made for a name. Check: the tests named for `CYRNAME-5` and `CYRNAME-6`.
+- A Russian player sees the display name in subtitles, overhead lines, the phone, notices, the talk prompt and the dashboard. The talk prompt applies `TEXT-8` to the display name. The game's own subtitles get no line, since `nativeSubtitle` in `companion/nativehud.go` always returns `false`, and are out of scope. Check: the tests named for `CYRNAME-2` and `CYRNAME-10`.
+- The labels ` (whispering)`, ` (to themselves)` and ` (on the phone)` show through the dictionary's templates `{1} (whispering)`, `{1} (to themselves)` and `{1} (on the phone)`, with the display name in place of `{1}`. The ` (to <name>)` that `companion/convo.go` and `companion/dialogue.go` build reaches only AI prompts and stays as it is. Check: the tests named for `CYRNAME-3`.
+- The name form is for display only. Stored names, the names in AI prompts, saves, `ViceNet.log` and every API reply that carries a name keep the original. The one exception is the `dict` of `GET /api/i18n`, which serves the cache and so the name forms the dashboard shows. Check: the tests named for `CYRNAME-4` and `CYRNAME-10`.
+- A person's page on the dashboard shows the display name and the original name. Check: the tests named for `CYRNAME-10`, through the headless browser check.
+
+## Game-line placeholders and why a game line is not written down
+
+These requirements cover the placeholder `onVanillaSpeech` in `companion/convo.go` shows while `overhead_vanilla` is on, and the log line `game line not written down` in `companion/vanilla.go`. A placeholder text is a description `speechContexts` holds after `speechByHash` has merged `viConvLabels` into it: 485 keys with 484 distinct descriptions. A placeholder is `(` followed by a placeholder text and `)`.
+
+| Way a game line ends up not written down | Reason in the log line |
+| --- | --- |
+| speech-to-text for game lines is off when the line starts or ends | `speech-to-text off` |
+| the same speaker starts a new line before this one is written down | `replaced by a newer line` |
+| 20 seconds after the line started, it is still being captured, with its entry still in `harvActive` | `no end within 20 s` |
+| 20 seconds after the line started, it has no entry in `harvActive` and no text has been written | `not written within 20 s` |
+| the line is shorter than 400 ms | `too short (<seconds> s)` |
+| the line is longer than 15 s | `too long (<seconds> s)` |
+| an AI voice played within the line's length plus one second | `an AI voice was playing` |
+| the speaker is not near enough to be heard | `too far` |
+| all three speech-to-text slots were taken in the last 12 seconds | `three lines already being written down` |
+| no audio was captured for the clip | `no audio captured` |
+| the clip's level is below 300 | `too quiet (level <level>)` |
+| speech-to-text returned an error | `speech-to-text error: <error>` |
+| the text was taken as noise: under 2 or over 240 characters, a known junk phrase such as `thanks for watching`, or music that `cleanVanillaText` rejects | `taken as noise` |
+
+Where the length, AI voice, distance or slot check fails, the reason is the first failing one of those in the table's order, whatever happens to the clip after it for a voice sample.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| VANILLA-1 | The one when every placeholder text is read | none | the test collects every placeholder text | each has an entry in the reviewed dictionary |
+| VANILLA-2 | The one when a placeholder shows in Russian | the language `ru`, `overhead_vanilla` on, and an NPC who says a `GENERIC_HI` line | the companion builds the overhead line and, with `subtitle_mode` `bottom`, the bottom subtitle | each shows `(` followed by the dictionary's Russian of `says hi` and `)` |
+| VANILLA-3 | The one when the real words arrive | VANILLA-2, and a stub recognizer that returns `Hey, how's it going?` | the line ends and is written down | the placeholder is replaced by `Hey, how's it going?`, shown as it is |
+| VANILLA-4 | The one when a game line is dropped | each way in the table, set up with stubs | the companion handles the game line | `ViceNet.log` gets one `game line not written down` line that names the speaker, the line's kind and that way's reason |
+| VANILLA-5 | The one when several checks fail | a game line 0.3 s long from a speaker too far away while an AI voice plays, and a 5 s line from a speaker too far away, wanted as a voice sample, whose clip is quiet | `harvestEnd` handles each | the reasons are `too short (0.3 s)` and `too far` |
+
+## Requirements
+
+- Every placeholder text has an entry in the reviewed dictionary. Check: the tests named for `VANILLA-1`.
+- With the language `ru`, a placeholder shows its placeholder text's Russian inside the parentheses, over the speaker and at the bottom, and the real words that replace it are shown as they are. Check: the tests named for `VANILLA-2` and `VANILLA-3`.
+- The log line `game line not written down` keeps its speaker and kind and adds the reason from the table for every way a game line ends up not written down. Check: the tests named for `VANILLA-4` and `VANILLA-5`.
+- How game lines are captured and transcribed, the checks that drop them, `overhead_vanilla`, `subtitle_mode` and their defaults stay as they are. Check: a read of the diffs of `companion/vanilla.go`, `companion/voices.go` and `companion/convo.go`.
