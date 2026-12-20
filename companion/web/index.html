@@ -2037,5 +2037,6 @@ function stream(){
 get('/api/feed').then(f=>{feed=f;$('#b-feed').textContent=f.length}).catch(()=>{});
 i18nInit().finally(()=>{status();setInterval(status,3000);stream();wzMaybe().then(render)});
 </script>
+<script src="fork_pad.js"></script>
 </body>
 </html>
