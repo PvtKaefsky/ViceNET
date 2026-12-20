@@ -113,3 +113,50 @@ if git clone -q "$WORK" "$scratch/tree" && (cd "$scratch/tree/companion" && time
 fi
 rm -rf -- "$scratch"
 record ru-dictionary "$status" "$(elapsed "$start")"
+
+scratch=$(mktemp -d)
+built=fail
+git clone -q "$WORK" "$scratch/tree" && (cd "$scratch/tree/companion" && timeout "$LIMIT" go build -o "$scratch/vicenet-linux" .) && built=pass
+serve() {
+  mkdir "$scratch/$1"
+  printf '%s' "$3" > "$scratch/$1/config.json"
+  "$scratch/vicenet-linux" -dir "$scratch/$1" > "$scratch/$1.log" 2>&1 &
+  pid=$!
+  for _ in $(seq 300); do
+    curl -s -o /dev/null "http://127.0.0.1:$2/api/i18n" && break
+    sleep 0.1
+  done
+}
+halt() {
+  kill "$pid" 2> /dev/null
+  wait "$pid" 2> /dev/null
+}
+
+start=$EPOCHREALTIME
+status=fail
+if [ "$built" = pass ]; then
+  url=http://127.0.0.1:8092
+  serve chrome 8092 '{"port":8092}'
+  language=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{"code":"ru"}' "$url/api/language")
+  value=$(curl -s "$url/api/i18n" | python3 -c 'import json, sys; print((json.load(sys.stdin).get("dict") or {}).get("Open segments", ""))')
+  halt
+  echo "ru-chrome -> POST /api/language: ${language:-none}, GET /api/i18n Open segments: ${value:-none}"
+  [ "$language" = 200 ] && python3 -c 'import sys; sys.exit(not any("\u0400" <= c <= "\u04ff" for c in sys.argv[1]))' "$value" && status=pass
+fi
+record ru-chrome "$status" "$(elapsed "$start")"
+
+start=$EPOCHREALTIME
+status=fail
+if [ "$built" = pass ]; then
+  url=http://127.0.0.1:8093
+  prefer='Предпочитать рядом с домом/работой'
+  anywhere='Где угодно'
+  serve choices 8093 "{\"port\":8093,\"language\":\"ru\",\"default_tone\":\"нейтрально\",\"speaker_strictness\":\"сбалансированный\",\"plugins\":{\"intel\":{\"enabled\":true,\"settings\":{\"pick_close\":\"$prefer\",\"pick_friends\":\"$prefer\",\"pick_acq\":\"$prefer\",\"pick_enemies\":\"$anywhere\",\"pick_gang\":\"$anywhere\"}}}}"
+  settings=$(curl -s "$url/api/settings" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(d.get("default_tone"), d.get("speaker_strictness"))')
+  intel=$(curl -s "$url/api/fw/plugins" | python3 -c 'import json, sys; v = next(p["values"] for p in json.load(sys.stdin) if p["id"] == "intel"); print("|".join(str(v.get(k)) for k in ("pick_close", "pick_friends", "pick_acq", "pick_enemies", "pick_gang")))')
+  halt
+  echo "ru-choices -> GET /api/settings default_tone and speaker_strictness: ${settings:-none}, GET /api/fw/plugins intel picks: ${intel:-none}"
+  [ "$settings" = "neutral balanced" ] && [ "$intel" = "Prefer near home/work|Prefer near home/work|Prefer near home/work|Anywhere|Anywhere" ] && status=pass
+fi
+record ru-choices "$status" "$(elapsed "$start")"
+rm -rf -- "$scratch"
