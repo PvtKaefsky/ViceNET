@@ -1330,14 +1330,26 @@ func webOutfits(mux *http.ServeMux) {
 			pcs := wornPieces(items)
 			rememberOriginal(pid, pcs)
 			out["pieces"] = pcs
-			// (2.1.77) items no catalogue names: a helmet like Tara's is one of these (so are some body parts)
-			var other []string
+			// (2.1.78) everything they have on is listed: a piece with no name anywhere shows by its id (a helmet
+			// like Tara's, motocross gear from an outfit set); only what the catalogue names as body (hair, face,
+			// tattoos, nails, teeth) stays hidden
+			all := append([]clothPiece(nil), pcs...)
 			for _, it := range items {
-				if len(it) == 16 && !isClothKit(it[8:]) && clothCodeName(it[8:]) == "" {
-					other = append(other, strings.ToUpper(it[8:]))
+				if len(it) != 16 || isClothKit(it[8:]) {
+					continue
 				}
+				kit := strings.ToUpper(it[8:])
+				code := clothCodeName(kit)
+				if code != "" { // named: body (GROOM…, COSMETIC…, nails, teeth) or something that isn't clothing
+					if strings.HasPrefix(code, "GROOM") || strings.HasPrefix(code, "COSMETIC") || strings.Contains(code, "NAILS") || strings.Contains(code, "TEETH") {
+						continue
+					}
+					all = append(all, clothPiece{Item: strings.ToUpper(it), ID: kit, Name: code, Category: "Other items"})
+					continue
+				}
+				all = append(all, clothPiece{Item: strings.ToUpper(it), ID: kit, Name: "Unnamed item " + kit, Category: "Not in any catalogue (could be part of their body)"})
 			}
-			out["other"] = other
+			out["pieces"] = all
 		}
 		ok(w, out)
 	})

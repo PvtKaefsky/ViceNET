@@ -37,6 +37,7 @@ type bizEvent struct {
 	Stage   string
 	Leader  string
 	Met     bool      // (2.1.75) they've reached the employee they came for
+	Hostile bool      // (2.1.78) the player attacked one of them: they all fight
 	MetAt   time.Time // (2.1.75)
 	IDs     []string
 	Car     string
@@ -597,6 +598,9 @@ func bizWalkUp(ev *bizEvent, trig string) {
 		if !ok || lp.Dead {
 			return
 		}
+		if ev.Hostile {
+			return // (2.1.78) they've turned on you: no more walking up or talking
+		}
 		if lp.Combat {
 			continue // the fight first
 		}
@@ -734,7 +738,17 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 		default:
 			farSince = time.Time{}
 		}
-		if fighting {
+		// (2.1.78) you hit one of them while they came in peace: they all turn on you, your companions and your
+		// people there
+		if !ev.Hostile && ev.Stage != "fight" && ev.Stage != "shootout" {
+			for _, id := range ev.IDs {
+				if q, ok := s.ped(id); ok && !q.Dead && q.Dmg && !q.Hitv && !q.Wrp {
+					bizTurnHostile(ev, s, npcName(id))
+					break
+				}
+			}
+		}
+		if fighting || ev.Hostile { // (2.1.78) turned on you: it ends when they're down or you've gone
 			continue
 		}
 		// talked out: you were there and nobody's said anything to or from them for a minute (after at least 3
@@ -780,6 +794,47 @@ func bizLeave(ev *bizEvent) {
 			sendCmd("ACT", "release", id, noID, "")
 		}(id)
 	}
+}
+
+// bizTurnHostile (2.1.78): the player hit one of the visitors: every one of them still standing arms up and
+// goes for the player, the companions near and the employees there (spread across them); the employees fight
+// back. Companions stay on the player's side as always.
+func bizTurnHostile(ev *bizEvent, s *Snapshot, hit string) {
+	ev.Hostile = true
+	targets := []string{"player"}
+	nComp := 0
+	for _, p := range s.Peds {
+		if (p.Follower || p.Guard) && !p.Dead && s.distToPlayer(p) <= 60 {
+			targets = append(targets, p.ID)
+			nComp++
+		}
+	}
+	_, here := staffAt(ev.Place)
+	for _, e := range here {
+		if q, ok := s.ped(e); ok && !q.Dead {
+			targets = append(targets, e)
+		}
+	}
+	var alive []string
+	for _, id := range ev.IDs {
+		if q, ok := s.ped(id); ok && !q.Dead && !q.Down {
+			alive = append(alive, id)
+		}
+	}
+	for i, id := range alive {
+		t := targets[i%len(targets)] // the first goes for the player; the rest spread out
+		sendCmd("ACT", "arm_if_unarmed", id, noID, "")
+		sendCmd("ACT", "attack", id, t, "")
+		addMemory(id, fmt.Sprintf("At %s, %s attacked %s, one of you, so you all turned on %s and %s's people.", ev.Place, playerName(), hit, playerName(), playerName()))
+	}
+	if len(alive) > 0 {
+		for i, e := range here { // your people there fight back
+			sendCmd("ACT", "attack", e, alive[i%len(alive)], "")
+		}
+	}
+	emitEvent("business_event", map[string]any{"place": ev.Place, "group": ev.Group, "stage": "fight"}, ev.Leader, "player",
+		EmitOpts{Text: fmt.Sprintf("At %s, %s attacked %s, and %s turned on %s and everyone with them", ev.Place, playerName(), hit, ev.Group, playerName()), Importance: 5, TTL: 20 * time.Minute})
+	docWrite("intel", fmt.Sprintf("business event at %s: you attacked %s; all %d of %s turned hostile (on you, %d companion(s) and %d of your people)", ev.Place, hit, len(alive), ev.Group, nComp, len(here)))
 }
 
 // bizLeaving (2.1.75): waits (up to max) until the leader is in their car or they've all moved 8 m off.

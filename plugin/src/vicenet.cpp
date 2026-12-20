@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.77"
+#define VN_VERSION "2.1.78"
 
 namespace {
 
@@ -840,6 +840,8 @@ void applyMute(bool on) {
 }
 
 // ---------------------------------------------------------------- companions (followers and bodyguards)
+bool aimingNow(const Entity& p);  // (2.1.78) AimAt, below
+void aimDrop(const Entity& p);
 struct Companion { Entity ped; uint64_t vzSince = 0; bool guard = false; uint32_t origGroup = 0, origHome = 0; bool waiting = false; uint64_t nextHold = 0; uint64_t freeUntil = 0; uint64_t outUntil = 0; uint64_t busyUntil = 0; float leash = 100.f; int lastGait = 0; int lastForm = -1; uint64_t groupAt = 0; bool inGroup = false; float freeFar = 90.f; bool freeStay = false; bool freeArmed = false; uint64_t fightAt = 0; uint64_t followAt = 0; bool footOk = false, idle = false, hasSlot = false; float sx = 0, sy = 0; uint64_t slotAt = 0, faceAt = 0;
     float px = 0, py = 0; uint64_t movedAt = 0, unstuckUntil = 0; int stuckN = 0;
     bool crouched = false, climbTried = false, navUp = false; uint64_t navAt = 0, coverAt = 0;
@@ -1814,6 +1816,12 @@ void maintainComps() {
         c.footOk = false;  // (2.0.59) set again below only when they're simply walking with you
         bool inCombat = PED::IS_PED_IN_COMBAT(c.ped, Entity{}) != FALSE;
         bool pedInVeh = PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) != FALSE;
+        // (2.1.78) holding a gun on someone (AimAt): nothing here touches them (no follow, no combat positioning,
+        // no burst of fire), or the aim and those took turns every couple of seconds. You getting in a car ends it.
+        if (aimingNow(c.ped)) {
+            if (veh.valid()) aimDrop(c.ped);
+            else { ++slot; continue; }
+        }
         if (pedInVeh || veh.valid()) { c.inVehAt = nowMs(); c.goodAt = 0; }  // (2.1.53) riding isn't being stuck
         // (2.1.21) standing on your boat: they stay put (nothing else moves them) while you're aboard it; you off
         // it (or in another vehicle), and they're let go where they stand, on the deck or the dock beside it
@@ -3987,7 +3995,7 @@ bool pkgEngaged(const Entity& p);
 //  - fireAt (hostile visitors and ambushes): after their line they open fire
 constexpr uint64_t N_GOTO_AIM_ENT = 0x152651B84D5E9BBBull;  // TASK_GO_TO_COORD_WHILE_AIMING_AT_ENTITY
 constexpr uint64_t N_SHOOT_RATE = 0x66F8AD239EB25FDDull;    // SET_PED_SHOOT_RATE (ped, int)
-struct AimState { Entity aimer, target; uint64_t until, fireAt, issued; bool warned; };
+struct AimState { Entity aimer, target; uint64_t until, fireAt, issued; bool warned; bool combat; };  // combat (2.1.78): in the game's combat at the last check
 AimState g_aims[16];
 void aimIssue(AimState& a) {
     // (2.1.59) while only aiming, a hostile visitor or ambusher ignores the game's own threat reactions: they went
@@ -4034,7 +4042,11 @@ void aimTick() {
             aimEnd(a, true);
             continue;
         }
-        if (now - a.issued > 2000) aimIssue(a);
+        // (2.1.78) the aim task again only when the game's combat AI just took them over (after 1 s), or every 8 s to be
+        // sure: re-issued every 2 s, the gun came down and up each time
+        bool ic = PED::IS_PED_IN_COMBAT(a.aimer, Entity{}) != FALSE;
+        if ((ic && !a.combat && now - a.issued > 1000) || now - a.issued > 8000) aimIssue(a);
+        a.combat = ic;
     }
 }
 bool aimingNow(const Entity& p) { for (auto& a : g_aims) if (a.aimer == p) return true; return false; }

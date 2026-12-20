@@ -1,5 +1,27 @@
 # ViceNet changelog
 
+## 2.1.78
+
+- **Attack a peaceful visitor at your business, and they all turn on you.**
+  - **When:** you hurt any of them (a hit, a shot; not a car bump) while they came to talk.
+  - **What they do:** every one still standing arms up and attacks. The first goes for you; the rest spread across your companions near you (60 m) and your employees there.
+  - **Your side:** your employees fight back, and companions stay on your side.
+  - **How it ends:** when they're all down, or when you've left. They stop walking up and talking, and never "head off" mid-fight.
+  - **Afterwards:** they remember why it happened, and it's an event the people around know about.
+- **Companions hold the aim steadily.**
+  - **What happened:** while a companion held a gun on someone, their follow and fight handling (the bodyguard "busy" ends when there's a fight, combat positioning, the forced burst of fire) took turns with the aim, which was also re-issued every 2 s. So they kept raising and lowering the gun.
+  - **Now:** while they aim, nothing else touches them. They keep the aim until its time runs out, it turns into a fight (someone gets hurt), or you get in a car, which ends it. The aim is only re-issued when the game's combat AI has just taken them over, or every 8 s to be sure.
+- **People walk over to talk.**
+  - **When:** out of a fight, someone talking to a person 5 to 60 m away (you, or another NPC). This covers Game Master scenes too: the one starting walks over.
+  - **How:** they walk over first, or run when it's more than 20 m or urgent, and start talking once they're within 3.5 m (15 s at most). The one they're talking to stops for them.
+  - **Never:** on the phone, to themselves, in a car, or while aiming. A companion is held from following you while walking over, and follows again after.
+  - **Not with their own people:** no walk to the people they're with ("Who they're with"), their crew, or between you and your companions or two companions.
+  - **Always facing:** they turn to face who they're talking to every time, walking over or not.
+- **Outfit tab: every item they have on is listed.**
+  - **No name anywhere:** a piece shows by its id ("Unnamed item 1A2B3C4D", could be part of their body), with Take off behind a confirm.
+  - **Outfit sets and other named items:** shown by their internal name.
+  - **Hidden:** only what the catalogue names as body (hair, face, tattoos, nails, teeth).
+
 ## 2.1.77
 
 - **ChangeOutfit no longer spawns a new person.**

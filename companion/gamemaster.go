@@ -305,6 +305,8 @@ func gmConversation() bool {
 		lines = dialectGM(na, nb, pr.a.ID, pr.b.ID, lines)
 	}
 	// Both stop, face each other and keep together while they talk (the conversation package).
+	applyTalkPackage(pr.b.ID, pr.a.ID)
+	walkOverToTalk(pr.a.ID, pr.b.ID) // (2.1.78) the one starting it goes over to the other first
 	applyTalkPackage(pr.a.ID, pr.b.ID)
 	applyTalkPackage(pr.b.ID, pr.a.ID)
 	startHP, sceneAt := map[string]int{}, time.Now()

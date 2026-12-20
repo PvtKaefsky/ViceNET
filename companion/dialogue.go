@@ -673,10 +673,18 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		// muttering to themselves, or a ride going on (the driver at the wheel, a passenger on the way to the car):
 		// they keep doing what they do
 	} else if !combat {
-		applyTalkPackage(speaker, target)
 		if target != "player" {
-			applyTalkPackage(target, speaker)
+			applyTalkPackage(target, speaker) // the listener stops for them
 		}
+		if !p.Veh { // (2.1.78) always turned to who they talk to (also when they're together and nobody walks)
+			ft := target
+			if ft == "player" {
+				ft = noID
+			}
+			sendCmd("ACT", "face", speaker, ft, "")
+		}
+		walkOverToTalk(speaker, target) // (2.1.78) over to them first, then the line
+		applyTalkPackage(speaker, target)
 	} else if target == "player" {
 		sendCmd("ACT", "face", speaker, noID, "")
 	}
