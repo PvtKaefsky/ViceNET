@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.84"
+#define VN_VERSION "2.1.85"
 
 namespace {
 
@@ -1467,6 +1467,7 @@ Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from, con
     return best;
 }
 int freeSeatN(const Entity& veh, int n);
+int freeSeatCount(const Entity& veh);  // (2.1.85)
 bool scriptRide(const Entity& veh);
 // (2.1) which free seat a companion takes: their place among the companions NOT yet in that vehicle (lowest slot
 // first), so the free seats fill in order - front passenger, rear left, rear right, then any others - with no gaps.
@@ -1478,6 +1479,11 @@ int boardRank(const Entity& veh, int slot) {
         Entity q = g_comp[i].ped;
         if (!q.valid() || !ENTITY::DOES_ENTITY_EXIST(q) || PED::IS_PED_DEAD_OR_DYING(q, TRUE)) continue;
         if (PED::IS_PED_IN_ANY_VEHICLE(q, FALSE, FALSE, FALSE) && PED::GET_VEHICLE_PED_IS_USING(q, FALSE) == veh) continue;
+        // (2.1.85) someone who isn't getting in (held by another action, like the other car after you; told to
+        // wait; stepped out or off on their own for a bit) doesn't keep a seat from the ones behind them
+        const Companion& qc = g_comp[i];
+        uint64_t tn = nowMs();
+        if (qc.waiting || (qc.busyUntil && tn < qc.busyUntil) || (qc.outUntil && tn < qc.outUntil) || (qc.freeUntil && tn < qc.freeUntil)) continue;
         ++r;
     }
     return r;
@@ -1744,6 +1750,51 @@ void wantedRelTick(const Entity& me) {
     }
 }
 
+// (2.1.85) Someone hostile to you (the game's relationship: hate) who hasn't noticed you yet but has one of your
+// companions in sight goes for that companion: before, they only did once they were in a fight with you, so a
+// gang member could stand looking at your companion and do nothing. In sight = facing them (120 degrees) with a
+// clear line between them, within 50 m. Not your companions, not your staff, not people already fighting; at most
+// 12 sight checks per pass (every 2 s). Same setting as the rest: "Your enemies fight your companions too".
+void hostileSeesCompTick(const Entity& me, uint64_t now) {
+    if (!nativeOk(N_REL_BETWEEN) || !nativeOk(N_LOS_ENTITY) || !nativeOk(N_FACING_PED)) return;
+    for (auto& a : g_eoc) {
+        if (!a.e.valid()) continue;
+        if (!ENTITY::DOES_ENTITY_EXIST(a.e) || foeDown(a.e) || !ENTITY::DOES_ENTITY_EXIST(a.comp) || PED::IS_PED_DEAD_OR_DYING(a.comp, TRUE) || now > a.until) a = EnemyOnComp{};
+    }
+    Entity comps[8]; Vector3 cpos[8]; int nc = 0;
+    for (auto& c : g_comp) {
+        if (nc >= 8 || !c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
+        comps[nc] = c.ped; cpos[nc] = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE); ++nc;
+    }
+    if (!nc) return;
+    int checks = 0;
+    for (int i = 0; i < g_pedCount && checks < 12; ++i) {
+        Entity e = g_peds[i];
+        if (!e.valid() || e == me || !ENTITY::DOES_ENTITY_EXIST(e) || foeDown(e) || findComp(e) || findStaff(e)) continue;
+        if (!PED::IS_PED_HUMAN(e) || PED::IS_PED_IN_COMBAT(e, Entity{})) continue;
+        // a mission's own people (a game script owns them, ViceNet didn't make them) are left to their script:
+        // re-tasking them could break the mission
+        if (nativeOk(N_IS_MISSION_ENTITY) && ENTITY::IS_ENTITY_A_MISSION_ENTITY(e) && !isOurs(e)) continue;
+        if (int(PED::GET_RELATIONSHIP_BETWEEN_PEDS(e, me)) != 5) continue;
+        bool assigned = false;
+        for (auto& a : g_eoc) if (a.e.valid() && a.e == e) assigned = true;
+        if (assigned) continue;
+        Vector3 ep = ENTITY::GET_ENTITY_COORDS(e, FALSE);
+        int best = -1; float bd = 50.f;
+        for (int k = 0; k < nc && checks < 12; ++k) {
+            float d = dist3(ep, cpos[k]);
+            if (d >= bd || !PED::IS_PED_FACING_PED(e, comps[k], 120.f)) continue;
+            ++checks;
+            if (!ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(e, comps[k], 17, FALSE)) continue;
+            bd = d; best = k;
+        }
+        if (best < 0) continue;
+        TASK::TASK_COMBAT_PED(e, comps[best], 0, 16, 0, 0);
+        for (auto& a : g_eoc) if (!a.e.valid()) { a = EnemyOnComp{e, comps[best], now + 20000}; break; }
+        static uint64_t s_logAt;
+        if (now - s_logAt > 10000) { s_logAt = now; logLine("ViceNet: someone hostile to you saw one of your companions and went for them"); }
+    }
+}
 void copTargetsTick(const Entity& me) {
     static uint64_t s_at;
     uint64_t now = nowMs();
@@ -1752,6 +1803,7 @@ void copTargetsTick(const Entity& me) {
     wantedRelTick(me);  // (2.1.43)
     if (!g_copsTargetComps) return;
     if (PED::IS_PED_DEAD_OR_DYING(me, TRUE)) return;
+    hostileSeesCompTick(me, now);  // (2.1.85) also when nobody is fighting yet
     // (2.1.84) also when only your companions are fighting (you not in it yourself): it only ran while you were
     bool anyFight = PED::IS_PED_IN_COMBAT(me, Entity{}) != FALSE;
     for (auto& c : g_comp) if (!anyFight && c.ped.valid() && ENTITY::DOES_ENTITY_EXIST(c.ped) && PED::IS_PED_IN_COMBAT(c.ped, Entity{})) anyFight = true;
@@ -2120,7 +2172,14 @@ void maintainComps() {
             if ((dist3(cp, mc) > g_warpDist || otherFloor) && now >= c.warpAt) {
                 c.vzSince = 0;
                 c.warpAt = now + 10000;
-                int seat = veh.valid() ? freeSeatN(veh, boardRank(veh, slot)) : -1;
+                int wr = veh.valid() ? boardRank(veh, slot) : 0;
+                int seat = veh.valid() ? freeSeatN(veh, wr) : -1;
+                // (2.1.85) the same seat count as getting in: someone ranked past the free seats isn't put in the
+                // last one (a boat, a helicopter or a plane keeps the old way)
+                if (seat >= 0) {
+                    int wc = nativeOk(N_VEH_CLASS_E) ? vh::invoke<int>(N_VEH_CLASS_E, veh) : -1;
+                    if (wc != 14 && wc != 15 && wc != 16 && wr >= freeSeatCount(veh)) seat = -1;
+                }
                 Vector3 to = v3(0.f, 0.f, 0.f);
                 if (seat >= 0 && nativeOk(N_INTO_VEH)) {
                     TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
@@ -2177,11 +2236,16 @@ void maintainComps() {
         if (veh.valid() && pedInVeh && PED::GET_VEHICLE_PED_IS_USING(c.ped, FALSE) == veh) joinGroupNow(c.ped);  // (2.0.48) in your car
         if (veh.valid() && !pedInVeh && !inCombat && !(PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) && PED::GET_VEHICLE_PED_IS_USING(c.ped, FALSE) == veh)) {
             // (2.0.15) a free passenger seat only: never a seat someone (you) is in, so nobody gets dragged out
-            int seat = freeSeatN(veh, boardRank(veh, slot));
+            int rank = boardRank(veh, slot);
+            int seat = freeSeatN(veh, rank);
             // (2.0.84) a boat (or a helicopter or plane): there's no door to walk to, and getting aboard from the
             // dock or the water doesn't work for them. Once you're aboard (in any seat) they're put straight into a
             // free seat, wherever they are.
             int vcls = nativeOk(N_VEH_CLASS_E) ? vh::invoke<int>(N_VEH_CLASS_E, veh) : -1;
+            // (2.1.85) a car: the ones ranked past its free seats don't fit, and are told so now (car_full below:
+            // the other car after you). They used to be sent to the last free seat too and only learned the car was
+            // full once the others had sat down (7.6 s after you got in, 11:18:35-11:18:43).
+            if (vcls != 14 && vcls != 15 && vcls != 16 && rank >= freeSeatCount(veh)) seat = -3;
             // (2.1.21) a boat with no seat left for them: wherever they are (on the dock, far behind, in the water),
             // they're brought aboard and ride standing on the deck - near you, between you and the middle of the
             // boat, each a little further along - held there (attached to the boat) until you get off
@@ -2263,7 +2327,8 @@ void maintainComps() {
                 if ((!meSeated || dd > 2.2f * 2.2f) && nativeOk(N_NAV_TO_COORD)) {
                     if (now >= c.doorAt) {
                         c.doorAt = now + 1500;
-                        vh::invoke<void>(N_NAV_TO_COORD, c.ped, door, dd > 15.f * 15.f ? 2.0f : 1.4f);
+                        // (2.1.85) you're in and waiting: they hurry over (a run), not stroll
+                        vh::invoke<void>(N_NAV_TO_COORD, c.ped, door, (meSeated || dd > 15.f * 15.f) ? 2.0f : 1.4f);
                     }
                 } else {
                     TASK::TASK_ENTER_VEHICLE(c.ped, veh, -1, seat, 1.4f, 1);
@@ -2277,6 +2342,53 @@ void maintainComps() {
             c.idle = false;
         }
         ++slot;
+    }
+}
+
+// (2.1.85) Getting in with you, without the wait. maintainComps runs every 2 s, so a companion who had reached
+// their door stood there up to 2 s before being seated, and the people who don't fit waited for the next pass to
+// be told. Every 0.4 s, for a car you're sitting in: a companion simply following you (not fighting, not held by
+// another action, not waiting, not off on their own), on foot, at their seat's door or right against the car,
+// takes the seat at once (the same seat and the same check maintainComps uses). Nothing else is done here.
+void boardTick() {
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!me.valid() || !nativeOk(N_INTO_VEH) || !nativeOk(N_SEAT_PED)) return;
+    if (!PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE)) return;
+    Entity veh = PED::GET_VEHICLE_PED_IS_USING(me, FALSE);
+    if (!veh.valid() || !ENTITY::DOES_ENTITY_EXIST(veh) || scriptRide(veh)) return;
+    int vcls = nativeOk(N_VEH_CLASS_E) ? vh::invoke<int>(N_VEH_CLASS_E, veh) : -1;
+    if (vcls == 14 || vcls == 15 || vcls == 16) return;  // boats, helicopters, planes: maintainComps seats them
+    bool meSeated = false;
+    for (int s2 = -1; s2 < 4 && !meSeated; ++s2) meSeated = vh::invoke<Entity>(N_SEAT_PED, veh, s2) == me;
+    if (!meSeated) return;
+    uint64_t now = nowMs();
+    int slot = 0;
+    for (auto& c : g_comp) {
+        if (!c.ped.valid()) continue;
+        if (!ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;  // not counted, as in maintainComps
+        int mySlot = slot++;
+        if (c.waiting || c.boat.valid() || (c.busyUntil && now < c.busyUntil) || c.outUntil || c.freeUntil) continue;
+        if (PED::IS_PED_IN_COMBAT(c.ped, Entity{}) || PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) || aimingNow(c.ped)) continue;
+        int rank = boardRank(veh, mySlot);
+        if (rank >= freeSeatCount(veh)) continue;
+        int seat = freeSeatN(veh, rank);
+        if (seat < 0) continue;
+        Vector3 vp = ENTITY::GET_ENTITY_COORDS(veh, FALSE);
+        float vh_ = ENTITY::GET_ENTITY_HEADING(veh);
+        float vfx = -fsin(vh_), vfy = fsin(vh_ + 1.5707963f), vrx = vfy, vry = -vfx;
+        float side = (seat % 2 == 0) ? 1.f : -1.f, along = seat == 0 ? 0.3f : -0.9f;
+        Vector3 door = vp; door.x += vrx * side * 1.7f + vfx * along; door.y += vry * side * 1.7f + vfy * along;
+        Vector3 cp = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
+        float dd = (cp.x - door.x) * (cp.x - door.x) + (cp.y - door.y) * (cp.y - door.y);
+        float dv = (cp.x - vp.x) * (cp.x - vp.x) + (cp.y - vp.y) * (cp.y - vp.y);
+        float dz = cp.z - vp.z; if (dz < 0) dz = -dz;
+        if ((dd < 2.6f * 2.6f || dv < 3.4f * 3.4f) && dz < 3.f) {
+            TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+            markWarped(c.ped);
+            vh::invoke<void>(N_INTO_VEH, c.ped, veh, seat);
+            joinGroupNow(c.ped);
+            logLine("ViceNet: a companion at your car took their seat");
+        }
     }
 }
 
@@ -9808,6 +9920,18 @@ int freeSeatN(const Entity& veh, int n) {
     }
     return last;
 }
+// freeSeatCount (2.1.85): how many passenger seats freeSeatN can still give out (the same seats it counts)
+int freeSeatCount(const Entity& veh) {
+    if (scriptRide(veh)) return 0;
+    int maxp = nativeOk(N_MAX_PASS) ? vh::invoke<int>(N_MAX_PASS, veh) : 1;
+    if (maxp < 1 || maxp > 15) maxp = 1;
+    int cls = nativeOk(N_VEH_CLASS_E) ? vh::invoke<int>(N_VEH_CLASS_E, veh) : -1;
+    if (!g_outsideSeats && cls != 14 && cls != 15 && cls != 16 && maxp > 3) maxp = 3;
+    int k = 0;
+    for (int i = 0; i < maxp; ++i)
+        if (nativeOk(N_SEAT_FREE) ? vh::invoke<bool>(N_SEAT_FREE, veh, i) : !vh::invoke<Entity>(N_SEAT_PED, veh, i).valid()) ++k;
+    return k;
+}
 // (2.0.40) resume if interrupted + don't jack anyone (GTA V's enter flag 1<<19): with the passenger door blocked
 // the game took you in through the driver's door and pulled your companion out from behind the wheel
 constexpr int kHopFlags = 1;  // (2.0.41) back to plain "resume": 2.0.40's GTA V "don't jack" bit didn't stop it
@@ -10015,6 +10139,18 @@ void frameTick() {
         vbankMatch();              // (2.1.65)
         if (ready) infightTick();  // (2.1.20) every frame
         if (ready) aimTick();      // (2.1.50) AimAt
+        {
+            // (2.1.85) you get in (or sit down in) a car: the companion pass runs now, not up to 2 s later, so they
+            // head for the car the moment you do; and while you sit in one, the 0.4 s seat check (boardTick)
+            static bool s_vUsing, s_vIn;
+            static uint64_t s_nextBoard;
+            Entity meP = PLAYER::PLAYER_PED_ID();
+            bool vUsing = meP.valid() && PED::GET_VEHICLE_PED_IS_USING(meP, FALSE).valid();
+            bool vIn = meP.valid() && PED::IS_PED_IN_ANY_VEHICLE(meP, FALSE, FALSE, FALSE) != FALSE;
+            if ((vUsing && !s_vUsing) || (vIn && !s_vIn)) nextComps = now;
+            s_vUsing = vUsing; s_vIn = vIn;
+            if (vIn && now >= s_nextBoard) { s_nextBoard = now + 400; boardTick(); }
+        }
         if (now >= nextComps) { nextComps = now + 2000; maintainComps(); compBlips(); }
         if (now >= nextFoot) { nextFoot = now + 400; maintainFootFollow(now); apprTick(); }  // (2.0.59); (2.0.84) apprTick
         if (now >= g_nextBlipMove) { g_nextBlipMove = now + 250; compBlipMove(); }

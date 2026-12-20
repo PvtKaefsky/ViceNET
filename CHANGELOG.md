@@ -1,5 +1,47 @@
 # ViceNet changelog
 
+## 2.1.85
+
+- **Hostiles who see a companion go for them, even before they've noticed you.**
+  - **Before:** someone hostile to you only went for a companion once they were already fighting you. A gang member who hadn't spotted you could stand looking at your companion and do nothing.
+  - **Now:** every 2 s, anyone the game has as hating you who isn't fighting yet goes for a companion they can see:
+    - **Can see:** the companion is within 50 m, in front of them (120°), and nothing is in the way.
+    - **Then:** your companions fight back as in any fight.
+  - **Left alone:**
+    - your companions and your staff;
+    - anyone already fighting;
+    - a mission's own people (a game script owns them and ViceNet didn't make them), so a story mission isn't broken.
+  - **Setting:** "Your enemies fight your companions too" (on in your config).
+
+- **Fix face actually puts the face and hair back.**
+  - **What it did:** applied their current body items again, plus any this session's readings remembered that had gone. Your log shows it didn't work: Elena's "4 of their own kits went missing: put back" came three times (11:25:21, 11:26:57, 11:27:08) and her face still didn't come back. The repair only ever added items, and anything the game had put in their place stayed on. That's the most likely reason the old items didn't stick. Your log doesn't say which items they were; from now on it does.
+  - **Now:**
+    - **What gets saved:** the first clean reading of each person's own body is saved with them. That's whatever the game lists as theirs that isn't clothing: face, head, hair, hands, skin, body shape. Before, it was only kept until ViceNet closed, and every later reading was merged in, stand-ins included.
+    - **What Fix face does:** puts exactly that body back, in the same states. Any body item that isn't theirs (what the game swapped in) comes off in the same change. It reads them again afterwards, tries a second time if anything is still missing, and tells you on the dashboard if it still didn't work.
+  - **After a change of clothes:** with nothing on their head, the same repair runs by itself whenever any of their own body went missing. With a hat or mask on, nothing is put back under it until it comes off.
+- **A change of clothes never takes hair off.**
+  - Taking pieces off now always leaves out their own body items and anything the catalogue calls hair, facial hair or hair colour (the GROOM items). That covers "everything else off" for a new outfit, Take off, and Remove outfit.
+  - The Outfit tab no longer lists hair as a piece of clothing.
+  - **Why:** a hair kit the game had once listed as clothing on someone could be shown as an unnamed piece and taken off with the rest.
+  - **Fix face is the only thing that removes body items,** and only ones that aren't that person's own.
+  - **Limit:** ViceNet can only save what it reads. Someone whose face was already broken the first time it reads them (after this update) has that saved as their body. To fix that, clear `orig_body` from their record.
+
+- **Companions get in and set off faster when you get in a car.**
+  - **What your 11:16 session (2.1.84) showed:** you got in at 11:18:35. Natasha and Elena sat down 4.3 s later and Isabel 6.2 s later. Only at 11:18:43, 7.6 s after you, was the overflow car told to go.
+  - **Why:** the companion pass runs every 2 s, so it could be up to 2 s before anyone reacted to you getting in. Anyone who had reached their door waited for the next pass to be seated. And the ones who don't fit were sent toward your car's last free seat. They only found out it was full once the others had sat down.
+  - **Now, in ViceNet.asi:**
+    - **Starting:** the companion pass runs the moment you get in, not up to 2 s later.
+    - **Seating:** while you sit in a car, a 0.4 s check seats anyone who has reached their door at once, with the same seat and the same distances as before.
+    - **Running:** once you're sitting in the car, they run over instead of walking.
+    - **Who doesn't fit:** anyone ranked past the car's free seats is told the car is full straight away, so the other car is set up right away and they don't walk to your car first.
+    - **Who counts for a seat:** a companion held by another action (the other car after you, an errand), told to wait, or off on their own for a bit no longer keeps a seat from the ones behind them.
+  - **Now, in ViceNet.exe:**
+    - The other car is set up 0.5 s after the "full" report (was 1.5 s).
+    - Its driver and riders are checked every 0.5 s until they've set off, so they're seated and driving at once. After that it's the crew car's 6 s rhythm, unchanged.
+- **The other car no longer gives up when it falls behind.**
+  - **What happened:** at 11:21:29 your log says "overflow car stopped: their driver is gone". Dulce was still on the road (at 11:21:06 she was on the horn). She had fallen out of the nearby list, which only covers 300 m, and the car was given up for lost. After that, nobody in it followed you any more.
+  - **Now:** when a driver drops out of that list, the game is asked directly whether they still exist. If they do, they keep driving after you. The car is only stopped once the game says three times in a row that they're gone.
+
 ## 2.1.84
 
 - **Visitors walk straight up to you and talk when they're with you.**

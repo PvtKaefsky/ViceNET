@@ -73,7 +73,9 @@ func onCarFull(pedID string) {
 	ofMu.Unlock()
 	if first {
 		go func() {
-			time.Sleep(1500 * time.Millisecond) // the rest of them come in the same moment
+			// (2.1.85) the rest of them come in the same pass now (ViceNet.asi says it for everyone who won't fit
+			// at once, not only after the others sat down): 0.5 s, was 1.5 s
+			time.Sleep(500 * time.Millisecond)
 			assignOverflow()
 		}()
 	}
@@ -186,6 +188,7 @@ func ofHold(id string) {
 // driveOverflow: the crew car's loop (crewcar.go), for one overflow car.
 func driveOverflow(r *overflowRun) {
 	var lastCmd, lastHold time.Time
+	var missing int
 	for {
 		ofMu.Lock()
 		ended := r.ended
@@ -202,6 +205,17 @@ func driveOverflow(r *overflowRun) {
 		}
 		dn := npcSnapshot(drvKey)
 		drv, ok := s.ped(dn.ID)
+		if dn.ID != "" && !ok {
+			// (2.1.85) not in the nearby list (fallen 300 m behind, stuck in traffic): asked about directly. Still
+			// there: they keep driving after you. Your 11:21:29 run ended here ("their driver is gone") while
+			// Dulce was still on the road behind you, and nobody followed you any more.
+			if e, got := entityInfo(dn.ID); got && e.Exists {
+				drv, ok, missing = Ped{ID: dn.ID, X: e.X, Y: e.Y, Z: e.Z, Veh: e.Veh}, true, 0
+			} else if missing++; missing < 3 {
+				time.Sleep(1500 * time.Millisecond)
+				continue
+			}
+		}
 		if dn.ID == "" || !ok || drv.Dead {
 			endRun(r, "their driver is gone")
 			return
@@ -267,7 +281,12 @@ func driveOverflow(r *overflowRun) {
 			lastCmd = time.Now()
 			sendCmd("ACT", "drive_car", dn.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,10,fast", s.Player.X, s.Player.Y, s.Player.Z))
 		}
-		time.Sleep(1500 * time.Millisecond)
+		// (2.1.85) until they've set off: a look every 0.5 s (seated, then driving at once), then every 1.5 s
+		if lastCmd.IsZero() {
+			time.Sleep(500 * time.Millisecond)
+		} else {
+			time.Sleep(1500 * time.Millisecond)
+		}
 	}
 }
 

@@ -360,6 +360,9 @@ func listWorn(pedID string) ([]string, error) {
 		gameClothMu.Unlock()
 	}
 	noteBody(pedID, r.Items) // (2.1.77)
+	if r.Clothes != nil {
+		noteOrigBody(pedID, r.Items, r.Clothes) // (2.1.85)
+	}
 	return r.Items, nil
 }
 
@@ -391,6 +394,9 @@ func wornPieces(items []string) []clothPiece {
 		if known && !cloth {
 			continue // (2.1.79) the game says it's body, head, hands or hair
 		}
+		if strings.HasPrefix(clothCodeName(id), "GROOM") {
+			continue // (2.1.85) hair, facial hair, their colour: never a piece of clothing
+		}
 		if !ok || strings.HasPrefix(ci.Category, "Unknown") {
 			if cloth { // (2.1.79) clothing by the game's word, with no name in any catalogue: shown by its id
 				out = append(out, clothPiece{Item: strings.ToUpper(it), ID: id, Name: "Clothing " + id + " (no name)", Category: "Clothing (no name)"})
@@ -411,6 +417,32 @@ func clothSet(pedID string, add, rm []string) error {
 	}
 	if len(add) == 0 && len(rm) == 0 {
 		return nil
+	}
+	// (2.1.85) their own hair, face and body are never taken off by a change of clothes (a kit the game once
+	// listed as clothing on someone could be hair: "everything else off" for a new outfit took the hair with it).
+	// Only fixFace takes body items off, and only ones that aren't theirs.
+	if len(rm) > 0 && !clothRepairing(pedID) {
+		own := map[string]bool{}
+		for _, o := range ownBody(pedID) {
+			if len(o) == 16 {
+				own[strings.ToUpper(o[8:])] = true
+			}
+		}
+		keep := rm[:0:0]
+		for _, r := range rm {
+			k := strings.ToUpper(r)
+			if len(k) == 16 {
+				k = k[8:]
+			}
+			if own[k] || strings.HasPrefix(clothCodeName(k), "GROOM") {
+				continue
+			}
+			keep = append(keep, r)
+		}
+		rm = keep
+		if len(add) == 0 && len(rm) == 0 {
+			return nil
+		}
 	}
 	if _, busy := clothBusy.LoadOrStore(pedID, true); busy {
 		return errors.New("already changing")
@@ -497,10 +529,11 @@ func noteBody(pedID string, items []string) {
 	bodyMu.Lock()
 	defer bodyMu.Unlock()
 	m := bodyKits[pedID]
-	if m == nil {
-		m = map[string]string{}
-		bodyKits[pedID] = m
+	if m != nil {
+		return // (2.1.85) the first clean reading only: later ones can hold what the game swapped in
 	}
+	m = map[string]string{}
+	bodyKits[pedID] = m
 	for _, it := range items {
 		if len(it) == 16 && !isClothKit(it[8:]) {
 			m[strings.ToUpper(it[8:])] = strings.ToUpper(it)
@@ -510,59 +543,182 @@ func noteBody(pedID string, items []string) {
 
 func clothRepairing(pedID string) bool { _, b := bodyFixMu.Load(pedID); return b }
 
-// bodyRepair: after a change, the body's own named kits (hair, face, tattoos: GROOM… and COSMETIC… in the
-// catalogue) that went missing go back on (rm: kits taken off on purpose). refresh (a head piece came off): what
-// they wear is applied once more as it is, which redraws a face the game left blank. Unnamed kits are never
-// put back on their own: one of them could be the very helmet that was taken off.
-func bodyRepair(pedID string, rm []string, refresh bool) {
-	gone := map[string]bool{}
-	for _, r := range rm {
-		gone[strings.ToUpper(r)] = true
+// (2.1.85) Their own body, kept for good. The game lists everything a person has on two ways: all of it, and
+// clothing only. What's in the first and not the second is their body's own: face (the head), hair, hands, skin,
+// body shape. The first clean reading of that (nothing on the head) is saved with them (OrigBody) and is what
+// "Fix face" and the repair after a change put back. Before, the repair only added back kits it remembered from
+// this session's readings: Elena's 4 missing kits were "put back" three times (11:25:21, 11:26:57, 11:27:08)
+// and her face still didn't come back. The repair only ever added: whatever the game had put in their place
+// stayed on (the likeliest reason it didn't stick). Now those stand-ins are taken off in the same change, and
+// the log lists what's still missing afterwards.
+
+func bodyItems(items, clothes []string) []string {
+	cl := map[string]bool{}
+	for _, c := range clothes {
+		if len(c) == 16 {
+			cl[strings.ToUpper(c[8:])] = true
+		}
 	}
+	var out []string
+	for _, it := range items {
+		if len(it) == 16 && !cl[strings.ToUpper(it[8:])] {
+			out = append(out, strings.ToUpper(it))
+		}
+	}
+	return out
+}
+
+func noteOrigBody(pedID string, items, clothes []string) {
+	if pedID == "" || headCovered(items) {
+		return
+	}
+	n := npcSnapshot(pedID)
+	if n.Key == "" || len(n.OrigBody) > 0 {
+		return
+	}
+	body := bodyItems(items, clothes)
+	if len(body) < 3 { // a reading with hardly anything of their own in it isn't a whole body
+		return
+	}
+	key := n.Key
+	go withNPC(key, func(x *NPC) {
+		if len(x.OrigBody) == 0 {
+			x.OrigBody = body
+		}
+	})
+}
+
+// ownBody: what their body should be (saved, else this session's readings), 16 hex each.
+func ownBody(pedID string) []string {
+	if n := npcSnapshot(pedID); len(n.OrigBody) > 0 {
+		return n.OrigBody
+	}
+	bodyMu.Lock()
+	defer bodyMu.Unlock()
+	var out []string
+	for _, item := range bodyKits[pedID] {
+		out = append(out, item)
+	}
+	return out
+}
+
+// bodyMissing: kits of their own body that aren't on them now.
+func bodyMissing(own, items []string) []string {
+	have := map[string]bool{}
+	for _, it := range items {
+		if len(it) == 16 {
+			have[strings.ToUpper(it)] = true
+			have[strings.ToUpper(it[8:])] = true
+		}
+	}
+	var miss []string
+	for _, o := range own {
+		if len(o) == 16 && !have[strings.ToUpper(o[8:])] {
+			miss = append(miss, o)
+		}
+	}
+	return miss
+}
+
+// fixFace: their own body put back exactly: every body item of theirs on (as it was), and every body item that
+// isn't theirs (what the game put in its place) off. Clothes aren't touched. Checked after; tried twice.
+func fixFace(pedID string) error {
+	own := ownBody(pedID)
+	if len(own) == 0 {
+		return errors.New("their own face and hair were never read, so there's nothing to put back")
+	}
+	ownKit := map[string]bool{}
+	for _, o := range own {
+		if len(o) == 16 {
+			ownKit[strings.ToUpper(o[8:])] = true
+		}
+	}
+	bodyFixMu.Store(pedID, true)
+	defer bodyFixMu.Delete(pedID)
+	var miss []string
+	for try := 0; try < 2; try++ {
+		items, err := listWorn(pedID)
+		if err != nil {
+			return err
+		}
+		var rm []string
+		for _, it := range items {
+			if len(it) != 16 {
+				continue
+			}
+			kit := strings.ToUpper(it[8:])
+			if ownKit[kit] {
+				continue
+			}
+			if cloth, known := gameSaysCloth(kit); known && !cloth {
+				rm = append(rm, kit) // a body item that isn't theirs: a stand-in
+			}
+		}
+		// what isn't on exactly as it was (a kit missing, or on in another state); nothing: all of it once more,
+		// which redraws a face the game left blank
+		worn := map[string]bool{}
+		for _, it := range items {
+			worn[strings.ToUpper(it)] = true
+		}
+		var add []string
+		for _, o := range own {
+			if !worn[strings.ToUpper(o)] {
+				add = append(add, o)
+			}
+		}
+		if len(add) == 0 && len(rm) == 0 {
+			add = own
+		}
+		if len(add) > 48 { // what ViceNet.asi takes in one change
+			add = add[:48]
+		}
+		if err := clothSet(pedID, add, rm); err != nil {
+			return err
+		}
+		time.Sleep(1500 * time.Millisecond)
+		after, err := listWorn(pedID)
+		if err != nil {
+			return err
+		}
+		miss = bodyMissing(own, after)
+		docWrite("outfits", fmt.Sprintf("%s: face and hair put back (%d of their own items on, %d stand-ins off); still missing after: %d %v", npcName(pedID), len(own), len(rm), len(miss), miss))
+		if len(miss) == 0 {
+			return nil
+		}
+	}
+	return fmt.Errorf("%d of their own items (face, hair…) still won't go back on", len(miss))
+}
+
+// bodyRepair: after a change, with nothing on their head: anything of their own body that went missing (hair,
+// the face) is put back the way fixFace does it (rm: kits taken off on purpose, never put back). refresh (a head
+// piece came off, or "Fix face"): put back in full even when nothing reads as missing.
+func bodyRepair(pedID string, rm []string, refresh bool) {
 	time.Sleep(1200 * time.Millisecond)
 	items, err := listWorn(pedID)
 	if err != nil {
 		return
 	}
-	have := map[string]bool{}
-	for _, it := range items {
-		if len(it) == 16 {
-			have[strings.ToUpper(it[8:])] = true
+	if headCovered(items) && !refresh {
+		return // a hat or a mask can hide the hair: nothing's put back under it
+	}
+	gone := map[string]bool{}
+	for _, r := range rm {
+		gone[strings.ToUpper(r)] = true
+	}
+	var miss []string
+	for _, m := range bodyMissing(ownBody(pedID), items) {
+		if !gone[strings.ToUpper(m[8:])] {
+			miss = append(miss, m)
 		}
 	}
-	var missing []string
-	if !headCovered(items) {
-		bodyMu.Lock()
-		for kit, item := range bodyKits[pedID] {
-			code := clothCodeName(kit)
-			_, known := gameSaysCloth(kit)
-			if !have[kit] && !gone[kit] && (known && !isClothKit(kit) || strings.HasPrefix(code, "GROOM") || strings.HasPrefix(code, "COSMETIC")) {
-				missing = append(missing, item)
-			}
-		}
-		bodyMu.Unlock()
-	}
-	add := missing
-	if refresh {
-		for _, it := range items { // their body's own kits applied again as they are
-			if len(it) == 16 && !isClothKit(it[8:]) {
-				add = append(add, it)
-			}
-		}
-	}
-	if len(add) == 0 {
+	if len(miss) == 0 && !refresh {
 		return
 	}
-	bodyFixMu.Store(pedID, true)
-	defer bodyFixMu.Delete(pedID)
-	if err := clothSet(pedID, add, nil); err != nil {
-		docWrite("outfits", fmt.Sprintf("%s: their face and hair couldn't be redone after the change: %v", npcName(pedID), err))
-		return
+	if len(miss) > 0 {
+		docWrite("outfits", fmt.Sprintf("%s: %d of their own items (face, hair…) went missing with the change: putting them back", npcName(pedID), len(miss)))
 	}
-	if len(missing) > 0 {
-		docWrite("outfits", fmt.Sprintf("%s: %d of their own kits (face, hair…) went missing with the change: put back", npcName(pedID), len(missing)))
-	} else {
-		docWrite("outfits", npcName(pedID)+": face and hair redone after a head piece came off")
+	if err := fixFace(pedID); err != nil {
+		docWrite("outfits", fmt.Sprintf("%s: their face and hair couldn't be put back: %v", npcName(pedID), err))
 	}
 }
 
@@ -1423,8 +1579,8 @@ func webOutfits(mux *http.ServeMux) {
 			if err == nil {
 				got, err = wearDescribed(id, []string{what})
 			}
-		case "fixface": // (2.1.77) their face or hair went blank: their body's own kits applied again
-			go bodyRepair(clothPedID(id), nil, true)
+		case "fixface": // (2.1.77) their face or hair went blank; (2.1.85) their own body put back exactly, and checked
+			err = fixFace(clothPedID(id))
 		case "original":
 			err = putOriginalBack(id)
 		case "copy":

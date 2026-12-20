@@ -105,6 +105,7 @@ type NPC struct {
 	DynamicBio    *bool      `json:"dynamic_bio,omitempty"`  // (2.1.74) their bio rewritten once per in-game day (nil: the old all-companions switch)
 	KeptClothes   []string   `json:"kept_clothes,omitempty"` // (2.1.74) the pieces a companion keeps on (16 hex each)
 	OrigClothes   []string   `json:"orig_clothes,omitempty"` // (2.1.74) what they first had on, when ViceNet read it
+	OrigBody      []string   `json:"orig_body,omitempty"`    // (2.1.85) their own body items (face, head, hair, hands, skin) the first clean time they were read
 	OutfitDesc    string     `json:"outfit_desc,omitempty"`  // (2.0.68) what that outfit is (garments and colours), from the Vision model
 	FirstVoice    string     `json:"first_voice,omitempty"`  // (2.0.76) "engine|voice": the voice they were first heard in, kept from then on
 	OutfitDescAt  time.Time  `json:"outfit_desc_at,omitempty"`
