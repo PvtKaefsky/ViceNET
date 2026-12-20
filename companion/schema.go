@@ -287,6 +287,7 @@ func emitEvent(typ string, data map[string]any, originator, target string, o Emi
 		evMu.Unlock()
 		publish("event", "", e.Text, map[string]any{"kind": typ, "importance": o.Importance, "source": o.Source})
 	}
+	go noteTogether(e) // (2.1.90)
 	dispatchEvent(e)
 	return e
 }

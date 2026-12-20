@@ -331,6 +331,9 @@ type Config struct {
 	OutsideSeats             bool              `json:"outside_seats"`            // 2.1.81: companions may ride on a car's outside seats (hood, back)
 	CompanionCarMPH          int               `json:"companion_car_mph"`        // 2.1.85: how fast companions drive after you in their own car (mph)
 	CompanionCarRush         bool              `json:"companion_car_rush"`       // 2.1.88: through lights and round traffic instead of stopping
+	CrouchSilence            bool              `json:"crouch_silence"`           // 2.1.90: companions keep quiet while you crouch
+	CrouchHearPct            int               `json:"crouch_hear_pct"`          // 2.1.90: crouched, your voice carries this % of the usual distance
+	HostilesInvestigate      bool              `json:"hostiles_investigate"`     // 2.1.90: hostiles come to look when they hear voices
 	CompanionCatchUpM        int               `json:"companion_catch_up_m"`     // 2.0.75: a companion further than this is brought to you (0 = never)
 	KeepFirstVoice           bool              `json:"keep_first_voice"`         // 2.0.76: an NPC keeps the voice they were first heard in
 	NewVoiceOnPersist        bool              `json:"new_voice_on_persist"`     // 2.0.76: except: a new voice when they become persistent
@@ -548,6 +551,9 @@ func defaultConfig() *Config {
 		OverflowCars:             true,
 		CompanionCarMPH:          100,
 		CompanionCarRush:         true,
+		CrouchSilence:            true,
+		CrouchHearPct:            45,
+		HostilesInvestigate:      true,
 		CompanionCatchUpM:        75,
 		KeepFirstVoice:           true,
 		Language:                 "en",
@@ -910,6 +916,12 @@ func loadConfig(dir string) {
 	}
 	if versionLess(c.ConfigVersion, "2.1.88") && c.CompanionCarMPH == 60 { // (2.1.88) the old default 60 -> 100
 		c.CompanionCarMPH = 100
+	}
+	if versionLess(c.ConfigVersion, "2.1.90") { // (2.1.90) crouching is stealth; hostiles listen
+		c.CrouchSilence, c.HostilesInvestigate = true, true
+		if c.CrouchHearPct <= 0 {
+			c.CrouchHearPct = 45
+		}
 	}
 	if versionLess(c.ConfigVersion, "2.1.88") { // (2.1.88) companions' cars don't stop for lights or traffic
 		c.CompanionCarRush = true

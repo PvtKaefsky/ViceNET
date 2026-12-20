@@ -134,6 +134,7 @@ func addEventData(s *Snapshot, kind, key string, cooldown time.Duration, importa
 		}
 	}
 	publish("event", "", text, map[string]any{"kind": kind, "importance": importance, "witnesses": len(e.Witnesses)})
+	go noteTogether(e) // (2.1.90)
 	dispatchEvent(e)
 	if narrate {
 		go onBigEvent(e)

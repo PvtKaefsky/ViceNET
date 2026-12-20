@@ -84,6 +84,9 @@ func runGameMaster() {
 }
 
 func eligibleForGM(p Ped, s *Snapshot) bool {
+	if (p.Follower || p.Guard) && C().CrouchSilence && s.Player.Stealth {
+		return false // (2.1.90) you're crouched: your companions keep quiet
+	}
 	return p.Human && !p.Dead && !p.Combat && !p.Flee && !p.Ragdoll && !unconscious(p) && !p.Shoot && !p.Prot && s.distToPlayer(p) <= nearbyR() &&
 		!(justPlacedNear(p.ID) && s.distToPlayer(p) > 6) // (2.0.38) someone just put near you: you go to them
 }
@@ -521,6 +524,9 @@ func runGMFollowers() {
 		}
 		next = time.Now().Add(time.Duration(c.GMFollowersS) * time.Second)
 		if speechBusy() || p0Active.Load() > 0 || storyTalking() {
+			continue
+		}
+		if C().CrouchSilence && crouching() { // (2.1.90) you're crouched: no check-ins
 			continue
 		}
 		// (2.0.16) not while you're talking with them: the conversation runs itself; this fills the quiet

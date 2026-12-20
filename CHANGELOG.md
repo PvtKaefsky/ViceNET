@@ -1,5 +1,31 @@
 # ViceNet changelog
 
+## 2.1.90
+
+Faces, combat and driving are untouched.
+
+- **Companions know how long they've been with you, and what really happened.** (Agency Engine and every companion line)
+  - **How long:** each companion's prompt says how long they've been with you, in game time ("about 4 days, since Monday 2:10 PM"), and that you were together the whole time. Before that they weren't with you, so anything they say the two of you did in that time has to have really happened.
+  - **What happened together:** the notable things that happen with you around (importance 3 and up: a robbery, a fight, a death, being warned off, getting to your map pin) are kept for each companion near you, the last 30, in game time. Their prompt lists the last 8, newest first.
+    - Those come first when they've got something to say, but only if they're notable; small stuff isn't worth bringing up, and saying nothing is fine.
+    - The Agency Engine sees the same list, picks from it first when there's something worth raising, and answers "none" otherwise.
+  - **Made-up past caught:** lines like "last night we…", "yesterday we…", "when we went to…" and "we were at…" are now checked against that list, their memories and their conversations. If it isn't there, the line is asked for again or dropped.
+  - **Missing start date:** companions you already had get their start date the first time they're seen after this update, so for them the time counts from then.
+- **Crouching is stealth.**
+  - **Companions stay quiet:** while you crouch, they say nothing unless you speak to them yourself, or to the group, and they're answering. That means no scenes between them, no check-ins, no reactions and no chatter. In a fight they still shout.
+  - **Your voice carries less:** crouched, only people within 45% of the usual hearing distance hear you (a setting).
+- **Hostiles listen, and react when they catch you.**
+  - **Who counts as hostile:**
+    - the game has them disliking or hating you;
+    - ViceNet has them as an enemy of yours;
+    - their gang's people were hurt by you lately;
+    - the police, while you're wanted;
+    - anyone where you've been warned off.
+  - **Hearing voices:** when they hear you or a companion talk and can't see you (out of sight, or more than 25 m off), the nearest two head for the voice. One calls out ("Who's there?", "What was that?"), tense, not chatty. Each does this at most every 45 s.
+  - **Spotted while you sneak:** a hostile who suddenly has you in sight shouts at you and comes at you, at most every 60 s each.
+  - **Trespassing:** when someone in the game warns you off (the game's own "warns off a trespasser" line), the area around them (60 m, 15 minutes) is somewhere you're not wanted. Everyone there knows it, so they're tense and warn you off instead of making small talk, and they count as hostile for the above.
+- **New settings** (Stealth section): "Companions go quiet while you crouch", "Crouched: your voice carries (%)" and "Hostiles come to look when they hear voices". All are on by default.
+
 ## 2.1.89
 
 Only companions' driving changed. Faces and combat are untouched.

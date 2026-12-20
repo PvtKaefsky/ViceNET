@@ -384,6 +384,9 @@ func agAsk(p *Plugin, l agLens, comps []Ped) {
 		if k := playerKnownText(n); k != "" {
 			l += "\n  " + strings.ReplaceAll(k, "\n", "\n  ") // (2.0.16) what they already know / already asked
 		}
+		if tg := togetherNote(n); len(tg) > 0 { // (2.1.90) how long with the player, and what happened together
+			l += "\n  " + strings.ReplaceAll(strings.Join(tg, "\n"), "\n", "\n  ")
+		}
 		people = append(people, l)
 		byName[strings.ToLower(n.Name)] = c.ID
 	}
@@ -445,6 +448,7 @@ Lens (%s): %s
 
 Reply with JSON only: {"speaker": "exact name, or none", "with": "for a conversation lens: the exact name of the other person they talk with; otherwise empty", "direction": "ONE short sentence, second person, saying what they bring up and why now (for a conversation: the topic the two of you talk about)", "proposal": true if they will propose doing something}
 Think like the player standing there: would this topic make sense to them right now, coming from this person? If they'd wonder "why are you bringing that up?", answer none. Silence is fine and usually right.
+Something that happened while they were with %[2]s (listed under each companion) comes first, if it's notable enough to talk about (a robbery, a fight, a close call, somewhere you got to): small stuff isn't, and then the answer is none. Nothing else they did "together" with %[2]s happened: never a night out, a trip or a job together that isn't listed there.
 The topic has to come from something real: the recent conversation, the recent events, the place, or the person's own life and relationships. Never invent things in the scene (a parked van, someone watching, a strange noise, a suspicious car) that aren't listed above, and never build a mystery or a stakeout out of an ordinary object.
 The direction is the topic in one plain sentence (at most 25 words), not a scene description: no setting the stage, no describing light, weather or where people are leaning.
 It's something to bring up in a line or two, not a whole storyline.

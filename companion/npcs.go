@@ -106,8 +106,11 @@ type NPC struct {
 	KeptClothes   []string   `json:"kept_clothes,omitempty"` // (2.1.74) the pieces a companion keeps on (16 hex each)
 	OrigClothes   []string   `json:"orig_clothes,omitempty"` // (2.1.74) what they first had on, when ViceNet read it
 	OrigBody      []string   `json:"orig_body,omitempty"`    // (2.1.85) their own body items (face, head, hair, hands, skin) the first clean time they were read
-	OutfitDesc    string     `json:"outfit_desc,omitempty"`  // (2.0.68) what that outfit is (garments and colours), from the Vision model
-	FirstVoice    string     `json:"first_voice,omitempty"`  // (2.0.76) "engine|voice": the voice they were first heard in, kept from then on
+	CompSince     time.Time  `json:"comp_since,omitempty"`   // (2.1.90) with the player since (game time)
+	CompSinceReal time.Time  `json:"comp_since_real,omitempty"`
+	Together      []Line     `json:"together,omitempty"`    // (2.1.90) notable things that happened with the player around (game time)
+	OutfitDesc    string     `json:"outfit_desc,omitempty"` // (2.0.68) what that outfit is (garments and colours), from the Vision model
+	FirstVoice    string     `json:"first_voice,omitempty"` // (2.0.76) "engine|voice": the voice they were first heard in, kept from then on
 	OutfitDescAt  time.Time  `json:"outfit_desc_at,omitempty"`
 	LastPos       [3]float64 `json:"last_pos"`
 	MetAt         string     `json:"met_at,omitempty"`
@@ -217,6 +220,9 @@ func observeNPCs(s *Snapshot) {
 		fitToModel(n) // (2.0.13) after the group: OLDER_POP etc. set the age band when the model doesn't
 		n.Following = p.Follower
 		n.Guard = p.Guard
+		if n.Following || n.Guard {
+			noteCompanion(n) // (2.1.90) with the player since
+		}
 	}
 }
 
@@ -378,7 +384,10 @@ func setFollowing(id string, on, guard bool) {
 		n.Guard = on && guard
 		if !on {
 			n.Waiting = false
-			n.Captive = false // (2.0.31) let go
+			n.Captive = false                                       // (2.0.31) let go
+			n.CompSince, n.CompSinceReal = time.Time{}, time.Time{} // (2.1.90) a new stretch next time
+		} else {
+			noteCompanion(n)
 		}
 	})
 	go companionPackages(id, on, guard) // (1.26) following / bodyguarding are packages

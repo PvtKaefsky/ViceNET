@@ -96,7 +96,7 @@ func earshot(s *Snapshot, max int, except string) []Ped {
 	if s == nil {
 		return nil
 	}
-	r := nearbyR()
+	r := speechRadius() // (2.1.90) crouched: fewer people hear you
 	var out []Ped
 	for _, p := range s.Peds {
 		if p.Dead || !p.Human || p.ID == except || s.distToPlayer(p) > r || !sameSpace(s, p) || (p.Conv && p.PC != 0) {
@@ -366,7 +366,8 @@ func playerSays(target, text, source string) {
 		getOutCommand(target, text) // (2.0.49) "get out, we're here": out of the car and on foot, for sure
 		how := "chosen in the menu"
 		if target == groupTarget {
-			replyDone() // to the group: whoever of them answers
+			groupLineAt.Store(time.Now().UnixMilli()) // (2.1.90) for the crouched-quiet check
+			replyDone()                               // to the group: whoever of them answers
 			held = false
 			if sayToGroup(text, source) {
 				return
@@ -585,6 +586,11 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		}
 	}
 	if isAnimalModel(npcSnapshot(speaker).ModelName) {
+		return
+	}
+	// (2.1.90) you're crouched: your companions keep quiet unless they're answering you
+	if crouchSilenced(speaker, target, chain) {
+		docWrite("stealth", npcName(speaker)+" kept quiet (you're crouched): "+truncate(trigger, 60))
 		return
 	}
 	// (1.27) guardrail: nobody answers themselves (a reaction to their own line or shout, a trigger built from it)
@@ -1759,6 +1765,8 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, formationNote(n)...)          // (2.0.19) how they're walking with the player
 	out = append(out, storyNote(n)...)              // (2.0.19) the player's criminal profile, their partner
 	out = append(out, hotWordsNote()...)
+	out = append(out, trespassNote(n)...) // (2.1.90) where the player has been warned off
+	out = append(out, togetherNote(n)...) // (2.1.90) how long with the player, what happened together
 	return append(out, groupChatNote(n.Key, target)...)
 }
 

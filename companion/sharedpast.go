@@ -10,7 +10,7 @@ import (
 // talked about") is checked against what really passed between them: their conversation and the speaker's
 // memories. Nothing in there about it: it's made up.
 
-var sharedPastRe = regexp.MustCompile(`(?i)\b(you remember|remember (when|that|the|how|what|who)|(you|ya) recall|like i (told|said to|was telling) (you|ya)|as i (told|said to) (you|ya)|like (we|i) (talked|said|discussed|mentioned)|(we|i) (talked|told you|was telling you) about|we (discussed|spoke about)|last time we (talked|spoke|were)|like (you|ya) said (before|last time)|you told me about|that thing from before)\b`)
+var sharedPastRe = regexp.MustCompile(`(?i)\b(you remember|remember (when|that|the|how|what|who)|(you|ya) recall|like i (told|said to|was telling) (you|ya)|as i (told|said to) (you|ya)|like (we|i) (talked|said|discussed|mentioned)|(we|i) (talked|told you|was telling you) about|we (discussed|spoke about)|last time we (talked|spoke|were)|like (you|ya) said (before|last time)|you told me about|that thing from before|last night,? we|yesterday,? we|the other (night|day),? we|when we (went|were|hit|did)|we (went to|were at|hit up|partied at|got wasted at)|remember last night)\b`)
 
 var sentenceSplitRe = regexp.MustCompile(`[^.!?…]+[.!?…]*`)
 
@@ -61,6 +61,7 @@ func knownPastText(speaker, target string) string {
 			b.WriteByte('\n')
 		}
 	}
+	b.WriteString(togetherText(npcSnapshot(speaker))) // (2.1.90) what really happened with the player around
 	for _, m := range memoriesOf(speaker) {
 		b.WriteString(m.Content)
 		b.WriteByte('\n')
