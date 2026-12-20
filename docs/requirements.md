@@ -37,6 +37,7 @@ These requirements hold in every language. A first letter is the first Unicode c
 | TEXT-5 | The one when a Cyrillic label is cut | a meetup icon label in `mapicons.go` and a name in `names.go`, each in Cyrillic and longer than its byte limit | the companion shortens it | at most the existing byte limit, valid UTF-8, and a prefix of the input apart from the `...` the icon label adds |
 | TEXT-6 | The one when a translated notice is at its longest | the language `ru`, and a choice notice whose title and body each translate to Russian longer than 250 bytes, with the answers `Yes`, `No`, `Later` and `Never` | the companion packs the notice for the plugin | the title and the body are each at most 250 bytes and valid UTF-8, and the kind, title, body, secs, answers, pic and req all fit in the plugin's 700-byte `UiEntry` |
 | TEXT-7 | The one when text is already in Russian | none | the companion calls `translatable` on `Мария прислала сообщение` and on `Mike sent a message` | `false` for the first, `true` for the second |
+| TEXT-8 | The one when the talk prompt names an NPC | the NPCs `Михаил`, `Mateo` and `José`, and an NPC whose Cyrillic name makes the label longer than 60 bytes | the companion calls `promptLabel` for each | `TALK - МИХАИЛ`, `TALK - MATEO` and `TALK - JOSE`, and for the last NPC the longest prefix of `TALK - ` followed by the upper-cased name that is valid UTF-8 and at most 60 bytes |
 
 ## Requirements
 
@@ -45,6 +46,7 @@ These requirements hold in every language. A first letter is the first Unicode c
 - The cuts in `mapicons.go` and `names.go` keep their byte limits and never split a UTF-8 sequence. Check: the tests named for `TEXT-5`.
 - A notice's title and body are each capped to 250 bytes after translation, as the English ones are before it, so translation adds no bytes beyond the English caps to the plugin's 700-byte entry. Check: the tests named for `TEXT-6`.
 - `translatable` returns `false` for text that holds no Latin letter, and keeps its other conditions, so neither `tr()` nor `POST /api/i18n/translate` sends such text to the AI translator. Check: the tests named for `TEXT-7`.
+- `promptLabel` builds the native talk prompt as `TALK - ` followed by the NPC's name upper-cased, with its Cyrillic letters kept and every other character handled by `asciiOnly` as before, cut to at most 60 bytes without splitting a UTF-8 sequence. A name with no Cyrillic letter gives the same label as at `0d1ae59`. Check: the tests named for `TEXT-8`, and in game with the language `ru`, whether the prompt on an NPC with a Cyrillic name shows the name.
 
 ## Words in any script
 
@@ -92,7 +94,7 @@ The dictionary is the fork-owned file `companion/fork_i18n_ru.json`, loaded by `
 - The dictionary has an entry for every fixed string of the dashboard (`companion/web/index.html`): its text and its `placeholder`, `title` and `data-tip` attributes. Check: the dashboard screenshots in Russian, which show no English fixed string.
 - The HUD from `companion/ui.go` and the settings page from `companion/gamesettings.go` show the dictionary's Russian for their fixed strings, and send NPC speech and names to no translator. Check: the tests named for `I18N-5`.
 - Names of people, places and brands, and the name ViceNet, stay untranslated in the dictionary. Check: the tests named for `I18N-3`, for ViceNet.
-- Text upstream keeps ASCII with `asciiOnly`, such as the `TALK - NAME` prompt and the phone roles, stays as it is. Check: `TestPitch` in `companion/pitch_test.go`, which tests `asciiOnly`.
+- Text upstream keeps ASCII with `asciiOnly`, such as the phone roles, stays as it is. The `TALK - NAME` prompt follows `TEXT-8`. Check: `TestPitch` in `companion/pitch_test.go`, which tests `asciiOnly`.
 - With a language other than `ru`, translation behaves as before this change. Check: the tests named for `I18N-6`.
 - Every page of the dashboard in Russian, at a 1280-pixel-wide window and at its narrowest supported width, shows no clipped, overlapping or cut-off text. Check: the dashboard screenshots in Russian at both widths.
 
