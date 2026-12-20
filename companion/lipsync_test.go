@@ -46,3 +46,14 @@ func TestStripToneWordsLeaks(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedContentWords(t *testing.T) {
+	a := "Look at you — followin' through and everythin'. Noted. Here's to a Sunday that's already more interestin' than my whole week."
+	b := "Ayy, look at you, actually followin' through. That's rare around here. Here's to Sundays that ain't borin' yet."
+	if n := sharedContentWords(a, b); n < 3 {
+		t.Errorf("echo not caught: %d", n)
+	}
+	if n := sharedContentWords("I'm headed to the beach later.", "My shift starts at nine, can't."); n >= 3 {
+		t.Errorf("different lines caught: %d", n)
+	}
+}

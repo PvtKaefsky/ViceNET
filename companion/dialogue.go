@@ -832,6 +832,30 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			return
 		}
 	}
+	// (2.1.74) guardrail: a line to someone else that talks about the player as if they weren't there, while
+	// they stand right there. Asked once more (say it to them, or something else); still the same: not said.
+	if target != "player" && target != "" && !combat && aboutPlayerThird(speech) && playerRightHereNote(s, []string{speaker}) != "" {
+		msgs := dialogueMessages(n, data)
+		msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: playerRightHereNote(s, []string{speaker}) + " That line talks about " + playerName() + " as if they weren't there. Say something else to " + npcName(target) + " (same format), or say it to " + playerName() + " directly, or answer NOTHING."})
+		if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
+			again, _ = splitThought(again)
+			again, _, _ = splitVibe(again)
+			again, t2 := splitTone(again)
+			again, _ = splitEmote(again)
+			s2, a2, p2 := splitAction(again)
+			if strings.EqualFold(strings.TrimSpace(s2), "nothing") || s2 == "" || aboutPlayerThird(s2) {
+				docWrite("guardrail", n.Name+" would have talked about "+playerName()+" in the third person right in front of them: "+speech)
+				keepThought(speaker, thought, "", target)
+				return
+			}
+			speech, tone = s2, firstNonEmpty(t2, tone)
+			if embedded && a2 != "" {
+				action, params = a2, p2
+			}
+		} else {
+			return
+		}
+	}
 	if !combat && c.DialectPass {
 		speech = dialectPass(n, speaker, speech, tone)
 	}

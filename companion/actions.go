@@ -1015,6 +1015,14 @@ func runAction(s *Snapshot, n NPC, name string, params map[string]string) {
 			return
 		}
 	}
+	// (2.1.74) someone who came to hurt the player (a hostile visitor or their crew, 30 minutes) never joins them:
+	// Wayne, sent with Carlos Delgado for payback, became a companion through FollowPlayer mid-fight
+	if joinsPlayer(a.Name) && params["_forced"] != "1" {
+		if _, isAg := aggressorOf(n.ID); isAg || hostileVisitor(n.ID) {
+			publish("action", n.Name, n.Name+" chose "+a.Name+", but they came here to hurt "+playerName()+": refused", nil)
+			return
+		}
+	}
 	// (1.27) the same action with the same details for the same person right after the last one: skipped
 	sig := actionSig(n.Key, a.Name, params)
 	phoneActMu.Lock()
@@ -1381,4 +1389,14 @@ func leaveInOwnCar(n NPC, pl Place, z float64, with []string) {
 			return
 		}
 	}
+}
+
+// joinsPlayer (2.1.74): actions that make someone the player's companion or put them on the player's side.
+func joinsPlayer(name string) bool {
+	l := strings.ToLower(name)
+	if l == "stopfollowing" {
+		return false
+	}
+	return strings.Contains(l, "follow") || strings.Contains(l, "alongside") || strings.Contains(l, "comealong") ||
+		strings.Contains(l, "bodyguard") || strings.Contains(l, "hire") || strings.Contains(l, "joincrew")
 }

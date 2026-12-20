@@ -171,6 +171,10 @@ type Config struct {
 	CompanionIconColour string                 `json:"companion_icon_colour"`  // friendly | yellow | blue | green | none
 	BoneLipsync         bool                   `json:"bone_lipsync"`           // 2.0.21: the jaw moves with the AI voice (face rig, experimental)
 	PreferBankVoice     bool                   `json:"prefer_bank_voice"`      // 2.1.71: Inworld/ElevenLabs: a person with a game voice-bank recording speaks with its clone, before a designed or first voice
+	OutfitKeep          bool                   `json:"outfit_keep"`            // 2.1.74: companions keep their outfit (put back on when it's gone)
+	OutfitEnv           bool                   `json:"outfit_env"`             // 2.1.74: companions dress for the place (OutfitRules)
+	OutfitEnvSay        bool                   `json:"outfit_env_say"`         // 2.1.74: ... and say so
+	OutfitRules         []OutfitRule           `json:"outfit_rules"`           // 2.1.74
 	BankMakeRoom        bool                   `json:"bank_make_room"`         // 2.1.73: at the plan's voice limit, ViceNet's own older voices make way for voice-bank clones
 	VoiceBankVotes      int                    `json:"voice_bank_votes"`       // 2.1.73: how many of someone's lines must agree on a voice bank before it's theirs
 	LipsyncDelayMs      int                    `json:"lipsync_delay_ms"`       // 2.1.71: VISE starts a line's audio this long after it's asked to; the mouth waits as long
@@ -489,6 +493,10 @@ func defaultConfig() *Config {
 		LipsyncDelayMs:           95,
 		PreferBankVoice:          true,
 		VoiceBankVotes:           1,
+		OutfitKeep:               true,
+		OutfitEnv:                true,
+		OutfitEnvSay:             true,
+		OutfitRules:              defaultOutfitRules(),
 		LipsyncStrength:          100,
 		AIOn:                     true,
 		CompanionsDrawGuns:       true,
@@ -613,7 +621,7 @@ func defaultConfig() *Config {
 		FriendAt:                 10,
 		ConfidantFam:             40,
 		ConfidantAff:             75,
-		KeepAliveMax:             16,
+		KeepAliveMax:             32, // (2.1.74) was 16
 		NameTag:                  true,
 		NameTagX:                 0.962,
 		NameTagY:                 0.941,
@@ -875,6 +883,15 @@ func loadConfig(dir string) {
 		}
 		if c.LipsyncStrength == 0 {
 			c.LipsyncStrength = 100
+		}
+	}
+	if versionLess(c.ConfigVersion, "2.1.74") && c.KeepAliveMax == 16 {
+		c.KeepAliveMax = 32 // (2.1.74) 32 persistent people alive at once (16 was the old default)
+	}
+	if versionLess(c.ConfigVersion, "2.1.74") { // (2.1.74) ViceNet's own clothes
+		c.OutfitKeep, c.OutfitEnv, c.OutfitEnvSay = true, true, true
+		if len(c.OutfitRules) == 0 {
+			c.OutfitRules = defaultOutfitRules()
 		}
 	}
 	if versionLess(c.ConfigVersion, "2.1.73") && c.VoiceBankVotes == 0 {

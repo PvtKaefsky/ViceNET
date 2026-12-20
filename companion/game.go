@@ -666,7 +666,7 @@ func handleGameLine(line []byte) {
 		if json.Unmarshal(line, &w) == nil {
 			go weaponHanded(w.From, uint32(w.Hash), w.OK)
 		}
-	case "spawned", "spawnedveh", "node", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
+	case "spawned", "spawnedveh", "node", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay", "clothls", "clothset": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
 		var v struct {
 			Req string `json:"req"`
 		}
@@ -684,6 +684,14 @@ func handleGameLine(line []byte) {
 		}
 	case "mmem":
 		onMapMem(line)
+	case "compstuck": // (2.1.74) a companion stuck on the way to you (ViceNet.asi's follow)
+		var m struct {
+			ID, How string
+			D, Try  int
+		}
+		if json.Unmarshal(line, &m) == nil {
+			docWrite("follow", fmt.Sprintf("%s stuck %d m from you (try %d: %s)", npcName(m.ID), m.D, m.Try, map[string]string{"side": "a step clear to one side", "planner": "the route planner to you"}[m.How]))
+		}
 	case "facehook":
 		onFaceHook(line) // (2.1.71)
 	case "vmods":

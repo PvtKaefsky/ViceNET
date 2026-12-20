@@ -1,5 +1,53 @@
 # ViceNet changelog
 
+## 2.1.74
+
+- **Lip sync on the face stays on by default.** It's been the default since 2.1.71, and your config has it on.
+- **No more hitching while someone talks to you.**
+  - **The cause:** while the talk package lasted, people were given a 2-second "face them" task every 2.5 seconds. Between two of them, the game's own AI turned them away for a moment, and they turned back: a hitch every 1-2 seconds.
+  - **Now:** they stand and keep facing you for as long as the package lasts. They get one long facing task, given again only before it runs out, if they turn away or if they start to walk. When the package ends (a few seconds after you last spoke to them), the task is cleared and they go back to what they were doing.
+- **People you've talked to react to gunshots.** When there's gunfire within 90 m of you (anyone's, yours included), or someone starts running from something, ViceNet lets go of them at once. Their facing task is cleared and their talk package dropped, so the game has them run or take cover like everyone else. Before, the talk kept them standing there facing you through a shooting.
+- **Companions walking the wrong way.** When something stood between you and them, companions retraced your path from the crumb nearest to them, even an old one. After you turned back past them, they walked your whole old path away from you first. Now they start from the crumb with the shortest way to you. They only retrace your path when that way is at most about twice the straight distance; otherwise the route planner takes them straight to you. They also stop retracing as soon as you come back toward them.
+- **Companions stuck on objects.** Every other try, a stuck companion first steps 3 m clear to one side (left, then right), then the route planner takes them to you again. Before, the planner sent them straight at you again and again, into the same car or post. Each try is now in ViceNet's log ("[follow] … stuck … m from you").
+- **Companions repeating each other.** When a line goes to the whole group, the second answer is checked for the same point in other words: three or more shared key words ("followin' through", "here's to a Sunday"). If it matches, they stay quiet. The older checks only caught near-identical wording.
+- **No more talking about you in the third person while you're right there.**
+  - **NPC-to-NPC scenes:** when you're within earshot, the scene planner is told not to pick you as the topic. (Shelby and Erin's scene was planned around "the stranger's spending habits" while you stood with them.) Lines that still call you "the stranger", or use your name but aren't said to you, are dropped. If that leaves less than two lines, the scene isn't played.
+  - **Lines to someone else:** a line to someone else that talks about you like that while you're right there is asked for again once: say it to you directly, or say something else. If it's still about you, it isn't said.
+- **Tone words in lower case.** "amused You walk up…" (the scene's "[tone]" came back without its brackets) is caught now too.
+- **Hostile visitors fire right after their line.**
+  - **Timing:** they open fire half a second after their line ends. Before, they waited until 2-4 s after it started.
+  - **The bug behind "too long":** a hostile visitor whose arrival set off the game's own threat reaction counted as "already fighting", so their attack was skipped. The game's fight then ended by itself and they never came at you (Tammy Ortiz at 03:44: she said her line, then talked and walked away).
+- **A hostile visitor's crew on foot comes running from out of sight.** They spawn behind you, 45-70 m off and out of view, and run in. They raise their guns once they're within about 16 m. Before, they appeared 4-8 m round the leader, right in your face, and were easy to drop the moment they showed up. A hostile visitor who has to come on foot now starts 95 m off (was 65).
+- **Someone who came to hurt you never becomes your companion.** Wayne Bradshaw, sent with Carlos Delgado for payback, became a companion through FollowPlayer, added mid-fight by action scaffolding.
+  - **Refused now:** any action that would put them on your side (follow, come along, fight alongside, bodyguard, hire) is refused for anyone who came after you, for 30 minutes.
+  - **Already a companion:** anyone like that who is already your companion is let go.
+- **Companions no longer stay "in a fight" after it's over.** The game's combat flags linger long after a fight. Sitting in your car with nobody around, your companions stayed "in a fight": they said nothing normal, and kept shouting about enemies who were gone ("Three on the left, Wayne's down!"). Now a fight only counts while it's real: you're shooting, someone within 70 m is shooting, or someone is fighting you or your companions, within the last 12 s. Without that, there's no fight chatter, companions talk normally, and their fight ends. A callout also needs an enemy near them.
+- **A crew that pulls up says what's going on.** When a carload of a hostile visitor's crew gets out and goes for you, one of them shouts why they're there, and tells you to get out of the car if you're in one. Before, you could be dragged out of your car by people who never said a word.
+- **Fight callouts without metres.** Companions' callouts no longer say exact distances ("23 meters"). They say it the way people shout in a fight ("behind you!", "he's close!"); the AI gets "close", "not far off" or "a way off" instead of numbers.
+- **Dynamic bios are set per person.** Use the switch on someone's Character Bios tab. The all-NPCs switch is gone from the NPCs page and from Settings. Anyone you haven't set follows the old switch, so nothing changes by itself.
+- **NPCs page filters:** "Alive" and "Alive and persistent", next to "Deceased".
+- **Persistent people kept alive at once: 32** (was 16). You can change it in Settings > Memory, bios, vision. If yours was still the old default of 16, it's raised to 32.
+- **ViceNet's own clothes** (no Hot-CofVIe bridge needed). ViceNet reads what someone wears and dresses them with the game's own outfit collections and outfit tasks, following VISE's research notes (layouts only).
+  - **NPC page > Clothes:**
+    - **See the pieces** they have on, named from the game's catalogue.
+    - **Take off** one piece, a group (top, outerwear, bottom, feet, hat, glasses, mask, jewelry, underwear, full), the outfit (all but underwear and socks), or everything.
+    - **Their own clothes back on:** what they first had on.
+    - **Put on** pieces: describe them or pick them, several comma-separated. A piece of the same kind comes off first.
+    - **Copy someone's outfit.**
+    - **Keep this outfit, or forget it.**
+  - **AI actions:**
+    - **WearClothes**, **TakeOffClothes**, **PutOwnClothesBack** and **CopyOutfit**.
+    - **Who:** themselves, someone nearby, or you.
+    - **Descriptions are matched on your PC:** names, styles, colours, and men's or women's pieces. The fits come from Hot-CofVIe's catalogue when it's installed; otherwise the piece's name decides.
+  - **Companions keep their outfit:** what they change into goes back on when it's gone (a new game, a respawn, rejoining you).
+  - **Companions dress for the place**, with rules you can edit in Outfits (everyone), on the NPC page's Clothes tab.
+    - **Rules:** place or weather words, places that don't count, pieces to put on, groups to take off.
+    - **Default:** Beach and pool (swimwear) is on; Gym and Rain are off.
+    - **When:** after 15 s somewhere a rule fits. They say so if you want, and their own clothes go back on when you leave.
+    - **All or nothing:** if a piece can't be found for them, they don't change.
+  - **People another mod is handling are left alone:** anyone carrying a mod's state (Hot-CofVIeNet's "topless", a scene) isn't re-dressed.
+  - **Not tested in the game yet.**
+
 ## 2.1.73
 
 - **Fixed: tone words spoken at the start of lines** ("Amused", "Flirty", "Surprised"). In Game Master scenes the AI sometimes put the tone word in front of the line with only a space after it, or alone on a line, and the old check only caught "Amused:" or "Amused -". Now these are caught too: a tone word alone ("Amused" is no longer spoken as a line), a tone word before a quote (`Amused "Ay...`), and a tone word before a new sentence (`Amused Yeah, well...`). "Happy birthday" and "Bored out of my mind" stay as they are. The tone still sets how the line is said.

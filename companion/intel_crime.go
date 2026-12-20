@@ -397,10 +397,13 @@ func spawnCrew(v *Visit, leader Ped) {
 	}
 	var foot []string
 	for i := 0; i < left; i++ {
-		a := rand.Float64() * 2 * math.Pi
-		r := 3.5 + rand.Float64()*4
-		x, y := leader.X+math.Cos(a)*r, leader.Y+math.Sin(a)*r
-		id, err := spawnPedAt(models[rand.Intn(len(models))], x, y, leader.Z+0.3, 0)
+		// (2.1.74) out of sight behind you, 45-70 m off, and they come running: spawned 4-8 m round the leader,
+		// right in your face, they were easy to drop the moment they appeared
+		x, y, z := leader.X+3, leader.Y+3, leader.Z
+		if w := currentWorld(); w != nil {
+			x, y, z = spawnBehindTurn(w, 45+rand.Float64()*25, float64(rand.Intn(70)-35))
+		}
+		id, err := spawnPedAt(models[rand.Intn(len(models))], x, y, z+0.3, 0)
 		if err != nil {
 			continue
 		}
@@ -413,7 +416,39 @@ func spawnCrew(v *Visit, leader Ped) {
 		go func() {
 			for _, id := range foot {
 				waitSeen(id, 3*time.Second)
-				sendCmd("ACT", "aim_at", id, tgt, "20,0") // guns on them while the leader talks
+				sendCmd("ACT", "approach", id, tgt, "run") // running in, then guns on them while the leader talks
+			}
+			aimed := map[string]bool{}
+			for t0 := time.Now(); time.Since(t0) < 25*time.Second && len(aimed) < len(foot); time.Sleep(500 * time.Millisecond) {
+				w := currentWorld()
+				if w == nil {
+					continue
+				}
+				for _, id := range foot {
+					if aimed[id] {
+						continue
+					}
+					p, ok := w.ped(id)
+					if !ok || p.Dead {
+						aimed[id] = true
+						continue
+					}
+					d := w.distToPlayer(p)
+					if target != "player" {
+						if q, ok := w.ped(target); ok {
+							d = pedDist(p, q)
+						}
+					}
+					if d < 16 {
+						aimed[id] = true
+						sendCmd("ACT", "aim_at", id, tgt, "20,0")
+					}
+				}
+			}
+			for _, id := range foot {
+				if !aimed[id] {
+					sendCmd("ACT", "aim_at", id, tgt, "20,0")
+				}
 			}
 			// one or two of them have something to say as well
 			for i, id := range foot {

@@ -125,7 +125,10 @@ func stripToneWords(line string) (string, string) {
 	if m := spaceToneRe.FindStringSubmatchIndex(line); m != nil {
 		w := line[m[2]:m[3]]
 		lw := strings.ToLower(w)
-		if t := normTone(w); t != "" && lw != "happy" && lw != "sad" && w[0] >= 'A' && w[0] <= 'Z' {
+		// (2.1.74) lower case ("amused You walk up...", as the scene prompt's "[tone] what A says" came back without
+		// its brackets) is always a label; capitalised, all but "Happy"/"Sad", which start real sentences
+		lower := w[0] >= 'a' && w[0] <= 'z'
+		if t := normTone(w); t != "" && (lower || (lw != "happy" && lw != "sad" && w[0] >= 'A' && w[0] <= 'Z')) {
 			if rest := unquoteLine(line[m[3]:]); rest != "" {
 				return rest, t
 			}

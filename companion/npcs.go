@@ -99,11 +99,14 @@ type NPC struct {
 	Nickname      string     `json:"nickname,omitempty"`
 	DOB           string     `json:"dob,omitempty"` // YYYY-MM-DD
 	Appearance    Appearance `json:"appearance"`
-	ModelKey      string     `json:"model_key,omitempty"`   // 64-bit model key (hex) for respawning
-	Outfit        string     `json:"outfit,omitempty"`      // (2.0.67) the 12-byte outfit key (hex) they were seen in: the same look when respawned
-	OutfitMK      string     `json:"outfit_mk,omitempty"`   // the model it was read on
-	OutfitDesc    string     `json:"outfit_desc,omitempty"` // (2.0.68) what that outfit is (garments and colours), from the Vision model
-	FirstVoice    string     `json:"first_voice,omitempty"` // (2.0.76) "engine|voice": the voice they were first heard in, kept from then on
+	ModelKey      string     `json:"model_key,omitempty"`    // 64-bit model key (hex) for respawning
+	Outfit        string     `json:"outfit,omitempty"`       // (2.0.67) the 12-byte outfit key (hex) they were seen in: the same look when respawned
+	OutfitMK      string     `json:"outfit_mk,omitempty"`    // the model it was read on
+	DynamicBio    *bool      `json:"dynamic_bio,omitempty"`  // (2.1.74) their bio rewritten once per in-game day (nil: the old all-companions switch)
+	KeptClothes   []string   `json:"kept_clothes,omitempty"` // (2.1.74) the pieces a companion keeps on (16 hex each)
+	OrigClothes   []string   `json:"orig_clothes,omitempty"` // (2.1.74) what they first had on, when ViceNet read it
+	OutfitDesc    string     `json:"outfit_desc,omitempty"`  // (2.0.68) what that outfit is (garments and colours), from the Vision model
+	FirstVoice    string     `json:"first_voice,omitempty"`  // (2.0.76) "engine|voice": the voice they were first heard in, kept from then on
 	OutfitDescAt  time.Time  `json:"outfit_desc_at,omitempty"`
 	LastPos       [3]float64 `json:"last_pos"`
 	MetAt         string     `json:"met_at,omitempty"`

@@ -1,0 +1,1088 @@
+package main
+
+// outfits.go (2.1.74): ViceNet's own clothes, without the Hot-CofVIe bridge. ViceNet.asi reads what a person
+// wears (CLOTHLS: the game's outfit collection of them, every item) and dresses them (CLOTHSET: the new list put on
+// with the game's own outfit tasks); this side knows the pieces by the game's clothing catalogue
+// (gamedata\runtime\items\clothing.tsv) and does the rest:
+//   - see someone's pieces (the NPC page; what everyone around sees on them)
+//   - put pieces on ("a black bandana", several comma-separated), matched on this PC against the catalogue's names,
+//     styles and colours; a piece of the same kind comes off first (a new shirt replaces the shirt)
+//   - take off one piece, a group (top, bottom, shoes, hat, glasses, jewellery, underwear...), the outfit (all but
+//     underwear) or everything
+//   - put their own clothes back on (what they first had on when ViceNet saw them)
+//   - copy someone's outfit
+//   - companions keep their outfit: put back on when it's gone (a new game, a respawn, rejoining you)
+//   - dressing for the place: rules (place words -> pieces to wear and groups to take off) that companions follow
+//     when you arrive somewhere (the beach: swimwear), and their own clothes back when you leave
+// Pieces are for men's or women's bodies. When Hot-CofVIe is installed its catalogue's fits are read
+// (plugins\hotcofvie\clothing_catalogue.tsv, L/J); otherwise the piece's name decides (bikini, dress, skirt...).
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+type OutfitRule struct {
+	Name    string   `json:"name"`
+	On      bool     `json:"on"`
+	Words   []string `json:"words"` // in the place's name or kind (or the weather)
+	Wear    []string `json:"wear"`  // pieces to put on, described ("swimwear")
+	TakeOff []string `json:"off"`   // groups or kinds to take off ("top", "shoes")
+	Not     []string `json:"not"`   // places with these words don't count ("pool hall")
+}
+
+func defaultOutfitRules() []OutfitRule {
+	return []OutfitRule{
+		{Name: "Beach and pool", On: true, Words: []string{"beach", "pool", "lagoon", "surf", "swim"}, Wear: []string{"swimwear"}, TakeOff: []string{"top", "bottom", "full", "outerwear", "feet", "hat"}, Not: []string{"pool hall", "billiard", "carpool", "whirlpool", "car wash"}},
+		{Name: "Gym", On: false, Words: []string{"gym", "fitness"}, Wear: []string{"tank top", "shorts"}, TakeOff: []string{"outerwear", "full"}},
+		{Name: "Rain", On: false, Words: []string{"rain", "storm", "drizzle", "thunder"}, Wear: []string{"jacket"}},
+	}
+}
+
+type clothPiece struct {
+	Item     string `json:"item"` // 16 hex digits: state and kit, as the game has it
+	ID       string `json:"id"`   // the kit's 8 hex digits (the catalogue's id)
+	Name     string `json:"name"`
+	Category string `json:"category"`
+}
+
+// kinds: the words people use for groups of pieces, and the catalogue categories they mean.
+var clothGroups = map[string][]string{
+	"top":        {"T-shirts & shirts", "Undershirts & tanks", "Overshirts (open)", "Sweatshirts", "Hoodies", "Jackets", "Vests"},
+	"outerwear":  {"Overshirts (open)", "Sweatshirts", "Hoodies", "Jackets", "Vests"},
+	"bottom":     {"Pants & jeans", "Shorts", "Skirts"},
+	"full":       {"Dresses", "Jumpsuits", "Swimwear", "Towels"},
+	"underwear":  {"Underwear"},
+	"feet":       {"Shoes", "Socks"},
+	"hat":        {"Hats & caps", "Helmets"},
+	"head":       {"Hats & caps", "Helmets", "Headphones"},
+	"face":       {"Glasses & face", "Masks"},
+	"glasses":    {"Glasses & face"},
+	"mask":       {"Masks"},
+	"jewelry":    {"Watches & bracelets", "Rings", "Necklaces", "Earrings"},
+	"hands":      {"Hand items"},
+	"armor":      {"Body armour"},
+	"headphones": {"Headphones"},
+}
+var clothWords = map[string]string{ // word -> group or category
+	"shirt": "T-shirts & shirts", "shirts": "T-shirts & shirts", "tshirt": "T-shirts & shirts", "t-shirt": "T-shirts & shirts", "tee": "T-shirts & shirts", "blouse": "T-shirts & shirts", "polo": "T-shirts & shirts", "jersey": "T-shirts & shirts",
+	"tank": "Undershirts & tanks", "tanktop": "Undershirts & tanks", "undershirt": "Undershirts & tanks", "camisole": "Undershirts & tanks", "crop": "Undershirts & tanks",
+	"overshirt": "Overshirts (open)", "flannel": "Overshirts (open)", "sweatshirt": "Sweatshirts", "sweater": "Sweatshirts", "jumper": "Sweatshirts", "crewneck": "Sweatshirts",
+	"hoodie": "Hoodies", "hoody": "Hoodies", "jacket": "Jackets", "coat": "Jackets", "blazer": "Jackets", "windbreaker": "Jackets", "parka": "Jackets", "vest": "Vests", "gilet": "Vests",
+	"pants": "Pants & jeans", "trousers": "Pants & jeans", "jeans": "Pants & jeans", "leggings": "Pants & jeans", "joggers": "Pants & jeans", "sweatpants": "Pants & jeans", "slacks": "Pants & jeans",
+	"shorts": "Shorts", "skirt": "Skirts", "miniskirt": "Skirts", "dress": "Dresses", "gown": "Dresses", "jumpsuit": "Jumpsuits", "overalls": "Jumpsuits", "romper": "Jumpsuits",
+	"swimwear": "Swimwear", "swimsuit": "Swimwear", "bikini": "Swimwear", "trunks": "Swimwear", "towel": "Towels",
+	"underwear": "underwear", "bra": "Underwear", "panties": "Underwear", "briefs": "Underwear", "boxers": "Underwear", "thong": "Underwear", "lingerie": "Underwear",
+	"socks": "Socks", "shoes": "Shoes", "boots": "Shoes", "sneakers": "Shoes", "trainers": "Shoes", "heels": "Shoes", "sandals": "Shoes", "loafers": "Shoes", "flipflops": "Shoes", "feet": "feet", "footwear": "feet",
+	"hat": "hat", "cap": "Hats & caps", "beanie": "Hats & caps", "fedora": "Hats & caps", "bandana": "Hats & caps", "helmet": "Helmets", "headphones": "Headphones",
+	"glasses": "Glasses & face", "sunglasses": "Glasses & face", "shades": "Glasses & face", "goggles": "Glasses & face", "mask": "Masks", "balaclava": "Masks",
+	"watch": "Watches & bracelets", "bracelet": "Watches & bracelets", "ring": "Rings", "rings": "Rings", "necklace": "Necklaces", "chain": "Necklaces", "earrings": "Earrings", "earring": "Earrings",
+	"jewelry": "jewelry", "jewellery": "jewelry", "bling": "jewelry", "gloves": "Hand items", "armor": "Body armour", "armour": "Body armour", "kevlar": "Body armour",
+	"top": "top", "tops": "top", "bottom": "bottom", "bottoms": "bottom", "outerwear": "outerwear", "face": "face", "head": "head",
+}
+var clothColours = []string{"red", "blue", "green", "yellow", "orange", "purple", "pink", "black", "white", "grey", "gray", "brown", "beige", "gold", "silver", "teal", "navy", "khaki", "cream", "tan", "maroon", "turquoise", "camo", "denim", "violet", "olive", "lime", "ivory"}
+
+// catsFor: the catalogue categories a word means ("" when it isn't a clothes word).
+func catsFor(word string) []string {
+	w := clothWords[strings.ToLower(word)]
+	if w == "" {
+		return nil
+	}
+	if g, ok := clothGroups[w]; ok {
+		return g
+	}
+	return []string{w}
+}
+
+func clothItemByID(id string) (clothingItem, bool) {
+	id = strings.ToUpper(id)
+	l := clothingItems()
+	i := sort.Search(len(l), func(i int) bool { return l[i].ID >= id })
+	if i < len(l) && l[i].ID == id {
+		return l[i], true
+	}
+	return clothingItem{}, false
+}
+
+// ---- men's and women's pieces
+
+var (
+	fitsOnce sync.Once
+	fitsMap  map[string]string // id -> "L", "J" or "LJ"
+)
+
+func clothFits(id string) string {
+	fitsOnce.Do(func() {
+		fitsMap = map[string]string{}
+		p := filepath.Join(filepath.Dir(baseDir), "hotcofvie", "clothing_catalogue.tsv")
+		f, err := os.Open(p)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			c := strings.Split(sc.Text(), "\t")
+			if len(c) >= 4 && len(c[0]) == 8 && !strings.HasPrefix(c[0], "#") {
+				fitsMap[strings.ToUpper(c[0])] = strings.ToUpper(strings.TrimSpace(c[3]))
+			}
+		}
+		logf("outfits: men's/women's fits read for %d pieces from Hot-CofVIe's catalogue", len(fitsMap))
+	})
+	return fitsMap[strings.ToUpper(id)]
+}
+
+var femaleWords = []string{"bikini", "bra", "dress", "skirt", "blouse", "heels", "camisole", "panties", "thong", "lingerie", "leggings", "one-piece", "bralette", "crop top", "halter", "tube top", "pumps", "stiletto", "sundress", "gown"}
+var maleWords = []string{"trunks", "boxers", "board shorts", "tie", "suit jacket"}
+
+// fitsSex: the piece can go on a man (male) or a woman.
+func fitsSex(it clothingItem, male bool) bool {
+	if f := clothFits(it.ID); f != "" {
+		if male {
+			return strings.Contains(f, "J")
+		}
+		return strings.Contains(f, "L")
+	}
+	t := strings.ToLower(it.Name + " " + it.Style + " " + it.MenuName)
+	for _, w := range femaleWords {
+		if strings.Contains(t, w) {
+			return !male
+		}
+	}
+	for _, w := range maleWords {
+		if strings.Contains(t, w) {
+			return male
+		}
+	}
+	return true
+}
+
+// ---- matching a description to a piece
+
+func clothTokens(t string) []string {
+	t = strings.ToLower(strings.ReplaceAll(t, "t-shirt", "tshirt"))
+	var out []string
+	for _, w := range strings.FieldsFunc(t, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9') }) {
+		if len(w) < 2 {
+			continue
+		}
+		switch w {
+		case "a", "an", "the", "my", "your", "his", "her", "some", "on", "put", "wear", "with", "and", "of", "pair", "new", "that", "this", "one", "for", "in", "into":
+			continue
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+// matchCloth: the catalogue piece that best fits desc for a man or a woman (skip: ids not to pick).
+func matchCloth(desc string, male bool, skip map[string]bool) (clothingItem, bool) {
+	toks := clothTokens(desc)
+	if len(toks) == 0 {
+		return clothingItem{}, false
+	}
+	wantCats := map[string]bool{}
+	var colours, rest []string
+	for _, w := range toks {
+		if cs := catsFor(w); cs != nil {
+			for _, c := range cs {
+				wantCats[c] = true
+			}
+			continue
+		}
+		isCol := false
+		for _, c := range clothColours {
+			if w == c {
+				colours = append(colours, w)
+				isCol = true
+			}
+		}
+		if !isCol {
+			rest = append(rest, w)
+		}
+	}
+	type cand struct {
+		it    clothingItem
+		score float64
+	}
+	var best []cand
+	top := 0.0
+	for _, it := range clothingItems() {
+		if skip[it.ID] || !fitsSex(it, male) || strings.HasPrefix(it.Category, "Other") || strings.HasPrefix(it.Category, "Unknown") || strings.HasPrefix(it.Category, "Named") {
+			continue
+		}
+		name := strings.ToLower(it.Name + " " + it.MenuName)
+		style := strings.ToLower(it.Style)
+		sc := 0.0
+		if len(wantCats) > 0 {
+			if !wantCats[it.Category] {
+				continue
+			}
+			sc += 3
+		}
+		for _, c := range colours {
+			if strings.Contains(style, c) || strings.Contains(name, c) {
+				sc += 2
+			}
+		}
+		for _, w := range rest {
+			if strings.Contains(name, w) {
+				sc += 2.5
+			} else if strings.Contains(style, w) {
+				sc += 1
+			}
+		}
+		if sc <= 0 || (len(wantCats) == 0 && sc < 2.5) {
+			continue
+		}
+		if sc > top+0.01 {
+			top, best = sc, []cand{{it, sc}}
+		} else if sc > top-0.01 {
+			best = append(best, cand{it, sc})
+		}
+	}
+	if len(best) == 0 {
+		return clothingItem{}, false
+	}
+	return best[rand.Intn(len(best))].it, true
+}
+
+// ---- reading and dressing (ViceNet.asi)
+
+func clothPedID(who string) string {
+	if who == "player" || who == "" {
+		if s := currentWorld(); s != nil && s.Player.ID != "" {
+			return s.Player.ID
+		}
+		return ""
+	}
+	if s := currentWorld(); s != nil {
+		if _, ok := s.ped(who); ok {
+			return who
+		}
+	}
+	if n, ok := personaOrNPC(who); ok {
+		if id := npcPedID(n); id != "" {
+			return id
+		}
+	}
+	return ""
+}
+
+// listWorn: every item the person has on (16 hex digits each, the body's own kits included).
+func listWorn(pedID string) ([]string, error) {
+	if pedID == "" {
+		return nil, errors.New("they aren't around")
+	}
+	req, ch := newReq()
+	sendCmd("CLOTHLS", req, pedID)
+	b, err := awaitReply(req, ch, 4*time.Second)
+	if err != nil {
+		return nil, errors.New("the game didn't answer")
+	}
+	var r struct {
+		Ok    bool     `json:"ok"`
+		Items []string `json:"items"`
+	}
+	if json.Unmarshal(b, &r) != nil || !r.Ok {
+		return nil, errors.New("what they wear can't be read here")
+	}
+	return r.Items, nil
+}
+
+// wornPieces: the clothes among the items (the ones the catalogue knows); the rest are the body's own.
+func wornPieces(items []string) []clothPiece {
+	var out []clothPiece
+	for _, it := range items {
+		if len(it) != 16 {
+			continue
+		}
+		id := strings.ToUpper(it[8:])
+		ci, ok := clothItemByID(id)
+		if !ok || strings.HasPrefix(ci.Category, "Unknown") {
+			continue
+		}
+		out = append(out, clothPiece{Item: strings.ToUpper(it), ID: id, Name: clothingName(id), Category: ci.Category})
+	}
+	return out
+}
+
+var clothBusy sync.Map // ped id -> true while a change is under way
+
+// clothSet: puts add on (16-hex items, or 8-hex kits in the base state) and takes rm off (8-hex kits).
+func clothSet(pedID string, add, rm []string) error {
+	if pedID == "" {
+		return errors.New("they aren't around")
+	}
+	if len(add) == 0 && len(rm) == 0 {
+		return nil
+	}
+	if _, busy := clothBusy.LoadOrStore(pedID, true); busy {
+		return errors.New("already changing")
+	}
+	defer clothBusy.Delete(pedID)
+	j := func(l []string) string {
+		if len(l) == 0 {
+			return "-"
+		}
+		return strings.Join(l, ",")
+	}
+	req, ch := newReq()
+	sendCmd("CLOTHSET", req, pedID, j(add), j(rm))
+	b, err := awaitReply(req, ch, 25*time.Second)
+	if err != nil {
+		return errors.New("the game didn't finish dressing them")
+	}
+	var r struct {
+		Ok  bool   `json:"ok"`
+		Why string `json:"why"`
+	}
+	if json.Unmarshal(b, &r) != nil {
+		return errors.New("bad answer from the game")
+	}
+	if !r.Ok {
+		return errors.New(firstNonEmpty(r.Why, "the game refused"))
+	}
+	return nil
+}
+
+// afterChange: what they wear now, told to everyone (their pieces by name) and kept for a companion.
+func afterChange(who, pedID string, keep bool) []clothPiece {
+	time.Sleep(600 * time.Millisecond)
+	items, err := listWorn(pedID)
+	if err != nil {
+		return nil
+	}
+	pcs := wornPieces(items)
+	var names []string
+	for _, p := range pcs {
+		names = append(names, p.Name)
+	}
+	key := wornKey(firstNonEmpty(map[bool]string{true: "player"}[who == "player"], pedID))
+	wornMu.Lock()
+	if len(names) == 0 {
+		worn[key] = wornSet{Names: []string{"nothing (naked)"}, At: time.Now()}
+	} else {
+		worn[key] = wornSet{Names: names, At: time.Now()}
+	}
+	wornMu.Unlock()
+	if keep && who != "player" && C().OutfitKeep {
+		if n := npcSnapshot(pedID); n.Key != "" && isCompanionNPC(n) {
+			ids := pieceItems(pcs)
+			withNPC(n.Key, func(x *NPC) { x.KeptClothes = ids })
+		}
+	}
+	return pcs
+}
+
+func pieceItems(p []clothPiece) []string {
+	out := make([]string, 0, len(p))
+	for _, x := range p {
+		out = append(out, x.Item)
+	}
+	return out
+}
+
+// rememberOriginal: what they had on the first time their pieces were read (for "put your own clothes back on").
+func rememberOriginal(pedID string, pcs []clothPiece) {
+	n := npcSnapshot(pedID)
+	if n.Key == "" || len(n.OrigClothes) > 0 || len(pcs) == 0 {
+		return
+	}
+	ids := pieceItems(pcs)
+	withNPC(n.Key, func(x *NPC) {
+		if len(x.OrigClothes) == 0 {
+			x.OrigClothes = ids
+		}
+	})
+}
+
+// conflicts: the categories a new piece of category c replaces.
+func conflicts(c string) map[string]bool {
+	out := map[string]bool{c: true}
+	inG := func(g string) bool {
+		for _, x := range clothGroups[g] {
+			if x == c {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case inG("full"):
+		for _, g := range []string{"bottom", "full"} {
+			for _, x := range clothGroups[g] {
+				out[x] = true
+			}
+		}
+		for _, x := range []string{"T-shirts & shirts", "Undershirts & tanks"} {
+			out[x] = true
+		}
+	case c == "T-shirts & shirts" || c == "Undershirts & tanks" || inG("bottom"):
+		for _, x := range clothGroups["full"] {
+			out[x] = true
+		}
+	}
+	return out
+}
+
+// ---- the operations
+
+// wearDescribed: puts on the pieces described (comma-separated), each replacing what's of the same kind.
+func wearDescribed(who string, descs []string) (string, error) {
+	pid := clothPedID(who)
+	items, err := listWorn(pid)
+	if err != nil {
+		return "", err
+	}
+	cur := wornPieces(items)
+	rememberOriginal(pid, cur)
+	male := pedIsMale(pid)
+	var add, rm, names []string
+	skip := map[string]bool{}
+	for _, d := range descs {
+		d = strings.TrimSpace(d)
+		if d == "" {
+			continue
+		}
+		var it clothingItem
+		ok := false
+		if id := strings.ToUpper(strings.TrimPrefix(strings.TrimPrefix(d, "0x"), "0X")); len(id) == 8 || len(id) == 16 {
+			it, ok = clothItemByID(id[len(id)-8:])
+		}
+		if !ok {
+			it, ok = matchCloth(d, male, skip)
+		}
+		if !ok {
+			continue
+		}
+		skip[it.ID] = true
+		add = append(add, it.ID)
+		names = append(names, clothingName(it.ID))
+		cf := conflicts(it.Category)
+		for _, p := range cur {
+			if cf[p.Category] && p.ID != it.ID {
+				rm = append(rm, p.ID)
+			}
+		}
+	}
+	if len(add) == 0 {
+		return "", errors.New("no piece like that in the game's clothes for them")
+	}
+	if err := clothSet(pid, add, rm); err != nil {
+		return "", err
+	}
+	go afterChange(who, pid, true)
+	return strings.Join(names, ", "), nil
+}
+
+// takeOff: what: "everything", "outfit" (all but underwear and socks), a group or kind ("top", "shoes"), or a
+// piece's name.
+func takeOff(who, what string) (string, error) {
+	pid := clothPedID(who)
+	items, err := listWorn(pid)
+	if err != nil {
+		return "", err
+	}
+	cur := wornPieces(items)
+	rememberOriginal(pid, cur)
+	w := strings.ToLower(strings.TrimSpace(what))
+	var rm, names []string
+	all := w == "everything" || w == "all" || w == "naked" || w == "nude" || w == "all clothes"
+	outfit := w == "outfit" || w == "clothes" || w == "clothing"
+	cats := map[string]bool{}
+	for _, t := range clothTokens(w) {
+		for _, c := range catsFor(t) {
+			cats[c] = true
+		}
+	}
+	for _, p := range cur {
+		hit := all || (outfit && p.Category != "Underwear" && p.Category != "Socks") || cats[p.Category]
+		if !hit && len(cats) == 0 && !all && !outfit && w != "" && strings.Contains(strings.ToLower(p.Name), w) {
+			hit = true
+		}
+		if hit {
+			rm = append(rm, p.ID)
+			names = append(names, p.Name)
+		}
+	}
+	if len(rm) == 0 {
+		return "", errors.New("they aren't wearing anything like that")
+	}
+	if err := clothSet(pid, nil, rm); err != nil {
+		return "", err
+	}
+	go afterChange(who, pid, true)
+	return strings.Join(names, ", "), nil
+}
+
+// setPieces: they end up in exactly these pieces (the body's own kits stay).
+func setPieces(who string, want []string) error {
+	pid := clothPedID(who)
+	items, err := listWorn(pid)
+	if err != nil {
+		return err
+	}
+	cur := wornPieces(items)
+	have := map[string]bool{}
+	for _, p := range cur {
+		have[p.ID] = true
+	}
+	wantIDs := map[string]bool{}
+	var add, rm []string
+	for _, w := range want {
+		id := strings.ToUpper(w)
+		if len(id) == 16 {
+			id = id[8:]
+		}
+		wantIDs[id] = true
+		if !have[id] {
+			add = append(add, w)
+		}
+	}
+	for _, p := range cur {
+		if !wantIDs[p.ID] {
+			rm = append(rm, p.ID)
+		}
+	}
+	if len(add) == 0 && len(rm) == 0 {
+		return nil
+	}
+	if err := clothSet(pid, add, rm); err != nil {
+		return err
+	}
+	go afterChange(who, pid, true)
+	return nil
+}
+
+func putOriginalBack(who string) error {
+	pid := clothPedID(who)
+	n := npcSnapshot(pid)
+	if len(n.OrigClothes) == 0 {
+		return errors.New("their own clothes were never read (nothing to put back)")
+	}
+	if err := setPieces(who, n.OrigClothes); err != nil {
+		return err
+	}
+	if n.Key != "" {
+		withNPC(n.Key, func(x *NPC) { x.KeptClothes = nil })
+	}
+	return nil
+}
+
+func copyOutfit(who, from string) error {
+	items, err := listWorn(clothPedID(from))
+	if err != nil {
+		return fmt.Errorf("%s: %v", npcName(from), err)
+	}
+	return setPieces(who, pieceItems(wornPieces(items)))
+}
+
+func pedIsMale(pedID string) bool {
+	if s := currentWorld(); s != nil {
+		if s.Player.ID == pedID {
+			return s.Player.Male
+		}
+		if p, ok := s.ped(pedID); ok {
+			return p.Male
+		}
+	}
+	return npcSnapshot(pedID).Male
+}
+
+// ---- companions keep their outfit; dressing for the place
+
+var (
+	keptTry   = map[string]time.Time{}
+	keptFails = map[string]int{}
+	envMu     sync.Mutex
+	envOn     = map[string]string{}   // companion key -> the rule they're dressed for
+	envPrev   = map[string][]string{} // companion key -> what they had on before it
+	envSeen   = map[string]time.Time{}
+	envRule   string
+)
+
+func runOutfits() {
+	t := time.NewTicker(10 * time.Second)
+	n := 0
+	for range t.C {
+		n++
+		c := C()
+		if !gameActive() {
+			continue
+		}
+		s := currentWorld()
+		if s == nil {
+			continue
+		}
+		if c.OutfitEnv {
+			outfitEnvTick(s, c)
+		}
+		if c.OutfitKeep && n%4 == 0 {
+			outfitKeepTick(s)
+		}
+	}
+}
+
+func companionPeds(s *Snapshot, r float64) []Ped {
+	var out []Ped
+	for _, p := range s.Peds {
+		// (a mod's state on them, like Hot-CofVIeNet's "topless" or a scene: that mod is handling their clothes)
+		if (p.Follower || p.Guard) && !p.Dead && !p.Combat && s.distToPlayer(p) <= r && statusTagOf(p.ID) == "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func outfitKeepTick(s *Snapshot) {
+	for _, p := range companionPeds(s, 40) {
+		n := npcSnapshot(p.ID)
+		if n.Key == "" || len(n.KeptClothes) == 0 || keptFails[n.Key] >= 3 || time.Since(keptTry[n.Key]) < 2*time.Minute {
+			continue
+		}
+		envMu.Lock()
+		dressedFor := envOn[n.Key]
+		envMu.Unlock()
+		if dressedFor != "" {
+			continue // dressed for the place right now
+		}
+		items, err := listWorn(p.ID)
+		if err != nil {
+			continue
+		}
+		cur := pieceItems(wornPieces(items))
+		if sameSet(cur, n.KeptClothes) {
+			continue
+		}
+		keptTry[n.Key] = time.Now()
+		if err := setPieces(p.ID, n.KeptClothes); err != nil {
+			keptFails[n.Key]++
+			docWrite("outfits", n.Name+": their kept outfit couldn't go back on: "+err.Error())
+			continue
+		}
+		keptFails[n.Key] = 0
+		docWrite("outfits", n.Name+": their kept outfit is back on")
+	}
+}
+
+func sameSet(a, b []string) bool {
+	m := map[string]bool{}
+	for _, x := range a {
+		m[strings.ToUpper(x)[max(0, len(x)-8):]] = true
+	}
+	if len(m) != len(b) {
+		return false
+	}
+	for _, x := range b {
+		if !m[strings.ToUpper(x)[max(0, len(x)-8):]] {
+			return false
+		}
+	}
+	return true
+}
+
+// placeRule: the first rule (switched on) whose words are in the place you're at (or the weather).
+func placeRule(s *Snapshot, c Config) *OutfitRule {
+	wn, raining := weatherNow(s)
+	text := strings.ToLower(wn)
+	if raining {
+		text += " rain"
+	}
+	if l := nearestPlaces(s.Player.X, s.Player.Y, 1, nil); len(l) > 0 && dist2(l[0].X, l[0].Y, s.Player.X, s.Player.Y) < 90*90 && s.Player.Interior == 0 {
+		text += " " + strings.ToLower(l[0].Name+" "+l[0].Category)
+	}
+	for i := range c.OutfitRules {
+		r := &c.OutfitRules[i]
+		if !r.On {
+			continue
+		}
+		excluded := false
+		for _, w := range r.Not {
+			if w = strings.ToLower(strings.TrimSpace(w)); w != "" && strings.Contains(text, w) {
+				excluded = true
+			}
+		}
+		if excluded {
+			continue
+		}
+		for _, w := range r.Words {
+			if w = strings.ToLower(strings.TrimSpace(w)); w != "" && strings.Contains(text, w) {
+				return r
+			}
+		}
+	}
+	return nil
+}
+
+func outfitEnvTick(s *Snapshot, c Config) {
+	if s.Player.Veh {
+		return
+	}
+	r := placeRule(s, c)
+	name := ""
+	if r != nil {
+		name = r.Name
+	}
+	envMu.Lock()
+	if name != envRule {
+		envRule = name
+		envSeen["@"] = time.Now() // settled for 15 s before anyone changes
+		envMu.Unlock()
+		return
+	}
+	settled := time.Since(envSeen["@"]) >= 15*time.Second
+	envMu.Unlock()
+	if !settled {
+		return
+	}
+	for _, p := range companionPeds(s, 30) {
+		if p.Veh {
+			continue
+		}
+		n := npcSnapshot(p.ID)
+		if n.Key == "" {
+			continue
+		}
+		envMu.Lock()
+		on := envOn[n.Key]
+		last := envSeen[n.Key]
+		envMu.Unlock()
+		if on == name || time.Since(last) < time.Minute {
+			continue
+		}
+		envMu.Lock()
+		envSeen[n.Key] = time.Now()
+		envMu.Unlock()
+		if r == nil { // left the place: their own outfit back
+			envMu.Lock()
+			prev := envPrev[n.Key]
+			delete(envOn, n.Key)
+			delete(envPrev, n.Key)
+			envMu.Unlock()
+			if len(prev) > 0 {
+				if err := setPieces(p.ID, prev); err == nil {
+					docWrite("outfits", n.Name+": back in their own clothes (left "+on+")")
+				}
+			}
+			continue
+		}
+		go dressForPlace(p, n, *r, c.OutfitEnvSay)
+	}
+}
+
+func dressForPlace(p Ped, n NPC, r OutfitRule, say bool) {
+	items, err := listWorn(p.ID)
+	if err != nil {
+		return
+	}
+	cur := wornPieces(items)
+	rememberOriginal(p.ID, cur)
+	var add, rm, names []string
+	skip := map[string]bool{}
+	haveCat := map[string]bool{}
+	for _, x := range cur {
+		haveCat[x.Category] = true
+	}
+	offCats := map[string]bool{}
+	for _, g := range r.TakeOff {
+		for _, t := range clothTokens(g) {
+			for _, c := range catsFor(t) {
+				offCats[c] = true
+			}
+		}
+	}
+	for _, w := range r.Wear {
+		it, ok := matchCloth(w, p.Male, skip)
+		if !ok {
+			docWrite("outfits", fmt.Sprintf("%s: nothing like %q in the game's clothes for them: not dressed for %s", n.Name, w, r.Name))
+			return // all or nothing: never half-undressed
+		}
+		if haveCat[it.Category] {
+			continue // already wearing that kind
+		}
+		skip[it.ID] = true
+		add = append(add, it.ID)
+		names = append(names, clothingName(it.ID))
+		for c := range conflicts(it.Category) {
+			offCats[c] = true
+		}
+	}
+	for _, x := range cur {
+		keepNew := false
+		for _, a := range add {
+			if a == x.ID {
+				keepNew = true
+			}
+		}
+		if offCats[x.Category] && !keepNew {
+			rm = append(rm, x.ID)
+		}
+	}
+	if len(add) == 0 && len(rm) == 0 {
+		envMu.Lock()
+		envOn[n.Key] = r.Name
+		envMu.Unlock()
+		return
+	}
+	if say {
+		what := strings.Join(names, ", ")
+		if what == "" {
+			what = "lighter clothes"
+		}
+		trig := fmt.Sprintf("(You're changing into %s for %s, here with %s. One short, natural line about it.)", what, strings.ToLower(r.Name), playerName())
+		id := p.ID
+		requestSpeak(P3Reaction, "outfit-env", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "player", trig, 0, t) })
+		time.Sleep(2500 * time.Millisecond)
+	}
+	if err := clothSet(p.ID, add, rm); err != nil {
+		docWrite("outfits", n.Name+": couldn't dress for "+r.Name+": "+err.Error())
+		return
+	}
+	envMu.Lock()
+	envOn[n.Key] = r.Name
+	envPrev[n.Key] = pieceItems(cur)
+	envMu.Unlock()
+	go afterChange(p.ID, p.ID, false)
+	docWrite("outfits", fmt.Sprintf("%s dressed for %s: on %s; off %d piece(s)", n.Name, r.Name, firstNonEmpty(strings.Join(names, ", "), "nothing new"), len(rm)))
+}
+
+// ---- actions for the AI
+
+func outfitTarget(n NPC, who string) (string, string) {
+	w := strings.ToLower(strings.TrimSpace(who))
+	if w == "" || w == "self" || w == "me" || w == "myself" {
+		return n.ID, n.Name
+	}
+	k, name := resolvePerson(n, who)
+	if k == "player" {
+		return "player", playerName()
+	}
+	if k == "" {
+		return "", ""
+	}
+	return clothPedID(k), name
+}
+
+func outfitActions() []*ActionDef {
+	elig := func(p Ped, n NPC, s *Snapshot) bool { return !p.Combat }
+	who := `"who": "self (default), the player, or a person nearby by name"`
+	return []*ActionDef{
+		{Name: "WearClothes", Category: "Social", DefaultOn: true, Params: `{"what": "the piece(s) to put on, described: a black bandana, a red bikini, white sneakers (several comma-separated)", ` + who + `}`,
+			Description: "Put on a piece of clothing (or several) on yourself, or dress someone else in it. A piece of the same kind comes off (a new shirt replaces the shirt).",
+			Effect:      "the game's own clothes: the closest piece in its catalogue, put on with its outfit tasks", When: "not fighting",
+			eligible: elig,
+			run: func(s *Snapshot, n NPC, prm map[string]string) string {
+				pid, name := outfitTarget(n, prm["who"])
+				if pid == "" {
+					prm["_failed"] = "nobody like that around"
+					return ""
+				}
+				go func() {
+					time.Sleep(1200 * time.Millisecond)
+					got, err := wearDescribed(pid, strings.Split(prm["what"], ","))
+					if err != nil {
+						publish("action", n.Name, "WearClothes: "+err.Error(), nil)
+						return
+					}
+					emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: fmt.Sprintf("%s put on %s%s", name, got, map[bool]string{true: " (" + n.Name + " dressed them)"}[pid != n.ID]), ShortLived: true, Importance: 2})
+				}()
+				return ""
+			}},
+		{Name: "TakeOffClothes", Category: "Social", DefaultOn: true, Params: `{"what": "top, bottom, shoes, hat, glasses, jewelry, underwear, the outfit (all but underwear), everything, or a piece's name", ` + who + `}`,
+			Description: "Take off a piece of clothing, a group of them, or everything (yourself, or someone else's).",
+			Effect:      "those pieces come off (the game's outfit tasks)", When: "not fighting",
+			eligible: elig,
+			run: func(s *Snapshot, n NPC, prm map[string]string) string {
+				pid, name := outfitTarget(n, prm["who"])
+				if pid == "" {
+					prm["_failed"] = "nobody like that around"
+					return ""
+				}
+				go func() {
+					time.Sleep(1200 * time.Millisecond)
+					got, err := takeOff(pid, firstNonEmpty(prm["what"], "outfit"))
+					if err != nil {
+						publish("action", n.Name, "TakeOffClothes: "+err.Error(), nil)
+						return
+					}
+					emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: fmt.Sprintf("%s took off %s", name, got), ShortLived: true, Importance: 2})
+				}()
+				return ""
+			}},
+		{Name: "PutOwnClothesBack", Category: "Social", DefaultOn: true, Params: `{` + who + `}`,
+			Description: "Put your own clothes back on (what you had on before), or someone else's.",
+			Effect:      "their original pieces go back on", When: "not fighting",
+			eligible: elig,
+			run: func(s *Snapshot, n NPC, prm map[string]string) string {
+				pid, _ := outfitTarget(n, prm["who"])
+				go func() {
+					time.Sleep(1200 * time.Millisecond)
+					if err := putOriginalBack(pid); err != nil {
+						publish("action", n.Name, "PutOwnClothesBack: "+err.Error(), nil)
+					}
+				}()
+				return ""
+			}},
+		{Name: "CopyOutfit", Category: "Social", DefaultOn: true, Params: `{"from": "whose outfit to copy: a name, or the player", ` + who + `}`,
+			Description: "Dress like someone else: put on everything they're wearing (and take off what doesn't match).",
+			Effect:      "their pieces become the same as that person's", When: "not fighting, that person nearby",
+			eligible: elig,
+			run: func(s *Snapshot, n NPC, prm map[string]string) string {
+				pid, _ := outfitTarget(n, prm["who"])
+				src, _ := outfitTarget(n, prm["from"])
+				if pid == "" || src == "" || src == pid {
+					prm["_failed"] = "nobody like that around"
+					return ""
+				}
+				go func() {
+					time.Sleep(1200 * time.Millisecond)
+					if err := copyOutfit(pid, src); err != nil {
+						publish("action", n.Name, "CopyOutfit: "+err.Error(), nil)
+					}
+				}()
+				return ""
+			}},
+	}
+}
+
+func init() { actionDefs = append(actionDefs, outfitActions()...) }
+
+// ---- dashboard
+
+func webOutfits(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/fw/npc/dynbio", func(w http.ResponseWriter, r *http.Request) { // (2.1.74) per person
+		var in struct {
+			Key string `json:"key"`
+			On  bool   `json:"on"`
+		}
+		if readJSON(r, &in) != nil || in.Key == "" {
+			fail(w, 400, "bad request")
+			return
+		}
+		n, found := personaOrNPC(in.Key)
+		if !found || n.Key == "" {
+			fail(w, 404, "unknown person")
+			return
+		}
+		v := in.On
+		withNPC(n.Key, func(x *NPC) { x.DynamicBio = &v })
+		ok(w, map[string]any{"on": v})
+	})
+	mux.HandleFunc("GET /api/fw/outfits/rules", func(w http.ResponseWriter, r *http.Request) {
+		c := C()
+		ok(w, map[string]any{"rules": c.OutfitRules, "keep": c.OutfitKeep, "env": c.OutfitEnv, "say": c.OutfitEnvSay})
+	})
+	mux.HandleFunc("POST /api/fw/outfits/rules", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Rules          []OutfitRule `json:"rules"`
+			Keep, Env, Say *bool
+		}
+		if readJSON(r, &in) != nil {
+			fail(w, 400, "bad request")
+			return
+		}
+		updateConfig(func(c *Config) {
+			if in.Rules != nil {
+				c.OutfitRules = in.Rules
+			}
+			if in.Keep != nil {
+				c.OutfitKeep = *in.Keep
+			}
+			if in.Env != nil {
+				c.OutfitEnv = *in.Env
+			}
+			if in.Say != nil {
+				c.OutfitEnvSay = *in.Say
+			}
+		})
+		ok(w, map[string]any{"saved": true})
+	})
+	mux.HandleFunc("GET /api/fw/outfits/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		pid := clothPedID(id)
+		items, err := listWorn(pid)
+		n := npcSnapshot(pid)
+		out := map[string]any{"ok": err == nil, "kept": n.KeptClothes, "orig": n.OrigClothes}
+		if err != nil {
+			out["error"] = err.Error()
+		} else {
+			pcs := wornPieces(items)
+			rememberOriginal(pid, pcs)
+			out["pieces"] = pcs
+		}
+		ok(w, out)
+	})
+	mux.HandleFunc("POST /api/fw/outfits/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		var in struct {
+			Op    string   `json:"op"`
+			Items []string `json:"items"`
+			What  string   `json:"what"`
+			From  string   `json:"from"`
+		}
+		if readJSON(r, &in) != nil {
+			fail(w, 400, "bad request")
+			return
+		}
+		var err error
+		var got string
+		switch in.Op {
+		case "wear":
+			got, err = wearDescribed(id, in.Items)
+		case "off":
+			if len(in.Items) > 0 {
+				pid := clothPedID(id)
+				if err = clothSet(pid, nil, in.Items); err == nil {
+					go afterChange(id, pid, true)
+				}
+			} else {
+				got, err = takeOff(id, in.What)
+			}
+		case "original":
+			err = putOriginalBack(id)
+		case "copy":
+			err = copyOutfit(id, in.From)
+		case "keep":
+			pid := clothPedID(id)
+			n := npcSnapshot(pid)
+			items, e := listWorn(pid)
+			if e != nil || n.Key == "" {
+				err = firstErr(e, errors.New("not a known person"))
+			} else {
+				ids := pieceItems(wornPieces(items))
+				withNPC(n.Key, func(x *NPC) { x.KeptClothes = ids })
+			}
+		case "forget":
+			if n := npcSnapshot(clothPedID(id)); n.Key != "" {
+				withNPC(n.Key, func(x *NPC) { x.KeptClothes = nil })
+			}
+		default:
+			err = errors.New("unknown op")
+		}
+		if err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+		ok(w, map[string]any{"done": got})
+	})
+}
+
+func firstErr(e ...error) error {
+	for _, x := range e {
+		if x != nil {
+			return x
+		}
+	}
+	return nil
+}

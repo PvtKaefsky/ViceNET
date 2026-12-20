@@ -218,6 +218,12 @@ func gmConversation() bool {
 	bioA += extraFor(na, pr.a, pr.b)
 	bioB += extraFor(nb, pr.b, pr.a)
 	heard := dialogueText(heardAround(pr.a.X, pr.a.Y, pr.a.Z, 8, 10*time.Minute))
+	// (2.1.74) the player within earshot: the scene isn't about them (the plan gets it too, so no topic like "the
+	// stranger's spending habits" is picked while you stand there)
+	hereNote := playerRightHereNote(s, []string{pr.a.ID, pr.b.ID})
+	if hereNote != "" {
+		scene += "\n(" + hereNote + " Pick a topic that isn't " + playerName() + ".)"
+	}
 	// SkyrimNet's gamemaster_evaluation role decides whether a scene fits and what it's about.
 	topic := forcedTopic
 	if topic == "" && roleUsable("gamemaster_evaluation") {
@@ -277,6 +283,21 @@ func gmConversation() bool {
 	}
 	gmCall := lastCallFor(na.Name + " & " + nb.Name)
 	lines := parseGMLines(out, maxLines)
+	if hereNote != "" { // (2.1.74) lines about the player as if they weren't there aren't said
+		kept := lines[:0]
+		for _, l := range lines {
+			if aboutPlayerThird(l.text) {
+				docWrite("guardrail", fmt.Sprintf("scene line about %s in the third person while they're right there, dropped: %s", playerName(), l.text))
+				continue
+			}
+			kept = append(kept, l)
+		}
+		if len(kept) < 2 && len(lines) >= 2 {
+			docWrite("guardrail", "the scene was about "+playerName()+" while they stood right there: not played")
+			return true
+		}
+		lines = kept
+	}
 	if len(lines) == 0 {
 		return true
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -84,4 +85,44 @@ func earshotNote(s *Snapshot, speakers []string, talkingTo string) string {
 		return ""
 	}
 	return "Within earshot (they hear every word): " + strings.Join(who, ", ") + ". Never talk about someone who's within earshot in the third person as if they weren't there (no \"he's been...\", \"she always...\", gossip, judging them, guessing what they're up to): say it to them, include them, or talk about something else."
+}
+
+// (2.1.74) talking about the player in the third person while they're right there.
+//   - aboutPlayerThird: a line (said to someone else) that refers to the player as somebody absent: "the stranger"
+//     (what ViceNet calls them to people who don't know their name, so it's always them), or their name not used
+//     to address them.
+//   - playerRightHereNote: the note scenes and replies get when the player is within earshot.
+var strangerRe = regexp.MustCompile(`(?i)\b(the|that|this|our|your) stranger\b`)
+
+func aboutPlayerThird(text string) bool {
+	sp := spokenPart(text)
+	if strangerRe.MatchString(sp) {
+		return true
+	}
+	first := playerFirstName()
+	if first == "" || len(first) < 3 {
+		return false
+	}
+	re := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(first) + `\b`)
+	for _, m := range re.FindAllStringIndex(sp, -1) {
+		before := strings.TrimSpace(sp[:m[0]])
+		after := strings.TrimSpace(sp[m[1]:])
+		// "Jason, ..." / "..., Jason." / "Hey Jason": said to them, not about them
+		vocative := before == "" && strings.HasPrefix(after, ",") ||
+			strings.HasSuffix(before, ",") && (after == "" || strings.HasPrefix(after, ".") || strings.HasPrefix(after, "!") || strings.HasPrefix(after, "?")) ||
+			regexp.MustCompile(`(?i)\b(hey|yo|oi|man|bro)$`).MatchString(before)
+		if !vocative {
+			return true
+		}
+	}
+	return false
+}
+
+func playerRightHereNote(s *Snapshot, ids []string) string {
+	pn, pm, _ := earshotPeople(s, ids)
+	if !pn {
+		return ""
+	}
+	who := playerName()
+	return fmt.Sprintf("%s is RIGHT HERE with them (%.0f m away) and hears every word. Nobody talks about %s as if %s weren't there: no \"he/she\", \"him/her\", \"the stranger\", \"that guy\", \"this one\", no gossip, guessing or judging about %s. Anything about %s is said TO %s (\"you\"), or it isn't said at all.", who, pm, who, who, who, who, who)
 }

@@ -83,6 +83,18 @@ type utterance struct {
 }
 
 var (
+	lineEndMu sync.Mutex
+	lineEnd   = map[string]time.Time{} // (2.1.74) speaker -> when the line they're saying ends
+)
+
+// lineEndsAt (2.1.74): when id's current or last line ends (zero: none heard).
+func lineEndsAt(id string) time.Time {
+	lineEndMu.Lock()
+	defer lineEndMu.Unlock()
+	return lineEnd[id]
+}
+
+var (
 	speechQ     = make(chan *utterance, 64)
 	synthSem    = make(chan struct{}, 2)
 	speakingMu  sync.Mutex
@@ -291,6 +303,11 @@ func runSpeech() {
 		}
 		close(u.started)
 		lastAISpeech = time.Now().Add(dur)
+		if u.id != "" { // (2.1.74) when their line ends (a hostile visitor opens fire right after it)
+			lineEndMu.Lock()
+			lineEnd[u.id] = time.Now().Add(dur)
+			lineEndMu.Unlock()
+		}
 		if pcm != nil && pcm.Stream != nil {
 			// (2.1.65) still being made (Qwen3-TTS streaming): played as it arrives, from the speaker. The game-voice
 			// treatment, the jaw envelope and VISE's spatial audio need the whole line, so they sit this one out.

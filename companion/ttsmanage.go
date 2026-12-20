@@ -385,6 +385,7 @@ func mgError(e string) string { mgMu.Lock(); defer mgMu.Unlock(); return mgErr[e
 
 func registerTTSManage(mux *http.ServeMux) {
 	registerLipsync(mux) // (2.1.71)
+	webOutfits(mux)      // (2.1.74)
 	mux.HandleFunc("GET /api/fw/ttsmanage/{engine}", func(w http.ResponseWriter, r *http.Request) {
 		e := r.PathValue("engine")
 		if e != "qwen" && e != "pocket" {

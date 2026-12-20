@@ -80,7 +80,7 @@ func tooLikeOthers(speaker, speech string) string {
 	sp := spokenPart(speech)
 	for _, p := range prior {
 		ps := spokenPart(p)
-		if grSimilar(ps, sp) >= 0.45 || grSharedRun(ps, sp, 4) || sameOpening(ps, sp) {
+		if grSimilar(ps, sp) >= 0.45 || grSharedRun(ps, sp, 4) || sameOpening(ps, sp) || sharedContentWords(ps, sp) >= 3 {
 			return p
 		}
 	}
@@ -106,4 +106,42 @@ func sameOpening(a, b string) bool {
 		return false
 	}
 	return strings.Join(x, " ") == strings.Join(y, " ")
+}
+
+// sharedContentWords (2.1.74): how many of the words that carry the point (5+ letters, not filler) both lines use
+// ("Look at you, followin' through... here's to a Sunday" / "Ayy, look at you, actually followin' through...
+// here's to Sundays": followin, through, here's, sunday = 4). Two companions answering the same line made the same
+// point in other words, and the old checks let it through.
+var contentStop = map[string]bool{"about": true, "there": true, "their": true, "these": true, "those": true, "where": true,
+	"which": true, "would": true, "could": true, "should": true, "really": true, "right": true, "think": true, "gonna": true,
+	"wanna": true, "gotta": true, "yeah,": true, "something": true, "nothing": true, "everything": true, "anything": true,
+	"because": true, "cause": true, "still": true, "just,": true, "maybe": true, "though": true, "thing": true, "things": true,
+	"little": true, "being": true, "doing": true, "going": true, "getting": true, "having": true, "you're": true, "they're": true,
+	"that's": true, "what's": true, "there's": true, "don't": true, "ain't": true, "can't": true, "won't": true, "didn't": true}
+
+func pointWords(t string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range strings.Fields(strings.ToLower(t)) {
+		w = strings.Trim(w, ".,!?;:\"()*—–-…“”‘")
+		w = strings.TrimSuffix(strings.TrimSuffix(w, "'"), "’")
+		if len([]rune(w)) < 5 || contentStop[w] {
+			continue
+		}
+		if strings.HasSuffix(w, "s") && len(w) > 5 {
+			w = strings.TrimSuffix(w, "s")
+		}
+		out[w] = true
+	}
+	return out
+}
+
+func sharedContentWords(a, b string) int {
+	wa, wb := pointWords(a), pointWords(b)
+	n := 0
+	for w := range wa {
+		if wb[w] {
+			n++
+		}
+	}
+	return n
 }

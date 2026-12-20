@@ -250,7 +250,7 @@ func visitorEntityFull(n NPC, s *Snapshot, by string, hostile bool) (string, str
 	{
 		dist := 30.0
 		if hostile {
-			dist = 65 // (2.0.2) someone coming to hurt you starts further off
+			dist = 95 // (2.0.2) someone coming to hurt you starts further off ((2.1.74) 95 m, was 65)
 		}
 		x, y, z := spawnBehind(s, dist)
 		if id, err := spawnPersonAt(n, x, y, z, s.Player.H); err == nil {
@@ -1199,4 +1199,14 @@ func visitorHolding(id, trigger string) bool {
 		return false // the player spoke to them: they answer
 	}
 	return !strings.HasPrefix(trigger, "(You just walked up") && !strings.HasPrefix(trigger, "(You came here to hurt")
+}
+
+// hostileVisitor (2.1.74): id is on (or just made) a visit to hurt someone.
+func hostileVisitor(id string) bool {
+	n := npcSnapshot(id)
+	if n.Key == "" {
+		return false
+	}
+	v := visitOf(n.Key)
+	return v != nil && v.Hostile && time.Since(v.Started) < 30*time.Minute
 }

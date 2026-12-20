@@ -101,6 +101,10 @@ var builtinRules = map[string]string{
 	"ShareNumber":          "knows_numbers == true; is_in_combat == false; is_hostile_to_player == false; asked_for_number == true",
 	"BringFriend":          "is_in_vehicle == false | is_follower == true; is_in_combat == false; is_police == false", // (2.1) on foot, or your companion (in a car too)
 	"UseOwnCar":            "is_in_vehicle == false; is_in_combat == false",
+	"WearClothes":          "is_in_combat == false", // (2.1.74)
+	"TakeOffClothes":       "is_in_combat == false",
+	"PutOwnClothesBack":    "is_in_combat == false",
+	"CopyOutfit":           "is_in_combat == false",
 	"FollowInCar":          "is_follower == true; is_in_combat == false",
 	"FollowOnFoot":         "is_follower == true",
 	"WaitInCar":            "is_follower == true; is_waiting == false; is_in_combat == false",

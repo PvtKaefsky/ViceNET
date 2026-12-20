@@ -166,6 +166,25 @@ func crewDriveUp(ids []string, target string) {
 			sendCmd("ACT", "attack", id, tgt, "")
 		}
 		docWrite("intel", fmt.Sprintf("crew of %d out of their car: %s", len(ids), why))
+		// (2.1.74) one of them says what this is as they go for you: you were being dragged out of your car by
+		// people who never said a word
+		who := ""
+		if s := currentWorld(); s != nil {
+			for _, id := range ids {
+				if p, ok := s.ped(id); ok && !p.Dead {
+					who = id
+					break
+				}
+			}
+		}
+		if who != "" {
+			tn := playerName()
+			if target != "player" {
+				tn = npcName(target)
+			}
+			trig := "(You and your crew just pulled up on " + tn + " and you're going for them right now. One short, shouted line at them that makes clear why you're here (what you know they did, or who sent you); if they're in a car, tell them to get out of it.)"
+			speakWhenClose(who, target, trig, "crew-pullup")
+		}
 	}
 	time.Sleep(2 * time.Second)
 	best, bestAt := math.MaxFloat64, time.Now()

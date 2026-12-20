@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.73"
+#define VN_VERSION "2.1.74"
 
 namespace {
 
@@ -89,6 +89,7 @@ struct Out {
     void kf(const char* k, float v) { key(k); f2(v); }
 };
 Out g_out;
+uint64_t g_shotsAt;  // (2.1.74) the last gunshot near the player (anyone's, the player's included)
 void walletOut(Out& o);  // (2.0.56) the player's money: defined with the other game-address features
 
 uint64_t parseHex(const char* s, int digits) {
@@ -1319,6 +1320,39 @@ uint32_t trailNearest(const Vector3& p) {
     }
     return best;
 }
+// (2.1.74) how far it is along your path from crumb seq to your newest crumb (-1: not in the ring)
+float trailLeft(uint32_t seq) {
+    Trail a, b;
+    if (!trailAt(seq, a)) return -1.f;
+    float len = 0.f;
+    for (uint32_t s = seq + 1; s <= g_trailSeq; ++s) {
+        if (!trailAt(s, b)) break;
+        float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        len += __builtin_sqrtf(dx * dx + dy * dy + dz * dz);
+        a = b;
+    }
+    return len;
+}
+// (2.1.74) the crumb to retrace your path from, for a companion at p who is d from you: the one within 14 m (same
+// level, roughly) with the shortest way to you (to the crumb, then along your path), and only when that way is no
+// more than about twice the straight distance (+15 m). The closest crumb alone could be an old one: after you turned
+// back past them, they walked your whole old path away from you first ("walking the wrong way").
+uint32_t trailRouteStart(const Vector3& p, float d) {
+    uint32_t best = 0; float bc = 1e9f;
+    for (int k = 0; k < g_trailN; ++k) {
+        const Trail& c = g_trail[k];
+        float dz = c.z - p.z; if (dz < 0) dz = -dz;
+        if (dz > 3.f) continue;
+        float d2 = (c.x - p.x) * (c.x - p.x) + (c.y - p.y) * (c.y - p.y);
+        if (d2 > 14.f * 14.f) continue;
+        float left = trailLeft(c.seq);
+        if (left < 0.f) continue;
+        float cost = __builtin_sqrtf(d2) + left;
+        if (cost < bc) { bc = cost; best = c.seq; }
+    }
+    if (best && bc > 2.f * d + 15.f) return 0;  // the long way round: the route planner goes straight to you instead
+    return best;
+}
 // the newest crumb at least 14 m from you (out of your way, usually out of view behind you), at most 45 m
 bool trailBehind(const Vector3& me, Vector3& out) {
     for (int k = 1; k <= g_trailN; ++k) {
@@ -2355,10 +2389,14 @@ void maintainFootFollow(uint64_t now) {
                 Trail cur, nx;
                 bool done = d < 3.5f && !blocked;
                 if (!done && (now - c.rtSince > 45000 || !trailAt(c.rtSeq, cur))) {
-                    uint32_t k = trailNearest(cpos);
+                    uint32_t k = trailRouteStart(cpos, d);
                     if (!k || now - c.rtSince > 45000) done = true; else { c.rtSeq = k; trailAt(k, cur); }
                 }
                 if (!done && !trailAt(c.rtSeq + 1, nx)) done = true;  // at your newest crumb: you're right there
+                if (!done) {  // (2.1.74) you came back toward them: your path from here is now the long way round
+                    float left = trailLeft(c.rtSeq);
+                    if (left > 2.f * d + 15.f) done = true;
+                }
                 if (done) {
                     c.rt = false; c.movedAt = now; c.progAt = now; c.bestD = d;
                     followTask(c.ped, me, int(order[i]));
@@ -2416,7 +2454,7 @@ void maintainFootFollow(uint64_t now) {
             }
             bool stuckNow = d > 4.f && now - c.movedAt > 2000 && c.climbTried;
             if (nativeOk(N_NAV_TO_COORD) && ((blocked && d > 4.f && d < 60.f) || stuckNow) && now - c.rtSince > 6000) {
-                if (uint32_t k = trailNearest(cpos)) {
+                if (uint32_t k = trailRouteStart(cpos, d)) {
                     c.rt = true; c.rtSeq = k; c.rtSent = 0; c.rtSince = now; c.rtProg = now; c.rtBest = 1e9f; c.rtSkips = 0;
                     c.navFar = false; c.navUp = false; c.unstuckUntil = 0;
                     TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
@@ -2468,12 +2506,30 @@ void maintainFootFollow(uint64_t now) {
                     continue;
                 }
                 c.stuckN++;
-                c.unstuckUntil = now + (c.stuckN > 3 ? 9000 : 5000);
                 c.movedAt = now;
                 TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
-                if (nativeOk(N_NAV_TO_ENTITY)) vh::invoke<void>(N_NAV_TO_ENTITY, c.ped, me, mbr, 0);
-                else if (nativeOk(N_GO_ANY_MEANS)) TASK::TASK_GO_TO_COORD_ANY_MEANS(c.ped, mc, mbr, Entity{}, FALSE, 786603u, -1.f);
+                // (2.1.74) every other try they first get clear of what holds them: 3 m to one side of the line to
+                // you (left, then right next time) on the route planner, for 2.5 s, then the planner to you again.
+                // The planner to you alone, again and again, left them pressed against the same car or post.
+                if (c.stuckN % 2 == 0 && nativeOk(N_NAV_TO_COORD)) {
+                    float tx = mc.x - cpos.x, ty = mc.y - cpos.y, tl = __builtin_sqrtf(tx * tx + ty * ty);
+                    if (tl < 0.1f) tl = 0.1f;
+                    float sgn = (c.stuckN % 4 == 0) ? 1.f : -1.f;
+                    Vector3 side = cpos; side.x += -ty / tl * 3.f * sgn - tx / tl * 0.8f; side.y += tx / tl * 3.f * sgn - ty / tl * 0.8f;
+                    vh::invoke<void>(N_NAV_TO_COORD, c.ped, side, 1.4f);
+                    c.unstuckUntil = now + 2500;
+                } else {
+                    c.unstuckUntil = now + (c.stuckN > 3 ? 9000 : 5000);
+                    if (nativeOk(N_NAV_TO_ENTITY)) vh::invoke<void>(N_NAV_TO_ENTITY, c.ped, me, mbr, 0);
+                    else if (nativeOk(N_GO_ANY_MEANS)) TASK::TASK_GO_TO_COORD_ANY_MEANS(c.ped, mc, mbr, Entity{}, FALSE, 786603u, -1.f);
+                }
                 PED::SET_PED_KEEP_TASK(c.ped, TRUE);
+                {  // (2.1.74) in ViceNet's log, so a companion getting stuck can be seen there
+                    Out& o = g_out; o.reset();
+                    o.ch('{'); o.key("t"); o.str("compstuck"); o.key("id"); o.id(c.ped); o.ki("d", int64_t(d)); o.ki("try", c.stuckN);
+                    o.key("how"); o.str(c.stuckN % 2 == 0 ? "side" : "planner"); o.ch('}');
+                    sendLine();
+                }
                 continue;
             }
             if (d < 6.f) c.stuckN = 0;
@@ -3413,6 +3469,7 @@ void sendSnapshot() {
     }
     o.kb("armed", WEAPON::IS_PED_ARMED(me, 7));
     o.kb("shooting", PED::IS_PED_SHOOTING(me));
+    if (PED::IS_PED_SHOOTING(me)) g_shotsAt = nowMs();
     o.kb("combat", PED::IS_PED_IN_COMBAT(me, Entity{}));
     o.ki("interior", INTERIOR::GET_INTERIOR_FROM_ENTITY(me));
     o.kb("male", PED::IS_PED_MALE(me));
@@ -3571,7 +3628,9 @@ void sendSnapshot() {
         if (nativeOk(N_HIT_BY_VEH) && dist3(c, pc) < 60.f && vh::invoke<bool>(N_HIT_BY_VEH, p)) o.kb("hitv", true);
         o.kb("combat", PED::IS_PED_IN_COMBAT(p, Entity{}));
         o.kb("flee", PED::IS_PED_FLEEING(p));
-        o.kb("shoot", PED::IS_PED_SHOOTING(p));
+        bool shootingP = PED::IS_PED_SHOOTING(p);
+        o.kb("shoot", shootingP);
+        if (shootingP && dist3(c, pc) < 90.f) g_shotsAt = nowMs();  // (2.1.74) gunfire near you: talk packages let go
         bool armedP = WEAPON::IS_PED_ARMED(p, 7);
         o.kb("armed", armedP);
         pedSenses(o, p, c, dist3(c, pc), inVeh, armedP, i);
@@ -4736,7 +4795,8 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
 //   hold   - stand still where you are
 //   follow - follow the target (another NPC or the player)
 // "PKG <ped> clear" ends it: the ped goes back to its own life. Companions keep following the player.
-struct Pkg { Entity ped, target; char kind = 0; uint64_t nextTask = 0; bool scen = false; bool run = false; bool busy = false; uint64_t freshUntil = 0; bool walked = false; };
+struct Pkg { Entity ped, target; char kind = 0; uint64_t nextTask = 0; bool scen = false; bool run = false; bool busy = false; uint64_t freshUntil = 0; bool walked = false;
+             uint64_t faceUntil = 0; bool faced = false; };  // (2.1.74) one long facing task, not a 2 s one every 2.5 s
 Pkg g_pkg[16];
 
 Pkg* findPkg(const Entity& p) {
@@ -4799,8 +4859,12 @@ void pkgApply(const Entity& p, const char* kind, const Entity& target, bool run)
         // head turns (k->busy). When the talk is over (pkgClear) a walker sets off again.
         if (!findComp(p) && !k->busy) {
             headLook(p, target.valid() ? target : PLAYER::PLAYER_PED_ID());
-            if (nativeOk(N_TURN_TO_FACE)) turnToFace(p, target.valid() ? target : PLAYER::PLAYER_PED_ID(), 2500);
-            k->nextTask = nowMs() + 2500;
+            // (2.1.74) they stand and keep facing who talks to them for as long as the package lasts: a 30 s facing
+            // task, given again before it ends or as soon as they move off. The 2-2.5 s task given every 2.5 s ran
+            // out between two, the game's own AI turned them away for a moment, and they turned back: a hitch
+            // every 1-2 s while they talked to you.
+            if (nativeOk(N_TURN_TO_FACE)) { turnToFace(p, target.valid() ? target : PLAYER::PLAYER_PED_ID(), 30000); k->faceUntil = nowMs() + 20000; k->faced = true; }
+            k->nextTask = nowMs() + 1200;
         }
     }
     if (!fresh && nowMs() < k->freshUntil && ENTITY::GET_ENTITY_SPEED(p) > 0.4f && !findComp(p)) k->walked = true;  // (2.1.53)
@@ -4832,6 +4896,7 @@ void pkgClear(const Entity& p) {
             TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
             TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(p, ENTITY::GET_ENTITY_COORDS(p, FALSE), 8.f, -1, FALSE, TRUE, FALSE, FALSE);
         } else if (k->walked || engaged) { TASK::CLEAR_PED_TASKS(p, FALSE, FALSE); TASK::TASK_WANDER_STANDARD(p, 10.f, 10); }
+        else if (k->faced) TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);  // (2.1.74) the long facing task ends with the talk: back to what the game had them do
     }
     for (auto& e : g_engaged) if (e.valid() && e == p) e = Entity{};  // (2.1.53) the next talk starts fresh
     *k = Pkg{};
@@ -4860,6 +4925,16 @@ void maintainPkgs(uint64_t now) {
             continue;
         }
         if (now < k.nextTask || PED::IS_PED_IN_ANY_VEHICLE(k.ped, FALSE, FALSE, FALSE)) continue;
+        // (2.1.74) gunshots near you, or they're running from something: the talk lets go of them at once (its
+        // facing task cleared), so the game has them take cover or run like everyone else. Holding them facing
+        // you is what kept people you'd talked to standing still through a shooting. ViceNet.exe drops the
+        // package when it sees them fleeing.
+        if ((g_shotsAt && now - g_shotsAt < 8000) || PED::IS_PED_FLEEING(k.ped)) {
+            if (k.faced && !k.scen) TASK::CLEAR_PED_TASKS(k.ped, FALSE, FALSE);
+            headLookClear(k.ped);
+            k.faced = false; k.faceUntil = 0; k.nextTask = now + 8000;
+            continue;
+        }
         Entity t = (k.target.valid() && ENTITY::DOES_ENTITY_EXIST(k.target)) ? k.target : me;
         float d = dist3(ENTITY::GET_ENTITY_COORDS(k.ped, FALSE), ENTITY::GET_ENTITY_COORDS(t, FALSE));
         k.nextTask = now + 1500;
@@ -4880,14 +4955,26 @@ void maintainPkgs(uint64_t now) {
             if (d < 25.f) headLook(k.ped, t);
             if (k.busy) { k.nextTask = now + 3000; continue; }  // sitting, lying, in a scenario: keep it
             // (2.0.93) within talking range they keep facing who they talk to (as when a gun is pointed at them)
-            if (d < 10.f) { if (nativeOk(N_TURN_TO_FACE)) turnToFace(k.ped, t, 2000); k.nextTask = now + 2500; continue; }
+            // (2.1.74) and keep standing: the facing task lasts 30 s and is only given again before it runs out or
+            // when they've started to move off; the head look is renewed while it lasts
+            if (d < 10.f) {
+                bool away = false;  // turned more than ~37 degrees off them (the task ended early, something turned them)
+                {
+                    Vector3 a = ENTITY::GET_ENTITY_COORDS(k.ped, FALSE), b = ENTITY::GET_ENTITY_COORDS(t, FALSE);
+                    float hh = ENTITY::GET_ENTITY_HEADING(k.ped), fx = -fsin(hh), fy = fsin(hh + 1.5707963f);
+                    float dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+                    if (l2 > 0.25f) { float dot = (fx * dx + fy * dy) / __builtin_sqrtf(l2); away = dot < 0.8f; }
+                }
+                if (nativeOk(N_TURN_TO_FACE) && (now >= k.faceUntil || away || ENTITY::GET_ENTITY_SPEED(k.ped) > 0.4f)) {
+                    turnToFace(k.ped, t, 30000); k.faceUntil = now + 20000; k.faced = true;
+                }
+                k.nextTask = now + 1200;
+                continue;
+            }
             if (d > 10.f) {
                 // (1.31) far: they don't chase anyone (a dismissed follower kept "following" through this);
                 // only when the conversation just started and the other one is still close enough to talk to
                 if (now < k.freshUntil && d < 25.f && nativeOk(N_GO_TO_ENTITY)) TASK::TASK_GO_TO_ENTITY(k.ped, t, -1, 2.0f, k.run ? 2.0f : 1.0f);
-            } else {
-                if (nativeOk(N_TURN_TO_FACE)) turnToFace(k.ped, t, 2000);
-                k.nextTask = now + 2500;
             }
         }
     }
@@ -5317,6 +5404,185 @@ void giveStep() {
         }
         if (++j.frames > 300) { j.pinned = false; giveReply(j, false, "not done after 300 frames"); }  // stays pinned, like a spawn
     }
+}
+
+// (2.1.74) Clothes: what a ped wears, and dressing them, with the game's own outfit collections (VISE's
+// outfits-and-peds-tasks-1.0.2.1.md, called in the game there; layouts only, no code copied):
+//   - list: _COPY_PED_OUTFIT_TO_COLLECTION into a fresh collection, _GET_ELEMENTS_OF_OUTFIT(collection, out, 1)
+//     (flag 1 keeps the managed kits: body, head, hands, hair, body shape). The out argument is a 24-byte value
+//     (a 32-byte buffer here; a smaller one was overrun and crashed the game there); its first 8 bytes point at a
+//     script array: count at +0x08, items from +0x28, 8 bytes each (kit in the low 32 bits, state in the high
+//     32). Read in the same tick (the array is reclaimed at the next wait), then the collection is released.
+//   - dress: the whole new list (the managed kits included: a clothes-only list replaced the whole ped, body and
+//     all) inserted into a new collection, _FETCH_OUTFIT_COLLECTION_KITS_ASYNC, held until done, then
+//     _ADD_INVENTORY_ITEM_TO_PED(ped, collection, 0, token), held until done, then the collection is released.
+//     Both are async tasks made with the calling script program's OUTFIT task type token (0xAF22FD63D109E336;
+//     the ped token there crashed the game) and pinned like a spawn.
+// CLOTHLS <req> <ped>  -> {"t":"clothls","req","id","ok","items":["<16 hex>",...]}
+// CLOTHSET <req> <ped> <add: 16-hex items, comma-separated | -> <remove: 8-hex kits, comma-separated | -> [all]
+//   -> {"t":"clothset","req","id","ok","why","n"}; "all" as the 5th field: every item that isn't a managed kit
+//   goes too (ViceNet.exe can't tell those apart here, so it lists the ones to remove itself; "all" is unused).
+constexpr uint64_t N_OC_REQ = 0xF3C87E2F9F2FF6B1ull, N_OC_REL = 0x8D7FC24751107432ull, N_OC_INS = 0x702229C7017811F7ull,
+                   N_OC_LIST = 0x279EBA5C6B88DD2Full, N_OC_COPY = 0xB50C7619AE6B8700ull, N_OC_FETCH = 0x7CB2C44217AD78A0ull,
+                   N_OC_ADD = 0xCB938A84ADA7AA53ull;
+constexpr uint64_t kOutfitTask = 0xAF22FD63D109E336ull;
+bool ocValid(uint32_t c) { return c != 0 && (c & 0xFFFF) != 0xFFFF; }
+uint32_t ocReq() { if (!nativeOk(N_OC_REQ)) return 0xFFFF; nativeInit(N_OC_REQ); return uint32_t(nativeCall()[0]); }
+void ocRel(uint32_t c) { if (!ocValid(c) || !nativeOk(N_OC_REL)) return; nativeInit(N_OC_REL); nativePush64(c); nativeCall(); }
+bool ocIns(uint32_t c, uint64_t item) { nativeInit(N_OC_INS); nativePush64(c); nativePush64(item); return (nativeCall()[0] & 0xFF) != 0; }
+int ocList(uint32_t c, uint64_t* out, int max) {
+    if (!nativeOk(N_OC_LIST)) return -1;
+    alignas(16) uint64_t buf[4] = {};
+    nativeInit(N_OC_LIST); nativePush64(c); nativePush64(uint64_t(buf)); nativePush64(1);
+    if ((nativeCall()[0] & 0xFF) == 0) return 0;
+    uint64_t arr = buf[0];
+    if (!arr || !readable(arr, 0x28)) return -1;
+    uint32_t n = *reinterpret_cast<const uint32_t*>(arr + 0x08);
+    if (n > 256 || (n && !readable(arr + 0x28, size_t(n) * 8))) return -1;
+    int k = 0;
+    for (uint32_t i = 0; i < n && k < max; ++i) {
+        uint64_t it = *reinterpret_cast<const uint64_t*>(arr + 0x28 + i * 8ull);
+        if (uint32_t(it)) out[k++] = it;
+    }
+    return k;
+}
+// everything the ped has on (managed kits included); -1: can't be read here
+int pedOutfitItems(const Entity& p, uint64_t* out, int max) {
+    if (!nativeOk(N_OC_COPY) || !ENTITY::DOES_ENTITY_EXIST(p)) return -1;
+    uint32_t c = ocReq();
+    if (!ocValid(c)) return -1;
+    nativeInit(N_OC_COPY); nativePush64(p.a); nativePush64(p.b); nativePush64(c);
+    bool ok = (nativeCall()[0] & 0xFF) != 0;
+    int n = ok ? ocList(c, out, max) : -1;
+    ocRel(c);
+    return n;
+}
+struct ClothJob { char req[24]; Entity p; uint64_t add[48]; int nAdd; uint32_t rm[128]; int nRm; int stage; uint32_t coll; uint64_t holder[4]; int frames, n; bool active; };
+ClothJob g_cloth[3];
+void clothReply(ClothJob& j, bool ok, const char* why) {
+    ocRel(j.coll); j.coll = 0xFFFF;  // (callers set it to 0xFFFF first when a task may still be using it)
+    Out& o = g_out; o.reset();
+    o.ch('{'); o.key("t"); o.str("clothset"); o.key("req"); o.str(j.req); o.key("id"); o.id(j.p); o.kb("ok", ok); o.ki("n", j.n);
+    o.key("why"); o.str(why); o.ch('}');
+    sendLine();
+    j.active = false;
+}
+bool clothTask(ClothJob& j, uint64_t task) {
+    for (int i = 0; i < 4; ++i) j.holder[i] = 0;
+    if (!task || !readable(task, 0x40)) return false;
+    if (vhsEngine(kVhsPinRva, j.holder, reinterpret_cast<void*>(task)) || !uint32_t(j.holder[0])) return false;
+    j.frames = 0;
+    return true;
+}
+// 0 not done yet, 1 done, -1 refused
+int clothTaskState(ClothJob& j) {
+    uint64_t at = vhsResolve(uint32_t(j.holder[0]));
+    if (!at || !readable(at, 64)) return 0;
+    const uint64_t* q = reinterpret_cast<const uint64_t*>(at);
+    uint32_t st = uint32_t((q[2] >> 16) & 0xFF);
+    if (st < 5) return 0;
+    vhsEngine(kVhsUnpinRva, j.holder, nullptr);  // released only once done
+    j.holder[0] = 0;
+    return (st == 5 && q[4] == 0) ? 1 : -1;
+}
+void clothStep() {
+    for (auto& j : g_cloth) {
+        if (!j.active) continue;
+        if (!ENTITY::DOES_ENTITY_EXIST(j.p) || PED::IS_PED_DEAD_OR_DYING(j.p, TRUE)) { clothReply(j, false, "they're gone"); continue; }
+        if (j.stage == 0) {
+            if (!vhsGameBase() || getGameVersion() != kVhsBuild) { clothReply(j, false, "only game build 1.0.2.1 is known"); continue; }
+            if (!nativeOk(N_OC_FETCH) || !nativeOk(N_OC_ADD) || !nativeOk(N_OC_INS)) { clothReply(j, false, "the game's outfit natives aren't there"); continue; }
+            uint32_t token = vhsTokenFor(kOutfitTask);
+            if (!token) { if (++j.frames > 240) clothReply(j, false, "no script program on VISE's tick to dress them from"); continue; }
+            uint64_t cur[160];
+            int n = pedOutfitItems(j.p, cur, 160);
+            if (n <= 0) { clothReply(j, false, "what they wear couldn't be read"); continue; }
+            uint64_t fin[208]; int nf = 0;
+            for (int i = 0; i < n; ++i) {
+                bool drop = false;
+                for (int r = 0; r < j.nRm && !drop; ++r) if (uint32_t(cur[i]) == j.rm[r]) drop = true;
+                for (int a = 0; a < j.nAdd && !drop; ++a) if (uint32_t(cur[i]) == uint32_t(j.add[a])) drop = true;  // put on again below
+                if (!drop && nf < 208) fin[nf++] = cur[i];
+            }
+            for (int a = 0; a < j.nAdd && nf < 208; ++a) fin[nf++] = j.add[a];
+            j.coll = ocReq();
+            if (!ocValid(j.coll)) { clothReply(j, false, "no outfit collection free"); continue; }
+            int ins = 0;
+            for (int i = 0; i < nf; ++i) if (ocIns(j.coll, fin[i])) ++ins;
+            j.n = ins;
+            if (!ins) { clothReply(j, false, "nothing could be put in the outfit"); continue; }
+            nativeInit(N_OC_FETCH); nativePush64(j.coll); nativePush64(0); nativePush64(token);
+            if (!clothTask(j, nativeCall()[0])) { clothReply(j, false, "the outfit couldn't be loaded (no task)"); continue; }
+            j.stage = 1;
+            continue;
+        }
+        if (j.stage == 1 || j.stage == 2) {
+            int r = clothTaskState(j);
+            if (r == 0) {
+                if (++j.frames > 600) {  // the task stays pinned, and its collection is kept (it may still use it)
+                    const char* why = j.stage == 1 ? "the outfit didn't load in time" : "dressing didn't finish in time";
+                    j.coll = 0xFFFF; clothReply(j, false, why);
+                }
+                continue;
+            }
+            if (r < 0) { const char* why = j.stage == 1 ? "the game wouldn't load that outfit" : "the game refused to dress them"; ocRel(j.coll); j.coll = 0xFFFF; clothReply(j, false, why); continue; }
+            if (j.stage == 2) { clothReply(j, true, ""); continue; }
+            uint32_t token = vhsTokenFor(kOutfitTask);
+            if (!token) { clothReply(j, false, "no script program on VISE's tick to dress them from"); continue; }
+            nativeInit(N_OC_ADD); nativePush64(j.p.a); nativePush64(j.p.b); nativePush64(j.coll); nativePush64(0); nativePush64(token);
+            if (!clothTask(j, nativeCall()[0])) { clothReply(j, false, "they couldn't be dressed (no task)"); continue; }
+            j.stage = 2;
+        }
+    }
+}
+uint64_t parseHex64(const char* t, const char** end) {
+    uint64_t v = 0; int d = 0;
+    if (t[0] == '0' && (t[1] == 'x' || t[1] == 'X')) t += 2;
+    for (; *t; ++t, ++d) {
+        char c = *t; int x;
+        if (c >= '0' && c <= '9') x = c - '0'; else if (c >= 'a' && c <= 'f') x = c - 'a' + 10; else if (c >= 'A' && c <= 'F') x = c - 'A' + 10; else break;
+        if (d >= 16) break;
+        v = (v << 4) | uint64_t(x);
+    }
+    if (end) *end = t;
+    return v;
+}
+void clothListCmd(const char* req, const Entity& p) {
+    uint64_t items[160];
+    int n = (p.valid() && ENTITY::IS_ENTITY_A_PED(p)) ? pedOutfitItems(p, items, 160) : -1;
+    Out& o = g_out; o.reset();
+    o.ch('{'); o.key("t"); o.str("clothls"); o.key("req"); o.str(req); o.key("id"); o.id(p); o.kb("ok", n >= 0);
+    o.key("items"); o.ch('[');
+    for (int i = 0; i < n; ++i) { if (i) o.ch(','); o.ch('"'); o.hex(items[i], 16); o.ch('"'); }
+    o.ch(']'); o.ch('}');
+    sendLine();
+}
+void clothSetCmd(const char* req, const Entity& p, const char* add, const char* rm) {
+    ClothJob* j = nullptr;
+    for (auto& x : g_cloth) if (!x.active) { j = &x; break; }
+    ClothJob tmp{};
+    if (!j) { j = &tmp; }
+    *j = ClothJob{};
+    for (int i = 0; req[i] && i < 23; ++i) j->req[i] = req[i];
+    j->p = p; j->coll = 0xFFFF;
+    if (j == &tmp) { clothReply(*j, false, "three outfit changes already under way"); return; }
+    if (!p.valid() || !ENTITY::DOES_ENTITY_EXIST(p) || !ENTITY::IS_ENTITY_A_PED(p)) { clothReply(*j, false, "no such person"); return; }
+    for (const char* t = add; t && *t && *t != '-' && j->nAdd < 48;) {
+        const char* e; uint64_t v = parseHex64(t, &e);
+        if (uint32_t(v)) j->add[j->nAdd++] = (v >> 32) ? v : (v | (0x44E21C90ull << 32));  // the base state when none is given
+        if (e == t) break;
+        t = (*e == ',') ? e + 1 : e;
+        if (!*e) break;
+    }
+    for (const char* t = rm; t && *t && *t != '-' && j->nRm < 128;) {
+        const char* e; uint64_t v = parseHex64(t, &e);
+        if (uint32_t(v)) j->rm[j->nRm++] = uint32_t(v);
+        if (e == t) break;
+        t = (*e == ',') ? e + 1 : e;
+        if (!*e) break;
+    }
+    if (!j->nAdd && !j->nRm) { clothReply(*j, false, "nothing to change"); return; }
+    j->active = true;
 }
 
 void giveWeaponCmd(const Entity& p, uint32_t h) {
@@ -8851,6 +9117,16 @@ void handleLine(char* line) {
                 }
             }
         }
+    } else if (sstarts(cmd, "CLOTHLS")) {
+        // CLOTHLS <req> <ped>: (2.1.74) what they have on (clothStep's notes)
+        char* req = nextField(s);
+        clothListCmd(req, parseId(nextField(s)));
+    } else if (sstarts(cmd, "CLOTHSET")) {
+        // CLOTHSET <req> <ped> <add|-> <remove|->: (2.1.74) dress them (clothStep)
+        char* req = nextField(s);
+        Entity e = parseId(nextField(s));
+        char* add = nextField(s); char* rm = nextField(s);
+        clothSetCmd(req, e, add, rm);
     } else if (sstarts(cmd, "OUTFIT")) {
         // OUTFIT <req> <ped>: (2.0.67) the ped's 12-byte outfit key (hex), ok=false when it can't be read here
         char* req = nextField(s);
@@ -9570,7 +9846,7 @@ void hopInNotJack() {
 }
 
 void frameTick() {
-    if (g_wasReady) { vhsStep(); giveStep(); vhsPollViceHook(); vfitTick(); keepPassengerSeat(); }
+    if (g_wasReady) { vhsStep(); giveStep(); clothStep(); vhsPollViceHook(); vfitTick(); keepPassengerSeat(); }
     if (!g_running) {
         g_running = true;
         g_startedAt = nowMs();
