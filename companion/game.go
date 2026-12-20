@@ -71,6 +71,7 @@ type Ped struct {
 	Mel      bool     `json:"mel"`            // in a fist fight / melee
 	Stun     bool     `json:"stun"`           // being stunned
 	Wpn      int64    `json:"wpn"`            // weapon in hand (hash), 0 = none
+	Bwpn     int64    `json:"bwpn,omitempty"` // the long gun to be seen on their back (hash), 0 = none
 	Wat      bool     `json:"wat"`            // in water
 	Foot     string   `json:"foot"`           // road, sidewalk, offroad ("" = not read this time)
 	Gix      string   `json:"gix"`            // the game's ped group handle (same = same group)
@@ -117,6 +118,7 @@ type Player struct {
 	Vfire    bool     `json:"vfire"`   // on fire
 	Veng     *float64 `json:"veng"`    // engine health
 	Wpn      int64    `json:"wpn"`     // 1.16: weapon in hand
+	Bwpn     int64    `json:"bwpn"`    // the long gun to be seen on their back
 	Radio    int64    `json:"radio"`   // radio station hash (in a vehicle)
 	AnySp    bool     `json:"anysp"`   // any game speech playing
 	Mv       string   `json:"mv"`

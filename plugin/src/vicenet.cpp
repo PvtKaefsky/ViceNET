@@ -3145,6 +3145,7 @@ uint32_t pedWeapon(const Entity& p) {
 
 uint32_t g_rota;  // which quarter of the peds gets the slow reads (footing) this snapshot
 
+namespace backgun { uint32_t seenOn(const Entity& p); uint32_t seenOnPlayer(const Entity& me); }  // backgun.h
 // The extra fields for one ped (inside its JSON object).
 void pedSenses(Out& o, const Entity& p, const Vector3& c, float d, bool inVeh, bool armed, int i) {
     if (d > 60.f) return;
@@ -3154,6 +3155,7 @@ void pedSenses(Out& o, const Entity& p, const Vector3& c, float d, bool inVeh, b
         if (pedIs(N_PED_MELEE, p)) o.kb("mel", true);
         if (pedIs(N_PED_STUNNED, p)) o.kb("stun", true);
         if (armed) { uint32_t w = pedWeapon(p); if (w) o.ki("wpn", int64_t(w)); }
+        if (!inVeh) if (uint32_t w = backgun::seenOn(p)) o.ki("bwpn", int64_t(w));  // the long gun on their back
         if (!inVeh && pedIs(N_IN_WATER, p)) o.kb("wat", true);
         if (!inVeh && d < 35.f && (uint32_t(i) & 3) == (g_rota & 3)) {
             if (const char* f = footing(c)) { o.key("foot"); o.str(f); }
@@ -3888,6 +3890,7 @@ void sendSnapshot() {
         o.kb("conv", nativeOk(N_ANY_CONV) && AUDIO::_IS_ANY_CONVERSATION_PLAYING(FALSE));
         // 1.16: the weapon in hand, the radio station, any game speech playing, what the camera looks at
         if (WEAPON::IS_PED_ARMED(me, 7)) { uint32_t w = pedWeapon(me); if (w) o.ki("wpn", int64_t(w)); }
+        if (!veh.valid()) if (uint32_t w = backgun::seenOnPlayer(me)) o.ki("bwpn", int64_t(w));
         if (veh.valid() && nativeOk(N_RADIO_HASH)) o.ki("radio", int64_t(vh::invoke<uint32_t>(N_RADIO_HASH)));
         if (nativeOk(N_ANY_SPEECH)) o.kb("anysp", vh::invoke<bool>(N_ANY_SPEECH));
         if (const char* mv = moveState(me, veh.valid())) { o.key("mv"); o.str(mv); }
@@ -6659,6 +6662,7 @@ void gunTakeDone(const char* why) { gunparts::takeDone(why); }
 void gunRemove(const Entity& ped, const GunId& id) { gunparts::removeGun(ped, gunparts::Guid{id.a, id.b}); }
 void gunPartsCmd(const Entity& p, uint32_t gun, const char* list) { if (gun && p.valid()) gunparts::queue(p, gun, list); }
 void gunPartsStep() { gunparts::step(); gunparts::takeStep(); }
+#include "backgun.h"
 // the ped ECS record, its address checked against the getter's `imul ecx,[rip+X]` (X = record +0x14)
 uint8_t* pedEcsRec() {
     if (g_pedRecOk < 0) {
@@ -10431,6 +10435,7 @@ void frameTick() {
             }
             if (ready && now >= nextSnap) { nextSnap = now + 250; uint64_t t0 = nowMs(); sendSnapshot(); tSnap = nowMs() - t0; }
             else if (ready && now >= nextSpos) { nextSpos = now + 40; sendSpeakerPos(); }
+            if (ready) { hopInNotJack(); settleTick(); passengerRadioTick(); vsTick(); warpTick(); drawWithMeTick(); backgun::tick(); }
             if (ready && now >= nextScripts) { nextScripts = now + 1000; sendScripts(); }
             if (ready && g_reshow.valid() && now < g_reshowUntil && (g_frame & 15) == 0 && ENTITY::DOES_ENTITY_EXIST(g_reshow)) {
                 ENTITY::SET_ENTITY_VISIBLE(g_reshow, TRUE);  // the game can hide a ped it just made for a moment
