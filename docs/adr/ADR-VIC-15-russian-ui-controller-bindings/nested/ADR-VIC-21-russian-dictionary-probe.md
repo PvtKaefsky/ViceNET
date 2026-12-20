@@ -1,6 +1,6 @@
 # ADR-VIC-21: проверка ru-dictionary в A/B-пробе
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-20
 - Pull request: [#21](https://github.com/PvtKaefsky/ViceNET/pull/21)
 - Задачи: #13
