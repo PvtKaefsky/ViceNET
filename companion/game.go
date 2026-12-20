@@ -659,14 +659,24 @@ func handleGameLine(line []byte) {
 		onGaveGun(line)
 	case "givewpn": // (2.1.3) a real gun into someone's game inventory
 		onGiveWpn(line)
+	case "gunparts": // what's on the gun they were given
+		onGunParts(line)
 	case "weapon":
 		var w struct {
-			From string `json:"from"`
-			Hash int64  `json:"hash"`
-			OK   bool   `json:"ok"`
+			From  string `json:"from"`
+			Hash  int64  `json:"hash"`
+			OK    bool   `json:"ok"`
+			Parts string `json:"parts"` // what's fitted on it
+			// an NPC's gun straight into the player's inventory; why: it didn't work, they keep it
+			Direct bool   `json:"direct"`
+			Why    string `json:"why"`
 		}
 		if json.Unmarshal(line, &w) == nil {
-			go weaponHanded(w.From, uint32(w.Hash), w.OK)
+			if w.Direct {
+				go gunTaken(w.From, uint32(w.Hash), w.OK, w.Why)
+			} else {
+				go weaponHanded(w.From, uint32(w.Hash), w.OK, w.Parts)
+			}
 		}
 	case "spawned", "spawnedveh", "node", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay", "clothls", "clothset": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
 		var v struct {

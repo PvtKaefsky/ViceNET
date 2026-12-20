@@ -794,7 +794,15 @@ constexpr uint64_t N_HAS_WEAPON = 0x770BD74372134FD0ull;   // (2.0.53) HAS_PED_G
 constexpr uint64_t N_REMOVE_WEAPON = 0xFF803F19DF75E777ull; // (2.0.20) REMOVE_WEAPON_FROM_PED (ped, u32 weapon): queued inventory removal
 constexpr uint64_t N_SHOOT_AT = 0xF3B516B4BECDC0B1ull;      // SET_PED_SHOOTS_AT_COORD (ped, Vec3, i32 ms, u32 pattern, bool force)
 constexpr uint64_t N_VEH_TINT = 0xF572D40E6E37C972ull;      // SET_VEHICLE_TINT_RGB (veh, r, g, b)
-struct PendRm { Entity ped; uint32_t w; uint64_t at; } g_pendRm;
+struct GunId { uint64_t a = 0, b = 0; };
+GunId gunPartsRead(const Entity& ped, uint32_t gun);  // gunparts.h: which very gun, and its parts for gunPartsKey
+void gunPartsKey(Out& o);
+bool gunTake(const Entity& from, const Entity& me, uint32_t gun);
+void gunTakeDone(const char* why);
+void gunRemove(const Entity& ped, const GunId& id);
+void gunPartsCmd(const Entity& p, uint32_t gun, const char* list);
+void gunPartsStep();
+struct PendRm { Entity ped; uint32_t w; uint64_t at; GunId id; } g_pendRm;
 // (2.1.3) an NPC handing over a holstered gun draws it first and drops it a moment later; ShowWeapon puts the
 // gun away again after a few seconds
 struct PendDrop { Entity ped; uint64_t at; } g_pendDrop;
@@ -905,8 +913,8 @@ void rememberGun(const Entity& p, uint32_t h) {
     g_givenGun[g_givenGunNext] = GivenGun{p, h};
     g_givenGunNext = (g_givenGunNext + 1) % 16;
 }
+bool isGun(uint32_t h) { return h && h != W_UNARMED && h != joaat("weapon_unarmed"); }
 uint32_t gunOf(const Entity& p) {
-    auto isGun = [](uint32_t h) { return h && h != W_UNARMED && h != joaat("weapon_unarmed"); };
     uint32_t best = nativeOk(N_BEST_WEAPON) ? vh::invoke<uint32_t>(N_BEST_WEAPON, p, FALSE, FALSE) : 0u;
     if (isGun(best)) return best;
     if (!nativeOk(N_HAS_WEAPON)) return 0;
@@ -4720,6 +4728,26 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             vh::invoke<bool>(N_CUR_WEAPON, giver, reinterpret_cast<Any>(hb), 0, FALSE);
             wh = uint32_t(hb[0]);
         }
+        const uint32_t inHand = wh;
+        if (giver == me && sstarts(arg, "player:") && nativeOk(N_HAS_WEAPON)) {
+            // player:<hash>,<hash>: the guns that were meant, the likeliest first, in hand or put away. None of
+            // them in the player's inventory: hash 0, nothing is taken.
+            wh = 0;
+            for (const char* q = arg + 7; *q && !wh;) {
+                uint32_t h = uint32_t(parseI(q));
+                if (isGun(h) && (h == inHand || vh::invoke<bool>(N_HAS_WEAPON, me, h, 0, FALSE))) wh = h;
+                while (*q && *q != ',') ++q;
+                if (*q == ',') ++q;
+            }
+        }
+        if (giver != me && !sstarts(arg, "drop") && ENTITY::DOES_ENTITY_EXIST(giver) && !PED::IS_PED_DEAD_OR_DYING(giver, TRUE) &&
+            gunTake(giver, me, [&] {
+                uint32_t named = uint32_t(parseI(arg));  // the one they said, if they have it
+                if (isGun(named) && nativeOk(N_HAS_WEAPON) && vh::invoke<bool>(N_HAS_WEAPON, giver, named, 0, FALSE)) return named;
+                return isGun(wh) ? wh : gunOf(giver);
+            }())) return;  // straight into the player's inventory; the reply comes then
+        GunId mine{};
+        if (giver == me && isGun(wh)) mine = gunPartsRead(me, wh);  // the very gun in their hand, before it leaves it
         // (2.0.18) an NPC handing the player their gun: they drop it at the player's feet (the game's own drop,
         // DROP_PED_WEAPON), so the player can pick it up. The player can't arm an NPC that way (no native puts a
         // weapon into a ped's loadout here), so that direction stays ViceNet's ledger only.
@@ -4740,8 +4768,8 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // of the player's inventory a moment later (REMOVE_WEAPON_FROM_PED, the game's own queued removal, never
         // the weapon object in hand)
         if (giver == me && wh && wh != W_UNARMED && nativeOk(N_REMOVE_WEAPON)) {
-            WEAPON::SET_CURRENT_PED_WEAPON(me, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
-            g_pendRm.ped = me; g_pendRm.w = wh; g_pendRm.at = nowMs() + 800;
+            if (wh == inHand) WEAPON::SET_CURRENT_PED_WEAPON(me, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
+            g_pendRm.ped = me; g_pendRm.w = wh; g_pendRm.id = mine; g_pendRm.at = nowMs() + 800;
             ok = true;
         }
         // (2.0.10) NOT removed any more: taking the weapon object out of someone's hands while they hold it
@@ -4749,7 +4777,9 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // it into the receiver's loadout anyway. The weapon is only read (which gun it is) for ViceNet's ledger.
         (void)ok;
         Out& o = g_out; o.reset();
-        o.ch('{'); o.key("t"); o.str("weapon"); o.key("from"); if (giver == me) o.str("player"); else o.id(giver); o.key("to"); o.id(p); o.ki("hash", int64_t(wh)); o.kb("ok", ok); o.ch('}');
+        o.ch('{'); o.key("t"); o.str("weapon"); o.key("from"); if (giver == me) o.str("player"); else o.id(giver); o.key("to"); o.id(p); o.ki("hash", int64_t(wh)); o.kb("ok", ok);
+        if (giver == me && ok && (mine.a || mine.b)) gunPartsKey(o);  // what's fitted on it
+        o.ch('}');
         sendLine();
     } else if (sstarts(name, "shoot_air")) {
         // (2.0.20) warning shots into the air above them (SET_PED_SHOOTS_AT_COORD, the game's default pattern)
@@ -4902,6 +4932,11 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     } else if (sstarts(name, "givewpn")) {
         // (2.1.3) givewpn <weapon hash>: into p's own game inventory (the give-item task, giveQueue above)
         giveWeaponCmd(p, uint32_t(parseI(arg)));
+    } else if (sstarts(name, "gunparts")) {
+        // gunparts <weapon hash>|<slot.hash,...>: these parts and colours on the gun they were given
+        const char* bar = arg;
+        while (bar && *bar && *bar != '|') ++bar;
+        if (bar && *bar == '|') gunPartsCmd(p, uint32_t(parseI(arg)), bar + 1);
     } else if (sstarts(name, "wpnammo")) {
         // (2.1.3) wpnammo <weapon hash>: ammo for a gun they were just given (GET_PED_AMMO_TYPE_FROM_WEAPON,
         // SET_PED_AMMO_BY_TYPE: 120 rounds, as vise-menu's Weapons page gives)
@@ -5708,9 +5743,10 @@ void vhsStep() {
 // token}; fit 1 | 2<<32 = swap out (a weapon it replaces is removed, not dropped). The task is polled like a
 // spawn (status byte 5 = done, above 5 = refused). Replies {"t":"givewpn","id":p,"hash":h,"ok":..,"why":..}.
 constexpr uint64_t kGiveItemNative = 0xF6B90B9A3B4F8493ull;
-struct GiveJob { Entity p; uint32_t hash; bool active, pinned; uint64_t holder[4]; int frames, tries; uint64_t retryAt; };
+struct GiveJob { Entity p; uint32_t hash; uint8_t store; bool active, pinned; uint64_t holder[4]; int frames, tries; uint64_t retryAt; };
 GiveJob g_giveJobs[4];
 void giveReply(GiveJob& j, bool ok, const char* why) {
+    if (j.store) { j.active = false; gunTakeDone(ok ? "" : why); return; }  // for the player: gunTake watches their inventory
     if (ok) rememberGun(j.p, j.hash);
     Out& o = g_out; o.reset();
     o.ch('{'); o.key("t"); o.str("givewpn"); o.key("id"); o.id(j.p); o.ki("hash", int64_t(j.hash)); o.kb("ok", ok);
@@ -5718,14 +5754,15 @@ void giveReply(GiveJob& j, bool ok, const char* why) {
     sendLine();
     j.active = false;
 }
-void giveQueue(const Entity& p, uint32_t hash) {
+// store: for the player, from an NPC (gunparts.h). 1: into the inventory, 2: carried in hand
+void giveQueue(const Entity& p, uint32_t hash, uint8_t store = 0) {
     for (auto& j : g_giveJobs) if (j.active && j.p == p && j.hash == hash) return;  // already on its way
     for (auto& j : g_giveJobs) {
         if (j.active) continue;
-        j = GiveJob{}; j.p = p; j.hash = hash; j.active = true;
+        j = GiveJob{}; j.p = p; j.hash = hash; j.store = store; j.active = true;
         return;
     }
-    GiveJob t{}; t.p = p; t.hash = hash; giveReply(t, false, "four hand-overs already under way");
+    GiveJob t{}; t.p = p; t.hash = hash; t.store = store; giveReply(t, false, "four hand-overs already under way");
 }
 // A vise-menu built with the vise_menu_local_give_item export (a local patch; not in upstream vise-menu) does the
 // same give on its own script tick, and falls back to the inventory's weapon transaction when there's no task
@@ -5743,8 +5780,8 @@ ViseMenuGiveFn viseMenuGive() {
 void giveStart(GiveJob& j, uint64_t now) {
     if (now < j.retryAt) return;
     if (!ENTITY::DOES_ENTITY_EXIST(j.p) || PED::IS_PED_DEAD_OR_DYING(j.p, TRUE)) { giveReply(j, false, "they're gone or dead"); return; }
-    if (nativeOk(N_HAS_WEAPON) && vh::invoke<bool>(N_HAS_WEAPON, j.p, j.hash, 0, FALSE)) { giveReply(j, true, "already had it"); return; }
-    if (ViseMenuGiveFn vg = viseMenuGive()) {
+    if (!j.store && nativeOk(N_HAS_WEAPON) && vh::invoke<bool>(N_HAS_WEAPON, j.p, j.hash, 0, FALSE)) { giveReply(j, true, "already had it"); return; }
+    if (ViseMenuGiveFn vg = j.store ? nullptr : viseMenuGive()) {
         if (vg(j.p.a, j.p.b, j.hash, 1) == 1) { giveReply(j, true, "queued in vise-menu"); return; }
     }
     if (!vhsGameBase()) { giveReply(j, false, "the game image wasn't found"); return; }
@@ -5755,7 +5792,7 @@ void giveStart(GiveJob& j, uint64_t now) {
         j.retryAt = now + 250; return;
     }
     uint64_t cells[10] = {j.p.a, j.p.b, 0, 0, uint64_t(j.hash), 1ull | (0xFFFFFFFFull << 32), 0xE4DF46D5ull << 32,
-                          1ull | (2ull << 32), 0, uint64_t(token)};
+                          j.store == 1 ? 2ull : j.store ? 0ull : 1ull | (2ull << 32), 0, uint64_t(token)};  // 2: stored; 0: carried, if there's room. Neither swaps a gun out
     nativeInit(kGiveItemNative);
     for (uint64_t c : cells) nativePush64(c);
     uint64_t task = nativeCall()[0];
@@ -5767,6 +5804,7 @@ void giveStart(GiveJob& j, uint64_t now) {
 }
 void giveStep() {
     uint64_t now = nowMs();
+    gunPartsStep();
     for (auto& j : g_giveJobs) {
         if (!j.active) continue;
         if (!j.pinned) { giveStart(j, now); continue; }
@@ -6605,6 +6643,22 @@ uint64_t entPtr(const Entity& e) {
     } __except (1) { out = 0; }
     return out && readable(out, 0xA8) ? out : 0;
 }
+void giveStore(const Entity& p, uint32_t gun, uint8_t how) { giveQueue(p, gun, how); }
+constexpr uint64_t N_SET_WEAPON_GUID = 0xC2A86DC7ED046A01ull;  // SET_CURRENT_PED_WEAPON_BY_GUID
+#include "gunparts.h"
+gunparts::List g_handed;
+GunId gunPartsRead(const Entity& ped, uint32_t gun) {
+    gunparts::Guid g = gunparts::gunId(ped, gun);
+    g_handed = gunparts::List{};
+    if (g.ok()) gunparts::readList(ped, gun, g_handed, g);
+    return GunId{g.a, g.b};
+}
+void gunPartsKey(Out& o) { o.key("parts"); gunparts::writeList(o, g_handed); }
+bool gunTake(const Entity& from, const Entity& me, uint32_t gun) { return gunparts::takeStart(from, me, gun); }
+void gunTakeDone(const char* why) { gunparts::takeDone(why); }
+void gunRemove(const Entity& ped, const GunId& id) { gunparts::removeGun(ped, gunparts::Guid{id.a, id.b}); }
+void gunPartsCmd(const Entity& p, uint32_t gun, const char* list) { if (gun && p.valid()) gunparts::queue(p, gun, list); }
+void gunPartsStep() { gunparts::step(); gunparts::takeStep(); }
 // the ped ECS record, its address checked against the getter's `imul ecx,[rip+X]` (X = record +0x14)
 uint8_t* pedEcsRec() {
     if (g_pedRecOk < 0) {
@@ -10359,7 +10413,10 @@ void frameTick() {
                 hz.at = 0;
             }
             if (ready && g_pendRm.at && now >= g_pendRm.at) {  // (2.0.20) the handed-over gun leaves the inventory
-                if (g_pendRm.ped.valid() && ENTITY::DOES_ENTITY_EXIST(g_pendRm.ped)) vh::invoke<void>(N_REMOVE_WEAPON, g_pendRm.ped, g_pendRm.w);
+                if (g_pendRm.ped.valid() && ENTITY::DOES_ENTITY_EXIST(g_pendRm.ped)) {
+                    if ((g_pendRm.id.a || g_pendRm.id.b) && nativeOk(N_REMOVE_WEAPON_GUID)) gunRemove(g_pendRm.ped, g_pendRm.id);  // that very gun, not another of its kind
+                    else vh::invoke<void>(N_REMOVE_WEAPON, g_pendRm.ped, g_pendRm.w);
+                }
                 g_pendRm.at = 0;
             }  // (2.0.20) native HUD available on this build?
             if (ready) quietSense(now);
@@ -10374,7 +10431,6 @@ void frameTick() {
             }
             if (ready && now >= nextSnap) { nextSnap = now + 250; uint64_t t0 = nowMs(); sendSnapshot(); tSnap = nowMs() - t0; }
             else if (ready && now >= nextSpos) { nextSpos = now + 40; sendSpeakerPos(); }
-            if (ready) { hopInNotJack(); settleTick(); passengerRadioTick(); vsTick(); warpTick(); drawWithMeTick(); }
             if (ready && now >= nextScripts) { nextScripts = now + 1000; sendScripts(); }
             if (ready && g_reshow.valid() && now < g_reshowUntil && (g_frame & 15) == 0 && ENTITY::DOES_ENTITY_EXIST(g_reshow)) {
                 ENTITY::SET_ENTITY_VISIBLE(g_reshow, TRUE);  // the game can hide a ped it just made for a moment

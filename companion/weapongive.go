@@ -100,6 +100,7 @@ func rememberGiven(key string, h uint32) {
 }
 
 func forgetGiven(key string, h uint32) {
+	setParts(key, h, gunParts{})
 	givenMu.Lock()
 	defer givenMu.Unlock()
 	givenLoadLocked()
@@ -182,6 +183,7 @@ func rearmGiven(s *Snapshot) {
 
 // forgetGivenAll: they don't have the guns they were given any more (dropped them).
 func forgetGivenAll(key string) {
+	forgetAllParts(key)
 	givenMu.Lock()
 	defer givenMu.Unlock()
 	givenLoadLocked()
@@ -280,6 +282,7 @@ func onGiveWpn(line []byte) {
 		}
 		return
 	}
+	fitParts(g.ID, w.key, h) // the parts and colours it had
 	go confirmGiven(g.ID, h, w)
 }
 
@@ -324,8 +327,12 @@ func confirmGiven(ent string, h uint32, w giveWaiting) {
 			rememberGiven(key, h)
 		}
 		withNPC(key, func(x *NPC) {
-			for _, it := range x.Items {
+			for i, it := range x.Items {
 				if strings.EqualFold(it, name) {
+					return
+				}
+				if soundsLikeGun(it, name) { // written down earlier under a misspelt name: the same gun
+					x.Items[i] = name
 					return
 				}
 			}
@@ -342,7 +349,11 @@ func confirmGiven(ent string, h uint32, w giveWaiting) {
 		if w.group {
 			addMemory(key, playerName()+" gave you a "+name+", the same as the one they carry. It's really yours: on you, loaded, you can draw it and use it.")
 		} else if w.announce {
-			addMemory(key, playerName()+" gave you their "+name+". It's really yours now: on you, loaded, you can draw it and use it.")
+			m := gunMemory(name)
+			if t := partsText(partsFor(key, h).Have); t != "" { // already fitted; else amendGunMemory adds it
+				m += " It came with: " + t + "."
+			}
+			addMemory(key, m)
 		}
 	}
 	sendCmd("ACT", "wpnammo", ent, noID, strconv.FormatUint(uint64(h), 10)) // ammo for it

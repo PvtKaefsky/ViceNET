@@ -698,7 +698,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if scene != "" && time.Since(at) > 3*time.Minute {
 		scene = ""
 	}
-	items := strings.Join(n.Items, ", ")
+	items := itemsWithParts(n) // a gun with what is on it
 	if items == "" {
 		items = "nothing much"
 	}
