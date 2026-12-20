@@ -114,11 +114,10 @@ func phoneCtl(on bool) {
 	}
 }
 
-// phoneCtlOff sends PHONECTL 0 when the menu about to close is the phone.
+// phoneCtlOff sends PHONECTL 0 when the menu closes while the game phone's controls are off, also where another
+// page replaced the phone.
 func phoneCtlOff() {
-	if phoneOpenNow() {
-		phoneCtl(false)
-	}
+	phoneCtl(false)
 }
 
 // phoneOpenNow reports whether a phone page is open.

@@ -225,3 +225,18 @@ func TestSuggestParseDropsCommandsAndLongLines(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestLongSuggestionWrapsOnPanel(t *testing.T) {
+	withSuggestAI(t, "Give me ten more minutes, I am almost there\nOk\nNo")
+	keys := phoneContacts(t, 1)
+	withPhone(t, false)
+	openThread(keys[0])
+	phoneScreen(false)
+	waitSuggest(t, keys[0])
+	screen := phoneScreen(false)
+	for _, s := range []string{"Give me ten more minutes, I am", "almost there"} {
+		if !strings.Contains(screen, s) {
+			t.Fatalf("the panel does not show %q", s)
+		}
+	}
+}

@@ -96,7 +96,7 @@ func suggestPrompt(key string) string {
 		}
 		fmt.Fprintf(&b, "\nThe texts so far:\n%s\n", phoneThreadText(key, 20))
 	}
-	fmt.Fprintf(&b, "\nWrite 3 different short replies %s could send next, in their voice, each at most 12 words: one friendly, one neutral, one blunt. If the last text asks something, answer it. Answer with exactly 3 lines, one reply per line, and nothing else: no numbers, quotes or labels.", playerName())
+	fmt.Fprintf(&b, "\nWrite 3 different short replies %s could send next, in their voice, each at most 6 words: one friendly, one neutral, one blunt. If the last text asks something, answer it. Answer with exactly 3 lines, one reply per line, and nothing else: no numbers, quotes or labels.", playerName())
 	return b.String()
 }
 
@@ -169,14 +169,17 @@ func suggestItems(key string) []string {
 // uiMu is held.
 func drawSuggestions(f *frame, sx, sw, iy float64) float64 {
 	l, pick := suggestFor(phoneKey)
-	const rowH = 0.026
+	const lineH = 0.018
 	y := iy
 	for i := len(l) - 1; i >= 0; i-- {
-		y -= rowH
+		lines := wrap(l[i], 30)
+		y -= 0.008 + lineH*float64(len(lines))
 		if i == pick {
-			f.rect(sx+0.006, y, sw-0.012, rowH-0.002, colSel)
+			f.rect(sx+0.006, y, sw-0.012, 0.006+lineH*float64(len(lines)), colSel)
 		}
-		f.text(sx+0.014, y+0.004, 0.014, 0xC8CED8FF, 0, hudRaw([]string{truncate(l[i], 30)})[0])
+		for j, s := range lines {
+			f.text(sx+0.014, y+0.004+lineH*float64(j), 0.014, 0xC8CED8FF, 0, s)
+		}
 	}
 	return y
 }

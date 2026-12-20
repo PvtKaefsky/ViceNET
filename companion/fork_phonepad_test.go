@@ -444,3 +444,17 @@ func TestGroupMembersNotQueued(t *testing.T) {
 		t.Fatalf("queued for the AI translator: %q", q)
 	}
 }
+
+func TestPhoneControlsBackAfterFormOverPhone(t *testing.T) {
+	phoneContacts(t, 1)
+	drainCmds()
+	withPhone(t, false)
+	sentCmd(t, "PHONECTL")
+	uiMu.Lock()
+	stack = []page{pgForm}
+	uiMu.Unlock()
+	closeMenu()
+	if got := sentCmd(t, "PHONECTL"); len(got) < 2 || got[1] != "0" {
+		t.Fatalf("PHONECTL after a form replaced the phone: %q", got)
+	}
+}
