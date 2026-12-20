@@ -1,6 +1,6 @@
 # ADR-VIC-5: Метки форка в .github/labels.json
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-20
 - Pull request: [#5](https://github.com/PvtKaefsky/ViceNET/pull/5)
 - Задачи: #2

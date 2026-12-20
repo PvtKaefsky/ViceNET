@@ -1,6 +1,6 @@
 # ADR-VIC-4: требования к защите панели по заголовкам Host и Origin
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-20
 - Pull request: [#4](https://github.com/PvtKaefsky/ViceNET/pull/4)
 - Задачи: #2, #3
