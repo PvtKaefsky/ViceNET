@@ -41,7 +41,7 @@ func amountSaid(line string) int {
 		case "m", "mil", "million":
 			v *= 1000000
 		}
-		if unit == "" && !dollar && (v < 20 || !payWordRe.MatchString(line[:m[2]])) {
+		if unit == "" && !dollar && (v < 20 || !paidBefore(line[:m[2]])) {
 			continue
 		}
 		if v > 100000000 {

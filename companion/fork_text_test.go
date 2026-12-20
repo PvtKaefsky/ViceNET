@@ -245,3 +245,62 @@ func Test_MEM_5_RussianRepeatCaught(t *testing.T) {
 		t.Fatalf("grSimilar %.2f", s)
 	}
 }
+
+func Test_HEUR_1_RussianSpeechLabel(t *testing.T) {
+	wantUTF8(t, stripSpeechLabel("Шёпотом: никому не говори."), "никому не говори.")
+	wantUTF8(t, stripSpeechLabel("Whispering: don't tell anyone."), "don't tell anyone.")
+	wantUTF8(t, stripSpeechLabel("Мария: никому не говори."), "Мария: никому не говори.")
+	wantUTF8(t, stripSpeechLabel("Шепотом: никому не говори."), "никому не говори.")
+	wantUTF8(t, stripSpeechLabel("Прошептала: никому не говори."), "никому не говори.")
+	wantUTF8(t, stripSpeechLabel("Лично: приходи завтра."), "приходи завтра.")
+}
+
+func Test_HEUR_2_RussianPayWord(t *testing.T) {
+	for _, l := range []string{"Держи 500, это за помощь", "Вот 500, это за помощь", "Отправил 500 на карту"} {
+		if got := amountSaid(l); got != 500 {
+			t.Fatalf("amountSaid(%q): %d", l, got)
+		}
+	}
+}
+
+func Test_HEUR_3_RussianAddressNotPaid(t *testing.T) {
+	for _, l := range []string{"Встретимся у дома 400 на Оушен-драйв", "Ну вот, это было 30 лет назад", "Вот в 2020 году всё и началось"} {
+		if got := amountSaid(l); got != 0 {
+			t.Fatalf("amountSaid(%q): %d", l, got)
+		}
+	}
+}
+
+func Test_HEUR_4_RussianSelfIntroduction(t *testing.T) {
+	n := NPC{Name: "Maria", Key: "heur4_test"}
+	pk, x, y := pairKey(relKey(n.Key), relKey("player"))
+	relMu.Lock()
+	prev := rels[pk]
+	rels[pk] = &Relation{A: x, B: y, Familiarity: 5}
+	relMu.Unlock()
+	t.Cleanup(func() {
+		relMu.Lock()
+		if prev == nil {
+			delete(rels, pk)
+		} else {
+			rels[pk] = prev
+		}
+		relMu.Unlock()
+	})
+	justMet := func(trigger string) bool {
+		for _, l := range rapportNote(n, n.Key, "player", trigger) {
+			if strings.HasPrefix(l, "You've only just met") {
+				return true
+			}
+		}
+		return false
+	}
+	for _, l := range []string{"Привет, меня зовут Алекс", "Меня звать Алекс"} {
+		if !justMet(l) {
+			t.Fatalf("self-introduction not noticed: %q", l)
+		}
+	}
+	if justMet("Привет, как дела?") {
+		t.Fatal("noticed without an introduction")
+	}
+}

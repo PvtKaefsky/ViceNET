@@ -939,7 +939,7 @@ var stageRe = regexp.MustCompile(`\([^)]{1,60}\)|\[[^\]]{1,40}\]`) // (1.30) *ro
 // its instructions or naming a mood: it's taken off so it's never said. A tone word goes to the TTS tone
 // (stripToneWords) before this; anything else of the kind is just dropped. Up to 3 words, then ":" (or a dash),
 // then the line; a person's name isn't a label (name prefixes are handled above).
-var speechLabelRe = regexp.MustCompile(`^\*?\s*([A-Za-z][A-Za-z']*(?:[ -][A-Za-z']+){0,3})\s*\*?\s*[:—–]\s+(\S.*)$`)
+var speechLabelRe = regexp.MustCompile(`^\*?\s*(\pL[\pL']*(?:[ -][\pL']+){0,3})\s*\*?\s*[:—–]\s+(\S.*)$`)
 var speechLabelWords = regexp.MustCompile(`(?i)^(out ?loud|aloud|say it|say it out loud|said|says|spoken|speaking|in person|to \w+|whisper(ing|ed)?|quiet(ly)?|softly|loud(ly)?|under (my|his|her|their) breath|nervous(ly)?|anxious(ly)?|scared|afraid|angry|angrily|calm(ly)?|sad(ly)?|happy|excited(ly)?|annoyed|irritated|sarcastic(ally)?|teasing(ly)?|flirty|flirt(ing|atious(ly)?)|playful(ly)?|serious(ly)?|worried|shaky|shaking|panicked|panicking|tense(ly)?|cold(ly)?|warm(ly)?|dry|dryly|deadpan|laughing|smiling|grinning|crying|sobbing|yelling|shouting|muttering|mumbling|hushed|low|firm(ly)?|gentle|gently|tone|mood|emotion|line|reply|response|answer|dialogue|speech)$`)
 
 func stripSpeechLabel(l string) string {
@@ -948,7 +948,7 @@ func stripSpeechLabel(l string) string {
 		return l
 	}
 	lab := strings.ToLower(strings.TrimSpace(m[1]))
-	if speechLabelWords.MatchString(lab) || normTone(lab) != "" {
+	if isSpeechLabel(lab) {
 		return strings.TrimSpace(m[2])
 	}
 	return l
