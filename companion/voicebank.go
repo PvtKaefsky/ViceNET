@@ -184,6 +184,10 @@ func onVoiceBank(id string, voice uint32, spkHi, key uint32, starts, calls int, 
 		return
 	}
 	hx := fmt.Sprintf("%08X", voice)
+	need := C().VoiceBankVotes // (2.1.73) 1 by default: one clearly tied line (later ones can still change it)
+	if need < 1 {
+		need = 1
+	}
 	var was uint32
 	votes, total, top, topN := 0, 0, uint32(0), 0
 	withNPC(n.Key, func(x *NPC) {
@@ -200,7 +204,7 @@ func onVoiceBank(id string, voice uint32, spkHi, key uint32, starts, calls int, 
 		}
 		votes = x.BankVotes[hx]
 		was = x.GameBank
-		if topN >= 2 && topN*3 >= total*2 && x.GameBank != top {
+		if topN >= need && topN*3 >= total*2 && x.GameBank != top {
 			x.GameBank = top
 			if C().TTSEngine == "qwen3tts" || C().TTSEngine == "pockettts" {
 				x.FirstVoice = "" // their clone is made from the bank's recording from now on
@@ -208,7 +212,7 @@ func onVoiceBank(id string, voice uint32, spkHi, key uint32, starts, calls int, 
 		}
 	})
 	docWrite("voicebank", fmt.Sprintf("%s: voice %08X (%s), heard from them %d time(s) [line key %08X, speaker %08X]", n.Name, voice, bankName(voice), votes, key, spkHi))
-	if top != was && topN >= 2 && topN*3 >= total*2 {
+	if top != was && topN >= need && topN*3 >= total*2 {
 		ref := "its recording isn't in " + voiceBankDir() + " yet"
 		if p := bankWAV(top); p != "" {
 			ref = "cloned from " + filepath.Base(p)
@@ -252,7 +256,9 @@ func voiceBankStatus() map[string]any {
 		"people": n, "with_ref": refs, "banks": len(voiceBanks()), "dir": voiceBankDir(), "wavs": files, "install": voiceBankInstallStatus(),
 		"learn": c.LearnVoiceBanks, "auto": c.VoiceBankAuto, "refs": c.VoiceBankRefs, "url": c.VoiceBankURL, "engine": c.TTSEngine,
 		"uses": bankEngine(c), "prefer": c.PreferBankVoice, "cloning": c.VoiceCloning,
-		"deleted": fileExists(filepath.Join(voiceBankDir(), "deleted.txt"))}
+		"deleted": fileExists(filepath.Join(voiceBankDir(), "deleted.txt")),
+		"full":    (c.TTSEngine == "inworld" || c.TTSEngine == "elevenlabs") && voiceLimitFull(c.TTSEngine), "make_room": c.BankMakeRoom,
+		"votes": c.VoiceBankVotes}
 }
 
 func handleVoiceBankLine(line []byte) {

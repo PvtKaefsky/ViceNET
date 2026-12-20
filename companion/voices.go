@@ -245,6 +245,12 @@ func bankClone(provider string, n NPC, sk string) string {
 	done := make(chan string, 1)
 	go func() {
 		id, err := cloneFor(provider, sk, files, n.Name)
+		if err != nil && strings.Contains(err.Error(), "voice limit") && C().BankMakeRoom {
+			// (2.1.73) the plan's voice limit: one of ViceNet's own older voices makes way, then once more
+			if done, _ := freeVoiceSlots(provider, 1); done > 0 {
+				id, err = cloneFor(provider, sk, files, n.Name)
+			}
+		}
 		if err == nil && id != "" {
 			registerClone(provider, id, n, files)
 		} else if err != nil {

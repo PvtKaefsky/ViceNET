@@ -171,6 +171,8 @@ type Config struct {
 	CompanionIconColour string                 `json:"companion_icon_colour"`  // friendly | yellow | blue | green | none
 	BoneLipsync         bool                   `json:"bone_lipsync"`           // 2.0.21: the jaw moves with the AI voice (face rig, experimental)
 	PreferBankVoice     bool                   `json:"prefer_bank_voice"`      // 2.1.71: Inworld/ElevenLabs: a person with a game voice-bank recording speaks with its clone, before a designed or first voice
+	BankMakeRoom        bool                   `json:"bank_make_room"`         // 2.1.73: at the plan's voice limit, ViceNet's own older voices make way for voice-bank clones
+	VoiceBankVotes      int                    `json:"voice_bank_votes"`       // 2.1.73: how many of someone's lines must agree on a voice bank before it's theirs
 	LipsyncDelayMs      int                    `json:"lipsync_delay_ms"`       // 2.1.71: VISE starts a line's audio this long after it's asked to; the mouth waits as long
 	LipsyncStrength     int                    `json:"lipsync_strength"`       // 2.1.71: how far mouths open and shape (%)
 	AIOn                bool                   `json:"ai_on"`                  // 2.0.89: the master switch: off, no AI calls at all
@@ -486,6 +488,7 @@ func defaultConfig() *Config {
 		BoneLipsync:              true, // (2.1.71) FaceEngine lip sync
 		LipsyncDelayMs:           95,
 		PreferBankVoice:          true,
+		VoiceBankVotes:           1,
 		LipsyncStrength:          100,
 		AIOn:                     true,
 		CompanionsDrawGuns:       true,
@@ -873,6 +876,9 @@ func loadConfig(dir string) {
 		if c.LipsyncStrength == 0 {
 			c.LipsyncStrength = 100
 		}
+	}
+	if versionLess(c.ConfigVersion, "2.1.73") && c.VoiceBankVotes == 0 {
+		c.VoiceBankVotes = 1 // (2.1.73) one clearly tied line is enough; later lines can still change it
 	}
 	if versionLess(c.ConfigVersion, "2.0.22") {
 		// (2.0.22) map icons for meetups and companions, lip sync on the face rig

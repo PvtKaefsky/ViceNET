@@ -1,5 +1,15 @@
 # ViceNet changelog
 
+## 2.1.73
+
+- **Fixed: tone words spoken at the start of lines** ("Amused", "Flirty", "Surprised"). In Game Master scenes the AI sometimes put the tone word in front of the line with only a space after it, or alone on a line, and the old check only caught "Amused:" or "Amused -". Now these are caught too: a tone word alone ("Amused" is no longer spoken as a line), a tone word before a quote (`Amused "Ay...`), and a tone word before a new sentence (`Amused Yeah, well...`). "Happy birthday" and "Bored out of my mind" stay as they are. The tone still sets how the line is said.
+- **Why Inworld kept its designed voices:**
+  - **Voice limit:** your Inworld plan's custom voice limit was full (100 voices; your log at 22:05:51 shows "exceeded your plan's maximum number of custom voices"), so no voice-bank clone could be made.
+  - **Two lines needed:** someone's voice bank was only learned after two of their lines agreed. Most people were heard once, so only Efrain and Zulema had one.
+- **Free voice slots…** (Game voice banks, with Inworld or ElevenLabs): deletes as many of ViceNet's own older designed and street-sample voices from your account as you choose, oldest first. It never deletes voice-bank clones, voices you imported, or voices you set for someone. It asks first; it can't be undone.
+- **New option, off by default:** "At the limit, delete ViceNet's oldest own voice to make room for each voice-bank clone".
+- **One line learns a voice bank:** one line clearly tied to that person alone is now enough. Later lines can still change it by majority. "Lines needed to learn someone's voice bank" (1-3) is in the same section.
+
 ## 2.1.72
 
 - **Game voice banks for every voice engine.** The recordings (npc_refs.rar) now have their own section in the voice settings, shown whatever engine you use.

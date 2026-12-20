@@ -98,7 +98,39 @@ var (
 	trailToneRe = regexp.MustCompile(`([.!?…])\s+([A-Za-z]+)\.?\s*$`)
 )
 
+// (2.1.73) also a tone word on its own ("Amused"), and one in front of the line with only a space after it, when a
+// quote ("Amused "Ay, Sunday...") or a new sentence ("Amused Yeah, well...") follows; "Happy birthday" and "Sad to
+// see you go" stay as they are.
+var (
+	loneToneRe  = regexp.MustCompile(`^\s*[\[(*_]*\s*([A-Za-z]+)\s*[\])*_]*\s*[.:!…-]*\s*$`)
+	spaceToneRe = regexp.MustCompile(`^\s*([A-Za-z]+)\s+(["“”'‘’]|[A-Z])`)
+)
+
+func unquoteLine(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || !strings.ContainsAny(s[:1], "\"'") && !strings.HasPrefix(s, "“") && !strings.HasPrefix(s, "‘") {
+		return s
+	}
+	s = strings.TrimLeft(s, "\"'“‘")
+	s = strings.TrimRight(s, "\"'”’")
+	return strings.TrimSpace(s)
+}
+
 func stripToneWords(line string) (string, string) {
+	if m := loneToneRe.FindStringSubmatch(line); m != nil {
+		if t := normTone(m[1]); t != "" {
+			return "", t
+		}
+	}
+	if m := spaceToneRe.FindStringSubmatchIndex(line); m != nil {
+		w := line[m[2]:m[3]]
+		lw := strings.ToLower(w)
+		if t := normTone(w); t != "" && lw != "happy" && lw != "sad" && w[0] >= 'A' && w[0] <= 'Z' {
+			if rest := unquoteLine(line[m[3]:]); rest != "" {
+				return rest, t
+			}
+		}
+	}
 	if m := leadToneRe.FindStringSubmatchIndex(line); m != nil {
 		if t := normTone(line[m[2]:m[3]]); t != "" {
 			rest := strings.TrimLeft(line[m[3]:], " :—–-")

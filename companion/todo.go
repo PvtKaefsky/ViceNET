@@ -322,6 +322,28 @@ func webTTS(mux *http.ServeMux) {
 	})
 	// (2.1.72) the voice-bank recordings, for every voice engine
 	mux.HandleFunc("GET /api/fw/voicebanks", func(w http.ResponseWriter, r *http.Request) { ok(w, voiceBankStatus()) })
+	mux.HandleFunc("GET /api/fw/voicebanks/slots", func(w http.ResponseWriter, r *http.Request) { // (2.1.73)
+		e := C().TTSEngine
+		if e != "inworld" && e != "elevenlabs" {
+			ok(w, map[string]any{"provider": e, "freeable": 0})
+			return
+		}
+		ok(w, map[string]any{"provider": e, "freeable": len(slotCandidates(e)), "full": voiceLimitFull(e)})
+	})
+	mux.HandleFunc("POST /api/fw/voicebanks/makeroom", func(w http.ResponseWriter, r *http.Request) { // (2.1.73)
+		var in struct{ N int }
+		if readJSON(r, &in) != nil || in.N <= 0 || in.N > 200 {
+			fail(w, 400, "how many voices (1-200)")
+			return
+		}
+		e := C().TTSEngine
+		if e != "inworld" && e != "elevenlabs" {
+			fail(w, 400, "only for Inworld and ElevenLabs")
+			return
+		}
+		done, errs := freeVoiceSlots(e, in.N)
+		ok(w, map[string]any{"deleted": done, "errors": errs})
+	})
 	mux.HandleFunc("POST /api/fw/voicebanks/delete", func(w http.ResponseWriter, r *http.Request) {
 		msg, err := deleteVoiceBanks()
 		if err != nil {
@@ -334,6 +356,8 @@ func webTTS(mux *http.ServeMux) {
 		var in struct {
 			Learn, Auto *bool
 			Refs        *string
+			MakeRoom    *bool `json:"make_room"` // (2.1.73)
+			Votes       *int
 		}
 		if readJSON(r, &in) != nil {
 			fail(w, 400, "bad request")
@@ -346,6 +370,12 @@ func webTTS(mux *http.ServeMux) {
 			}
 			if in.Auto != nil {
 				c.VoiceBankAuto = *in.Auto
+			}
+			if in.MakeRoom != nil {
+				c.BankMakeRoom = *in.MakeRoom
+			}
+			if in.Votes != nil && *in.Votes >= 1 && *in.Votes <= 5 {
+				c.VoiceBankVotes = *in.Votes
 			}
 			if in.Refs != nil {
 				c.VoiceBankRefs = strings.Trim(strings.TrimSpace(*in.Refs), "\"")

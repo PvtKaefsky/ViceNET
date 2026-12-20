@@ -30,3 +30,19 @@ func TestMouthShapes(t *testing.T) {
 		t.Error("mood")
 	}
 }
+
+func TestStripToneWordsLeaks(t *testing.T) {
+	for in, want := range map[string]string{
+		"Amused":                          "",
+		`Amused "Ay, Sunday mornin'.`:     "Ay, Sunday mornin'.",
+		"Amused Yeah, well, at least.":    "Yeah, well, at least.",
+		`Flirty "Well, if the signal's."`: "Well, if the signal's.",
+		"Happy Birthday, man!":            "Happy Birthday, man!",
+		"Bored out of my mind.":           "Bored out of my mind.",
+		"Sad to see you go.":              "Sad to see you go.",
+	} {
+		if got, _ := stripToneWords(in); got != want {
+			t.Errorf("%q -> %q, want %q", in, got, want)
+		}
+	}
+}
