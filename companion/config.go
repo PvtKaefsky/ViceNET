@@ -968,6 +968,7 @@ func loadConfig(dir string) {
 	if c.OverheadSize <= 0 {
 		c.OverheadSize = 0.021
 	}
+	repairChoices(c)
 	switch c.SpeakerStrictness {
 	case "chatty", "balanced", "strict":
 	default:
