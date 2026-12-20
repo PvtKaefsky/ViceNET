@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -421,6 +422,9 @@ func subtitleUntil(d time.Duration) {
 	uiMu.Unlock()
 }
 
+// pausePageOn (2.1.81): ViceNet's settings were opened from the game's pause menu (its "ViceNet Settings" row)
+var pausePageOn atomic.Bool
+
 func openMenu(p page) {
 	uiMu.Lock()
 	menuOpen = true
@@ -458,6 +462,9 @@ func closeMenu() {
 	typed = nil
 	uiMu.Unlock()
 	sendCmd("CAPTURE", "0")
+	if pausePageOn.Swap(false) { // (2.1.81) opened from the pause menu: its focus goes back to the ViceNet Settings row
+		sendCmd("PAUSEPAGE", "0")
+	}
 	uiDirty()
 }
 
@@ -1913,7 +1920,47 @@ func normalizeRP(s string) string {
 		s = s[:i] + s[i+1:]
 	}
 	s = rpPadRe.ReplaceAllString(s, "*$1*")
+	// (2.1.81) asterisks only ever around a roleplay beat: emphasis ("*pendejo*", "*really*"), a name or title
+	// ("*Crocodile Dundee*") and spoken words ("*Ay no, she's armed, get down!*") lose them and stay as words
+	s = rpPairRe.ReplaceAllStringFunc(s, func(m string) string {
+		in := strings.TrimSpace(m[1 : len(m)-1])
+		if isBeat(in) {
+			return m
+		}
+		return in
+	})
 	return strings.Join(strings.Fields(s), " ")
+}
+
+var (
+	rpPairRe   = regexp.MustCompile(`\*[^*]+\*`)
+	rpSpokenRe = regexp.MustCompile(`(?i)[!?"“”]|\b(i|i'm|i'll|i'd|i've|me|my|mine|you|you're|your|ya|y'all|we|we're|us|our|gonna|wanna|gotta)\b`)
+	rpDetRe    = regexp.MustCompile(`(?i)^(a|an|the|his|her|their|another|one|long|quick|slight|small|big|soft|low|sharp|faint|brief)$`)
+)
+
+// isBeat (2.1.81): something done or shown, in the third person (glances at the street, wipes sweat off her
+// forehead, shrugs, her eyes narrow, a long pause), not spoken words, emphasis or a name.
+func isBeat(in string) bool {
+	if rpSpokenRe.MatchString(in) {
+		return false
+	}
+	w := strings.Fields(strings.Trim(in, " .,;:-—"))
+	if len(w) == 0 {
+		return false
+	}
+	verbish := func(x string) bool {
+		x = strings.ToLower(strings.Trim(x, ".,;:-—'’"))
+		return len(x) > 3 && (strings.HasSuffix(x, "s") && !strings.HasSuffix(x, "ss") && !strings.HasSuffix(x, "us") ||
+			strings.HasSuffix(x, "ing") || strings.HasSuffix(x, "ed"))
+	}
+	if len(w) == 1 {
+		return verbish(w[0])
+	}
+	// two capitalised words with no verb: a name or a title, not something done
+	if verbish(w[0]) || verbish(w[1]) || (len(w) > 2 && verbish(w[2])) {
+		return true
+	}
+	return rpDetRe.MatchString(w[0])
 }
 
 // capRoleplay (1.31): a roleplay beat only now and then: when this speaker's last two lines both had one, this

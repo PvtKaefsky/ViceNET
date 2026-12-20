@@ -83,3 +83,23 @@ func TestSharedPastRe(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestBeatsOnly(t *testing.T) {
+	for in, want := range map[string]string{
+		"Yo *pendejo* move":                                         "Yo pendejo move",
+		"He thinks he's *Crocodile Dundee* now":                     "He thinks he's Crocodile Dundee now",
+		"*Ay no — she's armed, Jason, get down, get down!*":         "Ay no — she's armed, Jason, get down, get down!",
+		"*wipes sweat off her forehead* Hot out":                    "*wipes sweat off her forehead* Hot out",
+		"*glances at the street*":                                   "*glances at the street*",
+		"*Cuts a sharp, jagged grin* Nah.":                          "*Cuts a sharp, jagged grin* Nah.",
+		"*shrugs* Whatever.":                                        "*shrugs* Whatever.",
+		"That's *really* not cool":                                  "That's really not cool",
+		"*her eyes narrow* Try it.":                                 "*her eyes narrow* Try it.",
+		"*a long pause* Fine.":                                      "*a long pause* Fine.",
+		"*looks Jason up and down, clocking the dirt on his shoes*": "*looks Jason up and down, clocking the dirt on his shoes*",
+	} {
+		if got := normalizeRP(in); got != want {
+			t.Errorf("%q -> %q, want %q", in, got, want)
+		}
+	}
+}

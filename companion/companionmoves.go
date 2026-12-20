@@ -235,6 +235,7 @@ func init() {
 					r.Note = "follows you in their car instead"
 					rideMu.Unlock()
 				}
+				forgetOverflow(n.Key) // (2.1.81) asked for: theirs to keep, not an overflow car that stops when you get out
 				startCarFollow(n)
 				addMemory(n.Key, "You're following "+playerName()+" in your own car.")
 				return n.Name + " follows you in their car"

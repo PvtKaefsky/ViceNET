@@ -684,6 +684,19 @@ func handleGameLine(line []byte) {
 		}
 	case "mmem":
 		onMapMem(line)
+	case "open_settings": // (2.1.81) "ViceNet Settings" chosen in the game's pause menu: the settings open over it
+		pausePageOn.Store(true)
+		openMenu(pgSettings)
+	case "pausepage": // (2.1.81) the pause menu page is ours / given back
+		var m struct{ On bool }
+		if json.Unmarshal(line, &m) == nil && !m.On {
+			pausePageOn.Store(false)
+		}
+	case "car_full": // (2.1.81) no seat left for this companion in your car: another car after you
+		var m struct{ ID string }
+		if json.Unmarshal(line, &m) == nil && C().OverflowCars {
+			go onCarFull(m.ID)
+		}
 	case "compstuck": // (2.1.74) a companion stuck on the way to you (ViceNet.asi's follow)
 		var m struct {
 			ID, How string

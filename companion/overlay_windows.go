@@ -535,7 +535,7 @@ func runOverlay() {
 			game, lastFind = findGameWindow(), time.Now()
 		}
 		fg, _, _ := pGetForegroundWindowO.Call()
-		visible := game != 0 && (fg == game || fg == hwnd) && gameState() != "paused" // the pause menu / map: no overlay
+		visible := game != 0 && (fg == game || fg == hwnd) && (gameState() != "paused" || pausePageOn.Load()) // the pause menu / map: no overlay (2.1.81: unless ViceNet's settings are open from it)
 		// (2.0.14) nothing to draw: no window. A full-screen layered window over the game, even an empty one, keeps
 		// Windows compositing every game frame (no direct flip), which made the game's own phone and the map
 		// transition slow. It's only up while there's text on screen.

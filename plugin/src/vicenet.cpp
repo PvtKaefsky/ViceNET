@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.80"
+#define VN_VERSION "2.1.81"
 
 namespace {
 
@@ -356,6 +356,8 @@ void OnKeyboard(DWORD key, WORD, BYTE scanCode, BOOL, BOOL isWithAlt, BOOL wasDo
 
 // ---------------------------------------------------------------- pipe to ViceNet.exe
 HANDLE g_pipe = INVALID_HANDLE_VALUE;
+bool g_outsideSeats;  // (2.1.81) companions may use a car's outside seats (the hood, the back): SEATS 1
+volatile long g_pauseClose;  // (2.1.81) PAUSEPAGE 0 came: the pause menu gets its focus back (pausePageTick)
 uint64_t g_nextConnect, g_launchedAt;
 int g_launches;
 char g_inbuf[256 * 1024];
@@ -846,6 +848,7 @@ struct Companion { Entity ped; uint64_t vzSince = 0; bool guard = false; uint32_
     float px = 0, py = 0; uint64_t movedAt = 0, unstuckUntil = 0; int stuckN = 0;
     bool crouched = false, climbTried = false, navUp = false; uint64_t navAt = 0, coverAt = 0;
     uint64_t breakUntil = 0, doorAt = 0;
+    uint64_t fullAt = 0;  // (2.1.81) the last "car_full" sent for them
     bool navFar = false; float bestD = 0; uint64_t progAt = 0, warpAt = 0;
     Entity foe; uint64_t foeAt = 0;
     uint64_t cnAt = 0, cnLogAt = 0, infAt = 0; Vector3 defAt{}; bool defArea = false;  // (2.1.39) combat positioning: the defensive area around you
@@ -2190,6 +2193,20 @@ void maintainComps() {
                     vh::invoke<void>(N_INTO_VEH, c.ped, veh, seat);
                     joinGroupNow(c.ped);
                     logLine("ViceNet: a companion was put aboard with you");
+                }
+                ++slot; continue;
+            }
+            // (2.1.81) a car with no seat left for them (and you sitting in it): ViceNet.exe is told, and puts them in
+            // another car after you (one of theirs) instead of leaving them standing there
+            if (seat < 0 && vcls != 14 && vcls != 15 && vcls != 16) {
+                bool meIn = false;
+                for (int s2 = -1; s2 < 8 && !meIn; ++s2) meIn = vh::invoke<Entity>(N_SEAT_PED, veh, s2) == me;
+                uint64_t tnow = nowMs();
+                if (meIn && tnow >= c.fullAt) {
+                    c.fullAt = tnow + 4000;
+                    Out& o = g_out; o.reset();
+                    o.ch('{'); o.key("t"); o.str("car_full"); o.key("id"); o.id(c.ped); o.key("veh"); o.id(veh); o.ch('}');
+                    sendLine();
                 }
                 ++slot; continue;
             }
@@ -9139,6 +9156,14 @@ void handleLine(char* line) {
                 }
             }
         }
+    } else if (sstarts(cmd, "SEATS")) {
+        // SEATS <0|1>: (2.1.81) companions may use a car's outside seats
+        char* v = nextField(s);
+        g_outsideSeats = v && *v == '1';
+    } else if (sstarts(cmd, "PAUSEPAGE")) {
+        // PAUSEPAGE 0: (2.1.81) ViceNet's menu closed: the pause menu gets its focus back on our row
+        char* v = nextField(s);
+        if (v && *v == '0') g_pauseClose = 1;
     } else if (sstarts(cmd, "CLOTHLS")) {
         // CLOTHLS <req> <ped>: (2.1.74) what they have on (clothStep's notes)
         char* req = nextField(s);
@@ -9742,6 +9767,11 @@ int freeSeatN(const Entity& veh, int n) {
     if (scriptRide(veh)) return -1;
     int maxp = nativeOk(N_MAX_PASS) ? vh::invoke<int>(N_MAX_PASS, veh) : 1;
     if (maxp < 1 || maxp > 15) maxp = 1;
+    // (2.1.81) a car's cabin is the driver and passenger seats 0-2; some cars have seats on the outside after those
+    // (the hood, the back), where companions ended up riding. Off (the default): a car is full at its cabin, 4 in a
+    // four-seater, 2 in a two-seater. Boats, helicopters and planes keep every seat.
+    int cls = nativeOk(N_VEH_CLASS_E) ? vh::invoke<int>(N_VEH_CLASS_E, veh) : -1;
+    if (!g_outsideSeats && cls != 14 && cls != 15 && cls != 16 && maxp > 3) maxp = 3;
     int last = -3, k = 0;
     for (int i = 0; i < maxp; ++i) {
         bool fr = nativeOk(N_SEAT_FREE) ? vh::invoke<bool>(N_SEAT_FREE, veh, i) : !vh::invoke<Entity>(N_SEAT_PED, veh, i).valid();
@@ -9867,8 +9897,10 @@ void hopInNotJack() {
     }
 }
 
+extern "C" void pausePageTick();  // (2.1.81) the ViceNet Settings row in the pause menu (below)
 void frameTick() {
     if (g_wasReady) { vhsStep(); giveStep(); clothStep(); vhsPollViceHook(); vfitTick(); keepPassengerSeat(); }
+    pausePageTick();  // (2.1.81)
     if (!g_running) {
         g_running = true;
         g_startedAt = nowMs();
@@ -10297,11 +10329,48 @@ extern "C" void vbankHook(bool on) {
 }
 vise_handle_t g_pauseEntry;
 bool g_pauseOn;
-// Selected in the pause menu: ViceNet's settings page opens (the same as ViceNet's own key; the script sees the
-// counter go up). Handled here, so neither VISE's default page nor the game's cloned Settings opens with it.
+// (2.1.81) Selected in the pause menu: ViceNet's settings open right there, over the paused game. It used to only
+// count up openSeq, which nothing reads, while telling the pause menu it was handled: nothing opened and the
+// pause menu was left waiting. Now the entry takes the page (VISE's set_pause_page_active, so the pause menu
+// doesn't act on the keys meant for ViceNet's menu), ViceNet.exe is told to open its settings, and when that
+// menu closes (PAUSEPAGE 0) the focus goes back to this row, the game still paused. ViceNet.exe not running:
+// passed through untouched (nothing could open).
+volatile long g_pauseWant;   // set in the select callback, acted on in the next frame tick
+bool g_pausePage;            // the page is ours: ViceNet's menu is open over the pause menu
+uint64_t g_pausePageAt;
 int32_t VISE_CALL vnPauseSelect(void*, vise_handle_t) {
-    ++g_app.openSeq;
+    if (g_pipe == INVALID_HANDLE_VALUE) return 0;
+    g_pauseWant = 1;
     return 1;
+}
+int32_t VISE_CALL vnPauseCommand(void*, vise_handle_t, const vn_pause_command_v1*) {
+    return g_pausePage ? 1 : 0;  // while ViceNet's menu is open the pause menu doesn't act on the keys
+}
+void pausePageSet(bool on) {
+    if (!g_pauseOn || !g_host || g_host->abi_minor < 5 || g_host->size < sizeof(vn_host_api_v15)) return;
+    const vn_host_api_v15* h = reinterpret_cast<const vn_host_api_v15*>(g_host);
+    if (on) {
+        if (h->set_pause_page_active) h->set_pause_page_active(g_host->ctx, g_pauseEntry, 1);
+        g_pausePage = true; g_pausePageAt = nowMs();
+    } else if (g_pausePage) {
+        g_pausePage = false;
+        if (h->return_to_pause_entry) h->return_to_pause_entry(g_host->ctx, g_pauseEntry);
+        if (h->set_pause_page_active) h->set_pause_page_active(g_host->ctx, g_pauseEntry, 0);
+    }
+    Out& o = g_out; o.reset();
+    o.ch('{'); o.key("t"); o.str("pausepage"); o.kb("on", g_pausePage); o.ch('}');
+    sendLine();
+}
+extern "C" void pausePageTick() {
+    if (g_pauseWant) {
+        g_pauseWant = 0;
+        pausePageSet(true);
+        Out& o = g_out; o.reset();
+        o.ch('{'); o.key("t"); o.str("open_settings"); o.ch('}');
+        sendLine();
+    }
+    if (g_pauseClose) { g_pauseClose = 0; pausePageSet(false); }
+    if (g_pausePage && g_pipe == INVALID_HANDLE_VALUE) pausePageSet(false);  // ViceNet.exe gone: the pause menu is yours again
 }
 void pauseEntryRegister(const vise_host_api_v1* host) {
     if (!host || host->abi_minor < 5 || host->size < sizeof(vn_host_api_v15)) return;
@@ -10316,7 +10385,7 @@ void pauseEntryRegister(const vise_host_api_v1* host) {
     static const char label[] = "ViceNet Settings";
     vn_pause_entry_desc_v1 d{};
     d.size = sizeof(d); d.flags = 0; d.label = vise_str_view_t{label, sizeof(label) - 1};
-    d.on_select = vnPauseSelect; d.on_command = nullptr; d.user = nullptr;
+    d.on_select = vnPauseSelect; d.on_command = vnPauseCommand; d.user = nullptr;
     vise_status_t st = h->register_pause_entry(host->ctx, &d, &g_pauseEntry);
     g_pauseOn = st == VISE_OK;
     hostLog(g_pauseOn ? "ViceNet: ViceNet Settings registered in the pause menu (VISE pause_menu API)" : "ViceNet: the pause menu row couldn't be registered");

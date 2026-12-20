@@ -1,5 +1,25 @@
 # ViceNet changelog
 
+## 2.1.81
+
+- **"ViceNet Settings" in the pause menu works.**
+  - **What happened:** clicking it only counted up a number that nothing reads, while telling the pause menu the click had been handled. Nothing opened and the pause menu was left stuck.
+  - **Now:** ViceNet's settings open right away over the paused game. The row takes the page the way VISE's pause-menu API is meant to be used, so the pause menu doesn't react to the keys you press in ViceNet's menu.
+  - **Closing it:** the focus goes back to the "ViceNet Settings" row, with the game still paused.
+  - **If ViceNet.exe isn't running:** the click is passed straight through.
+- **Asterisks only ever around roleplay actions.**
+  - **What happened:** the dialogue model put emphasis (*pendejo*), names (*Crocodile Dundee*) and whole spoken lines (*Ay no, she's armed, get down!*) in asterisks.
+  - **Now:** every line is checked after the model writes it. A *pair* stays only around an action or look in the third person (*glances at the street*, *shrugs*, *her eyes narrow*). Anything else loses the asterisks and stays as spoken words, including anything with ! or ?, "I", "you" or "we".
+- **Your car is full: the rest of your followers follow in another car.**
+  - **How:** ViceNet.asi reports each companion with no seat left in the car you're sitting in. One of them (at random, among those with a car of their own) drives their car after you, with the IntelEngine crew driving, and up to three others who didn't fit ride with them.
+  - **Getting out and back in:** you get out, they get out and walk with you. You get back in and it's full again: the same driver and car go again while the car is still there, otherwise another one of them drives.
+  - **Follow in Car:** companions you told to follow in their own car aren't touched. Telling an overflow driver to follow in their car makes it theirs to keep, so it doesn't stop when you get out.
+  - **Setting:** "Full car: the rest follow in another car" (on).
+- **Outside seats are a setting.**
+  - **What happened:** some cars have seats on the outside (the hood, the back), and companions ended up riding there.
+  - **Now:** "Companions may ride on the outside of a car" is off by default. A car is then full at its inside seats (4 in a four-seater, 2 in a two-seater).
+  - **Not affected:** boats, helicopters and planes keep every seat.
+
 ## 2.1.80
 
 - **Companions following you in their car now drive exactly like the IntelEngine crews.** That's the same call the crew car makes (crewcar.go's drive_car "…,10,fast"), which drove sensibly in your drive-by. What changed:
