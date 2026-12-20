@@ -162,7 +162,7 @@ func Test_CYRNAME_4_OriginalKept(t *testing.T) {
 	if who != "Ray Reyes" {
 		t.Errorf("the subtitle's speaker is %q", who)
 	}
-	logVanillaPlaceholder("x", vanillaPending{speaker: "Ray Reyes", ctx: "GENERIC_HI"})
+	logVanillaPlaceholder("x", vanillaPending{speaker: "Ray Reyes", ctx: "GENERIC_HI"}, "too far")
 	logMu.Lock()
 	last := logTail[len(logTail)-1]
 	logMu.Unlock()

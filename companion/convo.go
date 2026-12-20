@@ -215,7 +215,7 @@ func onVanillaSpeech(id string, h uint32, isPlayer bool) {
 	if isPlayer {
 		speaker = "player"
 	}
-	text := "(" + desc + ")"
+	text := "(" + hudText(desc) + ")"
 	p := vanillaPending{speaker: speaker, text: text, ctx: name, player: isPlayer, at: time.Now()}
 	// (1.18) the line shows over their head right away: what kind of line it is, replaced by its real words once
 	// they're written down from the audio
@@ -225,15 +225,8 @@ func onVanillaSpeech(id string, h uint32, isPlayer bool) {
 	noteVanillaTextStatus()
 	if transcribeWanted() {
 		// the actual words come from the game's audio when the line ends; the placeholder is only logged if they don't
-		vanMu.Lock()
-		if old, ok := vanPending[id]; ok {
-			vanMu.Unlock()
-			logVanillaPlaceholder(id, old)
-			vanMu.Lock()
-		}
-		vanPending[id] = p
-		vanMu.Unlock()
+		vanillaPend(id, p)
 		return
 	}
-	logVanillaPlaceholder(id, p)
+	logVanillaPlaceholder(id, p, "speech-to-text off")
 }
