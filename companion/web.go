@@ -79,7 +79,7 @@ func runWeb() {
 		logf("dashboard: http://localhost:%d", p)
 		publish("system", "", fmt.Sprintf("Dashboard running at http://localhost:%d", p), nil)
 		uiDirty()
-		srv := &http.Server{Handler: dashboardManual(mux), ReadHeaderTimeout: 10 * time.Second}
+		srv := &http.Server{Handler: forkWebGuard(dashboardManual(mux)), ReadHeaderTimeout: 10 * time.Second}
 		if err := srv.Serve(ln); err != nil {
 			logf("dashboard stopped: %v", err)
 		}
