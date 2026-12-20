@@ -247,8 +247,12 @@ func voiceBankStatus() map[string]any {
 	vbkMu.Lock()
 	files := len(vbFiles)
 	vbkMu.Unlock()
+	c := C()
 	return map[string]any{"hook": vbHook.On, "why": vbHook.Why, "tied": vbStats.Tied, "untied": vbStats.Untied, "player": vbStats.Player,
-		"people": n, "with_ref": refs, "banks": len(voiceBanks()), "dir": voiceBankDir(), "wavs": files, "install": voiceBankInstallStatus()}
+		"people": n, "with_ref": refs, "banks": len(voiceBanks()), "dir": voiceBankDir(), "wavs": files, "install": voiceBankInstallStatus(),
+		"learn": c.LearnVoiceBanks, "auto": c.VoiceBankAuto, "refs": c.VoiceBankRefs, "url": c.VoiceBankURL, "engine": c.TTSEngine,
+		"uses": bankEngine(c), "prefer": c.PreferBankVoice, "cloning": c.VoiceCloning,
+		"deleted": fileExists(filepath.Join(voiceBankDir(), "deleted.txt"))}
 }
 
 func handleVoiceBankLine(line []byte) {
@@ -334,9 +338,11 @@ func archiveKind(path string) string {
 func autoVoiceBanks() {
 	time.Sleep(45 * time.Second)
 	c := C()
-	if !runtimeIsWindows || !c.LearnVoiceBanks || !c.VoiceBankAuto || strings.TrimSpace(c.VoiceBankURL) == "" ||
-		(c.TTSEngine != "qwen3tts" && c.TTSEngine != "pockettts") { // only the local engines clone from them
+	if !runtimeIsWindows || !c.LearnVoiceBanks || !c.VoiceBankAuto || strings.TrimSpace(c.VoiceBankURL) == "" || !bankEngine(c) {
 		return
+	}
+	if fileExists(filepath.Join(voiceBankDir(), "deleted.txt")) {
+		return // (2.1.72) you deleted them: not downloaded again by itself
 	}
 	for h := range voiceBanks() {
 		if bankWAV(h) != "" {
@@ -363,6 +369,113 @@ func autoVoiceBanks() {
 	}
 }
 
+// bankEngine (2.1.72): the voice engine clones from the voice-bank recordings (Qwen3-TTS, Pocket-TTS; Inworld and
+// ElevenLabs with "Game voice banks first" or cloning on).
+func bankEngine(c Config) bool {
+	switch c.TTSEngine {
+	case "qwen3tts", "pockettts":
+		return true
+	case "inworld", "elevenlabs":
+		return c.PreferBankVoice || c.VoiceCloning
+	}
+	return false
+}
+
+// isDriveURL (2.1.72): the recordings are only downloaded from Google Drive.
+func isDriveURL(u string) bool {
+	l := strings.ToLower(u)
+	for _, p := range []string{"https://drive.google.com/", "https://drive.usercontent.google.com/", "https://docs.google.com/uc"} {
+		if strings.HasPrefix(l, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// deleteVoiceBanks (2.1.72): the recordings deleted from this PC (the files with the voice banks' names, the refs
+// folder they were unpacked into, and the downloaded or picked archive), and the clones made from them forgotten, so
+// nobody keeps speaking with one. Not downloaded again by itself afterwards (bank\deleted.txt) until you install
+// them again.
+func deleteVoiceBanks() (string, error) {
+	vbInst.Lock()
+	busy := vbInst.Busy
+	vbInst.Unlock()
+	if busy {
+		return "", fmt.Errorf("they're being installed right now")
+	}
+	members := map[string]bool{}
+	for _, r := range voiceBanks() {
+		if r.Member != "" {
+			members[strings.ToLower(r.Member)] = true
+		}
+	}
+	dir := voiceBankDir()
+	n := 0
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && members[strings.ToLower(d.Name())] {
+			if os.Remove(p) == nil {
+				n++
+			}
+		}
+		return nil
+	})
+	for _, g := range []string{"download.*", "upload.*", "npc_refs*.rar", "npc_refs*.zip"} {
+		m, _ := filepath.Glob(filepath.Join(dir, g))
+		for _, f := range m {
+			if os.Remove(f) == nil {
+				n++
+			}
+		}
+	}
+	if r := strings.TrimSpace(C().VoiceBankRefs); strings.HasSuffix(strings.ToLower(r), ".rar") && os.Remove(r) == nil {
+		n++
+	}
+	_ = removeEmptyDirs(filepath.Join(dir, "refs"))
+	// the clones made from them
+	cloneMu.Lock()
+	gone := map[string]bool{}
+	for k, id := range clones {
+		if strings.Contains(k, "|bank:") {
+			gone[id] = true
+			delete(clones, k)
+		}
+	}
+	cloneMu.Unlock()
+	if len(gone) > 0 {
+		saveClones()
+		for _, x := range allNPCs() {
+			if _, v, ok := strings.Cut(x.FirstVoice, "|"); ok && gone[v] {
+				withNPC(x.Key, func(y *NPC) { y.FirstVoice = "" })
+			}
+		}
+	}
+	vbkMu.Lock()
+	vbFiles, vbUnrar = nil, true
+	vbkMu.Unlock()
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "deleted.txt"), []byte("The voice bank recordings were deleted from the dashboard: they aren't downloaded again by themselves until you install them.\n"), 0o644)
+	vbInst.Lock()
+	vbInst.Err, vbInst.Msg = "", ""
+	vbInst.Unlock()
+	msg := fmt.Sprintf("voice bank recordings deleted from %s (%d file(s); %d clone(s) made from them forgotten)", dir, n, len(gone))
+	logf("voice banks: %s", msg)
+	return msg, nil
+}
+
+// removeEmptyDirs: the folder and its subfolders removed when nothing's left in them.
+func removeEmptyDirs(p string) error {
+	ents, err := os.ReadDir(p)
+	if err != nil {
+		return err
+	}
+	for _, e := range ents {
+		if e.IsDir() {
+			_ = removeEmptyDirs(filepath.Join(p, e.Name()))
+		}
+	}
+	return os.Remove(p) // fails, harmlessly, when something is still in it
+}
+
 // installVoiceBanks: the reference recordings from an archive on this PC (a .zip, or a .rar that Windows' tar can
 // read) or from a web address you give, unpacked into the bank folder. ViceNet doesn't host them.
 func installVoiceBanks(src string) error {
@@ -370,6 +483,10 @@ func installVoiceBanks(src string) error {
 	if src == "" {
 		return fmt.Errorf("give the path of npc_refs.zip / npc_refs.rar on this PC, or a web address to download it from")
 	}
+	if l := strings.ToLower(src); (strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://")) && !isDriveURL(src) {
+		return fmt.Errorf("the recordings are only downloaded from the Google Drive link")
+	}
+	_ = os.Remove(filepath.Join(voiceBankDir(), "deleted.txt")) // (2.1.72) installing again
 	vbInst.Lock()
 	if vbInst.Busy {
 		vbInst.Unlock()

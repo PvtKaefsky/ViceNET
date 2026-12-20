@@ -1,5 +1,15 @@
 # ViceNet changelog
 
+## 2.1.72
+
+- **Game voice banks for every voice engine.** The recordings (npc_refs.rar) now have their own section in the voice settings, shown whatever engine you use.
+  - **Download and install:** downloads the archive from the Google Drive link, and only from there. Other web addresses are refused.
+  - **Choose the file…:** picks npc_refs.rar (or a .zip) you downloaded in your browser.
+  - **Delete the recordings:** removes them from your PC and forgets the clones made from them, so people go back to their other voices. They aren't downloaded again by themselves until you install them again.
+  - **Also in the section:** learning voice banks, downloading them by themselves when missing, and a different folder.
+  - **Automatic download:** also happens for Inworld and ElevenLabs now (with "Game voice banks first" or cloning on), not just Qwen3-TTS and Pocket-TTS.
+- **README:** a "Game voice banks" section with the Google Drive link and where to put the file.
+
 ## 2.1.71
 
 (2.1.70 was built elsewhere; this version follows 2.1.69.)

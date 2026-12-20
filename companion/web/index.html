@@ -350,6 +350,8 @@ async providers(){
     <div class="tts-pocket" id="pocket-box"><span class="muted">checking…</span></div>
     <div class="tts-piper">Piper voices${I('Piper runs on your PC: free, offline, natural-sounding. Each voice is a model file (60-120 MB). The starter set has 4 US voices plus L2-ARCTIC: 24 speakers of English with Spanish, Arabic, Mandarin, Hindi, Korean and Vietnamese accents, used for NPCs whose look says where they are from. Piper cannot clone voices.')}</div>
     <div class="tts-piper" id="piper-box"><span class="muted">checking…</span></div>
+    <div class="tts-vb">Game voice banks${I('The game\'s own recording of each voice bank (npc_refs.rar, about 200 MB, from Google Drive), the same file for every voice engine. Qwen3-TTS, Pocket-TTS, Inworld and ElevenLabs clone each person from their voice bank\'s recording, so they sound like they do in the game. Install, choose or delete it here whatever engine you use.')}</div>
+    <div class="tts-vb" id="vb-box"><span class="muted">checking…</span></div>
     <div class="tts-clone">Clone NPC voices${I('Sends a short recording of each game voice to the service once and reuses the cloned voice, so NPCs keep their real voice. Reference recordings are on the Voices & Cloning page.')}</div>
     <label class="switch tts-clone"><input type="checkbox" id="tts-c" ${d.tts.cloning?'checked':''}> use each NPC's reference voice</label>
     <div class="tts-clone">Game voice banks first${I('On by default. Someone whose game voice bank has been learned, with its recording installed (Game voice banks), speaks with a clone of that recording: their real game voice. It comes before a designed voice, a matched library voice and the voice they were first heard in, and it is cloned even when \'use each NPC\'s reference voice\' is off. The first line from them waits up to 8 s for the clone; until it is ready, or if cloning fails, they keep their usual voice. Off: designed, matched and first voices come first, as before 2.1.71.')}</div>
@@ -1254,6 +1256,7 @@ function ttsEngineChanged(first){
   show('tts-piper',e==='piper'); if(e==='piper') piperBox();
   show('tts-qwen',e==='qwen3tts'); if(e==='qwen3tts') qwenBox();
   show('tts-pocket',e==='pockettts'); if(e==='pockettts') pocketBox();
+  show('tts-vb',e!=='off'); if(e!=='off') vbBox(); // (2.1.72) every engine
   show('tts-prov',e==='openai'); show('tts-model',cloud||gem||e==='openai'); show('tts-clone',cloud);
   const prov=e==='openai'?$('#tts-p').value:e; const needKey=cloud||gem||(e==='openai'&&prov==='openai');
   show('tts-key',needKey);
@@ -1281,7 +1284,7 @@ async function qwenBox(){
   const b=$('#qwen-box'); if(!b) return;
   { const ae=document.activeElement; if(ae&&b.contains(ae)&&(ae.tagName==='INPUT'&&ae.type!=='checkbox'&&ae.type!=='file'||ae.tagName==='SELECT')){setTimeout(qwenBox,1500);return} } // (2.1.67) never redrawn under your typing
   let q,mg; try{[q,mg]=await Promise.all([get('/api/fw/qwen3tts'),get('/api/fw/ttsmanage/qwen').catch(()=>null)])}catch(e){b.textContent=e.message;return}
-  const pr=q.progress||{}, sv=q.server||{}; QWEN_LAST=q;
+  const pr=q.progress||{}, sv=q.server||{};
   b.innerHTML=`<div class="row"><span class="pill ${q.ready?'good':q.installing||q.running?'warn':''}">${esc(q.state)}</span>${sv.device?`<span class="muted">${esc(sv.model||'')} · ${esc(sv.device)} · ${esc(sv.dtype||'')}</span>`:''}</div>
    ${q.installing?`<div class="muted" style="margin-top:6px">${esc(pr.step||'')} ${pr.total?Math.round(pr.done*100/pr.total)+'%':''}</div><div class="bar"><div style="width:${pr.total?Math.min(100,pr.done*100/pr.total):5}%"></div></div>`:''}
    ${q.error?`<div class="err">${esc(q.error)}</div>`:''}
@@ -1292,28 +1295,39 @@ async function qwenBox(){
    <div class="row" style="margin-top:6px">
     <label><input type="checkbox" id="qwen-s" ${q.stream?'checked':''} onchange="qwenSave()"> Stream lines${I('A line starts playing as soon as its first part is made instead of when all of it is. Needs faster-qwen3-tts, which ViceNet adds to the Qwen3-TTS install by itself once (then restarts the server). Streamed lines skip the game-voice treatment and jaw movement, which need the whole line.')} ${q.stream?(q.streaming_installed?'<span class="pill good">on</span>':'<span class="pill warn">being added</span>'):''}</label>
     <label><input type="checkbox" id="qwen-p" ${q.pocket_fallback?'checked':''} onchange="qwenSave()"> Pocket-TTS as the fallback${I('When Qwen3-TTS can\'t speak a line (still loading, out of video memory, an error) Pocket-TTS speaks it on the CPU, cloned from the same recording when it can; and someone with no recording yet gets Pocket-TTS\'s voice for them instead of a Windows voice. Pocket-TTS is set up and started alongside (about 1 GB, 2 CPU threads).')}</label></div>
-   <div style="margin-top:10px"><b>Game voice banks</b>${I('Which of the game\'s own voice banks each person speaks with, learned while they talk (a hook on the game\'s speech line function, through VISE). Once a voice has been heard from someone twice it\'s theirs, and that voice bank\'s recording is what Qwen3-TTS and Pocket-TTS clone for them.')}
-    ${(()=>{const bk=q.banks||{},i=bk.install||{};const have=(bk.wavs||0)>0;return `
-    <div class="row" style="margin-top:4px"><label><input type="checkbox" id="qwen-b" ${q.learn_banks?'checked':''} onchange="qwenSave()"> Learn game voice banks</label>
-     <label><input type="checkbox" id="qwen-ba" ${q.bank_auto?'checked':''} onchange="qwenSave()"> Download the recordings by myself when they're missing</label></div>
-    <div class="card" style="margin-top:6px;font-size:13px">
-     <b>The voice bank recordings</b> ${have?`<span class="pill good">${bk.wavs} installed</span>`:'<span class="pill warn">not installed</span>'}
-     <ol style="margin:6px 0 6px 18px;padding:0">
-      <li>Easiest: press <b>Download and install</b>. ViceNet downloads npc_refs.rar (about 200 MB) and unpacks it for you.</li>
-      <li>If that doesn't work: <a href="${esc(q.bank_url||'')}" target="_blank">download npc_refs.rar in your browser</a>, then press <b>Choose the file</b> and pick it (usually in your Downloads folder).</li>
-      <li>Or by hand: put npc_refs.rar in <code>${esc(bk.dir||'')}</code> (ViceNet unpacks it there), or unpack its .wav files into <code>${esc(bk.dir||'')}\\refs</code>. ViceNet finds them by their names: don't rename them.</li>
-     </ol>
-     <div class="row"><button class="primary" ${i.busy?'disabled':''} onclick="vbInstall()">Download and install</button>
-      <button ${i.busy?'disabled':''} onclick="$('#vb-file').click()">Choose the file…</button><input type="file" id="vb-file" accept=".rar,.zip" style="display:none" onchange="vbUpload(this.files[0])"></div>
-     ${i.busy?`<div class="muted" style="margin-top:4px">${esc(i.step||'Working…')} ${i.total?Math.round(i.done*100/i.total)+'%':''}</div><div class="bar"><div style="width:${i.total?Math.min(100,i.done*100/i.total):5}%"></div></div>`:i.error?`<div class="err" style="margin-top:4px">${esc(i.error)}</div>`:i.msg?`<div class="ok" style="margin-top:4px">${esc(i.msg)}</div>`:''}
-     <details style="margin-top:6px"><summary class="muted">A different folder</summary><div class="row"><input id="qwen-br" style="width:380px" placeholder="${esc(bk.dir||'')}" value="${esc(q.bank_refs||'')}"><button onclick="qwenSave()">Save folder</button></div></details>
-    </div>
-    <div class="muted" style="font-size:12px">${bk.hook?'Hook on':'Hook off'+(bk.why?': '+esc(bk.why):'')} · ${bk.people||0} people tied to a voice bank (${bk.with_ref||0} with its recording) · lines tied ${bk.tied||0}, not tied ${bk.untied||0}</div>`})()}</div>`+mgHTML('qwen',mg,q.installed);
-  if(q.installing||(q.running&&!q.ready)||((q.banks||{}).install||{}).busy||(mg&&mg.job)) setTimeout(()=>{if($('#tts-e')&&$('#tts-e').value==='qwen3tts')qwenBox()},2000);
+   <div class="muted" style="margin-top:8px;font-size:12px">The game's voice-bank recordings Qwen3-TTS clones from are under <b>Game voice banks</b> below.</div>`+mgHTML('qwen',mg,q.installed);
+  if(q.installing||(q.running&&!q.ready)||(mg&&mg.job)) setTimeout(()=>{if($('#tts-e')&&$('#tts-e').value==='qwen3tts')qwenBox()},2000);
 }
-async function vbInstall(){try{await post('/api/fw/voicebanks/install',{source:ttsQwenURL()});toast('Downloading the voice bank recordings…');setTimeout(qwenBox,800)}catch(e){toast(e.message,true)}}
-let QWEN_LAST={};function ttsQwenURL(){return QWEN_LAST.bank_url||''}
-async function vbUpload(f){if(!f)return;toast('Copying '+f.name+' into ViceNet…');try{const r=await fetch('/api/fw/voicebanks/upload?name='+encodeURIComponent(f.name),{method:'POST',body:f});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));toast('Installing the voice banks…');setTimeout(qwenBox,800)}catch(e){toast(e.message,true)}}
+// (2.1.72) the game's voice-bank recordings, for every voice engine: install from Google Drive, choose the file, delete
+let VB_LAST={};
+async function vbBox(){
+  const b=$('#vb-box'); if(!b) return;
+  { const ae=document.activeElement; if(ae&&b.contains(ae)&&ae.tagName==='INPUT'&&ae.type==='text'){setTimeout(vbBox,1500);return} } // never redrawn under your typing
+  let bk; try{bk=await get('/api/fw/voicebanks')}catch(e){b.textContent=e.message;return}
+  VB_LAST=bk; const i=bk.install||{}, have=(bk.wavs||0)>0, e=$('#tts-e')?$('#tts-e').value:bk.engine;
+  const forEng=e==='qwen3tts'||e==='pockettts'?'cloned on your PC':e==='inworld'||e==='elevenlabs'?(bk.prefer||bk.cloning?'cloned by '+(e==='inworld'?'Inworld':'ElevenLabs')+' (once per voice bank, then reused)':'not cloned: tick <b>clone the game voice-bank recording first</b> above'):'not used by this voice engine (Qwen3-TTS, Pocket-TTS, Inworld and ElevenLabs clone from them); you can still install or delete them here';
+  b.innerHTML=`<div class="card" style="font-size:13px">
+   <b>The voice bank recordings</b> ${have?`<span class="pill good">${bk.wavs} installed</span>`:'<span class="pill warn">not installed</span>'} <span class="muted">${forEng}</span>
+   <ol style="margin:6px 0 6px 18px;padding:0">
+    <li>Easiest: press <b>Download and install</b>. ViceNet downloads npc_refs.rar (about 200 MB) from Google Drive and unpacks it.</li>
+    <li>If that doesn't work: <a href="${esc(bk.url||'')}" target="_blank">download npc_refs.rar from Google Drive</a> in your browser, then press <b>Choose the file</b> and pick it (usually in your Downloads folder).</li>
+    <li>Or by hand: put npc_refs.rar in <code>${esc(bk.dir||'')}</code> (ViceNet unpacks it there), or unpack its .wav files into <code>${esc(bk.dir||'')}\\refs</code>. Don't rename them.</li>
+   </ol>
+   <div class="row"><button class="primary" ${i.busy?'disabled':''} onclick="vbInstall()">Download and install</button>
+    <button ${i.busy?'disabled':''} onclick="$('#vb-file').click()">Choose the file…</button><input type="file" id="vb-file" accept=".rar,.zip" style="display:none" onchange="vbUpload(this.files[0]);this.value=''">
+    <button class="danger" ${i.busy||!have?'disabled':''} onclick="vbDelete()">Delete the recordings</button></div>
+   ${i.busy?`<div class="muted" style="margin-top:4px">${esc(i.step||'Working…')} ${i.total?Math.round(i.done*100/i.total)+'%':''}</div><div class="bar"><div style="width:${i.total?Math.min(100,i.done*100/i.total):5}%"></div></div>`:i.error?`<div class="err" style="margin-top:4px">${esc(i.error)}</div>`:i.msg?`<div class="ok" style="margin-top:4px">${esc(i.msg)}</div>`:''}
+   <div class="row" style="margin-top:6px"><label><input type="checkbox" id="vb-learn" ${bk.learn?'checked':''} onchange="vbSave()"> Learn game voice banks${I('Which of the game\'s own voice banks each person speaks with, learned while they talk (a hook on the game\'s speech line function, through VISE). Once a voice has been heard from someone twice it\'s theirs, and that voice bank\'s recording is what the voice engine clones for them.')}</label>
+    <label><input type="checkbox" id="vb-auto" ${bk.auto?'checked':''} onchange="vbSave()"> Download the recordings by myself when they're missing</label></div>
+   ${bk.deleted?'<div class="muted" style="font-size:12px">Deleted from the dashboard: not downloaded again by itself until you install them.</div>':''}
+   <details style="margin-top:6px"><summary class="muted">A different folder</summary><div class="row"><input id="vb-refs" type="text" style="width:380px" placeholder="${esc(bk.dir||'')}" value="${esc(bk.refs||'')}"><button onclick="vbSave()">Save folder</button></div></details>
+   <div class="muted" style="font-size:12px;margin-top:6px">${bk.hook?'Hook on':'Hook off'+(bk.why?': '+esc(bk.why):'')} · ${bk.people||0} people tied to a voice bank (${bk.with_ref||0} with its recording) · lines tied ${bk.tied||0}, not tied ${bk.untied||0}</div></div>`;
+  if(i.busy) setTimeout(vbBox,2000);
+}
+async function vbSave(){try{await post('/api/fw/voicebanks/settings',{learn:$('#vb-learn').checked,auto:$('#vb-auto').checked,refs:$('#vb-refs').value});toast('Saved');vbBox()}catch(e){toast(e.message,true)}}
+async function vbInstall(){try{await post('/api/fw/voicebanks/install',{});toast('Downloading the voice bank recordings from Google Drive…');setTimeout(vbBox,800)}catch(e){toast(e.message,true)}}
+async function vbDelete(){if(!confirm('Delete the voice bank recordings from this PC? The clones made from them are forgotten too, so people go back to their other voices. They aren\'t downloaded again by themselves; you can install them again any time.'))return;try{const r=await post('/api/fw/voicebanks/delete',{});toast(r.deleted||'Deleted');vbBox()}catch(e){toast(e.message,true);vbBox()}}
+async function vbUpload(f){if(!f)return;toast('Copying '+f.name+' into ViceNet…');try{const r=await fetch('/api/fw/voicebanks/upload?name='+encodeURIComponent(f.name),{method:'POST',body:f});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));toast('Installing the voice banks…');setTimeout(vbBox,800)}catch(e){toast(e.message,true)}}
 async function pocketBox(){
   const b=$('#pocket-box'); if(!b) return; let q,mg; try{[q,mg]=await Promise.all([get('/api/fw/pockettts'),get('/api/fw/ttsmanage/pocket').catch(()=>null)])}catch(e){b.textContent=e.message;return}
   const pr=q.progress||{}, sv=q.server||{}, saved=ttsData().engine==='pockettts';
@@ -1356,7 +1370,7 @@ async function pocketSave(){try{await post('/api/fw/pockettts/settings',{clone:$
 async function pocketToken(){const t=$('#pocket-hf').value.trim();if(!t)return;try{await post('/api/fw/pockettts/settings',{hf_token:t});toast('Token saved: Pocket-TTS restarts and fetches the cloning part');setTimeout(pocketBox,1500)}catch(e){toast(e.message,true)}}
 async function pocketRestart(){try{await post('/api/fw/pockettts/restart',{});toast('Restarting…');setTimeout(pocketBox,1500)}catch(e){toast(e.message,true)}}
 async function qwenInstall(){try{await post('/api/fw/qwen3tts/install',{});toast('Installing Qwen3-TTS…');setTimeout(qwenBox,500)}catch(e){toast(e.message,true)}}
-async function qwenSave(){try{await post('/api/fw/qwen3tts/settings',{model:$('#qwen-m').value,language:$('#qwen-l').value,stream:$('#qwen-s').checked,pocket:$('#qwen-p').checked,learn_banks:$('#qwen-b').checked,bank_auto:$('#qwen-ba').checked,bank_refs:$('#qwen-br').value});toast('Saved');qwenBox()}catch(e){toast(e.message,true)}}
+async function qwenSave(){try{await post('/api/fw/qwen3tts/settings',{model:$('#qwen-m').value,language:$('#qwen-l').value,stream:$('#qwen-s').checked,pocket:$('#qwen-p').checked});toast('Saved');qwenBox()}catch(e){toast(e.message,true)}}
 async function qwenRestart(){try{await post('/api/fw/qwen3tts/restart',{});toast('Restarting…');setTimeout(qwenBox,1500)}catch(e){toast(e.message,true)}}
 let PVLAST=null;function pvShift(ev,el){const all=[...document.querySelectorAll('.pv-cb')];const i=all.indexOf(el);if(ev.shiftKey&&PVLAST!=null){for(let k=Math.min(i,PVLAST);k<=Math.max(i,PVLAST);k++)all[k].checked=el.checked}PVLAST=i}
 async function pvDel(){const names=[...document.querySelectorAll('.pv-cb:checked')].map(c=>c.value);if(!names.length){toast('Tick voices first',true);return}

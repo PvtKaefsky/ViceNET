@@ -320,11 +320,55 @@ func webTTS(mux *http.ServeMux) {
 		}
 		ok(w, qwenStatus())
 	})
+	// (2.1.72) the voice-bank recordings, for every voice engine
+	mux.HandleFunc("GET /api/fw/voicebanks", func(w http.ResponseWriter, r *http.Request) { ok(w, voiceBankStatus()) })
+	mux.HandleFunc("POST /api/fw/voicebanks/delete", func(w http.ResponseWriter, r *http.Request) {
+		msg, err := deleteVoiceBanks()
+		if err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+		ok(w, map[string]any{"deleted": msg})
+	})
+	mux.HandleFunc("POST /api/fw/voicebanks/settings", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Learn, Auto *bool
+			Refs        *string
+		}
+		if readJSON(r, &in) != nil {
+			fail(w, 400, "bad request")
+			return
+		}
+		wasLearn := C().LearnVoiceBanks
+		updateConfig(func(c *Config) {
+			if in.Learn != nil {
+				c.LearnVoiceBanks = *in.Learn
+			}
+			if in.Auto != nil {
+				c.VoiceBankAuto = *in.Auto
+			}
+			if in.Refs != nil {
+				c.VoiceBankRefs = strings.Trim(strings.TrimSpace(*in.Refs), "\"")
+			}
+		})
+		if C().LearnVoiceBanks != wasLearn {
+			sendVoiceBankSetting()
+		}
+		if in.Refs != nil {
+			vbkMu.Lock()
+			vbFiles, vbUnrar = nil, false
+			vbkMu.Unlock()
+		}
+		ok(w, voiceBankStatus())
+	})
 	mux.HandleFunc("POST /api/fw/voicebanks/install", func(w http.ResponseWriter, r *http.Request) { // (2.1.66)
 		var in struct{ Source string }
 		if readJSON(r, &in) != nil {
 			fail(w, 400, "bad request")
 			return
+		}
+		if strings.TrimSpace(in.Source) == "" {
+			in.Source = C().VoiceBankURL // (2.1.72) the Google Drive link
 		}
 		if err := installVoiceBanks(in.Source); err != nil {
 			fail(w, 409, err.Error())
