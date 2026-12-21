@@ -83,8 +83,9 @@ type staffStore struct {
 	Roles      map[string]*StaffRole `json:"roles"`
 	BizDay     string                `json:"biz_day,omitempty"` // (2.1.64) the game day the daily business visit was rolled for (kept across restarts)
 	LastPayDay string                `json:"last_pay_day"`
-	Ledgers    map[string]*Ledger    `json:"ledgers"`  // (2.1.60) place (lower case) -> what its manager keeps
-	WorkLog    []WorkEntry           `json:"work_log"` // (2.1.60) what happened at work (the bad days)
+	Ledgers    map[string]*Ledger    `json:"ledgers"`               // (2.1.60) place (lower case) -> what its manager keeps
+	WorkLog    []WorkEntry           `json:"work_log"`              // (2.1.60) what happened at work (the bad days)
+	BizHistory []BizVisit            `json:"biz_history,omitempty"` // (2.1.93) the business visits so far (newest last)
 }
 
 var (

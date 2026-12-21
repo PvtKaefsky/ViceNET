@@ -1,5 +1,23 @@
 # ViceNet changelog
 
+## 2.1.93
+
+- **IntelEngine business visits have variety, and they're good news as well as trouble.**
+  - **Good news and trouble take turns.** Each visit is either good news or trouble, about half and half, leaning away from whatever the last visits were. After two bad ones, good news is very likely.
+  - **New good-news kind, "opportunity":** an investor or buyer with a real offer, someone wanting to book the place, a supplier deal, a big order, a celebrity, a skilled job seeker, a tip-off, good press.
+  - **No repeats.** A visit never has the same kind as either of the last two. The AI sees the last 8 visits and how each ended, and must come up with a completely different idea. If it picks a kind that isn't allowed this time, it's asked once more; after that a stock visit is used.
+  - **Visits follow from each other.** One can be a consequence of an earlier one: someone sent after a fight, the paid-off inspector back for more.
+  - **Fitted to the people there:** each one's role, pay or cut, terms, training level, how long they've worked for you, who the manager is, and how much the place holds. So you can get a recruiter after your best worker, or someone who heard what a worker gets paid.
+- **Your enemies can send people after your businesses.**
+  - When a nemesis's turf takes in one of your workplaces (their home is within 1.5 km, or their grudge started in that area), a trouble visit there is often (60%) sent by them. It names who sent the visitors, why that person hates you and what they want out of it.
+  - That nemesis is then left alone for a while, like after their other stories.
+- **The AI is told to get creative** with visits: strange offers, schemes, favours, stunts, rumours, people with a story. It's told to avoid the obvious stock visit.
+- **Word gets around.** About 60% of the time, the visitors have heard what happened on the last visit or two, and can bring it up when you talk to them.
+- **Visit history is saved.** Visits are now kept in employees.json with how each one ended (you there or not, and what it cost), the last 30 at most.
+- **Your employees stop shooting people who are down.** After a business visit turns into a fight or shootout, the visit is checked every 2 seconds while it's on.
+  - An employee in the fight whose visitor is down, dead, or hasn't fought back for 4 seconds goes for a visitor who's still up and fighting.
+  - When none is left, they stand down.
+
 ## 2.1.92
 
 - **IntelEngine's attacks are on by default.**

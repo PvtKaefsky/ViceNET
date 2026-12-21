@@ -80,7 +80,141 @@ var (
 	bizLastAt    = map[string]time.Time{}
 )
 
-var bizKinds = []string{"business_visit", "police_inquiry", "protection_racket", "rival_crew", "insurance", "delivery", "inspector", "customer_trouble"}
+var bizKinds = []string{"business_visit", "opportunity", "police_inquiry", "protection_racket", "rival_crew", "insurance", "delivery", "inspector", "customer_trouble"}
+
+// (2.1.93) good news for the business, and trouble: visits take turns between them (see bizLean)
+var bizGoodKinds = []string{"business_visit", "opportunity", "delivery"}
+var bizBadKinds = []string{"police_inquiry", "protection_racket", "rival_crew", "customer_trouble", "inspector", "insurance"}
+
+// BizVisit (2.1.93): one business visit and how it ended, so the next one can follow from it and isn't the same.
+type BizVisit struct {
+	Day     string `json:"day"`
+	Place   string `json:"place"`
+	Kind    string `json:"kind"`
+	Group   string `json:"group"`
+	Purpose string `json:"purpose"`
+	Good    bool   `json:"good"`
+	Outcome string `json:"outcome"`
+}
+
+// bizRecordLocked (staffMu held): a visit that's over goes into the history (the last 30 kept).
+func bizRecordLocked(p *bizPlan, day, outcome string) {
+	staff.BizHistory = append(staff.BizHistory, BizVisit{Day: day, Place: p.Place, Kind: p.Pick.Kind, Group: p.Pick.Group, Purpose: p.Pick.Purpose, Good: indexOf(bizGoodKinds, p.Pick.Kind) >= 0, Outcome: outcome})
+	if n := len(staff.BizHistory); n > 30 {
+		staff.BizHistory = staff.BizHistory[n-30:]
+	}
+}
+
+// bizRecent: the last n visits (newest last), the ones still going on included (no outcome yet).
+func bizRecent(n int) []BizVisit {
+	staffMu.Lock()
+	h := append([]BizVisit(nil), staff.BizHistory...)
+	staffMu.Unlock()
+	bizMu.Lock()
+	for _, p := range bizPlans {
+		if !p.Done && p.Pick.Group != "" {
+			h = append(h, BizVisit{Place: p.Place, Kind: p.Pick.Kind, Group: p.Pick.Group, Purpose: p.Pick.Purpose, Good: indexOf(bizGoodKinds, p.Pick.Kind) >= 0, Outcome: "(going on now)"})
+		}
+	}
+	bizMu.Unlock()
+	if len(h) > n {
+		h = h[len(h)-n:]
+	}
+	return h
+}
+
+// bizNemesis (2.1.93): an enemy of the player whose turf is around this workplace (their home within 1.5 km, or
+// the area where the grudge started is the workplace's area), who can send people after it.
+type bizNem struct {
+	Key, Name, Group, Why string
+	Dist                  float64
+}
+
+func bizNemesesNear(x, y float64) []bizNem {
+	nemMu.Lock()
+	nemLoadLocked()
+	var list []Nemesis
+	for _, nm := range nemData.Nemeses {
+		list = append(list, *nm)
+	}
+	nemMu.Unlock()
+	for _, x := range llwNemeses() {
+		dup := false
+		for _, y := range list {
+			dup = dup || y.Key == x.Key
+		}
+		if !dup {
+			list = append(list, *x)
+		}
+	}
+	li := locationAt(x, y, 0, 0, 0)
+	var out []bizNem
+	for i := range list {
+		nm := &list[i]
+		n, ok := personaByKey(nm.Key)
+		if !ok || nm.Score < 12 || !storyHostileOK(n) || time.Since(nm.UsedAt) < 45*time.Minute {
+			continue
+		}
+		d := -1.0
+		if h := homeOf(n); h != nil && (h.X != 0 || h.Y != 0) {
+			d = math.Hypot(h.X-x, h.Y-y)
+		}
+		near := d >= 0 && d < 1500
+		for _, rs := range nm.Reasons {
+			if rs.Where != "" && ((li.District != "" && strings.Contains(rs.Where, li.District)) || (li.Region != "" && strings.Contains(rs.Where, li.Region))) {
+				near = true
+			}
+		}
+		if !near {
+			continue
+		}
+		out = append(out, bizNem{Key: nm.Key, Name: nm.Name, Group: nm.Group, Why: nemesisReason(nm), Dist: d})
+	}
+	return out
+}
+
+// bizLean (2.1.93): good news or trouble this time. About half and half, leaning away from what the last visits
+// were, so neither runs on.
+func bizLean(h []BizVisit) bool {
+	pGood := 0.5
+	if len(h) > 0 {
+		if h[len(h)-1].Good {
+			pGood = 0.3
+		} else {
+			pGood = 0.65
+		}
+		if len(h) > 1 && h[len(h)-1].Good == h[len(h)-2].Good {
+			if h[len(h)-1].Good {
+				pGood = 0.15
+			} else {
+				pGood = 0.8
+			}
+		}
+	}
+	return rand.Float64() < pGood
+}
+
+// bizKindsFor: the kinds for that lean, without the kinds of the last 2 visits (when that leaves any).
+func bizKindsFor(good bool, h []BizVisit) []string {
+	pool := bizBadKinds
+	if good {
+		pool = bizGoodKinds
+	}
+	recent := map[string]bool{}
+	for i := len(h) - 1; i >= 0 && i >= len(h)-2; i-- {
+		recent[h[i].Kind] = true
+	}
+	var out []string
+	for _, k := range pool {
+		if !recent[k] {
+			out = append(out, k)
+		}
+	}
+	if len(out) == 0 {
+		return pool
+	}
+	return out
+}
 
 func gameDayKey(s *Snapshot) string {
 	return fmt.Sprintf("%04d-%02d-%02d", s.Clock.Yr, s.Clock.Mon, s.Clock.Day)
@@ -362,6 +496,7 @@ func missedBiz(p *bizPlan, day, stage string) {
 			staff.WorkLog = append(staff.WorkLog, WorkEntry{Day: day, Key: e.Key, Name: e.Name, Place: p.Place, Text: capFirst(p.Pick.Group) + " came by (" + p.Pick.Purpose + "): " + outcome, Loss: loss})
 		}
 	}
+	bizRecordLocked(p, day, fmt.Sprintf("%s (%s wasn't there; lost $%d)", outcome, playerName(), loss))
 	saveStaffLocked()
 	staffMu.Unlock()
 	for _, e := range all {
@@ -394,7 +529,7 @@ func bizStages(kind string, staffHere bool) []string {
 // bizCarModel: a car that fits who they are (a different one each time).
 func bizCarModel(kind string) string {
 	tiers := map[string][]string{
-		"business_visit": {"high", "mid"}, "insurance": {"mid", "high"}, "inspector": {"mid", "rental"}, "delivery": {"truck"},
+		"business_visit": {"high", "mid"}, "opportunity": {"high", "mid"}, "insurance": {"mid", "high"}, "inspector": {"mid", "rental"}, "delivery": {"truck"},
 		"protection_racket": {"lowrider", "muscle", "mid"}, "rival_crew": {"muscle", "lowrider", "high"}, "customer_trouble": {"beater", "mid"},
 	}[kind]
 	if len(tiers) == 0 {
@@ -448,6 +583,23 @@ func kerbSpot(x, y, z float64) (float64, float64, float64, float64) {
 
 // spawnBizStage: the group brought in at the place, at the stage it's reached ("" = a random one that fits).
 func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*bizEvent, error) {
+	// (2.1.93) word gets around: now and then the visitors have heard about the last visit or two (ones that are
+	// over), and can bring it up
+	heard := ""
+	if rand.Intn(100) < 60 {
+		var bits []string
+		for _, v := range bizRecent(3) {
+			if v.Outcome != "" && v.Outcome != "(going on now)" {
+				bits = append(bits, fmt.Sprintf("%s came to %s (%s): %s", capFirst(v.Group), v.Place, v.Purpose, v.Outcome))
+			}
+		}
+		if len(bits) > 2 {
+			bits = bits[len(bits)-2:]
+		}
+		if len(bits) > 0 {
+			heard = "Word gets around: you heard what happened when other people went to " + playerName() + "'s places lately. " + strings.Join(bits, " ") + " You can bring it up if it fits."
+		}
+	}
 	// your people there get a moment to be brought into the world first (they are, within 200 m)
 	_, here := staffAt(place)
 	for w := 0; w < 8 && len(here) == 0; w++ {
@@ -524,6 +676,9 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 			how = "You're in the middle of it with one of the staff: it's getting heated."
 		}
 		addMemory(id, fmt.Sprintf("You're one of %s. You came to %s, %s's place, because: %s. %s", pick.Group, place, playerName(), pick.Purpose, how))
+		if heard != "" {
+			addMemory(id, heard)
+		}
 	}
 	if len(ev.IDs) == 0 {
 		return nil, fmt.Errorf("nobody could be spawned")
@@ -577,6 +732,7 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 		ptrig = fmt.Sprintf("(You speak for %s, at %s. It came to a fight with the staff; %s (whose place it is) just showed up. Shout at him what this is about: %s.)", pick.Group, place, playerName(), pick.Purpose)
 	}
 	go prepArrival(ev.Leader, ptrig, stage == "shootout")
+	go bizStaffWatch(ev) // (2.1.93) your people never keep shooting someone who's down or not fighting
 	emitEvent("business_event", map[string]any{"kind": pick.Kind, "place": place, "group": pick.Group, "purpose": pick.Purpose, "stage": stage}, ev.Leader, target,
 		EmitOpts{Text: fmt.Sprintf("At %s (%s's place), %s turned up: %s", place, playerName(), pick.Group, pick.Purpose), Importance: 4, TTL: 30 * time.Minute})
 	storyStart("business", pick.Group, "", tname, pick.Purpose, "stage: "+stage, false)
@@ -660,6 +816,86 @@ func bizTalkStaff(ev *bizEvent) {
 	}()
 }
 
+// bizStaffWatch (2.1.93): your people who went for the visitors (a fight, a shootout, or their own reaction) were
+// told to fight one of them and kept at it: on someone already down, or who'd stopped fighting. Every 2 seconds:
+// someone of yours in a fight whose visitor is down, dead or hasn't been fighting for 4 s goes for one who's still
+// up and fighting; when none is, they stand down. Runs while the visit is on (at most 20 minutes).
+func bizStaffWatch(ev *bizEvent) {
+	tgt := map[string]string{} // staff ped id -> the visitor they were sent at
+	calm := map[string]int{}   // visitor id -> checks in a row not fighting
+	quiet := 0
+	for start := time.Now(); time.Since(start) < 20*time.Minute; {
+		time.Sleep(2 * time.Second)
+		s := currentWorld()
+		if s == nil {
+			continue
+		}
+		var fighters []string
+		up := 0
+		for _, id := range ev.IDs {
+			q, ok := s.ped(id)
+			if !ok || q.Dead || q.Down {
+				calm[id] = 99
+				continue
+			}
+			up++
+			if q.Combat {
+				calm[id] = 0
+				fighters = append(fighters, id)
+			} else {
+				calm[id]++
+			}
+		}
+		_, here := staffAt(ev.Place)
+		busy := 0
+		for i, sid := range here {
+			q, ok := s.ped(sid)
+			if !ok || q.Dead || q.Down || !q.Combat {
+				delete(tgt, sid)
+				continue
+			}
+			busy++
+			cur, had := tgt[sid]
+			if had && calm[cur] < 2 {
+				continue // still on someone who's up and fighting
+			}
+			if len(fighters) > 0 {
+				// on one still up and fighting (the first time too: who the game's own fight has them on isn't known)
+				t := fighters[i%len(fighters)]
+				tgt[sid] = t
+				sendCmd("ACT", "attack", sid, t, "")
+				if had {
+					docWrite("intel", fmt.Sprintf("business event at %s: %s's visitor is down or stopped fighting; on to another who's still fighting", ev.Place, npcName(sid)))
+				}
+				continue
+			}
+			// nobody of theirs is still fighting: stand down
+			sendCmd("ACT", "clear", sid, noID, "")
+			delete(tgt, sid)
+			docWrite("intel", fmt.Sprintf("business event at %s: %s stands down (none of them is still fighting)", ev.Place, npcName(sid)))
+		}
+		bizMu.Lock()
+		over, found := true, false
+		for _, p := range bizPlans {
+			if p.Ev == ev {
+				found = true
+				over = over && p.Done
+			}
+		}
+		bizMu.Unlock()
+		if !found { // started from the dashboard: over when none of them is up
+			over = up == 0
+		}
+		if busy == 0 && (over || len(fighters) == 0) {
+			if quiet++; quiet >= 10 && over {
+				return
+			}
+		} else {
+			quiet = 0
+		}
+	}
+}
+
 // bizRun: it plays out with you there, then ends: they're all down, or it's been talked out and they leave, or you
 // left. A notice says how it ended; your people there remember it.
 func bizRun(p *bizPlan, ev *bizEvent, day string) {
@@ -683,6 +919,7 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 				staff.WorkLog = append(staff.WorkLog, WorkEntry{Day: day, Key: e.Key, Name: e.Name, Place: p.Place, Text: capFirst(p.Pick.Group) + " came by (" + p.Pick.Purpose + "): " + outcome})
 			}
 		}
+		bizRecordLocked(p, day, outcome+" ("+playerName()+" was there)")
 		saveStaffLocked()
 		staffMu.Unlock()
 		noticeInfo("", "At "+p.Place, outcome)
@@ -911,30 +1148,122 @@ func planBiz(place, kind, tod string) (bizPick, error) {
 	if len(all) == 0 {
 		return bizPick{}, fmt.Errorf("nobody works at %s", place)
 	}
+	// (2.1.93) who works there, on what pay and terms, how long and how good; what the place holds; the visits so
+	// far (so this one is a new idea, can follow from them, and today's visitors may have heard about them); and
+	// good news or trouble this time, taking turns
 	var staffLines []string
+	staffMu.Lock()
+	holds := 0
+	if l := staff.Ledgers[strings.ToLower(place)]; l != nil {
+		holds = l.Balance
+	}
+	staffMu.Unlock()
 	for _, e := range all {
-		staffLines = append(staffLines, fmt.Sprintf("%s: %s (%s)", e.Name, e.Role, e.Desc))
+		terms := fmt.Sprintf("$%d a day", e.Pay)
+		switch e.Terms {
+		case "partner":
+			terms = fmt.Sprintf("a %d%% cut, no daily pay", e.Cut)
+		case "sworn":
+			terms += ", makes nothing (sworn to " + playerName() + ")"
+		}
+		extra := ""
+		if e.Manager {
+			extra += ", the manager"
+		}
+		if e.Level > 1 {
+			extra += fmt.Sprintf(", training level %d of 5", e.Level)
+		}
+		if !e.HiredAt.IsZero() {
+			extra += fmt.Sprintf(", with %s %.0f game days", playerName(), math.Max(1, gameDays(time.Since(e.HiredAt))))
+		}
+		staffLines = append(staffLines, fmt.Sprintf("- %s: %s (%s); %s%s", e.Name, e.Role, e.Desc, terms, extra))
 	}
-	prompt := fmt.Sprintf(`%s runs an operation at %s (Vice City, GTA VI). The people working there:
+	hist := bizRecent(8)
+	var histLines []string
+	for _, v := range hist {
+		histLines = append(histLines, fmt.Sprintf("- %s at %s: %s (%s): %s. How it went: %s", firstNonEmpty(v.Day, "today"), v.Place, v.Group, v.Kind, v.Purpose, firstNonEmpty(v.Outcome, "not known")))
+	}
+	histText := "(none yet)"
+	if len(histLines) > 0 {
+		histText = strings.Join(histLines, "\n")
+	}
+	good := bizLean(hist)
+	kinds := bizKindsFor(good, hist)
+	lean := `This time it's TROUBLE for the business, a different kind than the last visits: the police with questions, a gang wanting protection money, a rival crew sizing it up, someone furious about something that happened, an inspector or an insurance man looking for a problem (or a bribe). They come to TALK first, not to attack.`
+	if good {
+		lean = `This time it's GOOD NEWS for the business: a real chance to make money or friends. For example an investor or a buyer with an actual offer (give the number), someone big wanting to book or rent the place, a supplier with a sweet deal, a big order, a celebrity or influencer who wants in, a skilled person after a job, a grateful regular with a tip-off, a reporter doing a story that's good publicity. Friendly or businesslike; they want something too, but it's worth hearing.`
+	}
+	// (2.1.93) an enemy of the player with turf around here can send people after the place: when it's trouble,
+	// often (60%) it's them, by name
+	nemNote := ""
+	sentBy, sentName := "", ""
+	if !good || kind != "" {
+		if len(all) > 0 {
+			if near := bizNemesesNear(all[0].WorkX, all[0].WorkY); len(near) > 0 && (kind == "" || indexOf(bizBadKinds, kind) >= 0) {
+				nm := near[rand.Intn(len(near))]
+				if rand.Intn(100) < 60 {
+					sentBy, sentName = nm.Key, strings.Fields(nm.Name + " ?")[0]
+					crew := ""
+					if nm.Group != "" {
+						crew = " (" + nm.Group + ")"
+					}
+					nemNote = fmt.Sprintf("\nThis time %s SENT them: %s%s is %s's enemy and this place is on their turf. Why they hate %s: %s. Say in the group and the purpose that %s sent them, and what %s wants out of it (payback, a cut, the place shut down, to scare the staff, a message for %s...). Use a fitting kind (a rival crew, protection money, or trouble made to look like an unhappy customer or an inspection).", nm.Name, nm.Name, crew, playerName(), playerName(), firstNonEmpty(nm.Why, "a grudge"), nm.Name, nm.Name, playerName())
+				}
+			}
+		}
+	}
+	if kind != "" {
+		kinds = []string{kind}
+		good = indexOf(bizGoodKinds, kind) >= 0
+		lean = ""
+	}
+	prompt := fmt.Sprintf(`%s runs an operation at %s (Vice City, GTA VI). It holds $%d right now. The people working there (pay, terms, how long, how good):
 %s
-Time: %s. Pick ONE believable thing that happens then: a small group turns up there. Fit it to what the place is (from the roles and descriptions): a legit business gets businessmen, investors, inspectors, insurance, a big delivery, customers; a shady one gets the police asking questions, a gang wanting protection money, a rival crew sizing it up, a supplier. They come to TALK first, not to attack.
-Kinds: %s%s.
+
+The visits so far, at %s's places (oldest first):
+%s
+
+Time: %s. Pick ONE believable thing that happens now: a small group turns up there. Be creative: Vice City is wild and the possibilities are endless (a strange offer, a scheme, a favour, a stunt, a rumour, someone with a story), grounded in this place and these people, never the obvious stock visit.
+%s%s
+Fit it to what the place really is and to the people there: their roles, what they're paid (underpaid staff, a manager on big money, a partner's cut, how long they've been there), how much money the place has. Someone who heard what one of them gets paid, a worker's angry relative, a recruiter poaching the best one, someone who wants that job: all fair, when it fits.
+It must be a COMPLETELY different idea from every visit above: different people, a different reason, a different opener. Never the same kind of group with the same kind of ask again. It can follow from what happened before (a consequence of a fight, a deal or a no; someone sent by people from an earlier visit; the inspector who got paid off back for more), or be something new. Word gets around in Vice City: these visitors may have heard about an earlier visit (especially the last one or two, and anything violent or any deal), and bring it up when it fits. Only things that really happened above; don't make up earlier visits.
+Kinds (use one of these): %s.
 Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three men from a rival crew')","count":2-4,"purpose":"why they came, specific, one sentence","talk_to":"player or employee","mood":"friendly | businesslike | tense | threatening","opener":"the first thing their leader says when they walk up, in their own voice, one or two sentences"}`,
-		playerName(), place, strings.Join(staffLines, "\n"), tod, strings.Join(bizKinds, ", "),
-		map[bool]string{true: " (use: " + kind + ")", false: ""}[kind != ""])
+		playerName(), place, holds, strings.Join(staffLines, "\n"), playerName(), histText, tod, lean, nemNote, strings.Join(kinds, ", "))
 	// (2.1.62) the default model: the decisions one is a classifier on some setups ("choice: none") and errored
-	out, err := chat("default", withLang([]Msg{{Role: "user", Content: prompt}}), "IntelEngine")
-	if err != nil {
-		docWrite("intel", "business event at "+place+": the AI didn't answer ("+err.Error()+"); a stock one is used")
-		out = ""
-	}
+	// (2.1.93) a plan of a kind that isn't this time's (trouble when it's good news, the same kind as the last
+	// visit) is asked for again once, saying so; if it still is, a stock one of this time's kinds is used
 	var pick bizPick
-	if json.Unmarshal([]byte(looseJSON(out)), &pick) != nil || pick.Group == "" || pick.Purpose == "" {
+	msgs := []Msg{{Role: "user", Content: prompt}}
+	for try := 0; try < 2; try++ {
+		out, err := chat("default", withLang(msgs), "IntelEngine")
+		if err != nil {
+			docWrite("intel", "business event at "+place+": the AI didn't answer ("+err.Error()+"); a stock one is used")
+			break
+		}
+		var pk bizPick
+		if json.Unmarshal([]byte(looseJSON(out)), &pk) != nil || pk.Group == "" || pk.Purpose == "" {
+			continue
+		}
+		if kind != "" {
+			pk.Kind = kind
+		}
+		if indexOf(kinds, pk.Kind) >= 0 {
+			pick = pk
+			break
+		}
+		docWrite("intel", "business event at "+place+": the AI picked "+pk.Kind+", not one of this time's ("+strings.Join(kinds, ", ")+"); asked again")
+		msgs = append(msgs, Msg{Role: "assistant", Content: out}, Msg{Role: "user", Content: "That kind isn't allowed this time. Use one of: " + strings.Join(kinds, ", ") + ", and a completely new idea. Answer only the JSON."})
+	}
+	if pick.Group == "" {
 		docWrite("intel", "business event at "+place+": the AI's plan didn't come back usable; a stock one is used")
-		pick = stockBiz(place, kind)
+		pick = stockBiz(place, firstNonEmpty(kind, kinds[rand.Intn(len(kinds))]))
 	}
 	if kind != "" {
 		pick.Kind = kind
+	}
+	if sentBy != "" && strings.Contains(strings.ToLower(pick.Group+" "+pick.Purpose), strings.ToLower(sentName)) {
+		markNemesisUsed(sentBy) // (2.1.93) their move: not again for a while
 	}
 	if indexOf(bizKinds, pick.Kind) < 0 {
 		pick.Kind = "business_visit"
@@ -1040,6 +1369,7 @@ func stockBiz(place, kind string) bizPick {
 		"protection_racket": {Group: "three men from a local crew", Purpose: "they want a weekly payment to keep " + place + " safe", TalkTo: "player", Mood: "threatening", Opener: "Nice spot. Be a shame if something happened to it."},
 		"rival_crew":        {Group: "a rival crew", Purpose: "they're sizing up " + place + " and want to know who's backing it", TalkTo: "employee", Mood: "tense", Opener: "Who you working for? Somebody better start talking."},
 		"insurance":         {Group: "an insurance assessor and an assistant", Purpose: "they're checking " + place + " for the policy", TalkTo: "employee", Mood: "businesslike", Opener: "Morning. We're here about the policy on this property."},
+		"opportunity":       {Group: "a promoter and her assistant", Purpose: "she wants to book " + place + " for a private event and pay well for it", TalkTo: "player", Mood: "friendly", Opener: "This place has a vibe. Who do I talk to about renting it out?"},
 		"delivery":          {Group: "a delivery crew", Purpose: "they've got a big delivery for " + place + " and need someone to sign", TalkTo: "employee", Mood: "friendly", Opener: "Got a load for you. Who's signing?"},
 		"inspector":         {Group: "a city inspector", Purpose: "a routine inspection of " + place, TalkTo: "employee", Mood: "businesslike", Opener: "City inspection. I'll need to look around."},
 		"customer_trouble":  {Group: "two unhappy customers", Purpose: "they say they got ripped off at " + place + " and want it made right", TalkTo: "employee", Mood: "tense", Opener: "Hey! We need to talk about what happened last time."},
