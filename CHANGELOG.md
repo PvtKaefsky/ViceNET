@@ -1,5 +1,22 @@
 # ViceNet changelog
 
+## 2.1.92
+
+- **IntelEngine's attacks are on by default.**
+  - **Turned on:** ambushes, someone with a grudge coming after you, car jackings, drive-bys and shootings, off-duty cops after a cop killing, and a hit on one of your companions. Each can still be switched off on the Intel page.
+  - **Your saved settings:** any of these that were still off (the old default) are switched on by this update.
+- **Ambushes bring up to 10 attackers by default** (was 2). The setting now goes up to 20, and a saved 2 (the old default) moves to 10. The off-duty cops after a cop killing use the same limit.
+- **Business visits:** protection rackets and rival crews now turn up with 3 up to 10 people by default (was 2 to 4). There's a new setting on the Intel page: "Business: at most this many in a gang or rival crew that turns up". Business people, the police, deliveries and inspectors still come 2 to 4 at a time. Business visits were already on by default.
+- **Texts are written from where the person really is.**
+  - Someone texting you is told where they are by name: the business or landmark from their real position, or where their day, their work or their home has them. They're also told how far that is from you and that it isn't where you are.
+  - A contact across town no longer texts as if they were at your gym.
+  - When nobody's position is known, they're still told they're not where you are.
+- **"Sent their location" names the place the pin is on.** It used to show a place the AI made up. The notice and the map pin name it too.
+- **Subtitles at the bottom of the screen: 2 lines at most.**
+  - A long line now shows 2 lines at a time and moves on to the next 2 while it's on screen. Each part stays up for a time that matches its length, and that time stretches with the voice when one plays.
+  - Only the newest line shows at the bottom. Lines no longer stack up from several speakers.
+  - Overhead lines haven't changed.
+
 ## 2.1.91
 
 Faces, combat and driving are untouched.

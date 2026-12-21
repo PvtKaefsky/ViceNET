@@ -16,7 +16,7 @@ import (
 //   (meeting somewhere is a core action since 1.14: ArrangeMeeting, meetings.go)
 //   CancelErrand    drop whatever errand they're on
 // A Director (optional) starts small stories now and then: a friend who isn't around comes looking for you,
-// people pass on gossip about what they saw, a nearby exchange between NPCs, and (off by default) an ambush.
+// people pass on gossip about what they saw, a nearby exchange between NPCs, and an ambush (on by default since 2.1.92).
 // GTA VI limits: an errand target has to be a person loaded in the world (the game streams peds within a few
 // hundred metres); people far away can't be walked to. Nothing teleports.
 
@@ -67,7 +67,7 @@ func init() {
 			{Key: "story_seek", Label: "Story: a friend comes looking for you", Help: "A persistent NPC you're on good terms with who isn't around walks up (respawned nearby, out of sight).", Type: "bool", Default: true},
 			{Key: "story_gossip", Label: "Story: gossip", Help: "Two people near each other trade what they saw; it goes into both their memories and one brings it up.", Type: "bool", Default: true},
 			{Key: "story_npc", Label: "Story: people around you interact", Help: "Hands a beat to the Game Master.", Type: "bool", Default: true},
-			{Key: "story_ambush", Label: "Story: ambush", Help: "Armed gang members nearby turn on you. Off by default.", Type: "bool", Default: false},
+			{Key: "story_ambush", Label: "Story: ambush", Help: "Armed gang members nearby turn on you.", Type: "bool", Default: true},
 			{Key: "story_argument", Label: "Story: an argument nearby", Help: "Two people near you get into it about something (money, a car, an ex, a parking spot). Not about you.", Type: "bool", Default: true},
 			{Key: "story_phone", Label: "Story: someone takes a phone call", Help: "Someone near you answers their phone; you hear their side of it.", Type: "bool", Default: true},
 			{Key: "story_visit", Label: "Story: someone comes to see someone", Help: "A persistent NPC walks or drives up to meet a person they know who's near you.", Type: "bool", Default: true},
@@ -76,14 +76,15 @@ func init() {
 			{Key: "story_scuffle", Label: "Story: a fight breaks out", Help: "An argument between two strangers near you turns into a fist fight. Off by default.", Type: "bool", Default: false},
 			{Key: "story_routine", Label: "Story: people go about their day", Help: "Someone whose usual day (their schedule) says they should be at work, home, the store or a bar right now heads there, saying so.", Type: "bool", Default: true},
 			{Key: "story_carjack", Label: "Story: a carjacking", Help: "A gang member near you pulls a driver out of their car and takes it. Off by default.", Type: "bool", Default: false},
-			{Key: "story_grudge", Label: "Story: someone with a grudge comes after you", Help: "A persistent NPC who's your enemy (or really dislikes you) comes looking for you to hurt you: spawned further off, in their car or on foot, and attacks when they reach you. Off by default.", Type: "bool", Default: false},
-			{Key: "ambush_max", Label: "Ambush: at most this many attackers", Type: "number", Default: 2.0, Min: 1, Max: 6, Step: 1},
-			{Key: "story_hijack", Label: "Story: someone jacks your car", Help: "You're stopped in your car (a light, traffic): a gang member, dealer or tweaker nearby pulls you out and takes it. Off by default.", Type: "bool", Default: false},
-			{Key: "story_driveby", Label: "Story: drive-bys and shootings", Help: "A gang member shoots out of a car or opens fire on foot: at a rival gang's member nearby, or at you only for something you did to their people (on record). Off by default.", Type: "bool", Default: false},
+			{Key: "story_grudge", Label: "Story: someone with a grudge comes after you", Help: "A persistent NPC who's your enemy (or really dislikes you) comes looking for you to hurt you: spawned further off, in their car or on foot, and attacks when they reach you.", Type: "bool", Default: true},
+			{Key: "ambush_max", Label: "Ambush: at most this many attackers", Type: "number", Default: 10.0, Min: 1, Max: 20, Step: 1},
+			{Key: "story_hijack", Label: "Story: someone jacks your car", Help: "You're stopped in your car (a light, traffic): a gang member, dealer or tweaker nearby pulls you out and takes it.", Type: "bool", Default: true},
+			{Key: "story_driveby", Label: "Story: drive-bys and shootings", Help: "A gang member shoots out of a car or opens fire on foot: at a rival gang's member nearby, or at you only for something you did to their people (on record).", Type: "bool", Default: true},
 			{Key: "story_fistfight", Label: "Story: a fist fight", Help: "Two strangers near you (unarmed) get into it and it comes to blows.", Type: "bool", Default: true},
-			{Key: "story_police_hit", Label: "Story: cops come after you for killing one of theirs", Help: "You killed a police officer: some time later, off-duty cops come for you, saying why. Off by default.", Type: "bool", Default: false},
-			{Key: "story_companion_hit", Label: "Story: a hit on one of your companions", Help: "Someone who's an enemy of a companion of yours sends a hitman after them, for a reason in their own memories (no reason on record: no hit). Off by default.", Type: "bool", Default: false},
+			{Key: "story_police_hit", Label: "Story: cops come after you for killing one of theirs", Help: "You killed a police officer: some time later, off-duty cops come for you, saying why.", Type: "bool", Default: true},
+			{Key: "story_companion_hit", Label: "Story: a hit on one of your companions", Help: "Someone who's an enemy of a companion of yours sends a hitman after them, for a reason in their own memories (no reason on record: no hit).", Type: "bool", Default: true},
 			{Key: "story_business", Label: "Story: someone turns up at your business (your employees' workplace)", Help: "Once a game day at most (the chance below), at one of your places, wherever you are: businessmen, the police, a gang after protection money, a rival crew, insurance, a delivery... picked to fit what goes on there. You get a notice and a pin; get within 200 m in the next 8 to 11 minutes and they're there at whatever stage it's reached (just pulled up, waiting, arguing with your people, a fist fight, or a shootout for a racket or rival crew); it plays out and they leave or they're down. Miss it: a notice says how it ended and what it cost, if anything. Your people there know as it happens. (2.1.64)", Type: "bool", Default: true},
+			{Key: "story_business_max", Label: "Business: at most this many in a gang or rival crew that turns up", Help: "Protection rackets and rival crews: between 3 and this many. Everyone else (business people, the police, deliveries, inspectors) comes in 2s to 4s. (2.1.92)", Type: "number", Default: 10.0, Min: 2, Max: 20, Step: 1},
 			{Key: "story_business_daily_pct", Label: "Chance per game day that someone turns up at one of your places (%)", Help: "Rolled once a game day for ALL your places together: at most one visit a day, at one place, and never a second while one is going on. (2.1.64)", Type: "number", Default: 40.0, Min: 0, Max: 100, Step: 5},
 			{Key: "story_friend_visit", Label: "Story: a friend comes to see you, or one of your companions", Help: "A persistent friend of yours walks or drives over to you; or a friend of one of your companions comes to see them.", Type: "bool", Default: true},
 			{Key: "hostile_line_m", Label: "Someone coming after you (or a companion) speaks once within (m)", Help: "Their opening line (why they're here) waits until they're this close, so it's never dropped for being too far.", Type: "number", Default: 10.0, Min: 3, Max: 30, Step: 1},
@@ -783,7 +784,7 @@ var storyKindsFor = map[string][]string{
 func inStoryByKind(p *Plugin, s *Snapshot, kind string) func() bool {
 	max := int(p.num("ambush_max"))
 	if max < 1 {
-		max = 2
+		max = 10
 	}
 	switch kind {
 	case "business": // (2.1.60) at the nearest workplace of yours

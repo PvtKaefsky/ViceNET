@@ -1458,7 +1458,8 @@ func render() string {
 		y = panelTop - 0.01
 	}
 	cw := currentWorldLocked()
-	var placed []ohBox // (2.1.28) overhead lines already placed this frame (newest first)
+	var placed []ohBox  // (2.1.28) overhead lines already placed this frame (newest first)
+	bottomDone := false // (2.1.92) the bottom of the screen shows one line (its newest), 2 rows at most
 	for i := len(live) - 1; i >= 0; i-- {
 		s := live[i]
 		if overheadOK(cw, s, c) {
@@ -1469,11 +1470,15 @@ func render() string {
 		if !c.SubsOffscreenBottom && s.id != "" && c.SubtitleMode != "bottom" && nearSpeaker(cw, s.id) {
 			continue
 		}
+		if bottomDone {
+			continue
+		}
+		bottomDone = true
 		txt := s.text
 		if s.who != "" {
 			txt = s.who + ": " + txt
 		}
-		lines := rpLines(wrap(txt, 78))
+		lines := subPage(rpLines(wrap(txt, 78)), s, now)
 		y -= float64(len(lines))*0.03 + 0.012
 		maxw := 0.0
 		for _, l := range lines {
@@ -1508,6 +1513,37 @@ func render() string {
 		}
 	}
 	return f.b.String()
+}
+
+// subPage (2.1.92): a long line at the bottom of the screen shows 2 rows at a time, moving on to the next 2 as its
+// time on screen goes by (each part gets time by its length; the time stretches with the voice when it plays).
+func subPage(lines []string, s subtitle, now time.Time) []string {
+	if len(lines) <= 2 {
+		return lines
+	}
+	total, at := 0, 0
+	for _, l := range lines {
+		total += len([]rune(l)) + 1
+	}
+	span := s.until.Sub(s.start)
+	if span > 0 && now.After(s.start) {
+		at = int(float64(total) * float64(now.Sub(s.start)) / float64(span))
+	}
+	for i := 0; i < len(lines); i += 2 {
+		end := i + 2
+		if end > len(lines) {
+			end = len(lines)
+		}
+		n := 0
+		for _, l := range lines[i:end] {
+			n += len([]rune(l)) + 1
+		}
+		if at < n || end == len(lines) {
+			return lines[i:end]
+		}
+		at -= n
+	}
+	return lines[len(lines)-2:]
 }
 
 // nearSpeaker (2.0.25): the speaker is around (in the world, within the overhead distance), on screen or not:

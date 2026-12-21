@@ -945,7 +945,26 @@ Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three men fr
 	if pick.Count > 4 {
 		pick.Count = 4
 	}
+	pick.Count = bizCrewSize(pick.Kind, pick.Count)
 	return pick, nil
+}
+
+// bizCrewSize (2.1.92): a racket or a rival crew comes in numbers: 3 up to "Business: at most this many" (10 by
+// default); everyone else as they were (2 to 4).
+func bizCrewSize(kind string, n int) int {
+	if kind != "protection_racket" && kind != "rival_crew" {
+		return n
+	}
+	max := 10
+	if ip := pluginByID("intel"); ip != nil {
+		if m := int(ip.num("story_business_max")); m >= 2 {
+			max = m
+		}
+	}
+	if max <= 3 {
+		return max
+	}
+	return 3 + rand.Intn(max-2)
 }
 
 // bizModels: who the game can make for that kind of group, from the people ViceNet has met this save (cops for the
@@ -1029,7 +1048,7 @@ func stockBiz(place, kind string) bizPick {
 		kind = bizKinds[rand.Intn(len(bizKinds))]
 	}
 	p := stock[kind]
-	p.Kind, p.Count = kind, 2+rand.Intn(2)
+	p.Kind, p.Count = kind, bizCrewSize(kind, 2+rand.Intn(2))
 	return p
 }
 

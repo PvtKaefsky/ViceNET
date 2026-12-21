@@ -968,6 +968,21 @@ func loadConfig(dir string) {
 			}
 		}
 	}
+	if versionLess(c.ConfigVersion, "2.1.92") {
+		// (2.1.92) IntelEngine's attacks on by default, ambushes up to 10: settings still at the old defaults move
+		// to the new ones
+		if st, ok := c.Plugins["intel"]; ok && st.Settings != nil {
+			for _, k := range []string{"story_ambush", "story_grudge", "story_hijack", "story_driveby", "story_police_hit", "story_companion_hit"} {
+				if v, ok := st.Settings[k].(bool); ok && !v {
+					delete(st.Settings, k)
+				}
+			}
+			if v, ok := st.Settings["ambush_max"].(float64); ok && v == 2 {
+				delete(st.Settings, "ambush_max")
+			}
+			c.Plugins["intel"] = st
+		}
+	}
 	if versionLess(c.ConfigVersion, "2.1.40") {
 		// (2.1.40) Agency's new, calmer defaults: settings still at the old default move to the new one (ones you
 		// changed stay as you set them)
