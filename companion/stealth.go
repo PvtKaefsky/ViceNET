@@ -63,11 +63,18 @@ func noteStealth(s *Snapshot) {
 	}
 	now := time.Now()
 	stMu.Lock()
-	defer stMu.Unlock()
+	var spotted []Ped
+	var before []time.Time
 	for _, p := range s.Peds {
 		if (p.Sees != nil && *p.Sees) || p.Tgt == "player" {
-			sawPlayer[npcKeyOf(p.ID)] = now
+			k := npcKeyOf(p.ID)
+			spotted, before = append(spotted, p), append(before, sawPlayer[k])
+			sawPlayer[k] = now
 		}
+	}
+	stMu.Unlock()
+	for i, p := range spotted { // (2.1.90) a hostile who just caught you sneaking reacts
+		go noteSpotted(p, before[i])
 	}
 }
 
@@ -141,7 +148,7 @@ func splitWhisper(text string) (string, bool) {
 // hiddenSpeech decides who answers a line the player says while hidden. It returns the answering NPC and the
 // trigger for them, and makes the unaware who only heard it react (and, with noise on, look for the voice).
 func hiddenSpeech(s *Snapshot, target, text string, whisper bool) (string, string) {
-	r := nearbyR()
+	r := speechRadius() // (2.1.90) crouched: your voice carries less far
 	if whisper {
 		r = 4
 	}

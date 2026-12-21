@@ -30,7 +30,10 @@ type Visit struct {
 	State                              string // setting_off, driving, walking, arrived, failed
 	Started                            time.Time
 	texted, called, outOfCar           bool
-	leaveTries                         int // (2.1.61) times told to get out of the car at the end
+	leaveTries                         int       // (2.1.61) times told to get out of the car at the end
+	stuckD                             float64   // (2.1.64) walking up: the closest they'd got, and when
+	stuckT, sideUntil                  time.Time // ... and a sidestep around what they're walking into
+	stuckX, stuckY                     float64   // (2.1.85) where they were when the stuck clock started (moving = not stuck)
 	lastCmd                            time.Time
 	walkBest                           float64   // (2.1.28) closest they've got on foot
 	walkProg                           time.Time // when they last got closer
@@ -248,7 +251,7 @@ func visitorEntityFull(n NPC, s *Snapshot, by string, hostile bool) (string, str
 	{
 		dist := 30.0
 		if hostile {
-			dist = 65 // (2.0.2) someone coming to hurt you starts further off
+			dist = 95 // (2.0.2) someone coming to hurt you starts further off ((2.1.74) 95 m, was 65)
 		}
 		x, y, z := spawnBehind(s, dist)
 		if id, err := spawnPersonAt(n, x, y, z, s.Player.H); err == nil {
@@ -598,7 +601,9 @@ func runVisit(v *Visit) {
 		// (2.1.61) whoever they came to see (you, or someone else for IntelEngine), on foot within 18 m: the line now,
 		// the way a hostile visitor speaks the moment they've found you. Still in their car after being told twice to
 		// get out: said from the car (never sitting there saying nothing)
-		if !v.Hostile && !v.greeted && d <= 18 && (!p.Veh || v.leaveTries >= 2) && !combatActive(p.ID) {
+		// (2.1.85) face to face only: 6 m, on foot. Miller Pruitt said his piece from 32 m off by his car and then
+		// had nothing left when he reached you. (Still in their car after two tells: from the car, once close.)
+		if !v.Hostile && !v.greeted && d <= 6 && (!p.Veh || v.leaveTries >= 2) && !combatActive(p.ID) {
 			v.greeted = true
 			arrivalLine(v)
 		}
@@ -759,6 +764,26 @@ func runVisit(v *Visit) {
 			}
 		default:
 			v.State = "walking"
+			// (2.1.64) close, on foot, no closer for 8 s (walking into a pole, a wall): a step to the side, then on.
+			// Stuck 12 s within 35 m: their first line is said from there, never nothing
+			if d < 60 {
+				// (2.1.85) stuck = they themselves haven't moved 2.5 m in 8 s and got no closer (walking round their
+				// own car is moving, not stuck); after a sidestep the clock starts again (it fired every 3 s: Miller
+				// walked back and forth by his car)
+				moved := math.Hypot(p.X-v.stuckX, p.Y-v.stuckY) > 2.5
+				if v.stuckT.IsZero() || d < v.stuckD-1.5 || moved {
+					v.stuckD, v.stuckT, v.stuckX, v.stuckY = d, time.Now(), p.X, p.Y
+				} else if time.Since(v.stuckT) > 8*time.Second && time.Now().After(v.sideUntil) {
+					a := math.Atan2(ty-p.Y, tx-p.X) + math.Pi/2*float64(1-2*rand.Intn(2))
+					sendCmd("ACT", "goto", v.Ent, noID, fmt.Sprintf("%.1f,%.1f,%.1f", p.X+5*math.Cos(a), p.Y+5*math.Sin(a), p.Z))
+					v.sideUntil, v.lastCmd = time.Now().Add(3*time.Second), time.Now()
+					v.stuckD, v.stuckT, v.stuckX, v.stuckY = d, time.Now().Add(3*time.Second), p.X, p.Y
+					docWrite("visit", fmt.Sprintf("%s: stuck %.0f m off; a step to the side", v.Name, d))
+				}
+				if time.Now().Before(v.sideUntil) {
+					continue
+				}
+			}
 			if time.Since(v.lastCmd) > 2*time.Second {
 				v.lastCmd = time.Now()
 				pace := ""
@@ -777,7 +802,7 @@ func runVisit(v *Visit) {
 		// within shouting range: call out to the target
 		if !v.called && d <= 22 && !p.Veh {
 			v.called = true
-			trig := "(You've just arrived to see " + v.TargetName + " and you can see them from here. Call out to get their attention (by name if you know it)" + visitReason(v) + ".)"
+			trig := "(You've just arrived to see " + v.TargetName + " and you can see them from here, a way off. Call out to get their attention (by name if you know it) and that you're coming over: a few words, not why you came; that's for when you're with them.)"
 			ent, tgt := v.Ent, v.Target
 			requestSpeak(P1Directed, "visit-call", trig, 0, func(t *SpeechTurn) { npcRespondT(ent, tgt, trig, 1, t) })
 		}
@@ -1079,8 +1104,34 @@ func isBriefVisit(key string) bool {
 
 // briefStay: after they arrive, they stay while the talk goes on (at least 45 s); once nobody has said anything
 // to or with them for 35 s (or after 5 minutes at most), they say a quick goodbye and leave in their car.
+// (2.1.64) who you last said something to, and when (a short visit doesn't end before you've talked to them)
+var (
+	spokeToMu sync.Mutex
+	spokeToAt = map[string]time.Time{} // NPC key -> when you last spoke to them
+	briefAt   = map[string]time.Time{} // NPC key -> when their short visit arrived
+)
+
+func notePlayerSpokeTo(id string) {
+	if k := npcKeyFor(id); k != "" {
+		spokeToMu.Lock()
+		spokeToAt[k] = time.Now()
+		spokeToMu.Unlock()
+	}
+}
+
+// talkedSinceArrival: you've said something to them since their short visit arrived.
+func talkedSinceArrival(key string) bool {
+	spokeToMu.Lock()
+	defer spokeToMu.Unlock()
+	a, ok := briefAt[key]
+	return ok && spokeToAt[key].After(a)
+}
+
 func briefStay(v *Visit) {
 	arrived := time.Now()
+	spokeToMu.Lock()
+	briefAt[v.Key] = arrived
+	spokeToMu.Unlock()
 	for {
 		time.Sleep(3 * time.Second)
 		n := npcSnapshot(v.Key)
@@ -1103,7 +1154,13 @@ func briefStay(v *Visit) {
 		now := briefLeave[v.Key]
 		delete(briefLeave, v.Key)
 		briefMu.Unlock()
-		if now || (time.Since(arrived) > 45*time.Second && quiet) || time.Since(arrived) > 5*time.Minute {
+		if now && !talkedSinceArrival(v.Key) {
+			docWrite("visit", v.Name+": wanted to head off before you'd said a word to them: stays")
+		}
+		// (2.1.64) they don't head off before you've talked to them (Vy Wu said her goodbye as her first real line
+		// and left): until you do, they stay around up to 3 minutes; after, when it's gone quiet for 35 s
+		talked := talkedSinceArrival(v.Key)
+		if (now && talked) || (talked && time.Since(arrived) > 45*time.Second && quiet) || (!talked && time.Since(arrived) > 3*time.Minute) || time.Since(arrived) > 6*time.Minute {
 			if now {
 				time.Sleep(4 * time.Second) // their goodbye line (with the EndVisit action) is said first
 			}
@@ -1145,5 +1202,16 @@ func visitorHolding(id, trigger string) bool {
 	if strings.Contains(trigger, " says to you") || strings.Contains(trigger, " whispers to you") || strings.Contains(trigger, "says to you and") {
 		return false // the player spoke to them: they answer
 	}
-	return !strings.HasPrefix(trigger, "(You just walked up") && !strings.HasPrefix(trigger, "(You came here to hurt")
+	// (2.1.85) calling out to you from a way off is let through too (their piece still waits until they're with you)
+	return !strings.HasPrefix(trigger, "(You just walked up") && !strings.HasPrefix(trigger, "(You came here to hurt") && !strings.HasPrefix(trigger, "(You've just arrived to see")
+}
+
+// hostileVisitor (2.1.74): id is on (or just made) a visit to hurt someone.
+func hostileVisitor(id string) bool {
+	n := npcSnapshot(id)
+	if n.Key == "" {
+		return false
+	}
+	v := visitOf(n.Key)
+	return v != nil && v.Hostile && time.Since(v.Started) < 30*time.Minute
 }

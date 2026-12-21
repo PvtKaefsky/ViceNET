@@ -74,6 +74,14 @@ func noteDefeat(s *Snapshot, kind string, stars int) {
 	defeatMu.Lock()
 	lastDefeat = defeatRec{kind, what, time.Now()}
 	defeatMu.Unlock()
+	// (2.1.84) busted or wasted wipes the slate: the wanted level is gone and the cops aren't after anyone any
+	// more. What the police had seen this chase (the car, the clothes) and the laying-low state are cleared, so
+	// nobody talks about a chase that's over.
+	polSawMu.Lock()
+	psCar, psCarMK, psOutfit, psOutKey = "", "", "", 0
+	psCarAt, psOutAt, psEnded = time.Time{}, time.Time{}, time.Time{}
+	polSawMu.Unlock()
+	llActive, llSaid, llStars, wantedMax = false, false, 0, 0
 	for _, n := range personas() {
 		if (n.Following || n.Guard) && !n.Deceased {
 			addMemory(n.Key, "That day "+what+".")
@@ -93,7 +101,16 @@ func defeatNote(speaker string) []string {
 	if !ok || !isCompanionID(speaker) {
 		return nil
 	}
-	return []string{fmt.Sprintf("Not long ago (%s) %s. You were with them; you know.", ago(d.at), d.what)}
+	out := []string{fmt.Sprintf("Not long ago (%s) %s. You were with them; you know.", ago(d.at), d.what)}
+	// (2.1.84) the slate is clean after it (unless they're wanted again since)
+	if s := currentWorld(); s != nil && s.Player.Wanted == 0 {
+		why := "getting wasted"
+		if d.kind == "busted" {
+			why = "the arrest"
+		}
+		out = append(out, "Since "+why+" the slate is wiped: "+playerName()+"'s wanted level is gone, no cops are after you now, and the old chase is over. Don't talk as if the police are still looking for you, still on your tail or know your car: that ended with it.")
+	}
+	return out
 }
 
 // afterDefeat: everyone with you back to full health, then one of them speaks first, about it.
@@ -124,7 +141,7 @@ func afterDefeat() {
 		about = "the cops who arrested you"
 	}
 	trig := "(You're back with " + playerName() + ": " + d.what + ". The first thing you say is about that: how they're feeling now, " + about +
-		", and, if it makes sense, going back to try again (or not). Say it to " + playerName() + ", in your own words.)"
+		", and, if it makes sense, going back to try again (or not). The wanted level and the chase are wiped by it: nobody's after you now. Say it to " + playerName() + ", in your own words.)"
 	id := first.ID
 	time.Sleep(1500 * time.Millisecond)
 	requestSpeak(P1Directed, "defeat", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "player", trig, 0, t) })

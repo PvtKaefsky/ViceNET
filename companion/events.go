@@ -122,6 +122,15 @@ func addEventData(s *Snapshot, kind, key string, cooldown time.Duration, importa
 	}
 	if s != nil {
 		e.Witnesses = s.witnessesOf(x, y, z, radius)
+		if sil, _ := extra["silenced"].(bool); sil { // (2.1.91) a silenced gun: companions, and anyone within 6 m
+			keep := e.Witnesses[:0]
+			for _, w := range e.Witnesses {
+				if p, ok := s.ped(w); ok && (p.Follower || p.Guard || dist(p.X, p.Y, p.Z, x, y, z) <= 6) {
+					keep = append(keep, w)
+				}
+			}
+			e.Witnesses = keep
+		}
 	}
 	events = append(events, e)
 	if len(events) > 300 {
@@ -134,6 +143,7 @@ func addEventData(s *Snapshot, kind, key string, cooldown time.Duration, importa
 		}
 	}
 	publish("event", "", text, map[string]any{"kind": kind, "importance": importance, "witnesses": len(e.Witnesses)})
+	go noteTogether(e) // (2.1.90)
 	dispatchEvent(e)
 	if narrate {
 		go onBigEvent(e)
@@ -326,7 +336,11 @@ func detectEvents(prev, cur *Snapshot) {
 	if pl.Shooting && !pp.Shooting {
 		// (2.1.50) only a gun fires shots: throwing something (a bottle, a glass, a thrown weapon) isn't shooting
 		if isGunHash(uint32(pl.Wpn)) || isGunHash(uint32(pp.Wpn)) {
-			addEvent(cur, "gunfire", gunfireKey(pl.X, pl.Y), 45*time.Second, 4, "Gunshots: the player fired a gun", pl.X, pl.Y, pl.Z, []string{"player"}, true)
+			if pl.Sil { // (2.1.91) silenced: only your companions (and anyone right next to you) know
+				addEventData(cur, "gunfire_silenced", gunfireKey(pl.X, pl.Y)+"-sil", 45*time.Second, 3, "Muffled shots: the player fired a silenced gun", pl.X, pl.Y, pl.Z, []string{"player"}, false, map[string]any{"silenced": true})
+			} else {
+				addEvent(cur, "gunfire", gunfireKey(pl.X, pl.Y), 45*time.Second, 4, "Gunshots: the player fired a gun", pl.X, pl.Y, pl.Z, []string{"player"}, true)
+			}
 		} else {
 			what := firstNonEmpty(foodName(uint32(pp.Wpn)), foodName(uint32(pl.Wpn)), weaponName(uint32(pp.Wpn)), weaponName(uint32(pl.Wpn)), "something")
 			addEvent(cur, "player_threw", "threw", 20*time.Second, 1, "The player threw "+what+" (a throw, not a gunshot)", pl.X, pl.Y, pl.Z, []string{"player"}, false)
@@ -415,6 +429,7 @@ func detectEvents(prev, cur *Snapshot) {
 		if p.Down && !o.Down && !o.Dead {
 			// (2.0.18) knocked out, not dead (the game's own death state says downed)
 			addEvent(cur, "downed", "downed-"+p.ID, 10*time.Minute, 4, who+" was knocked out cold (alive, down on the ground)", p.X, p.Y, p.Z, []string{p.ID}, true)
+			noteOrdeal(p.ID, "got knocked out cold") // (2.1.91)
 			if p.Dmg || dmgSeen[p.ID] {
 				recordNemesis(p, "knocked them out cold", 25) // (2.1.28) they'll remember who did it
 			}
@@ -443,7 +458,11 @@ func detectEvents(prev, cur *Snapshot) {
 		if p.Shoot && !o.Shoot {
 			// (2.0.53) one gunfire event per 150 m patch per 45 s, however many shoot (a shootout was one event per
 			// shooter); heard up to 150 m away
-			addEvent(cur, "gunfire", gunfireKey(p.X, p.Y), 45*time.Second, 4, "Gunshots nearby: "+who+" fired a gun", p.X, p.Y, p.Z, []string{p.ID}, true)
+			if p.Sil { // (2.1.91) silenced: only your companions (and anyone right next to the shooter) know
+				addEventData(cur, "gunfire_silenced", gunfireKey(p.X, p.Y)+"-sil", 45*time.Second, 3, "Muffled shots: "+who+" fired a silenced gun", p.X, p.Y, p.Z, []string{p.ID}, false, map[string]any{"silenced": true})
+			} else {
+				addEvent(cur, "gunfire", gunfireKey(p.X, p.Y), 45*time.Second, 4, "Gunshots nearby: "+who+" fired a gun", p.X, p.Y, p.Z, []string{p.ID}, true)
+			}
 		}
 		if p.Combat && p.Rel == 5 && !p.Follower && !p.Guard && s2d(cur, p) < 45 && time.Since(attackNoticeAt[p.ID]) > 2*time.Minute {
 			attackNoticeAt[p.ID] = time.Now()
@@ -464,6 +483,9 @@ func detectEvents(prev, cur *Snapshot) {
 		} else if !kdTold[p.ID] && time.Since(kdSince[p.ID]) >= 1500*time.Millisecond && o.Ragdoll {
 			kdTold[p.ID] = true
 			addEvent(cur, "knockdown", "rag-"+p.ID, 30*time.Second, 2, who+" got knocked to the ground", p.X, p.Y, p.Z, []string{p.ID}, false)
+			if o, ok := lastOrdeal(p.ID); !ok || time.Since(o.at) > 10*time.Second { // (2.1.91) not over a car hit a moment ago
+				noteOrdeal(p.ID, "got knocked to the ground")
+			}
 		}
 		if !p.Ragdoll {
 			delete(kdTold, p.ID)

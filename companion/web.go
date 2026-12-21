@@ -334,7 +334,7 @@ func api(mux *http.ServeMux) {
 		writeJSON(w, map[string]any{"providers": ps, "used": used, "stats": providerStats(), "roles": roles,
 			"stt": map[string]string{"provider": c.STTProvider, "model": c.STTModel, "language": c.STTLanguage},
 			"tts": map[string]any{"engine": c.TTSEngine, "provider": c.TTSProvider, "model": c.TTSModel,
-				"inworld_model": c.InworldModel, "elevenlabs_model": c.ElevenLabsModel, "gemini_model": geminiModel(c), "cloning": c.VoiceCloning, "qwen3tts_language": c.Qwen3TTSLanguage, "qwen3tts_model": c.Qwen3TTSModel,
+				"inworld_model": c.InworldModel, "elevenlabs_model": c.ElevenLabsModel, "gemini_model": geminiModel(c), "cloning": c.VoiceCloning, "prefer_bank": c.PreferBankVoice, "qwen3tts_language": c.Qwen3TTSLanguage, "qwen3tts_model": c.Qwen3TTSModel,
 				"has_key": map[string]bool{"inworld": ttsKey("inworld") != "", "elevenlabs": ttsKey("elevenlabs") != "", "openai": ttsKey("openai") != "", "gemini": geminiKey() != ""}},
 			"elevenlabs_key": mask(c.ElevenLabsKey)})
 	})

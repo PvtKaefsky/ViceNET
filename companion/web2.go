@@ -333,7 +333,7 @@ func webV2(mux *http.ServeMux) {
 			acts = append(acts, ae{a.Name, actionEnabled(a.Name), pass, d})
 		}
 		sk, files := referenceFor(n)
-		ok(w, map[string]any{"info": info, "record": n, "packages": packageList(id), "meta": metaOf(id), "memories": memoriesOf(id), "actions": acts,
+		ok(w, map[string]any{"info": info, "record": n, "dynamic_bio_on": dynamicBioOn(n), "packages": packageList(id), "meta": metaOf(id), "memories": memoriesOf(id), "actions": acts,
 			"voice": func() map[string]any {
 				ev, src := effectiveVoice(n)
 				v := map[string]any{"tts": ev, "tts_source": src, "stock": voiceFor(n), "reference": sk, "files": files, "game_voice": voiceHex(n), "speech_style": speechStyleOf(n)}

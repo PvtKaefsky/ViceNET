@@ -179,14 +179,21 @@ func aimThenAttack(id, target string) {
 		return
 	}
 	go func() {
-		for t0 := time.Now(); time.Since(t0) < 23*time.Second; time.Sleep(400 * time.Millisecond) {
+		// (2.1.74) they open fire the moment their line is over (half a second after its last word), not 2-4 s
+		// after it started, and not left out when the game's own threat reaction already had them "in a fight":
+		// Tammy Ortiz's threat reaction counted as fighting, the attack was skipped, the game's fight ended 12 s
+		// later, and she never did come at you.
+		for t0 := time.Now(); time.Since(t0) < 23*time.Second; time.Sleep(200 * time.Millisecond) {
 			if saidSince(id, since) {
-				time.Sleep(time.Duration(2200+rand.Intn(1800)) * time.Millisecond) // their piece sinks in
+				for w0 := time.Now(); time.Since(w0) < 15*time.Second && time.Now().Before(lineEndsAt(id)); {
+					time.Sleep(150 * time.Millisecond)
+				}
+				time.Sleep(time.Duration(400+rand.Intn(400)) * time.Millisecond)
 				break
 			}
 		}
 		if s := currentWorld(); s != nil {
-			if p, ok := s.ped(id); ok && !p.Dead && !p.Combat && !p.Shoot {
+			if p, ok := s.ped(id); ok && !p.Dead && !p.Shoot {
 				t := target
 				if t == "player" {
 					t = ""

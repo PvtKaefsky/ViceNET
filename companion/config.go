@@ -170,6 +170,20 @@ type Config struct {
 	CompanionIcon       string                 `json:"companion_icon"`         // location | objective | dot
 	CompanionIconColour string                 `json:"companion_icon_colour"`  // friendly | yellow | blue | green | none
 	BoneLipsync         bool                   `json:"bone_lipsync"`           // 2.0.21: the jaw moves with the AI voice (face rig, experimental)
+	PreferBankVoice     bool                   `json:"prefer_bank_voice"`      // 2.1.71: Inworld/ElevenLabs: a person with a game voice-bank recording speaks with its clone, before a designed or first voice
+	OutfitKeep          bool                   `json:"outfit_keep"`            // 2.1.74: companions keep their outfit (put back on when it's gone)
+	OutfitEnv           bool                   `json:"outfit_env"`             // 2.1.74: companions dress for the place (OutfitRules)
+	OutfitEnvSay        bool                   `json:"outfit_env_say"`         // 2.1.74: ... and say so
+	OutfitRules         []OutfitRule           `json:"outfit_rules"`           // 2.1.74
+	OutfitJudge         bool                   `json:"outfit_judge"`           // 2.1.75: people change by themselves when their clothes don't suit the place
+	OutfitJudgeSay      bool                   `json:"outfit_judge_say"`       // 2.1.75: ... and say so
+	OutfitJudgeOthers   bool                   `json:"outfit_judge_others"`    // 2.1.75: also people talking with the player (not just companions)
+	OutfitJudgeGapMin   float64                `json:"outfit_judge_gap_min"`   // 2.1.75: at most one check every N minutes
+	OutfitJudgeChance   float64                `json:"outfit_judge_chance"`    // 2.1.75: when someone would change, how often they really do
+	BankMakeRoom        bool                   `json:"bank_make_room"`         // 2.1.73: at the plan's voice limit, ViceNet's own older voices make way for voice-bank clones
+	VoiceBankVotes      int                    `json:"voice_bank_votes"`       // 2.1.73: how many of someone's lines must agree on a voice bank before it's theirs
+	LipsyncDelayMs      int                    `json:"lipsync_delay_ms"`       // 2.1.71: VISE starts a line's audio this long after it's asked to; the mouth waits as long
+	LipsyncStrength     int                    `json:"lipsync_strength"`       // 2.1.71: how far mouths open and shape (%)
 	AIOn                bool                   `json:"ai_on"`                  // 2.0.89: the master switch: off, no AI calls at all
 	CompanionsCarShoot  bool                   `json:"companions_car_shoot"`   // (2.1.28) companions riding with you shoot from the car in your fights
 	CompanionCombatNav  bool                   `json:"companion_combat_nav"`   // (2.1.38) in a fight companions keep to the player's side
@@ -303,40 +317,53 @@ type Config struct {
 	PhoneGlassFoot           string            `json:"phone_glass_foot"` // (2.1.51) "x y w h", 0..1 of the window; empty: measured
 	PhoneGlassCar            string            `json:"phone_glass_car"`
 	PhoneGlassFP             string            `json:"phone_glass_fp"`
-	NameGen                  bool              `json:"name_gen"`             // (2.1.50) the AI adds new names while you play
-	NameGenEveryMin          int               `json:"name_gen_every_min"`   // minutes of play between batches
-	NameGenCount             int               `json:"name_gen_count"`       // names per batch
-	DynamicBios              bool              `json:"dynamic_bios"`         // 2.0.53: companions' bios rewritten once per in-game day
-	CompKnowMoney            bool              `json:"comp_know_money"`      // 2.0.56: companions know how much money the player has
-	CombatState              bool              `json:"combat_state"`         // 2.0.66: fighters react to their fight instead of chatting
-	ModelPerSpeaker          bool              `json:"model_per_speaker"`    // 2.0.71: each character keeps one model of a role's list (prompt cache)
-	Qwen3TTSModel            string            `json:"qwen3tts_model"`       // 2.0.71: local Qwen3-TTS: "0.6B" or "1.7B" (Base, clones from references)
-	CompanionsFight          bool              `json:"companions_fight"`     // 2.0.72: every companion (not only bodyguards) joins your fights
-	KeepPassengerSeat        bool              `json:"keep_passenger_seat"`  // 2.0.72: lose the struggle for the wheel as their passenger: kept in your seat
-	CompanionCatchUpM        int               `json:"companion_catch_up_m"` // 2.0.75: a companion further than this is brought to you (0 = never)
-	KeepFirstVoice           bool              `json:"keep_first_voice"`     // 2.0.76: an NPC keeps the voice they were first heard in
-	NewVoiceOnPersist        bool              `json:"new_voice_on_persist"` // 2.0.76: except: a new voice when they become persistent
-	Language                 string            `json:"language"`             // 2.0.76: what NPCs speak and the interface is shown in (code: en, es...)
-	VISESpatialVoices        bool              `json:"vise_spatial_voices"`  // 2.0.86: NPC voices through VISE 0.5's spatial audio when it's there
-	MeetBlips                bool              `json:"meet_blips"`           // 2.0.86: meet-ups get a temporary map blip (not the waypoint)
-	Qwen3TTSPort             int               `json:"qwen3tts_port"`        // its local server's port (127.0.0.1)
-	Qwen3TTSLanguage         string            `json:"qwen3tts_language"`    // English, Spanish... or Auto
-	PocketTTSPort            int               `json:"pockettts_port"`       // 2.1.14: the local Pocket-TTS server's port (127.0.0.1)
-	PocketTTSClone           bool              `json:"pockettts_clone"`      // clone people from their recordings (off: stock voices only)
-	PocketTTSThreads         int               `json:"pockettts_threads"`    // CPU threads it may use
-	LivingWorld              bool              `json:"living_world"`         // 2.1.21: run RageMC's Leonida Living World script (off by default)
-	HFToken                  string            `json:"hf_token"`             // a Hugging Face read token (Pocket-TTS's voice-cloning weights are gated)
-	CompanionScript          string            `json:"companion_script"`     // 2.0.57: "bodyguard" (default) or "follow": the in-game script a companion runs
-	CompKnowCar              bool              `json:"comp_know_car"`        // 2.0.56: companions know whether the player's car is stolen
-	FollowerIdleS            int               `json:"follower_idle_s"`      // 2.0.53: at most one unprompted companion line every N s when nothing is happening
-	CarFollowNearS           int               `json:"car_follow_near_s"`    // 2.0.50: companions following in their car get a new destination every N s within 100 m
-	CarFollowMidS            int               `json:"car_follow_mid_s"`     // ... within 300 m
-	CarFollowFarS            int               `json:"car_follow_far_s"`     // ... further off
-	GoOverRangeM             int               `json:"go_over_range_m"`      // 2.0.50: GoOver reaches people and things within this many metres
-	GoOverReturnM            int               `json:"go_over_return_m"`     // a companion who went over follows again once you're this far from them
-	StreetLabels             map[string]string `json:"street_labels"`        // street hash -> name
-	PlayerActivities         bool              `json:"player_activities"`    // short-lived events for what the player does
-	DisabledNatives          []string          `json:"disabled_natives"`     // natives that faulted in this game build: never called again
+	NameGen                  bool              `json:"name_gen"`                 // (2.1.50) the AI adds new names while you play
+	NameGenEveryMin          int               `json:"name_gen_every_min"`       // minutes of play between batches
+	NameGenCount             int               `json:"name_gen_count"`           // names per batch
+	DynamicBios              bool              `json:"dynamic_bios"`             // 2.0.53: companions' bios rewritten once per in-game day
+	CompKnowMoney            bool              `json:"comp_know_money"`          // 2.0.56: companions know how much money the player has
+	CombatState              bool              `json:"combat_state"`             // 2.0.66: fighters react to their fight instead of chatting
+	ModelPerSpeaker          bool              `json:"model_per_speaker"`        // 2.0.71: each character keeps one model of a role's list (prompt cache)
+	Qwen3TTSModel            string            `json:"qwen3tts_model"`           // 2.0.71: local Qwen3-TTS: "0.6B" or "1.7B" (Base, clones from references)
+	CompanionsFight          bool              `json:"companions_fight"`         // 2.0.72: every companion (not only bodyguards) joins your fights
+	KeepPassengerSeat        bool              `json:"keep_passenger_seat"`      // 2.0.72: lose the struggle for the wheel as their passenger: kept in your seat
+	OverflowCars             bool              `json:"overflow_cars"`            // 2.1.81: your car is full: the rest follow in one of their cars
+	OutsideSeats             bool              `json:"outside_seats"`            // 2.1.81: companions may ride on a car's outside seats (hood, back)
+	CompanionCarMPH          int               `json:"companion_car_mph"`        // 2.1.85: how fast companions drive after you in their own car (mph)
+	CompanionCarRush         bool              `json:"companion_car_rush"`       // 2.1.88: through lights and round traffic instead of stopping
+	CrouchSilence            bool              `json:"crouch_silence"`           // 2.1.90: companions keep quiet while you crouch
+	CrouchHearPct            int               `json:"crouch_hear_pct"`          // 2.1.90: crouched, your voice carries this % of the usual distance
+	HostilesInvestigate      bool              `json:"hostiles_investigate"`     // 2.1.90: hostiles come to look when they hear voices
+	CompanionCatchUpM        int               `json:"companion_catch_up_m"`     // 2.0.75: a companion further than this is brought to you (0 = never)
+	KeepFirstVoice           bool              `json:"keep_first_voice"`         // 2.0.76: an NPC keeps the voice they were first heard in
+	NewVoiceOnPersist        bool              `json:"new_voice_on_persist"`     // 2.0.76: except: a new voice when they become persistent
+	Language                 string            `json:"language"`                 // 2.0.76: what NPCs speak and the interface is shown in (code: en, es...)
+	VISESpatialVoices        bool              `json:"vise_spatial_voices"`      // 2.0.86: NPC voices through VISE 0.5's spatial audio when it's there
+	MeetBlips                bool              `json:"meet_blips"`               // 2.0.86: meet-ups get a temporary map blip (not the waypoint)
+	Qwen3TTSPort             int               `json:"qwen3tts_port"`            // its local server's port (127.0.0.1)
+	Qwen3TTSLanguage         string            `json:"qwen3tts_language"`        // English, Spanish... or Auto
+	Qwen3TTSStream           bool              `json:"qwen3tts_stream"`          // 2.1.65: lines start playing as Qwen3-TTS makes them (faster-qwen3-tts)
+	Qwen3TTSPocketFallback   bool              `json:"qwen3tts_pocket_fallback"` // 2.1.65: Pocket-TTS speaks when Qwen3-TTS can't
+	LearnVoiceBanks          bool              `json:"learn_voice_banks"`        // 2.1.65: tie each ped to the game voice bank it speaks with (speech line hook)
+	VoiceBankURL             string            `json:"voice_bank_url"`           // 2.1.67: where the voice-bank recordings are downloaded from
+	VoiceBankAuto            bool              `json:"voice_bank_auto"`          // 2.1.67: downloaded and installed by itself when they're missing
+	VoiceBankRefs            string            `json:"voice_bank_refs"`          // 2.1.65: folder (or .rar) of the voice-bank reference WAVs; "" = ViceNet\voices\bank
+	PocketTTSPort            int               `json:"pockettts_port"`           // 2.1.14: the local Pocket-TTS server's port (127.0.0.1)
+	PocketTTSClone           bool              `json:"pockettts_clone"`          // clone people from their recordings (off: stock voices only)
+	PocketTTSThreads         int               `json:"pockettts_threads"`        // CPU threads it may use
+	LivingWorld              bool              `json:"living_world"`             // 2.1.21: run RageMC's Leonida Living World script (off by default)
+	HFToken                  string            `json:"hf_token"`                 // a Hugging Face read token (Pocket-TTS's voice-cloning weights are gated)
+	CompanionScript          string            `json:"companion_script"`         // 2.0.57: "bodyguard" (default) or "follow": the in-game script a companion runs
+	CompKnowCar              bool              `json:"comp_know_car"`            // 2.0.56: companions know whether the player's car is stolen
+	FollowerIdleS            int               `json:"follower_idle_s"`          // 2.0.53: at most one unprompted companion line every N s when nothing is happening
+	CarFollowNearS           int               `json:"car_follow_near_s"`        // 2.0.50: companions following in their car get a new destination every N s within 100 m
+	CarFollowMidS            int               `json:"car_follow_mid_s"`         // ... within 300 m
+	CarFollowFarS            int               `json:"car_follow_far_s"`         // ... further off
+	GoOverRangeM             int               `json:"go_over_range_m"`          // 2.0.50: GoOver reaches people and things within this many metres
+	GoOverReturnM            int               `json:"go_over_return_m"`         // a companion who went over follows again once you're this far from them
+	StreetLabels             map[string]string `json:"street_labels"`            // street hash -> name
+	PlayerActivities         bool              `json:"player_activities"`        // short-lived events for what the player does
+	DisabledNatives          []string          `json:"disabled_natives"`         // natives that faulted in this game build: never called again
 
 	// Script labels: game script hash -> what it is (labelled ones are narrated as events)
 	ScriptLabels map[string]string `json:"script_labels"`
@@ -474,7 +501,20 @@ func defaultConfig() *Config {
 		MeetupIcon:               "location",
 		CompanionIcon:            "location",
 		CompanionIconColour:      "friendly",
-		BoneLipsync:              false,
+		BoneLipsync:              true, // (2.1.71) FaceEngine lip sync
+		LipsyncDelayMs:           95,
+		PreferBankVoice:          true,
+		VoiceBankVotes:           1,
+		OutfitKeep:               true,
+		OutfitEnv:                true,
+		OutfitEnvSay:             true,
+		OutfitRules:              defaultOutfitRules(),
+		OutfitJudge:              true,
+		OutfitJudgeSay:           true,
+		OutfitJudgeOthers:        true,
+		OutfitJudgeGapMin:        8,
+		OutfitJudgeChance:        1,
+		LipsyncStrength:          100,
 		AIOn:                     true,
 		CompanionsDrawGuns:       true,
 		CompanionsCarShoot:       true,
@@ -508,6 +548,12 @@ func defaultConfig() *Config {
 		CombatBackM:              4,
 		CopsTargetComps:          true,
 		KeepPassengerSeat:        true,
+		OverflowCars:             true,
+		CompanionCarMPH:          100,
+		CompanionCarRush:         true,
+		CrouchSilence:            true,
+		CrouchHearPct:            45,
+		HostilesInvestigate:      true,
 		CompanionCatchUpM:        75,
 		KeepFirstVoice:           true,
 		Language:                 "en",
@@ -515,6 +561,11 @@ func defaultConfig() *Config {
 		MeetBlips:                true,
 		Qwen3TTSPort:             8890,
 		Qwen3TTSLanguage:         "English",
+		Qwen3TTSStream:           true,
+		Qwen3TTSPocketFallback:   true,
+		LearnVoiceBanks:          true,
+		VoiceBankURL:             defaultVoiceBankURL,
+		VoiceBankAuto:            true,
 		PocketTTSPort:            8891,
 		PocketTTSClone:           true,
 		PocketTTSThreads:         2,
@@ -574,8 +625,8 @@ func defaultConfig() *Config {
 		HarvestSamples:           true,
 		VoiceSampling:            true,
 		FeedY:                    0.30,
-		KeyPhone:                 0x71, // F2
-		KeyGameMenu:              0,    // (2.1.29) no key: the settings page is on VISE's Mods page (F10) and the dashboard
+		KeyPhone:                 0, // (2.1.65) no F2: the ViceNet app on the game's phone
+		KeyGameMenu:              0, // (2.1.29) no key: the settings page is on VISE's Mods page (F10) and the dashboard
 		GMTexts:                  true,
 		GMTextMinutes:            45, // (2.0.62) was 15
 		GameNotices:              true,
@@ -593,7 +644,7 @@ func defaultConfig() *Config {
 		FriendAt:                 10,
 		ConfidantFam:             40,
 		ConfidantAff:             75,
-		KeepAliveMax:             16,
+		KeepAliveMax:             32, // (2.1.74) was 16
 		NameTag:                  true,
 		NameTagX:                 0.962,
 		NameTagY:                 0.941,
@@ -846,6 +897,56 @@ func loadConfig(dir string) {
 	if versionLess(c.ConfigVersion, "2.0.24") {
 		c.BoneLipsync = false // (2.0.24) lip sync on the face rig: off unless switched on
 	}
+	if versionLess(c.ConfigVersion, "2.1.71") {
+		// (2.1.71) lip sync works now (FaceEngine): on, with VISE's measured start delay
+		c.BoneLipsync = true
+		c.PreferBankVoice = true // the game's voice-bank recordings first
+		if c.LipsyncDelayMs == 0 {
+			c.LipsyncDelayMs = 95
+		}
+		if c.LipsyncStrength == 0 {
+			c.LipsyncStrength = 100
+		}
+	}
+	if versionLess(c.ConfigVersion, "2.1.74") && c.KeepAliveMax == 16 {
+		c.KeepAliveMax = 32 // (2.1.74) 32 persistent people alive at once (16 was the old default)
+	}
+	if c.CompanionCarMPH <= 0 { // (2.1.85) companions' car speed (it was a fixed 40)
+		c.CompanionCarMPH = 100
+	}
+	if versionLess(c.ConfigVersion, "2.1.88") && c.CompanionCarMPH == 60 { // (2.1.88) the old default 60 -> 100
+		c.CompanionCarMPH = 100
+	}
+	if versionLess(c.ConfigVersion, "2.1.90") { // (2.1.90) crouching is stealth; hostiles listen
+		c.CrouchSilence, c.HostilesInvestigate = true, true
+		if c.CrouchHearPct <= 0 {
+			c.CrouchHearPct = 45
+		}
+	}
+	if versionLess(c.ConfigVersion, "2.1.88") { // (2.1.88) companions' cars don't stop for lights or traffic
+		c.CompanionCarRush = true
+	}
+	if versionLess(c.ConfigVersion, "2.1.81") { // (2.1.81) the rest of your followers follow in another car when yours is full
+		c.OverflowCars = true
+	}
+	if versionLess(c.ConfigVersion, "2.1.75") { // (2.1.75) people change by themselves when their clothes don't suit the place
+		c.OutfitJudge, c.OutfitJudgeSay, c.OutfitJudgeOthers = true, true, true
+		if c.OutfitJudgeGapMin <= 0 {
+			c.OutfitJudgeGapMin = 8
+		}
+		if c.OutfitJudgeChance <= 0 {
+			c.OutfitJudgeChance = 1
+		}
+	}
+	if versionLess(c.ConfigVersion, "2.1.74") { // (2.1.74) ViceNet's own clothes
+		c.OutfitKeep, c.OutfitEnv, c.OutfitEnvSay = true, true, true
+		if len(c.OutfitRules) == 0 {
+			c.OutfitRules = defaultOutfitRules()
+		}
+	}
+	if versionLess(c.ConfigVersion, "2.1.73") && c.VoiceBankVotes == 0 {
+		c.VoiceBankVotes = 1 // (2.1.73) one clearly tied line is enough; later lines can still change it
+	}
 	if versionLess(c.ConfigVersion, "2.0.22") {
 		// (2.0.22) map icons for meetups and companions, lip sync on the face rig
 		c.MeetupBlips = true
@@ -865,6 +966,21 @@ func loadConfig(dir string) {
 				st.Enabled = true
 				c.Plugins[id] = st
 			}
+		}
+	}
+	if versionLess(c.ConfigVersion, "2.1.92") {
+		// (2.1.92) IntelEngine's attacks on by default, ambushes up to 10: settings still at the old defaults move
+		// to the new ones
+		if st, ok := c.Plugins["intel"]; ok && st.Settings != nil {
+			for _, k := range []string{"story_ambush", "story_grudge", "story_hijack", "story_driveby", "story_police_hit", "story_companion_hit"} {
+				if v, ok := st.Settings[k].(bool); ok && !v {
+					delete(st.Settings, k)
+				}
+			}
+			if v, ok := st.Settings["ambush_max"].(float64); ok && v == 2 {
+				delete(st.Settings, "ambush_max")
+			}
+			c.Plugins["intel"] = st
 		}
 	}
 	if versionLess(c.ConfigVersion, "2.1.40") {
@@ -1022,6 +1138,7 @@ func loadConfig(dir string) {
 	if c.NoticeAction == "" { // (2.1.37) new settings
 		c.NoticeAction, c.NoticePicture, c.NoticeInfo = "tip", "card", "help"
 	}
+	c.KeyPhone = 0         // (2.1.65) the F2 phone key is gone: ViceNet's Messages are the ViceNet app on the game's phone
 	if c.KeyNPCTalk == 0 { // (2.1.36) new setting: F, as it always was
 		c.KeyNPCTalk = 0x46
 	}

@@ -68,6 +68,11 @@ func combatWho(id string) string {
 // trackCombat runs on every world update (detectEvents): the triggers, the changes, the end.
 func trackCombat(cur *Snapshot, old map[string]Ped) {
 	now := time.Now()
+	if scanRealFight(cur) { // (2.1.74)
+		realFightMu.Lock()
+		lastRealFight = now
+		realFightMu.Unlock()
+	}
 	type react struct {
 		p     Ped
 		text  string
@@ -111,6 +116,9 @@ func trackCombat(cur *Snapshot, old map[string]Ped) {
 		}
 		attack := (p.Combat && !o.Combat) || (p.Shoot && !o.Shoot) || (p.Mel && !o.Mel)
 		fighting := p.Combat || p.Shoot || p.Mel || p.Flee
+		if (p.Follower || p.Guard) && !p.Shoot && !realFightRecent() {
+			fighting = false // (2.1.74) a companion's lingering combat flag with nobody after you isn't a fight
+		}
 		if st == nil || !st.Active {
 			if !hit && !attack {
 				continue
@@ -276,11 +284,54 @@ func companionInFight(id string) bool {
 	if !isCompanionID(id) {
 		return false
 	}
+	// (2.1.74) only while there's a real fight: someone after you or your people, or shots, within the last 12 s.
+	// The game's combat flags linger long after (sitting in your car with nobody around, your companions were
+	// still "in a fight": no dialogue, and callouts about enemies who'd gone)
+	if !realFightRecent() {
+		return false
+	}
 	if combatActive(id) || combatActive("player") {
 		return true
 	}
 	s := currentWorld()
 	return s != nil && (s.Player.Combat || s.Player.Shooting)
+}
+
+var (
+	realFightMu   sync.Mutex
+	lastRealFight time.Time
+)
+
+// scanRealFight (2.1.74): a fight is really on around the player: they're shooting, someone within 70 m is
+// shooting, or someone conscious within 70 m is fighting the player or one of their companions.
+func scanRealFight(s *Snapshot) bool {
+	if s == nil {
+		return false
+	}
+	if s.Player.Shooting {
+		return true
+	}
+	for _, p := range s.Peds {
+		if p.Dead || !p.Human || unconscious(p) || s.distToPlayer(p) > 70 {
+			continue
+		}
+		if p.Shoot {
+			return true
+		}
+		if p.Follower || p.Guard {
+			continue
+		}
+		if (p.Combat || p.Mel) && (p.Tgt == "player" || (p.Tgt != "" && isCompanionID(p.Tgt))) {
+			return true
+		}
+	}
+	return false
+}
+
+func realFightRecent() bool {
+	realFightMu.Lock()
+	defer realFightMu.Unlock()
+	return time.Since(lastRealFight) < 12*time.Second
 }
 
 // combatReact: a fighter's own reaction (the combat model, short), queued ahead of chatter. said: what the player

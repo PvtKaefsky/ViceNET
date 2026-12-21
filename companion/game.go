@@ -30,6 +30,7 @@ type Ped struct {
 	Combat   bool     `json:"combat"`
 	Flee     bool     `json:"flee"`
 	Shoot    bool     `json:"shoot"`
+	Sil      bool     `json:"sil,omitempty"` // (2.1.91) shooting a silenced gun
 	Armed    bool     `json:"armed"`
 	Ragdoll  bool     `json:"ragdoll"`
 	Wr       bool     `json:"wr,omitempty"` // 2.1.38: on the ground writhing or crawling, hurt but conscious
@@ -93,6 +94,7 @@ type Player struct {
 	Speed    float64  `json:"speed"`
 	Armed    bool     `json:"armed"`
 	Shooting bool     `json:"shooting"`
+	Sil      bool     `json:"sil,omitempty"` // (2.1.91) the gun in hand is silenced
 	Combat   bool     `json:"combat"`
 	Interior int64    `json:"interior"`
 	Cov      *int     `json:"cov"` // (2.1.57) something overhead: 1 covered, 0 out in the open
@@ -491,6 +493,11 @@ func handleGameLine(line []byte) {
 		logf("game connected: ViceNet.asi %s, game build %d, ViceHook %d", h.V, h.Game, h.Hook)
 		publish("system", "", "Game connected (ViceNet.asi "+h.V+")", nil)
 		sendGameSettings()
+		sendVoiceBankSetting() // (2.1.65)
+		faceHookMu.Lock()
+		faceHookOn = false // a new game session: asked again
+		faceHookMu.Unlock()
+		sendFaceHook()  // (2.1.71)
 		sendFormation() // (2.0.19)
 		uiResend()
 		go restoreCompanions() // (1.29) followers and bodyguards from before come back
@@ -573,6 +580,16 @@ func handleGameLine(line []byte) {
 			onVanillaSpeech(v.ID, uint32(v.H), v.Player)
 			harvestStart(v.ID, v.Player)
 		}
+	case "vbank": // (2.1.65)
+		handleVoiceBankLine(line)
+	case "vbankhook":
+		var v struct {
+			On  bool   `json:"on"`
+			Why string `json:"why"`
+		}
+		if json.Unmarshal(line, &v) == nil {
+			onVoiceBankHook(v.On, v.Why)
+		}
 	case "vspeechend":
 		var v struct {
 			ID string `json:"id"`
@@ -651,7 +668,7 @@ func handleGameLine(line []byte) {
 		if json.Unmarshal(line, &w) == nil {
 			go weaponHanded(w.From, uint32(w.Hash), w.OK)
 		}
-	case "spawned", "spawnedveh", "node", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
+	case "spawned", "spawnedveh", "node", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay", "clothls", "clothset": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
 		var v struct {
 			Req string `json:"req"`
 		}
@@ -669,6 +686,49 @@ func handleGameLine(line []byte) {
 		}
 	case "mmem":
 		onMapMem(line)
+	case "open_settings": // (2.1.81) "ViceNet Settings" chosen in the game's pause menu: the settings open over it
+		pausePageOn.Store(true)
+		openMenu(pgSettings)
+	case "pausepage": // (2.1.81) the pause menu page is ours / given back
+		var m struct{ On bool }
+		if json.Unmarshal(line, &m) == nil && !m.On {
+			pausePageOn.Store(false)
+		}
+	case "comp_turned": // (2.1.82) the game had put a companion in a fight against you: taken off you
+		var m struct{ ID string }
+		if json.Unmarshal(line, &m) == nil {
+			docWrite("combat", npcName(m.ID)+" had been turned on you by the game's own reaction (aiming at you): taken off you, back on their foe")
+		}
+	case "comp_turn_why": // (2.1.88) what the game says between a companion who turned on you and you
+		var m struct {
+			ID               string
+			R1, R2           int
+			Hurt, Own        bool
+			Side, Mine, Prel int64
+		}
+		if json.Unmarshal(line, &m) == nil {
+			fix := "their group and yours set to friends"
+			if !m.Own {
+				fix = "their group is one strangers share: left as it is"
+			}
+			docWrite("combat", fmt.Sprintf("%s turned on you: the game has them %s to you (you %s to them), hurt by you: %v; their group %08X, yours %08X, your partner's %08X; %s",
+				npcName(m.ID), relWord(m.R1), relWord(m.R2), m.Hurt, uint32(m.Side), uint32(m.Mine), uint32(m.Prel), fix))
+		}
+	case "car_full": // (2.1.81) no seat left for this companion in your car: another car after you
+		var m struct{ ID string }
+		if json.Unmarshal(line, &m) == nil && C().OverflowCars {
+			go onCarFull(m.ID)
+		}
+	case "compstuck": // (2.1.74) a companion stuck on the way to you (ViceNet.asi's follow)
+		var m struct {
+			ID, How string
+			D, Try  int
+		}
+		if json.Unmarshal(line, &m) == nil {
+			docWrite("follow", fmt.Sprintf("%s stuck %d m from you (try %d: %s)", npcName(m.ID), m.D, m.Try, map[string]string{"side": "a step clear to one side", "planner": "the route planner to you"}[m.How]))
+		}
+	case "facehook":
+		onFaceHook(line) // (2.1.71)
 	case "vmods":
 		onViperMods(line)
 	case "vev":
@@ -734,6 +794,8 @@ func handleGameLine(line []byte) {
 		if json.Unmarshal(line, &v) == nil {
 			onCompanionLost(v.ID)
 		}
+	case "phone_pad": // a controller button on the phone's display
+		onPhonePad(line)
 	case "key":
 		var k struct {
 			VK    int  `json:"vk"`
@@ -956,4 +1018,25 @@ func vkChar(vk int, shift bool) rune {
 		return rune('0' + vk - 0x60)
 	}
 	return 0
+}
+
+// relWord: the game's relationship numbers (0 companion ... 5 hate, 255 none)
+func relWord(r int) string {
+	switch r {
+	case 0:
+		return "companion"
+	case 1:
+		return "respect"
+	case 2:
+		return "like"
+	case 3:
+		return "neutral"
+	case 4:
+		return "dislike"
+	case 5:
+		return "hate"
+	case 255:
+		return "none"
+	}
+	return fmt.Sprintf("%d", r)
 }

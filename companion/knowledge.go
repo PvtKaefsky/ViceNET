@@ -70,8 +70,11 @@ func loadKnowledge() {
 	}
 	// (1.23) the old, loud money entries: the new defaults, unless they were edited
 	oldLoud := map[string]string{
-		"g_new_money": "You've got money now and everyone should know it: the car, the watch, the bottle service, the followers. You remember being broke and never want to again.",
-		"g_old_money": "You come from money: the club, the yacht, the right schools, the right people. You look down on new money, tourists and anyone who has to work for a living.",
+		// (2.1.91) BuckMe is for money only; Snapmatic is where people post
+		"buckme":       "BuckMe is the payment app everyone in Leonida uses to send money from their phone; 'Buck me' means send me money. People settle debts, tips, deals and scams over it.",
+		"social_media": "Somebody is always filming: viral clips, live streams of fights and arrests, influencers posing on the beach. Young people and the new-money crowd chase clout and followers; most working people, professionals and older folks find it tiresome and just don't want to end up in someone's video.",
+		"g_new_money":  "You've got money now and everyone should know it: the car, the watch, the bottle service, the followers. You remember being broke and never want to again.",
+		"g_old_money":  "You come from money: the club, the yacht, the right schools, the right people. You look down on new money, tourists and anyone who has to work for a living.",
 	}
 	defs := map[string]*Knowledge{}
 	for _, d := range defaultKnowledge() {

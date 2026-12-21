@@ -198,6 +198,7 @@ type giveWaiting struct {
 	key      string
 	handed   time.Time
 	announce bool // a hand-over from the player (a notice when it's confirmed); false: given back after a spawn
+	group    bool // (2.1.88) Give All Gun: one notice for everyone (from the option), none per person
 }
 
 var (
@@ -207,7 +208,7 @@ var (
 
 func giveWait(ent string, h uint32, key string, announce bool) {
 	giveWMu.Lock()
-	giveW[ent+"|"+strconv.FormatUint(uint64(h), 10)] = giveWaiting{key, time.Now(), announce}
+	giveW[ent+"|"+strconv.FormatUint(uint64(h), 10)] = giveWaiting{key: key, handed: time.Now(), announce: announce}
 	giveWMu.Unlock()
 }
 
@@ -220,6 +221,33 @@ func giveRealWeapon(to string, h uint32) bool {
 	giveWait(to, h, n.Key, true)
 	sendCmd("ACT", "givewpn", to, noID, strconv.FormatUint(uint64(h), 10))
 	return true
+}
+
+// giveAllGun (2.1.88): My Group's Give All Gun: every companion gets the gun in your hand (one each, into their
+// own game inventory, with ammo, confirmed by the game as any hand-over is). You keep yours.
+func giveAllGun(ids []string) string {
+	s := currentWorld()
+	if s == nil || !s.Player.Armed || s.Player.Wpn == 0 || isUnarmedHash(uint32(s.Player.Wpn)) || !isGunHash(uint32(s.Player.Wpn)) {
+		return "You don't have a gun in your hand"
+	}
+	if !gameConnected() {
+		return "The game isn't connected"
+	}
+	h := uint32(s.Player.Wpn)
+	name := firstNonEmpty(weaponName(h), "gun")
+	n := 0
+	for _, id := range ids {
+		x := npcSnapshot(id)
+		giveWMu.Lock()
+		giveW[id+"|"+strconv.FormatUint(uint64(h), 10)] = giveWaiting{key: x.Key, handed: time.Now(), announce: true, group: true}
+		giveWMu.Unlock()
+		sendCmd("ACT", "givewpn", id, noID, strconv.FormatUint(uint64(h), 10))
+		n++
+	}
+	if n == 0 {
+		return "No companions to give it to"
+	}
+	return fmt.Sprintf("%d companion%s get a %s like yours", n, plural(n), name)
 }
 
 // onGiveWpn: {"t":"givewpn","id":..,"hash":..,"ok":..,"why":".."} from ViceNet.asi.
@@ -311,7 +339,9 @@ func confirmGiven(ent string, h uint32, w giveWaiting) {
 		}
 		_, _ = metaSet(key, weaponGameField, cur, true)
 		_, _ = metaSet(key, weaponConfField, "yes", true)
-		if w.announce {
+		if w.group {
+			addMemory(key, playerName()+" gave you a "+name+", the same as the one they carry. It's really yours: on you, loaded, you can draw it and use it.")
+		} else if w.announce {
 			addMemory(key, playerName()+" gave you their "+name+". It's really yours now: on you, loaded, you can draw it and use it.")
 		}
 	}
@@ -322,7 +352,7 @@ func confirmGiven(ent string, h uint32, w giveWaiting) {
 	}
 	givenMu.Unlock()
 	logf("givewpn: %s has the %s (confirmed)", who, name)
-	if w.announce {
+	if w.announce && !w.group {
 		uiNote("people", "ViceNet", who+" has your "+name+" now")
 	}
 }

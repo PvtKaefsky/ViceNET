@@ -9,9 +9,49 @@ import (
 
 // PCM is mono 16-bit audio.
 type PCM struct {
-	Rate  int
-	Data  []int16
-	Words []WordTime // when each word is spoken (from the TTS engine; nil = unknown)
+	Rate   int
+	Data   []int16
+	Words  []WordTime // when each word is spoken (from the TTS engine; nil = unknown)
+	Stream *pcmStream // (2.1.65) still being made: the samples arrive here (Data stays empty until it's done)
+}
+
+// pcmStream (2.1.65): audio arriving while it plays (Qwen3-TTS streaming).
+type pcmStream struct {
+	mu   sync.Mutex
+	data []int16
+	done bool
+	err  error
+}
+
+func (s *pcmStream) add(p []int16) { s.mu.Lock(); s.data = append(s.data, p...); s.mu.Unlock() }
+func (s *pcmStream) finish(err error) {
+	s.mu.Lock()
+	s.done = true
+	if err != nil && err.Error() != "EOF" {
+		s.err = err
+	}
+	s.mu.Unlock()
+}
+
+// view: the samples so far and whether that's all of them.
+func (s *pcmStream) view() ([]int16, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data, s.done
+}
+
+// wait: everything, once it's all there (up to max); Data filled in.
+func (p *PCM) wait(max time.Duration) {
+	if p == nil || p.Stream == nil {
+		return
+	}
+	for t0 := time.Now(); time.Since(t0) < max; time.Sleep(20 * time.Millisecond) {
+		if d, done := p.Stream.view(); done {
+			p.Data = d
+			return
+		}
+	}
+	p.Data, _ = p.Stream.view()
 }
 
 // WordTime: one spoken word's timing in the audio (seconds), and its mouth shapes when the engine sends them.
@@ -40,6 +80,18 @@ type utterance struct {
 	audio          chan *PCM // filled by the synth goroutine (nil = no audio)
 	started        chan struct{}
 	done           chan struct{}
+}
+
+var (
+	lineEndMu sync.Mutex
+	lineEnd   = map[string]time.Time{} // (2.1.74) speaker -> when the line they're saying ends
+)
+
+// lineEndsAt (2.1.74): when id's current or last line ends (zero: none heard).
+func lineEndsAt(id string) time.Time {
+	lineEndMu.Lock()
+	defer lineEndMu.Unlock()
+	return lineEnd[id]
 }
 
 var (
@@ -90,7 +142,7 @@ func enqueue(u *utterance) {
 			return
 		}
 		if u.npc != nil {
-			pcm, err = synthesizeNPC(spokenPart(u.text), *u.npc, u.voice, u.tone) // (1.30) *roleplay* isn't said
+			pcm, err = synthesizeNPCOpt(spokenPart(u.text), *u.npc, u.voice, u.tone, !u.groan) // (1.30) *roleplay* isn't said; (2.1.65) streamed when it can be
 		} else {
 			pcm, err = synthesize(spokenPart(u.text), u.voice)
 		}
@@ -251,7 +303,21 @@ func runSpeech() {
 		}
 		close(u.started)
 		lastAISpeech = time.Now().Add(dur)
-		if pcm != nil {
+		if u.id != "" { // (2.1.74) when their line ends (a hostile visitor opens fire right after it)
+			lineEndMu.Lock()
+			lineEnd[u.id] = time.Now().Add(dur)
+			lineEndMu.Unlock()
+		}
+		if pcm != nil && pcm.Stream != nil {
+			// (2.1.65) still being made (Qwen3-TTS streaming): played as it arrives, from the speaker. The game-voice
+			// treatment, the jaw envelope and VISE's spatial audio need the whole line, so they sit this one out.
+			if u.id != "" {
+				go faceWhileSpeaking(u.id, u.tone, nil, faceDone)
+			}
+			vol := c.Volume * volGain(u.vol) * radioBoost(u.id, u.vol)
+			playPositional(pcm, u.id, vol)
+			pcm.wait(30 * time.Second)
+		} else if pcm != nil {
 			if c.GameVoiceFX {
 				pcm = gameVoiceFXFor(pcm, u.id, u.vol)
 			}
@@ -262,8 +328,9 @@ func runSpeech() {
 				}
 				go faceWhileSpeaking(u.id, u.tone, words, faceDone)
 			}
-			if u.id != "" && c.BoneLipsync { // (2.0.21) the jaw on the face rig follows this line's loudness
-				sendCmd("JAW", u.id, "40", jawEnvelope(pcm, 40))
+			if u.id != "" && c.BoneLipsync { // (2.1.71) FaceEngine lip sync: jaw, mouth shapes and mood face
+				sendFaceHook()
+				sendLipsync(u.id, pcm, pcm.Words, u.text, u.tone, !u.narrator && u.vol != "phone" && viseVoiceOn())
 			}
 			vol := c.Volume * volGain(u.vol) * radioBoost(u.id, u.vol)
 			if u.narrator && c.NarratorVolume > 0 {
