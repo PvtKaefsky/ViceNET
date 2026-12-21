@@ -1,6 +1,6 @@
 # ADR-VIC-58: слияние upstream 2.1.93 и страница паузы из upstream
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-21
 - Pull request: [#58](https://github.com/PvtKaefsky/ViceNET/pull/58)
 - Задачи: нет
