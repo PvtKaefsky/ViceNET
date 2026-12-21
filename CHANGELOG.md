@@ -1,5 +1,22 @@
 # ViceNet changelog
 
+## 2.1.94
+
+- **Fix face: a fresh copy when nothing else works.**
+  - What went wrong: one of Sherrell's own items (7796F57D) wouldn't go back on in any outfit, so she stayed invisible. Each try showed her for a moment, then lost her again.
+  - **New last step:** after the item-by-item try and the try from the look the game made her with, she's swapped for a fresh copy of herself, where she stands. The copy is in the look she was first seen in (her own face, hair and body, the way people come back after a restart).
+  - **Clothes:** the clothes she had on go back on the copy. If they take part of her face or body off again, she stays in the clothes of that first look instead, visible.
+  - **What carries over:** companions stay companions, and given guns come back by themselves.
+  - **Limits:** this happens at most once in 3 minutes per person, and not while they're in a car.
+- **Texting someone near you:**
+  - **They react in person again.** 2.1.92 told people texting you never to say they're where you are unless "with" you, so someone nearby texted as if they were elsewhere. Being near you now counts too.
+  - **The in-person reaction reaches further:** within 10 m as before, or within 25 m when you can see each other.
+- **Texts know what just happened to them.** Their memories from the last 30 minutes (up to 3, newest first) now come first when they text you back, so "you hurt?" after a shootout gets answered by someone who knows they were in one.
+- **No names of people they don't know.**
+  - **What went wrong:** a scene's topic named someone ("Renee Pierce's horn honking"), and a man who'd never met her said her full name.
+  - **Checked on every line:** every line is now checked just before it's said, in conversations with you and in scenes between NPCs. The full name of anyone the speaker doesn't know becomes "that woman" or "that guy".
+  - **Scene topics:** these are masked like the rest of the scene.
+
 ## 2.1.93
 
 - **IntelEngine business visits have variety, and they're good news as well as trouble.**

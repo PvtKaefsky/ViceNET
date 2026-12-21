@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"regexp"
 	"strings"
@@ -344,4 +345,32 @@ func pronounNote(s *Snapshot, speaker string, actors []string, mask func(string)
 		out = mask(out)
 	}
 	return out
+}
+
+// maskUnknownNames (2.1.94): the last check on a line someone is about to say: the full name of anyone they don't
+// know (never met, never with them, never heard it said near them) becomes "that woman" / "that guy". Lorenzo,
+// 21:14: "Renee Pierce layin' on that horn": a companion you'd dismissed, someone he'd never met. Masking the
+// prompts left gaps (the scene's topic, people who'd driven off): the line itself is checked now.
+func maskUnknownNames(speaker, text string) string {
+	if speaker == "" || speaker == "player" || strings.TrimSpace(text) == "" {
+		return text
+	}
+	sk := relKey(speaker)
+	for _, n := range allNPCs() {
+		name := strings.TrimSpace(n.Name)
+		if !strings.Contains(name, " ") || n.Key == sk || (n.ID != "" && n.ID == speaker) || !nameIn(text, name) {
+			continue
+		}
+		id := firstNonEmpty(n.ID, n.Key)
+		if knowsNameOf(speaker, id) || knowsNameOf(speaker, n.Key) {
+			continue
+		}
+		who := "that guy"
+		if !n.Male {
+			who = "that woman"
+		}
+		text = regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`).ReplaceAllString(text, who)
+		docWrite("guardrail", fmt.Sprintf("%s doesn't know %s: their name in the line became %q", npcName(speaker), name, who))
+	}
+	return text
 }

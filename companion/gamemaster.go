@@ -272,6 +272,7 @@ func gmConversation() bool {
 		ma, mb := npcNameMaskerX(s, pr.a.ID, both), npcNameMaskerX(s, pr.b.ID, both)
 		gmEvents = mb(ma(gmEvents))
 		heard = mb(ma(heard))
+		topic = mb(ma(topic)) // (2.1.94) the topic named people too ("Renee Pierce's horn honking")
 	}
 	out, err := chatL("default", maskPlayerName(maskID, []Msg{{Role: "user", Content: renderPrompt("gm_conversation.tmpl", map[string]any{
 		"Setting": renderPrompt("setting.tmpl", nil), "Player": playerName(), "World": worldContext(s), "Scene": scene,
@@ -372,6 +373,7 @@ func gmConversation() bool {
 		if l.b {
 			id, n = pr.b.ID, nb
 		}
+		l.text = maskUnknownNames(id, l.text)                                                                                                             // (2.1.94) no names of people they don't know
 		l.text = capRoleplay(npcSnapshot(id), stripSpokenNumber(npcSnapshot(id), tameSpanish(npcSnapshot(id), tameFillers(npcSnapshot(id), l.text)), "")) // (1.25) the same filler limits as one-on-one talk; (2.0.61) no phone numbers
 		if l.text == "" {
 			continue

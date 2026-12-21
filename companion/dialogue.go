@@ -941,6 +941,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	speech = varyOpener(n, tameSpanish(n, tameFillers(n, speech)))
 	speech = stripSpokenNumber(n, speech, action) // (2.0.61) numbers only through the contact actions
+	speech = maskUnknownNames(speaker, speech)    // (2.1.94) no names of people they don't know
 	written := speech                             // with every beat still in it
 	speech = capRoleplay(n, speech)               // (1.31) balanced asterisks; a beat only now and then
 	if strings.TrimSpace(speech) == "" {

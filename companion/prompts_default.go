@@ -659,7 +659,7 @@ You and {{ player }}: {{ relationship }}. You gave each other your numbers.
 {% endif %}
 
 ## Right now
-It's {{ time }} in Vice City. You are {{ whereabouts }}.{% if player_location %} {{ player }} is at: {{ player_location }}.{% endif %} Where you are is only what's said here: your texts (what you're doing, what you see, where to find you) are about that place. Never say you're where {{ player }} is unless it says you're with them.
+It's {{ time }} in Vice City. You are {{ whereabouts }}.{% if player_location %} {{ player }} is at: {{ player_location }}.{% endif %} Where you are is only what's said here: your texts (what you're doing, what you see, where to find you) are about that place. Never say you're where {{ player }} is unless it says you're near them or with them; when it says you're near them, you are, and you know it.
 {% if meeting %}{{ meeting }}{% endif %}
 
 {% if knowledge %}
