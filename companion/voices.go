@@ -85,6 +85,11 @@ func voiceHex(n NPC) string {
 
 // referenceFor: the sample key and WAV files for an NPC ("" when there's none).
 func referenceFor(n NPC) (string, []string) {
+	if n.GameBank != 0 { // (2.1.65) the recording of the game voice bank they speak with comes first
+		if p := bankWAV(n.GameBank); p != "" {
+			return fmt.Sprintf("bank:%08X", n.GameBank), []string{p}
+		}
+	}
 	if n.Key != "" {
 		p := filepath.Join(voicesDir(), "npc", npcFileKey(n.Key)+".wav")
 		if st, err := os.Stat(p); err == nil && st.Size() > 1000 {
@@ -207,6 +212,62 @@ func clonedVoiceReady(provider string, n NPC) string {
 	go clonedVoice(provider, n)
 	_ = files
 	return ""
+}
+
+// bankRefFor (2.1.71): the sample key of their voice bank's recording, when it comes first: Inworld or ElevenLabs
+// is the voice engine, "Game voice banks first" is on and you haven't set a voice for them yourself.
+func bankRefFor(n NPC) string {
+	c := C()
+	if !c.PreferBankVoice || (c.TTSEngine != "inworld" && c.TTSEngine != "elevenlabs") || hasVoiceOverride(n) {
+		return ""
+	}
+	if sk, _ := referenceFor(n); strings.HasPrefix(sk, "bank:") {
+		return sk
+	}
+	return ""
+}
+
+// bankClone (2.1.71): the clone of their voice bank's recording, made the first time (the game's own studio
+// recording of that voice, so no sex check and no minimum of street samples). The first line waits for it up to
+// 8 s unless it's urgent; meanwhile, or if cloning fails, the usual voice speaks.
+func bankClone(provider string, n NPC, sk string) string {
+	key := provider + "|" + sk
+	cloneMu.Lock()
+	id := clones[key]
+	cloneMu.Unlock()
+	if id != "" {
+		return id
+	}
+	_, files := referenceFor(n)
+	if len(files) == 0 {
+		return ""
+	}
+	done := make(chan string, 1)
+	go func() {
+		id, err := cloneFor(provider, sk, files, n.Name)
+		if err != nil && strings.Contains(err.Error(), "voice limit") && C().BankMakeRoom {
+			// (2.1.73) the plan's voice limit: one of ViceNet's own older voices makes way, then once more
+			if done, _ := freeVoiceSlots(provider, 1); done > 0 {
+				id, err = cloneFor(provider, sk, files, n.Name)
+			}
+		}
+		if err == nil && id != "" {
+			registerClone(provider, id, n, files)
+		} else if err != nil {
+			logf("voice bank clone for %s (%s): %v", n.Name, sk, err)
+		}
+		done <- id
+	}()
+	wait := 8 * time.Second
+	if talkUrgent(npcPedID(n)) {
+		wait = 0
+	}
+	select {
+	case id = <-done:
+		return id
+	case <-time.After(wait):
+		return ""
+	}
 }
 
 // clonedVoice: the provider's voice id for this NPC's reference, cloning it the first time.
@@ -605,14 +666,20 @@ func elevenClone(name string, files []string) (string, error) {
 
 // synthesizeNPC: TTS for one NPC line, with its cloned voice when the engine clones.
 func synthesizeNPC(text string, n NPC, fallback, tone string) (*PCM, error) {
+	return synthesizeNPCOpt(text, n, fallback, tone, false)
+}
+
+// synthesizeNPCOpt: with stream, Qwen3-TTS may hand back a line that's still being made (PCM.Stream).
+func synthesizeNPCOpt(text string, n NPC, fallback, tone string, stream bool) (*PCM, error) {
 	if err := aiGate(""); err != nil {
 		return nil, err
 	}
 	c := C()
+	bankSK := bankRefFor(n) // (2.1.71) their game voice bank's recording: its clone comes first (Inworld, ElevenLabs)
 	// (2.0.76) the voice they were first heard in stays theirs: being made persistent re-keyed their record, which
 	// dropped their voice match and design, and their new bio got them a different voice. Unless the setting says a
 	// new voice on becoming persistent (then the lock is cleared there), or you set a voice for them yourself.
-	if c.KeepFirstVoice && !hasVoiceOverride(n) {
+	if c.KeepFirstVoice && !hasVoiceOverride(n) && bankSK == "" {
 		if eng, v, ok := strings.Cut(n.FirstVoice, "|"); ok && eng == c.TTSEngine && v != "" {
 			if eng == "pockettts" { // (2.1.19) a better voice for them now (their recording, or a bundled one): it's theirs
 				if best := pocketVoiceFor(n); pocketVoiceRank(best) > pocketVoiceRank(v) {
@@ -620,7 +687,7 @@ func synthesizeNPC(text string, n NPC, fallback, tone string) (*PCM, error) {
 					withNPC(n.Key, func(x *NPC) { x.FirstVoice = eng + "|" + best })
 				}
 			}
-			pcm, err := synthesizeTone(text, v, tone)
+			pcm, err := synthesizeToneS(text, v, tone, stream)
 			if err == nil {
 				return pcm, nil
 			}
@@ -637,8 +704,17 @@ func synthesizeNPC(text string, n NPC, fallback, tone string) (*PCM, error) {
 		}
 	}
 	if c.TTSEngine == "qwen3tts" && !hasVoiceOverride(n) {
+		pv := ""
+		if c.Qwen3TTSPocketFallback {
+			pv = pocketVoiceFor(n) // (2.1.65) Pocket-TTS speaks when Qwen3-TTS can't
+		}
 		if sk, _ := referenceFor(n); sk != "" {
 			voice = "qref:" + sk // (2.0.71) their own voice, cloned locally from their reference
+			if pv != "" {
+				voice += "|" + pv
+			}
+		} else if pv != "" {
+			voice = "qpocket:" + pv // no reference yet: Pocket-TTS's voice for them, not a Windows one
 		}
 	}
 	if c.TTSEngine == "pockettts" && (!hasVoiceOverride(n) || !pocketUsable(voice)) {
@@ -649,7 +725,13 @@ func synthesizeNPC(text string, n NPC, fallback, tone string) (*PCM, error) {
 			voice = v
 		}
 	}
-	if (c.TTSEngine == "inworld" || c.TTSEngine == "elevenlabs") && !hasVoiceOverride(n) {
+	bankVoice := ""
+	if bankSK != "" {
+		bankVoice = bankClone(c.TTSEngine, n, bankSK)
+	}
+	if bankVoice != "" {
+		voice = bankVoice
+	} else if (c.TTSEngine == "inworld" || c.TTSEngine == "elevenlabs") && !hasVoiceOverride(n) {
 		// 1.15.1: a voice designed from their speech style, or a clone of their game voice (whichever comes first
 		// in the settings and is ready; the other is the fallback)
 		designed := designedVoiceReady(c.TTSEngine, n)
@@ -672,7 +754,7 @@ func synthesizeNPC(text string, n NPC, fallback, tone string) (*PCM, error) {
 			}
 		}
 	}
-	pcm, err := synthesizeTone(text, voice, tone)
+	pcm, err := synthesizeToneS(text, voice, tone, stream)
 	if err != nil && c.TTSEngine == "inworld" && isLibraryVoice(voice) && voiceRefused(err) {
 		// (1.23) a library voice this Inworld account can't use (a bundled voice made on another account):
 		// cloned here from its sample, or dropped so a new one is designed
@@ -683,11 +765,11 @@ func synthesizeNPC(text string, n NPC, fallback, tone string) (*PCM, error) {
 		}
 		pcm, err = synthesizeTone(text, voice, tone)
 	}
-	if err == nil && voice != "" && c.KeepFirstVoice && !hasVoiceOverride(n) && n.FirstVoice == "" && n.Key != "" {
+	if err == nil && voice != "" && c.KeepFirstVoice && !hasVoiceOverride(n) && n.Key != "" && (n.FirstVoice == "" || bankVoice != "") {
 		lock := c.TTSEngine + "|" + voice
 		withNPC(n.Key, func(x *NPC) {
-			if x.FirstVoice == "" {
-				x.FirstVoice = lock
+			if x.FirstVoice == "" || bankVoice != "" {
+				x.FirstVoice = lock // (2.1.71) their voice-bank clone replaces whatever they had
 			}
 		})
 	}

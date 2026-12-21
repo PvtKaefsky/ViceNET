@@ -84,6 +84,9 @@ func runGameMaster() {
 }
 
 func eligibleForGM(p Ped, s *Snapshot) bool {
+	if (p.Follower || p.Guard) && C().CrouchSilence && s.Player.Stealth {
+		return false // (2.1.90) you're crouched: your companions keep quiet
+	}
 	return p.Human && !p.Dead && !p.Combat && !p.Flee && !p.Ragdoll && !unconscious(p) && !p.Shoot && !p.Prot && s.distToPlayer(p) <= nearbyR() &&
 		!(justPlacedNear(p.ID) && s.distToPlayer(p) > 6) // (2.0.38) someone just put near you: you go to them
 }
@@ -218,11 +221,17 @@ func gmConversation() bool {
 	bioA += extraFor(na, pr.a, pr.b)
 	bioB += extraFor(nb, pr.b, pr.a)
 	heard := dialogueText(heardAround(pr.a.X, pr.a.Y, pr.a.Z, 8, 10*time.Minute))
+	// (2.1.74) the player within earshot: the scene isn't about them (the plan gets it too, so no topic like "the
+	// stranger's spending habits" is picked while you stand there)
+	hereNote := playerRightHereNote(s, []string{pr.a.ID, pr.b.ID})
+	if hereNote != "" {
+		scene += "\n(" + hereNote + " Pick a topic that isn't " + playerName() + ".)"
+	}
 	// SkyrimNet's gamemaster_evaluation role decides whether a scene fits and what it's about.
 	topic := forcedTopic
 	if topic == "" && roleUsable("gamemaster_evaluation") {
 		plan, err := chat("gamemaster_evaluation", []Msg{{Role: "user", Content: renderPrompt("gm_plan.tmpl", map[string]any{
-			"World": worldContext(s), "Scene": scene, "Events": eventLines(recentEvents("", 6)), "Heard": heard,
+			"World": worldContext(s), "Scene": scene, "Events": eventLines(heardEvents(recentEvents("", 6), pr.a, pr.b)), "Heard": heard,
 			"A": describePersona(na) + "; " + pedState(pr.a), "B": describePersona(nb) + "; " + pedState(pr.b),
 		})}}, na.Name+" & "+nb.Name)
 		if err == nil {
@@ -250,7 +259,7 @@ func gmConversation() bool {
 		scene += "\n(Only " + knower + " knows " + playerName() + "'s name; " + other + " doesn't, so " + other + " never says it.)"
 	}
 	// people neither of them knows: by their look, not their name
-	gmEvents := eventLines(recentEvents("", 6))
+	gmEvents := eventLines(heardEvents(recentEvents("", 6), pr.a, pr.b))
 	if s != nil { // (2.1.32) he or she for both of them, you, and the people around
 		pa := map[bool]string{true: "he/him", false: "she/her"}
 		scene += "\n(" + na.Name + ": " + pa[pr.a.Male] + "; " + nb.Name + ": " + pa[pr.b.Male] + ". " + pronounNote(s, pr.a.ID, []string{pr.b.ID}, nil) + ")"
@@ -277,6 +286,56 @@ func gmConversation() bool {
 	}
 	gmCall := lastCallFor(na.Name + " & " + nb.Name)
 	lines := parseGMLines(out, maxLines)
+	if hereNote != "" { // (2.1.74) lines about the player as if they weren't there aren't said
+		kept := lines[:0]
+		for _, l := range lines {
+			if aboutPlayerThird(l.text) {
+				docWrite("guardrail", fmt.Sprintf("scene line about %s in the third person while they're right there, dropped: %s", playerName(), l.text))
+				continue
+			}
+			kept = append(kept, l)
+		}
+		if len(kept) < 2 && len(lines) >= 2 {
+			docWrite("guardrail", "the scene was about "+playerName()+" while they stood right there: not played")
+			return true
+		}
+		lines = kept
+	}
+	// (2.1.85) and about anyone else standing right there (companions gossiping about each other in front of each
+	// other): those lines aren't said either
+	if present := presentNames(s, []string{pr.a.ID, pr.b.ID}); len(present) > 0 && len(lines) > 0 {
+		kept := lines[:0]
+		n0 := len(lines)
+		for _, l := range lines {
+			if who := aboutPresentThird(l.text, present); who != "" {
+				docWrite("guardrail", fmt.Sprintf("scene line about %s in the third person while they're right there, dropped: %s", who, l.text))
+				continue
+			}
+			kept = append(kept, l)
+		}
+		if len(kept) < 2 && n0 >= 2 {
+			docWrite("guardrail", "the scene was about someone standing right there: not played")
+			return true
+		}
+		lines = kept
+	}
+	// (2.1.91) lines already said lately (by anyone) aren't said again
+	if len(lines) > 0 {
+		kept := lines[:0]
+		n0 := len(lines)
+		for _, l := range lines {
+			if repeatsRecent(l.text) {
+				docWrite("guardrail", "scene line said before lately, dropped: "+l.text)
+				continue
+			}
+			kept = append(kept, l)
+		}
+		if len(kept) < 2 && n0 >= 2 {
+			docWrite("guardrail", "the scene was mostly lines said before: not played")
+			return true
+		}
+		lines = kept
+	}
 	if len(lines) == 0 {
 		return true
 	}
@@ -284,6 +343,8 @@ func gmConversation() bool {
 		lines = dialectGM(na, nb, pr.a.ID, pr.b.ID, lines)
 	}
 	// Both stop, face each other and keep together while they talk (the conversation package).
+	applyTalkPackage(pr.b.ID, pr.a.ID)
+	walkOverToTalk(pr.a.ID, pr.b.ID) // (2.1.78) the one starting it goes over to the other first
 	applyTalkPackage(pr.a.ID, pr.b.ID)
 	applyTalkPackage(pr.b.ID, pr.a.ID)
 	startHP, sceneAt := map[string]int{}, time.Now()
@@ -394,6 +455,9 @@ func runGMReactions() {
 		if !c.GameMaster || !c.GMReactions || !gameActive() {
 			continue
 		}
+		if sil, _ := e.Data["silenced"].(bool); sil { // (2.1.91) nobody around heard a silenced gun
+			continue
+		}
 		vanilla := e.Type == "vanilla_line"
 		if !vanilla && !(e.Source == "builtin" && e.ShortLived && !e.Narrate && e.Importance >= 2) {
 			continue
@@ -480,6 +544,9 @@ func runGMFollowers() {
 		}
 		next = time.Now().Add(time.Duration(c.GMFollowersS) * time.Second)
 		if speechBusy() || p0Active.Load() > 0 || storyTalking() {
+			continue
+		}
+		if C().CrouchSilence && crouching() { // (2.1.90) you're crouched: no check-ins
 			continue
 		}
 		// (2.0.16) not while you're talking with them: the conversation runs itself; this fills the quiet

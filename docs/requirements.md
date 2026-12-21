@@ -179,7 +179,7 @@ A combination is named by its PlayStation names joined with ` + `, held buttons 
 | PAD-2 | The one when push-to-talk is bound to Triangle | push-to-talk bound to `0xC6` | the plugin forwards `{"t":"key","vk":198,"down":true}`, then `{"t":"key","vk":198,"down":false}` | recording starts on the first and stops on the second |
 | PAD-3 | The one when the settings row cycles to a button | a binding row on the in-game settings page | the player cycles it with `cycleKey` | it reaches `0xC6` |
 | PAD-4 | The one when the plugin learns the bound button | push-to-talk bound to `0xC6` | the companion sends `KEYS` | the push-to-talk field is `198` |
-| PAD-5 | The one when a combination is saved | the phone bound to L1 + Triangle | the companion saves `config.json` and loads it again | the binding is `131270` (`0xC6` with bit 17), and `keyName` gives `L1 + Triangle / LB + Y` |
+| PAD-5 | The one when a combination is saved | the text box bound to L1 + Triangle | the companion saves `config.json` and loads it again | the binding is `131270` (`0xC6` with bit 17), and `keyName` gives `L1 + Triangle / LB + Y` |
 | PAD-6 | The one when L1 + Triangle is pressed | the phone bound to L1 + Triangle and push-to-talk to Triangle | the player holds L1 and presses Triangle | the phone binding fires, and push-to-talk does not |
 | PAD-7 | The one when Triangle is pressed alone | the bindings of PAD-6 | the player presses Triangle with L1 up | push-to-talk fires, and the phone binding does not |
 | PAD-8 | The one when an extra button is held | the phone bound to L1 + Triangle | the player holds L1 and R1 and presses Triangle | the phone binding fires |
@@ -189,7 +189,7 @@ A combination is named by its PlayStation names joined with ` + `, held buttons 
 | PAD-12 | The one when the talk key is a combination | the talk key bound to L1 + Triangle | the companion sends `NPCKEY` | the field is `198` |
 | PAD-13 | The one when two combinations tie | the phone bound to L1 + Triangle and push-to-talk to R1 + Triangle | the player holds L1 and R1 and presses Triangle | `keyIs` matches both bindings, and the companion runs push-to-talk, the one of the two it checks first |
 | PAD-14 | The one when a keyboard binding has modifiers | the text box bound to Ctrl + Shift + N (`0x34E`) | the companion matches an N press with Ctrl and Shift held, then an N press with no modifier held, and calls `keyName` on the binding | the first matches, the second does not, and the name is `Ctrl+Shift+N`, as at `0d1ae59` |
-| PAD-15 | The one when the touchpad and the PS button are combined | none | the companion saves the phone bound to Touchpad + PS, loads `config.json` again, and calls `keyName` on the binding | the binding is `536871123` (`0xD3` with bit 29), and the name is `Touchpad + PS / Touchpad + Guide` |
+| PAD-15 | The one when the touchpad and the PS button are combined | none | the companion saves the text box bound to Touchpad + PS, loads `config.json` again, and calls `keyName` on the binding | the binding is `536871123` (`0xD3` with bit 29), and the name is `Touchpad + PS / Touchpad + Guide` |
 | PAD-16 | The one when the PS button is pressed with every other button held | every code from `0xC3` to `0xD2` and `0xD4` held | the player presses the PS button | the mask has bits 12 to 29 set except bit 28, the PS button's own, and the binding value it forms is below 2^31 |
 
 ## Requirements
@@ -268,13 +268,12 @@ These requirements cover the Luau that `plugin/src/vicenet.cpp` writes and the f
 
 ## The pause-menu page
 
-These requirements cover the `ViceNet Settings` row that the plugin registers in the game's pause menu through VISE's pause menu API, and ViceNet's settings page that it opens. VISE 0.9.0 never calls the row's select callback (VISE #357). VISE 0.9.1 fixes it and keeps ABI 1.10.
+These requirements cover the `ViceNet Settings` row that the plugin registers in the game's pause menu through VISE's pause menu API, and the companion's settings menu that it opens over the paused game, as upstream 2.1.81 built it. VISE 0.9.0 never calls the row's select callback (VISE #357). VISE 0.9.1 fixes it and keeps ABI 1.10.
 
 | Message | Direction | Format | Sent |
 | --- | --- | --- | --- |
 | `PAUSELABEL` | companion to plugin | `PAUSELABEL\t<label>`, the label as `hudText` gives it, in UTF-8, at most 255 bytes, cut on a code point boundary | with `KEYS`, on connect and on every config change |
 | `KITWORDS` | companion to plugin | `KITWORDS\t<Select>\x1F<Exit>\x1F<Back>\x1F<On>\x1F<Off>`, each word as `hudText` gives it: Russian with the language `ru`, English otherwise | with `PAUSELABEL` |
-| `vicenet_page` | Luau script to plugin, on `vise.events` | `{ open = <bool> }` | each time ViceNet's settings page opens or closes |
 
 ## Scenarios
 
@@ -283,19 +282,16 @@ These requirements cover the `ViceNet Settings` row that the plugin registers in
 | PAUSE-1 | The one when the label is sent in Russian | the language `ru` | the companion sends the game settings | it sends `PAUSELABEL` with `Настройки ViceNet` and `KITWORDS` with the dictionary's five words |
 | PAUSE-2 | The one when the label is sent in English | the language `en` | the companion sends the game settings | it sends `PAUSELABEL` with `ViceNet Settings` |
 | PAUSE-3 | The one when the toasts show in Russian | the language `ru` | the player switches ViceNet AI off and on | the toasts show the dictionary's Russian |
-| PAUSE-4 | The one when the phone key is not F2 | the language `ru` and the phone bound to F3 | the companion builds the `game_phone` row | its description is the dictionary's Russian with `F3` |
 
 ## Requirements
 
-- `vnPauseSelect` writes one line to the plugin's log each time it runs. Check: a read of the diff of `plugin/src/vicenet.cpp`, and in game on VISE 0.9.0, the log shows whether it ran.
-- On select, the plugin calls `set_pause_page_active` for its row with `1`, opens ViceNet's settings page and returns `1`. Check: in game on VISE 0.9.1 or later, the row opens ViceNet's page.
-- While ViceNet's page is open, the row's `on_command` handler consumes every pause menu command, so the D-pad and Circle work the page and not the pause menu. Check: in game on VISE 0.9.1 or later.
-- When the Luau script reports `{ open = false }` on `vicenet_page`, the plugin calls `return_to_pause_entry` for its row, so closing the page returns to the row. Check: in game on VISE 0.9.1 or later, Circle on the page comes back to the pause menu.
+- On select with the companion connected, the plugin calls `set_pause_page_active` for its row with `1` and the companion opens its settings menu over the paused game. Check: in game on VISE 0.9.1 or later, the row opens the settings menu.
+- While that menu is open, the row's `on_command` handler consumes every pause menu command. Check: in game on VISE 0.9.1 or later.
+- When that menu closes, the companion sends `PAUSEPAGE 0` and the plugin calls `return_to_pause_entry` for its row. Check: in game on VISE 0.9.1 or later, closing the menu comes back to the row.
 - The companion sends the row's label as `hudText("ViceNet Settings")` in `PAUSELABEL`. Check: the tests named for `PAUSE-1` and `PAUSE-2`.
-- Where the label differs from the registered one, the plugin unregisters the row and registers it again with the new label on a script tick while the pause menu is closed. The row may then move below other mods' rows. Check: in game, `Настройки ViceNet` shows in the pause menu with the language `ru`.
+- Where the label differs from the registered one, the plugin unregisters the row and registers it again with the new label on a script tick while the pause menu is closed and the row's menu is not open. The row may then move below other mods' rows. Check: in game, `Настройки ViceNet` shows in the pause menu with the language `ru`.
 - ViceNet's Luau shows the five `KITWORDS` in place of VISE ui_kit's `Select`, `Exit`, `Back`, `On` and `Off` on ViceNet's page, and VISE is unchanged. Check: the tests named for `PAUSE-1`, and in game, the page's buttons in Russian.
 - The toasts `ViceNet AI on` and `ViceNet AI off: no AI calls until you switch it back on` have entries in the reviewed dictionary. Check: the tests named for `PAUSE-3`.
-- The `game_phone` row's description names the bound phone key in every language. Check: the tests named for `PAUSE-4`.
 
 ## The phone with a controller
 
@@ -335,7 +331,7 @@ These requirements hold in both phone versions: `native`, drawn on the game phon
 | PHONE-13 | The one when the phone shows its fixed rows in Russian | the language `ru` | the companion builds the contact list, the group page, the add-number page and a conversation in each version | `+ New group`, `+ Add contact by number`, `Archived chats (#)`, `< Back to messages`, `typing...`, `Name: (type a name)`, `Phone number`, `Text message`, `You: `, `Meeting at ...`, `Save failed` and `Saved: ...` show in Russian, uncut |
 | PHONE-14 | The one when a contact's subtitle is shown in Russian | the language `ru`, and a contact whose label is `Bartender` and whose relation level is `met once` | the phone shows the contact | the subtitle is the Russian of both parts, and the stored relation level is still `met once` |
 | PHONE-15 | The one when the native view marks typing | a contact that is typing | the companion builds `APPPHONE` | the contact item's seventh field is `1` |
-| PHONE-16 | The one when the phone is opened from the tile while open | ViceNet's phone open in a conversation | the player taps the ViceNet tile on the game phone | the conversation stays open |
+| PHONE-16 | The one when the phone is opened from the tile while open | ViceNet's phone open in a conversation | the player taps the ViceNet tile on the game phone | the conversation stays open and is drawn on the game phone |
 | PHONE-17 | The one when a controller is reported | the apps script's status report says VISE reads a controller | the companion builds the contact list's hint | the hint names `Cross` and `Circle` and no keyboard key |
 
 ## Requirements
@@ -353,7 +349,7 @@ These requirements hold in both phone versions: `native`, drawn on the game phon
 - Composed phone text is translated at display time, and stored relation levels, names and thread data stay as stored. Check: the tests named for `PHONE-14`.
 - The native view colours `typing...` from the contact item's seventh field, in every language. Check: the tests named for `PHONE-15`, and a read of the Luau the plugin writes.
 - While ViceNet's phone is open, in either version, the game phone's own controls are off. Check: in game, the game phone does not react while ViceNet's phone is open.
-- Opening ViceNet's phone from the tile keeps a phone page that is already open. Check: the tests named for `PHONE-16`.
+- Opening ViceNet's phone from the tile keeps a phone page that is already open and draws it on the game phone. Check: the tests named for `PHONE-16`.
 - When the player puts the game phone away, the log and the dashboard's status line say that the game phone is put away, and neither says that VISE lacks a feature. Check: a read of the status strings, and the dashboard's status line after the phone is put away.
 
 ## English left in Russian

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strings"
 	"sync"
 	"time"
 )
@@ -44,13 +45,16 @@ func livePinBlip() []string {
 }
 
 // whereIsNPC: where someone is now: (x, y, z), whether that's their body in the game, and a few words for it.
-func whereIsNPC(n NPC) (float64, float64, float64, bool, string) {
+func whereIsNPC(n NPC) (float64, float64, float64, bool, string) { return whereIsNPCAsk(n, true) }
+
+// whereIsNPCAsk (2.1.92): ask=false doesn't ask the game about someone out of range (no wait), for lists.
+func whereIsNPCAsk(n NPC, ask bool) (float64, float64, float64, bool, string) {
 	if s := currentWorld(); s != nil && n.ID != "" {
 		if p, ok := s.ped(n.ID); ok {
-			return p.X, p.Y, p.Z, true, "where they are"
+			return p.X, p.Y, p.Z, true, placeShort(p.X, p.Y)
 		}
 	}
-	if n.ID != "" && !n.Despawned && isConnected() {
+	if ask && n.ID != "" && !n.Despawned && isConnected() {
 		req, ch := newReq()
 		sendCmd("EXISTS", req, n.ID)
 		if b, err := awaitReply(req, ch, 3*time.Second); err == nil {
@@ -61,7 +65,7 @@ func whereIsNPC(n NPC) (float64, float64, float64, bool, string) {
 					y, _ := raw["y"].(float64)
 					z, _ := raw["z"].(float64)
 					if x != 0 || y != 0 {
-						return x, y, z, true, "where they are"
+						return x, y, z, true, placeShort(x, y)
 					}
 				}
 			}
@@ -82,6 +86,35 @@ func whereIsNPC(n NPC) (float64, float64, float64, bool, string) {
 		return h.X, h.Y, h.Z, false, "at home"
 	}
 	return 0, 0, 0, false, ""
+}
+
+// placeShort (2.1.92): the name of where (x, y) is, for texts and the pin: the business there, else the landmark and
+// area.
+func placeShort(x, y float64) string {
+	li := locationAt(x, y, 0, 0, 0)
+	if li.Building != "" {
+		return li.Building
+	}
+	area := li.District
+	if area == "" {
+		area = li.Region
+	}
+	if li.Landmark != "" {
+		if li.LandmarkM > 120 {
+			if area != "" {
+				return fmt.Sprintf("about %.0f m from %s, %s", li.LandmarkM, li.Landmark, area)
+			}
+			return fmt.Sprintf("about %.0f m from %s", li.LandmarkM, li.Landmark)
+		}
+		if area != "" && !strings.Contains(li.Landmark, area) {
+			return li.Landmark + ", " + area
+		}
+		return li.Landmark
+	}
+	if area != "" {
+		return area
+	}
+	return "where they are"
 }
 
 // startLivePin: their location on your map and your GPS to it, following them. Returns what to tell you.

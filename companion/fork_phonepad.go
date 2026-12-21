@@ -120,11 +120,18 @@ func phoneCtlOff() {
 	phoneCtl(false)
 }
 
-// phoneOpenNow reports whether a phone page is open.
+// phoneOpenNow reports whether a phone page is open, and marks that page as drawn on the game phone when it is.
 func phoneOpenNow() bool {
 	uiMu.Lock()
-	defer uiMu.Unlock()
-	return menuOpen && isPhonePage(cur())
+	open := menuOpen && isPhonePage(cur())
+	if open {
+		phoneFromTile = true
+	}
+	uiMu.Unlock()
+	if open {
+		uiDirty()
+	}
+	return open
 }
 
 var phonePadHints = map[string]string{

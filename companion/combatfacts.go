@@ -125,7 +125,7 @@ func opponentState(s *Snapshot, self Ped, target string) string {
 			st = append(st, "unarmed")
 		}
 	}
-	st = append(st, fmt.Sprintf("%.0f m from you", math.Hypot(o.X-self.X, o.Y-self.Y)))
+	st = append(st, roughDist(math.Hypot(o.X-self.X, o.Y-self.Y))) // (2.1.74) no exact metres for the AI to repeat
 	return who + " (" + strings.Join(st, ", ") + ")"
 }
 

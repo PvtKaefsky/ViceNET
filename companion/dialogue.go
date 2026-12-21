@@ -96,7 +96,7 @@ func earshot(s *Snapshot, max int, except string) []Ped {
 	if s == nil {
 		return nil
 	}
-	r := nearbyR()
+	r := speechRadius() // (2.1.90) crouched: fewer people hear you
 	var out []Ped
 	for _, p := range s.Peds {
 		if p.Dead || !p.Human || p.ID == except || s.distToPlayer(p) > r || !sameSpace(s, p) || (p.Conv && p.PC != 0) {
@@ -366,7 +366,8 @@ func playerSays(target, text, source string) {
 		getOutCommand(target, text) // (2.0.49) "get out, we're here": out of the car and on foot, for sure
 		how := "chosen in the menu"
 		if target == groupTarget {
-			replyDone() // to the group: whoever of them answers
+			groupLineAt.Store(time.Now().UnixMilli()) // (2.1.90) for the crouched-quiet check
+			replyDone()                               // to the group: whoever of them answers
 			held = false
 			if sayToGroup(text, source) {
 				return
@@ -429,6 +430,7 @@ func playerSays(target, text, source string) {
 			}
 		}
 		addDialogue("player", target, heard, source, false, map[bool]string{true: "whisper", false: ""}[whisper])
+		notePlayerSpokeTo(target) // (2.1.64)
 		publish("player", playerName()+" → "+npcName(target), heard, map[string]string{"why": how})
 		docWrite("target", fmt.Sprintf("%q is for %s (%s)", text, npcName(target), how))
 		histLine := heard
@@ -586,6 +588,11 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if isAnimalModel(npcSnapshot(speaker).ModelName) {
 		return
 	}
+	// (2.1.90) you're crouched: your companions keep quiet unless they're answering you
+	if crouchSilenced(speaker, target, chain) {
+		docWrite("stealth", npcName(speaker)+" kept quiet (you're crouched): "+truncate(trigger, 60))
+		return
+	}
 	// (1.27) guardrail: nobody answers themselves (a reaction to their own line or shout, a trigger built from it)
 	if speaker == target || answersOwnLine(speaker, trigger) {
 		docWrite("decision", npcName(speaker)+" would have answered their own line: skipped")
@@ -672,10 +679,18 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		// muttering to themselves, or a ride going on (the driver at the wheel, a passenger on the way to the car):
 		// they keep doing what they do
 	} else if !combat {
-		applyTalkPackage(speaker, target)
 		if target != "player" {
-			applyTalkPackage(target, speaker)
+			applyTalkPackage(target, speaker) // the listener stops for them
 		}
+		if !p.Veh { // (2.1.78) always turned to who they talk to (also when they're together and nobody walks)
+			ft := target
+			if ft == "player" {
+				ft = noID
+			}
+			sendCmd("ACT", "face", speaker, ft, "")
+		}
+		walkOverToTalk(speaker, target) // (2.1.78) over to them first, then the line
+		applyTalkPackage(speaker, target)
 	} else if target == "player" {
 		sendCmd("ACT", "face", speaker, noID, "")
 	}
@@ -829,6 +844,96 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			}
 		} else {
 			return
+		}
+	}
+	// (2.1.74) guardrail: a line to someone else that talks about the player as if they weren't there, while
+	// they stand right there. Asked once more (say it to them, or something else); still the same: not said.
+	if target != "player" && target != "" && !combat && aboutPlayerThird(speech) && playerRightHereNote(s, []string{speaker}) != "" {
+		msgs := dialogueMessages(n, data)
+		msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: playerRightHereNote(s, []string{speaker}) + " That line talks about " + playerName() + " as if they weren't there. Say something else to " + npcName(target) + " (same format), or say it to " + playerName() + " directly, or answer NOTHING."})
+		if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
+			again, _ = splitThought(again)
+			again, _, _ = splitVibe(again)
+			again, t2 := splitTone(again)
+			again, _ = splitEmote(again)
+			s2, a2, p2 := splitAction(again)
+			if strings.EqualFold(strings.TrimSpace(s2), "nothing") || s2 == "" || aboutPlayerThird(s2) {
+				docWrite("guardrail", n.Name+" would have talked about "+playerName()+" in the third person right in front of them: "+speech)
+				keepThought(speaker, thought, "", target)
+				return
+			}
+			speech, tone = s2, firstNonEmpty(t2, tone)
+			if embedded && a2 != "" {
+				action, params = a2, p2
+			}
+		} else {
+			return
+		}
+	}
+	// (2.1.85) the same for anyone else standing right there (one companion to another about a third who's right
+	// beside them): asked once more, then not said
+	if !combat && s != nil {
+		present := presentNames(s, []string{speaker, target})
+		if who := aboutPresentThird(speech, present); who != "" {
+			msgs := dialogueMessages(n, data)
+			msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: who + " is RIGHT HERE and hears every word. That line talks about " + who + " as if they weren't there. Say it TO " + who + " (\"you\"), or say something else (same format), or answer NOTHING."})
+			if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
+				again, _ = splitThought(again)
+				again, _, _ = splitVibe(again)
+				again, t2 := splitTone(again)
+				again, _ = splitEmote(again)
+				s2, a2, p2 := splitAction(again)
+				if strings.EqualFold(strings.TrimSpace(s2), "nothing") || s2 == "" || aboutPresentThird(s2, present) != "" {
+					docWrite("guardrail", n.Name+" would have talked about "+who+" in the third person right in front of them: "+speech)
+					keepThought(speaker, thought, "", target)
+					return
+				}
+				speech, tone = s2, firstNonEmpty(t2, tone)
+				if embedded && a2 != "" {
+					action, params = a2, p2
+				}
+			} else {
+				return
+			}
+		}
+	}
+	// (2.1.75) guardrail: a made-up shared past ("you remember that clown from the Robinson file?") with someone
+	// who never heard of it. Asked once more; still made up: those sentences aren't said.
+	if bad := inventedSharedPast(speaker, target, speech); len(bad) > 0 && !combat {
+		listener := playerName()
+		if target != "player" && target != "" {
+			listener = npcName(target)
+		}
+		msgs := dialogueMessages(n, data)
+		msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: "\"" + truncate(bad[0], 140) + "\" talks about something as if you and " + listener + " shared it or talked about it before, but that never happened: it's not in your memories or your conversations. Say it again (same format) without pretending they know it: tell a story from your own life as new (\"I had this client once…\"), or say something else, or answer NOTHING."})
+		if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
+			again, _ = splitThought(again)
+			again, _, _ = splitVibe(again)
+			again, t2 := splitTone(again)
+			again, _ = splitEmote(again)
+			s2, a2, p2 := splitAction(again)
+			if strings.EqualFold(strings.TrimSpace(s2), "nothing") || strings.TrimSpace(s2) == "" {
+				docWrite("guardrail", n.Name+" would have made up a shared past: "+speech)
+				keepThought(speaker, thought, "", target)
+				return
+			}
+			if b2 := inventedSharedPast(speaker, target, s2); len(b2) > 0 {
+				s2 = dropSentences(s2, b2)
+				docWrite("guardrail", n.Name+" made up a shared past twice; left out: "+strings.Join(b2, " "))
+				if strings.TrimSpace(s2) == "" {
+					keepThought(speaker, thought, "", target)
+					return
+				}
+			}
+			speech, tone = s2, firstNonEmpty(t2, tone)
+			if embedded && a2 != "" {
+				action, params = a2, p2
+			}
+		} else {
+			speech = dropSentences(speech, bad)
+			if speech == "" {
+				return
+			}
 		}
 	}
 	if !combat && c.DialectPass {
@@ -1038,6 +1143,9 @@ func scaffoldActions(n NPC, trigger, reply, first string, acts []*ActionDef, max
 		if strings.EqualFold(name, "PerformActivity") {
 			continue // (2.1.42) a gesture: the line's *roleplay* shows it already; 6 of your 8 extras were these
 		}
+		if clothesAction[strings.ToLower(first)] && (clothesAction[strings.ToLower(name)] || strings.EqualFold(name, "TakeOffAccessory")) {
+			continue // (2.1.76) one clothes change per line: Shelby's bandana was followed by "knock off the hat"
+		}
 		seen[strings.ToLower(name)] = true
 		if p == nil {
 			p = map[string]string{}
@@ -1056,6 +1164,9 @@ func scaffoldActions(n NPC, trigger, reply, first string, acts []*ActionDef, max
 	}
 	return res
 }
+
+var clothesAction = map[string]bool{"wearclothes": true, "takeoffclothes": true, "changeoutfititem": true, "dressinstyle": true, "changeoutfit": true,
+	"removeoutfit": true, "copyoutfit": true, "putownclothesback": true}
 
 // nextSpeaker: after a line, the Decisions LLM picks whether someone else speaks, and to whom.
 func nextSpeaker(lastSpeaker, lastTarget, line string, chain int) {
@@ -1624,13 +1735,14 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, destNote(speaker)...)         // (2.0.12) where the player is driving them
 	out = append(out, driveNote(n.Key, speaker)...) // (2.0.9) where they're driving and how close it is
 	out = append(out, crashNote(speaker)...)        // (2.0.9) they keep hitting things
+	out = append(out, ordealNote(speaker)...)       // (2.1.91) what just happened to them
 	out = append(out, healthNote(speaker)...)
 	out = append(out, wantedNote(speaker)...)
-	out = append(out, employeeNote(speaker)...) // (2.1.60) their job for you
-	out = append(out, staffNote(n)...)          // (2.1.60) your companions know your staff
-	out = append(out, bizNote(n)...)            // (2.1.60) and what's going on at your place
-	out = append(out, defeatNote(speaker)...)   // (2.1.47)
-	out = append(out, trunkNote()...)           // (2.1.50)
+	// (2.1.64) their job for you is in the bio itself now (jobSection), in every prompt
+	out = append(out, staffNote(n)...)        // (2.1.60) your companions know your staff
+	out = append(out, bizNote(n)...)          // (2.1.60) and what's going on at your place
+	out = append(out, defeatNote(speaker)...) // (2.1.47)
+	out = append(out, trunkNote()...)         // (2.1.50)
 	out = append(out, backNote(n)...)
 	out = append(out, fixationNote(n)...)
 	out = append(out, playerKnownNote(n, target)...) // (2.0.16)
@@ -1654,6 +1766,8 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, formationNote(n)...)          // (2.0.19) how they're walking with the player
 	out = append(out, storyNote(n)...)              // (2.0.19) the player's criminal profile, their partner
 	out = append(out, hotWordsNote()...)
+	out = append(out, trespassNote(n)...) // (2.1.90) where the player has been warned off
+	out = append(out, togetherNote(n)...) // (2.1.90) how long with the player, what happened together
 	return append(out, groupChatNote(n.Key, target)...)
 }
 

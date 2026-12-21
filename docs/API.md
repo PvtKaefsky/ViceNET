@@ -235,7 +235,7 @@ acquaintance, friend, close friend, enemy.
 ## Phone (1.4)
 
 Text conversations between the player and persistent NPCs who gave them their number (`contact`), on ViceNet's
-in-game phone (F2). Contacts are addressed by ViceNet ID (`vn-0001`), record key or name.
+in-game phone (the ViceNet app on the game's phone). Contacts are addressed by ViceNet ID (`vn-0001`), record key or name.
 - `GET /phone/contacts`: `[{vn_id, name, label, level, unread, last, last_time, typing, nearby}]`
 - `GET /phone/threads/{id}`: `{contact, name, messages: [{from: "npc"|"player", text, time, game_time, read, action, source}]}`
 - `POST /phone/npc-text {"contact": "vn-0001", "text": "yo where you at", "meet": "Ocean Beach"}`: the NPC texts the

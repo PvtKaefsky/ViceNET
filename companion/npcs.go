@@ -33,6 +33,8 @@ type NPC struct {
 	Occupation      string            `json:"occupation"`
 	Model           int64             `json:"model"`
 	GameVoice       int64             `json:"game_voice"`
+	GameBank        uint32            `json:"game_bank,omitempty"`  // (2.1.65) the game voice bank they speak with (learned from their lines)
+	BankVotes       map[string]int    `json:"bank_votes,omitempty"` // (2.1.65) each voice heard from them, and how often
 	Group           string            `json:"group"`
 	Police          bool              `json:"police"`
 	FirstSeen       time.Time         `json:"first_seen"`
@@ -97,9 +99,16 @@ type NPC struct {
 	Nickname      string     `json:"nickname,omitempty"`
 	DOB           string     `json:"dob,omitempty"` // YYYY-MM-DD
 	Appearance    Appearance `json:"appearance"`
-	ModelKey      string     `json:"model_key,omitempty"`   // 64-bit model key (hex) for respawning
-	Outfit        string     `json:"outfit,omitempty"`      // (2.0.67) the 12-byte outfit key (hex) they were seen in: the same look when respawned
-	OutfitMK      string     `json:"outfit_mk,omitempty"`   // the model it was read on
+	ModelKey      string     `json:"model_key,omitempty"`    // 64-bit model key (hex) for respawning
+	Outfit        string     `json:"outfit,omitempty"`       // (2.0.67) the 12-byte outfit key (hex) they were seen in: the same look when respawned
+	OutfitMK      string     `json:"outfit_mk,omitempty"`    // the model it was read on
+	DynamicBio    *bool      `json:"dynamic_bio,omitempty"`  // (2.1.74) their bio rewritten once per in-game day (nil: the old all-companions switch)
+	KeptClothes   []string   `json:"kept_clothes,omitempty"` // (2.1.74) the pieces a companion keeps on (16 hex each)
+	OrigClothes   []string   `json:"orig_clothes,omitempty"` // (2.1.74) what they first had on, when ViceNet read it
+	OrigBody      []string   `json:"orig_body,omitempty"`    // (2.1.85) their own body items (face, head, hair, hands, skin) the first clean time they were read
+	CompSince     time.Time  `json:"comp_since,omitempty"`   // (2.1.90) with the player since (game time)
+	CompSinceReal time.Time  `json:"comp_since_real,omitempty"`
+	Together      []Line     `json:"together,omitempty"`    // (2.1.90) notable things that happened with the player around (game time)
 	OutfitDesc    string     `json:"outfit_desc,omitempty"` // (2.0.68) what that outfit is (garments and colours), from the Vision model
 	FirstVoice    string     `json:"first_voice,omitempty"` // (2.0.76) "engine|voice": the voice they were first heard in, kept from then on
 	OutfitDescAt  time.Time  `json:"outfit_desc_at,omitempty"`
@@ -211,6 +220,9 @@ func observeNPCs(s *Snapshot) {
 		fitToModel(n) // (2.0.13) after the group: OLDER_POP etc. set the age band when the model doesn't
 		n.Following = p.Follower
 		n.Guard = p.Guard
+		if n.Following || n.Guard {
+			noteCompanion(n) // (2.1.90) with the player since
+		}
 	}
 }
 
@@ -372,7 +384,10 @@ func setFollowing(id string, on, guard bool) {
 		n.Guard = on && guard
 		if !on {
 			n.Waiting = false
-			n.Captive = false // (2.0.31) let go
+			n.Captive = false                                       // (2.0.31) let go
+			n.CompSince, n.CompSinceReal = time.Time{}, time.Time{} // (2.1.90) a new stretch next time
+		} else {
+			noteCompanion(n)
 		}
 	})
 	go companionPackages(id, on, guard) // (1.26) following / bodyguarding are packages
@@ -429,6 +444,9 @@ func describePersona(n NPC) string {
 	}
 	if n.Bio != nil && n.Bio.Summary != "" {
 		s := fmt.Sprintf("%s, a %s in Vice City. %s Traits: %s.", n.Name, g, n.Bio.Summary, traitsLens(n, 8))
+		if _, ok := employeeByKey(n.Key); ok { // (2.1.64) memories too: they work for the player now
+			s += " Their job now: " + occupationNow(n)
+		}
 		if sx := sexualNote(n); sx != "" {
 			s += " " + sx // (2.0.80)
 		}

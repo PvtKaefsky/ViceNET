@@ -266,13 +266,35 @@ func webTTS(mux *http.ServeMux) {
 		ok(w, qwenStatus())
 	})
 	mux.HandleFunc("POST /api/fw/qwen3tts/settings", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Model, Language string }
+		var in struct {
+			Model, Language string
+			Stream, Pocket  *bool   // (2.1.65)
+			LearnBanks      *bool   `json:"learn_banks"`
+			BankRefs        *string `json:"bank_refs"`
+			BankAuto        *bool   `json:"bank_auto"` // (2.1.67)
+		}
 		if readJSON(r, &in) != nil {
 			fail(w, 400, "bad request")
 			return
 		}
 		was := C().Qwen3TTSModel
+		wasLearn := C().LearnVoiceBanks
 		updateConfig(func(c *Config) {
+			if in.Stream != nil {
+				c.Qwen3TTSStream = *in.Stream
+			}
+			if in.Pocket != nil {
+				c.Qwen3TTSPocketFallback = *in.Pocket
+			}
+			if in.LearnBanks != nil {
+				c.LearnVoiceBanks = *in.LearnBanks
+			}
+			if in.BankRefs != nil {
+				c.VoiceBankRefs = strings.Trim(strings.TrimSpace(*in.BankRefs), "\"")
+			}
+			if in.BankAuto != nil {
+				c.VoiceBankAuto = *in.BankAuto
+			}
 			if strings.Contains(in.Model, "1.7") {
 				c.Qwen3TTSModel = "1.7B"
 			} else if in.Model != "" {
@@ -282,6 +304,14 @@ func webTTS(mux *http.ServeMux) {
 				c.Qwen3TTSLanguage = l
 			}
 		})
+		if C().LearnVoiceBanks != wasLearn {
+			sendVoiceBankSetting()
+		}
+		if in.BankRefs != nil {
+			vbkMu.Lock()
+			vbFiles, vbUnrar = nil, false
+			vbkMu.Unlock()
+		}
 		if C().Qwen3TTSModel != was {
 			stopQwen() // started again with the other model
 			qwMu.Lock()
@@ -289,6 +319,104 @@ func webTTS(mux *http.ServeMux) {
 			qwMu.Unlock()
 		}
 		ok(w, qwenStatus())
+	})
+	// (2.1.72) the voice-bank recordings, for every voice engine
+	mux.HandleFunc("GET /api/fw/voicebanks", func(w http.ResponseWriter, r *http.Request) { ok(w, voiceBankStatus()) })
+	mux.HandleFunc("GET /api/fw/voicebanks/slots", func(w http.ResponseWriter, r *http.Request) { // (2.1.73)
+		e := C().TTSEngine
+		if e != "inworld" && e != "elevenlabs" {
+			ok(w, map[string]any{"provider": e, "freeable": 0})
+			return
+		}
+		ok(w, map[string]any{"provider": e, "freeable": len(slotCandidates(e)), "full": voiceLimitFull(e)})
+	})
+	mux.HandleFunc("POST /api/fw/voicebanks/makeroom", func(w http.ResponseWriter, r *http.Request) { // (2.1.73)
+		var in struct{ N int }
+		if readJSON(r, &in) != nil || in.N <= 0 || in.N > 200 {
+			fail(w, 400, "how many voices (1-200)")
+			return
+		}
+		e := C().TTSEngine
+		if e != "inworld" && e != "elevenlabs" {
+			fail(w, 400, "only for Inworld and ElevenLabs")
+			return
+		}
+		done, errs := freeVoiceSlots(e, in.N)
+		ok(w, map[string]any{"deleted": done, "errors": errs})
+	})
+	mux.HandleFunc("POST /api/fw/voicebanks/delete", func(w http.ResponseWriter, r *http.Request) {
+		msg, err := deleteVoiceBanks()
+		if err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+		ok(w, map[string]any{"deleted": msg})
+	})
+	mux.HandleFunc("POST /api/fw/voicebanks/settings", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Learn, Auto *bool
+			Refs        *string
+			MakeRoom    *bool `json:"make_room"` // (2.1.73)
+			Votes       *int
+		}
+		if readJSON(r, &in) != nil {
+			fail(w, 400, "bad request")
+			return
+		}
+		wasLearn := C().LearnVoiceBanks
+		updateConfig(func(c *Config) {
+			if in.Learn != nil {
+				c.LearnVoiceBanks = *in.Learn
+			}
+			if in.Auto != nil {
+				c.VoiceBankAuto = *in.Auto
+			}
+			if in.MakeRoom != nil {
+				c.BankMakeRoom = *in.MakeRoom
+			}
+			if in.Votes != nil && *in.Votes >= 1 && *in.Votes <= 5 {
+				c.VoiceBankVotes = *in.Votes
+			}
+			if in.Refs != nil {
+				c.VoiceBankRefs = strings.Trim(strings.TrimSpace(*in.Refs), "\"")
+			}
+		})
+		if C().LearnVoiceBanks != wasLearn {
+			sendVoiceBankSetting()
+		}
+		if in.Refs != nil {
+			vbkMu.Lock()
+			vbFiles, vbUnrar = nil, false
+			vbkMu.Unlock()
+		}
+		ok(w, voiceBankStatus())
+	})
+	mux.HandleFunc("POST /api/fw/voicebanks/install", func(w http.ResponseWriter, r *http.Request) { // (2.1.66)
+		var in struct{ Source string }
+		if readJSON(r, &in) != nil {
+			fail(w, 400, "bad request")
+			return
+		}
+		if strings.TrimSpace(in.Source) == "" {
+			in.Source = C().VoiceBankURL // (2.1.72) the Google Drive link
+		}
+		if err := installVoiceBanks(in.Source); err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+		ok(w, voiceBankStatus())
+	})
+	mux.HandleFunc("POST /api/fw/voicebanks/upload", func(w http.ResponseWriter, r *http.Request) { // (2.1.67) picked in the browser
+		path, err := saveVoiceBankUpload(r.URL.Query().Get("name"), r.Body)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		if err := installVoiceBanks(path); err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+		ok(w, voiceBankStatus())
 	})
 	mux.HandleFunc("POST /api/fw/qwen3tts/restart", func(w http.ResponseWriter, r *http.Request) {
 		stopQwen()

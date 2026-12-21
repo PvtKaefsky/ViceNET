@@ -275,6 +275,10 @@ var hudNotUI = map[string]string{
 	" for texts with your contacts.": "a game notice, through tr",
 	"The settings page in the game needs VISE's UI kit (VISE 0.4 or later). Everything is on the dashboard too.": "a game notice, through tr",
 	"\x03%08X%s:\x04": "the wire format of a subtitle's name run",
+	"Your texts with ViceNet contacts are in the ViceNet app on this phone.": "a game notice, through tr",
+	"ViceNet app: %d unread message(s) from your contacts.":                  "a game notice, through tr",
+	"AM": "a part of the text box's game day and time", "PM": "a part of the text box's game day and time",
+	"%s %d:%02d %s": "the text box's game day and time, whose whole text the dictionary carries",
 }
 
 func Test_I18N_4_HUDAndSettingsCovered(t *testing.T) {

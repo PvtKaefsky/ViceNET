@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -116,6 +117,7 @@ func openPhoneFrom(fromGamePhone bool) {
 		sendCmd("PHONEANIM", "1", fmt.Sprint(bestPhoneScenario()))
 	}
 	menuOpen = true
+	phoneFromTile = fromGamePhone
 	stack = []page{pgPhone}
 	phoneRows = rows
 	if cursor[pgPhone] >= len(rows) {
@@ -426,6 +428,9 @@ func subtitleUntil(d time.Duration) {
 	uiMu.Unlock()
 }
 
+// pausePageOn (2.1.81): ViceNet's settings were opened from the game's pause menu (its "ViceNet Settings" row)
+var pausePageOn atomic.Bool
+
 func openMenu(p page) {
 	uiMu.Lock()
 	menuOpen = true
@@ -459,10 +464,14 @@ func closeMenu() {
 		sendCmd("PHONEANIM", "0")
 	}
 	menuOpen = false
+	phoneFromTile = false
 	stack = nil
 	typed = nil
 	uiMu.Unlock()
 	sendCmd("CAPTURE", "0")
+	if pausePageOn.Swap(false) { // (2.1.81) opened from the pause menu: its focus goes back to the ViceNet Settings row
+		sendCmd("PAUSEPAGE", "0")
+	}
 	uiDirty()
 }
 
@@ -504,13 +513,14 @@ var phoneWasOut, phoneHintShown bool
 
 func uiOnSnapshot() {
 	// (1.22) the game's phone came out: the game's hint box points at ViceNet's Messages
-	if s := currentWorld(); s != nil && C().KeyPhone != 0 {
-		// (2.0.14) once a session: the game's hint box opening with the phone slowed the phone's own UI down
+	if s := currentWorld(); s != nil {
+		// (2.0.14) once a session: the game's hint box opening with the phone slowed the phone's own UI down.
+		// (2.1.65) points at the ViceNet app on the phone (the F2 key is gone)
 		if s.Player.Phone && !phoneWasOut && !phoneHintShown {
 			phoneHintShown = true
-			t := "ViceNet Messages: " + keyName(C().KeyPhone) + " for texts with your contacts."
+			t := "Your texts with ViceNet contacts are in the ViceNet app on this phone."
 			if un := unreadTotal(); un > 0 {
-				t = fmt.Sprintf("ViceNet Messages: %s - %d unread.", keyName(C().KeyPhone), un)
+				t = fmt.Sprintf("ViceNet app: %d unread message(s) from your contacts.", un)
 			}
 			uiHintMsg(t)
 		}
@@ -574,7 +584,6 @@ func keyLabelOrNone(v int) string {
 
 var settingRows = []setting{
 	{"Key: text box & menu", func(c *Config) string { return keyName(c.KeyMenu) }, func(c *Config, d int) { c.KeyMenu = cycleKey(c.KeyMenu, d, false) }},
-	{"Key: phone", func(c *Config) string { return keyLabelOrNone(c.KeyPhone) }, func(c *Config, d int) { c.KeyPhone = cycleKey(c.KeyPhone, d, true) }},
 	{"Key: continue the scene", func(c *Config) string { return keyLabelOrNone(c.KeyContinue) }, func(c *Config, d int) { c.KeyContinue = cycleKey(c.KeyContinue, d, true) }},
 	{"Key: push-to-talk (hold)", func(c *Config) string { return keyLabelOrNone(c.KeyPTT) }, func(c *Config, d int) { c.KeyPTT = cycleKey(c.KeyPTT, d, true) }},
 	{"Key: extra text-box key", func(c *Config) string { return keyLabelOrNone(c.KeyTalk) }, func(c *Config, d int) { c.KeyTalk = cycleKey(c.KeyTalk, d, true) }},
@@ -956,7 +965,46 @@ func buildPickRows(s *Snapshot) []pickRow {
 		}
 		rows = append(rows[:1], append([]pickRow{{ID: typeTarget, Name: npcName(typeTarget), D: d}}, rows[1:]...)...)
 	}
-	return rows
+	// (2.1.88) only the ones the strip has room for: Left/Right went on to names past its right edge, so the pick
+	// could be someone you couldn't see
+	fit := func() int {
+		x, maxW := 0.0, 0.66
+		for i, r := range rows {
+			w := textW(pickLabel(r), smallS) + 0.016
+			if x+w > maxW {
+				return i
+			}
+			x += w + 0.005
+		}
+		return len(rows)
+	}
+	cut := fit()
+	// whoever is picked is always among them: moved up front (after Auto and My Group) if they'd be cut off
+	for k := cut; k < len(rows); k++ {
+		if typeTarget != "" && rows[k].ID == typeTarget {
+			t := rows[k]
+			rows = append(rows[:k], rows[k+1:]...)
+			at := 1
+			if len(rows) > 1 && rows[1].ID == groupTarget {
+				at = 2
+			}
+			rows = append(rows[:at], append([]pickRow{t}, rows[at:]...)...)
+			cut = fit()
+			break
+		}
+	}
+	return rows[:cut]
+}
+
+// pickLabel: a name in the people strip (with how far, past earshot)
+func pickLabel(r pickRow) string {
+	label := r.Name
+	if r.ID != "" && r.D > nearbyR()+3 {
+		label += fmt.Sprintf(" (%.0f m)", r.D)
+	} else if r.ID != "" && r.D < 0 {
+		label += " (far)"
+	}
+	return label
 }
 
 func keyTyping(vk int, ch rune) {
@@ -1015,10 +1063,12 @@ func keyTyping(vk int, ch rune) {
 			}
 		}
 		switch {
-		case vk == vkLeft && i > 0:
-			typeTarget = rows[i-1].ID
-		case vk == vkRight && i < len(rows)-1:
-			typeTarget = rows[i+1].ID
+		// (2.1.88) the strip wraps around: Left on the first name goes to the last one shown, Right on the last
+		// back to the first
+		case vk == vkLeft && len(rows) > 0:
+			typeTarget = rows[(i-1+len(rows))%len(rows)].ID
+		case vk == vkRight && len(rows) > 0:
+			typeTarget = rows[(i+1)%len(rows)].ID
 		case vk == vkLeft || vk == vkRight:
 		case vk == vkDown && typeTarget != "": // (2.0.89) My Group too: Dismiss All, Teleport All
 			optsOn, optsIdx = true, 0 // (2.0.32) the options for them
@@ -1052,10 +1102,10 @@ func keyTyping(vk int, ch rune) {
 				i = k
 			}
 		}
-		if vk == vkLeft && i > 0 {
-			typeTarget = rows[i-1].ID
-		} else if vk == vkRight && i < len(rows)-1 {
-			typeTarget = rows[i+1].ID
+		if n := len(rows); n > 0 && vk == vkLeft { // (2.1.88) wraps around, as in the strip
+			typeTarget = rows[(i-1+n)%n].ID
+		} else if n > 0 && vk == vkRight {
+			typeTarget = rows[(i+1)%n].ID
 		}
 		pickOn = true
 		uiMu.Unlock()
@@ -1223,7 +1273,8 @@ func render() string {
 			to = npcName(typeTarget)
 		}
 		near := len(earshot(s, 50, ""))
-		hint := fmt.Sprintf("To: %s  -  %d in earshot  -  Enter: say it  -  Left/Right: pick who  -  Up: settings  -  Esc: close", to, near)
+		// (2.1.88) no "Up: settings" any more (Up hasn't opened them since 2.1.49)
+		hint := fmt.Sprintf("To: %s  -  %d in earshot  -  Enter: say it  -  Left/Right: pick who  -  Esc: close", to, near)
 		if pickOn {
 			hint = "Left/Right: pick who hears it (teal)  -  Down: options for them  -  any key: back to typing"
 		}
@@ -1240,7 +1291,19 @@ func render() string {
 		}
 		f.rect(bx, by-0.032, bw, 0.03, 0x0E1117B0)
 		f.text(bx+0.01, by-0.027, smallS, colDim, 0, hint)
-		f.text(bx+bw-0.01, by-0.027, smallS, 0x6E7889FF, 2, "ViceNet "+version)
+		// (2.1.88) the game's day and time, right-hand side
+		right := "ViceNet " + version
+		if s != nil && s.Clock.Dow >= 0 && s.Clock.Dow < 7 {
+			h12, ap := s.Clock.H%12, "AM"
+			if h12 == 0 {
+				h12 = 12
+			}
+			if s.Clock.H >= 12 {
+				ap = "PM"
+			}
+			right = fmt.Sprintf("%s %d:%02d %s", dayNames[s.Clock.Dow], h12, s.Clock.M, ap)
+		}
+		f.text(bx+bw-0.01, by-0.027, smallS, 0xC9D1DEFF, 2, right)
 		bg, bar := uint32(0x0E1117EE), uint32(colAccent)
 		if !typing {
 			bg, bar = 0x0E1117B8, 0x5A6478FF
@@ -1272,12 +1335,7 @@ func render() string {
 				f.rect(bx, y-0.002, bw, 0.032, 0x0E1117C8)
 			}
 			for _, r := range rows {
-				label := r.Name
-				if r.ID != "" && r.D > nearbyR()+3 {
-					label += fmt.Sprintf(" (%.0f m)", r.D)
-				} else if r.ID != "" && r.D < 0 {
-					label += " (far)"
-				}
+				label := pickLabel(r)
 				w := textW(label, smallS) + 0.016
 				if x+w > bx+bw {
 					break
@@ -1420,7 +1478,8 @@ func render() string {
 		y = panelTop - 0.01
 	}
 	cw := currentWorldLocked()
-	var placed []ohBox // (2.1.28) overhead lines already placed this frame (newest first)
+	var placed []ohBox  // (2.1.28) overhead lines already placed this frame (newest first)
+	bottomDone := false // (2.1.92) the bottom of the screen shows one line (its newest), 2 rows at most
 	for i := len(live) - 1; i >= 0; i-- {
 		s := live[i]
 		if overheadOK(cw, s, c) {
@@ -1431,11 +1490,15 @@ func render() string {
 		if !c.SubsOffscreenBottom && s.id != "" && c.SubtitleMode != "bottom" && nearSpeaker(cw, s.id) {
 			continue
 		}
+		if bottomDone {
+			continue
+		}
+		bottomDone = true
 		txt := s.text
 		if s.who != "" {
 			txt = s.name + ": " + txt
 		}
-		lines := rpLines(wrap(txt, 78))
+		lines := subPage(rpLines(wrap(txt, 78)), s, now)
 		y -= float64(len(lines))*0.03 + 0.012
 		maxw := 0.0
 		for _, l := range lines {
@@ -1467,6 +1530,37 @@ func render() string {
 		}
 	}
 	return f.b.String()
+}
+
+// subPage (2.1.92): a long line at the bottom of the screen shows 2 rows at a time, moving on to the next 2 as its
+// time on screen goes by (each part gets time by its length; the time stretches with the voice when it plays).
+func subPage(lines []string, s subtitle, now time.Time) []string {
+	if len(lines) <= 2 {
+		return lines
+	}
+	total, at := 0, 0
+	for _, l := range lines {
+		total += len([]rune(l)) + 1
+	}
+	span := s.until.Sub(s.start)
+	if span > 0 && now.After(s.start) {
+		at = int(float64(total) * float64(now.Sub(s.start)) / float64(span))
+	}
+	for i := 0; i < len(lines); i += 2 {
+		end := i + 2
+		if end > len(lines) {
+			end = len(lines)
+		}
+		n := 0
+		for _, l := range lines[i:end] {
+			n += len([]rune(l)) + 1
+		}
+		if at < n || end == len(lines) {
+			return lines[i:end]
+		}
+		at -= n
+	}
+	return lines[len(lines)-2:]
 }
 
 // nearSpeaker (2.0.25): the speaker is around (in the world, within the overhead distance), on screen or not:
@@ -1837,7 +1931,7 @@ func helpLines(c Config) []infoLine {
 		{"  their name, who you face and the conversation.", colDim},
 		{"Up in the text box: this menu. Left/Right: who you talk to. Backspace: back.", colText},
 		{"/buck 50 gives money  -  /give sunglasses an item", colText},
-		{k(c.KeyPhone) + ": your phone - text the contacts who gave you their number.", colText},
+		{"Your phone: the ViceNet app - text the contacts who gave you their number.", colText},
 		{"", colText},
 		{"DASHBOARD  " + dashURL(c), colAccent},
 		{"Open it in your browser: AI keys, models, voices,", colText},
@@ -1934,7 +2028,47 @@ func normalizeRP(s string) string {
 		s = s[:i] + s[i+1:]
 	}
 	s = rpPadRe.ReplaceAllString(s, "*$1*")
+	// (2.1.81) asterisks only ever around a roleplay beat: emphasis ("*pendejo*", "*really*"), a name or title
+	// ("*Crocodile Dundee*") and spoken words ("*Ay no, she's armed, get down!*") lose them and stay as words
+	s = rpPairRe.ReplaceAllStringFunc(s, func(m string) string {
+		in := strings.TrimSpace(m[1 : len(m)-1])
+		if isBeat(in) {
+			return m
+		}
+		return in
+	})
 	return strings.Join(strings.Fields(s), " ")
+}
+
+var (
+	rpPairRe   = regexp.MustCompile(`\*[^*]+\*`)
+	rpSpokenRe = regexp.MustCompile(`(?i)[!?"“”]|\b(i|i'm|i'll|i'd|i've|me|my|mine|you|you're|your|ya|y'all|we|we're|us|our|gonna|wanna|gotta)\b`)
+	rpDetRe    = regexp.MustCompile(`(?i)^(a|an|the|his|her|their|another|one|long|quick|slight|small|big|soft|low|sharp|faint|brief)$`)
+)
+
+// isBeat (2.1.81): something done or shown, in the third person (glances at the street, wipes sweat off her
+// forehead, shrugs, her eyes narrow, a long pause), not spoken words, emphasis or a name.
+func isBeat(in string) bool {
+	if rpSpokenRe.MatchString(in) {
+		return false
+	}
+	w := strings.Fields(strings.Trim(in, " .,;:-—"))
+	if len(w) == 0 {
+		return false
+	}
+	verbish := func(x string) bool {
+		x = strings.ToLower(strings.Trim(x, ".,;:-—'’"))
+		return len(x) > 3 && (strings.HasSuffix(x, "s") && !strings.HasSuffix(x, "ss") && !strings.HasSuffix(x, "us") ||
+			strings.HasSuffix(x, "ing") || strings.HasSuffix(x, "ed"))
+	}
+	if len(w) == 1 {
+		return verbish(w[0])
+	}
+	// two capitalised words with no verb: a name or a title, not something done
+	if verbish(w[0]) || verbish(w[1]) || (len(w) > 2 && verbish(w[2])) {
+		return true
+	}
+	return rpDetRe.MatchString(w[0])
 }
 
 // capRoleplay (1.31): a roleplay beat only now and then: when this speaker's last two lines both had one, this

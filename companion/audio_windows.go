@@ -98,8 +98,26 @@ func playTest(pcm *PCM, volume float64) {
 // playWave plays the audio; with pausable, it pauses while the game is paused or in the background and
 // resumes where it stopped (and gives up if the game is gone for a minute).
 func playWave(pcm *PCM, gains func() (float64, float64, float64), pausable bool) error {
-	if pcm == nil || len(pcm.Data) == 0 {
+	if pcm == nil || (len(pcm.Data) == 0 && pcm.Stream == nil) {
 		return nil
+	}
+	// (2.1.65) a line still being made: its samples are read as they arrive; a short head start (0.25 s, or all of
+	// it) first, so the speaker doesn't stutter while the rest is made
+	data := pcm.Data
+	streamDone := true
+	if pcm.Stream != nil {
+		for t0 := time.Now(); time.Since(t0) < 10*time.Second; time.Sleep(10 * time.Millisecond) {
+			d, done := pcm.Stream.view()
+			if done || len(d) >= pcm.Rate/4 {
+				break
+			}
+		}
+		data, streamDone = pcm.Stream.view()
+	}
+	more := func() {
+		if !streamDone {
+			data, streamDone = pcm.Stream.view()
+		}
 	}
 	f := waveFormatEx{FormatTag: 1, Channels: 2, SamplesPerSec: uint32(pcm.Rate), BitsPerSample: 16, BlockAlign: 4, AvgBytesPerSec: uint32(pcm.Rate) * 4}
 	var h uintptr
@@ -118,16 +136,27 @@ func playWave(pcm *PCM, gains func() (float64, float64, float64), pausable bool)
 	pos := 0
 	var mx spatialMixer
 	fill := func(i int) bool {
-		if pos >= len(pcm.Data) {
+		more()
+		for !streamDone && pos+chunk > len(data) { // the next piece isn't made yet: wait for it (up to 5 s)
+			t0 := time.Now()
+			for !streamDone && pos+chunk > len(data) && time.Since(t0) < 5*time.Second {
+				time.Sleep(5 * time.Millisecond)
+				more()
+			}
+			if time.Since(t0) >= 5*time.Second {
+				streamDone = true // given up on the rest
+			}
+		}
+		if pos >= len(data) {
 			return false
 		}
 		n := chunk
-		if pos+n > len(pcm.Data) {
-			n = len(pcm.Data) - pos
+		if pos+n > len(data) {
+			n = len(data) - pos
 		}
 		l, r, m := gains()
 		out := i16slice(bufBase+uintptr(i*chunk*4), n*2)
-		mx.mix(pcm.Data[pos:pos+n], out, l, r, m)
+		mx.mix(data[pos:pos+n], out, l, r, m)
 		pos += n
 		hd := hdrAt(mem, i)
 		*hd = waveHdr{Data: bufBase + uintptr(i*chunk*4), BufferLength: uint32(n * 4)}
@@ -140,8 +169,11 @@ func playWave(pcm *PCM, gains func() (float64, float64, float64), pausable bool)
 	for i := 0; i < nbuf; i++ {
 		queued[i] = fill(i)
 	}
-	deadline := time.Now().Add(pcm.Duration() + 5*time.Second)
+	deadline := time.Now().Add(time.Duration(float64(len(data))/float64(pcm.Rate)*float64(time.Second)) + 5*time.Second)
 	for {
+		if !streamDone { // still arriving: the end moves with it
+			deadline = time.Now().Add(time.Duration(float64(len(data)-pos)/float64(pcm.Rate)*float64(time.Second)) + 6*time.Second)
+		}
 		any := false
 		for i := 0; i < nbuf; i++ {
 			if !queued[i] {

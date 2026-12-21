@@ -57,6 +57,7 @@ func init() {
 		sf("vn_id", "string", "their ViceNet ID"), sf("name", "string", "their name"), sf("cause", "string", "how they died"), sf("by_player", "bool", "the player killed them"), sf("place", "string", "where"))
 	schema("police_called", "Police called", "Someone reported the player to the police (CallPolice), after the call went through.", true, 10*m, "{{ text }}")
 	schema("gunfire", "Gunfire", "Someone fired a gun.", true, 8*m, "{{ text }}")
+	schema("gunfire_silenced", "Silenced shots", "Someone fired a silenced gun: only companions (and anyone right next to it) heard.", true, 8*m, "{{ text }}") // (2.1.91)
 	schema("player_vehicle", "Player vehicle", "The player got into or out of a vehicle.", true, 3*m, "{{ text }}")
 	schema("player_hurt", "Player hurt", "The player took damage.", true, 4*m, "{{ text }}")
 	schema("vehicle_crash", "Crash", "The player crashed their vehicle.", true, 6*m, "{{ text }}")
@@ -287,6 +288,7 @@ func emitEvent(typ string, data map[string]any, originator, target string, o Emi
 		evMu.Unlock()
 		publish("event", "", e.Text, map[string]any{"kind": typ, "importance": o.Importance, "source": o.Source})
 	}
+	go noteTogether(e) // (2.1.90)
 	dispatchEvent(e)
 	return e
 }

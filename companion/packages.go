@@ -276,6 +276,7 @@ func runPackages() {
 	for range t.C {
 		s := currentWorld()
 		syncCompanionPackages(s)
+		dropHostileCompanions(s) // (2.1.74)
 		noteCarMates(s)
 		type an struct{ a, n string }
 		var drop []an
@@ -288,7 +289,7 @@ func runPackages() {
 				}
 				if s != nil && p.Name == TalkPackage {
 					ped, ok := s.ped(a)
-					if !ok || ped.Dead || ped.Combat || ped.Flee {
+					if !ok || ped.Dead || ped.Combat || ped.Flee || (shotsNear(s) && !ped.Follower && !ped.Guard) { // (2.1.74) gunfire: let go
 						drop = append(drop, an{a, p.Name})
 					}
 				}
@@ -349,4 +350,42 @@ func releaseForAction(actor string, d time.Duration) {
 	}
 	registerPackage(actor, InteractionPackage, 60, 0, false, "none", "", "action")
 	scheduleRemoval(actor, InteractionPackage, d)
+}
+
+// shotsNear (2.1.74): someone (the player included) is shooting within 90 m of the player right now.
+func shotsNear(s *Snapshot) bool {
+	if s == nil {
+		return false
+	}
+	if s.Player.Shooting {
+		return true
+	}
+	for _, p := range s.Peds {
+		if p.Shoot && !p.Dead && s.distToPlayer(p) < 90 {
+			return true
+		}
+	}
+	return false
+}
+
+var hostileDropped = map[string]bool{}
+
+// dropHostileCompanions (2.1.74): someone who came to hurt the player and became their companion anyway (before
+// 2.1.74, through FollowPlayer) is let go: they stop following and go back to being who they were.
+func dropHostileCompanions(s *Snapshot) {
+	if s == nil {
+		return
+	}
+	for _, p := range s.Peds {
+		if !(p.Follower || p.Guard) || p.Dead || hostileDropped[p.ID] {
+			continue
+		}
+		if _, isAg := aggressorOf(p.ID); !isAg && !hostileVisitor(p.ID) {
+			continue
+		}
+		hostileDropped[p.ID] = true
+		n := npcSnapshot(p.ID)
+		docWrite("companion", n.Name+" came to hurt "+playerName()+": not their companion, let go")
+		go runAction(s, n, "StopFollowing", map[string]string{"_forced": "1"})
+	}
 }

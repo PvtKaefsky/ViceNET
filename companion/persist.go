@@ -568,7 +568,7 @@ func enrichPersona(key string) {
 	// (2.0.64) the "Shared their number" card only for someone who really gave you their number (it came up for
 	// everyone made persistent: friends of friends, followers, people who know someone you know)
 	if hasContact(key) {
-		uiCard(key, name, fmt.Sprintf("Shared their number. Text them from ViceNet Messages (%s).", keyName(C().KeyPhone)))
+		uiCard(key, name, "Shared their number. Text them from the ViceNet app on your phone.")
 	}
 	publish("persist", name, fmt.Sprintf("%s is persistent: %s, born %s. %s", name, n.VNID, dob.Format("Jan 2 2006"), appearanceText(ap)), nil)
 }

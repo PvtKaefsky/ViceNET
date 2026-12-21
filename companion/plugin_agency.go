@@ -27,14 +27,14 @@ type agLens struct{ ID, Name, Question string }
 
 var agBuiltinLenses = []agLens{
 	// (2.0.68) "aspiration" (their own agenda) made companions push errands: now a story from their life
-	{"aspiration", "Stories", "Is there a short story from one of their own lives that what's happening right now would honestly bring to mind (something funny, wild, embarrassing or touching that happened to them or someone they know)? It has to connect to something the player can see is going on."},
+	{"aspiration", "Stories", "Is there a short story from one of their own lives that what's happening right now would honestly bring to mind (something funny, wild, embarrassing or touching that happened to them or someone they know)? It has to connect to something the player can see is going on. The player wasn't there and has never heard it: it's told as new, never as something they talked about before."},
 	{"observation", "Observation", "Is something actually listed under Where and when or Recent events worth a quick remark from one of them (a person, a car, the place, something that just happened)? Only what's listed: nothing they'd have to make up."},
 	{"relationship", "Relationship", "Does one of them have a feeling about someone present (the player or another companion) that something recent gives them a reason to say now: thanks for something, a grudge about something, worry, attraction? Name what it's about."},
 	// (2.0.68) only building on a plan the player brought up: no food runs, errands or new destinations of their own
 	{"activity", "Activity", "Did the player mention a plan in the recent conversation, and does one of them have something to add to THAT plan (an idea for it, something they know about the place, how to go about it)? If the player hasn't mentioned a plan: none."},
 	{"curiosity", "Curiosity", "Does one of them have a genuine question about the player (their past, what they're up to, why they did something) that something recent prompts?"},
 	// (2.1.35) for the Game Master's scenes: two people talking with each other
-	{"conversation", "Conversation", "Would two of them (two companions, or a companion and someone close by they know) naturally say a few lines to each other right now about something real: what just happened, the place you're at, someone they both know? Name both and the topic."},
+	{"conversation", "Conversation", "Would two of them (two companions, or a companion and someone close by they know) naturally say a few lines to each other right now about something that really happened: something listed under Recent events or Recent conversation, something from a companion's \"what happened while you were with\" list, the place you're at, or (for two who work together) their work? Gossip only about something that really happened. Name both and the topic."},
 }
 
 // agLined (2.1.35): what the lenses found, waiting for the Game Master.
@@ -384,6 +384,9 @@ func agAsk(p *Plugin, l agLens, comps []Ped) {
 		if k := playerKnownText(n); k != "" {
 			l += "\n  " + strings.ReplaceAll(k, "\n", "\n  ") // (2.0.16) what they already know / already asked
 		}
+		if tg := togetherNote(n); len(tg) > 0 { // (2.1.90) how long with the player, and what happened together
+			l += "\n  " + strings.ReplaceAll(strings.Join(tg, "\n"), "\n", "\n  ")
+		}
 		people = append(people, l)
 		byName[strings.ToLower(n.Name)] = c.ID
 	}
@@ -445,6 +448,7 @@ Lens (%s): %s
 
 Reply with JSON only: {"speaker": "exact name, or none", "with": "for a conversation lens: the exact name of the other person they talk with; otherwise empty", "direction": "ONE short sentence, second person, saying what they bring up and why now (for a conversation: the topic the two of you talk about)", "proposal": true if they will propose doing something}
 Think like the player standing there: would this topic make sense to them right now, coming from this person? If they'd wonder "why are you bringing that up?", answer none. Silence is fine and usually right.
+Something that happened while they were with %[2]s (listed under each companion) comes first, if it's notable enough to talk about (a robbery, a fight, a close call, somewhere you got to): small stuff isn't, and then the answer is none. Nothing else they did "together" with %[2]s happened: never a night out, a trip or a job together that isn't listed there.
 The topic has to come from something real: the recent conversation, the recent events, the place, or the person's own life and relationships. Never invent things in the scene (a parked van, someone watching, a strange noise, a suspicious car) that aren't listed above, and never build a mystery or a stakeout out of an ordinary object.
 The direction is the topic in one plain sentence (at most 25 words), not a scene description: no setting the stage, no describing light, weather or where people are leaning.
 It's something to bring up in a line or two, not a whole storyline.
@@ -544,6 +548,9 @@ func agSpeakLined(q *agLined) {
 	publish("gm", "Game Master", fmt.Sprintf("%s brings up what's on their mind (Agency: %s)", npcName(q.Speaker), q.Lens), nil)
 	id, to := q.Speaker, "player"
 	trig := "(Something's on your mind and you bring it up now, in your own words, to " + playerName() + ". Don't announce it; just start talking. If it's a suggestion, ask: they haven't agreed to anything yet.)"
+	if q.Lens == "Stories" { // (2.1.75) "you remember the Robinson file?": a story they've never heard, told as new
+		trig = "(A story from your own life comes to mind and you tell it to " + playerName() + " now, in your own words. " + playerName() + " wasn't there and has never heard it: tell it as new (\"I had this client once…\"), never \"you remember…\" or as if you talked about it before. Don't announce it; just start talking.)"
+	}
 	if q.With != "" {
 		to = q.With
 		trig = "(You start talking with " + npcName(q.With) + " about what's on your mind (it's in your notes), naturally, in your own words. Don't announce it. Anyone within earshot hears it: don't talk about them as if they weren't there.)"

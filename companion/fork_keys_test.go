@@ -112,12 +112,12 @@ func Test_PAD_4_KeysCarryTriangle(t *testing.T) {
 }
 
 func Test_PAD_5_CombinationSaved(t *testing.T) {
-	withKeys(t, func(c *Config) { c.KeyPhone = l1Triangle })
+	withKeys(t, func(c *Config) { c.KeyTalk = l1Triangle })
 	loadConfig(baseDir)
-	if got := C().KeyPhone; got != 131270 {
-		t.Fatalf("key_phone after reload = %d, want 131270", got)
+	if got := C().KeyTalk; got != 131270 {
+		t.Fatalf("key_talk after reload = %d, want 131270", got)
 	}
-	if got := keyName(C().KeyPhone); got != "L1 + Triangle / LB + Y" {
+	if got := keyName(C().KeyTalk); got != "L1 + Triangle / LB + Y" {
 		t.Fatalf("keyName = %q", got)
 	}
 }
@@ -240,12 +240,12 @@ func Test_PAD_14_KeyboardModifiersUnchanged(t *testing.T) {
 }
 
 func Test_PAD_15_TouchpadPSCombination(t *testing.T) {
-	withKeys(t, func(c *Config) { c.KeyPhone = vkPS | 1<<29 })
+	withKeys(t, func(c *Config) { c.KeyTalk = vkPS | 1<<29 })
 	loadConfig(baseDir)
-	if got := C().KeyPhone; got != 536871123 {
-		t.Fatalf("key_phone after reload = %d, want 536871123", got)
+	if got := C().KeyTalk; got != 536871123 {
+		t.Fatalf("key_talk after reload = %d, want 536871123", got)
 	}
-	if got := keyName(C().KeyPhone); got != "Touchpad + PS / Touchpad + Guide" {
+	if got := keyName(C().KeyTalk); got != "Touchpad + PS / Touchpad + Guide" {
 		t.Fatalf("keyName = %q", got)
 	}
 	padTrack(vkPS, true)

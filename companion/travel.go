@@ -129,8 +129,88 @@ func fetchOwnCarAndDrive(n NPC, x, y, z float64) {
 			}
 		}
 	}
-	docWrite("travel", n.Name+" didn't get into their car in time; walking")
+	// (2.1.77) they came in that car, so they leave in it: Flor walked off into a bush after 35 s. Walked right
+	// up to the car and told to get in once more; still not in: they wait by it and are seated once you're 60 m
+	// off (never in front of you), and only walk if the car's gone.
+	if carGetIn(n, veh, 30*time.Second, true) {
+		driveParkWalk(n, x, y, z, "", true)
+		docWrite("travel", n.Name+" got into their car on the second try and drives off")
+		return
+	}
+	for t0 := time.Now(); time.Since(t0) < 4*time.Minute; time.Sleep(2 * time.Second) {
+		s := currentWorld()
+		if s == nil {
+			continue
+		}
+		p, ok := s.ped(n.ID)
+		if !ok || p.Dead || p.Combat {
+			return
+		}
+		if p.Veh {
+			driveParkWalk(n, x, y, z, "", true)
+			docWrite("travel", n.Name+" got into their car and drives off")
+			return
+		}
+		v, have := vehByID(s, veh)
+		if !have {
+			break // the car's gone (out of range, or wrecked): they walk
+		}
+		if s.distToPlayer(p) > 60 {
+			sendCmd("ACT", "seat_in_car", n.ID, veh, "")
+			if carGetIn(n, veh, 6*time.Second, false) {
+				driveParkWalk(n, x, y, z, "", true)
+				docWrite("travel", n.Name+" couldn't get into their car: seated in it once you were 60 m off, and drives off")
+				return
+			}
+		} else if dist(p.X, p.Y, p.Z, v.X, v.Y, v.Z) > 4 {
+			act("goto", n, "", fmt.Sprintf("%.1f,%.1f,%.1f", v.X, v.Y, v.Z)) // wait by the car, not in a bush
+		}
+	}
+	docWrite("travel", n.Name+" didn't get into their car in time (and it's gone); walking")
 	act("goto", n, "", arg)
+}
+
+// vehByID (2.1.77): a vehicle near the player by its entity.
+func vehByID(s *Snapshot, id string) (VehInfo, bool) {
+	for _, v := range s.Vehs {
+		if v.ID == id {
+			return v, true
+		}
+	}
+	return VehInfo{}, false
+}
+
+// carGetIn (2.1.77): walks them to the car first (walk true) and has them get in; true once they're in.
+func carGetIn(n NPC, veh string, wait time.Duration, walk bool) bool {
+	if walk {
+		if s := currentWorld(); s != nil {
+			if v, ok := vehByID(s, veh); ok {
+				act("goto", n, "", fmt.Sprintf("%.1f,%.1f,%.1f", v.X, v.Y, v.Z))
+				for t0 := time.Now(); time.Since(t0) < 15*time.Second; time.Sleep(time.Second) {
+					w := currentWorld()
+					if w == nil {
+						continue
+					}
+					p, ok1 := w.ped(n.ID)
+					v2, ok2 := vehByID(w, veh)
+					if !ok1 || !ok2 || dist(p.X, p.Y, p.Z, v2.X, v2.Y, v2.Z) < 3.5 {
+						break
+					}
+				}
+			}
+		}
+		act("take_car", n, veh, "")
+	}
+	for t0 := time.Now(); time.Since(t0) < wait; time.Sleep(500 * time.Millisecond) {
+		if w := currentWorld(); w != nil {
+			if p, ok := w.ped(n.ID); ok && p.Veh {
+				return true
+			} else if !ok || p.Dead {
+				return false
+			}
+		}
+	}
+	return false
 }
 
 var travelCarFails = map[string]int{} // (2.1.31) under travelMu
