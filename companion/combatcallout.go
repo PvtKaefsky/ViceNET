@@ -46,6 +46,9 @@ func companionCallout(s *Snapshot, p Ped, fighting []Ped) {
 			}
 		}
 	}
+	if len(foes) == 0 { // (2.1.74) nobody after you near them: nothing to call out
+		return
+	}
 	if s.Player.Veh && (p.Inpv || p.Veh) {
 		carCallout(s, p, foes, cops > 0)
 		return
@@ -76,7 +79,7 @@ func companionCallout(s *Snapshot, p Ped, fighting []Ped) {
 		}
 	}
 	if near.ID != "" {
-		facts = append(facts, fmt.Sprintf("the nearest (%s) is %s of you, %.0f m away", look(near), directionFrom(p.X, p.Y, p.H, near.X, near.Y), nd))
+		facts = append(facts, fmt.Sprintf("the nearest (%s) is %s of you, %s", look(near), directionFrom(p.X, p.Y, p.H, near.X, near.Y), roughDist(nd)))
 		if near.Flee {
 			facts = append(facts, "they're running off")
 		}
@@ -146,7 +149,7 @@ func companionCallout(s *Snapshot, p Ped, fighting []Ped) {
 	default:
 		kind = "a quick callout of what you see (how many, where, someone down, someone running)"
 	}
-	ev := "What you see right now: " + strings.Join(facts, "; ") + ". Say " + kind + ". At most ten words, shouted in the moment; not a conversation, no narration."
+	ev := "What you see right now: " + strings.Join(facts, "; ") + ". Say " + kind + ". At most ten words, shouted in the moment; not a conversation, no narration. Keep it general, the way people really shout in a fight (\"behind you!\", \"on the left!\", \"he's close!\"): no numbers, no meters or distances, no clock positions."
 	id := p.ID
 	go requestSpeak(P2Urgent, "combat-"+id, ev, 0, func(t *SpeechTurn) {
 		if !claim(id) {
@@ -206,7 +209,7 @@ func carCallout(s *Snapshot, p Ped, foes []Ped, police bool) {
 		if where == "" {
 			where = "off to the " + best.dir
 		}
-		what = fmt.Sprintf("the closest is a %s, %s (%.0f m)", best.desc, where, best.d)
+		what = fmt.Sprintf("the closest is a %s, %s, %s", best.desc, where, roughDist(best.d))
 	case onFoot > 0:
 		what = "they're on foot by the road"
 	case police:
@@ -223,7 +226,7 @@ func carCallout(s *Snapshot, p Ped, foes []Ped, police bool) {
 		kinds = append(kinds, "a quick word on "+playerName()+"'s driving under fire")
 	}
 	ev := "You're in the car with " + playerName() + ", in a fight: " + what + ". Say " + kinds[rand.Intn(len(kinds))] +
-		". Talk about cars, not people: don't count enemies or say how many are left. At most eight words, and not what you or anyone said a moment ago."
+		". Talk about cars, not people: don't count enemies or say how many are left. No numbers, meters or distances. At most eight words, and not what you or anyone said a moment ago."
 	id := p.ID
 	go requestSpeak(P2Urgent, "combat-"+id, ev, 0, func(t *SpeechTurn) {
 		if !claim(id) {
@@ -240,4 +243,19 @@ func carCallout(s *Snapshot, p Ped, foes []Ped, police bool) {
 		}
 		reactAs(w, q, "YOU are in a fight right now, riding with "+playerName()+". "+ev, true)
 	})
+}
+
+// roughDist (2.1.74): how far, the way people say it in a fight. Callouts gave exact metres ("23 meters, left").
+func roughDist(m float64) string {
+	switch {
+	case m < 6:
+		return "right on top of you"
+	case m < 15:
+		return "close"
+	case m < 35:
+		return "not far off"
+	case m < 70:
+		return "a way off"
+	}
+	return "far off"
 }

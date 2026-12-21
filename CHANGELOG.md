@@ -1,5 +1,644 @@
 # ViceNet changelog
 
+## 2.1.93
+
+- **IntelEngine business visits have variety, and they're good news as well as trouble.**
+  - **Good news and trouble take turns.** Each visit is either good news or trouble, about half and half, leaning away from whatever the last visits were. After two bad ones, good news is very likely.
+  - **New good-news kind, "opportunity":** an investor or buyer with a real offer, someone wanting to book the place, a supplier deal, a big order, a celebrity, a skilled job seeker, a tip-off, good press.
+  - **No repeats.** A visit never has the same kind as either of the last two. The AI sees the last 8 visits and how each ended, and must come up with a completely different idea. If it picks a kind that isn't allowed this time, it's asked once more; after that a stock visit is used.
+  - **Visits follow from each other.** One can be a consequence of an earlier one: someone sent after a fight, the paid-off inspector back for more.
+  - **Fitted to the people there:** each one's role, pay or cut, terms, training level, how long they've worked for you, who the manager is, and how much the place holds. So you can get a recruiter after your best worker, or someone who heard what a worker gets paid.
+- **Your enemies can send people after your businesses.**
+  - When a nemesis's turf takes in one of your workplaces (their home is within 1.5 km, or their grudge started in that area), a trouble visit there is often (60%) sent by them. It names who sent the visitors, why that person hates you and what they want out of it.
+  - That nemesis is then left alone for a while, like after their other stories.
+- **The AI is told to get creative** with visits: strange offers, schemes, favours, stunts, rumours, people with a story. It's told to avoid the obvious stock visit.
+- **Word gets around.** About 60% of the time, the visitors have heard what happened on the last visit or two, and can bring it up when you talk to them.
+- **Visit history is saved.** Visits are now kept in employees.json with how each one ended (you there or not, and what it cost), the last 30 at most.
+- **Your employees stop shooting people who are down.** After a business visit turns into a fight or shootout, the visit is checked every 2 seconds while it's on.
+  - An employee in the fight whose visitor is down, dead, or hasn't fought back for 4 seconds goes for a visitor who's still up and fighting.
+  - When none is left, they stand down.
+
+## 2.1.92
+
+- **IntelEngine's attacks are on by default.**
+  - **Turned on:** ambushes, someone with a grudge coming after you, car jackings, drive-bys and shootings, off-duty cops after a cop killing, and a hit on one of your companions. Each can still be switched off on the Intel page.
+  - **Your saved settings:** any of these that were still off (the old default) are switched on by this update.
+- **Ambushes bring up to 10 attackers by default** (was 2). The setting now goes up to 20, and a saved 2 (the old default) moves to 10. The off-duty cops after a cop killing use the same limit.
+- **Business visits:** protection rackets and rival crews now turn up with 3 up to 10 people by default (was 2 to 4). There's a new setting on the Intel page: "Business: at most this many in a gang or rival crew that turns up". Business people, the police, deliveries and inspectors still come 2 to 4 at a time. Business visits were already on by default.
+- **Texts are written from where the person really is.**
+  - Someone texting you is told where they are by name: the business or landmark from their real position, or where their day, their work or their home has them. They're also told how far that is from you and that it isn't where you are.
+  - A contact across town no longer texts as if they were at your gym.
+  - When nobody's position is known, they're still told they're not where you are.
+- **"Sent their location" names the place the pin is on.** It used to show a place the AI made up. The notice and the map pin name it too.
+- **Subtitles at the bottom of the screen: 2 lines at most.**
+  - A long line now shows 2 lines at a time and moves on to the next 2 while it's on screen. Each part stays up for a time that matches its length, and that time stretches with the voice when one plays.
+  - Only the newest line shows at the bottom. Lines no longer stack up from several speakers.
+  - Overhead lines haven't changed.
+
+## 2.1.91
+
+Faces, combat and driving are untouched.
+
+- **Silenced guns aren't heard by strangers.**
+  - **How it works:** ViceNet.asi now reads whether the gun being fired is silenced (the game's _IS_PED_CURRENT_WEAPON_SILENCED), for you and for anyone shooting. A silenced shot is "muffled shots" instead of gunfire, and only your companions, plus anyone within 6 m of the shooter, know about it.
+  - **What strangers don't do:** no reactions from people around, no scenes about it, and nearby talk isn't cut off by it.
+  - **Not covered:** the game's own reactions are the game's.
+- **Companions know how to shake the cops.** While you're wanted, they know the cops go on what they saw: new clothes (bought at a store, or changed into) or a different car make you harder to recognise and easier to lose them, and both is better than one. They can say so or suggest it. Once you've changed one of them, they know the cops have one thing less on you.
+- **Employee outfits work like the companions' Outfit tab, any build.**
+  - **The body-model limit is gone.** It wasn't the game's limit; it came from ViceNet's old way of respawning the person in an outfit.
+  - **Set Role Outfit:** saves the clothing pieces the person is wearing and puts them on everyone in that role. A piece made for the other sex becomes the closest piece that fits them, which is CopyOutfit's matching. "Like that person" works the same way.
+  - **Roles set before this update** hold the old whole-outfit data, so set them again once.
+- **Getting hurt stays with them.**
+  - **The problem:** a companion got run over, got up moaning, and offered to fetch someone a coffee. The hit was an event that left their prompt in seconds, and nothing told them it happened to them.
+  - **Now:** being hit by a car, knocked out or knocked down becomes their own memory. For 15 minutes their prompt says it happened to them, that it's still the main thing on their mind (shaken, hurting, angry or scared), and that they don't act as if nothing happened: no cheerful small talk and no errands.
+- **No repeated lines in conversations between people.** A Game Master scene line that matches, or nearly matches (75% of its words), a line said by anyone in the last 3 hours is dropped. A scene that's mostly repeats isn't played.
+- **Conversations and gossip are rooted in what happened.**
+  - **Game Master:** the scene planner and the scene writer now only pick topics that come from a listed event, something said around there, the place, or, for coworkers, their work. Gossip is about something that really happened, with no made-up incidents or scandals.
+  - **Agency Engine:** its conversation topic also has to come from something that really happened: recent events, the recent conversation, a companion's "while you were together" list, the place, or work for two who work together.
+  - **Custom prompts:** if you've replaced those prompts with your own, the new rules aren't in your copies.
+- **Hiring and job forms: "24 hours?" hides the start and end times.** Their values are kept, so turning it off again brings them back as they were.
+- **BuckMe and Snapmatic.** BuckMe is the money-transfer app and only for money. Snapmatic is the social app where people post and share photos, clips and stories. Both the setting description and World Knowledge say so: there's a new Snapmatic entry, and the BuckMe and "Phones and clout" entries are updated unless you've edited them.
+
+## 2.1.90
+
+Faces, combat and driving are untouched.
+
+- **Companions know how long they've been with you, and what really happened.** (Agency Engine and every companion line)
+  - **How long:** each companion's prompt says how long they've been with you, in game time ("about 4 days, since Monday 2:10 PM"), and that you were together the whole time. Before that they weren't with you, so anything they say the two of you did in that time has to have really happened.
+  - **What happened together:** the notable things that happen with you around (importance 3 and up: a robbery, a fight, a death, being warned off, getting to your map pin) are kept for each companion near you, the last 30, in game time. Their prompt lists the last 8, newest first.
+    - Those come first when they've got something to say, but only if they're notable; small stuff isn't worth bringing up, and saying nothing is fine.
+    - The Agency Engine sees the same list, picks from it first when there's something worth raising, and answers "none" otherwise.
+  - **Made-up past caught:** lines like "last night we…", "yesterday we…", "when we went to…" and "we were at…" are now checked against that list, their memories and their conversations. If it isn't there, the line is asked for again or dropped.
+  - **Missing start date:** companions you already had get their start date the first time they're seen after this update, so for them the time counts from then.
+- **Crouching is stealth.**
+  - **Companions stay quiet:** while you crouch, they say nothing unless you speak to them yourself, or to the group, and they're answering. That means no scenes between them, no check-ins, no reactions and no chatter. In a fight they still shout.
+  - **Your voice carries less:** crouched, only people within 45% of the usual hearing distance hear you (a setting).
+- **Hostiles listen, and react when they catch you.**
+  - **Who counts as hostile:**
+    - the game has them disliking or hating you;
+    - ViceNet has them as an enemy of yours;
+    - their gang's people were hurt by you lately;
+    - the police, while you're wanted;
+    - anyone where you've been warned off.
+  - **Hearing voices:** when they hear you or a companion talk and can't see you (out of sight, or more than 25 m off), the nearest two head for the voice. One calls out ("Who's there?", "What was that?"), tense, not chatty. Each does this at most every 45 s.
+  - **Spotted while you sneak:** a hostile who suddenly has you in sight shouts at you and comes at you, at most every 60 s each.
+  - **Trespassing:** when someone in the game warns you off (the game's own "warns off a trespasser" line), the area around them (60 m, 15 minutes) is somewhere you're not wanted. Everyone there knows it, so they're tense and warn you off instead of making small talk, and they count as hostile for the above.
+- **New settings** (Stealth section): "Companions go quiet while you crouch", "Crouched: your voice carries (%)" and "Hostiles come to look when they hear voices". All are on by default.
+
+## 2.1.89
+
+Only companions' driving changed. Faces and combat are untouched.
+
+- **No more reversing.** 2.1.88 let your companions' cars back up when stuck, and they did it far too much, sometimes whole stretches in reverse. That's taken out. They still go through lights and steer round traffic.
+- **No more circling round you.** Once their car was up with you, the drive order every 6 s still sent them to the spot they were already at, so they circled.
+  - **Now:** within 25 m of you while you're stopped or on foot, they pull up and brake, and stay put.
+  - **Driving on:** they drive again once you're 35 m away or moving. On foot with Follow in car, they drive up again past 60 m, as before.
+  - **Covers:** the extra car when yours is full, and Follow in car.
+
+## 2.1.88
+
+- **Companions' car speed is 100 mph by default.** This is the top speed their drive task gets, for the extra car when yours is full and for Follow in car. If your config still had the old default of 60, it's moved to 100. Any other value you set is kept. The setting goes up to 134 mph, the most ViceNet.asi takes. The game still slows them for traffic and corners.
+- **Companions' cars no longer follow the traffic rules.**
+  - **Honest account:** the drive-by crews and your companions both drove with the game's everyday driving style, which stops at red lights and queues behind cars. I claimed they drove "exactly the same" when the speed differed, and that same style is what made your companions stop at every light. What you saw the crews doing (going straight at you through traffic) is most likely the game's own combat driving once they're fighting, which a follow task doesn't give.
+  - **Now:** your companions' cars after you (the other car when yours is full, and Follow in car) run red lights, don't queue behind cars, steer round cars, people and things instead, and back up when stuck. They stay on their own side of the road; the wrong-way driving was the chaos of the old chase style. The style bits are GTA V's, which the everyday style ViceNet already uses matches.
+  - **Setting:** a new dashboard setting, "Companions' cars don't stop for lights or traffic", is on by default. Turn it off for the old rules.
+- **Alejandra's hair: a new way back, from the look the game made her with.**
+  - **What your 17:18 log shows:** Fix face put her two missing items (44E21C9012EFF88F, 44E21C905321E0F8) back three times. Each time nothing was in the way, and each time they were still missing afterwards. So the items themselves don't go back in item by item.
+  - **2.1.87's later tries made it worse:** they also took off unnamed pieces, and at 17:18:40 that took 5 of her clothes off. That's removed.
+  - **Now, when one try fails:** Fix face builds her outfit from the look the game made her with. The game puts her own hair and face in that look itself, not item by item. Her current clothes go on top, then any clothes from that look she wasn't wearing come off again.
+  - **If that look has a face or hair that isn't hers** (the model's stock look, for someone ViceNet dressed differently), those come off and her own go back on, so Fix face never leaves someone with another face.
+  - **The native this uses:** the game's _COPY_PED_BASE_OUTFIT_TO_COLLECTION. It's called with the same arguments as the outfit-copy native ViceNet already uses, because the two end in the same game function. Nothing else documents its arguments, and it has not been run in the game yet.
+  - **The log now records:** how many items that look has, whether her hair was back right after it, whether it was still there after the leftover clothes came off, and any item the game's outfit refuses on any change of clothes ("the game's outfit wouldn't take …").
+- **Companions stop standing next to enemies holding an aim.**
+  - **Cause, from your 17:23–17:25 log:** mid-fight, the AI kept choosing AimAt for companions (Odette, Kayla, Ashley). That holds a gun on one person for 10–25 s without firing. ViceNet's companion loop leaves anyone who's aiming alone, so they stood there and nothing reassessed their target.
+  - **Now:** when a companion is aiming at someone who goes down (dead, dying, writhing or knocked out), the aim ends and the companion loop picks the next target. When a fight is on, the companion fights the person they were aiming at instead of just holding the aim. A fight counts as on when you, the person aimed at, or the companion is in combat, or the person aimed at is shooting. AimAt as a threat with no fight going works as before.
+- **"Put their own clothes back on":**
+  - **What your log shows:** the outfit a companion keeps wasn't switched to their own clothes until after the change. Twice (17:20:27, 17:23:07) the keep check put Alejandra's last outfit back on ("their kept outfit is back on"). The 5 pieces 2.1.87 wrongly took off were part of that too.
+  - **Now:** their own clothes become the kept outfit before the change, so the keep check holds them.
+  - **Waiting instead of failing:** a change that comes while the face-and-hair check from the last one is still running now waits up to 20 s for its turn, instead of failing with "already changing".
+  - **Logging:** every attempt is logged, so if it fails the log says why.
+- **Companions turning their guns on you.**
+  - **What your 17:26–17:27 log shows:** the game's own combat AI kept putting companions in a fight against you. Kayla was taken off you and turned back on you again 8 times in 20 s. ViceNet only undid the task each time, never the cause.
+  - **Now, each time it happens:**
+    - **Groups set to friends:** when the companion's relationship group is their own (your partner's or yours, the bodyguard setup you have), the game is told that group and yours are friends, both ways. A group that strangers share is never changed, because that would make every stranger in it your friend.
+    - **Hits forgotten:** a hit they took from you is wiped from their memory.
+    - **Logged:** what the game says the two of you are to each other, whether you hurt them, and which groups are involved. That way the log shows the real cause if it happens again.
+- **Aiming at a companion by accident doesn't make them shoot you.**
+  - **Why it happened:** being aimed at triggers the game's threat reaction, which puts them in a fight with you. ViceNet only checked for that once per 2 s pass, which was long enough for them to aim and fire.
+  - **Now, every frame:** a companion in a fight with you is taken off you at once, back on their own foe if they have one standing. While your aim is on one of your bodyguards (who are in your partner's group), that group and yours are set as friends straight away, so the game has nothing to react to.
+- **Enemies go for a companion they can see instead of walking past to you.**
+  - **Someone already coming for you:** if a companion is at least 5 m nearer to them and in plain view, they now take that companion on instead.
+  - **Someone hostile who hasn't noticed you yet:** they now notice a companion within 20 m whichever way they're facing, and up to 50 m in front of them.
+  - **How often:** the check runs every 1 s, not every 2 s.
+  - **Left alone:** a mission's own people, and anyone fighting someone else.
+  - **Setting:** this is part of "Your enemies fight your companions too".
+- **Riders in the other car shoot out of it.**
+  - **Before:** armed companions riding in the overflow car or in a Follow in car car sat through every fight, because the companion loop skips those cars.
+  - **Now:** every 1 s, each armed rider (not the driver) shoots out of the window. When you're in a fight, they pick a target the same way your own passengers do. Otherwise they go for anyone fighting them or another companion within 70 m and in plain view. The drive-by task keeps the driver driving.
+  - **Settings:** the same as your own car: "Companions join your fights" and "Companions shoot from the car".
+- **Companions pick the closest, most dangerous target they can see.**
+  - **How a target is scored now:**
+    - someone shooting right now counts 10 m nearer;
+    - someone holding a gun counts 4 m nearer;
+    - someone with nothing in their hands counts 8 m further;
+    - past 20 m, every metre counts double;
+    - of the best three, one with something in the way (a wall, a car) counts 12 m further, so they take the one they can actually shoot.
+  - **How often:** a fighting companion's target is looked at again every 0.5 s (it was once per 2 s pass). The moment the person they're on goes down (dead, dying, writhing or knocked out), they switch. They also switch when someone else is clearly better, by 3 m or more on that score.
+- **Give All Gun** under My Group in the text box options: every companion gets a gun like the one in your hand, in their own game inventory with ammo, checked by the game as with any hand-over. You keep yours. There's one notice for all of them.
+- **The people strip under the text box:**
+  - It wraps around: Left on the first name goes to the last one, and Right on the last name goes back to the first.
+  - It only holds the names that fit in the box, so Left/Right can't land on a name you can't see.
+  - Whoever is picked is always shown.
+- **The text box hint** no longer says "Up: settings". Up hasn't opened them since 2.1.49. The right side now shows the game's day and time (e.g. "Saturday 9:41 PM").
+
+## 2.1.87
+
+- **Follow in car now uses the overflow car's loop.** Only the 2.1.86 overflow car drives decently, so FollowInCar has been rebuilt on that loop.
+  - **Now, like the overflow car:**
+    - ViceNet's companion loop leaves them alone completely.
+    - They go straight into their own car at the wheel, with no walking to it, and are put back in at once if they come out.
+    - Every 6 s they drive to where you are, the IntelEngine crews' way, at "Companions' car speed".
+  - **Removed from the old loop:**
+    - the busy hold, which any fight cleared, along with their driving;
+    - the "that isn't their car: get out" check every 8 s;
+    - walking over to their car;
+    - the back-up-when-stuck moves;
+    - pulling up 50 m from you.
+  - **When you're on foot:** they wait in the car and drive up again once you're more than 60 m away.
+  - **Kept:** they drive you when you get in their car as the passenger. When you've both reached your map pin, they park and walk with you.
+- **They stop 15 m from you, not 10 m.** This applies to the overflow car and to Follow in car.
+- **Fix face: still not fixed for Alejandra.** Your 12:01–12:02 log:
+  - **What happened:** the robbery outfit had a beanie, and after the swimsuit change two of her own items (44E21C9012EFF88F, 44E21C905321E0F8) were gone. Fix face put them back twice. The game reported each change done, and both items were still missing.
+  - **The repair found nothing in their place.** It only looked at items the game lists as body.
+  - **Why I think it failed, not confirmed:** 2.1.85 kept every hair-named (GROOM) item on through a change of clothes and hid them from the list. If the beanie brought one with it (a hair-under-hat item), it stayed after the beanie came off and kept her own hair from going back.
+  - **Changes:**
+    - That guard now only protects their own items, so anything that came with a hat can come off with it.
+    - Fix face now makes three tries. The first takes off non-own body and hair items. The next two also take off any unnamed piece that isn't theirs.
+    - The log names every item put on, taken off and still missing, so if it still fails the next log shows exactly what's in the way.
+  - **Not verified in game.** If her hair still doesn't come back, the log line "face and hair, try 3" is what I need.
+
+## 2.1.86
+
+- **The overflow car is driven only by the IntelEngine crew's drive loop.** I went back through what else was still acting on its driver and riders:
+  - **The companion loop still ran on them.** 2.1.83–2.1.85 only held them with the "busy" hold. That loop's fight handling still ran first: any fight around them cleared their driving task and took the hold off. The hold also kept the ped-group logic going.
+    - **Now:** ViceNet.asi has an overflow flag (OFCAR). While it's on, the companion loop skips them completely, the way nothing touches a crew in their car. That means no follow, no getting into your car, no catch-up, no fight handling and no ped group. Their own drive loop is all that moves them.
+    - The flag comes off when the run ends, when they're told to get out, and whenever ViceNet.exe reconnects.
+  - **Every spoken line turned them in their seat.** A companion talking turned to face who they spoke to, and that replaced a driver's driving task for 3 s on every line.
+    - **Now:** nobody in a car is turned. Their head still turns.
+  - **"Get out" fought the overflow loop.** FollowOnFoot or "get out" took them out, and the overflow loop sat them straight back in.
+    - **Now:** telling the driver stops that car and everyone in it walks with you. Telling a rider takes only them out.
+  - **What's left is the crew's loop:** every 6 s, drive_car to where you are, stopping 10 m short, with the same drive task, driving style 786603 and driver ability 1.0. The two differences, both asked for:
+    - anyone out of their seat is put back in (you OK'd that);
+    - the speed (below).
+- **Companions drive faster after you.**
+  - **Before:** the drive task had a fixed 18 m/s (40 mph).
+  - **Now:** a new dashboard setting, "Companions' car speed (mph)", next to the other companion settings. It defaults to 60 mph and covers both the overflow car and Follow in car. Everything else about the driving stays the same. The game still slows them for traffic and corners.
+
+## 2.1.85
+
+- **Hostiles who see a companion go for them, even before they've noticed you.**
+  - **Before:** someone hostile to you only went for a companion once they were already fighting you. A gang member who hadn't spotted you could stand looking at your companion and do nothing.
+  - **Now:** every 2 s, anyone the game has as hating you who isn't fighting yet goes for a companion they can see:
+    - **Can see:** the companion is within 50 m, in front of them (120°), and nothing is in the way.
+    - **Then:** your companions fight back as in any fight.
+  - **Left alone:**
+    - your companions and your staff;
+    - anyone already fighting;
+    - a mission's own people (a game script owns them and ViceNet didn't make them), so a story mission isn't broken.
+  - **Setting:** "Your enemies fight your companions too" (on in your config).
+
+- **Fix face actually puts the face and hair back.**
+  - **What it did:** applied their current body items again, plus any this session's readings remembered that had gone. Your log shows it didn't work: Elena's "4 of their own kits went missing: put back" came three times (11:25:21, 11:26:57, 11:27:08) and her face still didn't come back. The repair only ever added items, and anything the game had put in their place stayed on. That's the most likely reason the old items didn't stick. Your log doesn't say which items they were; from now on it does.
+  - **Now:**
+    - **What gets saved:** the first clean reading of each person's own body is saved with them. That's whatever the game lists as theirs that isn't clothing: face, head, hair, hands, skin, body shape. Before, it was only kept until ViceNet closed, and every later reading was merged in, stand-ins included.
+    - **What Fix face does:** puts exactly that body back, in the same states. Any body item that isn't theirs (what the game swapped in) comes off in the same change. It reads them again afterwards, tries a second time if anything is still missing, and tells you on the dashboard if it still didn't work.
+  - **After a change of clothes:** with nothing on their head, the same repair runs by itself whenever any of their own body went missing. With a hat or mask on, nothing is put back under it until it comes off.
+- **A change of clothes never takes hair off.**
+  - Taking pieces off now always leaves out their own body items and anything the catalogue calls hair, facial hair or hair colour (the GROOM items). That covers "everything else off" for a new outfit, Take off, and Remove outfit.
+  - The Outfit tab no longer lists hair as a piece of clothing.
+  - **Why:** a hair kit the game had once listed as clothing on someone could be shown as an unnamed piece and taken off with the rest.
+  - **Fix face is the only thing that removes body items,** and only ones that aren't that person's own.
+  - **Limit:** ViceNet can only save what it reads. Someone whose face was already broken the first time it reads them (after this update) has that saved as their body. To fix that, clear `orig_body` from their record.
+
+- **Companions get in and set off faster when you get in a car.**
+  - **What your 11:16 session (2.1.84) showed:** you got in at 11:18:35. Natasha and Elena sat down 4.3 s later and Isabel 6.2 s later. Only at 11:18:43, 7.6 s after you, was the overflow car told to go.
+  - **Why:** the companion pass runs every 2 s, so it could be up to 2 s before anyone reacted to you getting in. Anyone who had reached their door waited for the next pass to be seated. And the ones who don't fit were sent toward your car's last free seat. They only found out it was full once the others had sat down.
+  - **Now, in ViceNet.asi:**
+    - **Starting:** the companion pass runs the moment you get in, not up to 2 s later.
+    - **Seating:** while you sit in a car, a 0.4 s check seats anyone who has reached their door at once, with the same seat and the same distances as before.
+    - **Running:** once you're sitting in the car, they run over instead of walking.
+    - **Who doesn't fit:** anyone ranked past the car's free seats is told the car is full straight away, so the other car is set up right away and they don't walk to your car first.
+    - **Who counts for a seat:** a companion held by another action (the other car after you, an errand), told to wait, or off on their own for a bit no longer keeps a seat from the ones behind them.
+  - **Now, in ViceNet.exe:**
+    - The other car is set up 0.5 s after the "full" report (was 1.5 s).
+    - Its driver and riders are checked every 0.5 s until they've set off, so they're seated and driving at once. After that it's the crew car's 6 s rhythm, unchanged.
+- **The other car no longer gives up when it falls behind.**
+  - **What happened:** at 11:21:29 your log says "overflow car stopped: their driver is gone". Dulce was still on the road (at 11:21:06 she was on the horn). She had fallen out of the nearby list, which only covers 300 m, and the car was given up for lost. After that, nobody in it followed you any more.
+  - **Now:** when a driver drops out of that list, the game is asked directly whether they still exist. If they do, they keep driving after you. The car is only stopped once the game says three times in a row that they're gone.
+
+## 2.1.84
+
+- **Visitors walk straight up to you and talk when they're with you.**
+  - **What happened (Miller Pruitt, 11:03):** he said his piece from 32 m off, by his car. ViceNet then decided he was "stuck" every 3 s, because walking round his own car didn't bring him closer, and sent him on a 5 m sidestep each time. That's the back and forth. When he finally reached you he had already "said his line", so nothing was said.
+  - **The line:** a friendly visitor's reason for coming is now said face to face, within 6 m, not from 18–35 m away. From further off they only call out to you ("Hey! Coming over") and keep the real line for when they're with you.
+  - **Stuck:** someone only counts as stuck when they themselves haven't moved 2.5 m in 8 s and got no closer. Walking round their car isn't stuck. After a sidestep the 8 s count starts again, so the sidestep can't repeat every 3 s.
+- **No gossip about a companion who's standing right there.**
+  - Lines that talk about anyone present (a companion, or anyone else ViceNet has a name for, within earshot) in the third person are now caught, the same way lines about you already were. In a conversation they're asked once more: say it to them or say something else. Still the same, the line isn't said. In a Game Master scene the line is dropped; a scene that was mostly about them isn't played.
+  - Fixed along the way: "Natasha, you good?" in quotes wasn't recognised as said *to* Natasha. That also applied to lines with your name.
+
+- **Companions stop aiming at people who are down.**
+  - **What happened (your 10:56–10:59 fight):** Elena, Essence, Natasha, Dulce, Renee and Isabel stood around Lazaro Cruz for two minutes with their guns on him while he lay there groaning. ViceNet only counted a foe as out of the fight when the game said dead or knocked out; a wounded enemy writhing on the ground still counted as a target.
+  - **Now:** writhing on the ground (the game's IS_PED_IN_WRITHE) counts as down too, everywhere companions pick or keep a foe: choosing who to fight, switching to someone closer, and the "aiming but not firing: made to fire" burst. They move to someone still fighting, or go back to following when nobody is left.
+- **Enemies go for your companions too.**
+  - **When:** sending enemies at your companions only ran while you yourself were in the fight. Now it also runs when only your companions are fighting.
+  - **How many:** about two in three enemies now go for your companions (it was one in two), always leaving at least one on you.
+  - **Setting:** this is "Your enemies fight your companions too", which is on in your config.
+- **Busted or wasted wipes the slate, and companions know it.**
+  - **Cleared at once:** the wanted level, the chase, what the police had seen of you (the car, the clothes), and the laying-low state.
+  - **What companions are told:** for the 15 minutes they remember the bust or the death, unless you're wanted again since: the wanted level is gone, no cops are after you, and the old chase is over. They don't talk as if the police are still looking for you or know your car.
+  - **Their first line after:** also knows the chase is wiped.
+
+## 2.1.83
+
+- **Overflow cars rebuilt on the IntelEngine crew car's own loop.**
+  - **What happened (your 2.1.82 log):** the overflow car was run by the "follow in their own car" system. Its "that isn't their car" check put Natasha out of her car every 9 s for a minute (10:46:23–10:47:17); she got back in and was put out again. That's the stuck, wrong-way driving.
+  - **What also happened:** Natasha's report came while the first car was still being set up, so she got her own car instead of riding along. Dulce never reached Elena's car on foot and ended up driving a third one.
+  - **Now:** that system isn't used for overflow cars at all. Each overflow car runs a copy of crewcar.go's loop: a look every 1.5 s, and every 6 s drive_car to where you are, stopping 10 m short, ",fast". Nothing else is sent to the driver.
+  - **Carpool:** one assignment at a time. Anyone whose report arrives while a car is being set up goes into that car if it has a seat (up to 3 riders); a second car is only for the ones who don't fit.
+  - **Seating:** everybody is put straight into their seat (driver at the wheel, riders in seats 0, 1, 2). Nobody walks over to the car.
+  - **Getting out on their own:** a driver who gets out (a crash, the game's reaction) is put straight back at the wheel.
+  - **No seat after all:** a rider who still isn't in after 2 tries (a 2-seater) gets their own car.
+  - **Kept as before:** they wait in the car while you're out beside it, and get out once you're 20 m from it or out for 20 s. A car still standing near you is used again.
+
+## 2.1.82
+
+- **Companions follow you in their car with the IntelEngine crews' exact driving.**
+  - **What was still different:** 2.1.80 only matched the drive call inside ViceNet.asi's own follow-in-car "chaser". That system was re-evaluated twice a second and handled differently on top of it, while the crew is simply sent one command every 6 s.
+  - **Now:** a companion after you in their car is sent exactly what the crew is sent. It's the same command from the same place (ViceNet.exe), with the same values: drive_car to where you are, stopping 10 m short, ",fast", every 6 s. The chaser no longer takes over when they get in.
+- **Overflow cars carpool.**
+  - **What happened:** your last session made two cars, Dulce with Elena, then Isabel on her own, because Isabel's no-seat report came 2 s later.
+  - **Joining:** a companion with no seat in your car now gets into an overflow car that still has room (up to 3 riders) before anyone else drives. With 2 extra followers and one with a 4-seater, both go in that car.
+  - **No room after all:** a rider who still isn't in after 3 tries (a 2-seater) gets their own car after you.
+- **Their car is used again.** When you get in and it's full, whoever's own car is standing within 100 m of you drives (last time's driver first), so the car that's still there is used rather than another one being brought.
+- **They get out when you walk off, not the moment you step out.** They stay in their car while you're out next to it. Once you're 20 m from their car, or out for 20 s, they get out and walk with you.
+- **Companions never aim at you or fight you.** The game's own reactions (your gun swinging past them, a stray hit, a group they share with someone you're fighting) could put a companion in combat against you. ViceNet.asi now checks every companion on every pass: a fight with you is taken off them at once, and they're put back on the foe they had. It's written to the log when it happens.
+
+## 2.1.81
+
+- **"ViceNet Settings" in the pause menu works.**
+  - **What happened:** clicking it only counted up a number that nothing reads, while telling the pause menu the click had been handled. Nothing opened and the pause menu was left stuck.
+  - **Now:** ViceNet's settings open right away over the paused game. The row takes the page the way VISE's pause-menu API is meant to be used, so the pause menu doesn't react to the keys you press in ViceNet's menu.
+  - **Closing it:** the focus goes back to the "ViceNet Settings" row, with the game still paused.
+  - **If ViceNet.exe isn't running:** the click is passed straight through.
+- **Asterisks only ever around roleplay actions.**
+  - **What happened:** the dialogue model put emphasis (*pendejo*), names (*Crocodile Dundee*) and whole spoken lines (*Ay no, she's armed, get down!*) in asterisks.
+  - **Now:** every line is checked after the model writes it. A *pair* stays only around an action or look in the third person (*glances at the street*, *shrugs*, *her eyes narrow*). Anything else loses the asterisks and stays as spoken words, including anything with ! or ?, "I", "you" or "we".
+- **Your car is full: the rest of your followers follow in another car.**
+  - **How:** ViceNet.asi reports each companion with no seat left in the car you're sitting in. One of them (at random, among those with a car of their own) drives their car after you, with the IntelEngine crew driving, and up to three others who didn't fit ride with them.
+  - **Getting out and back in:** you get out, they get out and walk with you. You get back in and it's full again: the same driver and car go again while the car is still there, otherwise another one of them drives.
+  - **Follow in Car:** companions you told to follow in their own car aren't touched. Telling an overflow driver to follow in their car makes it theirs to keep, so it doesn't stop when you get out.
+  - **Setting:** "Full car: the rest follow in another car" (on).
+- **Outside seats are a setting.**
+  - **What happened:** some cars have seats on the outside (the hood, the back), and companions ended up riding there.
+  - **Now:** "Companions may ride on the outside of a car" is off by default. A car is then full at its inside seats (4 in a four-seater, 2 in a two-seater).
+  - **Not affected:** boats, helicopters and planes keep every seat.
+
+## 2.1.80
+
+- **Companions following you in their car now drive exactly like the IntelEngine crews.** That's the same call the crew car makes (crewcar.go's drive_car "…,10,fast"), which drove sensibly in your drive-by. What changed:
+  - **Where they drive to:** where you actually are. Before, it was a point worked out 10 m behind your car, which could fall off the road or in the other lane and kept changing their route.
+  - **Speed:** 18 m/s with no cruise-speed override (was 20 m/s plus an override).
+  - **Stopping:** 10 m short of you (was 6 m).
+  - **New route:** every 6 s (was 5, 10 or 20 s by distance; the "follow in car" seconds in Settings no longer apply to this).
+  - **Unchanged:** the everyday driving style and driver ability 1.0, which were already the same. Pulling up near you when you're on foot and backing out when stuck for 30 s stay as they were.
+
+## 2.1.79
+
+- **Outfit tab: clothing only, every piece of it.**
+  - **What happened:** 2.1.78 listed every item with no name, and some of them were face and body parts.
+  - **How it's decided now:** the game itself says which items are clothing, the way Hot-CofVIe gets its clothing list. ViceNet.asi lists each person's outfit twice in the same moment: everything (needed for dressing), and the game's clothing-only list, which leaves out the body, head, hands, hair and body shape.
+  - **What's shown:** only clothing, named from the catalogue when it can be and by its id when not ("Clothing 1A2B3C4D (no name)"). Face and body parts never show.
+  - **Also using it:** "take off the outfit / all clothes", a new outfit replacing the old pieces (unnamed clothing included), and the face repair, which now knows exactly which kits are body.
+
+## 2.1.78
+
+- **Attack a peaceful visitor at your business, and they all turn on you.**
+  - **When:** you hurt any of them (a hit, a shot; not a car bump) while they came to talk.
+  - **What they do:** every one still standing arms up and attacks. The first goes for you; the rest spread across your companions near you (60 m) and your employees there.
+  - **Your side:** your employees fight back, and companions stay on your side.
+  - **How it ends:** when they're all down, or when you've left. They stop walking up and talking, and never "head off" mid-fight.
+  - **Afterwards:** they remember why it happened, and it's an event the people around know about.
+- **Companions hold the aim steadily.**
+  - **What happened:** while a companion held a gun on someone, their follow and fight handling (the bodyguard "busy" ends when there's a fight, combat positioning, the forced burst of fire) took turns with the aim, which was also re-issued every 2 s. So they kept raising and lowering the gun.
+  - **Now:** while they aim, nothing else touches them. They keep the aim until its time runs out, it turns into a fight (someone gets hurt), or you get in a car, which ends it. The aim is only re-issued when the game's combat AI has just taken them over, or every 8 s to be sure.
+- **People walk over to talk.**
+  - **When:** out of a fight, someone talking to a person 5 to 60 m away (you, or another NPC). This covers Game Master scenes too: the one starting walks over.
+  - **How:** they walk over first, or run when it's more than 20 m or urgent, and start talking once they're within 3.5 m (15 s at most). The one they're talking to stops for them.
+  - **Never:** on the phone, to themselves, in a car, or while aiming. A companion is held from following you while walking over, and follows again after.
+  - **Not with their own people:** no walk to the people they're with ("Who they're with"), their crew, or between you and your companions or two companions.
+  - **Always facing:** they turn to face who they're talking to every time, walking over or not.
+- **Outfit tab: every item they have on is listed.**
+  - **No name anywhere:** a piece shows by its id ("Unnamed item 1A2B3C4D", could be part of their body), with Take off behind a confirm.
+  - **Outfit sets and other named items:** shown by their internal name.
+  - **Hidden:** only what the catalogue names as body (hair, face, tattoos, nails, teeth).
+
+## 2.1.77
+
+- **ChangeOutfit no longer spawns a new person.**
+  - **What happened:** when Natasha was asked for a raid outfit, she used the old ChangeOutfit. It swapped her for a freshly spawned copy in a look the game picked.
+  - **Now:** it works through the clothes system and takes any outfit asked for ("a raid outfit", "something sexy", "formal and black", "what a nurse wears"). The person's own AI names the pieces for their body in the line it's already writing (e.g. black tactical vest, black cargo pants, black combat boots, black balaclava, gloves), so there's no extra AI call. Each piece is found in the game's clothes.
+  - **Colours for the whole outfit** ("all black") go on every piece without a colour of its own.
+  - **Fallback:** a known style (fancy, sexy, beach…) fills in the pieces only when none were named; anything else without pieces is refused, so nothing random goes on.
+  - **DressInStyle:** merged into ChangeOutfit.
+  - **Letting an employee go:** their own clothes go back on through the clothes system too, instead of a respawn.
+- **The matcher knows raid gear:** tactical, bulletproof and kevlar vests and plate carriers (body armour), combat, tactical, military and work boots, and gloves.
+- **Pieces the game's clothing list doesn't have:** a garment that only has an internal name (in Hot-CofVIe's catalogue) is now listed, named from that name, and can be taken off or matched. Fingernails and teeth grills count as body and are never shown or taken off.
+- **Items no catalogue names at all:** listed under "more items no catalogue names", where Tara's helmet would be (some body parts show up there too, so there's a warning).
+- **Never "naked" from one early reading.**
+  - **What happened:** Tara copied Erin's outfit and was announced "out naked", which set off a whole conversation about it. Her clothes were read 0.6 s after the change, before the game had them on.
+  - **Now:** clothes just put on are read again until they show (up to about 4 s); if they still don't, nothing is announced.
+- **Face and hair kept.**
+  - **Put back:** the body's own named kits (face, hair, tattoos) are remembered whenever nothing is on the head. After a change, any that went missing go straight back on.
+  - **Redrawn:** when a helmet, hat, mask, glasses or outfit set comes off, what they wear is applied once more as it is, which redraws a face the game left blank.
+  - **Unnamed kits are never put back on their own:** one could be the helmet that was just taken off.
+  - **Fix face:** a button on the Outfit tab does the same by hand.
+- **TakeOffAccessory:** "take off your helmet" now uses the clothes system. The old knock-off is only for a prop it doesn't have, and the face is checked after it.
+- **Leaving in the car they came in.**
+  - **What happened:** Flor's visit ended, she didn't get into her car within 35 s, and she walked off into a bush.
+  - **Now:** a person who doesn't get in walks right up to the car and is told to get in again. Still not in, they wait by the car, and are seated in it once you're 60 m off (never in front of you). They only walk if the car is gone.
+- **Outfit tab:** "Any outfit" (the look and its pieces), Fix face, and the list of unnamed items.
+
+## 2.1.76
+
+- **Finding clothes from a description, rebuilt.** Runs on your PC, no AI call.
+  - **What happened:** Shelby was told to put on a bandana and got "Drip Drops Cap, Red". "Bandana" only narrowed it to Hats & caps, so every red cap scored the same. The second try was a green headscarf, because "tied" and "head" (in "headscarf") outweighed "red".
+  - **What's indexed:** every piece once, by the words of its English name from the game's assets (clothing.tsv), its colour/style, and its internal name split into words (Hot-CofVIe's GARMENT_S01_BANDANAPIRATE_FR1 → bandana, pirate).
+  - **The kind comes first:** bandana, heels, tank top, crop top, sports bra, cocktail dress, dress shoes, flip flops, knee-high boots and 120 more. Only pieces of that kind can win, and pieces whose real name says it beat pieces that only match by internal name.
+  - **Then the colour:** colour families count, so scarlet and burgundy are red and charcoal is grey; the very word counts a little more.
+  - **Then where it's worn:** "around the face" puts a bandana on the face; on its own it goes on the head.
+  - **Then any word of the piece's real name:** "ringer", "satin", "joggers", "leather".
+  - **Tested against your 4,859 pieces:** "a red bandana", "black heels", "white tank top", "red bikini", "knee high boots", "dress shoes" and 20 more all return the right kind of piece, and the asked-for colour when one exists for that person. Women's head bandanas don't come in red, so the closest one goes on.
+  - **Several pieces in one go:** "a black dress and heels, gold earrings" is three pieces.
+  - **Bikinis:** "a red bikini" on a woman is the top and the bottoms.
+- **New action, DressInStyle:** "wear something fancy", "something sexy", "formal and black", "beach clothes", "gym clothes", "club outfit", "all white casual", "street", "comfy", "business", "biker", "country".
+  - **The look:** a whole outfit for a woman or a man (a dress and heels; a blazer, shirt, trousers and dress shoes…), each piece found by the matcher in the colours asked for (leather, satin and the like count too).
+  - **What comes off:** the current outfit; underwear, socks and jewelry stay unless the look has its own.
+  - **All or nothing:** if a look can't be put together, the next one is tried; if none fits, nothing changes.
+- **New action, RemoveOutfit:** every piece of clothing comes off, underwear included.
+- **CopyOutfit:** a piece made for the other sex now becomes the closest one that fits (same kind and colour) instead of being left out. The dashboard's copy box also finds people by name, and has "Dress like you".
+- **ChangeOutfitItem, WearClothes, TakeOffClothes:** unchanged, now on the new matcher.
+- **The kept outfit no longer undoes a change.** Shelby's headscarf was swapped back 1.2 s after it went on: the keep check ran before her kept outfit was updated. Someone whose clothes changed in the last 90 s, or are changing now, is left alone, and the new outfit is read until the game answers.
+- **One clothes change per line:** action scaffolding no longer adds TakeOffAccessory or a second clothes action to a line that already changes clothes. It had knocked off the "hat" right after the bandana went on.
+- **NPC page tabs:** Identity (first), Meta Data, Packages, Usual day, Outfit, then the rest. The Meta Data tab is now just the metadata, items, "say something" and plugin data.
+- **Outfit tab:**
+  - **Each piece:** Change (describe what it becomes, e.g. "a black one") and Take off.
+  - **Take off:** the outfit, all clothes, or a group.
+  - **Dress in a style:** one-click styles with an optional colour box, or a style in your own words.
+  - **Also:** put on pieces, copy someone's outfit (or yours), their own clothes back on, keep or forget the outfit.
+  - **Settings for everyone:** folded away below.
+
+## 2.1.75
+
+- **Men's and women's clothes (MR / FR).**
+  - **How it's decided:** the piece's internal name comes first: MR is men's, FR is women's ("GARMENT_S01_TSHIRTCREWNECK_MR1_013_024"). The names are read from Hot-CofVIe's catalogue_names.tsv (5,602 pieces carry the code). After that come Hot-CofVIe's L/J fits, then words in the piece's name.
+  - **Picking a piece by hand:** a piece for the other sex is refused.
+  - **Copying an outfit:** only the pieces that fit the person go on.
+- **People change clothes by themselves.**
+  - **New action, ChangeOutfitItem:** take something off and/or put something else on. It's used when you ask, and on their own when what they have on doesn't suit where they are or what they're doing (they say so in the line). WearClothes says the same now.
+  - **When the place changes:** somewhere new for 20 s, going inside, rain starting or stopping, or night falling. One quick check then looks at the companions near you (and people talking with you) and what each has on. Someone whose clothes clearly don't fit, and who would care going by who they are, says so in a line and changes. Most of the time nobody does.
+  - **Place rules go first:** anyone a rule dressed is left alone.
+  - **Settings:** NPC page > Clothes tab > Outfits: on/off, "and say so", also people talking with you, at most one check every N minutes (8), and how often they really change.
+  - **Already in every person's context:** what they have on and where they are.
+- **No made-up shared past.**
+  - **What happened:** Marcus said "you remember that clown from the Robinson file?". Agency's Stories topic was a story from his own life (a client in a red bandana), but it was said as if Jason already knew it.
+  - **Stories:** a story is now always told as new ("I had this client once…").
+  - **Every line:** each person's rules now say their past with anyone is only what's in their memories and conversations.
+  - **New guardrail:** a line with "you remember…", "like I told you" or "we talked about…" about something that's nowhere in their conversations or memories is asked again once; if it's still made up, those sentences aren't said.
+- **Visits to your business.**
+  - **What happened:** the two plainclothes detectives at Gas Station Xero waited by their car 47 m from Flor, never moving or saying anything. Then "they left" came up 3 minutes later while nobody went anywhere.
+  - **Coming for one of your people:** they now walk over to that person and have it out (the leader says why they came, your employee answers).
+  - **Coming to talk to you:** they walk up to you once you're within 80 m of them, or 45 m of the place.
+  - **Ending:** it counts as talked out only after lines said during this visit. With nobody saying anything, it waits the full 10 minutes.
+  - **The notice:** it comes once they're really going: back in their car, or walked off.
+
+## 2.1.74
+
+- **Lip sync on the face stays on by default.** It's been the default since 2.1.71, and your config has it on.
+- **No more hitching while someone talks to you.**
+  - **The cause:** while the talk package lasted, people were given a 2-second "face them" task every 2.5 seconds. Between two of them, the game's own AI turned them away for a moment, and they turned back: a hitch every 1-2 seconds.
+  - **Now:** they stand and keep facing you for as long as the package lasts. They get one long facing task, given again only before it runs out, if they turn away or if they start to walk. When the package ends (a few seconds after you last spoke to them), the task is cleared and they go back to what they were doing.
+- **People you've talked to react to gunshots.** When there's gunfire within 90 m of you (anyone's, yours included), or someone starts running from something, ViceNet lets go of them at once. Their facing task is cleared and their talk package dropped, so the game has them run or take cover like everyone else. Before, the talk kept them standing there facing you through a shooting.
+- **Companions walking the wrong way.** When something stood between you and them, companions retraced your path from the crumb nearest to them, even an old one. After you turned back past them, they walked your whole old path away from you first. Now they start from the crumb with the shortest way to you. They only retrace your path when that way is at most about twice the straight distance; otherwise the route planner takes them straight to you. They also stop retracing as soon as you come back toward them.
+- **Companions stuck on objects.** Every other try, a stuck companion first steps 3 m clear to one side (left, then right), then the route planner takes them to you again. Before, the planner sent them straight at you again and again, into the same car or post. Each try is now in ViceNet's log ("[follow] … stuck … m from you").
+- **Companions repeating each other.** When a line goes to the whole group, the second answer is checked for the same point in other words: three or more shared key words ("followin' through", "here's to a Sunday"). If it matches, they stay quiet. The older checks only caught near-identical wording.
+- **No more talking about you in the third person while you're right there.**
+  - **NPC-to-NPC scenes:** when you're within earshot, the scene planner is told not to pick you as the topic. (Shelby and Erin's scene was planned around "the stranger's spending habits" while you stood with them.) Lines that still call you "the stranger", or use your name but aren't said to you, are dropped. If that leaves less than two lines, the scene isn't played.
+  - **Lines to someone else:** a line to someone else that talks about you like that while you're right there is asked for again once: say it to you directly, or say something else. If it's still about you, it isn't said.
+- **Tone words in lower case.** "amused You walk up…" (the scene's "[tone]" came back without its brackets) is caught now too.
+- **Hostile visitors fire right after their line.**
+  - **Timing:** they open fire half a second after their line ends. Before, they waited until 2-4 s after it started.
+  - **The bug behind "too long":** a hostile visitor whose arrival set off the game's own threat reaction counted as "already fighting", so their attack was skipped. The game's fight then ended by itself and they never came at you (Tammy Ortiz at 03:44: she said her line, then talked and walked away).
+- **A hostile visitor's crew on foot comes running from out of sight.** They spawn behind you, 45-70 m off and out of view, and run in. They raise their guns once they're within about 16 m. Before, they appeared 4-8 m round the leader, right in your face, and were easy to drop the moment they showed up. A hostile visitor who has to come on foot now starts 95 m off (was 65).
+- **Someone who came to hurt you never becomes your companion.** Wayne Bradshaw, sent with Carlos Delgado for payback, became a companion through FollowPlayer, added mid-fight by action scaffolding.
+  - **Refused now:** any action that would put them on your side (follow, come along, fight alongside, bodyguard, hire) is refused for anyone who came after you, for 30 minutes.
+  - **Already a companion:** anyone like that who is already your companion is let go.
+- **Companions no longer stay "in a fight" after it's over.** The game's combat flags linger long after a fight. Sitting in your car with nobody around, your companions stayed "in a fight": they said nothing normal, and kept shouting about enemies who were gone ("Three on the left, Wayne's down!"). Now a fight only counts while it's real: you're shooting, someone within 70 m is shooting, or someone is fighting you or your companions, within the last 12 s. Without that, there's no fight chatter, companions talk normally, and their fight ends. A callout also needs an enemy near them.
+- **A crew that pulls up says what's going on.** When a carload of a hostile visitor's crew gets out and goes for you, one of them shouts why they're there, and tells you to get out of the car if you're in one. Before, you could be dragged out of your car by people who never said a word.
+- **Fight callouts without metres.** Companions' callouts no longer say exact distances ("23 meters"). They say it the way people shout in a fight ("behind you!", "he's close!"); the AI gets "close", "not far off" or "a way off" instead of numbers.
+- **Dynamic bios are set per person.** Use the switch on someone's Character Bios tab. The all-NPCs switch is gone from the NPCs page and from Settings. Anyone you haven't set follows the old switch, so nothing changes by itself.
+- **NPCs page filters:** "Alive" and "Alive and persistent", next to "Deceased".
+- **Persistent people kept alive at once: 32** (was 16). You can change it in Settings > Memory, bios, vision. If yours was still the old default of 16, it's raised to 32.
+- **ViceNet's own clothes** (no Hot-CofVIe bridge needed). ViceNet reads what someone wears and dresses them with the game's own outfit collections and outfit tasks, following VISE's research notes (layouts only).
+  - **NPC page > Clothes:**
+    - **See the pieces** they have on, named from the game's catalogue.
+    - **Take off** one piece, a group (top, outerwear, bottom, feet, hat, glasses, mask, jewelry, underwear, full), the outfit (all but underwear and socks), or everything.
+    - **Their own clothes back on:** what they first had on.
+    - **Put on** pieces: describe them or pick them, several comma-separated. A piece of the same kind comes off first.
+    - **Copy someone's outfit.**
+    - **Keep this outfit, or forget it.**
+  - **AI actions:**
+    - **WearClothes**, **TakeOffClothes**, **PutOwnClothesBack** and **CopyOutfit**.
+    - **Who:** themselves, someone nearby, or you.
+    - **Descriptions are matched on your PC:** names, styles, colours, and men's or women's pieces. The fits come from Hot-CofVIe's catalogue when it's installed; otherwise the piece's name decides.
+  - **Companions keep their outfit:** what they change into goes back on when it's gone (a new game, a respawn, rejoining you).
+  - **Companions dress for the place**, with rules you can edit in Outfits (everyone), on the NPC page's Clothes tab.
+    - **Rules:** place or weather words, places that don't count, pieces to put on, groups to take off.
+    - **Default:** Beach and pool (swimwear) is on; Gym and Rain are off.
+    - **When:** after 15 s somewhere a rule fits. They say so if you want, and their own clothes go back on when you leave.
+    - **All or nothing:** if a piece can't be found for them, they don't change.
+  - **People another mod is handling are left alone:** anyone carrying a mod's state (Hot-CofVIeNet's "topless", a scene) isn't re-dressed.
+  - **Not tested in the game yet.**
+
+## 2.1.73
+
+- **Fixed: tone words spoken at the start of lines** ("Amused", "Flirty", "Surprised"). In Game Master scenes the AI sometimes put the tone word in front of the line with only a space after it, or alone on a line, and the old check only caught "Amused:" or "Amused -". Now these are caught too: a tone word alone ("Amused" is no longer spoken as a line), a tone word before a quote (`Amused "Ay...`), and a tone word before a new sentence (`Amused Yeah, well...`). "Happy birthday" and "Bored out of my mind" stay as they are. The tone still sets how the line is said.
+- **Why Inworld kept its designed voices:**
+  - **Voice limit:** your Inworld plan's custom voice limit was full (100 voices; your log at 22:05:51 shows "exceeded your plan's maximum number of custom voices"), so no voice-bank clone could be made.
+  - **Two lines needed:** someone's voice bank was only learned after two of their lines agreed. Most people were heard once, so only Efrain and Zulema had one.
+- **Free voice slots…** (Game voice banks, with Inworld or ElevenLabs): deletes as many of ViceNet's own older designed and street-sample voices from your account as you choose, oldest first. It never deletes voice-bank clones, voices you imported, or voices you set for someone. It asks first; it can't be undone.
+- **New option, off by default:** "At the limit, delete ViceNet's oldest own voice to make room for each voice-bank clone".
+- **One line learns a voice bank:** one line clearly tied to that person alone is now enough. Later lines can still change it by majority. "Lines needed to learn someone's voice bank" (1-3) is in the same section.
+
+## 2.1.72
+
+- **Game voice banks for every voice engine.** The recordings (npc_refs.rar) now have their own section in the voice settings, shown whatever engine you use.
+  - **Download and install:** downloads the archive from the Google Drive link, and only from there. Other web addresses are refused.
+  - **Choose the file…:** picks npc_refs.rar (or a .zip) you downloaded in your browser.
+  - **Delete the recordings:** removes them from your PC and forgets the clones made from them, so people go back to their other voices. They aren't downloaded again by themselves until you install them again.
+  - **Also in the section:** learning voice banks, downloading them by themselves when missing, and a different folder.
+  - **Automatic download:** also happens for Inworld and ElevenLabs now (with "Game voice banks first" or cloning on), not just Qwen3-TTS and Pocket-TTS.
+- **README:** a "Game voice banks" section with the Google Drive link and where to put the file.
+
+## 2.1.71
+
+(2.1.70 was built elsewhere; this version follows 2.1.69.)
+
+- **Lip sync through the game's FaceEngine** (issue #38's findings, after VISF's method; reimplemented, no code copied).
+  - **Why the old method failed:** writing the jaw bone barely moved GTA VI mouths, because the game poses the skeleton again after animation.
+  - **How it works now:** ViceNet.asi hooks crExpressions::ProcessAll (through VISE's hook API, ABI 1.6). Right before the game evaluates a speaking person's face, it writes their face controls into the animation frame, so the game itself moves the jaw, lips, teeth and tongue.
+  - **Jaw:** follows the line's loudness.
+  - **Lips:** take a shape per 40 ms: shut on M, B and P, lower lip to the teeth on F and V, rounded on O, puckered on W and U, pushed on CH and SH, wide on EE. With Inworld (Visemes from TTS on), the shapes are Inworld's own per-word visemes. Other engines get shapes guessed from the text's spelling, spread over where the voice is heard.
+  - **Mood face:** the line's tone sets eyelids, squint, brows, cheeks and nose. It's blended with max/min so the game's own blinks keep going.
+  - **Lip sync delay** (default 95 ms): the mouth waits this long when VISE plays the line, because VISE starts the audio about 80-110 ms after it's asked to. This is a fixed setting; issue #38 measured the delay live from the loopback recording, and ViceNet doesn't.
+  - **Lip sync strength** (default 100%).
+  - **Fallbacks:** people whose animation frame has no FaceEngine jaw control get the older jaw-bone movement. So does everyone, if the hook can't be placed, for example when VISF already hooks the same function. The settings page says which.
+  - **On by default:** "Lip sync on the face" is switched on once by this update. Streamed Qwen3-TTS lines still get no lip sync.
+- **Game voice banks first (Inworld, ElevenLabs), on by default.**
+  - **What it does:** someone whose game voice bank has been learned, with the recording installed, now speaks with a clone of that recording. It comes before a designed voice, a matched library voice and the voice they were first heard in, and it's cloned even when "use each NPC's reference voice" is off.
+  - **Waiting for the clone:** their first line waits up to 8 s for it. Until it's ready, or if cloning fails, they keep their usual voice.
+  - **Where to switch it:** in the voice settings next to cloning, and on the Settings page.
+
+## 2.1.69
+
+- **Fixed: Qwen3-TTS not loading ("property 'upsample' of 'Qwen3TTSTokenizerV2Encoder' object has no setter").** The streaming add-on was to blame.
+  - **What broke it:** since version 0.4, faster-qwen3-tts installs transformers 5 and swaps qwen-tts for a fork, qwen-tts-hf. The fork writes over qwen-tts's own files, and Qwen3-TTS can't load after that.
+  - **The fix:** ViceNet now installs faster-qwen3-tts 0.3.2. It's the last release built on qwen-tts and transformers 4.57.3 (the version qwen-tts asks for), and it streams the same way.
+  - **Broken installs repair themselves:** the next time ViceNet starts, it fixes an install once. It removes qwen-tts-hf, reinstalls qwen-tts, and puts transformers back to 4.57.3. The status line says "Fixing Qwen3-TTS's packages" while this runs; it takes a few minutes. If it fails, press Reinstall under "Manage the Qwen3-TTS install".
+- **The Qwen3-TTS status says "the model couldn't load" when it failed,** instead of "loading the model" forever.
+
+## 2.1.68
+
+- **Fixed: the Qwen3-TTS box stuck on "checking…".** This was a mistake in 2.1.67: the line that loads its status was accidentally commented out.
+- **Fixed: Pocket-TTS setup failing with "'tokenizers.Tokenizer' object has no attribute 'get_vocab_size'".** tokenizers 1.0, just released, removed that call, and Pocket-TTS still uses it. Every Pocket-TTS and Qwen3-TTS install and update now keeps tokenizers below 1.0. Press "Try the setup again" to repair an install that failed.
+- **Managing the Qwen3-TTS and Pocket-TTS installs:** the voice settings have a new "Manage the … install" section. It shows how much disk space each part takes.
+  - **Uninstall:** you can keep the downloaded models or delete them too. An uninstalled Pocket-TTS doesn't set itself up again until you press Set up.
+  - **Reinstall:** the packages are installed fresh. The models and the download cache are kept, so no re-download.
+  - **Update the packages.**
+  - **Qwen3-TTS models:** switch between Light (0.6B) and Full (1.7B), download either one ahead of time, or delete one.
+  - **Qwen3-TTS streaming add-on:** add it, remove it, or try again after it failed.
+  - **Pocket-TTS models:** delete the downloaded models.
+- **Long pages are in tabs:**
+  - **Which pages:** a page taller than the window shows one section at a time, with a tab for each. This applies to LLM Roles & Providers (LLM roles, the recommended models, Speech-to-text, Text-to-speech, All providers), API Keys, Dashboard, Actions, Triggers and ViceNet API.
+  - **Remembered tab:** each page remembers the tab you were on.
+  - **Pages that already had tabs keep theirs:** Settings, Voices and the NPC pages.
+
+## 2.1.67
+
+- **One notification per text.** 2.1.65 added a second one, a hint saying where to read it. That hint is gone. The text's own notice now says it: "<name> (ViceNet app)".
+- **The voice bank recordings install themselves.**
+  - **Automatic:** with Qwen3-TTS or Pocket-TTS as the voice engine and none installed yet, ViceNet downloads npc_refs.rar (about 200 MB) from the author's Google Drive link about 45 s after it starts, and unpacks it into `ViceNet\voices\bank\refs`. If that fails, it doesn't keep trying by itself; the dashboard button tries again. You can turn it off.
+  - **Download and install** on the dashboard does the same thing on demand.
+  - **Choose the file…** lets you pick npc_refs.rar (or a .zip) you downloaded in your browser, and installs it from there.
+  - **By hand:** step-by-step instructions are on the dashboard: where to put the .rar, or where to unpack the .wav files (don't rename them).
+  - **If something goes wrong:** if Google Drive sends a web page instead of the file (not shared publicly, or its download limit is reached), the dashboard says so and tells you to download it in the browser. A .rar is unpacked with Windows' own tar (Windows 11). If that can't, re-zip it or unpack it there yourself.
+- **The folder field no longer resets while you type in it.** The box was redrawn every couple of seconds. The folder setting moved under "A different folder", with its own Save button.
+
+## 2.1.66
+
+- **Install voice banks** (dashboard, Qwen3-TTS box, "Game voice banks"): give the path of `npc_refs.zip` / `npc_refs.rar` on your PC, or a download link, and press the button. ViceNet downloads the archive if you gave a link, unpacks it into `ViceNet\voices\bank\refs`, and says how many of the 704 recordings it found. A `.zip` is unpacked by ViceNet itself; a `.rar` needs Windows' own tar (Windows 11).
+- ViceNet doesn't ship or host the recordings.
+
+## 2.1.65
+
+**Game voice banks: which of the game's own voices each person speaks with.**
+
+- **How it works.** VISE's notes for 1.0.2.1 show that the game's speech line function (RVA `0x02A91C10`) gets a speaker id whose low 32 bits are the voice hash: the joaat of the voice bank's file name.
+  - ViceNet.asi hooks that function through VISE's hook API (ABI 1.6, the "hooks" capability). The hook only copies the two arguments into a ring buffer and jumps on to the game's own code, with every register as it was.
+  - Each call is then paired with a person whose line started at the same moment, and only when it can't be anyone else: exactly one line start within 0.4 s of exactly one call. The player never counts.
+  - The old ambient-voice native isn't used. It returns a pointer on this build and caused crashes.
+- **Matching.** Each pairing is a vote. A voice becomes someone's once it has been heard from them twice and has at least two thirds of their votes. Every pairing is logged (`[voicebank]`: who, the voice, its bank, how many times, the line key and the speaker id's high bits), as are lines that couldn't be tied to one person, so you can check it stays consistent and nobody gets swapped.
+- **Reference recordings.** The lookup table from the reference archive (704 banks) is built in: voice hash → bank, role, sex and age, and the WAV's name in the archive.
+  - Put `npc_refs.rar` (or its WAVs) in `ViceNet\voices\bank`, or set another folder on the dashboard (Qwen3-TTS box, "Game voice banks"). A `.rar` there is unpacked once with Windows' own tar (Windows 11 reads RAR); if that can't, extract it there yourself.
+  - The WAVs aren't shipped with ViceNet.
+  - Once someone's bank is known and its WAV is there, it's the reference that Qwen3-TTS and Pocket-TTS clone for them, ahead of any recording ViceNet harvested.
+- **Settings:** on by default ("Learn game voice banks"). If VISE is older than ABI 1.6 or won't place the hook, the reason is shown and logged, and nothing else changes.
+
+**Qwen3-TTS: streaming, with Pocket-TTS as the fallback.**
+
+- **Streaming:** a line starts playing once its first piece is made (about 0.7 s of audio), instead of when the whole line is done.
+  - It uses faster-qwen3-tts (MIT), which ViceNet adds to the Qwen3-TTS install by itself once and then restarts the server. The result is in `qwen3tts\stream.log`.
+  - Without it, lines are made whole, as before.
+  - Streamed lines skip the game-voice treatment, the jaw envelope and VISE's spatial audio, because those need the whole line. They're positioned by ViceNet.exe's own playback.
+- **Pocket-TTS fallback:** when Qwen3-TTS can't speak a line (still loading, out of video memory, an error), Pocket-TTS speaks it on the CPU, cloned from the same recording when it can. Someone with no reference yet gets Pocket-TTS's voice for them instead of a Windows voice. Pocket-TTS is set up and started alongside Qwen3-TTS while this is on (default on).
+- **Not measured in the game.** The README's benchmark (first audio after about 0.15 s on an RTX 4090) was taken with the game closed.
+
+**IntelEngine.**
+
+- **Crews carpool.** A nemesis who comes by car brings their crew in cars, four to a car, in as many cars as it takes (up to three), driven up from out of sight behind you. They pile out and go for you when they get there. The off-duty police hit also fills more than one car now; before, anyone past the fourth was dropped.
+- **A crew on foot no longer stands in a row saying nothing.**
+  - They turn up spread around the leader and draw on you while the leader has their say.
+  - One or two of them speak up too.
+  - They open fire when the leader does, or after 20 s.
+
+**Phone.** The F2 key is gone. Your texts are in the ViceNet app on the game's phone (or F3 → Phone).
+
+- The first time each session you take out the phone, the hint box says where your messages are and how many are unread.
+- When a text arrives, a hint (at most every 5 minutes) says who it's from and to open the ViceNet app.
+- Dashboard, README and INSTALL updated. A saved phone key is cleared.
+
+## 2.1.64
+
+**Employees.**
+
+- **They remember they work for you, in every prompt.** Their job is now its own section of the bio, never rotated out: role, terms, hours, workplace, manager, coworkers, and what they did before. It's headed as true now, so they never act as if they're waiting to be hired (Vy Wu's "you hire me, or you just like the view?").
+  - The same goes into the profile used for writing their memories.
+  - Anything going on at their workplace right now is in it too.
+- **What they bring in starts at 1.2 times their pay** (was twice, at least $150). Partners stay at $400. +25% per training level, and it varies day to day.
+- **Preset role "Guard":** "Keeps the place safe: watches the door, checks who comes and goes, steps in when there's trouble and protects the staff, the takings and the boss". It's on the Role field's list from the start.
+  - A Guard hired without a gun of their own gets the game's police-officer loadout. It's the only loadout known to work on this build, the same one the companion menu's Give Gun uses.
+  - Someone who already has a gun keeps theirs.
+
+**IntelEngine: someone turns up at your business.** Reworked.
+
+- **One a day, at one place.** The chance is now for ALL your places together. Never two in a game day, even at different places, and never a second while one is going on. The day's roll is saved, so restarting ViceNet doesn't roll again. "Start a story" won't start one while another is going on, and says so.
+- **8 to 11 minutes to get there,** a random length each time. Inside that window, getting within 200 m brings them in at a random stage that fits who they are:
+  - just pulled up
+  - standing around waiting
+  - already arguing with one of your people (the two of them trade lines)
+  - in a fist fight with your people
+  - in a shootout (a racket or a rival crew)
+
+  Your people fight back.
+- **It plays out and ends.** It ends when:
+  - they're all down;
+  - it's talked out: at least 3 minutes, then a minute with nothing said between you and them. They go back to their car and drive off.
+  - you've been gone (over 300 m) for a minute;
+  - 10 minutes have passed.
+
+  A notice says how it ended. The pin goes, and your people there remember it.
+- **If you don't make it,** the pin goes and a notice says how it ended without you. The ending is written by the AI to fit who came and who works there. It also says what it cost, out of the manager's holdings and capped by what kind of visit it was:
+  - a racket: up to 35% of what the manager holds
+  - a rival crew: up to 25%
+  - the police: up to 15%
+  - unhappy customers: up to 10%
+  - inspectors and insurance: up to 8%
+  - anything else: nothing
+- **Your people there know** it's happening while it happens (it's in their bio), and remember it after.
+- **Cars.**
+  - The police come in a patrol car: the game's police build on a road car, the same one police officers drive.
+  - Everyone else gets a car that fits them, picked at random from that kind each time: a luxury car or SUV for business people, a lowrider or muscle car for a crew, a truck or van for a delivery. Before, it was always the same car.
+  - It's parked at the kerb on the side nearer the place, facing along the road, not in the middle of the road.
+
+**Phone (PR #55, by shyncf-source, merged in).** ViceNet opened from its icon on the game phone is drawn on the phone's own display (the new `scripts\lib\vicenet_phone_screen.luau`, installed and removed by install.bat / uninstall.bat). Without that module, ViceNet keeps its panel over the phone.
+
+**Visits.**
+
+- **A short visit doesn't end before you've talked to them.** Vy Wu's first real line was her goodbye: after her opener she chose "EndVisit" without you having said a word. Now:
+  - EndVisit only becomes possible once you've spoken to them.
+  - If you don't, they stay around up to 3 minutes before going.
+  - Once you have, they go when it's been quiet for 35 seconds, or after 6 minutes at most.
+- **Stuck walking up** (into a pole, a wall): no closer for 8 seconds within 60 m, they step to the side and carry on. Stuck 12 seconds within 35 m, they say their first line from there.
+
 ## 2.1.63
 
 - **The IntelEngine page broke with "Cannot read properties of null (reading 'length')".** When the Director's log is still empty, as it is at the start of a session, the server sent `null` instead of an empty list, and the page fell over on it. Fixed on both sides: the server sends an empty list, and the page copes with either.

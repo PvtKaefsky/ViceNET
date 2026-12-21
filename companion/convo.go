@@ -58,6 +58,17 @@ func addDialogue(speakerID, targetID, text, source string, vanilla bool, ctx str
 		if p, ok := s.ped(speakerID); ok {
 			d.X, d.Y, d.Z = p.X, p.Y, p.Z
 		}
+		// (2.1.90) you or a companion talking: hostiles in earshot who can't see you come to look
+		if !vanilla && strings.TrimSpace(text) != "" && targetID != "phone" && (speakerID == "player" || isCompanionNPC(npcSnapshot(speakerID))) {
+			r := nearbyR()
+			if speakerID == "player" || crouching() {
+				r = speechRadius()
+			}
+			if ctx == "whisper" {
+				r = 4
+			}
+			go hostilesHear(speakerID, d.X, d.Y, d.Z, r)
+		}
 	}
 	dlgMu.Lock()
 	dlgID++
@@ -202,6 +213,9 @@ var speechByHash = func() map[uint32]string {
 }()
 
 func onVanillaSpeech(id string, h uint32, isPlayer bool) {
+	if n, ok := speechByHash[h]; ok && n == "PROVOKE_TRESPASS" && !isPlayer { // (2.1.90) the game warned you off
+		go noteTrespass(id)
+	}
 	if !C().LogVanillaSpeech {
 		return
 	}

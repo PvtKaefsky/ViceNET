@@ -65,7 +65,7 @@ var (
 	fsCur    *fsBattle
 	fsDone   []*fsBattle // newest last, 12 kept
 	fsSeq    int
-	fsCombat = map[string]bool{"gunfire": true, "fight": true, "assault": true, "downed": true, "death": true, "hurt": true, "knockdown": true,
+	fsCombat = map[string]bool{"gunfire": true, "gunfire_silenced": true, "fight": true, "assault": true, "downed": true, "death": true, "hurt": true, "knockdown": true,
 		"threat": true, "threat_response": true, "panic": true, "weapon_out": true, "weapon_away": true, "explosion": true}
 )
 

@@ -163,6 +163,7 @@ func installPocket() error {
 	}
 	ptInstalling, ptErr = true, ""
 	ptMu.Unlock()
+	_ = os.Remove(pocketRemovedMark())
 	go func() {
 		err := doInstallPocket()
 		ptMu.Lock()
@@ -241,11 +242,11 @@ func doInstallPocket() error {
 	}
 	// the CPU build of PyTorch (the game keeps the GPU), then Pocket TTS
 	_, err := logged("Installing PyTorch (CPU) and Pocket-TTS (about 1 GB)",
-		exec.Command(uv, "pip", "install", "--python", pocketPython(), "--torch-backend", "cpu", "pocket-tts", "numpy", "soundfile"))
+		exec.Command(uv, "pip", "install", "--python", pocketPython(), "--torch-backend", "cpu", "pocket-tts", "numpy", "soundfile", pinnedPkgs[0]))
 	if err != nil {
 		// an older uv without --torch-backend
 		if _, err2 := logged("Installing PyTorch (CPU) and Pocket-TTS (about 1 GB)", exec.Command(uv, "pip", "install", "--python", pocketPython(),
-			"pocket-tts", "numpy", "soundfile", "--extra-index-url", "https://download.pytorch.org/whl/cpu", "--index-strategy", "unsafe-best-match")); err2 != nil {
+			"pocket-tts", "numpy", "soundfile", pinnedPkgs[0], "--extra-index-url", "https://download.pytorch.org/whl/cpu", "--index-strategy", "unsafe-best-match")); err2 != nil {
 			return err2
 		}
 	}
@@ -274,11 +275,11 @@ func runPocket() {
 		running := ptCmd != nil && ptCmd.ProcessState == nil
 		busy, fails := ptInstalling, ptFails
 		ptMu.Unlock()
-		on := c.TTSEngine == "pockettts"
+		on := c.TTSEngine == "pockettts" || (c.TTSEngine == "qwen3tts" && c.Qwen3TTSPocketFallback) // (2.1.65) Qwen3-TTS's fallback
 		ptMu.Lock()
 		failed := ptErr != ""
 		ptMu.Unlock()
-		if on && !pocketInstalled() && !busy && fails == 0 && !failed && runtimeIsWindows {
+		if on && !pocketInstalled() && !busy && fails == 0 && !failed && runtimeIsWindows && !fileExists(pocketRemovedMark()) { // (2.1.68) not after an uninstall
 			_ = installPocket()
 		}
 		want := on && pocketInstalled()
@@ -709,6 +710,7 @@ func pocketSpeak(text, voice string) (*PCM, error) {
 }
 
 func webPocket(mux *http.ServeMux) {
+	registerTTSManage(mux) // (2.1.68) uninstall, reinstall, update, models
 	mux.HandleFunc("GET /api/fw/pockettts", func(w http.ResponseWriter, r *http.Request) { ok(w, pocketStatus()) })
 	mux.HandleFunc("POST /api/fw/pockettts/install", func(w http.ResponseWriter, r *http.Request) {
 		ptMu.Lock()

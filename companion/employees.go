@@ -71,14 +71,21 @@ type StaffRole struct {
 	OutfitKey  string `json:"outfit_key,omitempty"`
 	OutfitMK   string `json:"outfit_mk,omitempty"`
 	OutfitFrom string `json:"outfit_from,omitempty"`
+	// (2.1.91) the uniform as clothing pieces (the game's items, as the Outfit tab uses them), and whether they
+	// came off a man: put on anyone of the role, any build; a piece made for the other sex becomes the closest
+	// one that fits them (CopyOutfit's matching)
+	Pieces     []string `json:"pieces,omitempty"`
+	PiecesMale bool     `json:"pieces_male,omitempty"`
 }
 
 type staffStore struct {
 	Employees  map[string]*Employee  `json:"employees"`
 	Roles      map[string]*StaffRole `json:"roles"`
+	BizDay     string                `json:"biz_day,omitempty"` // (2.1.64) the game day the daily business visit was rolled for (kept across restarts)
 	LastPayDay string                `json:"last_pay_day"`
-	Ledgers    map[string]*Ledger    `json:"ledgers"`  // (2.1.60) place (lower case) -> what its manager keeps
-	WorkLog    []WorkEntry           `json:"work_log"` // (2.1.60) what happened at work (the bad days)
+	Ledgers    map[string]*Ledger    `json:"ledgers"`               // (2.1.60) place (lower case) -> what its manager keeps
+	WorkLog    []WorkEntry           `json:"work_log"`              // (2.1.60) what happened at work (the bad days)
+	BizHistory []BizVisit            `json:"biz_history,omitempty"` // (2.1.93) the business visits so far (newest last)
 }
 
 var (
@@ -111,6 +118,18 @@ func loadStaff() {
 			staff = st
 		}
 	}
+	// (2.1.64) preset roles, there from the start (Left/Right on the Role field): never overwrites one you edited
+	for _, r := range presetRoles {
+		if _, ok := staff.Roles[strings.ToLower(r.Name)]; !ok {
+			c := r
+			staff.Roles[strings.ToLower(r.Name)] = &c
+		}
+	}
+}
+
+// presetRoles (2.1.64). A Guard gets a pistol when hired if they have no gun of their own.
+var presetRoles = []StaffRole{
+	{Name: "Guard", Desc: "Keeps the place safe: watches the door, checks who comes and goes, steps in when there's trouble and protects the staff, the takings and the boss"},
 }
 
 func saveStaffLocked() {
@@ -411,8 +430,8 @@ func hireForm(subject NPC, role, desc string, pay int) {
 			{Key: "pay", Label: "Pay ($ a day)", Kind: "number", Value: payTxt, When: notPartner},
 			{Key: "cut", Label: "Worker's cut (%)", Kind: "number", Max: 100, Help: "of what they make, theirs to keep (up to 100)", When: isPartnerForm},
 			{Key: "manager", Label: "Manager of the place?", Kind: "toggle", Value: "no"},
-			{Key: "start", Label: "Start time", Kind: "text", Value: "9:00"},
-			{Key: "end", Label: "End time", Kind: "text", Value: "17:00"},
+			{Key: "start", Label: "Start time", Kind: "text", Value: "9:00", When: notAllDay},
+			{Key: "end", Label: "End time", Kind: "text", Value: "17:00", When: notAllDay},
 			{Key: "allday", Label: "24 hours?", Kind: "toggle", Value: "no"},
 			{Key: "armed", Label: "Hold weapon", Kind: "toggle", Value: "no"},
 			{Key: "outfit", Label: "Outfit", Kind: "choice", Value: "None", Options: outfits},
@@ -560,6 +579,10 @@ func hireDone(btn int, f *formDef) {
 		employmentMeta(n.Key)
 		emitEvent("employee_hired", map[string]any{"role": role, "pay": pay, "work": wn}, n.ID, "player", EmitOpts{Text: n.Name + " was hired by " + playerName() + " as " + role + " at " + wn, Importance: 3})
 		names = append(names, n.Name)
+		if strings.EqualFold(role, "Guard") { // (2.1.64) a guard without a gun of their own gets a pistol
+			sendCmd("ACT", "arm_if_unarmed", n.ID, noID, "")
+			addMemory(n.Key, "As your boss's guard, you carry a gun on the job ("+playerName()+" made sure you have one).")
+		}
 		if outfit != "none" {
 			go applyEmployeeOutfit(n.Key)
 		}
@@ -644,8 +667,8 @@ func roleForm(n NPC) {
 			{Key: "pay", Label: "Pay ($ a day)", Kind: "number", Value: map[bool]string{true: strconv.Itoa(e.Pay), false: ""}[e.Pay > 0], When: notPartner},
 			{Key: "cut", Label: "Worker's cut (%)", Kind: "number", Max: 100, Help: "of what they make, theirs to keep (up to 100)", Value: map[bool]string{true: strconv.Itoa(e.Cut), false: ""}[e.Cut > 0], When: isPartnerForm},
 			{Key: "manager", Label: "Manager of the place?", Kind: "toggle", Value: map[bool]string{true: "yes", false: "no"}[e.Manager]},
-			{Key: "start", Label: "Start time", Kind: "text", Value: staffClock(e.Start)},
-			{Key: "end", Label: "End time", Kind: "text", Value: staffClock(e.End)},
+			{Key: "start", Label: "Start time", Kind: "text", Value: staffClock(e.Start), When: notAllDay},
+			{Key: "end", Label: "End time", Kind: "text", Value: staffClock(e.End), When: notAllDay},
 			{Key: "allday", Label: "24 hours?", Kind: "toggle", Value: map[bool]string{true: "yes", false: "no"}[e.AllDay]},
 			{Key: "armed", Label: "Hold weapon", Kind: "toggle", Value: map[bool]string{true: "yes", false: "no"}[e.Armed]},
 			{Key: "work", Label: "Work location", Kind: "place", Value: fmt.Sprintf("%s (%d stationed)", e.WorkName, countAt(e.WorkName))},
@@ -721,7 +744,10 @@ func roleForm(n NPC) {
 // what the terms field says: which of the pay / cut / makes fields go with it
 func isPartnerForm(f *formDef) bool { return termsKey(f.val("terms")) == "partner" }
 func notPartner(f *formDef) bool    { return !isPartnerForm(f) }
-func notSworn(f *formDef) bool      { return termsKey(f.val("terms")) != "sworn" }
+
+// notAllDay (2.1.91): the start and end times only while "24 hours?" is off; hidden, they keep their values
+func notAllDay(f *formDef) bool { return f.val("allday") != "yes" }
+func notSworn(f *formDef) bool  { return termsKey(f.val("terms")) != "sworn" }
 
 func countAt(work string) int {
 	n := 0
@@ -831,6 +857,23 @@ func applyEmployeeOutfit(key string) string {
 		return "not an employee"
 	}
 	n := npcSnapshot(key)
+	// (2.1.91) by clothing pieces, any build: only the pieces' sex matters (CopyOutfit's matching). The old way
+	// (a copy of them respawned in an outfit key) only worked on the same body model, a limit the game doesn't
+	// have for clothes.
+	switch {
+	case e.Outfit == "role":
+		if r, have := staffRoleOf(e.Role); have && len(r.Pieces) > 0 {
+			if err := copyPieces(n.ID, r.Pieces, r.PiecesMale); err != nil {
+				return "the role's outfit couldn't be put on: " + err.Error()
+			}
+			return ""
+		}
+	case strings.HasPrefix(e.Outfit, "like:"):
+		src := strings.TrimPrefix(e.Outfit, "like:")
+		if err := copyOutfit(n.ID, src); err == nil {
+			return ""
+		}
+	}
 	var ok2 bool
 	var okey, omk string
 	switch {
@@ -857,7 +900,7 @@ func applyEmployeeOutfit(key string) string {
 		return ""
 	}
 	if !sameModel(omk, n.ModelKey) || omk == "" {
-		return "a different body model: outfits can't move between models in this game"
+		return "the role's outfit was set before 2.1.91 (as a whole look, one body model only): set it again from someone wearing it and it goes on everyone"
 	}
 	return wearOutfit(key, okey, omk)
 }
@@ -905,9 +948,14 @@ func setRoleOutfit(key string) string {
 		return ""
 	}
 	n := npcSnapshot(key)
+	// (2.1.91) the pieces they have on (the Outfit tab's list): those are the role's outfit now, for everyone
+	var pieces []string
+	if items, err := listWorn(n.ID); err == nil {
+		pieces = pieceItems(wornPieces(items))
+	}
 	k, good := readOutfit(n.ID)
-	if !good {
-		return "their outfit couldn't be read in this game build"
+	if !good && len(pieces) == 0 {
+		return "their outfit couldn't be read"
 	}
 	mk := n.ModelKey
 	if w := currentWorld(); w != nil {
@@ -921,6 +969,7 @@ func setRoleOutfit(key string) string {
 		staff.Roles[rk] = &StaffRole{Name: e.Role}
 	}
 	staff.Roles[rk].OutfitKey, staff.Roles[rk].OutfitMK, staff.Roles[rk].OutfitFrom = k, mk, e.Name
+	staff.Roles[rk].Pieces, staff.Roles[rk].PiecesMale = pieces, n.Male
 	var keys []string
 	for _, x := range staff.Employees {
 		if x.Status != "active" || !strings.EqualFold(x.Role, e.Role) || x.Key == key {
@@ -931,24 +980,14 @@ func setRoleOutfit(key string) string {
 	}
 	saveStaffLocked()
 	staffMu.Unlock()
-	var same []string
-	others := 0
-	for _, k2 := range keys { // (no NPC lookups under the staff lock)
-		if sameModel(npcSnapshot(k2).ModelKey, mk) {
-			same = append(same, k2)
-		} else {
-			others++
-		}
-	}
-	for _, k2 := range same {
+	// (2.1.91) everyone else in the role puts it on, whatever their build (a man's piece on a woman, or the
+	// other way round, becomes the closest one that fits)
+	for _, k2 := range keys {
 		go applyEmployeeOutfit(k2)
 	}
-	msg := fmt.Sprintf("%s's outfit is now the %s outfit.", e.Name, e.Role)
-	if len(same) > 0 {
-		msg += fmt.Sprintf(" %d other %s(s) of the same build put it on.", len(same), e.Role)
-	}
-	if others > 0 {
-		msg += fmt.Sprintf(" %d of a different build keep their own (outfits can't move between body models).", others)
+	msg := fmt.Sprintf("%s's outfit is now the %s outfit (%d pieces).", e.Name, e.Role, len(pieces))
+	if len(keys) > 0 {
+		msg += fmt.Sprintf(" %d other %s(s) put it on.", len(keys), e.Role)
 	}
 	noticeInfo("", "Role outfit", msg)
 	return msg
@@ -1218,9 +1257,17 @@ func employeeDied(e Employee, how string) {
 
 // employeeNote: an employee's job, for their own prompt.
 func employeeNote(id string) []string {
-	e, ok := employeeOf(id)
+	return employeeNoteKey(npcKeyFor(id))
+}
+
+// employeeNoteKey: the same by NPC key, with no NPC-store lock (it goes into every bio).
+func employeeNoteKey(key string) []string {
+	if key == "" {
+		return nil
+	}
+	e, ok := employeeByKey(key)
 	if !ok {
-		if old, had := employeeRecord(id); had && old.Status == "fired" {
+		if old, had := employeeRecordByKey(key); had && old.Status == "fired" {
 			return []string{fmt.Sprintf("You USED to work for %s as their %s at %s, until they let you go%s. That job is over. What you do now: %s.",
 				playerName(), old.Role, old.WorkName, map[bool]string{true: " (" + old.EndedAt + ")", false: ""}[old.EndedAt != ""], firstNonEmpty(old.PrevJob, "you're between jobs"))}
 		}
@@ -1360,21 +1407,21 @@ func init() {
 			}},
 		&ActionDef{Name: "SetRoleOutfit", Category: "Work", DefaultOn: true,
 			Description: "The player tells you the outfit you're wearing is the uniform for your role (\"make this the outfit for everyone on the door\").",
-			Effect:      "your outfit becomes your role's: the others in your role with the same build put it on", When: "you work for the player (2.1.60)",
+			Effect:      "your outfit becomes your role's: the others in your role put it on (a piece for the other sex becomes the closest one that fits)", When: "you work for the player (2.1.60)",
 			eligible: func(p Ped, n NPC, s *Snapshot) bool { return isEmployee(n.ID) && !p.Veh },
 			run: func(s *Snapshot, n NPC, _ map[string]string) string {
 				return setRoleOutfit(n.Key)
 			}},
 		&ActionDef{Name: "FixRoleOutfit", Category: "Work", DefaultOn: true,
 			Description: "The player tells you to put your role's outfit back on (\"fix your uniform\", \"get back in your work clothes\").",
-			Effect:      "you change back into your role's outfit (same build only)", When: "you work for the player and your role has an outfit (2.1.60)",
+			Effect:      "you change back into your role's outfit", When: "you work for the player and your role has an outfit (2.1.60)",
 			eligible: func(p Ped, n NPC, s *Snapshot) bool {
 				e, ok := employeeOf(n.ID)
 				if !ok || p.Veh {
 					return false
 				}
 				r, have := staffRoleOf(e.Role)
-				return have && r.OutfitKey != ""
+				return have && (r.OutfitKey != "" || len(r.Pieces) > 0)
 			},
 			run: func(s *Snapshot, n NPC, _ map[string]string) string {
 				staffMu.Lock()
@@ -1583,7 +1630,7 @@ func staffAPI(mux *http.ServeMux) {
 			return
 		}
 		if in.Do == "clear_outfit" {
-			x.OutfitKey, x.OutfitMK, x.OutfitFrom = "", "", ""
+			x.OutfitKey, x.OutfitMK, x.OutfitFrom, x.Pieces = "", "", "", nil
 		}
 		saveStaffLocked()
 		staffMu.Unlock()
@@ -1661,7 +1708,10 @@ func afterJob(e Employee) {
 			_ = wearOutfit(e.Key, e.PrevOutfit, e.PrevOutfitMK)
 		} else if s := currentWorld(); s != nil {
 			if _, here := s.ped(n.ID); here {
-				_ = changeOutfit(e.Key) // the game dresses them in one of their model's own looks
+				// (2.1.77) their own clothes back on with the clothes system (the old way respawned them as a new ped)
+				if err := putOriginalBack(n.ID); err != nil {
+					withNPC(e.Key, func(x *NPC) { x.Outfit, x.OutfitMK = "", "" })
+				}
 			} else {
 				withNPC(e.Key, func(x *NPC) { x.Outfit, x.OutfitMK = "", "" })
 			}
@@ -1732,4 +1782,35 @@ func employeeByKey(key string) (Employee, bool) {
 		return Employee{}, false
 	}
 	return *e, true
+}
+
+func employeeRecordByKey(key string) (Employee, bool) {
+	loadStaff()
+	staffMu.Lock()
+	defer staffMu.Unlock()
+	e, ok := staff.Employees[key]
+	if !ok {
+		return Employee{}, false
+	}
+	return *e, true
+}
+
+// jobSection (2.1.64): their job for the player, as its own section of the bio, so it's in EVERY prompt that
+// carries the bio (talking, texting, reactions, visits, the Game Master, memories): they kept forgetting.
+func jobSection(n NPC) string {
+	lines := employeeNoteKey(n.Key)
+	if len(lines) == 0 {
+		return ""
+	}
+	h := "### Your job (this is true now: you already work for " + playerName() + "; never act as if you're still waiting to be hired)\n"
+	if _, ok := employeeByKey(n.Key); !ok {
+		h = "### Your old job\n"
+	}
+	out := h + strings.TrimPrefix(strings.Join(lines, "\n"), "[JOB] ") + "\n"
+	if e, ok := employeeByKey(n.Key); ok {
+		if b := bizNoteStaff(n.Key, e.WorkName); b != "" { // (2.1.64) what's going on at work right now
+			out += b + "\n"
+		}
+	}
+	return out
 }

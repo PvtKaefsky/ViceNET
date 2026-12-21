@@ -7,6 +7,8 @@ on your own GPU. ViceNet.exe writes this file, starts it and stops it; it only l
   POST /clone    {"text", "ref_audio" (a WAV path), "ref_text" (its transcript, may be empty), "language", "key"}
                  -> audio/wav (16-bit mono). The clone prompt for each key (reference + transcript) is built once and
                  reused. No transcript: the speaker embedding only (x-vector mode; Qwen says quality may drop).
+  POST /clone_stream  the same request -> raw 16-bit mono PCM (X-Sample-Rate header), sent piece by piece as it's
+                 made when faster-qwen3-tts (MIT) is installed; without it, the whole line at once (2.1.65).
 """
 import argparse
 import io
@@ -19,8 +21,9 @@ import traceback
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-state = {"ready": False, "error": "", "model": "", "device": "", "dtype": ""}
+state = {"ready": False, "error": "", "model": "", "device": "", "dtype": "", "streaming": False}
 model = None
+fast = None  # faster-qwen3-tts (streaming), when installed: it serves every line then
 gen_lock = threading.Lock()
 prompts = OrderedDict()  # key -> (signature, clone prompt)
 MAX_PROMPTS = 96
@@ -43,7 +46,17 @@ def load(args):
             kw["attn_implementation"] = "flash_attention_2"
         except Exception:
             pass
-        model = Qwen3TTSModel.from_pretrained(args.model, **kw)
+        global fast
+        try:
+            from faster_qwen3_tts import FasterQwen3TTS  # optional: streaming (and faster)
+            fast = FasterQwen3TTS.from_pretrained(args.model)
+            state["streaming"] = True
+            print("streaming: faster-qwen3-tts", flush=True)
+        except Exception as e:
+            fast = None
+            print("streaming off:", type(e).__name__, e, flush=True)
+        if fast is None:
+            model = Qwen3TTSModel.from_pretrained(args.model, **kw)
         state.update(model=args.model, device=args.device, dtype=str(dtype).replace("torch.", ""), ready=True)
         print("ready:", args.model, args.device, state["dtype"], flush=True)
     except Exception as e:  # shown on the dashboard
@@ -92,7 +105,54 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, state)
         self.send(404, {"error": "not found"})
 
+    def pcm16(self, samples):
+        import numpy as np
+
+        a = np.clip(np.asarray(samples, dtype="float32").reshape(-1), -1.0, 1.0)
+        return (a * 32767.0).astype("<i2").tobytes()
+
+    def stream(self, req):
+        text = (req.get("text") or "").strip()
+        ref = req.get("ref_audio") or ""
+        if not text or not os.path.isfile(ref):
+            return self.send(400, {"error": "text and an existing ref_audio file are needed"})
+        lang = req.get("language") or "English"
+        ref_text = (req.get("ref_text") or "").strip()
+        t0 = time.time()
+        started = False
+        with gen_lock:
+            try:
+                if fast is not None:
+                    gen = fast.generate_voice_clone_streaming(text=text, language=lang, ref_audio=ref, ref_text=ref_text or None,
+                                                              chunk_size=8)
+                else:
+                    p = clone_prompt(req.get("key") or ref, ref, ref_text)
+                    wavs, sr0 = model.generate_voice_clone(text=text, language=lang, voice_clone_prompt=p)
+                    gen = [(wavs[0], sr0, None)]
+                for chunk, sr, _ in gen:
+                    if not started:
+                        self.send_response(200)
+                        self.send_header("Content-Type", "audio/L16")
+                        self.send_header("X-Sample-Rate", str(int(sr)))
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+                        started = True
+                        print(f"first audio after {time.time() - t0:.2f}s", flush=True)
+                    self.wfile.write(self.pcm16(chunk))
+                    self.wfile.flush()
+            except Exception as e:
+                traceback.print_exc()
+                if not started:
+                    return self.send(500, {"error": f"{type(e).__name__}: {e}"})
+        self.close_connection = True
+        print(f"line (stream): {len(text)} chars in {time.time() - t0:.2f}s", flush=True)
+
     def do_POST(self):
+        if self.path.startswith("/clone_stream"):
+            if not state["ready"]:
+                return self.send(503, {"error": state["error"] or "the model is still loading"})
+            n = int(self.headers.get("Content-Length", "0"))
+            return self.stream(json.loads(self.rfile.read(n) or b"{}"))
         if not self.path.startswith("/clone"):
             return self.send(404, {"error": "not found"})
         if not state["ready"]:
@@ -107,8 +167,12 @@ class Handler(BaseHTTPRequestHandler):
             lang = req.get("language") or "English"
             t0 = time.time()
             with gen_lock:  # one GPU: one line at a time
-                p = clone_prompt(req.get("key") or ref, ref, (req.get("ref_text") or "").strip())
-                wavs, sr = model.generate_voice_clone(text=text, language=lang, voice_clone_prompt=p)
+                if fast is not None:
+                    rt = (req.get("ref_text") or "").strip()
+                    wavs, sr = fast.generate_voice_clone(text=text, language=lang, ref_audio=ref, ref_text=rt or None)
+                else:
+                    p = clone_prompt(req.get("key") or ref, ref, (req.get("ref_text") or "").strip())
+                    wavs, sr = model.generate_voice_clone(text=text, language=lang, voice_clone_prompt=p)
             body = wav_bytes(wavs[0], sr)
             print(f"line: {len(text)} chars in {time.time() - t0:.2f}s", flush=True)
             self.send(200, body, "audio/wav")

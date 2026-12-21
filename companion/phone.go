@@ -269,7 +269,7 @@ func npcTexts(key, text, action, source string) {
 	publish("phone", n.Name, text, map[string]any{"call": lastCallFor(n.Name)})
 	docDialogue(fmt.Sprintf("[text] %s -> %s: %s", n.Name, playerName(), text))
 	if !phoneViewing(key) && C().GameNotices {
-		feedNotice(key, n.Name, text, "sms")
+		feedNotice(key, n.Name+" (ViceNet app)", text, "sms") // (2.1.67) ONE notice per text, saying where to read it
 	}
 }
 
@@ -359,11 +359,30 @@ func phoneThreadText(key string, max int) string {
 	return strings.TrimSpace(b.String())
 }
 
-func npcWhereabouts(n NPC) string {
+func npcWhereabouts(n NPC) string { return npcWhereaboutsAsk(n, false) }
+
+// npcWhereaboutsAsk (2.1.92): where they really are, by name (the same place their shared location shows), and that
+// it ISN'T where the player is: a contact across town texted as if they were at the player's gym. ask: ask the game
+// about someone out of range (a text reply; not for lists).
+func npcWhereaboutsAsk(n NPC, ask bool) string {
 	s := currentWorld()
+	far := func(x, y float64, where string) string {
+		d := 0.0
+		if s != nil {
+			d = math.Hypot(x-s.Player.X, y-s.Player.Y)
+		}
+		dist := fmt.Sprintf("%.0f m", d)
+		if d >= 1000 {
+			dist = fmt.Sprintf("%.1f km", d/1000)
+		}
+		return fmt.Sprintf("at %s, about %s from %s, NOT where %s is. That's where you really are: whatever you say about where you are, what's around you or what you're doing is about THAT place, never %s's", where, dist, playerName(), playerName(), playerName())
+	}
 	if s != nil && n.ID != "" {
 		if p, ok := s.ped(n.ID); ok {
 			d := s.distToPlayer(p)
+			if d >= 80 {
+				return far(p.X, p.Y, placeShort(p.X, p.Y))
+			}
 			dir := directionFrom(s.Player.X, s.Player.Y, s.Player.H, p.X, p.Y)
 			switch {
 			case d < 4:
@@ -373,10 +392,20 @@ func npcWhereabouts(n NPC) string {
 			case d < 80:
 				return fmt.Sprintf("nearby: %.0f m from %s (%s of them)", d, playerName(), dir)
 			}
-			return fmt.Sprintf("in the same part of town as %s (%.0f m away)", playerName(), d)
 		}
 	}
-	return "somewhere in Vice City, not near " + playerName()
+	if x, y, _, _, where := whereIsNPCAsk(n, ask); x != 0 || y != 0 {
+		if where == "where their day has them" || where == "where they are" {
+			where = placeShort(x, y)
+		} else if strings.HasPrefix(where, "at ") {
+			where = strings.TrimPrefix(where, "at ")
+			if where == "home" {
+				where = "home (" + placeShort(x, y) + ")"
+			}
+		}
+		return far(x, y, where)
+	}
+	return "somewhere in Vice City, not near " + playerName() + " and NOT where " + playerName() + " is: never say you're there"
 }
 
 // directionFrom: where (x,y) is seen from someone at (px,py) facing heading h: ahead, behind, to the left/right.
@@ -525,7 +554,7 @@ func npcAnswersText(key string) {
 	prompt := renderPrompt("phone_text", map[string]any{
 		"setting": renderPrompt("setting", nil), "name": n.Name, "player": playerName(), "bio": bioText(n),
 		"relationship": playerRelationWords(key), "relations": relationText(key), "memories": mems,
-		"thread": phoneThreadText(key, 20), "time": gameClock(), "whereabouts": npcWhereabouts(n) + companionPhoneNote(n), "player_location": where, // (2.0.63)
+		"thread": phoneThreadText(key, 20), "time": gameClock(), "whereabouts": npcWhereaboutsAsk(n, true) + companionPhoneNote(n), "player_location": where, // (2.0.63)
 		"meeting": meet, "actions": strings.Join(actLines, "\n"), "in_person": inPerson, "hidden": playerHidden(),
 		"since_text": inPersonSince(n, lastTextTime(key), 24),
 		"knowledge":  withMeetSpots(knowledgeForText(key, phoneThreadText(key, 4))), // (2.0.11) only what the texts bring up; (2.1.56) real places to meet
@@ -667,6 +696,21 @@ func runPhoneAction(n NPC, action string, params map[string]string) string {
 			return ""
 		}
 		noticeInfo("", n.Name, msg+".")
+		// (2.1.92) the place under the text is where the pin is (it showed a place the AI made up)
+		for k := range params {
+			if !strings.HasPrefix(k, "_") {
+				delete(params, k)
+			}
+		}
+		pinMu.Lock()
+		px, py := 0.0, 0.0
+		if pinCur != nil && pinCur.Key == n.Key {
+			px, py = pinCur.X, pinCur.Y
+		}
+		pinMu.Unlock()
+		if w := placeShort(px, py); (px != 0 || py != 0) && w != "where they are" {
+			return "Sent their location (" + w + ")"
+		}
 		return "Sent their location"
 	}
 	// (1.22) a later time (in the action, else in what was texted): it's planned for then, not done now

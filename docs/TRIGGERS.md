@@ -85,6 +85,7 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `fight` | Fight | A ped started fighting. | none |
 | `follower_changed` | Follower changed | An NPC started or stopped following the player. | `following` (bool): ; `bodyguard` (bool): |
 | `gunfire` | Gunfire | Someone fired a gun. | none |
+| `gunfire_silenced` | Silenced shots | Someone fired a silenced gun: only companions (and anyone right next to it) heard. | none |
 | `hotkey` | Hotkey | A ViceNet hotkey was pressed (talk, push-to-talk, menu, GM). | `name` (string): hotkey name |
 | `item_given` | Item given | Someone handed an item to someone. | `item` (string): |
 | `knockdown` | Knocked down | A ped got knocked to the ground. | none |

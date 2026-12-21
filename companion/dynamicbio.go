@@ -16,7 +16,7 @@ const bioDayField = "vicenet.bio_day"
 func runDynamicBios() {
 	for {
 		time.Sleep(time.Minute)
-		if !C().DynamicBios || !gameActive() || !roleUsable("CharacterProfileGeneration") {
+		if !gameActive() || !roleUsable("CharacterProfileGeneration") {
 			continue
 		}
 		now, ok := gameNowT()
@@ -25,7 +25,7 @@ func runDynamicBios() {
 		}
 		day := now.Format("2006-01-02")
 		for _, n := range allNPCs() {
-			if !(n.Following || n.Guard) || n.Deceased || n.Key == "" || n.Bio == nil {
+			if !dynamicBioOn(n) || n.Deceased || n.Key == "" || n.Bio == nil {
 				continue
 			}
 			if d, _ := n.Meta[bioDayField].(string); d == day {
@@ -82,4 +82,13 @@ func rewriteBioDynamic(n NPC) error {
 	withNPC(n.Key, func(x *NPC) { x.Bio = b })
 	publish("bio", n.Name, n.Name+"'s bio was updated for today (dynamic bios)", nil)
 	return nil
+}
+
+// dynamicBioOn (2.1.74): per person, set on their page (Character Bios). Someone never set follows the old
+// all-companions switch (Settings' dynamic_bios, no longer on the dashboard), so nothing changes by itself.
+func dynamicBioOn(n NPC) bool {
+	if n.DynamicBio != nil {
+		return *n.DynamicBio
+	}
+	return C().DynamicBios && (n.Following || n.Guard)
 }

@@ -35,7 +35,6 @@
 | Dictation | companion | Push-to-talk in a phone conversation, which puts the recognized text into the message field and talks to no NPC. | `dictateKey` | voice input |
 | `PAUSELABEL` | game | The game-link message that carries the pause row's label, `ViceNet Settings` as `hudText` gives it. | `sendPauseLabel` | |
 | `KITWORDS` | game | The game-link message that carries the translations of VISE ui_kit's `Select`, `Exit`, `Back`, `On` and `Off` for ViceNet's settings page. | `sendPauseLabel` | |
-| `vicenet_page` | game | The VISE event that ViceNet's settings page emits with `{ open = <bool> }` when it opens or closes. | `vicenet_page` | |
 | `PHONECTL` | game | The game-link message that turns the game phone's own controls off with `1` while ViceNet's phone is open and on with `0`. | `phoneCtl` | |
 | Controller binding | companion | A ViceNet key field set to a controller button or a button combination instead of a keyboard key. | `isPad` | gamepad key, pad key |
 | Button combination | companion | A controller binding of held buttons and one firing button, stored as the firing button's code in the low byte and the held buttons as a mask in bits 12 to 29. | `padMask` | chord, combo |

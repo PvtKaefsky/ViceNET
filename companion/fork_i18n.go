@@ -267,11 +267,7 @@ func isWordByte(b byte) bool {
 }
 
 // gsLocal returns a copy of an in-game settings row with its tab, label, description and option labels in the language.
-// The game_phone row's description names the bound phone key.
 func gsLocal(r gsRow) gsRow {
-	if k := C().KeyPhone; r.Key == "game_phone" && k != 0 {
-		r.Desc = strings.Replace(r.Desc, "F2", keyName(k), 1)
-	}
 	r.Tab, r.Label, r.Desc = hudText(r.Tab), hudText(r.Label), hudText(r.Desc)
 	labels := make([]string, len(r.OptLabels))
 	for i, l := range r.OptLabels {

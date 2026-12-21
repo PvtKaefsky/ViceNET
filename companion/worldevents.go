@@ -188,9 +188,11 @@ func detectWorldEvents(prev, cur *Snapshot) {
 		if p.Hitv && !o.Hitv && !p.Wrp && !o.Wrp && !p.Veh && !o.Veh && !p.Inpv && !o.Inpv && (p.Ragdoll || (o.HP > 0 && p.HP < o.HP)) { // (2.0.89) not from a ViceNet teleport into a car
 			if pl.Veh && pp.Speed > 3 && dist(p.X, p.Y, p.Z, pl.X, pl.Y, pl.Z) < 8 {
 				fireWorldEvent(cur, "player_hit_ped", "phit-"+p.ID, time.Minute, fmt.Sprintf("%s hit %s with their vehicle", playerName(), who), p.X, p.Y, p.Z, []string{"player", p.ID})
+				noteOrdeal(p.ID, "got hit by "+playerName()+"'s car") // (2.1.91)
 				go accidentReact(p.ID, fmt.Sprintf("%s hit %s with their vehicle", playerName(), who), true)
 			} else {
 				fireWorldEvent(cur, "ped_hit_by_car", "hit-"+p.ID, time.Minute, who+" got hit by a car", p.X, p.Y, p.Z, []string{p.ID})
+				noteOrdeal(p.ID, "got hit by a car") // (2.1.91)
 				go accidentReact(p.ID, who+" got hit by a car", false)
 			}
 		}

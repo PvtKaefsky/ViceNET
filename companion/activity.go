@@ -102,6 +102,9 @@ func runCombatChatter() {
 		if time.Since(last) < gap {
 			continue
 		}
+		if !realFightRecent() { // (2.1.74) no real fight around you: no fight chatter (lingering combat flags aren't one)
+			continue
+		}
 		var fighting, followers []Ped
 		playerFight := s.Player.Combat || s.Player.Shooting
 		anyFight := playerFight

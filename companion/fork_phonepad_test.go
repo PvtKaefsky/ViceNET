@@ -316,10 +316,13 @@ func Test_PHONE_16_TileKeepsOpenPhone(t *testing.T) {
 	openThread(keys[0])
 	openPhoneFrom(true)
 	uiMu.Lock()
-	p, k := cur(), phoneKey
+	p, k, tile := cur(), phoneKey, phoneFromTile
 	uiMu.Unlock()
 	if p != pgThread || k != keys[0] {
 		t.Fatalf("page %v thread %q after the tile", p, k)
+	}
+	if !tile {
+		t.Fatal("the open phone is not drawn on the game phone after the tile")
 	}
 }
 
@@ -387,22 +390,6 @@ func Test_PAUSE_3_ToastsInRussian(t *testing.T) {
 	if q := queued(); len(q) > 0 {
 		t.Fatalf("queued for the AI translator: %q", q)
 	}
-}
-
-func Test_PAUSE_4_PhoneRowNamesBoundKey(t *testing.T) {
-	withLanguage(t, "ru", nil)
-	withKeys(t, func(c *Config) { c.KeyPhone = 0x72 })
-	for _, r := range gsRows {
-		if r.Key != "game_phone" {
-			continue
-		}
-		got := gsLocal(r).Desc
-		if !strings.Contains(got, "F3") || got == r.Desc || !strings.Contains(got, "телефон") {
-			t.Fatalf("game_phone description %q", got)
-		}
-		return
-	}
-	t.Fatal("no game_phone row")
 }
 
 func TestPhoneStatePutAway(t *testing.T) {
