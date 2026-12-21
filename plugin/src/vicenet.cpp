@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.96"
+#define VN_VERSION "2.2.1"
 
 namespace {
 
@@ -253,6 +253,10 @@ constexpr uint64_t N_WAYPOINT_ACTIVE = 0x3954A11BDFD4E440ull, N_WAYPOINT_OFF = 0
 constexpr uint64_t N_HASH64 = 0xD37EFD1FF61FC00Aull;        // _GET_SCRIPT_HASH_KEY_64 (string -> 64-bit key)
 constexpr uint64_t N_POP_TYPE = 0x492847A4521D779Dull;      // GET_ENTITY_POPULATION_TYPE
 constexpr uint64_t N_COLLIDED = 0x38B06F0020E78AE1ull;      // ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING
+constexpr uint64_t N_COWERING = 0x0A8FE2EB4F79373Full;     // (2.2.1) PED::_IS_PED_COWERING -> int
+constexpr uint64_t N_LAST_BONE = 0x42615B6328A69F09ull;    // (2.2.1) PED::GET_PED_LAST_DAMAGE_BONE(ped, int*) -> bool
+constexpr uint64_t N_FACE_MOOD = 0x59791CA11BEAE9E6ull;    // (2.2.1) PED::_SET_PLAYER_FACIAL_MOOD(ped, u32 mood, u32 prio 0..6)
+constexpr uint64_t N_FACE_MOOD_CLR = 0xCFD4D778F92C407Cull; // (2.2.1) PED::_CLEAR_PLAYER_FACIAL_MOOD(ped)
 constexpr uint64_t N_HIT_BY_VEH = 0x219A3BDC96A283D9ull;    // ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ANY_VEHICLE
 constexpr uint64_t N_BURNOUT = 0x03F9F3B7C0AFD657ull;       // VEHICLE::IS_VEHICLE_IN_BURNOUT
 constexpr uint64_t N_HORN = 0x379EC409C764E2E7ull;          // PED::_IS_PED_PRESSING_HORN
@@ -3972,6 +3976,14 @@ void sendSnapshot() {
         if (nativeOk(N_HIT_BY_VEH) && dist3(c, pc) < 60.f && vh::invoke<bool>(N_HIT_BY_VEH, p)) o.kb("hitv", true);
         o.kb("combat", PED::IS_PED_IN_COMBAT(p, Entity{}));
         o.kb("flee", PED::IS_PED_FLEEING(p));
+        // (2.2.1) cowering (fear without running), and where the last hit landed (hurt people close by only)
+        if (dist3(c, pc) < 40.f) {
+            if (nativeOk(N_COWERING) && vh::invoke<int>(N_COWERING, p) != 0) o.kb("cow", true);
+            if (nativeOk(N_LAST_BONE) && ENTITY::GET_ENTITY_HEALTH(p) < 200 && !PED::IS_PED_DEAD_OR_DYING(p, TRUE)) {
+                int bone = 0;
+                if (vh::invoke<bool>(N_LAST_BONE, p, reinterpret_cast<Any>(&bone)) && bone != 0) o.ki("bn", bone);
+            }
+        }
         bool shootingP = PED::IS_PED_SHOOTING(p);
         o.kb("shoot", shootingP);
         bool silP = shootingP && nativeOk(N_SILENCED) && vh::invoke<bool>(N_SILENCED, p);  // (2.1.91)
@@ -9541,6 +9553,18 @@ void handleLine(char* line) {
                     ENTITY::SET_ENTITY_AS_MISSION_ENTITY(e, TRUE, TRUE);
                     if (!findComp(e)) staffSide(e, me, true, 0);
                 }
+            }
+        }
+    } else if (sstarts(cmd, "FACEMOOD")) {
+        // FACEMOOD <ped> <mood hash32 hex | 0 = clear>: (2.2.1) their face shows the mood they're in
+        Entity p = parseId(nextField(s));
+        char* h = nextField(s);
+        if (p.valid() && ENTITY::DOES_ENTITY_EXIST(p) && h) {
+            uint32_t mh = (uint32_t)parseHex(h, 8);
+            if (mh == 0) {
+                if (nativeOk(N_FACE_MOOD_CLR)) vh::invoke<void>(N_FACE_MOOD_CLR, p);
+            } else if (nativeOk(N_FACE_MOOD)) {
+                vh::invoke<void>(N_FACE_MOOD, p, (int)mh, 3);
             }
         }
     } else if (sstarts(cmd, "OFCAR")) {

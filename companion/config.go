@@ -163,6 +163,7 @@ type Config struct {
 	KeyContinue         int                    `json:"key_continue"`           // continue the scene (0 = none; menu works too)
 	DecisionMoods       bool                   `json:"decision_moods"`         // the decision model sets NPC moods
 	GameMoods           bool                   `json:"game_moods"`             // (2.1.95) moods from what happens to them in the game, with reactions
+	GameMoodFaces       bool                   `json:"game_mood_faces"`        // (2.2.1) their face shows that mood (the game's facial moods)
 	EmoteVerify         bool                   `json:"emote_verify"`           // 1.7: the vision role checks emotes it sees played and fixes wrong labels
 	PairedAnims         string                 `json:"paired_anims"`           // 2.0.21: two-person animations (pairedanim.go), one per line
 	TakeoverCars        bool                   `json:"takeover_cars"`          // 2.0.21: a visitor's car takes an ordinary traffic car's place
@@ -495,6 +496,7 @@ func defaultConfig() *Config {
 		RecentSpeechWinS:         60,
 		DecisionMoods:            true,
 		GameMoods:                true,
+		GameMoodFaces:            true,
 		EmoteVerify:              true,
 		SubtitleMode:             "overhead", // (2.0.62) ViceNet's own subtitles again (not the game's)
 		PairedAnims:              defaultPairedAnims,

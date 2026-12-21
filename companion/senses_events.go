@@ -11,7 +11,7 @@ import (
 
 func init() {
 	m := time.Minute
-	schema("mood_change", "Mood changed", "Something in the game just changed how someone feels (threatened, terrified, in pain, shocked, angry, scared, worried, shaken, alarmed, hurt, panicked).", true, m/2, "{{ text }}", sf("mood", "string", "the new mood"), sf("why", "string", "what happened"))
+	schema("mood_change", "Mood changed", "Something in the game just changed how someone feels: sudden (threatened, terrified, in pain, hurt, shocked, panicked, angry, scared, worried, shaken, alarmed, startled, suspicious, nervous) or a lasting state (impatient, excited, reckless, hurried, distracted, tipsy, relaxed, busy, desperate, tense, hostile, wary, friendly).", true, m/2, "{{ text }}", sf("mood", "string", "the new mood"), sf("why", "string", "what happened"), sf("loud", "bool", "a sudden mood (true) or a lasting state (false)"))
 	schema("weapon_drawn", "Weapon drawn", "Someone nearby took out a weapon.", true, 5*m, "{{ text }}", sf("weapon", "string", "the weapon"))
 	schema("weapon_holstered", "Weapon put away", "Someone nearby put their weapon away.", true, 3*m, "{{ text }}")
 	schema("entered_vehicle", "Got in a vehicle", "Someone nearby got into a vehicle (seat: driver or passenger; player_vehicle: the player's car).", true, 2*m, "{{ text }}", sf("seat", "string", "driver or passenger"), sf("driver", "bool", ""), sf("player_vehicle", "bool", ""))
@@ -27,10 +27,6 @@ func init() {
 	schema("ran_red_light", "Ran a red light", "The player drove through while traffic waited at the lights.", true, 4*m, "{{ text }}")
 
 	exampleTriggers = append(exampleTriggers,
-		Trigger{Name: "vicenet_mood_reacts", Description: "(2.1.95) Someone whose mood the game just changed (a gun pointed at them, hurt, knocked down, shots by them, a friend down...) reacts out loud, once per change.",
-			RawCriteria: map[string]any{"eventType": "mood_change"},
-			Response:    TriggerResponse{Type: "npc_dialogue", Content: "*You're suddenly {{ event.data.mood }}: {{ event.data.why }}.* React out loud right now, short, the way a real person in that moment would.", TargetScope: "target"},
-			Audience:    "target", Enabled: true, Probability: pf(1), CooldownSeconds: 3, Priority: 3},
 		Trigger{Name: "vicenet_armed_nearby_nervous", Description: "People near someone who pulls a weapon get nervous and say so.",
 			RawCriteria: map[string]any{"eventType": "weapon_drawn"},
 			Response:    TriggerResponse{Type: "npc_dialogue", Content: "*{{ event.text }}, right near you.*", TargetScope: "nearby", NearbyRadius: 15},

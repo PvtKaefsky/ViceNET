@@ -30,3 +30,26 @@ func TestReadGameMood(t *testing.T) {
 		t.Fatal()
 	}
 }
+
+func TestReadStateMood(t *testing.T) {
+	s := &Snapshot{}
+	s.Player.Speed = 45
+	st := &gameMoodState{}
+	if m, _ := readGameMood(s, Ped{ID: "a", Human: true, Inpv: true}, st, nil, nil); m != "scared" {
+		t.Fatal(m)
+	}
+	if m, _ := readGameMood(s, Ped{ID: "b", Human: true, Cow: true}, st, nil, nil); m != "terrified" {
+		t.Fatal(m)
+	}
+	if m, _ := readGameMood(s, Ped{ID: "c", Human: true, Ph: true}, st, nil, nil); m != "distracted" || !quietMoods[m] {
+		t.Fatal(m)
+	}
+	if m, _ := readGameMood(s, Ped{ID: "d", Human: true, Rel: 5}, st, nil, nil); m != "hostile" {
+		t.Fatal(m)
+	}
+	for m := range quietMoods {
+		if _, ok := gmoodTon[m]; ok {
+			t.Fatal("quiet mood with a forced tone", m)
+		}
+	}
+}

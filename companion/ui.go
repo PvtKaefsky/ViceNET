@@ -2051,7 +2051,7 @@ func isBeat(in string) bool {
 // capRoleplay (1.31): a roleplay beat only now and then: when this speaker's last two lines both had one, this
 // line's beats are dropped (a line that's only a beat keeps it).
 func capRoleplay(n NPC, line string) string {
-	line = normalizeRP(line)
+	line = normalizeRP(addMissingRP(line)) // (2.2.1) directions written as plain words get their asterisks first
 	if !strings.Contains(line, "*") || roleplayOnly(line) {
 		return line
 	}

@@ -1,5 +1,35 @@
 # ViceNet changelog
 
+## 2.2.1
+
+- **Meet-ups "at my location" no longer go to "Jason's House".**
+  - **What went wrong:** a meet-up "here" was renamed "where Jason is" before it was looked up. The "jason" in that matched the story's "Jason's House" in the game's place list, so every "meet me at my location" was set there. After the story, that isn't even your house.
+  - **"Here" stays here:** "here" (and "my location", "where I am", "my pin" and the like) stays where you are.
+  - **Story homes left out:** places named after a story character's home (Jason's or Lucia's house, apartment, place...) are left out of meet-up matching, meet-up suggestions and the "where you are" text. You can still get one by asking for its exact name.
+- **Visitors drive to you and get out.**
+  - **Stuck getting into their car:** Elena was "seated in her car to drive over" every 40 s for minutes and never came. A visitor out of range who fails to get going twice is now taken away and put at the wheel of their car, on a road out of sight 120 to 320 m from you, and drives the rest.
+  - **No closer while out of range:** a visitor driving over out of range who gets no closer is set down behind you after 1 minute (was 2.5).
+  - **Driving away from you:** 50 m further than the closest they got, they're told where you are now at once. The second time, their car is set down on a road out of sight 120 m behind you and they drive the rest. Where they're heading becomes where you are now, not where you were when the visit started.
+- **Actions written without asterisks get them.**
+  - **What went wrong:** weaker models wrote stage directions as plain words ("doesn't look up from his screen That's 'cause...", "...not a course. beat And you'll get your forty", "Whole clip. shifts the Klose to his other hand").
+  - **Fixed before the line is used:** a direction that starts with something done (shrugs, leans, taps, doesn't...), or a lone "beat" or "pause", is put in asterisks before the line is spoken, shown or filtered. This works up to where the spoken words start again; a name inside the direction ("the Klose") doesn't cut it short.
+  - **The prompts:** they also say so now, with a wrong and a right example.
+- **More moods, each with its own trigger.**
+  - **New sudden moods:**
+    - **Rides with you:** scared (you're driving over 85 mph), shaken (you crashed), terrified (you rolled the car).
+    - **Danger:** terrified (cowering: the game's own check, new), panicked (underwater), startled (falling, or suddenly in the water).
+    - **Other:** suspicious (they spotted you sneaking), nervous (companions, while you're wanted).
+  - **New lasting states:** these set the mood and the prompt but leave the voice's own tone.
+    - **Things they're doing:** impatient (honking), excited (burnout, partying), reckless (driving over 78 mph), hurried (sprinting), distracted (on the phone), busy (working out), tense (gun up or in hand).
+    - **From the game's scenarios:** tipsy (drinking), relaxed (smoking), desperate (begging).
+    - **From how they feel about you:** hostile, wary, friendly.
+  - **One trigger per mood:** each of the 27 moods has its own trigger, `vicenet_mood_<mood>`, on the Triggers page.
+    - **Sudden ones:** always get a line.
+    - **Lasting ones:** get a line only now and then, with a lower chance and a longer cooldown.
+    - **2.1.95's single `vicenet_mood_reacts`:** removed (if unchanged).
+  - **Where they were hit:** the game's "last damaged bone" is read for hurt people within 40 m. If it's a known bone, the cry says where (head, chest, left leg...); otherwise the line still picks. Every bone is logged ("hit, bone N"), so the list can be checked against this game build.
+  - **Faces show the mood:** while a mood lasts, the game's own facial mood is put on their face (stressed, angry, injured, happy, drunk...), and it's taken off when they calm down. Setting: "Their face shows that mood" (Conversations), on by default.
+
 ## 2.1.96
 
 - **Every member of an IntelEngine crew knows why they're there.**

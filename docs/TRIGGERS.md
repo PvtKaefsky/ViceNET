@@ -97,7 +97,7 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `memory_created` | Memory created | An NPC formed a new memory. | `content` (string): |
 | `mod_event` | Mod event | An event a mod sent through the ViceNet API (SkyrimNet's mod_event). | `event_name` (string): the mod's event name; `str_arg` (string): ; `num_arg` (number): ; `sender_name` (string): the mod |
 | `money_sent` | Money sent | Money changed hands on BuckMe. | `amount` (number): dollars |
-| `mood_change` | Mood changed | Something in the game just changed how someone feels (threatened, terrified, in pain, shocked, angry, scared, worried, shaken, alarmed, hurt, panicked). | `mood` (string): the new mood; `why` (string): what happened |
+| `mood_change` | Mood changed | Something in the game just changed how someone feels: sudden (threatened, terrified, in pain, hurt, shocked, panicked, angry, scared, worried, shaken, alarmed, startled, suspicious, nervous) or a lasting state (impatient, excited, reckless, hurried, distracted, tipsy, relaxed, busy, desperate, tense, hostile, wary, friendly). | `mood` (string): the new mood; `why` (string): what happened; `loud` (bool): a sudden mood (true) or a lasting state (false) |
 | `npc_death` | Persistent NPC died | A persistent NPC died for good (Persist after death on). | `vn_id` (string): their ViceNet ID; `name` (string): their name; `cause` (string): how they died; `by_player` (bool): the player killed them; `place` (string): where |
 | `npc_persisted` | NPC persisted | An NPC became a persistent character (contact, friendship). | `vn_id` (string): ViceNet ID; `reason` (string): |
 | `npc_respawned` | NPC respawned | A persistent NPC was brought back after the game despawned them. | `vn_id` (string): |
@@ -143,8 +143,34 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `vicenet_gift_diary` | An NPC who receives a gift writes about it in their diary (diaries become memories). | `item_given` | `diary_entry` | yes |
 | `vicenet_death_thought` | People who see someone die nearby have a dark thought about it (kept as a memory). | `death` | `npc_thought` | yes |
 | `vicenet_mod_event_narration` | Example for mod authors: POST /api/v1/events/mod with event_name "ViceNet_Narrate" and str_arg as the text. | `mod_event` | `direct_narration` | yes |
+| `vicenet_mood_threatened` | (2.2.1) Someone who just became threatened (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_terrified` | (2.2.1) Someone who just became terrified (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_in_pain` | (2.2.1) Someone who just became in pain (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_hurt` | (2.2.1) Someone who just became hurt (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_shocked` | (2.2.1) Someone who just became shocked (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_panicked` | (2.2.1) Someone who just became panicked (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_angry` | (2.2.1) Someone who just became angry (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_scared` | (2.2.1) Someone who just became scared (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_worried` | (2.2.1) Someone who just became worried (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_shaken` | (2.2.1) Someone who just became shaken (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_alarmed` | (2.2.1) Someone who just became alarmed (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_startled` | (2.2.1) Someone who just became startled (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_suspicious` | (2.2.1) Someone who just became suspicious (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_nervous` | (2.2.1) Someone who just became nervous (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_impatient` | (2.2.1) Someone who just became impatient (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_excited` | (2.2.1) Someone who just became excited (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_reckless` | (2.2.1) Someone who just became reckless (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_hurried` | (2.2.1) Someone who just became hurried (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_distracted` | (2.2.1) Someone who just became distracted (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_tipsy` | (2.2.1) Someone who just became tipsy (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_relaxed` | (2.2.1) Someone who just became relaxed (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_busy` | (2.2.1) Someone who just became busy (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_desperate` | (2.2.1) Someone who just became desperate (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_tense` | (2.2.1) Someone who just became tense (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_hostile` | (2.2.1) Someone who just became hostile (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_wary` | (2.2.1) Someone who just became wary (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
+| `vicenet_mood_friendly` | (2.2.1) Someone who just became friendly (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
 | `vicenet_syndicate_loss_thought` | Your companions take it hard when the crime syndicate loses someone (Crime Syndicate mod). | `syndicate` | `npc_thought` | yes |
-| `vicenet_mood_reacts` | (2.1.95) Someone whose mood the game just changed (a gun pointed at them, hurt, knocked down, shots by them, a friend down...) reacts out loud, once per change. | `mood_change` | `npc_dialogue` | yes |
 | `vicenet_armed_nearby_nervous` | People near someone who pulls a weapon get nervous and say so. | `weapon_drawn` | `npc_dialogue` | yes |
 | `vicenet_aimed_at_reacts` | Someone the player points a gun at reacts before the player says anything. | `weapon_threat` | `npc_dialogue` | yes |
 | `vicenet_passenger_red_light` | A passenger comments when the player runs a red light. | `ran_red_light` | `npc_dialogue` | yes |

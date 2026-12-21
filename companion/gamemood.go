@@ -29,6 +29,9 @@ type gameMoodState struct {
 	// (sticky flags from the game: only the moment they turn on counts) and the health they had
 	hitvAt, vcAt, hurtAt time.Time
 	prevHitv, prevVc     bool
+	prevWat              bool
+	watAt                time.Time
+	face                 string // (2.2.1) the facial mood on them now
 	lastHP               int
 	hurtByYou            bool
 }
@@ -43,6 +46,7 @@ var (
 		"threatened": "terrified", "terrified": "terrified", "in pain": "pleading", "hurt": "pleading",
 		"shocked": "surprised", "angry": "furious", "scared": "scared", "worried": "nervous",
 		"shaken": "nervous", "alarmed": "nervous", "panicked": "terrified",
+		"startled": "surprised", "suspicious": "suspicious", "nervous": "nervous",
 	}
 )
 
@@ -113,8 +117,101 @@ func readGameMood(s *Snapshot, p Ped, st *gameMoodState, shots [][2]float64, dow
 	if vc && p.Veh {
 		return "shaken", "your car just hit something"
 	}
+	return readStateMood(s, p, st)
+}
+
+// readStateMood (2.2.1): the rest of what the game shows about them, after the sudden things above: fear without
+// running, a ride with you going wrong, falling, ending up in the water, being spotted, guns, the cops after you,
+// the horn, how they drive, what they're doing, how they feel about you.
+func readStateMood(s *Snapshot, p Ped, st *gameMoodState) (string, string) {
+	pn := playerName()
+	now := time.Now()
+	if p.Wat && !st.prevWat {
+		st.watAt = now
+	}
+	st.prevWat = p.Wat
+	switch {
+	case p.Cow:
+		return "terrified", "you're cowering, scared out of your mind"
+	case p.Inpv && s.Player.Vroll:
+		return "terrified", pn + " just rolled the car with you in it"
+	case p.Inpv && s.Player.Vcol && s.Player.Speed > 8:
+		return "shaken", pn + " just crashed the car with you in it"
+	case p.Inpv && s.Player.Speed > 38:
+		return "scared", fmt.Sprintf("%s is driving way too fast (%.0f mph) with you in the car", pn, s.Player.Speed*2.237)
+	case p.Mv == "underwater":
+		return "panicked", "you're underwater"
+	case p.Mv == "fall":
+		return "startled", "you're falling"
+	case p.Wat && now.Sub(st.watAt) < 6*time.Second:
+		return "startled", "you suddenly ended up in the water"
+	case p.Sees != nil && *p.Sees && s.Player.Stealth && !p.Follower:
+		return "suspicious", pn + " is sneaking around and you've spotted him"
+	case p.Aimg && !p.Combat:
+		return "tense", "you've got your gun up, aiming"
+	case (p.Follower || p.Guard) && s.Player.Wanted > 0:
+		return "nervous", fmt.Sprintf("the cops are after %s (%d stars) and you're with him", pn, s.Player.Wanted)
+	case p.Hn:
+		return "impatient", "you're leaning on your horn"
+	case p.Bo:
+		return "excited", "you're doing a burnout"
+	case p.Veh && p.Drv && p.Vs > 35:
+		return "reckless", fmt.Sprintf("you're driving way too fast (%.0f mph)", p.Vs*2.237)
+	case p.Mv == "sprint" && !p.Flee:
+		return "hurried", "you're sprinting somewhere"
+	case p.Ph:
+		return "distracted", "you're busy on your phone"
+	}
+	if sc := strings.ToLower(scenarioName(p.Scnt)); sc != "" {
+		switch {
+		case strings.Contains(sc, "drink") || strings.Contains(sc, "beer") || strings.Contains(sc, "drunk"):
+			return "tipsy", "you're drinking"
+		case strings.Contains(sc, "smok") || strings.Contains(sc, "drug") || strings.Contains(sc, "joint"):
+			return "relaxed", "you're having a smoke"
+		case strings.Contains(sc, "party") || strings.Contains(sc, "danc"):
+			return "excited", "you're partying"
+		case strings.Contains(sc, "musc") || strings.Contains(sc, "yoga") || strings.Contains(sc, "jog") || strings.Contains(sc, "push") || strings.Contains(sc, "chin") || strings.Contains(sc, "exerc"):
+			return "busy", "you're working out"
+		case strings.Contains(sc, "beg"):
+			return "desperate", "you're begging for change"
+		}
+	}
+	if p.Armed && !p.Combat && !p.Follower && !p.Guard {
+		return "tense", "you've got a weapon in your hand"
+	}
+	switch p.Rel {
+	case 5:
+		return "hostile", "you hate " + pn
+	case 4:
+		return "wary", "you don't like " + pn
+	case 1, 2:
+		if !p.Follower && !p.Guard {
+			return "friendly", "you like " + pn
+		}
+	}
 	return "", ""
 }
+
+// quietMoods (2.2.1): states that last (what they're doing, how they feel about you): they set the mood and
+// their prompt, but the voice keeps its own tone and their own mood from talking isn't overridden.
+var quietMoods = map[string]bool{"impatient": true, "excited": true, "reckless": true, "hurried": true, "distracted": true,
+	"tipsy": true, "relaxed": true, "busy": true, "desperate": true, "tense": true, "hostile": true, "wary": true, "friendly": true}
+
+// gameFaceMood (2.2.1): the face for the mood (the game's facial moods, by name).
+var gameFaceMood = map[string]string{"threatened": "mood_stressed_1", "terrified": "mood_stressed_1", "in pain": "mood_injured_1",
+	"hurt": "mood_injured_1", "shocked": "mood_stressed_1", "panicked": "mood_stressed_1", "angry": "mood_angry_1",
+	"scared": "mood_stressed_1", "worried": "mood_stressed_1", "shaken": "mood_stressed_1", "alarmed": "mood_stressed_1",
+	"startled": "mood_stressed_1", "suspicious": "mood_frustrated_1", "nervous": "mood_stressed_1", "impatient": "mood_frustrated_1",
+	"excited": "mood_excited_1", "reckless": "mood_excited_1", "tipsy": "mood_drunk_1", "relaxed": "mood_happy_1",
+	"friendly": "mood_happy_1", "hostile": "mood_angry_1", "wary": "mood_frustrated_1", "tense": "mood_aiming_1",
+	"desperate": "mood_sulk_1"}
+
+// boneName (2.2.1): where a hit landed, for the bones known from the game's skeleton ids. Every bone is logged so
+// the list can be checked against this build; an unknown one leaves the line to say where it hurts.
+var boneName = map[int]string{31086: "head", 39317: "neck", 24816: "chest", 24817: "chest", 24818: "chest", 23553: "stomach",
+	57597: "stomach", 11816: "hip", 58271: "left thigh", 63931: "left leg", 14201: "left foot", 51826: "right thigh",
+	36864: "right leg", 52301: "right foot", 45509: "left arm", 61163: "left arm", 18905: "left hand", 40269: "right arm",
+	28252: "right arm", 57005: "right hand", 64729: "left shoulder", 10706: "right shoulder"}
 
 func gameMoodLoop() {
 	for {
@@ -190,6 +287,9 @@ func gameMoodTick() {
 			wasHurt := st.mood == "hurt" || st.mood == "in pain" || now.Sub(st.hurtAt) < 20*time.Second
 			freshHurt = !wasHurt && !(p.Combat && p.Tgt == "player")
 			st.hurtAt, st.hurtByYou = now, p.Dmg
+			if p.Bn != 0 { // (2.2.1) every bone logged: the list is checked against this build of the game
+				docWrite("mood", fmt.Sprintf("%s: hit, bone %d (%s)", npcName(p.ID), p.Bn, firstNonEmpty(boneName[p.Bn], "not in the list")))
+			}
 		}
 		st.prevHitv, st.prevVc, st.lastHP = p.Hitv, p.Vc, p.HP
 		mood, why := readGameMood(s, p, st, shots, downNear)
@@ -209,8 +309,12 @@ func gameMoodTick() {
 				st.calmSince = now
 			} else if now.Sub(st.calmSince) > 20*time.Second {
 				prev := st.prevMood
-				st.mood, st.why, st.lastEmit = "", "", ""
+				hadFace := st.face != ""
+				st.mood, st.why, st.lastEmit, st.face = "", "", "", ""
 				gmoodMu.Unlock()
+				if hadFace {
+					sendCmd("FACEMOOD", p.ID, "0")
+				}
 				if k := npcKeyFor(p.ID); k != "" {
 					withNPC(k, func(x *NPC) {
 						x.GameMood, x.GameMoodWhy = "", ""
@@ -233,6 +337,18 @@ func gameMoodTick() {
 		gmoodMu.Unlock()
 		if freshHurt && rnd.Float64() < 0.85 {
 			go hurtShout(s, p, st.hurtByYou)
+		}
+		if changed && C().GameMoodFaces {
+			face := gameFaceMood[mood]
+			gmoodMu.Lock()
+			old := st.face
+			st.face = face
+			gmoodMu.Unlock()
+			if face != "" && face != old {
+				sendCmd("FACEMOOD", p.ID, fmt.Sprintf("%08x", joaat(face)))
+			} else if face == "" && old != "" {
+				sendCmd("FACEMOOD", p.ID, "0")
+			}
 		}
 		if changed {
 			if k := npcKeyFor(p.ID); k != "" {
@@ -269,6 +385,9 @@ func hurtShout(s *Snapshot, p Ped, byYou bool) {
 	case byYou:
 		how = "hit by " + playerName() + " (a punch or a blow)"
 	}
+	if part := boneName[p.Bn]; part != "" {
+		how += ", in the " + part
+	}
 	state := ""
 	switch {
 	case p.Down || p.DS >= 4 || p.Wr:
@@ -276,7 +395,7 @@ func hurtShout(s *Snapshot, p Ped, byYou bool) {
 	case p.Ragdoll:
 		state = " You've been knocked off your feet."
 	}
-	ev := fmt.Sprintf("You just got %s, out of nowhere: you weren't fighting anyone.%s Cry out ONE short line right now, the way someone really would the second it happens: the pain and where it hurts, the shock, begging for your life or for help. Like \"OUCH, MY LEG!\", \"MY CHEST, I'M BLEEDING, HELP ME!\", \"HE ACTUALLY SHOT ME, PLEASE DON'T KILL ME!\" (your own words, not these). Shouted, raw, a few words.", how, state)
+	ev := fmt.Sprintf("You just got %s, out of nowhere: you weren't fighting anyone.%s Cry out ONE short line right now, the way someone really would the second it happens: the pain and where it hurts (where you were hit, if it's said here), the shock, begging for your life or for help. Like \"OUCH, MY LEG!\", \"MY CHEST, I'M BLEEDING, HELP ME!\", \"HE ACTUALLY SHOT ME, PLEASE DON'T KILL ME!\" (your own words, not these). Shouted, raw, a few words.", how, state)
 	noteTalkRequest(p.ID)
 	docWrite("mood", npcName(p.ID)+": hurt out of nowhere ("+how+"): a line right away")
 	id := p.ID
@@ -316,7 +435,7 @@ func moodReact(id, mood, why string) {
 		return // over already
 	}
 	name := npcName(id)
-	emitEvent("mood_change", map[string]any{"mood": mood, "why": why}, id, id, EmitOpts{
+	emitEvent("mood_change", map[string]any{"mood": mood, "why": why, "loud": !quietMoods[mood]}, id, id, EmitOpts{
 		Text: name + " is suddenly " + mood + ": " + why, Importance: 3, TTL: 30 * time.Second, ShortLived: true})
 }
 
@@ -335,6 +454,9 @@ func gameMoodNote(id string) []string {
 	m, why := gameMoodOf(id)
 	if m == "" {
 		return nil
+	}
+	if quietMoods[m] {
+		return []string{fmt.Sprintf("Right now you're %s (%s): let it color what you say.", m, why)}
 	}
 	return []string{fmt.Sprintf("RIGHT NOW you're %s: %s. It shows in everything you say and how you say it (your words, your breathing, your voice), the way a real person feeling that would sound. Don't act calm.", m, why)}
 }

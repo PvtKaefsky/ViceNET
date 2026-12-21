@@ -1415,6 +1415,7 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 	line, thought := splitThought(line)
 	line, tone := splitTone(line)
 	line, action, params := splitAction(line)
+	line = addMissingRP(line) // (2.2.1) a direction written as plain words gets its asterisks
 	if len(acts) == 0 {
 		action = ""
 	}

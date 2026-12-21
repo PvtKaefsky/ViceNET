@@ -82,7 +82,7 @@ func updateMood(id, name, line, tone string) {
 	if !C().DecisionMoods {
 		return
 	}
-	if gm, _ := gameMoodOf(id); gm != "" {
+	if gm, _ := gameMoodOf(id); gm != "" && !quietMoods[gm] {
 		return // (2.1.95) what's happening to them in the game sets their mood while it lasts
 	}
 	mood := ""
