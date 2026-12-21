@@ -1,5 +1,25 @@
 # ViceNet changelog
 
+## 2.2.2
+
+- **API: people's lives** (docs/API.md, "People's lives").
+  - **Their day, home and work:** `GET/POST /actors/{id}/schedule`, `POST /actors/{id}/home`, `POST /actors/{id}/workplace`. Real places only; the schedule they had is kept and can be brought back.
+  - **Tourists and hotel rooms:** `GET/POST /actors/{id}/stay` (visitor kind, hometown, hotel, room), `GET /tourists`, `GET /hotels` (with who's staying where).
+  - **Getting home and leaving for work:** every 10 s, each person with a ViceNet ID is checked against their day. Moves send `npc_schedule_changed`, `npc_left_home` and `npc_left_for_work`, then `npc_arrived_home`, `npc_arrived_at_work` or `npc_arrived` once they're there. "There" means seen within 40 m in the game, or the trip's time by car when they're not in the world.
+  - **A day on hold:** `POST /actors/{id}/home-visit` (they stay home for a while, and know why), `POST /actors/{id}/schedule/override` (anywhere), `POST /actors/{id}/schedule/resume`. It goes on by itself when the time is up. While it lasts, it's their schedule everywhere ViceNet uses it. Events: `npc_schedule_override`, `npc_schedule_resumed`.
+  - **Bonds and households:** `GET/POST/DELETE /bonds` (spouse, partner, parent, child, sibling, family, roommate, household, friend, coworker, ex). Bonds are kept both ways and in the save chain.
+    - **What a bond does:** bonded people know each other's names, start well acquainted, and have their people in their prompt.
+    - **Households:** `GET/POST /households`, `POST /households/{hid}/leave`, `DELETE /households/{hid}`. Members move in to one home (their own is kept for when they leave), are bonded to each other, and know who they live with. Events: `npc_bond_set`, `npc_household_set`.
+- **API: what 2.1.47-2.2.1 added.**
+  - **Moods:** `GET /actors/{id}/mood`, `GET /moods`.
+  - **Companions:** `GET /companions` (since when, what happened together), `POST /actors/{id}/follow`, `POST /companions/give-gun`.
+  - **Getting hurt:** `GET /actors/{id}/ordeal`.
+  - **Employees and business visits:** `GET /employees`, `GET/POST /business-visits`.
+  - **IntelEngine:** `GET /intel/stories`, `GET /nemeses`.
+  - **Outfits:** `GET /actors/{id}/outfit`, `POST /actors/{id}/outfit/fix-face`, `/outfit/original`, `/outfit/copy`.
+  - **Stealth:** `GET /player/stealth`.
+  - **The rest:** the actions that came with these releases (hiring, outfits...) run through `POST /actions/{name}/execute`, as before; API.md lists them.
+
 ## 2.2.1
 
 - **Meet-ups "at my location" no longer go to "Jason's House".**

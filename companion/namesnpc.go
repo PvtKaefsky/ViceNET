@@ -31,6 +31,9 @@ func knowsNameOf(a, b string) bool {
 	if isCompanionID(a) && isCompanionID(b) {
 		return true
 	}
+	if bondBetween(a, b) != "" { // (2.2.2) family, partners, roommates
+		return true
+	}
 	ka, kb := relKey(a), relKey(b)
 	heardNameMu.Lock()
 	defer heardNameMu.Unlock()
