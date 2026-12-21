@@ -1735,6 +1735,7 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, destNote(speaker)...)         // (2.0.12) where the player is driving them
 	out = append(out, driveNote(n.Key, speaker)...) // (2.0.9) where they're driving and how close it is
 	out = append(out, crashNote(speaker)...)        // (2.0.9) they keep hitting things
+	out = append(out, ordealNote(speaker)...)       // (2.1.91) what just happened to them
 	out = append(out, healthNote(speaker)...)
 	out = append(out, wantedNote(speaker)...)
 	// (2.1.64) their job for you is in the bio itself now (jobSection), in every prompt

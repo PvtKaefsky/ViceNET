@@ -179,14 +179,14 @@ func policeSawText(s *Snapshot) string {
 		if pl.Veh && pl.Vmk == carMK {
 			st = "you're still in it"
 		} else if pl.Veh {
-			st = "you've switched to another vehicle since"
+			st = "you've switched to another vehicle since: that's one thing less they have on you"
 		}
 		parts = append(parts, fmt.Sprintf("the car (%s; %s)", car, st))
 	}
 	if outfit != "" {
 		st := "still wearing them"
 		if (outKey != 0 && pl.Outfit != 0 && pl.Outfit != outKey) || (playerWearing() != "" && playerWearing() != outfit) {
-			st = "changed since"
+			st = "changed since: that's one thing less they have on you"
 		}
 		parts = append(parts, fmt.Sprintf("the clothes (%s; %s)", truncate(outfit, 90), st))
 	}
@@ -215,6 +215,10 @@ func layingLowNote(n NPC) []string {
 			t = strings.Replace(t, "this chase", "in the chase that just ended", 1)
 		}
 		out = append(out, t)
+	}
+	// (2.1.91) how it works, as any street-smart person knows: what the cops go on is what they saw
+	if s.Player.Wanted > 0 {
+		out = append(out, "You know how it works: the cops go on what they saw. Every piece of that "+playerName()+" changes takes away part of what they have to go on: new clothes (buying some at a clothing store, or changing into others) and switching to a different car make "+playerName()+" harder to recognise and easier to lose them. Changing both is better than one. You can say so or suggest it when it fits.")
 	}
 	return out
 }

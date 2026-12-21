@@ -30,6 +30,7 @@ type Ped struct {
 	Combat   bool     `json:"combat"`
 	Flee     bool     `json:"flee"`
 	Shoot    bool     `json:"shoot"`
+	Sil      bool     `json:"sil,omitempty"` // (2.1.91) shooting a silenced gun
 	Armed    bool     `json:"armed"`
 	Ragdoll  bool     `json:"ragdoll"`
 	Wr       bool     `json:"wr,omitempty"` // 2.1.38: on the ground writhing or crawling, hurt but conscious
@@ -93,6 +94,7 @@ type Player struct {
 	Speed    float64  `json:"speed"`
 	Armed    bool     `json:"armed"`
 	Shooting bool     `json:"shooting"`
+	Sil      bool     `json:"sil,omitempty"` // (2.1.91) the gun in hand is silenced
 	Combat   bool     `json:"combat"`
 	Interior int64    `json:"interior"`
 	Cov      *int     `json:"cov"` // (2.1.57) something overhead: 1 covered, 0 out in the open

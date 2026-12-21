@@ -1,5 +1,29 @@
 # ViceNet changelog
 
+## 2.1.91
+
+Faces, combat and driving are untouched.
+
+- **Silenced guns aren't heard by strangers.**
+  - **How it works:** ViceNet.asi now reads whether the gun being fired is silenced (the game's _IS_PED_CURRENT_WEAPON_SILENCED), for you and for anyone shooting. A silenced shot is "muffled shots" instead of gunfire, and only your companions, plus anyone within 6 m of the shooter, know about it.
+  - **What strangers don't do:** no reactions from people around, no scenes about it, and nearby talk isn't cut off by it.
+  - **Not covered:** the game's own reactions are the game's.
+- **Companions know how to shake the cops.** While you're wanted, they know the cops go on what they saw: new clothes (bought at a store, or changed into) or a different car make you harder to recognise and easier to lose them, and both is better than one. They can say so or suggest it. Once you've changed one of them, they know the cops have one thing less on you.
+- **Employee outfits work like the companions' Outfit tab, any build.**
+  - **The body-model limit is gone.** It wasn't the game's limit; it came from ViceNet's old way of respawning the person in an outfit.
+  - **Set Role Outfit:** saves the clothing pieces the person is wearing and puts them on everyone in that role. A piece made for the other sex becomes the closest piece that fits them, which is CopyOutfit's matching. "Like that person" works the same way.
+  - **Roles set before this update** hold the old whole-outfit data, so set them again once.
+- **Getting hurt stays with them.**
+  - **The problem:** a companion got run over, got up moaning, and offered to fetch someone a coffee. The hit was an event that left their prompt in seconds, and nothing told them it happened to them.
+  - **Now:** being hit by a car, knocked out or knocked down becomes their own memory. For 15 minutes their prompt says it happened to them, that it's still the main thing on their mind (shaken, hurting, angry or scared), and that they don't act as if nothing happened: no cheerful small talk and no errands.
+- **No repeated lines in conversations between people.** A Game Master scene line that matches, or nearly matches (75% of its words), a line said by anyone in the last 3 hours is dropped. A scene that's mostly repeats isn't played.
+- **Conversations and gossip are rooted in what happened.**
+  - **Game Master:** the scene planner and the scene writer now only pick topics that come from a listed event, something said around there, the place, or, for coworkers, their work. Gossip is about something that really happened, with no made-up incidents or scandals.
+  - **Agency Engine:** its conversation topic also has to come from something that really happened: recent events, the recent conversation, a companion's "while you were together" list, the place, or work for two who work together.
+  - **Custom prompts:** if you've replaced those prompts with your own, the new rules aren't in your copies.
+- **Hiring and job forms: "24 hours?" hides the start and end times.** Their values are kept, so turning it off again brings them back as they were.
+- **BuckMe and Snapmatic.** BuckMe is the money-transfer app and only for money. Snapmatic is the social app where people post and share photos, clips and stories. Both the setting description and World Knowledge say so: there's a new Snapmatic entry, and the BuckMe and "Phones and clout" entries are updated unless you've edited them.
+
 ## 2.1.90
 
 Faces, combat and driving are untouched.

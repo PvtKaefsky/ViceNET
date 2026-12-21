@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.90"
+#define VN_VERSION "2.1.91"
 
 namespace {
 
@@ -265,6 +265,7 @@ constexpr uint64_t N_COMBAT_RANGE = 0x4DC1B684C39F98B8ull;  // SET_PED_COMBAT_RA
 constexpr uint64_t N_REMOVE_DEFAREA = 0xEF8BAF568B2B1FD7ull; // REMOVE_PED_DEFENSIVE_AREA (ped, bool)
 constexpr uint64_t N_SPHERE_DEFAREA = 0x8C68B7FB62CEAE5Cull; // SET_PED_SPHERE_DEFENSIVE_AREA (ped, Vec3, radius, bool, bool, bool)
 constexpr uint64_t N_LOS_ENTITY = 0xD2DC5E5303200848ull;   // ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY
+constexpr uint64_t N_SILENCED = 0x272EFAD142263DCAull;     // (2.1.91) _IS_PED_CURRENT_WEAPON_SILENCED (ped) -> bool
 constexpr uint64_t N_FACING_PED = 0xF5ABA55C28E9B624ull;   // PED::IS_PED_FACING_PED
 constexpr uint64_t N_IN_COMBAT_WITH = 0x9959D871B7A60E03ull; // PED::IS_PED_IN_COMBAT(ped, target)
 
@@ -3808,7 +3809,11 @@ void sendSnapshot() {
     }
     o.kb("armed", WEAPON::IS_PED_ARMED(me, 7));
     o.kb("shooting", PED::IS_PED_SHOOTING(me));
-    if (PED::IS_PED_SHOOTING(me)) g_shotsAt = nowMs();
+    // (2.1.91) a silenced gun (_IS_PED_CURRENT_WEAPON_SILENCED): ViceNet.exe keeps the shots from everyone but
+    // your companions, and nearby talk isn't cut off for them
+    bool silMe = nativeOk(N_SILENCED) && vh::invoke<bool>(N_SILENCED, me);
+    if (silMe) o.kb("sil", true);
+    if (PED::IS_PED_SHOOTING(me) && !silMe) g_shotsAt = nowMs();
     o.kb("combat", PED::IS_PED_IN_COMBAT(me, Entity{}));
     o.ki("interior", INTERIOR::GET_INTERIOR_FROM_ENTITY(me));
     o.kb("male", PED::IS_PED_MALE(me));
@@ -3969,7 +3974,9 @@ void sendSnapshot() {
         o.kb("flee", PED::IS_PED_FLEEING(p));
         bool shootingP = PED::IS_PED_SHOOTING(p);
         o.kb("shoot", shootingP);
-        if (shootingP && dist3(c, pc) < 90.f) g_shotsAt = nowMs();  // (2.1.74) gunfire near you: talk packages let go
+        bool silP = shootingP && nativeOk(N_SILENCED) && vh::invoke<bool>(N_SILENCED, p);  // (2.1.91)
+        if (silP) o.kb("sil", true);
+        if (shootingP && !silP && dist3(c, pc) < 90.f) g_shotsAt = nowMs();  // (2.1.74) gunfire near you: talk packages let go
         bool armedP = WEAPON::IS_PED_ARMED(p, 7);
         o.kb("armed", armedP);
         pedSenses(o, p, c, dist3(c, pc), inVeh, armedP, i);

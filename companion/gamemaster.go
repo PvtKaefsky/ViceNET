@@ -231,7 +231,7 @@ func gmConversation() bool {
 	topic := forcedTopic
 	if topic == "" && roleUsable("gamemaster_evaluation") {
 		plan, err := chat("gamemaster_evaluation", []Msg{{Role: "user", Content: renderPrompt("gm_plan.tmpl", map[string]any{
-			"World": worldContext(s), "Scene": scene, "Events": eventLines(recentEvents("", 6)), "Heard": heard,
+			"World": worldContext(s), "Scene": scene, "Events": eventLines(heardEvents(recentEvents("", 6), pr.a, pr.b)), "Heard": heard,
 			"A": describePersona(na) + "; " + pedState(pr.a), "B": describePersona(nb) + "; " + pedState(pr.b),
 		})}}, na.Name+" & "+nb.Name)
 		if err == nil {
@@ -259,7 +259,7 @@ func gmConversation() bool {
 		scene += "\n(Only " + knower + " knows " + playerName() + "'s name; " + other + " doesn't, so " + other + " never says it.)"
 	}
 	// people neither of them knows: by their look, not their name
-	gmEvents := eventLines(recentEvents("", 6))
+	gmEvents := eventLines(heardEvents(recentEvents("", 6), pr.a, pr.b))
 	if s != nil { // (2.1.32) he or she for both of them, you, and the people around
 		pa := map[bool]string{true: "he/him", false: "she/her"}
 		scene += "\n(" + na.Name + ": " + pa[pr.a.Male] + "; " + nb.Name + ": " + pa[pr.b.Male] + ". " + pronounNote(s, pr.a.ID, []string{pr.b.ID}, nil) + ")"
@@ -315,6 +315,23 @@ func gmConversation() bool {
 		}
 		if len(kept) < 2 && n0 >= 2 {
 			docWrite("guardrail", "the scene was about someone standing right there: not played")
+			return true
+		}
+		lines = kept
+	}
+	// (2.1.91) lines already said lately (by anyone) aren't said again
+	if len(lines) > 0 {
+		kept := lines[:0]
+		n0 := len(lines)
+		for _, l := range lines {
+			if repeatsRecent(l.text) {
+				docWrite("guardrail", "scene line said before lately, dropped: "+l.text)
+				continue
+			}
+			kept = append(kept, l)
+		}
+		if len(kept) < 2 && n0 >= 2 {
+			docWrite("guardrail", "the scene was mostly lines said before: not played")
 			return true
 		}
 		lines = kept
@@ -436,6 +453,9 @@ func runGMReactions() {
 	for e := range ch {
 		c := C()
 		if !c.GameMaster || !c.GMReactions || !gameActive() {
+			continue
+		}
+		if sil, _ := e.Data["silenced"].(bool); sil { // (2.1.91) nobody around heard a silenced gun
 			continue
 		}
 		vanilla := e.Type == "vanilla_line"

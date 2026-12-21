@@ -34,7 +34,7 @@ var agBuiltinLenses = []agLens{
 	{"activity", "Activity", "Did the player mention a plan in the recent conversation, and does one of them have something to add to THAT plan (an idea for it, something they know about the place, how to go about it)? If the player hasn't mentioned a plan: none."},
 	{"curiosity", "Curiosity", "Does one of them have a genuine question about the player (their past, what they're up to, why they did something) that something recent prompts?"},
 	// (2.1.35) for the Game Master's scenes: two people talking with each other
-	{"conversation", "Conversation", "Would two of them (two companions, or a companion and someone close by they know) naturally say a few lines to each other right now about something real: what just happened, the place you're at, someone they both know? Name both and the topic."},
+	{"conversation", "Conversation", "Would two of them (two companions, or a companion and someone close by they know) naturally say a few lines to each other right now about something that really happened: something listed under Recent events or Recent conversation, something from a companion's \"what happened while you were with\" list, the place you're at, or (for two who work together) their work? Gossip only about something that really happened. Name both and the topic."},
 }
 
 // agLined (2.1.35): what the lenses found, waiting for the Game Master.

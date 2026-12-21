@@ -1169,12 +1169,22 @@ func copyOutfit(who, from string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %v", npcName(from), err)
 	}
+	return copyPieces(who, pieceItems(wornPieces(items)), pedIsMale(clothPedID(from)))
+}
+
+// copyPieces (2.1.91): put those pieces on them (CopyOutfit's matching, from a list: an employee role's outfit).
+func copyPieces(who string, pieces []string, _ bool) error {
 	// (2.1.74) only the pieces that fit them (men's for a man, women's for a woman)
 	male := pedIsMale(clothPedID(who))
 	// (2.1.76) a piece made for the other sex: the closest one that fits them (same kind, same colour)
 	var want []string
 	skip := map[string]bool{}
-	for _, p := range wornPieces(items) {
+	for _, it16 := range pieces {
+		id := strings.ToUpper(it16)
+		if len(id) == 16 {
+			id = id[8:]
+		}
+		p := clothPiece{ID: id, Item: it16}
 		it, ok := clothItemByID(p.ID)
 		if !ok {
 			continue
