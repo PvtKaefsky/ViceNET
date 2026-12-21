@@ -65,6 +65,12 @@ func metaChoose(name string, state map[string]any, q DecisionQuestion, who strin
 	return best, nil
 }
 
+// toneMood (2.1.95): the mood a tone of voice gives away (tones that aren't moods themselves).
+var toneMood = map[string]string{"shouting": "angry", "threatening": "angry", "furious": "angry", "menacing": "angry",
+	"irritated": "annoyed", "sarcastic": "annoyed", "mocking": "amused", "cheerful": "happy", "excited": "happy",
+	"confident": "neutral", "pleading": "scared", "terrified": "scared", "surprised": "nervous", "disgusted": "annoyed",
+	"tipsy": "drunk", "whispering": "nervous", "hushed": "nervous", "flat": "bored"}
+
 var moodChoices = map[string]string{
 	"neutral": "calm, neutral", "annoyed": "annoyed, irritated", "angry": "angry, hostile", "happy": "pleased, in a good mood",
 	"amused": "amused", "sad": "sad, down", "scared": "scared", "nervous": "nervous, uneasy", "suspicious": "suspicious, guarded",
@@ -75,6 +81,9 @@ var moodChoices = map[string]string{
 func updateMood(id, name, line, tone string) {
 	if !C().DecisionMoods {
 		return
+	}
+	if gm, _ := gameMoodOf(id); gm != "" && !quietMoods[gm] {
+		return // (2.1.95) what's happening to them in the game sets their mood while it lasts
 	}
 	mood := ""
 	if decisionsUsable() {
@@ -93,6 +102,8 @@ func updateMood(id, name, line, tone string) {
 	if mood == "" && tone != "" {
 		if _, ok := moodChoices[tone]; ok {
 			mood = tone
+		} else if m, ok := toneMood[strings.ToLower(tone)]; ok { // (2.1.95) every tone of voice says something
+			mood = m
 		}
 	}
 	if mood != "" {

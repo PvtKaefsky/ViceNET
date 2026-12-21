@@ -469,8 +469,16 @@ func npcAnswersText(key string) {
 		last = th[len(th)-1].Text
 	}
 	var mems []string
+	// (2.1.94) what just happened to them comes first ("you hurt?" after a shootout was answered as if nothing had)
+	fresh := map[string]bool{}
+	for _, m := range freshMemories(key, 30*time.Minute, 3) {
+		fresh[m.Content] = true
+		mems = append(mems, "Lately ("+humanAgo(m.Time)+"): "+m.Content)
+	}
 	for _, m := range recallMemories(key, last, 6) {
-		mems = append(mems, m.Content)
+		if !fresh[m.Content] {
+			mems = append(mems, m.Content)
+		}
 	}
 	if k := playerKnownText(n); k != "" {
 		mems = append(mems, strings.Split(k, "\n")...) // (2.0.16) what they already know / asked
@@ -489,7 +497,7 @@ func npcAnswersText(key string) {
 	}
 	// (1.13) spawned and near: what they can do in the game right now, on a text's word (follow, wait, attack
 	// someone, get in the car...): a quiet text to a follower is enough
-	_, d, here := nearPlayer(n)
+	np, d, here := nearPlayer(n)
 	var gameActs []*ActionDef
 	// (2.0.64) a companion can be given orders by text wherever they are in the game (a fight, sneaking: "jack
 	// the car next to you"), not only within 120 m
@@ -511,7 +519,8 @@ func npcAnswersText(key string) {
 			actLines = append(actLines, t)
 		}
 	}
-	inPerson := here && d <= 10
+	// (2.1.94) in person: within 10 m, or within 25 m in plain sight of each other
+	inPerson := here && (d <= 10 || (d <= 25 && np.Los != nil && *np.Los))
 	if w := currentWorld(); isComp && w != nil && w.Player.Combat {
 		inPerson = false // (2.0.64) in a fight you text your companion on purpose: they text back and act
 	}
@@ -524,7 +533,7 @@ func npcAnswersText(key string) {
 	}
 	meet := ""
 	if m := pendingMeeting(key); m != nil {
-		meet = fmt.Sprintf("You agreed to meet %s at %s (%s ago).", playerName(), m.Place, humanAgo(m.Created))
+		meet = fmt.Sprintf("You agreed to meet %s at %s (%s).", playerName(), m.Place, humanAgo(m.Created))
 		if m.State == "scheduled" {
 			what := map[string]string{"meet": "meet " + playerName() + " at " + m.Place, "visit": "come over to " + playerName(), "ride": "pick " + playerName() + " up"}[m.Kind]
 			meet = fmt.Sprintf("You planned to %s %s (game time). It hasn't happened yet.", what, whenText(m.At))
@@ -1127,7 +1136,7 @@ func gmText(force bool) (string, error) {
 		}
 		l := fmt.Sprintf("- %s (%s): %s, %s; %s", c.VNID, c.Name, c.Label, c.Level, describePersona(n))
 		if c.Last != "" {
-			l += fmt.Sprintf("; last text %s ago: %q", humanAgo(c.LastTime), truncate(c.Last, 80))
+			l += fmt.Sprintf("; last text %s: %q", humanAgo(c.LastTime), truncate(c.Last, 80))
 		} else {
 			l += "; you have never texted"
 		}

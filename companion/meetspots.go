@@ -30,7 +30,7 @@ func meetSpots(limit int) []Place {
 	var l []pd
 	seen := map[string]bool{}
 	for _, p := range places {
-		if _, ok := want[p.Category]; !ok || seen[p.Name] || p.Name == "" || strings.ContainsAny(p.Name, "?\"") {
+		if _, ok := want[p.Category]; !ok || seen[p.Name] || p.Name == "" || strings.ContainsAny(p.Name, "?\"") || storyHomeName(p.Name) {
 			continue
 		}
 		if strings.Contains(p.Flags, "closed") || strings.Contains(p.Flags, "demolished") || strings.Contains(p.Flags, "may-not-exist") || strings.Contains(p.Flags, "under-construction") {
@@ -86,12 +86,17 @@ func realPlace(name string) (Place, bool) {
 	if q == "" {
 		return Place{}, false
 	}
-	if q == "here" || q == "player" || q == "me" || q == "you" {
-		return resolvePlace(q, "")
+	if hereWords[q] || (strings.HasPrefix(q, "where ") && strings.Contains(q, strings.ToLower(playerName()))) {
+		pl, ok := resolvePlace("here", "")
+		pl.Name = "here" // (2.2.1) stays "here": its name ("where Jason is") was matched to "Jason's House" next
+		return pl, ok
 	}
 	head := strings.TrimSpace(strings.Split(q, ",")[0]) // "Joe's, Little Cuba" -> "joe's"
 	for _, p := range places {
 		n := strings.ToLower(p.Name)
+		if storyHomeName(n) && n != q {
+			continue // (2.2.1)
+		}
 		if n == q || n == head || (len(head) >= 5 && strings.Contains(n, head)) || (len(n) >= 5 && strings.Contains(head, n)) {
 			return resolvePlace(p.Name, "")
 		}

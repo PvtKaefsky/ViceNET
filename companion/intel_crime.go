@@ -167,7 +167,7 @@ func nemesisReason(nm *Nemesis) string {
 	var l []string
 	for i := len(nm.Reasons) - 1; i >= 0 && len(l) < 2; i-- {
 		r := nm.Reasons[i]
-		l = append(l, fmt.Sprintf("%s %s at %s, %s ago", playerName(), r.What, r.Where, humanAgo(r.At)))
+		l = append(l, fmt.Sprintf("%s %s %s, %s", playerName(), r.What, atPlace(r.Where), humanAgo(r.At)))
 	}
 	return strings.Join(l, "; and before that ")
 }
@@ -529,11 +529,14 @@ func inPoliceHit(s *Snapshot, max int) bool {
 	if max > 2 {
 		n = 2 + rand.Intn(max-1)
 	}
-	why := fmt.Sprintf("%s killed %s at %s, %s ago: one of yours", playerName(), kill.Name, kill.Where, humanAgo(kill.At))
+	why := fmt.Sprintf("%s killed %s %s, %s: one of yours", playerName(), kill.Name, atPlace(kill.Where), humanAgo(kill.At))
 	var first string
 	if hostileByCar() { // (2.1.31) mostly they drive up, in an unmarked car
 		if id, err := spawnCrewCars(s, crewCarModel(NPC{}), models, n, "player", func(id string) { // (2.1.65) 4 to a car
 			addMemory(id, "You came after "+playerName()+" off the books, because "+why+".")
+			// (2.1.96) the ones who came by car are the attackers too (only the ones on foot were marked: those
+			// by car got out and chatted, in scenes about "gunfire this afternoon")
+			markAggressor(id, "player", strings.Replace(why, ": one of yours", ": one of yours, a cop", 1))
 		}); err == nil {
 			first = id
 		} else {
@@ -681,10 +684,10 @@ func playerCrossedGang(s *Snapshot, gang string) string {
 				continue
 			}
 			if p, ok := s.ped(a); ok && gangOf(p) == gang {
-				return e.Text + " (" + humanAgo(e.Time) + " ago)"
+				return e.Text + " (" + humanAgo(e.Time) + ")"
 			}
 			if n := npcSnapshot(a); strings.EqualFold(n.Group, gang) {
-				return e.Text + " (" + humanAgo(e.Time) + " ago)"
+				return e.Text + " (" + humanAgo(e.Time) + ")"
 			}
 		}
 	}
@@ -1190,4 +1193,13 @@ func companionsLearnWhy(attacker, target, why string) {
 		}
 		addMemory(p.ID, attacker+" came after "+tn+", and why: "+why+".")
 	}
+}
+
+// atPlace (2.1.95): "at <where>", without doubling an "at" the place already starts with ("at at Drug spot").
+func atPlace(where string) string {
+	w := strings.TrimSpace(where)
+	if lw := strings.ToLower(w); strings.HasPrefix(lw, "at ") || strings.HasPrefix(lw, "in ") || strings.HasPrefix(lw, "near ") || strings.HasPrefix(lw, "on ") {
+		return w
+	}
+	return "at " + w
 }

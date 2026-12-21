@@ -1265,7 +1265,7 @@ func recentActsNote(key string) []string {
 		if time.Since(a.At) > 45*time.Minute {
 			break
 		}
-		d := humanAgo(a.At) + " ago"
+		d := humanAgo(a.At)
 		if a.Detail != "" {
 			d = a.Detail + "; " + d
 		}
