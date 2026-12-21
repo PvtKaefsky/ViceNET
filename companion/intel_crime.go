@@ -534,6 +534,9 @@ func inPoliceHit(s *Snapshot, max int) bool {
 	if hostileByCar() { // (2.1.31) mostly they drive up, in an unmarked car
 		if id, err := spawnCrewCars(s, crewCarModel(NPC{}), models, n, "player", func(id string) { // (2.1.65) 4 to a car
 			addMemory(id, "You came after "+playerName()+" off the books, because "+why+".")
+			// (2.1.96) the ones who came by car are the attackers too (only the ones on foot were marked: those
+			// by car got out and chatted, in scenes about "gunfire this afternoon")
+			markAggressor(id, "player", strings.Replace(why, ": one of yours", ": one of yours, a cop", 1))
 		}); err == nil {
 			first = id
 		} else {

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	rnd "math/rand"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,8 @@ type gameMoodState struct {
 	lastHP               int
 	hurtByYou            bool
 }
+
+var lastPlayerShot, lastAnyShot time.Time // (2.1.96) when the player / anyone near last fired
 
 var (
 	gmoodMu  sync.Mutex
@@ -130,10 +133,16 @@ func gameMoodTick() {
 	}
 	// gunshots: the player's and anyone's within 60 m
 	var shots [][2]float64
+	if s.Player.Shooting {
+		lastPlayerShot, lastAnyShot = time.Now(), time.Now()
+	}
 	if s.Player.Shooting && !s.Player.Sil {
 		shots = append(shots, [2]float64{s.Player.X, s.Player.Y})
 	}
 	for _, p := range s.Peds {
+		if p.Shoot && math.Hypot(p.X-s.Player.X, p.Y-s.Player.Y) < 60 {
+			lastAnyShot = time.Now()
+		}
 		if p.Shoot && !p.Sil && math.Hypot(p.X-s.Player.X, p.Y-s.Player.Y) < 60 {
 			shots = append(shots, [2]float64{p.X, p.Y})
 		}
@@ -175,7 +184,11 @@ func gameMoodTick() {
 		if p.Vc && !st.prevVc {
 			st.vcAt = now
 		}
+		freshHurt := false
 		if p.HP > 0 && st.lastHP > 0 && p.HP < st.lastHP-5 && !p.Wrp {
+			// (2.1.96) the first hit on someone who wasn't hurt already and isn't fighting you: a line right away
+			wasHurt := st.mood == "hurt" || st.mood == "in pain" || now.Sub(st.hurtAt) < 20*time.Second
+			freshHurt = !wasHurt && !(p.Combat && p.Tgt == "player")
 			st.hurtAt, st.hurtByYou = now, p.Dmg
 		}
 		st.prevHitv, st.prevVc, st.lastHP = p.Hitv, p.Vc, p.HP
@@ -210,10 +223,17 @@ func gameMoodTick() {
 			}
 		}
 		react := changed && now.Sub(st.lastReact) > 25*time.Second && st.lastEmit != mood
+		if freshHurt { // this one says it now, on the combat model; the slower mood reaction stands aside
+			react = false
+			st.lastReact, st.lastEmit = now, st.mood
+		}
 		if react {
 			st.lastReact, st.lastEmit = now, mood
 		}
 		gmoodMu.Unlock()
+		if freshHurt && rnd.Float64() < 0.85 {
+			go hurtShout(s, p, st.hurtByYou)
+		}
 		if changed {
 			if k := npcKeyFor(p.ID); k != "" {
 				withNPC(k, func(x *NPC) { x.Mood, x.GameMood, x.GameMoodWhy = mood, mood, why })
@@ -231,6 +251,50 @@ func gameMoodTick() {
 		}
 	}
 	gmoodMu.Unlock()
+}
+
+// hurtShout (2.1.96): someone who just got hit, out of nowhere (not already hurt, not fighting you), cries out
+// at once: the quick combat model, one short line about the pain, the shock, begging. How they got hurt, from what
+// the game shows that moment: shot (you or someone near fired just now), hit by a car, else punched or beaten.
+// Where the hit landed isn't something ViceNet reads from the game: the line names a body part of their choosing.
+func hurtShout(s *Snapshot, p Ped, byYou bool) {
+	how := "hit, hard (a punch or a blow)"
+	switch {
+	case p.Hitv:
+		how = "hit by a car"
+	case time.Since(lastPlayerShot) < 1500*time.Millisecond && byYou:
+		how = "SHOT, by " + playerName()
+	case time.Since(lastAnyShot) < 1500*time.Millisecond:
+		how = "SHOT"
+	case byYou:
+		how = "hit by " + playerName() + " (a punch or a blow)"
+	}
+	state := ""
+	switch {
+	case p.Down || p.DS >= 4 || p.Wr:
+		state = " You're on the ground."
+	case p.Ragdoll:
+		state = " You've been knocked off your feet."
+	}
+	ev := fmt.Sprintf("You just got %s, out of nowhere: you weren't fighting anyone.%s Cry out ONE short line right now, the way someone really would the second it happens: the pain and where it hurts, the shock, begging for your life or for help. Like \"OUCH, MY LEG!\", \"MY CHEST, I'M BLEEDING, HELP ME!\", \"HE ACTUALLY SHOT ME, PLEASE DON'T KILL ME!\" (your own words, not these). Shouted, raw, a few words.", how, state)
+	noteTalkRequest(p.ID)
+	docWrite("mood", npcName(p.ID)+": hurt out of nowhere ("+how+"): a line right away")
+	id := p.ID
+	requestSpeak(P2Urgent, "hurt-"+id, ev, 0, func(t *SpeechTurn) {
+		if !claim(id) {
+			return
+		}
+		defer release(id)
+		w := currentWorld()
+		if w == nil {
+			return
+		}
+		q, ok := w.ped(id)
+		if !ok || q.Dead || unconscious(q) {
+			return
+		}
+		reactAs(w, q, ev, true)
+	})
 }
 
 // moodReact: the event the mood trigger fires on, unless something else already has them talking about it

@@ -1731,6 +1731,7 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, repeatedTopicNote(n)...)    // (2.0.31)
 	out = append(out, gameMoodNote(speaker)...)   // (2.1.95)
 	out = append(out, bizVisitorNote(speaker)...) // (2.1.95) a business visitor knows why they're here
+	out = append(out, aggressorNote(speaker)...)  // (2.1.96) every one of a crew knows what they came for
 	out = append(out, companionCalmNote(n)...)
 	out = append(out, captiveNote(n)...)
 	out = append(out, transportNote(n)...) // (2.0.34)

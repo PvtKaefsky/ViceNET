@@ -1,5 +1,19 @@
 # ViceNet changelog
 
+## 2.1.96
+
+- **Every member of an IntelEngine crew knows why they're there.**
+  - **The crew's reason, on every line:** "You came after Jason to hurt them, because ..." was written for crews but never put in their prompts. It now goes into every line of everyone in the crew.
+  - **Off-duty cops who came by car:** they're marked as the attackers too. Only the ones who came on foot were marked before, so the 4 who got out of their car stood around and chatted.
+  - **No chatter scenes for crews or visitors:** crew members and business visitors are left out of the Game Master's chatter scenes. Junior and Xavier had a chat about "gunfire this afternoon" in the middle of their hit.
+- **Crews that get out of their car come at you.** Anyone out of the car who isn't fighting is told to attack again every 3 s, up to 4 times. The 4 cops stood there with their guns drawn: that wasn't meant to happen, they were supposed to attack.
+- **People who get hurt out of nowhere cry out right away.** This is for someone who wasn't already hurt and isn't fighting you: a punch, a bullet, a car.
+  - **How often:** about 85% of the time.
+  - **The line:** one short line straight away, on the quick combat model: the pain and where it hurts, the shock, begging ("OUCH, MY LEG!", "MY CHEST, I'M BLEEDING, HELP ME!", "HE ACTUALLY SHOT ME, PLEASE DON'T KILL ME!").
+  - **How they got hurt:** read from the game at that moment. Shot means you or someone nearby fired in the last 1.5 s; also hit by a car, or punched or beaten (and whether it was you). Being on the ground or knocked over counts too.
+  - **Where the hit landed:** ViceNet doesn't read that from the game, so the body part in the line is the AI's pick.
+  - **No doubled line:** the slower mood reaction from 2.1.95 stays out of it for that hit.
+
 ## 2.1.95
 
 - **Moods from what happens in the game.**

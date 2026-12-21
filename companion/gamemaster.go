@@ -87,6 +87,12 @@ func eligibleForGM(p Ped, s *Snapshot) bool {
 	if (p.Follower || p.Guard) && C().CrouchSilence && s.Player.Stealth {
 		return false // (2.1.90) you're crouched: your companions keep quiet
 	}
+	if _, agg := aggressorOf(p.ID); agg {
+		return false // (2.1.96) people who came to hurt someone don't stop for a chat about the weather
+	}
+	if _, vis := bizLive.Load(p.ID); vis {
+		return false // (2.1.96) nor business visitors, who are here for something
+	}
 	return p.Human && !p.Dead && !p.Combat && !p.Flee && !p.Ragdoll && !unconscious(p) && !p.Shoot && !p.Prot && s.distToPlayer(p) <= nearbyR() &&
 		!(justPlacedNear(p.ID) && s.distToPlayer(p) > 6) // (2.0.38) someone just put near you: you go to them
 }

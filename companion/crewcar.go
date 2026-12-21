@@ -211,6 +211,28 @@ func crewDriveUp(ids []string, target string) {
 				sendCmd("ACT", "attack", id, tgt, "")
 			}
 		}
+		// (2.1.96) and they really go for you: anyone out of the car who isn't fighting a few seconds later is
+		// told again (4 cops got out, stood there with their guns drawn and never came at you)
+		go func() {
+			for try := 0; try < 4; try++ {
+				time.Sleep(3 * time.Second)
+				s := currentWorld()
+				if s == nil {
+					continue
+				}
+				idle := 0
+				for _, id := range ids {
+					if p, ok := s.ped(id); ok && !p.Dead && !p.Down && !p.Combat {
+						idle++
+						sendCmd("ACT", "attack", id, tgt, "")
+					}
+				}
+				if idle == 0 {
+					return
+				}
+				docWrite("intel", fmt.Sprintf("crew: %d of them weren't fighting yet: told again", idle))
+			}
+		}()
 		docWrite("intel", fmt.Sprintf("crew of %d out of their car: %s", len(ids), why))
 		// (2.1.74) one of them says what this is as they go for you: you were being dragged out of your car by
 		// people who never said a word
