@@ -23,6 +23,7 @@ const NhSite kNeededBody = {"WEAPON_PART_NEEDED_BODY", 0x005C7BF0u, {0x56, 0x57,
 int g_s[12] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 bool g_acted = false;  // onBack changed something
 uint32_t g_seen = 0;   // ... and the gun that can be seen there now (weapon hash, 0: none)
+bool g_on = false;  // BACKGUN <0|1> from ViceNet.exe (the back_guns setting; off by default)
 bool g_off = false, g_strapOff = false;  // after a fault: not tried again until the game restarts
 
 template <class T> T rd(uint64_t a) { return *reinterpret_cast<const T*>(a); }
@@ -228,6 +229,15 @@ void strapTick(Person& s, bool want, uint64_t gun, uint64_t now) {
 void tick() {
     if (getGameVersion() != kVhsBuild) return;
     uint64_t now = nowMs(), gun = 0;
+    if (!g_on) {  // the setting is off: whoever still has one shown loses it, and nobody is kept
+        for (auto& s : g_people) {
+            if (!s.ped.valid()) continue;
+            if (ENTITY::DOES_ENTITY_EXIST(s.ped)) { onBack(s.ped, false, gun); strapTick(s, false, 0, now); }
+            s = Person{};
+        }
+        for (int i = 0; i < 8; ++i) if (g_keep[i]) g_keep[i] = 0;
+        return;
+    }
     keepHook(now);
     uint32_t keep[8] = {};
     int kept = 0;

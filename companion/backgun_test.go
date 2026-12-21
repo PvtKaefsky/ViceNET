@@ -40,3 +40,14 @@ func TestBackGun(t *testing.T) {
 		t.Fatal("too far: " + m)
 	}
 }
+
+// The back gun is a setting, off by default; the plugin hears it with the formation.
+func TestBackGunsSetting(t *testing.T) {
+	if defaultConfig().BackGuns {
+		t.Fatal("back_guns should be off by default")
+	}
+	page, err := webFS.ReadFile("web/index.html")
+	if err != nil || !strings.Contains(string(page), "b('back_guns'") {
+		t.Fatal("no back_guns switch on the settings page")
+	}
+}

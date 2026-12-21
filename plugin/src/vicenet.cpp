@@ -9612,6 +9612,10 @@ void handleLine(char* line) {
             if (on && !c->ofCar) { c->busyUntil = 0; leaveGroup(p); }
             c->ofCar = on;
         }
+    } else if (sstarts(cmd, "BACKGUN")) {
+        // BACKGUN <0|1>: companions' put-away long guns on their backs (backgun.h)
+        char* v = nextField(s);
+        backgun::g_on = v && *v == '1';
     } else if (sstarts(cmd, "SEATS")) {
         // SEATS <0|1>: (2.1.81) companions may use a car's outside seats
         char* v = nextField(s);
