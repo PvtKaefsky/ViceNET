@@ -1,5 +1,44 @@
 # ViceNet changelog
 
+## 2.1.95
+
+- **Moods from what happens in the game.**
+  - **How it's read:** the game has no way to read how a ped feels (it only lets scripts push a mood onto a face). So twice a second, the mood of people within 30 m is read from what the game says is happening to them:
+
+    | Mood | What's happening |
+    |---|---|
+    | threatened | a gun pointed at them |
+    | terrified | running for their life |
+    | in pain | knocked down, writhing or stunned |
+    | shocked | hit by a car, knocked off their feet or their car rolled |
+    | panicked | their car is on fire |
+    | hurt | just lost health, and whether it was you |
+    | angry | in a fight, or fighting you |
+    | scared | shots right by them (alarmed, for companions) |
+    | worried | a companion: another one went down, or you're badly hurt |
+    | alarmed | the game says they're reacting to a threat |
+    | shaken | their car hit something |
+  - **What a change does:**
+    - It's their mood: on the dashboard, in the `mood` metadata (with `moodWhy`) and in their prompts ("RIGHT NOW you're threatened: Jason is pointing a gun at you").
+    - It sets their tone of voice while it lasts, unless the line already has a fitting one.
+    - Each change makes them say something, through the new trigger **vicenet_mood_reacts** on the new event **mood_change**.
+  - **One line per thing that happens:** they only react when nothing else already has them talking (the gun-pointed reaction, an answer to you, a hit-by-car line). The same person reacts at most once in 25 s.
+  - **Calming down:** after 20 seconds of nothing, they're back to the mood they had.
+  - **The setting:** "Moods from what happens in the game" (Conversations), on by default.
+- **Business visitors introduce themselves and keep the deal straight.**
+  - **Names first:** their first line has them say their name and who they're with, then why they came. On every later line, someone who hasn't said their name yet does that before anything else.
+  - **Why they're here, on every line:** while the visit lasts, each visitor's prompt says who they are here (even if their profile says something else: Shane Paul's said chauffeur), why they came, the stage (waiting for you, or already talking to the staff) and the money.
+  - **The money the right way round:** visits now come with a "deal" that says plainly who pays whom, how much and for what (e.g. "they pay Jason $4,000 to film there"). Visitors are told to keep it straight and say it so it can't be heard the wrong way round. Before, Shane Paul came to pay you but sounded like he wanted paying ("Four grand up front, cash").
+- **Moods follow the tone of voice:** every tone now gives a mood (shouting, furious, menacing: angry; pleading, terrified: scared; and so on). Moods used to stay "neutral" whenever the tone wasn't one of the mood names.
+- **Off-duty cops come in different cars.** IntelEngine's off-duty cop crews (and any crew with no car of its own) picked the first car on the list every time: the grey Stanier G2. Now it's a random one: the Stanier G2, the Buffalo or the Lowline (all unmarked), or any everyday four-door sedan or SUV.
+- **IntelEngine crews get out of their car and fight.**
+  - **What went wrong:** a crew set down far away (out of range of what ViceNet sees) was counted as "driver gone" 2 seconds in. They were told to fight from inside their car, so they circled and rammed things and never got out (5 off-duty cops, 23:50).
+  - **Out of range isn't gone:** a driver out of range keeps driving over, and only counts as gone after 45 s unseen.
+  - **Getting out:** when they pull up, the car stops, everyone gets out (told again while anyone's still inside), and each one is sent at you once they're on their feet. Anyone still inside after 8 s is sent anyway.
+- **No more "at at" and "ago ago"** in IntelEngine reasons ("Jason killed Desmond at at Drug spot … 5 hours ago ago") and in several other texts: work visits, texts, last seen, fights, actions.
+- **The text box shows the ViceNet version again**, next to the game's day and time.
+- **NPC voice volume above 125%:** voices now carry further instead of getting louder sample by sample. Full volume reaches further from the speaker and the fade is longer. A voice that's already levelled most likely just clipped when it was made louder, so 260% sounded about like 130%. Below 125% the slider is the loudness itself, as before.
+
 ## 2.1.94
 
 - **Fix face: a fresh copy when nothing else works.**

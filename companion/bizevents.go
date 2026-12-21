@@ -34,6 +34,7 @@ type bizEvent struct {
 	Kind    string
 	Group   string
 	Purpose string
+	Deal    string // (2.1.95)
 	Stage   string
 	Leader  string
 	Met     bool      // (2.1.75) they've reached the employee they came for
@@ -70,6 +71,7 @@ type bizPick struct {
 	TalkTo  string `json:"talk_to"`
 	Mood    string `json:"mood"`
 	Opener  string `json:"opener"`
+	Deal    string `json:"deal,omitempty"` // (2.1.95) the money, plainly: who pays whom, how much, for what
 }
 
 var (
@@ -292,9 +294,9 @@ func bizNote(n NPC) []string {
 			"fight": "in a fist fight with the staff", "shootout": "in a shootout with the staff"}[ev.Stage]
 	}
 	if atPlace {
-		return []string{fmt.Sprintf("RIGHT NOW at your work (%s): %s turned up %s ago (%s), and they're %s. %s has been told and is on the way (or not).", cp.Place, cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state, playerName())}
+		return []string{fmt.Sprintf("RIGHT NOW at your work (%s): %s turned up %s (%s), and they're %s. %s has been told and is on the way (or not).", cp.Place, cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state, playerName())}
 	}
-	return []string{fmt.Sprintf("At %s, one of %s's places of business, %s turned up %s ago: %s. They're %s.", cp.Place, playerName(), cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state)}
+	return []string{fmt.Sprintf("At %s, one of %s's places of business, %s turned up %s: %s. They're %s.", cp.Place, playerName(), cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state)}
 }
 
 func bizTick(s *Snapshot) {
@@ -615,7 +617,7 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 		return nil, fmt.Errorf("no people models known yet for that")
 	}
 	cx, cy, cz, ch := kerbSpot(x, y, z)
-	ev := &bizEvent{Place: place, X: x, Y: y, Z: z, Kind: pick.Kind, Group: pick.Group, Purpose: pick.Purpose, Stage: stage, CarX: cx, CarY: cy, CarZ: cz, At: time.Now()}
+	ev := &bizEvent{Place: place, X: x, Y: y, Z: z, Kind: pick.Kind, Group: pick.Group, Purpose: pick.Purpose, Deal: pick.Deal, Stage: stage, CarX: cx, CarY: cy, CarZ: cz, At: time.Now()}
 	// their car: a patrol car for the police (the game's police build on a road car), else one that fits them
 	if pick.Kind == "police_inquiry" {
 		b := policeBuilds[rand.Intn(len(policeBuilds))]
@@ -684,6 +686,9 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 		return nil, fmt.Errorf("nobody could be spawned")
 	}
 	ev.Leader = ev.IDs[0]
+	for _, id := range ev.IDs { // (2.1.95) every line they say knows why they're here
+		bizLive.Store(id, ev)
+	}
 	tname := playerName()
 	if target != "player" {
 		tname = npcName(target)
@@ -727,7 +732,13 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 		}()
 	}
 	// the line for you, made now: said the moment you're close
-	ptrig := fmt.Sprintf("(You're the one doing the talking for %s, at %s. %s (whose place it is) just walked up. Why you came: %s. Your mood: %s. Say it to him, specifically, in your own words: something like \"%s\".)", pick.Group, place, playerName(), pick.Purpose, pick.Mood, pick.Opener)
+	// (2.1.95) names first: they introduce themselves (Shane Paul went straight into the deal), and the money
+	// stated the right way round (he sounded like he wanted paying, when they'd come to pay)
+	deal := ""
+	if pick.Deal != "" {
+		deal = " The money: " + pick.Deal + "."
+	}
+	ptrig := fmt.Sprintf("(You're the one doing the talking for %s, at %s. %s (whose place it is) just walked up: you've never met. Introduce yourself first, the way people do: your first name and who you're with. Then why you came: %s.%s Your mood: %s. Say it to him in your own words, something like \"%s\", with your name in front.)", pick.Group, place, playerName(), pick.Purpose, deal, pick.Mood, pick.Opener)
 	if stage == "fight" || stage == "shootout" {
 		ptrig = fmt.Sprintf("(You speak for %s, at %s. It came to a fight with the staff; %s (whose place it is) just showed up. Shout at him what this is about: %s.)", pick.Group, place, playerName(), pick.Purpose)
 	}
@@ -1228,8 +1239,8 @@ Time: %s. Pick ONE believable thing that happens now: a small group turns up the
 Fit it to what the place really is and to the people there: their roles, what they're paid (underpaid staff, a manager on big money, a partner's cut, how long they've been there), how much money the place has. Someone who heard what one of them gets paid, a worker's angry relative, a recruiter poaching the best one, someone who wants that job: all fair, when it fits.
 It must be a COMPLETELY different idea from every visit above: different people, a different reason, a different opener. Never the same kind of group with the same kind of ask again. It can follow from what happened before (a consequence of a fight, a deal or a no; someone sent by people from an earlier visit; the inspector who got paid off back for more), or be something new. Word gets around in Vice City: these visitors may have heard about an earlier visit (especially the last one or two, and anything violent or any deal), and bring it up when it fits. Only things that really happened above; don't make up earlier visits.
 Kinds (use one of these): %s.
-Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three men from a rival crew')","count":2-4,"purpose":"why they came, specific, one sentence","talk_to":"player or employee","mood":"friendly | businesslike | tense | threatening","opener":"the first thing their leader says when they walk up, in their own voice, one or two sentences"}`,
-		playerName(), place, holds, strings.Join(staffLines, "\n"), playerName(), histText, tod, lean, nemNote, strings.Join(kinds, ", "))
+Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three men from a rival crew')","count":2-4,"purpose":"why they came, specific, one sentence","talk_to":"player or employee","mood":"friendly | businesslike | tense | threatening","opener":"the first thing their leader says when they walk up, in their own voice, one or two sentences: they introduce themselves first (who they are, who they're with), then get to it","deal":"the money, if there is any, said plainly from %s's side: who pays whom, how much, for what (e.g. 'they pay %s $4,000 to film there' or '%s pays them $500 a week'), or 'none'"}`,
+		playerName(), place, holds, strings.Join(staffLines, "\n"), playerName(), histText, tod, lean, nemNote, strings.Join(kinds, ", "), playerName(), playerName(), playerName())
 	// (2.1.62) the default model: the decisions one is a classifier on some setups ("choice: none") and errored
 	// (2.1.93) a plan of a kind that isn't this time's (trouble when it's good news, the same kind as the last
 	// visit) is asked for again once, saying so; if it still is, a stock one of this time's kinds is used
@@ -1276,6 +1287,57 @@ Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three men fr
 	}
 	pick.Count = bizCrewSize(pick.Kind, pick.Count)
 	return pick, nil
+}
+
+// bizLive (2.1.95): ped id -> the business visit they're part of.
+var bizLive sync.Map
+
+// bizVisitorNote (2.1.95): for a visitor's prompt, every line while the visit lasts: who they're here as (their
+// profile can say something else: Shane Paul's said chauffeur), why they came, the money the right way round,
+// where it's at, and their name first if they haven't given it to the player yet.
+func bizVisitorNote(id string) []string {
+	v, ok := bizLive.Load(id)
+	if !ok {
+		return nil
+	}
+	ev := v.(*bizEvent)
+	if time.Since(ev.At) > 40*time.Minute {
+		bizLive.Delete(id)
+		return nil
+	}
+	lead := "one of"
+	if ev.Leader == id {
+		lead = "the one doing the talking for"
+	}
+	note := fmt.Sprintf("Right now you're %s %s, at %s (%s's place). That's who you are here, whatever else your life is. Why you came: %s.", lead, ev.Group, ev.Place, playerName(), ev.Purpose)
+	if ev.Deal != "" && !strings.EqualFold(ev.Deal, "none") {
+		note += " The money, exactly: " + ev.Deal + ". Keep who pays whom straight in everything you say, and say it so it can't be heard the wrong way round."
+	}
+	switch ev.Stage {
+	case "waiting":
+		note += fmt.Sprintf(" You've been waiting here for %s.", playerName())
+	case "talking":
+		note += " You're already talking it over with the staff."
+	}
+	if !toldOwnName(id) {
+		note += fmt.Sprintf(" If you haven't told %s your name yet, you do it before anything else (first name, who you're with): names matter.", playerName())
+	}
+	return []string{note}
+}
+
+// toldOwnName (2.1.95): they've said their own first name in a line of theirs.
+func toldOwnName(id string) bool {
+	n := npcSnapshot(id)
+	f := strings.Fields(n.Name)
+	if len(f) == 0 {
+		return false
+	}
+	for _, l := range n.History {
+		if l.Speaker == n.Name && nameIn(l.Text, f[0]) {
+			return true
+		}
+	}
+	return false
 }
 
 // bizCrewSize (2.1.92): a racket or a rival crew comes in numbers: 3 up to "Business: at most this many" (10 by
@@ -1452,5 +1514,5 @@ func bizNoteStaff(key, workplace string) string {
 		state = map[string]string{"arrived": "just pulled up", "waiting": "standing around waiting for " + playerName(), "talking": "arguing with you and the others",
 			"fight": "in a fist fight with you and the others", "shootout": "in a shootout with you and the others"}[stage]
 	}
-	return fmt.Sprintf("RIGHT NOW at work (%s): %s turned up %s ago (%s), and they're %s. %s has been told.", cp.Place, cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state, playerName())
+	return fmt.Sprintf("RIGHT NOW at work (%s): %s turned up %s (%s), and they're %s. %s has been told.", cp.Place, cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state, playerName())
 }

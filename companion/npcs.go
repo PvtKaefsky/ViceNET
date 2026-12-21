@@ -43,6 +43,8 @@ type NPC struct {
 	Following       bool              `json:"following"`
 	Guard           bool              `json:"guard"`
 	Mood            string            `json:"mood"`
+	GameMood        string            `json:"game_mood,omitempty"`     // (2.1.95) from what's happening to them in the game right now
+	GameMoodWhy     string            `json:"game_mood_why,omitempty"` // and why
 	History         []Line            `json:"history"`
 	Memories        []string          `json:"memories"`
 	Summarized      int               `json:"summarized"`          // history lines already turned into memories

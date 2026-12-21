@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "2.1.94"
+const version = "2.1.95"
 
 var (
 	baseDir string // ...\mods\ViceNet
@@ -121,6 +121,7 @@ func main() {
 	go runNPCMeetups()
 	go runReturns()
 	go runDestWatch() // (2.1) passengers know the GPS destination
+	go gameMoodLoop() // (2.1.95) moods from what happens to people in the game
 	go runGMTexts()
 	go runGroupChatter() // 1.27
 	go runCombatChatter()

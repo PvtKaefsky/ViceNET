@@ -1281,7 +1281,7 @@ func render() string {
 			if s.Clock.H >= 12 {
 				ap = "PM"
 			}
-			right = fmt.Sprintf("%s %d:%02d %s", dayNames[s.Clock.Dow], h12, s.Clock.M, ap)
+			right = fmt.Sprintf("%s %d:%02d %s  -  ViceNet %s", dayNames[s.Clock.Dow], h12, s.Clock.M, ap, version) // (2.1.95) the version stays
 		}
 		f.text(bx+bw-0.01, by-0.027, smallS, 0xC9D1DEFF, 2, right)
 		bg, bar := uint32(0x0E1117EE), uint32(colAccent)

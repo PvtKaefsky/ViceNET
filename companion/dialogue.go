@@ -575,6 +575,7 @@ func npcRespond(speaker, target, trigger string, chain int) {
 
 // npcRespondT: the same within a speech turn (turns.go): the line is dropped if a higher priority replaced it.
 func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
+	noteTalkRequest(speaker)              // (2.1.95) one line per thing that happens: the mood reaction waits for this
 	if visitorHolding(speaker, trigger) { // (2.1.50) their first words to you are why they came
 		docWrite("visit", npcName(speaker)+": held back a line before their arrival line")
 		return
@@ -947,6 +948,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if strings.TrimSpace(speech) == "" {
 		return
 	}
+	tone = gameMoodTone(speaker, tone) // (2.1.95) the voice of the mood they're in right now
 	vol := volumeOf(tone, selfTalk)
 	if onPhone && vol != "shout" {
 		vol = "phone"
@@ -1726,7 +1728,9 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out := pluginContextFor(speaker)
 	out = append(out, runInFor(speaker, target)...)
 	out = append(out, varietyNote(n)...)
-	out = append(out, repeatedTopicNote(n)...) // (2.0.31)
+	out = append(out, repeatedTopicNote(n)...)    // (2.0.31)
+	out = append(out, gameMoodNote(speaker)...)   // (2.1.95)
+	out = append(out, bizVisitorNote(speaker)...) // (2.1.95) a business visitor knows why they're here
 	out = append(out, companionCalmNote(n)...)
 	out = append(out, captiveNote(n)...)
 	out = append(out, transportNote(n)...) // (2.0.34)
