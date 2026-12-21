@@ -6,6 +6,7 @@
 
 | Решение | Pull request | Дата | Статус | О чём |
 | --- | --- | --- | --- | --- |
+| [ADR-VIC-58](ADR-VIC-58-sync-upstream-2193/ADR-VIC-58-sync-upstream-2193.md) | [#58](https://github.com/PvtKaefsky/ViceNET/pull/58) | 2026-12-21 | На рассмотрении | Слияние upstream 2.1.93: страница меню паузы из upstream с переведённой подписью форка, устаревшие изменения форка удалены |
 | [ADR-VIC-49](ADR-VIC-49-vise-load-russian-names/ADR-VIC-49-vise-load-russian-names.md) | [#49](https://github.com/PvtKaefsky/ViceNET/pull/49) | 2026-12-20 | Принято | Загрузка скрипта приложений на VISE без библиотеки `utf8` и проверка `luau-load`, имя в нижних субтитрах без разрыва, кириллические имена с переведёнными пометками, русские заглушки игровых реплик и причины их потери в журнале |
 | [ADR-VIC-32](ADR-VIC-32-russian-followup/ADR-VIC-32-russian-followup.md) | [#32](https://github.com/PvtKaefsky/ViceNET/pull/32) | 2026-12-20 | Принято | Восстановление выборов, сохранённых русскими подписями, русский текст в полный размер, страница паузы, телефон под контроллер с предложенными ответами и диктовкой, оставшийся английский, кнопка PS и тачпад |
 | [ADR-VIC-15](ADR-VIC-15-russian-ui-controller-bindings/ADR-VIC-15-russian-ui-controller-bindings.md) | [#15](https://github.com/PvtKaefsky/ViceNET/pull/15) | 2026-12-20 | Принято | Проверенный русский интерфейс, кириллица без потерь в компаньоне и HUD, привязки кнопок и сочетаний кнопок контроллера |
