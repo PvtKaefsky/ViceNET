@@ -63,10 +63,10 @@ func storeDecode(path string, b []byte, v any) bool {
 	}
 	if kerr != nil {
 		storeDamaged[path] = true
-		logf("store: %s has a value that can't be read (%v) and can't be copied: %v", path, err, kerr)
+		storeTell("store: %s has a value that can't be read (%v) and can't be copied: %v", path, err, kerr)
 		return true
 	}
-	logf("store: %s has a value that can't be read (%v): the rest is loaded, a copy is in %s", path, err, bad)
+	storeTell("store: %s has a value that can't be read (%v): the rest is loaded, a copy is in %s", path, err, bad)
 	return true
 }
 
@@ -79,10 +79,17 @@ func storeLoad(path string, v any) bool {
 func storeSetAside(path string, why error) {
 	storeDamaged[path] = true
 	if err := storeMoveDamaged(path); err != nil {
-		logf("store: %s can't be read (%v) and can't be kept aside: %v", path, why, err)
+		storeTell("store: %s can't be read (%v) and can't be kept aside: %v", path, why, err)
 		return
 	}
-	logf("store: %s can't be read (%v): kept beside it with .bad in its name", path, why)
+	storeTell("store: %s can't be read (%v): kept beside it with .bad in its name", path, why)
+}
+
+// storeTell writes a line to the log and to the Live Feed.
+func storeTell(format string, a ...any) {
+	line := fmt.Sprintf(format, a...)
+	logf("%s", line)
+	publish("system", "", line, nil)
 }
 
 // storeBadName returns the first .bad name of path that is free or already holds b.

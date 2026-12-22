@@ -177,6 +177,23 @@ func Test_STORE_6_WrongTypeKeepsTheRest(t *testing.T) {
 	}
 }
 
+func Test_STORE_6_LiveFeedNamesTheFile(t *testing.T) {
+	withChain(t, "store6feed")
+	for _, content := range []string{`{"a|player":{"a`, `{"b|player":{"a":"b","b":"player","familiarity":"lots"}}`} {
+		last := int64(0)
+		for _, it := range feedSnapshot() {
+			last = it.ID
+		}
+		putFile(t, relFile(), content)
+		loadRelations()
+		if !slices.ContainsFunc(feedSnapshot(), func(it FeedItem) bool {
+			return it.ID > last && it.Kind == "system" && strings.Contains(it.Text, relFile()) && strings.Contains(it.Text, ".bad")
+		}) {
+			t.Errorf("the Live Feed does not name the file that held %s", content)
+		}
+	}
+}
+
 func Test_STORE_6_OldKnowledgeListLoads(t *testing.T) {
 	before := readFile(t, knowledgeFile())
 	t.Cleanup(func() {
