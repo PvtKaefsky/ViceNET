@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -420,9 +421,10 @@ func Test_EVT_9_ErrandTime(t *testing.T) {
 }
 
 func Test_EVT_10_CallAndMutterNotToPlayer(t *testing.T) {
-	line := ""
+	var line atomic.Value
+	line.Store("")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"choices":[{"message":{"content":` + jsonQuote(line) + `}}]}`))
+		w.Write([]byte(`{"choices":[{"message":{"content":` + jsonQuote(line.Load().(string)) + `}}]}`))
 	}))
 	defer srv.Close()
 	base := C()
@@ -433,6 +435,7 @@ func Test_EVT_10_CallAndMutterNotToPlayer(t *testing.T) {
 			roles[k] = Role{Provider: "lmstudio", Models: []ModelParam{{"local-model", 0}}}
 		}
 		c.Roles = roles
+		c.EmoteVerify = false
 		for i := range c.Providers {
 			if c.Providers[i].ID == "lmstudio" {
 				oldBase, c.Providers[i].BaseURL = c.Providers[i].BaseURL, srv.URL+"/v1"
@@ -449,12 +452,13 @@ func Test_EVT_10_CallAndMutterNotToPlayer(t *testing.T) {
 			}
 		})
 	})
-	for phone, digits := range map[bool]string{true: "a1", false: "a2"} {
-		p := testPed(digits, 5)
+	for _, phone := range []bool{true, false, true} {
+		p := testPed(map[bool]string{true: "a1", false: "a2"}[phone], 5)
 		p.Follower = true
-		line = map[bool]string{true: "Yeah, see you on Tuesday.", false: "Smells like rain again."}[phone]
+		line.Store(map[bool]string{true: "Yeah, see you on Tuesday.", false: "Smells like rain again."}[phone])
 		observeNPCs(snap(p))
 		withFakeGame(t, snap(p))
+		withNPC(p.ID, func(n *NPC) { n.History = nil })
 		turnMu.Lock()
 		turnQ = nil
 		turnMu.Unlock()

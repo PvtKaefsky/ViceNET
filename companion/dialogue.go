@@ -954,12 +954,12 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if vol == "shout" && !strings.HasSuffix(speech, "!") {
 		speech = strings.TrimRight(speech, ".?, ") + "!"
 	}
-	if prev := echoesOther(speaker, speech); prev != "" && !playerSaidIt(trigger) { // (2.1.53) only backing up what someone else said
+	if prev := echoesOther(speaker, speech); prev != "" && !selfTalk && !playerSaidIt(trigger) { // (2.1.53) only backing up what someone else said
 		docWrite("guardrail", n.Name+" would only have agreed with \""+truncate(prev, 60)+"\" ("+truncate(speech, 60)+"): not said")
 		keepThought(speaker, thought, "", target)
 		return
 	}
-	if prev := tooLikeOthers(speaker, speech); prev != "" { // (2.1.53) the same answer someone just gave
+	if prev := tooLikeOthers(speaker, speech); prev != "" && !selfTalk { // (2.1.53) the same answer someone just gave
 		docWrite("guardrail", n.Name+" would have said much the same as was just said ("+truncate(prev, 60)+"): stayed quiet")
 		keepThought(speaker, thought, "", target)
 		return
