@@ -103,6 +103,7 @@ type AICall struct {
 	CachedTok int       `json:"cached_tokens"`
 	Cost      float64   `json:"cost,omitempty"`
 	Who       string    `json:"who,omitempty"` // the NPC(s) it was for
+	Cut       bool      `json:"cut,omitempty"`
 }
 
 var (
@@ -347,6 +348,7 @@ func chatWith(role, provider string, m ModelParam, maxTokens, timeoutS int, msgs
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 		Usage struct {
 			PromptTokens     int     `json:"prompt_tokens"`
@@ -378,6 +380,7 @@ func chatWith(role, provider string, m ModelParam, maxTokens, timeoutS int, msgs
 	}
 	text := stripThinking(out.Choices[0].Message.Content)
 	rec.Response = text
+	rec.Cut = stoppedAtLimit(out.Choices[0].FinishReason, rec.OutTok, maxTokens)
 	recordCall(rec)
 	return text, nil
 }

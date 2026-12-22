@@ -15,16 +15,16 @@ func dialectPass(n NPC, id, line, tone string) string {
 	if style == "" || strings.TrimSpace(line) == "" {
 		return line
 	}
-	role := translatorRole()
+	role, who := translatorRole(), n.Name+" (voice)"
 	type res struct {
 		s   string
 		err error
 	}
 	ch := make(chan res, 1)
 	go func() {
-		out, err := chatL(role, []Msg{{Role: "user", Content: renderPrompt("dialect", map[string]any{
+		out, err := chatMin(role, withLang([]Msg{{Role: "user", Content: renderPrompt("dialect", map[string]any{
 			"Name": n.Name, "Style": style, "Line": line, "Tone": tone, "IsWoman": !n.Male, "Job": n.Occupation, "Manner": mannerFor(n, id), "Extra": C().TranslatorExtra,
-		})}}, n.Name+" (voice)")
+		})}}), who, rewriteRoom(role))
 		ch <- res{out, err}
 	}()
 	select {
@@ -36,7 +36,7 @@ func dialectPass(n NPC, id, line, tone string) string {
 		out, _ = splitTone(out)
 		out = strings.TrimSpace(strings.Trim(out, "\"“”"))
 		// a translation, not a new line: refuse anything far longer or empty
-		if out == "" || len([]rune(out)) > 2*len([]rune(line))+40 {
+		if out == "" || len([]rune(out)) > 2*len([]rune(line))+40 || rewriteTooShort(line, out) || answerCut(who, r.s) {
 			return line
 		}
 		docWrite("dialect", n.Name+": \""+line+"\" -> \""+out+"\"")
@@ -60,11 +60,11 @@ func dialectGM(na, nb NPC, ida, idb string, lines []gmLine) []gmLine {
 			b.WriteString("A: " + l.text + "\n")
 		}
 	}
-	role := translatorRole()
-	out, err := chatL(role, []Msg{{Role: "user", Content: renderPrompt("dialect_scene", map[string]any{
+	role, who := translatorRole(), na.Name+" & "+nb.Name+" (voices)"
+	out, err := chatMin(role, withLang([]Msg{{Role: "user", Content: renderPrompt("dialect_scene", map[string]any{
 		"A": na.Name, "B": nb.Name, "StyleA": sa, "StyleB": sb, "Lines": b.String(), "Extra": C().TranslatorExtra,
-	})}}, na.Name+" & "+nb.Name+" (voices)")
-	if err != nil {
+	})}}), who, rewriteRoom(role))
+	if err != nil || answerCut(who, out) {
 		return lines
 	}
 	got := parseGMLines(out, len(lines))
@@ -72,7 +72,7 @@ func dialectGM(na, nb NPC, ida, idb string, lines []gmLine) []gmLine {
 		return lines
 	}
 	for i := range got {
-		if got[i].b != lines[i].b || len([]rune(got[i].text)) > 2*len([]rune(lines[i].text))+40 {
+		if got[i].b != lines[i].b || len([]rune(got[i].text)) > 2*len([]rune(lines[i].text))+40 || rewriteTooShort(lines[i].text, got[i].text) {
 			return lines
 		}
 		got[i].tone, got[i].thought = lines[i].tone, lines[i].thought
