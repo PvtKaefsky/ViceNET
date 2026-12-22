@@ -99,3 +99,21 @@ func Test_RUORD_27_EachActionReadsARussianName(t *testing.T) {
 		}
 	}
 }
+
+func Test_RUORD_28_AgeOfAnActionSaidOnce(t *testing.T) {
+	key := t.Name()
+	noteDone(key, "WaitHere", nil)
+	doneMu.Lock()
+	doneActs[key][0].At = time.Now().Add(-3 * time.Minute)
+	doneMu.Unlock()
+	noteDone(key, "GetInCar", map[string]string{"car": "C2"})
+	t.Cleanup(func() {
+		doneMu.Lock()
+		delete(doneActs, key)
+		doneMu.Unlock()
+	})
+	got := strings.Join(recentActsNote(key), "")
+	if !strings.HasSuffix(got, "GetInCar (car: C2; just now), WaitHere (3 minutes ago)") {
+		t.Error(got)
+	}
+}
