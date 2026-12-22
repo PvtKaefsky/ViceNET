@@ -29,6 +29,9 @@ func withChain(t *testing.T, name string) {
 }
 
 func addPerson(n *NPC) {
+	if n.LastSeen.IsZero() {
+		n.LastSeen = time.Now()
+	}
 	npcMu.Lock()
 	npcs[n.Key] = n
 	npcMu.Unlock()
@@ -153,11 +156,13 @@ func Test_STORE_6_DamagedFileIsKept(t *testing.T) {
 
 func Test_STORE_6_WrongTypeKeepsTheRest(t *testing.T) {
 	withChain(t, "store6b")
-	file := `{"a|player":{"a":"a","b":"player","familiarity":7},"b|player":{"a":"b","b":"player","familiarity":"lots"}}`
-	putFile(t, relFile(), file)
-	loadRelations()
+	file := `{"player|vn:a":{"a":"player","b":"vn:a","familiarity":7},"player|vn:b":{"a":"player","b":"vn:b","familiarity":"lots"}}`
+	locked(&storeSaveMu, func() {
+		putFile(t, relFile(), file)
+		loadRelations()
+	})()
 	relMu.Lock()
-	r := rels["a|player"]
+	r := rels["player|vn:a"]
 	relMu.Unlock()
 	if r == nil || r.Familiarity != 7 {
 		t.Errorf("the good relation is lost: %+v", r)
@@ -167,7 +172,7 @@ func Test_STORE_6_WrongTypeKeepsTheRest(t *testing.T) {
 	}
 	loadRelations()
 	relMu.Lock()
-	r = rels["a|player"]
+	r = rels["player|vn:a"]
 	relMu.Unlock()
 	if r == nil {
 		t.Error("the good relation is lost at the second start")
@@ -184,8 +189,10 @@ func Test_STORE_6_LiveFeedNamesTheFile(t *testing.T) {
 		for _, it := range feedSnapshot() {
 			last = it.ID
 		}
-		putFile(t, relFile(), content)
-		loadRelations()
+		locked(&storeSaveMu, func() {
+			putFile(t, relFile(), content)
+			loadRelations()
+		})()
 		if !slices.ContainsFunc(feedSnapshot(), func(it FeedItem) bool {
 			return it.ID > last && it.Kind == "system" && strings.Contains(it.Text, relFile()) && strings.Contains(it.Text, ".bad")
 		}) {
@@ -218,13 +225,27 @@ func Test_STORE_7_FullDiskKeepsTheGoodFile(t *testing.T) {
 		}
 		name := filepath.Base(c.path)
 		good := `{"good":{}}`
-		c.load()
-		putFile(t, c.path, good)
-		fullDisk(t, c.path)
-		c.save()
-		if got := readFile(t, c.path); got != good {
-			t.Errorf("%s: the good file became %.40q", name, got)
+		save := c.save
+		switch c.path {
+		case npcStorePath():
+			save = func() { writeNPCStore(c.path) }
+		case relFile():
+			save = func() { writeRelations(c.path) }
+		case memFile():
+			save = func() {
+				locked(&memMu, func() { memDirty = true })()
+				writeMemories(c.path)
+			}
 		}
+		c.load()
+		locked(&storeSaveMu, func() {
+			putFile(t, c.path, good)
+			fullDisk(t, c.path)
+			save()
+			if got := readFile(t, c.path); got != good {
+				t.Errorf("%s: the good file became %.40q", name, got)
+			}
+		})()
 		if !logHas(name, "no space left") {
 			t.Errorf("%s: the error is not in the log", name)
 		}
@@ -255,8 +276,10 @@ func Test_STORE_8_SaversTogether(t *testing.T) {
 
 func Test_STORE_9_NullFile(t *testing.T) {
 	withChain(t, "store9")
-	putFile(t, relFile(), "null")
-	loadRelations()
+	locked(&storeSaveMu, func() {
+		putFile(t, relFile(), "null")
+		loadRelations()
+	})()
 	addPerson(&NPC{Key: "vn:vn-0001", VNID: "vn-0001", Persistent: true, Name: "Ana"})
 	bumpRelation("vn:vn-0001", "player", 5, 1, "")
 	if r := getRelation("vn:vn-0001", "player"); r.Familiarity != 5 {
@@ -452,7 +475,7 @@ func Test_STORE_7_NotANumberIsRefused(t *testing.T) {
 
 func Test_STORE_6_BusyFileIsReadLater(t *testing.T) {
 	withChain(t, "store6c")
-	path := relFile()
+	path := filepath.Join(chainDir(), "busy.json")
 	if err := os.Mkdir(path, 0o755); err != nil {
 		t.Fatal(err)
 	}
