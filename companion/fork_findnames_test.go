@@ -138,6 +138,12 @@ func Test_RUORD_29_ClothesAndNicknamesNameAPersonInRussian(t *testing.T) {
 			t.Errorf("%q: the nickname goes to %q, want %q", who, got, want)
 		}
 	}
+	withNPC(herman, func(n *NPC) { n.Name = "Tom Hale" })
+	for who, want := range map[string]string{"тому": "", "Тома": herman, "Том": herman, "Тому Хейлу": herman} {
+		if got := clothPedID(who); got != want {
+			t.Errorf("%q: the clothes of %q, want %q", who, got, want)
+		}
+	}
 }
 
 func Test_RUORD_29_CopiedClothesNeedAPerson(t *testing.T) {
