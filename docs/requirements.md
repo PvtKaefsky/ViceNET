@@ -947,7 +947,7 @@ These requirements cover the files of `companion/`, `package/` and `tools/` the 
 
 ## Waiting and following
 
-These requirements cover `actions.go` and `companionmoves.go` in `companion/`. They belong to issue #107. `come_along` is the game command that ends a wait and starts the follow again.
+These requirements cover `actions.go`, `brawl.go`, `companionmoves.go` and `textboxopts.go` in `companion/`. They belong to issue #107. `come_along` is the game command that ends a wait and starts the follow again.
 
 ## Scenarios
 
@@ -957,11 +957,15 @@ These requirements cover `actions.go` and `companionmoves.go` in `companion/`. T
 | WAIT-2 | The one when nobody was waiting | a companion who follows the player | `FollowOnFoot`, `FollowInCar`, `BecomeCompanion` or `FollowPlayerInCar` runs | no `come_along` |
 | WAIT-3 | The one when the companion waits in a car | a companion after `WaitInCar` | `FollowOnFoot` runs | the game gets `unbusy`, then exactly one `come_along`, and `leave_vehicle` last |
 | WAIT-4 | The one when the wait package is already gone | a companion recorded as waiting, without the wait package | `FollowOnFoot`, `FollowInCar`, `BecomeCompanion` or `FollowPlayerInCar` runs | the game gets exactly one `come_along` |
+| WAIT-5 | The one when a fist fight ends | a companion after `WaitHere` who was in a fist fight | 12 seconds pass after the fight | the game gets `unbusy` and exactly one `come_along`, and the companion is no longer recorded as waiting |
+| WAIT-6 | The one when Teleport All brings a waiting companion | a companion after `WaitHere` or `WaitInCar` | `Teleport All` runs | the game gets `comp_fix`, then `comp_bring`, and the companion is no longer recorded as waiting. A companion who was not waiting gets `comp_bring` alone |
 
 ## Requirements
 
 - `FollowOnFoot`, `FollowInCar`, `BecomeCompanion`, `FollowPlayerInCar` and `ComeAlong` each end a wait in the game as well as in the record, once. Check: the tests named for `WAIT-1`, `WAIT-2` and `WAIT-4`, and in game with a companion told to wait and then to follow.
 - A companion who waits in a car is told to get out after the wait has ended. Check: the tests named for `WAIT-3`.
+- The end of a fist fight ends a wait in the record as well as in the game. Check: the tests named for `WAIT-5`.
+- `Teleport All` ends a wait in the game before it brings the companion, also when both sit in the same car. Check: the tests named for `WAIT-6`, and in game with a companion told to wait in the car the player sits in.
 
 ## The phone hint and ViceNet's own window
 
