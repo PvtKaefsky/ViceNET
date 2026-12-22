@@ -213,9 +213,11 @@ if bash "$WORK/probe/luau_load.sh" "$WORK/plugin/src/vicenet.cpp" "$WORK/plugin/
 fi
 record luau-load "$status" "$(elapsed "$start")"
 
-for check in phone-tile:fork_phone_tile_test.sh plugin-natives:fork_plugin_check.sh; do
+for check in "phone-tile:fork_phone_tile_test.sh fork_phone_letters_test.sh" plugin-natives:fork_plugin_check.sh; do
   start=$EPOCHREALTIME
-  status=fail
-  bash "$WORK/plugin/tests/${check#*:}" && status=pass
+  status=pass
+  for script in ${check#*:}; do
+    bash "$WORK/plugin/tests/$script" || status=fail
+  done
   record "${check%%:*}" "$status" "$(elapsed "$start")"
 done
