@@ -1,6 +1,6 @@
 # ADR-VIC-115: рекомендация модели на странице Whisper
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-22
 - Pull request: [#115](https://github.com/PvtKaefsky/ViceNET/pull/115)
 - Задачи: #61
