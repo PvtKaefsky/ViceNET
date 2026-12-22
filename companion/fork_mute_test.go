@@ -154,3 +154,29 @@ func Test_SPCH_17_NoSampleAtZero(t *testing.T) {
 		}
 	}
 }
+
+func Test_SPCH_17_NoBridgeLineAtZero(t *testing.T) {
+	engConfig(t)
+	p := testPed("96", 3)
+	p.Rel = 4
+	g := withFakeGame(t, snap(p))
+	eventually(t, "the game runs", 5*time.Second, func() bool { return gameState() == "playing" })
+	for volume, sent := range map[float64]bool{0: false, 0.5: true} {
+		updateConfig(func(c *Config) { c.Volume, c.BridgeLines, c.TTSEngine = volume, true, "off" })
+		g.mu.Lock()
+		g.cmds = nil
+		g.mu.Unlock()
+		bridgeLine(NPC{Key: "pc:96"}, p, snap(p))
+		barked := func() bool {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			return slices.ContainsFunc(g.cmds, func(c string) bool { return strings.HasPrefix(c, "BARK") })
+		}
+		for end := time.Now().Add(time.Second); time.Now().Before(end) && !barked(); {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if barked() != sent {
+			t.Errorf("volume %v: a game line asked for %v, want %v", volume, !sent, sent)
+		}
+	}
+}
