@@ -454,9 +454,7 @@ func Test_VOICE_1_LanguageKeepsVoices(t *testing.T) {
 	updateConfig(func(c *Config) {
 		c.TTSEngine, c.ElevenLabsModel, c.STTProvider, c.WhisperModel = "elevenlabs", "eleven_flash_v2", "whisper_local", "ggml-base.en.bin"
 	})
-	oldDir := baseDir
-	baseDir = t.TempDir()
-	t.Cleanup(func() { baseDir = oldDir })
+	whisperEmptyFolder(t)
 	whisperPut(t, 1, "models", "ggml-base.en.bin")
 	if !setLanguage("ru") {
 		t.Fatal("setLanguage")

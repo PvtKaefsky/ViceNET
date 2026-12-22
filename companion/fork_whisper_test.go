@@ -37,14 +37,29 @@ func (s whisperToStub) RoundTrip(r *http.Request) (*http.Response, error) {
 	return (&http.Transport{DisableKeepAlives: true}).RoundTrip(r)
 }
 
+func whisperEmptyFolder(t *testing.T) {
+	t.Helper()
+	if baseDir != os.Getenv("VICENET_DOCS") {
+		if os.Getenv("VN_REALCLOTH") != "" {
+			t.Skip("VN_REALCLOTH points baseDir at a real game folder")
+		}
+		t.Fatalf("baseDir %q is not the test folder", baseDir)
+	}
+	dir := whisperDir()
+	empty := func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	}
+	empty()
+	t.Cleanup(empty)
+}
+
 func whisperSandbox(t *testing.T, h http.HandlerFunc) {
 	t.Helper()
 	t.Setenv("VICENET_WHISPER_TEST", "1")
-	oldDir, oldCfg, oldTransport := baseDir, C(), http.DefaultTransport
-	baseDir = filepath.Join(t.TempDir(), "Vice [RP]")
-	if err := os.MkdirAll(baseDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	whisperEmptyFolder(t)
+	oldCfg, oldTransport := C(), http.DefaultTransport
 	updateConfig(func(c *Config) { c.WhisperModel, c.WhisperGPU, c.Language = whisperDefaultEN, false, "en" })
 	srv := httptest.NewServer(h)
 	http.DefaultTransport = whisperToStub{srv.Listener.Addr().String()}
@@ -53,7 +68,6 @@ func whisperSandbox(t *testing.T, h http.HandlerFunc) {
 		http.DefaultTransport = oldTransport
 		srv.Close()
 		updateConfig(func(c *Config) { *c = oldCfg })
-		baseDir = oldDir
 		whMu.Lock()
 		whErr, whState, whFails = "", "not installed", 0
 		whMu.Unlock()
