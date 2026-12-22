@@ -322,7 +322,7 @@ func runVisit(v *Visit) {
 			publish("action", v.Name, v.Name+"'s visit didn't happen: "+failWhy, nil)
 			addMemory(v.Key, "You meant to go see "+v.TargetName+" but didn't make it ("+failWhy+"). You are NOT there waiting.")
 			if v.Target == "player" && hasContact(v.Key) && !v.Hostile {
-				npcTexts(v.Key, visitFailText(), "", "visit")
+				npcTexts(v.Key, npcTextLocal(visitFailText()), "", "visit")
 			}
 		}
 	}()
@@ -656,7 +656,7 @@ func runVisit(v *Visit) {
 		}
 		if !v.texted && v.Target == "player" && d > 35 && hasContact(v.Key) {
 			v.texted = true
-			npcTexts(v.Key, visitText(n, p.Veh), "", "visit")
+			npcTexts(v.Key, npcTextLocal(visitText(n, p.Veh)), "", "visit")
 		}
 		v.texted = true
 		// (1.29) the player is driving (faster than 10 mph): the visitor drives after them and shouts out of the

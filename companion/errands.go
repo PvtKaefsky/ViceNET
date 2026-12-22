@@ -58,7 +58,7 @@ func localUntil(n NPC, endTime string) {
 			// far away or gone: a text, then they come to the player
 			key := firstNonEmpty(cur.Key, n.Key)
 			if getRelation(key, "player").Contact || cur.VNID != "" {
-				npcTexts(key, "done. where you at? coming to you", "VisitPlayer", "errand")
+				npcTexts(key, npcTextLocal("done. where you at? coming to you"), "VisitPlayer", "errand")
 			}
 			if pn, ok := personaByKey(key); ok {
 				if _, err := startVisit(pn, "player", false, "done with the errand"); err != nil {
