@@ -5528,6 +5528,10 @@ void vhsReply(VhsJob& j, bool ok, const Entity& out, const char* why) {
     o.key("why"); o.str(why); o.ch('}');
     sendLine();
     j.active = false;
+    extern uint64_t g_nModelGone;
+    if (!j.vise || !j.veh || !g_nModelGone) return;
+    for (auto& o2 : g_vhsJobs) if (o2.active && o2.vise && o2.veh && o2.key == j.key) return;
+    vh::invoke<void>(g_nModelGone, j.key);
 }
 
 // (2.0.28) VISE's own create natives, VISE::_CREATE_PED and VISE::_CREATE_VEHICLE (registered on 1.0.2.1 only;
@@ -5615,10 +5619,7 @@ void viseSpawnStep(VhsJob& j) {
         }
     }
     if (!out.valid()) {
-        if (now > j.vUntil) {
-            if (j.veh && g_nModelGone) vh::invoke<void>(g_nModelGone, j.key);
-            vhsReply(j, false, Entity{}, "spawn (VISE): it didn't show up at the point");
-        }
+        if (now > j.vUntil) vhsReply(j, false, Entity{}, "spawn (VISE): it didn't show up at the point");
         return;
     }
     if (!j.veh) {
@@ -5627,7 +5628,6 @@ void viseSpawnStep(VhsJob& j) {
         g_reshow = out; g_reshowUntil = nowMs() + 3000;
     } else {
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(out, TRUE, TRUE);
-        if (g_nModelGone) vh::invoke<void>(g_nModelGone, j.key);
     }
     settleSpawned(out, j.veh);
     vhsReply(j, true, out, "");
@@ -5674,24 +5674,31 @@ void vhsStart(VhsJob& j) {
 // has nothing to land on. It's told to load collision around itself and to fall (not frozen, dynamic); a car
 // is set on its wheels once the ground is there (settleTick).
 constexpr uint64_t N_LOAD_COLL = 0x12B7F8D164611CE5ull, N_VEH_ON_GROUND = 0xFE1F80AD8D9CCCDAull, N_COLL_LOADED = 0xAD4630A3414E9FF6ull;
-struct Settle { Entity e; bool veh; uint64_t until; };
-Settle g_settle[8];
+struct Settle { Entity e; bool veh; uint64_t until; bool down; };
+Settle g_settle[64];
 void settleSpawned(const Entity& e, bool veh) {
     if (!e.valid() || !ENTITY::DOES_ENTITY_EXIST(e)) return;
     if (nativeOk(N_LOAD_COLL)) ENTITY::SET_ENTITY_LOAD_COLLISION_FLAG(e, TRUE);
     ENTITY::FREEZE_ENTITY_POSITION(e, FALSE);
     ENTITY::SET_ENTITY_DYNAMIC(e, TRUE);
-    for (auto& x : g_settle) if (!x.until) { x.e = e; x.veh = veh; x.until = nowMs() + 8000; return; }
+    for (auto& x : g_settle) if (x.e == e) { x = Settle{e, veh, nowMs() + 8000, false}; return; }
+    for (auto& x : g_settle) if (!x.until) { x = Settle{e, veh, nowMs() + 8000, false}; return; }
 }
 void settleTick() {
     uint64_t now = nowMs();
     for (auto& x : g_settle) {
         if (!x.until) continue;
-        if (now > x.until || !ENTITY::DOES_ENTITY_EXIST(x.e)) { x.until = 0; continue; }
+        bool there = ENTITY::DOES_ENTITY_EXIST(x.e);
+        if (now > x.until || !there) {
+            if (there && nativeOk(N_LOAD_COLL)) ENTITY::SET_ENTITY_LOAD_COLLISION_FLAG(x.e, FALSE);
+            x = Settle{};
+            continue;
+        }
+        if (x.down) continue;
         if (nativeOk(N_COLL_LOADED) && !ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(x.e)) continue;
         if (x.veh && nativeOk(N_VEH_ON_GROUND)) VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(x.e, FALSE, 0, FALSE);
         ENTITY::FREEZE_ENTITY_POSITION(x.e, FALSE);
-        x.until = 0;
+        x.down = true;
     }
 }
 
@@ -7585,6 +7592,37 @@ const KissFace kKissFace[2][6] = {
     {{"ja_kiss_enter_01", 620}, {"ja_open_kiss_enter", 780}, {"ja_big_open_kiss_enter", 1000}, {"ja_open_kiss_loop", 0}, {"ja_open_kiss_exit", 840}, {"ja_kiss_exit_01", 1450}},
     {{"lu_kiss_enter_01", 580}, {"lu_open_kiss_enter_01", 660}, {"lu_big_open_kiss_enter_01", 1000}, {"lu_open_kiss_loop_01", 0}, {"lu_open_kiss_exit_01", 760}, {"lu_kiss_exit_01", 1450}},
 };
+constexpr uint64_t N_DICT_GONE = 0xAC5CC2B9B89CEBAFull;
+struct DictUse { Entity p; uint32_t dict; bool face; uint64_t until; };
+DictUse g_dictUse[64]; bool g_dictFull;
+void dictWant(const Entity& p, uint32_t dict, bool face) {
+    vh::invoke<void>(N_REQ_DICT, dict);
+    DictUse* slot = nullptr;
+    for (auto& d : g_dictUse) {
+        bool mine = d.dict && d.face == face && d.p == p;
+        if (mine && d.dict == dict) slot = &d;
+        else if (mine && face && !d.until) d.until = nowMs() + 2000;
+        else if (!d.dict && !slot) slot = &d;
+    }
+    if (!slot) { g_dictFull = true; return; }
+    *slot = DictUse{p, dict, face, 0};
+}
+void dictTick(uint64_t now) {
+    static uint64_t next;
+    if (now < next) return;
+    next = now + 500;
+    for (auto& d : g_dictUse) {
+        if (!d.dict || (!(d.until && now > d.until) && d.p.valid() && ENTITY::DOES_ENTITY_EXIST(d.p))) continue;
+        uint32_t dict = d.dict;
+        d = DictUse{};
+        bool used = g_dictFull;
+        for (auto& o : g_dictUse) if (o.dict == dict) used = true;
+        if (!used && nativeOk(N_DICT_GONE)) vh::invoke<void>(N_DICT_GONE, dict);
+    }
+}
+void pairDictsEnd() {
+    for (auto& d : g_dictUse) if (d.dict && !d.face && !d.until && (d.p == g_pair.a || d.p == g_pair.b)) d.until = nowMs() + 2000;
+}
 bool pairMouth(const Entity& p) { return g_pair.started && g_pair.mouth == 1 && (g_pair.a == p || g_pair.b == p); }
 void kissFace(int who, int what) {
     const Entity& p = who ? g_pair.b : g_pair.a;
@@ -7663,12 +7701,14 @@ void pairStop() {
         pairLetGo(g_pair.b, g_pair.db, g_pair.cb);
     }
     if (g_pair.active && !g_pair.sure) pairReply(false, "stopped before it began");
+    pairDictsEnd();
     g_pair.active = false; g_pair.started = false; g_pair.sure = false;
 }
 void pairFail(const char* why) {
     pairLog("didn't play", why);
     pairReply(false, why);
     if (g_pair.started) pairFaceEnd();
+    pairDictsEnd();
     g_pair.sure = true;  // answered
     if (g_pair.started) { pairLetGo(g_pair.a, g_pair.da, g_pair.ca); pairLetGo(g_pair.b, g_pair.db, g_pair.cb); }
     g_pair.active = false; g_pair.started = false; g_pair.sure = false;
@@ -7744,8 +7784,8 @@ void pairTick(uint64_t now) {
     if (!g.started) {
         if (now < g.checkAt) return;
         g.checkAt = now + 100;
-        if (g.face && nativeOk(N_PLAY_FACIAL)) for (auto* dict : kKissDict) vh::invoke<void>(N_REQ_DICT, joaat(dict));  // not waited for
-        vh::invoke<void>(N_REQ_DICT, g.da); if (g.db != g.da) vh::invoke<void>(N_REQ_DICT, g.db);
+        if (g.face && nativeOk(N_PLAY_FACIAL)) for (auto* dict : kKissDict) { dictWant(g.a, joaat(dict), false); dictWant(g.b, joaat(dict), false); }  // not waited for
+        dictWant(g.a, g.da, false); dictWant(g.b, g.db, false);
         if (!vh::invoke<bool>(N_DICT_LOADED, g.da) || !vh::invoke<bool>(N_DICT_LOADED, g.db)) { if (now > g.until) pairFail("the animation didn't load"); return; }
         // adults only, both of them, checked right before it plays
         const char* no = notAdult(g.a); if (!no) no = notAdult(g.b);
@@ -9649,8 +9689,8 @@ void handleLine(char* line) {
             } else if (ifQuiet && nativeOk(N_SPEECH_PLAYING) && AUDIO::IS_AMBIENT_SPEECH_PLAYING(p)) {
                 // the silent vanilla line has the mouth already
             } else {
-                vh::invoke<void>(N_REQ_DICT, dict);
-                if (vh::invoke<bool>(N_DICT_LOADED, dict)) vh::invoke<void>(N_PLAY_FACIAL, p, anim, dict);
+                dictWant(p, dict, true);
+                if (vh::invoke<bool>(N_DICT_LOADED, dict)) { vh::invoke<void>(N_PLAY_FACIAL, p, anim, dict); if (g_facePend.p == p) g_facePend.until = 0; }
                 else { g_facePend.p = p; g_facePend.anim = anim; g_facePend.dict = dict; g_facePend.until = nowMs() + 1500; }  // (1.31) loads async: retried
             }
         }
@@ -10597,7 +10637,7 @@ void frameTick() {
             }
             if (ready && !g_nhChecked) nhCheck();
             if (ready && !g_mmChecked) mmCheck();
-            if (ready) { busPoll(now); vkTick(now); pairTick(now); jawTick(now); }
+            if (ready) { busPoll(now); vkTick(now); pairTick(now); dictTick(now); jawTick(now); }
             if (ready && g_pendDrop.at && now >= g_pendDrop.at) {  // (2.1.3) the drawn gun goes down at the player's feet
                 if (g_pendDrop.ped.valid() && ENTITY::DOES_ENTITY_EXIST(g_pendDrop.ped) && !PED::IS_PED_DEAD_OR_DYING(g_pendDrop.ped, TRUE))
                     vh::invoke<void>(N_DROP_WEAPON, g_pendDrop.ped, FALSE, FALSE);
@@ -10757,6 +10797,7 @@ void purgeEnt(const Entity& p) {
     if (same(g_prompt2On)) prompt2Clear();
     for (auto& j : g_giveJobs) if (same(j.p)) { if (j.active) giveReply(j, false, "they're gone"); j.p = Entity{}; j.active = j.pinned; }
     for (auto& j : g_cloth) if (same(j.p)) j.p = Entity{};
+    for (auto& d : g_dictUse) if (same(d.p)) d.p = Entity{};
     for (auto& j : g_jaw) if (same(j.p)) { j.on = false; j.p = Entity{}; faceOff(int(&j - g_jaw)); }
 }
 
