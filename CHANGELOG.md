@@ -1,5 +1,19 @@
 # ViceNet changelog
 
+## 2.2.3
+
+- **Guns change hands for real** (pull request #85, by shyncf-source).
+  - **You give a gun:** it leaves your inventory, and the NPC gets the same model with the same parts and colours. They're told what's on it, but only the parts the game confirmed. You can name a gun you've put away ("take this Kozlov"); if you don't have the gun you named, nothing is taken.
+  - **An NPC gives you a gun:** it goes into your inventory instead of dropping at your feet. If that fails, they keep it and know they still have it.
+  - **Parts come back:** they're kept per person (`given_parts.json`), so a persistent NPC gets them back when they return.
+  - **Give All Gun:** still gives each companion a plain copy of your gun.
+  - **Long guns on the back:** a new setting, "Companions carry long guns on their back" (`back_guns`), off by default. A companion's put-away long gun shows on the game's own strap. It's hidden in vehicles and while the gun is drawn. Strangers near enough to see it know that person is armed, and the same goes for a long gun on your back.
+  - **Turning parts off:** an empty `gunparts_off.txt` beside ViceNet.exe gives plain guns, which NPCs drop at your feet as before.
+  - **Frame rate:** the plugin's memory check is cheaper, for every caller, not only this.
+  - **Game build:** all of this is for build 1.0.2.1. The game's functions are checked byte by byte first, and a fault turns the feature off until the next start.
+  - **Known problem:** the Vom Feuer VF5C "Scrapper" variant looks plain on the NPC.
+- **API.md has 2.2.2's new API in it now.** The documentation for 2.2.2 (people's lives: schedules, homes, work, tourists and hotels, getting home and leaving for work, a day on hold, bonds and households; and what 2.1.47-2.2.1 added) went into the copy that the build overwrites, so it never shipped. It's in the real one now, together with the gun hand-overs and `back_guns`, and the dashboard's API page shows it.
+
 ## 2.2.2
 
 - **API: people's lives** (docs/API.md, "People's lives").
