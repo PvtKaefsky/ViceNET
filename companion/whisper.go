@@ -116,7 +116,7 @@ func whisperStatus() map[string]any {
 	c := C()
 	return map[string]any{"state": state, "running": running, "installing": whInstalling, "error": whErr, "progress": whProgress,
 		"exe": whisperExe(), "model": whisperModelPath(), "url": whisperURL() + "/v1", "auto_start": c.WhisperAutoStart,
-		"models": whisperModels, "selected_model": whisperModelInUse(), "gpu": whisperHasGPU(), "in_use": c.STTProvider == "whisper_local",
+		"models": whisperMarkedModels(), "selected_model": whisperModelInUse(), "gpu": whisperHasGPU(), "in_use": c.STTProvider == "whisper_local",
 		"windows": runtime.GOOS == "windows", "uptime_s": int(time.Since(whStarted).Seconds())}
 }
 
