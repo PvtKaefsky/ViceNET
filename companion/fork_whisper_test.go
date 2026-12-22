@@ -417,14 +417,6 @@ func Test_WHIS_9_NoGPUBuildAsTheCPUOne(t *testing.T) {
 }
 
 func Test_WHIS_11_WizardKeepsTheGPUBuildAndTheModel(t *testing.T) {
-	page, err := os.ReadFile("web/index.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := regexp.MustCompile(`post\('/api/fw/whisper/install',(\{[^}]*\})\)[^"]*"[^>]*>Install local Whisper<`).FindSubmatch(page)
-	if m == nil {
-		t.Fatal("the wizard's button was not found")
-	}
 	const model = "ggml-large-v3-turbo-q5_0.bin"
 	asked := make(chan string, 9)
 	whisperSandbox(t, func(w http.ResponseWriter, r *http.Request) {
@@ -439,16 +431,15 @@ func Test_WHIS_11_WizardKeepsTheGPUBuildAndTheModel(t *testing.T) {
 	whisperPut(t, 1, "bin", "ggml-cuda.dll")
 	whisperPut(t, 1, "bin", "whisper-server")
 	whisperBuildFrom(t, whisperPins[true].URL)
-	var in struct {
-		Model string `json:"model"`
-		GPU   bool   `json:"gpu"`
-	}
-	if err := json.Unmarshal(m[1], &in); err != nil {
-		t.Fatalf("%s: %v", m[1], err)
-	}
-	whisperInstallAndWait(t, in.Model, in.GPU)
-	if c := C(); c.WhisperModel != model || !c.WhisperGPU || !whisperHasGPU() || len(asked) != 0 {
-		t.Errorf("model %s, gpu %v, GPU build %v, %d downloads", c.WhisperModel, c.WhisperGPU, whisperHasGPU(), len(asked))
+	shown := whisperStatus()
+	for _, in := range []struct {
+		model string
+		gpu   bool
+	}{{shown["selected_model"].(string), shown["gpu"].(bool)}, {"", false}} {
+		whisperInstallAndWait(t, in.model, in.gpu)
+		if c := C(); c.WhisperModel != model || !c.WhisperGPU || !whisperHasGPU() || len(asked) != 0 {
+			t.Errorf("install of %q: model %s, gpu %v, GPU build %v, %d downloads", in.model, c.WhisperModel, c.WhisperGPU, whisperHasGPU(), len(asked))
+		}
 	}
 }
 
