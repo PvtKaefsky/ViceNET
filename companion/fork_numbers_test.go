@@ -189,11 +189,11 @@ func Test_RUORD_33_NobodyAdded(t *testing.T) {
 	}
 }
 
-func numStory(t *testing.T) (lucia string, s *Snapshot) {
+func numStory(t *testing.T, protected bool) (lucia string, s *Snapshot) {
 	t.Helper()
 	numPeople(t)
 	lucia = strings.Repeat("d", 31) + "1"
-	s = snap(Ped{ID: lucia, Human: true, HP: 200, X: 2, MK: "ab01", Prot: true, PC: numHash})
+	s = snap(Ped{ID: lucia, Human: true, HP: 200, X: 2, MK: "ab01", Prot: protected, PC: numHash})
 	s.Player.PC = numJason
 	setWorld(s)
 	observeNPCs(s)
@@ -217,7 +217,7 @@ func numStory(t *testing.T) (lucia string, s *Snapshot) {
 }
 
 func Test_PHONE_18_StoryCharacterIsAContact(t *testing.T) {
-	numStory(t)
+	numStory(t, true)
 	if numListed("Lucia Caminos") != 1 {
 		t.Fatalf("contacts: %+v", contacts())
 	}
@@ -259,8 +259,28 @@ func Test_PHONE_18_StoryCharacterIsAContact(t *testing.T) {
 	}
 }
 
+func Test_PHONE_18_LeadStaysThemselves(t *testing.T) {
+	for name, protected := range map[string]bool{"protected": true, "not protected": false} {
+		t.Run(name, func(t *testing.T) {
+			withChain(t, "phone18")
+			numStory(t, protected)
+			personaWritten(t)
+			for _, when := range []string{"before", "after"} {
+				n := npcSnapshot(luciaKey)
+				if !hasContact(luciaKey) || n.VNID != "" || n.PersistReason != "" || n.Name != "Lucia Caminos" || n.PrevName != "" {
+					t.Errorf("%s a reload: contact %v, %+v", when, hasContact(luciaKey), n)
+				}
+				if numListed("Lucia Caminos") != 1 {
+					t.Errorf("%s a reload, contacts: %+v", when, contacts())
+				}
+				reload(t, "phone18")
+			}
+		})
+	}
+}
+
 func Test_PHONE_19_NotTheControlledCharacter(t *testing.T) {
-	_, s := numStory(t)
+	_, s := numStory(t, true)
 	jason := Ped{ID: strings.Repeat("e", 31) + "1", Human: true, Male: true, HP: 200, X: 3, Prot: true, PC: numJason}
 	both := snap(append(slices.Clone(s.Peds), jason)...)
 	observeNPCs(both)
@@ -298,7 +318,7 @@ func Test_PHONE_19_NotTheControlledCharacter(t *testing.T) {
 }
 
 func Test_PHONE_20_NoMeetUps(t *testing.T) {
-	numStory(t)
+	numStory(t, true)
 	n, err := contactKey("Lucia Caminos")
 	if err != nil {
 		t.Fatal(err)
