@@ -127,6 +127,7 @@ type ProviderStats struct {
 
 func initCallLog() {
 	name := filepath.Join(baseDir, "logs", "ai_calls-"+time.Now().Format("2006-01-02")+".jsonl")
+	pruneCallLogs(filepath.Dir(name), time.Now())
 	f, err := os.OpenFile(name, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err == nil {
 		callFile = f
