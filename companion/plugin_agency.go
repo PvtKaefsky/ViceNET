@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -169,8 +169,8 @@ func agBury(npcName, direction string) {
 	if len(agBuried) > 60 {
 		agBuried = agBuried[len(agBuried)-60:]
 	}
-	b, _ := json.MarshalIndent(map[string]any{"Buried": agBuried}, "", " ")
-	_ = os.WriteFile(agFile(), b, 0o644)
+	b, err := json.MarshalIndent(map[string]any{"Buried": agBuried}, "", " ")
+	storeWrite(agFile(), b, err)
 }
 
 func agLoadBuried() {
@@ -178,9 +178,9 @@ func agLoadBuried() {
 		return
 	}
 	agBuriedLoad = true
-	if b, err := os.ReadFile(agFile()); err == nil {
+	if b, err := storeRead(agFile()); err == nil {
 		var st struct{ Buried []string }
-		if json.Unmarshal(b, &st) == nil {
+		if storeDecode(agFile(), b, &st) {
 			agBuried = st.Buried
 		}
 	}
@@ -372,6 +372,7 @@ func agTick(p *Plugin) {
 }
 
 func agAsk(p *Plugin, l agLens, comps []Ped) {
+	chain := C().SaveChain
 	s := currentWorld()
 	if s == nil {
 		return
@@ -390,12 +391,12 @@ func agAsk(p *Plugin, l agLens, comps []Ped) {
 		people = append(people, l)
 		byName[strings.ToLower(n.Name)] = c.ID
 	}
-	ride, inRide := playerRideNow()
+	rideTo, inRide := playerRideNow()
 	committed := ""
 	if inRide {
 		what := "driving " + playerName() + " somewhere right now"
-		if ride.DestName != "" {
-			what = "driving " + playerName() + " to " + ride.DestName + " right now"
+		if rideTo != "" {
+			what = "driving " + playerName() + " to " + rideTo + " right now"
 		}
 		committed = "\nAlready in progress: " + what + ". Whatever comes up should fit that (conversation, catching up, something on their mind), not compete with it - don't propose a different activity or destination; that can wait until this trip's over."
 	}
@@ -474,6 +475,10 @@ A proposal is a question or a suggestion the player can turn down. Never assume 
 	}
 	r.Direction = truncate(strings.TrimSpace(r.Direction), 240) // (2.1.40) a topic, not a scene
 	agMu.Lock()
+	if C().SaveChain != chain {
+		agMu.Unlock()
+		return
+	}
 	st := agStats[l.ID]
 	if id == "" || strings.TrimSpace(r.Direction) == "" {
 		st[1]++
@@ -626,16 +631,13 @@ func agResolve(p *Plugin) {
 		_ = json.Unmarshal([]byte(jsonObjRe.FindString(out)), &m)
 		agMu.Lock()
 		defer agMu.Unlock()
-		var keep []*agTopic
 		for i, t := range open {
 			v := m[fmt.Sprint(i+1)]
 			if v == "happened" || v == "refused" || time.Since(t.At) > time.Hour {
-				t.Resolved = v
-				continue
+				t.Resolved = firstNonEmpty(v, "expired")
 			}
-			keep = append(keep, t)
 		}
-		agOpen = keep
+		agOpen = slices.DeleteFunc(agOpen, func(t *agTopic) bool { return t.Resolved != "" })
 	}()
 }
 

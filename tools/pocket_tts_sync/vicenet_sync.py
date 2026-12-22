@@ -219,14 +219,14 @@ def _whisper_is_junk(clip: Path) -> bool:
             data=body,
             headers={'Content-Type': f'multipart/form-data; boundary={boundary}'},
         )
-        with urllib.request.urlopen(req, timeout=8) as r:
+        with urllib.request.urlopen(req, timeout=30) as r:
             txt = json.loads(r.read().decode('utf-8', errors='replace')).get('text', '').strip()
         if not txt:
             return True
         if JUNK_TRANSCRIPT_RE.search(txt):
             return True
         # Reject pure repeated panic screams like "No, no, no!" or "Please! Please!"
-        words = [w.lower() for w in re.findall(r"[A-Za-z']+", txt)]
+        words = [w.lower() for w in re.findall(r"(?:[^\W\d_]|')+", txt)]
         if len(words) == 0:
             return True
         if txt.count('!') >= 2 and len(set(words)) <= 2:

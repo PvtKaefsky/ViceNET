@@ -100,6 +100,7 @@ func assignOverflow() {
 		}
 		s := currentWorld()
 		if s == nil || !s.Player.Veh {
+			ofReleaseAll(keys)
 			return
 		}
 		// carpool first: a car already after you with a seat left
@@ -150,6 +151,7 @@ func assignOverflow() {
 				for _, k := range left {
 					docWrite("companion", npcName(npcSnapshot(k).ID)+": your car is full and none of them has a car here: they stay on foot")
 				}
+				ofReleaseAll(left)
 				break
 			}
 			for len(run.passengers) < 3 && len(left) > 0 {
@@ -448,7 +450,7 @@ func forgetOverflow(key string) {
 			r.ended = true // the car is theirs now (FollowInCar drives it); riders stay aboard
 			for _, k := range append([]string{key}, r.passengers...) {
 				if id := npcSnapshot(k).ID; id != "" {
-					sendCmd("OFCAR", id, "0")
+					ofRelease(id)
 				}
 			}
 			return
@@ -457,7 +459,7 @@ func forgetOverflow(key string) {
 			if p == key {
 				r.passengers = append(r.passengers[:j:j], r.passengers[j+1:]...)
 				if id := npcSnapshot(key).ID; id != "" {
-					sendCmd("OFCAR", id, "0")
+					ofRelease(id)
 				}
 				return
 			}

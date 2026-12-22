@@ -118,7 +118,7 @@ func registerExternalDecorator(d Decorator) error {
 			return renderString(dd.Name, dd.Template, map[string]any{"args": args, "player": playerInfo()})
 		}
 	case "url":
-		if !strings.HasPrefix(d.URL, "http://127.0.0.1") && !strings.HasPrefix(d.URL, "http://localhost") {
+		if !callbackIsLocal(d.URL) {
 			return fmt.Errorf("callback URLs must be on this PC (http://127.0.0.1:...)")
 		}
 		cache := map[string]struct {
@@ -135,7 +135,7 @@ func registerExternalDecorator(d Decorator) error {
 			}
 			cmu.Unlock()
 			body, _ := json.Marshal(map[string]any{"decorator": dd.Name, "args": args})
-			cl := &http.Client{Timeout: 400 * time.Millisecond}
+			cl := &http.Client{Timeout: 400 * time.Millisecond, CheckRedirect: callbackRedirect}
 			resp, err := cl.Post(dd.URL, "application/json", bytes.NewReader(body))
 			if err != nil {
 				return nil, err
@@ -185,7 +185,7 @@ func resolveActor(id string) (Ped, *NPC, bool) {
 	n := lookup(id)
 	var cp *NPC
 	if n != nil {
-		c := *n
+		c := npcCopy(n)
 		cp = &c
 		id = n.ID
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 func forkWebGuard(h http.Handler) http.Handler {
@@ -22,6 +23,9 @@ func forkWebGuard(h http.Handler) http.Handler {
 					return
 				}
 			}
+		}
+		if m := r.Header.Get("X-ViceNet-Mod"); m != "" && strings.HasPrefix(r.URL.Path, "/api/v1/") {
+			touchMod(m)
 		}
 		h.ServeHTTP(w, r)
 	})

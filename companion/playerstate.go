@@ -300,7 +300,7 @@ func contentWords(s string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, w := range grWords(spokenPart(s)) {
-		if len(w) < 5 || stopWordsVN[w] || seen[w] {
+		if len([]rune(w)) < 5 || stopWordsVN[w] || seen[w] {
 			continue
 		}
 		seen[w] = true

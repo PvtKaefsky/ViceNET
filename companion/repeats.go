@@ -14,7 +14,7 @@ func lineWords(text string) map[string]bool {
 	out := map[string]bool{}
 	for _, w := range strings.Fields(strings.ToLower(sp)) {
 		w = strings.Trim(w, ".,!?;:\"()*—–-…“”‘’'")
-		if len(w) >= 3 {
+		if len([]rune(w)) >= 3 {
 			out[w] = true
 		}
 	}

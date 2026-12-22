@@ -39,6 +39,9 @@ var (
 )
 
 func nearestPlaces(x, y float64, n int, keep func(p Place) bool) []Place {
+	if n == 1 {
+		return closestPlace(x, y, keep)
+	}
 	type pd struct {
 		p Place
 		d float64
@@ -81,10 +84,8 @@ func streetName(h uint32, x, y float64) string {
 		return n
 	}
 	// a named road in the place data close by
-	for _, p := range nearestPlaces(x, y, 6, func(p Place) bool { return roadRe.MatchString(p.Name) }) {
-		if math.Hypot(p.X-x, p.Y-y) < 140 {
-			return p.Name
-		}
+	if l := nearestPlaces(x, y, 1, func(p Place) bool { return math.Hypot(p.X-x, p.Y-y) < 140 && roadRe.MatchString(p.Name) }); len(l) > 0 {
+		return l[0].Name
 	}
 	return ""
 }
@@ -170,9 +171,7 @@ func streetsSeen() []map[string]any {
 	streetMu.Lock()
 	defer streetMu.Unlock()
 	out := []map[string]any{}
-	cfgMu.RLock()
-	labels := cfg.StreetLabels
-	cfgMu.RUnlock()
+	labels := C().StreetLabels
 	for h, v := range streetSeen {
 		k := fmt.Sprintf("%08X", h)
 		guess := ""

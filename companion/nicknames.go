@@ -48,7 +48,7 @@ func nicknamesSection(n NPC) string {
 
 // resolvePerson: "player", a name of someone nearby, or someone they know.
 func resolvePerson(n NPC, who string) (string, string) {
-	w := strings.ToLower(strings.TrimSpace(who))
+	w := strings.TrimSpace(pplLatin(who))
 	if w == "" {
 		return "", ""
 	}
@@ -59,7 +59,7 @@ func resolvePerson(n NPC, who string) (string, string) {
 	match := func(name string) bool {
 		l := strings.ToLower(name)
 		f := strings.Fields(l + " x")[0]
-		return l == w || f == w || strings.Contains(l, w) || strings.HasPrefix(w, f+" ")
+		return l == w || f == w || strings.Contains(l, w) || strings.HasPrefix(w, f+" ") || pplInCase(name, who)
 	}
 	if s := currentWorld(); s != nil {
 		for _, p := range s.Peds {
@@ -86,7 +86,7 @@ func resolvePerson(n NPC, who string) (string, string) {
 // giveNickname: the GiveNickname action.
 func giveNickname(n NPC, who, nick, reason string) string {
 	nick = strings.Trim(strings.TrimSpace(nick), "\"'")
-	if nick == "" || len(nick) > 30 {
+	if nick == "" || len([]rune(nick)) > 30 {
 		return ""
 	}
 	key, name := resolvePerson(n, who)

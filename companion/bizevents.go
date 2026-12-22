@@ -292,9 +292,9 @@ func bizNote(n NPC) []string {
 			"fight": "in a fist fight with the staff", "shootout": "in a shootout with the staff"}[ev.Stage]
 	}
 	if atPlace {
-		return []string{fmt.Sprintf("RIGHT NOW at your work (%s): %s turned up %s ago (%s), and they're %s. %s has been told and is on the way (or not).", cp.Place, cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state, playerName())}
+		return []string{fmt.Sprintf("RIGHT NOW at your work (%s): %s turned up %s (%s), and they're %s. %s has been told and is on the way (or not).", cp.Place, cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state, playerName())}
 	}
-	return []string{fmt.Sprintf("At %s, one of %s's places of business, %s turned up %s ago: %s. They're %s.", cp.Place, playerName(), cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state)}
+	return []string{fmt.Sprintf("At %s, one of %s's places of business, %s turned up %s: %s. They're %s.", cp.Place, playerName(), cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state)}
 }
 
 func bizTick(s *Snapshot) {
@@ -902,6 +902,7 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 	start := time.Now()
 	var farSince time.Time
 	came := false
+	down := map[string]bool{}
 	end := func(outcome string, leave bool) {
 		if leave {
 			bizLeave(ev)
@@ -931,13 +932,16 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 		if s == nil {
 			continue
 		}
-		alive, fighting := 0, false
+		alive, fighting := len(ev.IDs), false
 		var lastTalk time.Time
 		for _, id := range ev.IDs {
 			q, ok := s.ped(id)
-			if ok && !q.Dead && !q.Down {
-				alive++
-				fighting = fighting || q.Combat
+			if ok {
+				down[id] = q.Dead || q.Down
+				fighting = fighting || q.Combat && !down[id]
+			}
+			if down[id] {
+				alive--
 			}
 			n := npcSnapshot(id)
 			if n.LastTalk.After(lastTalk) {
@@ -960,7 +964,7 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 		case d > 300:
 			if farSince.IsZero() {
 				farSince = time.Now()
-			} else if time.Since(farSince) > time.Minute {
+			} else if time.Since(farSince) > bizFarFor {
 				if came {
 					end(fmt.Sprintf("You left; %s went off after a while.", ev.Group), true)
 				} else {
@@ -1452,5 +1456,5 @@ func bizNoteStaff(key, workplace string) string {
 		state = map[string]string{"arrived": "just pulled up", "waiting": "standing around waiting for " + playerName(), "talking": "arguing with you and the others",
 			"fight": "in a fist fight with you and the others", "shootout": "in a shootout with you and the others"}[stage]
 	}
-	return fmt.Sprintf("RIGHT NOW at work (%s): %s turned up %s ago (%s), and they're %s. %s has been told.", cp.Place, cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state, playerName())
+	return fmt.Sprintf("RIGHT NOW at work (%s): %s turned up %s (%s), and they're %s. %s has been told.", cp.Place, cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state, playerName())
 }

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -83,9 +82,9 @@ func hrtLoad() {
 		return
 	}
 	hrtLoaded = true
-	if b, err := os.ReadFile(hrtFile()); err == nil {
+	if b, err := storeRead(hrtFile()); err == nil {
 		var st hrtState
-		if json.Unmarshal(b, &st) == nil && st.Pairs != nil {
+		if storeDecode(hrtFile(), b, &st) && st.Pairs != nil {
 			hrt.Pairs, hrt.Log, hrt.LastMatch = st.Pairs, st.Log, st.LastMatch
 			for _, m := range []*map[string]int{&st.Seen, &st.Items} {
 				if *m == nil {
@@ -102,8 +101,8 @@ func hrtLoad() {
 }
 
 func hrtSave() {
-	b, _ := json.MarshalIndent(hrt, "", " ")
-	_ = os.WriteFile(hrtFile(), b, 0o644)
+	b, err := json.MarshalIndent(hrt, "", " ")
+	storeWrite(hrtFile(), b, err)
 	hrtSaved = time.Now()
 }
 

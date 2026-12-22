@@ -135,10 +135,15 @@ def _latest_player_feed_id() -> int:
     return 0
 
 
+_shown: dict = {}
+
+
 def _watch_whisper_transcript(prev_id: int) -> None:
     """Poll /api/feed rapidly (50ms) after mic release and display the exact words Whisper heard."""
     def _run():
-        deadline = time.time() + 4.5
+        deadline = time.time() + 30.0
+        me = object()
+        repeated = False
         while time.time() < deadline:
             time.sleep(0.05)
             try:
@@ -150,13 +155,17 @@ def _watch_whisper_transcript(prev_id: int) -> None:
                             fid = int(item.get("id") or 0)
                             if fid > prev_id:
                                 txt = (item.get("text") or "").strip()
-                                if txt:
+                                if txt and _shown.setdefault((fid, txt), me) is not me:
+                                    repeated = True
+                                elif txt:
                                     shown = txt if len(txt) <= 110 else txt[:107] + "..."
                                     _notify_async(f'"{shown}"')
                                     _log(f'WHISPER CAPTURED: "{shown}"')
                                     return
             except Exception:
                 pass
+        if repeated:
+            return
         _notify_async("Mic: nothing heard")
         _log("WHISPER CAPTURED: <none>")
     threading.Thread(target=_run, daemon=True).start()

@@ -154,7 +154,10 @@ func geminiGenerate(key, model, text, voice, style string, modern bool) (*PCM, e
 	if p, ok := providerByID("gemini_tts"); ok && strings.TrimSpace(p.BaseURL) != "" {
 		base = strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
 	}
-	req, _ := http.NewRequest("POST", base+"/models/"+model+":generateContent", bytes.NewReader(body))
+	req, err := http.NewRequest("POST", base+"/models/"+model+":generateContent", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-goog-api-key", key)
 	resp, err := httpClient.Do(req)

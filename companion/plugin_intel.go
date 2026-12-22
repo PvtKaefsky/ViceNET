@@ -554,7 +554,7 @@ func lastTimeNote(n NPC) string {
 	t := lastWithPlayer(n)
 	b := ""
 	if !t.IsZero() {
-		b = "You last saw " + playerName() + " " + humanAgo(t) + " ago."
+		b = "You last saw " + playerName() + " " + humanAgo(t) + "."
 	}
 	if ms := recallMemories(n.Key, playerName(), 2); len(ms) > 0 {
 		var l []string

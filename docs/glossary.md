@@ -46,5 +46,17 @@
 | Name run | game | An inline run at the start of a `T` item, the byte `0x03`, eight hex digits `RRGGBBAA` of its colour, a speaker label with `:`, then the byte `0x04`, which the drawer measures and draws in that colour. | `ovSplit`, `hsegs` | name prefix |
 | Display name | companion | The form of a person's name that ViceNet shows: with the language `ru`, the cached name form where one exists, the dictionary's translation for `You`, `someone` and `stranger`, and otherwise the name as it is stored. | `displayName` | translated name |
 | Name writer | companion | The companion code that sends a person's name to the `meta` role and asks for its Cyrillic form, at most three times per name. | `askNameForm`, `namePrompt` | name translator |
-| Name form | companion | The Cyrillic form of a name that the name writer received and accepted, kept in `i18n\ru.json` under the key `\x00name:<name>` and used for display only. | `nameFormKey`, `nameFormAnswer` | transliteration |
+| Name form | companion | The Cyrillic form of a name that the name writer received and accepted, kept in `i18n\ru.json` under the key `\x00name:<name>`, shown for the name and matched in Russian text. | `nameFormKey`, `nameFormAnswer` | transliteration |
 | Placeholder text | companion | A description of a game line's kind that `speechContexts` holds after `viConvLabels` is merged into it, shown in parentheses over the speaker until the line's words are written down. | `speechContexts`, `onVanillaSpeech` | game-line label |
+| Save chain | companion | A named set of save files, one of which is current, that keeps its own people, memories, relations, phone and staff. | `cfg.SaveChain`, `chainDir` | save slot, profile |
+| Store | companion | One kind of saved data of a save chain, held in memory and written to its own JSON file. | `storeLoad`, `storeWrite` | database |
+| Set-aside file | companion | A store file that could not be read, kept beside the new one with `.bad`, `.bad-2` and so on added to its name. | `storeSetAside` | backup |
+| Late reply | companion | A provider's reply that arrives after the save chain it was asked for was switched, and is dropped. | `withNPCIn` | stale answer |
+| Re-embedding | companion | Computing the vector of a memory again because it was saved with another embedding model than the configured one. | `reembedStale` | migration |
+| Shared event | companion | A recent event, such as a text or an agreed meeting, that only its two participants have. | `emitShared` | private event |
+| Job outfit | companion | A whole outfit a job gave a person, recorded so that it is never taken for their own. | `noteJobOutfit`, `jobOutfit` | uniform |
+| Game line | companion | A line a person speaks in the game's own recorded audio, which ViceNet can transcribe. | `onVanillaSpeech` | vanilla line |
+| Junk phrase | companion | A phrase that Whisper writes for noise or silence, such as `Продолжение следует`, and that is dropped where the text holds nothing else. | `ruJunk` | hallucination |
+| Beat | companion | A gesture or an action written between asterisks in an NPC's reply, which is not read aloud. | `ruBeat` | stage direction |
+| Windows voice | companion | A speech voice installed in Windows that ViceNet speaks with through SAPI. | `windowsSay`, `sapiOfLang` | system voice |
+| Phone tile | game | The screen area of the game's own phone in which VISE lets a mod draw an app. | `view.tile`, `phoneOk` | phone app window |

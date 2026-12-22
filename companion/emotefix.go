@@ -131,10 +131,9 @@ func noteScenarios(s *Snapshot) {
 // them; if what they do doesn't match the label, the label is corrected (or the emote marked wrong).
 func verifyEmote(npcID, hash, label string) {
 	c := C()
-	if !c.EmoteVerify || !roleUsable("vision") || time.Since(verifyAt) < 20*time.Second {
+	if !c.EmoteVerify || !roleUsable("vision") || !emoteCheckDue() {
 		return
 	}
-	verifyAt = time.Now()
 	time.Sleep(3500 * time.Millisecond) // the clip is under way
 	s := currentWorld()
 	if s == nil {

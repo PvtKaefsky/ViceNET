@@ -146,7 +146,7 @@ func enqueue(u *utterance) {
 		} else {
 			pcm, err = synthesize(spokenPart(u.text), u.voice)
 		}
-		if err != nil {
+		if err != nil && !noVoiceAgain(err) {
 			logf("TTS: %v", err)
 			publish("system", "", "Text-to-speech error: "+truncate(err.Error(), 200), nil)
 			pcm = nil
@@ -202,7 +202,7 @@ func sayToneV(id, name, text, tone string, n NPC, vol string) *utterance {
 		docWrite("speech", npcName(id)+" can't speak (dead or unconscious): line dropped")
 		return droppedUtterance(u)
 	}
-	if id != "" && !pedProtected(id) {
+	if id != "" && !pedProtected(id) && C().Volume > 0 {
 		u.gameCtx = gameLineFor(spokenPart(text), tone)
 	}
 	enqueue(u)
@@ -279,13 +279,13 @@ func runSpeech() {
 		if dur == 0 {
 			dur = time.Duration(math.Max(2.5, 0.065*float64(len([]rune(u.text))))*1000) * time.Millisecond
 		}
-		if u.gameCtx != "" {
+		if u.gameCtx != "" && c.Volume > 0 {
 			// a recorded game line in the NPC's own voice and lip sync; what it says is written down from the
 			// game's audio and shown then
 			expectGameLine(u.id)
 			sendCmd("SAMPLE", u.id, u.gameCtx)
 			close(u.started)
-			lastAISpeech = time.Now().Add(-time.Hour) // the harvester must hear this line: it isn't ours
+			lastAISpeech.Set(time.Now().Add(-time.Hour)) // the harvester must hear this line: it isn't ours
 			time.Sleep(3 * time.Second)
 			speakingMu.Lock()
 			speakingNow--
@@ -302,7 +302,7 @@ func runSpeech() {
 			sendCmd("SPEAK", u.id, "1")
 		}
 		close(u.started)
-		lastAISpeech = time.Now().Add(dur)
+		lastAISpeech.Set(time.Now().Add(dur))
 		if u.id != "" { // (2.1.74) when their line ends (a hostile visitor opens fire right after it)
 			lineEndMu.Lock()
 			lineEnd[u.id] = time.Now().Add(dur)
@@ -332,12 +332,9 @@ func runSpeech() {
 				sendFaceHook()
 				sendLipsync(u.id, pcm, pcm.Words, u.text, u.tone, !u.narrator && u.vol != "phone" && viseVoiceOn())
 			}
-			vol := c.Volume * volGain(u.vol) * radioBoost(u.id, u.vol)
-			if u.narrator && c.NarratorVolume > 0 {
-				vol = c.NarratorVolume
-			}
+			vol := lineVolume(c, u)
 			// (2.0.86) from the speaker, through VISE 0.5's spatial audio when the game script can
-			if !(u.id != "" && !u.narrator && u.vol != "phone" && viseVoiceOn() && playVISE(pcm, u.id, vol, u.vol)) {
+			if !(vol > 0 && u.id != "" && !u.narrator && u.vol != "phone" && viseVoiceOn() && playVISE(pcm, u.id, vol, u.vol)) {
 				playPositional(pcm, u.id, vol)
 			}
 		} else {
@@ -349,7 +346,7 @@ func runSpeech() {
 				time.Sleep(50 * time.Millisecond)
 			}
 		}
-		lastAISpeech = time.Now()
+		lastAISpeech.Set(time.Now())
 		close(faceDone)
 		if u.id != "" {
 			sendCmd("SPEAK", u.id, "0")
@@ -389,9 +386,6 @@ func camHeading(cx, cy, rz float64, pl *struct{ X, Y, Z float64 }) float64 {
 }
 
 func spatialFor(id string, volume float64) (gl, gr, muffle float64) {
-	if volume <= 0 {
-		volume = 1
-	}
 	if id == "" {
 		return volume, volume, 0
 	}

@@ -623,7 +623,7 @@ var settingRows = []setting{
 	{"Most actions per line", func(c *Config) string { return fmt.Sprint(c.ActionScaffoldMax) }, func(c *Config, d int) { c.ActionScaffoldMax = cycleInt(c.ActionScaffoldMax, []int{2, 3, 4, 5}, d) }},
 	{"Subtitles", func(c *Config) string { return onOff(c.Subtitles) }, func(c *Config, d int) { c.Subtitles = !c.Subtitles }},
 	{"NPC voices", func(c *Config) string { return ttsLabel(c.TTSEngine) }, func(c *Config, d int) {
-		opts := []string{"windows", "piper", "openai", "elevenlabs", "inworld", "gemini", "off"}
+		opts := []string{"windows", "piper", "openai", "elevenlabs", "inworld", "gemini", "pockettts", "qwen3tts", "off"}
 		i := 0
 		for k, o := range opts {
 			if o == c.TTSEngine {
@@ -634,8 +634,8 @@ var settingRows = []setting{
 	}},
 	{"Voice volume", func(c *Config) string { return fmt.Sprintf("%.0f%%", c.Volume*100) }, func(c *Config, d int) {
 		v := int(c.Volume*100+0.5) + d*10
-		if v < 10 {
-			v = 10
+		if v < 0 {
+			v = 0
 		}
 		if v > 150 {
 			v = 150
@@ -672,6 +672,8 @@ func ttsLabel(e string) string {
 		return "Piper (free, local)"
 	case "pockettts":
 		return "Pocket-TTS (free, local, CPU)"
+	case "qwen3tts":
+		return qwenLabel
 	}
 	return "Off (subtitles only)"
 }
@@ -2030,7 +2032,7 @@ func normalizeRP(s string) string {
 	s = rpPadRe.ReplaceAllString(s, "*$1*")
 	// (2.1.81) asterisks only ever around a roleplay beat: emphasis ("*pendejo*", "*really*"), a name or title
 	// ("*Crocodile Dundee*") and spoken words ("*Ay no, she's armed, get down!*") lose them and stay as words
-	s = rpPairRe.ReplaceAllStringFunc(s, func(m string) string {
+	s = rpPairRe.ReplaceAllStringFunc(ruStress(s), func(m string) string {
 		in := strings.TrimSpace(m[1 : len(m)-1])
 		if isBeat(in) {
 			return m
@@ -2060,6 +2062,9 @@ func isBeat(in string) bool {
 		x = strings.ToLower(strings.Trim(x, ".,;:-—'’"))
 		return len(x) > 3 && (strings.HasSuffix(x, "s") && !strings.HasSuffix(x, "ss") && !strings.HasSuffix(x, "us") ||
 			strings.HasSuffix(x, "ing") || strings.HasSuffix(x, "ed"))
+	}
+	if ruBeat(w) {
+		return true
 	}
 	if len(w) == 1 {
 		return verbish(w[0])

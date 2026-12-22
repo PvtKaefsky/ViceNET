@@ -83,11 +83,15 @@ func init() {
 			}
 			var target Ped
 			found := false
-			if w := strings.ToLower(strings.TrimSpace(prm["target"])); w != "" {
-				target, found = findPedByDescription(s, n.ID, w)
+			w := strings.ToLower(strings.TrimSpace(prm["target"]))
+			if w != "" {
+				target, found = findPedByName(s, n.ID, w)
 			}
 			if !found && s.Player.Aim != "" && s.Player.Aim != noID {
 				target, found = s.ped(s.Player.Aim) // the one you're pointing at
+			}
+			if (!found || target.Dead) && w != "" {
+				target, found = findPedByDescription(s, n.ID, w)
 			}
 			if !found || target.ID == n.ID || target.Dead {
 				publish("action", n.Name, "AttackTarget: couldn't tell who you meant", nil)

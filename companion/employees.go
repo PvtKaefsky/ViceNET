@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -86,6 +85,7 @@ type staffStore struct {
 	Ledgers    map[string]*Ledger    `json:"ledgers"`               // (2.1.60) place (lower case) -> what its manager keeps
 	WorkLog    []WorkEntry           `json:"work_log"`              // (2.1.60) what happened at work (the bad days)
 	BizHistory []BizVisit            `json:"biz_history,omitempty"` // (2.1.93) the business visits so far (newest last)
+	JobOutfits map[string][]string   `json:"job_outfits,omitempty"`
 }
 
 var (
@@ -99,13 +99,17 @@ func staffPath() string { return filepath.Join(chainDir(), "employees.json") }
 func loadStaff() {
 	staffMu.Lock()
 	defer staffMu.Unlock()
+	loadStaffLocked()
+}
+
+func loadStaffLocked() {
 	if staffOK {
 		return
 	}
 	staffOK = true
-	if b, err := os.ReadFile(staffPath()); err == nil {
+	if b, err := storeRead(staffPath()); err == nil {
 		var st staffStore
-		if json.Unmarshal(b, &st) == nil {
+		if storeDecode(staffPath(), b, &st) {
 			if st.Employees == nil {
 				st.Employees = map[string]*Employee{}
 			}
@@ -134,13 +138,7 @@ var presetRoles = []StaffRole{
 
 func saveStaffLocked() {
 	b, err := json.MarshalIndent(staff, "", " ")
-	if err != nil {
-		return
-	}
-	tmp := staffPath() + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, staffPath())
-	}
+	storeWrite(staffPath(), b, err)
 }
 
 func saveStaff() {
@@ -547,6 +545,12 @@ func hireDone(btn int, f *formDef) {
 		if old, had := employeeRecord(n.Key); had && old.Status != "active" && old.PrevJob != "" {
 			e.PrevJob = old.PrevJob // hired again: what they did before the first time
 		}
+		if jobOutfit(n) {
+			noteJobOutfit(n.Key, n.Outfit)
+			old, _ := employeeRecord(n.Key)
+			e.PrevOutfit, e.PrevOutfitMK = old.PrevOutfit, old.PrevOutfitMK
+		}
+		noteJobOutfit(n.Key, "")
 		staffMu.Lock()
 		staff.Employees[n.Key] = e
 		if manager {
@@ -856,6 +860,10 @@ func applyEmployeeOutfit(key string) string {
 	if !ok {
 		return "not an employee"
 	}
+	r, _ := staffRoleOf(e.Role)
+	if err := youthStyle(key, e.Role, e.Desc, r.Desc); err != nil {
+		return err.Error()
+	}
 	n := npcSnapshot(key)
 	// (2.1.91) by clothing pieces, any build: only the pieces' sex matters (CopyOutfit's matching). The old way
 	// (a copy of them respawned in an outfit key) only worked on the same body model, a limit the game doesn't
@@ -902,11 +910,17 @@ func applyEmployeeOutfit(key string) string {
 	if !sameModel(omk, n.ModelKey) || omk == "" {
 		return "the role's outfit was set before 2.1.91 (as a whole look, one body model only): set it again from someone wearing it and it goes on everyone"
 	}
+	if youthRefused(key) == "" {
+		noteJobOutfit(key, okey)
+	}
 	return wearOutfit(key, okey, omk)
 }
 
 // wearOutfit: they're swapped for a copy of themselves dressed in that outfit key (same model only).
 func wearOutfit(key, okey, omk string) string {
+	if why := youthRefused(key); why != "" {
+		return why
+	}
 	withNPC(key, func(x *NPC) { x.Outfit, x.OutfitMK = okey, omk })
 	saveNPCStore()
 	n := npcSnapshot(key)
@@ -1702,9 +1716,9 @@ func setJob(key, job string) {
 // back in their bio (with what they used to do for the player noted), a home the job gave them put back, and the
 // previous job in their employment data.
 func afterJob(e Employee) {
-	if e.Outfit != "none" && e.Outfit != "" {
-		n := npcSnapshot(e.Key)
-		if e.PrevOutfit != "" && sameModel(e.PrevOutfitMK, n.ModelKey) {
+	n, young := npcSnapshot(e.Key), youthRefused(e.Key) != ""
+	if e.Outfit != "none" && e.Outfit != "" || young && jobOutfit(n) {
+		if e.PrevOutfit != "" && sameModel(e.PrevOutfitMK, n.ModelKey) && !young {
 			_ = wearOutfit(e.Key, e.PrevOutfit, e.PrevOutfitMK)
 		} else if s := currentWorld(); s != nil {
 			if _, here := s.ped(n.ID); here {
@@ -1715,6 +1729,12 @@ func afterJob(e Employee) {
 			} else {
 				withNPC(e.Key, func(x *NPC) { x.Outfit, x.OutfitMK = "", "" })
 			}
+		}
+		if young {
+			if jobOutfit(n) {
+				n.Outfit, n.OutfitMK = e.PrevOutfit, e.PrevOutfitMK
+			}
+			withNPC(e.Key, func(x *NPC) { x.Outfit, x.OutfitMK = n.Outfit, n.OutfitMK })
 		}
 	}
 	prev := firstNonEmpty(e.PrevJob, "between jobs")

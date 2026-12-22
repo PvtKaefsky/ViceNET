@@ -470,7 +470,8 @@ func Test_VOICE_1_LanguageKeepsVoices(t *testing.T) {
 			t.Errorf("note %q has no dictionary entry", n[0])
 		}
 	}
-	c.ElevenLabsModel, c.WhisperModel = "eleven_flash_v2_5", "ggml-small.bin"
+	updateConfig(func(c *Config) { c.ElevenLabsModel, c.WhisperModel = "eleven_flash_v2_5", "ggml-small.bin" })
+	c = C()
 	if n := ruVoiceNotes(c); len(n) != 0 {
 		t.Errorf("multilingual models noted: %v", n)
 	}

@@ -7,7 +7,6 @@ import (
 	"math"
 	"math/rand"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -79,18 +78,21 @@ func phoneFile() string { return filepath.Join(chainDir(), "phone.json") }
 func loadPhone() {
 	phoneMu.Lock()
 	defer phoneMu.Unlock()
+	loadPhoneLocked()
+}
+
+func loadPhoneLocked() {
 	phoneData.Threads, phoneData.Meetings, phoneData.NextID = map[string][]PhoneMsg{}, nil, 1
-	if b, err := os.ReadFile(phoneFile()); err == nil {
-		_ = json.Unmarshal(b, &phoneData)
-	}
+	phoneData.Groups, phoneData.LastGM, phoneData.LastGroupChatter = nil, time.Time{}, time.Time{}
+	storeLoad(phoneFile(), &phoneData)
 	if phoneData.Threads == nil {
 		phoneData.Threads = map[string][]PhoneMsg{}
 	}
 }
 
 func savePhoneLocked() {
-	b, _ := json.MarshalIndent(phoneData, "", " ")
-	_ = os.WriteFile(phoneFile(), b, 0o644)
+	b, err := json.MarshalIndent(phoneData, "", " ")
+	storeWrite(phoneFile(), b, err)
 }
 
 // Contact is one entry of the phone's contact list.
@@ -245,7 +247,7 @@ func playerTexts(idOrVN, text, source string, noReply bool) error {
 	appendMsg(n.Key, PhoneMsg{From: "player", Text: text, Time: time.Now(), GameTime: gameClock(), Read: true, Source: source})
 	notePlayerSaid(n.Key, text) // (2.0.16)
 	addMemory(n.Key, fmt.Sprintf("%s texted you: %q", playerName(), text))
-	emitEvent("phone_message", map[string]any{"from": "player", "to": n.VNID, "text": text}, "player", n.Key, EmitOpts{Text: playerName() + " texted " + n.Name + ": " + text})
+	emitShared("phone_message", map[string]any{"from": "player", "to": n.VNID, "text": text}, "player", n.Key, EmitOpts{Text: playerName() + " texted " + n.Name + ": " + text})
 	publish("phone", playerName(), "→ "+n.Name+": "+text, nil)
 	docDialogue(fmt.Sprintf("[text] %s -> %s: %s", playerName(), n.Name, text))
 	if !noReply {
@@ -265,7 +267,7 @@ func npcTexts(key, text, action, source string) {
 	noteAskedPlayer(key, text) // (2.0.16)
 	appendMsg(key, PhoneMsg{From: "npc", Text: text, Time: time.Now(), GameTime: gameClock(), Read: phoneViewing(key), Action: action, Source: source})
 	addMemory(key, fmt.Sprintf("You texted %s: %q", playerName(), text))
-	emitEvent("phone_message", map[string]any{"from": n.VNID, "to": "player", "text": text, "source": source}, key, "player", EmitOpts{Text: n.Name + " texted " + playerName() + ": " + text})
+	emitShared("phone_message", map[string]any{"from": n.VNID, "to": "player", "text": text, "source": source}, key, "player", EmitOpts{Text: n.Name + " texted " + playerName() + ": " + text})
 	publish("phone", n.Name, text, map[string]any{"call": lastCallFor(n.Name)})
 	docDialogue(fmt.Sprintf("[text] %s -> %s: %s", n.Name, playerName(), text))
 	if !phoneViewing(key) && C().GameNotices {
@@ -524,7 +526,7 @@ func npcAnswersText(key string) {
 	}
 	meet := ""
 	if m := pendingMeeting(key); m != nil {
-		meet = fmt.Sprintf("You agreed to meet %s at %s (%s ago).", playerName(), m.Place, humanAgo(m.Created))
+		meet = fmt.Sprintf("You agreed to meet %s at %s (%s).", playerName(), m.Place, humanAgo(m.Created))
 		if m.State == "scheduled" {
 			what := map[string]string{"meet": "meet " + playerName() + " at " + m.Place, "visit": "come over to " + playerName(), "ride": "pick " + playerName() + " up"}[m.Kind]
 			meet = fmt.Sprintf("You planned to %s %s (game time). It hasn't happened yet.", what, whenText(m.At))
@@ -898,7 +900,7 @@ func scheduleMeeting(n NPC, place string) (*Meeting, error) {
 			}
 		}
 	}(pl.X, pl.Y, pl.Z)
-	emitEvent("meeting_planned", map[string]any{"vn_id": n.VNID, "place": pl.Name}, n.Key, "player", EmitOpts{Text: n.Name + " agreed to meet " + playerName() + " at " + pl.Name, Importance: 3})
+	emitShared("meeting_planned", map[string]any{"vn_id": n.VNID, "place": pl.Name}, n.Key, "player", EmitOpts{Text: n.Name + " agreed to meet " + playerName() + " at " + pl.Name, Importance: 3})
 	addMemory(n.Key, fmt.Sprintf("You agreed to meet %s at %s", playerName(), pl.Name))
 	return m, nil
 }
@@ -1013,7 +1015,7 @@ func stepMeeting(s *Snapshot, m *Meeting) {
 		// everyone else of the same meet-up, become your companions and stick with you
 		if (m.State == "waiting" || d < 60) && s.distToPlayer(p) <= 100 {
 			uiBanner(strings.ToUpper(n.Name)+" IS HERE", avatarFor(n.Key))
-			emitEvent("meeting_started", map[string]any{"vn_id": n.VNID, "place": m.Place}, n.Key, "player", EmitOpts{Text: n.Name + " met " + playerName() + " at " + m.Place, Importance: 3})
+			emitShared("meeting_started", map[string]any{"vn_id": n.VNID, "place": m.Place}, n.Key, "player", EmitOpts{Text: n.Name + " met " + playerName() + " at " + m.Place, Importance: 3})
 			addMemory(n.Key, "You met "+playerName()+" at "+m.Place+" as agreed")
 			setMeeting(m, "met", "")
 			makeCompanion(n.ID, "met up")
@@ -1029,7 +1031,7 @@ func stepMeeting(s *Snapshot, m *Meeting) {
 				setMeeting(m, "met", "")
 				act("approach", n, "", "")
 				uiBanner(strings.ToUpper(n.Name)+" IS HERE", avatarFor(n.Key))
-				emitEvent("meeting_started", map[string]any{"vn_id": n.VNID, "place": m.Place}, n.Key, "player", EmitOpts{Text: n.Name + " met " + playerName() + " at " + m.Place, Importance: 3})
+				emitShared("meeting_started", map[string]any{"vn_id": n.VNID, "place": m.Place}, n.Key, "player", EmitOpts{Text: n.Name + " met " + playerName() + " at " + m.Place, Importance: 3})
 				addMemory(n.Key, "You met "+playerName()+" at "+m.Place+" as agreed")
 			}
 			return
@@ -1127,7 +1129,7 @@ func gmText(force bool) (string, error) {
 		}
 		l := fmt.Sprintf("- %s (%s): %s, %s; %s", c.VNID, c.Name, c.Label, c.Level, describePersona(n))
 		if c.Last != "" {
-			l += fmt.Sprintf("; last text %s ago: %q", humanAgo(c.LastTime), truncate(c.Last, 80))
+			l += fmt.Sprintf("; last text %s: %q", humanAgo(c.LastTime), truncate(c.Last, 80))
 		} else {
 			l += "; you have never texted"
 		}

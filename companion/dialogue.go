@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -197,7 +198,7 @@ func selectTarget(text string) (string, string) {
 	look := lookingAt(s)
 	// Windows up and not looked at: they don't count unless the line names them.
 	var open []Ped
-	low0 := strings.ToLower(text)
+	low0 := strings.ToLower(latinNames(text))
 	for _, p := range cands {
 		first := strings.ToLower(strings.Fields(npcName(p.ID) + " x")[0])
 		if !sealedIn(p) || p.ID == look || (len(first) > 2 && strings.Contains(low0, first)) {
@@ -317,7 +318,7 @@ func selectTarget(text string) (string, string) {
 		}
 	}
 	// Fallback heuristics.
-	low := strings.ToLower(text)
+	low := low0
 	for _, p := range open {
 		n := npcSnapshot(p.ID)
 		first := strings.ToLower(strings.Fields(n.Name + " x")[0])
@@ -484,7 +485,7 @@ func extraAddressees(text, first string) []string {
 	if s == nil || first == "" {
 		return nil
 	}
-	low := strings.ToLower(text)
+	low := strings.ToLower(latinNames(text))
 	var open []Ped
 	for _, p := range s.Peds {
 		if p.ID == first || p.Dead || !p.Human || unconscious(p) || s.distToPlayer(p) > nearbyR() || sealedIn(p) {
@@ -943,7 +944,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	speech = stripSpokenNumber(n, speech, action) // (2.0.61) numbers only through the contact actions
 	written := speech                             // with every beat still in it
 	speech = capRoleplay(n, speech)               // (1.31) balanced asterisks; a beat only now and then
-	if strings.TrimSpace(speech) == "" {
+	if turn.Cancelled() || strings.TrimSpace(speech) == "" {
 		return
 	}
 	vol := volumeOf(tone, selfTalk)
@@ -952,6 +953,16 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	if vol == "shout" && !strings.HasSuffix(speech, "!") {
 		speech = strings.TrimRight(speech, ".?, ") + "!"
+	}
+	if prev := echoesOther(speaker, speech); prev != "" && !selfTalk && !playerSaidIt(trigger) { // (2.1.53) only backing up what someone else said
+		docWrite("guardrail", n.Name+" would only have agreed with \""+truncate(prev, 60)+"\" ("+truncate(speech, 60)+"): not said")
+		keepThought(speaker, thought, "", target)
+		return
+	}
+	if prev := tooLikeOthers(speaker, speech); prev != "" && !selfTalk { // (2.1.53) the same answer someone just gave
+		docWrite("guardrail", n.Name+" would have said much the same as was just said ("+truncate(prev, 60)+"): stayed quiet")
+		keepThought(speaker, thought, "", target)
+		return
 	}
 	keepThought(speaker, thought, speech, target)
 	addHistory(speaker, n.Name, speech)
@@ -969,16 +980,6 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		go applyVibe(speaker, n, vibe) // (2.0.10) rapport moves for real
 	}
 	publish("speech", n.Name+" → "+targetName, speech, map[string]any{"tone": toneOf(tone).Name, "volume": vol, "call": lastCallFor(n.Name)})
-	if prev := echoesOther(speaker, speech); prev != "" { // (2.1.53) only backing up what someone else said
-		docWrite("guardrail", n.Name+" would only have agreed with \""+truncate(prev, 60)+"\" ("+truncate(speech, 60)+"): not said")
-		keepThought(speaker, thought, "", target)
-		return
-	}
-	if prev := tooLikeOthers(speaker, speech); prev != "" { // (2.1.53) the same answer someone just gave
-		docWrite("guardrail", n.Name+" would have said much the same as was just said ("+truncate(prev, 60)+"): stayed quiet")
-		keepThought(speaker, thought, "", target)
-		return
-	}
 	u := sayToneV(speaker, n.Name, speech, tone, n, vol)
 	if vol == "shout" {
 		go shoutHeard(speaker, target, speech)
@@ -986,11 +987,11 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		go selfTalkHeard(speaker, speech)
 	}
 	if onPhone && c.Emotes && !p.Veh {
-		go playEmote(speaker, n.Name, speech, "phone", n.Male, time.Duration(2500+70*len(speech))*time.Millisecond)
+		go playEmote(speaker, n.Name, speech, "phone", n.Male, emoteTime(speech))
 	}
 	go updateMood(speaker, n.Name, speech, tone)
 	if emote != "" && c.Emotes {
-		go playEmote(speaker, n.Name, speech, emote, n.Male, time.Duration(2500+70*len(speech))*time.Millisecond)
+		go playEmote(speaker, n.Name, speech, emote, n.Male, emoteTime(speech))
 	}
 	if !embedded && c.ActionsEnabled && len(acts) > 0 {
 		action, params = selectAction(n, trigger, speech, acts)
@@ -1210,7 +1211,7 @@ func nextSpeakerT(lastSpeaker, lastTarget, line string, chain int, turn *SpeechT
 	// (1.13) Who answers an NPC's line is decided like who answers the player's: the one it was said to (or the
 	// one the speaker faces, or names) answers; others don't jump in unless named or they're the player's
 	// companions with a reason (the decision model, below, with only those candidates).
-	low := strings.ToLower(line)
+	low := strings.ToLower(latinNames(line))
 	named := func(p Ped) bool {
 		first := strings.ToLower(strings.Fields(npcName(p.ID) + " x")[0])
 		return len(first) > 2 && first != "someone" && strings.Contains(low, first)
@@ -1245,7 +1246,7 @@ func nextSpeakerT(lastSpeaker, lastTarget, line string, chain int, turn *SpeechT
 		case p.Follower || p.Guard:
 			// (2.1.41) companions chimed in on almost every line ("Oh, you're carrying a gun" → "Yeah, he's
 			// carrying a gun"): now only sometimes, and never twice in a chain
-			if chain == 0 && rand.Float64() < map[bool]float64{true: 0.25, false: 0.5}[lastTarget == "player"] {
+			if companionChimes(chain, lastTarget, rand.Float64()) {
 				keep = append(keep, p)
 			}
 		case with && lastTarget == "player" && rand.Float64() < 0.3:
@@ -1461,7 +1462,7 @@ func thinking(id string, on bool) {}
 
 var (
 	anchorMu sync.Mutex
-	anchors  = map[string]int{} // NPC key -> first history line in the cached block
+	anchors  = map[string]time.Time{} // NPC key -> first history line in the cached block
 )
 
 // dialogueMessages builds the prompt in SkyrimNet's cache-friendly order: the stable system message
@@ -1474,11 +1475,13 @@ func dialogueMessages(n NPC, data map[string]any) []Msg {
 	msgs := []Msg{{Role: "system", Content: renderPrompt("dialogue_system", data), Cache: true}}
 	hist := n.History
 	anchorMu.Lock()
-	a := anchors[n.Key]
-	if a > len(hist) || len(hist)-a > 40 {
+	a := max(0, slices.IndexFunc(hist, func(l Line) bool { return l.Time.Equal(anchors[n.Key]) }))
+	if len(hist)-a > 40 {
 		// the block only ever grows; when it gets long, start a new one (one cache miss)
-		a = max(0, len(hist)-16)
-		anchors[n.Key] = a
+		a = len(hist) - 16
+	}
+	if len(hist) > 0 {
+		anchors[n.Key] = hist[a].Time
 	}
 	anchorMu.Unlock()
 	if block := hist[a:]; len(block) > 0 {
@@ -1712,7 +1715,7 @@ func answersOwnLine(speaker, trigger string) bool {
 		}
 		k++
 		l := strings.ToLower(strings.TrimSpace(h.Text))
-		if len(l) >= 12 && strings.Contains(tl, l) && !strings.Contains(tl, strings.ToLower(playerName())+":") {
+		if len([]rune(l)) >= 12 && strings.Contains(tl, l) && !playerSaidIt(trigger) {
 			return true
 		}
 	}

@@ -479,7 +479,7 @@ func qwenReference(sk string) (string, string, error) {
 			if err != nil {
 				return
 			}
-			t, err := transcribe(resample(p, 16000))
+			t, err := referenceText(sk, p)
 			if err == nil && len(strings.TrimSpace(t)) >= 4 {
 				_ = os.WriteFile(txt, []byte(strings.TrimSpace(t)+"\n"), 0o644)
 			} else {

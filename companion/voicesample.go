@@ -117,7 +117,7 @@ func needsSample(n NPC) bool {
 
 // requestSample asks the NPC to say one vanilla line (rate-limited per voice and overall).
 func requestSample(n NPC, id string) bool {
-	if pedProtected(id) || !needsSample(n) || !gameActive() || time.Now().Before(lastAISpeech.Add(500*time.Millisecond)) {
+	if !maySampleNow(id) || !needsSample(n) {
 		return false
 	}
 	h := voiceHex(n)
