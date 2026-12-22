@@ -972,7 +972,7 @@ func apiV1(mux *http.ServeMux) {
 	// ---- config, game, notifications
 	h("GET /api/v1/config", func(w http.ResponseWriter, r *http.Request) {
 		c := C()
-		c.Providers, c.ElevenLabsKey, c.HFToken = nil, "", ""
+		c.Providers, c.ElevenLabsKey, c.HFToken, c.DevBridgeToken = nil, "", "", ""
 		b, _ := json.Marshal(c)
 		var m map[string]any
 		_ = json.Unmarshal(b, &m)

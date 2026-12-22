@@ -248,7 +248,7 @@ func tr(s string) string {
 	i18nMu.Lock()
 	d := i18nLoadLocked(l.Code)
 	t, ok := i18nGet(l.Code, d, key)
-	if !ok {
+	if !ok && !(l.Code == "ru" && alreadyRussian(whole)) {
 		i18nQueue[key] = true
 		if !i18nBusy {
 			i18nBusy = true

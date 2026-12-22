@@ -1,8 +1,17 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -79,5 +88,164 @@ func Test_STORE_23_LateAgencySuggestion(t *testing.T) {
 			t.Errorf("chain switched %v: %d suggestions", late, got)
 		}
 		agMu.Unlock()
+	}
+}
+
+const lateKey = "vn:vn-0001"
+
+func latePerson(name string) *NPC {
+	on := true
+	return &NPC{Key: lateKey, VNID: "vn-0001", Persistent: true, Name: name, DynamicBio: &on, Bio: &Bio{Looks: name + "'s looks", Summary: name + "'s life"},
+		Meta: map[string]any{bioDayField: "2030-01-01"}}
+}
+
+// switchedReply answers each request with content after a switch to chain, where Bo Lind has the key of lateKey.
+func switchedReply(t *testing.T, chain, content string) *int {
+	asked := 0
+	withAI(t, func(w http.ResponseWriter, _ *http.Request) {
+		if asked++; asked == 1 {
+			if err := switchChain(chain); err != nil {
+				t.Error(err)
+			}
+			addPerson(latePerson("Bo Lind"))
+		}
+		answerWith(w, content)
+	})
+	return &asked
+}
+
+func Test_STORE_26_LateDescription(t *testing.T) {
+	defer manualAI.Add(-1)
+	manualAI.Add(1)
+	shot := filepath.Join(t.TempDir(), "shot.png")
+	f, err := os.Create(shot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(png.Encode(f, image.NewRGBA(image.Rect(0, 0, 64, 64))), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VICENET_TEST_IMAGE", shot)
+	if _, err := captureGame(); err != nil {
+		t.Skip("the screenshot stand-in is not for Windows")
+	}
+	withChain(t, "store26a")
+	p, mid := testPed("93", 2), 0.5
+	p.SX, p.SY = &mid, &mid
+	prev := currentWorld()
+	setWorld(snap(p))
+	t.Cleanup(func() { setWorld(prev) })
+	asked := switchedReply(t, "store26b", `{"description":"A tall woman in red.","tattoos":"a snake","clothing":"a red coat"}`)
+	updateConfig(func(c *Config) { c.Roles["vision"] = c.Roles["meta"] })
+	mux := http.NewServeMux()
+	webV3(mux)
+	describe := func() int {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/fw/persistent/describe", strings.NewReader(`{"vn":"vn-0001"}`)))
+		return w.Code
+	}
+	onScreen := func(name string) {
+		n := latePerson(name)
+		n.ID = p.ID
+		addPerson(n)
+	}
+	onScreen("Ana")
+	if code := describe(); code != 409 || *asked != 1 {
+		t.Errorf("HTTP %d after %d requests, want 409 after 1", code, *asked)
+	}
+	if n := npcSnapshot(lateKey); n.Appearance.Description != "" || n.Bio.Looks != "Bo Lind's looks" {
+		t.Errorf("the other person changed: %+v, %+v", n.Appearance, n.Bio)
+	}
+	onScreen("Bo Lind")
+	if code := describe(); code != 200 || npcSnapshot(lateKey).Bio.Looks != "A tall woman in red." {
+		t.Errorf("without a switch: HTTP %d, %+v", code, npcSnapshot(lateKey).Bio)
+	}
+}
+
+func Test_STORE_27_NameAndDataChangeTogether(t *testing.T) {
+	names := map[string]string{"store27a": "Ana", "store27b": "Bo Lind"}
+	withChain(t, "store27a")
+	fill := func() {
+		name := names[C().SaveChain]
+		addPerson(latePerson(name))
+		locked(&memMu, func() { memories[lateKey], memDirty = []*Memory{{Actor: lateKey, Content: name}}, true })()
+		locked(&relMu, func() { rels["player|"+lateKey] = &Relation{A: "player", B: lateKey, Notes: []string{name}} })()
+	}
+	fill()
+	if err := switchChain("store27b"); err != nil {
+		t.Fatal(err)
+	}
+	fill()
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	var switches atomic.Int32
+	for what, read := range map[string]func() string{
+		"person": func() string {
+			if n := npcSnapshot(lateKey); n.Key != "" {
+				return n.Name
+			}
+			return "nobody"
+		},
+		"memory": func() (got string) {
+			locked(&memMu, func() {
+				for _, m := range memories[lateKey] {
+					got = m.Content
+				}
+			})()
+			return got
+		},
+		"relation": func() (got string) {
+			locked(&relMu, func() {
+				if r := rels["player|"+lateKey]; r != nil {
+					got = r.Notes[0]
+				}
+			})()
+			return got
+		},
+	} {
+		atOnce(&wg, func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				before, chain := switches.Load(), C().SaveChain
+				if got := read(); got != "" && got != names[chain] && C().SaveChain == chain && switches.Load() == before {
+					t.Errorf("a request of chain %s sees the %s of %q", chain, what, got)
+					return
+				}
+			}
+		})
+	}
+	for range 10 {
+		for _, name := range []string{"store27a", "store27b"} {
+			if err := switchChain(name); err != nil {
+				t.Error(err)
+			}
+			switches.Add(1)
+		}
+	}
+	close(stop)
+	wg.Wait()
+}
+
+func Test_STORE_28_LateDailyBio(t *testing.T) {
+	defer manualAI.Add(-1)
+	manualAI.Add(1)
+	withChain(t, "store28a")
+	asked := switchedReply(t, "store28b", `{"summary":"A new day.","occupation":"florist"}`)
+	addPerson(latePerson("Ana"))
+	updateDynamicBio("2030-01-02")
+	if *asked != 1 {
+		t.Fatalf("%d requests, want 1", *asked)
+	}
+	n := npcSnapshot(lateKey)
+	if n.Name != "Bo Lind" || n.Bio.Summary != "Bo Lind's life" || n.Meta[bioDayField] != "2030-01-01" {
+		t.Errorf("the other person changed: %+v, %v", n.Bio, n.Meta)
+	}
+	updateDynamicBio("2030-01-02")
+	if n := npcSnapshot(lateKey); n.Bio.Summary != "A new day." || n.Meta[bioDayField] != "2030-01-02" {
+		t.Errorf("their own daily bio: %+v, %v", n.Bio, n.Meta)
 	}
 }

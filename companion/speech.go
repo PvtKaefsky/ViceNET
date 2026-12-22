@@ -279,7 +279,7 @@ func runSpeech() {
 		if dur == 0 {
 			dur = time.Duration(math.Max(2.5, 0.065*float64(len([]rune(u.text))))*1000) * time.Millisecond
 		}
-		if u.gameCtx != "" {
+		if u.gameCtx != "" && c.Volume > 0 {
 			// a recorded game line in the NPC's own voice and lip sync; what it says is written down from the
 			// game's audio and shown then
 			expectGameLine(u.id)

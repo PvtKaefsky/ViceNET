@@ -484,6 +484,7 @@ func api(mux *http.ServeMux) {
 		c.Providers = nil
 		c.ElevenLabsKey = mask(c.ElevenLabsKey)
 		c.HFToken = mask(c.HFToken)
+		c.DevBridgeToken = mask(c.DevBridgeToken)
 		writeJSON(w, c)
 	})
 	mux.HandleFunc("POST /api/settings", func(w http.ResponseWriter, r *http.Request) {
@@ -496,6 +497,7 @@ func api(mux *http.ServeMux) {
 		for _, k := range []string{"providers", "roles", "actions", "script_labels", "voice_overrides", "elevenlabs_key", "hf_token", "disabled_natives", "plugins"} {
 			dashDrop(in, k)
 		}
+		dashDropMasked(in)
 		dashRoundWhole(in)
 		b, _ := json.Marshal(in)
 		err := json.Unmarshal(b, new(Config))

@@ -944,7 +944,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	speech = stripSpokenNumber(n, speech, action) // (2.0.61) numbers only through the contact actions
 	written := speech                             // with every beat still in it
 	speech = capRoleplay(n, speech)               // (1.31) balanced asterisks; a beat only now and then
-	if strings.TrimSpace(speech) == "" {
+	if turn.Cancelled() || strings.TrimSpace(speech) == "" {
 		return
 	}
 	vol := volumeOf(tone, selfTalk)

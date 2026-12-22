@@ -76,6 +76,17 @@ func chainFile() string { return filepath.Join(chainDir(), "chain.json") }
 // loadChain loads everything that belongs to the current save chain.
 func loadChain() {
 	dir := chainDir()
+	openChainDir(dir)
+	chainMu.Lock()
+	chainState.Next, chainState.Created = 1, time.Now()
+	storeLoad(chainFile(), &chainState)
+	chainMu.Unlock()
+	saveChainState()
+	loadPhone()
+	logf("save chain %q: %s", C().SaveChain, dir)
+}
+
+func openChainDir(dir string) {
 	_ = os.MkdirAll(filepath.Join(dir, "portraits"), 0o755)
 	// 1.2 and older kept one set: it becomes the "default" chain
 	for _, f := range []string{"npcs.json", "memories.json"} {
@@ -86,13 +97,6 @@ func loadChain() {
 			}
 		}
 	}
-	chainMu.Lock()
-	chainState.Next, chainState.Created = 1, time.Now()
-	storeLoad(chainFile(), &chainState)
-	chainMu.Unlock()
-	saveChainState()
-	loadPhone()
-	logf("save chain %q: %s", C().SaveChain, dir)
 }
 
 func saveChainState() {
@@ -109,29 +113,17 @@ func switchChain(name string) error {
 		return errors.New("a save chain needs a name (letters, digits, spaces, - and _)")
 	}
 	lockChainStores()
-	npcPath, memPath, relPath := npcStorePath(), memFile(), relFile()
 	saveChainStoresLocked()
-	memMu.Lock()
-	clear(pending)
-	memMu.Unlock()
+	writeMemories(memFile())
+	writeRelations(relFile())
+	writeNPCStore(npcStorePath())
+	swapChainPeople(name)
 	updateConfig(func(c *Config) { c.SaveChain = name })
 	loadChainStoresLocked()
-	writeNPCStore(npcPath)
-	writeMemories(memPath)
-	writeRelations(relPath)
-	npcMu.Lock()
-	npcs = map[string]*NPC{}
-	byEntity = map[string]string{}
-	npcMu.Unlock()
-	memMu.Lock()
-	memories = map[string][]*Memory{}
-	pending = map[string][]Observation{}
-	memMu.Unlock()
 	for _, mu := range chainStoreLocks[2:] {
 		mu.Unlock()
 	}
 	loadChain()
-	loadNPCStore()
 	loadMemories()
 	loadRelations()
 	storeSaveMu.Unlock()
@@ -418,7 +410,7 @@ var appearanceJSONRe = regexp.MustCompile(`(?s)\{.*\}`)
 
 // describeAppearance: a close-up of the NPC from the latest screenshot, described by the vision role.
 func describeAppearance(key string) Appearance {
-	a := Appearance{Source: "model only"}
+	a, dir := Appearance{Source: "model only"}, chainDir()
 	n := npcSnapshot(key)
 	s := currentWorld()
 	if s == nil || !roleUsable("vision") {
@@ -436,7 +428,7 @@ func describeAppearance(key string) Appearance {
 	crop = downscale(crop, 640)
 	var jb bytes.Buffer
 	_ = jpeg.Encode(&jb, crop, &jpeg.Options{Quality: 85})
-	portrait := filepath.Join(chainDir(), "portraits", strings.ReplaceAll(n.Key, ":", "_")+".jpg")
+	portrait := filepath.Join(dir, "portraits", strings.ReplaceAll(n.Key, ":", "_")+".jpg")
 	if os.WriteFile(portrait, jb.Bytes(), 0o644) == nil {
 		a.Portrait = filepath.Base(portrait)
 	}

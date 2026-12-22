@@ -630,11 +630,10 @@ func allNPCs() []NPC {
 
 func npcStorePath() string { return filepath.Join(chainDir(), "npcs.json") }
 
-func loadNPCStore() {
+func loadNPCStoreLocked() {
 	if b, err := storeRead(npcStorePath()); err == nil {
 		var m map[string]*NPC
 		if storeDecode(npcStorePath(), b, &m) {
-			npcMu.Lock()
 			for k, n := range m {
 				if n == nil {
 					continue
@@ -661,9 +660,14 @@ func loadNPCStore() {
 					byEntity[n.ID] = n.Key
 				}
 			}
-			npcMu.Unlock()
 		}
 	}
+}
+
+func loadNPCStore() {
+	npcMu.Lock()
+	loadNPCStoreLocked()
+	npcMu.Unlock()
 	npcSaverOnce.Do(func() {
 		go func() {
 			for range time.Tick(time.Minute) {
