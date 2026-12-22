@@ -162,6 +162,7 @@ func syncCompanionPackages(s *Snapshot) {
 				followChanged[p.ID] = time.Now()
 				followMu.Unlock()
 			} else {
+				docWrite("follow", npcName(p.ID)+" is no longer your companion: "+followLost(p))
 				companionPackages(p.ID, false, false)
 			}
 		}
