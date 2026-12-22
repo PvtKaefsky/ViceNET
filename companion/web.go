@@ -494,7 +494,7 @@ func api(mux *http.ServeMux) {
 			return
 		}
 		// Only plain settings; providers, roles, keys and maps have their own endpoints.
-		for _, k := range []string{"providers", "roles", "actions", "script_labels", "voice_overrides", "elevenlabs_key", "hf_token", "disabled_natives", "plugins"} {
+		for _, k := range []string{"providers", "roles", "actions", "script_labels", "voice_overrides", "elevenlabs_key", "hf_token", "disabled_natives", "plugins", "player_bios"} {
 			dashDrop(in, k)
 		}
 		dashDropMasked(in)
