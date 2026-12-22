@@ -865,6 +865,7 @@ These requirements cover `persist.go`, `npcs.go`, `memory.go`, `fork_leads.go` a
 | LEAD-9 | The one when a lead was saved under a form of their own name | memories in Lucia's store with the `actor_name` `Lucia`, `Lucia M. Caminos`, `Лусия Каминос`, none, or a single other word | the companion loads the save | everything is as it was |
 | LEAD-10 | The one when the repair is cut short | the save of `LEAD-7`, and `npcs.json` or `plugin_hearts.json` cannot be written | the companion loads the save | the memories keep the invented name, the log says that the repair is tried again, and the next load that can write finishes it |
 | LEAD-11 | The one when only the invented first name stands there | the save of `LEAD-7`, with the first name alone in the lead's own history, memories, thoughts and diary, in memories that name the lead in full elsewhere, and in other people's texts | the companion loads the save | the lead's first name replaces it in the first two. It stays in other people's texts, and everywhere where another person or the player has that first name or where the lead's own texts also hold it as an ordinary word in lower case |
+| LEAD-12 | The one when the files from before are kept | the save of `LEAD-7`, and in turn a file whose copy cannot be written, a save already repaired, and a second save of the same kind | the companion loads each save | before anything is rewritten, `npcs.json`, `plugin_hearts.json` and `memories.json` are copied within the save's own folder, with `.before-lead-names` added to the name, and the log line of `LEAD-7` names the copies. Where a copy cannot be written, nothing is rewritten, the copies just made are removed, the log says that the repair is tried again, and the next load that can write finishes it. A copy that exists stays as it is and does not stop a repair. Each save has its own copies |
 
 ## Requirements
 
@@ -877,6 +878,7 @@ These requirements cover `persist.go`, `npcs.go`, `memory.go`, `fork_leads.go` a
 - A form of the lead's own name is no invented name. Check: the tests named for `LEAD-9`.
 - `memories.json`, the only place that tells which name was invented, changes only after the other files are written. Check: the tests named for `LEAD-10`.
 - The invented first name alone is replaced only in texts of or about the lead, where nobody else has it and it is no ordinary word there. Check: the tests named for `LEAD-11`.
+- What the repair rewrites is copied first, once for each save. Check: the tests named for `LEAD-12`.
 
 ## A companion's body under the kept outfit
 
