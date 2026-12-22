@@ -235,6 +235,10 @@ func apiV1(mux *http.ServeMux) {
 		if in.CallbackURL != "" && af.Executor.URL == "" {
 			af.Executor = Executor{Type: "http", URL: in.CallbackURL}
 		}
+		if af.Executor.URL != "" && !callbackIsLocal(af.Executor.URL) {
+			fail(w, 400, "callbackUrl must be on this PC")
+			return
+		}
 		if in.TriggeringEventTypesCsv != "" {
 			for _, t := range strings.Split(in.TriggeringEventTypesCsv, ",") {
 				af.TriggeringEvents = append(af.TriggeringEvents, strings.TrimSpace(t))
@@ -686,7 +690,7 @@ func apiV1(mux *http.ServeMux) {
 			return chatWith(role, rr.Provider, m, mt, rr.TimeoutS, []Msg{{Role: "user", Content: prompt}}, "mod:"+modName(r, in.Mod))
 		}
 		if in.CallbackURL != "" {
-			if !strings.HasPrefix(in.CallbackURL, "http://127.0.0.1") && !strings.HasPrefix(in.CallbackURL, "http://localhost") {
+			if !callbackIsLocal(in.CallbackURL) {
 				fail(w, 400, "callbackUrl must be on this PC")
 				return
 			}
@@ -697,7 +701,7 @@ func apiV1(mux *http.ServeMux) {
 					res["error"] = err.Error()
 				}
 				b, _ := json.Marshal(res)
-				cl := &http.Client{Timeout: 10 * time.Second}
+				cl := &http.Client{Timeout: 10 * time.Second, CheckRedirect: callbackRedirect}
 				if resp, err := cl.Post(in.CallbackURL, "application/json", bytes.NewReader(b)); err == nil {
 					resp.Body.Close()
 				}
