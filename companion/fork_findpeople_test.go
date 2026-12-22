@@ -8,13 +8,16 @@ import (
 
 func pplScene(t *testing.T, peds ...Ped) *Snapshot {
 	t.Helper()
+	for i := range peds {
+		peds[i].Follower = peds[i].ID[:1] == "7"
+	}
 	old := currentWorld()
 	s := snap(peds...)
 	setWorld(s)
 	names := map[string]string{"7": "Mia Stone", "8": "Arturo Vega", "9": "Herman Black", "6": "Dana Reed", "5": "Shawn O'Neil"}
 	npcMu.Lock()
 	for _, p := range peds {
-		npcs[p.ID] = &NPC{Key: p.ID, ID: p.ID, Name: names[p.ID[:1]], Male: p.Male, Age: 30, Following: p.ID[:1] == "7"}
+		npcs[p.ID] = &NPC{Key: p.ID, ID: p.ID, Name: names[p.ID[:1]], Male: p.Male, Age: 30, Following: p.Follower, LastSeen: time.Now()}
 		byEntity[p.ID] = p.ID
 	}
 	npcMu.Unlock()
@@ -83,7 +86,6 @@ func Test_RUORD_15_NobodyFits(t *testing.T) {
 			t.Errorf("%q: goes to %q", target, g.label)
 		}
 	}
-	s = pplScene(t, pplPed("7", 1, false), pplPed("9", 9, true), pplPed("6", 12, false))
 	s = pplScene(t, pplPed("7", 1, false), pplPed("9", 2, true), pplPed("8", 9, true), pplPed("6", 12, false))
 	for target, want := range map[string]string{"Arturo Vega, the guy in the hat": "8", "Arturo Vega (the man in red)": "8", "the man Arturo Vega": "8", "the man named Arturo Vega": "8", "that guy Arturo": "8",
 		"Vega, that man": "8", "мужик Arturo Vega": "8", "that Vega guy": "", "the man, Arturo": "", "the man in the hat": "9", "the guy beating Dana Reed": "9"} {
