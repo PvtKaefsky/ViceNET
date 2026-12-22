@@ -6,14 +6,15 @@ import (
 )
 
 func Test_TALK_16_MisheardNameReachesThePerson(t *testing.T) {
-	ids := talkPeople(t, map[string]string{"Bob Stone": "Боб Стоун", "Lucia Caminos": "Лючия Каминос", "Rachel Fox": "Рэйчел Фокс", "Rachel Green": "Рейчел Грин"},
-		"Bob Stone", "Lucia Caminos", "Rachel Fox")
+	ids := talkPeople(t, map[string]string{"Bob Stone": "Боб Стоун", "Lucia Caminos": "Лючия Каминос", "Rachel Fox": "Рэйчел Фокс", "Rachel Green": "Рейчел Грин", "Kyle Wilson": "Кайл Уилсон"},
+		"Bob Stone", "Lucia Caminos", "Rachel Fox", "Kyle Wilson")
 	s := *currentWorld()
 	s.Player.Aim = ids[0]
 	setWorld(&s)
 	for line, want := range map[string]int{
 		"Лусия, иди сюда": 1, "Люсия, иди сюда": 1, "Лучия, иди сюда": 1, "Лючия, иди сюда": 1, "Люся, иди сюда": 1, "Луси, иди сюда": 1,
 		"люся, иди сюда": 1, "Луси иди сюда": 1, "Люсей, иди сюда": 1, "Привет, Лусиа!": 1, "Рейчел, иди сюда": 2, "Эй, Рэчел, стой": 2, "Иди сюда": 0,
+		"Кайл, стреляй в неё.": 3, "Кайл Уилсон, стреляй в неё.": 3, "Скажи Кайлу": 3,
 	} {
 		if got, why := selectTarget(line); got != ids[want] {
 			t.Errorf("%q goes to %q (%s), want %q", line, npcName(got), why, npcName(ids[want]))
@@ -22,6 +23,7 @@ func Test_TALK_16_MisheardNameReachesThePerson(t *testing.T) {
 	for in, want := range map[string]string{
 		"Скажи Люсе, что я жду":    "Скажи Lucia, что я жду",
 		"Позови Рейчелу":           "Позови Rachel",
+		"Кайл Уилсон, стой":        "Kyle Wilson, стой",
 		"Лючия, где Рейчел?":       "Lucia, где Рейчел?",
 		"Рейчел иди сюда":          "Рейчел иди сюда",
 		"рейчел, иди сюда":         "рейчел, иди сюда",
