@@ -83,7 +83,12 @@ func transcribeHint(p *PCM, hints, lang string) (string, error) {
 	mw.Close()
 	url := strings.TrimRight(prov.BaseURL, "/") + "/audio/transcriptions"
 	rec.URL = url
-	req, _ := http.NewRequest("POST", url, &body)
+	req, err := http.NewRequest("POST", url, &body)
+	if err != nil {
+		rec.Error = err.Error()
+		recordCall(rec)
+		return "", err
+	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	if prov.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+prov.APIKey)

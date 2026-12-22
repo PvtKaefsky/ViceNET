@@ -203,7 +203,10 @@ func openAISpeech(c Config, text, voice string, t *toneDef) (*PCM, error) {
 		in["instructions"] = "A street-level Vice City local in GTA VI, talking, not performing. Delivery: " + t.Direction + ". Never bright, chirpy or customer-service cheerful unless that is the delivery."
 	}
 	body, _ := json.Marshal(in)
-	req, _ := http.NewRequest("POST", strings.TrimRight(p.BaseURL, "/")+"/audio/speech", bytes.NewReader(body))
+	req, err := http.NewRequest("POST", strings.TrimRight(p.BaseURL, "/")+"/audio/speech", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	if p.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+p.APIKey)
@@ -262,7 +265,10 @@ func elevenLabsSpeech(c Config, text, voice string, t *toneDef) (*PCM, error) {
 		}
 	}
 	u := elevenBase() + "/text-to-speech/" + url.PathEscape(voice) + "?output_format=pcm_22050"
-	req, _ := http.NewRequest("POST", u, bytes.NewReader(body))
+	req, err := http.NewRequest("POST", u, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("xi-api-key", key)
 	resp, err := httpClient.Do(req)
@@ -334,7 +340,10 @@ func parseWAV(b []byte) (*PCM, error) {
 // turned into word timings for the mouth.
 func elevenLabsTimed(key, voice string, body []byte) (*PCM, error) {
 	u := elevenBase() + "/text-to-speech/" + url.PathEscape(voice) + "/with-timestamps?output_format=pcm_22050"
-	req, _ := http.NewRequest("POST", u, bytes.NewReader(body))
+	req, err := http.NewRequest("POST", u, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("xi-api-key", key)
 	resp, err := httpClient.Do(req)

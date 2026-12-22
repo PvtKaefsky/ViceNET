@@ -422,7 +422,10 @@ func inworldPost(path string, body any) ([]byte, error) {
 		return nil, errors.New("no Inworld API key (API Keys page)")
 	}
 	bb, _ := json.Marshal(body)
-	req, _ := http.NewRequest("POST", inworldBase()+path, bytes.NewReader(bb))
+	req, err := http.NewRequest("POST", inworldBase()+path, bytes.NewReader(bb))
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	auth := key
 	if !strings.HasPrefix(auth, "Basic ") {
@@ -522,7 +525,10 @@ func inworldGet(path string) ([]byte, error) {
 	if key == "" {
 		return nil, errors.New("no Inworld API key (API Keys page)")
 	}
-	req, _ := http.NewRequest("GET", inworldBase()+path, nil)
+	req, err := http.NewRequest("GET", inworldBase()+path, nil)
+	if err != nil {
+		return nil, err
+	}
 	auth := key
 	if !strings.HasPrefix(auth, "Basic ") {
 		auth = "Basic " + auth
@@ -638,7 +644,10 @@ func elevenClone(name string, files []string) (string, error) {
 	if n == 0 {
 		return "", errors.New("no reference files")
 	}
-	req, _ := http.NewRequest("POST", elevenBase()+"/voices/add", &body)
+	req, err := http.NewRequest("POST", elevenBase()+"/voices/add", &body)
+	if err != nil {
+		return "", err
+	}
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	req.Header.Set("xi-api-key", key)
 	rec := &AICall{Time: time.Now(), Kind: "tts", Role: "voice_clone", Provider: "elevenlabs", Model: name, Input: fmt.Sprintf("%d files", n)}

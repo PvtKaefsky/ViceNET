@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -250,4 +252,34 @@ func Test_SPCH_15_LastSpeechTimeUnderOneLock(t *testing.T) {
 		}
 	}()
 	wg.Wait()
+}
+
+func Test_ENG_11_SpeechProviderAddress(t *testing.T) {
+	base := C()
+	t.Cleanup(func() { updateConfig(func(c *Config) { *c = base }) })
+	updateConfig(func(c *Config) {
+		c.Providers = nil
+		for _, id := range []string{"spoiled", "inworld", "elevenlabs"} {
+			c.Providers = append(c.Providers, Provider{ID: id, Name: id, BaseURL: "http://localhost :1234/v1", APIKey: "k"})
+		}
+		c.STTProvider, c.TTSProvider = "spoiled", "spoiled"
+	})
+	sample := filepath.Join(t.TempDir(), "a.wav")
+	if err := os.WriteFile(sample, makeWAV(speechClip()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, call := range map[string]func() error{
+		"speech-to-text":     func() error { _, err := transcribe(speechClip()); return err },
+		"OpenAI speech":      func() error { _, err := openAISpeech(C(), "Hey", "", nil); return err },
+		"ElevenLabs":         func() error { _, err := elevenLabsSpeech(C(), "Hey", "v", nil); return err },
+		"ElevenLabs timed":   func() error { _, err := elevenLabsTimed("k", "v", nil); return err },
+		"ElevenLabs request": func() error { _, err := elevenPost("/x", nil); return err },
+		"ElevenLabs clone":   func() error { _, err := elevenClone("Lucia", []string{sample}); return err },
+		"Inworld request":    func() error { _, err := inworldPost("/x", nil); return err },
+		"Inworld list":       func() error { _, err := inworldGet("/x"); return err },
+	} {
+		if err := call(); err == nil || !strings.Contains(err.Error(), "invalid character") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }

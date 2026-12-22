@@ -576,7 +576,10 @@ func elevenPost(path string, body any) ([]byte, error) {
 		return nil, errors.New("no ElevenLabs API key (API Keys page)")
 	}
 	bb, _ := json.Marshal(body)
-	req, _ := http.NewRequest("POST", elevenBase()+path, bytes.NewReader(bb))
+	req, err := http.NewRequest("POST", elevenBase()+path, bytes.NewReader(bb))
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("xi-api-key", key)
 	resp, err := httpClient.Do(req)
