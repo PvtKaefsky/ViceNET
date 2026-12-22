@@ -248,6 +248,24 @@ const S = {
     }
     check(JSON.stringify(names) === '["","Мария",""]', `DASH-15: the player's name is stored only where it was changed ${JSON.stringify(names)}`);
   },
+  async 'DASH-67'() {
+    const play = name => post('/api/player', {name}), bios = () => stored().player_bios || {};
+    const shows = (pg, name, bio) => until(() => pg.evaluate(([n, b]) => { const t = document.querySelector('#main').textContent; return t.includes('Your character: ' + n) && document.querySelector('#pl-name').value === n && t.includes(b); }, [name, bio]), 10000);
+    for (const [name, summary] of [['Jason', 'Runs boats at night.'], ['Lucia', 'Left prison in spring.']]) { await play(name); await post('/api/player/bio', {bio: {summary}}); }
+    const pg = await open('npcs', {store: {'vn-pedit': '1'}});
+    await pg.locator('[data-pb=summary]').pressSequentially(' Now free.'); await pg.evaluate(() => document.activeElement.blur());
+    await play('Jason'); await sleep(6000);
+    await pg.click('button:text-is("Save")'); await sleep(600);
+    check(bios().Lucia.summary.includes('Now free.') && bios().Jason.summary === 'Runs boats at night.', `DASH-67: an unsaved biography stays Lucia's ${JSON.stringify(bios())}`);
+    check(await shows(pg, 'Jason', 'Runs boats at night.'), 'DASH-67: the page shows Jason after the save');
+    await play('Lucia');
+    check(await shows(pg, 'Lucia', 'Now free.'), 'DASH-67: the page follows the switch back to Lucia');
+    await pg.click('button:text-is("Design Bio with AI")'); await pg.waitForSelector('#dbio-guide'); await play('Jason');
+    await post('/api/roles', {roles: {CharacterProfileGeneration: {provider: 'custom', models: [{name: 'm', temperature: 0.1}], max_tokens: 500, timeout_s: 30}}});
+    llm.reply = '{"summary":"Boxes on Sundays."}'; await pg.click('#dbio-go'); await sleep(1500); llm.reply = 'ok';
+    check(bios().Lucia.summary === 'Boxes on Sundays.' && bios().Jason.summary === 'Runs boats at night.', `DASH-67: a designed biography goes to the character it was asked for ${JSON.stringify(bios())}`);
+    await play('');
+  },
   async 'DASH-16'() {
     const pg = await open(`npc/${SHAWN.uuid}/memories`);
     await post('/api/character/memories', {key: 'a1', memories: ['likes jazz', 'owes me fifty', 'met at the pier', 'saw a shark'], items: ['lighter', 'sunglasses']});
