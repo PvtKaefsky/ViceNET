@@ -285,7 +285,7 @@ func matchCloth(desc string, male bool, skip map[string]bool) (clothingItem, boo
 // ---- reading and dressing (ViceNet.asi)
 
 func clothPedID(who string) string {
-	if who == "player" || who == "" {
+	if who == "player" {
 		if s := currentWorld(); s != nil && s.Player.ID != "" {
 			return s.Player.ID
 		}

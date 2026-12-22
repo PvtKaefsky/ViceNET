@@ -100,6 +100,17 @@ func Test_RUORD_27_EachActionReadsARussianName(t *testing.T) {
 	}
 }
 
+func Test_RUORD_29_CopiedClothesNeedAPerson(t *testing.T) {
+	id := strings.Repeat("7", 32)
+	shirt, player := youthPiece(t, "T-shirts & shirts", "T-Shirt"), strings.Repeat("a", 32)
+	g := youthWorld(t, id, 30, map[string][]string{id: {shirt}, player: {shirt}})
+	for _, c := range [][2]string{{"", id}, {id, ""}} {
+		if err := copyOutfit(c[0], c[1]); err == nil || g.sets != 0 {
+			t.Errorf("copied to %q from %q: %v, %d changes", c[0], c[1], err, g.sets)
+		}
+	}
+}
+
 func Test_RUORD_28_AgeOfAnActionSaidOnce(t *testing.T) {
 	key := t.Name()
 	noteDone(key, "WaitHere", nil)
