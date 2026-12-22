@@ -192,7 +192,7 @@ var groupLineRe = regexp.MustCompile(`(?i)\b(girls|ladies|guys|fellas|boys|y'?al
 func selectTarget(text string) (string, string) {
 	s := currentWorld()
 	cands := earshot(s, 8, "")
-	if len(cands) == 0 {
+	if len(cands) == 0 || calledFar(s, text) != "" {
 		return "", "nobody in earshot"
 	}
 	look := lineFor(s, text, lookingAt(s))
@@ -382,7 +382,7 @@ func playerSays(target, text, source string) {
 		if target == "" {
 			showSubtitle(playerName(), text, 0)
 			addDialogue("player", "", text, source, false, "")
-			notify("Nobody close enough heard you. Walk up to someone.")
+			notify(unheardNotice(text))
 			return
 		}
 		markPlayerTalk(target) // (2.0.31) their bio is never held back by the bio budget
