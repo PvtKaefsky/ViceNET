@@ -42,7 +42,7 @@ func sayToGroup(text, source string) bool {
 	}
 	// who answers: someone named in the line, else the closest
 	first := comps[0]
-	low := strings.ToLower(latinNames(text))
+	low := strings.ToLower(heardNames(text))
 	for _, c := range comps {
 		if fn := strings.ToLower(strings.Fields(npcName(c.ID) + " x")[0]); len(fn) > 2 && strings.Contains(low, fn) {
 			first = c

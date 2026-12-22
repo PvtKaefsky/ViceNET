@@ -90,8 +90,8 @@ plugSave=async id=>{const o={},sent=[];let empty=false;
  try{await post('/api/fw/plugins/'+id,{settings:o});for(const [x,v] of sent)x._was=v;toast(empty?NEEDS_NUMBER:'Saved',empty)}catch(e){toast(e.message,true)}};
 
 let savingBio=false;
-savePlayerBio=async()=>{if(savingBio)return;savingBio=true;const bio={},name=$('#pl-name'),box=$('#pl-items'),typed=box.value,names=s=>s.split(',').map(x=>x.trim()).filter(Boolean);document.querySelectorAll('[data-pb]').forEach(x=>bio[x.dataset.pb]=x.value);
- try{const now=await get('/api/player/bio');await post('/api/player/bio',{bio,name:name.value===name._was?undefined:name.value,items:mergeList(names(box._was),names(typed),names((now.items||[]).join()))});
+savePlayerBio=async()=>{if(savingBio)return;savingBio=true;const bio={},{of}=$('[data-pb]').dataset,name=$('#pl-name'),box=$('#pl-items'),typed=box.value,names=s=>s.split(',').map(x=>x.trim()).filter(Boolean);document.querySelectorAll('[data-pb]').forEach(x=>bio[x.dataset.pb]=x.value);
+ try{const now=await get('/api/player/bio');await post('/api/player/bio',{bio,of,name:name.value===name._was?undefined:name.value,items:mergeList(names(box._was),names(typed),names((now.items||[]).join()))});
   box._was=typed;sessionStorage.removeItem('vn-pedit');toast('Saved');render()}catch(e){toast(e.message,true)}finally{savingBio=false}};
 
 function mergeList(loaded,edited,current){const left=new Map();const count=(list,by)=>list.forEach(x=>left.set(x,(left.get(x)||0)+by));
