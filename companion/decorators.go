@@ -185,7 +185,7 @@ func resolveActor(id string) (Ped, *NPC, bool) {
 	n := lookup(id)
 	var cp *NPC
 	if n != nil {
-		c := *n
+		c := npcCopy(n)
 		cp = &c
 		id = n.ID
 	}

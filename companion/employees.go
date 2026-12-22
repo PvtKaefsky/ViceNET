@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -99,13 +98,17 @@ func staffPath() string { return filepath.Join(chainDir(), "employees.json") }
 func loadStaff() {
 	staffMu.Lock()
 	defer staffMu.Unlock()
+	loadStaffLocked()
+}
+
+func loadStaffLocked() {
 	if staffOK {
 		return
 	}
 	staffOK = true
-	if b, err := os.ReadFile(staffPath()); err == nil {
+	if b, err := storeRead(staffPath()); err == nil {
 		var st staffStore
-		if json.Unmarshal(b, &st) == nil {
+		if storeDecode(staffPath(), b, &st) {
 			if st.Employees == nil {
 				st.Employees = map[string]*Employee{}
 			}
@@ -134,13 +137,7 @@ var presetRoles = []StaffRole{
 
 func saveStaffLocked() {
 	b, err := json.MarshalIndent(staff, "", " ")
-	if err != nil {
-		return
-	}
-	tmp := staffPath() + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, staffPath())
-	}
+	storeWrite(staffPath(), b, err)
 }
 
 func saveStaff() {

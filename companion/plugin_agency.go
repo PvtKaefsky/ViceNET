@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -169,8 +169,8 @@ func agBury(npcName, direction string) {
 	if len(agBuried) > 60 {
 		agBuried = agBuried[len(agBuried)-60:]
 	}
-	b, _ := json.MarshalIndent(map[string]any{"Buried": agBuried}, "", " ")
-	_ = os.WriteFile(agFile(), b, 0o644)
+	b, err := json.MarshalIndent(map[string]any{"Buried": agBuried}, "", " ")
+	storeWrite(agFile(), b, err)
 }
 
 func agLoadBuried() {
@@ -178,9 +178,9 @@ func agLoadBuried() {
 		return
 	}
 	agBuriedLoad = true
-	if b, err := os.ReadFile(agFile()); err == nil {
+	if b, err := storeRead(agFile()); err == nil {
 		var st struct{ Buried []string }
-		if json.Unmarshal(b, &st) == nil {
+		if storeDecode(agFile(), b, &st) {
 			agBuried = st.Buried
 		}
 	}
@@ -626,16 +626,13 @@ func agResolve(p *Plugin) {
 		_ = json.Unmarshal([]byte(jsonObjRe.FindString(out)), &m)
 		agMu.Lock()
 		defer agMu.Unlock()
-		var keep []*agTopic
 		for i, t := range open {
 			v := m[fmt.Sprint(i+1)]
 			if v == "happened" || v == "refused" || time.Since(t.At) > time.Hour {
-				t.Resolved = v
-				continue
+				t.Resolved = firstNonEmpty(v, "expired")
 			}
-			keep = append(keep, t)
 		}
-		agOpen = keep
+		agOpen = slices.DeleteFunc(agOpen, func(t *agTopic) bool { return t.Resolved != "" })
 	}()
 }
 

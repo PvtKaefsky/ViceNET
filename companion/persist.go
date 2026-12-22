@@ -88,9 +88,7 @@ func loadChain() {
 	}
 	chainMu.Lock()
 	chainState.Next, chainState.Created = 1, time.Now()
-	if b, err := os.ReadFile(chainFile()); err == nil {
-		_ = json.Unmarshal(b, &chainState)
-	}
+	storeLoad(chainFile(), &chainState)
 	chainMu.Unlock()
 	saveChainState()
 	loadPhone()
@@ -99,9 +97,9 @@ func loadChain() {
 
 func saveChainState() {
 	chainMu.Lock()
-	b, _ := json.MarshalIndent(chainState, "", "  ")
+	b, err := json.MarshalIndent(chainState, "", "  ")
 	chainMu.Unlock()
-	_ = os.WriteFile(chainFile(), b, 0o644)
+	storeWrite(chainFile(), b, err)
 }
 
 // switchChain saves this chain and loads another (dashboard: Persistent NPCs > Save chain).
@@ -110,9 +108,17 @@ func switchChain(name string) error {
 	if name == "" {
 		return errors.New("a save chain needs a name (letters, digits, spaces, - and _)")
 	}
-	saveNPCStore()
-	saveMemories()
-	saveRelations()
+	lockChainStores()
+	npcPath, memPath, relPath := npcStorePath(), memFile(), relFile()
+	saveChainStoresLocked()
+	memMu.Lock()
+	clear(pending)
+	memMu.Unlock()
+	updateConfig(func(c *Config) { c.SaveChain = name })
+	loadChainStoresLocked()
+	writeNPCStore(npcPath)
+	writeMemories(memPath)
+	writeRelations(relPath)
 	npcMu.Lock()
 	npcs = map[string]*NPC{}
 	byEntity = map[string]string{}
@@ -121,12 +127,16 @@ func switchChain(name string) error {
 	memories = map[string][]*Memory{}
 	pending = map[string][]Observation{}
 	memMu.Unlock()
-	updateConfig(func(c *Config) { c.SaveChain = name })
+	for _, mu := range chainStoreLocks[2:] {
+		mu.Unlock()
+	}
 	loadChain()
 	loadNPCStore()
-	repairCars()
 	loadMemories()
 	loadRelations()
+	storeSaveMu.Unlock()
+	persistMu.Unlock()
+	repairCars()
 	publish("system", "", "Save chain: "+name, nil)
 	return nil
 }
@@ -272,9 +282,7 @@ func persistNPC(id, reason string) (string, error) {
 		}
 	}
 	chainMu.Lock()
-	if chainState.Next < 1 {
-		chainState.Next = 1
-	}
+	chainState.Next = max(chainState.Next, nextFreeVN())
 	vn := fmt.Sprintf("vn-%04d", chainState.Next)
 	chainState.Next++
 	chainMu.Unlock()
@@ -314,6 +322,8 @@ func persistNPC(id, reason string) (string, error) {
 	if key != oldKey {
 		rekeyMemories(oldKey, key)
 		rekeyRelations(oldKey, key)
+		rekeyHearts(oldKey, key)
+		rekeySever(oldKey, key)
 	}
 	saveChainState()
 	persistMu.Unlock()
@@ -560,11 +570,20 @@ func enrichPersona(key string) {
 	})
 	extra := fmt.Sprintf("Name: %s. Born %s (age %d). Appearance: %s", name, dob.Format("January 2, 2006"), age, appearanceText(ap))
 	b, err := generateBio(key, extra)
-	if err != nil || b == nil {
+	failed := err != nil || b == nil
+	if failed {
 		b = &Bio{Source: "persist", Generated: time.Now()}
 	}
 	b.FullName, b.DateOfBirth, b.Looks, b.Tattoos, b.Clothing = name, dob.Format("2006-01-02"), ap.Description, ap.Tattoos, ap.Clothing
-	withNPC(key, func(x *NPC) { x.Bio = b })
+	withNPC(key, func(x *NPC) {
+		if failed && x.Bio != nil {
+			if d, err := time.Parse("2006-01-02", x.Bio.DateOfBirth); err == nil {
+				x.Age, x.DOB, dob = year-d.Year(), x.Bio.DateOfBirth, d
+			}
+			return
+		}
+		x.Bio = b
+	})
 	// (2.0.64) the "Shared their number" card only for someone who really gave you their number (it came up for
 	// everyone made persistent: friends of friends, followers, people who know someone you know)
 	if hasContact(key) {

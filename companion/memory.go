@@ -9,7 +9,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -64,6 +63,7 @@ type Segment struct {
 	Actor string        `json:"actor"`
 	Name  string        `json:"name"`
 	Obs   []Observation `json:"observations"`
+	chain string
 }
 
 type MemoryOpts struct {
@@ -72,6 +72,7 @@ type MemoryOpts struct {
 	Tags       []string
 	Source     string
 	Actors     []string
+	chain      string
 }
 
 var (
@@ -103,10 +104,10 @@ func memKey(id string) string {
 func memFile() string { return filepath.Join(chainDir(), "memories.json") }
 
 func loadMemories() {
-	b, err := os.ReadFile(memFile())
+	b, err := storeRead(memFile())
 	if err == nil {
 		var m map[string][]*Memory
-		if json.Unmarshal(b, &m) == nil {
+		if storeDecode(memFile(), b, &m) && m != nil {
 			memMu.Lock()
 			memories = m
 			for _, l := range m {
@@ -125,6 +126,12 @@ func loadMemories() {
 }
 
 func saveMemories() {
+	storeSaveMu.Lock()
+	defer storeSaveMu.Unlock()
+	writeMemories(memFile())
+}
+
+func writeMemories(path string) {
 	memMu.Lock()
 	if !memDirty {
 		memMu.Unlock()
@@ -134,9 +141,10 @@ func saveMemories() {
 	b, err := json.Marshal(memories)
 	memDirty = false
 	memMu.Unlock()
-	if err == nil {
-		_ = os.WriteFile(memFile()+".tmp", b, 0o644)
-		_ = os.Rename(memFile()+".tmp", memFile())
+	if storeWrite(path, b, err) != nil {
+		memMu.Lock()
+		memDirty = true
+		memMu.Unlock()
 	}
 }
 
@@ -240,7 +248,7 @@ func closeSegments(force bool) {
 			segStats.Dropped++
 			continue
 		}
-		out = append(out, Segment{Actor: key, Obs: obs})
+		out = append(out, Segment{Actor: key, Obs: obs, chain: chainDir()})
 	}
 	memMu.Unlock()
 	for _, sg := range out {
@@ -272,6 +280,7 @@ func runMemory() {
 			}
 		}()
 	}
+	go runReembed()
 	t := time.NewTicker(10 * time.Second)
 	n := 0
 	for range t.C {
@@ -341,11 +350,12 @@ func generateMemory(sg Segment) {
 		memMu.Unlock()
 		return
 	}
-	m := storeMemory(sg.Actor, r.Content, MemoryOpts{Importance: r.Importance, Emotion: r.Emotion, Tags: r.Tags, Source: "segment", Actors: actors})
-	if m != nil {
-		m.SegmentSize = len(sg.Obs)
+	m := storeMemory(sg.Actor, r.Content, MemoryOpts{Importance: r.Importance, Emotion: r.Emotion, Tags: r.Tags, Source: "segment", Actors: actors, chain: sg.chain})
+	if m == nil {
+		return
 	}
 	memMu.Lock()
+	m.SegmentSize = len(sg.Obs)
 	segStats.Generated++
 	memMu.Unlock()
 }
@@ -371,6 +381,9 @@ func storeMemory(id, content string, o MemoryOpts) *Memory {
 	if o.Source == "" {
 		o.Source = "event"
 	}
+	if o.chain == "" {
+		o.chain = chainDir()
+	}
 	n := npcSnapshot(key)
 	s := currentWorld()
 	m := &Memory{Actor: key, ActorName: n.Name, Content: strings.TrimSpace(content), Importance: o.Importance, Emotion: strings.ToLower(o.Emotion),
@@ -381,6 +394,11 @@ func storeMemory(id, content string, o MemoryOpts) *Memory {
 	}
 	m.Embedding, m.EmbedModel = embedText(m.Content)
 	memMu.Lock()
+	if o.chain != chainDir() {
+		memMu.Unlock()
+		logf("memory of %s dropped: the save chain changed meanwhile", n.Name)
+		return nil
+	}
 	memID++
 	m.ID = memID
 	memories[key] = append(memories[key], m)
@@ -488,7 +506,7 @@ func localEmbed(s string) []float32 {
 		}
 		v[(x>>1)%localEmbedDim] += sign * w
 	}
-	tk := tokens(s)
+	tk := matchTokens(s)
 	for i, t := range tk {
 		add("w:"+t, 1)
 		if i > 0 {
@@ -563,7 +581,12 @@ func remoteEmbed(provider, model, text string) ([]float32, error) {
 	rec.URL = url
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
+	if err != nil {
+		rec.Error = err.Error()
+		recordCall(rec)
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	if k := providerKey(p); k != "" {
 		req.Header.Set("Authorization", "Bearer "+k)
@@ -652,7 +675,11 @@ func recallExplain(id, query string, max int, all bool) []Recalled {
 		max = 5
 	}
 	memMu.Lock()
-	list := append([]*Memory(nil), memories[key]...)
+	var list []*Memory
+	for _, m := range memories[key] {
+		c := *m
+		list = append(list, &c)
+	}
 	memMu.Unlock()
 	if len(list) == 0 {
 		return nil
@@ -675,7 +702,7 @@ func recallExplain(id, query string, max int, all bool) []Recalled {
 	mood := strings.ToLower(npcSnapshot(id).Mood)
 	qv, _ := embedText(query)
 	qTok := map[string]bool{}
-	for _, t := range tokens(query) {
+	for _, t := range matchTokens(query) {
 		qTok[t] = true
 	}
 	w := c.MemWeights
@@ -713,7 +740,7 @@ func recallExplain(id, query string, max int, all bool) []Recalled {
 		kw := 0.0
 		if len(qTok) > 0 {
 			hit := 0
-			mt := tokens(m.Content + " " + strings.Join(m.Tags, " "))
+			mt := matchTokens(m.Content + " " + strings.Join(m.Tags, " "))
 			for _, t := range mt {
 				if qTok[t] {
 					hit++

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -76,7 +75,7 @@ func muLoad() {
 		return
 	}
 	muLoaded = true
-	b, err := os.ReadFile(meetupFile())
+	b, err := storeRead(meetupFile())
 	if err != nil {
 		return
 	}
@@ -84,7 +83,7 @@ func muLoad() {
 		Next    int64
 		Meetups []*NPCMeetup
 	}
-	if json.Unmarshal(b, &st) == nil {
+	if storeDecode(meetupFile(), b, &st) {
 		muList, muNextID = st.Meetups, max(st.Next, 1)
 	}
 }
@@ -93,8 +92,8 @@ func muSaveLocked() {
 	if len(muList) > 60 {
 		muList = muList[len(muList)-60:]
 	}
-	b, _ := json.MarshalIndent(map[string]any{"Next": muNextID, "Meetups": muList}, "", " ")
-	_ = os.WriteFile(meetupFile(), b, 0o644)
+	b, err := json.MarshalIndent(map[string]any{"Next": muNextID, "Meetups": muList}, "", " ")
+	storeWrite(meetupFile(), b, err)
 }
 
 func npcMeetups() []NPCMeetup {
