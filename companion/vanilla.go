@@ -95,8 +95,7 @@ func flushVanillaPending() {
 var whisperJunk = []string{"you", "thank you", "thanks for watching", "subtitles", "bye", "[music]", "(music)", "[silence]", "♪"}
 
 func transcribeVanilla(id, hex, who string, player bool, pcm *PCM) {
-	text, err := transcribe(resample(pcm, 16000))
-	text, why := vanillaWords(id, text, err)
+	text, why := gameLineWords(id, pcm)
 	if why != "" {
 		vanillaUnheard(id, why)
 		return
@@ -136,7 +135,7 @@ func vanillaWords(id, text string, err error) (string, string) {
 	}
 	text = strings.TrimSpace(text)
 	low := strings.ToLower(strings.Trim(text, ".!?, "))
-	junk := len([]rune(low)) < 2 || len([]rune(text)) > 240
+	junk := len([]rune(low)) < 2 || len([]rune(text)) > 240 || ruJunk(text)
 	for _, j := range whisperJunk {
 		if low == j || strings.Contains(low, "subtitles by") {
 			junk = true
@@ -158,7 +157,7 @@ func vanillaTextWhy(id string, d time.Duration) string {
 	if !transcribeWanted() {
 		return "speech-to-text off"
 	}
-	return vanillaCheckWhy(d, time.Since(lastAISpeech), func() bool { return speakerNear(id) }, sttSlot)
+	return vanillaCheckWhy(d, time.Since(lastAISpeech.Get()), func() bool { return speakerNear(id) }, sttSlot)
 }
 
 func vanillaCheckWhy(d, sinceAI time.Duration, near, slot func() bool) string {
@@ -172,7 +171,7 @@ func vanillaCheckWhy(d, sinceAI time.Duration, near, slot func() bool) string {
 	case !near():
 		return "too far"
 	case !slot():
-		return "three lines already being written down"
+		return slotTakenWhy()
 	}
 	return ""
 }
@@ -276,6 +275,9 @@ func speakerNear(id string) bool {
 var sttBusy = make(chan struct{}, 3)
 
 func sttSlot() bool {
+	if C().STTProvider == "whisper_local" {
+		return localGameSlot()
+	}
 	select {
 	case sttBusy <- struct{}{}:
 		go func() { time.Sleep(12 * time.Second); <-sttBusy }()

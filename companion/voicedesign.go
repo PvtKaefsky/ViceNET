@@ -520,6 +520,9 @@ func designVoice(provider string, n NPC, style string) (string, error) {
 
 // previewLine: what the voice says while it's designed (Inworld: 50-400 characters).
 func previewLine(n NPC) string {
+	if curLang().Code == "ru" {
+		return ruPreviewLine
+	}
 	about := "the heat, the traffic on the causeway and the rent going up again"
 	if n.Quick != nil && strings.TrimSpace(n.Quick.TalksAbout) != "" {
 		about = strings.TrimSpace(n.Quick.TalksAbout)
@@ -532,8 +535,9 @@ func previewLine(n NPC) string {
 }
 
 func inworldDesign(n NPC, prompt string) (string, error) {
+	preview, lang := designPreview(n)
 	raw, err := inworldPost("/voices/v1/voices:design", map[string]any{
-		"designPrompt": prompt, "previewText": asciiOnly(previewLine(n)), "languageCode": "en-US",
+		"designPrompt": prompt, "previewText": preview, "languageCode": lang,
 		"voiceDesignConfig": map[string]any{"numberOfSamples": 1},
 	})
 	if err != nil {

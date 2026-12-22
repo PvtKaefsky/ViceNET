@@ -33,7 +33,7 @@ func makeWAV(p *PCM) []byte {
 }
 
 // transcribe sends audio to an OpenAI-compatible /audio/transcriptions endpoint.
-func transcribe(p *PCM) (string, error) { return transcribeHint(p, "") }
+func transcribe(p *PCM) (string, error) { return transcribeHint(p, "", "en") }
 
 // nameHints: the names around (the player's and nearby NPCs'), sent as Whisper's prompt so it spells them.
 func nameHints() string {
@@ -50,7 +50,7 @@ func nameHints() string {
 
 // transcribeHint: speech-to-text with an optional prompt of names. Local Whisper gets it only when its own
 // toggle is on: with names sent it could turn a whole message into a stray word such as "3.".
-func transcribeHint(p *PCM, hints string) (string, error) {
+func transcribeHint(p *PCM, hints, lang string) (string, error) {
 	if err := aiGate(""); err != nil {
 		return "", err
 	}
@@ -71,12 +71,12 @@ func transcribeHint(p *PCM, hints string) (string, error) {
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	_ = mw.WriteField("model", c.STTModel)
-	if c.STTLanguage != "" {
-		_ = mw.WriteField("language", c.STTLanguage)
+	if lang != "" {
+		_ = mw.WriteField("language", lang)
 	}
 	_ = mw.WriteField("response_format", "json")
 	if hints != "" && ((c.STTProvider == "whisper_local" && c.STTNameHintsLocal) || (c.STTProvider != "whisper_local" && c.STTNameHints)) {
-		_ = mw.WriteField("prompt", "Names: "+hints+".")
+		_ = mw.WriteField("prompt", hintPrompt(hints, lang))
 	}
 	fw, _ := mw.CreateFormFile("file", "speech.wav")
 	fw.Write(makeWAV(p))
@@ -135,7 +135,7 @@ func pttUp() {
 	}
 	setStatus("Transcribing…", 15*time.Second)
 	go func() {
-		text, err := transcribeHint(p, nameHints())
+		text, err := playerSpeech(p)
 		setStatus("", 0)
 		if err != nil {
 			notify("ViceNet speech-to-text: " + truncate(err.Error(), 80))

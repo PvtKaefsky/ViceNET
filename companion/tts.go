@@ -99,7 +99,7 @@ func synthesizeT(text, voice, tone string, useTone, stream bool) (*PCM, error) {
 		if t != nil {
 			voice = sapiToneSpec(voice, *t)
 		}
-		pcm, err = sapiSpeak(text, voice)
+		pcm, err = windowsSay(text, voice, true)
 	case "openai":
 		rec.Provider = c.TTSProvider
 		rec.Model = c.TTSModel + " / " + voice
@@ -136,30 +136,35 @@ func synthesizeT(text, voice, tone string, useTone, stream bool) (*PCM, error) {
 			}
 			if err != nil && pv != "" {
 				rec.Error = err.Error()
-				if p2, e2 := pocketSpeech(text, pv); e2 == nil {
+				if p2, e2 := pocketSay(text, pv); e2 == nil {
 					logf("Qwen3-TTS: %v; Pocket-TTS spoke the line", err)
 					rec.Provider, rec.Model, pcm, err = "pockettts", pv+" (Qwen3-TTS fallback)", p2, nil
 				}
 			}
+			if err != nil && curLang().Code == "ru" {
+				logf("Qwen3-TTS: %v; trying a Windows voice", err)
+				rec.Provider, rec.Model = "windows", "(Qwen3-TTS fallback)"
+				pcm, err = windowsSay(text, "", pocketMale(pv))
+			}
 		} else if pv, ok := strings.CutPrefix(voice, "qpocket:"); ok {
 			rec.Provider, rec.Model = "pockettts", pv+" (Qwen3-TTS: no reference recording yet)"
-			pcm, err = pocketSpeech(text, pv)
+			pcm, err = pocketSay(text, pv)
 			if err != nil {
 				rec.Provider, rec.Model = "windows", "(no reference recording yet; Pocket-TTS isn't ready)"
-				pcm, err = sapiSpeak(text, sapiVoicePool(pocketMale(pv))[0])
+				pcm, err = windowsSay(text, "", pocketMale(pv))
 			}
 		} else {
 			rec.Provider, rec.Model = "windows", voice+" (no reference recording yet)"
-			pcm, err = sapiSpeak(text, voice)
+			pcm, err = windowsSay(text, voice, true)
 		}
 	case "pockettts":
 		// (2.1.14) local, on the CPU: a clone of their recording, or one of Pocket TTS's own voices
 		rec.Provider, rec.Model = "pockettts", voice
-		pcm, err = pocketSpeech(text, voice)
+		pcm, err = pocketSay(text, voice)
 		if err != nil && errors.Is(err, errPocketNotUp) {
 			// still setting up or loading: a Windows voice for now, so nobody goes silent
 			rec.Provider, rec.Model = "windows", "(Pocket-TTS isn't ready yet)"
-			pcm, err = sapiSpeak(text, sapiVoicePool(pocketMale(voice))[0])
+			pcm, err = windowsSay(text, "", pocketMale(voice))
 		}
 	case "piper":
 		rec.Provider = "piper"
