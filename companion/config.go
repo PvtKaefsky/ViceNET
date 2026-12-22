@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1501,6 +1503,20 @@ func cloneConfig(src *Config) Config {
 	c.FemaleVoices = append([]string(nil), src.FemaleVoices...)
 	c.PlayerItems = append([]string(nil), src.PlayerItems...)
 	c.DisabledNatives = append([]string(nil), src.DisabledNatives...)
+	c.WorldEventsOff = slices.Clone(src.WorldEventsOff)
+	c.GeminiMaleVoices, c.GeminiFemaleVoices = slices.Clone(src.GeminiMaleVoices), slices.Clone(src.GeminiFemaleVoices)
+	c.FaceMoods, c.PlayerBio = cp(src.FaceMoods), cp(src.PlayerBio)
+	c.TTSPrices, c.PartnerRels = maps.Clone(src.TTSPrices), maps.Clone(src.PartnerRels)
+	c.Plugins = maps.Clone(src.Plugins)
+	for id, st := range c.Plugins {
+		st.Settings = maps.Clone(st.Settings)
+		c.Plugins[id] = st
+	}
+	c.OutfitRules = slices.Clone(src.OutfitRules)
+	for i := range c.OutfitRules {
+		r := &c.OutfitRules[i]
+		r.Words, r.Wear, r.TakeOff, r.Not = slices.Clone(r.Words), slices.Clone(r.Wear), slices.Clone(r.TakeOff), slices.Clone(r.Not)
+	}
 	return c
 }
 

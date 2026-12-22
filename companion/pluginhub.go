@@ -88,9 +88,9 @@ func (p *Plugin) on(key string) bool    { b, _ := p.val(key).(bool); return b }
 func (p *Plugin) str(key string) string { s, _ := p.val(key).(string); return s }
 func (p *Plugin) val(key string) any {
 	cfgMu.RLock()
-	st := cfg.Plugins[p.ID]
+	v, ok := cfg.Plugins[p.ID].Settings[key]
 	cfgMu.RUnlock()
-	if v, ok := st.Settings[key]; ok {
+	if ok {
 		return v
 	}
 	for _, s := range p.Settings {
