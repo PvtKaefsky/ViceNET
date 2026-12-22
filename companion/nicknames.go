@@ -86,7 +86,7 @@ func resolvePerson(n NPC, who string) (string, string) {
 // giveNickname: the GiveNickname action.
 func giveNickname(n NPC, who, nick, reason string) string {
 	nick = strings.Trim(strings.TrimSpace(nick), "\"'")
-	if nick == "" || len(nick) > 30 {
+	if nick == "" || len([]rune(nick)) > 30 {
 		return ""
 	}
 	key, name := resolvePerson(n, who)

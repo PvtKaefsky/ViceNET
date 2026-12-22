@@ -350,7 +350,7 @@ func condMatch(c SchemaCondition, fields map[string]any) bool {
 		case []any:
 			n = int64(len(x))
 		case string:
-			n = int64(len(x))
+			n = int64(len([]rune(x)))
 		}
 		switch c.Operator {
 		case "length_equals":
