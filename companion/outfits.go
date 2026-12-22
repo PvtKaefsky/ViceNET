@@ -1005,6 +1005,9 @@ func conflicts(c string) map[string]bool {
 // wearDescribed: puts on the pieces described (comma-separated), each replacing what's of the same kind.
 func wearDescribed(who string, descs []string) (string, error) {
 	pid := clothPedID(who)
+	if err := youthStyle(pid, descs...); err != nil {
+		return "", err
+	}
 	items, err := listWorn(pid)
 	if err != nil {
 		return "", err
@@ -1460,7 +1463,10 @@ func dressForPlace(p Ped, n NPC, r OutfitRule, say bool) {
 		envMu.Unlock()
 		return
 	}
-	if _, err := youthClothesOK(p.ID, add, rm); err != nil {
+	if _, err = youthClothesOK(p.ID, add, rm); err == nil {
+		err = youthStyle(p.ID, r.Wear...)
+	}
+	if err != nil {
 		if errors.Is(err, errYouthClothes) {
 			envMu.Lock()
 			envOn[n.Key] = r.Name
@@ -1769,7 +1775,7 @@ func webOutfits(mux *http.ServeMux) {
 			}
 		case "change": // (2.1.76) one piece swapped for the one described
 			pid := clothPedID(id)
-			if len(in.Items) > 0 {
+			if err = youthStyle(pid, in.What); err == nil && len(in.Items) > 0 {
 				if err = clothSet(pid, nil, in.Items); err == nil {
 					time.Sleep(700 * time.Millisecond)
 				}

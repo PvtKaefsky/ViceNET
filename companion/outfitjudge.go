@@ -176,6 +176,9 @@ Reply with JSON only: {"name": "exact name, or none", "wear": "the piece(s) they
 
 // changeOutfitItem: off first (when asked), then the new pieces on (a piece of the same kind is swapped).
 func changeOutfitItem(pid, wear, off string) error {
+	if err := youthStyle(pid, wear); err != nil {
+		return err
+	}
 	var errs []error
 	if off = strings.TrimSpace(off); off != "" {
 		if _, err := takeOff(pid, off); errors.Is(err, errYouthClothes) && strings.TrimSpace(wear) != "" {

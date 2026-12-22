@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-var errYouthClothes = errors.New("refused: not for someone under 18")
+var errYouthClothes = errors.New("refused: not for someone under 18 or of an age not known yet")
 
 const (
 	youthUpper = 1 << iota
@@ -30,15 +30,50 @@ var youthOffBody = map[string]bool{"Shoes": true, "Socks": true, "Hats & caps": 
 
 var youthBareRe = regexp.MustCompile(`(?i)\b(bras?|bralettes?|bandeaus?|bustiers?|corsets?|bodices?|lingerie|bikinis?|swim\w*|trunks?|board shorts?|thongs?|g-?strings?|undies|panty|panties|briefs?|boxers?|underwear|towels?|tube tops?|fishnets?|negligees?|babydoll)\b`)
 
+var (
+	youthStyleRe = regexp.MustCompile(`(?i)(?:^|\PL)(?:` + strings.Join(outfitStyleWords["sexy"], "|") + `|hott(?:er|est)|sex\pL*|slut\pL*|seduc\pL*|reveal\pL*|skimp\pL*|provocat\pL*|naught\pL*|risqu\pL*|flirt\pL*|erotic\pL*|hotpants?|сексуал\pL*|сексапил\pL*|секси|соблазнител\pL*|откровен\pL*|разврат\pL*|вызывающ\pL*|эротич\pL*|пошл(?:ый|ая|ое|ые|ого|ую|ой|ому|ым|ом|ых|ыми)|пошловат\pL*)(?:\PL|$)`)
+	youthHotRe   = regexp.MustCompile(`(?i)\bhot(?:ter|test)?[- ](?:pink|weather|days?|nights?|afternoons?|summers?|climates?|sun|outside)\b`)
+)
+
 var youthItemRe = regexp.MustCompile(`^(?:[0-9A-Fa-f]{8}){1,2}$`)
 
 // youthRefused reports why a clothing change may not be made to this body: an empty string for the player and for everyone
-// pairedAgeOK accepts.
+// pairedAgeOK accepts whose birth date does not make them under 18 and whose age is recorded.
 func youthRefused(pedID string) string {
-	if s := currentWorld(); s != nil && s.Player.ID == pedID || pairedAgeOK(pedID) == "" {
+	if s := currentWorld(); pedID == "" || pedID == "player" || s != nil && s.Player.ID == pedID {
 		return ""
 	}
+	if pairedAgeOK(pedID) == "" {
+		if n := npcSnapshot(pedID); !youthBornUnder18(n) && youthAgeKnown(n) {
+			return ""
+		}
+	}
 	return errYouthClothes.Error()
+}
+
+// youthBornUnder18 reports whether a birth date in the record or the bio makes a person under 18 today. A date in another form than YYYY-MM-DD counts as one.
+func youthBornUnder18(n NPC) bool {
+	born := []string{n.DOB}
+	if n.Bio != nil {
+		born = append(born, n.Bio.DateOfBirth)
+	}
+	return slices.ContainsFunc(born, func(d string) bool {
+		d = strings.TrimSpace(d)
+		t, err := time.Parse("2006-01-02", d)
+		return d != "" && (err != nil || t.AddDate(18, 0, 0).After(time.Now()))
+	})
+}
+
+// youthAgeKnown reports whether a person's age is recorded: a bio or the model gives it, or the age ViceNet guessed stands
+// because no quick bio can come and change it. A home or a schedule stored before the quick bio is written is no quick bio.
+func youthAgeKnown(n NPC) bool {
+	if n.Quick != nil && n.Quick.Age > 0 {
+		return true
+	}
+	if _, _, _, banded := ageBand(n); banded || n.Age <= 0 {
+		return banded
+	}
+	return n.Bio != nil || n.Quick != nil && !n.Quick.Made.IsZero() || n.Persistent || !C().QuickBios || !roleUsable("meta")
 }
 
 // youthClothesOK returns errYouthClothes where the change adds underwear, swimwear, a towel, a bra or a bikini top to a person
@@ -91,6 +126,15 @@ func youthClothesOK(pedID string, add, rm []string) (before []clothPiece, err er
 		return nil, errYouthClothes
 	}
 	return before, nil
+}
+
+// youthStyle returns errYouthClothes where a clothing request for a person under 18 names the sexy style or one of its words.
+// Hot weather and hot pink are no such words.
+func youthStyle(pedID string, asked ...string) error {
+	if youthStyleRe.MatchString(youthHotRe.ReplaceAllString(strings.Join(asked, ", "), " ")) && youthRefused(pedID) != "" {
+		return errYouthClothes
+	}
+	return nil
 }
 
 // youthPutBack puts back on the pieces a person wore before a change, among those in lost, by 8 or 16 hex digits.

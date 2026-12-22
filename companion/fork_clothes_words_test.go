@@ -1,7 +1,6 @@
 package main
 
 import (
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -32,9 +31,6 @@ func Test_RUORD_10_ClothesAndWeapons(t *testing.T) {
 	if got := enClothes("Black T-shirt"); got != "Black T-shirt" {
 		t.Errorf("English changed to %q", got)
 	}
-	old := baseDir
-	baseDir, _ = filepath.Abs("..")
-	defer func() { baseDir = old }()
 	for w, want := range map[string]bool{"пистолет": true, "Нож": true, "дробовиком": true, "gun": true, "телефон": false, "битва": false, "ножницы": false, "сигареты": false} {
 		if got := isWeaponWord(w); got != want {
 			t.Errorf("%q: %v", w, got)
