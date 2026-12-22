@@ -97,7 +97,8 @@ func resolveGoTarget(s *Snapshot, n NPC, me Ped, want string) (goTarget, bool) {
 	lw := strings.ToLower(w)
 	up := strings.ToUpper(w)
 	// (2.1.32) the player by name ("Jason", "the player"): Fabienne's GoOver to Jason found "nobody like Jason around"
-	if lw == "player" || lw == "the player" || (playerFirstName() != "" && (strings.EqualFold(w, playerFirstName()) || strings.EqualFold(w, playerName()))) {
+	latin := pplLatin(w)
+	if lw == "player" || lw == "the player" || (playerFirstName() != "" && (strings.EqualFold(latin, playerFirstName()) || strings.EqualFold(latin, playerName()))) {
 		return goTarget{label: playerName(), x: s.Player.X, y: s.Player.Y, z: s.Player.Z}, true
 	}
 	if len(up) >= 2 && up[0] == 'P' && up[1] >= '0' && up[1] <= '9' {
@@ -133,11 +134,12 @@ func resolveGoTarget(s *Snapshot, n NPC, me Ped, want string) (goTarget, bool) {
 		return goTarget{}, false // ApproachPlayer is for that
 	}
 	// by name
+	called := pplCalled(lw)
 	for _, q := range s.Peds {
 		if q.ID == n.ID || !q.Human {
 			continue
 		}
-		if pplNamed(npcName(q.ID), lw) {
+		if called(npcName(q.ID)) {
 			return goTarget{ped: q.ID, label: npcName(q.ID), x: q.X, y: q.Y, z: q.Z}, true
 		}
 	}

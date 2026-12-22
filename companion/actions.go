@@ -370,7 +370,7 @@ var actionDefs = []*ActionDef{
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
 			w := strings.ToLower(strings.TrimSpace(prm["target"]))
 			target := ""
-			if w == "" || w == "player" || w == "you" || strings.Contains(w, strings.ToLower(playerName())) {
+			if w == "" || w == "player" || w == "you" || strings.Contains(w, strings.ToLower(playerName())) || pplLatin(w) == strings.ToLower(playerName()) {
 				target = "player"
 			} else if t, ok := findPedByDescription(s, n.ID, w); ok {
 				target = t.ID
@@ -436,7 +436,7 @@ var actionDefs = []*ActionDef{
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return onFoot(p) && !p.Combat && !n.Police },
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
 			target := "player"
-			if w := strings.TrimSpace(strings.ToLower(prm["target"])); w != "" && w != "player" && w != "me" && w != strings.ToLower(playerName()) {
+			if w := strings.TrimSpace(strings.ToLower(prm["target"])); w != "" && w != "player" && w != "me" && pplLatin(w) != strings.ToLower(playerName()) {
 				t, ok := findPedByDescription(s, n.ID, w)
 				if !ok || !t.Human {
 					return ""
@@ -548,7 +548,7 @@ var actionDefs = []*ActionDef{
 		Effect:      "the visit sequence: drive or walk up, call out, then talk", When: "someone else you know is around",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return !p.Combat && !p.Inpv },
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
-			want := strings.ToLower(strings.TrimSpace(prm["name"]))
+			want := pplLatin(strings.TrimSpace(prm["name"]))
 			for _, q := range s.Peds {
 				if q.ID == n.ID || !q.Human || q.Dead {
 					continue
@@ -1149,12 +1149,13 @@ func actionPast(name string) string {
 }
 
 func findPedByName(s *Snapshot, self, want string) (Ped, bool) {
+	called := pplCalled(want)
 	for _, p := range s.Peds {
 		if p.ID == self || p.Dead {
 			continue
 		}
 		n := getNPC(p.ID)
-		if n != nil && pplNamed(n.Name, want) {
+		if n != nil && called(n.Name) {
 			return p, true
 		}
 	}

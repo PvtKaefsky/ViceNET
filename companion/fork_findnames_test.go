@@ -1,0 +1,101 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func namedScene(t *testing.T, peds ...Ped) *Snapshot {
+	t.Helper()
+	cache := map[string]string{}
+	for n, f := range map[string]string{"Arturo Vega": "Артуро Вега", "Herman Black": "Герман Блэк", "Dana Reed": "Дана Рид", "Tom Hale": "Том Хейл", "Jason": "Джейсон"} {
+		cache[nameFormKey+n] = f
+	}
+	withLanguage(t, "ru", cache)
+	updateConfig(func(c *Config) { c.PlayerName = "Jason" })
+	return pplScene(t, append(peds, pplPed("7", 1, false))...)
+}
+
+func Test_RUORD_27_OrderNamesAPersonInRussian(t *testing.T) {
+	s := namedScene(t, pplPed("5", 2, true), pplPed("8", 5, true), pplPed("9", 9, true), pplPed("6", 12, false))
+	me, _ := s.ped(strings.Repeat("7", 32))
+	for target, want := range map[string]string{"Германа": "9", "Герману Блэку": "9", "парня по имени Герман": "9", "мужика Германа": "9", "Германом Блэком": "9", "Дану": "6", "Даны Рид": "6",
+		"ДАНУ": "6", "Дана": "6", "Артуро": "8", "Вегу": "8", "мистера Вегу": "", "раненого Германа": "", "Марка": "", "парня рядом с Германом": "5", "того парня": "5"} {
+		got := pplAttacked(t, s, target)
+		g, _ := resolveGoTarget(s, npcSnapshot(me.ID), me, target)
+		if got != want || (g.ped + " ")[:1] != (want + " ")[:1] {
+			t.Errorf("%q: %q attacked, goes to %q, want %q", target, got, g.label, want)
+		}
+	}
+	withNPC(strings.Repeat("9", 32), func(n *NPC) { n.Name = "Tom Hale" })
+	for target, want := range map[string]string{"к тому парню": "5", "тому парню": "5", "Тома": "9", "Тому Хейлу": "9", "мужику Тому": "9", "тому": "", "тому, что в кепке": "", "раненому Тому": "", "тому с пистолетом": "", "тому у машины": ""} {
+		if p, _ := findPedByDescription(s, me.ID, strings.ToLower(target)); (p.ID + " ")[:1] != (want + " ")[:1] {
+			t.Errorf("%q: %q found, want %q", target, p.ID, want)
+		}
+	}
+}
+
+func Test_RUORD_27_OrderNamesThePlayerInRussian(t *testing.T) {
+	s := namedScene(t, pplPed("5", 2, true))
+	me, _ := s.ped(strings.Repeat("7", 32))
+	if g, ok := resolveGoTarget(s, npcSnapshot(me.ID), me, "Джейсону"); !ok || g.label != "Jason" || g.ped != "" {
+		t.Errorf("goes to %+v", g)
+	}
+}
+
+func Test_RUORD_27_EachActionReadsARussianName(t *testing.T) {
+	s := namedScene(t, pplPed("5", 2, true), pplPed("6", 12, false))
+	id := strings.Repeat("7", 32)
+	withNPC(id, func(n *NPC) { n.Following = false })
+	s.Peds[len(s.Peds)-1].Armed, s.Peds[len(s.Peds)-1].Follower = true, false
+	worldMu.Lock()
+	was, at := connected, lastSnapAt
+	connected, lastSnapAt = true, time.Now()
+	worldMu.Unlock()
+	visitMu.Lock()
+	visits[id] = &Visit{Key: id, State: "setting_off"}
+	visitMu.Unlock()
+	offline := func() {
+		worldMu.Lock()
+		connected, lastSnapAt = was, at
+		worldMu.Unlock()
+	}
+	t.Cleanup(func() {
+		offline()
+		visitMu.Lock()
+		delete(visits, id)
+		visitMu.Unlock()
+		aimMu.Lock()
+		delete(aims, id)
+		aimMu.Unlock()
+		brMu.Lock()
+		brawls = slices.DeleteFunc(brawls, func(b *brawl) bool { return b.a == id })
+		brMu.Unlock()
+	})
+	withNPC(strings.Repeat("5", 32), func(n *NPC) { n.Name = "Tom Hale" })
+	for name, want := range map[string]string{"Дану": "Mia Stone is already on the way", "Dana": "Mia Stone is already on the way", "Марка": "", "тому": ""} {
+		if got := actionByName("GoSeePerson").run(s, npcSnapshot(id), map[string]string{"name": name}); got != want {
+			t.Errorf("GoSeePerson %q: %q, want %q", name, got, want)
+		}
+	}
+	offline()
+	for target, want := range map[string]string{"Джейсона": noID, "Дану": strings.Repeat("6", 32)} {
+		for action, verb := range map[string]string{"AimAt": "aim_at", "Brawl": "brawl"} {
+			for len(cmdCh) > 0 {
+				<-cmdCh
+			}
+			actionByName(action).run(s, npcSnapshot(id), map[string]string{"target": target})
+			got := ""
+			for got == "" && len(cmdCh) > 0 {
+				if f := strings.Split(<-cmdCh, "\t"); f[0] == "ACT" && f[1] == verb {
+					got = f[3]
+				}
+			}
+			if got != want {
+				t.Errorf("%s %q: at %q, want %q", action, target, got, want)
+			}
+		}
+	}
+}
