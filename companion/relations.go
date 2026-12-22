@@ -269,6 +269,7 @@ func relationsFromEvent(e Event) {
 			bumpRelation(o, "player", 1, 5, "let them off")
 		case "CalmDown":
 			bumpRelation(o, "player", 1, 6, "was talked down")
+			talkedDown.Store(o, time.Now()) // (2.2.4) a hostile visitor stops pressing the attack
 		}
 	}
 }

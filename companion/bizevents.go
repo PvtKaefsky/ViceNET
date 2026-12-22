@@ -309,26 +309,63 @@ func bizTick(s *Snapshot) {
 	now := s.Clock.H*60 + s.Clock.M
 	// the day's roll: one visit at ONE of your places, never two in a day, never while one is on
 	bizMu.Lock()
-	roll := bizDayRolled != day
-	if roll {
-		bizDayRolled = day
-		for _, p := range bizPlans {
-			if p.Day == day || !p.Done {
-				roll = false // one already planned for today, or one still going
-			}
+	pending := false
+	for _, p := range bizPlans {
+		if !p.Done {
+			pending = true
 		}
 	}
+	roll := bizDayRolled != day && !pending
+	plannedToday := false
+	for _, p := range bizPlans {
+		if p.Day == day {
+			plannedToday = true
+		}
+	}
+	if plannedToday {
+		roll = false // one already planned for today
+	}
 	bizMu.Unlock()
-	if roll { // kept across restarts too: never a second roll for the same game day
+	if !pending && !plannedToday {
+		// kept across restarts: never a second roll for the same game day, unless (2.2.4) that day's visit never
+		// happened (it was planned, then the game closed before it came: plans aren't saved, and the day was marked
+		// done for good: no visit at all on 2019-10-25 after 22:55 the night before), or the game's date hasn't
+		// moved in 100 minutes of real time since the last roll (a save loaded on the same day again and again)
 		loadStaff()
 		staffMu.Lock()
 		if staff.BizDay == day {
-			roll = false
-		} else {
+			happened := false
+			for _, h := range staff.BizHistory {
+				if h.Day == day {
+					happened = true
+				}
+			}
+			stale := !staff.BizRolled.IsZero() && time.Since(staff.BizRolled) > 100*time.Minute
+			switch {
+			case happened && !stale:
+				roll = false
+			case bizDayRolled == day && !stale:
+				roll = false // rolled this session already ("nobody turns up today")
+			default:
+				roll = true
+				if !happened && bizDayRolled != day {
+					docWrite("intel", "business events: today's visit never came (the game was closed before it): planning one again")
+				} else {
+					docWrite("intel", "business events: the game's date hasn't moved in 100 minutes since the last visit was planned: planning another")
+				}
+			}
+		}
+		if roll {
 			staff.BizDay = day
+			staff.BizRolled = time.Now()
 			saveStaffLocked()
 		}
 		staffMu.Unlock()
+	}
+	if roll {
+		bizMu.Lock()
+		bizDayRolled = day
+		bizMu.Unlock()
 	}
 	if roll {
 		ws := workplaces()

@@ -62,7 +62,8 @@ type Ped struct {
 	Bike     bool     `json:"bike"`           // on a motorbike or bicycle
 	Hitv     bool     `json:"hitv"`           // was hit by a vehicle
 	Cow      bool     `json:"cow,omitempty"`  // (2.2.1) cowering (the game's own check), within 40 m
-	Bn       int      `json:"bn,omitempty"`   // (2.2.1) the bone their last hit landed on (hurt, within 40 m)
+	Bn       int      `json:"bn,omitempty"`   // (2.2.1) the bone their last hit landed on (joaat of its name; hurt, within 40 m)
+	Hr       *bool    `json:"hr,omitempty"`   // (2.2.4) the game says they can hear the player right now (within 40 m; nil = not read)
 	Pop      int      `json:"pop"`            // the game's population type
 	Vmk      string   `json:"vmk"`            // their vehicle's model key (close vehicles only)
 	Drv      bool     `json:"drv"`            // they're driving it

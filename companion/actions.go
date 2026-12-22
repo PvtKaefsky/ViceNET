@@ -74,7 +74,7 @@ var actionDefs = []*ActionDef{
 			act("stop_following", n, "", "")
 			setFollowing(n.ID, false, false)
 			markDismissed(n.ID)
-			unregisterPackage(n.ID, TalkPackage) // (1.31) nothing keeps them walking after you
+			dropTalk(n.ID) // (1.31) nothing keeps them walking after you
 			if r := activeRide(n.Key); r != nil {
 				rideMu.Lock()
 				r.State = "failed" // (2.0.4) and no ride keeps them driving after you

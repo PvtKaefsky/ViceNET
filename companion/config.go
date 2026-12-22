@@ -168,6 +168,7 @@ type Config struct {
 	PairedAnims         string                 `json:"paired_anims"`           // 2.0.21: two-person animations (pairedanim.go), one per line
 	TakeoverCars        bool                   `json:"takeover_cars"`          // 2.0.21: a visitor's car takes an ordinary traffic car's place
 	MeetupBlips         bool                   `json:"meetup_blips"`           // 2.0.21: a named map icon on every planned meetup (gone an hour after)
+	WorkplaceBlips      bool                   `json:"workplace_blips"`        // (2.2.4) a blue map icon on every place you have people working at
 	MeetupIcon          string                 `json:"meetup_icon"`            // location | objective | dot
 	CompanionIcon       string                 `json:"companion_icon"`         // location | objective | dot
 	CompanionIconColour string                 `json:"companion_icon_colour"`  // friendly | yellow | blue | green | none
@@ -331,7 +332,7 @@ type Config struct {
 	KeepPassengerSeat        bool              `json:"keep_passenger_seat"`      // 2.0.72: lose the struggle for the wheel as their passenger: kept in your seat
 	OverflowCars             bool              `json:"overflow_cars"`            // 2.1.81: your car is full: the rest follow in one of their cars
 	OutsideSeats             bool              `json:"outside_seats"`            // 2.1.81: companions may ride on a car's outside seats (hood, back)
-	BackGuns                 bool              `json:"back_guns"`                // companions' put-away long guns shown on their backs, on the game's strap (off by default)
+	BackGuns                 bool              `json:"back_guns"`                // companions' put-away long guns shown on their backs, on the game's strap (on by default since 2.2.4)
 	CompanionCarMPH          int               `json:"companion_car_mph"`        // 2.1.85: how fast companions drive after you in their own car (mph)
 	CompanionCarRush         bool              `json:"companion_car_rush"`       // 2.1.88: through lights and round traffic instead of stopping
 	CrouchSilence            bool              `json:"crouch_silence"`           // 2.1.90: companions keep quiet while you crouch
@@ -503,6 +504,7 @@ func defaultConfig() *Config {
 		PairedAnims:              defaultPairedAnims,
 		TakeoverCars:             true,
 		MeetupBlips:              true,
+		WorkplaceBlips:           true, // (2.2.4)
 		MeetupIcon:               "location",
 		CompanionIcon:            "location",
 		CompanionIconColour:      "friendly",
@@ -522,6 +524,7 @@ func defaultConfig() *Config {
 		LipsyncStrength:          100,
 		AIOn:                     true,
 		CompanionsDrawGuns:       true,
+		BackGuns:                 true, // (2.2.4)
 		CompanionsCarShoot:       true,
 		TalkPromptMode:           "textbox",
 		PlayerOutfitVision:       true,
@@ -972,6 +975,10 @@ func loadConfig(dir string) {
 				c.Plugins[id] = st
 			}
 		}
+	}
+	if versionLess(c.ConfigVersion, "2.2.4") {
+		c.WorkplaceBlips = true // (2.2.4) new
+		c.BackGuns = true       // (2.2.4) companions carry long guns on their backs: on by default now (it shipped off)
 	}
 	if versionLess(c.ConfigVersion, "2.1.92") {
 		// (2.1.92) IntelEngine's attacks on by default, ambushes up to 10: settings still at the old defaults move

@@ -138,7 +138,7 @@ func shortProfile(p Ped, s *Snapshot) map[string]any {
 	if n.Police {
 		tags = append(tags, "POLICE")
 	}
-	if hasPackage(p.ID, TalkPackage) || time.Since(n.LastTalk) < 2*time.Minute {
+	if inTalk(p.ID) || time.Since(n.LastTalk) < 2*time.Minute {
 		tags = append(tags, "ENGAGED")
 	}
 	if sealedIn(p) {
@@ -683,7 +683,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		if target != "player" {
 			applyTalkPackage(target, speaker) // the listener stops for them
 		}
-		if !p.Veh { // (2.1.78) always turned to who they talk to (also when they're together and nobody walks)
+		if !p.Veh && !(walksWith(speaker, target) && p.Mv != "" && p.Mv != "still") { // (2.1.78) always turned to who they talk to (also when they're together and nobody walks); (2.2.4) not when they're walking on together
 			ft := target
 			if ft == "player" {
 				ft = noID
@@ -692,6 +692,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		}
 		walkOverToTalk(speaker, target) // (2.1.78) over to them first, then the line
 		applyTalkPackage(speaker, target)
+		go keepFacing(speaker, target) // (2.2.4) they look at each other for the whole line
 	} else if target == "player" {
 		sendCmd("ACT", "face", speaker, noID, "")
 	}
@@ -1817,4 +1818,46 @@ func carCommand(text string) bool {
 	sendCmd("VEHCTL", what)
 	addEvent(currentWorld(), "player_car_control", "vehctl", 5*time.Second, 1, playerName()+" "+strings.ReplaceAll(strings.ReplaceAll(what, "_", " "), "windows", "put the windows"), 0, 0, 0, []string{"player"}, false)
 	return true
+}
+
+// keepFacing (2.2.4): two people talking look at each other the whole time the line lasts (the speaker at who they
+// talk to, and an NPC listener back at the speaker), companions included: the face/look-at the game gives lasts
+// 3.5 s, so it's given again every 3 s while the line is heard. Not someone who's walking, in a car, fighting,
+// fleeing or cowering (they're busy, or too scared to stand and look).
+func keepFacing(speaker, target string) {
+	if speaker == "" || target == "" || speaker == target || target == "self" || target == "phone" {
+		return
+	}
+	can := func(s *Snapshot, id string) bool {
+		p, ok := s.ped(id)
+		return ok && !p.Dead && !p.Veh && !p.Combat && !p.Flee && !p.Cow && !p.Ragdoll && !unconscious(p) && (p.Mv == "" || p.Mv == "still")
+	}
+	// the line is written and voiced first (the first look is the one dialogue sends): wait for it to be heard
+	for t0 := time.Now(); !pedSpeakingNow(speaker); time.Sleep(250 * time.Millisecond) {
+		if time.Since(t0) > 15*time.Second {
+			return
+		}
+	}
+	start := time.Now()
+	for time.Since(start) < 25*time.Second && pedSpeakingNow(speaker) {
+		s := currentWorld()
+		if s != nil {
+			ft := target
+			if ft == "player" {
+				ft = noID
+			}
+			if can(s, speaker) && (target == "player" || !walksWith(speaker, target) || !moving(s, speaker)) {
+				sendCmd("ACT", "face", speaker, ft, "")
+			}
+			if target != "player" && can(s, target) {
+				sendCmd("ACT", "face", target, speaker, "")
+			}
+		}
+		time.Sleep(3 * time.Second)
+	}
+}
+
+func moving(s *Snapshot, id string) bool {
+	p, ok := s.ped(id)
+	return ok && p.Mv != "" && p.Mv != "still"
 }

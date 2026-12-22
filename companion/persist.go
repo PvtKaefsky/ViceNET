@@ -637,7 +637,15 @@ func recallPersona(vn string, walkUp bool) (RecallResult, error) {
 	return recallPersonaNow(vn, walkUp)
 }
 
+// recallLocks (2.2.4): one recall per person at a time. Two callers at once (the after-load restore, a dropped
+// companion, the dashboard) each found them gone and each spawned one: "Brianna Butler is back" twice at
+// 05:38:18, two of her in the game. The second now waits, and finds the first one's ped.
+var recallLocks sync.Map // vn -> *sync.Mutex
+
 func recallPersonaNow(vn string, walkUp bool) (RecallResult, error) {
+	mu, _ := recallLocks.LoadOrStore(vn, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
 	n, ok := personaByID(vn)
 	if !ok {
 		return RecallResult{}, errors.New("no persistent NPC " + vn)

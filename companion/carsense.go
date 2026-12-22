@@ -93,9 +93,9 @@ func afterLeftPlayersCar(id string) {
 		if n.Following || n.Guard || n.Waiting {
 			return
 		}
-		if hasPackage(id, TalkPackage) || p.Scen || (p.Mv != "" && p.Mv != "still") {
+		if inTalk(id) || p.Scen || (p.Mv != "" && p.Mv != "still") {
 			time.Sleep(2 * time.Second) // still talking, sitting, or already moving: check again
-			if p.Mv != "" && p.Mv != "still" && !hasPackage(id, TalkPackage) {
+			if p.Mv != "" && p.Mv != "still" && !inTalk(id) {
 				return // they're on their way somewhere
 			}
 			continue
@@ -115,4 +115,30 @@ func csPlayerTook() bool {
 	csMu.Lock()
 	defer csMu.Unlock()
 	return csTook["player"]
+}
+
+// jackedJustNow (2.2.4): id was pulled out of their driver's seat (or got out as someone took it) in the last 8 s;
+// byPlayer: the player is the one now behind its wheel. Their mood says carjacked, not "a car just hit you" (the
+// game flags being dragged out of a car as being hit by a vehicle).
+func jackedJustNow(s *Snapshot, id string) (jacked, byPlayer bool) {
+	csMu.Lock()
+	defer csMu.Unlock()
+	for _, e := range csExits {
+		if e.who != id || time.Since(e.at) > 8*time.Second {
+			continue
+		}
+		took := csTook["player"] && s != nil && s.Player.Veh && s.Player.Vmk == e.mk
+		// the moment they're pulled out the player isn't in the seat yet: knocked out of their car (the game's
+		// "hit by a vehicle" flag) with the player right there is the same thing
+		pulled := false
+		if s != nil {
+			if p, ok := s.ped(id); ok && p.Hitv && math.Hypot(s.Player.X-e.x, s.Player.Y-e.y) < 10 {
+				pulled = true
+			}
+		}
+		if e.jkd || took || pulled {
+			return true, took || pulled
+		}
+	}
+	return false, false
 }

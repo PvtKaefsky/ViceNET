@@ -17,6 +17,26 @@ import (
 
 const TalkPackage = "ViceNet_TalkPackage"
 
+// TalkToPlayerPackage (2.2.4): the same stop-face-and-follow, when it's the player they talk with. Kept on for 30
+// s after they stop speaking (never fewer), so the player has time to answer; ViceNet_TalkPackage is for people
+// talking with each other and keeps its own setting.
+const TalkToPlayerPackage = "ViceNet_TalkToPlayerPackage"
+
+const talkToPlayerHold = 30 * time.Second
+
+// inTalk: in a conversation (either package).
+func inTalk(actor string) bool {
+	return hasPackage(actor, TalkPackage) || hasPackage(actor, TalkToPlayerPackage)
+}
+
+// dropTalk: out of a conversation (either package).
+func dropTalk(actor string) {
+	unregisterPackage(actor, TalkPackage)
+	unregisterPackage(actor, TalkToPlayerPackage)
+}
+
+func isTalkPkg(name string) bool { return name == TalkPackage || name == TalkToPlayerPackage }
+
 type Package struct {
 	Actor      string    `json:"actor"` // entity reference
 	ActorName  string    `json:"actor_name"`
@@ -36,7 +56,8 @@ var (
 	pkgMu    sync.Mutex
 	pkgs     = map[string][]*Package{} // actor entity -> packages, highest priority first
 	pkgDescs = map[string]string{
-		TalkPackage: "[ENGAGED] in a conversation: you stopped what you were doing to talk",
+		TalkPackage:         "[ENGAGED] in a conversation: you stopped what you were doing to talk",
+		TalkToPlayerPackage: "[ENGAGED] in a conversation with the player: you stopped what you were doing to talk to them",
 	}
 )
 
@@ -266,6 +287,25 @@ func applyTalkPackage(actor, partner string) {
 		// when it ended they had stopped following (and lost their map icon). No facing task either.
 		return
 	}
+	if partner == "player" || partner == noID || partner == "" {
+		// (2.2.4) with the player: its own package, kept 30 s past their last word (runPackages pushes the timer
+		// on while they're still speaking)
+		if hasPackage(actor, TalkPackage) {
+			unregisterPackage(actor, TalkPackage)
+		}
+		if idle < talkToPlayerHold {
+			idle = talkToPlayerHold
+		}
+		registerPackage(actor, TalkToPlayerPackage, 50, 0, false, "talk", "player", "builtin")
+		scheduleRemoval(actor, TalkToPlayerPackage, idle)
+		return
+	}
+	if walksWith(actor, partner) {
+		return // (2.2.4) out together (the same group, walking together): they talk and keep going
+	}
+	if hasPackage(actor, TalkToPlayerPackage) {
+		unregisterPackage(actor, TalkToPlayerPackage)
+	}
 	registerPackage(actor, TalkPackage, 50, 0, false, "talk", partner, "builtin")
 	scheduleRemoval(actor, TalkPackage, idle)
 }
@@ -283,11 +323,14 @@ func runPackages() {
 		pkgMu.Lock()
 		for a, l := range pkgs {
 			for _, p := range l {
+				if p.Name == TalkToPlayerPackage && pedSpeakingNow(a) {
+					p.RemoveAt = time.Now().Add(talkToPlayerHold) // (2.2.4) 30 s from their last word
+				}
 				if !p.RemoveAt.IsZero() && time.Now().After(p.RemoveAt) {
 					drop = append(drop, an{a, p.Name})
 					continue
 				}
-				if s != nil && p.Name == TalkPackage {
+				if s != nil && isTalkPkg(p.Name) {
 					ped, ok := s.ped(a)
 					if !ok || ped.Dead || ped.Combat || ped.Flee || (shotsNear(s) && !ped.Follower && !ped.Guard) { // (2.1.74) gunfire: let go
 						drop = append(drop, an{a, p.Name})
@@ -332,12 +375,12 @@ func init() {
 
 // releaseForAction drops the conversation hold so an action can move them, for d.
 func releaseForAction(actor string, d time.Duration) {
-	if hasPackage(actor, TalkPackage) {
+	if inTalk(actor) {
 		pkgMu.Lock()
 		a := pkgActor(actor)
 		list := pkgs[a]
 		for i, x := range list {
-			if x.Name == TalkPackage {
+			if isTalkPkg(x.Name) {
 				pkgs[a] = append(list[:i], list[i+1:]...)
 				break
 			}
@@ -388,4 +431,26 @@ func dropHostileCompanions(s *Snapshot) {
 		docWrite("companion", n.Name+" came to hurt "+playerName()+": not their companion, let go")
 		go runAction(s, n, "StopFollowing", map[string]string{"_forced": "1"})
 	}
+}
+
+// walksWith (2.2.4): a and b are out together: the game's own ped group (the same group handle), the people
+// they're with, or two of the player's companions. People in the same group who talk keep doing what they were
+// doing (walking on together); they don't stop and turn to face each other.
+func walksWith(a, b string) bool {
+	if a == "" || b == "" || b == "player" || b == noID || a == b {
+		return false
+	}
+	if isTogether(a, b) {
+		return true
+	}
+	pa, ok1 := currentWorldPed(a)
+	pb, ok2 := currentWorldPed(b)
+	if !ok1 || !ok2 {
+		return false
+	}
+	if crewPair(pa, pb) {
+		return true
+	}
+	g := strings.Trim(pa.Gix, "0")
+	return g != "" && g != "-1" && pa.Gix == pb.Gix
 }

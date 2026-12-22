@@ -428,6 +428,16 @@ Events: `npc_bond_set`, `npc_household_set`.
 | Crouching is stealth (2.1.90) | `GET /player/stealth` -> `{crouching, speech_radius_m}` |
 | Silenced guns, hurt cries, crews, visits | events `gunfire_silenced`, `npc_visit_arrived`, `meeting_planned`; `GET /visits`, `GET /rides` |
 
+## What 2.2.4 added
+
+| What | Where | Notes |
+|---|---|---|
+| `npc_flee_changed` event | event bus, triggers | The game's own flee flag on someone changed. Data: `fleeing` (bool), `name`. Default trigger `vicenet_flee_stopped` makes them say something when they stop running (starting to flee is the `vicenet_mood_terrified` trigger). |
+| `can_hear_player` decorator / `canHearPlayer` field | decorators, actor info | The game's own hearing check (`_CAN_PED_HEAR_TARGET_PED`) on the player, for people within 40 m. Missing when it wasn't read. Something the player does quietly where they stand doesn't reach people who can't hear or see them, so they can't talk about it or pass it on. Loud things (gunfire, crashes, sirens, shouts) still carry. |
+| `ViceNet_TalkToPlayerPackage` | packages | The talk package when the partner is the player: stop, face, follow at talking distance, kept on until 30 s after their last word. `ViceNet_TalkPackage` is now for people talking with each other only. People in the same game group (walking together) get neither: they keep going. |
+| Hit location | `mood_change` `why`, hurt lines | The last-hit bone the game reports is the joaat of the bone's name (`skel_r_hand`, `skel_l_calf`...), not a GTA V skeleton id. Bones ViceNet doesn't know are logged and not named in the line. |
+| `workplace_blips` setting | `/api/settings` | Blue, named map icon on each place with at least one employee posted. |
+
 ## Game
 
 `GET /game/state` (player, world text, raw snapshot), `POST /game/command {"command": "ACT", "args": ["wait", id, "", ""]}`

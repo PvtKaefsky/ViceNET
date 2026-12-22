@@ -320,6 +320,9 @@ func actorInfo(id string) map[string]any {
 		m["isInCombat"] = p.Combat
 		m["inPlayerVehicle"] = p.Inpv
 		m["isFleeing"] = p.Flee
+		if p.Hr != nil { // (2.2.4) the game's own hearing check on the player (within 40 m)
+			m["canHearPlayer"] = *p.Hr
+		}
 		m["isShooting"] = p.Shoot
 		m["isArmed"] = p.Armed
 		m["isKnockedDown"] = p.Ragdoll
@@ -467,6 +470,7 @@ func init() {
 	boolDeco("is_at_work", "Staff at work here, not a customer (1.17).", func(m map[string]any) bool { return jTruthy(m["atWork"]) })
 	boolDeco("is_armed", "Holding a weapon.", func(m map[string]any) bool { return jTruthy(m["isArmed"]) })
 	boolDeco("is_fleeing", "Running away in fear.", func(m map[string]any) bool { return jTruthy(m["isFleeing"]) })
+	boolDeco("can_hear_player", "The game says they can hear the player right now (its own hearing check, within 40 m; 2.2.4).", func(m map[string]any) bool { return jTruthy(m["canHearPlayer"]) })
 	boolDeco("is_knocked_down", "Ragdolled / on the ground.", func(m map[string]any) bool { return jTruthy(m["isKnockedDown"]) })
 	boolDeco("is_using_scenario", "Playing a scenario (sitting, smoking, dancing...).", func(m map[string]any) bool { return jTruthy(m["isUsingScenario"]) })
 	boolDeco("is_persistent", "A named character whose bio and memories persist across sessions.", func(m map[string]any) bool { return jTruthy(m["isPersistent"]) })

@@ -409,11 +409,41 @@ var clothBusy sync.Map // ped id -> true while a change is under way
 
 // clothSet: puts add on (16-hex items, or 8-hex kits in the base state) and takes rm off (8-hex kits).
 func clothSet(pedID string, add, rm []string) error {
+	_, err := clothSetMode(pedID, "", add, rm)
+	return err
+}
+
+// clothSetMode (2.2.4): mode "first:" puts the add list in before everything they have on (their own body
+// first: a piece of clothing that won't sit with it is the one left out). Returns the kits the game wouldn't take.
+func clothSetMode(pedID, mode string, add, rm []string) ([]string, error) {
 	if pedID == "" {
-		return errors.New("they aren't around")
+		return nil, errors.New("they aren't around")
 	}
 	if len(add) == 0 && len(rm) == 0 {
-		return nil
+		return nil, nil
+	}
+	// (2.2.4) clothing the game won't keep on with their own face is never put back on them
+	if mode == "" && len(add) > 0 {
+		if n := npcSnapshot(pedID); len(n.FaceClash) > 0 {
+			clash := map[string]bool{}
+			for _, c := range n.FaceClash {
+				clash[strings.ToUpper(c)] = true
+			}
+			keep := add[:0:0]
+			for _, a := range add {
+				k := strings.ToUpper(a)
+				if len(k) == 16 {
+					k = k[8:]
+				}
+				if !clash[k] {
+					keep = append(keep, a)
+				}
+			}
+			add = keep
+			if len(add) == 0 && len(rm) == 0 {
+				return nil, nil
+			}
+		}
 	}
 	// (2.1.85) their own hair, face and body are never taken off by a change of clothes (a kit the game once
 	// listed as clothing on someone could be hair: "everything else off" for a new outfit took the hair with it).
@@ -440,7 +470,7 @@ func clothSet(pedID string, add, rm []string) error {
 		}
 		rm = keep
 		if len(add) == 0 && len(rm) == 0 {
-			return nil
+			return nil, nil
 		}
 	}
 	// (2.1.88) another change still under way (the face-and-hair check after the last one): this one waits its
@@ -454,7 +484,7 @@ func clothSet(pedID string, add, rm []string) error {
 		time.Sleep(500 * time.Millisecond)
 	}
 	if !got {
-		return errors.New("already changing")
+		return nil, errors.New("already changing")
 	}
 	defer clothBusy.Delete(pedID)
 	j := func(l []string) string {
@@ -464,10 +494,10 @@ func clothSet(pedID string, add, rm []string) error {
 		return strings.Join(l, ",")
 	}
 	req, ch := newReq()
-	sendCmd("CLOTHSET", req, pedID, j(add), j(rm))
+	sendCmd("CLOTHSET", req, pedID, mode+j(add), j(rm))
 	b, err := awaitReply(req, ch, 25*time.Second)
 	if err != nil {
-		return errors.New("the game didn't finish dressing them")
+		return nil, errors.New("the game didn't finish dressing them")
 	}
 	var r struct {
 		Ok  bool     `json:"ok"`
@@ -475,13 +505,13 @@ func clothSet(pedID string, add, rm []string) error {
 		Bad []string `json:"bad"`
 	}
 	if json.Unmarshal(b, &r) != nil {
-		return errors.New("bad answer from the game")
+		return nil, errors.New("bad answer from the game")
 	}
 	if len(r.Bad) > 0 { // (2.1.88) items the game's outfit wouldn't take: they drop off whoever wore them
 		docWrite("outfits", fmt.Sprintf("%s: the game's outfit wouldn't take %d item(s): %v", npcName(pedID), len(r.Bad), r.Bad))
 	}
 	if !r.Ok {
-		return errors.New(firstNonEmpty(r.Why, "the game refused"))
+		return r.Bad, errors.New(firstNonEmpty(r.Why, "the game refused"))
 	}
 	clothChanged.Store(pedID, time.Now()) // (2.1.76) the keep check leaves a fresh change alone
 	if len(add) > 0 && !clothRepairing(pedID) {
@@ -496,7 +526,7 @@ func clothSet(pedID string, add, rm []string) error {
 		}
 		go bodyRepair(pedID, rm, headOff)
 	}
-	return nil
+	return r.Bad, nil
 }
 
 // clothExpect (2.1.77): ped id -> pieces just put on. Tara was announced "out naked" after copying Erin's
@@ -634,7 +664,14 @@ func bodyMissing(own, items []string) []string {
 }
 
 // fixFace: their own body put back exactly: every body item of theirs on (as it was), and every body item that
-// isn't theirs (what the game put in its place) off. Clothes aren't touched. Checked after; tried twice.
+// isn't theirs (what the game put in its place) off. Checked after; tried twice.
+//
+// (2.2.4) Their own body goes into the outfit FIRST. The game refuses an item when something already in the outfit
+// takes its place, and until now their face and hair went in last: every log of a face that "won't go back on"
+// shows the game refusing exactly those kits ("the game's outfit wouldn't take ... [886b7f9d 5c44f20d ...]").
+// Whatever clothing sat in their place won. Now their body wins and that piece of clothing is the one left out; it's
+// remembered (FaceClash) and never put back on them. The old next step (the look the model was made with) is gone:
+// that look came back with 2 to 5 items in it, no body, which is what left people invisible but for their pants.
 func fixFace(pedID string) error {
 	own := ownBody(pedID)
 	if len(own) == 0 {
@@ -648,14 +685,28 @@ func fixFace(pedID string) error {
 	}
 	bodyFixMu.Store(pedID, true)
 	defer bodyFixMu.Delete(pedID)
+	named := func(l []string) string {
+		var out []string
+		for _, x := range l {
+			k := strings.ToUpper(x)
+			if len(k) == 16 {
+				k = k[8:]
+			}
+			out = append(out, k+"="+firstNonEmpty(clothCodeName(k), "?"))
+		}
+		return strings.Join(out, " ")
+	}
 	var miss []string
-	for try := 0; try < 1; try++ {
+	for try := 0; try < 2; try++ {
 		items, err := listWorn(pedID)
 		if err != nil {
 			return err
 		}
+		if try > 0 && len(bodyMissing(own, items)) == 0 {
+			return nil // back (the game had them on by now)
+		}
 		// what can be standing in for their own: anything on them that isn't theirs and is body (the game's
-		// word), or hair by its catalogue name (GROOM…), or (second try) a piece with no name in any catalogue
+		// word), or hair by its catalogue name (GROOM…)
 		var rm []string
 		for _, it := range items {
 			if len(it) != 16 {
@@ -665,70 +716,81 @@ func fixFace(pedID string) error {
 			if ownKit[kit] {
 				continue
 			}
-			// (2.1.88) no more taking off unnamed pieces on later tries: at 17:18:40 that took 5 of Alejandra's
-			// clothes off and brought nothing back
 			cloth, known := gameSaysCloth(kit)
 			if (known && !cloth) || strings.HasPrefix(clothCodeName(kit), "GROOM") {
 				rm = append(rm, kit)
 			}
 		}
-		// what isn't on exactly as it was (a kit missing, or on in another state); nothing: all of it once more,
-		// which redraws a face the game left blank
-		worn := map[string]bool{}
-		for _, it := range items {
-			worn[strings.ToUpper(it)] = true
-		}
-		var add []string
-		for _, o := range own {
-			if !worn[strings.ToUpper(o)] {
-				add = append(add, o)
-			}
-		}
-		if len(add) == 0 && len(rm) == 0 {
-			add = own
-		}
+		add := own         // all of it, first: redraws a face the game left blank too
 		if len(add) > 48 { // what ViceNet.asi takes in one change
 			add = add[:48]
 		}
-		if err := clothSet(pedID, add, rm); err != nil {
-			return err
+		bad, err := clothSetMode(pedID, "first:", add, rm)
+		// clothing the game wouldn't keep on with their body: left off now, and never put back on them
+		var clash []string
+		for _, k := range bad {
+			k = strings.ToUpper(k)
+			if !ownKit[k] {
+				clash = append(clash, k)
+			}
 		}
-		time.Sleep(1500 * time.Millisecond)
-		after, err := listWorn(pedID)
+		if len(clash) > 0 {
+			noteFaceClash(pedID, clash)
+			docWrite("outfits", fmt.Sprintf("%s: %d piece(s) of clothing won't sit with their own face and hair [%s]: left off (and never put back on them)", npcName(pedID), len(clash), named(clash)))
+		}
 		if err != nil {
 			return err
 		}
-		miss = bodyMissing(own, after)
-		named := func(l []string) string {
-			var out []string
-			for _, x := range l {
-				k := strings.ToUpper(x)
-				if len(k) == 16 {
-					k = k[8:]
-				}
-				out = append(out, k+"="+firstNonEmpty(clothCodeName(k), "?"))
+		// the game puts an outfit on over a moment: read it at 1.5 s, and again at 3 s if something still reads missing
+		var after []string
+		for w := 0; w < 2; w++ {
+			time.Sleep(1500 * time.Millisecond)
+			if after, err = listWorn(pedID); err != nil {
+				return err
 			}
-			return strings.Join(out, " ")
+			if miss = bodyMissing(own, after); len(miss) == 0 {
+				break
+			}
 		}
-		docWrite("outfits", fmt.Sprintf("%s: face and hair, try %d: put on %d of their own [%s], took off %d [%s]; still missing after: %d [%s]", npcName(pedID), try+1, len(add), named(add), len(rm), named(rm), len(miss), named(miss)))
+		docWrite("outfits", fmt.Sprintf("%s: face and hair, try %d: their own %d put in first, took off %d [%s]; still missing after: %d [%s]", npcName(pedID), try+1, len(add), len(rm), named(rm), len(miss), named(miss)))
 		if len(miss) == 0 {
 			return nil
 		}
 	}
-	// (2.1.88) the items themselves won't go back in (Alejandra, 12:02 and 17:18: put on three times, nothing in
-	// the way, still missing): start from the look the game made them with, which has their own hair and face in
-	// it, and put their clothes back in on top
-	if err := fixFaceFromBase(pedID, miss); err != nil {
-		// (2.1.94) Sherrell, 21:34-21:36: one item of hers (7796F57D) went in from no list and no look, so she
-		// stayed invisible; each try showed her for a moment and lost her again. Last step: a fresh copy of them
-		// in the look they were first seen in (their own face and hair, the way they come back after a restart),
-		// right where they stand, with the clothes they had on put back on it
-		if rerr := respawnOwnLook(pedID); rerr != nil {
-			return fmt.Errorf("%v; a fresh copy of them couldn't be made either: %v", err, rerr)
-		}
-		return nil
+	// (2.1.94) still not there: a fresh copy of them in the look they were first seen in, right where they stand
+	if rerr := respawnOwnLook(pedID); rerr != nil {
+		return fmt.Errorf("%d of their own items (face, hair…) still won't go back on; a fresh copy of them couldn't be made either: %v", len(miss), rerr)
 	}
 	return nil
+}
+
+// noteFaceClash (2.2.4): clothing kits that the game won't keep on with their own face: off their kept outfit and
+// never put back on them.
+func noteFaceClash(pedID string, kits []string) {
+	n := npcSnapshot(pedID)
+	if n.Key == "" || len(kits) == 0 {
+		return
+	}
+	withNPC(n.Key, func(x *NPC) {
+		have := map[string]bool{}
+		for _, c := range x.FaceClash {
+			have[c] = true
+		}
+		for _, k := range kits {
+			if !have[k] {
+				x.FaceClash = append(x.FaceClash, k)
+				have[k] = true
+			}
+		}
+		var kept []string
+		for _, c := range x.KeptClothes {
+			if len(c) == 16 && have[strings.ToUpper(c[8:])] {
+				continue
+			}
+			kept = append(kept, c)
+		}
+		x.KeptClothes = kept
+	})
 }
 
 // respawnLast (2.1.94): key -> when respawnOwnLook last ran for them (once in 3 minutes: never a loop)
@@ -784,14 +846,34 @@ func respawnOwnLook(pedID string) error {
 			}
 		}
 	}
-	sendCmd("ACT", "despawn", pedID, noID, "")
 	linkEntity(n.Key, id)
 	keepAlive(id)
 	withNPC(n.Key, func(x *NPC) { x.Despawned, x.Waiting = false, false })
+	// (2.2.4) the old one has to be gone for real: never two of them. Removed, then checked in the game's ped list
+	// (same model at that handle) for 6 s. A handle the game hands to someone else (another model) is gone too.
+	oldGone := false
+	sendCmd("ACT", "despawn", pedID, noID, "")
+	{
+		for t0 := time.Now(); time.Since(t0) < 6*time.Second; time.Sleep(250 * time.Millisecond) {
+			w := currentWorld()
+			if w == nil {
+				continue
+			}
+			if op, seen := w.ped(pedID); !seen || !strings.EqualFold(strings.TrimLeft(op.MK, "0"), strings.TrimLeft(p.MK, "0")) {
+				oldGone = true
+				break
+			}
+		}
+	}
 	if comp {
 		sendCmd("ACT", companionCmd(), id, noID, "")
 	}
-	docWrite("outfits", fmt.Sprintf("%s: a fresh copy in the look they were first seen in (new ped %s, the old one removed)", n.Name, id))
+	if oldGone {
+		docWrite("outfits", fmt.Sprintf("%s: a fresh copy in the look they were first seen in (new ped %s; the old one %s is gone)", n.Name, id, pedID))
+	} else {
+		docWrite("outfits", fmt.Sprintf("%s: a fresh copy in the look they were first seen in (new ped %s) - the old one %s is STILL in the game 6 s after it was removed", n.Name, id, pedID))
+		notify(n.Name + ": the old copy couldn't be removed by the game")
+	}
 	time.Sleep(1500 * time.Millisecond)
 	own := ownBody(id)
 	fresh, _ := listWorn(id)
@@ -846,132 +928,6 @@ func bodyMissingBase(own, fresh []string) []string {
 		}
 	}
 	return out
-}
-
-func fixFaceFromBase(pedID string, miss []string) error {
-	items, err := listWorn(pedID)
-	if err != nil {
-		return err
-	}
-	var clothes []string // what they have on now that's clothing (the game's own word)
-	for _, it := range items {
-		if len(it) != 16 {
-			continue
-		}
-		if cloth, known := gameSaysCloth(strings.ToUpper(it[8:])); known && cloth {
-			clothes = append(clothes, strings.ToUpper(it))
-		}
-	}
-	if len(clothes) > 48 {
-		clothes = clothes[:48]
-	}
-	if _, busy := clothBusy.LoadOrStore(pedID, true); busy {
-		return errors.New("already changing")
-	}
-	req, ch := newReq()
-	add := "base:-"
-	if len(clothes) > 0 {
-		add = "base:" + strings.Join(clothes, ",")
-	}
-	sendCmd("CLOTHSET", req, pedID, add, "-")
-	b, err := awaitReply(req, ch, 25*time.Second)
-	clothBusy.Delete(pedID)
-	if err != nil {
-		return errors.New("the game didn't finish dressing them")
-	}
-	var r struct {
-		Ok    bool     `json:"ok"`
-		Why   string   `json:"why"`
-		NBase int      `json:"nbase"`
-		Bad   []string `json:"bad"`
-	}
-	if json.Unmarshal(b, &r) != nil {
-		return errors.New("bad answer from the game")
-	}
-	docWrite("outfits", fmt.Sprintf("%s: face and hair from the look they were made with (%d items in it), their %d clothes on top: ok=%v %s; clothes it wouldn't take: %v", npcName(pedID), r.NBase, len(clothes), r.Ok, r.Why, r.Bad))
-	if !r.Ok {
-		return errors.New("the look they were made with couldn't be put on: " + firstNonEmpty(r.Why, "the game refused"))
-	}
-	clothChanged.Store(pedID, time.Now())
-	time.Sleep(1500 * time.Millisecond)
-	after, err := listWorn(pedID)
-	if err != nil {
-		return err
-	}
-	docWrite("outfits", fmt.Sprintf("%s: right after the look they were made with: still missing %v", npcName(pedID), bodyMissing(miss, after)))
-	// clothes from that look that weren't on them before come off again (an ordinary change: their own items
-	// stay)
-	want := map[string]bool{}
-	for _, c := range clothes {
-		want[c[8:]] = true
-	}
-	var extra []string
-	for _, it := range after {
-		if len(it) != 16 {
-			continue
-		}
-		k := strings.ToUpper(it[8:])
-		if cloth, known := gameSaysCloth(k); known && cloth && !want[k] {
-			extra = append(extra, k)
-		}
-	}
-	if len(extra) > 0 {
-		if err := clothSet(pedID, nil, extra); err != nil {
-			docWrite("outfits", npcName(pedID)+": the clothes from the look they were made with couldn't come off: "+err.Error())
-		}
-		time.Sleep(1500 * time.Millisecond)
-		if a2, err := listWorn(pedID); err == nil {
-			after = a2
-		}
-	}
-	still := bodyMissing(miss, after)
-	docWrite("outfits", fmt.Sprintf("%s: after the look they were made with: %d of the %d missing still missing %v (took off %d of its clothes)", npcName(pedID), len(still), len(miss), still, len(extra)))
-	// body items from that look that aren't theirs (a model's stock face or hair, for someone ViceNet dressed
-	// differently): theirs go back and those come off, item by item as before
-	own := ownBody(pedID)
-	ownKit := map[string]bool{}
-	for _, o := range own {
-		if len(o) == 16 {
-			ownKit[strings.ToUpper(o[8:])] = true
-		}
-	}
-	var foreign []string
-	for _, it := range after {
-		if len(it) != 16 {
-			continue
-		}
-		k := strings.ToUpper(it[8:])
-		if cloth, known := gameSaysCloth(k); known && !cloth && !ownKit[k] {
-			foreign = append(foreign, k)
-		}
-	}
-	if len(foreign) > 0 {
-		docWrite("outfits", fmt.Sprintf("%s: the look they were made with has %d body item(s) that aren't theirs %v: off, and theirs back on", npcName(pedID), len(foreign), foreign))
-		var add []string
-		worn := map[string]bool{}
-		for _, it := range after {
-			worn[strings.ToUpper(it)] = true
-		}
-		for _, o := range own {
-			if !worn[strings.ToUpper(o)] {
-				add = append(add, o)
-			}
-		}
-		if len(add) > 48 {
-			add = add[:48]
-		}
-		if err := clothSet(pedID, add, foreign); err != nil {
-			docWrite("outfits", npcName(pedID)+": putting their own body back after that look failed: "+err.Error())
-		}
-		time.Sleep(1500 * time.Millisecond)
-		if a2, err := listWorn(pedID); err == nil {
-			still = bodyMissing(miss, a2)
-		}
-	}
-	if len(still) > 0 {
-		return fmt.Errorf("%d of their own items (face, hair…) still won't go back on, even from the look the game made them with", len(still))
-	}
-	return nil
 }
 
 // bodyRepair: after a change, with nothing on their head: anything of their own body that went missing (hair,

@@ -273,6 +273,15 @@ func syncBlips(on bool) {
 		want[slot] = fmt.Sprintf("%s,%s,%s,%08x,%08x", b[0], b[1], b[2], blipTypes["objective"], blipColours["green"]) + "\t" + b[3]
 		slot++
 	}
+	if C().WorkplaceBlips { // (2.2.4) every place with someone working for you: blue, named, with how many
+		for _, w := range workplaces() {
+			if slot >= 15 || w.N < 1 || (w.X == 0 && w.Y == 0) {
+				continue
+			}
+			want[slot] = fmt.Sprintf("%.1f,%.1f,%.1f,%08x,%08x", w.X, w.Y, w.Z, blipTypes["location"], blipColours["blue"]) + "\t" + fmt.Sprintf("%s (%d working)", w.Name, w.N)
+			slot++
+		}
+	}
 	if on {
 		for _, n := range allNPCs() {
 			if slot >= 16 {

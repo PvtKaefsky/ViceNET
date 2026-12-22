@@ -56,6 +56,11 @@ var (
 )
 
 func (s *Snapshot) witnessesOf(x, y, z, radius float64) []string {
+	return s.witnessesOfKind("", x, y, z, radius)
+}
+
+// witnessesOfKind (2.2.4): the same, knowing what happened (loud things carry whatever the hearing check says).
+func (s *Snapshot) witnessesOfKind(kindNow string, x, y, z, radius float64) []string {
 	var w []string
 	for _, p := range s.Peds {
 		if p.Dead || !p.Human {
@@ -68,6 +73,11 @@ func (s *Snapshot) witnessesOf(x, y, z, radius float64) []string {
 			if d > 8 {
 				continue
 			}
+		}
+		// (2.2.4) something the player did quietly, right where they are: someone who can't hear them (the game's
+		// own hearing check) and can't see them doesn't know it happened, so they can't talk about it or pass it on
+		if d > 8 && p.Hr != nil && !*p.Hr && (p.Los == nil || !*p.Los) && math.Hypot(s.Player.X-x, s.Player.Y-y) < 6 && !loudKind(kindNow) {
+			continue
 		}
 		if d <= radius {
 			w = append(w, p.ID)
@@ -121,7 +131,7 @@ func addEventData(s *Snapshot, kind, key string, cooldown time.Duration, importa
 		e.Data[k] = v
 	}
 	if s != nil {
-		e.Witnesses = s.witnessesOf(x, y, z, radius)
+		e.Witnesses = s.witnessesOfKind(kind, x, y, z, radius)
 		if sil, _ := extra["silenced"].(bool); sil { // (2.1.91) a silenced gun: companions, and anyone within 6 m
 			keep := e.Witnesses[:0]
 			for _, w := range e.Witnesses {
@@ -665,4 +675,13 @@ func inList(l []string, x string) bool {
 		}
 	}
 	return false
+}
+
+// loudKind (2.2.4): events everyone around notices whether or not the game says they can hear the player.
+func loudKind(kind string) bool {
+	switch kind {
+	case "gunfire", "explosion", "siren_passing", "crash", "car_crash", "vehicle_fire", "fire", "shout", "horn", "scream":
+		return true
+	}
+	return strings.Contains(kind, "shot") || strings.Contains(kind, "explo") || strings.Contains(kind, "crash")
 }

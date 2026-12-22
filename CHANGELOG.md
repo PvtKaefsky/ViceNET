@@ -1,5 +1,35 @@
 # ViceNet changelog
 
+## 2.2.4
+
+- **Fix Face.**
+  - **The cause:** your logs show the game refusing exactly the face and hair items it was asked to put back ("the game's outfit wouldn't take ... [886b7f9d 5c44f20d ...]"). The game won't take an item when something already in the outfit is in its place, and ViceNet always put the face in last, so whatever clothing sat there won every time.
+  - **Now:** their own body goes in first. A piece of clothing that won't sit with their face is the one left off. It's remembered and never put back on them, including by the kept-outfit check.
+  - **Invisible people:** the "look the model was made with" step is gone. That look came back with 2 to 5 items and no body, which is what left people invisible except their pants. Fix Face on someone who's invisible now puts their own body back first.
+  - **The fresh copy (last resort):** the old copy is now checked in the game's ped list after it's removed, and the log says whether it's really gone.
+- **No more duplicates of persistent people.** Two parts of ViceNet could bring the same person back at the same moment (Brianna Butler "is back" twice at 05:38:18, two of her in the game). Bringing someone back is now one at a time per person, and the second request finds the first one's ped.
+- **Hostile visitors keep attacking.** Shawn Spencer said "I'm here to finish it", the game's fight ended 7 seconds later with nobody hit, and he stood there. Someone who came to hurt you now gets the attack again whenever they stand idle near you, for 4 minutes. It stops if they die, run, or are talked down (CalmDown), or if you're far away.
+- **Business visits came back.** The day's visit was planned at 22:55 for the next morning, the game was closed before it came, and that game day stayed marked as done, so you saw no visit on 2019-10-25 after that. Now a visit that never came is planned again. If the game's date hasn't moved in 100 minutes of real time since the last plan, another one is planned.
+- **Hit location fixed.** The game reports the hit bone by the hash of its name (skel_pelvis, skel_r_thigh, skel_l_forearm...), not by the GTA V ids 2.2.1 looked up. That's why your hand came out as "hip" and your right foot as "jaw". Checked against the hits in your logs. A bone ViceNet doesn't know is logged and left out of the line.
+- **Talking to you: ViceNet_TalkToPlayerPackage.** It's separate from ViceNet_TalkPackage, which is now only for people talking to each other. It stays on until at least 30 seconds after they stop speaking, so you have time to answer.
+- **People in the same group keep walking while they talk.** If the game has them in the same group, or they're out together, or both are your companions, they no longer stop, turn and face each other. They talk and keep going.
+- **People look at who they're talking to for the whole line.** Before, the look lasted 3.5 seconds. Now the speaker looks at who they're talking to and an NPC listener looks back, companions included. It doesn't apply to anyone walking, in a car, fighting, fleeing or cowering.
+- **Dismissed staff use the place.** At work, they look for the game's activity spots (benches, walls, smokes, drinks) up to 40 m around the workplace and from where they stand. Once at a spot, they're left there. The walk around now comes only once every six steps, in a small circle.
+- **No carjacking your companions.** The moment the game starts you pulling one of your companions or employees out of the driver's seat, the jack is cancelled and you're seated as their passenger. This happens whatever key or button started it. Anyone else can still be jacked.
+- **Carjacked, not "hit by a car".** Someone you drag out of their car is shocked because you just took their car. It no longer says a car hit them.
+- **Smoother lip sync.** Each mouth shape now blends into the next instead of jumping every 40 ms. The movement goes by time rather than by frame, so it's no longer near-instant at high frame rates. The lip corners ease slowest and widen a little as the mouth opens.
+- **NPC voices.** Your Inworld plan's 100 custom voices were full, and ViceNet found nothing of its own to delete ("0 of ViceNet's inworld voices deleted"), so nobody's own game voice could be cloned.
+  - **More voices it can clear:** it now also reads the account's voice list and can delete ViceNet voices it had lost track of. Unused ones go first. Your own voices, voices you set for someone, and voice-bank clones are never deleted.
+  - **Deleted voices are remade:** a voice that's gone from the account is dropped from everyone who used it, so their own voice is made again.
+- **Hearing and fleeing.**
+  - **Hearing:** the game's own check of whether someone can hear you is read for people within 40 m (`can_hear_player`). Something you do quietly where you stand doesn't reach people who can neither hear nor see you, so they can't talk about it or pass it on. Loud things still carry.
+  - **Fleeing:** a new event, `npc_flee_changed`, fires when someone starts or stops fleeing. A new trigger, `vicenet_flee_stopped`, has them say something once they stop running. Starting to flee is covered by the terrified mood trigger.
+- **Text box options:** **Hire NPC** next to the contact option, and **Edit NPC Job** for someone who already works for you.
+- **Hire / job forms:** a long description wraps onto up to six lines while you're on it, so what you type stays visible. Off it, the first line shows with "...".
+- **Map icons on your workplaces:** a blue, named icon on every place with at least one employee posted, showing how many. It's on by default (`workplace_blips`, Settings and the in-game settings).
+- **Long guns on the back** are on by default now, and turned on for you once.
+- **NPCs page:** you're at the top, as yourself, marked Player. Click to open your own page, where your bio and items are edited. Your bio is no longer edited on the NPCs page.
+
 ## 2.2.3
 
 - **Guns change hands for real** (pull request #85, by shyncf-source).
