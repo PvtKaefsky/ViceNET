@@ -581,7 +581,12 @@ func remoteEmbed(provider, model, text string) ([]float32, error) {
 	rec.URL = url
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
+	if err != nil {
+		rec.Error = err.Error()
+		recordCall(rec)
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	if k := providerKey(p); k != "" {
 		req.Header.Set("Authorization", "Bearer "+k)

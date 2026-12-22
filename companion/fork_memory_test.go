@@ -175,3 +175,15 @@ func Test_STORE_5_RussianWordForms(t *testing.T) {
 		t.Error("different words are equal, or common words alone leave no vector")
 	}
 }
+
+func Test_ENG_11_MalformedEmbeddingAddress(t *testing.T) {
+	withAI(t, func(http.ResponseWriter, *http.Request) {})
+	updateConfig(func(c *Config) {
+		for i := range c.Providers {
+			c.Providers[i].BaseURL = "http://localhost :1234/v1"
+		}
+	})
+	if v, err := remoteEmbed("lmstudio", "m", "text"); err == nil {
+		t.Errorf("got %v and no error", v)
+	}
+}
