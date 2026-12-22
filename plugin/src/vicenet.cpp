@@ -42,6 +42,15 @@ size_t slen(const char* s) { size_t n = 0; while (s[n]) ++n; return n; }
 void scpy(char* d, const char* s, size_t cap) { size_t i = 0; for (; s[i] && i + 1 < cap; ++i) d[i] = s[i]; d[i] = 0; }
 bool sstarts(const char* s, const char* p) { while (*p) if (*s++ != *p++) return false; return true; }
 bool seq(const char* a, const char* b) { while (*a && *a == *b) { ++a; ++b; } return *a == *b; }
+bool g_ru;
+const char* tr(const char* en, const char* ru) { return g_ru ? ru : en; }
+void ucut(char* s, size_t cap) {
+    size_t n = slen(s);
+    if (n < cap) return;
+    n = cap - 1;
+    while (n && (uint8_t(s[n]) & 0xC0) == 0x80) --n;
+    s[n] = 0;
+}
 float fabsf_(float v) { return v < 0 ? -v : v; }
 float dist3(const Vector3& a, const Vector3& b) {
     float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
@@ -3719,7 +3728,7 @@ void visBlipTick() {
             else if (dist3(c, g_visAt[i]) > 12.f) { visBlipOff(i); continue; }
         }
         if (g_visBlip[i] && !g_visNamed[i] && g_visName[i][0]) {
-            char nm[96]; scpy(nm, g_visName[i], sizeof nm); size_t n = slen(nm); scpy(nm + n, " (on the way)", sizeof(nm) - n);
+            char nm[96]; scpy(nm, g_visName[i], sizeof nm); size_t n = slen(nm); scpy(nm + n, tr(" (on the way)", " (в пути)"), sizeof(nm) - n);
             g_visNamed[i] = true;
             blipName(g_visBlip[i], nm);
         }
@@ -3756,7 +3765,7 @@ void compBlips() {
         if (!have) compBlipMake(i, e);
         // the blip's name as plain text through the game's own blip naming (any length), else a borrowed label
         if (g_compBlip[i] && !g_compBlipNamed[i] && g_compName[i][0] && g_compNameFor[i] == e) {
-            char nm[96]; scpy(nm, g_compName[i], sizeof nm); size_t n = slen(nm); scpy(nm + n, g_comp[i].waiting ? " (waiting)" : " (with you)", sizeof(nm) - n);
+            char nm[96]; scpy(nm, g_compName[i], sizeof nm); size_t n = slen(nm); scpy(nm + n, g_comp[i].waiting ? tr(" (waiting)", " (ждёт)") : tr(" (with you)", " (с вами)"), sizeof(nm) - n);
             if (blipName(g_compBlip[i], nm)) { g_compBlipNamed[i] = true; g_compLabel[i] = 1; }
         }
         if (g_compBlip[i] && !g_compLabel[i] && g_compName[i][0] && g_compNameFor[i] == e && g_nSetLabel && nativeOk(N_BLIP_TEXT)) {
@@ -9453,6 +9462,11 @@ void pauseLabelSet(const char* s) {
     if (s[n]) while (n && (uint8_t(s[n]) & 0xC0) == 0x80) --n;
     if (!n) return;
     memcpy(g_pauseLabelWant, s, n); g_pauseLabelWant[n] = 0;
+    bool ru = seq(g_pauseLabelWant, "Настройки ViceNet");
+    if (ru == g_ru) return;
+    g_ru = ru;
+    for (int i = 0; i < 8; ++i) { g_compBlipNamed[i] = false; }
+    for (auto& named : g_visNamed) named = false;
 }
 void handleLine(char* line) {
     char* s = line;
@@ -9944,6 +9958,7 @@ void handleLine(char* line) {
             else {
                 Entity e = parseId(who);
                 if (!(e == g_visEnt[slot])) { visBlipOff(slot); g_visEnt[slot] = e; }
+                ucut(name, sizeof g_visName[slot]);
                 if (!seq(name, g_visName[slot])) { scpy(g_visName[slot], name, sizeof g_visName[slot]); g_visNamed[slot] = false; }
             }
         }
@@ -9952,6 +9967,7 @@ void handleLine(char* line) {
         int slot = int(parseI(nextField(s)));
         char* coords = nextField(s);
         char* name = nextField(s);
+        ucut(name, 124);
         blipSet(slot, coords, name);
     } else if (sstarts(cmd, "NATOFF")) {
         char* f = nextField(s);
@@ -10148,6 +10164,7 @@ void handleLine(char* line) {
         else pkgApply(p, kind, t, run);
     } else if (sstarts(cmd, "COMPNAME")) {
         Entity p = parseId(nextField(s));
+        ucut(s, sizeof g_compName[0]);
         compName(p, s);
     } else if (sstarts(cmd, "PAUSELABEL")) {
         pauseLabelSet(s);
@@ -10501,7 +10518,7 @@ void hopInNotJack() {
             // someone outside your group is a carjack to the game, so you went for the driver's seat
             g_boardDriver = vh::invoke<Entity>(N_SEAT_PED, veh, -1); g_boardUntil = now + 12000;
             TASK::CLEAR_PED_TASKS(me, TRUE, FALSE);
-            if (g_hopSeat == -3) { showNotification("No free seat in there"); g_hopUntil = 0; }
+            if (g_hopSeat == -3) { showNotification(tr("No free seat in there", "Там нет свободных мест")); g_hopUntil = 0; }
             else if (nativeOk(N_INTO_VEH)) {
                 // (2.0.62) straight into the passenger seat, no walk to the door: nothing between E and sitting
                 // down for the game to turn into a carjack (the game's own get-in went for the driver's door
@@ -10529,7 +10546,7 @@ void hopInNotJack() {
         if (ours && seatKnown && seat == -1 && fresh) {
             int ps = (veh == g_hopVeh && g_hopSeat != -3) ? g_hopSeat : freePassengerSeat(veh);
             TASK::CLEAR_PED_TASKS(me, TRUE, FALSE);
-            if (ps == -3) { if (now > g_hopUntil) showNotification("No free seat in there"); g_hopUntil = now + 1500; g_hopVeh = veh; g_hopSeat = -3; return; }
+            if (ps == -3) { if (now > g_hopUntil) showNotification(tr("No free seat in there", "Там нет свободных мест")); g_hopUntil = now + 1500; g_hopVeh = veh; g_hopSeat = -3; return; }
             // (2.0.62) straight into the passenger seat instead of another walk round to its door
             if (nativeOk(N_INTO_VEH)) {
                 vh::invoke<void>(N_INTO_VEH, me, veh, ps);
@@ -10567,7 +10584,7 @@ void frameTick() {
             for (; t != h; ++t)
                 if (g_keys[t & 255].vk == g_menuKey && g_keys[t & 255].down && now - g_lastWaitNote > 4000 && now > 15000 + g_startedAt) {
                     g_lastWaitNote = now;
-                    showNotification(g_launches ? "ViceNet is still connecting... try again in a moment" : "ViceNet is starting...");
+                    showNotification(g_launches ? tr("ViceNet is still connecting... try again in a moment", "ViceNet ещё подключается... попробуйте чуть позже") : tr("ViceNet is starting...", "ViceNet запускается..."));
                 }
             __atomic_store_n(&g_keyTail, t, __ATOMIC_RELEASE);
         } else {
