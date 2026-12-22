@@ -67,7 +67,7 @@ These requirements cover `tokens()` in `companion/memory.go`, `grWords()` in `co
 - `tokens()` and `grWords()` find words in any script. Check: the tests named for `MEM-1` and `MEM-5`.
 - `tokens()` and `grWords()` give the same tokens as at `0d1ae59` for ASCII text. Check: the tests named for `MEM-2`, and `TestGroupMentionsAndMembers` in `companion/v122_test.go`, which scores English lines with `grSimilar`.
 - `localEmbed` of text that holds a word returns a vector that is not all zero. Check: the tests named for `MEM-3`.
-- At load, the companion re-embeds each offline memory whose stored vector has 384 dimensions and differs from `localEmbed` of its text, where the new vector is not all zero. An offline memory is one saved by `local-hash-384`, or one saved with no model name while no remote embedding provider is configured. With no embedding provider, a memory stored with a zero vector before this change is then recalled by a query that shares its words. Check: the tests named for `MEM-4`.
+- At load, the companion re-embeds each offline memory whose stored vector has 384 dimensions and differs from `localEmbed` of its text, where the new vector is not all zero. An offline memory is one saved by `local-hash-384`, or one saved with no model name while no remote embedding provider is configured. With no embedding provider, a memory stored with a zero vector before this change is then recalled by a query that shares its words. Check: the tests named for `MEM-4`. Memories saved with another model than the configured one are covered by `STORE-1`, `STORE-2` and `STORE-3`.
 
 ## Reviewed Russian dictionary
 
@@ -100,7 +100,7 @@ The dictionary is the fork-owned file `companion/fork_i18n_ru.json`, loaded by `
 
 ## Russian forms of text heuristics
 
-These requirements cover `speechLabelRe` (`companion/actions.go`), `payWordRe` (`companion/buckmoney.go`) and `rpIntroRe` (`companion/rapport.go`). Every other English-only heuristic stays English-only.
+These requirements cover `speechLabelRe` (`companion/actions.go`), `payWordRe` (`companion/buckmoney.go`) and `rpIntroRe` (`companion/rapport.go`). The Russian forms of further heuristics are under "Russian orders and values" and "How a conversation runs".
 
 ## Scenarios
 
@@ -131,7 +131,7 @@ These requirements cover the language setting (`setLanguage` in `companion/i18n.
 
 - With the language `ru`, where the selected TTS engine or model cannot speak Russian, the dashboard says so next to the language setting, naming the engine or model. Check: a dashboard screenshot with such a model selected.
 - With the language `ru`, where the selected speech recognition cannot recognize Russian, the dashboard says so next to the language setting. Check: a dashboard screenshot with such a provider selected.
-- Choosing a language switches no TTS engine, TTS model or speech recognition provider. Check: the tests named for `VOICE-1`.
+- Choosing a language switches no TTS engine, TTS model or speech recognition provider, and no local Whisper model the player chose. Where none was chosen, the default model follows the language. Check: the tests named for `VOICE-1`, `WHIS-6` and `WHIS-7`.
 
 ## Cyrillic in ViceNet's HUD
 
@@ -350,7 +350,7 @@ These requirements hold in both phone versions: `native`, drawn on the game phon
 - The native view colours `typing...` from the contact item's seventh field, in every language. Check: the tests named for `PHONE-15`, and a read of the Luau the plugin writes.
 - While ViceNet's phone is open, in either version, the game phone's own controls are off. Check: in game, the game phone does not react while ViceNet's phone is open.
 - Opening ViceNet's phone from the tile keeps a phone page that is already open and draws it on the game phone. Check: the tests named for `PHONE-16`.
-- When the player puts the game phone away, the log and the dashboard's status line say that the game phone is put away, and neither says that VISE lacks a feature. Check: a read of the status strings, and the dashboard's status line after the phone is put away.
+- When the player puts the game phone away, the log and the dashboard's status line say that the game phone is put away, and neither says that VISE lacks a feature. What they say while the phone app is not available is under `DASH-1`. Check: a read of the status strings, and the dashboard's status line after the phone is put away.
 
 ## English left in Russian
 
@@ -461,7 +461,7 @@ These requirements hold with the language `ru`. A person's name is the name Vice
 | CYRNAME-1 | The one when a name is first seen | the language `ru`, a stub `chat` for the `meta` role that returns `Рэй Рейес`, and the NPC `Ray Reyes` with no name form | the NPC speaks twice, the second time after the stub has answered | the first subtitle shows `Ray Reyes`, the second `Рэй Рейес`, `meta` is asked once with `Ray Reyes` in the prompt, and the cache `i18n\ru.json` holds the name form |
 | CYRNAME-2 | The one when the name form is shown everywhere | CYRNAME-1 after the answer | the companion builds a bottom subtitle, an overhead line, the phone's contact row, the notice `Ray Reyes is dead` and the talk prompt | each shows `Рэй Рейес`, the talk prompt `TALK - РЭЙ РЕЙЕС` |
 | CYRNAME-3 | The one when a label follows the name | CYRNAME-1 after the answer | `Ray Reyes` whispers, talks to themselves, and talks on the phone | the name runs are the dictionary's Russian of the templates `{1} (whispering)`, `{1} (to themselves)` and `{1} (on the phone)` with `Рэй Рейес` in place, each followed by `:` |
-| CYRNAME-4 | The one when the original is kept | CYRNAME-2 | the companion saves the NPC, builds a prompt for any AI role that names the NPC, logs a line that names the NPC, and answers each API request the `#npcs` page and the NPC's page send | each holds `Ray Reyes` and no `Рэй Рейес` |
+| CYRNAME-4 | The one when the original is kept | CYRNAME-2 | the companion saves the NPC, builds a prompt for any AI role but speech recognition that names the NPC, logs a line that names the NPC, and answers each API request the `#npcs` page and the NPC's page send | each holds `Ray Reyes` and no `Рэй Рейес` |
 | CYRNAME-5 | The one when another language is chosen | the language `en`, or `de` | the NPC `Ray Reyes` speaks | the subtitle shows `Ray Reyes`, and `meta` is not asked for a name |
 | CYRNAME-6 | The one when no AI can answer | the language `ru` and no usable `meta` role | the NPC `Ray Reyes` speaks | the subtitle shows `Ray Reyes`, and no AI call is made |
 | CYRNAME-7 | The one when the answer is no name | the language `ru`, and in turn four stubs for `meta`, each always returning one answer: two lines, a line with no Cyrillic letter, 81 bytes, and a Cyrillic name holding the byte `0x04` | with each stub, `Ray Reyes` speaks 50 times over five minutes | with each stub, `meta` is asked three times, at least 60 seconds apart, no answer is cached, and the subtitle shows `Ray Reyes` |
@@ -483,7 +483,7 @@ These requirements hold with the language `ru`. A person's name is the name Vice
 - With a language other than `ru`, or with no usable `meta` role, names show as they are and no AI call is made for a name. Check: the tests named for `CYRNAME-5` and `CYRNAME-6`.
 - A Russian player sees the display name in subtitles, overhead lines, the phone, notices, the talk prompt and the dashboard. The talk prompt applies `TEXT-8` to the display name. The game's own subtitles get no line, since `nativeSubtitle` in `companion/nativehud.go` always returns `false`, and are out of scope. Check: the tests named for `CYRNAME-2` and `CYRNAME-10`.
 - The labels ` (whispering)`, ` (to themselves)` and ` (on the phone)` show through the dictionary's templates `{1} (whispering)`, `{1} (to themselves)` and `{1} (on the phone)`, with the display name in place of `{1}`. The ` (to <name>)` that `companion/convo.go` and `companion/dialogue.go` build reaches only AI prompts and stays as it is. Check: the tests named for `CYRNAME-3`.
-- The name form is for display only. Stored names, the names in AI prompts, saves, `ViceNet.log` and every API reply that carries a name keep the original. The one exception is the `dict` of `GET /api/i18n`, which serves the cache and so the name forms the dashboard shows. Check: the tests named for `CYRNAME-4` and `CYRNAME-10`.
+- The name form is for display, for recognizing a name the player says or types (`TALK-1`) and for the name hints of speech recognition (`SPCH-9`). Stored names, the names in other AI prompts, saves, `ViceNet.log` and every API reply that carries a name keep the original. The one exception is the `dict` of `GET /api/i18n`, which serves the cache and so the name forms the dashboard shows. Check: the tests named for `CYRNAME-4` and `CYRNAME-10`.
 - A person's page on the dashboard shows the display name and the original name. Check: the tests named for `CYRNAME-10`, through the headless browser check.
 
 ## Game-line placeholders and why a game line is not written down
@@ -500,11 +500,13 @@ These requirements cover the placeholder `onVanillaSpeech` in `companion/convo.g
 | the line is longer than 15 s | `too long (<seconds> s)` |
 | an AI voice played within the line's length plus one second | `an AI voice was playing` |
 | the speaker is not near enough to be heard | `too far` |
-| all three speech-to-text slots were taken in the last 12 seconds | `three lines already being written down` |
+| with a provider other than `whisper_local`, all three speech-to-text slots were taken in the last 12 seconds | `three lines already being written down` |
+| with `whisper_local`, another game line is being transcribed | `another line already being written down` |
+| with `whisper_local`, a push-to-talk clip waits or is being transcribed | `your own words come first` |
 | no audio was captured for the clip | `no audio captured` |
 | the clip's level is below 300 | `too quiet (level <level>)` |
 | speech-to-text returned an error | `speech-to-text error: <error>` |
-| the text was taken as noise: under 2 or over 240 characters, a known junk phrase such as `thanks for watching`, or music that `cleanVanillaText` rejects | `taken as noise` |
+| the text was taken as noise: under 2 or over 240 characters, a known junk phrase such as `thanks for watching` or `Продолжение следует...`, or music that `cleanVanillaText` rejects | `taken as noise` |
 
 Where the length, AI voice, distance or slot check fails, the reason is the first failing one of those in the table's order, whatever happens to the clip after it for a voice sample.
 
@@ -523,4 +525,386 @@ Where the length, AI voice, distance or slot check fails, the reason is the firs
 - Every placeholder text has an entry in the reviewed dictionary. Check: the tests named for `VANILLA-1`.
 - With the language `ru`, a placeholder shows its placeholder text's Russian inside the parentheses, over the speaker and at the bottom, and the real words that replace it are shown as they are. Check: the tests named for `VANILLA-2` and `VANILLA-3`.
 - The log line `game line not written down` keeps its speaker and kind and adds the reason from the table for every way a game line ends up not written down. Check: the tests named for `VANILLA-4` and `VANILLA-5`.
-- How game lines are captured and transcribed, the checks that drop them, `overhead_vanilla`, `subtitle_mode` and their defaults stay as they are. Check: a read of the diffs of `companion/vanilla.go`, `companion/voices.go` and `companion/convo.go`.
+- How game lines are captured, `overhead_vanilla`, `subtitle_mode` and their defaults stay as they are. How game lines are transcribed and dropped changes only as "Speech in and out" states. Check: a read of the diffs of `companion/vanilla.go`, `companion/voices.go` and `companion/convo.go`.
+
+## The game plugin's fixes
+
+These requirements cover `plugin/src/vicenet.cpp` and the Luau it writes. They belong to part B: `PLUG-1` and `PLUG-2` to issue #60, the others to issue #71. The plugin runs only inside the game, so a test named for a `PLUG` scenario runs the written Luau with stubs, or compiles the function's source with stubs, and the requirement names what is looked at in the game. "As before" in this section and in the nine after it means as at `0465f1a`. An outfit collection is the game's object that holds the clothes of one outfit change.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| PLUG-1 | The one when VISE never calls `on_hud` | the game phone is up, `SCREEN` is set by the tile, the view is the tile's or there is none yet, and `on_hud` has never run | the Luau calls `phoneOk` | `true`, and tapping ViceNet's tile draws the phone's page on the game phone's screen |
+| PLUG-2 | The one when the phone cannot be drawn | in turn: the game phone is put away, `on_hud` is silent with `SCREEN` unset, and `on_hud` is silent with a view that is not the tile's | the Luau calls `phoneOk` | `false` each time |
+| PLUG-3 | The one when a companion is told to calm down | a companion in a fight, and a person who is no companion in a fight | the companion program sends `ACT calm_down` for each | the companion loses their foe and joins no fight for the seconds the command names, and the other person is calmed as before |
+| PLUG-4 | The one when a removed person is still in use | a person who is held by each entity field the plugin keeps between ticks, such as the talk prompt, a companion's foe, the paired animation, an outfit job and the driver handles | the plugin deletes that person and calls `purgeEnt` | no field holds the person's handle, and no later tick passes it to a game function |
+| PLUG-5 | The one when the keyboard layout is switched while typing | the text box is open with an English layout, and Russian is the next layout | the player presses Ctrl + Shift, or Win + Space, and then a letter key | Windows gets the layout keys, and the text box gets the Russian letter |
+| PLUG-6 | The one when a key is held as the text box opens | the player walks with W held | the text box opens and the player lets W go | the game gets the key-up of W, and gets no key pressed after the box opened apart from those Windows needs |
+| PLUG-7 | The one when Caps Lock changes in another window | the game loses focus with Shift held | the player lets Shift go and presses Caps Lock in another window, returns and types in the text box | the letters have the case of the current Caps Lock state, and Shift, Ctrl and Alt count as up |
+| PLUG-8 | The one when a person leaves during their outfit change | an outfit job whose game task is running | the person stops existing | the companion program gets the failure reply, and the plugin does not release the outfit collection the task uses |
+| PLUG-9 | The one when companions board after one was dismissed | three companions in slots 0, 1 and 2, of whom slot 0 was dismissed | the other two board one car | their boarding ranks are 0 and 1 |
+| PLUG-10 | The one when a wanted player has a companion from the street | a companion whose relationship group is shared with passers-by, and one whose group is the player's or the partner's | the player gets a wanted level | the relation between the shared group and the police is unchanged, and the other group becomes hostile to the police as before |
+| PLUG-11 | The one when a companion is dismissed | a companion who is no bodyguard, and one who is | the plugin calls `releaseComp` for each | for both, the always-fight and never-flee settings and the block on reacting to events are off |
+| PLUG-12 | The one when a game function faults late in a session | every game function the plugin checks with `nativeOk` has been checked once | the companion program sends `NATOFF` for the last one checked | `nativeOk` answers `false` for it |
+| PLUG-13 | The one when the plugin shows its own words in Russian | the language `ru` | the plugin names the map icons of a waiting companion, a following companion and a visitor on the way, and shows each of its own notices | the words in brackets and the notices are Russian, and with the language `en` they are as before |
+| PLUG-14 | The one when a Cyrillic name is longer than its map-icon buffer | a companion and a visitor, each with a Cyrillic name longer than the plugin's buffer | the plugin names their map icons | each label is valid UTF-8 that holds a whole-letter prefix of the name and the whole word in brackets |
+| PLUG-15 | The one when an animation set is no longer needed | two people who play animations from the same set, one ending before the other | each task ends, or its person stops existing | the set is still loaded after the first end and is released once after the second |
+| PLUG-16 | The one when a car does not spawn | a spawn job that loaded its car model | in turn: the game refuses the car, the spawn queue stays busy until the job's time is up, and the car does not appear at the point | the model is released once in each case, unless another open job uses it |
+| PLUG-17 | The one when a spawned person has settled | nine people or cars spawned within eight seconds | each one's settling time ends, or it stops existing | the collision-loading flag of each one that exists is switched off once, after its own settling time |
+
+## Requirements
+
+- ViceNet's phone counts as drawable when the game phone is up, drawing has not failed, and either `on_hud` ran in the last 3 seconds or the tile gave a screen for a tile view. Check: the tests named for `PLUG-1` and `PLUG-2`, and in game with VISE's frame generation on, whether tapping ViceNet's tile opens its phone.
+- `ACT calm_down` for a companion ends their fight and starts their break. For anyone else it works as before. Check: the tests named for `PLUG-3`, and in game, whether a companion stays out of the fight after Calm Down.
+- `purgeEnt` clears every field that can hold a deleted person's handle. Check: the tests named for `PLUG-4`.
+- While the text box captures the keyboard, Windows still gets Shift, Ctrl, Alt, the Windows key and Space with the Windows key held, and the key-up of each key the game saw go down. Check: the tests named for `PLUG-5` and `PLUG-6`, and in game, whether the layout switches in the text box and the character stops walking.
+- The Caps Lock state and the modifier keys are read again when the game window comes back to the front. Check: the tests named for `PLUG-7`.
+- An outfit collection is not released while a game task may use it. Check: the tests named for `PLUG-8`.
+- A companion's boarding rank counts from their own slot. Check: the tests named for `PLUG-9`.
+- A wanted level changes the relation to the police only of a relationship group that belongs to the player or the partner. Check: the tests named for `PLUG-10`, and in game, whether passers-by stay calm when the player is wanted.
+- A dismissed companion gets back a passer-by's reactions, a bodyguard or not. Check: the tests named for `PLUG-11`.
+- The table of checked game functions has room for every function the plugin checks. Check: the tests named for `PLUG-12`.
+- The plugin's own map-icon words and notices follow the chosen language. Check: the tests named for `PLUG-13`, and in game with the language `ru`, the map icon of a waiting companion.
+- A map-icon label never splits a UTF-8 sequence and never loses its word in brackets. Check: the tests named for `PLUG-14`.
+- Each animation set, car model of a failed spawn and collision-loading flag is released once, after the last task that uses it has ended, and never while another person or job still uses it. Check: the tests named for `PLUG-15`, `PLUG-16` and `PLUG-17`, and in game, an hour with companions, animations and spawned cars without a crash.
+
+## Installing and starting local Whisper
+
+These requirements cover `companion/whisper.go`, `package/install-whisper.ps1` and the fork file that sets the default model. They belong to part C, issue #61. The server is whisper.cpp's `whisper-server`. A build is one of its release zips, for the CPU or for an NVIDIA GPU. An English-only model is one whose file name ends in `.en.bin`.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| WHIS-1 | The one when the player switches to the GPU build | the CPU build is installed and `whisper_gpu` is `false` | the player starts an install with the GPU chosen | the GPU build is downloaded and replaces the CPU build, and `whisper_gpu` is `true` once it is installed |
+| WHIS-2 | The one when the switch fails | WHIS-1, and a download that fails | the player starts the install | the CPU build still works, `whisper_gpu` stays `false`, the dashboard shows the error, and a second try downloads again |
+| WHIS-3 | The one when the server starts | an installed build and model | the companion starts the server | its arguments are those of the table of flags in this section |
+| WHIS-4 | The one when a download is damaged | a stub server that sends a model, or a build zip, whose SHA-256 differs from the expected one | the companion and the install script each download it | the file is deleted, nothing is installed from it, and the error names the file |
+| WHIS-5 | The one when a file has no expected SHA-256 | a model or a build zip with none known | the companion or the script is asked for it | it is not installed, and the error says why |
+| WHIS-6 | The one when Russian is chosen and no model was | the default settings, which store `ggml-base.en.bin`, and in turn: no model installed, only `ggml-base.en.bin` installed by the installer, and both it and `ggml-base.bin` installed | the companion looks up the model in use and the model to install with the language `ru` | the model to install is `ggml-base.bin` each time, the model in use is `ggml-base.bin`, `ggml-base.en.bin` and `ggml-base.bin`, and the dashboard's note names an English-only model only while one is in use |
+| WHIS-7 | The one when the default stays or the player chose a model | in turn: the default settings with the language `en`, and `whisper_model` set to `ggml-small.en.bin` with the language `ru` | the companion looks up the model in use and the model to install | `ggml-base.en.bin`, then `ggml-small.en.bin` |
+| WHIS-8 | The one when the newest builds are on a prerelease tag | a release list whose newest entry with zips is a prerelease, holding `whisper-bin-x64.zip` and `whisper-bin-win-cuda-12.4.0-x64.zip` | the companion and the script each pick a build for the GPU, then for the CPU | the `cuda-12` zip, then `whisper-bin-x64.zip` |
+| WHIS-9 | The one when a release has no CPU zip | a release that holds only zips named `cuda`, `cublas` or `arm` | the companion and the script each pick a CPU build | neither picks one of them |
+| WHIS-10 | The one when a new server accepts a connection and does not answer | a stub server that never answers a request | the companion waits for the server to be ready | the wait ends within 40 seconds, and the state says that the server did not start |
+
+## Requirements
+
+- Changing between the CPU and the GPU build installs the chosen build. `whisper_gpu` and the installed build change only after a download that succeeded. Check: the tests named for `WHIS-1` and `WHIS-2`.
+- The server's flags come from the benchmark on the player's PC. Part C adds a table of the flags to this section, in its own commit before the code, and its decision record holds the measurement. Check: the tests named for `WHIS-3`.
+- Every model and build has an expected SHA-256, from ViceNet itself or from the release's own published digest, and a file that does not match is never installed. Check: the tests named for `WHIS-4` and `WHIS-5`.
+- With a language other than English, the default model is `ggml-base.bin`. A stored `ggml-base.en.bin` is the default and no choice of the player, and it stays in use only until `ggml-base.bin` is installed. Any other stored model is the player's choice and is kept. Check: the tests named for `WHIS-6` and `WHIS-7`.
+- The companion and the script see prerelease tags, recognize a GPU build by `cuda` or `cublas` in its name, and never take one as the CPU build. Check: the tests named for `WHIS-8` and `WHIS-9`.
+- Each request that asks a new server whether it is ready has a timeout. Check: the tests named for `WHIS-10`.
+
+## Speech in and out
+
+These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dictate.go`) and voices (`voices.go`, `voicedesign.go`, `speech.go`, `voicesample.go`, `tts.go`, `sapi_windows.go`, `fork_i18n.go`), all in `companion/`. They belong to part D, issue #62. A game line is a line the game's own voices speak, and those voices speak English. A junk phrase is one Whisper writes for noise or silence. A Windows voice is one of the voices installed in Windows, each with its own language.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| SPCH-1 | The one when a game line is recognized in a Russian game | the language `ru` and a stub recognizer | a game line, a game voice sample and a push-to-talk clip are each transcribed | the requests carry the language `en`, `en` and `ru` |
+| SPCH-2 | The one when Whisper writes a Russian junk phrase | a recognizer that returns, in turn, `Продолжение следует...`, `Субтитры сделал DimaTorzok`, `КОНЕЦ` and `ПОЕТ` | each comes back for push-to-talk, for a game line and for dictation | nobody is spoken to, the game line is dropped with the reason `taken as noise`, and the dictated field is unchanged |
+| SPCH-3 | The one when real speech resembles a junk phrase | a recognizer that returns, in turn, `Продолжение следует, я так думаю`, `Это конец`, `Thank you.` and `Bye` | each comes back for push-to-talk and for dictation | each text is used |
+| SPCH-4 | The one when a fallback voice reads Russian | the language `ru`, an installed Russian Windows voice, and an engine, Qwen3-TTS or Pocket-TTS, that cannot speak the line | an NPC speaks a Russian line | the Russian Windows voice speaks it, and Pocket-TTS gets no Russian line as a fallback |
+| SPCH-5 | The one when no Windows voice speaks Russian | SPCH-4 without a Russian Windows voice | an NPC speaks a Russian line | the line is shown without sound, and the log names the missing Windows voice once per session |
+| SPCH-6 | The one when a Windows voice is chosen | the language `ru`, then `en`, with voices of both languages installed | the companion builds the voice pool and the speech markup | the pool holds only voices of that language, and `xml:lang` is `ru-RU`, then `en-US` |
+| SPCH-7 | The one when Windows voices are the engine and none is Russian | the engine `windows`, the language `ru`, and only English Windows voices | the dashboard asks for the voice notes | a note says that no installed Windows voice speaks Russian |
+| SPCH-8 | The one when audio goes from 48 kHz to 16 kHz | a 48 kHz tone of 10 kHz, and one of 1 kHz | the companion calls `resample` to 16 kHz | the first comes out at least 40 dB below its input level, and the second within 1 dB of it |
+| SPCH-9 | The one when name hints go to the recognizer | name hints switched on, and the NPC `Lucia` nearby, whose name form is `Лусия` | a push-to-talk clip is transcribed with the language `ru`, then with `en` | the prompt is Russian and holds `Лусия`, then `Names: Lucia.` |
+| SPCH-10 | The one when Inworld makes a voice in a Russian game | the language `ru`, then `en` | the companion asks Inworld to design a voice | the language code is `ru-RU` with a Russian preview text of 50 to 400 characters, then `en-US` with the preview as before |
+| SPCH-11 | The one when Inworld clones a recording | an English and a Russian reference recording | the companion asks Inworld to clone each | the language code is `AUTO`, with which Inworld finds the recording's language |
+| SPCH-12 | The one when the player talks over game lines on local Whisper | the provider `whisper_local`, and one game line being transcribed | in turn: a second game line ends, and a push-to-talk clip waits while a third game line ends | neither game line is sent to the recognizer, and each log line names its reason |
+| SPCH-13 | The one when speech recognition is a cloud provider | a provider other than `whisper_local`, and two game lines being transcribed | a third game line ends | none: it is transcribed as before |
+| SPCH-14 | The one when Windows has no voices | an empty list of Windows voices, and each of the two fallbacks to a Windows voice in `tts.go` | an NPC speaks | an error, and no panic |
+| SPCH-15 | The one when AI speech and game lines overlap | one goroutine that plays AI speech and one that checks game lines | both run under the race detector | no race on the time of the last AI speech |
+
+## Requirements
+
+- Every clip of the game's own speech is recognized as English, and every clip of the player as the chosen language. Check: the tests named for `SPCH-1`.
+- Text that consists only of a known Russian junk phrase, whatever its case and end punctuation, is not used, whether it came from push-to-talk, a game line or dictation. A subtitle credit such as `Субтитры сделал` with a name counts as one. The short English entries a player may say, such as `thank you`, apply to game lines only. Check: the tests named for `SPCH-2` and `SPCH-3`.
+- A fallback voice speaks the line's language, or the line stays silent. The engine the player chose is not switched. Check: the tests named for `SPCH-4`, `SPCH-5` and `SPCH-6`.
+- The dashboard's voice note covers Windows voices. Check: the tests named for `SPCH-7`.
+- Lowering the sample rate removes what the lower rate cannot carry. Check: the tests named for `SPCH-8`.
+- Name hints are written in the language of the clip. Check: the tests named for `SPCH-9`.
+- A designed voice gets the chosen language, and a cloned one the language of its recording. Check: the tests named for `SPCH-10` and `SPCH-11`.
+- On local Whisper, at most one game line is transcribed at a time, its slot is held until the transcription ends, and no game line starts while a push-to-talk clip waits or is transcribed. Other providers keep three slots. Check: the tests named for `SPCH-12` and `SPCH-13`.
+- A missing Windows voice is an error for the caller to handle. Check: the tests named for `SPCH-14`.
+- The time of the last AI speech is read and written under one lock. Check: the tests named for `SPCH-15`, run with `go test -race`.
+
+## Settings, provider calls and parsers
+
+These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go`, `llm.go`, `gemini.go`, `api.go`, `jinja.go` and `yaml.go` in `companion/`. They belong to part E, issue #63. The good copy is whichever of `config.json` and `config.json.bak` decodes.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| ENG-1 | The one when old AI call logs pile up | `ai_calls` logs dated today, 14 days ago and 15 days ago, and another file in `logs` | the companion starts | only the log of 15 days ago is deleted |
+| ENG-2 | The one when a callback address only looks local | in turn: `http://127.0.0.1.attacker.example/`, `http://localhost.attacker.example/` and `http://localhost@attacker.example/` | a mod sends each as `callbackUrl` | HTTP 400, and no request goes out |
+| ENG-3 | The one when a callback address is local | `http://127.0.0.1:9000/cb` and `http://localhost:9000/cb` | a mod sends each as `callbackUrl` | none: the answer is posted there as before |
+| ENG-4 | The one when an editor saved the settings with a BOM | a valid `config.json` that starts with the bytes `EF BB BF`, with the language `ru` | the companion loads its settings | every setting is as in the file |
+| ENG-5 | The one when `config.json` is cut short | a truncated `config.json` and a `config.json.bak` with an API key | the companion loads and then saves its settings | the settings are those of `config.json.bak`, the damaged file is kept as `config.bad.json`, and the key is in both files |
+| ENG-6 | The one when one setting has the wrong type | a `config.json` whose `whisper_port` is a text and whose other settings are valid | the companion loads its settings | the port has its default, and every other setting is as in the file |
+| ENG-7 | The one when both copies are damaged | a truncated `config.json` and a truncated `config.json.bak` | the companion loads and then saves its settings | default settings, and the bytes of both damaged files are kept under other names |
+| ENG-8 | The one when settings are saved while they are read | one goroutine that saves a plugin's settings on the dashboard, and one that reads settings through `C()` and `Plugin.val` | both run under the race detector | no race and no crash |
+| ENG-9 | The one when an event is rendered and streamed at once | an event with nested data | one goroutine renders a trigger from it while another encodes it as JSON | no race, and the event's data is unchanged |
+| ENG-10 | The one when a YAML list holds a wrong character | in turn: `tags: [foo: bar]` and `tags: [a}]` | the companion parses each | an error within one second |
+| ENG-11 | The one when a provider address is malformed | the base address `http://localhost :1234/v1` | the companion calls the provider for chat, streamed chat and Gemini | an error each time, and no panic |
+| ENG-12 | The one when a session's settings are written to the log folder | a DevBridge token, an API key, an ElevenLabs key and a Hugging Face token | the companion writes the `-config.json` session log | none of the four is in the file in clear |
+| ENG-13 | The one when a model's answer holds only the closing thinking tag | the answer `She is lying.</think>Hey.` | the companion calls `stripThinking` | `Hey.` |
+
+## Requirements
+
+- An `ai_calls` log is deleted at start when its date is more than 14 days ago. Check: the tests named for `ENG-1`.
+- A callback goes only to an address whose host is exactly `127.0.0.1` or `localhost`. Check: the tests named for `ENG-2` and `ENG-3`.
+- Loading settings never replaces the only good copy. A byte order mark is ignored, a setting with the wrong type loses only itself, and a file that does not decode falls back to `config.json.bak` before the defaults. Check: the tests named for `ENG-4`, `ENG-5`, `ENG-6` and `ENG-7`.
+- A copy of the settings shares no map with the original. Check: the tests named for `ENG-8`, run with `go test -race`.
+- Rendering a trigger changes nothing in the event. Check: the tests named for `ENG-9`, run with `go test -race`.
+- The YAML parser ends on every input. Check: the tests named for `ENG-10`.
+- A request that cannot be built is returned as an error. Check: the tests named for `ENG-11`.
+- The session's settings log holds no secret in clear. Check: the tests named for `ENG-12`.
+- Text up to a closing thinking tag is not spoken. Check: the tests named for `ENG-13`.
+
+## Saved people, relations and memories
+
+These requirements cover the save files of people and their stores, and `memory.go`, in `companion/`. They belong to part F, issue #64. A store is one of `memories.json`, `npcs.json`, `relationships.json`, `knowledge.json`, `chain.json`, and the files of `phone.go`, `employees.go`, `intel_crime.go`, `plugin_hearts.go`, `plugin_sever.go`, `meetup.go`, `plugin_agency.go` and `weapongive.go`. A chain is one save with its own stores. `knowledge.json` is the one store all chains share. The configured embedding model is the provider's, or the offline embedder `local-hash-384` where no provider is configured.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| STORE-1 | The one when the embedding provider fails once | a remote embedding provider that fails, then answers | the companion saves a memory during the failure, and the provider answers later | the memory first has the offline vector, and within 10 minutes of the provider's recovery the provider's vector and model name, without a restart |
+| STORE-2 | The one when re-embedding fails | memories saved with another model than the configured one, and a provider that fails on some of them | the companion re-embeds | each memory that failed keeps its text, vector and model name, no memory is lost, and those are tried again within 10 minutes |
+| STORE-3 | The one when a player goes back to the offline embedder | memories with a remote model's vectors, and no provider configured | the companion re-embeds | each memory has its offline vector, and a query that shares its words recalls it |
+| STORE-4 | The one when memories cannot be written | a memory file that cannot be written, holding older memories | the companion saves, and saves again once the file can be written | the first save logs the error and leaves the older file whole, and the second writes every memory |
+| STORE-5 | The one when Russian word forms meet the offline embedder | none | the companion calls `localEmbed` on `машина` and `машину`, and on `и деньги на столе` and `деньги столе` | equal vectors in each pair |
+| STORE-6 | The one when a save file is damaged | for each store in turn, a file cut short, and for `knowledge.json` also one with a trailing comma | the companion loads the store and saves it | the damaged bytes are kept in a file whose name adds `.bad`, an earlier `.bad` file is kept too, and the log names the file |
+| STORE-7 | The one when the disk is full | a store with a good file, and a write that fails | the companion saves the store | the good file is unchanged, and the log names the error |
+| STORE-8 | The one when several savers write at once | four goroutines that call `saveNPCStore` 300 times | they run together | `npcs.json` is valid JSON after each round |
+| STORE-9 | The one when a store file holds `null` | `relationships.json` with the content `null` | the companion loads it and calls `bumpRelation` | the relation is stored, and no panic |
+| STORE-10 | The one when the player switches chains | chain one and chain two, each with its own employees, romances, debts, meet-ups and agency data, with changes in chain one not saved yet | the player switches to chain two, and each store is saved | each chain's files hold that chain's own data, chain one's last changes included, and `knowledge.json` is unchanged |
+| STORE-11 | The one when the new chain has no files | STORE-10, and a chain three with no files | the player switches to chain three | its own stores are empty, and `knowledge.json` and the loaded knowledge entries are unchanged |
+| STORE-12 | The one when the persistent counter restarts | an `npcs.json` that holds `vn-0001` and `vn-0002`, and a lost `chain.json` | a new person is made persistent | they get `vn-0003`, and the two others are unchanged |
+| STORE-13 | The one when a person changes while a prompt reads them | one goroutine that sets a person's metadata, traits and nicknames, and one that reads them through `npcSnapshot` and `allNPCs` | both run under the race detector | no race and no crash |
+| STORE-14 | The one when the player asks about lore in Russian | the language `ru` | the player says `что там с копами, деньгами и ураганом?` | the prompt has the lore and knowledge entries that `what about the cops, money and the hurricane?` brings |
+| STORE-15 | The one when a loved one becomes persistent | a passer-by who dates the player and owes them money | the passer-by is made persistent | the romance and the debt are found under the new key, and not under the old one |
+| STORE-16 | The one when a bio cannot be written | a person with a full bio, and a provider that fails | the person is made persistent | the bio is unchanged |
+| STORE-17 | The one when relations are saved | relations of two known people and one between people no longer stored | the companion loads the relations, saves, and saves again with no change | the last pair is gone after the first save, and the second writes no file |
+| STORE-18 | The one when the player's name is read often | none | the companion calls `playerName` | the setting is read without a copy of all settings |
+| STORE-19 | The one when a debt has words in it | none | the model writes a loan of `500 долларов`, then of `500.00` | $500 each time |
+| STORE-20 | The one when a story must wait | a revenge story that is due while the player drives, or is indoors | the companion checks the story, and again once the player is on foot outside | the story is not used up by the first check, and starts at the second |
+| STORE-21 | The one when a crime's age is told | a crime of three hours ago | the companion builds the prompt text | `3 hours ago`, with one `ago` |
+| STORE-22 | The one when a suggestion arrives during a check | an open agency suggestion, and an AI check of the open ones that takes a while | the player adds a suggestion before the check ends | both the kept ones and the new one are open |
+
+## Requirements
+
+- A memory whose model name differs from the configured embedding model is re-embedded, and its vector and model name change together and only after the new vector arrived. Check: the tests named for `STORE-1`, `STORE-2` and `STORE-3`.
+- Memories count as saved only after the file was written. Check: the tests named for `STORE-4`.
+- The offline embedder leaves out common Russian words and matches a Russian noun's forms, as it does for English. `tokens()` still returns Russian words whole. Check: the tests named for `STORE-5` and `MEM-1`.
+- No load or save of a store replaces the only good or the only damaged copy of its file. A store is written to a file of its own first, under a lock, and takes the store's name only after a complete write. Check: the tests named for `STORE-6`, `STORE-7`, `STORE-8` and `STORE-9`.
+- A switch of chains saves the old chain's stores into its own files and loads or empties each of them for the new one. The shared `knowledge.json` is left as it is. Check: the tests named for `STORE-10` and `STORE-11`.
+- A new persistent person never takes a key in use. Check: the tests named for `STORE-12`.
+- A copy of a person shares no map with the stored one. Check: the tests named for `STORE-13`, run with `go test -race`.
+- Russian words for the topics of the lore and knowledge keywords find the same entries as the English ones. Check: the tests named for `STORE-14`.
+- Becoming persistent keeps a person's romance, debts and bio. Check: the tests named for `STORE-15` and `STORE-16`.
+- Relations of people no longer stored are dropped at load, and unchanged relations are not written. Check: the tests named for `STORE-17`.
+- `playerName` copies no settings. Check: the tests named for `STORE-18`.
+- A sum with a currency word or decimals is read as its number. Check: the tests named for `STORE-19`.
+- A story is used up when it starts. Check: the tests named for `STORE-20`.
+- Crime ages and agency suggestions are kept as they are meant. Check: the tests named for `STORE-21` and `STORE-22`.
+
+## Russian orders and values
+
+These requirements cover what the player asks for and what the model writes into an action, in `companion/`: `actions.go`, `attackorder.go`, `goover.go`, `buckmoney.go`, `later.go`, `biorotate.go`, `clothmatch.go`, `outfits.go`, `i18n.go` and the fork files that hold the Russian forms. They belong to part G, issue #65. English lines give the same results as before unless a line below says otherwise.
+
+| Pattern variable | A Russian line that matches | A Russian line that does not |
+| --- | --- | --- |
+| `provokeRe` | `Я тебя убью` | `Я тебя люблю` |
+| `backTalkRe` | `Ты об этом пожалеешь` | `Я об этом не жалею` |
+| `jobOfferRe` | `Хочешь работать на меня?` | `Я сегодня на работе` |
+| `whisperRe` | `*шёпотом* эй` | `*кричит* эй` |
+| `getOutRe` without `getOutNotRe` | `Вылезай, приехали` | `Не вылезай пока` |
+| `driveNagRe` | `Помедленнее, ты нас угробишь!` | `Красивая машина` |
+| `redNagRe` | `Ты проехал на красный!` | `Мне идёт красный` |
+| `pfSelf` with `pfTopic` | `Меня зовут Люсия` | `Его зовут Марко` |
+| `kissRe` without `beatNoRe` | `*целует тебя*` | `*отказывается целовать*` |
+| `hugRe` without `beatNoRe` | `*обнимает тебя*` | `*не даёт себя обнять*` |
+| `groupLineRe` | `Ребята, пошли` | `Пошли` |
+| `comeAlongAsk` | `Пойдём со мной` | `Я пойду домой` |
+| `comeAlongYes` without `comeAlongNo` | `Ладно, пошли` | `Не пойду` |
+| `comeAlongNo` | `Нет, я останусь` | `Ладно, пошли` |
+| `flirtLineRe` | `Ты такая красивая` | `Какая сегодня погода` |
+| `hostileMemRe` | `Он угрожал мне` | `Он помог мне` |
+| `gunHandRe` with `gunWordRe`, without `gunRefuseRe` | `Держи пистолет` | `Нет, мне не нужен пистолет` |
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| RUORD-1 | The one when the player gives an order in Russian | none | the player says, in turn, `Стреляй в него!`, `Успокойтесь, хватит драться!`, `Хватит, прекратите` and `Дай свой номер` | the actions `AttackTarget`, `StandDown`, `StandDown` and `GiveContactToPlayer` are offered to the model |
+| RUORD-2 | The one when a Russian line only looks like an order | none | the player says, in turn, `Не стреляй!`, `Он стрелял в меня` and `Какой у дома номер?` | neither `AttackTarget` nor `GiveContactToPlayer` is offered |
+| RUORD-3 | The one when a change would undress a person under 18 | a person whose recorded age is 16, then 17, in a shirt and trousers, and in a second case in a dress | an action by the person or by an adult asks for, in turn, `TakeOffClothes`, `RemoveOutfit`, `ChangeOutfitItem` with the shirt under `off`, `CopyOutfit` from someone in underwear, and `WearClothes` with `a red bikini`, `a black bra` and, over the dress, `a white t-shirt`, and the outfit rule `Beach and pool` applies, and, in a third case, for the person in jeans and no top, `ChangeOutfitItem` with the jeans under `off` and `TakeOffAccessory` with `pants` | each change is refused, and the clothes are unchanged |
+| RUORD-20 | The one when a person under 18 changes a jacket | the person of RUORD-3 | `WearClothes` asks for `a blue jacket and a cap` | none: the change is made as before |
+| RUORD-4 | The one when a sum is said in Russian | none | the companion reads `отправлю 100 000`, `держи 5 тысяч`, `50 тысяч`, `100к`, `50 000 долларов` and `2 миллиона` | 100000, 5000, 50000, 100000, 50000 and 2000000 |
+| RUORD-5 | The one when a plan is made in Russian | the game time July 3, 14:00 | the companion calls `parseWhen` on `завтра в 21:00`, `через 2 часа` and `в 9 вечера` | July 4 21:00, July 3 16:00 and July 3 21:00 |
+| RUORD-6 | The one when an NPC refuses a plan in Russian | an NPC line that comes with a meeting action | the line is `Не, сегодня не могу.`, then `Извини, я занят.`, then `Да, могу, до встречи` | the action is dropped for the first two and runs for the third |
+| RUORD-7 | The one when the player asks where an NPC lives | an NPC with a home address in the bio | the player says `Где ты живёшь?` | the address is in the prompt, as for `where do you live?` |
+| RUORD-8 | The one when Russian lines meet the behaviour patterns | the table of pattern variables | the companion matches both lines of each row, and one English line that matched before | the first line matches, the second does not, and the English one matches |
+| RUORD-9 | The one when words repeat in Russian | two NPC lines that share only `сейчас`, `просто` and `может` | the companion looks for repeated content with `grCommonRuns` and `contentStop` | none is found |
+| RUORD-10 | The one when clothes and weapons are named in Russian | the real clothes catalogue | the companion looks up `чёрная футболка` and `красная шляпа`, and reads the item `пистолет` | the same pieces as for `black t-shirt` and `red hat`, and the item counts as a gun |
+| RUORD-11 | The one when the model is told which language to write in | the language `ru` | the companion builds `langNote` | it asks for item and clothing values in English, and for a diary in Russian even where another instruction asks for English |
+| RUORD-12 | The one when a save chain has a Cyrillic name | none | the player makes the chains `Лючия`, `Прохождение 2` and `Сейв 2`, and saves a trigger named `Приветствие` | three separate chains under those names, and a saved trigger |
+| RUORD-13 | The one when a name tries to leave its folder | none | the names `../x` and `..\x` are given for a chain and for a trigger file | the chain is `x`, the trigger name is refused, and no file outside the folder is touched |
+| RUORD-14 | The one when an order's description matches nobody | the player aims at one person while another stands nearer | the model runs `AttackTarget` with `the guy in the hat`, then with `Марко`, a name nobody has | the person aimed at is attacked both times |
+| RUORD-15 | The one when nobody fits at all | nobody in the player's aim | the model runs `AttackTarget`, then `GoOver`, with `раненая женщина` while only healthy men are near | not found, and nobody is attacked or approached |
+| RUORD-16 | The one when a line starts with a time or a word and a colon | none | the companion calls `cleanSpeech` on `9:30, не опаздывай.`, `Слушай: я занят.` and, for the NPC `Mia`, `Mia: hey` | the first two whole, and `hey` |
+| RUORD-17 | The one when a sum has a separator or is a large number | none | the model writes the amount `1,000` for `BuckPlayer`, and the JSON number `1500000` | 1000, and the text `1500000` |
+| RUORD-18 | The one when a man's clothes hold a woman's word | a man, and the catalogue without Hot-CofVIe | the companion checks a bracelet, dress pants and an item of the category `Dresses` | the first two fit him, the third does not |
+| RUORD-19 | The one when the two make plans in Russian | three lines each in the last 30 minutes, with no word about a number | the player says `Давай встретимся завтра` | `GiveContactToPlayer` is offered, as after `let's meet up tomorrow` |
+
+## Requirements
+
+- Russian orders to attack, calm down and give a number offer the same actions as the English ones, and a line that forbids or only mentions the act does not. Talk of plans counts in Russian too. Check: the tests named for `RUORD-1`, `RUORD-2` and `RUORD-19`.
+- For a person `pairedAgeOK` refuses, `TakeOffClothes` and `RemoveOutfit` are refused. Any other clothing change is refused where it adds underwear, swimwear, a towel, a bra or a bikini top, by the piece's kind as well as its category, or where it takes off a top, a bottom or a full-body piece and leaves that part of the body uncovered, whatever they wore before. The rule holds for every clothing change ViceNet makes to that person: an action, the dashboard, a role outfit, an outfit rule for a place or weather, and the outfit judge. Check: the tests named for `RUORD-3` and `RUORD-20`.
+- Russian sums, times and refusals are read as their English forms are. Check: the tests named for `RUORD-4`, `RUORD-5` and `RUORD-6`.
+- A Russian question brings in the part of the bio it asks about. Check: the tests named for `RUORD-7`.
+- Each pattern variable in the table matches Russian lines of its meaning, and its English matches stay. The common-word lists hold common Russian words. Check: the tests named for `RUORD-8` and `RUORD-9`.
+- Clothes and weapons named in Russian are found, and the model is asked to write their values in English. Check: the tests named for `RUORD-10` and `RUORD-11`.
+- The diary follows the chosen language. Check: the tests named for `RUORD-11`.
+- Names of save chains and trigger files may hold letters and digits of any script, and nothing that leaves their folder. Check: the tests named for `RUORD-12` and `RUORD-13`.
+- An attack goes to the person named, then to the person aimed at, then to the person described. An attack or an approach whose words fit nobody does nothing. Check: the tests named for `RUORD-14` and `RUORD-15`.
+- `cleanSpeech` removes only a known name or speech label before a colon. Check: the tests named for `RUORD-16` and `HEUR-1`.
+- Amounts keep their value whatever form the model gives them. Check: the tests named for `RUORD-17`.
+- Clothes are matched to a person by whole words and the item's category. Check: the tests named for `RUORD-18`.
+
+## How a conversation runs
+
+These requirements cover who hears, answers and repeats what, in `companion/`: `dialogue.go`, `ui.go`, `fork_text.go`, `fork_names.go`, `guardrails.go`, `affirm.go`, `followup.go`, `repeats.go`, `playerstate.go`, `nicknames.go` and `triggers.go`. They belong to part H, issue #66. A beat is a short description of an act between asterisks. The history block is the part of the prompt with the latest lines, which a provider can cache while its start stays the same.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| TALK-1 | The one when the player says a name in Cyrillic | the NPC `Lucia` in earshot, whose name form is `Лусия` | the player says `Лусия, иди сюда`, by voice and by typing | Lucia is addressed, as for `Lucia, come here`, and the player's line is shown as the player gave it |
+| TALK-2 | The one when a Cyrillic word only contains a name | an NPC `Ana` with the name form `Ана` | the player says `Где тут банан?` | Ana is not addressed |
+| TALK-3 | The one when the player repeats an NPC's greeting | an NPC who just said `Привет!`, then one who just said `Hello there, friend!` | the player says `Привет! Как дела?`, then `Hello there, friend! How are you?` | each NPC answers |
+| TALK-4 | The one when an NPC echoes another in a chain | an NPC whose last line of 12 or more letters another NPC repeats | the companion asks whether the first answers | none: the first stays silent, as before |
+| TALK-5 | The one when the model writes a beat in Russian | none | an NPC line is `*вздыхает* Ладно.`, then `*улыбаясь* Привет.` | `Ладно.` and `Привет.` are spoken |
+| TALK-6 | The one when asterisks stress a Russian word | none | an NPC line is `Это *правда* так`, then `Смотрел *Крокодил Данди*?` | the words are spoken |
+| TALK-7 | The one when an NPC circles one topic in Russian | an NPC whose last three lines each hold `ураган`, then one whose last three each hold `что` | the companion calls `repeatedTopicNote` | a note that names `ураган`, then none |
+| TALK-8 | The one when a text limit meets Russian | none | the companion checks the repeat of `Да ты что, не на работе?` by `Ты не на пляже, да?`, the nickname `Солнышко моё ясное`, `length_greater: 10` on `Привет`, and an emote on a line of 100 Russian letters | no repeat, the nickname is accepted, no match, and an emote of 9.5 seconds |
+| TALK-9 | The one when a talk grows past 60 lines | an NPC with 60 lines of history | 80 more lines are added one at a time | the first line of the history block changes only when that line has left the history or the block would pass 40 lines |
+| TALK-10 | The one when an NPC echoes the last speaker | NPC A said `He's right.`, and NPC B's answer is `Yeah, he's right.` | the companion handles B's answer | it is not spoken, and it is in no history, event or log of spoken lines |
+| TALK-11 | The one when a companion may chime in | two companions, one of whom just answered the player, and random numbers below, then above, the chance | the companion picks who speaks next in the first round after the player's line, then in a later round | in the first round the other companion speaks below the chance of 25 percent and not above it, and in a later round never |
+| TALK-12 | The one when one of three people stays quiet | three people addressed, of whom the first answers and the second answers `[QUIET]` | the third waits for their turn | their turn starts within one second of the second's answer |
+| TALK-13 | The one when the player looks at the in-game voice row | the engine `qwen3tts`, then `pockettts` | the player opens the row and goes through its choices | the row names the engine in use, and both engines are among the choices |
+
+## Requirements
+
+- A name spoken or typed in its Cyrillic form reaches the same person as the stored Latin name, as a whole word only. Check: the tests named for `TALK-1` and `TALK-2`.
+- A person answers a line the player says to them, also where it repeats the person's own words. Check: the tests named for `TALK-3` and `TALK-4`.
+- A Russian beat is treated as an English one is, and stressed words are spoken. Check: the tests named for `TALK-5` and `TALK-6`.
+- `repeatedTopicNote` finds words of any script and passes over common Russian words. Check: the tests named for `TALK-7`.
+- Limits on the length of a word, a nickname, a trigger's text and an emote count characters, spaces and punctuation included. Check: the tests named for `TALK-8`.
+- The start of the history block stays the same between lines as long as it can. Check: the tests named for `TALK-9`.
+- An answer held back as an echo leaves no trace as a spoken line. Check: the tests named for `TALK-10`.
+- After an NPC's line to the player, another companion joins in with a chance of 25 percent, and after an NPC's line to someone else with 50 percent, once per chain. Check: the tests named for `TALK-11`.
+- A person who chose to stay quiet delays nobody. Check: the tests named for `TALK-12`.
+- The voice row lists every engine ViceNet has. Check: the tests named for `TALK-13`.
+
+## Rides, visits, businesses and Living World
+
+These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `overflow.go`, `gamemaster.go`, `events.go` and `llw/leonida_living_world.py` in `companion/`. They belong to part I, issue #67. Living World is the script in `llw/`.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| EVT-1 | The one when an NPC texts from a visit or an errand | the language `ru`, then `en` | an NPC on a visit and one on an errand send each of their fixed texts | the stored and shown texts are Russian, then the English ones as before |
+| EVT-2 | The one when Living World texts the player | the language `ru` | the script's spark event sends its text | the text is Russian |
+| EVT-3 | The one when the player drives away from a business visit | a crew of three alive visitors | the player drives 400 m away | the visit ends as left, and no notice, memory or work log says that anyone is down |
+| EVT-4 | The one when a visit's crew is really down | a crew of three who all die near the player | the visit is checked | the visit ends as down, as before |
+| EVT-5 | The one when a ride starts with an old map marker | a marker at the airport, and a ride asked for to the beach | the ride starts, and the player then moves the marker | the ride goes to the beach, and changes only after the marker moved |
+| EVT-6 | The one when a driver waits at a distance | a driver parked 90 m from the NPC they pick up | the companion checks the ride 20 times | the driver stays in the waiting state and says one line |
+| EVT-7 | The one when a visited person is gone | a visit to an NPC the game removed | five minutes pass | the visit is over, and the visitor accepts a new one |
+| EVT-8 | The one when nobody finds a seat | a companion without a seat, and no second car | the search for a car ends | the companion is no longer busy, in the companion program and in the plugin |
+| EVT-9 | The one when an errand takes minutes | none | the model writes the errand time `20 minutes`, then `9 pm` | 20 minutes from now, then 21:00 |
+| EVT-10 | The one when an NPC talks on the phone or mutters | the game master picks a phone call, then a mutter | the NPC speaks | neither line is recorded as said to the player |
+| EVT-11 | The one when a person is attacked twice | a person the player hit once | the player hits them again 90 seconds later, and in a second case nothing hits them again | a second attack is recorded in the first case, and none in the second |
+| EVT-12 | The one when transcription takes long | Living World on, and a normal voice line whose text arrives 16 seconds after the player spoke, then a typed line | the script judges the loudness | neither is described as quiet or whispered |
+| EVT-13 | The one when the player asks Living World in Russian | none | the player says `Поставь метку на пляж`, then `Я обещаю` | the marker is set at the beach, and a promise is noted |
+
+## Requirements
+
+- A text an NPC sends is in the chosen language before it is stored, so the thread the model reads later is in it too. Check: the tests named for `EVT-1` and `EVT-2`.
+- A visitor out of the plugin's sight does not count as down. Check: the tests named for `EVT-3` and `EVT-4`.
+- A ride goes where it was asked to go until the player moves the marker, a waiting driver keeps waiting while they are within 120 m, and a visit ends five minutes after its target is gone. Check: the tests named for `EVT-5`, `EVT-6` and `EVT-7`.
+- A companion who gets no seat is released. Check: the tests named for `EVT-8`.
+- A length of time in an errand is not read as a time of day. Check: the tests named for `EVT-9`.
+- A phone call and a mutter are recorded as such. Check: the tests named for `EVT-10`.
+- An attack is recorded again when the player's earlier hit is at least 60 seconds old and the person's health has dropped since. The game keeps reporting an earlier hit, so a later drop caused by someone else counts too. Check: the tests named for `EVT-11`.
+- Loudness is judged from the time the player spoke, and never for typed lines. Check: the tests named for `EVT-12`.
+- Living World's marker, promise and place matching work for Russian lines. Check: the tests named for `EVT-13`.
+
+## Places, notices, people and packages
+
+These requirements cover the files of `companion/`, `package/` and `tools/` the scenarios name. They belong to part J, issue #68.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| COMP-1 | The one when an event is still recent | events of the three kinds whose lifetime `schema.go` gives as a bare number: 30, 60 and 30 minutes | 20 minutes pass, then 61 | each is among the recent events, then none is |
+| COMP-2 | The one when a usual day cannot be made | a provider that fails | `ensureSchedule` runs for one person on six ticks, and again after 10 minutes | one request, then a second one |
+| COMP-3 | The one when the nearest place is looked up | the real `locations.txt` | the companion calls `nearestPlaces` for one place at 1,000 points, and `streetName` at each | the same answers as before, without sorting the places |
+| COMP-4 | The one when a cloned voice cannot be deleted | a voice account whose delete call fails with HTTP 429 for one voice and 404 for another | the companion frees voice slots | the first voice keeps its mapping and is offered again, and the second is forgotten |
+| COMP-5 | The one when two notices resemble each other | the in-game help text not available | `Mia gets in your car` and `Luis gets in your car` arrive within 10 seconds, then the second one again | both are shown once each, through the fallback |
+| COMP-6 | The one when a fight leaves someone near death | a person who goes from 200 health to 101, where 100 is dead | the fight is summed up | the summary says `nearly killed` |
+| COMP-7 | The one when a word is part of another word | none | the companion reads `bring my brother` in `friends.go`, `insurance adjuster` in `sexual.go`, and the word lists of `social.go` | the request names no woman, the job is no nightlife job, and only whole words match |
+| COMP-8 | The one when a job title holds another job's word | the jobs `copywriter` and `cop` | the companion picks a manner and a job kind | `copywriter` gets no police manner, and `cop` does as before |
+| COMP-9 | The one when the game folder has a Cyrillic name | a game folder `Игры` with VIper mods and the companion installed under it, and a game path from the plugin that is not valid UTF-8 | the companion looks for VIper mods | they are found |
+| COMP-10 | The one when a person's model is known by its kind | a snapshot of 100 people whose models are not in the table of models | the companion classifies them twice | the second pass scans no model list |
+| COMP-11 | The one when the vision model sees nobody | a vision model that answers that no person is visible | the player's outfit is due at 90 seconds, then at 10 minutes | no second request, then one |
+| COMP-12 | The one when a person vanishes after their car came | a person whose stored `Car` is gone | the companion checks the car's look | none: no panic |
+| COMP-13 | The one when a friend has a Cyrillic name | none | the model asks to bring a friend named `Лена` | the friend is called `Лена` |
+| COMP-14 | The one when a known mod connects again | a mod seen in an earlier session | the mod calls the API | it shows as connected |
+| COMP-15 | The one when a car has a shaded colour | none | a car is described as `deep red`, then `faded red` | each gets a red paint |
+| COMP-16 | The one when ViceNet is uninstalled | an installation with `scripts\vicenet_fonts\` | `uninstall.bat` runs, or the player follows `INSTALL.txt` | the folder is among what is removed |
+| COMP-17 | The one when a developer tool meets slow Russian transcription | a transcription that arrives after 16 seconds, and the reference text `Привет, как дела` | the controller tool waits for it, and the voice tool judges the text | the first reports the text, and the second does not call it junk |
+
+## Requirements
+
+- Every event kind lives as long as its row says. Check: the tests named for `COMP-1`.
+- A failed usual day is not asked for again for 10 minutes. Check: the tests named for `COMP-2`.
+- Finding the nearest place takes one pass over the places. Check: the tests named for `COMP-3`.
+- A voice is forgotten only when the account no longer holds it. Check: the tests named for `COMP-4`.
+- A notice is a repeat only when every word of the shorter one is in the longer, and one that was not shown does not count. Check: the tests named for `COMP-5`.
+- A fight summary measures health from 100, the game's zero. Check: the tests named for `COMP-6`.
+- Words about people and jobs match as whole words. Check: the tests named for `COMP-7` and `COMP-8`.
+- VIper mods are found from the companion's own folder too. Check: the tests named for `COMP-9`.
+- A person's kind and the player's outfit are not worked out again without need. Check: the tests named for `COMP-10` and `COMP-11`.
+- A person without a stored car is no error. Check: the tests named for `COMP-12`.
+- Friends' names, connected mods and car colours are taken as given. Check: the tests named for `COMP-13`, `COMP-14` and `COMP-15`.
+- Uninstalling removes the fonts folder. Check: the tests named for `COMP-16`.
+- The developer tools wait at least 30 seconds for a transcription and accept words of any script. Check: the tests named for `COMP-17`.
+
+## The phone hint and ViceNet's own window
+
+These requirements cover `web/index.html`, `fork_i18n_ru.json`, `fork_phonepad.go` and `overlay_windows.go` in `companion/`. They belong to part K, issue #69. Frame generation safe mode is the mode in which VISE 0.9.1 and later stop calling `on_hud`. `frame_gen_compat = off` in `vise.ini` turns it off.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| DASH-1 | The one when neither the tile nor the overlay answers | the game is connected, and neither the phone app nor `on_hud` has answered | the dashboard shows the status line with the language `en`, then `ru`, and the companion logs the phone's state | each text names VISE's frame generation safe mode and `frame_gen_compat`, the Russian one in Russian, and none says that `enable_overlay` is missing |
+| DASH-2 | The one when ViceNet's own window hides | the overlay window on Windows | its reason to hide changes from `paused` to `not in front`, stays, and changes to none | the log gets one line per change, which names the reason, and none while it stays |
+| DASH-3 | The one when the game's resolution changes | the overlay window with its text, emoji and italic fonts | the window is resized ten times | the fonts of every earlier size are freed |
+
+## Requirements
+
+- Where the phone app is not available, the dashboard and the log name what to change in `vise.ini`. Check: the tests named for `DASH-1`.
+- The log names each reason that hides ViceNet's own window, once per change, and the window hides under the same conditions as before. Check: the tests named for `DASH-2`, and a read of the diff of `companion/overlay_windows.go`.
+- A resize frees every font of the size before. Check: the tests named for `DASH-3`.
