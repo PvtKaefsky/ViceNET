@@ -174,7 +174,7 @@ func trackCombat(cur *Snapshot, old map[string]Ped) {
 				what = "you're fighting " + combatWho(p.Tgt) + " now"
 			}
 		}
-		if !st.Hurt && st.HP0 > 0 && p.HP > 0 && p.HP*100 < st.HP0*40 {
+		if !st.Hurt && st.HP0 > 0 && p.HP > 0 && fightHealthLeft(p.HP, st.HP0) < 0.4 {
 			st.Hurt = true
 			what = "you're badly hurt now"
 		}

@@ -285,7 +285,7 @@ func matchCloth(desc string, male bool, skip map[string]bool) (clothingItem, boo
 // ---- reading and dressing (ViceNet.asi)
 
 func clothPedID(who string) string {
-	if who == "player" || who == "" {
+	if who == "player" {
 		if s := currentWorld(); s != nil && s.Player.ID != "" {
 			return s.Player.ID
 		}
@@ -302,7 +302,7 @@ func clothPedID(who string) string {
 		}
 	}
 	// (2.1.76) a name ("Shelby", "Erin Webb", the player's name): the closest person around called that
-	w := strings.ToLower(strings.TrimSpace(who))
+	w := strings.TrimSpace(pplLatin(who))
 	if s := currentWorld(); s != nil && w != "" {
 		if strings.EqualFold(w, playerName()) || w == "me" || w == "you" {
 			return s.Player.ID

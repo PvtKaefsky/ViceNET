@@ -243,7 +243,7 @@ func relationsFromEvent(e Event) {
 	o, t := e.Originator, e.Target
 	switch e.Type {
 	case "dialogue", "dialogue_player", "dialogue_background":
-		if o != "" && t != "" && t != "everyone nearby" {
+		if o != "" && t != "" && t != "everyone nearby" && t != "self" && t != "phone" {
 			bumpRelation(o, t, 1, 0.5, "")
 		}
 	case "item_given":

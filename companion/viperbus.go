@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -259,7 +260,7 @@ func modWatchKeys() []int {
 	return out
 }
 
-var lastModKeys string
+var lastModKeys atomic.Value
 
 // refreshModKeys: re-sends the watched keys when a mod's hotkey setting changed.
 func refreshModKeys() {
@@ -270,7 +271,7 @@ func refreshModKeys() {
 			keys += "," + itoa(k)
 		}
 	}
-	if keys != lastModKeys && lastModKeys != "" {
+	if last := lastModKeys.Load(); last != nil && last != keys {
 		sendGameSettings()
 	}
 }

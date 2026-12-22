@@ -374,6 +374,7 @@ func TestPersistenceAndRelations(t *testing.T) {
 		t.Fatal(vn, err)
 	}
 	vn2, _ := persistNPC(p.ID, "again")
+	personaWritten(t)
 	if vn2 != vn || len(personas()) != 1 {
 		t.Fatalf("duplicate persist: %s %s %d", vn, vn2, len(personas()))
 	}
@@ -402,6 +403,7 @@ func TestPersistenceAndRelations(t *testing.T) {
 	for !isPersisted(q.ID) && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
+	personaWritten(t)
 	if !isPersisted(q.ID) || len(personas()) != 2 {
 		t.Fatalf("acquaintance of a persistent NPC: %v %d %+v", isPersisted(q.ID), len(personas()), getRelation(q.ID, p.ID))
 	}

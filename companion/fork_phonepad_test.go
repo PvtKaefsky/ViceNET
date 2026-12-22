@@ -46,6 +46,7 @@ func phoneContacts(t *testing.T, n int) []string {
 			npcMu.Unlock()
 		})
 	}
+	personaWritten(t)
 	return keys
 }
 

@@ -390,7 +390,7 @@ func sendGameSettings() {
 			keys += "," + itoa(k)
 		}
 	}
-	lastModKeys = keys
+	lastModKeys.Store(keys)
 	sendCmd("KEYS", keys)
 	sendPauseLabel()
 	nk := c.KeyNPCTalk & 0xFF // (2.1.36) the key that talks to the person you face (none: F)
@@ -410,7 +410,7 @@ func sendGameSettings() {
 	go maybeLoadViceHook()
 	sendCmd("CALMNEAR", b01(c.CalmNear))
 	sendCmd("OVERHEAD", "3", fmt.Sprintf("%.1f", math.Max(6, c.OverheadMaxDist)), fmt.Sprintf("%.2f", math.Max(0, math.Min(1, c.OverheadMinAlpha))))
-	lastMuteIDs = ""
+	lastMuteIDs.Store("")
 	sendCmd("RADIUS", fmt.Sprintf("%.0f", math.Max(45, c.HearingRadius+10)))
 	for _, n := range c.DisabledNatives {
 		sendCmd("NATOFF", n)
@@ -953,7 +953,7 @@ func sameSpace(s *Snapshot, p Ped) bool {
 
 // sendMuteIDs: in list mode, the peds whose vanilla lines are muted: persistent NPCs (ViceNet is their voice
 // now), and with "talked", everyone ViceNet has voiced.
-var lastMuteIDs string
+var lastMuteIDs atomic.Value
 
 func sendMuteIDs() {
 	c := C()
@@ -981,8 +981,7 @@ func sendMuteIDs() {
 	if len(ids) > 0 {
 		list = strings.Join(ids, ",")
 	}
-	if list != lastMuteIDs {
-		lastMuteIDs = list
+	if lastMuteIDs.Swap(list) != list {
 		sendCmd("MUTEIDS", list)
 	}
 }

@@ -22,9 +22,9 @@ var (
 	pplWhoRe    = regexp.MustCompile(`(?:^|\PL)(?:(?:who|whoever|whose|(?:one|person|guy|man|woman|girl|kid|dude|lady|cop) that|котор\pL*)(?:\PL|$)|кто(?:[^\pL-]|$))|['’]s(?:\PL|$)`)
 	pplNearRe   = pplWords(`next to|near|beside|behind|with|by|of|in front of|рядом|возле|около|у|с|со|за|перед`)
 	pplThat     = `(?:the|an?|that|this|этот|этого|тот|того|эту|ту)`
-	pplThose    = `(?:т(?:от|ого|ому|ом|ем|а|у|ой)|эт(?:от|ого|ому|ом|им|а|у|ой))`
+	pplThose    = `(?:т(?:от|ого|ому|ем|а|у|ой)|эт(?:от|ого|ому|ом|им|а|у|ой))`
 	pplAloneRe  = regexp.MustCompile(`(?i)^\s*` + pplThose + `\s*(?:[,(.!?]|$)`)
-	pplBeforeRe = regexp.MustCompile(`(?i)(^|\PL)` + pplThose + `(\s+\pL)`)
+	pplBeforeRe = regexp.MustCompile(`(?i)(^|\PL)(?:том|` + pplThose + `)(\s+\pL)`)
 	pplGuy      = `(?:guy|man|dude|girl|woman|lady|мужик(?:а|у|ом)?|мужчин(?:а|у|е|ой)|парень|парн(?:я|ю|ем)|женщин(?:а|у|е|ой)|девушк(?:а|у|е|ой))`
 	pplRoles    = []string{"narrator", "assistant", "npc", "you", "player", "рассказчик", "игрок"}
 	pplTitles   = `(?:mr|mrs|ms|miss|dr|doctor|officer|detective|мистер|миссис|мисс|доктор|офицер|детектив)\.?`
@@ -145,6 +145,21 @@ func pplLatin(want string) string {
 func pplCalled(want string) func(name string) bool {
 	latin := pplLatin(want)
 	return func(name string) bool { return pplNamed(name, want) || pplNamed(name, latin) }
+}
+
+// pplInCase reports whether want is the Russian form of a stored name, whole, first or last, in any singular case form. The
+// person need not be near. "That one" names nobody, although "тому" is also a form of a name.
+func pplInCase(name, want string) bool {
+	known := pplForms(name)
+	forms, words := strings.Fields(nameFold(known[len(known)-1])), strings.Fields(nameFold(want))
+	if len(forms) == 0 || len(words) == 0 || pplAloneRe.MatchString(want) || curLang().Code != "ru" {
+		return false
+	}
+	is := func(word, form string) bool { return word == form || slices.Contains(nameCases(form), word) }
+	if len(words) == 1 {
+		return is(words[0], forms[0]) || is(words[0], forms[len(forms)-1])
+	}
+	return slices.EqualFunc(words, forms, is)
 }
 
 // pplDescribed reads a description as pplRead does, and knows nobody where it also holds the first or last name of a person
