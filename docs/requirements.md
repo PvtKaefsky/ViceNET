@@ -774,6 +774,28 @@ These requirements cover the save files of people and their stores, and `memory.
 - A relation is made only between people. Check: the tests named for `STORE-25`.
 - `GET /api/fw/memory` gives an empty list of people or of knowledge as `[]`. Check: the tests named for `STORE-29`.
 
+## Story leads stay themselves
+
+These requirements cover `persist.go`, `npcs.go` and `fork_leads.go`, in `companion/`. A story lead is Lucia Caminos or Jason Duval, recognized by the game's character hash. A hash alone makes nobody a lead: ordinary people the game made carry one too. Here, persistent means having a ViceNet ID.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| LEAD-1 | The one when a lead gets to know a persistent person | Lucia's record, and a persistent person she gets along with | their acquaintance passes the level that makes others persistent, or the companion calls `persistNPC` with her record key | she has no ViceNet ID, her record is unchanged, no profile is requested, and the ID counter of `chain.json` is unchanged |
+| LEAD-2 | The one when a protected person is named by a record key | a person in the world whom the game marks as protected, whose record key differs from their entity reference | the companion calls `persistNPC` with the key, then with the entity reference | an error each time, and no ViceNet ID |
+| LEAD-3 | The one when an ordinary person gets to know a persistent one | two ordinary people, one of them persistent | their acquaintance passes the level | the other one becomes persistent |
+| LEAD-4 | The one when a save already holds a renamed lead | an `npcs.json` in which Lucia, or Jason, has a ViceNet ID, an invented name, and a biography, birth date and look written after they got the ID | the companion loads the save, writes it and loads it again | after each load they are `Lucia Caminos`, or `Jason Duval`, without the ID, its date and reason, the biography and its occupation, the birth date, the nickname and the look. Their age, history, memories, relations, contact, voice and car are as before, they are still kept in the save, and the freed ID is given to nobody |
+| LEAD-5 | The one when the player wrote part of it | renamed leads with a biography last saved by the player or a mod, one older than the ID, a birth date and nickname saved in the dashboard's form, and a home and workplace the player set | the companion loads the save | each of these values is kept, and each lead has their own name |
+| LEAD-6 | The one when nothing is wrong | a lead without a ViceNet ID, and an ordinary persistent person with a character hash | the companion loads the save | both records are as they were |
+
+## Requirements
+
+- A story lead, and a person in the world whom the game marks as protected, never becomes persistent, whichever way the person is named. Check: the tests named for `LEAD-1` and `LEAD-2`.
+- Everyone else becomes persistent as before. Check: the tests named for `LEAD-3`.
+- A lead that a save holds as a persistent person is put right at load, once. What the lead lived through stays, and so do the values `LEAD-5` names. A name typed for a lead gives way to the game's name, and a biography the AI rewrote after the ID was given is removed. Check: the tests named for `LEAD-4` and `LEAD-5`.
+- No other record is changed by that. Check: the tests named for `LEAD-6`.
+
 ## Russian orders and values
 
 These requirements cover what the player asks for and what the model writes into an action, in `companion/`: `actions.go`, `attackorder.go`, `goover.go`, `buckmoney.go`, `later.go`, `biorotate.go`, `clothmatch.go`, `outfits.go`, `i18n.go` and the fork files that hold the Russian forms. They belong to part G, issue #65. English lines give the same results as before unless a line below says otherwise.
