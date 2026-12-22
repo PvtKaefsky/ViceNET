@@ -121,6 +121,7 @@ func loadMemories() {
 			memMu.Unlock()
 		}
 	}
+	repairLeadTraces()
 	loadKnowledge()
 	loadEmoteFixes()
 }

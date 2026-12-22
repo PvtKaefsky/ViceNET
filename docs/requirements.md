@@ -859,7 +859,7 @@ These requirements cover the save files of people and their stores, and `memory.
 
 ## Story leads stay themselves
 
-These requirements cover `persist.go`, `npcs.go` and `fork_leads.go`, in `companion/`. A story lead is Lucia Caminos or Jason Duval, recognized by the game's character hash. A hash alone makes nobody a lead: ordinary people the game made carry one too. Here, persistent means having a ViceNet ID.
+These requirements cover `persist.go`, `npcs.go`, `memory.go`, `fork_leads.go` and `fork_lead_traces.go`, in `companion/`. A story lead is Lucia Caminos or Jason Duval, recognized by the game's character hash. A hash alone makes nobody a lead: ordinary people the game made carry one too. Here, persistent means having a ViceNet ID. An invented name is a full name, in Latin letters and of two words or more, that memories in a lead's own store carry as `actor_name` and that shares no word with the lead's name.
 
 ## Scenarios
 
@@ -871,6 +871,12 @@ These requirements cover `persist.go`, `npcs.go` and `fork_leads.go`, in `compan
 | LEAD-4 | The one when a save already holds a renamed lead | an `npcs.json` in which Lucia, or Jason, has a ViceNet ID, an invented name, and a biography, birth date and look written after they got the ID | the companion loads the save, writes it and loads it again | after each load they are `Lucia Caminos`, or `Jason Duval`, without the ID, its date and reason, the biography and its occupation, the birth date, the nickname and the look. Their age, history, memories, relations, contact, voice and car are as before, they are still kept in the save, and the freed ID is given to nobody |
 | LEAD-5 | The one when the player wrote part of it | renamed leads with a biography last saved by the player or a mod, one older than the ID, a birth date and nickname saved in the dashboard's form, and a home and workplace the player set | the companion loads the save | each of these values is kept, and each lead has their own name |
 | LEAD-6 | The one when nothing is wrong | a lead without a ViceNet ID, and an ordinary persistent person with a character hash | the companion loads the save | both records are as they were |
+| LEAD-7 | The one when what was saved under an invented name is still there | a save in which a lead has their own name again, whose history lines, memories and thoughts, other people's records and memories, and romances hold the invented full name | the companion loads the save, writes it and loads it again | after the first load each of these places has the lead's name, no record or entry is gone, a changed memory is found by the lead's name, and one log line per invented name gives it and the counts. The second load changes nothing and writes no such line |
+| LEAD-8 | The one when someone else has the invented name | the same save, and another person, or the player, with that full name | the companion loads the save | everything is as it was |
+| LEAD-9 | The one when a lead was saved under a form of their own name | memories in Lucia's store with the `actor_name` `Lucia`, `Lucia M. Caminos`, `Лусия Каминос`, none, or a single other word | the companion loads the save | everything is as it was |
+| LEAD-10 | The one when the repair is cut short | the save of `LEAD-7`, and `npcs.json` or `plugin_hearts.json` cannot be written | the companion loads the save | the memories keep the invented name, the log says that the repair is tried again, and the next load that can write finishes it |
+| LEAD-11 | The one when only the invented first name stands there | the save of `LEAD-7`, with the first name alone in the lead's own history, memories, thoughts and diary, in memories that name the lead in full elsewhere, and in other people's texts | the companion loads the save | the lead's first name replaces it in the first two. It stays in other people's texts, and everywhere where another person or the player has that first name or where the lead's own texts also hold it as an ordinary word in lower case |
+| LEAD-12 | The one when the files from before are kept | the save of `LEAD-7`, and in turn a file whose copy cannot be written, a save already repaired, and a second save of the same kind | the companion loads each save | before anything is rewritten, `npcs.json`, `plugin_hearts.json` and `memories.json` are copied within the save's own folder, with `.before-lead-names` added to the name, and the log line of `LEAD-7` names the copies. Where a copy cannot be written, nothing is rewritten, the copies just made are removed, the log says that the repair is tried again, and the next load that can write finishes it. A copy that exists stays as it is and does not stop a repair. Each save has its own copies |
 
 ## Requirements
 
@@ -878,6 +884,12 @@ These requirements cover `persist.go`, `npcs.go` and `fork_leads.go`, in `compan
 - Everyone else becomes persistent as before. Check: the tests named for `LEAD-3`.
 - A lead that a save holds as a persistent person is put right at load, once. What the lead lived through stays, and so do the values `LEAD-5` names. A name typed for a lead gives way to the game's name, and a biography the AI rewrote after the ID was given is removed. Check: the tests named for `LEAD-4` and `LEAD-5`.
 - No other record is changed by that. Check: the tests named for `LEAD-6`.
+- At load, what was saved under an invented name gets the lead's name, in every text of `npcs.json` other than the voice and the `meta` values mods store, in `memories.json` and in `plugin_hearts.json`. Nothing is deleted. Check: the tests named for `LEAD-7`.
+- A name that another record, the player or another person's memory store has is not replaced. Check: the tests named for `LEAD-8`.
+- A form of the lead's own name is no invented name. Check: the tests named for `LEAD-9`.
+- `memories.json`, the only place that tells which name was invented, changes only after the other files are written. Check: the tests named for `LEAD-10`.
+- The invented first name alone is replaced only in texts of or about the lead, where nobody else has it and it is no ordinary word there. Check: the tests named for `LEAD-11`.
+- What the repair rewrites is copied first, once for each save. Check: the tests named for `LEAD-12`.
 
 ## A companion's body under the kept outfit
 
@@ -1153,6 +1165,14 @@ These requirements cover the files of `companion/`, `package/` and `tools/` the 
 
 These requirements cover `actions.go`, `brawl.go`, `companionmoves.go` and `textboxopts.go` in `companion/`. They belong to issue #107. `come_along` is the game command that ends a wait and starts the follow again.
 
+`WAIT-7` to `WAIT-9` belong to issue #133 and cover `npcRespondT` in `companion/dialogue.go` and `companion/fork_waitorder.go`. A waiting order is a sentence of the player's that tells the listener to stay behind:
+
+- English: "wait" or "stay" with "here" or "in the car", "stay put" or "wait for me", at the start of a clause or after request words such as "please", "can you" or "I need you to".
+- Russian: «подожди», «жди», «стой», «постой», «оставайся» or «останься» with «здесь», «тут» or «в машине», «жди меня», or a line that ends in «постой». The polite and plural forms count too.
+- No order: a negated one ("don't wait here", «не жди здесь»), one after a "when" («когда приедем, жди здесь»), one with an "if" or an "or" in the same sentence, one the player takes back or joins with a call to come along, one said after the name of somebody else near and before the listener's, and «стой» or «постой» before other words («Стой, не бей его»), which mean "stop".
+
+A reply agrees when it holds a word of agreement or of waiting, such as "okay", "I'll be here", «ладно» or «стою», in a sentence that does not end in a question mark, and holds nowhere a word of refusal, leaving or coming along, such as "no way", "I'm coming" or «пойду».
+
 ## Scenarios
 
 | ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
@@ -1163,6 +1183,9 @@ These requirements cover `actions.go`, `brawl.go`, `companionmoves.go` and `text
 | WAIT-4 | The one when the wait package is already gone | a companion recorded as waiting, without the wait package | `FollowOnFoot`, `FollowInCar`, `BecomeCompanion` or `FollowPlayerInCar` runs | the game gets exactly one `come_along` |
 | WAIT-5 | The one when a fist fight ends | a companion after `WaitHere` who was in a fist fight | 12 seconds pass after the fight | the game gets `unbusy` and exactly one `come_along`, and the companion is no longer recorded as waiting |
 | WAIT-6 | The one when Teleport All brings a waiting companion | a companion after `WaitHere` or `WaitInCar` | `Teleport All` runs | the game gets `comp_fix`, then `comp_bring`, and the companion is no longer recorded as waiting. A companion who was not waiting gets `comp_bring` alone |
+| WAIT-7 | The one when a follower agrees in words only | a person who has `WaitHere` on offer, because they follow the player and are not waiting | the player says face to face «Подожди здесь.» or "Wait here", and the reply agrees and names no action | `WaitHere` runs: the game gets `hold_here`, and the person is recorded as waiting |
+| WAIT-8 | The one when the follower waits in the car | the WAIT-7 person, in a car, or on foot and told to wait in the car | the WAIT-7 reply | `WaitInCar` runs where it is on offer, otherwise `WaitHere` |
+| WAIT-9 | The one when there is nothing to repair | the WAIT-7 person | the reply does not agree or names another action, the player's line holds no waiting order, or the person has no wait on offer, because they do not follow the player or wait already, or is a story lead | no wait starts. An action the reply names runs as before |
 
 ## Requirements
 
@@ -1170,6 +1193,8 @@ These requirements cover `actions.go`, `brawl.go`, `companionmoves.go` and `text
 - A companion who waits in a car is told to get out after the wait has ended. Check: the tests named for `WAIT-3`.
 - The end of a fist fight ends a wait in the record as well as in the game. Check: the tests named for `WAIT-5`.
 - `Teleport All` ends a wait in the game before it brings the companion, also when both sit in the same car. Check: the tests named for `WAIT-6`, and in game with a companion told to wait in the car the player sits in.
+- A person who follows the player and agrees to a waiting order face to face without naming an action waits, without a further AI request. Check: the tests named for `WAIT-7` and `WAIT-8`, and in game with a recruited passer-by told «Подожди здесь».
+- A story lead, a person who does not agree, and a person who was given no waiting order do not start to wait this way. Check: the tests named for `WAIT-9`.
 
 ## Errands to a person or a place
 
