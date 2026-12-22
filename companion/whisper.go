@@ -161,6 +161,7 @@ func startWhisper() error {
 	}
 	args := []string{"-m", model, "--host", "127.0.0.1", "--port", fmt.Sprint(port),
 		"--inference-path", "/v1/audio/transcriptions", "-t", fmt.Sprint(threads)}
+	args = append(args, whisperFlags()...)
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = filepath.Dir(exe)
 	hideWindow(cmd)
@@ -198,6 +199,7 @@ func startWhisper() error {
 	if whisperAnswers(done, whisperURL()+"/", whisperReadyLimit) {
 		logf("local Whisper running on %s (%s)", whisperURL(), filepath.Base(model))
 		publish("system", "", "Local Whisper speech-to-text is running", nil)
+		whisperWarmUp()
 		return nil
 	}
 	whisperNotReady(cmd, done, whisperURL()+"/")
@@ -293,6 +295,7 @@ func doInstallWhisper(model string, gpu bool) error {
 			return err
 		}
 	}
+	whisperInstallVAD()
 	if whisperExe() == "" || gpu != whisperHasGPU() {
 		setProgress("finding a whisper.cpp release with a Windows build", 0, 0)
 		asset := whisperAssetURL(gpu)

@@ -70,5 +70,11 @@ if (-not (Test-Path -LiteralPath $mp) -or (Get-Item -LiteralPath $mp).Length -lt
   Write-Host " Downloading the $Model model (100-550 MB)..."
   Get-Verified "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$Model" $mp $Model $modelHashes[$Model]
 }
+$vad = "ggml-silero-v6.2.0.bin"
+$vp = Join-Path (Join-Path $wd "models") $vad
+if (-not (Test-Path -LiteralPath $vp)) {
+  try { Get-Verified "https://huggingface.co/ggml-org/whisper-vad/resolve/main/$vad" $vp $vad "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987" }
+  catch { Write-Host " (no speech detection: $($_.Exception.Message))" }
+}
 Write-Host " Local Whisper installed: $($exe.FullName)"
 Write-Host " ViceNet starts it with the game. Pick 'ViceNet Whisper (bundled, local)' for push-to-talk if it isn't already."

@@ -46,6 +46,7 @@ func whisperSandbox(t *testing.T, h http.HandlerFunc) {
 	srv := httptest.NewServer(h)
 	http.DefaultTransport = whisperToStub{srv.Listener.Addr().String()}
 	t.Cleanup(func() {
+		whisperWarming.Wait()
 		http.DefaultTransport = oldTransport
 		srv.Close()
 		updateConfig(func(c *Config) { *c = oldCfg })
@@ -385,8 +386,12 @@ func Test_WHIS_10_SilentServerEndsTheWait(t *testing.T) {
 		t.Skip("the stub server is a shell script")
 	}
 	whisperSandbox(t, http.NotFound)
-	answer := make(chan struct{})
+	answer, warm := make(chan struct{}), make(chan bool, 1)
 	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			warm <- true
+			return
+		}
 		select {
 		case <-answer:
 		case <-r.Context().Done():
@@ -405,6 +410,7 @@ func Test_WHIS_10_SilentServerEndsTheWait(t *testing.T) {
 	t.Cleanup(func() { whisperReadyLimit, whisperReadyRequest = oldLimit, oldRequest })
 	whisperPut(t, 1, "models", whisperDefaultEN)
 	exe := filepath.Join(whisperDir(), "bin", "whisper-server")
+	whisperPut(t, 1, "bin", "ggml-cuda.dll")
 	whisperPut(t, 1, "bin", "whisper-server")
 	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexec sleep 60\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -429,6 +435,119 @@ func Test_WHIS_10_SilentServerEndsTheWait(t *testing.T) {
 	}
 	if st := whisperStatus(); st["state"] != "running" || st["error"] != "" {
 		t.Errorf("after a late answer: state %v, error %v", st["state"], st["error"])
+	}
+	select {
+	case <-warm:
+	case <-time.After(10 * time.Second):
+		t.Error("no warm-up after a late answer")
+	}
+}
+
+func Test_WHIS_3_ServerGetsTheFlagsOfTheTable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stub server is a shell script")
+	}
+	threads := strconv.Itoa(min(max(runtime.NumCPU()/2, 2), 8))
+	for name, c := range map[string]struct {
+		gpu, vad bool
+		want     string
+	}{
+		"CPU build":                 {vad: true, want: " --vad -vm VAD -vp 400 -vt 0.3"},
+		"GPU build":                 {gpu: true, vad: true, want: " --vad -vm VAD -vp 400"},
+		"no speech detection file":  {},
+		"GPU build without it, too": {gpu: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			whisperSandbox(t, http.NotFound)
+			warm := make(chan string, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					f, h, err := r.FormFile("file")
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					f.Close()
+					warm <- r.URL.Path + " vad=" + r.FormValue("vad") + " " + strconv.FormatInt(h.Size, 10)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			http.DefaultTransport = &http.Transport{}
+			u, err := url.Parse(srv.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			port, _ := strconv.Atoi(u.Port())
+			updateConfig(func(c *Config) { c.WhisperPort = port })
+			whisperPut(t, 1, "models", whisperDefaultEN)
+			vad := filepath.Join(whisperDir(), "models", "ggml-silero-v6.2.0.bin")
+			if c.vad {
+				whisperPut(t, 1, "models", "ggml-silero-v6.2.0.bin")
+			}
+			if c.gpu {
+				whisperPut(t, 1, "bin", "ggml-cuda.dll")
+			}
+			whisperPut(t, 1, "bin", "whisper-server")
+			exe := filepath.Join(whisperDir(), "bin", "whisper-server")
+			if err := os.WriteFile(exe, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > args.tmp\nmv args.tmp args\nexec sleep 60\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(exe, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(stopWhisper)
+			if err := startWhisper(); err != nil {
+				t.Fatal(err)
+			}
+			args := filepath.Join(whisperDir(), "bin", "args")
+			for end := time.Now().Add(10 * time.Second); !fileExists(args) && time.Now().Before(end); {
+				time.Sleep(20 * time.Millisecond)
+			}
+			b, err := os.ReadFile(args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "-m MODEL --host 127.0.0.1 --port " + u.Port() + " --inference-path /v1/audio/transcriptions -t " + threads + " -l auto" + c.want
+			got := strings.NewReplacer("\n", " ", vad, "VAD", filepath.Join(whisperDir(), "models", whisperDefaultEN), "MODEL").Replace(strings.TrimSpace(string(b)))
+			if got != want {
+				t.Errorf("flags:\n%s\nwant:\n%s", got, want)
+			}
+			wait := 700 * time.Millisecond
+			if c.gpu {
+				wait = 10 * time.Second
+			}
+			select {
+			case got := <-warm:
+				if !c.gpu || got != "/v1/audio/transcriptions vad=false 32044" {
+					t.Errorf("warm-up: %s", got)
+				}
+			case <-time.After(wait):
+				if c.gpu {
+					t.Error("no warm-up request")
+				}
+			}
+		})
+	}
+}
+
+func Test_WHIS_3_SpeechDetectionFileIsOptional(t *testing.T) {
+	asked := 0
+	whisperSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin" {
+			asked++
+		}
+		_, _ = w.Write([]byte("damaged"))
+	})
+	whisperPut(t, 11<<20, "models", whisperDefaultEN)
+	whisperPut(t, 1, "bin", "whisper-server")
+	if err := doInstallWhisper(whisperDefaultEN, false); err != nil || asked != 1 {
+		t.Errorf("install: %v, asked %d times", err, asked)
+	}
+	if fileExists(filepath.Join(whisperDir(), "models", "ggml-silero-v6.2.0.bin")) || len(whisperLeftovers(t)) != 0 {
+		t.Error("a damaged file was kept")
+	}
+	if b, err := os.ReadFile(whisperScript); err != nil || !strings.Contains(string(b), whisperVADSHA) {
+		t.Errorf("the script lacks the file's SHA-256: %v", err)
 	}
 }
 
@@ -462,6 +581,10 @@ function New-Object {
     [IO.File]::Copy("$env:WH_STUB/$from", $args[1])
   }
 }
+if ($env:WH_HAS_MODEL) {
+  $f = [IO.File]::Create((New-Item -ItemType Directory -Force "$env:WH_STUB/Vice [RP]/whisper/models").FullName + "/ggml-base.en.bin")
+  $f.SetLength(11MB); $f.Close()
+}
 & "$env:WH_SCRIPT" -ViceNetDir "$env:WH_STUB/Vice [RP]" `+strings.Join(args, " "))
 	cmd.Env = append(os.Environ(), "WH_STUB="+dir, "WH_SCRIPT="+script)
 	b, err := cmd.CombinedOutput()
@@ -486,6 +609,18 @@ func Test_WHIS_4_ScriptRefusesDamagedDownloads(t *testing.T) {
 	}
 	if !fileExists(filepath.Join(dir, "bin", "Release", "whisper-server.exe")) || fileExists(filepath.Join(dir, "bin.old")) {
 		t.Errorf("a good build was not installed\n%s", out)
+	}
+}
+
+func Test_WHIS_3_ScriptAsksForSpeechDetection(t *testing.T) {
+	good := whisperZip(t, false)
+	t.Setenv("WH_HAS_MODEL", "1")
+	dir, out, err := whisperRunScript(t, whisperReleases(t, map[string]string{whCPUZip: whisperSum(good)}), good, []byte("damaged"))
+	if err != nil || !strings.Contains(out, "GET "+whisperVADURL) || !strings.Contains(out, "no speech detection") || !strings.Contains(out, "Local Whisper installed") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if m, _ := filepath.Glob(filepath.Join(dir, "models", "*silero*")); len(m) != 0 {
+		t.Errorf("a damaged file was kept: %v", m)
 	}
 }
 

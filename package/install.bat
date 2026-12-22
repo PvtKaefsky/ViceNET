@@ -157,7 +157,7 @@ echo  dashboard's Whisper page later.)
 choice /c YN /n /m " Install the local Whisper now? (Y/N) "
 if errorlevel 2 goto whisper_done
 powershell -NoProfile -ExecutionPolicy Bypass -File "%SRC%\install-whisper.ps1" -ViceNetDir "%T%\ViceNet" || (echo  Whisper download failed. Try the dashboard's Whisper page, or by hand: get whisper-bin-x64.zip from
-echo  github.com/ggml-org/whisper.cpp/releases/tag/v1.8.2 and unzip it into "%T%\ViceNet\whisper\bin")
+echo  github.com/ggml-org/whisper.cpp/releases/tag/b5907 and unzip it into "%T%\ViceNet\whisper\bin")
 :whisper_done
 echo.
 echo  Start the game as usual (borderless or windowed, so ViceNet's overlay shows over it).

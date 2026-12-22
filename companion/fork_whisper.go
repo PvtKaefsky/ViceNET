@@ -1,15 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"fmt"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -17,6 +20,9 @@ const (
 	whisperDefaultEN    = "ggml-base.en.bin"
 	whisperDefaultOther = "ggml-base.bin"
 	whisperSilentText   = "whisper-server didn't start; see whisper\\server.log"
+	whisperVAD          = "ggml-silero-v6.2.0.bin"
+	whisperVADURL       = "https://huggingface.co/ggml-org/whisper-vad/resolve/main/" + whisperVAD
+	whisperVADSHA       = "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"
 )
 
 var (
@@ -24,7 +30,9 @@ var (
 	whisperReadyRequest = 2 * time.Second
 	whisperLateLimit    = 10 * time.Minute
 	whisperSwapLimit    = 10 * time.Second
+	whisperWarmLimit    = 2 * time.Minute
 	whSilent            *exec.Cmd
+	whisperWarming      sync.WaitGroup
 )
 
 type whisperAsset struct {
@@ -114,6 +122,60 @@ func whisperDownload(url, dest, step, sha string) error {
 		return fmt.Errorf("%s: no SHA-256 is known for this file, so it can't be checked and isn't installed", step)
 	}
 	return download(url, dest, step, sha)
+}
+
+// whisperInstallVAD downloads the speech detection file where it is missing. A failure is logged and stops nothing.
+func whisperInstallVAD() {
+	if p := whisperModelFile(whisperVAD); !fileExists(p) {
+		if err := whisperDownload(whisperVADURL, p, "downloading "+whisperVAD, whisperVADSHA); err != nil {
+			logf("whisper: no speech detection: %v", err)
+		}
+	}
+}
+
+// whisperFlags returns the server flags that the benchmark set: language detection, and speech detection where its
+// file is installed.
+func whisperFlags() []string {
+	flags := []string{"-l", "auto"}
+	vad := whisperModelFile(whisperVAD)
+	if !fileExists(vad) {
+		return flags
+	}
+	flags = append(flags, "--vad", "-vm", vad, "-vp", "400")
+	if !whisperHasGPU() {
+		flags = append(flags, "-vt", "0.3")
+	}
+	return flags
+}
+
+// whisperWarmUp sends the GPU build one silent second with speech detection off, so that the model runs once before
+// the player speaks. It does not wait for the answer, which whisperWarming tracks, and does nothing on the CPU build.
+func whisperWarmUp() {
+	if !whisperHasGPU() {
+		return
+	}
+	whisperWarming.Add(1)
+	go func() {
+		defer whisperWarming.Done()
+		whisperSendSilence(whisperURL() + "/v1/audio/transcriptions")
+	}()
+}
+
+func whisperSendSilence(url string) {
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField("vad", "false")
+	fw, _ := mw.CreateFormFile("file", "silence.wav")
+	_, _ = fw.Write(makeWAV(&PCM{Rate: 16000, Data: make([]int16, 16000)}))
+	_ = mw.Close()
+	start := time.Now()
+	resp, err := (&http.Client{Timeout: whisperWarmLimit}).Post(url, mw.FormDataContentType(), &body)
+	if err != nil {
+		logf("local Whisper warm-up: %v", err)
+		return
+	}
+	resp.Body.Close()
+	logf("local Whisper warm-up: HTTP %d after %.1f s", resp.StatusCode, time.Since(start).Seconds())
 }
 
 // whisperSwapBuild unpacks a build beside the installed one and puts it in its place. On an error the installed
@@ -209,6 +271,7 @@ func whisperNotReady(cmd *exec.Cmd, done <-chan struct{}, url string) {
 				whErr = ""
 			}
 			logf("local Whisper running on %s", url)
+			whisperWarmUp()
 		}
 	}()
 }
