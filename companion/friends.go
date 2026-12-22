@@ -37,17 +37,12 @@ func friendWantFrom(base, ask string) friendWant {
 	w.style, w.wealth = pp.Style, pp.Wealth
 	l := " " + strings.ToLower(ask) + " "
 	has := func(ws ...string) bool {
-		for _, x := range ws {
-			if strings.Contains(l, x) {
-				return true
-			}
-		}
-		return false
+		return hasWholeWord(l, ws...)
 	}
 	switch {
-	case has("girlfriend", " girl", "woman", "women", "female", "lady", "ladies", "sister", "mom", "aunt", " gal", "chick", "wife", "her "):
+	case has("girlfriend", " girl", "female", "lady", "ladies", "sister", "mom", "aunt", " gal", "chick", "wife", "mother", "mommy", "grandmother", "auntie", "housewife", "stepsister", "stepmom", "stepmother", "godmother", "momma", "landlady") || strings.Contains(l, " her ") || strings.Contains(l, "woman") || strings.Contains(l, "women"):
 		w.gender = "f"
-	case has("boyfriend", " boy", " guy", " man ", " men ", "male", " dude", " bro", "brother", "homie", "daddy", "dad", "uncle", "husband", " him "):
+	case has("boyfriend", " boy", " guy", " man ", " men ", "male", " dude", " bro", "brother", "homie", "daddy", "dad", "uncle", "husband", " him ", "father", "grandfather", "granddad", "daddies", "stepdad", "stepfather", "godfather", "stepbrother"):
 		w.gender = "m"
 	}
 	older := func(a string) string { return map[string]string{"y": "m", "m": "o", "o": "o", "": "m"}[a] }
@@ -65,7 +60,7 @@ func friendWantFrom(base, ask string) friendWant {
 		w.wealth = "low"
 	}
 	for _, st := range []string{"tourist", "beach", "gym", "business", "formal", "party", "club", "casual", "hipster", "golf", "surfer"} {
-		if has(st) {
+		if strings.Contains(strings.ReplaceAll(l, "informal", "casual"), st) {
 			w.style = st
 		}
 	}

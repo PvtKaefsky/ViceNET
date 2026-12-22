@@ -524,7 +524,7 @@ func ensureSchedule(id string) {
 		logf("usual day for %s didn't fit their job (%s): writing it again", n.Name, n.Occupation)
 	}
 	pedMu.Lock()
-	if schedPending[n.Key] {
+	if schedPending[n.Key] || time.Since(schedFailed[n.Key]) < schedRetry {
 		pedMu.Unlock()
 		return
 	}
@@ -535,6 +535,7 @@ func ensureSchedule(id string) {
 		schedMu <- struct{}{}
 		defer func() { <-schedMu }()
 		if err := writeSchedule(n.Key); err != nil {
+			schedNoteFailure(n.Key, err)
 			logf("schedule for %s: %v", n.Name, err)
 		}
 	}()
@@ -562,7 +563,7 @@ func writeSchedule(key string) error {
 		x, y = home.X, home.Y
 	}
 	if x == 0 && y == 0 {
-		return fmt.Errorf("no position known")
+		return errNoPosition
 	}
 	so := scheduleOptions(n, x, y, cash, home == nil)
 	about := bioText(n)

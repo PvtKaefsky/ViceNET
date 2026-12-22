@@ -177,12 +177,7 @@ func modelNameForLocked(mk string) string {
 func modelCategory(name string) string {
 	modelMu.Lock()
 	defer modelMu.Unlock()
-	for _, m := range modelByKey {
-		if m.Name == name {
-			return m.Category
-		}
-	}
-	return ""
+	return modelByKey[modelKeyOf(name)].Category
 }
 
 var popTypes = map[int]string{1: "permanent", 2: "parked", 3: "patrol", 4: "scenario", 5: "ambient", 6: "permanent", 7: "mission", 8: "replay", 9: "cached", 10: "tool"}

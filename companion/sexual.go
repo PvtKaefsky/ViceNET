@@ -9,16 +9,16 @@ import "strings"
 // nobody under 18 (or of unknown age that reads as a minor) gets any of it. Traits still steer it: someone
 // chaste and restrained keeps it to the odd remark; a sexual, flirtatious person leans all the way in.
 
-var nightlifeWords = []string{"bartender", "bar ", "club", "dancer", "stripper", "exotic", "promoter", "model", "influencer",
-	"bottle", "hostess", "waitress", "server", "dj", "escort", "cam", "onlyfans", "party", "lounge", "nightlife", "bouncer", "tattoo", "massage"}
+var nightlifeWords = []string{"bartender", "bar ", "club", "dancer", "stripper", "exotic", "promoter", "model", "modeling", "modelling", "influencer",
+	"bottle", "hostess", "waitress", "server", "dj", "escort", "cam", "webcam", "camgirl", "onlyfans", "nightclub", "party", "lounge", "nightlife", "bouncer", "tattoo", "tattooist", "massage"}
 
 func nightlifeType(n NPC) bool {
-	occ := strings.ToLower(n.Occupation + " " + n.PedType + " " + n.Group)
+	occ := strings.ToLower(n.Occupation + " " + n.Group)
 	if n.Quick != nil {
 		occ += " " + strings.ToLower(n.Quick.Occupation)
 	}
 	for _, w := range nightlifeWords {
-		if strings.Contains(occ, w) {
+		if hasWholeWord(occ, w) || w != "cam" && strings.Contains(strings.ToLower(n.PedType), w) {
 			return true
 		}
 	}

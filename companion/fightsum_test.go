@@ -11,7 +11,7 @@ func TestFightSummaryAccount(t *testing.T) {
 		Parts: map[string]*fsPart{}, Witness: map[string]bool{"w": true}}
 	b.Parts["player"] = &fsPart{ID: "player", Name: "Jason", Side: "you", HP0: 200, HPMin: 150, Hurt: 2, HurtBy: map[string]int{"t": 2}, Dealt: map[string]int{}}
 	b.Parts["d"] = &fsPart{ID: "d", Name: "Dex Moore", Side: "you", HP0: 200, HPMin: 200, HurtBy: map[string]int{}, Dealt: map[string]int{"t": 3}, Kills: nil}
-	b.Parts["t"] = &fsPart{ID: "t", Name: "Todd Price", Side: "them", HP0: 200, HPMin: 20, Hurt: 3, HurtBy: map[string]int{"d": 3}, Dealt: map[string]int{}, Down: true, DownBy: "d"}
+	b.Parts["t"] = &fsPart{ID: "t", Name: "Todd Price", Side: "them", HP0: 200, HPMin: 110, Hurt: 3, HurtBy: map[string]int{"d": 3}, Dealt: map[string]int{}, Down: true, DownBy: "d"}
 	a := fsAccount(b, "d", false)
 	for _, want := range []string{"You were in it, on " + playerName() + "'s side", "Todd Price was knocked out by you", "You weren't hurt", strings.ToUpper(playerName()[:1]) + playerName()[1:] + " was hurt (by Todd Price)", "don't deny"} {
 		if !strings.Contains(a, want) {

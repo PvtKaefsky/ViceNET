@@ -63,9 +63,8 @@ func lastGameExe() string {
 
 // gameDirs: the game executable's folder and the folders above it (a VIper mod's files are in <game>\mods\<package>).
 func gameDirs() []string {
-	ex := lastGameExe()
 	var out []string
-	if ex != "" {
+	for _, ex := range []string{lastGameExe(), baseDir} {
 		d := filepath.Dir(strings.ReplaceAll(ex, "\\", string(filepath.Separator)))
 		for i := 0; i < 4 && d != "" && d != "." && d != string(filepath.Separator); i++ {
 			out = append(out, d)

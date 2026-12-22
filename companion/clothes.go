@@ -103,7 +103,7 @@ func watchPlayerOutfit(s *Snapshot) {
 		plOutfitCur, plOutfitSeen = key, time.Now()
 	}
 	_, known := plOutfitDesc[key]
-	busy := time.Since(plOutfitTry) < 90*time.Second || time.Since(plOutfitSeen) < 4*time.Second
+	busy := time.Since(plOutfitTry) < 90*time.Second || time.Since(outfitUnseen[key]) < outfitUnseenRetry || time.Since(plOutfitSeen) < 4*time.Second
 	plOutfitMu.Unlock()
 	if known || busy || pl.Veh || pl.Combat || pl.Shooting || pl.Speed > 2.5 || gameState() != "playing" {
 		return
@@ -147,10 +147,12 @@ func readPlayerOutfit(key int64) {
 		Outfit string `json:"outfit"`
 	}
 	if m := appearanceJSONRe.FindString(out); m == "" || json.Unmarshal([]byte(m), &res) != nil {
+		noteOutfitUnseen(key)
 		return
 	}
 	d := strings.TrimSpace(res.Outfit)
 	if d == "" || visionRefusalRe.MatchString(d) || len(d) > 300 {
+		noteOutfitUnseen(key)
 		return
 	}
 	plOutfitMu.Lock()
