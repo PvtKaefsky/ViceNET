@@ -231,7 +231,7 @@ func phoneSub(c Contact) string {
 	return hudText(c.Label + " - " + c.Level)
 }
 
-// phoneState names the game phone app's state for the log: ready, put away while the HUD draws, or missing.
+// phoneState names the game phone app's state for the log: ready, put away while the HUD draws, or what its tile and its overlay need.
 func phoneState(phone, hud bool) string {
 	switch {
 	case phone:
@@ -239,5 +239,5 @@ func phoneState(phone, hud bool) string {
 	case hud:
 		return "the game phone is put away"
 	}
-	return "not available (needs VISE 0.4's phone_app and its overlay)"
+	return "opens from its tile on the game phone, if VISE's game_ui library and ViceNet's phone-screen library are installed. Drawing ViceNet's HUD and hotkey phone inside the game needs enable_overlay = true in VISE's vise.ini and, with frame generation, frame_gen_compat = off, which switches frame generation off"
 }
