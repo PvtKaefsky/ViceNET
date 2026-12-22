@@ -47,13 +47,9 @@ func wantedPlaceBlips() map[string]placeBlip {
 		if o == nil {
 			continue
 		}
-		var x, y, z float64
-		if l := q.Locations[pStr(o, "locationKey")]; l != nil && l.Resolved {
-			x, y, z = l.X, l.Y, l.Z
-		} else if n, ok := apiPerson(pStr(o, "actorId")); ok && s != nil {
-			if p, ok := s.ped(n.ID); ok {
-				x, y, z = float64(int(p.X/5)*5), float64(int(p.Y/5)*5), p.Z // moved every 5 m, not every step they take
-			}
+		x, y, z, ok := stepSpot(q, o, s)
+		if ok && stepPerson(q, o) != "" {
+			x, y = float64(int(x/5)*5), float64(int(y/5)*5) // a person: moved every 5 m, not every step they take
 		}
 		if x == 0 && y == 0 {
 			continue

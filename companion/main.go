@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "2.2.6"
+const version = "2.2.7"
 
 var (
 	baseDir string // ...\mods\ViceNet
@@ -125,6 +125,7 @@ func main() {
 	go routineLoop()   // (2.2.2) getting home, leaving for work (events for mods)
 	go runPlaceBlips() // (2.2.6) workplaces and missions on the map
 	go questLoop()     // (2.2.5) quests: offers running out, steps checked against the game
+	go runQuestIntel() // (2.2.7) IntelEngine writes jobs your contacts offer you
 	go runGMTexts()
 	go runGroupChatter() // 1.27
 	go runCombatChatter()

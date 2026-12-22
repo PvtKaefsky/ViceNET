@@ -112,13 +112,13 @@ func runCombatChatter() {
 			if p.Dead || !p.Human || s.distToPlayer(p) > 35 {
 				continue
 			}
-			if p.Combat || p.Shoot {
+			if inRealFight(s, p) { // (2.2.6) not a combat flag left over with nobody around fighting
 				anyFight = true
 				fighting = append(fighting, p)
 			}
 			// (2.1.28) a companion shouts fight lines only while they (or the player, close by) are actually in it:
 			// one who'd just joined and wasn't fighting was handed "you're fighting alongside" every few seconds
-			if p.Follower && (p.Combat || p.Shoot || (playerFight && s.distToPlayer(p) < 20)) && time.Since(lastShoutBy[p.ID]) > 12*time.Second {
+			if p.Follower && (inRealFight(s, p) || (playerFight && s.distToPlayer(p) < 20)) && time.Since(lastShoutBy[p.ID]) > 12*time.Second {
 				followers = append(followers, p)
 			}
 		}

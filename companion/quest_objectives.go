@@ -33,7 +33,7 @@ type objHandler struct {
 	Tick     func(q *Quest, o *QuestObjective, s *Snapshot, gameMin int64) objResult
 }
 
-func (h *objHandler) supported() bool { return h.Phase == 1 && h.Tick != nil }
+func (h *objHandler) supported() bool { return h.Phase <= 3 && h.Tick != nil } // (2.2.6) phases 1-3
 
 var objHandlers = map[string]*objHandler{}
 
@@ -199,18 +199,6 @@ func init() {
 		phase int
 		d     string
 	}{
-		{"SpeakToNPC", 2, "Talk with someone (a real conversation, not ambient lines)."},
-		{"TransportNPC", 2, "Drive someone to a place."},
-		{"EscortNPC", 2, "Get someone safely to a place."},
-		{"ReportBack", 2, "Tell the giver how it went."},
-		{"RecruitNPC", 2, "Get someone to join you as a companion."},
-		{"ReturnToNPC", 2, "Go back to someone after the other steps."},
-		{"PersuadeNPC", 3, "Talk someone into a decision."},
-		{"IntroduceNPCs", 3, "Bring two people together."},
-		{"ObtainInformation", 3, "Learn something from the right person."},
-		{"MakeDecision", 3, "Choose one of the quest's outcomes."},
-		{"AttendEvent", 3, "Be at an event with the people in it."},
-		{"EndVisit", 3, "Someone finishes their visit."},
 		{"ProtectNPC", 4, "Keep someone alive through a fight."},
 		{"DefeatNPC", 4, "Beat a particular person."},
 		{"DefeatHostiles", 4, "Beat the quest's enemies."},

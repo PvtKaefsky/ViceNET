@@ -44,6 +44,9 @@ func addDialogue(speakerID, targetID, text, source string, vanilla bool, ctx str
 	if speakerID != "" && targetID != "" && speakerID != targetID {
 		go hrtDesireFromLine(speakerID, targetID, text) // (2.1.28) flirting raises attraction
 	}
+	if !vanilla {
+		go questHeard(speakerID, targetID, text) // (2.2.6) quest steps that need a conversation
+	}
 	go noteNameHeard(speakerID, text)
 	go noteNPCNamesHeard(speakerID, text) // (2.1.29)
 	if targetID == "phone" {

@@ -512,6 +512,19 @@ POST /api/v1/quests
 | Business visitors aren't staff | `POST /api/v1/packages`, `POST /api/v1/actors/{id}/memories` | While someone is a visitor on a business visit, a package or memory saying they work there or for the player (works for/at/here, my/your boss, employee, payroll...) gets 409 `this person is a visitor on a business visit, not staff`. Everything else is accepted as before. |
 | Quest card fields | quests, phone | The phone card shows "Why:" (the quest's `summary`) and "Job:" (its steps in order). The giver is told the steps and not to ask for anything beyond them. |
 
+## What 2.2.7 added
+
+| What | Where | Notes |
+|---|---|---|
+| Quest steps, phase 2 | `/api/v1/quests` objectives | `SpeakToNPC` {actorId (default giver), exchanges (2)}, `TransportNPC` {actorId, locationKey, radius 30}, `EscortNPC` {actorId, locationKey, radius 30}, `ReportBack` {actorId (default giver), how: text, person or either}, `RecruitNPC` {actorId}, `ReturnToNPC` {actorId (default giver), radius 6}. |
+| Quest steps, phase 3 | `/api/v1/quests` objectives | `PersuadeNPC` {actorId, goal}, `ObtainInformation` {actorId, info}, `IntroduceNPCs` {actorId, otherId}, `MakeDecision` {options: 2-4 strings, actorId (default giver)}; the choice is written to the objective's `params.chosen`. `AttendEvent` {locationKey, hour, minute, minutes 20, radius 40}, `EndVisit` {actorId}. Phase 4 and later are still refused. |
+| `POST /api/v1/quests/generate` | quests | `{"giverId": "vn-..."}` or `{}` (IntelEngine picks a contact). IntelEngine writes a job and the giver texts it. Answers the quest, or 409 with the reason. |
+| `quest_intel_enabled`, `quest_intel_minutes` | `/api/settings` | IntelEngine's own job offers (default on, at least 40 real minutes apart). |
+| `POST /api/v1/actors/{id}/goto` | actors | Body: `x`, `y`, `z` or `place`, plus `radius` (2.5 m), `timeoutSeconds` (120, at most 1800) and `run`. Answers `gotoId`, `vn_id`, `entity`. A companion's following is paused for the trip and given back afterwards. |
+| `actor_goto_finished` event | event bus | Data: `gotoId`, `result` (arrived, failed or timeout), `reason`, `vn_id`, `entity`, `x`, `y`, `z`. |
+| Fight detection | combat state, decorators | Someone counts as fighting only when shooting, in a fist fight, or in the game's combat or flee state with a threat they can see or hear. The game's flags alone no longer count. |
+| `end_combat` | ViceNet.asi `game` executors | Takes someone out of the game's combat task (on foot at once; in a car the normal clear). |
+
 ## Game
 
 `GET /game/state` (player, world text, raw snapshot), `POST /game/command {"command": "ACT", "args": ["wait", id, "", ""]}`

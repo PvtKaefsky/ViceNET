@@ -182,6 +182,8 @@ type Config struct {
 	QuestNotifications            bool             `json:"quest_notifications_enabled"`
 	QuestAllowMultipleActive      bool             `json:"quest_allow_multiple_active"`
 	QuestDebug                    bool             `json:"quest_debug_enabled"`
+	QuestIntel                    bool             `json:"quest_intel_enabled"`    // (2.2.7) IntelEngine writes jobs your contacts offer you
+	QuestIntelMinutes             int              `json:"quest_intel_minutes"`    // (2.2.7) real minutes between IntelEngine's job offers (at least)
 	MeetupIcon                    string           `json:"meetup_icon"`            // location | objective | dot
 	CompanionIcon                 string           `json:"companion_icon"`         // location | objective | dot
 	CompanionIconColour           string           `json:"companion_icon_colour"`  // friendly | yellow | blue | green | none
@@ -529,6 +531,8 @@ func defaultConfig() *Config {
 		QuestAutoTrack:                true,
 		QuestNotifications:            true,
 		QuestAllowMultipleActive:      true,
+		QuestIntel:                    true, // (2.2.7)
+		QuestIntelMinutes:             40,   // (2.2.7)
 		MeetupIcon:                    "location",
 		CompanionIcon:                 "location",
 		CompanionIconColour:           "friendly",
@@ -999,6 +1003,9 @@ func loadConfig(dir string) {
 				c.Plugins[id] = st
 			}
 		}
+	}
+	if versionLess(c.ConfigVersion, "2.2.7") {
+		c.QuestIntel, c.QuestIntelMinutes = true, 40 // (2.2.7) new
 	}
 	if versionLess(c.ConfigVersion, "2.2.6") {
 		c.HostileGunPct = 60 // (2.2.6) new

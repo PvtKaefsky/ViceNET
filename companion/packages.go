@@ -362,7 +362,7 @@ func talkUrgent(actor string) bool {
 		return true
 	}
 	p, ok := s.ped(actor)
-	return ok && (p.Combat || p.Flee || p.Shoot || p.Rel >= 4)
+	return ok && (inRealFight(s, p) || p.Rel >= 4) // (2.2.6) leftover combat flags don't count
 }
 
 // InteractionPackage (1.27): someone off doing something on their own (a LocalInteraction): above the

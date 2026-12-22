@@ -664,6 +664,48 @@ func kerbSpot(x, y, z float64) (float64, float64, float64, float64) {
 	return x + 18, y + 18, z, 0
 }
 
+// onScreen (2.2.6): (x,y) is in front of the game camera, within its view and 250 m (walls aren't checked:
+// in front counts as seen).
+func onScreen(s *Snapshot, x, y float64) bool {
+	if s == nil {
+		return true
+	}
+	dx, dy := x-s.Cam.X, y-s.Cam.Y
+	l := math.Hypot(dx, dy)
+	if l < 6 {
+		return true // right by the camera
+	}
+	if l > 250 {
+		return false
+	}
+	h := s.Cam.RZ * math.Pi / 180
+	fx, fy := -math.Sin(h), math.Cos(h)
+	return (dx*fx+dy*fy)/l > math.Cos(70*math.Pi/180) // a 140-degree cone: the screen plus a margin
+}
+
+// offScreenKerb (2.2.6): a kerb spot near the place, at least 40 m from the player and out of the camera's view,
+// for people who pull up while the player is there (they used to appear right in front of you).
+func offScreenKerb(x, y, z float64) (float64, float64, float64, float64, bool) {
+	s := currentWorld()
+	if s == nil {
+		return 0, 0, 0, 0, false
+	}
+	for try := 0; try < 24; try++ {
+		d := 45 + rand.Float64()*55
+		a := rand.Float64() * 2 * math.Pi
+		rx, ry, rz, rh, ok := roadNode(x+d*math.Cos(a), y+d*math.Sin(a), z)
+		if !ok {
+			continue
+		}
+		if math.Hypot(rx-s.Player.X, ry-s.Player.Y) < 40 || onScreen(s, rx, ry) {
+			continue
+		}
+		hr := rh * math.Pi / 180
+		return rx + math.Cos(hr)*4.2, ry + math.Sin(hr)*4.2, rz, rh, true
+	}
+	return 0, 0, 0, 0, false
+}
+
 // spawnBizStage: the group brought in at the place, at the stage it's reached ("" = a random one that fits).
 func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*bizEvent, error) {
 	// (2.1.93) word gets around: now and then the visitors have heard about the last visit or two (ones that are
@@ -689,15 +731,31 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 		time.Sleep(time.Second)
 		_, here = staffAt(place)
 	}
+	// (2.2.6) you're already there (within 90 m): you see them arrive. They pull up out of sight and walk up;
+	// something already going on (an argument, a fight) is only there before you are (spawned while you're
+	// 90-200 m off)
+	youHere := false
+	if w := currentWorld(); w != nil && math.Hypot(w.Player.X-x, w.Player.Y-y) < 90 {
+		youHere = true
+	}
 	if stage == "" {
 		st := bizStages(pick.Kind, len(here) > 0)
 		stage = st[rand.Intn(len(st))]
+		if youHere {
+			stage = "arrived"
+		}
 	}
 	models := bizModels(pick.Kind)
 	if len(models) == 0 {
 		return nil, fmt.Errorf("no people models known yet for that")
 	}
 	cx, cy, cz, ch := kerbSpot(x, y, z)
+	if youHere && stage == "arrived" {
+		if ox, oy, oz, oh, ok := offScreenKerb(x, y, z); ok {
+			cx, cy, cz, ch = ox, oy, oz, oh
+			docWrite("intel", fmt.Sprintf("business event at %s: you're there, so they pull up out of sight and walk over", place))
+		}
+	}
 	ev := &bizEvent{Place: place, X: x, Y: y, Z: z, Kind: pick.Kind, Group: pick.Group, Purpose: pick.Purpose, Deal: pick.Deal, Stage: stage, CarX: cx, CarY: cy, CarZ: cz, At: time.Now(), ToYou: new(atomic.Bool)}
 	// their car: a patrol car for the police (the game's police build on a road car), else one that fits them
 	if pick.Kind == "police_inquiry" {
@@ -897,7 +955,7 @@ func bizWalkUp(ev *bizEvent, trig string) {
 		}
 		// you're coming: the ones just pulling up or waiting walk up to you; an argument carries on until you're close
 		dp := math.Hypot(ev.X-s.Player.X, ev.Y-s.Player.Y)
-		if (d <= 80 || dp <= 45) && (ev.Stage == "arrived" || ev.Stage == "waiting" || d <= 25) && i%3 == 0 && (!ev.Met || time.Since(ev.MetAt) > 25*time.Second) {
+		if (d <= 80 || dp <= 45 || (ev.Stage == "arrived" && d <= 140)) && (ev.Stage == "arrived" || ev.Stage == "waiting" || d <= 25) && i%3 == 0 && (!ev.Met || time.Since(ev.MetAt) > 25*time.Second) {
 			for k, id := range ev.IDs {
 				sendCmd("ACT", "goto", id, noID, fmt.Sprintf("%.1f,%.1f,%.1f", s.Player.X+float64(k)*0.8, s.Player.Y+1, s.Player.Z))
 			}
@@ -996,7 +1054,7 @@ func bizStaffWatch(ev *bizEvent) {
 				continue
 			}
 			stood[sid] = true
-			sendCmd("ACT", "clear", sid, noID, "")
+			sendCmd("ACT", "end_combat", sid, noID, "") // (2.2.6) a plain clear left the game's combat task on
 			docWrite("intel", fmt.Sprintf("business event at %s: %s stands down (none of them is still fighting)", ev.Place, npcName(sid)))
 		}
 		bizMu.Lock()

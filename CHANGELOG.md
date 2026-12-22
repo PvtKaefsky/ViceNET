@@ -1,5 +1,50 @@
 # ViceNet changelog
 
+## 2.2.7
+
+- **Quests, phase 2.** Six new steps, each checked against the game or the real conversation:
+  - **SpeakToNPC:** talk with someone in person. It's done when they've answered your lines (2 by default). A line of theirs you didn't prompt doesn't count.
+  - **TransportNPC:** they ride in your car, and you both get to the place.
+  - **EscortNPC:** once you're within 8 m, they come with you as a companion. It's done when they get to the place alive.
+  - **ReportBack:** tell the giver how it went, by text, in person, or either.
+  - **RecruitNPC:** they agree to come with you as a companion.
+  - **ReturnToNPC:** go back to the giver, or to someone else.
+- **Quests, phase 3: the steps.**
+  - **PersuadeNPC:** talk someone into something. It's done when they actually agree in what they say, in person or by text.
+  - **ObtainInformation:** find something out from the right person. It's done when they actually tell you.
+  - **IntroduceNPCs:** bring two people together. Both have to be within 5 m of each other and with you, and talking.
+  - **MakeDecision:** pick one of 2 to 4 options and tell the giver. The choice is kept on the quest.
+  - **AttendEvent:** be at a place at a set game time and stay for a while. Missing it fails the step.
+  - **EndVisit:** someone's visit to you comes to an end.
+  - **How "agree", "told you" and "chose" are judged:** one yes/no question to the model about the actual line they said, or you said. Nothing that wasn't said counts.
+  - The people in a quest know their part. Someone you have to convince knows you may try, and decides for themselves. Someone with information knows it and decides whether to tell you. Someone being driven knows where they're going.
+- **Quests, phase 3: IntelEngine writes jobs.**
+  - Now and then, one of your contacts texts you a job of their own. It's written from their bio, how they stand with you, the people they know (by their real ViceNet IDs) and real places: theirs, yours, and named places near you.
+  - It can only use steps the game can check. It goes through the same validation as any quest. A job naming a place ViceNet can't find, a person it doesn't keep, or a step it can't check is sent back once with the reason, then dropped. Every job has a "why".
+  - One job at a time from the same person. Never from someone who's with you right now, or from an enemy. Never while you're wanted or in a fight.
+  - **Settings:** Quests > Settings has "IntelEngine writes jobs" (on) and the real minutes between offers (at least 40). Needs IntelEngine on.
+  - On the Quests page's test tab, IntelEngine can write one now, from the person you pick or from anyone.
+- **Map icon and waypoint follow the step.** A step about a person points at that person (for a ride, the person until they're in your car, then the place).
+- **`POST /api/v1/actors/{id}/goto`.**
+  - Sends someone to a place (x, y, z, or a place name). A companion's following is paused for the trip and given back afterwards; nothing else about them changes.
+  - Ends with one `actor_goto_finished` event: arrived, failed (dead, gone, called back, replaced) or timeout.
+- **Leftover combat flags are no longer a fight.**
+  - The game keeps people in its combat or flee state long after a fight. ViceNet now treats someone as fighting only when they're shooting, swinging, or have a threat they can see or hear: shooting within 80 m (a silenced gun within 15 m), a fist fight within 15 m, a gun on them, or someone after them who's actually moving. Nobody behind walls, in another building or shut in a car counts.
+  - Without that, there's no combat model, no fight lines, no fight chatter and no "in a fight" in their prompt.
+  - Your employees and companions left frozen in the game's combat task are taken out of it after 10 s.
+  - The staff code also does this itself: someone in combat who's standing still and not shooting or swinging for 15 s is taken out of it.
+- **Listeners turn to who's talking to them.** Brooks Beck answered Valerie without turning to her, because a leftover flee flag counted as a fight. With no threat around, the speaker and the listener face each other.
+- **Staff at work use the place.**
+  - A spot (a seat, a wall, a smoke, a drink) is theirs for 1 to 3 minutes, then they get up and go to another one.
+  - Each try starts from a different random point around the workplace, so it's a different spot each time.
+  - The walk-around now goes to another part of the place.
+  - The reason they all stood in one place was the leftover combat flag (above). The staff code skipped anyone the game said was "in combat".
+- **Staff move in a fight.** Your employees now take cover, advance on the enemy and flank (offensive combat movement, medium range), instead of standing on the spot and shooting.
+- **Staff stand down for real.** At a business visit, standing down used a plain clear that left the game's combat task on. It now takes them out of it.
+- **Business visitors arrive out of sight.**
+  - If you're already within 90 m of the place when a visit comes, they pull up at a kerb at least 40 m from you, out of the camera's view, and walk over to you. They used to appear right in front of you.
+  - A visit that's already going on (waiting, an argument, a fight) is spawned while you're still 90 to 200 m away, so it's there before you arrive.
+
 ## 2.2.6
 
 - **Quest buttons on the phone.** The phone screen showed the job as a bubble with 0, 1, 2 and -1 under it. The job now shows as a gold card with **Accept**, **Deny** and **Deny (Silent)** under it, with arrows. The selected button is highlighted. Left/Right picks a button and Enter chooses.

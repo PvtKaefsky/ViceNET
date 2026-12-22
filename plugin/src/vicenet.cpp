@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.2.6"
+#define VN_VERSION "2.2.7"
 
 namespace {
 
@@ -1550,8 +1550,9 @@ int g_ffLastHp;
 // registered (STAFF): kept, in your partner's relationship group (yours if none), your shots don't hurt them, a hit
 // from them on you is undone, they join a fight you're in within 60 m, and at work they keep to their workplace
 // (the game's wander-in-area there, back to it when they stray), holding their gun out when told to.
-struct Staff { Entity ped; Vector3 work; float radius; int mode; bool armed; uint32_t origGroup; uint64_t next, wanderAt, idleFor; int lastHp, step; };
+struct Staff { Entity ped; Vector3 work; float radius; int mode; bool armed; uint32_t origGroup; uint64_t next, wanderAt, idleFor; int lastHp, step; uint64_t spotSince = 0, spotFor = 0, busySince = 0; };
 Staff g_staff[32];
+uint32_t kissRand(uint32_t n);
 bool staffHitPlayer(const Entity& me) {
     bool hit = false;
     for (auto& f : g_staff) {
@@ -1572,6 +1573,10 @@ void staffSide(const Entity& p, const Entity& me, bool on, uint32_t orig) {
         ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(p, FALSE, mine ? mine : side);
         PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_FIGHT_ARMED_UNARMED, TRUE);
         PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_ALWAYS_FLEE, FALSE);
+        // (2.2.6) in a fight they move: take cover, advance and flank (they stood on the spot and shot)
+        PED::SET_PED_COMBAT_ATTRIBUTES(p, 0, TRUE);  // can use cover
+        if (nativeOk(N_COMBAT_MOVE)) PED::SET_PED_COMBAT_MOVEMENT(p, 2);  // offensive: moves up on the enemy
+        if (nativeOk(N_COMBAT_RANGE)) PED::SET_PED_COMBAT_RANGE(p, 1);    // medium range
     } else if (!on) {
         if (mine) ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(p, TRUE, mine ? mine : side);
         if (orig) { PED::SET_PED_RELATIONSHIP_GROUP_HASH(p, orig); PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(p, orig); }
@@ -1604,6 +1609,20 @@ void staffTick() {
             TASK::TASK_COMBAT_HATED_TARGETS(f.ped, mc, 60.f, 0, 0, 0, 0, 0.f);
             continue;
         }
+        // (2.2.6) the game left them in its combat task after a fight that's over (you're not fighting, and they
+        // stand still: not moving, shooting or swinging): after 15 s of that they're taken out of it. They used to stand frozen for good.
+        if (busy && !fight && !inVeh) {
+            if (!f.busySince) f.busySince = now;
+            // really fighting: moving, shooting, in a fist fight or knocked about. Frozen on the spot isn't.
+            bool active = ENTITY::GET_ENTITY_SPEED(f.ped) > 0.4f || PED::IS_PED_SHOOTING(f.ped) || (nativeOk(0xE152AEA6B1DF64D3ull) && PED::IS_PED_IN_MELEE_COMBAT(f.ped)) || PED::IS_PED_RAGDOLL(f.ped);
+            if (active) f.busySince = now;
+            if (now - f.busySince > 15000) {
+                if (nativeOk(0x834CDF67555CB075ull)) TASK::CLEAR_PED_TASKS_IMMEDIATELY(f.ped, FALSE, FALSE);
+                else TASK::CLEAR_PED_TASKS(f.ped, FALSE, FALSE);
+                f.busySince = 0; f.wanderAt = 0; f.idleFor = 0;
+                continue;
+            }
+        } else f.busySince = 0;
         if (busy) continue;
         if (f.armed && nativeOk(N_SET_CUR_WEAPON)) {
             uint32_t g = gunOf(f.ped);
@@ -1614,7 +1633,16 @@ void staffTick() {
         // (2.2.4) at one of the activity spots around the workplace (up to 45 m off): left there
         float area = (f.radius < 40.f ? 40.f : f.radius) + 8.f;  // where they may go about at work
         bool atSpot = d < area && nativeOk(N_USING_SCENARIO) && PED::IS_PED_USING_ANY_SCENARIO(f.ped, FALSE);
-        if (atSpot) { f.wanderAt = now; f.idleFor = 20000; continue; }
+        // (2.2.6) a spot is theirs for a while (1 to 3 minutes), then they get up and go to another one: they
+        // used to stay at the first spot for good. You right next to them (talking) keeps them there.
+        if (atSpot) {
+            if (!f.spotSince) { f.spotSince = now; f.spotFor = 60000 + (uint64_t)kissRand(120000); }
+            if (now - f.spotSince < f.spotFor || dist3(pc, mc) < 6.f) { f.wanderAt = now; f.idleFor = 4000; continue; }
+            TASK::CLEAR_PED_TASKS(f.ped, FALSE, FALSE);  // up and on to the next one
+            f.spotSince = 0; f.wanderAt = now; f.idleFor = 3000;
+            continue;
+        }
+        f.spotSince = 0;
         if (d > area) {
             if (now - f.wanderAt > 15000) {
                 f.wanderAt = now;
@@ -1625,30 +1653,35 @@ void staffTick() {
             // (2.1.62) settled at work: the game's own activity spots around the workplace first (a bench, a wall to
             // lean on, a smoke, a drink), with stretches on the phone and a short walk around in between. Someone
             // already in one is left to it: never walked off every minute.
-            bool scen = nativeOk(N_USING_SCENARIO) && PED::IS_PED_USING_ANY_SCENARIO(f.ped, FALSE);
-            // in one, or you right next to them (talking): left be
-            if (scen || emoting(f.ped) || dist3(pc, mc) < 6.f) { f.wanderAt = now; f.idleFor = 20000; continue; }
+            // emoting, or you right next to them (talking): left be (in a spot is handled above)
+            if (emoting(f.ped) || dist3(pc, mc) < 6.f) { f.wanderAt = now; f.idleFor = 20000; continue; }
             if (now - f.wanderAt < f.idleFor) continue;
             f.wanderAt = now;
             // (2.2.4) the activity spots are looked for well around the workplace (40 m at least, not just its 15 m
             // radius, where there often was none: they walked round and round the spot you set), tried from their
             // own position too, and the walk around comes once in six steps, in a small circle
             float far = f.radius < 40.f ? 40.f : f.radius;
+            // (2.2.6) each try is from a different random point around the workplace, so it's a different spot each
+            // time (a seat, a wall, a smoke, a drink), not the same nearest one again
+            static const float dirs[8][2] = {{1.f, 0.f}, {0.707f, 0.707f}, {0.f, 1.f}, {-0.707f, 0.707f}, {-1.f, 0.f}, {-0.707f, -0.707f}, {0.f, -1.f}, {0.707f, -0.707f}};
+            uint32_t di = kissRand(8);
+            float rr = 6.f + (float)kissRand(1000) / 1000.f * (far - 6.f);
+            Vector3 rp = f.work; rp.x += rr * dirs[di][0]; rp.y += rr * dirs[di][1];
             switch (f.step++ % 6) {
-            case 0: case 3:
-                if (nativeOk(N_NEAREST_SCENARIO)) { TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(f.ped, f.work, far, -1, FALSE, TRUE, FALSE, FALSE); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
-                f.idleFor = 9000;  // none free there: the next step comes soon
+            case 0: case 3: case 5:
+                if (nativeOk(N_NEAREST_SCENARIO)) { TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(f.ped, rp, 15.f, -1, FALSE, TRUE, FALSE, FALSE); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
+                f.idleFor = 12000;  // none free there: the next try comes soon
                 break;
-            case 1: case 4:
-                if (nativeOk(N_NEAREST_SCENARIO)) { TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(f.ped, pc, far, -1, FALSE, TRUE, FALSE, FALSE); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
-                f.idleFor = 9000;
+            case 1:
+                if (nativeOk(N_NEAREST_SCENARIO)) { TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(f.ped, f.work, far, -1, FALSE, TRUE, FALSE, FALSE); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
+                f.idleFor = 12000;
                 break;
             case 2:
                 TASK::TASK_START_SCENARIO_IN_PLACE_HASH(f.ped, 0xA98783F1u, 30000, TRUE, 0, -1.0f, FALSE);  // stand_cellphone
                 f.idleFor = 32000;
                 break;
-            default:
-                TASK::TASK_WANDER_IN_AREA(f.ped, f.work, f.radius < 8.f ? f.radius : 8.f, 4.f, 8.f, FALSE);
+            default:  // a walk to another part of the place
+                TASK::TASK_WANDER_IN_AREA(f.ped, rp, 10.f, 4.f, 8.f, FALSE);
                 PED::SET_PED_KEEP_TASK(f.ped, TRUE);
                 f.idleFor = 20000;
             }
@@ -5053,6 +5086,13 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         ENTITY::SET_ENTITY_VISIBLE(p, TRUE);
         ENTITY::RESET_ENTITY_ALPHA(p);
         g_reshow = p; g_reshowUntil = nowMs() + 4000;
+    } else if (sstarts(name, "end_combat")) {
+        // (2.2.6) the game kept them in its combat task with nothing to fight (frozen on the spot): out of it. On
+        // foot the task is cleared at once; in a car only the normal clear (an immediate one would pull them out).
+        if (Companion* c = findComp(p)) c->foe = Entity{};
+        bool inCar = PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) != FALSE;
+        if (!inCar && nativeOk(0x834CDF67555CB075ull)) TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
+        else TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
     } else if (sstarts(name, "clear") || sstarts(name, "stop_emote")) {
         TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
     } else if (sstarts(name, "switch_seat") || sstarts(name, "to_driver")) {

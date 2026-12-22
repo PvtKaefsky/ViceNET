@@ -667,7 +667,10 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		acts = actionsForTarget(eligibleActions(s, n), speaker, target)
 	}
 	embedded := c.EmbeddedActions && len(acts) > 0
-	combat := p.Combat || p.Shoot || p.Flee || s.Player.Shooting || (n.Police && s.Player.Wanted > 0)
+	// (2.2.6) the game's combat or flee flag counts only with a threat they can see or hear: Brooks Beck, still
+	// flagged after running from a fight, answered Valerie without turning to her (no facing in a "fight")
+	threat := threatPerceived(s, p)
+	combat := (p.Combat && threat) || p.Shoot || (p.Flee && threat) || s.Player.Shooting || (n.Police && s.Player.Wanted > 0)
 	onPhone := target == "phone"
 	selfTalk := target == "self" || onPhone
 	targetName := npcName(target)
@@ -1470,7 +1473,7 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 	n := npcSnapshot(best.ID)
 	scene, _ := sceneDescription()
 	role := "default"
-	if (fight || best.Combat || best.Flee || s.Player.Shooting) && !(n.Following || n.Guard || best.Follower || best.Guard) {
+	if (fight || inRealFight(s, best) || s.Player.Shooting) && !(n.Following || n.Guard || best.Follower || best.Guard) {
 		role = "combat" // (2.0.34) not for companions
 	} else if fight && companionInFight(best.ID) {
 		role = "combat" // (2.1.5) a companion in a fight: the quick combat model, one short line
@@ -1811,6 +1814,7 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, repeatedTopicNote(n)...)    // (2.0.31)
 	out = append(out, gameMoodNote(speaker)...)   // (2.1.95)
 	out = append(out, bizVisitorNote(speaker)...) // (2.1.95) a business visitor knows why they're here
+	out = append(out, questPersonNote(n)...)      // (2.2.6) a quest they're part of (giver, someone to convince...)
 	out = append(out, aggressorNote(speaker)...)  // (2.1.96) every one of a crew knows what they came for
 	out = append(out, bondNote(speaker)...)       // (2.2.2) their family, partner, roommates, who they live with
 	out = append(out, companionCalmNote(n)...)
@@ -1908,7 +1912,14 @@ func keepFacing(speaker, target string) {
 	}
 	can := func(s *Snapshot, id string) bool {
 		p, ok := s.ped(id)
-		return ok && !p.Dead && !p.Veh && !p.Combat && !p.Flee && !p.Cow && !p.Ragdoll && !unconscious(p) && (p.Mv == "" || p.Mv == "still")
+		if !ok || p.Dead || p.Veh || p.Ragdoll || unconscious(p) || p.Shoot {
+			return false
+		}
+		// (2.2.6) combat, flee or cower flags with nothing around they could see or hear don't stop the look
+		if (p.Combat || p.Flee || p.Cow) && threatPerceived(s, p) {
+			return false
+		}
+		return p.Mv == "" || p.Mv == "still" || ((p.Flee || p.Cow) && !threatPerceived(s, p))
 	}
 	// the line is written and voiced first (the first look is the one dialogue sends): wait for it to be heard
 	for t0 := time.Now(); !pedSpeakingNow(speaker); time.Sleep(250 * time.Millisecond) {

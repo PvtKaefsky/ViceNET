@@ -64,6 +64,20 @@ func apiQuests(h func(string, func(http.ResponseWriter, *http.Request))) {
 		}
 	})
 	// create (and validate); "offer": true texts it to you right away, with "message" as the text
+	// (2.2.6) phase 3: IntelEngine writes a job and the giver texts it
+	h("POST /api/v1/quests/generate", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			GiverID string `json:"giverId"`
+		}
+		_ = readJSON(r, &in)
+		id, err := intelQuest(in.GiverID)
+		if err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+		q, _ := questCopy(id)
+		ok(w, questPublic(q))
+	})
 	h("POST /api/v1/quests", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Quest

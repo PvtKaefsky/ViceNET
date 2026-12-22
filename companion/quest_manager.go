@@ -661,6 +661,9 @@ func objWords(q Quest, o *QuestObjective) string {
 	if o.Description != "" {
 		return o.Description
 	}
+	if w := objWords23(q, o); w != "" { // (2.2.6) phases 2 and 3
+		return w
+	}
 	loc := func() string {
 		if l := q.Locations[pStr(o, "locationKey")]; l != nil {
 			return l.Label
@@ -809,16 +812,8 @@ func questWaypoint(q Quest) {
 	if o == nil {
 		return
 	}
-	if l := q.Locations[pStr(o, "locationKey")]; l != nil && l.Resolved {
-		_ = setWaypoint(l.X, l.Y, l.Z)
-		return
-	}
-	if n, ok := apiPerson(pStr(o, "actorId")); ok {
-		if s := currentWorld(); s != nil {
-			if p, ok := s.ped(n.ID); ok {
-				_ = setWaypoint(p.X, p.Y, p.Z)
-			}
-		}
+	if x, y, z, ok := stepSpot(q, o, currentWorld()); ok { // (2.2.6) the person first where the step is about one
+		_ = setWaypoint(x, y, z)
 	}
 }
 

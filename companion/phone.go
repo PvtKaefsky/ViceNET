@@ -245,7 +245,8 @@ func playerTexts(idOrVN, text, source string, noReply bool) error {
 		return errors.New(n.Name + " is dead: the message can't be delivered")
 	}
 	appendMsg(n.Key, PhoneMsg{From: "player", Text: text, Time: time.Now(), GameTime: gameClock(), Read: true, Source: source})
-	notePlayerSaid(n.Key, text) // (2.0.16)
+	notePlayerSaid(n.Key, text)       // (2.0.16)
+	go questTexted(n.Key, text, true) // (2.2.6)
 	addMemory(n.Key, fmt.Sprintf("%s texted you: %q", playerName(), text))
 	emitEvent("phone_message", map[string]any{"from": "player", "to": n.VNID, "text": text}, "player", n.Key, EmitOpts{Text: playerName() + " texted " + n.Name + ": " + text})
 	publish("phone", playerName(), "→ "+n.Name+": "+text, nil)
@@ -267,7 +268,8 @@ func npcTextsN(key, text, action, source string, quiet bool) {
 		return
 	}
 	text = strings.TrimSpace(text)
-	noteAskedPlayer(key, text) // (2.0.16)
+	noteAskedPlayer(key, text)       // (2.0.16)
+	go questTexted(key, text, false) // (2.2.6)
 	appendMsg(key, PhoneMsg{From: "npc", Text: text, Time: time.Now(), GameTime: gameClock(), Read: phoneViewing(key), Action: action, Source: source})
 	addMemory(key, fmt.Sprintf("You texted %s: %q", playerName(), text))
 	emitEvent("phone_message", map[string]any{"from": n.VNID, "to": "player", "text": text, "source": source}, key, "player", EmitOpts{Text: n.Name + " texted " + playerName() + ": " + text})

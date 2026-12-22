@@ -41,8 +41,8 @@ func newTestQuest(n NPC, money int) *Quest {
 func TestQuestValidation(t *testing.T) {
 	_, n := questTestWorld(t)
 	q := newTestQuest(n, 0)
-	q.Objectives = append(q.Objectives, &QuestObjective{Type: "TransportNPC"})
-	if _, err := createQuest(q, "test"); err == nil || !strings.Contains(err.Error(), "phase 2") {
+	q.Objectives = append(q.Objectives, &QuestObjective{Type: "ProtectNPC"})
+	if _, err := createQuest(q, "test"); err == nil || !strings.Contains(err.Error(), "phase 4") {
 		t.Fatal("a later phase's step must be refused:", err)
 	}
 	q = newTestQuest(n, 0)
@@ -198,5 +198,104 @@ func TestQuestExpiryAndRestart(t *testing.T) {
 	}
 	if q, _ := questCopy(c.ID); q.Status != QExpired {
 		t.Fatal("expired stays expired")
+	}
+}
+
+// (2.2.6) phase 2: a conversation, a ride, a report by text, each checked from what really happened.
+func TestQuestPhase2Steps(t *testing.T) {
+	s, n := questTestWorld(t)
+	q := newTestQuest(n, 0)
+	q.Objectives = []*QuestObjective{
+		{Type: "SpeakToNPC", Params: map[string]any{"exchanges": 1.0}},
+		{Type: "TransportNPC", Params: map[string]any{"actorId": n.VNID, "locationKey": "pickup"}},
+		{Type: "ReportBack", Params: map[string]any{"how": "text"}},
+	}
+	c, err := createQuest(q, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Objectives[0].Params["actorId"] != n.VNID {
+		t.Fatal("SpeakToNPC defaults to the giver")
+	}
+	c, _ = offerQuest(c.ID, "Need a lift.")
+	if c, err = decideQuest(c.ID, "accept", c.MessageID); err != nil {
+		t.Fatal(err)
+	}
+	questTick()
+	if q, _ := questCopy(c.ID); q.Current != 0 {
+		t.Fatal("nobody talked yet")
+	}
+	questHeard(n.ID, "player", "hey") // their line first: not an answer to you
+	questTick()
+	if q, _ := questCopy(c.ID); q.Current != 0 {
+		t.Fatal("a line nobody asked for isn't a conversation")
+	}
+	questHeard("player", n.ID, "hey, you ready?")
+	questHeard(n.ID, "player", "yeah let's go")
+	questTick()
+	if q, _ := questCopy(c.ID); q.Current != 1 {
+		t.Fatal("they answered you: the talk is done")
+	}
+	s.Peds[0].X, s.Peds[0].Y = 300, 300
+	s.Player.X, s.Player.Y = 300, 300
+	questTick()
+	if q, _ := questCopy(c.ID); q.Current != 1 {
+		t.Fatal("there without riding in your car isn't a ride")
+	}
+	s.Peds[0].Inpv = true
+	questTick()
+	if q, _ := questCopy(c.ID); q.Current != 2 {
+		q, _ := questCopy(c.ID)
+		t.Fatal("rode and got there: done", q.Current, q.Objectives[1].Progress)
+	}
+	questTexted(n.Key, "dropped you off, all good", true)
+	questTick()
+	if q, _ := questCopy(c.ID); q.Status != QCompleted {
+		t.Fatal("reported back by text: completed, got", q.Status)
+	}
+}
+
+func TestQuestPhase3Validation(t *testing.T) {
+	_, n := questTestWorld(t)
+	q := newTestQuest(n, 0)
+	q.Objectives = []*QuestObjective{{Type: "MakeDecision", Params: map[string]any{"options": []any{"only one"}}}}
+	if _, err := createQuest(q, "test"); err == nil {
+		t.Fatal("a decision needs 2-4 options")
+	}
+	q = newTestQuest(n, 0)
+	q.Objectives = []*QuestObjective{{Type: "PersuadeNPC", Params: map[string]any{"actorId": n.VNID}}}
+	if _, err := createQuest(q, "test"); err == nil {
+		t.Fatal("persuade needs a goal")
+	}
+	q = newTestQuest(n, 0)
+	q.Objectives = []*QuestObjective{{Type: "AttendEvent", Params: map[string]any{"locationKey": "pickup", "hour": 21.0}}}
+	if _, err := createQuest(q, "test"); err != nil {
+		t.Fatal("a valid event:", err)
+	}
+}
+
+// (2.2.6) phase 3: IntelEngine's answer goes through the same checks as any quest.
+func TestQuestIntelParse(t *testing.T) {
+	_, n := questTestWorld(t)
+	if p := intelQuestPrompt(n); !strings.Contains(p, "STEPS THE GAME CAN CHECK") || !strings.Contains(p, "PersuadeNPC") || strings.Contains(p, "ProtectNPC") {
+		t.Fatal("the prompt lists only the steps the game can check")
+	}
+	out := `{"title":"Ride","why":"My car's in the shop and I start a shift.","offer_text":"Can you get me to work? Car's dead.","reward":0,
+	 "locations":{"pier":{"x":300,"y":300,"label":"the pier"}},
+	 "objectives":[{"type":"TransportNPC","params":{"actorId":"` + n.VNID + `","locationKey":"pier"}},{"type":"SpeakToNPC","params":{}}]}`
+	q, offer, err := parseIntelQuest(out, n)
+	if err != nil || offer == "" {
+		t.Fatal(err)
+	}
+	if _, err := createQuest(q, "intelengine"); err != nil {
+		t.Fatal("a valid IntelEngine job:", err)
+	}
+	if _, _, err := parseIntelQuest(`{"title":"x","offer_text":"y","objectives":[{"type":"GoToLocation"}]}`, n); err == nil {
+		t.Fatal("no why: refused")
+	}
+	bad := `{"title":"Knock","why":"w","offer_text":"o","objectives":[{"type":"KnockOnDoor","params":{}}]}`
+	q, _, _ = parseIntelQuest(bad, n)
+	if _, err := createQuest(q, "intelengine"); err == nil {
+		t.Fatal("a step the game can't check is refused")
 	}
 }

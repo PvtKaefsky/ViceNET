@@ -64,6 +64,7 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | Event type | Name | What it is | Extra fields |
 |---|---|---|---|
 | `action` | NPC action | An NPC carried out an action (ViceNet action registry). | `action` (string): action name; `params` (object): action parameters |
+| `actor_goto_finished` | goto finished | (2.2.7) A goto sent through the API ended. Data: gotoId, result (arrived \| failed \| timeout), reason, vn_id, entity, x, y, z. | `gotoId` (string): the id the goto call returned; `result` (string): arrived \| failed \| timeout; `reason` (string): ; `vn_id` (string): their ViceNet ID; `entity` (string): their ped id |
 | `area_change` | Entered another town or city | The player left one town or city (Vice City, Vice Beach, Port Gellhorn, the Leonida Keys...) for another (2.1.2). | `from` (string): the place they left; `to` (string): the place they're in now |
 | `assault` | Assault | The player attacked someone. | none |
 | `car_hit` | Hit by a car | Someone got hurt by the player's car (a crash with them riding along, their car hit, run into): not an attack (2.1.32). | none |
