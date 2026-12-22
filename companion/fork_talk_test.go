@@ -73,6 +73,26 @@ func talkAI(t *testing.T, answer func(body string) string) {
 	})
 }
 
+func talkTurns(t *testing.T) {
+	t.Helper()
+	turns := time.NewTicker(10 * time.Millisecond)
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-turns.C:
+				if r := nextTurn(); r != nil {
+					r.run(&SpeechTurn{})
+				}
+			}
+		}
+	}()
+	t.Cleanup(func() { turns.Stop(); close(stop); <-stopped })
+}
+
 func Test_TALK_1_NameSaidInCyrillic(t *testing.T) {
 	forms := map[string]string{"Bob Stone": "Боб Стоун", "Lucia Caminos": "Лусия Каминос", "Marcus Hill": "Маркус Хилл", "Marco Diaz": "Марко Диас", "Rachel Fox": "Рэйчел Фокс"}
 	ids := talkPeople(t, forms, "Bob Stone", "Lucia Caminos", "Marcus Hill", "Marco Diaz", "Rachel Fox")
@@ -145,6 +165,47 @@ func Test_TALK_1_NamesHeardInCyrillic(t *testing.T) {
 	noteNameHeard("player", "Привет, я Джейсон, а ты кто?")
 	if !knowsPlayerName(ids[0]) {
 		t.Error("Bob did not learn the player's name")
+	}
+}
+
+func Test_TALK_1_GroupLineChoosesWhoIsNamed(t *testing.T) {
+	ids := talkPeople(t, map[string]string{"Bob Stone": "Боб Стоун", "Lucia Caminos": "Лусия Каминос"}, "Bob Stone", "Lucia Caminos")
+	s := *currentWorld()
+	s.Peds = slices.Clone(s.Peds)
+	for i := range s.Peds {
+		s.Peds[i].Follower = true
+	}
+	setWorld(&s)
+	asked := make(chan string, 8)
+	talkAI(t, func(body string) string {
+		for _, n := range []string{"Bob Stone", "Lucia Caminos"} {
+			if strings.Contains(body, "You are "+n) {
+				asked <- n
+			}
+		}
+		return "[QUIET]"
+	})
+	t.Cleanup(func() {
+		uiMu.Lock()
+		subs = nil
+		uiMu.Unlock()
+	})
+	talkTurns(t)
+	if !sayToGroup("Лусия, иди сюда", "typed") {
+		t.Fatal("no companion heard the line")
+	}
+	if l := lastDLines(1); len(l) != 1 || l[0].TargetID != ids[1] || l[0].Text != "Лусия, иди сюда" {
+		t.Errorf("logged %+v, want the line as given, to Lucia", l)
+	}
+	for _, want := range []string{"Lucia Caminos", "Bob Stone"} {
+		select {
+		case got := <-asked:
+			if got != want {
+				t.Errorf("%s was asked, want %s", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s was never asked", want)
+		}
 	}
 }
 
@@ -382,22 +443,7 @@ func Test_TALK_12_QuietPersonDelaysNobody(t *testing.T) {
 	})
 	since := time.Now()
 	addDialogue(ids[0], "player", "Sounds good to me.", "ai", false, "")
-	turns := time.NewTicker(10 * time.Millisecond)
-	stop, stopped := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(stopped)
-		for {
-			select {
-			case <-stop:
-				return
-			case <-turns.C:
-				if r := nextTurn(); r != nil {
-					r.run(&SpeechTurn{})
-				}
-			}
-		}
-	}()
-	t.Cleanup(func() { turns.Stop(); close(stop); <-stopped })
+	talkTurns(t)
 	answerInTurn(ids[0], ids[1:], playerName()+" says to all three", "You coming?", since)
 	var at time.Time
 	select {
