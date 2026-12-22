@@ -922,7 +922,7 @@ These requirements cover what the player asks for and what the model writes into
 
 ## How a conversation runs
 
-These requirements cover who hears, answers and repeats what, in `companion/`: `dialogue.go`, `ui.go`, `fork_text.go`, `fork_names.go`, `guardrails.go`, `affirm.go`, `followup.go`, `repeats.go`, `playerstate.go`, `nicknames.go`, `triggers.go`, for `TALK-15` `npcs.go`, and for `TALK-19` and `TALK-20` `playerbio.go`, `fork_player.go` and `config.go`. They belong to issue #66. A beat is a short description of an act between asterisks. The history block is the part of the prompt with the latest lines, which a provider can cache while its start stays the same.
+These requirements cover who hears, answers and repeats what, in `companion/`: `dialogue.go`, `ui.go`, `fork_text.go`, `fork_names.go`, `guardrails.go`, `affirm.go`, `followup.go`, `repeats.go`, `playerstate.go`, `nicknames.go`, `triggers.go`, for `TALK-15` `npcs.go`, for `TALK-19` and `TALK-20` `playerbio.go`, `fork_player.go` and `config.go`, and for `TALK-21` `fork_calledfar.go`. They belong to issue #66. A beat is a short description of an act between asterisks. The history block is the part of the prompt with the latest lines, which a provider can cache while its start stays the same.
 
 ## Scenarios
 
@@ -948,6 +948,7 @@ These requirements cover who hears, answers and repeats what, in `companion/`: `
 | TALK-18 | The one when an ordinary word is close to a name | the NPCs `Vernon`, `Brandon`, `Paula`, `Marina`, `Mark`, `Kurt` and `Lucia`, with their name forms | the player says, in turn, `Верно, поехали`, `Братан, стой`, `Пока!`, `Машина!`, `Где твоя Маска?`, `Карта!` and `Лучше, чем вчера` | no name is read in any of them |
 | TALK-19 | The one when each lead has a biography | no biography, and no stored name | the player saves a biography as Lucia, switches to Jason and has the AI write one, during which they switch back to Lucia. Then they take the name `Diana` and save a third one | people read Lucia's biography while the player plays Lucia, Jason's while they play Jason, and Diana's with either character while that name is stored |
 | TALK-20 | The one when the only biography is from an older ViceNET | a `player_bio` in `config.json`, stored with `player_name` `Lucia`, then with none, then with `Diana` | the companion loads the settings, and the player plays Lucia, then Jason | with `Lucia`, Lucia has the biography and Jason has none. In the other two cases both have it. `player_bio` stays in `config.json` as it was |
+| TALK-21 | The one when the player calls a companion who is too far away | the language `ru`, `Lucia` beside the player, and the companion `Kyle Wilson` with the name form `Кайл Уилсон`, 200 m away and in the game's list of people around | the player says `Кайл, стреляй в неё.`, then the same line with Kyle beside them, then `Кайл куда-то пропал` with Kyle away again | the first line goes to nobody, and the notice is `Кайл Уилсон вас не слышит`. The second goes to Kyle, and the third to Lucia |
 
 ## Requirements
 
@@ -967,6 +968,7 @@ These requirements cover who hears, answers and repeats what, in `companion/`: `
 - A misheard name is left as it is where it fits two people near, is a form of another known person's name, describes a person as `парень` does, or is in the list of ordinary words. Check: the tests named for `TALK-17` and `TALK-18`.
 - Each lead has a biography of their own, and a player's own name has the shared one. A lead without one shows the shared one. A biography the AI writes goes to the character it was asked for. Text saved together with a new name of the player's own goes to that name where the shared biography is empty or was the one shown, and to the lead on the page otherwise. `POST /api/settings` changes no lead's biography. Check: the tests named for `TALK-19`.
 - A biography stored by an older ViceNET together with a lead's name belongs to that lead. A switch, an update, a restart and a save for another character change no biography. Check: the tests named for `TALK-20`.
+- A line that opens with the name of a living companion, alone or followed by one of the marks `,`, `.`, `!`, `?` and `:`, goes to nobody while that companion is in the game's list of people around but out of earshot, nobody in earshot has the name, and the player picked no listener in the game's menu. A notice says that the companion can't hear the player. `ViceNet.log` names the companion. An attack order in the line is dropped. The name is read as `TALK-16` states. A line that opens with the name of somebody who is no companion, or that names a companion later, keeps its listener. Check: the tests named for `TALK-21`.
 
 ## Rides, visits, businesses and Living World
 
@@ -1022,7 +1024,7 @@ These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `o
 - A ride that ends before it arrives takes off the marker it set, and never one the player set. Check: the tests named for `EVT-20`.
 - A general word for one of the kinds of place in `placeKinds` (`fork_placekinds.go`), in Russian or English, leads to the nearest place of that kind. An exact place name comes next, then an exact district or town name, then the closest match among all places. Check: the tests named for `EVT-21` and `EVT-22`.
 - A driver asked for a ride in person says so when no place fits the words. `GiveRide` then starts the ride with no destination, and `SetRideDestination` and `GiveRideToPerson` change nothing. Check: the tests named for `EVT-23`.
-- While somebody else drives the player, a line that asks to be driven, or that names a kind of place with a word such as `ближайший` or `давай на`, is for the driver unless it names another person or the player picked the listener in the game's menu. Check: the tests named for `EVT-24`.
+- While somebody else drives the player, a line that asks to be driven, or that names a kind of place with a word such as `ближайший` or `давай на`, is for the driver unless it names another person, also by a misheard name as `TALK-16` states, or the player picked the listener in the game's menu. Check: the tests named for `EVT-24`.
 - The player's own word for a kind of place, said within the last minute, counts more than a place name the model picked for it. Check: the tests named for `EVT-25`.
 
 ## Places, notices, people and packages

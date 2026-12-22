@@ -299,7 +299,7 @@ func lineFor(s *Snapshot, line, look string) string {
 		return look
 	}
 	for _, p := range s.Peds {
-		if p.Inpv && p.Drv && !p.Dead && !namesSomeoneElse(earshot(s, 8, ""), p.ID, strings.ToLower(latinNames(line))) {
+		if p.Inpv && p.Drv && !p.Dead && !namesSomeoneElse(earshot(s, 8, ""), p.ID, strings.ToLower(heardNames(line))) {
 			docWrite("decision", "the player rides with "+npcName(p.ID)+" and says where to go")
 			return p.ID
 		}
