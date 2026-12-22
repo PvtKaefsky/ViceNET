@@ -868,6 +868,35 @@ These requirements cover `persist.go`, `npcs.go` and `fork_leads.go`, in `compan
 - A lead that a save holds as a persistent person is put right at load, once. What the lead lived through stays, and so do the values `LEAD-5` names. A name typed for a lead gives way to the game's name, and a biography the AI rewrote after the ID was given is removed. Check: the tests named for `LEAD-4` and `LEAD-5`.
 - No other record is changed by that. Check: the tests named for `LEAD-6`.
 
+## A companion's body under the kept outfit
+
+These requirements cover `outfitKeepTick`, `bodyRepair` and `respawnOwnLook` in `companion/outfits.go`, and `companion/fork_outfitkeep.go`. They belong to issue #106. The body is what the game lists on a person that is not clothing: head, hair, hands, skin. A part is missing when it is not on them and fewer other parts than are missing were put on by the game. The kept outfit is the set of clothes a companion is put back into. A check is one pass over the companions near the player who have a kept outfit, at most one in 40 seconds, and at least two minutes lie between two repairs of one person that checks start. No check looks at a companion who is dead, in a fight, dressed for the place or tagged by another mod, at one whose kept outfit the game refused three times, or at anyone while companions don't keep their outfit. A fresh copy is the same person made anew in the look they were first seen in.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| KEPT-1 | The one when the kept outfit costs the body for good | a companion on foot whose kept outfit has a jacket that takes the head off, and the game does not put the head back on the same person | a check puts the kept outfit back on | the companion ends whole after two fresh copies, in the clothes of the first look, and keeps those clothes |
+| KEPT-2 | The one when the body comes back and the jacket falls off | the same companion, and the game drops the jacket once the head is back on | a check puts the kept outfit back on | the companion ends whole, keeps what they have on, and later checks change nothing |
+| KEPT-3 | The one when the head is under a hat | the companion of KEPT-1 who wears the hat of the first look | two checks pass | the companion ends whole, in the clothes of the first look with its hat |
+| KEPT-4 | The one when the companion sits in a vehicle | a companion in a vehicle, with part of the body missing | checks pass in the vehicle, and one after getting out | nothing is changed in the vehicle, and the companion is whole after the check outside |
+| KEPT-5 | The one when the companion was already broken | a companion with part of the body missing who wears exactly the kept outfit | a check passes | the companion ends whole after one fresh copy |
+| KEPT-6 | The one when a hat hides the hair | a whole companion whose kept outfit has a hat, and the game does not list the hair under it | checks pass | the hat is taken off once and comes back with the next check, no fresh copy is made, and later checks change nothing |
+| KEPT-7 | The one when the companion has another head | a companion whose head is not the one in the record | checks pass | none |
+| KEPT-8 | The one when no first look is known | a companion with part of the body missing whose first look was never read | six checks pass | three repairs are tried, and none after them |
+| KEPT-9 | The one when the hat is not in the first look | the companion of KEPT-2 who wears a hat that the first look does not have | two checks pass, then one more | the companion ends whole, with no fresh copy, and has the hat on again |
+| KEPT-10 | The one when a hat that hides the hair is on | the companion of KEPT-6 with the hat back on, who then loses the head | a check passes, then one more | the companion ends whole and has the hat on again |
+| KEPT-11 | The one when the body is lost again later | a whole companion after three repairs | a check passes, the head is lost, and a check passes | the companion ends whole |
+| KEPT-12 | The one when the hat was taken off and nothing helps | the companion of KEPT-8 who wears a hat that is in the kept outfit | six checks pass | three repairs are tried, and the hat is on again |
+
+## Requirements
+
+- A companion whom a check looks at and whose body is not whole is repaired, whatever took the part and whenever that was. A part that was found hidden under a hat, a helmet or a mask is not looked for under one again until the program restarts. Check: the tests named for `KEPT-1`, `KEPT-3`, `KEPT-4`, `KEPT-5` and `KEPT-10`, and in game with a companion who lost his body.
+- A set of clothes that cost a companion part of the body is not put back on. Check: the tests named for `KEPT-1` and `KEPT-2`.
+- A hat that was taken off to look at the head comes back, unless it was taken off for a missing part once before in the same run of the program. Check: the tests named for `KEPT-6`, `KEPT-9`, `KEPT-10` and `KEPT-12`.
+- A whole companion is not repaired. Check: the tests named for `KEPT-6` and `KEPT-7`.
+- A repair that does not help is tried at most three times. The count starts again once the companion is whole. Check: the tests named for `KEPT-8`, `KEPT-11` and `KEPT-12`.
+
 ## Russian orders and values
 
 These requirements cover what the player asks for and what the model writes into an action, in `companion/`: `actions.go`, `attackorder.go`, `goover.go`, `buckmoney.go`, `later.go`, `biorotate.go`, `clothmatch.go`, `outfits.go`, `i18n.go` and the fork files that hold the Russian forms. They belong to part G, issue #65. English lines give the same results as before unless a line below says otherwise.

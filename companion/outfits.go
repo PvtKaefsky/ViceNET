@@ -826,7 +826,7 @@ func respawnOwnLook(pedID string) error {
 			time.Sleep(1200 * time.Millisecond)
 			withNPC(n.Key, func(x *NPC) { x.KeptClothes = append([]string(nil), freshClothes...) })
 			bodyFixMu.Delete(id)
-			return nil
+			return ownLookAgain(n.Key, id, bodyMissingBase(own, fresh))
 		}
 	}
 	bodyFixMu.Delete(id)
@@ -1006,6 +1006,7 @@ func bodyRepair(pedID string, rm []string, refresh bool) {
 	}
 	if len(miss) > 0 {
 		docWrite("outfits", fmt.Sprintf("%s: %d of their own items (face, hair…) went missing with the change: putting them back", npcName(pedID), len(miss)))
+		defer keptAsWorn(npcSnapshot(pedID).Key)
 	}
 	if err := fixFace(pedID); err != nil {
 		docWrite("outfits", fmt.Sprintf("%s: their face and hair couldn't be put back: %v", npcName(pedID), err))
@@ -1411,6 +1412,9 @@ func outfitKeepTick(s *Snapshot) {
 		}
 		items, err := listWorn(p.ID)
 		if err != nil {
+			continue
+		}
+		if keptBodyLost(p, n.Key, items) {
 			continue
 		}
 		cur := pieceItems(wornPieces(items))
