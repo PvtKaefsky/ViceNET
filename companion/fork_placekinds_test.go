@@ -53,7 +53,7 @@ func Test_EVT_21_GeneralWordIsTheNearestOfItsKind(t *testing.T) {
 		{"church|церковь|в церкви|к церкви", named("Church")},
 		{"casino|казино", named("Casino")},
 		{"airport|аэропорт|в аэропорту", func(p Place) bool { return p.District == "Airport" }},
-		{"pier|пирс|на причал", named("Pier", "Marina")},
+		{"pier|пирс|на причал", named("Pier", "Marina", "Docks", "The Dock")},
 		{"park|парк|в парке", named("Park")},
 		{"train station|вокзал|на вокзале", named("Train Station", "Tequesta Station", "Ambrosia Station")},
 	} {
@@ -86,6 +86,18 @@ func Test_EVT_21_GeneralWordIsTheNearestOfItsKind(t *testing.T) {
 				t.Errorf("from %s %q leads to %q, want %q", here, w, p.Name, want)
 			}
 		}
+	}
+	for at, want := range map[[2]float64]string{{-1900, 700}: "Docks", {1800, 1300}: "The Dock"} {
+		kindsWorld(t, at[0], at[1])
+		for _, w := range []string{"dock", "docks", "на причал"} {
+			if p, ok := resolvePlace(w, ""); !ok || p.Name != want {
+				t.Errorf("%q leads to %q, want %q", w, p.Name, want)
+			}
+		}
+	}
+	kindsWorld(t, -7700, 4600)
+	if p, ok := resolvePlace("на причал", ""); !ok || p.Name == "Dry Dock" {
+		t.Errorf("a pier is %q", p.Name)
 	}
 }
 

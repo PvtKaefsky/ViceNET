@@ -52,7 +52,7 @@ var (
 		newPlainKind(`church|churches`, `церкв|церков`, `\bchurch\b|chapel|cathedral`, `abandoned`),
 		newPlainKind(`casino|casinos`, `казин`, `casino`, ``),
 		newPlainKind(`airport`, `аэропорт`, `airport$|vcia|autograph|allied air`, `metro|train`, "Transport"),
-		newPlainKind(`marina|pier|dock|docks`, `пирс|причал|пристан`, `marina|\bpier\b`, ``, "Transport"),
+		newPlainKind(`marina|pier|dock|docks`, `пирс|причал|пристан`, `marina|\bpier\b|\bdocks?\b`, `dry dock`, "Transport"),
 		newPlainKind(`train station|railway station`, `вокзал|железнодорожн станци`, `train station|^ambrosia station$|^tequesta station$`, ``, "Transport"),
 		newPlainKind(`park|parks`, `парк`, `\bpark\b`, `car park|rv park|racetrack|raceway|tennis`, "Entertainment & Leisure", "Nature & Landmarks"),
 		newPlainKind(`mechanic|garage|auto repair|repair shop|body shop`, `автосервис|автомастерск`, `auto repair|pay 'n' spray|customs$`, ``),
