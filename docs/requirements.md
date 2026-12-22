@@ -614,6 +614,32 @@ These requirements cover `drawWithMeTick` and the companions' `calm_down` comman
 - Every calm-down order makes a companion on foot holster at once, whether or not its words name a gun. A companion in a vehicle holsters after getting out, if the player's gun is away then and companions draw with the player. For anyone else the order works as before. Check: the tests named for `GUN-4`, `GUN-5` and `GUN-6`, and in game with `Убери пушку`.
 - An order to put a gun away counts with `свой`, `свою`, `свои`, `своё`, `этот`, `эту`, `это`, `your` or `that` before the gun, the English forms at the start of a clause. A line that forbids it, or that tells about the speaker's own gun, does not. Check: the tests named for `GUN-7`.
 
+## Guns in orders and aims
+
+These requirements cover `fork_gunorders.go` in `companion/`, the `DropYourGun` action and the player's aim in `events.go`. They belong to issues #117 and #119. The attack order is the player's last line, for 45 seconds, where it tells somebody to attack. An aim begins when the player's gun first points at a person, and goes on over every gap of less than 1 second, also one in which the gun points at somebody else.
+
+A `DropYourGun` action file that the user edited keeps its own rules.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| GUN-9 | The one when a companion is told to shoot | a companion with a gun in their hands | the player says `Маек, стреляй в него!`, `Shoot him!` and `Shoot him, put it in his head!`, then `Брось пушку`, `Drop your gun or I'll shoot`, `Drop it or I'll shoot`, `Put down your weapons or I'll shoot you` and `Nice weather` | the companion is not offered `DropYourGun` after the first three lines, and is after the others |
+| GUN-10 | The one when the player aims at somebody else | a companion with a gun in their hands, and no attack order at the start | the player points a gun, in turn: at somebody else while another companion aims too, at somebody else while a stranger aims too, at the companion, at nobody. In one more case the player looks at somebody else without a gun. In the last one the player points a gun at somebody else and says `Drop your gun or I'll shoot` | the companion is not offered `DropYourGun` in the first and the last case, and is in the others |
+| GUN-11 | The one when a stranger holds the gun | an armed person who is no companion | the player orders an attack and aims at somebody else | the person is offered `DropYourGun` |
+| AIM-1 | The one when the aim slips | a person within 30 metres who said something a moment before, and one who did not | the player aims at the first for 2.5 seconds and at the second for 5, and the aim is off them for 0.25 seconds after every 0.9 seconds | one event that the player is pointing a gun at them, and one line from them |
+| AIM-2 | The one when the aim holds | a person within 30 metres | the player aims at them for 2.5 seconds without a gap | one event and one line from them |
+| AIM-3 | The one when a passer-by walks through the aim | two people | for 1.8 seconds the player aims at the first, and for 0.2 seconds after every 0.9 seconds at the second | one event for the first person, none for the second |
+| AIM-4 | The one when the player looks away | a person | the player aims at them for 0.5 seconds, looks away for 1.2 seconds, and aims again for 0.5 seconds | no event |
+| AIM-5 | The one when the program's own reaction asks for no line | the trigger `vicenet_aimed_at_reacts` ready to fire, and a person who reacted to a pointed gun within the last minute, or a request for another person's reaction to a pointed gun that still waits | the player aims at the person | the trigger's cooldown does not start before it fires |
+
+## Requirements
+
+- A companion is not offered `DropYourGun` while the player's attack order stands, unless the line also holds an English `drop` or `put down` right before `it`, or before `the`, `your` or `that` and `gun`, `weapon`, `pistol`, `rifle`, `shotgun` or `piece`, also in the plural. Whether the companion attacks stays their own choice. Check: the tests named for `GUN-9` and `GUN-11`, and in game with `Стреляй в него`.
+- A companion is not offered `DropYourGun` while the only gun pointed, those of companions aside, is the player's own and points at somebody else. Check: the tests named for `GUN-10` and `GUN-11`.
+- An aim at a person that has gone on for more than 1.2 seconds is recorded as a threat, at most once in 60 seconds per person. Check: the tests named for `AIM-1`, `AIM-3` and `AIM-4`, and in game with a person who walks away.
+- One aim gets one line from the person aimed at. When the program's own reaction asks for that line, the cooldown of the trigger `vicenet_aimed_at_reacts`, 30 seconds by default and one for all people, starts without the trigger firing. The cooldown does not start where that person answered a pointed gun within the last minute, or where a request for a reaction to a pointed gun already waits and theirs would join it. Check: the tests named for `AIM-1`, `AIM-2` and `AIM-5`.
+
 ## Installing and starting local Whisper
 
 These requirements cover `companion/whisper.go`, `package/install-whisper.ps1` and the fork file that sets the default model. They belong to part C, issue #61. The server is whisper.cpp's `whisper-server`. A build is one of its release zips, for the CPU or for an NVIDIA GPU. An English-only model is one whose file name ends in `.en.bin`.
