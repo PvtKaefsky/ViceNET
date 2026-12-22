@@ -89,11 +89,16 @@ const S = {
       nvidia(gpu);
       const seen = async lang => {
         const pg = await open('whisper'); await sleep(1500);
-        const list = await models(pg, '#wm'), sent = untranslated(pg, / MB\)$|Bigger models/);
+        const list = await models(pg, '#wm'), sent = untranslated(pg, / MB\)$|Bigger models|What the button does/);
         check(marked(list) === (gpu ? TURBO : SMALL) && (lang === 'en' || list.every(o => o.text.endsWith('МБ)'))) && !sent, `WHIS-13: ${gpu ? 'with' : 'without'} NVIDIA in ${lang}, the page marks ${marked(list)}, sent for translation: "${sent}"`);
       };
       await seen('en'); await russian(() => seen('ru'));
     }
+    nvidia(true);
+    const pg = await open('whisper', {routes: {'**/api/fw/whisper/install': {}}});
+    await pg.selectOption('#wm', SMALL); await pg.locator('#wg').uncheck(); await pg.locator('#main button.primary').click(); await pg.said(); await sleep(700);
+    const kept = [(await models(pg, '#wm')).find(o => o.on).file, await pg.locator('#wg').isChecked(), pg.sent.find(([u]) => u === '/api/fw/whisper/install')[1]].join();
+    check(kept === `${SMALL},false,${JSON.stringify({model: SMALL, gpu: false})}`, `WHIS-13: another choice stays on the Whisper page after Install: ${kept}`);
   },
   async 'WHIS-16'() {
     const cases = [[true, {}, TURBO, true], [false, {}, SMALL, null], [true, {selected_model: 'ggml-small.en.bin'}, 'ggml-small.en.bin', true], [true, {selected_model: 'ggml-base.bin'}, 'ggml-base.bin', true], [true, {selected_model: 'ggml-medium.bin'}, 'ggml-medium.bin', true], [true, {exe: 'whisper-server.exe', gpu: false, selected_model: 'ggml-base.en.bin'}, 'ggml-base.en.bin', false], [false, {exe: 'whisper-server.exe', gpu: true, selected_model: TURBO}, TURBO, true]];
@@ -103,6 +108,10 @@ const S = {
         const pg = await open('setup', {routes: {'**/api/fw/whisper': patched(w => Object.assign(w, now)), '**/api/settings': patched(c => { c.whisper_model = now.selected_model || c.whisper_model; }), '**/api/fw/whisper/install': {}}});
         await pg.evaluate(() => { WZ.step = 2; WZ.stt = 'whisper_local'; render(); }); await pg.locator('#wz-wm').waitFor(); await sleep(1500);
         const list = await models(pg, '#wz-wm'), box = await pg.evaluate(() => document.querySelector('#wz-wg')?.checked ?? null), early = pg.posts('/api/fw/whisper/install'), text = await pg.locator('.kv:has(#wz-wm)').innerText(), sent = untranslated(pg, / MB\)$|^(Downloads once.*|Local Whisper|Install local Whisper|NVIDIA GPU build.*)$/);
+        await pg.evaluate(() => { location.hash = '#whisper'; }); await pg.locator('#wm').waitFor();
+        const file = (await models(pg, '#wm')).find(o => o.on).file, cuda = await pg.locator('#wg').isChecked(), none = !pg.posts('/api/fw/whisper/install');
+        check(file === model && cuda === !!build && none, `WHIS-13: ${gpu ? 'with' : 'without'} NVIDIA and ${JSON.stringify(now)} in ${lang}, the Whisper page selects ${file}, GPU build ${cuda}`);
+        await pg.evaluate(() => { location.hash = '#setup'; }); await pg.locator('#wz-wm').waitFor();
         await pg.locator('#wz-wm ~ button').click(); const said = await pg.said(), asked = pg.sent.find(([u]) => u === '/api/fw/whisper/install')?.[1];
         check(marked(list) === (gpu ? TURBO : SMALL) && list.find(o => o.on).file === model && box === build && !early && /9 .*735 /.test(text) && asked === JSON.stringify({model, gpu: !!build}) && !sent && (lang === 'en' || said.startsWith('Whisper устанавливается')),
           `WHIS-16: ${gpu ? 'with' : 'without'} NVIDIA and ${JSON.stringify(now)} in ${lang}, the wizard shows ${list.find(o => o.on).file}, GPU build ${box}, ${early} requests before the press, then ${asked}, "${said}", sent for translation: "${sent}"`);
@@ -119,11 +128,11 @@ const S = {
     await post('/api/roles', {roles: {}, stt: {provider: 'whisper_local', model: '', language: ''}});
     const press = async (button, routes) => {
       const pg = await open('overview', {routes: {...routes, '**/api/fw/whisper/*': {}}});
-      await pg.button(button).click(); await sleep(700);
-      return [new globalThis.URL(pg.url()).hash, pg.posts('/api/fw/whisper/install'), pg.posts('/api/fw/whisper/start')].join();
+      const hint = await pg.locator(`.todo .it:has(button:text-is("${button}")) .why`).textContent(); await pg.button(button).click(); await sleep(700);
+      return [new globalThis.URL(pg.url()).hash, pg.posts('/api/fw/whisper/install'), pg.posts('/api/fw/whisper/start'), /The Whisper page shows/.test(hint) && !/\d/.test(hint), /9 MB.*735 MB/.test(await pg.locator('#main').textContent())].join();
     };
     const install = await press('Install Whisper'), start = await press('Start Whisper', {'**/api/fw/todo': patched(l => { l.find(x => x.kind === 'whisper').button = 'Start Whisper'; })});
-    check(install === '#whisper,0,0' && start === '#overview,0,1', `WHIS-17: page, installs and starts after Install Whisper are ${install}, after Start Whisper ${start}`);
+    check(install === '#whisper,0,0,true,true' && start === '#overview,0,1,true,false', `WHIS-17: page, installs, starts, hint without a size and sizes on the page after Install Whisper are ${install}, after Start Whisper ${start}`);
   },
   async 'DASH-35'() {
     await post('/api/tts', {engine: 'qwen3tts', provider: 'qwen3tts'}); await post('/api/fw/qwen3tts/settings', {language: 'Russian'});

@@ -759,7 +759,7 @@ async assets(){
   <div class="row" style="margin:10px 0"><input placeholder="filter…" value="${esc(f)}" oninput="sessionStorage.setItem('vn-aq',this.value);clearTimeout(window._aq);window._aq=setTimeout(softRender,300)" style="width:260px"></div>${body}`;
 },
 async whisper(){
-  const w = await get('/api/fw/whisper'); const pr=w.progress||{}; const st=await get('/api/settings').catch(()=>({}));
+  const w = await get('/api/fw/whisper'); const pr=w.progress||{}; const st=await get('/api/settings').catch(()=>({})); const pick=whisperPick(w,st.whisper_model);
   const hints=`<h2>Name hints</h2><div class="card"><p class="muted">Sends the names around you (yours and nearby NPCs') with each push-to-talk line so Whisper spells them right.</p>
    <label class="switch"><input type="checkbox" ${st.stt_name_hints_local?'checked':''} onchange="post('/api/settings',{stt_name_hints_local:this.checked}).then(()=>toast('Saved'))"> for local Whisper <span class="muted">(off by default: with the names sent, local Whisper could turn a whole message into a stray word such as "3.")</span></label><br>
    <label class="switch"><input type="checkbox" ${st.stt_name_hints?'checked':''} onchange="post('/api/settings',{stt_name_hints:this.checked}).then(()=>toast('Saved'))"> for external speech-to-text (OpenAI, Groq…)</label></div>`;
@@ -771,12 +771,12 @@ async whisper(){
   ${w.error?`<div class="note err">${esc(w.error)}</div>`:''}
   ${w.installing||pr.step?`<div class="card" style="margin-top:12px"><div class="k">${esc(pr.step||'')}</div><div class="bar"><div style="width:${Math.min(100,pr.pct||0).toFixed(0)}%"></div></div><div class="muted">${pr.total?(pr.done/1048576).toFixed(0)+' / '+(pr.total/1048576).toFixed(0)+' MB':''}</div></div>`:''}
   <h2>Install / change model</h2>
-  <div class="row"><select id="wm">${w.models.map(m=>`<option value="${m.file}" ${m.file===w.selected_model?'selected':''}>${esc(m.label)} (${m.size_mb} MB)</option>`).join('')}</select>
-   <label class="switch"><input type="checkbox" id="wg" ${w.gpu?'checked':''}> NVIDIA GPU build (CUDA)</label>
+  <div class="row"><select id="wm">${pick.options}</select>
+   <label class="switch"><input type="checkbox" id="wg" ${pick.gpu?'checked':''}> NVIDIA GPU build (CUDA)</label>
    <button class="primary" ${w.installing?'disabled':''} onclick="whInstall()">${w.exe?'Download model / reinstall':'Install local Whisper (one click)'}</button>
    <button onclick="post('/api/fw/whisper/start').then(()=>{toast('Started');render()}).catch(e=>toast(e.message,true))">Start</button>
    <button onclick="post('/api/fw/whisper/stop').then(()=>{toast('Stopped (auto-start off)');render()})">Stop</button></div>
-  <div class="note">What the button does: downloads the Windows build from the newest whisper.cpp release that has one (falls back to b5907) from github.com/ggml-org/whisper.cpp (about 9 MB, or the CUDA build) and the chosen ggml model from huggingface.co/ggerganov/whisper.cpp, checks it, unpacks both into <code>whisper\\</code>, sets push-to-talk to use it and starts <code>whisper-server.exe --host 127.0.0.1 --port 8178 --inference-path /v1/audio/transcriptions</code>. Nothing else on your PC is changed. ${w.windows?'':'<br><b>This build isn\'t running on Windows: install from the game PC.</b>'}</div>
+  <div class="note">What the button does: downloads the Windows build from the newest whisper.cpp release that has one (falls back to b5907) from github.com/ggml-org/whisper.cpp (about 9 MB, or about 735 MB for the CUDA build) and the chosen ggml model from huggingface.co/ggerganov/whisper.cpp, checks it, unpacks both into <code>whisper\\</code>, sets push-to-talk to use it and starts <code>whisper-server.exe --host 127.0.0.1 --port 8178 --inference-path /v1/audio/transcriptions</code>. Nothing else on your PC is changed. ${w.windows?'':'<br><b>This build isn\'t running on Windows: install from the game PC.</b>'}</div>
   <h2>Manual install (if you prefer)</h2><ol class="muted"><li>Run <code>install-whisper.bat</code> in the ViceNet download (same steps from a console window), or</li><li>Download <code>whisper-bin-x64.zip</code> from <a href="https://github.com/ggml-org/whisper.cpp/releases/tag/b5907" target="_blank">github.com/ggml-org/whisper.cpp/releases/tag/b5907</a> (newer releases may not include the Windows zip), unzip it into <code>mods\\ViceNet\\whisper\\bin\\</code>, put <code>ggml-base.en.bin</code> in <code>mods\\ViceNet\\whisper\\models\\</code>, restart the game.</li></ol>${hints}`;
 },
 async apidoc(){

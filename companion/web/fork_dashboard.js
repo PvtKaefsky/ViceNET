@@ -108,8 +108,10 @@ async function storeMemories(key,fields){const body={key},boxes=fields.map(b=>[.
  toast('Saved')}
 
 const baseRoles=rolesFromPage,basePost=post;
+let asked={};
 post=async(url,body,ms)=>{const names=url==='/api/roles'?[...document.querySelectorAll('tr[data-role] .mn')].map(x=>[x,x.value]):[];
- const r=await basePost(url,body,ms);for(const [x,v] of names)x.defaultValue=v;return r};
+ const r=await basePost(url,body,ms);if(url==='/api/fw/whisper/install')asked=body;
+ for(const [x,v] of names)x.defaultValue=v;return r};
 rolesFromPage=()=>{for(const tr of document.querySelectorAll('tr[data-role]')){const names=[...tr.querySelectorAll('.mn')],stored=names.find(x=>x.defaultValue);
   if(stored&&!names.some(x=>x.value.trim())){stored.value=stored.defaultValue;throw new Error(NEEDS_MODEL)}}
  return baseRoles()};
@@ -138,11 +140,14 @@ vwShift=(e,el)=>{const all=voiceBoxes().filter(shown),i=all.indexOf(el),j=all.in
  if(e.shiftKey&&j>=0)for(let k=Math.min(i,j);k<=Math.max(i,j);k++)all[k].checked=el.checked;
  VW.last=el;vwCount()};
 
-window.wzWhisper=async stored=>{const w=await get('/api/fw/whisper'),marked=w.models.find(m=>m.label.includes(' - recommended')),nvidia=marked.label.includes('NVIDIA');
- const kept=w.exe||stored&&stored!=='ggml-base.en.bin',model=WZ.whModel??(kept?w.selected_model:marked.file),gpu=WZ.whGPU??(w.exe?w.gpu:nvidia);
+window.whisperPick=(w,stored,model,gpu)=>{const marked=w.models.find(m=>m.label.includes(' - recommended')),nvidia=marked.label.includes('NVIDIA');
+ if(!w.exe){model??=asked.model;gpu??=asked.gpu}
+ model??=w.exe||stored&&stored!=='ggml-base.en.bin'?w.selected_model:marked.file;
+ return {nvidia,gpu:gpu??(w.exe?w.gpu:nvidia),options:w.models.map(m=>`<option value="${m.file}" ${m.file===model?'selected':''}>${esc(m.label)} (${m.size_mb} MB)</option>`).join('')+(w.models.some(m=>m.file===model)?'':`<option selected>${esc(model)}</option>`)}};
+window.wzWhisper=async stored=>{const w=await get('/api/fw/whisper'),pick=whisperPick(w,stored,WZ.whModel,WZ.whGPU);
  return `<div><span id="wz-wl">Local Whisper</span><div class="sdesc">Downloads once: the model (its size is in the list) and whisper.cpp, about 9 MB, or about 735 MB for the NVIDIA GPU build.</div></div>
-  <div style="min-width:0"><select id="wz-wm" style="width:100%" aria-labelledby="wz-wl" onchange="WZ.whModel=this.value">${w.models.map(m=>`<option value="${m.file}" ${m.file===model?'selected':''}>${esc(m.label)} (${m.size_mb} MB)</option>`).join('')}${w.models.some(m=>m.file===model)?'':`<option selected>${esc(model)}</option>`}</select>
-  ${nvidia||w.gpu?`<label class="switch"><input type="checkbox" id="wz-wg" ${gpu?'checked':''} onchange="WZ.whGPU=this.checked"> NVIDIA GPU build (CUDA)</label>`:''}
+  <div style="min-width:0"><select id="wz-wm" style="width:100%" aria-labelledby="wz-wl" onchange="WZ.whModel=this.value">${pick.options}</select>
+  ${pick.nvidia||w.gpu?`<label class="switch"><input type="checkbox" id="wz-wg" ${pick.gpu?'checked':''} onchange="WZ.whGPU=this.checked"> NVIDIA GPU build (CUDA)</label>`:''}
   <button onclick="wzWhisperInstall()">Install local Whisper</button></div>`};
 window.wzWhisperInstall=async()=>{await post('/api/fw/whisper/install',{model:$('#wz-wm').value,gpu:!!$('#wz-wg')?.checked});toast('Installing Whisper… (progress on the Whisper page)')};
 })();
