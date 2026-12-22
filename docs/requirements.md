@@ -908,7 +908,7 @@ These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `o
 - A ride that ends before it arrives takes off the marker it set, and never one the player set. Check: the tests named for `EVT-20`.
 - A general word for one of the kinds of place in `placeKinds` (`fork_placekinds.go`), in Russian or English, leads to the nearest place of that kind. An exact place name comes next, then an exact district or town name, then the closest match among all places. Check: the tests named for `EVT-21` and `EVT-22`.
 - A driver asked for a ride in person says so when no place fits the words. Check: the tests named for `EVT-23`.
-- While somebody else drives the player, a line that asks to be driven, or that names a kind of place with a word such as `ближайший` or `давай на`, is for the driver unless it names another person. Check: the tests named for `EVT-24`.
+- While somebody else drives the player, a line that asks to be driven, or that names a kind of place with a word such as `ближайший` or `давай на`, is for the driver unless it names another person or the player picked the listener in the game's menu. Check: the tests named for `EVT-24`.
 - The player's own word for a kind of place, said within the last minute, counts more than a place name the model picked for it. Check: the tests named for `EVT-25`.
 
 ## Places, notices, people and packages
