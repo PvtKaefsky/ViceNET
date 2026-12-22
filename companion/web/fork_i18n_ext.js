@@ -81,3 +81,6 @@ function forkDialogText(m){return I18N.lang==='en'||typeof m!=='string'?m:(forkD
 const forkConfirm=window.confirm.bind(window),forkPrompt=window.prompt.bind(window);
 window.confirm=m=>forkConfirm(forkDialogText(m));
 window.prompt=(m,d)=>forkPrompt(forkDialogText(m),d);
+
+for(const f of ['toLocaleString','toLocaleDateString','toLocaleTimeString']){const base=Date.prototype[f];
+ Date.prototype[f]=function(locale,options){return base.call(this,I18N.lang==='ru'?'ru':locale,options)}}
