@@ -506,6 +506,7 @@ func Test_EVT_11_SecondAttack(t *testing.T) {
 	}
 	for digits, want := range map[string]int{"b1": 2, "b2": 1} {
 		p := testPed(digits, 5)
+		p.Prot = true
 		hit(p, 200, 180)
 		hit(p, 180, 170)
 		if n := count(p.ID); n != 1 {
