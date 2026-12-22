@@ -391,17 +391,17 @@ func detectEvents(prev, cur *Snapshot) {
 		addEvent(cur, "explosion", "explosion", 15*time.Second, 5, "There was an explosion nearby", pl.X, pl.Y, pl.Z, nil, true)
 	}
 	// Player aiming a gun at someone for more than a second.
+	keepAims(pl)
 	if pl.Aim != "" && pl.Aim != noID && pl.Armed {
 		if t, ok := aimStart[pl.Aim]; !ok {
-			aimStart = map[string]time.Time{pl.Aim: time.Now()}
+			aimStart[pl.Aim] = time.Now()
 		} else if time.Since(t) > 1200*time.Millisecond {
 			if p, ok := cur.ped(pl.Aim); ok && !p.Dead {
+				oneAimLine(p.ID)
 				addEvent(cur, "threat", "aim-"+p.ID, 60*time.Second, 4, "The player is pointing a gun at "+pedLabel(p), p.X, p.Y, p.Z, []string{"player", p.ID}, true)
 				gunPointedAt(p, "player") // (2.0.6) they respond, right away
 			}
 		}
-	} else {
-		aimStart = map[string]time.Time{}
 	}
 
 	detectDriving(prev, cur)     // (2.0.9) drivers crashing over and over
