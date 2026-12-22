@@ -15,7 +15,7 @@ func translatorAPI(mux *http.ServeMux) {
 		if len(rr.Models) > 0 {
 			model = rr.Models[0].Name
 		}
-		var people []map[string]string
+		people := []map[string]string{}
 		for _, n := range allNPCs() {
 			if n.Bio != nil || n.Quick != nil {
 				people = append(people, map[string]string{"key": n.Key, "name": n.Name})

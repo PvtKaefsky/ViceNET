@@ -1144,7 +1144,7 @@ function traitLive(k,v){v=Math.max(-100,Math.min(100,Math.round(v)));const row=d
  const f=row.querySelector('.tfill'),kn=row.querySelector('.tknob');f.className='tfill '+(pos?'p':'n');f.style.left=pos?'50%':'';f.style.right=pos?'':'50%';f.style.width=Math.abs(v)/2+'%';
  kn.className='tknob '+(pos?'p':'n');kn.style.left=(50+v/2)+'%';row.querySelector('.tval').textContent=(v>0?'+':'')+v}
 function traitKey(e,k){const step=e.shiftKey?10:1;let v=TRAITVALS[k]||0;if(e.key==='ArrowRight'||e.key==='ArrowUp')v+=step;else if(e.key==='ArrowLeft'||e.key==='ArrowDown')v-=step;else if(e.key==='Home')v=-100;else if(e.key==='End')v=100;else if(e.key==='0')v=0;else return;e.preventDefault();traitSet(k,v,true)}
-async function traitsRegen(){const b=$('#tr-regen');b.disabled=true;b.textContent='Writing…';try{await post('/api/fw/npc/'+encodeURIComponent(TRAITKEY)+'/traits',{regenerate:true},180000);toast('Traits written');render()}catch(e){b.disabled=false;toast(e.message,true)}}
+async function traitsRegen(){const b=$('#tr-regen'),label=b.textContent;b.disabled=true;b.textContent='Writing…';try{await post('/api/fw/npc/'+encodeURIComponent(TRAITKEY)+'/traits',{regenerate:true},180000);toast('Traits written');render()}catch(e){b.disabled=false;b.textContent=label;toast(e.message,true)}}
 
 
 Object.assign(pages,{async translator(){const t=await get('/api/translator');const pv=await get('/api/providers');

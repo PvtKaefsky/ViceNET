@@ -98,8 +98,8 @@ const S = {
       await pg.context().close();
     }
     await post('/api/language', {code: 'en'});
-    const src = fs.readFileSync(path.join(__dirname, '..', 'companion', 'web', 'fork_dashboard.js'), 'utf8');
-    const texts = [...src.matchAll(/NEEDS_\w+='([^']+)/g)].map(m => m[1]);
+    const src = fs.readFileSync(path.join(__dirname, '..', 'companion', 'web', 'fork_dashboard.js'), 'utf8') + fs.readFileSync(path.join(__dirname, '..', 'companion', 'traits.go'), 'utf8');
+    const texts = [...src.matchAll(/(?:NEEDS_\w+='|fail\(w, 502, ")([^'"]+)/g)].map(m => m[1]);
     check(texts.length > 0 && texts.every(t => /[а-я]/.test(dict[t] || '')), `DASH-6: each of the ${texts.length} new texts has a Russian entry`);
   },
   async 'DASH-7'() {
@@ -290,6 +290,19 @@ const S = {
     await sleep(700); const first = await state(); await sleep(3000);
     check(/^#log,#log,Log/.test(first) && await state() === first, `DASH-19: Log stays after a slow page was left: ${await state()}`);
   },
+  async 'DASH-21'() {
+    const role = o => post('/api/roles', {roles: {meta: {provider: 'custom', models: [{name: 'm', temperature: 0.1}], max_tokens: 500, timeout_s: 30, ...o}}});
+    const before = JSON.stringify(SHAWN.trait_values);
+    try { for (const [what, prepare] of [['an unreadable reply', () => { llm.reply = 'I would rather not.'; }], ['a timeout', () => { llm.reply = '{"friendly":1}'; llm.wait = 4000; return role({timeout_s: 1}); }], ['no provider', () => { llm.wait = 0; return role({provider: 'openrouter'}); }]]) {
+      await prepare();
+      const pg = await open(`npc/${SHAWN.uuid}/traits`);
+      const label = await pg.textContent('#tr-regen');
+      await pg.click('#tr-regen'); await until(async () => !!await pg.toast(), 15000);
+      const said = await pg.toast(), r = (await get('/api/fw/npc?id=' + SHAWN.uuid)).record;
+      check(JSON.stringify(r.trait_values) === before && r.traits_by_hand === true && await pg.textContent('#tr-regen') === label && said.startsWith('The traits were not written'), `DASH-21: ${what} keeps ${before} set by hand: ${JSON.stringify(r.trait_values || null).slice(0, 60)}, ${said}`);
+      await pg.context().close();
+    } } finally { llm.wait = 0; llm.reply = 'ok'; await role({}); }
+  },
   async 'DASH-22'() {
     await post('/api/roles', {roles: {memory: {provider: 'custom', models: [{name: 'one', temperature: 0.1}, {name: 'two', temperature: 0.1}], max_tokens: 500, timeout_s: 30}}});
     const names = () => stored().roles.memory.models.map(m => m.name).join(), cross = 'tr[data-role=memory] .mrow button';
@@ -339,6 +352,11 @@ const S = {
     await act.locator('#main label.tog').first().click(); await mem.click('button:has-text("Save memories")'); await trig.click('#modal button:text-is("Delete")'); await sleep(800);
     for (const [what, pg] of [['an action switch', act], ['saved memories', mem], ['a deleted trigger file', trig]]) check(/isn't answering|fetch/i.test(await pg.toast()), `DASH-11: ${what} with ViceNet stopped says why: ${await pg.toast()}`);
     await startCompanion();
+  },
+  async 'DASH-23'() {
+    await stopCompanion(); fs.rmSync(path.join(chain, 'npcs.json'), {force: true}); await startCompanion();
+    const pg = await open('translator'); await sleep(500);
+    check(!pg.errs.length && (await pg.textContent('#tr-who')).includes('nobody with a bio yet'), `DASH-23: the Translator page opens with nobody known ${(await pg.textContent('#main')).slice(0, 60)}`);
   },
 };
 

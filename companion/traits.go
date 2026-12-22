@@ -368,12 +368,12 @@ func ensureTraits(id string) {
 		defer func() { traitsMu.Lock(); delete(traitsPending, n.Key); traitsMu.Unlock() }()
 		traitsSem <- struct{}{}
 		defer func() { <-traitsSem }()
-		writeTraits(n.Key)
+		writeTraits(n.Key, true)
 	}()
 }
 
 // writeTraits: the meta role rates the 54 traits from who they are. Falls back to seeded values.
-func writeTraits(key string) map[string]int {
+func writeTraits(key string, seeded bool) map[string]int {
 	n := npcSnapshot(key)
 	if n.Key == "" {
 		if p, ok := personaByKey(key); ok {
@@ -381,6 +381,9 @@ func writeTraits(key string) map[string]int {
 		} else {
 			return nil
 		}
+	}
+	if !seeded {
+		n.TraitVals, n.TraitsByHand = nil, false
 	}
 	var vals map[string]int
 	if roleUsable("meta") && (n.Bio != nil || n.Quick != nil) {
@@ -401,8 +404,11 @@ func writeTraits(key string) map[string]int {
 			}
 		}
 	}
+	if len(vals) == 0 && !seeded {
+		return nil
+	}
 	vals = alignTraits(n, socialFloor(n, fillTraits(n, vals)))
-	withNPC(n.Key, func(x *NPC) { x.TraitVals = vals })
+	withNPC(n.Key, func(x *NPC) { x.TraitVals, x.TraitsByHand = vals, x.TraitsByHand && seeded })
 	saveNPCStore()
 	return vals
 }
@@ -477,8 +483,11 @@ func traitsAPI(mux *http.ServeMux) {
 			return
 		}
 		if in.Regenerate {
-			withNPC(n.Key, func(x *NPC) { x.TraitVals, x.TraitsByHand = nil, false })
-			v := writeTraits(n.Key)
+			v := writeTraits(n.Key, false)
+			if v == nil {
+				fail(w, 502, "The traits were not written: there is no readable AI answer. The old ones stay.")
+				return
+			}
 			writeJSON(w, map[string]any{"values": v})
 			return
 		}
