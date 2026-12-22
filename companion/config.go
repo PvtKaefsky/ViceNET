@@ -258,6 +258,8 @@ type Config struct {
 	SetupDone         bool              `json:"setup_done"`           // 1.23: the setup wizard was finished or skipped
 	PlayerName        string            `json:"player_name"`          // empty = Jason/Lucia from the game
 
+	PlayerBios map[string]map[string]string `json:"player_bios"`
+
 	// v1.2 framework
 	ConfigVersion          string          `json:"config_version"`
 	PromptCaching          bool            `json:"prompt_caching"` // SkyrimNet cache layout + cache_control breakpoints
@@ -1172,6 +1174,7 @@ func loadConfig(dir string) {
 		c.OverheadSize = 0.021
 	}
 	repairChoices(c)
+	splitPlayerBio(c)
 	switch c.SpeakerStrictness {
 	case "chatty", "balanced", "strict":
 	default:
@@ -1506,6 +1509,10 @@ func cloneConfig(src *Config) Config {
 	c.WorldEventsOff = slices.Clone(src.WorldEventsOff)
 	c.GeminiMaleVoices, c.GeminiFemaleVoices = slices.Clone(src.GeminiMaleVoices), slices.Clone(src.GeminiFemaleVoices)
 	c.FaceMoods, c.PlayerBio = cp(src.FaceMoods), cp(src.PlayerBio)
+	c.PlayerBios = maps.Clone(src.PlayerBios)
+	for k, v := range c.PlayerBios {
+		c.PlayerBios[k] = maps.Clone(v)
+	}
 	c.TTSPrices, c.PartnerRels = maps.Clone(src.TTSPrices), maps.Clone(src.PartnerRels)
 	c.Plugins = maps.Clone(src.Plugins)
 	for id, st := range c.Plugins {

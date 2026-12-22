@@ -171,7 +171,9 @@ func decideViaChat(name string, state map[string]any, q DecisionQuestion, who st
 		t = 15
 	}
 	mt := r.MaxTokens
-	if mt <= 0 || mt < 60 {
+	if mt <= 0 {
+		mt = 1024
+	} else if mt < 60 {
 		mt = 60
 	}
 	out, err := chatWith("decisions", p.ID, m, mt, t, []Msg{{Role: "user", Content: prompt}}, who)

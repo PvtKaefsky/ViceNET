@@ -198,7 +198,7 @@ func selectTarget(text string) (string, string) {
 	look := lineFor(s, text, lookingAt(s))
 	// Windows up and not looked at: they don't count unless the line names them.
 	var open []Ped
-	low0 := strings.ToLower(latinNames(text))
+	low0 := strings.ToLower(heardNames(text))
 	for _, p := range cands {
 		first := strings.ToLower(strings.Fields(npcName(p.ID) + " x")[0])
 		if !sealedIn(p) || p.ID == look || (len(first) > 2 && strings.Contains(low0, first)) {
@@ -282,7 +282,7 @@ func selectTarget(text string) (string, string) {
 		}
 	}
 	if decisionsUsable() || roleUsable("meta") {
-		state := map[string]any{"player_line": playerName() + ": " + text, "location": describeLocation(s.Player.X, s.Player.Y, s.Player.Interior),
+		state := map[string]any{"player_line": playerName() + ": " + heardNames(text), "location": describeLocation(s.Player.X, s.Player.Y, s.Player.Interior),
 			"recent_dialogue": recentDialogueState(10), "last_exchange": lastExchangeText()}
 		if look != "" {
 			if p, ok := s.ped(look); ok {
@@ -485,7 +485,7 @@ func extraAddressees(text, first string) []string {
 	if s == nil || first == "" {
 		return nil
 	}
-	low := strings.ToLower(latinNames(text))
+	low := strings.ToLower(heardNames(text))
 	var open []Ped
 	for _, p := range s.Peds {
 		if p.ID == first || p.Dead || !p.Human || unconscious(p) || s.distToPlayer(p) > nearbyR() || sealedIn(p) {
