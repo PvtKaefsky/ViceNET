@@ -230,8 +230,8 @@ func Test_PHONE_18_StoryCharacterIsAContact(t *testing.T) {
 	loadRelations()
 	setWorld(snap(Ped{ID: strings.Repeat("d", 31) + "1", Human: true, HP: 200, X: 2, MK: "ab02"}))
 	observeNPCs(currentWorld())
-	list := contacts()
-	if numListed("Lucia Caminos") != 1 || list[0].VNID == "" || list[0].Label == "" {
+	list := slices.DeleteFunc(contacts(), func(c Contact) bool { return c.Name != "Lucia Caminos" })
+	if len(list) != 1 || list[0].VNID == "" || list[0].Label == "" {
 		t.Fatalf("contacts after a restart: %+v", list)
 	}
 	n, err := contactKey("Lucia Caminos")
