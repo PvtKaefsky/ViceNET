@@ -350,7 +350,7 @@ These requirements hold in both phone versions: `native`, drawn on the game phon
 - The native view colours `typing...` from the contact item's seventh field, in every language. Check: the tests named for `PHONE-15`, and a read of the Luau the plugin writes.
 - While ViceNet's phone is open, in either version, the game phone's own controls are off. Check: in game, the game phone does not react while ViceNet's phone is open.
 - Opening ViceNet's phone from the tile keeps a phone page that is already open and draws it on the game phone. Check: the tests named for `PHONE-16`.
-- When the player puts the game phone away while `on_hud` runs, the log and the dashboard's status line say that the game phone is put away, and neither says that VISE lacks a feature. While `on_hud` is silent, a phone put away reads as not available, and what they say then is under `DASH-1`. Check: a read of the status strings, and the dashboard's status line after the phone is put away.
+- When the player puts the game phone away while `on_hud` runs, the log and the dashboard's status line say that the game phone is put away, and neither says that VISE lacks a feature. While the apps script reports neither the phone app nor `on_hud`, they say what `DASH-1` states, whether or not the phone is put away. Check: a read of the status strings, and the dashboard's status line after the phone is put away.
 
 ## English left in Russian
 
@@ -893,18 +893,18 @@ These requirements cover the files of `companion/`, `package/` and `tools/` the 
 
 ## The phone hint and ViceNet's own window
 
-These requirements cover `web/index.html`, `fork_i18n_ru.json`, `fork_phonepad.go` and `overlay_windows.go` in `companion/`. They belong to part K, issue #69. Frame generation safe mode is the mode in which VISE 0.9.1 and later stop calling `on_hud`. `frame_gen_compat = off` in `vise.ini` turns the mode off. It also turns frame generation off. `on_hud` is silent in that mode and also with `enable_overlay = false`, and the companion cannot tell the two apart.
+These requirements cover `web/index.html`, `fork_i18n_ru.json`, `fork_phonepad.go` and `overlay_windows.go` in `companion/`. They belong to part K, issue #69. Frame generation safe mode is the mode in which VISE 0.9.1 and later stop calling `on_hud`. `frame_gen_compat = off` in `vise.ini` turns the mode off. It also turns frame generation off. `on_hud` is silent in that mode and also with `enable_overlay = false`, and the companion cannot tell the two apart. It cannot tell either from a missing library.
 
 ## Scenarios
 
 | ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
 | --- | --- | --- | --- | --- |
-| DASH-1 | The one when neither the tile nor the overlay answers | the game is connected, and neither the phone app nor `on_hud` has answered | the dashboard shows the status line with the language `en`, then `ru`, and the companion logs the phone's state | each text names `enable_overlay = true` and `frame_gen_compat = off`, and says that the second is for frame generation safe mode on VISE 0.9.1 or later and switches frame generation off. The Russian text is in Russian |
+| DASH-1 | The one when neither the tile nor the overlay answers | the game is connected, the apps script has answered, and it reports neither the phone app nor `on_hud` | the dashboard shows the status line with the language `en`, then `ru`, and the companion logs the phone's state | each text says that ViceNet's phone opens from its tile on the game phone where VISE's `game_ui` library and ViceNet's phone-screen library are installed. It says that drawing ViceNet's HUD and hotkey phone inside the game needs `enable_overlay = true` and, with frame generation, `frame_gen_compat = off`, which switches frame generation off. No text says that the phone is not available. The Russian text is in Russian |
 | DASH-2 | The one when ViceNet's own window hides | the overlay window on Windows | its reason to hide changes from `paused` to `not in front`, stays, and changes to none | the log gets one line per change, which names the reason, and none while it stays |
 | DASH-3 | The one when the game's resolution changes | the overlay window with its text, emoji and italic fonts | the window is resized ten times | the fonts of every earlier size are freed |
 
 ## Requirements
 
-- Where the phone app is not available, the dashboard and the log name `enable_overlay = true` and `frame_gen_compat = off` as the settings to check in `vise.ini`. They say that the second is for frame generation safe mode on VISE 0.9.1 or later and switches frame generation off. Check: the tests named for `DASH-1`.
+- While the apps script reports neither the phone app nor `on_hud`, the dashboard and the log say that ViceNet's phone opens from its tile where the two libraries it needs are installed. They say which settings in `vise.ini` its HUD and hotkey phone inside the game need, and that `frame_gen_compat = off` switches frame generation off. They do not say that the phone is not available. Check: the tests named for `DASH-1`.
 - The log names each reason that hides ViceNet's own window, once per change, and the window hides under the same conditions as before. Check: the tests named for `DASH-2`, and a read of the diff of `companion/overlay_windows.go`.
 - A resize frees every font of the size before. Check: the tests named for `DASH-3`.
