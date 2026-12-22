@@ -1208,7 +1208,7 @@ func visitorHolding(id, trigger string) bool {
 	if v == nil || v.Target != "player" || v.arrivalSaid || v.State == "failed" || v.State == "" || time.Since(v.Started) > 20*time.Minute {
 		return false
 	}
-	if strings.Contains(trigger, " says to you") || strings.Contains(trigger, " whispers to you") || strings.Contains(trigger, "says to you and") {
+	if strings.Contains(trigger, " says to you") || strings.Contains(trigger, playerName()+" says to ") || strings.Contains(trigger, " whispers to you") || strings.Contains(trigger, "says to you and") {
 		return false // the player spoke to them: they answer
 	}
 	// (2.1.85) calling out to you from a way off is let through too (their piece still waits until they're with you)

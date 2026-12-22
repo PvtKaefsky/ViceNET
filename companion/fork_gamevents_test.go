@@ -331,6 +331,31 @@ func Test_EVT_7_VisitTargetSeenAgain(t *testing.T) {
 	}
 }
 
+func Test_VisitorAnswersGroupLine(t *testing.T) {
+	p := testPed("76", 20)
+	observeNPCs(snap(p))
+	n := npcSnapshot(p.ID)
+	visitMu.Lock()
+	visits[n.Key] = &Visit{Key: n.Key, Name: n.Name, Target: "player", Ent: n.ID, State: "walking", Started: time.Now()}
+	visitMu.Unlock()
+	t.Cleanup(func() {
+		visitMu.Lock()
+		delete(visits, n.Key)
+		visitMu.Unlock()
+	})
+	for trigger, held := range map[string]bool{
+		playerName() + ` says to all of you (the whole group: Ann, Bob): "ready?". Answer for yourself; the others hear it too.`:          false,
+		"(" + playerName() + ` says to the whole group (Ann, Bob): "ready?". It was said to you too: answer briefly, in your own words.)`: false,
+		"(" + playerName() + ` says to Ann, Bob (you among them): "ready?". It was said to you too: answer briefly, in your own words.)`:  false,
+		playerName() + ` says to you: "ready?"`: false,
+		`(You notice someone nearby.)`:          true,
+	} {
+		if got := visitorHolding(p.ID, trigger); got != held {
+			t.Errorf("%s: held %v, want %v", trigger, got, held)
+		}
+	}
+}
+
 func Test_EVT_8_NoSeatReleased(t *testing.T) {
 	p := testPed("81", 5)
 	observeNPCs(snap(p))
