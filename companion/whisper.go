@@ -33,12 +33,12 @@ type WhisperModel struct {
 }
 
 var whisperModels = []WhisperModel{
-	{File: "ggml-tiny.en.bin", Label: "tiny.en: fastest, least accurate (English)", SizeMB: 75},
+	{File: "ggml-tiny.en.bin", Label: "tiny.en: fastest, least accurate (English)", SizeMB: 75, SHA256: "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f"},
 	{File: "ggml-base.en.bin", Label: "base.en: fast, good for short commands (English) - recommended", SizeMB: 142, SHA256: "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002"},
-	{File: "ggml-small.en.bin", Label: "small.en: more accurate, slower (English)", SizeMB: 466},
-	{File: "ggml-base.bin", Label: "base: multilingual", SizeMB: 142},
-	{File: "ggml-small.bin", Label: "small: multilingual, more accurate", SizeMB: 466},
-	{File: "ggml-large-v3-turbo-q5_0.bin", Label: "large-v3-turbo (q5): best accuracy, needs a fast CPU or the GPU build", SizeMB: 547},
+	{File: "ggml-small.en.bin", Label: "small.en: more accurate, slower (English)", SizeMB: 466, SHA256: "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d"},
+	{File: "ggml-base.bin", Label: "base: multilingual", SizeMB: 142, SHA256: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"},
+	{File: "ggml-small.bin", Label: "small: multilingual, more accurate", SizeMB: 466, SHA256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"},
+	{File: "ggml-large-v3-turbo-q5_0.bin", Label: "large-v3-turbo (q5): best accuracy, needs a fast CPU or the GPU build", SizeMB: 547, SHA256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"},
 }
 
 var (
@@ -59,13 +59,15 @@ var (
 
 func whisperDir() string { return filepath.Join(baseDir, "whisper") }
 
-func whisperExe() string {
+func whisperExe() string { return whisperExeIn(filepath.Join(whisperDir(), "bin")) }
+
+func whisperExeIn(dir string) string {
 	name := "whisper-server"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
 	var found string
-	_ = filepath.Walk(filepath.Join(whisperDir(), "bin"), func(p string, info os.FileInfo, err error) error {
+	_ = filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
 		if err == nil && !info.IsDir() && strings.EqualFold(info.Name(), name) && found == "" {
 			found = p
 		}
@@ -75,11 +77,7 @@ func whisperExe() string {
 }
 
 func whisperModelPath() string {
-	m := C().WhisperModel
-	if m == "" {
-		m = "ggml-base.en.bin"
-	}
-	return filepath.Join(whisperDir(), "models", filepath.Base(m))
+	return whisperModelFile(whisperModelInUse())
 }
 
 func whisperInstalled() bool {
@@ -98,12 +96,15 @@ func whisperURL() string {
 func whisperStatus() map[string]any {
 	whMu.Lock()
 	defer whMu.Unlock()
-	running := whCmd != nil && whCmd.ProcessState == nil
+	alive := whCmd != nil && whCmd.ProcessState == nil
+	running := alive && whSilent != whCmd
 	state := whState
 	if !whInstalling {
 		switch {
 		case running:
 			state = "running"
+		case alive:
+			state = "the server did not start"
 		case whisperInstalled():
 			state = "installed, not running"
 		case whisperExe() != "":
@@ -115,7 +116,7 @@ func whisperStatus() map[string]any {
 	c := C()
 	return map[string]any{"state": state, "running": running, "installing": whInstalling, "error": whErr, "progress": whProgress,
 		"exe": whisperExe(), "model": whisperModelPath(), "url": whisperURL() + "/v1", "auto_start": c.WhisperAutoStart,
-		"models": whisperModels, "selected_model": c.WhisperModel, "gpu": c.WhisperGPU, "in_use": c.STTProvider == "whisper_local",
+		"models": whisperModels, "selected_model": whisperModelInUse(), "gpu": whisperHasGPU(), "in_use": c.STTProvider == "whisper_local",
 		"windows": runtime.GOOS == "windows", "uptime_s": int(time.Since(whStarted).Seconds())}
 }
 
@@ -160,6 +161,7 @@ func startWhisper() error {
 	}
 	args := []string{"-m", model, "--host", "127.0.0.1", "--port", fmt.Sprint(port),
 		"--inference-path", "/v1/audio/transcriptions", "-t", fmt.Sprint(threads)}
+	args = append(args, whisperFlags()...)
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = filepath.Dir(exe)
 	hideWindow(cmd)
@@ -176,36 +178,35 @@ func startWhisper() error {
 	whErr = ""
 	whStarted = time.Now()
 	whMu.Unlock()
+	done := make(chan struct{})
 	go func() {
 		err := cmd.Wait()
+		close(done)
 		if lf != nil {
 			lf.Close()
 		}
 		whMu.Lock()
 		if whCmd == cmd {
-			if time.Since(whStarted) < 20*time.Second {
+			b, _ := os.ReadFile(filepath.Join(whisperDir(), "server.log"))
+			why := fmt.Sprintf("whisper-server stopped (%v): %s", err, truncate(lastLines(string(b), 4), 400)) + whisperStopHint()
+			if time.Since(whStarted) < whisperEarlyStop {
 				whFails++
-				b, _ := os.ReadFile(filepath.Join(whisperDir(), "server.log"))
-				whErr = fmt.Sprintf("whisper-server stopped (%v): %s", err, truncate(lastLines(string(b), 4), 400))
+				whErr = why
+			} else {
+				defer whisperSayStopped(why)
 			}
 		}
 		whMu.Unlock()
 	}()
 	// wait until it answers
-	for i := 0; i < 60; i++ {
-		time.Sleep(500 * time.Millisecond)
-		resp, err := http.Get(whisperURL() + "/")
-		if err == nil {
-			resp.Body.Close()
-			logf("local Whisper running on %s (%s)", whisperURL(), filepath.Base(model))
-			publish("system", "", "Local Whisper speech-to-text is running", nil)
-			return nil
-		}
-		if cmd.ProcessState != nil {
-			break
-		}
+	if whisperAnswers(done, whisperURL()+"/", whisperReadyLimit) {
+		logf("local Whisper running on %s (%s)", whisperURL(), filepath.Base(model))
+		publish("system", "", "Local Whisper speech-to-text is running", nil)
+		whisperWarmUp()
+		return nil
 	}
-	return errors.New("whisper-server didn't start; see whisper\\server.log")
+	whisperNotReady(cmd, done, whisperURL()+"/")
+	return errors.New(whisperSilentText)
 }
 
 func lastLines(s string, n int) string {
@@ -249,11 +250,11 @@ func installWhisper(model string, gpu bool) error {
 	whErr = ""
 	whFails = 0
 	whMu.Unlock()
-	if model != "" {
-		updateConfig(func(c *Config) { c.WhisperModel = filepath.Base(model); c.WhisperGPU = gpu })
+	if model == "" {
+		gpu = whisperHasGPU()
 	}
 	go func() {
-		err := doInstallWhisper(gpu)
+		err := doInstallWhisper(model, gpu)
 		whMu.Lock()
 		whInstalling = false
 		if err != nil {
@@ -267,67 +268,44 @@ func installWhisper(model string, gpu bool) error {
 			return
 		}
 		updateConfig(func(c *Config) {
+			if model != "" {
+				c.WhisperModel = filepath.Base(model)
+			}
 			c.WhisperAutoStart = true
 			c.STTProvider = "whisper_local"
 		})
 		stopWhisper()
 		if err := startWhisper(); err != nil {
 			whMu.Lock()
-			whErr = err.Error()
+			if whErr == "" || err.Error() != whisperSilentText {
+				whErr = err.Error()
+			}
 			whMu.Unlock()
 		}
 	}()
 	return nil
 }
 
-func doInstallWhisper(gpu bool) error {
+func doInstallWhisper(model string, gpu bool) error {
 	if runtime.GOOS != "windows" && os.Getenv("VICENET_WHISPER_TEST") == "" {
 		return errors.New("the bundled Whisper is for Windows")
 	}
 	_ = os.MkdirAll(filepath.Join(whisperDir(), "bin"), 0o755)
 	_ = os.MkdirAll(filepath.Join(whisperDir(), "models"), 0o755)
-	if whisperExe() == "" || gpu != (C().WhisperGPU) {
-		setProgress("finding a whisper.cpp release with a Windows build", 0, 0)
-		url, name, err := whisperAssetURL(gpu)
-		if err != nil {
-			return err
-		}
-		zipPath := filepath.Join(whisperDir(), name)
-		if err := download(url, zipPath, "downloading "+name, ""); err != nil {
-			pin := whisperPinned + "whisper-bin-x64.zip"
-			if url == pin {
-				return fmt.Errorf("%v. Manual install: download whisper-bin-x64.zip from github.com/ggml-org/whisper.cpp/releases (v1.8.2 has it) and unzip it into %s", err, filepath.Join(whisperDir(), "bin"))
-			}
-			logf("whisper: %v; trying the pinned v1.8.2 build", err)
-			name = "whisper-bin-x64.zip"
-			zipPath = filepath.Join(whisperDir(), name)
-			if err2 := download(pin, zipPath, "downloading "+name+" (v1.8.2)", ""); err2 != nil {
-				return fmt.Errorf("%v. Manual install: download whisper-bin-x64.zip from github.com/ggml-org/whisper.cpp/releases (v1.8.2 has it) and unzip it into %s", err2, filepath.Join(whisperDir(), "bin"))
-			}
-		}
-		setProgress("unpacking "+name, 0, 0)
-		stopWhisper()
-		if err := unzip(zipPath, filepath.Join(whisperDir(), "bin")); err != nil {
-			return err
-		}
-		_ = os.Remove(zipPath)
-		if whisperExe() == "" {
-			return errors.New(name + " has no whisper-server.exe (the release layout changed?)")
-		}
-	}
-	mp := whisperModelPath()
+	file := whisperModelToInstall(model)
+	mp := whisperModelFile(file)
 	if st, err := os.Stat(mp); err != nil || st.Size() < 10<<20 {
-		want := ""
-		for _, m := range whisperModels {
-			if m.File == filepath.Base(mp) {
-				want = m.SHA256
-			}
-		}
-		u := "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + filepath.Base(mp)
-		if err := download(u, mp, "downloading the "+filepath.Base(mp)+" model", want); err != nil {
+		u := "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + file
+		if err := whisperDownload(u, mp, "downloading the "+file+" model", whisperModelSHA(file)); err != nil {
 			return err
 		}
 	}
+	whisperInstallVAD()
+	setProgress("finding a whisper.cpp release with a Windows build", 0, 0)
+	if err := whisperUpdateBuild(gpu, whisperAssetURL(gpu)); err != nil {
+		return err
+	}
+	updateConfig(func(c *Config) { c.WhisperGPU = gpu })
 	setProgress("installed", 1, 1)
 	logf("local Whisper installed: %s + %s", whisperExe(), mp)
 	return nil
@@ -336,11 +314,11 @@ func doInstallWhisper(gpu bool) error {
 // whisperAssetURL: the Windows zip of the latest release (CPU, or CUDA for gpu).
 // whisperPinned is a release known to ship Windows builds. Newer whisper.cpp releases don't always carry the
 // Windows zips (1.3.0 and older asked for /releases/latest/download/whisper-bin-x64.zip and got HTTP 404).
-const whisperPinned = "https://github.com/ggml-org/whisper.cpp/releases/download/v1.8.2/"
+const whisperPinned = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/"
 
 // whisperAssetURL walks the recent whisper.cpp releases, newest first, and takes the first one that has a
-// Windows x64 zip (CUDA 12 when gpu is set and one exists, else the CPU build).
-func whisperAssetURL(gpu bool) (string, string, error) {
+// Windows x64 zip (a CUDA build when gpu is set, else the CPU build).
+func whisperAssetURL(gpu bool) whisperAsset {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", "https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=30", nil)
@@ -350,60 +328,48 @@ func whisperAssetURL(gpu bool) (string, string, error) {
 	if err == nil {
 		defer resp.Body.Close()
 		var rels []struct {
-			TagName    string `json:"tag_name"`
-			Draft      bool   `json:"draft"`
-			Prerelease bool   `json:"prerelease"`
-			Assets     []struct {
-				Name string `json:"name"`
-				URL  string `json:"browser_download_url"`
-			} `json:"assets"`
+			TagName string         `json:"tag_name"`
+			Draft   bool           `json:"draft"`
+			Assets  []whisperAsset `json:"assets"`
 		}
 		if resp.StatusCode == 200 && json.NewDecoder(resp.Body).Decode(&rels) == nil {
 			for _, rel := range rels {
-				if rel.Draft || rel.Prerelease {
+				if rel.Draft {
 					continue
 				}
-				if u, n := pickWhisperAsset(rel.Assets, gpu); u != "" {
-					logf("whisper.cpp %s: %s", rel.TagName, n)
-					return u, n, nil
+				if a := pickWhisperAsset(rel.Assets, gpu); a.URL != "" {
+					logf("whisper.cpp %s: %s", rel.TagName, a.Name)
+					return a
 				}
 			}
 		}
 	}
-	n := "whisper-bin-x64.zip"
-	if gpu {
-		n = "whisper-cublas-12.4.0-bin-x64.zip"
-	}
-	logf("whisper.cpp: GitHub's release list wasn't usable; using the pinned v1.8.2 %s", n)
-	return whisperPinned + n, n, nil
+	logf("whisper.cpp: GitHub's release list wasn't usable; using the pinned %s", whisperPins[gpu].Name)
+	return whisperPins[gpu]
 }
 
-func pickWhisperAsset(assets []struct {
-	Name string `json:"name"`
-	URL  string `json:"browser_download_url"`
-}, gpu bool) (string, string) {
-	pick := func(ok func(n string) bool) (string, string) {
+func pickWhisperAsset(assets []whisperAsset, gpu bool) whisperAsset {
+	pick := func(ok func(n string) bool) whisperAsset {
 		for _, a := range assets {
 			n := strings.ToLower(a.Name)
 			if strings.HasSuffix(n, ".zip") && strings.Contains(n, "x64") && strings.Contains(n, "bin") && ok(n) {
-				return a.URL, a.Name
+				return a
 			}
 		}
-		return "", ""
+		return whisperAsset{}
 	}
-	var u, n string
 	if gpu {
-		if u, n = pick(func(n string) bool { return strings.Contains(n, "cublas-12") }); u == "" {
-			u, n = pick(func(n string) bool { return strings.Contains(n, "cublas") })
+		a := pick(func(n string) bool { return strings.Contains(n, "cuda-12") || strings.Contains(n, "cublas-12") })
+		if a.URL == "" {
+			a = pick(whisperGPUName)
 		}
+		return a
 	}
-	if u == "" {
-		u, n = pick(func(n string) bool { return n == "whisper-bin-x64.zip" })
+	a := pick(func(n string) bool { return n == "whisper-bin-x64.zip" })
+	if a.URL == "" {
+		a = pick(func(n string) bool { return !whisperGPUName(n) && !strings.Contains(n, "arm") })
 	}
-	if u == "" {
-		u, n = pick(func(n string) bool { return !strings.Contains(n, "cublas") && !strings.Contains(n, "arm") })
-	}
-	return u, n
+	return a
 }
 
 func download(url, dest, step, sha string) error {
