@@ -89,8 +89,8 @@ func noteMod(name string) {
 	isNew := m == nil
 	if isNew {
 		m = &ModInfo{Name: name, Registered: time.Now()}
-		mods[k] = m
 	}
+	mods[k] = m
 	m.LastSeen = time.Now()
 	modMu.Unlock()
 	if isNew {
