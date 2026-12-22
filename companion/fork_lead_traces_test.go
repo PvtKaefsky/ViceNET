@@ -354,3 +354,75 @@ func Test_LEAD_11_FirstNameAlone(t *testing.T) {
 		})
 	}
 }
+
+func sameCopies(t *testing.T, want []string) {
+	t.Helper()
+	for i, f := range tracedFiles() {
+		if got := readFile(t, f+".before-lead-names"); got != want[i] {
+			t.Errorf("the copy of %s\n got %s\nwant %s", f, got, want[i])
+		}
+	}
+}
+
+func Test_LEAD_12_FilesFromBeforeAreKept(t *testing.T) {
+	const one, two = "lead12-one", "lead12-two"
+	withChain(t, one)
+	tracedSave()
+	before := saveTraced(t)
+	clearLog()
+	reload(t, one)
+	sameCopies(t, before)
+	for _, l := range traceLog() {
+		for _, f := range []string{"npcs.json", "plugin_hearts.json", "memories.json"} {
+			if !strings.Contains(l, f+".before-lead-names") {
+				t.Errorf("no copy of %s in %q", f, l)
+			}
+		}
+	}
+	setMemories(jasonKey, &Memory{ActorName: jasonWas, Content: "A later day."})
+	saveTraced(t)
+	reload(t, one)
+	sameCopies(t, before)
+	if got := saveTraced(t)[1]; strings.Contains(got, jasonWas+`"`) {
+		t.Errorf("a copy that exists stops the repair: %s", got)
+	}
+
+	if err := switchChain(two); err != nil {
+		t.Fatal(err)
+	}
+	tracedSave()
+	withNPC(luciaKey, func(n *NPC) { n.Memories = append(n.Memories, "Another save.") })
+	other := saveTraced(t)
+	reload(t, two)
+	sameCopies(t, other)
+	if err := switchChain(one); err != nil {
+		t.Fatal(err)
+	}
+	sameCopies(t, before)
+}
+
+func Test_LEAD_12_NothingChangesWithoutACopy(t *testing.T) {
+	for name, path := range map[string]func() string{"npcs": npcStorePath, "hearts": hrtFile, "memories": memFile} {
+		t.Run(name, func(t *testing.T) {
+			withChain(t, "lead12-"+name)
+			tracedSave()
+			before := saveTraced(t)
+			clearLog()
+			fullDisk(t, path()+".before-lead-names")
+			loadMemories()
+			if !logHas("tried again at the next load", "no space left") || len(traceLog()) != 0 {
+				t.Error("the log does not say so")
+			}
+			sameSave(t, "without a copy", saveTraced(t), before)
+			withNPC(luciaKey, func(n *NPC) { n.Memories = append(n.Memories, "A later day with "+luciaWas+".") })
+			before = saveTraced(t)
+			loadMemories()
+			sameCopies(t, before)
+			for i, got := range saveTraced(t) {
+				if got != rightNames(before[i]) {
+					t.Errorf("not finished: %s", got)
+				}
+			}
+		})
+	}
+}

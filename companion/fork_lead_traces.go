@@ -2,6 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,6 +19,8 @@ type leadTrace struct {
 	key, name, old, first   string
 	lines, own, others, etc int
 }
+
+const beforeLeadNames = ".before-lead-names"
 
 // full returns s with the lead's name in place of the invented one and, where that was there, of its first name.
 func (t *leadTrace) full(s string) string {
@@ -35,13 +41,17 @@ func (t *leadTrace) bare(s string) string {
 
 // repairLeadTraces gives what was saved under a story lead's invented name the lead's name again. It runs once the
 // people and the memories of the save chain are loaded, and does nothing where no such name is left. The memories tell
-// which name was invented, so they change only after the other files are written.
+// which name was invented, so they change only after the other files are written. Nothing changes unless a copy of each
+// file from before is kept.
 func repairLeadTraces() {
 	traces := leadTraces()
 	if len(traces) == 0 {
 		return
 	}
-	err := retracePeople(traces)
+	copies, err := keepBeforeLeadNames()
+	if err == nil {
+		err = retracePeople(traces)
+	}
 	if err == nil {
 		err = retraceHearts(traces)
 	}
@@ -51,9 +61,39 @@ func repairLeadTraces() {
 	}
 	retraceMemories(traces)
 	for _, t := range traces {
-		logf("%s: what was saved as %s has the right name again (%d history lines and %d memories of their own, %d memories of others, %d other places)",
-			t.name, t.old, t.lines, t.own, t.others, t.etc)
+		logf("%s: what was saved as %s has the right name again (%d history lines and %d memories of their own, %d memories of others, %d other places). The files from before the first repair are kept as %s",
+			t.name, t.old, t.lines, t.own, t.others, t.etc, strings.Join(copies, ", "))
 	}
+}
+
+// keepBeforeLeadNames copies the files of the save chain that name people, each beside itself, and returns the names of
+// the copies. A copy that exists stays as it is. Where one cannot be made, those just made are removed.
+func keepBeforeLeadNames() ([]string, error) {
+	var copies, made []string
+	for _, path := range []string{npcStorePath(), hrtFile(), memFile()} {
+		to := path + beforeLeadNames
+		_, err := os.Lstat(to)
+		if errors.Is(err, fs.ErrNotExist) {
+			var b []byte
+			if b, err = storeRead(path); errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err == nil {
+				storeMu.Lock()
+				err = storePut(to, b)
+				storeMu.Unlock()
+				made = append(made, to)
+			}
+		}
+		if err != nil {
+			for _, f := range made {
+				_ = os.Remove(f)
+			}
+			return nil, err
+		}
+		copies = append(copies, filepath.Base(to))
+	}
+	return copies, nil
 }
 
 // leadTraces finds the invented names that nobody else has.
