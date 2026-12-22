@@ -928,7 +928,7 @@ These requirements cover who hears, answers and repeats what, in `companion/`: `
 
 ## Rides, visits, businesses and Living World
 
-These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `overflow.go`, `gamemaster.go`, `events.go` and `llw/leonida_living_world.py` in `companion/`. They belong to part I, issue #67. `EVT-14` to `EVT-16` belong to issue #83. Living World is the script in `llw/`.
+These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `overflow.go`, `gamemaster.go`, `events.go` and `llw/leonida_living_world.py` in `companion/`. They belong to part I, issue #67. `EVT-14` to `EVT-16` belong to issue #83. `EVT-18` also covers `companionpkgs.go`, `EVT-21` and `EVT-22` cover `location.go`, and `EVT-24` covers `dialogue.go`. Living World is the script in `llw/`.
 
 ## Scenarios
 
@@ -950,6 +950,15 @@ These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `o
 | EVT-14 | The one when Living World shows a notice in Russian | the language `ru`, then `en` | the player sets a marker by voice, gets three wanted stars, and an explosion happens | each notice is in Russian, with the place's name as it is, then the English one as before |
 | EVT-15 | The one when the player talks to a group with a visitor in it | a person walking to the player on a visit | the player says a line to the whole group, and in another run nobody speaks to the visitor | the visitor answers in the first run, and in the second says nothing before they arrive |
 | EVT-16 | The one when a ride is called off | a driver whose line about the ride is about to be asked for, waits for its turn, or is being written | the player calls the ride off, and in another run the ride ends by itself | the line is not spoken, and in the other run it is |
+| EVT-17 | The one when the game keeps the driver for itself | the player in the game's own rideshare, whose driver the game protects | the player asks to go somewhere, twice within 20 seconds | the driver refuses in one spoken line. The marker, the packages and the game's own ride stay as they are |
+| EVT-18 | The one when a companion's name changes | an unprotected companion at the wheel | their name changes, and in another run the game no longer has them as a follower | they stay a companion in the first run. In the second the packages are removed and the log says why |
+| EVT-19 | The one when a ride ends by itself | a ride whose driver sits as a passenger in the player's car, one that takes longer than 25 minutes, and one whose driver the game takes over for more than 5 seconds | the companion checks the ride | each ride ends, and the driver says why once |
+| EVT-20 | The one when a ride ends before it arrives | a ride that set the marker | the ride is called off, and in other runs it arrives, the player moves the marker first, or the player's marker was at the destination before | the marker is taken off in the first run, and stays in the others |
+| EVT-21 | The one when the player names a kind of place | the real `locations.txt` | a ride is asked for to `на пляж`, `до ближайшей больницы`, `the nearest store`, `в бар`, `ближайший город` and the like | the nearest place of that kind. For a city, the nearest town other than the one the player is in |
+| EVT-22 | The one when the player names a district | the real `locations.txt` | a ride is asked for to `Vice Beach`, then to `Vice Beach Police Department` | the middle of the district, then the police department |
+| EVT-23 | The one when nobody knows the place | an ordinary driver | a ride is asked for in person to `Qwertyville` | the driver says so in one line and no marker is set. `GiveRide` still starts the ride, which goes to the mark on the map or waits for one |
+| EVT-24 | The one when the player faces a passenger while somebody else drives | the player in a car somebody else drives, facing Lucia, a passenger | the player says `Поехали на пляж`, `Как тебе этот город?`, then `Lucia, let's go to the beach` | the first line is for the driver, and the others are for Lucia |
+| EVT-25 | The one when the model replaces the player's word by a name | the player said `Поехали на пляж` to the driver within the last minute | the model asks for a ride to `Vice Beach` | the ride goes to the nearest beach. Where the player named the place, it goes there |
 
 ## Requirements
 
@@ -965,6 +974,14 @@ These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `o
 - Living World's notices are in the chosen language. Check: the tests named for `EVT-14`.
 - A visitor on the way answers what the player says to them, alone or in a group. Check: the tests named for `EVT-15`.
 - A ride that was called off says nothing more about itself. A ride that ends by itself still says why. Check: the tests named for `EVT-16`.
+- A driver the game keeps for itself gives no ride, and nothing of the ride is set up. Asked in person, they refuse in one spoken line, at most once in 20 seconds. A ride by text, by plan or by getting into their car is refused in the log. Check: the tests named for `EVT-17`.
+- A companion stays one when their name changes, and the log gives the reason when the game's loss of a follower ends it. Check: the tests named for `EVT-18`.
+- A ride that ends without the player's word is explained once by the driver, if they are alive. Check: the tests named for `EVT-19`.
+- A ride that ends before it arrives takes off the marker it set, and never one the player set. Check: the tests named for `EVT-20`.
+- A general word for one of the kinds of place in `placeKinds` (`fork_placekinds.go`), in Russian or English, leads to the nearest place of that kind. An exact place name comes next, then an exact district or town name, then the closest match among all places. Check: the tests named for `EVT-21` and `EVT-22`.
+- A driver asked for a ride in person says so when no place fits the words. `GiveRide` then starts the ride with no destination, and `SetRideDestination` and `GiveRideToPerson` change nothing. Check: the tests named for `EVT-23`.
+- While somebody else drives the player, a line that asks to be driven, or that names a kind of place with a word such as `ближайший` or `давай на`, is for the driver unless it names another person or the player picked the listener in the game's menu. Check: the tests named for `EVT-24`.
+- The player's own word for a kind of place, said within the last minute, counts more than a place name the model picked for it. Check: the tests named for `EVT-25`.
 
 ## Places, notices, people and packages
 
