@@ -55,6 +55,7 @@ type Ride struct {
 	lt         time.Time
 	mX, mY     float64
 	marked     bool
+	ended      bool
 }
 
 var (
@@ -167,7 +168,10 @@ func ensureCarAny(key string) {
 
 func rideSay(r *Ride, trig string, prio int) {
 	id, to := r.Driver, r.Passenger
-	requestSpeak(prio, "ride", trig, 0, func(t *SpeechTurn) { npcRespondT(id, to, trig, 1, t) })
+	if rideCalledOff(r) {
+		return
+	}
+	requestSpeak(prio, "ride", trig, 0, func(t *SpeechTurn) { whileRideOn(r, t, func() { npcRespondT(id, to, trig, 1, t) }) })
 }
 
 func waypointNow() (float64, float64, float64, bool) {
@@ -188,8 +192,8 @@ func waypointNow() (float64, float64, float64, bool) {
 func runRide(r *Ride) {
 	defer func() {
 		rideMu.Lock()
-		if r.State != "arrived" {
-			r.State = "failed"
+		if r.State != "arrived" && r.State != "failed" {
+			r.State, r.ended = "failed", true
 		}
 		comp := r.madeComp
 		rideMu.Unlock()
