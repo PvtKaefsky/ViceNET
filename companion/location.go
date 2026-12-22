@@ -197,6 +197,9 @@ func resolvePlace(name, actor string) (Place, bool) {
 			return Place{X: s.Player.X, Y: s.Player.Y, Z: s.Player.Z, Name: "where " + playerName() + " is"}, true
 		}
 	}
+	if p, ok := plainPlace(q, s); ok {
+		return p, true
+	}
 	best, bs := Place{}, 0.0
 	qt := tokens(q)
 	for _, p := range places {
