@@ -19,6 +19,9 @@ import (
 const (
 	whisperDefaultEN    = "ggml-base.en.bin"
 	whisperDefaultOther = "ggml-base.bin"
+	whisperAdvisedGPU   = "ggml-large-v3-turbo-q5_0.bin"
+	whisperAdvisedCPU   = "ggml-small.bin"
+	whisperAdvised      = " - recommended"
 	whisperSilentText   = "whisper-server didn't start; see whisper\\server.log"
 	whisperVAD          = "ggml-silero-v6.2.0.bin"
 	whisperVADURL       = "https://huggingface.co/ggml-org/whisper-vad/resolve/main/" + whisperVAD
@@ -150,6 +153,23 @@ func whisperModelInUse() string {
 		}
 	}
 	return m
+}
+
+// whisperMarkedModels is whisperModels with the model recommended for this PC marked in its label: whisperAdvisedGPU
+// where NVIDIA's driver is installed, whisperAdvisedCPU elsewhere.
+func whisperMarkedModels() []WhisperModel {
+	advised, mark := whisperAdvisedCPU, whisperAdvised
+	if fileExists(filepath.Join(os.Getenv("SystemRoot"), "System32", "nvcuda.dll")) {
+		advised, mark = whisperAdvisedGPU, whisperAdvised+" with the NVIDIA GPU build"
+	}
+	list := slices.Clone(whisperModels)
+	for i := range list {
+		list[i].Label = strings.TrimSuffix(list[i].Label, whisperAdvised)
+		if list[i].File == advised {
+			list[i].Label += mark
+		}
+	}
+	return list
 }
 
 func whisperModelSHA(file string) string {

@@ -59,8 +59,17 @@ func withFakeGame(t *testing.T, s *Snapshot) *fakeGame {
 				g.mu.Lock()
 				g.cmds = append(g.cmds, strings.Join(f, " "))
 				reply := "{}"
-				if f[0] == "WPGET" {
+				switch f[0] {
+				case "WPGET":
 					reply = g.marker
+				case "WAYPOINT":
+					reply = `{"ok":true}`
+					var x, y, z float64
+					if n, _ := fmt.Sscanf(f[2], "%f,%f,%f", &x, &y, &z); n == 3 {
+						g.marker = fmt.Sprintf(`{"active":true,"x":%f,"y":%f}`, x, y)
+					} else {
+						g.marker = `{"active":false}`
+					}
 				}
 				g.mu.Unlock()
 				if len(f) > 1 {

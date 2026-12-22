@@ -415,7 +415,12 @@ func Test_TALK_11_CompanionJoinsInFirstRoundOnly(t *testing.T) {
 		s.Peds[i].Follower = true
 	}
 	var asked atomic.Int64
-	talkAI(t, func(string) string { asked.Add(1); return "none" })
+	talkAI(t, func(body string) string {
+		if strings.Contains(body, "Decide who speaks next") {
+			asked.Add(1)
+		}
+		return "none"
+	})
 	for range 60 {
 		nextSpeakerT(ids[0], "player", "Nice car.", 2, nil)
 	}
