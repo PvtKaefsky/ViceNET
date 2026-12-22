@@ -147,6 +147,23 @@ func pplCalled(want string) func(name string) bool {
 	return func(name string) bool { return pplNamed(name, want) || pplNamed(name, latin) }
 }
 
+// pplInCase reports whether want is the Russian form of a stored name, whole, first or last, in any singular case form. The
+// person need not be near. "That one" names nobody unless it is the form itself.
+func pplInCase(name, want string) bool {
+	known := pplForms(name)
+	forms, words := strings.Fields(nameFold(known[len(known)-1])), strings.Fields(nameFold(want))
+	if len(forms) == 0 || len(words) == 0 || curLang().Code != "ru" {
+		return false
+	}
+	is := func(word, form string) bool {
+		return word == form || !pplAloneRe.MatchString(want) && slices.Contains(nameCases(form), word)
+	}
+	if len(words) == 1 {
+		return is(words[0], forms[0]) || is(words[0], forms[len(forms)-1])
+	}
+	return slices.EqualFunc(words, forms, is)
+}
+
 // pplDescribed reads a description as pplRead does, and knows nobody where it also holds the first or last name of a person
 // near who fits it, in any singular case form. A word like "that" is no name there.
 func pplDescribed(s *Snapshot, self, want string) pplWant {
