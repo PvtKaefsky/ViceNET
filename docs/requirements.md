@@ -585,6 +585,29 @@ These requirements cover `plugin/src/vicenet.cpp`, the Luau it writes, the phone
 - Where the letter picture does not load, the page is laid out from text already written in Latin letters. Check: the tests named for `PLUG-19`.
 - `tools/fork_phone_letters.py` makes the letter picture and its table from Roboto, and `--check` fails where the picture's pixels or the table differ from what it makes. Check: `python3 tools/fork_phone_letters.py --check` passes on the committed files and fails after a number in the table is changed.
 
+## Companions put their guns away
+
+These requirements cover `drawWithMeTick` and the companions' `calm_down` command in `plugin/src/vicenet.cpp`, and the calm-down order in `companion/fork_orders.go`. They belong to issue #113. The player's gun is away when the player holds no gun, and holsters means that the game is told to put the unarmed hands in place of the weapon. The rules on the player's own gun hold while companions draw with the player, which is the default.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| GUN-1 | The one when the fight outlasts the player's gun | the player drew, a companion on foot drew too and is in a fight, and the player puts the gun away | the fight ends | the companion holsters exactly once, and not before the end of the fight |
+| GUN-2 | The one when the companion fought alone | the player never drew, and a companion on foot is in a fight | the fight ends | the companion holsters exactly once |
+| GUN-3 | The one when the player draws again | a companion in a fight, and the player's gun put away and then drawn again | the fight ends | the companion does not holster, until the player puts the gun away again |
+| GUN-4 | The one when a companion is told to put the gun away | an armed companion on foot, aiming at somebody or not, with the player's gun drawn or away | the companion program sends `ACT calm_down` for them | the companion holsters at once and stops aiming, and draws again when the player next draws |
+| GUN-5 | The one when somebody else is calmed | an armed person who is no companion | the companion program sends `ACT calm_down` for them | they are calmed as before and do not holster |
+| GUN-6 | The one when the companion cannot holster now | in turn: a companion in a vehicle, one who aims at somebody after a fight, a dead one, and one who was dismissed | the player's gun is away and the fight is over | the first holsters after getting out and the second after the aim ends, and the last two are left alone |
+| GUN-7 | The one when the order names the gun | none | the player says, in turn, `Убери свой ствол`, `убери свою пушку`, `спрячь пушку`, `Убери дробовик`, `опусти автомат`, `Спрячь свою винтовку`, `Put your gun away`, `Kyle, put that gun away` and `holster your weapon`, then `Где твоя пушка?`, `Убери машину`, `Не убирай пушку`, `Не убирай дробовик`, `put your gun on the table`, `I put my gun away` and `don't put your gun away` | each of the first nine is a calm-down order, and none of the others is |
+| GUN-8 | The one when nobody fought | the player's gun drawn, and in turn: a companion on foot, a companion in a vehicle, and nobody who follows | the player puts the gun away | the first holsters exactly once, the second exactly once after getting out, and a person who joins the player afterwards does not holster |
+
+## Requirements
+
+- A companion on foot holsters after a fight once the player's gun is away. Check: the tests named for `GUN-1`, `GUN-2`, `GUN-3`, `GUN-6` and `GUN-8`, and in game, whether a companion's gun is gone a moment after the last opponent is down.
+- Every calm-down order makes a companion on foot holster at once, whether or not its words name a gun. A companion in a vehicle holsters after getting out, if the player's gun is away then and companions draw with the player. For anyone else the order works as before. Check: the tests named for `GUN-4`, `GUN-5` and `GUN-6`, and in game with `Убери пушку`.
+- An order to put a gun away counts with `свой`, `свою`, `свои`, `своё`, `этот`, `эту`, `это`, `your` or `that` before the gun, the English forms at the start of a clause. A line that forbids it, or that tells about the speaker's own gun, does not. Check: the tests named for `GUN-7`.
+
 ## Installing and starting local Whisper
 
 These requirements cover `companion/whisper.go`, `package/install-whisper.ps1` and the fork file that sets the default model. They belong to part C, issue #61. The server is whisper.cpp's `whisper-server`. A build is one of its release zips, for the CPU or for an NVIDIA GPU. An English-only model is one whose file name ends in `.en.bin`.
@@ -899,7 +922,7 @@ These requirements cover what the player asks for and what the model writes into
 
 ## How a conversation runs
 
-These requirements cover who hears, answers and repeats what, in `companion/`: `dialogue.go`, `ui.go`, `fork_text.go`, `fork_names.go`, `guardrails.go`, `affirm.go`, `followup.go`, `repeats.go`, `playerstate.go`, `nicknames.go`, `triggers.go`, for `TALK-15` `npcs.go`, and for `TALK-19` and `TALK-20` `playerbio.go`, `fork_player.go` and `config.go`. They belong to issue #66. A beat is a short description of an act between asterisks. The history block is the part of the prompt with the latest lines, which a provider can cache while its start stays the same.
+These requirements cover who hears, answers and repeats what, in `companion/`: `dialogue.go`, `ui.go`, `fork_text.go`, `fork_names.go`, `guardrails.go`, `affirm.go`, `followup.go`, `repeats.go`, `playerstate.go`, `nicknames.go`, `triggers.go`, for `TALK-15` `npcs.go`, for `TALK-19` and `TALK-20` `playerbio.go`, `fork_player.go` and `config.go`, and for `TALK-21` `fork_calledfar.go`. They belong to issue #66. A beat is a short description of an act between asterisks. The history block is the part of the prompt with the latest lines, which a provider can cache while its start stays the same.
 
 ## Scenarios
 
@@ -925,6 +948,7 @@ These requirements cover who hears, answers and repeats what, in `companion/`: `
 | TALK-18 | The one when an ordinary word is close to a name | the NPCs `Vernon`, `Brandon`, `Paula`, `Marina`, `Mark`, `Kurt` and `Lucia`, with their name forms | the player says, in turn, `Верно, поехали`, `Братан, стой`, `Пока!`, `Машина!`, `Где твоя Маска?`, `Карта!` and `Лучше, чем вчера` | no name is read in any of them |
 | TALK-19 | The one when each lead has a biography | no biography, and no stored name | the player saves a biography as Lucia, switches to Jason and has the AI write one, during which they switch back to Lucia. Then they take the name `Diana` and save a third one | people read Lucia's biography while the player plays Lucia, Jason's while they play Jason, and Diana's with either character while that name is stored |
 | TALK-20 | The one when the only biography is from an older ViceNET | a `player_bio` in `config.json`, stored with `player_name` `Lucia`, then with none, then with `Diana` | the companion loads the settings, and the player plays Lucia, then Jason | with `Lucia`, Lucia has the biography and Jason has none. In the other two cases both have it. `player_bio` stays in `config.json` as it was |
+| TALK-21 | The one when the player calls a companion who is too far away | the language `ru`, `Lucia` beside the player, and the companion `Kyle Wilson` with the name form `Кайл Уилсон`, 200 m away and in the game's list of people around | the player says `Кайл, стреляй в неё.`, then the same line with Kyle beside them, then `Кайл куда-то пропал` with Kyle away again | the first line goes to nobody, and the notice is `Кайл Уилсон вас не слышит`. The second goes to Kyle, and the third to Lucia |
 
 ## Requirements
 
@@ -944,6 +968,7 @@ These requirements cover who hears, answers and repeats what, in `companion/`: `
 - A misheard name is left as it is where it fits two people near, is a form of another known person's name, describes a person as `парень` does, or is in the list of ordinary words. Check: the tests named for `TALK-17` and `TALK-18`.
 - Each lead has a biography of their own, and a player's own name has the shared one. A lead without one shows the shared one. A biography the AI writes goes to the character it was asked for. Text saved together with a new name of the player's own goes to that name where the shared biography is empty or was the one shown, and to the lead on the page otherwise. `POST /api/settings` changes no lead's biography. Check: the tests named for `TALK-19`.
 - A biography stored by an older ViceNET together with a lead's name belongs to that lead. A switch, an update, a restart and a save for another character change no biography. Check: the tests named for `TALK-20`.
+- A line that opens with the name of a living companion, alone or followed by one of the marks `,`, `.`, `!`, `?` and `:`, goes to nobody while that companion is in the game's list of people around but out of earshot, nobody in earshot has the name, and the player picked no listener in the game's menu. A notice says that the companion can't hear the player. `ViceNet.log` names the companion. An attack order in the line is dropped. The name is read as `TALK-16` states. A line that opens with the name of somebody who is no companion, or that names a companion later, keeps its listener. Check: the tests named for `TALK-21`.
 
 ## Rides, visits, businesses and Living World
 
@@ -999,7 +1024,7 @@ These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `o
 - A ride that ends before it arrives takes off the marker it set, and never one the player set. Check: the tests named for `EVT-20`.
 - A general word for one of the kinds of place in `placeKinds` (`fork_placekinds.go`), in Russian or English, leads to the nearest place of that kind. An exact place name comes next, then an exact district or town name, then the closest match among all places. Check: the tests named for `EVT-21` and `EVT-22`.
 - A driver asked for a ride in person says so when no place fits the words. `GiveRide` then starts the ride with no destination, and `SetRideDestination` and `GiveRideToPerson` change nothing. Check: the tests named for `EVT-23`.
-- While somebody else drives the player, a line that asks to be driven, or that names a kind of place with a word such as `ближайший` or `давай на`, is for the driver unless it names another person or the player picked the listener in the game's menu. Check: the tests named for `EVT-24`.
+- While somebody else drives the player, a line that asks to be driven, or that names a kind of place with a word such as `ближайший` or `давай на`, is for the driver unless it names another person, also by a misheard name as `TALK-16` states, or the player picked the listener in the game's menu. Check: the tests named for `EVT-24`.
 - The player's own word for a kind of place, said within the last minute, counts more than a place name the model picked for it. Check: the tests named for `EVT-25`.
 
 ## Places, notices, people and packages
