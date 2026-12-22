@@ -10266,8 +10266,8 @@ void forwardKeys() {
         if (g_pipe == INVALID_HANDLE_VALUE) continue;
         Out& o = g_out; o.reset();
         o.ch('{'); o.key("t"); o.str("key"); o.ki("vk", k.vk); o.kb("down", k.down);
-        o.kb("shift", (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0); o.ki("ch", k.ch);
-        o.kb("ctrl", (GetAsyncKeyState(0x11) & 0x8000) != 0); o.kb("alt", (GetAsyncKeyState(0x12) & 0x8000) != 0); o.ch('}');
+        o.kb("shift", g_shift || (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0); o.ki("ch", k.ch);
+        o.kb("ctrl", g_ctrl || (GetAsyncKeyState(0x11) & 0x8000) != 0); o.kb("alt", g_alt || (GetAsyncKeyState(0x12) & 0x8000) != 0); o.ch('}');
         sendLine();
     }
     __atomic_store_n(&g_keyTail, t, __ATOMIC_RELEASE);
@@ -10832,7 +10832,26 @@ bool gameInFront() {
     return pid == GetCurrentProcessId();
 }
 bool g_passed[256];
-void keysAway() { g_shift = g_ctrl = g_alt = g_capsInit = false; }
+volatile char g_layoutChord;
+void keysAway() { g_shift = g_ctrl = g_alt = g_capsInit = false; g_layoutChord = 0; }
+char layoutHotkey() {
+    using Get = LONG(WINAPI*)(void*, LPCSTR, LPCSTR, DWORD, DWORD*, void*, DWORD*);
+    static const Get get = reinterpret_cast<Get>(GetProcAddress(LoadLibraryA("advapi32.dll"), "RegGetValueA"));
+    const char* names[] = {"Language Hotkey", "Hotkey"};
+    for (const char* name : names) {
+        char v[8]; DWORD n = sizeof(v);
+        if (get && !get(reinterpret_cast<void*>(intptr_t(int32_t(0x80000001))), "Keyboard Layout\\Toggle", name, 2, nullptr, v, &n)) return v[0];
+    }
+    return '1';
+}
+void nextLayout() {
+    void* w = GetForegroundWindow();
+    void* now = GetKeyboardLayout(GetWindowThreadProcessId(w, nullptr));
+    void* all[32];
+    int n = GetKeyboardLayoutList(32, all), i = 0;
+    while (i < n && all[i] != now) ++i;
+    if (n > 1) PostMessageW(w, 0x0050, 2, reinterpret_cast<intptr_t>(all[(i + 1) % n]));
+}
 intptr_t WINAPI llKeyProc(int code, uintptr_t wp, intptr_t lp) {
     if (code == 0 && lp) {
         const KBDLLHOOKSTRUCT* k = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
@@ -10845,8 +10864,23 @@ intptr_t WINAPI llKeyProc(int code, uintptr_t wp, intptr_t lp) {
             bool win = ((GetAsyncKeyState(0x5B) | GetAsyncKeyState(0x5C)) & 0x8000) != 0;
             if (vk != 0x20 || !win) OnKeyboard(vk, 1, BYTE(k->scanCode), (k->flags & 1) != 0, (k->flags & 0x20) != 0, was, !down);
             // typing: the game must not see the keys (Alt-Tab, the Windows key and Ctrl-Alt-Del still work)
-            bool sys = vk == 0x5B || vk == 0x5C || vk == 0x12 || vk == 0xA4 || vk == 0xA5 || (k->flags & 0x20) ||
-                       (vk >= 0xA0 && vk <= 0xA3) || (vk == 0x20 && win);
+            bool mod = vk >= 0xA0 && vk <= 0xA5;
+            if (down && !was) g_layoutChord = !g_capture || !mod || !g_shift || g_ctrl == g_alt ? 0 : g_ctrl ? '2' : g_keyDown[0xA4] ? '1' : 0;
+            else if (!down && mod) {
+                if (g_layoutChord && g_layoutChord == layoutHotkey()) nextLayout();
+                g_layoutChord = 0;
+            }
+            if (g_capture && win && down && !was && vk != 0x5B && vk != 0x5C) {
+                vkSend(0xE8, false); vkSend(0xE8, true);
+                if (vk == 0x20) nextLayout();
+            }
+            bool altSys = g_alt && !g_ctrl && (vk == 0x09 || vk == 0x1B || (vk >= 0x70 && vk <= 0x7B));
+            DWORD alt = g_keyDown[0xA5] ? 0xA5 : 0xA4;
+            if (g_capture && altSys && down && !g_passed[alt]) {
+                vkSend(uint16_t(alt), false); vkSend(uint16_t(vk), false);
+                return 1;
+            }
+            bool sys = vk == 0x5B || vk == 0x5C || altSys;
             if (g_capture && !sys && (down || !g_passed[vk])) return 1;
             // (2.0.6) E / F next to a car one of ViceNet's people drives: ViceNet seats the player as a passenger,
             // so the game doesn't get the key (it would pull the driver out)
@@ -10862,7 +10896,8 @@ intptr_t WINAPI llKeyProc(int code, uintptr_t wp, intptr_t lp) {
             }
             g_passed[vk] = down;
         } else {
-            if (!down) g_keyDown[vk] = g_passed[vk] = false;
+            if (!down) g_keyDown[vk] = false;
+            g_passed[vk] = down;
             if (!front) keysAway();
         }
     }

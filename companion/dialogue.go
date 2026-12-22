@@ -195,7 +195,7 @@ func selectTarget(text string) (string, string) {
 	if len(cands) == 0 {
 		return "", "nobody in earshot"
 	}
-	look := lookingAt(s)
+	look := lineFor(s, text, lookingAt(s))
 	// Windows up and not looked at: they don't count unless the line names them.
 	var open []Ped
 	low0 := strings.ToLower(heardNames(text))
