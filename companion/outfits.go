@@ -265,7 +265,7 @@ func fitsSex(it clothingItem, male bool) bool {
 // ---- matching a description to a piece
 
 func clothTokens(t string) []string {
-	t = strings.ToLower(strings.ReplaceAll(t, "t-shirt", "tshirt"))
+	t = strings.ToLower(strings.ReplaceAll(enClothes(t), "t-shirt", "tshirt"))
 	var out []string
 	for _, w := range strings.FieldsFunc(t, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9') }) {
 		if len(w) < 2 {
@@ -1078,7 +1078,7 @@ func takeOff(who, what string) (string, error) {
 	}
 	cur := wornPieces(items)
 	rememberOriginal(pid, cur)
-	w := strings.ToLower(strings.TrimSpace(what))
+	w := strings.ToLower(strings.TrimSpace(enClothes(what)))
 	var rm, names []string
 	all := w == "everything" || w == "all" || w == "naked" || w == "nude" || w == "all clothes"
 	outfit := w == "outfit" || w == "clothes" || w == "clothing"
