@@ -350,7 +350,7 @@ These requirements hold in both phone versions: `native`, drawn on the game phon
 - The native view colours `typing...` from the contact item's seventh field, in every language. Check: the tests named for `PHONE-15`, and a read of the Luau the plugin writes.
 - While ViceNet's phone is open, in either version, the game phone's own controls are off. Check: in game, the game phone does not react while ViceNet's phone is open.
 - Opening ViceNet's phone from the tile keeps a phone page that is already open and draws it on the game phone. Check: the tests named for `PHONE-16`.
-- When the player puts the game phone away, the log and the dashboard's status line say that the game phone is put away, and neither says that VISE lacks a feature. What they say while the phone app is not available is under `DASH-1`. Check: a read of the status strings, and the dashboard's status line after the phone is put away.
+- When the player puts the game phone away while `on_hud` runs, the log and the dashboard's status line say that the game phone is put away, and neither says that VISE lacks a feature. While `on_hud` is silent, a phone put away reads as not available, and what they say then is under `DASH-1`. Check: a read of the status strings, and the dashboard's status line after the phone is put away.
 
 ## English left in Russian
 
@@ -535,8 +535,8 @@ These requirements cover `plugin/src/vicenet.cpp` and the Luau it writes. They b
 
 | ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
 | --- | --- | --- | --- | --- |
-| PLUG-1 | The one when VISE never calls `on_hud` | the game phone is up, `SCREEN` is set by the tile, the view is the tile's or there is none yet, and `on_hud` has never run | the Luau calls `phoneOk` | `true`, and tapping ViceNet's tile draws the phone's page on the game phone's screen |
-| PLUG-2 | The one when the phone cannot be drawn | in turn: the game phone is put away, `on_hud` is silent with `SCREEN` unset, and `on_hud` is silent with a view that is not the tile's | the Luau calls `phoneOk` | `false` each time |
+| PLUG-1 | The one when VISE never calls `on_hud` | the game phone is up, the phone-screen library is loaded (`SCREEN` is not nil), there is no view or it is the tile's, and `on_hud` has never run | the Luau calls `phoneOk` | `true`, and tapping ViceNet's tile draws the phone's page on the game phone's screen |
+| PLUG-2 | The one when the phone cannot be drawn | in turn: the game phone is put away, the phone is up with `on_hud` silent and `SCREEN` nil, and the phone is up with `on_hud` silent, `SCREEN` not nil and a view that is not the tile's | the Luau calls `phoneOk` | `false` each time |
 | PLUG-3 | The one when a companion is told to calm down | a companion in a fight, and a person who is no companion in a fight | the companion program sends `ACT calm_down` for each | the companion loses their foe and joins no fight for the seconds the command names, and the other person is calmed as before |
 | PLUG-4 | The one when a removed person is still in use | a person who is held by each entity field the plugin keeps between ticks, such as the talk prompt, a companion's foe, the paired animation, an outfit job and the driver handles | the plugin deletes that person and calls `purgeEnt` | no field holds the person's handle, and no later tick passes it to a game function |
 | PLUG-5 | The one when the keyboard layout is switched while typing | the text box is open with an English layout, and Russian is the next layout | the player presses Ctrl + Shift, or Win + Space, and then a letter key | Windows gets the layout keys, and the text box gets the Russian letter |
@@ -555,7 +555,7 @@ These requirements cover `plugin/src/vicenet.cpp` and the Luau it writes. They b
 
 ## Requirements
 
-- ViceNet's phone counts as drawable when the game phone is up, drawing has not failed, and either `on_hud` ran in the last 3 seconds or the tile gave a screen for a tile view. Check: the tests named for `PLUG-1` and `PLUG-2`, and in game with VISE's frame generation on, whether tapping ViceNet's tile opens its phone.
+- ViceNet's phone counts as drawable when the game phone is up, drawing has not failed, and one of two holds. `on_hud` ran in the last 3 seconds, whatever the view. Or the phone-screen library is loaded (`SCREEN` is not nil), and the view, if there is one, is the tile's. Check: the tests named for `PLUG-1` and `PLUG-2`, and in game with VISE's frame generation on, whether tapping ViceNet's tile opens its phone.
 - `ACT calm_down` for a companion ends their fight and starts their break. For anyone else it works as before. Check: the tests named for `PLUG-3`, and in game, whether a companion stays out of the fight after Calm Down.
 - `purgeEnt` clears every field that can hold a deleted person's handle. Check: the tests named for `PLUG-4`.
 - While the text box captures the keyboard, Windows still gets Shift, Ctrl, Alt, the Windows key and Space with the Windows key held, and the key-up of each key the game saw go down. Check: the tests named for `PLUG-5` and `PLUG-6`, and in game, whether the layout switches in the text box and the character stops walking.
@@ -893,18 +893,18 @@ These requirements cover the files of `companion/`, `package/` and `tools/` the 
 
 ## The phone hint and ViceNet's own window
 
-These requirements cover `web/index.html`, `fork_i18n_ru.json`, `fork_phonepad.go` and `overlay_windows.go` in `companion/`. They belong to part K, issue #69. Frame generation safe mode is the mode in which VISE 0.9.1 and later stop calling `on_hud`. `frame_gen_compat = off` in `vise.ini` turns it off.
+These requirements cover `web/index.html`, `fork_i18n_ru.json`, `fork_phonepad.go` and `overlay_windows.go` in `companion/`. They belong to part K, issue #69. Frame generation safe mode is the mode in which VISE 0.9.1 and later stop calling `on_hud`. `frame_gen_compat = off` in `vise.ini` turns the mode off. It also turns frame generation off. `on_hud` is silent in that mode and also with `enable_overlay = false`, and the companion cannot tell the two apart.
 
 ## Scenarios
 
 | ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
 | --- | --- | --- | --- | --- |
-| DASH-1 | The one when neither the tile nor the overlay answers | the game is connected, and neither the phone app nor `on_hud` has answered | the dashboard shows the status line with the language `en`, then `ru`, and the companion logs the phone's state | each text names VISE's frame generation safe mode and `frame_gen_compat`, the Russian one in Russian, and none says that `enable_overlay` is missing |
+| DASH-1 | The one when neither the tile nor the overlay answers | the game is connected, and neither the phone app nor `on_hud` has answered | the dashboard shows the status line with the language `en`, then `ru`, and the companion logs the phone's state | each text names `enable_overlay = true` and `frame_gen_compat = off`, and says that the second is for frame generation safe mode on VISE 0.9.1 or later and switches frame generation off. The Russian text is in Russian |
 | DASH-2 | The one when ViceNet's own window hides | the overlay window on Windows | its reason to hide changes from `paused` to `not in front`, stays, and changes to none | the log gets one line per change, which names the reason, and none while it stays |
 | DASH-3 | The one when the game's resolution changes | the overlay window with its text, emoji and italic fonts | the window is resized ten times | the fonts of every earlier size are freed |
 
 ## Requirements
 
-- Where the phone app is not available, the dashboard and the log name what to change in `vise.ini`. Check: the tests named for `DASH-1`.
+- Where the phone app is not available, the dashboard and the log name `enable_overlay = true` and `frame_gen_compat = off` as the settings to check in `vise.ini`. They say that the second is for frame generation safe mode on VISE 0.9.1 or later and switches frame generation off. Check: the tests named for `DASH-1`.
 - The log names each reason that hides ViceNet's own window, once per change, and the window hides under the same conditions as before. Check: the tests named for `DASH-2`, and a read of the diff of `companion/overlay_windows.go`.
 - A resize frees every font of the size before. Check: the tests named for `DASH-3`.
