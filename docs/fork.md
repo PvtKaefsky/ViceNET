@@ -26,7 +26,7 @@ The in-game plugin `ViceNet.asi` talks to the companion `ViceNet.exe` over the n
 | `companion/fork_phonepad.go` | fork | The phone's controller buttons, `PHONECTL`, the phone's hints, 24-hour stamps and translated rows |
 | `companion/fork_suggest.go` | fork | The three suggested replies in a phone conversation |
 | `companion/fork_dictate.go` | fork | Push-to-talk dictation into a phone conversation's message field |
-| `companion/fork_names.go` | fork | Names in Cyrillic: the name writer, the cached name forms, display names and speaker labels, and `latinNames`, which finds stored names in a Russian line by their case forms |
+| `companion/fork_names.go` | fork | Names in Cyrillic: the name writer, the cached name forms, display names and speaker labels, and `latinNames`, which finds stored names in a Russian line by their case forms, and `heardNames`, which also finds a first name the player said and speech recognition misheard |
 | `companion/fork_ovruns.go` | fork | The run layout of ViceNet.exe's overlay: splitting a text item into runs, the name run included, placing them and choosing their colours |
 | `companion/fork_keys.go` | fork | Controller bindings: held buttons, combination matching and button names |
 | `companion/fork_store.go`, `companion/fork_latereply.go` | fork | Saves: loading and writing save files, damaged files kept aside, the locks of a save chain switch, and replies dropped after one |
