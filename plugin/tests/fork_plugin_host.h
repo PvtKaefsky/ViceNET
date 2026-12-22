@@ -9,7 +9,8 @@ uint64_t g_clock = 100000;
 char g_log[1 << 16]; size_t g_logN;
 char g_sent[1 << 20]; size_t g_sentN;
 bool g_focus = true, g_capsOn, g_held[256];
-uint32_t g_layoutRu, g_forwarded;
+uint32_t g_layoutRu, g_forwarded, g_layoutPosts;
+const char *g_languageHotkey, *g_hotkey;
 KBDLLHOOKSTRUCT g_lastForwarded;
 int g_failures;
 
@@ -106,16 +107,33 @@ DWORD GetLastError() { return 0; }
 BOOL GetMessageW(MSG*, void*, UINT, UINT) { return FALSE; }
 DWORD GetModuleFileNameA(HMODULE, LPSTR, DWORD) { return 0; }
 HMODULE GetModuleHandleA(LPCSTR) { return nullptr; }
-void* GetProcAddress(HMODULE, LPCSTR) { return nullptr; }
+LONG hostRegGet(void* root, LPCSTR path, LPCSTR name, DWORD, DWORD*, void* out, DWORD*) {
+    const char* v = uintptr_t(root) == 0xFFFFFFFF80000001ull && sstarts(path, "Keyboard Layout\\Toggle")
+        ? sstarts(name, "Language Hotkey") ? g_languageHotkey : sstarts(name, "Hotkey") ? g_hotkey : nullptr : nullptr;
+    if (!v) return 2;
+    scpy(static_cast<char*>(out), v, 8);
+    return 0;
+}
+void* GetProcAddress(HMODULE, LPCSTR name) { return sstarts(name, "RegGetValueA") ? reinterpret_cast<void*>(&hostRegGet) : nullptr; }
 UINT GetWindowsDirectoryA(char*, UINT) { return 0; }
 HMODULE LoadLibraryA(const char*) { return nullptr; }
 void* MapViewOfFile(HANDLE, DWORD, DWORD, DWORD, size_t) { return nullptr; }
 UINT MapVirtualKeyA(UINT, UINT) { return 0; }
 BOOL PeekNamedPipe(HANDLE, void*, DWORD, DWORD*, DWORD* avail, DWORD*) { if (avail) *avail = 0; return TRUE; }
+int GetKeyboardLayoutList(int, void** all) { all[0] = reinterpret_cast<void*>(0x0409); all[1] = reinterpret_cast<void*>(0x0419); return 2; }
+BOOL PostMessageW(void* w, UINT msg, uint64_t, int64_t layout) {
+    if (w == GetForegroundWindow() && msg == 0x0050) { ++g_layoutPosts; g_layoutRu = layout == 0x0419; }
+    return TRUE;
+}
 BOOL PostThreadMessageW(DWORD, UINT, uint64_t, int64_t) { return TRUE; }
 BOOL ReadFile(HANDLE, void*, DWORD, DWORD* n, void*) { if (n) *n = 0; return FALSE; }
 void ReleaseSRWLockShared(void*) {}
-UINT SendInput(UINT, INPUT_*, int) { return 0; }
+UINT SendInput(UINT, INPUT_* in, int) {
+    KBDLLHOOKSTRUCT k{};
+    k.vkCode = in->ki.wVk; k.flags = 0x10;
+    llKeyProc(0, in->ki.dwFlags & 2 ? 0x0101 : 0x0100, reinterpret_cast<intptr_t>(&k));
+    return 1;
+}
 BOOL SetNamedPipeHandleState(HANDLE, DWORD*, DWORD*, DWORD*) { return TRUE; }
 void* SetWindowsHookExW(int, HOOKPROC_, HMODULE, DWORD) { return nullptr; }
 unsigned char TryAcquireSRWLockShared(void*) { return 0; }
