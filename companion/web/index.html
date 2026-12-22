@@ -805,7 +805,7 @@ function todoCard(list){
 }
 async function todoKey(id,pid){const i=document.getElementById('todo-k-'+id);const v=(i&&i.value||'').trim();if(!v){toast('Paste the key first',true);return}
   try{await post('/api/providers/'+pid,{api_key:v});i.value='';toast('Key saved');const p=(await get('/api/providers')).providers.find(x=>x.id===pid);if(p&&p.chat){toast('Key saved · testing…');try{const r=await post('/api/providers/'+pid+'/test',{});toast('✓ Works: '+r.reply)}catch(e){toast('Saved, but the test failed: '+e.message,true)}}render()}catch(e){toast(e.message,true)}}
-async function todoWhisper(btn,what){btn.disabled=true;try{if(/install/i.test(what)){await post('/api/fw/whisper/install',{});toast('Installing Whisper… (progress on the Whisper page)');location.hash='#whisper'}else{await post('/api/fw/whisper/start');toast('Whisper started');render()}}catch(e){toast(e.message,true);btn.disabled=false}}
+async function todoWhisper(btn,what){btn.disabled=true;try{if(/install/i.test(what)){location.hash='#whisper'}else{await post('/api/fw/whisper/start');toast('Whisper started');render()}}catch(e){toast(e.message,true);btn.disabled=false}}
 
 pages.phone = async function(){
   const [cs, ms, gs] = await Promise.all([get('/api/v1/phone/contacts'), get('/api/v1/phone/meetings'), get('/api/v1/phone/groups').catch(()=>[])]);const arch=await get('/api/v1/phone/archived').catch(()=>[]);

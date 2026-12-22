@@ -115,6 +115,16 @@ const S = {
     await pg.locator('#wz-wm ~ button').click(); await pg.said(); const asked = pg.sent.find(([u]) => u === '/api/fw/whisper/install')[1];
     check(asked === JSON.stringify({model: SMALL, gpu: false}), `WHIS-16: another choice stays after the page is drawn again: ${asked}`);
   },
+  async 'WHIS-17'() {
+    await post('/api/roles', {roles: {}, stt: {provider: 'whisper_local', model: '', language: ''}});
+    const press = async (button, routes) => {
+      const pg = await open('overview', {routes: {...routes, '**/api/fw/whisper/*': {}}});
+      await pg.button(button).click(); await sleep(700);
+      return [new globalThis.URL(pg.url()).hash, pg.posts('/api/fw/whisper/install'), pg.posts('/api/fw/whisper/start')].join();
+    };
+    const install = await press('Install Whisper'), start = await press('Start Whisper', {'**/api/fw/todo': patched(l => { l.find(x => x.kind === 'whisper').button = 'Start Whisper'; })});
+    check(install === '#whisper,0,0' && start === '#overview,0,1', `WHIS-17: page, installs and starts after Install Whisper are ${install}, after Start Whisper ${start}`);
+  },
   async 'DASH-35'() {
     await post('/api/tts', {engine: 'qwen3tts', provider: 'qwen3tts'}); await post('/api/fw/qwen3tts/settings', {language: 'Russian'});
     const pg = await open('providers'); await pg.locator('#qwen-l').waitFor({state: 'attached'});
