@@ -331,7 +331,9 @@ func persistNPC(id, reason string) (string, error) {
 	logf("persistent NPC %s (%s): %s", vn, npcName(key), reason)
 	docWrite("persist", vn+" "+reason)
 	go func() {
-		enrichPersona(key)
+		if !enrichPersona(key) {
+			return
+		}
 		emitEvent("npc_persisted", map[string]any{"vn_id": vn, "reason": reason}, ent, "player", EmitOpts{ShortLived: false, Text: npcName(key) + " is now a persistent character (" + reason + ")"})
 		saveNPCStore()
 		saveRelations()
@@ -505,7 +507,8 @@ func takenNames() map[string]bool {
 }
 
 // enrichPersona: look -> name (Meta role) -> date of birth -> bio, for a freshly persisted NPC.
-func enrichPersona(key string) {
+func enrichPersona(key string) bool {
+	chain := C().SaveChain
 	ap := describeAppearance(key)
 	n := npcSnapshot(key)
 	s := currentWorld()
@@ -549,6 +552,9 @@ func enrichPersona(key string) {
 	}
 	dob := time.Date(year-age, time.Month(1+rand.Intn(12)), 1+rand.Intn(28), 0, 0, 0, 0, time.UTC)
 	withNPC(key, func(x *NPC) {
+		if C().SaveChain != chain {
+			return
+		}
 		x.Name, x.Nickname, x.Age, x.DOB, x.Appearance = name, no.Nickname, age, dob.Format("2006-01-02"), ap
 		if x.GameName != "" && !x.KeepFirst {
 			x.Name = x.GameName
@@ -568,6 +574,9 @@ func enrichPersona(key string) {
 			name = x.Name
 		}
 	})
+	if C().SaveChain != chain {
+		return false
+	}
 	extra := fmt.Sprintf("Name: %s. Born %s (age %d). Appearance: %s", name, dob.Format("January 2, 2006"), age, appearanceText(ap))
 	b, err := generateBio(key, extra)
 	failed := err != nil || b == nil
@@ -576,6 +585,9 @@ func enrichPersona(key string) {
 	}
 	b.FullName, b.DateOfBirth, b.Looks, b.Tattoos, b.Clothing = name, dob.Format("2006-01-02"), ap.Description, ap.Tattoos, ap.Clothing
 	withNPC(key, func(x *NPC) {
+		if C().SaveChain != chain {
+			return
+		}
 		if failed && x.Bio != nil {
 			if d, err := time.Parse("2006-01-02", x.Bio.DateOfBirth); err == nil {
 				x.Age, x.DOB, dob = year-d.Year(), x.Bio.DateOfBirth, d
@@ -584,12 +596,16 @@ func enrichPersona(key string) {
 		}
 		x.Bio = b
 	})
+	if C().SaveChain != chain {
+		return false
+	}
 	// (2.0.64) the "Shared their number" card only for someone who really gave you their number (it came up for
 	// everyone made persistent: friends of friends, followers, people who know someone you know)
 	if hasContact(key) {
 		uiCard(key, name, "Shared their number. Text them from the ViceNet app on your phone.")
 	}
 	publish("persist", name, fmt.Sprintf("%s is persistent: %s, born %s. %s", name, n.VNID, dob.Format("Jan 2 2006"), appearanceText(ap)), nil)
+	return true
 }
 
 func keysOf(m map[string]bool) []string {
