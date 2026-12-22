@@ -382,7 +382,7 @@ func defFromFile(af ActionFile, source, file string) (*ActionDef, error) {
 			body, _ := json.Marshal(map[string]any{"action": af.Name, "speaker": actorInfo(n.ID), "params": prm, "player": playerInfo(),
 				"scriptName": af.ScriptName, "executionFunctionName": af.ExecutionFunctionName})
 			go func() {
-				cl := &http.Client{Timeout: 5 * time.Second}
+				cl := &http.Client{Timeout: 5 * time.Second, CheckRedirect: callbackRedirect}
 				resp, err := cl.Post(url, "application/json", bytes.NewReader(body))
 				if err != nil {
 					publish("system", "", "Action "+af.Name+": the mod's callback failed: "+err.Error(), nil)
