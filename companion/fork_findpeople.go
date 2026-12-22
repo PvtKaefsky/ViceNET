@@ -137,7 +137,7 @@ func pplLatin(want string) string {
 		_, n := utf8.DecodeRuneInString(w)
 		return strings.ToUpper(w[:n]) + w[n:]
 	})
-	return strings.ToLower(strings.TrimPrefix(latinNames("x "+named), "x "))
+	return strings.ToLower(strings.TrimPrefix(heardNames("x "+named), "x "))
 }
 
 // pplCalled returns a function that reports whether a description names the person of a stored name, as pplNamed does, also

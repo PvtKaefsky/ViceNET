@@ -4,7 +4,7 @@
 -- The way the phone folder (vise-apps) and Trailer Hoes do it. Used by scripts\vicenet_apps.luau; opened with
 -- ViceNet's hotkey, or when the display can't be had, that script draws its panel as before.
 
-local Draw = require("ui_kit_draw")
+local Draw = require("vicenet_fork_text")
 
 local Screen = {}
 
@@ -513,7 +513,7 @@ local function layout(v: any, top_row: number): ({ Band }, number)
             end
             table.insert(ops, { "s", PAD + 2, y + 32, 70, 70, FACES[sum % #FACES + 1] })
             left -= 1
-            text(string.upper(string.sub(string.gsub(it.a, "[^%w]", ""), 1, 1)), PAD + 37, y + 45, 36, C.white, "bold", "center")
+            text(Draw.initial(it.a), PAD + 37, y + 45, 36, C.white, "bold", "center")
             local x, room2 = PAD + 90, W - PAD * 2 - 96
             if badge > 0 then
                 local s = if badge > 99 then "99" else tostring(badge)
@@ -774,7 +774,7 @@ function Screen.new(log: (string) -> ()): any
         local okd = true
         if v ~= shown then
             local title = if shown ~= nil then shown.title else nil
-            local okl, o, first = pcall(layout, v, if title == v.title then top_row else 1)
+            local okl, o, first = pcall(layout, Draw.view(v), if title == v.title then top_row else 1)
             if okl then
                 shown, top_row = v, first :: any
                 take(o :: any)
