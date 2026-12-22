@@ -116,8 +116,13 @@ func switchEmbedding(provider, model string) {
 	}
 	memMu.Unlock()
 	setEmJob("state", "re-embedding", "done", 0, "total", len(all))
+	kept := 0
 	for i, m := range all {
 		v, name := embedText(m.Content)
+		if provider != "local" && name == "local-hash-384" {
+			kept++
+			continue
+		}
 		memMu.Lock()
 		m.Embedding, m.EmbedModel = v, name
 		memDirty = true
@@ -128,7 +133,7 @@ func switchEmbedding(provider, model string) {
 	}
 	setEmJob("state", "done", "done", len(all))
 	saveMemories()
-	publish("system", "", fmt.Sprintf("Memory embedding model is now %s; %d memories re-embedded", firstNonEmpty(model, "ViceNet offline"), len(all)), nil)
+	publish("system", "", fmt.Sprintf("Memory embedding model is now %s; %d memories re-embedded", firstNonEmpty(model, "ViceNet offline"), len(all)-kept), nil)
 }
 
 func registerEmbedding(mux *http.ServeMux) {
