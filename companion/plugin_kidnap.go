@@ -297,7 +297,7 @@ func kidnapContext(p *Plugin, id string) []string {
 	me := playerName()
 	var out []string
 	if c != "" && id == c {
-		out = append(out, fmt.Sprintf("[KIDNAPPED] %s has kidnapped you (%s ago) and %s. You're his captive: scared, desperate, bargaining, begging or defiant, as fits you. You can't just walk away.", me, ago(since), kidnapPhaseText(ph)))
+		out = append(out, fmt.Sprintf("[KIDNAPPED] %s has kidnapped you (%s) and %s. You're his captive: scared, desperate, bargaining, begging or defiant, as fits you. You can't just walk away.", me, ago(since), kidnapPhaseText(ph)))
 	} else if c != "" {
 		if s := currentWorld(); s != nil {
 			if q, ok := s.ped(c); ok {

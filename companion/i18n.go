@@ -10,6 +10,7 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -352,14 +353,16 @@ func registerI18n(mux *http.ServeMux) {
 			return
 		}
 		var need []string
-		seen := map[string]bool{}
+		seen, have := map[string]bool{}, map[string]string{}
 		i18nMu.Lock()
 		d := i18nLoadLocked(l.Code)
 		for _, s := range in.Strings {
 			s = strings.TrimSpace(s)
 			if translatable(s) && !seen[s] {
 				seen[s] = true
-				if _, ok := i18nGet(l.Code, d, s); !ok {
+				if tr, ok := i18nGet(l.Code, d, s); ok {
+					have[s] = tr
+				} else {
 					need = append(need, s)
 				}
 			}
@@ -371,6 +374,7 @@ func registerI18n(mux *http.ServeMux) {
 		manualAI.Add(1) // asked for by the dashboard you're looking at: not held back while the game is paused
 		got := translateBatch(l, need)
 		manualAI.Add(-1)
+		maps.Copy(got, have)
 		writeJSON(w, map[string]any{"dict": got})
 	})
 	mux.HandleFunc("POST /api/language", func(w http.ResponseWriter, r *http.Request) {

@@ -135,7 +135,7 @@ def marker(line):
     sent.clear()
     state = world()
     said(line, "voice", state, mic, locs)
-    names = [b["text"].removeprefix("GPS SET: ") for p, b in sent if p == "/notify"]
+    names = [b["text"].removeprefix("МЕТКА: ") for p, b in sent if p == "/notify"]
     assert len(names) == len([p for p, b in sent if p == "/waypoint"])
     return names[0] if names else None, len(state["obligations"])
 name, promised = marker("Поставь метку на пляж")
@@ -172,5 +172,22 @@ for line, want in {
     "I promise": 1, "I owe you": 1, "Hello": 0,
 }.items():
     assert marker(line)[1] == want, line
+`)
+}
+
+func Test_EVT_14_LivingWorldNotices(t *testing.T) {
+	runLLWScript(t, `
+events = ({"eventType": "dialogue_player", "data": {"dialogue": "set a waypoint to Ocean Beach", "source": "typed"}},
+          {"eventType": "wanted_level_changed", "data": {"stars": 3}}, {"eventType": "explosion", "data": {}})
+def notices():
+    sent.clear()
+    state = world()
+    state["district"] = "Little Haiti"
+    for ev in events:
+        w.handle_event(ev, state, dict.fromkeys(("last_tick", "last_news", "last_gossip", "last_narration", "last_director_hook"), 0.0), [("Ocean Beach", 1.0, 2.0, 3.0)], mic)
+    return [b["text"] for p, b in sent if p == "/notify"]
+assert notices() == ["МЕТКА: Ocean Beach", "СКАНЕР VCPD: погоня, район Little Haiti, звёзд розыска: 3", "WEAZEL NEWS: взрыв, район Little Haiti"], sent
+language = "en"
+assert notices() == ["GPS SET: Ocean Beach", "VCPD SCANNER: 3-star pursuit in Little Haiti", "WEAZEL NEWS: Explosion reported in Little Haiti"], sent
 `)
 }

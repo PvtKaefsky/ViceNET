@@ -634,8 +634,8 @@ var settingRows = []setting{
 	}},
 	{"Voice volume", func(c *Config) string { return fmt.Sprintf("%.0f%%", c.Volume*100) }, func(c *Config, d int) {
 		v := int(c.Volume*100+0.5) + d*10
-		if v < 10 {
-			v = 10
+		if v < 0 {
+			v = 0
 		}
 		if v > 150 {
 			v = 150

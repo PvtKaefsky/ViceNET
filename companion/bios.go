@@ -83,6 +83,7 @@ func generateBio(id, extra string) (*Bio, error) { return generateBioOpts(id, ex
 
 // generateBioOpts: newHome = pick a new address too (else a known home is kept).
 func generateBioOpts(id, extra string, newHome bool) (*Bio, error) {
+	chain := C().SaveChain
 	n := npcSnapshot(id)
 	s := currentWorld()
 	g := "male"
@@ -195,6 +196,9 @@ func generateBioOpts(id, extra string, newHome bool) (*Bio, error) {
 	}
 	b.Generated, b.Source = time.Now(), "ai"
 	withNPC(id, func(x *NPC) {
+		if C().SaveChain != chain {
+			return
+		}
 		if old := x.Bio; old != nil && old.Address != nil && !newHome {
 			b.Address = old.Address // a home doesn't move when the bio is rewritten (unless asked: new_address)
 		}
@@ -210,6 +214,9 @@ func generateBioOpts(id, extra string, newHome bool) (*Bio, error) {
 			x.DOB = b.DateOfBirth
 		}
 	})
+	if C().SaveChain != chain {
+		return nil, errChainSwitched
+	}
 	publish("bio", n.Name, "Character profile written: "+truncate(b.Summary, 160), nil)
 	saveNPCStore()
 	return &b, nil

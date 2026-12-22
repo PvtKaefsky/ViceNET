@@ -159,7 +159,7 @@ func happeningsFor(id string, within time.Duration) []string {
 		if time.Since(h.at) > within || h.who == id || math.Hypot(h.x-x, h.y-y) > 45 {
 			continue
 		}
-		out = append(out, fmt.Sprintf("%s (%s ago)", h.text, humanAgo(h.at)))
+		out = append(out, fmt.Sprintf("%s (%s)", h.text, humanAgo(h.at)))
 	}
 	if len(out) > 10 {
 		out = out[len(out)-10:]

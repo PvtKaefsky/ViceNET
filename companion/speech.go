@@ -202,7 +202,7 @@ func sayToneV(id, name, text, tone string, n NPC, vol string) *utterance {
 		docWrite("speech", npcName(id)+" can't speak (dead or unconscious): line dropped")
 		return droppedUtterance(u)
 	}
-	if id != "" && !pedProtected(id) {
+	if id != "" && !pedProtected(id) && C().Volume > 0 {
 		u.gameCtx = gameLineFor(spokenPart(text), tone)
 	}
 	enqueue(u)
@@ -332,12 +332,9 @@ func runSpeech() {
 				sendFaceHook()
 				sendLipsync(u.id, pcm, pcm.Words, u.text, u.tone, !u.narrator && u.vol != "phone" && viseVoiceOn())
 			}
-			vol := c.Volume * volGain(u.vol) * radioBoost(u.id, u.vol)
-			if u.narrator && c.NarratorVolume > 0 {
-				vol = c.NarratorVolume
-			}
+			vol := lineVolume(c, u)
 			// (2.0.86) from the speaker, through VISE 0.5's spatial audio when the game script can
-			if !(u.id != "" && !u.narrator && u.vol != "phone" && viseVoiceOn() && playVISE(pcm, u.id, vol, u.vol)) {
+			if !(vol > 0 && u.id != "" && !u.narrator && u.vol != "phone" && viseVoiceOn() && playVISE(pcm, u.id, vol, u.vol)) {
 				playPositional(pcm, u.id, vol)
 			}
 		} else {
@@ -389,9 +386,6 @@ func camHeading(cx, cy, rz float64, pl *struct{ X, Y, Z float64 }) float64 {
 }
 
 func spatialFor(id string, volume float64) (gl, gr, muffle float64) {
-	if volume <= 0 {
-		volume = 1
-	}
 	if id == "" {
 		return volume, volume, 0
 	}

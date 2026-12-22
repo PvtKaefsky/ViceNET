@@ -292,9 +292,9 @@ func bizNote(n NPC) []string {
 			"fight": "in a fist fight with the staff", "shootout": "in a shootout with the staff"}[ev.Stage]
 	}
 	if atPlace {
-		return []string{fmt.Sprintf("RIGHT NOW at your work (%s): %s turned up %s ago (%s), and they're %s. %s has been told and is on the way (or not).", cp.Place, cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state, playerName())}
+		return []string{fmt.Sprintf("RIGHT NOW at your work (%s): %s turned up %s (%s), and they're %s. %s has been told and is on the way (or not).", cp.Place, cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state, playerName())}
 	}
-	return []string{fmt.Sprintf("At %s, one of %s's places of business, %s turned up %s ago: %s. They're %s.", cp.Place, playerName(), cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state)}
+	return []string{fmt.Sprintf("At %s, one of %s's places of business, %s turned up %s: %s. They're %s.", cp.Place, playerName(), cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state)}
 }
 
 func bizTick(s *Snapshot) {
@@ -1456,5 +1456,5 @@ func bizNoteStaff(key, workplace string) string {
 		state = map[string]string{"arrived": "just pulled up", "waiting": "standing around waiting for " + playerName(), "talking": "arguing with you and the others",
 			"fight": "in a fist fight with you and the others", "shootout": "in a shootout with you and the others"}[stage]
 	}
-	return fmt.Sprintf("RIGHT NOW at work (%s): %s turned up %s ago (%s), and they're %s. %s has been told.", cp.Place, cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state, playerName())
+	return fmt.Sprintf("RIGHT NOW at work (%s): %s turned up %s (%s), and they're %s. %s has been told.", cp.Place, cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state, playerName())
 }

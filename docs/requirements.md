@@ -599,7 +599,7 @@ These requirements cover `companion/whisper.go`, `package/install-whisper.ps1` a
 
 ## Speech in and out
 
-These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dictate.go`) and voices (`voices.go`, `voicedesign.go`, `speech.go`, `voicesample.go`, `tts.go`, `sapi_windows.go`, `fork_i18n.go`), all in `companion/`. They belong to part D, issue #62. A game line is a line the game's own voices speak, and those voices speak English. A junk phrase is one Whisper writes for noise or silence. A Windows voice is one of the voices installed in Windows, each with its own language.
+These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dictate.go`) and voices (`voices.go`, `voicedesign.go`, `speech.go`, `voicesample.go`, `tts.go`, `sapi_windows.go`, `fork_i18n.go`), all in `companion/`. They belong to part D, issue #62. `SPCH-16` also covers `ui.go` and belongs to issue #83. A game line is a line the game's own voices speak, and those voices speak English. A junk phrase is one Whisper writes for noise or silence. A Windows voice is one of the voices installed in Windows, each with its own language.
 
 ## Scenarios
 
@@ -620,6 +620,7 @@ These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dicta
 | SPCH-13 | The one when speech recognition is a cloud provider | a provider other than `whisper_local`, and two game lines being transcribed | a third game line ends | none: it is transcribed as before |
 | SPCH-14 | The one when Windows has no voices | an empty list of Windows voices, and each of the two fallbacks to a Windows voice in `tts.go` | an NPC speaks | an error, and no panic |
 | SPCH-15 | The one when AI speech and game lines overlap | one goroutine that plays AI speech and one that checks game lines | both run under the race detector | no race on the time of the last AI speech |
+| SPCH-16 | The one when AI voices are muted | a stored voice volume of 0 | ViceNet starts again, the dashboard saves the same volume, and an NPC speaks | the volume is still 0, nothing is heard through any route, and the line takes as long as before. In the settings menu, the step down from 10% leads to 0% |
 
 ## Requirements
 
@@ -633,6 +634,7 @@ These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dicta
 - On local Whisper, at most one game line is transcribed at a time, its slot is held until the transcription ends, and no game line starts while a push-to-talk clip waits or is transcribed. Other providers keep three slots. Check: the tests named for `SPCH-12` and `SPCH-13`.
 - A missing Windows voice is an error for the caller to handle. Check: the tests named for `SPCH-14`.
 - The time of the last AI speech is read and written under one lock. Check: the tests named for `SPCH-15`, run with `go test -race`.
+- A voice volume of 0 mutes every AI voice, the narrator included, and is kept as stored. Check: the tests named for `SPCH-16`.
 
 ## Settings, provider calls and parsers
 
@@ -652,7 +654,7 @@ These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go
 | ENG-8 | The one when settings are saved while they are read | one goroutine that saves a plugin's settings on the dashboard, and one that reads settings through `C()` and `Plugin.val` | both run under the race detector | no race and no crash |
 | ENG-9 | The one when an event is rendered and streamed at once | an event with nested data | one goroutine renders a trigger from it while another encodes it as JSON | no race, and the event's data is unchanged |
 | ENG-10 | The one when a YAML list holds a wrong character | in turn: `tags: [foo: bar]` and `tags: [a}]` | the companion parses each | an error within one second |
-| ENG-11 | The one when a provider address is malformed | the base address `http://localhost :1234/v1` | the companion calls the provider for chat, streamed chat and Gemini | an error each time, and no panic |
+| ENG-11 | The one when a provider address is malformed | the base address `http://localhost :1234/v1` | the companion calls the provider for chat, a decision, the voice account, a model download, the list of models and Gemini speech | an error each time, and no panic |
 | ENG-12 | The one when a session's settings are written to the log folder | a DevBridge token, an API key, an ElevenLabs key and a Hugging Face token | the companion writes the `-config.json` session log | none of the four is in the file in clear |
 | ENG-13 | The one when a model's answer holds only the closing thinking tag | the answer `She is lying.</think>Hey.` | the companion calls `stripThinking` | `Hey.` |
 
@@ -670,7 +672,7 @@ These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go
 
 ## Saved people, relations and memories
 
-These requirements cover the save files of people and their stores, and `memory.go`, in `companion/`. They belong to part F, issue #64. A store is one of `memories.json`, `npcs.json`, `relationships.json`, `knowledge.json`, `chain.json`, and the files of `phone.go`, `employees.go`, `intel_crime.go`, `plugin_hearts.go`, `plugin_sever.go`, `meetup.go`, `plugin_agency.go` and `weapongive.go`. A chain is one save with its own stores. `knowledge.json` is the one store all chains share. The configured embedding model is the provider's, or the offline embedder `local-hash-384` where no provider is configured.
+These requirements cover the save files of people and their stores, and `memory.go`, in `companion/`. They belong to part F, issue #64. `STORE-23` to `STORE-25` also cover `bios.go`, `persist.go`, `relations.go`, `awareness.go`, `bizevents.go`, `ordeal.go`, `plugin_intel.go`, `plugin_kidnap.go` and `plugin_fightsum.go`, and belong to issue #83. A store is one of `memories.json`, `npcs.json`, `relationships.json`, `knowledge.json`, `chain.json`, and the files of `phone.go`, `employees.go`, `intel_crime.go`, `plugin_hearts.go`, `plugin_sever.go`, `meetup.go`, `plugin_agency.go` and `weapongive.go`. A chain is one save with its own stores. `knowledge.json` is the one store all chains share. The configured embedding model is the provider's, or the offline embedder `local-hash-384` where no provider is configured.
 
 ## Scenarios
 
@@ -698,6 +700,9 @@ These requirements cover the save files of people and their stores, and `memory.
 | STORE-20 | The one when a story must wait | a revenge story that is due while the player drives, or is indoors | the companion checks the story, and again once the player is on foot outside | the story is not used up by the first check, and starts at the second |
 | STORE-21 | The one when a crime's age is told | a crime of three hours ago | the companion builds the prompt text | `3 hours ago`, with one `ago` |
 | STORE-22 | The one when a suggestion arrives during a check | an open agency suggestion, and an AI check of the open ones that takes a while | the player adds a suggestion before the check ends | both the kept ones and the new one are open |
+| STORE-23 | The one when a reply comes after the chain was switched | a request for a bio, for a persona and for an agency suggestion about a person of one chain | the player switches to a chain with another person under the same key before each reply | that person, and the new chain's agency suggestions, stay as they were |
+| STORE-24 | The one when other ages are told | a sighting, a business event, a last meeting, a fight, a kidnapping and an ordeal, each some minutes old, and then each just made | the companion builds each text | each older one has one `ago`, and each new one says `just now` without it |
+| STORE-25 | The one when a line is said to oneself or into a phone | none | an NPC's line has the target `self`, then `phone` | no relation is made for either |
 
 ## Requirements
 
@@ -715,6 +720,9 @@ These requirements cover the save files of people and their stores, and `memory.
 - A sum with a currency word or decimals is read as its number. Check: the tests named for `STORE-19`.
 - A story is used up when it starts. Check: the tests named for `STORE-20`.
 - Crime ages and agency suggestions are kept as they are meant. Check: the tests named for `STORE-21` and `STORE-22`.
+- A reply is stored only in the chain it was asked for. Check: the tests named for `STORE-23`.
+- Every age is told with at most one `ago`. Check: the tests named for `STORE-24`.
+- A relation is made only between people. Check: the tests named for `STORE-25`.
 
 ## Russian orders and values
 
@@ -835,7 +843,7 @@ These requirements cover who hears, answers and repeats what, in `companion/`: `
 
 ## Rides, visits, businesses and Living World
 
-These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `overflow.go`, `gamemaster.go`, `events.go` and `llw/leonida_living_world.py` in `companion/`. They belong to part I, issue #67. Living World is the script in `llw/`.
+These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `overflow.go`, `gamemaster.go`, `events.go` and `llw/leonida_living_world.py` in `companion/`. They belong to part I, issue #67. `EVT-14` and `EVT-15` belong to issue #83. Living World is the script in `llw/`.
 
 ## Scenarios
 
@@ -854,6 +862,8 @@ These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `o
 | EVT-11 | The one when a person is attacked twice | a person the player hit once | the player hits them again 90 seconds later, and in a second case nothing hits them again | a second attack is recorded in the first case, and none in the second |
 | EVT-12 | The one when transcription takes long | Living World on, and a normal voice line whose text arrives 16 seconds after the player spoke, then a typed line | the script judges the loudness | neither is described as quiet or whispered |
 | EVT-13 | The one when the player asks Living World in Russian | none | the player says `Поставь метку на пляж`, then `Я обещаю` | the marker is set at the beach, and a promise is noted |
+| EVT-14 | The one when Living World shows a notice in Russian | the language `ru`, then `en` | the player sets a marker by voice, gets three wanted stars, and an explosion happens | each notice is in Russian, with the place's name as it is, then the English one as before |
+| EVT-15 | The one when the player talks to a group with a visitor in it | a person walking to the player on a visit | the player says a line to the whole group, and in another run nobody speaks to the visitor | the visitor answers in the first run, and in the second says nothing before they arrive |
 
 ## Requirements
 
@@ -866,16 +876,18 @@ These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `o
 - An attack is recorded again when the player's earlier hit is at least 60 seconds old and the person's health has dropped since. The game keeps reporting an earlier hit, so a later drop caused by someone else counts too. Check: the tests named for `EVT-11`.
 - Loudness is judged from the time the player spoke, and never for typed lines. Check: the tests named for `EVT-12`.
 - Living World's marker, promise and place matching work for Russian lines. Check: the tests named for `EVT-13`.
+- Living World's notices are in the chosen language. Check: the tests named for `EVT-14`.
+- A visitor on the way answers what the player says to them, alone or in a group. Check: the tests named for `EVT-15`.
 
 ## Places, notices, people and packages
 
-These requirements cover the files of `companion/`, `package/` and `tools/` the scenarios name. They belong to part J, issue #68.
+These requirements cover the files of `companion/`, `package/` and `tools/` the scenarios name. They belong to part J, issue #68. `COMP-18` and `COMP-19` belong to issue #83.
 
 ## Scenarios
 
 | ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
 | --- | --- | --- | --- | --- |
-| COMP-1 | The one when an event is still recent | events of the three kinds whose lifetime `schema.go` gives as a bare number: 30, 60 and 30 minutes | 20 minutes pass, then 61 | each is among the recent events, then none is |
+| COMP-1 | The one when an event is still recent | events of the three kinds whose lifetime `schema.go` gives as a bare number: 30, 60 and 30 minutes, and a text, an agreed meeting and a plan for later between the player and one contact | 20 minutes pass, then 61 | each of the three kinds is among the recent events, then none is. The text, the meeting and the plan are recent events of that contact and of the player, and of nobody else |
 | COMP-2 | The one when a usual day cannot be made | a provider that fails | `ensureSchedule` runs for one person on six ticks, and again after 10 minutes | one request, then a second one |
 | COMP-3 | The one when the nearest place is looked up | the real `locations.txt` | the companion calls `nearestPlaces` for one place at 1,000 points, and `streetName` at each | the same answers as before, without sorting the places |
 | COMP-4 | The one when a cloned voice cannot be deleted | a voice account whose delete call fails with HTTP 429 for one voice and 404 for another | the companion frees voice slots | the first voice keeps its mapping and is offered again, and the second is forgotten |
@@ -892,10 +904,12 @@ These requirements cover the files of `companion/`, `package/` and `tools/` the 
 | COMP-15 | The one when a car has a shaded colour | none | a car is described as `deep red`, then `faded red` | each gets a red paint |
 | COMP-16 | The one when ViceNet is uninstalled | an installation with `scripts\vicenet_fonts\` | `uninstall.bat` runs, or the player follows `INSTALL.txt` | the folder is among what is removed |
 | COMP-17 | The one when a developer tool meets slow Russian transcription | a transcription that arrives after 16 seconds, and the reference text `Привет, как дела` | the controller tool waits for it, and the voice tool judges the text | the first reports the text, and the second does not call it junk |
+| COMP-18 | The one when a fighter is badly hurt | a person who starts a fight at 200 health, where 100 is dead | their health falls to 141, then to 139 | the person feels badly hurt only at 139, with less than 40% of their health left |
+| COMP-19 | The one when a name holds a short job word | the places `Barbershop Kurt's`, `Gym Ajax/Teatro Lawton`, `Burger Shot - Downtown`, `247 - Millport` and `Alpha Sports`, the jobs `town planner` and `sports coach`, and a person with no job whose model is `a_m_x_aa_griffithranch_mixed_mixed_mid_00` | the companion looks for a bar, a law office, a towing company and a port or a mill, and for the kind of work of each person | none of the places fits and none of the people has a kind of work. `Slator Towing Inc`, `Stone Hills Sawmill` and the jobs `tow truck driver` and `airport worker` still count |
 
 ## Requirements
 
-- Every event kind lives as long as its row says. Check: the tests named for `COMP-1`.
+- Every event kind lives as long as its row says. Texts between the player and one contact, meetings and plans for later are recent events only for that contact and the player, and only in the save chain where they happened. A group chat's text is a recent event for nobody. Check: the tests named for `COMP-1`.
 - A failed usual day is not asked for again for 10 minutes. Check: the tests named for `COMP-2`.
 - Finding the nearest place takes one pass over the places. Check: the tests named for `COMP-3`.
 - A voice is forgotten only when the account no longer holds it. Check: the tests named for `COMP-4`.
@@ -908,6 +922,8 @@ These requirements cover the files of `companion/`, `package/` and `tools/` the 
 - Friends' names, connected mods and car colours are taken as given. Check: the tests named for `COMP-13`, `COMP-14` and `COMP-15`.
 - Uninstalling removes the fonts folder. Check: the tests named for `COMP-16`.
 - The developer tools wait at least 30 seconds for a transcription and accept words of any script. Check: the tests named for `COMP-17`.
+- A fighter's health is measured from 100, where the game counts a person as dead. Check: the tests named for `COMP-18`.
+- `bar`, `hr`, `law`, `mill`, `port` and `tow` name a job or a workplace only as whole words. Check: the tests named for `COMP-19`.
 
 ## The phone hint and ViceNet's own window
 
@@ -980,7 +996,7 @@ These requirements cover `web/index.html`, a new fork script, `fork_i18n_ru.json
 
 ## The dashboard in Russian and its key buttons
 
-These requirements cover `web/fork_pad.js` and `web/fork_i18n_ext.js` in `companion/`. They belong to part P, issue #81. A message is what "The dashboard's saves and pages" says. The paid translator is the AI model behind `POST /api/i18n/translate`. A text is sent where the dashboard passes it to that route. Text that is not sent is still shown from the reviewed dictionary or the cache where either has it. An event row is a row of `Short-lived events` on the Dashboard page.
+These requirements cover `web/fork_pad.js` and `web/fork_i18n_ext.js` in `companion/`. They belong to part P, issue #81. `DASH-54` covers `i18n.go` and belongs to issue #83. A message is what "The dashboard's saves and pages" says. The paid translator is the AI model behind `POST /api/i18n/translate`. A text is sent where the dashboard passes it to that route. Text that is not sent is still shown from the reviewed dictionary or the cache where either has it. An event row is a row of `Short-lived events` on the Dashboard page.
 
 ## Scenarios
 
@@ -994,6 +1010,7 @@ These requirements cover `web/fork_pad.js` and `web/fork_i18n_ext.js` in `compan
 | DASH-31 | The one when a number has groups of digits | the language `ru`, and the reviewed entry for the lead of AI Requests, which holds `The newest # are kept here` | the dashboard shows that lead with 4000 and with 1234567, written by a Russian browser with no-break spaces | the reviewed Russian lead with the number as the browser wrote it, and nothing is sent |
 | DASH-32 | The one when the controller's state is asked for in a hidden tab | the dashboard in a hidden browser tab | a minute passes, and the player returns to the tab | `GET /api/fork/state` is not called while hidden, and is called on the return |
 | DASH-33 | The one when the Dashboard page redraws its language box | the language `ru`, and a voice engine that cannot speak Russian | the page refreshes for 15 seconds | the warning beside the language setting is there the whole time |
+| DASH-54 | The one when some texts are already translated | the language `ru`, one text in the cache and one that is not | a client sends both to `POST /api/i18n/translate` | the reply holds the translations of both, and the paid translator is asked for the second alone |
 
 ## Requirements
 
@@ -1005,6 +1022,7 @@ These requirements cover `web/fork_pad.js` and `web/fork_i18n_ext.js` in `compan
 - A number whose digits are separated by a comma, a period, a colon, a no-break space or a narrow no-break space counts as one number in a dictionary key. Check: the tests named for `DASH-31`.
 - The dashboard asks for the controller's state only while its tab is visible. Check: the tests named for `DASH-32`.
 - The warning about Russian voices and speech recognition never disappears while its cause lasts. Check: the tests named for `DASH-33`.
+- `POST /api/i18n/translate` answers with every translation it has, cached ones included. Check: the tests named for `DASH-54`.
 
 ## The dashboard's wizard, voices and knowledge
 

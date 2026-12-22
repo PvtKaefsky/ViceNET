@@ -734,7 +734,7 @@ func fsStatus(p *Plugin) map[string]any {
 			parts = append(parts, map[string]any{"name": pt.Name, "side": map[string]string{"you": "your side", "them": "other side"}[pt.Side],
 				"state": fsHurtWord(pt), "hurt_times": pt.Hurt, "kills": len(pt.Kills), "ran": pt.Ran, "how": fsHow(pt, "player")})
 		}
-		m := map[string]any{"fight": b.ID, "where": b.Where, "started": humanAgo(b.Start) + " ago", "people": parts, "witnesses": len(b.Witness)}
+		m := map[string]any{"fight": b.ID, "where": b.Where, "started": humanAgo(b.Start), "people": parts, "witnesses": len(b.Witness)}
 		if b.End.IsZero() {
 			m["state"] = "going on"
 		} else {

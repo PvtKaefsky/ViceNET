@@ -171,9 +171,7 @@ func streetsSeen() []map[string]any {
 	streetMu.Lock()
 	defer streetMu.Unlock()
 	out := []map[string]any{}
-	cfgMu.RLock()
-	labels := cfg.StreetLabels
-	cfgMu.RUnlock()
+	labels := C().StreetLabels
 	for h, v := range streetSeen {
 		k := fmt.Sprintf("%08X", h)
 		guess := ""

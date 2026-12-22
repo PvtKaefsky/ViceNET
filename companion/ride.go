@@ -74,15 +74,15 @@ func activeRide(key string) *Ride {
 // playerRideNow (2.0.8): the ride the player is currently in, if any - someone is already driving them
 // somewhere (or about to, once a destination's settled). Used to stop ViceNet's own agenda ("something to
 // do together") from pitching a brand new activity while already mid-trip to one.
-func playerRideNow() (*Ride, bool) {
+func playerRideNow() (string, bool) {
 	rideMu.Lock()
 	defer rideMu.Unlock()
 	for _, r := range rides {
 		if r.Passenger == "player" && (r.State == "driving" || r.State == "where_to" || r.State == "boarding") {
-			return r, true
+			return r.DestName, true
 		}
 	}
-	return nil, false
+	return "", false
 }
 
 // rideNagGap (1.31): how long a driver waits between reminders: the Game Master's follower check-in interval,
@@ -200,12 +200,27 @@ func runRide(r *Ride) {
 			unregisterPackage(r.Driver, BusyPackage)
 		}
 	}()
-	if r.Passenger == "player" && r.State == "boarding" {
+	var cur Ride
+	refresh := func() {
+		rideMu.Lock()
+		cur = *r
+		rideMu.Unlock()
+	}
+	refresh()
+	if r.Passenger == "player" && cur.State == "boarding" {
 		rideCompanion(r) // you got straight into their car
 	}
 	set := func(st string) {
 		rideMu.Lock()
-		r.State = st
+		if r.State != "failed" {
+			r.State = st
+		}
+		rideMu.Unlock()
+	}
+	setDest := func(x, y, z float64, name string) {
+		rideMu.Lock()
+		r.DX, r.DY, r.DZ, r.HasDest, r.DestName = x, y, z, true, name
+		cur = *r
 		rideMu.Unlock()
 	}
 	if r.Passenger == "player" {
@@ -215,10 +230,8 @@ func runRide(r *Ride) {
 	}
 	for time.Since(r.Started) < 25*time.Minute {
 		time.Sleep(time.Second)
-		rideMu.Lock()
-		over := r.State == "failed"
-		rideMu.Unlock()
-		if over {
+		refresh()
+		if cur.State == "failed" {
 			return
 		}
 		s := currentWorld()
@@ -240,7 +253,9 @@ func runRide(r *Ride) {
 					docWrite("ride", fmt.Sprintf("%s is %.0f m off (in car: %v): on their way", r.Name, math.Hypot(e.X-s.Player.X, e.Y-s.Player.Y), e.Veh))
 				} else if id, _, err := spawnVisitorInCar(npcSnapshot(r.Key), s); err == nil {
 					linkEntity(r.Key, id)
+					rideMu.Lock()
 					r.Driver, r.Veh = id, ""
+					rideMu.Unlock()
 					travelMu.Lock()
 					r.Veh = ownCars[r.Key]
 					travelMu.Unlock()
@@ -293,7 +308,7 @@ func runRide(r *Ride) {
 			}
 		}
 		d := math.Hypot(dp.X-px, dp.Y-py)
-		switch r.State {
+		switch cur.State {
 		case "car":
 			// get into their own car (or stay in the one they're driving)
 			// (2.0.40) at the wheel of their own car, or of the car you're both in: on with the ride. Sitting as a
@@ -327,7 +342,9 @@ func runRide(r *Ride) {
 					veh, how = ownCarNear(n)
 				}
 				if veh == "" {
+					rideMu.Lock()
 					r.Note = "no car: " + how
+					rideMu.Unlock()
 					rideSay(r, "(You were going to give "+r.PassName+" a ride but you can't get your car here ("+how+"). Tell them.)", P1Directed)
 					return
 				}
@@ -382,8 +399,8 @@ func runRide(r *Ride) {
 			if strings.HasPrefix(r.Why, "the plan") && r.Passenger == "player" {
 				// (1.30) a ride planned earlier: they remember what it's for and where you're going
 				reason = " This is the plan you two made earlier: " + strings.TrimPrefix(r.Why, "the plan ")
-				if r.HasDest {
-					reason += " You're taking them to " + r.DestName + "."
+				if cur.HasDest {
+					reason += " You're taking them to " + cur.DestName + "."
 				}
 			} else if strings.HasPrefix(r.Why, "texted") && r.Passenger == "player" {
 				if th := phoneThreadText(r.Key, 8); th != "" {
@@ -448,10 +465,10 @@ func runRide(r *Ride) {
 				set("waiting")
 				continue
 			}
-			if r.HasDest {
+			if cur.HasDest {
 				set("driving")
 				r.lastCmd = time.Time{}
-				rideSay(r, fmt.Sprintf("(%s is in the car. You're driving them to %s now. Say something as you pull off.)", r.PassName, r.DestName), P1Directed)
+				rideSay(r, fmt.Sprintf("(%s is in the car. You're driving them to %s now. Say something as you pull off.)", r.PassName, cur.DestName), P1Directed)
 				continue
 			}
 			set("where_to")
@@ -461,18 +478,17 @@ func runRide(r *Ride) {
 				continue
 			}
 			if x, y, z, ok := waypointNow(); ok {
-				r.DX, r.DY, r.DZ, r.HasDest = x, y, z, true
-				r.DestName = describeLocation(x, y, 0)
+				setDest(x, y, z, describeLocation(x, y, 0))
 				set("driving")
 				r.lastCmd = time.Time{}
-				rideSay(r, fmt.Sprintf("(%s marked where to go on the map: %s. You're driving there now. Say something.)", r.PassName, r.DestName), P1Directed)
+				rideSay(r, fmt.Sprintf("(%s marked where to go on the map: %s. You're driving there now. Say something.)", r.PassName, cur.DestName), P1Directed)
 				continue
 			}
 			// (2.0.3) you hopped into their car and haven't marked anywhere: after a little while they pick where
 			// they're going themselves (where their day takes them) and say so
-			if r.Own && r.asked && time.Since(r.lastHurry) > 25*time.Second {
+			if cur.Own && r.asked && time.Since(r.lastHurry) > 25*time.Second {
 				if pl, ok := ownDestination(npcSnapshot(r.Key)); ok {
-					r.DX, r.DY, r.DZ, r.HasDest, r.DestName = pl.X, pl.Y, pl.Z, true, pl.Name
+					setDest(pl.X, pl.Y, pl.Z, pl.Name)
 					set("driving")
 					r.lastCmd = time.Time{}
 					rideSay(r, fmt.Sprintf("(%s didn't say where to, so you're going where you were headed anyway: %s. Tell them where you're going as you pull off.)", r.PassName, pl.Name), P1Directed)
@@ -483,7 +499,7 @@ func runRide(r *Ride) {
 				r.asked = true
 				r.lastHurry = time.Now()
 				ask := fmt.Sprintf("(%s is in the car. Ask them where to: they should put it on the map.)", r.PassName)
-				if r.Own {
+				if cur.Own {
 					ask = fmt.Sprintf("(%s just got into your car as your passenger. Ask where they want to go (they can mark it on the map), or say you're heading somewhere yourself.)", r.PassName)
 				}
 				rideSay(r, ask, P1Directed)
@@ -499,20 +515,20 @@ func runRide(r *Ride) {
 			// (2.0.3) the player got out on the way: the ride's over, they stop
 			if r.Passenger == "player" && !aboard && !s.Player.Veh {
 				sendCmd("ACT", "clear", r.Driver, noID, "")
-				rideSay(r, "("+r.PassName+" got out of your car before you got to "+r.DestName+". Say something short.)", P2Urgent)
+				rideSay(r, "("+r.PassName+" got out of your car before you got to "+cur.DestName+". Say something short.)", P2Urgent)
 				return
 			}
 			// the player may move the waypoint on the way
-			if r.Passenger == "player" && r.DestName != "" {
-				if x, y, z, ok := waypointNow(); ok && rideMarkerMoved(r, x, y) && math.Hypot(x-r.DX, y-r.DY) > 30 {
-					r.DX, r.DY, r.DZ = x, y, z
-					r.DestName = describeLocation(x, y, 0)
+			if r.Passenger == "player" && cur.DestName != "" {
+				if x, y, z, ok := waypointNow(); ok && rideMarkerMoved(r, x, y) && math.Hypot(x-cur.DX, y-cur.DY) > 30 {
+					setDest(x, y, z, describeLocation(x, y, 0))
 					r.lastCmd = time.Time{}
 				}
 			}
+			refresh()
 			// (2.0.9) aim for the road in front of the place, not the place itself (often inside the building)
-			if r.parkFor != [2]float64{r.DX, r.DY} {
-				dx, dy, dz := r.DX, r.DY, r.DZ
+			if r.parkFor != [2]float64{cur.DX, cur.DY} {
+				dx, dy, dz := cur.DX, cur.DY, cur.DZ
 				px, py, pz := parkSpot(dx, dy, dz)
 				r.pX, r.pY, r.pZ, r.parkFor = px, py, pz, [2]float64{dx, dy}
 				r.lastCmd = time.Time{}
@@ -534,13 +550,13 @@ func runRide(r *Ride) {
 			if !r.slowSince.IsZero() {
 				slowFor = now.Sub(r.slowSince)
 			}
-			dd := math.Hypot(dp.X-r.DX, dp.Y-r.DY)
+			dd := math.Hypot(dp.X-cur.DX, dp.Y-cur.DY)
 			traffic := trafficAround(s, dp.X, dp.Y, r.Driver)
 			if closeEnough(dd, slowFor, traffic) || math.Hypot(dp.X-r.pX, dp.Y-r.pY) < 7 {
 				set("arrived")
 				// pull over on the street, then whoever's going in walks the rest
 				sendCmd("ACT", "park", r.Driver, noID, "")
-				dest := fmt.Sprintf("%.1f,%.1f,%.1f", r.DX, r.DY, r.DZ)
+				dest := fmt.Sprintf("%.1f,%.1f,%.1f", cur.DX, cur.DY, cur.DZ)
 				if r.Passenger != "player" {
 					pass := r.Passenger
 					go func() {
@@ -550,7 +566,7 @@ func runRide(r *Ride) {
 						sendCmd("ACT", "goto", pass, noID, dest)
 					}()
 				}
-				if r.Own || r.Passenger != "player" {
+				if cur.Own || r.Passenger != "player" {
 					drv := r.Driver // they were going there themselves: they park and walk in too
 					go func() {
 						time.Sleep(3 * time.Second)
@@ -559,9 +575,9 @@ func runRide(r *Ride) {
 						sendCmd("ACT", "goto", drv, noID, dest)
 					}()
 				}
-				rideSay(r, fmt.Sprintf("(You've arrived at %s with %s. Say so.)", r.DestName, r.PassName), P1Directed)
-				addMemory(r.Key, "You gave "+r.PassName+" a ride to "+r.DestName)
-				emitEvent("ride_arrived", map[string]any{"destination": r.DestName}, r.Driver, r.Passenger, EmitOpts{Text: r.Name + " drove " + r.PassName + " to " + r.DestName, Importance: 2})
+				rideSay(r, fmt.Sprintf("(You've arrived at %s with %s. Say so.)", cur.DestName, r.PassName), P1Directed)
+				addMemory(r.Key, "You gave "+r.PassName+" a ride to "+cur.DestName)
+				emitEvent("ride_arrived", map[string]any{"destination": cur.DestName}, r.Driver, r.Passenger, EmitOpts{Text: r.Name + " drove " + r.PassName + " to " + cur.DestName, Importance: 2})
 				return
 			}
 			if time.Since(r.lastCmd) > 12*time.Second {
@@ -919,7 +935,6 @@ func init() {
 			if r := activeRide(n.Key); r != nil {
 				rideMu.Lock()
 				r.DX, r.DY, r.DZ, r.HasDest, r.DestName = pl.X, pl.Y, pl.Z, true, pl.Name
-				r.lastCmd = time.Time{}
 				if r.State == "where_to" || r.State == "boarding" {
 					r.State = "driving"
 				}
