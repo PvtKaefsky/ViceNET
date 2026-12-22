@@ -65,8 +65,8 @@ func Test_RUORD_2_OnlyLooksLikeAnOrder(t *testing.T) {
 
 func Test_GUN_7_PutTheGunAway(t *testing.T) {
 	for line, want := range map[string]bool{
-		"Убери свой ствол": true, "убери свою пушку": true, "спрячь пушку": true, "Put your gun away": true, "Kyle, put that gun away": true, "holster your weapon": true, "Could you put your gun down, please?": true,
-		"Где твоя пушка?": false, "Убери машину": false, "Не убирай пушку": false, "put your gun on the table": false, "I put my gun away": false, "don't put your gun away": false, "Never holster your weapon": false,
+		"Убери свой ствол": true, "убери свою пушку": true, "спрячь пушку": true, "Убери дробовик": true, "опусти автомат": true, "Спрячь свою винтовку": true, "убери этот револьвер": true, "Убери стволы": true, "спрячьте пушки": true, "Убери оружие": true, "Put your gun away": true, "Kyle, put that gun away": true, "holster your weapon": true, "Could you put your gun down, please?": true,
+		"Где твоя пушка?": false, "Убери машину": false, "Не убирай пушку": false, "Не убирай дробовик": false, "Где твой дробовик?": false, "put your gun on the table": false, "I put my gun away": false, "don't put your gun away": false, "Never holster your weapon": false,
 	} {
 		if got := ruActionOffered(t, "StandDown", NPC{Name: "Mia"}, line); got != want {
 			t.Errorf("%q: %v", line, got)
