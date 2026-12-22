@@ -151,16 +151,21 @@ func storedPeople() map[string]bool {
 	return known
 }
 
+// dropStrangerRelations drops empty relations and those of people who cannot come back: not in known, and with a key
+// that lasts one session. A nil known drops only the empty ones. The caller holds relMu.
 func dropStrangerRelations(known map[string]bool) {
 	if rels == nil {
 		rels = map[string]*Relation{}
 	}
+	gone := func(key string) bool {
+		return !known[key] && !strings.HasPrefix(key, "vn:") && !strings.HasPrefix(key, "pc:")
+	}
 	before := len(rels)
 	maps.DeleteFunc(rels, func(_ string, r *Relation) bool {
-		return r == nil || known != nil && (!known[r.A] || !known[r.B])
+		return r == nil || known != nil && (gone(r.A) || gone(r.B))
 	})
 	if n := before - len(rels); n > 0 {
-		logf("store: %d relations that are empty or of people no longer stored are dropped", n)
+		logf("store: %d relations that are empty or of people who cannot come back are dropped", n)
 	}
 }
 

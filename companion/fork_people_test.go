@@ -208,6 +208,19 @@ func Test_STORE_17_StrangersDropOut(t *testing.T) {
 	}
 }
 
+func Test_STORE_17_PeopleWhoComeBackStay(t *testing.T) {
+	withChain(t, "store17back")
+	putFile(t, npcStorePath(), "{}")
+	putFile(t, relFile(), `{"pc:0C895C75|player":{"a":"pc:0C895C75","b":"player","familiarity":40},"player|vn:vn-0007":{"a":"player","b":"vn:vn-0007"},"pc:0C895C75|session":{"a":"pc:0C895C75","b":"session"}}`)
+	loadNPCStore()
+	loadRelations()
+	saveRelations()
+	got := readFile(t, relFile())
+	if !strings.Contains(got, `"pc:0C895C75|player"`) || !strings.Contains(got, `"familiarity":40`) || !strings.Contains(got, `"player|vn:vn-0007"`) || strings.Contains(got, "session") {
+		t.Errorf("saved %s", got)
+	}
+}
+
 func Test_STORE_18_PlayerNameCopiesNothing(t *testing.T) {
 	base := C()
 	updateConfig(func(c *Config) { c.PlayerName = "Ivan" })
