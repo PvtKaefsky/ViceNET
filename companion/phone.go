@@ -117,7 +117,7 @@ func contacts() []Contact {
 	var out []Contact
 	phoneMu.Lock()
 	defer phoneMu.Unlock()
-	for _, n := range personas() {
+	for _, n := range withGameChars(personas()) {
 		r := getRelation(n.Key, "player")
 		if !r.Contact {
 			continue
@@ -154,8 +154,8 @@ func contacts() []Contact {
 }
 
 func contactKey(idOrVN string) (NPC, error) {
-	for _, n := range personasAll() {
-		if n.Key == idOrVN || n.VNID == idOrVN || n.ID == idOrVN || strings.EqualFold(n.Name, idOrVN) {
+	for _, n := range withGameChars(personasAll()) {
+		if idOrVN != "" && (n.Key == idOrVN || n.VNID == idOrVN || n.ID == idOrVN || strings.EqualFold(n.Name, idOrVN)) {
 			if !getRelation(n.Key, "player").Contact {
 				return n, fmt.Errorf("%s hasn't given %s their number", n.Name, playerName())
 			}
@@ -267,7 +267,7 @@ func npcTexts(key, text, action, source string) {
 	noteAskedPlayer(key, text) // (2.0.16)
 	appendMsg(key, PhoneMsg{From: "npc", Text: text, Time: time.Now(), GameTime: gameClock(), Read: phoneViewing(key), Action: action, Source: source})
 	addMemory(key, fmt.Sprintf("You texted %s: %q", playerName(), text))
-	emitShared("phone_message", map[string]any{"from": n.VNID, "to": "player", "text": text, "source": source}, key, "player", EmitOpts{Text: n.Name + " texted " + playerName() + ": " + text})
+	emitShared("phone_message", map[string]any{"from": firstNonEmpty(n.VNID, n.Key), "to": "player", "text": text, "source": source}, key, "player", EmitOpts{Text: n.Name + " texted " + playerName() + ": " + text})
 	publish("phone", n.Name, text, map[string]any{"call": lastCallFor(n.Name)})
 	docDialogue(fmt.Sprintf("[text] %s -> %s: %s", n.Name, playerName(), text))
 	if !phoneViewing(key) && C().GameNotices {
@@ -329,7 +329,7 @@ func eligiblePhoneActionsIn(n NPC, group bool) []phoneAction {
 	r := getRelation(n.Key, "player")
 	var out []phoneAction
 	for _, a := range phoneActions {
-		if a.Scope == "group" && !group {
+		if a.Scope == "group" && !group || numGameChar(n) && numComeOver[a.Name] {
 			continue
 		}
 		if a.eligible(n, r) {
@@ -439,7 +439,7 @@ func nearPlayer(n NPC) (Ped, float64, bool) {
 		return Ped{}, 0, false
 	}
 	p, ok := s.ped(n.ID)
-	if !ok || p.Dead {
+	if !ok || p.Dead || numGameChar(n) && npcKeyFor(n.ID) != n.Key {
 		return Ped{}, 0, false
 	}
 	return p, s.distToPlayer(p), true
@@ -1124,7 +1124,7 @@ func gmText(force bool) (string, error) {
 		if p, d, ok := nearPlayer(n); ok && (d < 30 || p.Inpv || p.Follower) {
 			continue // (1.15) with the player right now: nobody texts someone standing next to them
 		}
-		if injuredNow(n) {
+		if injuredNow(n) || numGameChar(n) {
 			continue // (2.0.81) hurt: not on their phone
 		}
 		l := fmt.Sprintf("- %s (%s): %s, %s; %s", c.VNID, c.Name, c.Label, c.Level, describePersona(n))
@@ -1393,6 +1393,9 @@ func phoneAPI(mux *http.ServeMux) {
 			return
 		}
 		n, err := contactKey(in.Contact)
+		if err == nil && numGameChar(n) {
+			err = errors.New(n.Name + " can't be asked to a meeting by phone")
+		}
 		if err != nil {
 			fail(w, 404, err.Error())
 			return

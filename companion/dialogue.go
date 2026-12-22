@@ -941,9 +941,11 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		speech = dialectPass(n, speaker, speech, tone)
 	}
 	speech = varyOpener(n, tameSpanish(n, tameFillers(n, speech)))
-	speech = stripSpokenNumber(n, speech, action) // (2.0.61) numbers only through the contact actions
-	written := speech                             // with every beat still in it
-	speech = capRoleplay(n, speech)               // (1.31) balanced asterisks; a beat only now and then
+	if !givesOwnNumber(n, target, action, speech) {
+		speech = stripSpokenNumber(n, speech, action) // (2.0.61) numbers only through the contact actions
+	}
+	written := speech               // with every beat still in it
+	speech = capRoleplay(n, speech) // (1.31) balanced asterisks; a beat only now and then
 	if turn.Cancelled() || strings.TrimSpace(speech) == "" {
 		return
 	}
@@ -998,8 +1000,8 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	// (2.1.28) you asked for their number and they said it out loud: that IS giving it (the AI often skipped the
 	// action and only spoke the digits). The number they said becomes theirs.
-	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && playerAskedNumber() && !hasContact(speaker) && spokenNumberRe.MatchString(speech) && !soundsLikeDecline(speech) {
-		if d := phoneDigits(speech); len(d) == 7 || len(d) == 10 {
+	if givesOwnNumber(n, target, action, speech) {
+		if d := numSaidDigits(speech); len(d) == 7 || len(d) == 10 {
 			if len(d) == 7 {
 				d = areaCodeFor(n) + d
 			}
