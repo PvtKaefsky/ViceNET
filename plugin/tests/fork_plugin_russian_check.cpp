@@ -94,6 +94,9 @@ void notices() {
     CHECK("PLUG-13", startNotice(5, "ViceNet ещё подключается... попробуйте чуть позже\n"));
     CHECK("PLUG-13", startNotice(0, "ViceNet запускается...\n"));
     CHECK("PLUG-13", fullCarNotice("Там нет свободных мест\n"));
+    g_callN = 0; g_sentN = 0;
+    showNotification("only the log");
+    CHECK("PLUG-13", logHas("only the log") && g_callN == 0 && g_sentN == 0);
 }
 void longNames() {
     const char* name = "аАлександра-Екатерина Константинопольская-Преображенская Младшая Вторая и её попугай Иннокентий Первый";
