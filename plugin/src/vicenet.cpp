@@ -8426,6 +8426,7 @@ local lastSave = 0
 local function clean(s) return (string.gsub(tostring(s or ""), "[|;\"\\%c]", " ")) end
 -- (2.0.65) the game's own phone open (VISE can't open it for us): only then is ViceNet drawn inside it
 local phoneOpenNow = false
+local view, onPanel = nil, false
 local function gamePhoneOpen()
   if type(vise.gameui) ~= "table" or type(vise.gameui.phone) ~= "table" or vise.gameui.phone.is_open == nil then return false end
   local ok, r = pcall(vise.gameui.phone.is_open)
@@ -8440,7 +8441,7 @@ end
 local phoneDrewAt, viewAt, phoneFailed, failSaid = -100000, -100000, false, false
 local hudWhy = "?"
 local function phoneOk()
-  if not (NOW - hudAt < 3000 and phoneOpenNow) then return false end
+  if not phoneOpenNow or not (NOW - hudAt < 3000 or (SCREEN ~= nil and not onPanel and (view == nil or view.tile))) then return false end
   return not phoneFailed
 end
 local function hudOk() return NOW - hudAt < 3000 end  -- (2.0.77) the HUD callback is being drawn
@@ -8575,7 +8576,6 @@ end
 registered = UI ~= nil
 
 -- Phone: ViceNet.exe works the phone (same keys as the F2 phone); this draws its screen inside the game phone
-local view = nil
 local app = nil
 if PhoneApp ~= nil then
   local ok, a = pcall(PhoneApp.create_app, { id = "vicenet", title = "Messages", subtitle = "", rows = {} })
@@ -9253,7 +9253,7 @@ local function tileTick()
   tileTry = NOW + 5000
   if tileKey == nil then tileKey = tileIcon() end
   local opts = { id = "vicenet", label = "ViceNet", on_open = function()
-      heldKeys, quietUntil = true, NOW + 1200
+      heldKeys, quietUntil, onPanel = true, NOW + 1200, false
       event("phone_open")
     end }
   if tileKey ~= nil then opts.icon = tileKey else opts.icon_key = "0x59F80CD85776D231" end
@@ -9297,6 +9297,7 @@ vise.on_tick(function(dt)
   if t ~= nil then
     local was = view
     view = parseView(t)
+    if view ~= nil then onPanel = not view.tile end
     if was == nil and view ~= nil then viewAt = NOW end
   end
   t = readBlock(HUD_SEQ, HUD_DATA, HUD_CAP)  -- (2.0.77)
@@ -9342,7 +9343,7 @@ vise.on_tick(function(dt)
     tileSeen, goneFor = false, 0
     if onScreen then onScreen = false; pcall(SCREEN.close) end
   end
-  if not phoneOpenNow then phoneFailed = false
+  if not phoneOpenNow then phoneFailed, onPanel = false, false
   elseif view ~= nil and not phoneFailed and NOW - viewAt > 1500 and NOW - phoneDrewAt > 1500 then
     phoneFailed = true
     if not failSaid then

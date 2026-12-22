@@ -56,4 +56,21 @@ do
   for i, run in ipairs(shadow) do
     expect("SUBNAME-5 shadow pass run " .. i .. " colour", run.r + run.g + run.b, 0)
   end
+
+  local tile, other = { tile = true }, { tile = false }
+  SCREEN = {}
+  phoneOpenNow = true
+  expect("PLUG-1 no view", phoneOk(), true)
+  view = tile
+  expect("PLUG-1 the tile's view", phoneOk(), true)
+  expect("PLUG-1 on_hud silent", hudOk(), false)
+
+  phoneOpenNow = false
+  expect("PLUG-2 phone put away", phoneOk(), false)
+  phoneOpenNow, SCREEN = true, nil
+  expect("PLUG-2 no phone screen", phoneOk(), false)
+  SCREEN, view = {}, other
+  expect("PLUG-2 a view that is not the tile's", phoneOk(), false)
+  hudAt = NOW
+  expect("PLUG-2 on_hud alive draws any view", phoneOk(), true)
 end
