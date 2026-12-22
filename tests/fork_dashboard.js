@@ -60,6 +60,68 @@ async function open(hash, {store = {}, routes = {}} = {}) {
 const nearby = async r => { const res = await r.fetch(); await r.fulfill({response: res, json: {...await res.json(), nearby: [MARIA, SHAWN].map(p => ({UUID: p.uuid, id: p.uuid, name: p.name, distance: 3}))}}); };
 
 const S = {
+  async 'DASH-4'() {
+    const read = async () => { const r = (await get('/api/fw/npc?id=' + SHAWN.uuid)).record; return {b: r.bio, set: r.work_set}; };
+    const before = await read();
+    for (const word of ['', ' Quiet']) {
+      const pg = await open(`npc/${SHAWN.uuid}/bios`);
+      await pg.click('button:text-is("Edit")'); await pg.waitForSelector('[data-b=summary]');
+      const text = await pg.val('[data-b=summary]');
+      await pg.fill('[data-b=summary]', text + word); await pg.click('button:text-is("Save")'); await sleep(700);
+      const now = await read();
+      check(now.b.summary === text + word && before.b.schedule.length === 2 && JSON.stringify([now.b.schedule, now.b.public, now.set]) === JSON.stringify([before.b.schedule, before.b.public, before.set]),
+        `DASH-4: a saved bio${word && ' with one new word'} keeps the usual day, the workplace and the public profile`);
+      await pg.context().close();
+    }
+  },
+  async 'DASH-5'() {
+    const pg = await open('settings');
+    await post('/api/settings', {volume: 0, hearing_radius: 45, formation: 'column'});
+    const old = stored().mute_pain; await pg.tick('[data-s=mute_pain]'); await sleep(600);
+    const c = stored();
+    check(c.mute_pain === !old && c.volume === 0 && c.hearing_radius === 45 && c.formation === 'column', `DASH-5: one ticked box is stored alone (${c.volume}, ${c.hearing_radius}, ${c.formation})`);
+    const again = await open('settings');
+    check(await again.val('[data-n=volume]') === '0' && await again.textContent('#vol-v') === '0%', 'DASH-5: a stored volume of 0 is shown as 0');
+  },
+  async 'DASH-6'() {
+    const dict = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'companion', 'fork_i18n_ru.json'), 'utf8'));
+    await post('/api/settings', {hearing_radius: 45});
+    for (const lang of ['en', 'ru']) {
+      await post('/api/language', {code: lang});
+      const pg = await open('settings');
+      for (const [k, v] of [['hearing_radius', 45], ['port', PORT]]) {
+        await pg.evaluate(() => document.querySelector('#toast').classList.remove('show'));
+        await pg.type(`[data-n=${k}]`, ''); await sleep(700);
+        const text = 'This field needs a number. The stored value stays.', said = await pg.toast();
+        check(stored()[k] === v && said === (lang === 'ru' ? dict[text] : text), `DASH-6: a cleared ${k} keeps ${v} and says so in ${lang}: ${said}`);
+      }
+      await pg.context().close();
+    }
+    await post('/api/language', {code: 'en'});
+    const src = fs.readFileSync(path.join(__dirname, '..', 'companion', 'web', 'fork_dashboard.js'), 'utf8');
+    const texts = [...src.matchAll(/NEEDS_\w+='([^']+)/g)].map(m => m[1]);
+    check(texts.length > 0 && texts.every(t => /[а-я]/.test(dict[t] || '')), `DASH-6: each of the ${texts.length} new texts has a Russian entry`);
+  },
+  async 'DASH-7'() {
+    const pg = await open('settings'), twins = await pg.locator('[data-n=keep_alive_max]').count();
+    await pg.type('[data-n=keep_alive_max]', 50); await sleep(400);
+    for (const [k, v] of [['gm_interval_s', 7.5], ['hearing_radius', 7.5], ['overhead_size', 0.025]]) { await pg.type(`[data-n=${k}]`, v); await sleep(400); }
+    const old = stored().mute_pain; await pg.tick('[data-s=mute_pain]'); await sleep(600);
+    const c = stored(), said = await pg.toast();
+    check(twins === 2 && c.keep_alive_max === 50 && c.gm_interval_s === 8 && c.hearing_radius === 7.5 && c.overhead_size === 0.025 && c.mute_pain === !old && said === 'Saved',
+      `DASH-7: numbers are stored as typed or rounded (${c.keep_alive_max}, ${c.gm_interval_s}, ${c.hearing_radius}, ${c.overhead_size}, ${said})`);
+    await pg.route('**/api/settings', async r => { await sleep(300); await r.continue(); });
+    await pg.type('[data-n=keep_alive_max]', 40); await pg.tick('[data-s=mute_pain]'); await sleep(1200);
+    check(stored().keep_alive_max === 40 && stored().mute_pain === old, `DASH-7: a second save during the first keeps ${stored().keep_alive_max}`);
+  },
+  async 'DASH-8'() {
+    const pg = await open('plugins', {store: {'vn-plugin': 'agency'}}), minutes = async () => (await get('/api/fw/plugins')).find(p => p.id === 'agency').values.interval_min;
+    const f = '[data-pg=interval_min]', save = () => pg.evaluate("plugSave('agency')");
+    await pg.type(f, ''); await save(); await sleep(500);
+    const first = await minutes(), said = await pg.toast();
+    await pg.type(f, 0); await save(); await sleep(500);
+    check(first === 12 && said.startsWith('This field needs a number') && await minutes() === 1, `DASH-8: an empty plugin number keeps ${first}, says "${said}", and 0 becomes ${await minutes()}`);
+  },
   async 'DASH-9'() {
     const pg = await open(`npc/${SHAWN.uuid}`), sent = (p, part = '') => pg.sent.some(([u, b]) => u === p && (b || '').includes(part));
     const ok = (what, v) => check(v && !pg.errs.length, `DASH-9: ${what} ${pg.errs.splice(0).join()}`);
@@ -109,6 +171,43 @@ const S = {
       }
       check(seen.every(Boolean), `DASH-10: ${name} is shown as text on each page ${seen}`);
     }
+  },
+  async 'DASH-15'() {
+    const names = [];
+    for (const [name, bio] of [[null, 'Runs the marina.'], ['Мария', null], ['', null]]) {
+      const pg = await open('npcs', {store: {'vn-pedit': '1'}});
+      if (name !== null) await pg.fill('#pl-name', name);
+      if (bio) await pg.fill('[data-pb=summary]', bio);
+      await pg.click('button:text-is("Save")'); await sleep(600);
+      names.push(stored().player_name || ''); await pg.context().close();
+    }
+    check(JSON.stringify(names) === '["","Мария",""]', `DASH-15: the player's name is stored only where it was changed ${JSON.stringify(names)}`);
+  },
+  async 'DASH-16'() {
+    const pg = await open(`npc/${SHAWN.uuid}/memories`);
+    await post('/api/character/memories', {key: 'a1', memories: ['likes jazz', 'owes me fifty', 'met at the pier', 'saw a shark'], items: ['lighter', 'sunglasses']});
+    await pg.fill('#ch-mem', 'likes jazz\nowes me sixty'); await pg.click('button:has-text("Save memories")'); await sleep(700);
+    const r = (await get('/api/fw/npc?id=' + SHAWN.uuid)).record;
+    check([...r.memories].sort().join('|') === 'likes jazz|owes me sixty|saw a shark' && [...r.items].sort().join('|') === 'lighter|sunglasses', `DASH-16: only the player's changes are stored: ${r.memories.join('|')} / ${r.items.join('|')}`);
+  },
+  async 'DASH-22'() {
+    await post('/api/roles', {roles: {memory: {provider: 'custom', models: [{name: 'one', temperature: 0.1}, {name: 'two', temperature: 0.1}], max_tokens: 500, timeout_s: 30}}});
+    const names = () => stored().roles.memory.models.map(m => m.name).join(), cross = 'tr[data-role=memory] .mrow button';
+    let pg = await open('providers'); await pg.locator(cross).last().click(); await sleep(500);
+    const first = names(); await pg.context().close(); pg = await open('providers');
+    await pg.locator(cross).last().click(); await sleep(500);
+    check(first === 'one' && names() === 'one' && await pg.toast() === 'This role needs a model. The stored one stays.' && await pg.val('tr[data-role=memory] .mn') === 'one', `DASH-22: a cross stores ${first}, and the last model stays with "${await pg.toast()}"`);
+    const field = 'tr[data-role=memory] .mn';
+    await pg.type(field, 'three'); await sleep(400); await pg.type(field, ''); await sleep(400);
+    check(names() === 'three' && await pg.val(field) === 'three', `DASH-22: a cleared model comes back as the stored ${names()}`);
+  },
+  async 'DASH-11'() {
+    const act = await open('actions'), mem = await open(`npc/${SHAWN.uuid}/memories`), trig = await open('triggers');
+    await trig.click('tr:has-text("vicenet_gift_diary") button:text-is("YAML")'); await trig.waitForSelector('#ye');
+    await stopCompanion();
+    await act.locator('#main label.tog').first().click(); await mem.click('button:has-text("Save memories")'); await trig.click('#modal button:text-is("Delete")'); await sleep(800);
+    for (const [what, pg] of [['an action switch', act], ['saved memories', mem], ['a deleted trigger file', trig]]) check(/isn't answering|fetch/i.test(await pg.toast()), `DASH-11: ${what} with ViceNet stopped says why: ${await pg.toast()}`);
+    await startCompanion();
   },
 };
 

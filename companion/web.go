@@ -495,6 +495,7 @@ func api(mux *http.ServeMux) {
 		for _, k := range []string{"providers", "roles", "actions", "script_labels", "voice_overrides", "elevenlabs_key", "hf_token", "disabled_natives", "plugins"} {
 			delete(in, k)
 		}
+		dashRoundWhole(in)
 		b, _ := json.Marshal(in)
 		var err error
 		updateConfig(func(c *Config) { err = json.Unmarshal(b, c) })
@@ -757,6 +758,12 @@ func api(mux *http.ServeMux) {
 			if old := n.Bio; old != nil { // fields the editor doesn't show stay
 				if b.Address == nil {
 					b.Address = old.Address
+				}
+				if b.Schedule == nil {
+					b.Schedule = old.Schedule
+				}
+				if b.Public == nil {
+					b.Public = old.Public
 				}
 				b.DateOfBirth = firstNonEmpty(b.DateOfBirth, old.DateOfBirth)
 				b.PedType = firstNonEmpty(b.PedType, old.PedType)
