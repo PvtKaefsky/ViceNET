@@ -267,7 +267,7 @@ func (k *Knowledge) matches(id string, kc knowCtx, lc string) bool {
 // KnowledgeBudget characters) so the AI call carries a few relevant facts, never the whole pack. Plus what's
 // around them (named places nearby) when that is on. context "" = writing their bio.
 func knowledgeFor(id, context string) []string {
-	lc := strings.ToLower(context)
+	lc := loreContext(context)
 	kc := knowContext(id)
 	type cand struct {
 		text  string
@@ -319,7 +319,7 @@ func knowledgeFor(id, context string) []string {
 
 // knowledgeWhy: for the dashboard: which entries apply to an NPC and why the others don't.
 func knowledgeWhy(id, context string) []map[string]any {
-	lc := strings.ToLower(context)
+	lc := loreContext(context)
 	kc := knowContext(id)
 	var out []map[string]any
 	for _, k := range knowledgeList() {
@@ -395,7 +395,7 @@ func knowledgeForText(key, context string) []string {
 	n := npcSnapshot(key)
 	kc := knowContext(firstNonEmpty(n.ID, key))
 	kc.place = ""
-	lc := strings.ToLower(context)
+	lc := loreContext(context)
 	var out []string
 	used, budget := 0, C().KnowledgeBudget/2
 	if budget <= 0 {

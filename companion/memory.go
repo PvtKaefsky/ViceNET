@@ -280,6 +280,7 @@ func runMemory() {
 			}
 		}()
 	}
+	go runReembed()
 	t := time.NewTicker(10 * time.Second)
 	n := 0
 	for range t.C {
@@ -505,7 +506,7 @@ func localEmbed(s string) []float32 {
 		}
 		v[(x>>1)%localEmbedDim] += sign * w
 	}
-	tk := tokens(s)
+	tk := matchTokens(s)
 	for i, t := range tk {
 		add("w:"+t, 1)
 		if i > 0 {
@@ -696,7 +697,7 @@ func recallExplain(id, query string, max int, all bool) []Recalled {
 	mood := strings.ToLower(npcSnapshot(id).Mood)
 	qv, _ := embedText(query)
 	qTok := map[string]bool{}
-	for _, t := range tokens(query) {
+	for _, t := range matchTokens(query) {
 		qTok[t] = true
 	}
 	w := c.MemWeights
@@ -734,7 +735,7 @@ func recallExplain(id, query string, max int, all bool) []Recalled {
 		kw := 0.0
 		if len(qTok) > 0 {
 			hit := 0
-			mt := tokens(m.Content + " " + strings.Join(m.Tags, " "))
+			mt := matchTokens(m.Content + " " + strings.Join(m.Tags, " "))
 			for _, t := range mt {
 				if qTok[t] {
 					hit++
