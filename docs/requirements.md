@@ -601,7 +601,7 @@ These requirements cover `companion/whisper.go`, `package/install-whisper.ps1` a
 
 ## Speech in and out
 
-These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dictate.go`) and voices (`voices.go`, `voicedesign.go`, `speech.go`, `voicesample.go`, `tts.go`, `sapi_windows.go`, `fork_i18n.go`), all in `companion/`. They belong to part D, issue #62. `SPCH-16` also covers `ui.go`. `SPCH-16` and `SPCH-17` belong to issue #83. A game line is a line the game's own voices speak, and those voices speak English. A junk phrase is one Whisper writes for noise or silence. A Windows voice is one of the voices installed in Windows, each with its own language.
+These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dictate.go`) and voices (`voices.go`, `voicedesign.go`, `speech.go`, `voicesample.go`, `tts.go`, `sapi_windows.go`, `fork_i18n.go`), all in `companion/`. They belong to part D, issue #62. `SPCH-16` also covers `ui.go`, and `SPCH-17` covers `audio116.go`. `SPCH-16` and `SPCH-17` belong to issue #83. A game line is a line the game's own voices speak, and those voices speak English. A junk phrase is one Whisper writes for noise or silence. A Windows voice is one of the voices installed in Windows, each with its own language.
 
 ## Scenarios
 
@@ -623,7 +623,7 @@ These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dicta
 | SPCH-14 | The one when Windows has no voices | an empty list of Windows voices, and each of the two fallbacks to a Windows voice in `tts.go` | an NPC speaks | an error, and no panic |
 | SPCH-15 | The one when AI speech and game lines overlap | one goroutine that plays AI speech and one that checks game lines | both run under the race detector | no race on the time of the last AI speech |
 | SPCH-16 | The one when AI voices are muted | a stored voice volume of 0 | ViceNet starts again, the dashboard saves the same volume, and an NPC speaks | the volume is still 0, nothing is heard through any route, and the line takes as long as before. In the settings menu, the step down from 10% leads to 0% |
-| SPCH-17 | The one when the voices are muted while lines of the game are due | a person whose voice has too few recordings, and a recorded game line already waiting to be spoken | the player sets the voice volume to 0, and ViceNet looks for a voice sample and reaches the waiting line | nobody is asked to speak a game line, and the waiting line is shown as a subtitle for its usual time |
+| SPCH-17 | The one when the voices are muted while lines of the game are due | a person whose voice has too few recordings, a recorded game line already waiting to be spoken, and `bridge_lines` on | the player sets the voice volume to 0, and ViceNet looks for a voice sample, reaches the waiting line and starts to write a reply | nobody is asked to speak a game line, and the waiting line is shown as a subtitle for its usual time |
 
 ## Requirements
 
@@ -638,7 +638,7 @@ These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dicta
 - A missing Windows voice is an error for the caller to handle. Check: the tests named for `SPCH-14`.
 - The time of the last AI speech is read and written under one lock. Check: the tests named for `SPCH-15`, run with `go test -race`.
 - A voice volume of 0 mutes every AI voice, the narrator included, and is kept as stored. Check: the tests named for `SPCH-16`.
-- At a voice volume of 0 ViceNet asks nobody for a voice sample. A recorded game line chosen as an answer before the mute is not played. Check: the tests named for `SPCH-17`.
+- At a voice volume of 0 ViceNet asks nobody for a voice sample or for a game line to cover the wait for a reply. A recorded game line chosen as an answer before the mute is not played. Check: the tests named for `SPCH-17`.
 
 ## Settings, provider calls and parsers
 
