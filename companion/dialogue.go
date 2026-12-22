@@ -1038,6 +1038,10 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && agreesToComeAlong(n, p, trigger, speech) {
 		action, params = "FollowPlayer", map[string]string{} // (1.27) "okay, lead the way" is a yes to following
 	}
+	if wait := agreesToWait(n, p, trigger, speech, acts); wait != "" && (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone {
+		action, params = wait, map[string]string{}
+		docWrite("action", n.Name+" agreed to wait (\""+truncate(speech, 60)+"\"), so "+wait+" runs")
+	}
 	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && !selfTalk && !combat {
 		if an := pairedFromLine(trigger, written); an != "" { // you kissed them and they kissed back, in words only
 			for _, x := range acts {

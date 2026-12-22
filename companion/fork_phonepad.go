@@ -185,16 +185,8 @@ func phoneRowName(c Contact) string {
 	return displayName(c.Name)
 }
 
-// phoneMsgText returns a message's text for the phone: an in-person note stored in English in the language, else as it is.
-func phoneMsgText(m PhoneMsg) string {
-	if m.From == "event" {
-		return hudText(phoneText(m.Text))
-	}
-	return phoneText(m.Text)
-}
-
 // pvLocal translates the fixed and composed fields of the native phone's items: buttons, notes, the group name row,
-// placeholders, in-person notes, stamps and plan lines. Names and messages stay as they are.
+// placeholders, stamps and plan lines. Names, messages and notes stay as they are.
 func pvLocal(items []string) {
 	for i, it := range items {
 		f := strings.Split(it, "\x1F")
@@ -203,8 +195,6 @@ func pvLocal(items []string) {
 			continue
 		case f[0] == "b" || f[0] == "B" || f[0] == "n":
 			f[1] = tr(f[1])
-		case f[0] == "e":
-			f[1] = hudText(f[1])
 		case (f[0] == "r" || f[0] == "R") && strings.HasPrefix(f[1], "Name: "):
 			f[1] = hudText(f[1])
 		case (f[0] == "f" || f[0] == "i") && len(f) > 2:
@@ -225,6 +215,8 @@ func phoneSub(c Contact) string {
 	switch {
 	case c.Typing:
 		return tr("typing...")
+	case c.Last != "" && phoneNoteLast(c):
+		return phoneNoteText(phoneText(c.Last))
 	case c.Last != "":
 		return phoneLast(phoneText(c.Last))
 	}

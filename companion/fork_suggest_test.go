@@ -286,3 +286,61 @@ func Test_PHONE_21_CutSuggestions(t *testing.T) {
 		}
 	}
 }
+
+func Test_PHONE_22_NoSuggestionsBeforeAnAnswer(t *testing.T) {
+	st := withSuggestAI(t, threeReplies)
+	keys := phoneContacts(t, 1)
+	withPhone(t, false)
+	openThread(keys[0])
+	phoneScreen(false)
+	waitSuggest(t, keys[0])
+	n, at := st.count(), time.Now().Add(time.Second)
+	appendMsg(keys[0], PhoneMsg{From: "player", Text: "I am at the pier", Time: at, Read: true})
+	appendMsg(keys[0], PhoneMsg{From: "event", Text: "They met.", Time: at.Add(time.Second), Read: true})
+	press(vkDDown)
+	if s := suggestPicked(keys[0]); s != "" {
+		t.Fatalf("Cross would send %q, which the phone does not show", s)
+	}
+	for range 10 {
+		if l, _ := suggestFor(keys[0]); l != nil {
+			t.Fatalf("suggestions shown before an answer: %q", l)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st.count() != n {
+		t.Fatalf("meta asked %d times before an answer", st.count()-n)
+	}
+	press(vkSquare)
+	waitSuggest(t, keys[0])
+	if st.count() != n+1 {
+		t.Fatalf("Square asked meta %d times, want once", st.count()-n)
+	}
+	if s := suggestPicked(keys[0]); s != "On my way" {
+		t.Fatalf("the pick after Square is %q", s)
+	}
+	appendMsg(keys[0], PhoneMsg{From: "npc", Text: "coming", Time: at.Add(2 * time.Second), Read: true})
+	waitSuggest(t, keys[0])
+	if st.count() != n+2 {
+		t.Fatalf("the answer asked meta %d times, want once", st.count()-n-1)
+	}
+	updateConfig(func(c *Config) { c.Roles["meta"] = Role{Provider: "nosuchprovider", Models: []ModelParam{{"m", 0}}} })
+	if s := suggestPicked(keys[0]); s != "" {
+		t.Fatalf("with no provider, Cross would send %q, which the phone does not show", s)
+	}
+}
+
+func Test_PHONE_22_SquareDuringAnOlderAsk(t *testing.T) {
+	st := withSuggestAI(t, threeReplies)
+	keys := phoneContacts(t, 1)
+	withPhone(t, false)
+	openThread(keys[0])
+	suggestMu.Lock()
+	suggests[keys[0]] = &suggestSet{sig: "older", busy: true, gen: 1}
+	suggestMu.Unlock()
+	appendMsg(keys[0], PhoneMsg{From: "player", Text: "I am at the pier", Time: time.Now(), Read: true})
+	press(vkSquare)
+	waitSuggest(t, keys[0])
+	if s := suggestPicked(keys[0]); st.count() != 1 || s == "" {
+		t.Fatalf("Square asked meta %d times and gave %q", st.count(), s)
+	}
+}

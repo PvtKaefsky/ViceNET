@@ -904,3 +904,24 @@ func TestTemplatePartWithPlaceholderText(t *testing.T) {
 		t.Fatalf("%q, %v, want %q", got, ok, want)
 	}
 }
+
+func Test_I18N_18_KeysMatchTheirLookup(t *testing.T) {
+	for k := range forkRu {
+		if p := tmplPH.ReplaceAllString(k, ""); i18nNum.ReplaceAllString(p, "#") != p {
+			t.Errorf("%q holds a number, so no lookup finds it", k)
+		}
+	}
+	const hint = "D-pad pick · Cross send · Square new replies · L1/R1 scroll · Circle back"
+	want := "Крестовина выбор · Крест отправить · Квадрат новые ответы · L1/R1 прокрутка · Круг назад"
+	withLanguage(t, "ru", map[string]string{i18nNum.ReplaceAllString(hint, "#"): "D-pad выбор · L#/R# прокрутка"})
+	resetTmplCache(t)
+	if got := tr(hint); got != want {
+		t.Errorf("tr: %q", got)
+	}
+	if got := hudText(hint); got != want {
+		t.Errorf("hudText: %q", got)
+	}
+	if got := hudText("Group chat - pick 2+ contacts"); !strings.HasSuffix(got, " - выберите 2+ контакта") {
+		t.Errorf("the new group's row: %q", got)
+	}
+}

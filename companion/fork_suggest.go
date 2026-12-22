@@ -20,22 +20,30 @@ var (
 	suggests  = map[string]*suggestSet{}
 )
 
-// suggestSig names the state of a conversation: its length and its last message's time.
-func suggestSig(key string) string {
+// suggestSig names the state of a conversation, its length and its last message's time, and tells whether the last text
+// in it is the player's own, notes aside.
+func suggestSig(key string) (string, bool) {
 	th := thread(key)
 	if len(th) == 0 {
-		return "0"
+		return "0", false
 	}
-	return fmt.Sprint(len(th), " ", th[len(th)-1].Time.UnixNano())
+	mine := false
+	for _, m := range th {
+		if m.From != "event" {
+			mine = m.From == "player"
+		}
+	}
+	return fmt.Sprint(len(th), " ", th[len(th)-1].Time.UnixNano()), mine
 }
 
 // suggestFor returns the conversation's suggestions and the picked one. It asks the meta role for new ones when the
-// conversation changed since the last ask, and returns none while it waits or when no AI provider is set up.
+// conversation changed since the last ask and its last text is not the player's own, and returns none while it waits,
+// when only the player has written since the last ask, or when no AI provider is set up.
 func suggestFor(key string) ([]string, int) {
 	if !roleUsable("meta") {
 		return nil, 0
 	}
-	sig := suggestSig(key)
+	sig, mine := suggestSig(key)
 	suggestMu.Lock()
 	defer suggestMu.Unlock()
 	s := suggests[key]
@@ -43,7 +51,7 @@ func suggestFor(key string) ([]string, int) {
 		s = &suggestSet{}
 		suggests[key] = s
 	}
-	if s.sig != sig && !s.busy {
+	if s.sig != sig && !s.busy && !mine {
 		suggestStart(key, s, sig)
 	}
 	if s.sig != sig || s.busy {
@@ -129,29 +137,34 @@ func suggestMove(key string, d int) {
 	uiDirty()
 }
 
-// suggestPicked returns the picked suggestion of the conversation, or "".
+// suggestPicked returns the picked suggestion of the conversation, or "" where none is on the phone.
 func suggestPicked(key string) string {
+	if !roleUsable("meta") {
+		return ""
+	}
+	sig, _ := suggestSig(key)
 	suggestMu.Lock()
 	defer suggestMu.Unlock()
-	if s := suggests[key]; s != nil && !s.busy && s.pick < len(s.list) {
+	if s := suggests[key]; s != nil && !s.busy && s.sig == sig && s.pick < len(s.list) {
 		return s.list[s.pick]
 	}
 	return ""
 }
 
-// suggestRefresh asks for new suggestions for the conversation now, where an AI provider is set up.
+// suggestRefresh asks for new suggestions for the conversation now, where an AI provider is set up and no ask for the
+// conversation as it is runs already.
 func suggestRefresh(key string) {
 	if !roleUsable("meta") {
 		return
 	}
-	sig := suggestSig(key)
+	sig, _ := suggestSig(key)
 	suggestMu.Lock()
 	s := suggests[key]
 	if s == nil {
 		s = &suggestSet{}
 		suggests[key] = s
 	}
-	if !s.busy {
+	if !s.busy || s.sig != sig {
 		suggestStart(key, s, sig)
 	}
 	suggestMu.Unlock()

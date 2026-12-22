@@ -53,9 +53,18 @@ local function latin(v: any): any
     return out
 end
 
---- The page v as it can be drawn: in Latin letters where the letter picture does not load.
+--- The page v as it can be drawn: "● " before the picked suggestion, and in Latin letters where the letter picture does not load.
 function Text.view(v: any): any
-    return if picture() == nil then latin(v) else v
+    local page = table.clone(v)
+    page.items = table.clone(v.items)
+    for i, it in page.items do
+        if it.k == "S" then
+            local picked = table.clone(it)
+            picked.a = "● " .. it.a
+            page.items[i] = picked
+        end
+    end
+    return if picture() == nil then latin(page) else page
 end
 
 --- The letter in a contact's circle: the first letter or digit of the name, or "".
