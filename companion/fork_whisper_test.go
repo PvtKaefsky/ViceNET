@@ -461,6 +461,85 @@ func Test_WHIS_12_StoppedServerSaysWhy(t *testing.T) {
 	}
 }
 
+func Test_WHIS_15_LaterStopIsReported(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stub server is a shell script")
+	}
+	oldEarly := whisperEarlyStop
+	whisperEarlyStop = 0
+	t.Cleanup(func() { whisperEarlyStop = oldEarly })
+	said := func(after int64) string {
+		hubMu.Lock()
+		defer hubMu.Unlock()
+		for _, it := range feed {
+			if it.ID > after && it.Kind == "system" && strings.Contains(it.Text, "whisper-server stopped") {
+				return it.Text
+			}
+		}
+		return ""
+	}
+	last := func() int64 {
+		hubMu.Lock()
+		defer hubMu.Unlock()
+		return feedID
+	}
+	for _, gpu := range []bool{true, false} {
+		whisperSandbox(t, http.NotFound)
+		updateConfig(func(c *Config) { c.WhisperPort = 1 })
+		whisperPut(t, 11<<20, "models", whisperDefaultEN)
+		if gpu {
+			whisperPut(t, 1, "bin", "ggml-cuda.dll")
+		}
+		whisperStubServer(t, "echo out of video memory\nexit 3\n")
+		logMu.Lock()
+		oldTail := logTail
+		logTail = nil
+		logMu.Unlock()
+		t.Cleanup(func() {
+			logMu.Lock()
+			logTail = oldTail
+			logMu.Unlock()
+		})
+		before := last()
+		if err := startWhisper(); err == nil {
+			t.Error("the stub server started")
+		}
+		msg := ""
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && msg == ""; time.Sleep(20 * time.Millisecond) {
+			msg = said(before)
+		}
+		if !strings.Contains(msg, "out of video memory") || strings.Contains(msg, "go back to the CPU build") != gpu {
+			t.Errorf("GPU build %v: Live Feed: %q", gpu, msg)
+		}
+		logMu.Lock()
+		log := strings.Join(logTail, "\n")
+		logMu.Unlock()
+		if !strings.Contains(log, "local Whisper: whisper-server stopped") || !strings.Contains(log, "out of video memory") {
+			t.Errorf("GPU build %v: log: %q", gpu, log)
+		}
+		if whisperHasGPU() != gpu {
+			t.Errorf("GPU build %v: the build changed", gpu)
+		}
+	}
+	whisperStubServer(t, "exec sleep 60\n")
+	before := last()
+	oldLimit := whisperReadyLimit
+	whisperReadyLimit = 100 * time.Millisecond
+	t.Cleanup(func() { whisperReadyLimit = oldLimit })
+	_ = startWhisper()
+	whMu.Lock()
+	cmd := whCmd
+	whMu.Unlock()
+	if cmd == nil {
+		t.Fatal("the stub server did not start")
+	}
+	stopWhisper()
+	time.Sleep(500 * time.Millisecond)
+	if msg := said(before); msg != "" {
+		t.Errorf("a stop by ViceNet was reported: %q", msg)
+	}
+}
+
 func Test_WHIS_14_OldBuildOfTheSameKindIsReplaced(t *testing.T) {
 	build := whisperZip(t, false)
 	chosen := "https://github.com/stub/" + whCPUZip

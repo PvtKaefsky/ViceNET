@@ -31,6 +31,7 @@ var (
 	whisperLateLimit    = 10 * time.Minute
 	whisperSwapLimit    = 10 * time.Second
 	whisperWarmLimit    = 2 * time.Minute
+	whisperEarlyStop    = 20 * time.Second
 	whSilent            *exec.Cmd
 	whisperWarming      sync.WaitGroup
 )
@@ -194,6 +195,12 @@ func whisperStopHint() string {
 		return ""
 	}
 	return ". To go back to the CPU build, clear the CUDA checkbox on the Whisper page and install again"
+}
+
+// whisperSayStopped reports a server that ran for a while and then stopped by itself.
+func whisperSayStopped(why string) {
+	logf("local Whisper: %s", why)
+	publish("system", "", "Local Whisper: "+why, nil)
 }
 
 // whisperWarmUp sends the GPU build one silent second with speech detection off, so that the model runs once before

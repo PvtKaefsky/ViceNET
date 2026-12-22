@@ -187,10 +187,13 @@ func startWhisper() error {
 		}
 		whMu.Lock()
 		if whCmd == cmd {
-			if time.Since(whStarted) < 20*time.Second {
+			b, _ := os.ReadFile(filepath.Join(whisperDir(), "server.log"))
+			why := fmt.Sprintf("whisper-server stopped (%v): %s", err, truncate(lastLines(string(b), 4), 400)) + whisperStopHint()
+			if time.Since(whStarted) < whisperEarlyStop {
 				whFails++
-				b, _ := os.ReadFile(filepath.Join(whisperDir(), "server.log"))
-				whErr = fmt.Sprintf("whisper-server stopped (%v): %s", err, truncate(lastLines(string(b), 4), 400)) + whisperStopHint()
+				whErr = why
+			} else {
+				defer whisperSayStopped(why)
 			}
 		}
 		whMu.Unlock()
