@@ -10876,7 +10876,10 @@ intptr_t WINAPI llKeyProc(int code, uintptr_t wp, intptr_t lp) {
             }
             bool altSys = g_alt && !g_ctrl && (vk == 0x09 || vk == 0x1B || (vk >= 0x70 && vk <= 0x7B));
             DWORD alt = g_keyDown[0xA5] ? 0xA5 : 0xA4;
-            if (g_capture && altSys && down && !g_passed[alt]) vkSend(uint16_t(alt), false);
+            if (g_capture && altSys && down && !g_passed[alt]) {
+                vkSend(uint16_t(alt), false); vkSend(uint16_t(vk), false);
+                return 1;
+            }
             bool sys = vk == 0x5B || vk == 0x5C || altSys;
             if (g_capture && !sys && (down || !g_passed[vk])) return 1;
             // (2.0.6) E / F next to a car one of ViceNet's people drives: ViceNet seats the player as a passenger,

@@ -2,13 +2,26 @@
 
 constexpr uint32_t LCTRL = 0xA2, LSHIFT = 0xA0, LWIN = 0x5B, LALT = 0xA4, TAB = 0x09, SPACE = 0x20, CAPS = 0x14;
 
+void drainInjected() {
+    for (int i = 0; i < g_injectedN; ++i) {
+        KBDLLHOOKSTRUCT k{};
+        k.vkCode = g_injected[i].ki.wVk; k.flags = 0x10;
+        llKeyProc(0, g_injected[i].ki.dwFlags & 2 ? 0x0101 : 0x0100, reinterpret_cast<intptr_t>(&k));
+    }
+    g_injectedN = 0;
+}
 bool key(uint32_t vk, bool down) {
     KBDLLHOOKSTRUCT k{};
     k.vkCode = vk;
     uint32_t before = g_forwarded;
     llKeyProc(0, down ? 0x0100 : 0x0101, reinterpret_cast<intptr_t>(&k));
     if (vk == CAPS && down) g_capsOn = !g_capsOn;
-    return g_forwarded != before;
+    bool passed = g_forwarded != before;
+    drainInjected();
+    return passed;
+}
+bool replayed(uint32_t alt, uint32_t vk) {
+    return !key(vk, true) && g_held[alt] && g_held[vk] && g_lastForwarded.vkCode == vk;
 }
 void tap(uint32_t vk) { key(vk, true); key(vk, false); }
 uint32_t typed(uint32_t vk) {
@@ -100,15 +113,17 @@ void altTab() {
     g_capture = true;
     key(LALT, true);
     CHECK("PLUG-27", !g_held[LALT] && !key('W', true) && !key('W', false));
-    CHECK("PLUG-27", key(TAB, true) && g_held[LALT] && g_held[TAB]);
+    CHECK("PLUG-27", replayed(LALT, TAB) && key(TAB, true));
     CHECK("PLUG-27", key(TAB, false) && key(LALT, false) && !g_held[LALT] && !g_held[TAB]);
     const uint32_t passed[] = {0x1B, 0x70, 0x73, 0x7B};
     for (uint32_t vk : passed) {
         key(LALT, true);
-        CHECK("PLUG-27", key(vk, true) && g_held[LALT] && key(vk, false) && key(LALT, false) && !g_held[LALT]);
+        CHECK("PLUG-27", replayed(LALT, vk) && key(vk, false) && key(LALT, false) && !g_held[LALT] && !g_held[vk]);
     }
     key(0xA5, true);
-    CHECK("PLUG-27", key(TAB, true) && g_held[0xA5] && !g_held[LALT] && key(TAB, false) && key(0xA5, false) && !g_held[0xA5]);
+    CHECK("PLUG-27", replayed(0xA5, TAB) && !g_held[LALT] && key(TAB, false) && key(0xA5, false) && !g_held[0xA5]);
+    key(LALT, true);
+    CHECK("PLUG-27", replayed(LALT, TAB) && key(LALT, false) && key(TAB, false) && !g_held[LALT] && !g_held[TAB]);
     key(LCTRL, true); key(LALT, true);
     CHECK("PLUG-27", !key(TAB, true) && !key(TAB, false) && !g_held[LALT]);
     key(LALT, false); key(LCTRL, false);

@@ -12,6 +12,7 @@ bool g_focus = true, g_capsOn, g_held[256];
 uint32_t g_layoutRu, g_forwarded, g_layoutPosts;
 const char *g_languageHotkey, *g_hotkey;
 KBDLLHOOKSTRUCT g_lastForwarded;
+INPUT_ g_injected[16]; int g_injectedN;
 int g_failures;
 
 #define CHECK(id, cond) do { if (cond) printf("%s -> pass: %s\n", id, #cond); else { printf("%s -> fail: %s (%s)\n", id, #cond, __func__); ++g_failures; } } while (0)
@@ -128,12 +129,7 @@ BOOL PostMessageW(void* w, UINT msg, uint64_t, int64_t layout) {
 BOOL PostThreadMessageW(DWORD, UINT, uint64_t, int64_t) { return TRUE; }
 BOOL ReadFile(HANDLE, void*, DWORD, DWORD* n, void*) { if (n) *n = 0; return FALSE; }
 void ReleaseSRWLockShared(void*) {}
-UINT SendInput(UINT, INPUT_* in, int) {
-    KBDLLHOOKSTRUCT k{};
-    k.vkCode = in->ki.wVk; k.flags = 0x10;
-    llKeyProc(0, in->ki.dwFlags & 2 ? 0x0101 : 0x0100, reinterpret_cast<intptr_t>(&k));
-    return 1;
-}
+UINT SendInput(UINT, INPUT_* in, int) { g_injected[g_injectedN++] = *in; return 1; }
 BOOL SetNamedPipeHandleState(HANDLE, DWORD*, DWORD*, DWORD*) { return TRUE; }
 void* SetWindowsHookExW(int, HOOKPROC_, HMODULE, DWORD) { return nullptr; }
 unsigned char TryAcquireSRWLockShared(void*) { return 0; }
