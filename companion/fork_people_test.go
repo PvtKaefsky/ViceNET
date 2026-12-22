@@ -38,6 +38,7 @@ func Test_STORE_12_CounterRestarts(t *testing.T) {
 	loadNPCStore()
 	addPerson(&NPC{Key: "new", Name: "Cy"})
 	vn, err := persistNPC("new", "test")
+	personaWritten(t)
 	if err != nil || vn != "vn-0003" {
 		t.Errorf("got %q, %v", vn, err)
 	}
@@ -130,6 +131,7 @@ func Test_STORE_15_LoveAndDebtMoveAlong(t *testing.T) {
 	if _, err := persistNPC("zz", "test"); err != nil {
 		t.Fatal(err)
 	}
+	personaWritten(t)
 	key := "vn:vn-0001"
 	hrtMu.Lock()
 	defer hrtMu.Unlock()

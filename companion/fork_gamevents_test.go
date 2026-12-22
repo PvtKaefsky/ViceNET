@@ -336,7 +336,7 @@ func Test_EVT_7_VisitTargetSeenAgain(t *testing.T) {
 	}
 }
 
-func Test_VisitorAnswersGroupLine(t *testing.T) {
+func Test_EVT_15_VisitorAnswersGroupLine(t *testing.T) {
 	p := testPed("76", 20)
 	observeNPCs(snap(p))
 	n := npcSnapshot(p.ID)
