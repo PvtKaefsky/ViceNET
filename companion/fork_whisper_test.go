@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -448,6 +450,44 @@ func Test_WHIS_11_WizardKeepsTheGPUBuildAndTheModel(t *testing.T) {
 	if c := C(); c.WhisperModel != model || !c.WhisperGPU || !whisperHasGPU() || len(asked) != 0 {
 		t.Errorf("model %s, gpu %v, GPU build %v, %d downloads", c.WhisperModel, c.WhisperGPU, whisperHasGPU(), len(asked))
 	}
+}
+
+func Test_WHIS_13_OneModelIsRecommended(t *testing.T) {
+	whisperSandbox(t, http.NotFound)
+	windows := t.TempDir()
+	t.Setenv("SystemRoot", windows)
+	check := func(pc, want, mark string) {
+		t.Helper()
+		var marked []string
+		for _, m := range whisperStatus()["models"].([]WhisperModel) {
+			if strings.Contains(m.Label, "recommended") {
+				marked = append(marked, m.File)
+				if !strings.HasSuffix(m.Label, mark) {
+					t.Errorf("%s: %q does not end in %q", pc, m.Label, mark)
+				}
+			}
+			if k := i18nNum.ReplaceAllString(fmt.Sprintf("%s (%d MB)", m.Label, m.SizeMB), "#"); forkRu[k] == "" {
+				t.Errorf("%s: %q has no dictionary entry", pc, k)
+			}
+		}
+		if !slices.Equal(marked, []string{want}) {
+			t.Errorf("%s: marked %v, want %s", pc, marked, want)
+		}
+		for lang, def := range map[string]string{"en": "ggml-base.en.bin", "ru": "ggml-base.bin"} {
+			updateConfig(func(c *Config) { c.Language = lang })
+			if in, use := whisperModelToInstall(""), whisperModelInUse(); in != def || use != def {
+				t.Errorf("%s in %s: to install %s, in use %s", pc, lang, in, use)
+			}
+		}
+	}
+	check("no NVIDIA driver", "ggml-small.bin", " - recommended")
+	if err := os.Mkdir(filepath.Join(windows, "System32"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(windows, "System32", "nvcuda.dll"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	check("NVIDIA driver", "ggml-large-v3-turbo-q5_0.bin", " - recommended with the NVIDIA GPU build")
 }
 
 func Test_WHIS_12_StoppedServerSaysWhy(t *testing.T) {

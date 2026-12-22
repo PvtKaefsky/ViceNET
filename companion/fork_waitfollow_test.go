@@ -46,6 +46,18 @@ func waitOrders(t *testing.T, digits string, orders ...string) []string {
 			sendCmd("ACT", "test_mark", p.ID, noID, "")
 			continue
 		}
+		if name == "Teleport All" {
+			opts := groupOptions()
+			opts[slices.IndexFunc(opts, func(o tbOpt) bool { return o.label == name })].run()
+			continue
+		}
+		if name == "two fights end" {
+			endBrawl(&brawl{a: p.ID, b: "player", a0: -999})
+			time.Sleep(300 * time.Millisecond)
+			endBrawl(&brawl{a: p.ID, b: "player", a0: -999})
+			time.Sleep(12500 * time.Millisecond)
+			continue
+		}
 		a := actionByName(name)
 		if a.eligible != nil && !a.eligible(p, npcSnapshot(p.ID), s) {
 			t.Fatalf("%s is not offered", name)
@@ -122,4 +134,27 @@ func Test_WAIT_4_WaitWithoutItsPackage(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_WAIT_5_AFightEndsTheWait(t *testing.T) {
+	acts := waitOrders(t, "75", "WaitHere", "two fights end")
+	if countAct(acts, "unbusy") != 1 || countAct(acts, "come_along") != 2 {
+		t.Errorf("the game got %v, want one unbusy for the wait and one come_along for each fight", acts)
+	}
+}
+
+func Test_WAIT_6_TeleportAllEndsTheWait(t *testing.T) {
+	for _, wait := range []string{"WaitHere", "WaitInCar"} {
+		t.Run(wait, func(t *testing.T) {
+			acts := waitOrders(t, "76", wait, "Teleport All")
+			if want := []string{"comp_fix", "comp_bring"}; !slices.Equal(acts[len(acts)-2:], want) {
+				t.Errorf("the game got %v, want %v last", acts, want)
+			}
+		})
+	}
+	t.Run("no wait", func(t *testing.T) {
+		if acts := waitOrders(t, "76", "Teleport All"); !slices.Equal(acts, []string{"comp_bring"}) {
+			t.Errorf("the game got %v, want comp_bring alone", acts)
+		}
+	})
 }
