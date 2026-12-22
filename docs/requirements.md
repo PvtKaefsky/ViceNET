@@ -647,7 +647,7 @@ These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dicta
 
 ## Settings, provider calls and parsers
 
-These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go`, `llm.go`, `gemini.go`, `api.go`, `jinja.go`, `yaml.go` and the settings endpoints of `web.go` in `companion/`. They belong to part E, issue #63. `ENG-14` belongs to issue #83, and `ENG-15`, which covers `decisions2.go`, to issue #66. The good copy is whichever of `config.json` and `config.json.bak` decodes.
+These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go`, `llm.go`, `gemini.go`, `api.go`, `jinja.go`, `yaml.go` and the settings endpoints of `web.go` in `companion/`. They belong to part E, issue #63. `ENG-14` belongs to issue #83, and `ENG-15`, which covers `decisions2.go`, to issue #66. `ENG-16` to `ENG-18`, which cover the speech-style step in `dialect.go`, belong to issue #112. The good copy is whichever of `config.json` and `config.json.bak` decodes.
 
 ## Scenarios
 
@@ -668,6 +668,9 @@ These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go
 | ENG-13 | The one when a model's answer holds only the closing thinking tag | the answer `She is lying.</think>Hey.` | the companion calls `stripThinking` | `Hey.` |
 | ENG-14 | The one when the DevBridge token is shown on the dashboard | a stored DevBridge token | the dashboard reads `GET /api/settings`, sends the token field back as it was shown, and then sends a new token, and a mod reads `GET /api/v1/config` | the reply holds the token masked, as it does for the ElevenLabs key, and `GET /api/v1/config` holds no token. The stored token is as before after the first request, and is the new one after the second |
 | ENG-15 | The one when a chat model makes a decision | the `decisions` role on a chat provider, with no `max_tokens`, then with 200 | the companion calls `decide` | the request's `max_tokens` is 1024, then 200 |
+| ENG-16 | The one when a line is said again in the speaker's own style | the translator role with the limit it ships with, then with 200, then with none | the companion rewrites one line, and then a scene of two lines | the request's `max_tokens` is 1024, then 200, then absent |
+| ENG-17 | The one when the rewritten line is cut at the token limit | a line, and in turn: a rewrite the provider ends with `finish_reason` `length`, and one with no `finish_reason` that used every token of the limit | the companion rewrites the line, and then a scene that ends with it | the line, and the scene, are spoken as first written |
+| ENG-18 | The one when nothing says that the rewritten line was cut | a line of 70 characters and the rewrite `Эй,`, the same line and a whole rewrite, the line `Да, конечно, я всё понял.` and the rewrite `Ага.`, and any line and an empty answer | the companion rewrites each line, and a scene that ends with the first | the first line and its scene stay as first written, the whole rewrite and `Ага.` are spoken, and the line with the empty answer stays |
 
 ## Requirements
 
@@ -682,6 +685,9 @@ These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go
 - Text up to a closing thinking tag is not spoken. Check: the tests named for `ENG-13`.
 - `GET /api/settings` and `GET /api/v1/config` hold no API key and no token in clear, and a masked token sent back changes nothing. Check: the tests named for `ENG-14`.
 - A decision asked from a chat model has room for a model that thinks before it answers: 1024 tokens where the role sets no `max_tokens`. A role's own `max_tokens` of 60 or more is kept. Check: the tests named for `ENG-15`.
+- The speech-style step asks for at least 1024 tokens where its role has the limit it ships with. Any other `max_tokens` the role sets is kept, and a role with none sends none. Check: the tests named for `ENG-16`.
+- A rewritten line that stopped at the token limit is never spoken: the line stays as first written. Check: the tests named for `ENG-17`.
+- A rewritten line is refused when the line as first written is longer than twice the rewrite plus 40 characters. A scene with a refused or cut line keeps every line as first written. Check: the tests named for `ENG-17` and `ENG-18`.
 
 ## Saved people, relations and memories
 
