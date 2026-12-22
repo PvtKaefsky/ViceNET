@@ -15,6 +15,7 @@ import (
 
 const (
 	nameFormKey   = "\x00name:"
+	nameAskedKey  = "\x00named:"
 	nameRetry     = 60 * time.Second
 	nameMaxTries  = 3
 	nameFormBytes = 80
@@ -36,7 +37,8 @@ var (
 )
 
 // displayName returns the form of the person's name n that ViceNet shows: with the language ru, the name form the cache
-// holds, asking the meta role for it in the background where the cache has none yet, and n otherwise. "You", "someone" and
+// holds, asking the meta role for it in the background where the cache has none yet or one that may be cut and was not asked for
+// again, and n where it has none. "You", "someone" and
 // "stranger" are the dictionary's.
 func displayName(n string) string {
 	if n == "" || curLang().Code != "ru" {
@@ -49,13 +51,17 @@ func displayName(n string) string {
 		return n
 	}
 	i18nMu.Lock()
-	f, ok := i18nLoadLocked("ru")[nameFormKey+n]
+	d := i18nLoadLocked("ru")
+	f, ok := d[nameFormKey+n]
+	asked := d[nameAskedKey+n] != ""
 	i18nMu.Unlock()
-	if ok {
-		return f
+	if !ok {
+		f = n
 	}
-	askNameForm(n)
-	return n
+	if !ok || !asked && nameFormCut(n, f) {
+		askNameForm(n)
+	}
+	return f
 }
 
 func isCyrillic(r rune) bool { return unicode.Is(unicode.Cyrillic, r) }
@@ -78,7 +84,8 @@ func speakerLabel(who, vol string) string {
 }
 
 // askNameForm starts one meta call for n's name form, unless one runs, the last ended less than nameRetry ago, or
-// nameMaxTries were made.
+// nameMaxTries were made. Where the form the cache then holds may still be cut, an answer marks n as asked, so that a form
+// that is only short is not asked for again.
 func askNameForm(n string) {
 	if !roleUsable("meta") {
 		return
@@ -97,13 +104,21 @@ func askNameForm(n string) {
 	a.tries++
 	nameMu.Unlock()
 	go func() {
-		out, err := chatMin("meta", []Msg{{Role: "user", Content: namePrompt(n)}}, "name writer", 60)
+		out, err := chatMin("meta", []Msg{{Role: "user", Content: namePrompt(n)}}, "name writer", max(60, rewriteRoom("meta")))
 		f, ok := nameFormAnswer(out, err)
-		if ok {
+		ok = ok && !answerCut("name writer", out)
+		if err == nil {
 			i18nMu.Lock()
 			d := i18nLoadLocked("ru")
-			if _, had := d[nameFormKey+n]; !had {
+			old, had := d[nameFormKey+n]
+			if ok && (!had || nameFormCut(n, old) && !nameFormCut(n, f)) {
 				d[nameFormKey+n] = f
+				nameSnapLen = -1
+			}
+			if ok || had {
+				if nameFormCut(n, d[nameFormKey+n]) {
+					d[nameAskedKey+n] = "1"
+				}
 				i18nSaveLocked("ru")
 			}
 			i18nMu.Unlock()
@@ -133,6 +148,16 @@ func nameFormAnswer(out string, err error) (string, bool) {
 		return "", false
 	}
 	return out, true
+}
+
+// nameFormCut reports whether the name form f may be a cut one of the name n: it has fewer words, or its last word has
+// less than half the letters of n's last word. Some whole forms, such as Ли for Leigh, look the same.
+func nameFormCut(n, f string) bool {
+	words, forms := strings.Fields(n), strings.Fields(f)
+	if len(words) == 0 || len(forms) < len(words) {
+		return len(words) > 0
+	}
+	return 2*utf8.RuneCountInString(forms[len(forms)-1]) < utf8.RuneCountInString(words[len(words)-1])
 }
 
 // nameFormsIn replaces each whole-word original name in s whose name form the cache d holds with that form. The caller

@@ -2,8 +2,9 @@ package main
 
 const rewriteTokens = 1024
 
-// rewriteRoom is the least number of tokens the speech-style step asks for: rewriteTokens where the role still has the
-// limit it ships with, and 0, which keeps the role's own limit, otherwise.
+// rewriteRoom is the least number of tokens to ask role for, so that a model that thinks first can still finish a short
+// answer: rewriteTokens where the role still has the limit it ships with, and 0, which keeps the role's own limit,
+// otherwise.
 func rewriteRoom(role string) int {
 	if d, ok := roleDef(role); ok && C().Roles[role].MaxTokens == d.Default.MaxTokens {
 		return rewriteTokens

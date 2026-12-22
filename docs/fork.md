@@ -46,7 +46,7 @@ The in-game plugin `ViceNet.asi` talks to the companion `ViceNet.exe` over the n
 | `companion/fork_findpeople.go` | fork | Finding a person by a description or a Russian name |
 | `companion/fork_clothes_words.go`, `companion/fork_clothes_fit.go`, `companion/fork_youth_clothes.go`, `companion/fork_joboutfit.go` | fork | Clothing: Russian words, the match by sex, the rule for people under 18, and outfits a job gave |
 | `companion/fork_callback.go`, `companion/fork_calllogs.go`, `companion/fork_dashsecret.go`, `companion/fork_dashsettings.go` | fork | Callback addresses kept on this PC, AI call logs deleted after 14 days, the masked DevBridge token, and rounding of whole-number settings |
-| `companion/fork_rewrite.go` | fork | The speech-style step: its token limit, and which rewritten lines are refused as cut |
+| `companion/fork_rewrite.go` | fork | Short answers cut at the token limit: how much room a short answer gets, how a cut one is told, and which rewritten lines of the speech-style step are refused |
 | `companion/fork_overlay.go` | fork | The log line with the reason ViceNet's own window is hidden |
 | `companion/web/fork_pad.js` | fork | The dashboard's controller capture, button names and notes next to bindings and the language setting |
 | `companion/web/fork_i18n_ext.js` | fork | The dashboard's option values, page chrome on excluded routes, page title, dialogs and display-only translation of memories and bios |

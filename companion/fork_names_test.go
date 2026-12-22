@@ -15,6 +15,7 @@ import (
 type nameStub struct {
 	mu      sync.Mutex
 	prompts []string
+	finish  string
 }
 
 func (s *nameStub) calls() int {
@@ -34,7 +35,7 @@ func withNameAI(t *testing.T, reply string, delay time.Duration) *nameStub {
 			st.mu.Unlock()
 			time.Sleep(delay)
 		}
-		w.Write([]byte(`{"choices":[{"message":{"content":` + jsonQuote(reply) + `}}]}`))
+		w.Write([]byte(`{"choices":[{"message":{"content":` + jsonQuote(reply) + `},"finish_reason":"` + st.finish + `"}]}`))
 	}))
 	t.Cleanup(srv.Close)
 	updateConfig(func(c *Config) {
@@ -321,5 +322,111 @@ func Test_CYRNAME_7_AIOffKeepsTries(t *testing.T) {
 	nameMu.Unlock()
 	if tries != 0 || st.calls() != 0 {
 		t.Errorf("tries %d, calls %d while AI is off", tries, st.calls())
+	}
+}
+
+func Test_CYRNAME_13_CutAnswer(t *testing.T) {
+	meta, _ := roleDef("meta")
+	for limit, want := range map[int]string{meta.Default.MaxTokens: `"max_tokens":1024`, 200: `"max_tokens":200`} {
+		withNames(t, "ru")
+		ask := func(answer, finish, shown string) {
+			t.Helper()
+			st := withNameAI(t, answer, 0)
+			st.finish = finish
+			updateConfig(func(c *Config) {
+				r := c.Roles["meta"]
+				r.MaxTokens = limit
+				c.Roles["meta"] = r
+			})
+			resetNameAsks()
+			displayName("Ray Reyes")
+			nameIdle(t, "Ray Reyes")
+			if st.calls() != 1 || !strings.Contains(st.prompts[0], want) {
+				t.Errorf("limit %d: %d calls %q, want one with %s", limit, st.calls(), st.prompts, want)
+			}
+			if got := displayName("Ray Reyes"); got != shown {
+				t.Errorf("limit %d: %q shown after %q, want %q", limit, got, answer, shown)
+			}
+		}
+		ask("Рэй Ре", "length", "Ray Reyes")
+		if f, ok := cachedForm("Ray Reyes"); ok {
+			t.Errorf("limit %d: the cut answer is cached as %q", limit, f)
+		}
+		ask("Рэй Рейес", "stop", "Рэй Рейес")
+	}
+}
+
+func Test_CYRNAME_14_ShortFormInTheCache(t *testing.T) {
+	for _, c := range []struct {
+		name, cached, answer, finish, want string
+		calls                              int
+	}{
+		{"Ray Reyes", "Рэй", "Рэй Рейес", "stop", "Рэй Рейес", 1},
+		{"Ray Reyes", "Рэй Ре", "Рэй Рейес", "stop", "Рэй Рейес", 1},
+		{"Ray Reyes", "Рэй Ре", "Рэй", "stop", "Рэй Ре", 1},
+		{"Ray Reyes", "Рэй Ре", "Рэй Рейе", "length", "Рэй Ре", 1},
+		{"Leigh", "Ли", "Ли", "stop", "Ли", 1},
+		{"Leigh", "", "Ли", "stop", "Ли", 1},
+		{"Joe", "Джо", "Джозеф", "stop", "Джо", 0},
+		{"Hugh", "Хью", "Хьюго", "stop", "Хью", 0},
+		{"Shaughnessy", "Шонесси", "Шонесси-старший", "stop", "Шонесси", 0},
+	} {
+		withNames(t, "ru")
+		st := withNameAI(t, c.answer, 0)
+		st.finish = c.finish
+		notice := func(form string) {
+			t.Helper()
+			if got := tr(c.name + " is dead"); got != strings.Replace(forkRu["{1} is dead"], "{1}", form, 1) {
+				t.Errorf("%q cached for %s, %q answered: notice %q, want %q in it", c.cached, c.name, c.answer, got, form)
+			}
+		}
+		before := c.name
+		if c.cached != "" {
+			before = c.cached
+			withForm(t, c.name, c.cached)
+			notice(before)
+		}
+		if got := displayName(c.name); got != before {
+			t.Errorf("%q shown before the answer, want %q", got, before)
+		}
+		nameIdle(t, c.name)
+		for run := 0; run < 2; run++ {
+			resetNameAsks()
+			if got := displayName(c.name); got != c.want {
+				t.Errorf("%q cached for %s, %q answered: %q shown, want %q", c.cached, c.name, c.answer, got, c.want)
+			}
+			nameIdle(t, c.name)
+			notice(c.want)
+			if run == 0 && st.calls() > 0 {
+				i18nMu.Lock()
+				i18nDict["ru"], i18nLoaded["ru"] = nil, false
+				i18nMu.Unlock()
+			}
+		}
+		if got := st.calls(); got != c.calls {
+			t.Errorf("%q cached for %s, %q answered: meta asked %d times, want %d", c.cached, c.name, c.answer, got, c.calls)
+		}
+	}
+}
+
+func Test_CYRNAME_14_FailedCallMarksNothing(t *testing.T) {
+	withNames(t, "ru")
+	withForm(t, "Ray Reyes", "Рэй Ре")
+	withNameAI(t, "", 0)
+	updateConfig(func(c *Config) {
+		for i := range c.Providers {
+			if c.Providers[i].ID == "lmstudio" {
+				c.Providers[i].BaseURL = "http://127.0.0.1:1/v1"
+			}
+		}
+	})
+	displayName("Ray Reyes")
+	nameIdle(t, "Ray Reyes")
+	resetNameAsks()
+	st := withNameAI(t, "Рэй Рейес", 0)
+	displayName("Ray Reyes")
+	nameIdle(t, "Ray Reyes")
+	if got := displayName("Ray Reyes"); got != "Рэй Рейес" || st.calls() != 1 {
+		t.Errorf("after a failed call: %q shown, meta asked %d times, want a second call", got, st.calls())
 	}
 }

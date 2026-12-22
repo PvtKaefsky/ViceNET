@@ -59,14 +59,17 @@ func suggestStart(key string, s *suggestSet, sig string) {
 	go suggestAsk(key, s.gen)
 }
 
-// suggestAsk writes the suggestions of ask gen and stores them, unless a later ask replaced it.
+// suggestAsk writes the suggestions of ask gen and stores them, none where the answer was cut, unless a later ask
+// replaced it.
 func suggestAsk(key string, gen int) {
-	out, err := chatMin("meta", withLang([]Msg{{Role: "user", Content: suggestPrompt(key)}}), "phone suggestions", 300)
+	out, err := chatMin("meta", withLang([]Msg{{Role: "user", Content: suggestPrompt(key)}}), "phone suggestions", max(300, rewriteRoom("meta")))
 	var list []string
-	if err == nil {
-		list = suggestParse(out)
-	} else {
+	if err != nil {
 		logf("phone suggestions: %v", err)
+	} else if answerCut("phone suggestions", out) {
+		logf("phone suggestions: the answer stopped at the token limit")
+	} else {
+		list = suggestParse(out)
 	}
 	suggestMu.Lock()
 	if s := suggests[key]; s != nil && s.gen == gen {
