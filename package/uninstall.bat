@@ -114,6 +114,7 @@ if exist "%T%\ViceNet.asi" del /f /q "%T%\ViceNet.asi" || goto remove_failed
 if exist "%SD%\vicenet_ui.luau" del /f /q "%SD%\vicenet_ui.luau" >nul 2>&1
 if exist "%SD%\vicenet_apps.luau" del /f /q "%SD%\vicenet_apps.luau" >nul 2>&1
 if exist "%SD%\lib\vicenet_phone_screen.luau" del /f /q "%SD%\lib\vicenet_phone_screen.luau" >nul 2>&1
+if exist "%SD%\lib\vicenet_fork_text.luau" del /f /q "%SD%\lib\vicenet_fork_*" >nul 2>&1
 if exist "%SD%\.data\vicenet_ui.json" del /f /q "%SD%\.data\vicenet_ui.json" >nul 2>&1
 if exist "%SD%\.data\vicenet_apps.json" del /f /q "%SD%\.data\vicenet_apps.json" >nul 2>&1
 if exist "%SD%\vicenet_fonts\" del /f /q "%SD%\vicenet_fonts\vicenet.ttf" "%SD%\vicenet_fonts\vicenet_ru.ttf" >nul 2>&1

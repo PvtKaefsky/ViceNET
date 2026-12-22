@@ -531,7 +531,7 @@ Where the length, AI voice, distance or slot check fails, the reason is the firs
 
 ## The game plugin's fixes
 
-These requirements cover `plugin/src/vicenet.cpp` and the Luau it writes. They belong to part B: `PLUG-1` and `PLUG-2` to issue #60, the others to issue #71. The plugin runs only inside the game, so a test named for a `PLUG` scenario runs the written Luau with stubs, or compiles the function's source with stubs, and the requirement names what is looked at in the game. "As before" in this section and in the nine after it means as at `0465f1a`. An outfit collection is the game's object that holds the clothes of one outfit change.
+These requirements cover `plugin/src/vicenet.cpp`, the Luau it writes, the phone-screen library in `plugin/scripts/`, and `tools/fork_phone_letters.py`, which makes that library's letter picture. `PLUG-18` and `PLUG-19` belong to part X, the others to part B. `PLUG-1`, `PLUG-2`, `PLUG-18` and `PLUG-19` belong to issue #60, the others to issue #71. The plugin runs only inside the game, so a test named for a `PLUG` scenario runs the written Luau or the library with stubs, or compiles the function's source with stubs, and the requirement names what is looked at in the game. "As before" in this section and in the nine after it means as at `0465f1a`. An outfit collection is the game's object that holds the clothes of one outfit change.
 
 ## Scenarios
 
@@ -554,6 +554,8 @@ These requirements cover `plugin/src/vicenet.cpp` and the Luau it writes. They b
 | PLUG-15 | The one when an animation set is no longer needed | two people who play animations from the same set, one ending before the other | each task ends, or its person stops existing | the set is still loaded after the first end and is released once after the second |
 | PLUG-16 | The one when a car does not spawn | a spawn job that loaded its car model | in turn: the game refuses the car, the spawn queue stays busy until the job's time is up, and the car does not appear at the point | the model is released once in each case, unless another open job uses it |
 | PLUG-17 | The one when a spawned person has settled | nine people or cars spawned within eight seconds | each one's settling time ends, or it stops existing | the collision-loading flag of each one that exists is switched off once, after its own settling time |
+| PLUG-18 | The one when the phone's own screen shows Russian | the page is drawn on the game phone's screen, and VISE's letter atlas has no Cyrillic | a page holds Russian letters, `«`, `»`, `„`, `№`, `−` or `●`, alone or mixed with Latin text | each of these characters is one piece of ViceNet's letter picture, in its place in the line and with capitals as tall as the Latin ones, VISE's `ui_kit_draw.text` gets none of them, and no frame of a full Russian Messages page draws more than 335 script sprites, the library's own budget, where each message is a part of at most 160 letters, as the companion sends it to this screen. A contact's circle holds the first letter of its Russian name |
+| PLUG-19 | The one when the letter picture does not load | VISE refuses ViceNet's letter picture | pages with Russian text are drawn on the game phone's screen | the Russian text is in Latin letters, and `vise.log` gets the line `ViceNet phone: no Cyrillic letters: <reason>` once |
 
 ## Requirements
 
@@ -570,6 +572,9 @@ These requirements cover `plugin/src/vicenet.cpp` and the Luau it writes. They b
 - The plugin's own map-icon words and notices follow the chosen language. The notices appear only in `vise.log`. Check: the tests named for `PLUG-13`, and in game with the language `ru`, the map icon of a waiting companion.
 - A map-icon label never splits a UTF-8 sequence and never loses its word in brackets. Check: the tests named for `PLUG-14`.
 - Each animation set, car model of a failed spawn and collision-loading flag is released once, after the last task that uses it has ended, and never while another person or job still uses it. Check: the tests named for `PLUG-15`, `PLUG-16` and `PLUG-17`, and in game, an hour with companions, animations and spawned cars without a crash.
+- Where the letter picture loads, the characters it holds are, on the game phone's screen, measured and drawn from it, and all other text by VISE's `ui_kit_draw`. The width of a line is the sum of both, so alignment and line breaks hold. Check: the tests named for `PLUG-18`, and in game with VISE's frame generation on, whether a Russian contact name and message are readable and as large as Latin text.
+- Where the letter picture does not load, the page is laid out from text already written in Latin letters. Check: the tests named for `PLUG-19`.
+- `tools/fork_phone_letters.py` makes the letter picture and its table from Roboto, and `--check` fails where the picture's pixels or the table differ from what it makes. Check: `python3 tools/fork_phone_letters.py --check` passes on the committed files and fails after a number in the table is changed.
 
 ## Installing and starting local Whisper
 
