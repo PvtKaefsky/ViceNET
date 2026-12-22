@@ -88,9 +88,7 @@ func loadChain() {
 	}
 	chainMu.Lock()
 	chainState.Next, chainState.Created = 1, time.Now()
-	if b, err := os.ReadFile(chainFile()); err == nil {
-		_ = json.Unmarshal(b, &chainState)
-	}
+	storeLoad(chainFile(), &chainState)
 	chainMu.Unlock()
 	saveChainState()
 	loadPhone()
@@ -99,9 +97,9 @@ func loadChain() {
 
 func saveChainState() {
 	chainMu.Lock()
-	b, _ := json.MarshalIndent(chainState, "", "  ")
+	b, err := json.MarshalIndent(chainState, "", "  ")
 	chainMu.Unlock()
-	_ = os.WriteFile(chainFile(), b, 0o644)
+	storeWrite(chainFile(), b, err)
 }
 
 // switchChain saves this chain and loads another (dashboard: Persistent NPCs > Save chain).
@@ -110,9 +108,17 @@ func switchChain(name string) error {
 	if name == "" {
 		return errors.New("a save chain needs a name (letters, digits, spaces, - and _)")
 	}
-	saveNPCStore()
-	saveMemories()
-	saveRelations()
+	lockChainStores()
+	npcPath, memPath, relPath := npcStorePath(), memFile(), relFile()
+	saveChainStoresLocked()
+	memMu.Lock()
+	clear(pending)
+	memMu.Unlock()
+	updateConfig(func(c *Config) { c.SaveChain = name })
+	loadChainStoresLocked()
+	writeNPCStore(npcPath)
+	writeMemories(memPath)
+	writeRelations(relPath)
 	npcMu.Lock()
 	npcs = map[string]*NPC{}
 	byEntity = map[string]string{}
@@ -121,12 +127,16 @@ func switchChain(name string) error {
 	memories = map[string][]*Memory{}
 	pending = map[string][]Observation{}
 	memMu.Unlock()
-	updateConfig(func(c *Config) { c.SaveChain = name })
+	for _, mu := range chainStoreLocks[2:] {
+		mu.Unlock()
+	}
 	loadChain()
 	loadNPCStore()
-	repairCars()
 	loadMemories()
 	loadRelations()
+	storeSaveMu.Unlock()
+	persistMu.Unlock()
+	repairCars()
 	publish("system", "", "Save chain: "+name, nil)
 	return nil
 }

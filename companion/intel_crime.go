@@ -72,9 +72,7 @@ func nemLoadLocked() {
 	}
 	nemPath = f
 	nemData.Nemeses, nemData.CopKills = map[string]*Nemesis{}, nil
-	if b, err := os.ReadFile(f); err == nil {
-		_ = json.Unmarshal(b, &nemData)
-	}
+	storeLoad(f, &nemData)
 	if nemData.Nemeses == nil {
 		nemData.Nemeses = map[string]*Nemesis{}
 	}
@@ -82,11 +80,7 @@ func nemLoadLocked() {
 
 func nemSaveLocked() {
 	b, err := json.MarshalIndent(nemData, "", " ")
-	if err != nil {
-		return
-	}
-	_ = os.WriteFile(nemPath+".tmp", b, 0o644)
-	_ = os.Rename(nemPath+".tmp", nemPath)
+	storeWrite(nemPath, b, err)
 }
 
 // friendPlus: the player's friend or closer (never a target or attacker in these stories).

@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -72,18 +71,15 @@ func givenLoadLocked() {
 	}
 	givenDir = chainDir()
 	given = map[string][]uint32{}
-	if b, err := os.ReadFile(givenFile()); err == nil {
-		_ = json.Unmarshal(b, &given)
+	storeLoad(givenFile(), &given)
+	if given == nil {
+		given = map[string][]uint32{}
 	}
 }
 
 func givenSaveLocked() {
-	_ = os.MkdirAll(chainDir(), 0o755)
-	b, _ := json.MarshalIndent(given, "", "  ")
-	tmp := givenFile() + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, givenFile())
-	}
+	b, err := json.MarshalIndent(given, "", "  ")
+	storeWrite(givenFile(), b, err)
 }
 
 func rememberGiven(key string, h uint32) {

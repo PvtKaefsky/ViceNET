@@ -103,6 +103,9 @@ func metaClean(d MetaDef, v any) (any, error) {
 		if d.Max != 0 || d.Min != 0 {
 			f = math.Max(d.Min, math.Min(d.Max, f))
 		}
+		if math.IsNaN(f) || math.IsInf(f*100, 0) {
+			return nil, fmt.Errorf("%s is a number", d.full())
+		}
 		return math.Round(f*100) / 100, nil
 	case "bool":
 		switch x := v.(type) {

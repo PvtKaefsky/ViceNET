@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -40,19 +39,10 @@ func knowledgeFile() string { return filepath.Join(baseDir, "knowledge.json") }
 var knowRemoved []string
 
 func loadKnowledge() {
-	b, err := os.ReadFile(knowledgeFile())
 	knowMu.Lock()
 	defer knowMu.Unlock()
 	var f knowledgeFileT
-	if err == nil {
-		if json.Unmarshal(b, &f) != nil || f.Entries == nil {
-			// 1.4 and older: a bare list
-			var k []*Knowledge
-			if json.Unmarshal(b, &k) == nil {
-				f.Entries = k
-			}
-		}
-	}
+	loaded := storeLoad(knowledgeFile(), &f)
 	have := map[string]bool{}
 	for _, k := range f.Entries {
 		have[k.ID] = true
@@ -87,14 +77,14 @@ func loadKnowledge() {
 		}
 	}
 	knowledge, knowRemoved = f.Entries, f.Removed
-	if err != nil || added > 0 {
+	if !loaded || added > 0 {
 		writeKnowledgeLocked()
 	}
 }
 
 func writeKnowledgeLocked() {
-	b, _ := json.MarshalIndent(knowledgeFileT{Entries: knowledge, Removed: knowRemoved}, "", "  ")
-	_ = os.WriteFile(knowledgeFile(), b, 0o644)
+	b, err := json.MarshalIndent(knowledgeFileT{Entries: knowledge, Removed: knowRemoved}, "", "  ")
+	storeWrite(knowledgeFile(), b, err)
 }
 
 func saveKnowledge(k []*Knowledge) error {

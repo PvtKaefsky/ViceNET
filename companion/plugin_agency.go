@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -169,8 +168,8 @@ func agBury(npcName, direction string) {
 	if len(agBuried) > 60 {
 		agBuried = agBuried[len(agBuried)-60:]
 	}
-	b, _ := json.MarshalIndent(map[string]any{"Buried": agBuried}, "", " ")
-	_ = os.WriteFile(agFile(), b, 0o644)
+	b, err := json.MarshalIndent(map[string]any{"Buried": agBuried}, "", " ")
+	storeWrite(agFile(), b, err)
 }
 
 func agLoadBuried() {
@@ -178,9 +177,9 @@ func agLoadBuried() {
 		return
 	}
 	agBuriedLoad = true
-	if b, err := os.ReadFile(agFile()); err == nil {
+	if b, err := storeRead(agFile()); err == nil {
 		var st struct{ Buried []string }
-		if json.Unmarshal(b, &st) == nil {
+		if storeDecode(agFile(), b, &st) {
 			agBuried = st.Buried
 		}
 	}

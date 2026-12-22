@@ -7,7 +7,6 @@ import (
 	"math"
 	"math/rand"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -79,18 +78,21 @@ func phoneFile() string { return filepath.Join(chainDir(), "phone.json") }
 func loadPhone() {
 	phoneMu.Lock()
 	defer phoneMu.Unlock()
+	loadPhoneLocked()
+}
+
+func loadPhoneLocked() {
 	phoneData.Threads, phoneData.Meetings, phoneData.NextID = map[string][]PhoneMsg{}, nil, 1
-	if b, err := os.ReadFile(phoneFile()); err == nil {
-		_ = json.Unmarshal(b, &phoneData)
-	}
+	phoneData.Groups, phoneData.LastGM, phoneData.LastGroupChatter = nil, time.Time{}, time.Time{}
+	storeLoad(phoneFile(), &phoneData)
 	if phoneData.Threads == nil {
 		phoneData.Threads = map[string][]PhoneMsg{}
 	}
 }
 
 func savePhoneLocked() {
-	b, _ := json.MarshalIndent(phoneData, "", " ")
-	_ = os.WriteFile(phoneFile(), b, 0o644)
+	b, err := json.MarshalIndent(phoneData, "", " ")
+	storeWrite(phoneFile(), b, err)
 }
 
 // Contact is one entry of the phone's contact list.

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -627,11 +626,14 @@ func allNPCs() []NPC {
 func npcStorePath() string { return filepath.Join(chainDir(), "npcs.json") }
 
 func loadNPCStore() {
-	if b, err := os.ReadFile(npcStorePath()); err == nil {
+	if b, err := storeRead(npcStorePath()); err == nil {
 		var m map[string]*NPC
-		if json.Unmarshal(b, &m) == nil {
+		if storeDecode(npcStorePath(), b, &m) {
 			npcMu.Lock()
 			for k, n := range m {
+				if n == nil {
+					continue
+				}
 				if n.Key == "" {
 					n.Key = k
 				}
@@ -668,6 +670,12 @@ func loadNPCStore() {
 }
 
 func saveNPCStore() {
+	storeSaveMu.Lock()
+	defer storeSaveMu.Unlock()
+	writeNPCStore(npcStorePath())
+}
+
+func writeNPCStore(path string) {
 	npcMu.Lock()
 	// Persistent characters are kept for good; ambient ones while seen in the last 2 hours.
 	keep := map[string]*NPC{}
@@ -681,12 +689,7 @@ func saveNPCStore() {
 	npcs = keep
 	b, err := json.Marshal(keep)
 	npcMu.Unlock()
-	if err == nil {
-		tmp := npcStorePath() + ".tmp"
-		if os.WriteFile(tmp, b, 0o644) == nil {
-			_ = os.Rename(tmp, npcStorePath())
-		}
-	}
+	storeWrite(path, b, err)
 }
 
 // (2.1.12) cheap lookups for hot paths (audio callbacks 25 times a second, every AI call): no copy of the
