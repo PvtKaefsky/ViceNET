@@ -745,8 +745,12 @@ func stepPerson(q Quest, o *QuestObjective) string {
 	return ""
 }
 
-// stepSpot: where a step's map icon and waypoint go.
+// stepSpot: where a step's map icon and waypoint go. (2.2.7) A step about a person at a place: the place
+// until you're within 60 m of it, then the person.
 func stepSpot(q Quest, o *QuestObjective, s *Snapshot) (float64, float64, float64, bool) {
+	if l := q.Locations[pStr(o, "locationKey")]; l != nil && l.Resolved && personSteps[o.Type] != nil && s != nil && math.Hypot(s.Player.X-l.X, s.Player.Y-l.Y) > 60 {
+		return l.X, l.Y, l.Z, true
+	}
 	if who := stepPerson(q, o); who != "" {
 		if _, p, ok := livePed(s, who); ok {
 			return p.X, p.Y, p.Z, true

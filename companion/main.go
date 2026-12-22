@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "2.2.7"
+const version = "2.2.8"
 
 var (
 	baseDir string // ...\mods\ViceNet
@@ -120,12 +120,13 @@ func main() {
 	go runMeetBlips() // (2.1) meet-ups on the map
 	go runNPCMeetups()
 	go runReturns()
-	go runDestWatch()  // (2.1) passengers know the GPS destination
-	go gameMoodLoop()  // (2.1.95) moods from what happens to people in the game
-	go routineLoop()   // (2.2.2) getting home, leaving for work (events for mods)
-	go runPlaceBlips() // (2.2.6) workplaces and missions on the map
-	go questLoop()     // (2.2.5) quests: offers running out, steps checked against the game
-	go runQuestIntel() // (2.2.7) IntelEngine writes jobs your contacts offer you
+	go runDestWatch()     // (2.1) passengers know the GPS destination
+	go gameMoodLoop()     // (2.1.95) moods from what happens to people in the game
+	go routineLoop()      // (2.2.2) getting home, leaving for work (events for mods)
+	go runPlaceBlips()    // (2.2.6) workplaces and missions on the map
+	go questLoop()        // (2.2.5) quests: offers running out, steps checked against the game
+	go runQuestIntel()    // (2.2.7) IntelEngine writes jobs your contacts offer you
+	go runQuestPresence() // (2.2.7) the people in a quest step are where the step says
 	go runGMTexts()
 	go runGroupChatter() // 1.27
 	go runCombatChatter()

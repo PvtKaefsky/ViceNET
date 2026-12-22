@@ -210,6 +210,13 @@ func validateQuest(q *Quest) error {
 		}
 		o.Status = ObjInactive
 	}
+	// (2.2.7) a step about a person gets the place it means ("Meet Brandi at The Vault"); a place named has to exist
+	for i, o := range q.Objectives {
+		inferStepLocation(q, i)
+		if k := pStr(o, "locationKey"); k != "" && q.Locations[k] == nil {
+			return fmt.Errorf("objective %s: no location %q in the quest", o.ID, k)
+		}
+	}
 	c := C()
 	if q.Rewards.Money < 0 || q.Rewards.Money > c.QuestMaxReward {
 		return fmt.Errorf("reward: between $0 and $%d", c.QuestMaxReward)
@@ -310,7 +317,7 @@ func offerQuest(id, text string) (Quest, error) {
 	npcTextsN(c.GiverKey, text, "", "quest", notes) // one notice: "Mission Received" (or the text's own, with quest notices off)
 	attachQuestToLastText(c.GiverKey, c.ID, c.MessageID)
 	if notes { // (2.2.6) one notice: the text itself, in the game's phone pill, marked as a mission
-		feedNotice(c.GiverKey, c.GiverName, "Mission: "+c.Title+questRewardWords(c)+" - "+text, "sms")
+		feedNotice(c.GiverKey, c.GiverName, "Mission: "+c.Title, "sms") // (2.2.7) short: the job and its buttons are on the phone
 	}
 	questEvent("quest_offered", c, "", "")
 	return c, nil
@@ -461,6 +468,7 @@ func startObjectiveLocked(q *Quest, i int) {
 		return
 	}
 	gm, _ := gameMinuteNow()
+	inferStepLocation(q, i) // (2.2.7) also for quests made before 2.2.7
 	o.Status, o.StartedAt, o.StartedGame, o.InSince, o.Progress = ObjActive, time.Now(), gm, 0, ""
 	q.hist("objective_started", "", string(ObjActive), o.ID, "")
 	if h := objHandlers[o.Type]; h != nil && h.Start != nil {
@@ -482,6 +490,12 @@ func questLoop() {
 	}
 }
 
+type stepDone struct {
+	q        Quest
+	o        QuestObjective
+	escorted bool
+}
+
 type questAnnounce struct {
 	kind  string
 	q     Quest
@@ -500,6 +514,7 @@ func questTick() {
 	var out []questAnnounce
 	var quiet []Quest
 	var pay []string
+	var dones []stepDone
 	questMu.Lock()
 	dirty := false
 	for _, q := range questsSortedLocked() {
@@ -542,12 +557,14 @@ func questTick() {
 			if h == nil || h.Tick == nil {
 				continue
 			}
+			inferStepLocation(q, q.Current) // (2.2.7) a step started before 2.2.7 gets its place too (no-op once set)
 			r := h.Tick(q, o, s, gm)
 			if r.Progress != o.Progress && !r.Done && !r.Failed {
 				o.Progress = r.Progress
 			}
 			switch {
 			case r.Done:
+				dones = append(dones, stepDone{copyQuest(q), *o, sigRead(q, o).Following}) // (2.2.7) what follows in the world
 				o.Status, o.DoneAt, o.Progress = ObjCompleted, time.Now(), ""
 				q.hist("objective_completed", string(ObjActive), string(ObjCompleted), o.ID, "")
 				dirty = true
@@ -592,6 +609,9 @@ func questTick() {
 		saveQuestsLocked()
 	}
 	questMu.Unlock()
+	for _, d := range dones {
+		go questStepDone(d.q, d.o, d.escorted)
+	}
 	for _, a := range out {
 		announceQuest(a)
 	}

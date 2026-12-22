@@ -292,7 +292,11 @@ func phoneViewLocked(now time.Time) string {
 			// (kept in reverse here: the list is turned the right way round below)
 			if m.Quest != "" {
 				if ql, live := questCardLines(m.Quest); len(ql) > 0 {
-					ms = append(ms, pvItem("q", strings.Join(ql, " · "), b01(live), fmt.Sprint(questSel)))
+					sel := questSel
+					if sel < 0 && live {
+						sel = 0 // (2.2.7) one button is always shown selected: Accept until you move
+					}
+					ms = append(ms, pvItem("q", strings.Join(ql, " · "), b01(live), fmt.Sprint(sel)))
 				}
 			}
 			ms = append(ms, it)

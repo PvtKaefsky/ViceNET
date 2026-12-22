@@ -299,3 +299,31 @@ func TestQuestIntelParse(t *testing.T) {
 		t.Fatal("a step the game can't check is refused")
 	}
 }
+
+// (2.2.7) a step about a person gets the place it means; IDs never show in words.
+func TestQuestStepPlaceAndIDs(t *testing.T) {
+	_, n := questTestWorld(t)
+	q := newTestQuest(n, 0)
+	q.Locations["vault"] = &QuestLocation{X: 100, Y: 100, Label: "The Vault"}
+	q.Objectives = []*QuestObjective{
+		{Type: "MeetNPC", Params: map[string]any{"actorId": n.VNID}, Description: "Meet them at The Vault"},
+		{Type: "GoToLocation", Params: map[string]any{"locationKey": "pickup"}},
+		{Type: "SpeakToNPC", Params: map[string]any{}},
+	}
+	c, err := createQuest(q, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k := pStr(c.Objectives[0], "locationKey"); k != "vault" {
+		t.Fatal("named in the words: the Vault, got", k)
+	}
+	if k := pStr(c.Objectives[2], "locationKey"); k != "pickup" {
+		t.Fatal("after a step that ends at the pier: the pier, got", k)
+	}
+	if got := stripVNIDs("Vanessa (vn-0625) hasn't shown up"); got != "Vanessa hasn't shown up" {
+		t.Fatal(got)
+	}
+	if got := pillText("Jason, baby, quick one. Vanessa hasn't shown her face"); len([]rune(got)) > 28 {
+		t.Fatal("the pill shows the first words only:", got)
+	}
+}

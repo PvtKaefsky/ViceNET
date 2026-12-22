@@ -525,6 +525,14 @@ POST /api/v1/quests
 | Fight detection | combat state, decorators | Someone counts as fighting only when shooting, in a fist fight, or in the game's combat or flee state with a threat they can see or hear. The game's flags alone no longer count. |
 | `end_combat` | ViceNet.asi `game` executors | Takes someone out of the game's combat task (on foot at once; in a car the normal clear). |
 
+## What 2.2.8 added
+
+| What | Where | Notes |
+|---|---|---|
+| `locationKey` on person steps | quest objectives | `MeetNPC`, `SpeakToNPC`, `ReturnToNPC`, `ReportBack`, `RecruitNPC`, `PersuadeNPC`, `ObtainInformation`, `MakeDecision` and `IntroduceNPCs` take an optional `locationKey`: where the person is for the step. Left out, it's the quest place the step's `description` names, or where the step before ends. A key that isn't in the quest's locations is refused. |
+| Presence | quests | Within 180 m of a person step's place, the people it needs are brought there (walked, placed out of sight, or made again out of sight). The player's companions are never moved. |
+| After a step | quests | `TransportNPC` done: the passenger gets out and walks to the place. `EscortNPC` done: someone who joined only for it stops following. |
+
 ## Game
 
 `GET /game/state` (player, world text, raw snapshot), `POST /game/command {"command": "ACT", "args": ["wait", id, "", ""]}`

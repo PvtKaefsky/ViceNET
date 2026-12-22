@@ -1,5 +1,27 @@
 # ViceNet changelog
 
+## 2.2.8
+
+- **The phone pill is short.** A text's notification shows its first few words (about 24 characters). A job offer shows only "Mission: <title>". The full text and the buttons are on the phone.
+- **The offer buttons always show which one is selected.**
+  - Accept, Deny and Deny (Silent) are now one under the other, full width, so all three always fit.
+  - The selected one is filled and marked with ">". Accept is selected until you press Left/Right. A line under them says "Left/Right to choose, Enter to confirm".
+  - Before, nothing was selected until you pressed an arrow, and the row of three could run off the card.
+  - Long job cards show their first lines with "...". The full job is on the dashboard.
+- **No IDs in what people say.** "Vanessa (vn-0625)" was in an offer. IntelEngine is told IDs go only in a job's data, and any ID left in a job's title, why, text or step words is removed. Older jobs' "why" lines are cleaned when shown.
+- **Steps about a person have a place, and the map goes there.**
+  - "Meet Brandi at The Vault" now points at The Vault.
+  - A step about a person takes the place its words name ("at The Vault", "at her place", "at work"), or the place the step before ends at.
+  - The map icon and waypoint go to that place until you're within 60 m, then to the person.
+  - The step reads "meet Brandi at The Vault (0.8 mi away)" while you're on the way.
+  - IntelEngine is told to give every person step a place.
+- **The person is there when you get there.**
+  - You stood at The Vault and Brandi never came (quest_000004): nothing brought her.
+  - Now, once you're within 180 m of the place, anyone the step needs who isn't there is brought. Someone nearby walks or drives over. Someone far away is placed there out of sight. Someone gone from the world is made again there, out of sight, at least 25 m from you or out of the camera's view.
+  - Your companions are never moved by a quest.
+- **People you drive somewhere get out.** When a ride step is done, they get out of your car and walk to the place. Valerie stayed sitting in your car.
+- **Escorts end properly.** Someone who joined you only for an escort goes back to their own life once they're there.
+
 ## 2.2.7
 
 - **Quests, phase 2.** Six new steps, each checked against the game or the real conversation:

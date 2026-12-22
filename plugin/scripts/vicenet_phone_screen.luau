@@ -390,11 +390,24 @@ local function layout(v: any, top_row: number): ({ Band }, number)
                 y -= 12
                 band_done()
             elseif m.k == "q" then
-                -- (2.2.5) the job a text offers, and while it waits on you: < Accept | Deny | Deny (Silent) >
+                -- (2.2.5) the job a text offers; (2.2.7) while it waits on you, the three choices one under the other,
+                -- full width, the selected one filled and marked (Accept until you move), and how to choose
                 local ls = wrap(m.a, 22, W - PAD * 2 - 36)
+                if #ls > 9 then -- long jobs: the first lines (the dashboard and the map have the rest)
+                    local cut = {}
+                    for k = 1, 9 do
+                        cut[k] = ls[k]
+                    end
+                    cut[9] = cut[9] .. " ..."
+                    ls = cut
+                end
                 local live = m.b == "1"
-                local sel = tonumber(m.c) or -1
-                local bh = #ls * 29 + 18 + (if live then 62 else 0)
+                local sel = tonumber(m.c) or 0
+                if sel < 0 or sel > 2 then
+                    sel = 0
+                end
+                local rowH, rowGap = 44, 8
+                local bh = #ls * 29 + 18 + (if live then 3 * (rowH + rowGap) + 34 else 0)
                 if y - bh < y0 then
                     break
                 end
@@ -407,21 +420,14 @@ local function layout(v: any, top_row: number): ({ Band }, number)
                 if live then
                     local labels = { "Accept", "Deny", "Deny (Silent)" }
                     local by = y + 14 + #ls * 29
-                    local gap = 10
-                    local tot = 0
-                    for _, l in labels do
-                        tot += width(l, 22) + 28
-                    end
-                    tot += gap * 2
-                    local bx = math.max(PAD + 34, (W - tot) / 2)
-                    text("<", bx - 26, by + 6, 26, C.muted, "bold")
+                    local bx, bw = PAD + 18, W - PAD * 2 - 36
                     for i, l in labels do
-                        local bw = width(l, 22) + 28
-                        round(bx, by, bw, 42, 14, if i - 1 == sel then C.accent else { 70, 74, 90, 1 })
-                        text(l, bx + 14, by + 7, 22, C.white, if i - 1 == sel then "bold" else nil)
-                        bx += bw + gap
+                        local on = i - 1 == sel
+                        round(bx, by, bw, rowH, 14, if on then C.accent else { 70, 74, 90, 1 })
+                        text((if on then "> " else "   ") .. l, bx + 16, by + 9, 22, C.white, if on then "bold" else nil)
+                        by += rowH + rowGap
                     end
-                    text(">", bx - gap + 10, by + 6, 26, C.muted, "bold")
+                    text("Left/Right to choose, Enter to confirm", bx, by + 2, 18, C.muted)
                 end
                 y -= 8
                 band_done()

@@ -137,6 +137,9 @@ func init() {
 			}
 			p, ok := s.ped(n.ID)
 			if !ok || n.ID == "" {
+				if l := q.Locations[pStr(o, "locationKey")]; l != nil && l.Resolved { // (2.2.7) where to meet them
+					return objResult{Progress: fmt.Sprintf("meet %s at %s (%s away)", n.Name, l.Label, distWords(math.Hypot(s.Player.X-l.X, s.Player.Y-l.Y)))}
+				}
 				return objResult{Progress: n.Name + " isn't near you yet"}
 			}
 			if p.Dead {

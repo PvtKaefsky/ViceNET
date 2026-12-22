@@ -71,7 +71,7 @@ func questOfferNote(id string) string {
 	}
 	why := ""
 	if q.Summary != "" {
-		why = " - why: " + q.Summary
+		why = " - why: " + stripVNIDs(q.Summary)
 	}
 	return fmt.Sprintf("   (that text was a job you asked them to do: %q%s%s. What it actually takes, nothing more: %s. If they ask, explain it in those terms: don't ask them to do anything else (knock, search, carry, call someone...), it isn't part of the job and can't happen; %s)", q.Title, pay, why, questStepsWords(q), st)
 }
@@ -115,7 +115,7 @@ func questCardLines(id string) (lines []string, live bool) {
 	}
 	lines = append(lines, "Mission: "+q.Title)
 	if q.Summary != "" && q.Summary != q.OfferText { // (2.2.6) why: what it's for
-		lines = append(lines, "Why: "+truncate(q.Summary, 160))
+		lines = append(lines, "Why: "+truncate(stripVNIDs(q.Summary), 160))
 	}
 	lines = append(lines, "Job: "+questStepsWords(q)) // (2.2.6) exactly what you'd have to do
 	if q.Rewards.Money > 0 {
@@ -153,6 +153,9 @@ func questKey(vk int) bool {
 	if !ok {
 		questSel = -1
 		return false
+	}
+	if questSel < 0 {
+		questSel = 0 // (2.2.7) Accept is what's shown selected until you move
 	}
 	switch vk {
 	case vkLeft:
@@ -195,9 +198,13 @@ func drawQuestButtons(f *frame, x, y, w float64) {
 	}
 	total += gap * float64(len(widths)-1)
 	bx := x + (w-total)/2
+	sel := questSel
+	if sel < 0 {
+		sel = 0 // (2.2.7) one is always shown selected
+	}
 	for i, l := range questBtnLabels {
 		bg := uint32(0x3A3F4BFF)
-		if i == questSel {
+		if i == sel {
 			bg = colAccent
 		}
 		f.rect(bx, y, widths[i], 0.024, bg)
