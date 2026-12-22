@@ -227,7 +227,7 @@ func planLater(n NPC, kind, place, dest string, at time.Time) (*Meeting, error) 
 	phoneNote(n.Key, fmt.Sprintf("Planned: %s %s.", strings.Replace(what, playerName(), "you", 1), whenText(at)))
 	title := map[string]string{"meet": "Meeting " + place, "visit": "Coming over", "ride": "Picking you up"}[kind]
 	uiCard(n.Key, n.Name, title+" "+whenText(at)+".")
-	emitEvent("meeting_planned", map[string]any{"vn_id": n.VNID, "place": place, "at": clock12(at), "kind": kind}, n.Key, "player",
+	emitShared("meeting_planned", map[string]any{"vn_id": n.VNID, "place": place, "at": clock12(at), "kind": kind}, n.Key, "player",
 		EmitOpts{Text: n.Name + " plans " + what + " " + whenText(at), Importance: 3})
 	return m, nil
 }

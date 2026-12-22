@@ -36,9 +36,11 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
 
     await pg.goto(URL + '/#settings'); await pg.waitForTimeout(1500);
     await pg.evaluate('saveSettings()'); await pg.waitForTimeout(800);
-    let c = saved();
-    check(c.default_tone === 'sarcastic' && c.speaker_strictness === 'strict' && posts.some(b => b.includes('"sarcastic"') && b.includes('"strict"')),
-      `CHOICE-1: Settings saved in Russian keep sarcastic and strict (${c.default_tone}, ${c.speaker_strictness})`);
+    const untouched = saved();
+    await pg.selectOption('[data-t=default_tone]', 'annoyed', {force: true}); await pg.selectOption('[data-t=speaker_strictness]', 'balanced', {force: true}); await pg.waitForTimeout(800);
+    const c = saved();
+    check(untouched.default_tone === 'sarcastic' && untouched.speaker_strictness === 'strict' && c.default_tone === 'annoyed' && c.speaker_strictness === 'balanced' && posts.some(b => b.includes('"annoyed"')) && posts.some(b => b.includes('"balanced"')),
+      `CHOICE-1: Settings saved in Russian keep sarcastic and strict, and then store the two values picked (${c.default_tone}, ${c.speaker_strictness})`);
 
     await pg.goto(URL + '/#plugins'); await pg.waitForTimeout(1500);
     await pg.evaluate("sessionStorage.setItem('vn-plugin','intel');render()"); await pg.waitForTimeout(1500);

@@ -108,7 +108,7 @@ func readOutfit(id string) (string, bool) {
 
 // outfitFor: the outfit key to spawn them with ("" = none known: a random outfit, as before).
 func outfitFor(n NPC) string {
-	if len(n.Outfit) == 24 && sameModel(n.OutfitMK, n.ModelKey) {
+	if len(n.Outfit) == 24 && sameModel(n.OutfitMK, n.ModelKey) && (!jobOutfit(n) || youthRefused(n.Key) == "") {
 		return n.Outfit
 	}
 	return ""

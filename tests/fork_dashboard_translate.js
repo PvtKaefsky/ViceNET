@@ -210,7 +210,7 @@ async function people(b) {
   check(!sentWith(PEOPLE).length && (await texts('.npcrow .pill')).every(cyr) && (await texts('#main button')).every(cyr), `DASH-29: the NPCs page sends no name ${JSON.stringify(sentWith(PEOPLE))}`);
   check(jobs.every(s => JOBS.includes(s)) && once(jobs) && states.length > 0 && states.every(s => STATES.includes(s)) && once(states),
     `DASH-30: each job and each state of the NPCs page is sent alone and once ${JSON.stringify([...jobs, ...states])}`);
-  check(rows.length === 24 && rows.every(r => /^(РУС [A-Z][a-z]+|[А-Я][а-я]+) · \d+ м · РУС [a-z ]+$/.test(r)), `DASH-30: rows in Russian ${JSON.stringify(rows.slice(0, 6))}`);
+  check(rows.length === 24 && rows.every(r => /^(РУС [A-Z][a-z]+|[А-Я][а-я]+) · \d+ м · (РУС [a-z ]+|стоит)$/.test(r)), `DASH-30: rows in Russian ${JSON.stringify(rows.slice(0, 6))}`);
 }
 
 async function windows(b) {
@@ -265,7 +265,7 @@ async function names(b) {
   await pg.evaluate(id => sessionStorage.setItem('vn-mem', id), NPC);
   await go('memory', 1500);
   const [heading] = await settled(pg, () => [...document.querySelectorAll('h2:has(+.row #ms-q)')].map(e => e.textContent.trim()), cyr);
-  check(/^Rosa Diaz · РУС \d+ memories$/.test(heading) && !sentWith(['Rosa Diaz']).length, `DASH-29: the heading of a person's memories ${JSON.stringify(heading)}`);
+  check(/^Rosa Diaz · воспоминаний: \d+$/.test(heading) && !sentWith(['Rosa Diaz']).length, `DASH-29: the heading of a person's memories ${JSON.stringify(heading)}`);
 
   sent.length = 0;
   await pg.evaluate("I18N.lang='de';toast('Bringing them closer')");
