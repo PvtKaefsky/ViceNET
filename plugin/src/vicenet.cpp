@@ -338,13 +338,13 @@ bool g_capsInit;
 
 void OnKeyboard(DWORD key, WORD, BYTE scanCode, BOOL, BOOL isWithAlt, BOOL wasDownBefore, BOOL isUpNow) {
     bool down = !isUpNow;
+    if (!g_capsInit) { g_capsInit = true; g_caps = (GetKeyState(0x14) & 1) != 0; }
     switch (key) {
     case 0x10: case 0xA0: case 0xA1: g_shift = down; break;   // VK_SHIFT, VK_LSHIFT, VK_RSHIFT
     case 0x11: case 0xA2: case 0xA3: g_ctrl = down; break;    // VK_CONTROL, VK_LCONTROL, VK_RCONTROL
     case 0x12: case 0xA4: case 0xA5: g_alt = down; break;     // VK_MENU, VK_LMENU, VK_RMENU
     case 0x14: if (down && !wasDownBefore) g_caps = !g_caps; break;  // Caps Lock
     }
-    if (!g_capsInit) { g_capsInit = true; g_caps = (GetKeyState(0x14) & 1) != 0; }
     if (down && wasDownBefore && !g_capture) return;  // ignore auto-repeat unless typing
     // (1.14) The text box opens on the companion's side, a round trip away: keys typed right after the text box
     // key used to arrive before CAPTURE did and were lost. Capturing starts here at once; ViceNet.exe confirms it
@@ -10773,18 +10773,23 @@ bool gameInFront() {
     if (w) GetWindowThreadProcessId(w, &pid);
     return pid == GetCurrentProcessId();
 }
+bool g_passed[256];
+void keysAway() { g_shift = g_ctrl = g_alt = g_capsInit = false; }
 intptr_t WINAPI llKeyProc(int code, uintptr_t wp, intptr_t lp) {
     if (code == 0 && lp) {
         const KBDLLHOOKSTRUCT* k = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
         bool down = wp == 0x0100 || wp == 0x0104;  // WM_KEYDOWN, WM_SYSKEYDOWN
         DWORD vk = k->vkCode & 0xFF;
-        if (gameInFront() && !(k->flags & 0x10)) {  // not injected
+        bool front = gameInFront();
+        if (front && !(k->flags & 0x10)) {  // not injected
             bool was = g_keyDown[vk];
             g_keyDown[vk] = down;
-            OnKeyboard(vk, 1, BYTE(k->scanCode), (k->flags & 1) != 0, (k->flags & 0x20) != 0, was, !down);
+            bool win = ((GetAsyncKeyState(0x5B) | GetAsyncKeyState(0x5C)) & 0x8000) != 0;
+            if (vk != 0x20 || !win) OnKeyboard(vk, 1, BYTE(k->scanCode), (k->flags & 1) != 0, (k->flags & 0x20) != 0, was, !down);
             // typing: the game must not see the keys (Alt-Tab, the Windows key and Ctrl-Alt-Del still work)
-            bool sys = vk == 0x5B || vk == 0x5C || vk == 0x12 || vk == 0xA4 || vk == 0xA5 || (k->flags & 0x20);
-            if (g_capture && !sys) return 1;
+            bool sys = vk == 0x5B || vk == 0x5C || vk == 0x12 || vk == 0xA4 || vk == 0xA5 || (k->flags & 0x20) ||
+                       (vk >= 0xA0 && vk <= 0xA3) || (vk == 0x20 && win);
+            if (g_capture && !sys && (down || !g_passed[vk])) return 1;
             // (2.0.6) E / F next to a car one of ViceNet's people drives: ViceNet seats the player as a passenger,
             // so the game doesn't get the key (it would pull the driver out)
             // (2.0.49) E only: F goes to the game as always (talking to someone next to the car)
@@ -10797,8 +10802,10 @@ intptr_t WINAPI llKeyProc(int code, uintptr_t wp, intptr_t lp) {
                 if (GetTickCount64() < g_eBlockUntil) g_eBlockUntil = GetTickCount64() + 600;  // held: still kept
                 return 1;
             }
-        } else if (!down) {
-            g_keyDown[vk] = false;
+            g_passed[vk] = down;
+        } else {
+            if (!down) g_keyDown[vk] = g_passed[vk] = false;
+            if (!front) keysAway();
         }
     }
     return CallNextHookEx(nullptr, code, wp, lp);
@@ -10821,6 +10828,7 @@ void VISE_CALL onTick(void*, double) {
     // (2.1.46) the pause menu row is added on the first tick, as VISE's own Custom Radio Settings does ("deferring
     // VISE pause entry until first script tick"), not while the plugin is still loading
     if (!g_pauseTried) { g_pauseTried = true; pauseEntryRegister(g_host); padSubscribe(g_host); }
+    if (!gameInFront()) keysAway();
     if (!g_nativesLive) {
         int32_t present = 0;
         const char cap[] = "natives";
