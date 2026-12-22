@@ -391,12 +391,12 @@ func agAsk(p *Plugin, l agLens, comps []Ped) {
 		people = append(people, l)
 		byName[strings.ToLower(n.Name)] = c.ID
 	}
-	ride, inRide := playerRideNow()
+	rideTo, inRide := playerRideNow()
 	committed := ""
 	if inRide {
 		what := "driving " + playerName() + " somewhere right now"
-		if ride.DestName != "" {
-			what = "driving " + playerName() + " to " + ride.DestName + " right now"
+		if rideTo != "" {
+			what = "driving " + playerName() + " to " + rideTo + " right now"
 		}
 		committed = "\nAlready in progress: " + what + ". Whatever comes up should fit that (conversation, catching up, something on their mind), not compete with it - don't propose a different activity or destination; that can wait until this trip's over."
 	}

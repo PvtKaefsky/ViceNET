@@ -274,9 +274,14 @@ func Test_EVT_6_DriverComesAfterWalkOff(t *testing.T) {
 	r := &Ride{Key: n.Key, Driver: driver.ID, Name: n.Name, Passenger: pass.ID, PassName: "them", State: "waiting", waitSince: time.Now(),
 		bestD: 90, bestAt: time.Now().Add(-time.Minute)}
 	locked := startTestRide(t, r)
-	eventually(t, "the driver comes closer, timed anew", 5*time.Second, func() bool {
-		return locked(func() bool { return r.State == "coming" && time.Since(r.bestAt) < 10*time.Second })
-	})
+	coming := func() bool { return locked(func() bool { return r.State == "coming" }) }
+	eventually(t, "the driver comes closer", 5*time.Second, coming)
+	pass.X = 115
+	setWorld(snap(driver, pass))
+	time.Sleep(2500 * time.Millisecond)
+	if !coming() {
+		t.Error("the driver stopped 115 m away, timed from the first approach")
+	}
 }
 
 func Test_EVT_7_VisitToRemovedPersonEnds(t *testing.T) {
