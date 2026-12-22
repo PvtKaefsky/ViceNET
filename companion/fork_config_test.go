@@ -264,7 +264,7 @@ func Test_ENG_5_RefusedRenameUpdatesTheBackup(t *testing.T) {
 	}
 }
 
-func Test_VoiceVolumeOfZeroIsKept(t *testing.T) {
+func Test_SPCH_16_StoredVolumeOfZeroIsKept(t *testing.T) {
 	dir, good := engConfig(t)
 	for _, tc := range []struct {
 		name, value string
