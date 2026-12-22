@@ -876,7 +876,7 @@ These requirements cover the files of `companion/`, `package/` and `tools/` the 
 
 | ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
 | --- | --- | --- | --- | --- |
-| COMP-1 | The one when an event is still recent | events of the three kinds whose lifetime `schema.go` gives as a bare number: 30, 60 and 30 minutes | 20 minutes pass, then 61 | each is among the recent events, then none is |
+| COMP-1 | The one when an event is still recent | events of the three kinds whose lifetime `schema.go` gives as a bare number: 30, 60 and 30 minutes, and a text, an agreed meeting and a plan for later between the player and one contact | 20 minutes pass, then 61 | each of the three kinds is among the recent events, then none is. The text, the meeting and the plan are recent events of that contact and of the player, and of nobody else |
 | COMP-2 | The one when a usual day cannot be made | a provider that fails | `ensureSchedule` runs for one person on six ticks, and again after 10 minutes | one request, then a second one |
 | COMP-3 | The one when the nearest place is looked up | the real `locations.txt` | the companion calls `nearestPlaces` for one place at 1,000 points, and `streetName` at each | the same answers as before, without sorting the places |
 | COMP-4 | The one when a cloned voice cannot be deleted | a voice account whose delete call fails with HTTP 429 for one voice and 404 for another | the companion frees voice slots | the first voice keeps its mapping and is offered again, and the second is forgotten |
@@ -898,7 +898,7 @@ These requirements cover the files of `companion/`, `package/` and `tools/` the 
 
 ## Requirements
 
-- Every event kind lives as long as its row says. Check: the tests named for `COMP-1`.
+- Every event kind lives as long as its row says. Texts between the player and one contact, meetings and plans for later are recent events only for that contact and the player, and only in the save chain where they happened. A group chat's text is a recent event for nobody. Check: the tests named for `COMP-1`.
 - A failed usual day is not asked for again for 10 minutes. Check: the tests named for `COMP-2`.
 - Finding the nearest place takes one pass over the places. Check: the tests named for `COMP-3`.
 - A voice is forgotten only when the account no longer holds it. Check: the tests named for `COMP-4`.
