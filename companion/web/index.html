@@ -367,8 +367,8 @@ async providers(){
 async conversations(){
   const l = await get('/api/dialogue');
   return `<h1>Conversations</h1><p class="lead">Everything said near you: your lines, the AI's lines, and the game's own (vanilla) lines. Vanilla lines show what kind of line it was (the game reports the speech context, not the words). Also saved in your Documents log folder (<code>-dialogue.log</code>).</p>
-  <div class="row" style="margin-bottom:10px"><label class="switch"><input type="checkbox" id="cv-van" checked onchange="softRender()"> show vanilla lines</label></div>
-  <table><tr><th>Time</th><th>Speaker</th><th>To</th><th>Line</th><th>Source</th></tr>${l.filter(x=>!x.vanilla||!document.getElementById('cv-van')||document.getElementById('cv-van').checked).slice(0,400).map(x=>`<tr><td>${time(x.time)}</td><td><b>${esc(x.speaker)}</b></td><td>${esc(x.target||'')}</td><td class="${x.vanilla?'muted':''}">${rp(x.text)}${x.context?` <code>${esc(x.context)}</code>`:''}</td><td><span class="pill ${x.vanilla?'':'cy'}">${esc(x.source)}</span></td></tr>`).join('')||'<tr><td colspan=5 class="muted">Nothing said yet.</td></tr>'}</table>`;
+  <div class="row" style="margin-bottom:10px"><label class="switch"><input type="checkbox" id="cv-van" ${sessionStorage.getItem('vn-van')==='0'?'':'checked'} onchange="sessionStorage.setItem('vn-van',this.checked?'1':'0');softRender()"> show vanilla lines</label></div>
+  <table><tr><th>Time</th><th>Speaker</th><th>To</th><th>Line</th><th>Source</th></tr>${l.filter(x=>!x.vanilla||sessionStorage.getItem('vn-van')!=='0').slice(0,400).map(x=>`<tr><td>${time(x.time)}</td><td><b>${esc(x.speaker)}</b></td><td>${esc(x.target||'')}</td><td class="${x.vanilla?'muted':''}">${rp(x.text)}${x.context?` <code>${esc(x.context)}</code>`:''}</td><td><span class="pill ${x.vanilla?'':'cy'}">${esc(x.source)}</span></td></tr>`).join('')||'<tr><td colspan=5 class="muted">Nothing said yet.</td></tr>'}</table>`;
 },
 async characters(){
   const d = await get('/api/npcs');
@@ -811,6 +811,7 @@ pages.phone = async function(){
   const [cs, ms, gs] = await Promise.all([get('/api/v1/phone/contacts'), get('/api/v1/phone/meetings'), get('/api/v1/phone/groups').catch(()=>[])]);const arch=await get('/api/v1/phone/archived').catch(()=>[]);
   let sel = sessionStorage.getItem('vn-ph') || (cs[0]||{}).vn_id || '';
   if(!cs.find(c=>c.vn_id===sel)) sel=(cs[0]||{}).vn_id||'';
+  sessionStorage.setItem('vn-ph',sel);
   let th = null; if(sel){ try{ th = await get('/api/v1/phone/threads/'+encodeURIComponent(sel)); }catch(e){} }
   const st = await get('/api/settings');
   return `<h1>Phone &amp; Texts</h1><p class="lead">The ViceNet phone: text conversations with persistent NPCs who gave you their number. In game, open the <b>ViceNet app on your phone</b> (or F3 → arrows → Phone). NPCs answer in their own words and can agree to meet you somewhere (they go there; if the game despawned them, they respawn there when you get close). The Game Master has a contact text you now and then.</p>
@@ -2176,6 +2177,7 @@ async function status(){
 }
 function stream(){
   const es=new EventSource('/api/stream');
+  es.onopen=()=>feedReload();
   es.onmessage=ev=>{const m=JSON.parse(ev.data);
     if(m.type==='feed'){feed.push(m.item);if(feed.length>500)feed.shift();$('#b-feed').textContent=feed.length;if(page==='feed'){if(feedHeld()){feedPending++;feedNewBtn()}else drawFeed()}}
     if(m.type==='call'){ $('#b-calls').textContent=(+$('#b-calls').textContent||0)+1; if(page==='calls'&&callsShown<=1000&&!document.querySelector('[id^=call-][style=""]')) softRender(); }

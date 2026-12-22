@@ -172,6 +172,71 @@ const S = {
       check(seen.every(Boolean), `DASH-10: ${name} is shown as text on each page ${seen}`);
     }
   },
+  async 'DASH-12'() {
+    const text = 'A new summary that is not saved yet';
+    const a = open('npcs', {store: {'vn-pedit': '1'}}).then(async pg => {
+      await pg.fill('[data-pb=summary]', text); await pg.click('#main h1'); await sleep(15000);
+      check(await pg.val('[data-pb=summary]') === text, "DASH-12: the player's bio text stays while the page refreshes");
+    });
+    const contact = {vn_id: 'vn-0001', name: 'Maria Lopez', level: 'friend', last: ''};
+    let wrote = false;
+    const b = open('phone', {routes: {'**/api/v1/phone/contacts': r => r.fulfill({json: [...wrote ? [{...contact, vn_id: 'vn-0002', name: 'Shawn'}] : [], {...contact, last: String(Math.random())}]}), '**/api/v1/phone/threads/*': r => r.fulfill({json: {name: contact.name, contact: 'vn-0001', messages: []}}),
+      '**/api/v1/phone/player-text': r => r.fulfill({json: {}})}}).then(async pg => {
+      await pg.fill('#ph-in', 'first'); await pg.click('button:text-is("Send as you")'); await sleep(800);
+      wrote = true; await pg.fill('#ph-in', 'second text'); await pg.click('#main h1'); await sleep(15000);
+      check(await pg.val('#ph-in') === 'second text' && (await pg.locator('.plist a.on').innerText()).startsWith('Maria'), 'DASH-12: a phone text typed after another one was sent stays with its contact');
+    });
+    await Promise.all([a, b]);
+  },
+  async 'DASH-13'() {
+    const asked = (pg, u) => { let n = 0; pg.on('request', r => { if (new globalThis.URL(r.url()).pathname === u && r.method() === 'GET') n++; }); return () => n; };
+    await post('/api/settings', {tts_prices: {openai: 10}});
+    const calls = open('calls').then(async pg => {
+      const loads = asked(pg, '/api/calls');
+      await pg.fill('#ttsp-openai', '15'); await pg.click('#main h1'); await sleep(500); await aiCall(); await sleep(15000);
+      const kept = await pg.val('#ttsp-openai');
+      await pg.click('button:text-is("Save prices")'); await sleep(1000);
+      const n = loads(); await aiCall();
+      check(kept === '15' && await until(() => loads() > n, 8000) && (stored().tts_prices || {}).openai === 15, `DASH-13: a typed price stays (${kept}), and the page refreshes after the save`);
+    });
+    const pack = open('packages', {routes: {'**/api/fw/npcs': nearby}}).then(async pg => {
+      const loads = asked(pg, '/api/fw/packages'), form = () => Promise.all(['#pk-a', '#pk-b', '#pk-s'].map(s => pg.val(s)));
+      await pg.selectOption('#pk-a', SHAWN.uuid); await pg.selectOption('#pk-b', 'follow'); await pg.fill('#pk-s', '300'); await pg.click('#main h1');
+      await sleep(500); await post('/api/v1/packages', {actor: 'a2', packageName: 'Another'}); await sleep(15000);
+      const kept = String(await form());
+      await pg.click('button:text-is("Add")'); await sleep(800);
+      const n = loads();
+      check(kept === `${SHAWN.uuid},follow,300` && await until(() => loads() > n, 8000), `DASH-13: the package form keeps its choices (${kept}), and the page refreshes after the save`);
+      await pg.selectOption('#pk-a', SHAWN.uuid); await pg.click('#main h1');
+      await pg.route('**/api/fw/npcs', async r => { const res = await r.fetch(); await r.fulfill({response: res, json: {...await res.json(), nearby: []}}); });
+      await post('/api/v1/packages', {actor: 'a2', packageName: 'Later'});
+      check(await until(() => pg.evaluate(() => document.querySelector('#main').textContent.includes('Later')), 12000) && await pg.val('#pk-a') === SHAWN.uuid, 'DASH-13: a chosen person who left stays chosen, and the page refreshes');
+    });
+    const plugin = open('plugins', {store: {'vn-plugin': 'agency'}}).then(async pg => {
+      const f = '[data-pg=max_day],[data-pg=interval_min]';
+      await pg.locator('#main label.switch').first().click(); await pg.locator(f).first().fill('33'); await sleep(15000);
+      check(await pg.locator(f).first().inputValue() === '33', "DASH-13: a plugin's number typed right after the switch stays");
+    });
+    await Promise.all([calls, pack, plugin]);
+  },
+  async 'DASH-14'() {
+    const voices = ['Maria', 'Mario', 'Anna', 'Boris'].map(name => ({id: name, name, kind: 'cloned', deletable: true}));
+    const pg = await open('voices', {routes: {'**/api/voices/account?**': r => r.fulfill({json: voices}), '**/api/voices/account/delete': r => r.fulfill({json: {deleted: 1}}), '**/api/voices/account/describe?**': r => r.fulfill({json: {running: false}})}});
+    await pg.evaluate("vwOpen('elevenlabs')"); await pg.waitForSelector('.vw-cb');
+    await pg.click('.vw-cb[value=Anna]'); await pg.click('.vw-cb[value=Boris]');
+    await pg.click('#modal input[placeholder^=search]');
+    await pg.keyboard.type('maria', {delay: 180}); await sleep(600);
+    const word = await pg.val('#modal input[placeholder^=search]'), rows = await pg.locator('.vw-cb:visible').count();
+    await pg.fill('#modal input[placeholder^=search]', ''); await sleep(600);
+    const ticked = await pg.evaluate(() => [...document.querySelectorAll('.vw-cb:checked')].map(x => x.value).join());
+    check(word === 'maria' && rows === 1 && ticked === 'Anna,Boris', `DASH-14: the search holds ${word}, shows ${rows}, and keeps ${ticked} ticked`);
+    await pg.fill('#modal input[placeholder^=search]', 'zzz'); await sleep(600);
+    const none = await pg.locator('#modal').innerText();
+    await pg.fill('#modal input[placeholder^=search]', 'maria'); await sleep(600);
+    await pg.click('.vw-cb[value=Maria]'); await pg.click('#modal button.danger'); await sleep(500);
+    const gone = (pg.sent.find(([u]) => u === '/api/voices/account/delete') || [])[1];
+    check(none.includes('No voices match.') && gone && String(JSON.parse(gone).ids) === 'Maria', `DASH-14: a search without a match says so, and delete takes only the voices on screen (${gone})`);
+  },
   async 'DASH-15'() {
     const names = [];
     for (const [name, bio] of [[null, 'Runs the marina.'], ['Мария', null], ['', null]]) {
@@ -190,6 +255,41 @@ const S = {
     const r = (await get('/api/fw/npc?id=' + SHAWN.uuid)).record;
     check([...r.memories].sort().join('|') === 'likes jazz|owes me sixty|saw a shark' && [...r.items].sort().join('|') === 'lighter|sunglasses', `DASH-16: only the player's changes are stored: ${r.memories.join('|')} / ${r.items.join('|')}`);
   },
+  async 'DASH-17'() {
+    const starts = []; let at = 0, most = 0;
+    const pg = await open('calls', {routes: {'**/api/calls': async r => {
+      starts.push(Date.now()); most = Math.max(most, ++at);
+      const res = await r.fetch(), l = await res.json(); for (let i = l.length; i < 1000; i++) l.push({...l[0], id: -i}); await sleep(900); at--;
+      await r.fulfill({response: res, json: l.slice(0, 1000)}).catch(() => {});
+    }}});
+    starts.length = 0; most = 0;
+    for (let i = 0; i < 10; i++) { await aiCall(); await sleep(300); }
+    const last = (await get('/api/calls'))[0].id, shown = await until(() => pg.evaluate(id => !!document.querySelector('#call-' + id), last), 10000);
+    const gap = Math.min(...starts.slice(1).map((t, i) => t - starts[i]));
+    check(shown && most <= 1 && starts.length > 0 && gap >= 4900, `DASH-17: ten calls make ${starts.length} loads, ${most} at a time, ${gap} ms apart, and the last call is ${shown ? '' : 'not '}shown`);
+  },
+  async 'DASH-18'() {
+    const all = ['overview', 'npcs', 'events', 'scripts', 'conversations', 'bus', 'packages', 'whisper', 'phone', 'calls', 'plugins'];
+    const pages = await Promise.all(all.map(h => open(h, h === 'plugins' ? {store: {'vn-plugin': 'intel'}} : {})));
+    const hide = (pg, on) => pg.evaluate(on => { for (const [k, v] of [['hidden', on], ['visibilityState', on ? 'hidden' : 'visible']]) Object.defineProperty(document, k, {value: v, configurable: true}); document.dispatchEvent(new Event('visibilitychange')); }, on);
+    const seen = pages.map(() => []);
+    pages.forEach((pg, i) => pg.on('request', r => { const u = new globalThis.URL(r.url()).pathname; if (!['/api/state', '/api/fork/state', '/api/stream', '/api/feed'].includes(u) && !u.startsWith('/api/i18n')) seen[i].push(u); }));
+    await Promise.all(pages.map(pg => hide(pg, true))); await sleep(500); seen.forEach(l => l.length = 0);
+    for (let i = 0; i < 6; i++) { await aiCall(); await sleep(10000); }
+    const quiet = seen.map(l => [...new Set(l)]); seen.forEach(l => l.length = 0);
+    await Promise.all(pages.map(pg => hide(pg, false))); await sleep(3000);
+    all.forEach((h, i) => check(!quiet[i].length && seen[i].length > 0, `DASH-18: ${h} asks for nothing while hidden (${quiet[i]}) and refreshes on return`));
+    const last = (await get('/api/calls'))[0].id;
+    check(await until(() => pages[all.indexOf('calls')].evaluate(id => !!document.querySelector('#call-' + id), last), 6000), 'DASH-18: AI Requests shows the last call after the return');
+    await Promise.all(pages.map(pg => pg.context().close()));
+  },
+  async 'DASH-19'() {
+    const pg = await open('overview', {routes: {'**/api/fw/npclist*': async r => { await sleep(1500); await r.fallback(); }}});
+    await pg.click('nav a[href="#npcs"]'); await sleep(200); await pg.click('nav a[href="#log"]');
+    const state = () => pg.evaluate(() => [location.hash, document.querySelector('nav a.on').getAttribute('href'), document.querySelector('#main h1').textContent].join());
+    await sleep(700); const first = await state(); await sleep(3000);
+    check(/^#log,#log,Log/.test(first) && await state() === first, `DASH-19: Log stays after a slow page was left: ${await state()}`);
+  },
   async 'DASH-22'() {
     await post('/api/roles', {roles: {memory: {provider: 'custom', models: [{name: 'one', temperature: 0.1}, {name: 'two', temperature: 0.1}], max_tokens: 500, timeout_s: 30}}});
     const names = () => stored().roles.memory.models.map(m => m.name).join(), cross = 'tr[data-role=memory] .mrow button';
@@ -200,6 +300,37 @@ const S = {
     const field = 'tr[data-role=memory] .mn';
     await pg.type(field, 'three'); await sleep(400); await pg.type(field, ''); await sleep(400);
     check(names() === 'three' && await pg.val(field) === 'three', `DASH-22: a cleared model comes back as the stored ${names()}`);
+  },
+  async 'DASH-24'() {
+    const pg = await open('overview'), same = on => pg.evaluate(on => document.querySelector('#aion').checked === on && document.querySelector('#ailbl').textContent === (on ? 'AI on' : 'AI off'), on);
+    await pg.focus('#aion'); await post('/api/settings', {ai_on: false});
+    check(await until(() => same(false)), 'DASH-24: the focused AI switch follows ViceNet');
+    await post('/api/settings', {ai_on: true}); await until(() => same(true));
+    await pg.route('**/api/settings', r => r.request().method() === 'POST' ? r.fulfill({status: 500, json: {error: 'disk full'}}) : r.fallback());
+    await pg.evaluate(() => { const x = document.querySelector('#aion'); x.focus(); x.click(); });
+    await sleep(4900);
+    check(await same(true), 'DASH-24: after a failed save the switch and its label show ViceNet\'s state');
+  },
+  async 'DASH-25'() {
+    const line = (text, vanilla) => ({time: new Date().toISOString(), speaker: 'Someone', text, vanilla, source: vanilla ? 'vanilla' : 'ai'});
+    const pg = await open('conversations', {routes: {'**/api/dialogue': r => r.fulfill({json: [line('hey ' + Math.random(), false), line('a vanilla line', true)]})}});
+    const clear = async () => !await pg.isChecked('#cv-van') && !(await pg.textContent('#main')).includes('a vanilla line');
+    await pg.uncheck('#cv-van'); await sleep(15000); const first = await clear();
+    await pg.click('nav a[href="#log"]'); await sleep(700); await pg.click('nav a[href="#conversations"]'); await sleep(700);
+    check(first && await clear(), 'DASH-25: vanilla lines stay hidden through refreshes and another page');
+  },
+  async 'DASH-20'() {
+    const pg = await open('feed');
+    await post('/api/v1/mods/register', {name: 'Old Session'}); await sleep(300);
+    const old = await pg.locator('.fi').allTextContents();
+    await stopCompanion(); await startCompanion();
+    await post('/api/v1/mods/register', {name: 'New Session'}); await aiCall();
+    await sleep(6000);
+    const now = await get('/api/feed'), shown = await pg.evaluate(() => feed.map(f => f.id + f.text).join('|'));
+    check(old.some(t => t.includes('Old Session')) && shown === now.map(f => f.id + f.text).join('|'), 'DASH-20: Live Feed lists the new session only, with the lines from before the connection');
+    await post('/api/v1/mods/register', {name: 'Newest'}); await sleep(400);
+    await pg.click('.fi:has-text("Newest")', {timeout: 3000}); await sleep(400);
+    check((await pg.textContent('#modal')).includes('Mod connected: Newest'), 'DASH-20: a new line opens its own window');
   },
   async 'DASH-11'() {
     const act = await open('actions'), mem = await open(`npc/${SHAWN.uuid}/memories`), trig = await open('triggers');

@@ -225,6 +225,7 @@ func api(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-cache")
 		ch := subscribe()
 		defer unsubscribe(ch)
+		fl.Flush()
 		ping := time.NewTicker(15 * time.Second)
 		defer ping.Stop()
 		for {
