@@ -134,7 +134,7 @@ int64_t parseI(const char* s) {
 // ---------------------------------------------------------------- natives that might be missing
 // Checked once with nativeExists; uncertain audio natives are skipped if the build doesn't have them.
 struct NativeCheck { uint64_t id; int state; };  // state: 0 unknown, 1 ok, 2 missing
-NativeCheck g_checks[200];
+NativeCheck g_checks[400];
 bool g_voiceLos = true;  // VOICELOS 0|1 (1.17): send line of sight for close peds (voice occlusion)
 bool g_threatEv = false; // THREATEV 0|1 (1.21): the game's own threat responses of close peds (opt-in: a ped query)
 constexpr uint64_t N_RESPONDING_THREAT = 0xBCC0D32988ADA440ull;  // PED::IS_PED_RESPONDING_TO_THREAT (ViceHook's native DB)
