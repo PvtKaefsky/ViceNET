@@ -99,7 +99,7 @@ func synthesizeT(text, voice, tone string, useTone, stream bool) (*PCM, error) {
 		if t != nil {
 			voice = sapiToneSpec(voice, *t)
 		}
-		pcm, err = sapiSpeak(text, voice)
+		pcm, err = windowsSay(text, voice, true)
 	case "openai":
 		rec.Provider = c.TTSProvider
 		rec.Model = c.TTSModel + " / " + voice
@@ -136,30 +136,35 @@ func synthesizeT(text, voice, tone string, useTone, stream bool) (*PCM, error) {
 			}
 			if err != nil && pv != "" {
 				rec.Error = err.Error()
-				if p2, e2 := pocketSpeech(text, pv); e2 == nil {
+				if p2, e2 := pocketSay(text, pv); e2 == nil {
 					logf("Qwen3-TTS: %v; Pocket-TTS spoke the line", err)
 					rec.Provider, rec.Model, pcm, err = "pockettts", pv+" (Qwen3-TTS fallback)", p2, nil
 				}
 			}
+			if err != nil && curLang().Code == "ru" {
+				logf("Qwen3-TTS: %v; trying a Windows voice", err)
+				rec.Provider, rec.Model = "windows", "(Qwen3-TTS fallback)"
+				pcm, err = windowsSay(text, "", pocketMale(pv))
+			}
 		} else if pv, ok := strings.CutPrefix(voice, "qpocket:"); ok {
 			rec.Provider, rec.Model = "pockettts", pv+" (Qwen3-TTS: no reference recording yet)"
-			pcm, err = pocketSpeech(text, pv)
+			pcm, err = pocketSay(text, pv)
 			if err != nil {
 				rec.Provider, rec.Model = "windows", "(no reference recording yet; Pocket-TTS isn't ready)"
-				pcm, err = sapiSpeak(text, sapiVoicePool(pocketMale(pv))[0])
+				pcm, err = windowsSay(text, "", pocketMale(pv))
 			}
 		} else {
 			rec.Provider, rec.Model = "windows", voice+" (no reference recording yet)"
-			pcm, err = sapiSpeak(text, voice)
+			pcm, err = windowsSay(text, voice, true)
 		}
 	case "pockettts":
 		// (2.1.14) local, on the CPU: a clone of their recording, or one of Pocket TTS's own voices
 		rec.Provider, rec.Model = "pockettts", voice
-		pcm, err = pocketSpeech(text, voice)
+		pcm, err = pocketSay(text, voice)
 		if err != nil && errors.Is(err, errPocketNotUp) {
 			// still setting up or loading: a Windows voice for now, so nobody goes silent
 			rec.Provider, rec.Model = "windows", "(Pocket-TTS isn't ready yet)"
-			pcm, err = sapiSpeak(text, sapiVoicePool(pocketMale(voice))[0])
+			pcm, err = windowsSay(text, "", pocketMale(voice))
 		}
 	case "piper":
 		rec.Provider = "piper"
@@ -198,7 +203,10 @@ func openAISpeech(c Config, text, voice string, t *toneDef) (*PCM, error) {
 		in["instructions"] = "A street-level Vice City local in GTA VI, talking, not performing. Delivery: " + t.Direction + ". Never bright, chirpy or customer-service cheerful unless that is the delivery."
 	}
 	body, _ := json.Marshal(in)
-	req, _ := http.NewRequest("POST", strings.TrimRight(p.BaseURL, "/")+"/audio/speech", bytes.NewReader(body))
+	req, err := http.NewRequest("POST", strings.TrimRight(p.BaseURL, "/")+"/audio/speech", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	if p.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+p.APIKey)
@@ -257,7 +265,10 @@ func elevenLabsSpeech(c Config, text, voice string, t *toneDef) (*PCM, error) {
 		}
 	}
 	u := elevenBase() + "/text-to-speech/" + url.PathEscape(voice) + "?output_format=pcm_22050"
-	req, _ := http.NewRequest("POST", u, bytes.NewReader(body))
+	req, err := http.NewRequest("POST", u, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("xi-api-key", key)
 	resp, err := httpClient.Do(req)
@@ -329,7 +340,10 @@ func parseWAV(b []byte) (*PCM, error) {
 // turned into word timings for the mouth.
 func elevenLabsTimed(key, voice string, body []byte) (*PCM, error) {
 	u := elevenBase() + "/text-to-speech/" + url.PathEscape(voice) + "/with-timestamps?output_format=pcm_22050"
-	req, _ := http.NewRequest("POST", u, bytes.NewReader(body))
+	req, err := http.NewRequest("POST", u, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("xi-api-key", key)
 	resp, err := httpClient.Do(req)

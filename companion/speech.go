@@ -146,7 +146,7 @@ func enqueue(u *utterance) {
 		} else {
 			pcm, err = synthesize(spokenPart(u.text), u.voice)
 		}
-		if err != nil {
+		if err != nil && !noVoiceAgain(err) {
 			logf("TTS: %v", err)
 			publish("system", "", "Text-to-speech error: "+truncate(err.Error(), 200), nil)
 			pcm = nil
@@ -285,7 +285,7 @@ func runSpeech() {
 			expectGameLine(u.id)
 			sendCmd("SAMPLE", u.id, u.gameCtx)
 			close(u.started)
-			lastAISpeech = time.Now().Add(-time.Hour) // the harvester must hear this line: it isn't ours
+			lastAISpeech.Set(time.Now().Add(-time.Hour)) // the harvester must hear this line: it isn't ours
 			time.Sleep(3 * time.Second)
 			speakingMu.Lock()
 			speakingNow--
@@ -302,7 +302,7 @@ func runSpeech() {
 			sendCmd("SPEAK", u.id, "1")
 		}
 		close(u.started)
-		lastAISpeech = time.Now().Add(dur)
+		lastAISpeech.Set(time.Now().Add(dur))
 		if u.id != "" { // (2.1.74) when their line ends (a hostile visitor opens fire right after it)
 			lineEndMu.Lock()
 			lineEnd[u.id] = time.Now().Add(dur)
@@ -349,7 +349,7 @@ func runSpeech() {
 				time.Sleep(50 * time.Millisecond)
 			}
 		}
-		lastAISpeech = time.Now()
+		lastAISpeech.Set(time.Now())
 		close(faceDone)
 		if u.id != "" {
 			sendCmd("SPEAK", u.id, "0")

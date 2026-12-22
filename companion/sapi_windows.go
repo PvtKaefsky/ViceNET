@@ -27,7 +27,7 @@ const sapiScript = `
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
-$v = $s.GetInstalledVoices() | Where-Object { $_.Enabled } | ForEach-Object { $_.VoiceInfo.Name + '|' + $_.VoiceInfo.Gender }
+$v = $s.GetInstalledVoices() | Where-Object { $_.Enabled } | ForEach-Object { $_.VoiceInfo.Name + '|' + $_.VoiceInfo.Gender + '|' + $_.VoiceInfo.Culture.Name }
 [Console]::Out.WriteLine('VOICES:' + ($v -join ';'))
 [Console]::Out.Flush()
 $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(22050, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
@@ -40,7 +40,7 @@ while ($true) {
     $s.SetOutputToWaveFile($r.o, $fmt)
     $t = [System.Security.SecurityElement]::Escape($r.t)
     $vn = [System.Security.SecurityElement]::Escape($r.v)
-    $ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>"
+    $ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='" + $r.l + "'>"
     if ($r.v) { $ssml += "<voice name='" + $vn + "'>" }
     $ssml += "<prosody pitch='" + $r.p + "'>" + $t + "</prosody>"
     if ($r.v) { $ssml += "</voice>" }
@@ -63,6 +63,8 @@ var (
 	sapiCmd    *exec.Cmd
 	sapiVoices [][2]string // name, gender
 	sapiN      int
+
+	sapiCultures = map[string]string{}
 )
 
 func sapiStart() error {
@@ -96,9 +98,10 @@ func sapiStart() error {
 	}
 	sapiVoices = nil
 	for _, v := range strings.Split(strings.TrimPrefix(line, "VOICES:"), ";") {
-		f := strings.SplitN(strings.TrimSpace(v), "|", 2)
-		if len(f) == 2 && f[0] != "" {
+		f := strings.SplitN(strings.TrimSpace(v), "|", 3)
+		if len(f) == 3 && f[0] != "" {
 			sapiVoices = append(sapiVoices, [2]string{f[0], f[1]})
+			sapiCultures[f[0]] = f[2]
 		}
 	}
 	logf("Windows voices: %v", sapiVoices)
@@ -140,7 +143,7 @@ func sapiSpeak(text, spec string) (*PCM, error) {
 	name, rate, pitch := parseVoiceSpec(spec)
 	sapiN++
 	out := filepath.Join(os.TempDir(), fmt.Sprintf("vicenet_tts_%d.wav", sapiN%4))
-	req, _ := json.Marshal(map[string]any{"t": text, "v": name, "r": rate, "p": pitch, "o": out})
+	req, _ := json.Marshal(map[string]any{"t": text, "v": name, "r": rate, "p": pitch, "o": out, "l": sapiLocales[curLang().Code]})
 	if _, err := sapiIn.Write(append(req, '\n')); err != nil {
 		sapiStop()
 		return nil, err
@@ -186,7 +189,7 @@ func sapiVoicePool(male bool) []string {
 	if sapiCmd == nil {
 		_ = sapiStart()
 	}
-	voices := append([][2]string(nil), sapiVoices...)
+	voices := sapiOfLang(sapiVoices, sapiCultures, curLang().Code)
 	sapiMu.Unlock()
 	want := "Female"
 	if male {
