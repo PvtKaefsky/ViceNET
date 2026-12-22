@@ -12,16 +12,16 @@ const unsaved=x=>x._typed&&!x.hasAttribute('onchange')&&valueOf(x)!==x._was;
 document.addEventListener('input',e=>{e.target._typed=true},true);
 
 function fields(root){const seen={},out=new Map();
- for(const x of root.querySelectorAll(FIELD)){const k=x.id||[...x.attributes].filter(a=>/^(data-|name$|oninput$)/.test(a.name)).map(a=>a.name+a.value).join();
+ for(const x of root.querySelectorAll(FIELD)){const k=x.id&&x.id+(x.dataset.to||'')||[...x.attributes].filter(a=>/^(data-|name$|oninput$)/.test(a.name)).map(a=>a.name+a.value).join();
   seen[k]=(seen[k]||0)+1;out.set(k+'#'+seen[k],x)}
  return out}
 function holding(){const a=document.activeElement;
- return [...fields(main)].filter(([,x])=>unsaved(x)||x===a).map(([k,x])=>({k,v:unsaved(x)?valueOf(x):undefined,focus:x===a,text:x.selectedOptions?.[0]?.text,from:x.selectionStart,to:x.selectionEnd}))}
+ return [...fields(main)].filter(([,x])=>unsaved(x)||x===a).map(([k,x])=>({k,v:unsaved(x)?valueOf(x):undefined,was:x._was,focus:x===a,text:x.selectedOptions?.[0]?.text,from:x.selectionStart,to:x.selectionEnd}))}
 function fits(h){const t=document.createElement('template');t.innerHTML=h;const next=fields(t.content);
  return holding().every(({k,v})=>v===undefined||next.has(k))}
 function restore(list){const now=fields(main);
  for(const h of list){const x=now.get(h.k);if(!x)continue;
-  if(h.v!==undefined){setValue(x,h.v);x._typed=true;if(x.options&&x.value!==h.v)x.add(new Option(h.text,h.v,false,true))}
+  if(h.v!==undefined){if(valueOf(x)!==h.v)x._was=h.was;setValue(x,h.v);x._typed=true;if(x.options&&x.value!==h.v)x.add(new Option(h.text,h.v,false,true))}
   if(h.focus&&document.activeElement!==x){x.focus({preventScroll:true});if(typeof h.from==='number')x.setSelectionRange(h.from,h.to)}}}
 
 const quoteNames=h=>String(h??'').replace(/ on\w+="[^"]*"/g,a=>a.replace(/&#92;/g,'&#92;&#92;').replace(/&#39;/g,'\\&#39;').replace(/\r/g,'\\r').replace(/\n/g,'\\n'));
@@ -89,9 +89,10 @@ plugSave=async id=>{const o={},sent=[];let empty=false;
   o[x.dataset.pg]=v;sent.push([x,valueOf(x)])}
  try{await post('/api/fw/plugins/'+id,{settings:o});for(const [x,v] of sent)x._was=v;toast(empty?NEEDS_NUMBER:'Saved',empty)}catch(e){toast(e.message,true)}};
 
-savePlayerBio=async()=>{const bio={},name=$('#pl-name');document.querySelectorAll('[data-pb]').forEach(x=>bio[x.dataset.pb]=x.value);
- try{await post('/api/player/bio',{bio,name:name.value===name._was?undefined:name.value,items:$('#pl-items').value.split(',').map(x=>x.trim()).filter(Boolean)});
-  sessionStorage.removeItem('vn-pedit');toast('Saved');render()}catch(e){toast(e.message,true)}};
+let savingBio=false;
+savePlayerBio=async()=>{if(savingBio)return;savingBio=true;const bio={},name=$('#pl-name'),box=$('#pl-items'),typed=box.value,names=s=>s.split(',').map(x=>x.trim()).filter(Boolean);document.querySelectorAll('[data-pb]').forEach(x=>bio[x.dataset.pb]=x.value);
+ try{const now=await get('/api/player/bio');await post('/api/player/bio',{bio,name:name.value===name._was?undefined:name.value,items:mergeList(names(box._was),names(typed),names((now.items||[]).join()))});
+  box._was=typed;sessionStorage.removeItem('vn-pedit');toast('Saved');render()}catch(e){toast(e.message,true)}finally{savingBio=false}};
 
 function mergeList(loaded,edited,current){const left=new Map();const count=(list,by)=>list.forEach(x=>left.set(x,(left.get(x)||0)+by));
  count(edited,1);count(current,1);count(loaded,-1);

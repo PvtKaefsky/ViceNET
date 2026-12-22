@@ -382,11 +382,15 @@ func writeTraits(key string, seeded bool) map[string]int {
 			return nil
 		}
 	}
+	if seeded && len(n.TraitVals) > 0 {
+		return nil
+	}
+	before, role := traitsOf(n), charRole()
 	if !seeded {
 		n.TraitVals, n.TraitsByHand = nil, false
 	}
 	var vals map[string]int
-	if roleUsable("meta") && (n.Bio != nil || n.Quick != nil) {
+	if roleUsable(role) && (n.Bio != nil || n.Quick != nil) {
 		about := bioText(n)
 		if fs := firstSeenText(n); fs != "" {
 			about += "\n" + fs // (2.0.13)
@@ -397,7 +401,7 @@ func writeTraits(key string, seeded bool) map[string]int {
 		prompt := "Rate this person's traits for a GTA VI role-play.\n\n## The person\n" + about +
 			"\n\n## Traits\nEach line is key: +trait / -opposite. Give every key a whole number from -100 (all the way to the opposite) to +100 (all the way to the trait); 0 is neither. " + traitGuidance + "\n" + traitKeysText() +
 			"\nReply with one JSON object only: {\"key\": number, ...} with every key."
-		if out, err := chatMin(charRole(), []Msg{{Role: "user", Content: prompt}}, n.Name+" (traits)", 1500); err == nil {
+		if out, err := chatMin(role, []Msg{{Role: "user", Content: prompt}}, n.Name+" (traits)", 1500); err == nil {
 			out = stripThinking(out)
 			if i, j := strings.Index(out, "{"), strings.LastIndex(out, "}"); i >= 0 && j > i {
 				vals = parseTraits(json.RawMessage(out[i : j+1]))
@@ -408,7 +412,10 @@ func writeTraits(key string, seeded bool) map[string]int {
 		return nil
 	}
 	vals = alignTraits(n, socialFloor(n, fillTraits(n, vals)))
-	withNPC(n.Key, func(x *NPC) { x.TraitVals, x.TraitsByHand = vals, x.TraitsByHand && seeded })
+	withNPC(n.Key, func(x *NPC) {
+		kept := trtKeepMoved(vals, before, x)
+		x.TraitVals, x.TraitsByHand = vals, kept || x.TraitsByHand && seeded
+	})
 	saveNPCStore()
 	return vals
 }

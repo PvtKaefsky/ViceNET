@@ -457,7 +457,7 @@ func unregisterAPIAction(name string) bool {
 	regMu.Lock()
 	defer regMu.Unlock()
 	d := registry[strings.ToLower(name)]
-	if d == nil || d.Source == "file" {
+	if d == nil || !strings.HasPrefix(d.Source, "api:") {
 		return false
 	}
 	delete(registry, strings.ToLower(name))

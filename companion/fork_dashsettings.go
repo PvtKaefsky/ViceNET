@@ -22,3 +22,12 @@ func dashRoundWhole(in map[string]json.RawMessage) {
 		}
 	}
 }
+
+// dashDrop removes a setting from a settings request in every letter case the JSON decoder accepts for it.
+func dashDrop(in map[string]json.RawMessage, key string) {
+	for k := range in {
+		if strings.EqualFold(k, key) {
+			delete(in, k)
+		}
+	}
+}

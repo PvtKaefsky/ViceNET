@@ -101,7 +101,7 @@ format); you can also drop your own YAML there. `POST /actions` registers one at
 - **Execution** (`executor`): `{"type": "http", "url": ...}` - ViceNet POSTs `{"action", "speaker", "params", "player"}`
   to your mod when an NPC picks it; `{"type": "game", "command": "scenario", "target": "player", "arg": "{{ params.hash }}:8000"}`
   runs a ViceNet.asi command; `{"type": "builtin", "name": "FollowPlayer"}` reuses a built-in.
-- `GET /actions` (all, with definitions), `GET /actions/{name}` (registered? enabled?), `DELETE /actions/{name}`,
+- `GET /actions` (all, with definitions), `GET /actions/{name}` (registered? enabled?), `DELETE /actions/{name}` (only an action a mod registered through the API; 404 for any other),
   `POST /actions/{name}/check {"actor": id}` (eligibility with every condition's value),
   `POST /actions/{name}/execute {"actor": id, "params": {...}}`, `GET /actors/{id}/eligible-actions`.
 
@@ -120,7 +120,7 @@ memory system watch the bus.
 
 - `POST /events/short-lived` `{"eventType": "bribe_offer", "description": "Jason offered the cop $200", "sourceActor": "player", "targetActor": id, "ttlMs": 300000, "data": {...}}`
 - `POST /events` `{"eventType": "<registered type>", "data": {...}, "originator": id, "target": id, "shortLived": true}`
-- `POST /events/mod` `{"event_name": "BribeMod_Paid", "str_arg": "200", "num_arg": 200, "actor": id}` (for `mod_event` triggers)
+- `POST /events/mod` `{"event_name": "BribeMod_Paid", "str_arg": "200", "num_arg": 200, "actor": id}` (for `mod_event` triggers; the sender is `sender_name`, or the `X-ViceNet-Mod` header, or `api` without either)
 - `GET /events?actor=id` - active short-lived events.
 - `GET /events/stream?types=dialogue,death` - **server-sent events**, one JSON event per bus event, live.
 
@@ -202,7 +202,7 @@ Roles are the dashboard's LLM roles (default, combat, meta, memory, ...).
 - `POST /api/v1/actors/{id}/bio/regenerate` `{"extra": "...", "new_address": false}`: writes the bio again (it's written once on its own, the first time you talk). The home stays unless `new_address` is true.
 - `POST /api/v1/waypoint` `{"x":..,"y":..,"z":..}` or `{"actor": id, "to": "home"|"position"}` or `{"off": true}`: sets the in-game map waypoint (GPS route).
 - Every NPC has a ViceNet UUID (`uuid` in records, `vnUuid` in decorators) that never changes; the dashboard page for a person is `/#npc/<uuid>`.
-- `POST /api/v1/actors/{id}/visit` `{"urgent": false, "target": "player", "by": "car"|"foot"|""}` (1.29): they come to see the player. `car`: in their own car (spawned out of sight unless they're already within 250 m), they park at the curb near the player, get out and walk up. If the player is driving faster than 10 mph the visitor drives after them, shouting out of the window, and pulls up when the player slows down.
+- `POST /api/v1/actors/{id}/visit` `{"urgent": false, "target": "player", "by": "car"|"foot"|""}` (1.29): they come to see the player. `car`: in their own car (spawned out of sight, unless they're within 120 m, or within 250 m and in a car or while the player is indoors: then they come as they are; someone farther off who is still in the game drives over from there), they park at the curb near the player, get out and walk up. If the player is driving faster than 10 mph the visitor drives after them, shouting out of the window, and pulls up when the player slows down.
 
 ## Persistent NPCs (1.3)
 
@@ -224,7 +224,7 @@ One ped never gets two IDs.
 
 Acquaintance/friendship between any two people (the player is `"player"`): familiarity grows with every line exchanged
 and things done together; affinity (-100..100) with gifts, money, help, and drops with attacks. Levels: stranger, met once,
-acquaintance, friend, close friend, enemy.
+acquaintance, friend, close friend, confidant (with the player only), enemy.
 - `GET /relationships?actor=id` (everyone they know) or `GET /relationships` (all pairs)
 - `POST /relationships {"a": id, "b": "player", "familiarity": 2, "affinity": 10, "note": "helped with the car", "contact": true}`
 - Decorators: `get_relationship(a, b)`, `get_relationship_level`, `get_familiarity`, `get_affinity`, `is_acquainted`,
@@ -247,7 +247,7 @@ in-game phone (the ViceNet app on the game's phone). Contacts are addressed by V
   every `gm_text_minutes` at most while the player is playing.
 - `GET /phone/meetings`, `POST /phone/meetings {"contact", "place"}`: meetings. The NPC walks or drives there; if the
   game despawned them, they are respawned at the place (same model, same ViceNet ID) when the player gets within ~130 m.
-  States: pending, traveling, waiting, met, expired, cancelled.
+  States: pending, scheduled, traveling, waiting, met, expired, cancelled.
 - `POST /phone/read/{id}`: mark a conversation read.
 - `DELETE /phone/contacts/{id}` (1.31): remove a contact (their thread is deleted, they leave your group chats, open
   plans are cancelled; they still know you).
@@ -272,7 +272,7 @@ in-game phone (the ViceNet app on the game's phone). Contacts are addressed by V
 These are the dashboard's own endpoints (under `/api`, not `/api/v1`); read-only and handy for tools:
 - `GET /api/feed`: the Live feed. Items are `{id, time, kind, who, text, data}`; a spoken line or text has
   `data.call`, the ID of the AI call that wrote it.
-- `GET /api/calls`, `GET /api/calls/{id}`: AI calls (newest first; the last 1000). One call has the full request
+- `GET /api/calls`, `GET /api/calls/{id}`: AI calls (newest first; the last 4,000 are kept). One call has the full request
   messages, the response, HTTP status, latency, prompt/completion/cached tokens and the estimated cost.
 - `GET /api/meetups`: NPC-to-NPC meetups (the `PlanMeetup` action): `[{id, a_name, b_name, place, at, state, note}]`.
   States: planned, happening, happened, expired, cancelled. Both NPCs are placed there only when the player comes
