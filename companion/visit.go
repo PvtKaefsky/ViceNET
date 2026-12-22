@@ -61,6 +61,8 @@ type Visit struct {
 	greeted            bool      // they said their arrival line
 	arrivalSaid        bool      // (2.1.50) the arrival line (with why they came) has been asked for
 	prepped            bool      // (2.1.53) their first line is being made ahead
+	goneSince          time.Time
+	goneCheck          time.Time
 }
 
 var (
@@ -464,6 +466,13 @@ func runVisit(v *Visit) {
 		visitMu.Unlock()
 		if cancel { // (2.1.31) called off from the IntelEngine page (the only way a visit ends early)
 			failWhy = "you called it off from the dashboard"
+			if v.Ent != "" {
+				sendCmd("ACT", "release", v.Ent, noID, "")
+			}
+			return
+		}
+		if visitTargetGone(v, s) {
+			failWhy = v.TargetName + " is gone"
 			if v.Ent != "" {
 				sendCmd("ACT", "release", v.Ent, noID, "")
 			}

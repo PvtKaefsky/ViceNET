@@ -53,6 +53,8 @@ type Ride struct {
 	slowSince  time.Time
 	lx, ly     float64
 	lt         time.Time
+	mX, mY     float64
+	marked     bool
 }
 
 var (
@@ -205,6 +207,11 @@ func runRide(r *Ride) {
 		rideMu.Lock()
 		r.State = st
 		rideMu.Unlock()
+	}
+	if r.Passenger == "player" {
+		if x, y, _, ok := waypointNow(); ok {
+			rideMarkerMoved(r, x, y)
+		}
 	}
 	for time.Since(r.Started) < 25*time.Minute {
 		time.Sleep(time.Second)
@@ -393,7 +400,8 @@ func runRide(r *Ride) {
 				set("car") // they got out: back in first
 				continue
 			}
-			if d > 60 && r.Passenger != "player" {
+			if d > 120 && r.Passenger != "player" {
+				r.bestAt = time.Time{}
 				set("coming")
 				continue
 			}
@@ -405,9 +413,9 @@ func runRide(r *Ride) {
 				publish("action", r.Name, r.Name+" follows you in their car instead", nil)
 				return
 			}
-			// (2.0.31) you walked off (more than 100 m from the car): the waiting is over. A companion follows you
+			// (2.0.31) you walked off (more than 120 m from the car): the waiting is over. A companion follows you
 			// in the car; anyone else drives off
-			if r.Passenger == "player" && d > 100 {
+			if r.Passenger == "player" && d > 120 {
 				if n.Following || n.Guard {
 					rideFollowYou(r, n)
 					rideSay(r, "("+r.PassName+" walked off instead of getting in. You stop waiting and follow them in your car. One short line.)", P2Urgent)
@@ -496,7 +504,7 @@ func runRide(r *Ride) {
 			}
 			// the player may move the waypoint on the way
 			if r.Passenger == "player" && r.DestName != "" {
-				if x, y, z, ok := waypointNow(); ok && math.Hypot(x-r.DX, y-r.DY) > 30 {
+				if x, y, z, ok := waypointNow(); ok && rideMarkerMoved(r, x, y) && math.Hypot(x-r.DX, y-r.DY) > 30 {
 					r.DX, r.DY, r.DZ = x, y, z
 					r.DestName = describeLocation(x, y, 0)
 					r.lastCmd = time.Time{}

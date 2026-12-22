@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -12,19 +11,17 @@ import (
 //   - the player is within 250 m: they come back and follow (or guard) again;
 //   - otherwise (or they despawned): they text the player and come over to where the player is (a visit).
 
-var leadingNum = regexp.MustCompile(`^\s*\d`)
-
 func localUntil(n NPC, endTime string) {
 	now, ok := gameNowT()
 	if !ok {
 		return
 	}
 	et := strings.TrimSpace(endTime)
-	if leadingNum.MatchString(et) && !strings.ContainsAny(strings.ToLower(et), "apm:") {
+	if whenInRe.MatchString("in " + et) {
 		et = "in " + et // "20 minutes" -> "in 20 minutes"
 	}
-	when, later := parseWhen(et, now)
-	if !later {
+	when, _ := parseWhen(et, now)
+	if when.IsZero() {
 		when = now.Add(30 * time.Minute)
 	}
 	guard := n.Guard

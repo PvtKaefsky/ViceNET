@@ -52,7 +52,7 @@ var (
 	evID      int64
 	cooldowns = map[string]time.Time{}
 	aimStart  = map[string]time.Time{}
-	dmgSeen   = map[string]bool{}
+	dmgSeen   = map[string]time.Time{}
 )
 
 func (s *Snapshot) witnessesOf(x, y, z, radius float64) []string {
@@ -430,15 +430,15 @@ func detectEvents(prev, cur *Snapshot) {
 			// (2.0.18) knocked out, not dead (the game's own death state says downed)
 			addEvent(cur, "downed", "downed-"+p.ID, 10*time.Minute, 4, who+" was knocked out cold (alive, down on the ground)", p.X, p.Y, p.Z, []string{p.ID}, true)
 			noteOrdeal(p.ID, "got knocked out cold") // (2.1.91)
-			if p.Dmg || dmgSeen[p.ID] {
+			if p.Dmg || !dmgSeen[p.ID].IsZero() {
 				recordNemesis(p, "knocked them out cold", 25) // (2.1.28) they'll remember who did it
 			}
 		}
 		if p.Dead {
 			continue
 		}
-		if p.Dmg && !dmgSeen[p.ID] {
-			dmgSeen[p.ID] = true
+		if p.Dmg && newAttack(p, o) {
+			dmgSeen[p.ID] = time.Now()
 			// (2.1.32) damage from a car (a crash with them riding along, their car hit, run into) isn't the player
 			// attacking them: unless there's shooting, it's told as what it was
 			if (p.Veh || cur.Player.Veh || p.Hitv) && !shotAt(cur, p.ID) {
@@ -449,9 +449,9 @@ func detectEvents(prev, cur *Snapshot) {
 				case p.Veh:
 					txt = who + "'s car was hit by " + playerName() + "'s car"
 				}
-				addEvent(cur, "car_hit", "dmg-"+p.ID, 2*time.Minute, 3, txt, p.X, p.Y, p.Z, []string{"player", p.ID}, true)
+				addEvent(cur, "car_hit", "dmg-"+p.ID, 0, 3, txt, p.X, p.Y, p.Z, []string{"player", p.ID}, true)
 			} else {
-				addEvent(cur, "assault", "dmg-"+p.ID, 2*time.Minute, 4, "The player attacked "+who, p.X, p.Y, p.Z, []string{"player", p.ID}, true)
+				addEvent(cur, "assault", "dmg-"+p.ID, 0, 4, "The player attacked "+who, p.X, p.Y, p.Z, []string{"player", p.ID}, true)
 				recordNemesis(p, "attacked them", 10) // (2.1.28)
 			}
 		}
