@@ -879,7 +879,7 @@ func loadConfig(dir string) {
 			c.NarratorVolume = 1.0
 		}
 	}
-	if c.Volume <= 0 {
+	if c.Volume < 0 {
 		c.Volume = 1.3
 	}
 	if c.Volume > 3 {

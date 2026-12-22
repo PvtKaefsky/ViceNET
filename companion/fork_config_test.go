@@ -263,3 +263,37 @@ func Test_ENG_5_RefusedRenameUpdatesTheBackup(t *testing.T) {
 		t.Errorf("config.json.bak: language %q, %v", saved.Language, err)
 	}
 }
+
+func Test_VoiceVolumeOfZeroIsKept(t *testing.T) {
+	dir, good := engConfig(t)
+	for _, tc := range []struct {
+		name, value string
+		want        float64
+	}{
+		{"muted", "0", 0},
+		{"set", "0.7", 0.7},
+		{"below zero", "-1", 1.3},
+		{"wrong type", `"loud"`, 1.3},
+		{"missing", "", 1.3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var m map[string]json.RawMessage
+			if err := json.Unmarshal(good, &m); err != nil {
+				t.Fatal(err)
+			}
+			delete(m, "volume")
+			if tc.value != "" {
+				m["volume"] = json.RawMessage(tc.value)
+			}
+			b, err := json.Marshal(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			engWrite(t, dir, "config.json", b)
+			loadConfig(dir)
+			if got := C().Volume; got != tc.want {
+				t.Errorf("volume %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
