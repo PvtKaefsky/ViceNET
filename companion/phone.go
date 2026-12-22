@@ -274,7 +274,7 @@ func npcTextsN(key, text, action, source string, quiet bool) {
 	publish("phone", n.Name, text, map[string]any{"call": lastCallFor(n.Name)})
 	docDialogue(fmt.Sprintf("[text] %s -> %s: %s", n.Name, playerName(), text))
 	if !quiet && !phoneViewing(key) && C().GameNotices {
-		feedNotice(key, n.Name+" (ViceNet app)", text, "sms") // (2.1.67) ONE notice per text, saying where to read it
+		feedNotice(key, n.Name, text, "sms") // (2.1.67) ONE notice per text; (2.2.6) the game's own phone pill
 	}
 }
 

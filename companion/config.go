@@ -169,6 +169,7 @@ type Config struct {
 	TakeoverCars       bool                   `json:"takeover_cars"`   // 2.0.21: a visitor's car takes an ordinary traffic car's place
 	MeetupBlips        bool                   `json:"meetup_blips"`    // 2.0.21: a named map icon on every planned meetup (gone an hour after)
 	WorkplaceBlips     bool                   `json:"workplace_blips"` // (2.2.4) a blue map icon on every place you have people working at
+	HostileGunPct      int                    `json:"hostile_gun_pct"` // (2.2.6) a hostile visitor (nemesis, payback) comes guns out this often; else fists first
 	// (2.2.5) quests (phase 1)
 	QuestsEnabled                 bool             `json:"quests_enabled"`
 	QuestMaxActive                int              `json:"quest_max_active"`
@@ -517,6 +518,7 @@ func defaultConfig() *Config {
 		TakeoverCars:                  true,
 		MeetupBlips:                   true,
 		WorkplaceBlips:                true, // (2.2.4)
+		HostileGunPct:                 60,   // (2.2.6)
 		QuestsEnabled:                 true, // (2.2.5)
 		QuestMaxActive:                3,
 		QuestMaxPending:               5,
@@ -997,6 +999,9 @@ func loadConfig(dir string) {
 				c.Plugins[id] = st
 			}
 		}
+	}
+	if versionLess(c.ConfigVersion, "2.2.6") {
+		c.HostileGunPct = 60 // (2.2.6) new
 	}
 	if versionLess(c.ConfigVersion, "2.2.5") { // (2.2.5) quests: new settings at their defaults
 		d := defaultConfig()

@@ -1,5 +1,42 @@
 # ViceNet changelog
 
+## 2.2.6
+
+- **Quest buttons on the phone.** The phone screen showed the job as a bubble with 0, 1, 2 and -1 under it. The job now shows as a gold card with **Accept**, **Deny** and **Deny (Silent)** under it, with arrows. The selected button is highlighted. Left/Right picks a button and Enter chooses.
+- **Quests say why and what to do.**
+  - The card now has **Why:** (what the job is for) and **Job:** (every step, in order).
+  - The giver is told those exact steps, and not to ask you for anything the game can't do (knocking on a door, searching a house).
+  - The Quests page's test mission now needs the "Why".
+- **Every mission you accept is on the map.** The one you just accepted is tracked, and every mission in progress gets a yellow icon on its current step, named "Mission: <title> - <step>". The second mission you accepted used to show nothing.
+- **Workplaces show on the map.** The game's own location icon draws nothing on 1.0.2.1. Workplaces now use VISE's map icons: blue, named "<place> (N working)".
+- **Texts use the game's own phone notification.** On VISE 0.9.7, incoming texts show in the game's bottom-right phone pill, with its sound. A quest offer is one notification ("Mission: ..."), not two. On an older VISE, the old card is still used.
+- **Urgent lines cut in.** A line from the combat model, or from a fear, threat, pain or shock trigger, now stops whatever ordinary line that person is saying and starts at once. Ordinary lines still waiting are dropped.
+- **Hostile visitors come armed or with fists.** Nemesis visitors and crews now come either with guns out and shooting, or with fists up first. The roll doesn't depend on what you're holding. The chance of guns is set in Settings > Hostile visitors (default 60%).
+- **NPCs answer each other's questions.** When one NPC asks another something, the other always answers.
+  - This works past the follow-up and chain limits and the speaker-choice model.
+  - If their reply was going to be nothing, they're asked once more.
+  - They don't answer if they're too far apart, can't hear it, are in a fight, or are still busy after 4 seconds.
+  - A chain of questions stops after 12 lines.
+- **Business visit: one intro.**
+  - Jalen said his intro to you, then a different intro to the cashier 0.4 s later. The line meant for your staff is no longer said once you're close or the leader has started talking to you.
+  - A visitor's first line made ahead now only counts as ready once its voice is ready too. It used to be voiced a second time on the spot.
+  - A line made ahead that comes too late, after they've already spoken, is dropped.
+- **Business visitors know they're on the same side.**
+  - **The cause:** in your log, the PandaMart ViceNet mod gave both visitors (Jalen and Rodolfo) the packages "[PANDAMART] works for the player" and "[YOUR BOSS OWNS THIS PLACE] You work at Salon Belle", plus the memory "Jason owns Salon Belle, where I work. He's my boss now". This happened one second after they arrived. Rodolfo then argued with Jalen as if he were the owner ("six hundred, fine... I ain't paying twice").
+  - **Now:** while a business visit lasts, ViceNet refuses any mod's package or memory that says one of the visitors works there or for you. The refusal is logged once per person.
+  - Each visitor's prompt now names who they came with ("you're on the same side, you back each other up") and says they don't work at your place and you aren't their boss.
+- **Each business location is its own place.**
+  - IntelEngine was shown every visit at all your places as one list, so an electrical crew came to the gas station over a film crew's permit from a different place.
+  - Now it gets the visits at this place and the visits at your other places as separate lists. Each other place is named "a COMPLETELY different place", with its distance.
+  - A visit only follows from another place when the visitors would really know about it and have a good reason to come to this address. Then the purpose and opener must name the other place.
+  - The "word gets around" memory visitors get says where each earlier visit happened too.
+- **Staff stand down once.** "stands down (none of them is still fighting)" was sent and logged every 2 seconds for each person. It's now once per person until they fight again.
+- **Employees on the dashboard.**
+  - The People tab has **Edit job & outfit**: role, description, terms, pay, cut, hours, 24 h, armed, manager, and outfit. The outfit can be the role's, what they wear now (custom), none, or like someone else.
+  - The Roles tab has **Put on everyone in the role** and **Put on all employees**. Managers keep their own look unless you tick "Include managers".
+- **Dismissed companions go back to their work outfit.** An employee you made a companion and then dismissed puts their work outfit back on.
+- **Action events carry both ids.** Action events now include the live `entity` id and the persistent `vn_id`.
+
 ## 2.2.5
 
 - **Quests, phase 1.** A quest is a job one of your contacts offers you by text.

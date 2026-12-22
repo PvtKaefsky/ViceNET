@@ -496,6 +496,22 @@ POST /api/v1/quests
 | Hit location | `mood_change` `why`, hurt lines | The last-hit bone the game reports is the joaat of the bone's name (`skel_r_hand`, `skel_l_calf`...), not a GTA V skeleton id. Bones ViceNet doesn't know are logged and not named in the line. |
 | `workplace_blips` setting | `/api/settings` | Blue, named map icon on each place with at least one employee posted. |
 
+## What 2.2.6 added
+
+| What | Where | Notes |
+|---|---|---|
+| `entity`, `vn_id`, `name` on action events | `action` event `data` | Every action event now carries the live ped id (`entity`), the persistent id (`vn_id`, empty for someone who isn't persistent) and the name. |
+| `hostile_gun_pct` setting | `/api/settings` | Chance (0-100, default 60) that a hostile visitor or crew comes with guns out and shooting. Otherwise they come with fists up first. Rolled per visit, never from what the player is holding. |
+| SMS notices | game | Incoming texts use VISE 0.9.7's native phone notification (`VISE::_PHONE_NOTIFY`): the game's bottom-right pill with its sound. On an older VISE, the previous card is used. |
+| Map icons | game | Workplaces (blue, "<place> (N working)") and each in-progress quest's current step (yellow, "Mission: <title> - <step>") are drawn through VISE's game UI blips, every 4 s. |
+| Urgent lines cut in | speech | A line from the combat model, or from a fear, threat, pain or shock trigger (`trigger:vicenet_mood_*`, `vicenet_flee_stopped`, combat/hurt/aim keys), stops an ordinary line that is playing and starts at once. Ordinary lines still queued are dropped. |
+| Questions between NPCs | dialogue | A line said to another NPC that asks something always gets that NPC's answer, past `speaker_follow_ups`, `max_chain_depth` and the speaker-choice model. Not when they're over 25 m apart, can't hear it, are in a fight, or stay busy for 4 s. A chain of questions stops after 12 lines. |
+| `POST /api/fw/employees/{key}` `do: "edit"` | dashboard | Body fields: `role`, `desc`, `terms`, `start`, `end`, `work`, `pay`, `cut`, `manager`, `allday`, `armed`. Only the fields sent change. |
+| `POST /api/fw/employees/{key}` `do: "outfit"` | dashboard | `mode`: `role` (the role's outfit), `none`, `custom` (what they wear now is kept as their work outfit), or `like:<key>` (another person's look). |
+| `POST /api/fw/roles` `do: "apply_role"` / `"apply_all"` | dashboard | Puts a role's outfit on everyone in that role, or on all employees. Managers keep their own look unless `managers: true`. |
+| Business visitors aren't staff | `POST /api/v1/packages`, `POST /api/v1/actors/{id}/memories` | While someone is a visitor on a business visit, a package or memory saying they work there or for the player (works for/at/here, my/your boss, employee, payroll...) gets 409 `this person is a visitor on a business visit, not staff`. Everything else is accepted as before. |
+| Quest card fields | quests, phone | The phone card shows "Why:" (the quest's `summary`) and "Job:" (its steps in order). The giver is told the steps and not to ask for anything beyond them. |
+
 ## Game
 
 `GET /game/state` (player, world text, raw snapshot), `POST /game/command {"command": "ACT", "args": ["wait", id, "", ""]}`

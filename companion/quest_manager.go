@@ -309,7 +309,9 @@ func offerQuest(id, text string) (Quest, error) {
 	notes := C().QuestNotifications
 	npcTextsN(c.GiverKey, text, "", "quest", notes) // one notice: "Mission Received" (or the text's own, with quest notices off)
 	attachQuestToLastText(c.GiverKey, c.ID, c.MessageID)
-	questNotice(c, "Mission Received", c.GiverName+": "+c.Title+questRewardWords(c))
+	if notes { // (2.2.6) one notice: the text itself, in the game's phone pill, marked as a mission
+		feedNotice(c.GiverKey, c.GiverName, "Mission: "+c.Title+questRewardWords(c)+" - "+text, "sms")
+	}
 	questEvent("quest_offered", c, "", "")
 	return c, nil
 }
@@ -388,13 +390,16 @@ func decideQuest(id, decision, messageID string) (Quest, error) {
 		}
 		q.Rewards.TxID = "qtx_" + q.ID // one payment per quest, ever
 		q.setStatus(QInProgress, "started")
-		tracked := false
-		for _, x := range questByID {
-			if x.Tracked && x.ID != q.ID {
-				tracked = true
+		// (2.2.6) the one you just took is the one tracked (your waypoint goes to it); every mission in progress
+		// has its own icon on the map either way
+		q.Tracked = C().QuestAutoTrack
+		if q.Tracked {
+			for _, x := range questByID {
+				if x.ID != q.ID {
+					x.Tracked = false
+				}
 			}
 		}
-		q.Tracked = C().QuestAutoTrack && !tracked
 		startObjectiveLocked(q, 0)
 		saveQuestsLocked()
 		cq := copyQuest(q)

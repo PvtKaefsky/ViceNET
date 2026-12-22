@@ -41,7 +41,9 @@ type Employee struct {
 	End       float64   `json:"end"`
 	AllDay    bool      `json:"all_day"`
 	Armed     bool      `json:"armed"`
-	Outfit    string    `json:"outfit"` // none | role | like:<npc key>
+	Outfit    string    `json:"outfit"`                // none | role | like:<npc key> | custom (2.2.6: Pieces, their own uniform)
+	Pieces    []string  `json:"pieces,omitempty"`      // (2.2.6) a custom uniform (a manager's, say), as clothing pieces
+	PiecesM   bool      `json:"pieces_male,omitempty"` // whose sex those pieces were read from
 	WorkName  string    `json:"work_name"`
 	WorkX     float64   `json:"work_x"`
 	WorkY     float64   `json:"work_y"`
@@ -687,29 +689,50 @@ func roleForm(n NPC) {
 		if btn != 0 {
 			return
 		}
-		role := firstNonEmpty(strings.TrimSpace(ff.val("role")), e.Role)
-		start, ok1 := parseClock(ff.val("start"))
-		end, ok2 := parseClock(ff.val("end"))
-		wn, wx, wy, wz, okW := resolveWork(ff.val("work"))
+		editJob(e, jobEdit{Role: ff.val("role"), Desc: ff.val("desc"), Terms: ff.val("terms"), Pay: ff.val("pay"), Cut: ff.val("cut"),
+			Manager: ff.val("manager") == "yes", Start: ff.val("start"), End: ff.val("end"), AllDay: ff.val("allday") == "yes",
+			Armed: ff.val("armed") == "yes", Work: ff.val("work")})
+	}
+	openForm(f)
+}
+
+// jobEdit (2.2.6): a change of job, from the in-game form or the dashboard (strings as the form has them).
+type jobEdit struct {
+	Role, Desc, Terms, Pay, Cut, Start, End, Work string
+	Manager, AllDay, Armed                        bool
+}
+
+// editJob: the job changed (role, pay, hours, terms, workplace, manager), told to them and saved.
+func editJob(e Employee, j jobEdit) {
+	{
+		role := firstNonEmpty(strings.TrimSpace(j.Role), e.Role)
+		start, ok1 := parseClock(j.Start)
+		end, ok2 := parseClock(j.End)
+		wn, wx, wy, wz, okW := "", 0.0, 0.0, 0.0, false
+		if strings.TrimSpace(j.Work) != "" {
+			wn, wx, wy, wz, okW = resolveWork(j.Work)
+		}
 		staffMu.Lock()
 		x := staff.Employees[e.Key]
 		if x == nil {
 			staffMu.Unlock()
 			return
 		}
-		x.Role, x.Desc = role, ff.val("desc")
+		x.Role, x.Desc = role, j.Desc
 		if ok1 {
 			x.Start = start
 		}
 		if ok2 {
 			x.End = end
 		}
-		x.AllDay, x.Armed = ff.val("allday") == "yes", ff.val("armed") == "yes"
-		x.Terms = termsKey(ff.val("terms"))
-		if c, err := strconv.Atoi(strings.TrimSuffix(ff.val("cut"), "%")); err == nil && c >= 0 && c <= 100 {
+		x.AllDay, x.Armed = j.AllDay, j.Armed
+		if j.Terms != "" {
+			x.Terms = termsKey(j.Terms)
+		}
+		if c, err := strconv.Atoi(strings.TrimSuffix(j.Cut, "%")); err == nil && c >= 0 && c <= 100 {
 			x.Cut = c
 		}
-		if p, err := strconv.Atoi(strings.TrimPrefix(ff.val("pay"), "$")); err == nil && p >= 0 {
+		if p, err := strconv.Atoi(strings.TrimPrefix(j.Pay, "$")); err == nil && p >= 0 {
 			x.Pay = p
 		}
 		if x.Terms == "partner" {
@@ -718,7 +741,7 @@ func roleForm(n NPC) {
 		if okW {
 			x.WorkName, x.WorkX, x.WorkY, x.WorkZ = wn, wx, wy, wz
 		}
-		if ff.val("manager") == "yes" {
+		if j.Manager {
 			setManagerLocked(x.Key)
 		} else {
 			x.Manager = false
@@ -739,7 +762,6 @@ func roleForm(n NPC) {
 		noticeInfo("", "Job changed", fmt.Sprintf("%s: %s, %s, at %s.", cp.Name, cp.Role, cp.hours(), cp.WorkName))
 		staffNudge()
 	}
-	openForm(f)
 }
 
 // what the terms field says: which of the pay / cut / makes fields go with it
@@ -862,6 +884,14 @@ func applyEmployeeOutfit(key string) string {
 	// (a copy of them respawned in an outfit key) only worked on the same body model, a limit the game doesn't
 	// have for clothes.
 	switch {
+	case e.Outfit == "custom":
+		if len(e.Pieces) == 0 {
+			return "no custom outfit set"
+		}
+		if err := copyPieces(n.ID, e.Pieces, e.PiecesM); err != nil {
+			return "their outfit couldn't be put on: " + err.Error()
+		}
+		return ""
 	case e.Outfit == "role":
 		if r, have := staffRoleOf(e.Role); have && len(r.Pieces) > 0 {
 			if err := copyPieces(n.ID, r.Pieces, r.PiecesMale); err != nil {
@@ -1190,6 +1220,13 @@ func staffWorld(s *Snapshot) {
 		}
 		// let go as a companion: back to work or home by their hours
 		if wasComp && !comp {
+			if e.Outfit != "" && e.Outfit != "none" { // (2.2.6) let go as a companion: back in their work outfit
+				go func(k string) {
+					if msg := applyEmployeeOutfit(k); msg != "" {
+						docWrite("staff", npcName(k)+": work outfit: "+msg)
+					}
+				}(e.Key)
+			}
 			if duty {
 				travel(n, e.WorkX, e.WorkY, e.WorkZ, false) // (2.1.62) on foot when it's close, their car when it's far
 				docWrite("staff", n.Name+": no longer with you: back to work at "+e.WorkName)
@@ -1564,7 +1601,9 @@ func staffAPI(mux *http.ServeMux) {
 			Pay *int   `json:"pay"`
 			Cut *int   `json:"cut"`
 		}
-		_ = readJSON(r, &in)
+		var raw json.RawMessage
+		_ = readJSON(r, &raw)
+		_ = json.Unmarshal(raw, &in)
 		key := r.PathValue("key")
 		var msg string
 		switch in.Do {
@@ -1600,6 +1639,80 @@ func staffAPI(mux *http.ServeMux) {
 				return
 			}
 			msg = "fired"
+		case "edit": // (2.2.6) the whole job from the dashboard (the same as the in-game Edit NPC Job form)
+			e, ok := employeeOf(key)
+			if !ok || e.Status != "active" {
+				fail(w, 400, "not an employee")
+				return
+			}
+			var j struct {
+				Role, Desc, Terms, Start, End, Work string
+				Pay, Cut                            *int
+				Manager, AllDay, Armed              *bool
+			}
+			_ = json.Unmarshal(raw, &j)
+			ed := jobEdit{Role: j.Role, Desc: firstNonEmpty(j.Desc, e.Desc), Terms: j.Terms, Start: j.Start, End: j.End, Work: j.Work,
+				Manager: e.Manager, AllDay: e.AllDay, Armed: e.Armed}
+			if j.Pay != nil {
+				ed.Pay = strconv.Itoa(*j.Pay)
+			}
+			if j.Cut != nil {
+				ed.Cut = strconv.Itoa(*j.Cut)
+			}
+			if j.Manager != nil {
+				ed.Manager = *j.Manager
+			}
+			if j.AllDay != nil {
+				ed.AllDay = *j.AllDay
+			}
+			if j.Armed != nil {
+				ed.Armed = *j.Armed
+			}
+			editJob(e, ed)
+			msg = "job saved"
+		case "outfit": // (2.2.6) role | none | custom (what they wear now becomes theirs) | like:<key>
+			e, ok := employeeOf(key)
+			if !ok || e.Status != "active" {
+				fail(w, 400, "not an employee")
+				return
+			}
+			var j struct{ Mode string }
+			_ = json.Unmarshal(raw, &j)
+			switch {
+			case j.Mode == "custom":
+				n := npcSnapshot(key)
+				items, err := listWorn(n.ID)
+				if err != nil {
+					fail(w, 400, "they need to be in the game near you to read what they're wearing")
+					return
+				}
+				pieces := pieceItems(wornPieces(items))
+				if len(pieces) == 0 {
+					fail(w, 400, "no clothing read on them")
+					return
+				}
+				staffMu.Lock()
+				if x := staff.Employees[key]; x != nil {
+					x.Outfit, x.Pieces, x.PiecesM = "custom", pieces, n.Male
+				}
+				saveStaffLocked()
+				staffMu.Unlock()
+				msg = fmt.Sprintf("%s's own outfit now (%d pieces): kept on them instead of the %s outfit", e.Name, len(pieces), e.Role)
+			case j.Mode == "role" || j.Mode == "none" || strings.HasPrefix(j.Mode, "like:"):
+				staffMu.Lock()
+				if x := staff.Employees[key]; x != nil {
+					x.Outfit = j.Mode
+				}
+				saveStaffLocked()
+				staffMu.Unlock()
+				msg = "outfit: " + j.Mode
+				if j.Mode != "none" {
+					msg = firstNonEmpty(applyEmployeeOutfit(key), msg)
+				}
+			default:
+				fail(w, 400, "mode is role, none, custom or like:<key>")
+				return
+			}
 		case "set_role_outfit":
 			msg = setRoleOutfit(key)
 		case "fix_outfit":
@@ -1618,8 +1731,9 @@ func staffAPI(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/fw/roles", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Role string `json:"role"`
-			Do   string `json:"do"`
+			Role     string `json:"role"`
+			Do       string `json:"do"`
+			Managers bool   `json:"managers"`
 		}
 		_ = readJSON(r, &in)
 		staffMu.Lock()
@@ -1633,9 +1747,37 @@ func staffAPI(mux *http.ServeMux) {
 		if in.Do == "clear_outfit" {
 			x.OutfitKey, x.OutfitMK, x.OutfitFrom, x.Pieces = "", "", "", nil
 		}
+		// (2.2.6) the role's outfit on everyone in it ("everyone": on every employee, whatever their role);
+		// managers keep their own look unless "managers too"
+		var keys []string
+		if in.Do == "apply_role" || in.Do == "apply_all" {
+			if len(x.Pieces) == 0 && (in.Do == "apply_all" || x.OutfitKey == "") {
+				staffMu.Unlock()
+				fail(w, 400, "the role has no outfit yet: set it from someone wearing it")
+				return
+			}
+			for _, e := range staff.Employees {
+				if e.Status != "active" || (e.Manager && !in.Managers) {
+					continue
+				}
+				if in.Do == "apply_role" && !strings.EqualFold(e.Role, x.Name) {
+					continue
+				}
+				if in.Do == "apply_all" && !strings.EqualFold(e.Role, x.Name) {
+					// everyone else gets this role's outfit as a copy of their own (their role keeps its outfit)
+					e.Outfit, e.Pieces, e.PiecesM = "custom", append([]string(nil), x.Pieces...), x.PiecesMale
+				} else {
+					e.Outfit = "role"
+				}
+				keys = append(keys, e.Key)
+			}
+		}
 		saveStaffLocked()
 		staffMu.Unlock()
-		writeJSON(w, map[string]any{"ok": true})
+		for _, k := range keys {
+			go applyEmployeeOutfit(k)
+		}
+		writeJSON(w, map[string]any{"ok": true, "message": fmt.Sprintf("%d put it on", len(keys))})
 	})
 }
 

@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.2.5"
+#define VN_VERSION "2.2.6"
 
 namespace {
 
@@ -8168,27 +8168,30 @@ end
 local blipIds = {}
 local function blipCmd(kind, title, body, req)
   local G = gui()
-  local key, x, y, z = body, nil, nil, nil
+  local key, x, y, z, col = body, nil, nil, nil, 0x96085F9C
   local bar = string.find(body, "|", 1, true)
   if bar then
     key = string.sub(body, 1, bar - 1)
-    local c = string.split(string.sub(body, bar + 1), ",")
+    local parts = string.split(string.sub(body, bar + 1), "|")
+    local c = string.split(parts[1] or "", ",")
     x, y, z = tonumber(c[1]), tonumber(c[2]), tonumber(c[3])
+    if parts[2] ~= nil and parts[2] ~= "" then col = tonumber(parts[2]) or col end  -- (2.2.6) its colour (COLOR_* hash)
   end
   if kind == "unblip" then key = title end
   if G ~= nil and blipIds[key] ~= nil then pcall(G.remove_blip, blipIds[key]); blipIds[key] = nil end
   if kind == "unblip" then return end
   if G == nil or x == nil or y == nil or z == nil then answer(req, -1); return end
-  local okb, id, err = pcall(G.blip, { coords = { x = x, y = y, z = z }, color = 0x96085F9C, text = title })
+  local okb, id, err = pcall(G.blip, { coords = { x = x, y = y, z = z }, color = col, text = title })
   if not okb or id == nil then
     vise.log("ViceNet: a blip with words was refused (" .. tostring(okb and err or id) .. "): placing it without them")
-    okb, id, err = pcall(G.blip, { coords = { x = x, y = y, z = z }, color = 0x96085F9C })
+    okb, id, err = pcall(G.blip, { coords = { x = x, y = y, z = z }, color = col })
   end
   if okb and id ~= nil then blipIds[key] = id; answer(req, 1)
   else vise.log("ViceNet: blip refused: " .. tostring(okb and err or id)); answer(req, -1) end
 end
 local tags = {}
 local tagGroup = {}
+local smsSaid = false
 local function run(e)
   local kind, title, body, secs, ans, pic, req = e[2], e[3], e[4], tonumber(e[5]) or 0, e[6], e[7], e[8] or ""
   local tag = nil
@@ -8209,6 +8212,29 @@ local function run(e)
   if ans ~= nil and ans ~= "" then list = string.split(ans, "\30") end
   local key = picture(pic)
   local ok, id
+  if kind == "sms" or kind == "call" then
+    -- (2.2.6) a text (or a call): GTA VI's own bottom-right phone pill (VISE 0.9.7's VISE::_PHONE_NOTIFY, the
+    -- timed form: picture and duration), with the SMS badge and the phone's notification sound. An older VISE
+    -- without it: the card, as before.
+    local function cstr(s, cap)
+      s = string.sub(tostring(s or ""), 1, cap)
+      s = string.gsub(s, "[\192-\255][\128-\191]*$", function(c) local b = string.byte(c, 1); local need = b >= 240 and 4 or (b >= 224 and 3 or 2); return #c == need and c or "" end)
+      local b = buffer.create(#s + 1); buffer.writestring(b, 0, s); return b
+    end
+    local ms = math.floor(math.max(secs, 4) * 1000)
+    local flags = kind == "call" and 2 or 1
+    local pk = tonumber(key) or 0
+    local okc, res = pcall(vise.native.call, "VISE::_PHONE_NOTIFY", "u32,buf,buf,buf,u32,u64,u32->u32", 0, cstr(title, 47), cstr(title, 47), cstr(body, 239), flags, pk, ms)
+    if (not okc or type(res) ~= "number" or res <= 0) and pk ~= 0 then
+      okc, res = pcall(vise.native.call, "VISE::_PHONE_NOTIFY", "u32,buf,buf,buf,u32,u64,u32->u32", 0, cstr(title, 47), cstr(title, 47), cstr(body, 239), flags, 0, ms)
+    end
+    if okc and type(res) == "number" and res > 0 then
+      if req ~= "" then answer(req, 0) end
+      return
+    end
+    if not smsSaid then smsSaid = true; vise.log("ViceNet: the game's phone pill isn't there (VISE 0.9.7+ needed): texts show as cards") end
+    kind = "card"
+  end
   local raw = string.match(kind, "^hud(%d+)$")
   if kind == "group" then
     -- (2.0.26) the game's interaction group: one prompt per choice (1-4); the pick comes back like a choice's

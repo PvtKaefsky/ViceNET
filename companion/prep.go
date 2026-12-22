@@ -18,10 +18,11 @@ type preppedLine struct {
 }
 
 var (
-	prepMu    sync.Mutex
-	prepLines = map[string]preppedLine{} // ped id -> their ready line
-	prepBusy  = map[string]bool{}
-	prepAudio = map[string]*PCM{} // voice + "\x00" + spoken text -> the voice, made ahead
+	prepMu     sync.Mutex
+	prepLines  = map[string]preppedLine{} // ped id -> their ready line
+	prepBusy   = map[string]bool{}
+	prepAudio  = map[string]*PCM{}      // voice + "\x00" + spoken text -> the voice, made ahead
+	prepGaveUp = map[string]time.Time{} // (2.2.6) ped id -> when the caller stopped waiting and made a fresh line
 )
 
 // prepArrival: write id's first line for eventText (what they're there for) and make its voice, now.
@@ -74,10 +75,8 @@ func prepArrival(id, eventText string, fight bool) {
 	if line == "" {
 		return
 	}
-	prepMu.Lock()
-	prepLines[id] = preppedLine{line, tone, time.Now()}
-	prepMu.Unlock()
-	// the voice too
+	// (2.2.6) the line counts as ready only once its voice is made too: it used to be marked ready first, so the
+	// visitor said it with a voice made again on the spot while this one was still being made
 	c := C()
 	spoken := spokenPart(line)
 	if c.TTSEngine != "off" && c.TTSEngine != "" && spoken != "" {
@@ -94,6 +93,16 @@ func prepArrival(id, eventText string, fight bool) {
 			prepMu.Unlock()
 		}
 	}
+	prepMu.Lock()
+	if g, ok := prepGaveUp[id]; ok && g.After(t0) {
+		// they already got there and said a line made then: this one is never said (it was said twice)
+		delete(prepGaveUp, id)
+		prepMu.Unlock()
+		docWrite("prep", n.Name+": line made ahead came too late; dropped (they already spoke)")
+		return
+	}
+	prepLines[id] = preppedLine{line, tone, time.Now()}
+	prepMu.Unlock()
 	docWrite("prep", n.Name+": first line ready ahead ("+time.Since(t0).Round(100*time.Millisecond).String()+"): "+truncate(line, 80))
 }
 
@@ -115,6 +124,15 @@ func speakPrepped(id, target string) bool {
 	pl, ok := prepLines[id]
 	if ok {
 		delete(prepLines, id)
+	} else {
+		prepGaveUp[id] = time.Now() // the caller makes the line now: one still being made ahead is dropped
+		if len(prepGaveUp) > 64 {
+			for k, t := range prepGaveUp {
+				if time.Since(t) > 10*time.Minute {
+					delete(prepGaveUp, k)
+				}
+			}
+		}
 	}
 	prepMu.Unlock()
 	if !ok || time.Since(pl.at) > 10*time.Minute {

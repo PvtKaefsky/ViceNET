@@ -81,6 +81,12 @@ func feedNotice(npc, title, text, app string) {
 		}
 		return
 	}
+	if app == "sms" {
+		// (2.2.6) every incoming text: GTA VI's own bottom-right phone pill (VISE 0.9.7+), with the sender's picture
+		// and the SMS badge; vicenet_ui.luau falls back to the card on an older VISE
+		gameUIx("sms", title, text, 6, nil, avatarFor(npc), nil, true)
+		return
+	}
 	gameUI(UICard, title, text, 6, nil, avatarFor(npc), nil)
 }
 

@@ -69,7 +69,20 @@ func questOfferNote(id string) string {
 	case QCancelled:
 		st = "it's off"
 	}
-	return fmt.Sprintf("   (that text was a job you asked them to do: %q%s; %s)", q.Title, pay, st)
+	why := ""
+	if q.Summary != "" {
+		why = " - why: " + q.Summary
+	}
+	return fmt.Sprintf("   (that text was a job you asked them to do: %q%s%s. What it actually takes, nothing more: %s. If they ask, explain it in those terms: don't ask them to do anything else (knock, search, carry, call someone...), it isn't part of the job and can't happen; %s)", q.Title, pay, why, questStepsWords(q), st)
+}
+
+// questStepsWords (2.2.6): the steps, in order, in words ("Go to Vercetti Estate, then stay there 15 minutes").
+func questStepsWords(q Quest) string {
+	var w []string
+	for _, o := range q.Objectives {
+		w = append(w, objWords(q, o))
+	}
+	return strings.Join(w, ", then ")
 }
 
 // ---------------------------------------------------------------- the buttons in the in-game phone
@@ -101,6 +114,10 @@ func questCardLines(id string) (lines []string, live bool) {
 		return nil, false
 	}
 	lines = append(lines, "Mission: "+q.Title)
+	if q.Summary != "" && q.Summary != q.OfferText { // (2.2.6) why: what it's for
+		lines = append(lines, "Why: "+truncate(q.Summary, 160))
+	}
+	lines = append(lines, "Job: "+questStepsWords(q)) // (2.2.6) exactly what you'd have to do
 	if q.Rewards.Money > 0 {
 		lines = append(lines, "Reward: $"+commas(q.Rewards.Money))
 	}

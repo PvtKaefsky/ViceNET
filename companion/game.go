@@ -483,6 +483,7 @@ func handleGameLine(line []byte) {
 		onAppHello()      // (2.0.28) the settings page and the phone app's blocks are empty
 		lastCompBlip = "" // a fresh ViceNet.asi: send the companions' icon look again
 		resetMeetBlips()  // (2.0.86) and the meet-up blips
+		resetPlaceBlips() // (2.2.6) workplaces and missions
 		resetAreaWatch()  // (2.1.2) no area-change event for where a new game starts
 		go wipeOnStart()  // (2.1.12) a share of the non-persistent people wiped at every game start
 		if h.Pid != 0 && h.Pid != gamePID {

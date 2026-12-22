@@ -592,6 +592,10 @@ func apiV1(mux *http.ServeMux) {
 		if in.Behaviour == "" {
 			in.Behaviour = "none"
 		}
+		if bizRefuseJob(in.Actor, in.Name) { // (2.2.6) business visitors don't work here
+			fail(w, 409, "this person is a visitor on a business visit, not staff")
+			return
+		}
 		p := registerPackage(in.Actor, in.Name, in.Priority, in.Flags, in.Persistent, in.Behaviour, in.Target, modName(r, in.Mod))
 		if p == nil {
 			fail(w, 400, "packages are for NPCs")
@@ -900,6 +904,10 @@ func apiV1(mux *http.ServeMux) {
 		}
 		if readJSON(r, &in) != nil || in.Content == "" {
 			fail(w, 400, "content is required")
+			return
+		}
+		if bizRefuseJob(r.PathValue("id"), in.Content) { // (2.2.6) business visitors don't work here
+			fail(w, 409, "this person is a visitor on a business visit, not staff")
 			return
 		}
 		m := storeMemory(r.PathValue("id"), in.Content, MemoryOpts{Importance: in.Importance, Emotion: in.Emotion, Tags: in.Tags, Source: "api"})

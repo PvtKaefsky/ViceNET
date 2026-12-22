@@ -1090,7 +1090,7 @@ func runAction(s *Snapshot, n NPC, name string, params map[string]string) {
 			text = strings.TrimSpace(t)
 		}
 	}
-	data := map[string]any{"action": a.Name, "params": params}
+	data := map[string]any{"action": a.Name, "params": params, "entity": n.ID, "vn_id": n.VNID, "name": n.Name} // (2.2.6) both ids, always ("" vn_id: not a persistent person)
 	emitEvent("action", data, n.ID, "", EmitOpts{Text: text, Importance: 2, ShortLived: a.File.IsShortLived || a.Source == "file"})
 }
 

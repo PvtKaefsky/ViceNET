@@ -620,14 +620,18 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	// Someone talking to the player gets to answer once they're free (e.g. after a Game Master line),
 	// instead of the player's line being lost.
+	asked := strings.HasSuffix(trigger, questionMark) // (2.2.6) someone asked them something: they answer
 	got := claim(speaker)
-	for i := 0; !got && chain == 0 && target == "player" && i < 6; i++ {
+	for i := 0; !got && ((chain == 0 && target == "player" && i < 6) || (asked && i < 16)); i++ {
 		time.Sleep(250 * time.Millisecond)
 		got = claim(speaker)
 	}
 	if got {
 		defer release(speaker)
 	} else if !(chain == 0 && target == "player") {
+		if asked {
+			docWrite("decision", npcName(speaker)+" was asked something but stayed busy (4 s): no answer")
+		}
 		return
 	}
 	// (1.8) the player is never ignored: if the NPC is still busy (a Game Master scene, a reaction) after
@@ -813,6 +817,23 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if strings.Contains(strings.ToUpper(speech), "[QUIET]") { // (2.0.50) chose to say nothing (GoOver's arrival)
 		speech = ""
 	}
+	if (speech == "" || strings.EqualFold(strings.Trim(speech, " .!*"), "nothing")) && asked && !turn.Cancelled() {
+		// (2.2.6) asked a question: silence isn't an answer. Once more, told so.
+		msgs := dialogueMessages(n, data)
+		msgs = append(msgs, Msg{Role: "assistant", Content: firstNonEmpty(reply, "NOTHING")}, Msg{Role: "user", Content: "They asked you a question. Answer it, in character and in a few words (same format). \"I don't know\", a dodge or a refusal is an answer too; saying nothing is not."})
+		if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
+			again, _ = splitThought(again)
+			again, _, _ = splitVibe(again)
+			again, t2 := splitTone(again)
+			again, _ = splitEmote(again)
+			s2, _, _ := splitAction(again)
+			s2 = strings.TrimSpace(s2)
+			if s2 != "" && !strings.EqualFold(strings.Trim(s2, " .!*"), "nothing") && !strings.Contains(strings.ToUpper(s2), "[QUIET]") {
+				speech, tone = s2, firstNonEmpty(t2, tone)
+				docWrite("decision", n.Name+" was asked a question and said nothing: asked again, answered")
+			}
+		}
+	}
 	if speech == "" {
 		keepThought(speaker, thought, "", target) // thought it, said nothing
 		return
@@ -983,7 +1004,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		keepThought(speaker, thought, "", target)
 		return
 	}
-	u := sayToneV(speaker, n.Name, speech, tone, n, vol)
+	u := sayToneVU(speaker, n.Name, speech, tone, n, vol, combat || turn.overriding()) // (2.2.6) a combat / fear line cuts a normal one off
 	if vol == "shout" {
 		go shoutHeard(speaker, target, speech)
 	} else if selfTalk && !onPhone {
@@ -1081,11 +1102,65 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		}
 		return
 	}
+	// (2.2.6) a question put to someone else always gets an answer from them: past the follow-up and chain limits
+	// and the speaker-choice model (they used to just not answer). A hard stop at maxQuestionChain keeps two people
+	// from asking each other questions forever.
+	if tgtID != "" && tgtID != "player" && isQuestionLine(speech) && chain < maxQuestionChain {
+		go requestSpeak(P3Reaction, "npc-question", speech, chain+1, func(t *SpeechTurn) { answerQuestion(tgtID, speaker, speech, chain+1, t) })
+		return
+	}
 	if chain < c.SpeakerFollowUps {
 		go func() {
 			requestSpeak(P4Continuation, "", speech, chain+1, func(t *SpeechTurn) { nextSpeakerT(speaker, tgtID, speech, chain+1, t) })
 		}()
 	}
+}
+
+// (2.2.6) NPC-to-NPC questions
+const (
+	questionMark     = " (That's a question to you: answer it.)"
+	maxQuestionChain = 12
+)
+
+var answeredQ sync.Map // who + "\x00" + asker -> when who was set to answer asker's question
+
+// answeredRecently: who has just answered (or is answering) a question from asker; a scripted reply then isn't
+// said on top of it.
+func answeredRecently(who, asker string, within time.Duration) bool {
+	if v, ok := answeredQ.Load(who + "\x00" + asker); ok {
+		return time.Since(v.(time.Time)) < within
+	}
+	return false
+}
+
+// isQuestionLine: the spoken part of a line asks something.
+func isQuestionLine(line string) bool {
+	return strings.Contains(spokenPart(line), "?")
+}
+
+// answerQuestion: who was asked answers, if they're still there and could hear it.
+func answerQuestion(who, asker, line string, chain int, turn *SpeechTurn) {
+	s := currentWorld()
+	if s == nil {
+		return
+	}
+	p, ok := s.ped(who)
+	if !ok || p.Dead || !p.Human {
+		return
+	}
+	if sp, ok := s.ped(asker); ok {
+		if pedDist(p, sp) > 25 {
+			docWrite("decision", fmt.Sprintf("%s asked %s something, but they're %.0f m apart: no answer", npcName(asker), npcName(who), pedDist(p, sp)))
+			return
+		}
+		if isolatedFromPed(p, sp) {
+			docWrite("decision", fmt.Sprintf("%s asked %s something they couldn't hear: no answer", npcName(asker), npcName(who)))
+			return
+		}
+	}
+	docWrite("decision", fmt.Sprintf("after %q: %s answers (a question put to them)", truncate(line, 60), npcName(who)))
+	answeredQ.Store(who+"\x00"+asker, time.Now())
+	npcRespondT(who, asker, fmt.Sprintf("%s just said to you: \"%s\"", npcName(asker), line)+questionMark, chain, turn)
 }
 
 func selectAction(n NPC, trigger, reply string, acts []*ActionDef) (string, map[string]string) {
@@ -1229,6 +1304,9 @@ func nextSpeakerT(lastSpeaker, lastTarget, line string, chain int, turn *SpeechT
 		for _, p := range cands {
 			if p.ID == addressed {
 				trig := fmt.Sprintf("%s just said to you: \"%s\"", npcName(lastSpeaker), line)
+				if isQuestionLine(line) {
+					trig += questionMark
+				}
 				docWrite("decision", fmt.Sprintf("after %q: %s answers (it was said to them)", truncate(line, 60), npcName(p.ID)))
 				npcRespondT(p.ID, lastSpeaker, trig, chain, turn)
 				return
@@ -1444,7 +1522,7 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 	addHistory(best.ID, n.Name, line)
 	addDialogue(best.ID, "", line, "reaction", false, "")
 	publish("speech", n.Name, line, map[string]any{"reaction_to": eventText, "call": lastCallFor(n.Name)})
-	u := sayTone(best.ID, n.Name, line, tone, n)
+	u := sayToneVU(best.ID, n.Name, line, tone, n, "", true) // (2.2.6) the combat model's line: it cuts a normal one off
 	if volumeOf(tone, false) == "shout" {
 		go shoutHeard(best.ID, "", line)
 	}

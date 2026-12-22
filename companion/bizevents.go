@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -47,6 +49,23 @@ type bizEvent struct {
 	CarZ    float64
 	Target  string // who they're dealing with: an employee's ped id, or "player"
 	At      time.Time
+	ToYou   *atomic.Bool // (2.2.6) the leader has started talking to you: no more lines at your people
+}
+
+// bizNear (2.2.6): you're close enough that the leader is about to talk to you (or already is).
+func (ev *bizEvent) bizNear() bool {
+	if ev.ToYou != nil && ev.ToYou.Load() {
+		return true
+	}
+	s := currentWorld()
+	if s == nil {
+		return false
+	}
+	lp, ok := s.ped(ev.Leader)
+	if !ok {
+		return false
+	}
+	return math.Hypot(lp.X-s.Player.X, lp.Y-s.Player.Y) <= 16
 }
 
 // bizPlan: the day's visit: planned at the roll, called at its hour, then played out or missed.
@@ -105,6 +124,31 @@ func bizRecordLocked(p *bizPlan, day, outcome string) {
 	if n := len(staff.BizHistory); n > 30 {
 		staff.BizHistory = staff.BizHistory[n-30:]
 	}
+}
+
+// bizPlaceXY (2.2.6): where one of the player's places is (from the people posted there).
+func bizPlaceXY(place string) (float64, float64, bool) {
+	for _, e := range activeEmployees() {
+		if strings.EqualFold(e.WorkName, place) {
+			return e.WorkX, e.WorkY, true
+		}
+	}
+	return 0, 0, false
+}
+
+// bizWhere (2.2.6): how a visit at other is described from place: "here" or "at <other>, a different place of
+// <player>'s, 2.3 mi away". Each place is its own business: what happened at one didn't happen at another.
+func bizWhere(place, other string) string {
+	if strings.EqualFold(place, other) {
+		return "HERE at " + place
+	}
+	d := ""
+	if x1, y1, ok1 := bizPlaceXY(place); ok1 {
+		if x2, y2, ok2 := bizPlaceXY(other); ok2 {
+			d = ", " + distWords(math.Hypot(x2-x1, y2-y1)) + " away"
+		}
+	}
+	return fmt.Sprintf("at %s (a COMPLETELY different place of %s's%s)", other, playerName(), d)
 }
 
 // bizRecent: the last n visits (newest last), the ones still going on included (no outcome yet).
@@ -629,14 +673,14 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 		var bits []string
 		for _, v := range bizRecent(3) {
 			if v.Outcome != "" && v.Outcome != "(going on now)" {
-				bits = append(bits, fmt.Sprintf("%s came to %s (%s): %s", capFirst(v.Group), v.Place, v.Purpose, v.Outcome))
+				bits = append(bits, fmt.Sprintf("%s came %s (%s): %s.", capFirst(v.Group), bizWhere(place, v.Place), v.Purpose, v.Outcome))
 			}
 		}
 		if len(bits) > 2 {
 			bits = bits[len(bits)-2:]
 		}
 		if len(bits) > 0 {
-			heard = "Word gets around: you heard what happened when other people went to " + playerName() + "'s places lately. " + strings.Join(bits, " ") + " You can bring it up if it fits."
+			heard = "Word gets around: you heard what happened when other people went to " + playerName() + "'s places lately. " + strings.Join(bits, " ") + " Each place is its own business: something that happened at another place isn't about this one. You can bring it up if it fits, saying where it happened."
 		}
 	}
 	// your people there get a moment to be brought into the world first (they are, within 200 m)
@@ -654,7 +698,7 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 		return nil, fmt.Errorf("no people models known yet for that")
 	}
 	cx, cy, cz, ch := kerbSpot(x, y, z)
-	ev := &bizEvent{Place: place, X: x, Y: y, Z: z, Kind: pick.Kind, Group: pick.Group, Purpose: pick.Purpose, Deal: pick.Deal, Stage: stage, CarX: cx, CarY: cy, CarZ: cz, At: time.Now()}
+	ev := &bizEvent{Place: place, X: x, Y: y, Z: z, Kind: pick.Kind, Group: pick.Group, Purpose: pick.Purpose, Deal: pick.Deal, Stage: stage, CarX: cx, CarY: cy, CarZ: cz, At: time.Now(), ToYou: new(atomic.Bool)}
 	// their car: a patrol car for the police (the game's police build on a road car), else one that fits them
 	if pick.Kind == "police_inquiry" {
 		b := policeBuilds[rand.Intn(len(policeBuilds))]
@@ -761,11 +805,23 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 		for _, id := range ev.IDs {
 			sendCmd("ACT", "face", id, tgt, "")
 		}
-		requestSpeak(P1Directed, "biz-argue", trig, 0, func(t *SpeechTurn) { npcRespondT(leader, tgt, trig, 1, t) })
+		// (2.2.6) not when you're already there: the leader's line to you is the one he says (Jalen said his intro
+		// to you and then a second, different one to the cashier, 0.4 s apart)
+		requestSpeak(P1Directed, "biz-argue", trig, 0, func(t *SpeechTurn) {
+			if ev.bizNear() {
+				return
+			}
+			npcRespondT(leader, tgt, trig, 1, t)
+		})
 		go func() {
 			time.Sleep(7 * time.Second)
 			reply := fmt.Sprintf("(At work at %s, %s are in your face: %s. %s isn't here yet. Answer them, as yourself.)", place, pick.Group, pick.Purpose, playerName())
-			requestSpeak(P1Directed, "biz-argue", reply, 0, func(t *SpeechTurn) { npcRespondT(tgt, leader, reply, 1, t) })
+			requestSpeak(P1Directed, "biz-argue", reply, 0, func(t *SpeechTurn) {
+				if ev.bizNear() || answeredRecently(tgt, leader, 20*time.Second) {
+					return
+				}
+				npcRespondT(tgt, leader, reply, 1, t)
+			})
 		}()
 	}
 	// the line for you, made now: said the moment you're close
@@ -816,6 +872,9 @@ func bizWalkUp(ev *bizEvent, trig string) {
 			for w := 0; w < 25 && !prepReady(ev.Leader) && prepBusyNow(ev.Leader); w++ {
 				time.Sleep(400 * time.Millisecond)
 			}
+			if ev.ToYou != nil {
+				ev.ToYou.Store(true)
+			}
 			if !speakPrepped(ev.Leader, "player") {
 				requestSpeak(P1Directed, "biz-arrive", trig, 0, func(t *SpeechTurn) { npcRespondT(ev.Leader, "player", trig, 0, t) })
 			}
@@ -856,11 +915,21 @@ func bizTalkStaff(ev *bizEvent) {
 	}
 	sendCmd("ACT", "face", tgt, leader, "")
 	trig := fmt.Sprintf("(You speak for %s. You've walked up to %s at %s, %s's place, because: %s. Say it to them, in your own words, the way people like you would.)", ev.Group, npcName(tgt), ev.Place, playerName(), ev.Purpose)
-	requestSpeak(P1Directed, "biz-staff", trig, 0, func(t *SpeechTurn) { npcRespondT(leader, tgt, trig, 1, t) })
+	requestSpeak(P1Directed, "biz-staff", trig, 0, func(t *SpeechTurn) {
+		if ev.bizNear() {
+			return
+		}
+		npcRespondT(leader, tgt, trig, 1, t)
+	})
 	go func() {
 		time.Sleep(7 * time.Second)
 		reply := fmt.Sprintf("(At work at %s, %s just walked up to you: %s. Answer them, as yourself.)", ev.Place, ev.Group, ev.Purpose)
-		requestSpeak(P1Directed, "biz-staff", reply, 0, func(t *SpeechTurn) { npcRespondT(tgt, leader, reply, 1, t) })
+		requestSpeak(P1Directed, "biz-staff", reply, 0, func(t *SpeechTurn) {
+			if ev.bizNear() || answeredRecently(tgt, leader, 20*time.Second) {
+				return
+			}
+			npcRespondT(tgt, leader, reply, 1, t)
+		})
 	}()
 }
 
@@ -871,6 +940,7 @@ func bizTalkStaff(ev *bizEvent) {
 func bizStaffWatch(ev *bizEvent) {
 	tgt := map[string]string{} // staff ped id -> the visitor they were sent at
 	calm := map[string]int{}   // visitor id -> checks in a row not fighting
+	stood := map[string]bool{} // (2.2.6) staff already told to stand down
 	quiet := 0
 	for start := time.Now(); time.Since(start) < 20*time.Minute; {
 		time.Sleep(2 * time.Second)
@@ -900,6 +970,7 @@ func bizStaffWatch(ev *bizEvent) {
 			q, ok := s.ped(sid)
 			if !ok || q.Dead || q.Down || !q.Combat {
 				delete(tgt, sid)
+				delete(stood, sid)
 				continue
 			}
 			busy++
@@ -911,15 +982,21 @@ func bizStaffWatch(ev *bizEvent) {
 				// on one still up and fighting (the first time too: who the game's own fight has them on isn't known)
 				t := fighters[i%len(fighters)]
 				tgt[sid] = t
+				delete(stood, sid)
 				sendCmd("ACT", "attack", sid, t, "")
 				if had {
 					docWrite("intel", fmt.Sprintf("business event at %s: %s's visitor is down or stopped fighting; on to another who's still fighting", ev.Place, npcName(sid)))
 				}
 				continue
 			}
-			// nobody of theirs is still fighting: stand down
-			sendCmd("ACT", "clear", sid, noID, "")
+			// nobody of theirs is still fighting: stand down (2.2.6: once per person until they fight again; it was
+			// sent and logged every 2 seconds while the game kept them in its combat state)
 			delete(tgt, sid)
+			if stood[sid] {
+				continue
+			}
+			stood[sid] = true
+			sendCmd("ACT", "clear", sid, noID, "")
 			docWrite("intel", fmt.Sprintf("business event at %s: %s stands down (none of them is still fighting)", ev.Place, npcName(sid)))
 		}
 		bizMu.Lock()
@@ -1227,13 +1304,25 @@ func planBiz(place, kind, tod string) (bizPick, error) {
 		staffLines = append(staffLines, fmt.Sprintf("- %s: %s (%s); %s%s", e.Name, e.Role, e.Desc, terms, extra))
 	}
 	hist := bizRecent(8)
-	var histLines []string
+	// (2.2.6) each place is its own business: the visits here and the ones at his other places are listed apart
+	// (an electrical crew came to the gas station over a film crew's permit that was for a different place)
+	var hereLines, elseLines []string
 	for _, v := range hist {
-		histLines = append(histLines, fmt.Sprintf("- %s at %s: %s (%s): %s. How it went: %s", firstNonEmpty(v.Day, "today"), v.Place, v.Group, v.Kind, v.Purpose, firstNonEmpty(v.Outcome, "not known")))
+		l := fmt.Sprintf("- %s: %s (%s): %s. How it went: %s", firstNonEmpty(v.Day, "today"), v.Group, v.Kind, v.Purpose, firstNonEmpty(v.Outcome, "not known"))
+		if strings.EqualFold(v.Place, place) {
+			hereLines = append(hereLines, l)
+		} else {
+			elseLines = append(elseLines, strings.Replace(l, "- ", "- "+bizWhere(place, v.Place)+", ", 1))
+		}
 	}
-	histText := "(none yet)"
-	if len(histLines) > 0 {
-		histText = strings.Join(histLines, "\n")
+	histText := "At " + place + " itself:\n"
+	if len(hereLines) > 0 {
+		histText += strings.Join(hereLines, "\n")
+	} else {
+		histText += "(none yet)"
+	}
+	if len(elseLines) > 0 {
+		histText += "\n\nAt " + playerName() + "'s OTHER places (different businesses at different addresses; none of this happened at " + place + "):\n" + strings.Join(elseLines, "\n")
 	}
 	good := bizLean(hist)
 	kinds := bizKindsFor(good, hist)
@@ -1274,7 +1363,7 @@ The visits so far, at %s's places (oldest first):
 Time: %s. Pick ONE believable thing that happens now: a small group turns up there. Be creative: Vice City is wild and the possibilities are endless (a strange offer, a scheme, a favour, a stunt, a rumour, someone with a story), grounded in this place and these people, never the obvious stock visit.
 %s%s
 Fit it to what the place really is and to the people there: their roles, what they're paid (underpaid staff, a manager on big money, a partner's cut, how long they've been there), how much money the place has. Someone who heard what one of them gets paid, a worker's angry relative, a recruiter poaching the best one, someone who wants that job: all fair, when it fits.
-It must be a COMPLETELY different idea from every visit above: different people, a different reason, a different opener. Never the same kind of group with the same kind of ask again. It can follow from what happened before (a consequence of a fight, a deal or a no; someone sent by people from an earlier visit; the inspector who got paid off back for more), or be something new. Word gets around in Vice City: these visitors may have heard about an earlier visit (especially the last one or two, and anything violent or any deal), and bring it up when it fits. Only things that really happened above; don't make up earlier visits.
+It must be a COMPLETELY different idea from every visit above: different people, a different reason, a different opener. Never the same kind of group with the same kind of ask again. It can follow from what happened before AT THIS PLACE (a consequence of a fight, a deal or a no; someone sent by people from an earlier visit here; the inspector who got paid off back for more), or be something new. Every place is a separate business at its own address: a deal, a permit, a fight or a problem at one of his other places belongs to THAT place, never to this one. Only link this visit to something at another place when these visitors would really know about it AND have a good reason to come HERE, to a different address, about it (e.g. the same gang wants payback from the owner wherever they can find him); then the purpose and the opener must say plainly that it happened at that other place, by name. When in doubt, keep it about this place only. Only things that really happened above; don't make up earlier visits.
 Kinds (use one of these): %s.
 Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three men from a rival crew')","count":2-4,"purpose":"why they came, specific, one sentence","talk_to":"player or employee","mood":"friendly | businesslike | tense | threatening","opener":"the first thing their leader says when they walk up, in their own voice, one or two sentences: they introduce themselves first (who they are, who they're with), then get to it","deal":"the money, if there is any, said plainly from %s's side: who pays whom, how much, for what (e.g. 'they pay %s $4,000 to film there' or '%s pays them $500 a week'), or 'none'"}`,
 		playerName(), place, holds, strings.Join(staffLines, "\n"), playerName(), histText, tod, lean, nemNote, strings.Join(kinds, ", "), playerName(), playerName(), playerName())
@@ -1326,6 +1415,37 @@ Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three men fr
 	return pick, nil
 }
 
+// bizVisitorOf (2.2.6): the business visit this ped is part of, while it lasts.
+func bizVisitorOf(id string) *bizEvent {
+	v, ok := bizLive.Load(id)
+	if !ok {
+		return nil
+	}
+	ev := v.(*bizEvent)
+	if time.Since(ev.At) > 40*time.Minute {
+		return nil
+	}
+	return ev
+}
+
+// bizClaimsJob (2.2.6): a package or memory from a mod that says this person works here or for the player.
+var bizJobWords = regexp.MustCompile(`(?i)\b(works? (for|at|here)|where i work|my (boss|job|employer)|your (boss|job|employer)|employee|on (the|his) payroll|staff (here|member))\b`)
+
+// bizRefuseJob: true when id is a business visitor and text gives them a job at the player's place (another mod
+// marked everyone standing near the place as staff, visitors included); logged once per person.
+func bizRefuseJob(id, text string) bool {
+	ev := bizVisitorOf(id)
+	if ev == nil || !bizJobWords.MatchString(text) {
+		return false
+	}
+	if _, said := bizRefusedSaid.LoadOrStore(id, true); !said {
+		docWrite("intel", fmt.Sprintf("business event at %s: %s is one of %s, not staff; a mod's \"works here\" package/memory for them was refused (%s)", ev.Place, npcName(id), ev.Group, truncate(text, 80)))
+	}
+	return true
+}
+
+var bizRefusedSaid sync.Map
+
 // bizLive (2.1.95): ped id -> the business visit they're part of.
 var bizLive sync.Map
 
@@ -1347,6 +1467,21 @@ func bizVisitorNote(id string) []string {
 		lead = "the one doing the talking for"
 	}
 	note := fmt.Sprintf("Right now you're %s %s, at %s (%s's place). That's who you are here, whatever else your life is. Why you came: %s.", lead, ev.Group, ev.Place, playerName(), ev.Purpose)
+	// (2.2.6) who's on which side: Rodolfo, who came with Jalen, argued with Jalen as if he were the owner
+	var mates []string
+	for _, o := range ev.IDs {
+		if o != id {
+			nm := npcName(o)
+			if o == ev.Leader {
+				nm += " (doing the talking)"
+			}
+			mates = append(mates, nm)
+		}
+	}
+	if len(mates) > 0 {
+		note += fmt.Sprintf(" You came here WITH %s: you're on the same side, you want the same thing, and you back each other up; you never argue with them as if they were the other side.", strings.Join(mates, " and "))
+	}
+	note += fmt.Sprintf(" You don't work here and %s isn't your boss: %s owns this place, and he and his staff are the people you came to deal with.", playerName(), playerName())
 	if ev.Deal != "" && !strings.EqualFold(ev.Deal, "none") {
 		note += " The money, exactly: " + ev.Deal + ". Keep who pays whom straight in everything you say, and say it so it can't be heard the wrong way round."
 	}
