@@ -20,10 +20,14 @@ var (
 // replyAfter: the line who said after since (up to wait), "" if none came.
 func replyAfter(who string, since time.Time, wait time.Duration) string {
 	for t0 := time.Now(); time.Since(t0) < wait; time.Sleep(300 * time.Millisecond) {
+		written := p0Active.Load() == 0 && (!combatSkipsDialogue(who) || time.Since(since) > 10*time.Second)
 		for _, d := range lastDLines(12) {
 			if d.SpeakerID == who && d.Time.After(since) && !d.Vanilla {
 				return d.Text
 			}
+		}
+		if written {
+			return ""
 		}
 	}
 	return ""

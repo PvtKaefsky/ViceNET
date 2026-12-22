@@ -93,13 +93,14 @@ func playerFirstName() string {
 
 // noteNameHeard: a line was said near these people; if it gives the player's name, they learn it.
 func noteNameHeard(speaker, text string) {
+	text = latinNames(text)
 	first := playerFirstName()
 	if first == "" || !regexp.MustCompile(`(?i)\b`+regexp.QuoteMeta(first)+`\b`).MatchString(text) {
 		return
 	}
 	if speaker == "player" {
 		// the player saying their own name counts only as an introduction ("I'm Jason"), or signing off
-		if !introRe.MatchString(text) && !regexp.MustCompile(`(?i)\b`+regexp.QuoteMeta(first)+`\b\s*[.!]?\s*$`).MatchString(text) {
+		if !introRe.MatchString(text) && !ruNamesSelf(text, first) && !regexp.MustCompile(`(?i)\b`+regexp.QuoteMeta(first)+`\b\s*[.!]?\s*$`).MatchString(text) {
 			return
 		}
 	}

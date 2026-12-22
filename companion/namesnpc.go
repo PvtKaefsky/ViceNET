@@ -40,6 +40,7 @@ func knowsNameOf(a, b string) bool {
 // noteNPCNamesHeard: someone said a line; the people in earshot learn the names (full or first) said in it of
 // the people around. Whoever said the name knew it already.
 func noteNPCNamesHeard(speaker, text string) {
+	text = latinNames(text)
 	s := currentWorld()
 	if s == nil || strings.TrimSpace(text) == "" {
 		return
