@@ -681,7 +681,7 @@ These requirements cover the save files of people and their stores, and `memory.
 | STORE-3 | The one when a player goes back to the offline embedder | memories with a remote model's vectors, and no provider configured | the companion re-embeds | each memory has its offline vector, and a query that shares its words recalls it |
 | STORE-4 | The one when memories cannot be written | a memory file that cannot be written, holding older memories | the companion saves, and saves again once the file can be written | the first save logs the error and leaves the older file whole, and the second writes every memory |
 | STORE-5 | The one when Russian word forms meet the offline embedder | none | the companion calls `localEmbed` on `машина` and `машину`, and on `и деньги на столе` and `деньги столе` | equal vectors in each pair |
-| STORE-6 | The one when a save file is damaged | for each store in turn, a file cut short, and for `knowledge.json` also one with a trailing comma | the companion loads the store and saves it | the damaged bytes are kept in a file whose name adds `.bad`, an earlier `.bad` file is kept too, and the log names the file |
+| STORE-6 | The one when a save file is damaged | for each store in turn, a file cut short, and for `knowledge.json` also one with a trailing comma | the companion loads the store and saves it | the damaged bytes are kept in a file whose name adds `.bad`, an earlier `.bad` file is kept too, and the log and the Live Feed name the file |
 | STORE-7 | The one when the disk is full | a store with a good file, and a write that fails | the companion saves the store | the good file is unchanged, and the log names the error |
 | STORE-8 | The one when several savers write at once | four goroutines that call `saveNPCStore` 300 times | they run together | `npcs.json` is valid JSON after each round |
 | STORE-9 | The one when a store file holds `null` | `relationships.json` with the content `null` | the companion loads it and calls `bumpRelation` | the relation is stored, and no panic |
@@ -692,7 +692,7 @@ These requirements cover the save files of people and their stores, and `memory.
 | STORE-14 | The one when the player asks about lore in Russian | the language `ru` | the player says `что там с копами, деньгами и ураганом?` | the prompt has the lore and knowledge entries that `what about the cops, money and the hurricane?` brings |
 | STORE-15 | The one when a loved one becomes persistent | a passer-by who dates the player and owes them money | the passer-by is made persistent | the romance and the debt are found under the new key, and not under the old one |
 | STORE-16 | The one when a bio cannot be written | a person with a full bio, and a provider that fails | the person is made persistent | the bio is unchanged |
-| STORE-17 | The one when relations are saved | relations of two known people and one between people no longer stored | the companion loads the relations, saves, and saves again with no change | the last pair is gone after the first save, and the second writes no file |
+| STORE-17 | The one when relations are saved | relations of two known people and one between people who cannot come back | the companion loads the relations, saves, and saves again with no change | the last pair is gone after the first save, and the second writes no file |
 | STORE-18 | The one when the player's name is read often | none | the companion calls `playerName` | the setting is read without a copy of all settings |
 | STORE-19 | The one when a debt has words in it | none | the model writes a loan of `500 долларов`, then of `500.00` | $500 each time |
 | STORE-20 | The one when a story must wait | a revenge story that is due while the player drives, or is indoors | the companion checks the story, and again once the player is on foot outside | the story is not used up by the first check, and starts at the second |
@@ -710,7 +710,7 @@ These requirements cover the save files of people and their stores, and `memory.
 - A copy of a person shares no map with the stored one. Check: the tests named for `STORE-13`, run with `go test -race`.
 - Russian words for the topics of the lore and knowledge keywords find the same entries as the English ones. Check: the tests named for `STORE-14`.
 - Becoming persistent keeps a person's romance, debts and bio. Check: the tests named for `STORE-15` and `STORE-16`.
-- Relations of people no longer stored are dropped at load, and unchanged relations are not written. Check: the tests named for `STORE-17`.
+- Relations of people who cannot come back, who are not stored and whose key starts with neither `vn:` nor `pc:`, are dropped at load, and unchanged relations are not written. Check: the tests named for `STORE-17`.
 - `playerName` copies no settings. Check: the tests named for `STORE-18`.
 - A sum with a currency word or decimals is read as its number. Check: the tests named for `STORE-19`.
 - A story is used up when it starts. Check: the tests named for `STORE-20`.
