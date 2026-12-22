@@ -16,7 +16,8 @@ import (
 var playerBioFields = []string{"summary", "occupation", "personality", "background", "appearance", "skills", "relationships", "aspirations", "speech_style"}
 
 func playerBioFor(npcID string) string {
-	b := C().PlayerBio
+	c := C()
+	b := playerBioOf(&c, playerName())
 	if len(b) == 0 {
 		return ""
 	}
@@ -37,22 +38,24 @@ func playerBioFor(npcID string) string {
 
 func playerBioAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/player/bio", func(w http.ResponseWriter, r *http.Request) {
-		c := C()
-		writeJSON(w, map[string]any{"name": playerName(), "items": c.PlayerItems, "bio": c.PlayerBio, "fields": playerBioFields})
+		c, who := C(), playerName()
+		writeJSON(w, map[string]any{"name": who, "items": c.PlayerItems, "bio": playerBioOf(&c, who), "fields": playerBioFields})
 	})
 	mux.HandleFunc("POST /api/player/bio", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Bio   map[string]string `json:"bio"`
 			Name  *string           `json:"name"`
 			Items []string          `json:"items"`
+			Of    string            `json:"of"`
 		}
 		if readJSON(r, &in) != nil {
 			fail(w, 400, "bad request")
 			return
 		}
+		who := firstNonEmpty(in.Of, playerName())
 		updateConfig(func(c *Config) {
 			if in.Bio != nil {
-				c.PlayerBio = in.Bio
+				setPlayerBio(c, bioOwner(c, who, in.Name), in.Bio)
 			}
 			if in.Name != nil {
 				c.PlayerName = *in.Name
@@ -66,13 +69,15 @@ func playerBioAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/player/bio/generate", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Guide string `json:"guide"`
+			Of    string `json:"of"`
 		}
 		_ = readJSON(r, &in)
+		c, who := C(), firstNonEmpty(in.Of, playerName())
 		role := "CharacterProfileGeneration"
 		if !roleUsable(role) {
 			role = "default"
 		}
-		cur, _ := json.Marshal(C().PlayerBio)
+		cur, _ := json.Marshal(playerBioOf(&c, who))
 		prompt := fmt.Sprintf(`%s
 
 Write the character profile of the player character, %s, the protagonist the player plays in GTA VI (Vice City, Leonida).
@@ -80,9 +85,9 @@ Guidance from the player (follow it closely): %s
 What's already written (keep what fits the guidance): %s
 
 Reply with a JSON object only, with these string fields: summary, occupation, personality, background, appearance (no clothing), skills, relationships, aspirations, speech_style. Concrete, gritty, short.`,
-			renderPrompt("setting", nil), playerName(), firstNonEmpty(strings.TrimSpace(in.Guide), "(none: make a fitting one)"), string(cur))
+			renderPrompt("setting", nil), who, firstNonEmpty(strings.TrimSpace(in.Guide), "(none: make a fitting one)"), string(cur))
 		t0 := time.Now()
-		out, err := chat(role, []Msg{{Role: "user", Content: prompt}}, playerName()+" (bio)")
+		out, err := chat(role, []Msg{{Role: "user", Content: prompt}}, who+" (bio)")
 		if err != nil {
 			fail(w, 502, "the AI didn't answer: "+err.Error())
 			return
@@ -109,7 +114,7 @@ Reply with a JSON object only, with these string fields: summary, occupation, pe
 				bio[f] = strings.Join(l, "\n")
 			}
 		}
-		updateConfig(func(c *Config) { c.PlayerBio = bio })
+		updateConfig(func(c *Config) { setPlayerBio(c, who, bio) })
 		writeJSON(w, map[string]any{"ok": true, "bio": bio, "ms": time.Since(t0).Milliseconds()})
 	})
 	// a compact list of everyone ViceNet knows, for the NPCs page (1.23)

@@ -647,7 +647,7 @@ These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dicta
 
 ## Settings, provider calls and parsers
 
-These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go`, `llm.go`, `gemini.go`, `api.go`, `jinja.go`, `yaml.go` and the settings endpoints of `web.go` in `companion/`. They belong to part E, issue #63. `ENG-14` belongs to issue #83. The good copy is whichever of `config.json` and `config.json.bak` decodes.
+These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go`, `llm.go`, `gemini.go`, `api.go`, `jinja.go`, `yaml.go` and the settings endpoints of `web.go` in `companion/`. They belong to part E, issue #63. `ENG-14` belongs to issue #83, and `ENG-15`, which covers `decisions2.go`, to issue #66. The good copy is whichever of `config.json` and `config.json.bak` decodes.
 
 ## Scenarios
 
@@ -667,6 +667,7 @@ These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go
 | ENG-12 | The one when a session's settings are written to the log folder | a DevBridge token, an API key, an ElevenLabs key and a Hugging Face token | the companion writes the `-config.json` session log | none of the four is in the file in clear |
 | ENG-13 | The one when a model's answer holds only the closing thinking tag | the answer `She is lying.</think>Hey.` | the companion calls `stripThinking` | `Hey.` |
 | ENG-14 | The one when the DevBridge token is shown on the dashboard | a stored DevBridge token | the dashboard reads `GET /api/settings`, sends the token field back as it was shown, and then sends a new token, and a mod reads `GET /api/v1/config` | the reply holds the token masked, as it does for the ElevenLabs key, and `GET /api/v1/config` holds no token. The stored token is as before after the first request, and is the new one after the second |
+| ENG-15 | The one when a chat model makes a decision | the `decisions` role on a chat provider, with no `max_tokens`, then with 200 | the companion calls `decide` | the request's `max_tokens` is 1024, then 200 |
 
 ## Requirements
 
@@ -680,6 +681,7 @@ These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go
 - The session's settings log holds no secret in clear. Check: the tests named for `ENG-12`.
 - Text up to a closing thinking tag is not spoken. Check: the tests named for `ENG-13`.
 - `GET /api/settings` and `GET /api/v1/config` hold no API key and no token in clear, and a masked token sent back changes nothing. Check: the tests named for `ENG-14`.
+- A decision asked from a chat model has room for a model that thinks before it answers: 1024 tokens where the role sets no `max_tokens`. A role's own `max_tokens` of 60 or more is kept. Check: the tests named for `ENG-15`.
 
 ## Saved people, relations and memories
 
@@ -795,6 +797,7 @@ These requirements cover what the player asks for and what the model writes into
 | RUORD-27 | The one when an order names a person in a Russian case form | the language `ru`, and near the companion `Herman Black`, whose name form is `Герман Блэк`, and a nearer man | the model runs `AttackTarget`, then `GoOver`, with `Германа`, `Герману Блэку`, `мужика Германа`, `раненого Германа` and `того парня` | Herman for the first three, nobody for the fourth, the nearer man for the last |
 | RUORD-28 | The one when the model reads what a person did lately | a person who ran `WaitHere` 3 minutes ago and `GetInCar` just now | the companion builds `recentActsNote` | it says `3 minutes ago` and `just now`, with no second `ago` |
 | RUORD-29 | The one when a change of clothes or a nickname names a person in a Russian case form | the language `ru`, the player `Jason` (`Джейсон`), near the companion `Herman Black` (`Герман Блэк`), and `Dana Reed` (`Дана Рид`), whom the companion knows and who is away | the model names, for `CopyOutfit` and `GiveNickname`, `Германа`, `Герману Блэку`, `Джейсону`, `Дану` and `тому`. In a second case, clothes are copied to or from a person with an empty ID | Herman for the first two, the player for the third, nobody for `тому`. `Дану` gets the nickname, and no clothes are copied from her. In the second case, nobody's clothes change |
+| RUORD-30 | The one when an order names a person by a misheard name | the language `ru`, and near the companion `Lucia Caminos` (`Лючия Каминос`), `Herman Black` (`Герман Блэк`) and a nearer man | the model runs `AttackTarget`, then `GoOver`, with `Люсю`, `Лусии`, `Гермонна`, `ту машину` and `того парня` | Lucia for the first two, Herman for the third, nobody for the fourth, the nearer man for the last |
 | RUORD-16 | The one when a line starts with a time or a word and a colon | none | the companion calls `cleanSpeech` on `9:30, не опаздывай.`, `Слушай: я занят.` and, for the NPC `Mia`, `Mia: hey` | the first two whole, and `hey` |
 | RUORD-17 | The one when a sum has a separator or is a large number | none | the model writes the amount `1,000` for `BuckPlayer`, and the JSON number `1500000` | 1000, and the text `1500000` |
 | RUORD-18 | The one when a man's clothes hold a woman's word | a man, and the catalogue without Hot-CofVIe | the companion checks a bracelet, dress pants and an item of the category `Dresses` | the first two fit him, the third does not |
@@ -817,6 +820,7 @@ These requirements cover what the player asks for and what the model writes into
 - An attack goes to the person named, then to the person aimed at, then to the person described. An attack or an approach whose words fit nobody does nothing. Check: the tests named for `RUORD-14` and `RUORD-15`.
 - `AttackTarget`, `AimAt`, `Brawl`, `GoOver` and `GoSeePerson` read the name of a person near in its Russian form and that form's singular cases as the stored name. `AimAt`, `Brawl` and `GoOver` read the player's name that way too. A word such as `тому` with no name after it names nobody. Check: the tests named for `RUORD-27`.
 - A clothing request and `GiveNickname` read the name of a person near and the player's name in its Russian form and that form's singular cases as the stored name. `GiveNickname` reads the names of people the companion knows that way too when they are away. An empty ID names nobody. Check: the tests named for `RUORD-29`.
+- An order reads a misheard name of a person near as `TALK-16` states. Check: the tests named for `RUORD-30`.
 - The note on a person's recent actions gives each time once. Check: the tests named for `RUORD-28`.
 - `cleanSpeech` removes only a known name or speech label before a colon. Check: the tests named for `RUORD-16` and `HEUR-1`.
 - Amounts keep their value whatever form the model gives them. Check: the tests named for `RUORD-17`.
@@ -824,7 +828,7 @@ These requirements cover what the player asks for and what the model writes into
 
 ## How a conversation runs
 
-These requirements cover who hears, answers and repeats what, in `companion/`: `dialogue.go`, `ui.go`, `fork_text.go`, `fork_names.go`, `guardrails.go`, `affirm.go`, `followup.go`, `repeats.go`, `playerstate.go`, `nicknames.go` and `triggers.go`. They belong to part H, issue #66. A beat is a short description of an act between asterisks. The history block is the part of the prompt with the latest lines, which a provider can cache while its start stays the same.
+These requirements cover who hears, answers and repeats what, in `companion/`: `dialogue.go`, `ui.go`, `fork_text.go`, `fork_names.go`, `guardrails.go`, `affirm.go`, `followup.go`, `repeats.go`, `playerstate.go`, `nicknames.go`, `triggers.go`, for `TALK-15` `npcs.go`, and for `TALK-19` and `TALK-20` `playerbio.go`, `fork_player.go` and `config.go`. They belong to issue #66. A beat is a short description of an act between asterisks. The history block is the part of the prompt with the latest lines, which a provider can cache while its start stays the same.
 
 ## Scenarios
 
@@ -844,6 +848,12 @@ These requirements cover who hears, answers and repeats what, in `companion/`: `
 | TALK-12 | The one when one of three people stays quiet | three people addressed, of whom the first answers and the second answers `[QUIET]` | the third waits for their turn | their turn starts within one second of the second's answer |
 | TALK-13 | The one when the player looks at the in-game voice row | the engine `qwen3tts`, then `pockettts` | the player opens the row and goes through its choices | the row names the engine in use, and both engines are among the choices |
 | TALK-14 | The one when a phone call or a mutter opens like an agreement | an NPC who said `Smells like rain again.` less than 30 seconds ago, and another NPC who answers a line after someone said `I'm good, man, thanks.` | the other NPC says `Yeah, see you on Tuesday.` and `I'm good, man, call me tomorrow.` on the phone, then `Yeah, smells like trouble.` to themselves | all three lines are spoken and recorded |
+| TALK-15 | The one when the stored player's name is a lead's name | `player_name` is `Lucia` or `Лючия` while the player plays Jason, then `Jason` or `Джейсон` while they play Lucia | the companion calls `playerName` and `partnerName`, before and after a switch of the character. In a second case, `player_name` is `Diana` | the player has the name of the character they play and the partner the other one, each time. `Diana` stays with either character |
+| TALK-16 | The one when speech recognition mishears a name | the language `ru`, the NPC `Lucia Caminos` with the name form `Лючия Каминос`, a nearer NPC whom the player faces, and further off `Rachel Fox` with the name form `Рэйчел Фокс` | the player says `<name>, иди сюда` with `Лусия`, `Люсия`, `Лучия`, `Лючия`, `Люся` and `Луси`, then with `Рейчел`. In a second case, an NPC says `Это Майкл Джексон` and `Я говорил с Люсей` near the player `Jason` and Lucia | Lucia is addressed each time, then Rachel. The model that chooses who is addressed reads the stored name. In the second case, nobody learns a name |
+| TALK-17 | The one when a misheard name fits nobody or two people | near the player `Karina Reed` (`Карина Рид`), `Corina Fox` (`Корина Фокс`), `Molly Hill` (`Молли Хилл`) and `Lucia Caminos`, and `Milly Bell` (`Милли Белл`) and `Lucy Moon` (`Люси Мун`), whom the companion knows and who are away | the player says `Керина, иди сюда`, `Денис, иди сюда`, `Милли, иди сюда` and `Я говорил с Люси` | no name is read in any line, and the older rules choose who is addressed |
+| TALK-18 | The one when an ordinary word is close to a name | the NPCs `Vernon`, `Brandon`, `Paula`, `Marina`, `Mark`, `Kurt` and `Lucia`, with their name forms | the player says, in turn, `Верно, поехали`, `Братан, стой`, `Пока!`, `Машина!`, `Где твоя Маска?`, `Карта!` and `Лучше, чем вчера` | no name is read in any of them |
+| TALK-19 | The one when each lead has a biography | no biography, and no stored name | the player saves a biography as Lucia, switches to Jason and has the AI write one, during which they switch back to Lucia. Then they take the name `Diana` and save a third one | people read Lucia's biography while the player plays Lucia, Jason's while they play Jason, and Diana's with either character while that name is stored |
+| TALK-20 | The one when the only biography is from an older ViceNET | a `player_bio` in `config.json`, stored with `player_name` `Lucia`, then with none, then with `Diana` | the companion loads the settings, and the player plays Lucia, then Jason | with `Lucia`, Lucia has the biography and Jason has none. In the other two cases both have it. `player_bio` stays in `config.json` as it was |
 
 ## Requirements
 
@@ -858,6 +868,11 @@ These requirements cover who hears, answers and repeats what, in `companion/`: `
 - After an NPC's line to the player, another companion joins in with a chance of 25 percent, and after an NPC's line to someone else with 50 percent, once per chain. Check: the tests named for `TALK-11`.
 - A person who chose to stay quiet delays nobody. Check: the tests named for `TALK-12`.
 - The voice row lists every engine ViceNet has. Check: the tests named for `TALK-13`.
+- A stored `player_name` of `Jason` or `Lucia`, in English or as `Джейсон`, `Лючия`, `Лусия`, `Люсия` or `Лучия`, is no choice of the player: the name is that of the character they play, and the stored one only while the game names neither. Check: the tests named for `TALK-15`.
+- With the language `ru`, a line of the player that names nobody near in a known form is read once more for a misheard first name. A capitalised word inside a sentence, or one that stands alone between punctuation marks, is taken for the name of the only person near whose name form, or its singular case inside a sentence, starts with the same letter and sounds like it. Two words of at least five letters sound alike where they differ in one letter, or in two where both have seven letters or more. The letters that differ are of one group: vowels with `й` and `ь`, `б` `п`, `в` `ф`, `г` `к` `х`, `д` `т`, `ж` `з` `с` `ц` `ч` `ш` `щ`, `л` `р`, or `м` `н`. A missing letter is a vowel, `й`, `ь` or half of a double sound. The player's words also read `Лючия`, `Лусия`, `Люсия`, `Лучия`, `Люся` and `Луси` as `Lucia`. Nobody learns a name from a misheard form. Check: the tests named for `TALK-16`.
+- A misheard name is left as it is where it fits two people near, is a form of another known person's name, describes a person as `парень` does, or is in the list of ordinary words. Check: the tests named for `TALK-17` and `TALK-18`.
+- Each lead has a biography of their own, and a player's own name has the shared one. A lead without one shows the shared one. A biography the AI writes goes to the character it was asked for. Text saved together with a new name of the player's own goes to that name where the shared biography is empty or was the one shown, and to the lead on the page otherwise. `POST /api/settings` changes no lead's biography. Check: the tests named for `TALK-19`.
+- A biography stored by an older ViceNET together with a lead's name belongs to that lead. A switch, an update, a restart and a save for another character change no biography. Check: the tests named for `TALK-20`.
 
 ## Rides, visits, businesses and Living World
 
@@ -1106,6 +1121,7 @@ These requirements cover a new fork script, `web/index.html`, `web/fork_dashboar
 | DASH-64 | The one when dates are shown in Russian | the language `ru` in a browser set to English, and a person last seen on 5 December | the player opens the NPCs page | the date is `5 дек.` with the time, and no text sent for translation holds a date |
 | DASH-65 | The one when only one of the two AI roles for traits has a key | the role `meta` has no key, and `CharacterProfileGeneration` has one | the player presses `Rewrite with AI` | the traits are the AI's |
 | DASH-66 | The one when the wizard is only walked through | most roles on Ollama, two of them on a second model of it, `default` on OpenRouter, Kokoro voices, and an empty speech language | the player opens the wizard and goes through each step without a change | Ollama is the provider the wizard shows as chosen, and the roles, the voices and the empty speech language are as before |
+| DASH-67 | The one when the player switches the character with "Your character" open | the NPCs page open as Lucia, with an unsaved change to the biography, then with none | the player switches to Jason and saves, then switches back to Lucia | the change is stored for Lucia and Jason's biography stays as it was. Without an unsaved change, the page shows the name and the biography of the current character within 10 seconds |
 
 ## Requirements
 
@@ -1130,4 +1146,5 @@ These requirements cover a new fork script, `web/index.html`, `web/fork_dashboar
 - `POST /api/settings` ignores the providers, roles, keys, plugins and maps it never changes, whatever the case of their name, and stores nothing where one value has a wrong type. Check: the tests named for `DASH-59`.
 - A trait the player moves during an AI rewrite keeps the player's value, and the rewrite runs where the role that writes it has a key. Check: the tests named for `DASH-60` and `DASH-65`.
 - A saved label never stops the page from refreshing, an unsent text never moves to another contact, and a cleared number on the Phone page keeps the stored one. Check: the tests named for `DASH-61`, `DASH-62` and `DASH-63`.
+- "Your character" follows a switch of the character, and an unsaved biography is saved for the character it was opened for. Check: the tests named for `DASH-67`.
 - Every new text these scenarios show has an entry in the reviewed Russian dictionary. Check: a test that each new text has an entry, named for `DASH-46`.

@@ -471,7 +471,7 @@ func playerName() string {
 	cfgMu.RLock()
 	n := strings.TrimSpace(cfg.PlayerName)
 	cfgMu.RUnlock()
-	if n != "" {
+	if n != "" && leadNamed(n) == "" {
 		return n
 	}
 	if s := currentWorld(); s != nil {
@@ -481,6 +481,9 @@ func playerName() string {
 		case 0xD058819F:
 			return "Lucia"
 		}
+	}
+	if n != "" {
+		return n
 	}
 	return "the player"
 }
