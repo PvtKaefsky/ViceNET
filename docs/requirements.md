@@ -1115,13 +1115,14 @@ A newer order replaces the errand. A companion told to come to the player or to 
 | ERRAND-6 | The one when the target is gone | a companion on an errand who stands still, and a target who left the area | 10 seconds pass | the outcome of ERRAND-1 |
 | ERRAND-7 | The one when the game is paused | a companion on an errand who stands still | the game is paused for 15 seconds | none |
 | ERRAND-8 | The one when a companion on an errand gets another order | a companion on an errand who stands still, and in turn: told to come to the player, told to follow on foot, told to dance, told to hold on a moment, told to stop an emote, told to calm down | 2 seconds pass for the first two, and 61 seconds for the others | the game gets `ACT detour` with `end` once, the companion's detour is over in the record, and no line is asked for |
+| ERRAND-9 | The one when a passer-by gets a second errand | a person on an errand who does not follow the player and is sent somewhere else | 12 seconds pass in which the person comes closer to the second target and not to the first | the first errand sends the game nothing, and the second goes on |
 
 ## Requirements
 
 - An errand that gets nowhere ends, and a companion follows the player again and says so. Check: the tests named for `ERRAND-1`, `ERRAND-3` and `ERRAND-6`, and in game with a companion sent to a person behind a fence.
 - An errand on a slow or long way goes on. Check: the tests named for `ERRAND-2`.
 - An errand that gets nowhere ends for a person who does not follow the player too, and they stop where they are. Check: the tests named for `ERRAND-4`.
-- A newer order, a wait, a fight, a vehicle, an aim and a line in progress are never cut short by an errand. Check: the tests named for `ERRAND-5`.
+- A newer order, a wait, a fight, a vehicle, an aim and a line in progress are never cut short by an errand. Check: the tests named for `ERRAND-5` and `ERRAND-9`.
 - A companion told to come, to follow on foot or to do something on the spot during an errand does not stay off the follow. Check: the tests named for `ERRAND-8`.
 - A pause is not counted as standing still. Check: the tests named for `ERRAND-7`.
 
