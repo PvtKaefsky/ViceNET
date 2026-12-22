@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -51,7 +52,9 @@ func modName(r *http.Request, body string) string {
 
 func touchMod(name string) {
 	modMu.Lock()
-	if m := mods[strings.ToLower(name)]; m != nil {
+	k := strings.ToLower(name)
+	if m := cmp.Or(mods[k], knownMods[k]); m != nil {
+		mods[k] = m
 		m.LastSeen = time.Now()
 	}
 	modMu.Unlock()
