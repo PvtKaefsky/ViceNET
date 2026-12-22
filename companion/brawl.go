@@ -142,7 +142,10 @@ func endBrawl(b *brawl) {
 				continue
 			}
 			sendCmd("ACT", "unblock", id, noID, "")
-			if n := npcSnapshot(id); n.Following || n.Guard {
+			if n := npcSnapshot(id); n.Waiting {
+				onPackageRemoved(id, WaitPackage)
+				unregisterPackage(id, WaitPackage)
+			} else if n.Following || n.Guard {
 				sendCmd("ACT", "come_along", id, noID, "")
 			}
 		}
