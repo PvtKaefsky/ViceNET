@@ -486,6 +486,9 @@ func stripThinking(s string) string {
 		}
 		s = s[:i] + s[i+j+len("</think>"):]
 	}
+	if i := strings.LastIndex(s, "</think>"); i >= 0 {
+		s = s[i+len("</think>"):]
+	}
 	return strings.TrimSpace(s)
 }
 
