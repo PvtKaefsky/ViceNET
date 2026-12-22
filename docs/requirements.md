@@ -1053,6 +1053,32 @@ These requirements cover `actions.go`, `brawl.go`, `companionmoves.go` and `text
 - The end of a fist fight ends a wait in the record as well as in the game. Check: the tests named for `WAIT-5`.
 - `Teleport All` ends a wait in the game before it brings the companion, also when both sit in the same car. Check: the tests named for `WAIT-6`, and in game with a companion told to wait in the car the player sits in.
 
+## Errands to a person or a place
+
+These requirements cover `goover.go` and `fork_goover.go` in `companion/`. They belong to issue #123. An errand is a `GoOver` action: a person walks or runs to somebody or something near. A companion on an errand is off the follow, and `ACT detour` with `end` puts them back on it. Time counts only while the game runs.
+
+A person gets on while they come 1 metre closer to the target than before, or get more than 3 metres away from the spot where they last got on. A person who aims, shoots, fights hand to hand, flees, falls or says a line does not give up, and that time still counts toward the limit of 180 seconds. A person who paces more than 3 metres along an obstacle also counts as getting on, and then only that limit applies.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| ERRAND-1 | The one when a companion is stopped by a fence | a companion on an errand to a person, 10 metres from them | the companion does not get on for 10 seconds | the game gets `ACT detour` with `end` once, the companion's detour is over in the record, and they are asked for one line to the player that they found no way there |
+| ERRAND-2 | The one when the way is slow or long | a companion on an errand, in turn: one who comes closer by 0.15 metres a second, and one who walks around a building, away from the target | 14 seconds pass | none |
+| ERRAND-3 | The one when a companion never arrives | a companion on an errand who keeps getting on and does not arrive | 180 seconds pass | the outcome of ERRAND-1 |
+| ERRAND-4 | The one when a passer-by is stopped | a person on an errand who does not follow the player, 10 metres from the target | the person does not get on for 10 seconds | the game gets `ACT stand` for them once, no `detour`, and nobody is asked for a line |
+| ERRAND-5 | The one when something else came up | a companion on an errand who stands still, and in turn: told to wait, given another detour, given an order that moves them, told to come to the player, no longer a companion, in a fight, in a vehicle, aiming at somebody, in the middle of a line | 14 seconds pass | the errand sends the game nothing, and no line is asked for |
+| ERRAND-6 | The one when the target is gone | a companion on an errand who stands still, and a target who left the area | 10 seconds pass | the outcome of ERRAND-1 |
+| ERRAND-7 | The one when the game is paused | a companion on an errand who stands still | the game is paused for 15 seconds | none |
+
+## Requirements
+
+- An errand that gets nowhere ends, and a companion follows the player again and says so. Check: the tests named for `ERRAND-1`, `ERRAND-3` and `ERRAND-6`, and in game with a companion sent to a person behind a fence.
+- An errand on a slow or long way goes on. Check: the tests named for `ERRAND-2`.
+- An errand that gets nowhere ends for a person who does not follow the player too, and they stop where they are. Check: the tests named for `ERRAND-4`.
+- A newer order, a wait, a fight, a vehicle, an aim and a line in progress are never cut short by an errand. Check: the tests named for `ERRAND-5`.
+- A pause is not counted as standing still. Check: the tests named for `ERRAND-7`.
+
 ## The phone hint and ViceNet's own window
 
 These requirements cover `web/index.html`, `fork_i18n_ru.json`, `fork_phonepad.go` and `overlay_windows.go` in `companion/`. They belong to part K, issue #69. Frame generation safe mode is the mode in which VISE 0.9.1 and later stop calling `on_hud`. `frame_gen_compat = off` in `vise.ini` turns the mode off. It also turns frame generation off. `on_hud` is silent in that mode and also with `enable_overlay = false`, and the companion cannot tell the two apart. It cannot tell either from a missing library.
