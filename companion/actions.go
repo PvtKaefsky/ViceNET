@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"regexp"
@@ -600,7 +601,7 @@ var actionDefs = []*ActionDef{
 			id := n.ID
 			what := firstNonEmpty(prm["item"], "hat")
 			go func() {
-				if _, err := takeOff(id, what); err != nil {
+				if _, err := takeOff(id, what); err != nil && !errors.Is(err, errYouthClothes) {
 					act("knock_off_prop", n, "", "")
 					bodyRepair(id, nil, true)
 				}

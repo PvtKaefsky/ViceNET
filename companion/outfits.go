@@ -457,6 +457,10 @@ func clothSet(pedID string, add, rm []string) error {
 		return errors.New("already changing")
 	}
 	defer clothBusy.Delete(pedID)
+	before, err := youthClothesOK(pedID, add, rm)
+	if err != nil {
+		return err
+	}
 	j := func(l []string) string {
 		if len(l) == 0 {
 			return "-"
@@ -467,6 +471,7 @@ func clothSet(pedID string, add, rm []string) error {
 	sendCmd("CLOTHSET", req, pedID, j(add), j(rm))
 	b, err := awaitReply(req, ch, 25*time.Second)
 	if err != nil {
+		youthPutBack(pedID, before, rm)
 		return errors.New("the game didn't finish dressing them")
 	}
 	var r struct {
@@ -475,10 +480,14 @@ func clothSet(pedID string, add, rm []string) error {
 		Bad []string `json:"bad"`
 	}
 	if json.Unmarshal(b, &r) != nil {
+		youthPutBack(pedID, before, rm)
 		return errors.New("bad answer from the game")
 	}
 	if len(r.Bad) > 0 { // (2.1.88) items the game's outfit wouldn't take: they drop off whoever wore them
 		docWrite("outfits", fmt.Sprintf("%s: the game's outfit wouldn't take %d item(s): %v", npcName(pedID), len(r.Bad), r.Bad))
+	}
+	if !youthPutBack(pedID, before, youthLost(r.Ok, r.Bad, add, rm)) {
+		youthPutBack(pedID, before, rm)
 	}
 	if !r.Ok {
 		return errors.New(firstNonEmpty(r.Why, "the game refused"))
@@ -1455,6 +1464,15 @@ func dressForPlace(p Ped, n NPC, r OutfitRule, say bool) {
 		envMu.Unlock()
 		return
 	}
+	if _, err := youthClothesOK(p.ID, add, rm); err != nil {
+		if errors.Is(err, errYouthClothes) {
+			envMu.Lock()
+			envOn[n.Key] = r.Name
+			envMu.Unlock()
+		}
+		docWrite("outfits", n.Name+": not dressed for "+r.Name+": "+err.Error())
+		return
+	}
 	if say {
 		what := strings.Join(names, ", ")
 		if what == "" {
@@ -1553,6 +1571,10 @@ func outfitActions() []*ActionDef {
 					prm["_failed"] = "nobody like that around"
 					return ""
 				}
+				if why := youthRefused(pid); why != "" {
+					prm["_failed"] = why
+					return ""
+				}
 				go func() {
 					time.Sleep(1200 * time.Millisecond)
 					if _, err := takeOff(pid, "everything"); err != nil {
@@ -1571,6 +1593,10 @@ func outfitActions() []*ActionDef {
 				pid, name := outfitTarget(n, prm["who"])
 				if pid == "" {
 					prm["_failed"] = "nobody like that around"
+					return ""
+				}
+				if why := youthRefused(pid); why != "" {
+					prm["_failed"] = why
 					return ""
 				}
 				go func() {
