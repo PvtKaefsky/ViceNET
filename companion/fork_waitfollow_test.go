@@ -13,11 +13,16 @@ func waitOrders(t *testing.T, digits string, orders ...string) []string {
 	s := snap(p)
 	s.Player.Veh = slices.Contains(orders, "FollowPlayerInCar")
 	observeNPCs(s)
-	if slices.Contains(orders, "BecomeCompanion") {
-		script := C().CompanionScript
-		updateConfig(func(c *Config) { c.CompanionScript = "follow" })
-		t.Cleanup(func() { updateConfig(func(c *Config) { c.CompanionScript = script }) })
-	}
+	script, summaries := C().CompanionScript, C().MemorySummaries
+	updateConfig(func(c *Config) {
+		c.MemorySummaries = false
+		if slices.Contains(orders, "BecomeCompanion") {
+			c.CompanionScript = "follow"
+		}
+	})
+	t.Cleanup(func() {
+		updateConfig(func(c *Config) { c.CompanionScript, c.MemorySummaries = script, summaries })
+	})
 	g := withFakeGame(t, s)
 	worldMu.Lock()
 	lastGTMove = time.Now()
