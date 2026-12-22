@@ -872,7 +872,7 @@ These requirements cover `persist.go`, `npcs.go`, `memory.go`, `fork_leads.go` a
 - Everyone else becomes persistent as before. Check: the tests named for `LEAD-3`.
 - A lead that a save holds as a persistent person is put right at load, once. What the lead lived through stays, and so do the values `LEAD-5` names. A name typed for a lead gives way to the game's name, and a biography the AI rewrote after the ID was given is removed. Check: the tests named for `LEAD-4` and `LEAD-5`.
 - No other record is changed by that. Check: the tests named for `LEAD-6`.
-- At load, what was saved under an invented name gets the lead's name, in every text of `npcs.json` other than the voice and what mods stored, in `memories.json` and in `plugin_hearts.json`. Nothing is deleted. Check: the tests named for `LEAD-7`.
+- At load, what was saved under an invented name gets the lead's name, in every text of `npcs.json` other than the voice and the `meta` values mods store, in `memories.json` and in `plugin_hearts.json`. Nothing is deleted. Check: the tests named for `LEAD-7`.
 - A name that another record, the player or another person's memory store has is not replaced. Check: the tests named for `LEAD-8`.
 - A form of the lead's own name is no invented name. Check: the tests named for `LEAD-9`.
 - `memories.json`, the only place that tells which name was invented, changes only after the other files are written. Check: the tests named for `LEAD-10`.
