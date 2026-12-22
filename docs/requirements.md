@@ -908,3 +908,129 @@ These requirements cover `web/index.html`, `fork_i18n_ru.json`, `fork_phonepad.g
 - While the apps script reports neither the phone app nor `on_hud`, the dashboard and the log say that ViceNet's phone opens from its tile where the two libraries it needs are installed. They say which settings in `vise.ini` its HUD and hotkey phone inside the game need, and that `frame_gen_compat = off` switches frame generation off. They do not say that the phone is not available. Check: the tests named for `DASH-1`.
 - The log names each reason that hides ViceNet's own window, once per change, and the window hides under the same conditions as before. Check: the tests named for `DASH-2`, and a read of the diff of `companion/overlay_windows.go`.
 - A resize frees every font of the size before. Check: the tests named for `DASH-3`.
+
+## The dashboard's saves and pages
+
+These requirements cover `web/index.html`, a new fork script, `fork_i18n_ru.json`, `web.go`, `traits.go` and `translator_api.go` in `companion/`. They belong to part O, issue #80. A message is the short text the dashboard shows at the edge of the page. A setting's stored value is the one in `config.json`. A page's refresh is its own periodic reload of its content. The menu's connection status and the event stream are no refresh.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| DASH-4 | The one when a bio is edited | a person with a usual day, a workplace set with `Set Work here` and a public profile | the player presses `Edit` and saves, first with nothing changed, then with one word changed | the usual day, the workplace and the public profile are as before each time, and the changed word is stored |
+| DASH-5 | The one when a setting changed in the game meanwhile | the Settings page is open, and the volume was then set to 0, the hearing radius to 45 and the companions' formation to `column` in the game | the player ticks one box on the page | that box is stored, and the volume stays 0, the radius 45 and the formation `column` |
+| DASH-6 | The one when a number field is cleared | the hearing radius 45 and the port 8080 | the player clears each field on the Settings page and leaves it | 45 and 8080 stay stored, and a message says that the field needs a number, in Russian with the language `ru` |
+| DASH-7 | The one when a number does not fit its field | the Settings page | the player types 50 into the field for `keep_alive_max` under `Memory, bios, vision`, then 7.5 into the field for `gm_interval_s`, then 7.5 into the hearing radius and 0.025 into the field for `overhead_size`, then ticks a box | 50, 8, 7.5 and 0.025 are stored, the box is stored, and no error is shown |
+| DASH-8 | The one when a plugin's number is empty or out of range | the plugin Agency, whose `interval_min` is 12 and has the minimum 1 | the player clears the field and saves, then types 0 and saves | first 12 stays stored and a message says that the field needs a number, then 1 is stored |
+| DASH-9 | The one when a name has an apostrophe | the person `Shawn O'Malley`, the employee `D'Andre Lewis`, the mod `Larry's Mod`, and a trigger, an action and a package whose names hold an apostrophe | the player presses each button that belongs to one of them, such as `Set Home`, `Design Bio`, `Fire` and `Details` | each button does for that name what it does for a name without an apostrophe |
+| DASH-10 | The one when a downloaded file has a harmful name | a trigger, a mod and a package, each named in turn `x');window.hit=1;//`, `x\');window.hit=1;//` and `x"onmouseover="window.hit=1` | the player opens each page that lists them, and presses their buttons | `window.hit` is never set, and the names are shown as text |
+| DASH-11 | The one when ViceNet does not answer | the dashboard is open, and ViceNet.exe has stopped | the player switches an action off, saves a person's memories and deletes a trigger file | each shows a message with the reason |
+| DASH-12 | The one when a page refreshes while the player writes | in turn: the player's own bio open for editing with a new summary, and a new phone text typed after another one was sent | the player clicks an empty area and waits 15 seconds | the typed text is still there |
+| DASH-13 | The one when a page refreshes before a choice is saved | in turn: a price typed on AI Requests, a person, a task and seconds chosen in the form that gives a package, and a plugin's number changed right after the plugin was switched on | an AI call finishes and 15 seconds pass | each value is as the player left it, and once it is saved the page refreshes again |
+| DASH-14 | The one when the voice list is searched | the voice list with two voices ticked | the player types `maria` without a pause | the field holds `maria`, and both voices are still ticked after the search is cleared |
+| DASH-15 | The one when the player's name was left to the game | no name is set, and the game is closed | the player changes the bio and saves, then plays as Lucia, then sets the name `Мария` and saves, then clears it and saves | no name is stored and people call the player by the game's name for Lucia, then `Мария` is stored, then none |
+| DASH-16 | The one when a person changes while their memories are open | the page with a person's short memories and items, loaded before that person gained a memory and an item and gave another item away | the player corrects one memory, deletes a second and saves | the correction and the new memory and item are stored, and the deleted memory and the item given away are not |
+| DASH-17 | The one when many AI calls end at once | AI Requests is open with 1,000 calls | ten AI calls end within four seconds | the list is loaded at most once in five seconds, never twice at the same time, and shows the last call within ten seconds |
+| DASH-18 | The one when the dashboard is behind the game | in turn, each page that refreshes, in a browser tab that is hidden | a minute passes, with AI calls in it, and the player returns to the tab | the page asks for no content while hidden, and shows the current content after the return without a click |
+| DASH-19 | The one when a slow page is left | the NPCs page takes 1.5 seconds to load | the player opens NPCs, then Log before it has loaded | the address, the menu and the content are those of Log, and stay so |
+| DASH-20 | The one when ViceNet restarts under an open Live Feed | Live Feed is open with lines, and ViceNet.exe restarts and writes lines before the page is connected again | the page connects, and the player opens a new line | the list holds the lines of the new session only, those written before the connection included, and the window shows the line that was opened and its own AI call |
+| DASH-21 | The one when no AI answers for traits | a person whose `friendly` the player set to 88, and in turn: no provider configured, a request that times out, and a reply that cannot be read | the player presses `Rewrite with AI` | 88 and the other traits stay stored and marked as set by hand, and a message says that the traits were not written |
+| DASH-22 | The one when a model is taken out of a role | a role with two models | the player removes one with its cross and opens another page, then returns and removes the last one | first one model is stored, then a message says that the role needs a model, and that model stays stored |
+| DASH-23 | The one when nobody has a bio yet | a new data folder | the player opens the Translator page | the page is shown, with no error |
+| DASH-24 | The one when AI is switched off in the game | the dashboard's AI switch is on and has the focus | AI is switched off in the game, and in another run the switch is pressed and the save fails | the switch and its label say the same, which is ViceNet's own state, within five seconds |
+| DASH-25 | The one when vanilla lines are hidden | the Conversations page with vanilla lines | the player clears `show vanilla lines`, waits 15 seconds, opens another page and returns | the box is still clear and no vanilla line is shown |
+
+## Requirements
+
+- A saved bio keeps the usual day, the workplace and the public profile that the request does not carry. Check: the tests named for `DASH-4`.
+- The Settings page sends only the settings the player changed on it. Check: the tests named for `DASH-5`.
+- An empty number field stores nothing and says so. A number for a setting that holds whole numbers is rounded to the nearest one. Every other number keeps its decimals. A setting that is on the page twice takes the value of the field the player changed. Check: the tests named for `DASH-6` and `DASH-7`.
+- A plugin's number is stored between the setting's minimum and maximum. Check: the tests named for `DASH-8`.
+- A name is never run as script, whatever characters it holds, and every button works for every name. Check: the tests named for `DASH-9` and `DASH-10`.
+- A request that fails after the player's click shows a message. Check: the tests named for `DASH-11`.
+- A refresh or a delayed redraw changes no text, number or choice the player has not saved, and no search in progress, and the page refreshes again once nothing is unsaved. Check: the tests named for `DASH-12`, `DASH-13` and `DASH-14`.
+- The player's name is stored only where the player changed it. Check: the tests named for `DASH-15`.
+- Saving short memories and items stores the player's changes on top of the current lists. Check: the tests named for `DASH-16`.
+- The dashboard loads the AI Requests list at most once in five seconds after calls, and refreshes no page in a hidden tab. Check: the tests named for `DASH-17` and `DASH-18`.
+- The content on the screen is always that of the page in the address. Check: the tests named for `DASH-19`.
+- After each new connection to ViceNet, Live Feed shows ViceNet's current list. Check: the tests named for `DASH-20`.
+- Traits are replaced only by an answer that was read. Check: the tests named for `DASH-21`.
+- Removing a model is stored like any other change to a role, and a role never loses its last model. Check: the tests named for `DASH-22`.
+- The Translator page works with no people. Check: the tests named for `DASH-23`.
+- The AI switch shows ViceNet's state, and `show vanilla lines` keeps the player's choice while the browser tab is open. Check: the tests named for `DASH-24` and `DASH-25`.
+- Every new text these scenarios show has an entry in the reviewed Russian dictionary. Check: a test that each new text has an entry, named for `DASH-6`.
+
+## The dashboard in Russian and its key buttons
+
+These requirements cover `web/fork_pad.js` and `web/fork_i18n_ext.js` in `companion/`. They belong to part P, issue #81. A message is what "The dashboard's saves and pages" says. The paid translator is the AI model behind `POST /api/i18n/translate`. A text is sent where the dashboard passes it to that route. Text that is not sent is still shown from the reviewed dictionary or the cache where either has it. An event row is a row of `Short-lived events` on the Dashboard page.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| DASH-26 | The one when a key button is left waiting | push-to-talk on N, and its key button waiting for a key | the player opens another page, returns and types `vo` in the settings search, and in another run clicks elsewhere on the page and types `vo` there | the search holds `vo`, push-to-talk stays on N, and the button shows N |
+| DASH-27 | The one when a translated page is reloaded | the language `ru`, and a person whose memory and bio were shown in Russian | the player reloads the page, and restarts ViceNet and opens it again | the memory and the bio are in Russian each time, and the paid translator is not asked for either again |
+| DASH-28 | The one when text is already in Russian | the language `ru`, and texts of a page, a window and a message that hold a Cyrillic letter, `Едем в Vice Beach, брат` and `Таксист` among them | the dashboard shows them | they are shown, and none is sent |
+| DASH-29 | The one when names and speech are on the screen | the language `ru`, and people with Latin names and English lines on the Dashboard page, a game line and a shout among its event rows, the NPCs page and a person's page, in the employee table, in a window of a Live Feed line, in a window with 300 account voices, and in messages | the player opens each | no name on its own, no spoken line, no voice's name or description and no cell of the employee table is sent, and the headings, labels and buttons around them are in Russian |
+| DASH-30 | The one when the scene around the player changes | the language `ru`, a scene description and event rows in English, and 24 people on the NPCs page with 6 English jobs and 4 states | the page refreshes four times, with a new scene and other distances each time | each new scene and event row is sent once and shown in Russian. Each job and each state is sent alone and at most once and shown in Russian, and no text with a job and a state together is sent |
+| DASH-31 | The one when a number has groups of digits | the language `ru`, and the reviewed entry for the lead of AI Requests, which holds `The newest # are kept here` | the dashboard shows that lead with 4000 and with 1234567, written by a Russian browser with no-break spaces | the reviewed Russian lead with the number as the browser wrote it, and nothing is sent |
+| DASH-32 | The one when the controller's state is asked for in a hidden tab | the dashboard in a hidden browser tab | a minute passes, and the player returns to the tab | `GET /api/fork/state` is not called while hidden, and is called on the return |
+| DASH-33 | The one when the Dashboard page redraws its language box | the language `ru`, and a voice engine that cannot speak Russian | the page refreshes for 15 seconds | the warning beside the language setting is there the whole time |
+
+## Requirements
+
+- A key button stops waiting when the player opens another page or presses the mouse outside a key button, and the key stays as it was. Check: the tests named for `DASH-26`.
+- A translation that is in the cache is shown, and the paid translator is not asked for it again. Check: the tests named for `DASH-27`.
+- With the language `ru`, text that holds a Cyrillic letter is never sent, memories and bios included. Check: the tests named for `DASH-28`.
+- A person's name shown on its own, speech, account voices and the employee table are never sent. Memories and bios follow the requirement for `#memory` and `#npc` in "English left in Russian", with the names inside them. An event row is speech where its type is `vanilla_line` or `npc_shout`, or starts with `dialogue`. With the language `ru`, a message is looked up and never sent, since it can hold a name. Check: the tests named for `DASH-29`.
+- Scene descriptions and all other event rows are sent, with the names inside them. A row of the NPCs page is translated in the parts its separators divide it into, each on its own. Check: the tests named for `DASH-30`.
+- A number whose digits are separated by a comma, a period, a colon, a no-break space or a narrow no-break space counts as one number in a dictionary key. Check: the tests named for `DASH-31`.
+- The dashboard asks for the controller's state only while its tab is visible. Check: the tests named for `DASH-32`.
+- The warning about Russian voices and speech recognition never disappears while its cause lasts. Check: the tests named for `DASH-33`.
+
+## The dashboard's wizard, voices and knowledge
+
+These requirements cover a new fork script, `web/index.html`, `fork_i18n_ru.json`, `web/API.md` and `actionreg.go` in `companion/`. They belong to part Q, issue #82. A message is what "The dashboard's saves and pages" says.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| DASH-34 | The one when the player goes back to OpenRouter | every role on Ollama, except `decisions` on a provider of its own and `default` on OpenRouter with a model the player chose | the player opens the setup wizard, chooses OpenRouter and continues | the roles on Ollama use OpenRouter with ViceNet's default models, and `decisions` and `default` are as before |
+| DASH-35 | The one when the Qwen3-TTS language changes | the language `Russian` | the player chooses `Auto`, then clicks `Stream lines` | the box shows `Auto`, and `Auto` is stored after both |
+| DASH-36 | The one when voice descriptions are finished in the background | the player started AI descriptions of 40 voices and closed the window, and the job has ended | the player opens the window again, and once more after importing or dismissing them all | first the 40 descriptions are shown for review with no new AI call, then the start list |
+| DASH-37 | The one when knowledge is reloaded with unsaved edits | a World Knowledge entry with an unsaved title | the player presses `Reload pack`, then `Restore deleted defaults` | the title stays after the first. The second asks before the edit is lost, and a refusal changes nothing |
+| DASH-38 | The one when a prompt is previewed before it is saved | a person nearby, and an unsaved edit of `dialogue_system` | the player presses `Preview` | the edited text is shown, and the full request, where shown, is titled as made with the saved version |
+| DASH-39 | The one when a voice could be cloned | the voice engine ElevenLabs with cloning on, a saved key and a game voice with enough recordings, then the same with one difference at a time: the engine Piper, cloning off, no key, and recordings the player added for one person in place of a game voice | the player opens the ElevenLabs tab | the four with a difference say that the voice is ready to clone, and only the first says that it clones automatically |
+| DASH-40 | The one when the wizard meets a working voice setup | cloning is off, and in turn: OpenAI voices with a saved key, and Kokoro voices | the player opens the wizard, leaves the key field empty and continues | the voice provider is still OpenAI, then still Kokoro, and cloning is off |
+| DASH-41 | The one when local Whisper is switched on | speech recognition with an empty language, and in another run with `ru` | the player presses `Use it` on the Whisper page | the language stays empty, then `ru` |
+| DASH-42 | The one when a voice server is slow to load | Pocket-TTS loading, then Qwen3-TTS loading, then a Living World that cannot start | the player saves a setting of it four times, and in another run none | in the eight seconds after, the dashboard asks for its state as often as with no save, at most once more |
+| DASH-43 | The one when a closed window has a job | a bulk clone or a voice description is running, and the player closed its window | the player opens another window and waits ten seconds | the window that was opened stays |
+| DASH-44 | The one when the memory model changes | a switch of the memory model that ends well, and another that fails | the player leaves the page open | within five seconds of the end the card shows success, or the reason of the failure, and its button works again |
+| DASH-45 | The one when a knowledge entry is copied twice | one World Knowledge entry | the player presses `Duplicate` on it twice and saves | both copies are stored |
+| DASH-46 | The one when a recording is chosen before its key | the upload of a voice recording, with no key typed | the player chooses a file, then types the key and chooses the same file again | first a message says that the key is missing, then the recording is added |
+| DASH-47 | The one when single pages show text | the API page with a `###` heading, a new action and a new trigger, and a vision call on AI Requests | the player opens each | the heading has no `#`, each new file's first line holds `<name>`, and the call shows its request as readable text |
+| DASH-48 | The one when a change to a person is reported | a person's page | the player takes a red shirt off them, and then asks for their usual day while no AI answers | the first message does not say that the shirt is on, and the button of the second has its own label again |
+| DASH-49 | The one when two traits change quickly | a person's traits | the player changes two traits within 350 milliseconds | both are stored |
+| DASH-50 | The one when a mod's action gets a number | an action of a mod with the parameter `amount` | the player sends `{"amount":50}` from the dashboard | the mod receives `50` |
+| DASH-51 | The one when the provider tables are read on a common screen | the language `ru`, and a browser window 1,366 pixels wide | the player opens the providers table and the keys table | every column is visible without scrolling sideways |
+| DASH-52 | The one when a mod author reads the API page | none | the test compares `companion/web/API.md` with the program | the page names `confidant` as a level with the player only, 4,000 kept AI calls and the meeting state `scheduled`. It says that a visitor within 120 metres comes as they are, and so does one within 250 metres who is in a car or while the player is indoors. It says that `POST /events/mod` takes the sender from `sender_name` or the header, and that `DELETE /actions/{name}` removes only actions a mod registered through the API |
+| DASH-53 | The one when a mod deletes an action that is not its kind | ViceNet's own action `JoinSyndicate`, and an action registered through the API | a client sends `DELETE /api/v1/actions/{name}` for each | HTTP 404 and the first still works, then HTTP 200 and the second is gone |
+
+## Requirements
+
+- Choosing OpenRouter in the wizard moves each role that uses another provider, except `decisions`, to OpenRouter. Check: the tests named for `DASH-34`.
+- The Qwen3-TTS box shows and keeps the language that was stored last. Check: the tests named for `DASH-35`.
+- Finished voice descriptions stay open for review until each is imported or dismissed. Check: the tests named for `DASH-36`.
+- No World Knowledge button drops an unsaved edit without a question, and two copies of an entry never share a name. Check: the tests named for `DASH-37` and `DASH-45`.
+- The preview shows the unsaved text and says which version a full request used. Check: the tests named for `DASH-38`.
+- The clone tab promises automatic cloning only where the tab's engine is in use, cloning is on, a key is saved, and the voice is one of the game's with enough recordings. Check: the tests named for `DASH-39`.
+- The wizard never changes whether cloning is on, and keeps the voice provider in use unless the player picks another engine or types a key. Check: the tests named for `DASH-40`.
+- Switching to local Whisper keeps the stored speech language. Check: the tests named for `DASH-41`.
+- A status display asks for its state in one loop at most, and a closed window never replaces another. Check: the tests named for `DASH-42` and `DASH-43`.
+- The memory model's card follows the switch to its end. Check: the tests named for `DASH-44`.
+- An upload without a key says so. Headings, file templates and vision calls are readable. Messages and labels tell what happened. Check: the tests named for `DASH-46`, `DASH-47` and `DASH-48`.
+- Every changed trait is stored, and a mod's action gets each value the player typed. Check: the tests named for `DASH-49` and `DASH-50`.
+- The providers table and the keys table fit a window 1,366 pixels wide in Russian. Check: the tests named for `DASH-51`.
+- The API page states what the program does, and the API removes only the actions it registered. Check: the tests named for `DASH-52` and `DASH-53`.
+- Every new text these scenarios show has an entry in the reviewed Russian dictionary. Check: a test that each new text has an entry, named for `DASH-46`.
