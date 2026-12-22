@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +18,7 @@ func Test_PHONE_23_MeetingNoteInRussian(t *testing.T) {
 		"Ana Ruiz came over to see Lucia Caminos in person, " + place + "indoors (07:00).":                                                                               "Визит: приходит Ана Руис, принимает Лусия Каминос. " + ru + "в помещении (07:00).",
 		"Ana Ruiz picked Lucia Caminos up, " + place + "outdoors ().":                                                                                                    "Поездка: везёт Ана Руис, едет Лусия Каминос. " + ru + "на улице ().",
 		"Ana Ruiz picked the player up, " + place + "outdoors ().":                                                                                                       "Поездка: везёт Ана Руис, едет игрок. " + ru + "на улице ().",
-		"Ana Ruiz died.": "Ana Ruiz died.",
+		"Ana Ruiz waved.": "Ana Ruiz waved.",
 	} {
 		if got := phoneNoteText(s); got != want {
 			t.Errorf("%q\n got %q\nwant %q", s, got, want)
@@ -102,10 +103,77 @@ func Test_PHONE_24_ListShowsTheNote(t *testing.T) {
 	}
 }
 
-func TestPhoneNotesTranslatesOtherEvents(t *testing.T) {
+func Test_PHONE_25_OtherNotesInRussian(t *testing.T) {
+	withLanguage(t, "ru", map[string]string{nameFormKey + "Ana Ruiz": "Ана Руис", nameFormKey + "Kyle": "Кайл", nameFormKey + "Diana": "Диана"})
+	keys := phoneContacts(t, 1)
+	for s, want := range map[string]string{
+		"Ana Ruiz died.": "Смерть: Ана Руис.",
+		"In person: Kyle asked about\nPort - Gellhorn.":                                   "При встрече: Kyle asked about Port - Gellhorn.",
+		"In person: Spent about 3 min together in person.":                                "При встрече: вместе около 3 мин.",
+		"In person: Spent about 3 min together in person; last said: Kyle: See you":       "При встрече: вместе около 3 мин; напоследок: Кайл: See you",
+		"In person: Spent about 3 min together in person; last said: the player: Bye":     "При встрече: вместе около 3 мин; напоследок: игрок: Bye",
+		"Planned: meeting you at where Diana is at 3:04 PM.":                              "План: встреча (рядом с вами), в 15:04.",
+		"Planned: meeting you at here at 3:04 PM.":                                        "План: встреча (рядом с вами), в 15:04.",
+		"The meeting at where Diana is didn't happen: Diana and Kyle never met up there.": "Встреча не состоялась (рядом с вами): Диана и Кайл там не увиделись.",
+		"Planned: meeting you at Port at Night tomorrow at 3:04 PM.":                      "План: встреча (Port at Night), завтра в 15:04.",
+		"Planned: coming over to you Saturday at 12:30 AM.":                               "План: визит к вам, Сб в 00:30.",
+		"Planned: picking you up at 9:05 AM.":                                             "План: за вами заедут, в 09:05.",
+		"The plan for 3:04 PM didn't happen.":                                             "План на 15:04 не состоялся.",
+		"Ana Ruiz called off the plan.":                                                   "Ана Руис отменяет план.",
+		"The meeting at Port didn't happen: the player and Ana Ruiz never met up there.":  "Встреча не состоялась (Port): игрок и Ана Руис там не увиделись.",
+		"Ana Ruiz is running late and driving over.":                                      "Ана Руис опаздывает и едет на машине.",
+		`Diana made the group "Kyle died." with Ana Ruiz, Kyle`:                           "Создана группа «Kyle died.», в ней Ана Руис, Кайл",
+		"Diana removed Kyle from the group":                                               "Больше не в группе: Кайл",
+		"Diana added Kyle":                                                                "Теперь в группе: Кайл",
+		`Diana named the group "Port"`:                                                    "Новое название группы: «Port»",
+	} {
+		appendMsg(keys[0], PhoneMsg{From: "event", Text: s, Time: time.Now(), Read: true})
+		th := thread(keys[0])
+		if got := phoneNotes(th)[len(th)-1].Text; got != want {
+			t.Errorf("%q in the conversation\n got %q\nwant %q", s, got, want)
+		}
+		for _, c := range phoneList() {
+			if got := phoneSub(c); c.Key == keys[0] && got != want {
+				t.Errorf("%q in the list\n got %q\nwant %q", s, got, want)
+			}
+		}
+		if th[len(th)-1].Text != s {
+			t.Errorf("the stored note became %q", th[len(th)-1].Text)
+		}
+	}
+}
+
+func Test_PHONE_25_MessagesWithTheFormOfANote(t *testing.T) {
 	withLanguage(t, "ru", nil)
-	got := phoneNotes([]PhoneMsg{{From: "event", Text: "people who died"}, {From: "npc", Text: "people who died"}})
-	if got[0].Text != "погибшие" || got[1].Text != "people who died" {
-		t.Fatalf("the event shows as %q and the message as %q", got[0].Text, got[1].Text)
+	keys := phoneContacts(t, 1)
+	const s = "My dog died."
+	appendMsg(keys[0], PhoneMsg{From: "npc", Text: s, Time: time.Now(), Read: true})
+	if got := phoneNotes(thread(keys[0])); got[len(got)-1].Text != s {
+		t.Errorf("the message shows as %q", got[len(got)-1].Text)
+	}
+	for _, c := range phoneList() {
+		if got := phoneSub(c); c.Key == keys[0] && got != s {
+			t.Errorf("the list shows %q", got)
+		}
+	}
+}
+
+func Test_PHONE_25_RowOlderThanTheConversation(t *testing.T) {
+	withLanguage(t, "ru", nil)
+	keys := phoneContacts(t, 1)
+	at := time.Now()
+	for i, c := range []struct {
+		from, text, want, newer string
+	}{
+		{"npc", "My dog died.", "My dog died.", "event"},
+		{"event", "The plan for 3:04 PM didn't happen.", "План на 15:04 не состоялся.", "npc"},
+	} {
+		appendMsg(keys[0], PhoneMsg{From: c.from, Text: c.text, Time: at.Add(time.Duration(2*i) * time.Minute), Read: true})
+		rows := phoneList()
+		appendMsg(keys[0], PhoneMsg{From: c.newer, Text: c.text, Time: at.Add(time.Duration(2*i+1) * time.Minute), Read: true})
+		n := slices.IndexFunc(rows, func(r Contact) bool { return r.Key == keys[0] })
+		if got := phoneSub(rows[n]); got != c.want {
+			t.Errorf("the row of %q shows %q, want %q", c.text, got, c.want)
+		}
 	}
 }

@@ -163,13 +163,12 @@ func stampClock() string {
 	return "3:04 PM"
 }
 
-// phoneLast returns a contact's last message for the list, with the "You: " it may start with, or the note of a meeting in
-// person it is, in the language.
+// phoneLast returns a contact's last message for the list, with the "You: " it may start with in the language.
 func phoneLast(s string) string {
 	if rest, ok := strings.CutPrefix(s, "You: "); ok {
 		return tr("You:") + " " + rest
 	}
-	return phoneNoteText(s)
+	return s
 }
 
 var phonePseudo = map[string]bool{"newgroup": true, "addnum": true, "archived": true, "archback": true}
@@ -216,6 +215,8 @@ func phoneSub(c Contact) string {
 	switch {
 	case c.Typing:
 		return tr("typing...")
+	case c.Last != "" && phoneNoteLast(c):
+		return phoneNoteText(phoneText(c.Last))
 	case c.Last != "":
 		return phoneLast(phoneText(c.Last))
 	}
