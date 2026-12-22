@@ -3,7 +3,7 @@
 - Статус: На рассмотрении
 - Дата: 2026-12-22
 - Pull request: [#85](https://github.com/PvtKaefsky/ViceNET/pull/85)
-- Задачи: #69
+- Задачи: #80, #81, #82
 - Ответственный: `PvtKaefsky`
 - Родительское решение: [ADR-VIC-70](../ADR-VIC-70-audit-fixes-russian-phone.md)
 

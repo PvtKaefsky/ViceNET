@@ -911,7 +911,7 @@ These requirements cover `web/index.html`, `fork_i18n_ru.json`, `fork_phonepad.g
 
 ## The dashboard's saves and pages
 
-These requirements cover `web/index.html`, a new fork script, `fork_i18n_ru.json`, `web.go`, `traits.go` and `translator_api.go` in `companion/`. They belong to part O, issue #69. A message is the short text the dashboard shows at the edge of the page. A setting's stored value is the one in `config.json`. A page's refresh is its own periodic reload of its content. The menu's connection status and the event stream are no refresh.
+These requirements cover `web/index.html`, a new fork script, `fork_i18n_ru.json`, `web.go`, `traits.go` and `translator_api.go` in `companion/`. They belong to part O, issue #80. A message is the short text the dashboard shows at the edge of the page. A setting's stored value is the one in `config.json`. A page's refresh is its own periodic reload of its content. The menu's connection status and the event stream are no refresh.
 
 ## Scenarios
 
@@ -962,7 +962,7 @@ These requirements cover `web/index.html`, a new fork script, `fork_i18n_ru.json
 
 ## The dashboard in Russian and its key buttons
 
-These requirements cover `web/fork_pad.js` and `web/fork_i18n_ext.js` in `companion/`. They belong to part P, issue #69. A message is what "The dashboard's saves and pages" says. The paid translator is the AI model behind `POST /api/i18n/translate`. A text is sent where the dashboard passes it to that route. Text that is not sent is still shown from the reviewed dictionary or the cache where either has it. An event row is a row of `Short-lived events` on the Dashboard page.
+These requirements cover `web/fork_pad.js` and `web/fork_i18n_ext.js` in `companion/`. They belong to part P, issue #81. A message is what "The dashboard's saves and pages" says. The paid translator is the AI model behind `POST /api/i18n/translate`. A text is sent where the dashboard passes it to that route. Text that is not sent is still shown from the reviewed dictionary or the cache where either has it. An event row is a row of `Short-lived events` on the Dashboard page.
 
 ## Scenarios
 
@@ -990,7 +990,7 @@ These requirements cover `web/fork_pad.js` and `web/fork_i18n_ext.js` in `compan
 
 ## The dashboard's wizard, voices and knowledge
 
-These requirements cover a new fork script, `web/index.html`, `fork_i18n_ru.json`, `web/API.md` and `actionreg.go` in `companion/`. They belong to part Q, issue #69. A message is what "The dashboard's saves and pages" says.
+These requirements cover a new fork script, `web/index.html`, `fork_i18n_ru.json`, `web/API.md` and `actionreg.go` in `companion/`. They belong to part Q, issue #82. A message is what "The dashboard's saves and pages" says.
 
 ## Scenarios
 
