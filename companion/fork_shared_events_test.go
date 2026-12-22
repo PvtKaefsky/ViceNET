@@ -29,6 +29,7 @@ func sharedSetup(t *testing.T) sharedFixture {
 		}
 		setContact(id)
 	}
+	personaWritten(t)
 	n := npcSnapshot(mia.ID)
 	t.Cleanup(func() {
 		phoneMu.Lock()
