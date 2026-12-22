@@ -116,7 +116,7 @@ func Test_SPCH_17_WaitingGameLineIsMuted(t *testing.T) {
 		g.cmds = nil
 		g.mu.Unlock()
 		speechQ = make(chan *utterance, 1)
-		if u := sayTone(p.ID, "Marco", "Yo, what's up.", "", NPC{ID: p.ID}); u.gameCtx == "" {
+		if u := sayTone(p.ID, "Марко", "Yo, what's up.", "", NPC{ID: p.ID}); u.gameCtx == "" {
 			t.Fatal("no recorded line was chosen")
 		}
 		close(speechQ)
