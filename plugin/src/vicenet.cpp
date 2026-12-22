@@ -885,6 +885,7 @@ struct Companion { Entity ped; bool ofCar = false; /* (2.1.85) driving or riding
     uint64_t cnAt = 0, cnLogAt = 0, infAt = 0; Vector3 defAt{}; bool defArea = false;  // (2.1.39) combat positioning: the defensive area around you
     uint64_t fireAt = 0, shotAt = 0, fireLogAt = 0;  // (2.1.38) holding aim without firing: made to fire
     uint64_t dbAt = 0, dbUntil = 0;  // (2.1.28) shooting from your car at whoever's fighting you
+    bool holsterDue = false;
     uint64_t offMeAt = 0;  // (2.1.88) taken off you by the per-frame check (offMeTick)
     bool relSet = false;  // (2.1.28 experimental) put in the player's relationship group: theirs comes back on release
     Entity boat;  // (2.1.21) standing on your boat (attached to it): there was no free seat for them
@@ -950,15 +951,19 @@ void drawWithMeTick() {
     Entity me = PLAYER::PLAYER_PED_ID();
     if (!me.valid() || PED::IS_PED_DEAD_OR_DYING(me, TRUE)) return;
     bool drawn = WEAPON::IS_PED_ARMED(me, 4) != FALSE;  // 4: a gun in hand (not fists or a melee weapon)
-    if (drawn == g_meDrawn) return;
+    bool changed = drawn != g_meDrawn;
     g_meDrawn = drawn;
     if (!g_drawWithMe || !nativeOk(N_SET_CUR_WEAPON)) return;
     for (auto& c : g_comp) {
         Entity p = c.ped;
+        if (changed) c.holsterDue = !drawn && p.valid();
         if (!p.valid() || !ENTITY::DOES_ENTITY_EXIST(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE) || PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) continue;
         if (drawn) {
-            if (uint32_t gun = gunOf(p)) vh::invoke<void>(N_SET_CUR_WEAPON, p, gun, FALSE, 0, FALSE, FALSE, 4);
-        } else if (!PED::IS_PED_IN_COMBAT(p, Entity{})) {
+            if (uint32_t gun = changed ? gunOf(p) : 0u) vh::invoke<void>(N_SET_CUR_WEAPON, p, gun, FALSE, 0, FALSE, FALSE, 4);
+        } else if (PED::IS_PED_IN_COMBAT(p, Entity{})) {
+            c.holsterDue = true;
+        } else if (c.holsterDue && !aimingNow(p)) {
+            c.holsterDue = false;
             vh::invoke<void>(N_SET_CUR_WEAPON, p, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
         }
     }
@@ -4844,13 +4849,16 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (arg[0] >= '0' && arg[0] <= '9') { secs = 0; for (const char* q = arg; *q >= '0' && *q <= '9'; ++q) secs = secs * 10 + (*q - '0'); }
         if (secs < 5) secs = 5;
         if (secs > 120) secs = 120;
+        aimDrop(p);
         c->foe = Entity{};
         c->breakUntil = now + (uint64_t)secs * 1000; c->fightAt = c->breakUntil; c->dbUntil = 0; c->dbAt = c->breakUntil;
         if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, TRUE);
         if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) {
             TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+            if (nativeOk(N_SET_CUR_WEAPON)) vh::invoke<void>(N_SET_CUR_WEAPON, p, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
             followTask(p, me, 0);
         } else {
+            c->holsterDue = true;
             TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);  // in a car: they stop shooting and sit
         }
         logLine("ViceNet: Calm Down: a companion stops fighting");

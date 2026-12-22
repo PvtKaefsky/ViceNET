@@ -591,12 +591,13 @@ These requirements cover `drawWithMeTick` and the companions' `calm_down` comman
 | GUN-5 | The one when somebody else is calmed | an armed person who is no companion | the companion program sends `ACT calm_down` for them | they are calmed as before and do not holster |
 | GUN-6 | The one when the companion cannot holster now | in turn: a companion in a vehicle, one who aims at somebody after a fight, a dead one, and one who was dismissed | the player's gun is away and the fight is over | the first holsters after getting out and the second after the aim ends, and the last two are left alone |
 | GUN-7 | The one when the order names the gun | none | the player says, in turn, `Убери свой ствол`, `убери свою пушку`, `спрячь пушку`, `Put your gun away`, `Kyle, put that gun away` and `holster your weapon`, then `Где твоя пушка?`, `Убери машину`, `Не убирай пушку`, `put your gun on the table`, `I put my gun away` and `don't put your gun away` | each of the first six is a calm-down order, and none of the others is |
+| GUN-8 | The one when nobody fought | the player's gun drawn, and in turn: a companion on foot, a companion in a vehicle, and nobody who follows | the player puts the gun away | the first holsters exactly once, the second exactly once after getting out, and a person who joins the player afterwards does not holster |
 
 ## Requirements
 
-- A companion on foot holsters after a fight once the player's gun is away. Check: the tests named for `GUN-1`, `GUN-2`, `GUN-3` and `GUN-6`, and in game, whether a companion's gun is gone a moment after the last opponent is down.
+- A companion on foot holsters after a fight once the player's gun is away. Check: the tests named for `GUN-1`, `GUN-2`, `GUN-3`, `GUN-6` and `GUN-8`, and in game, whether a companion's gun is gone a moment after the last opponent is down.
 - Every calm-down order makes a companion on foot holster at once, whether or not its words name a gun. A companion in a vehicle holsters after getting out, if the player's gun is away then and companions draw with the player. For anyone else the order works as before. Check: the tests named for `GUN-4`, `GUN-5` and `GUN-6`, and in game with `Убери пушку`.
-- An order to put a gun away counts with `свой`, `свою`, `свои`, `своё`, `этот`, `эту`, `это`, `your` or `that` before the gun. A line that forbids it, or that tells about the speaker's own gun, does not. Check: the tests named for `GUN-7`.
+- An order to put a gun away counts with `свой`, `свою`, `свои`, `своё`, `этот`, `эту`, `это`, `your` or `that` before the gun, the English forms at the start of a clause. A line that forbids it, or that tells about the speaker's own gun, does not. Check: the tests named for `GUN-7`.
 
 ## Installing and starting local Whisper
 
