@@ -1148,7 +1148,7 @@ These requirements cover `actions.go`, `brawl.go`, `companionmoves.go` and `text
 - Russian: «подожди», «жди», «стой», «постой», «оставайся» or «останься» with «здесь», «тут» or «в машине», «жди меня», or a line that ends in «постой». The polite and plural forms count too.
 - No order: a negated one ("don't wait here", «не жди здесь»), one after a "when" («когда приедем, жди здесь»), one with an "if" or an "or" in the same sentence, one the player takes back or joins with a call to come along, one said after the name of somebody else near and before the listener's, and «стой» or «постой» before other words («Стой, не бей его»), which mean "stop".
 
-A reply agrees when it holds a word of agreement or of waiting, such as "okay", "I'll be here", «ладно» or «стою», no question mark, and no word of refusal, leaving or coming along, such as "no way", "I'm coming" or «пойду».
+A reply agrees when it holds a word of agreement or of waiting, such as "okay", "I'll be here", «ладно» or «стою», in a sentence that does not end in a question mark, and holds nowhere a word of refusal, leaving or coming along, such as "no way", "I'm coming" or «пойду».
 
 ## Scenarios
 
