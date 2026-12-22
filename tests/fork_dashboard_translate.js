@@ -186,7 +186,7 @@ async function dashboard(b) {
   await fakeOverview(pg);
   await go('overview', 3500);
   const scenes = [];
-  const scene = async () => scenes.push(await settled(pg, () => [...document.querySelectorAll('.shot .cap,.two td:nth-child(2)')].map(e => e.textContent.trim()).filter(s => /quiet street|fired/.test(s)), cyr));
+  const scene = async () => scenes.push(await settled(pg, () => [...document.querySelectorAll('.shot .cap,.two td:nth-child(2)')].map(e => e.textContent.trim()).filter(s => /quiet street|fired/.test(s)), s => cyr(s) && !scenes.flat().includes(s)));
   await scene();
   for (let i = 0; i < 4; i++) { await pg.evaluate('softRender()'); await scene(); }
   const said = await texts('.two td:nth-child(2)');

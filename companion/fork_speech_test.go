@@ -141,6 +141,7 @@ func Test_SPCH_3_RealSpeechKept(t *testing.T) {
 
 func keepNPC(t *testing.T, n NPC) {
 	t.Helper()
+	n.LastSeen = time.Now()
 	npcMu.Lock()
 	npcs[n.Key], byEntity[n.ID] = &n, n.Key
 	npcMu.Unlock()

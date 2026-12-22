@@ -72,7 +72,7 @@ func todoList() []TodoItem {
 		running, _ := ws["running"].(bool)
 		state, _ := ws["state"].(string)
 		it := TodoItem{ID: "whisper", Title: "Local Whisper for push-to-talk", Done: running, Kind: "whisper",
-			Why: "Turns your voice (hold N in game) into text. Free and offline; about 150 MB to download.", Link: "#whisper"}
+			Why: "Turns your voice (hold N in game) into text. Free and offline. The Whisper page shows the download sizes.", Link: "#whisper"}
 		switch {
 		case running:
 			it.Title += " (running)"

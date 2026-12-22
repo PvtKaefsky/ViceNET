@@ -229,7 +229,7 @@ func goOverDetour(n NPC) {
 // goOverArrive: once they're there (2.5 m from a person, 3.5 m from a spot; up to 3 minutes), it's an event
 // for them: a memory, and a line only if they'd say one.
 func goOverArrive(key, id string, t goTarget, why string) {
-	for t0 := time.Now(); time.Since(t0) < 3*time.Minute; time.Sleep(time.Second) {
+	for t0, way := time.Now(), newGoOverWay(key, id); time.Since(t0) < 30*time.Minute; time.Sleep(time.Second) {
 		s := currentWorld()
 		if s == nil {
 			continue
@@ -242,11 +242,17 @@ func goOverArrive(key, id string, t goTarget, why string) {
 		if t.ped != "" {
 			q, ok := s.ped(t.ped)
 			if !ok {
-				return
+				if way.over(p, t.label, math.Inf(1)) {
+					return
+				}
+				continue
 			}
 			tx, ty, reach = q.X, q.Y, 2.5
 		}
-		if math.Hypot(p.X-tx, p.Y-ty) > reach {
+		if d := math.Hypot(p.X-tx, p.Y-ty); d > reach {
+			if way.over(p, t.label, d) {
+				return
+			}
 			continue
 		}
 		n := npcSnapshot(key)
