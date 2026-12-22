@@ -661,7 +661,7 @@ These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go
 | ENG-11 | The one when a provider address is malformed | the base address `http://localhost :1234/v1` | the companion calls the provider for chat, a decision, the voice account, a model download, the list of models and Gemini speech | an error each time, and no panic |
 | ENG-12 | The one when a session's settings are written to the log folder | a DevBridge token, an API key, an ElevenLabs key and a Hugging Face token | the companion writes the `-config.json` session log | none of the four is in the file in clear |
 | ENG-13 | The one when a model's answer holds only the closing thinking tag | the answer `She is lying.</think>Hey.` | the companion calls `stripThinking` | `Hey.` |
-| ENG-14 | The one when the DevBridge token is shown on the dashboard | a stored DevBridge token | the dashboard reads `GET /api/settings`, sends the token field back as it was shown, and then sends a new token | the reply holds the token masked, as it does for the ElevenLabs key. The stored token is as before after the first request, and is the new one after the second |
+| ENG-14 | The one when the DevBridge token is shown on the dashboard | a stored DevBridge token | the dashboard reads `GET /api/settings`, sends the token field back as it was shown, and then sends a new token, and a mod reads `GET /api/v1/config` | the reply holds the token masked, as it does for the ElevenLabs key, and `GET /api/v1/config` holds no token. The stored token is as before after the first request, and is the new one after the second |
 
 ## Requirements
 
@@ -674,7 +674,7 @@ These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go
 - A request that cannot be built is returned as an error. Check: the tests named for `ENG-11`.
 - The session's settings log holds no secret in clear. Check: the tests named for `ENG-12`.
 - Text up to a closing thinking tag is not spoken. Check: the tests named for `ENG-13`.
-- `GET /api/settings` holds no secret in clear, and a masked secret sent back changes nothing. Check: the tests named for `ENG-14`.
+- `GET /api/settings` and `GET /api/v1/config` hold no API key and no token in clear, and a masked token sent back changes nothing. Check: the tests named for `ENG-14`.
 
 ## Saved people, relations and memories
 
