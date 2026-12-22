@@ -494,12 +494,14 @@ func api(mux *http.ServeMux) {
 		}
 		// Only plain settings; providers, roles, keys and maps have their own endpoints.
 		for _, k := range []string{"providers", "roles", "actions", "script_labels", "voice_overrides", "elevenlabs_key", "hf_token", "disabled_natives", "plugins"} {
-			delete(in, k)
+			dashDrop(in, k)
 		}
 		dashRoundWhole(in)
 		b, _ := json.Marshal(in)
-		var err error
-		updateConfig(func(c *Config) { err = json.Unmarshal(b, c) })
+		err := json.Unmarshal(b, new(Config))
+		if err == nil {
+			updateConfig(func(c *Config) { err = json.Unmarshal(b, c) })
+		}
 		if err != nil {
 			fail(w, 400, err.Error())
 			return

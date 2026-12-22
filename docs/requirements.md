@@ -1026,7 +1026,7 @@ These requirements cover `web/fork_pad.js` and `web/fork_i18n_ext.js` in `compan
 
 ## The dashboard's wizard, voices and knowledge
 
-These requirements cover a new fork script, `web/index.html`, `fork_i18n_ru.json`, `web/API.md` and `actionreg.go` in `companion/`. They belong to part Q, issue #82. A message is what "The dashboard's saves and pages" says.
+These requirements cover a new fork script, `web/index.html`, `web/fork_dashboard.js`, `web/fork_i18n_ext.js`, `fork_i18n_ru.json`, `web/API.md`, `actionreg.go`, `web.go` and `traits.go` in `companion/`. They belong to part Q, issue #82. A message is what "The dashboard's saves and pages" says.
 
 ## Scenarios
 
@@ -1052,6 +1052,18 @@ These requirements cover a new fork script, `web/index.html`, `fork_i18n_ru.json
 | DASH-51 | The one when the provider tables are read on a common screen | the language `ru`, and a browser window 1,366 pixels wide | the player opens the providers table and the keys table | every column is visible without scrolling sideways |
 | DASH-52 | The one when a mod author reads the API page | none | the test compares `companion/web/API.md` with the program | the page names `confidant` as a level with the player only, 4,000 kept AI calls and the meeting state `scheduled`. It says that a visitor within 120 metres comes as they are, and so does one within 250 metres who is in a car or while the player is indoors. It says that `POST /events/mod` takes the sender from `sender_name` or the header, and that `DELETE /actions/{name}` removes only actions a mod registered through the API |
 | DASH-53 | The one when a mod deletes an action that is not its kind | ViceNet's own action `JoinSyndicate`, and an action registered through the API | a client sends `DELETE /api/v1/actions/{name}` for each | HTTP 404 and the first still works, then HTTP 200 and the second is gone |
+| DASH-55 | The one when a story of the Living World is listed | a visit that started 5 minutes ago | the player opens the page with the stories | the card says `started 5 minutes ago`, with one `ago` |
+| DASH-56 | The one when a voice server is reinstalled | Qwen3-TTS installed, and in another run Pocket-TTS | the player presses `Reinstall` and accepts the question | ViceNet is asked to reinstall that server |
+| DASH-57 | The one when Whisper installs in a hidden tab | an install of Whisper is running, and the browser tab is hidden | ten seconds pass, then the player returns to the tab | the page asks for no state while hidden, and shows the current progress after the return |
+| DASH-58 | The one when an item arrives while the player's bio is open | the player's items `phone, map`, and the bio open for editing | an NPC gives the player `lighter`, the player gives `map` away, and then adds `gum` on the page and saves | the stored items are `phone`, `lighter` and `gum` |
+| DASH-59 | The one when a settings request holds a value it may not change | none | a client sends `ElevenLabs_Key` with a volume of 1 to `POST /api/settings`, and then a hearing radius of 30 with the text `loud` as the volume | the key is as before and the volume is 1, and the second request answers HTTP 400 and changes neither value |
+| DASH-60 | The one when a trait is moved while the AI writes | a person's traits, and `Rewrite with AI` is running | the player moves one trait, and the answer arrives after it | that trait is as the player set it, and the others are the AI's |
+| DASH-61 | The one when a label is typed with a space at its end | a script and a street, each with a field for its label | the player types ` a robbery ` and saves it, and the game then reports a new script or street | the label is stored and shown without the outer spaces, and the page shows what the game reported |
+| DASH-62 | The one when a contact disappears during a text | the contacts Shawn and Maria, and a text typed to Shawn | Shawn stops being a contact, and the page refreshes | the text is never in a field that sends to Maria |
+| DASH-63 | The one when the pause between texts is cleared | `at most every` 45 minutes on the Phone page | the player clears the field and leaves it | 45 stays stored, and a message says that the field needs a number |
+| DASH-64 | The one when dates are shown in Russian | the language `ru` in a browser set to English, and a person last seen on 5 December | the player opens the NPCs page | the date is `5 дек.` with the time, and no text sent for translation holds a date |
+| DASH-65 | The one when only one of the two AI roles for traits has a key | the role `meta` has no key, and `CharacterProfileGeneration` has one | the player presses `Rewrite with AI` | the traits are the AI's |
+| DASH-66 | The one when the wizard is only walked through | most roles on Ollama, two of them on a second model of it, `default` on OpenRouter, Kokoro voices, and an empty speech language | the player opens the wizard and goes through each step without a change | Ollama is the provider the wizard shows as chosen, and the roles, the voices and the empty speech language are as before |
 
 ## Requirements
 
@@ -1069,4 +1081,11 @@ These requirements cover a new fork script, `web/index.html`, `fork_i18n_ru.json
 - Every changed trait is stored, and a mod's action gets each value the player typed. Check: the tests named for `DASH-49` and `DASH-50`.
 - The providers table and the keys table fit a window 1,366 pixels wide in Russian. Check: the tests named for `DASH-51`.
 - The API page states what the program does, and the API removes only the actions it registered. Check: the tests named for `DASH-52` and `DASH-53`.
+- The wizard opens with the provider most roles use, and a step without a change stores nothing over the roles, the voices or the speech language. Check: the tests named for `DASH-66`.
+- A time that passed is written with one `ago`, and in Russian a date has its Russian month and is never sent for translation. Check: the tests named for `DASH-55` and `DASH-64`.
+- `Reinstall` works for both local voice servers, and the Whisper page asks for no state in a hidden tab. Check: the tests named for `DASH-56` and `DASH-57`.
+- Items the player gained or gave away while the bio was open stay so after a save. Check: the tests named for `DASH-58`.
+- `POST /api/settings` ignores the providers, roles, keys, plugins and maps it never changes, whatever the case of their name, and stores nothing where one value has a wrong type. Check: the tests named for `DASH-59`.
+- A trait the player moves during an AI rewrite keeps the player's value, and the rewrite runs where the role that writes it has a key. Check: the tests named for `DASH-60` and `DASH-65`.
+- A saved label never stops the page from refreshing, an unsent text never moves to another contact, and a cleared number on the Phone page keeps the stored one. Check: the tests named for `DASH-61`, `DASH-62` and `DASH-63`.
 - Every new text these scenarios show has an entry in the reviewed Russian dictionary. Check: a test that each new text has an entry, named for `DASH-46`.
