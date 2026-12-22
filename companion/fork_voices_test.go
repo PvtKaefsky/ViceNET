@@ -140,6 +140,16 @@ func Test_SPCH_6_VoicesOfTheLanguage(t *testing.T) {
 	}
 }
 
+func Test_SPCH_6_AnyVoiceWhereTheLanguageHasNone(t *testing.T) {
+	voices, cultures := [][2]string{{"Hedda", "Female"}}, map[string]string{"Hedda": "de-DE"}
+	if got := sapiOfLang(voices, cultures, "en"); !slices.Equal(got, voices) {
+		t.Errorf("en: %v", got)
+	}
+	if got := sapiOfLang(voices, cultures, "ru"); len(got) != 0 {
+		t.Errorf("ru: %v", got)
+	}
+}
+
 func Test_SPCH_6_KeptVoiceOfAnotherLanguage(t *testing.T) {
 	said := withWindowsVoices(t, "ru", "Irina")
 	for _, engine := range []string{"windows", "qwen3tts"} {

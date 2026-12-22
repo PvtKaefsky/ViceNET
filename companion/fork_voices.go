@@ -29,7 +29,8 @@ var (
 var sapiLocales = map[string]string{"en": "en-US", "es": "es-ES", "pt": "pt-BR", "fr": "fr-FR", "de": "de-DE", "it": "it-IT",
 	"ru": "ru-RU", "zh": "zh-CN", "ja": "ja-JP", "ko": "ko-KR", "hi": "hi-IN", "ar": "ar-SA", "tr": "tr-TR", "id": "id-ID", "vi": "vi-VN"}
 
-// sapiOfLang returns the voices whose culture in cultures, such as ru-RU, is of the language code.
+// sapiOfLang returns the voices whose culture in cultures, such as ru-RU, is of the language code. Where there is none,
+// it returns every voice, and no voice for ru.
 func sapiOfLang(voices [][2]string, cultures map[string]string, code string) [][2]string {
 	var out [][2]string
 	for _, v := range voices {
@@ -37,10 +38,13 @@ func sapiOfLang(voices [][2]string, cultures map[string]string, code string) [][
 			out = append(out, v)
 		}
 	}
+	if out == nil && code != "ru" {
+		return voices
+	}
 	return out
 }
 
-// otherLangVoice reports whether spec, a voice of engine, is an installed Windows voice of another language.
+// otherLangVoice reports whether spec, a voice of engine, is an installed Windows voice the chosen language does not use.
 func otherLangVoice(engine, spec string) bool {
 	if (engine != "windows" && engine != "qwen3tts") || strings.HasPrefix(spec, "qref:") || strings.HasPrefix(spec, "qpocket:") {
 		return false
@@ -52,7 +56,7 @@ func otherLangVoice(engine, spec string) bool {
 }
 
 // windowsSay speaks text with the Windows voice of spec. Where spec names none, it takes the first voice of the
-// language, a man's where male, and returns errNoWindowsVoice where the language has none.
+// language, a man's where male, and returns errNoWindowsVoice where there is none to use.
 func windowsSay(text, spec string, male bool) (*PCM, error) {
 	if name, _, _ := parseVoiceSpecAny(spec); name == "" {
 		pool := winPool(male)
