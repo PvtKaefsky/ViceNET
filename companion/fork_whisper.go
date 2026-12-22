@@ -141,11 +141,15 @@ func whisperFlags() []string {
 	if !fileExists(vad) {
 		return flags
 	}
-	flags = append(flags, "--vad", "-vm", vad, "-vp", "400")
+	return append(flags, "--vad", "-vm", vad, "-vp", "400")
+}
+
+// whisperStopHint tells the player of the GPU build how to get back to the CPU build. It is "" on the CPU build.
+func whisperStopHint() string {
 	if !whisperHasGPU() {
-		flags = append(flags, "-vt", "0.3")
+		return ""
 	}
-	return flags
+	return ". To go back to the CPU build, clear the CUDA checkbox on the Whisper page and install again"
 }
 
 // whisperWarmUp sends the GPU build one silent second with speech detection off, so that the model runs once before

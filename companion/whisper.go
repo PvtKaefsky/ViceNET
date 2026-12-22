@@ -190,7 +190,7 @@ func startWhisper() error {
 			if time.Since(whStarted) < 20*time.Second {
 				whFails++
 				b, _ := os.ReadFile(filepath.Join(whisperDir(), "server.log"))
-				whErr = fmt.Sprintf("whisper-server stopped (%v): %s", err, truncate(lastLines(string(b), 4), 400))
+				whErr = fmt.Sprintf("whisper-server stopped (%v): %s", err, truncate(lastLines(string(b), 4), 400)) + whisperStopHint()
 			}
 		}
 		whMu.Unlock()
@@ -274,7 +274,9 @@ func installWhisper(model string, gpu bool) error {
 		stopWhisper()
 		if err := startWhisper(); err != nil {
 			whMu.Lock()
-			whErr = err.Error()
+			if whErr == "" || err.Error() != whisperSilentText {
+				whErr = err.Error()
+			}
 			whMu.Unlock()
 		}
 	}()

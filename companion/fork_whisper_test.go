@@ -378,6 +378,38 @@ func Test_WHIS_9_NoGPUBuildAsTheCPUOne(t *testing.T) {
 	}
 }
 
+func Test_WHIS_12_StoppedServerSaysWhy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stub server is a shell script")
+	}
+	for _, gpu := range []bool{true, false} {
+		whisperSandbox(t, http.NotFound)
+		http.DefaultTransport = &http.Transport{}
+		updateConfig(func(c *Config) { c.WhisperPort = 1 })
+		whisperPut(t, 11<<20, "models", whisperDefaultEN)
+		whisperPut(t, 1, "models", whisperVAD)
+		if gpu {
+			whisperPut(t, 1, "bin", "ggml-cuda.dll")
+		}
+		whisperPut(t, 1, "bin", "whisper-server")
+		exe := filepath.Join(whisperDir(), "bin", "whisper-server")
+		if err := os.WriteFile(exe, []byte("#!/bin/sh\necho out of video memory\nexit 3\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(exe, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		whisperInstallAndWait(t, "", false)
+		msg := ""
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && !strings.Contains(msg, "out of video memory"); time.Sleep(20 * time.Millisecond) {
+			msg, _ = whisperStatus()["error"].(string)
+		}
+		if !strings.Contains(msg, "out of video memory") || strings.Contains(msg, "go back to the CPU build") != gpu {
+			t.Errorf("GPU build %v: error: %s", gpu, msg)
+		}
+	}
+}
+
 func Test_WHIS_10_SilentServerEndsTheWait(t *testing.T) {
 	if most := whisperReadyLimit + whisperReadyRequest; most > 40*time.Second {
 		t.Errorf("the wait can take %s", most)
@@ -452,7 +484,7 @@ func Test_WHIS_3_ServerGetsTheFlagsOfTheTable(t *testing.T) {
 		gpu, vad bool
 		want     string
 	}{
-		"CPU build":                 {vad: true, want: " --vad -vm VAD -vp 400 -vt 0.3"},
+		"CPU build":                 {vad: true, want: " --vad -vm VAD -vp 400"},
 		"GPU build":                 {gpu: true, vad: true, want: " --vad -vm VAD -vp 400"},
 		"no speech detection file":  {},
 		"GPU build without it, too": {gpu: true},
