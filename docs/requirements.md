@@ -593,11 +593,28 @@ These requirements cover `companion/whisper.go`, `package/install-whisper.ps1` a
 ## Requirements
 
 - Changing between the CPU and the GPU build installs the chosen build. `whisper_gpu` and the installed build change only after a download that succeeded. Check: the tests named for `WHIS-1` and `WHIS-2`.
-- The server's flags come from the benchmark on the player's PC. Part C adds a table of the flags to this section, in its own commit before the code, and its decision record holds the measurement. Check: the tests named for `WHIS-3`.
+- The server's flags come from the benchmark on the player's PC, whose measurement the part's decision record holds. They are those of the table below. Check: the tests named for `WHIS-3`.
+- An install also downloads the speech detection file `ggml-silero-v6.2.0.bin`, checked like a model. An install where only that download fails still succeeds, and the server then starts without the speech detection flags. Check: the tests named for `WHIS-3`.
+- Once a server of the GPU build is ready, ViceNet sends it one request with a silent clip and speech detection off, so that the graphics card's first use happens before the player speaks. Check: the tests named for `WHIS-3`.
 - Every model and build has an expected SHA-256, from ViceNet itself or from the release's own published digest, and a file that does not match is never installed. Check: the tests named for `WHIS-4` and `WHIS-5`.
 - With a language other than English, the default model is `ggml-base.bin`. A stored `ggml-base.en.bin` is the default and no choice of the player, and it stays in use only until `ggml-base.bin` is installed. Any other stored model is the player's choice and is kept. Check: the tests named for `WHIS-6` and `WHIS-7`.
 - The companion and the script see prerelease tags, recognize a GPU build by `cuda` or `cublas` in its name, and never take one as the CPU build. Check: the tests named for `WHIS-8` and `WHIS-9`.
 - Each request that asks a new server whether it is ready has a timeout. Check: the tests named for `WHIS-10`.
+
+The flags of `whisper-server` for `WHIS-3`:
+
+| Flag | Value | When |
+| --- | --- | --- |
+| `-m` | the model in use | always |
+| `--host`, `--port` | `127.0.0.1` and `whisper_port`, `8178` where it is 0 | always |
+| `--inference-path` | `/v1/audio/transcriptions` | always |
+| `-t` | half of the logical processors, at least 2 and at most 8 | always |
+| `-l` | `auto`, which applies to a request that names no language | always |
+| `--vad`, `-vm` | on, with the path of `ggml-silero-v6.2.0.bin` | the file is in `whisper\models` |
+| `-vp` | `400` | with `--vad` |
+| `-vt` | `0.3` | with `--vad`, on the CPU build |
+
+ViceNet passes no other flag, so beam size, best-of, non-speech token suppression and flash attention keep the server's defaults.
 
 ## Speech in and out
 
