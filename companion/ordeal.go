@@ -40,11 +40,7 @@ func ordealNote(id string) []string {
 	if !ok || time.Since(o.at) > 15*time.Minute {
 		return nil
 	}
-	ago := "just now"
-	if d := time.Since(o.at); d > 40*time.Second {
-		ago = agoText(d) + " ago"
-	}
-	return []string{fmt.Sprintf("You %s (%s): that happened to YOU. It's still the main thing on your mind: you're shaken and hurting (angry, scared or in shock, whatever fits you), and you react to it, not past it. Don't carry on as if nothing happened: no cheerful small talk, no offering to fetch anything or run errands right now.", o.what, ago)}
+	return []string{fmt.Sprintf("You %s (%s): that happened to YOU. It's still the main thing on your mind: you're shaken and hurting (angry, scared or in shock, whatever fits you), and you react to it, not past it. Don't carry on as if nothing happened: no cheerful small talk, no offering to fetch anything or run errands right now.", o.what, agoText(time.Since(o.at)))}
 }
 
 func lastOrdeal(id string) (ordeal, bool) {
