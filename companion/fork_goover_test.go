@@ -40,6 +40,9 @@ func Test_GoOverErrands(t *testing.T) {
 		{id: "ERRAND_5", name: "bystander dance", bystander: true, after: note("PerformActivity")},
 		{id: "ERRAND_5", name: "dance", after: note("PerformActivity")},
 		{id: "ERRAND_5", name: "hands up", after: note("HandsUp")},
+		{id: "ERRAND_9", name: "second errand", bystander: true, after: func(p *Ped, n NPC) {
+			actionByName("GoOver").run(currentWorld(), n, map[string]string{"target": "P2"})
+		}, path: func(s float64) (float64, float64) { return 0, -0.2 * max(0, s-2) }},
 		{id: "ERRAND_5", name: "ride", after: func(_ *Ped, n NPC) {
 			rideMu.Lock()
 			rides[n.Key] = &Ride{Key: n.Key, Driver: n.ID, State: "driving"}
@@ -126,7 +129,7 @@ func Test_GoOverErrands(t *testing.T) {
 			scheduleRemoval(people[i].ID, BusyPackage, 4*time.Minute)
 		}
 		peopleRefMu.Lock()
-		peopleRefs[people[i].ID] = map[string]string{"P1": targets[i].ID}
+		peopleRefs[people[i].ID] = map[string]string{"P1": targets[i].ID, "P2": targets[0].ID}
 		peopleRefMu.Unlock()
 		if actionByName("GoOver").run(s, npcSnapshot(people[i].ID), map[string]string{"target": "P1"}) == "" {
 			t.Fatalf("%s: the errand did not start", c.name)
