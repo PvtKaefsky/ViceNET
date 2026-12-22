@@ -589,6 +589,8 @@ These requirements cover `companion/whisper.go`, `package/install-whisper.ps1` a
 | WHIS-8 | The one when the newest builds are on a prerelease tag | a release list whose newest entry with zips is a prerelease, holding `whisper-bin-x64.zip` and `whisper-bin-win-cuda-12.4.0-x64.zip` | the companion and the script each pick a build for the GPU, then for the CPU | the `cuda-12` zip, then `whisper-bin-x64.zip` |
 | WHIS-9 | The one when a release has no CPU zip | a release that holds only zips named `cuda`, `cublas` or `arm` | the companion and the script each pick a CPU build | neither picks one of them |
 | WHIS-10 | The one when a new server accepts a connection and does not answer | a stub server that never answers a request | the companion waits for the server to be ready | the wait ends within 40 seconds, and the state says that the server did not start |
+| WHIS-11 | The one when the setup wizard installs Whisper over a GPU build | the GPU build is installed and `whisper_model` is `ggml-large-v3-turbo-q5_0.bin` | the player presses `Install local Whisper` in the setup wizard | no build and no model that is already there is downloaded, the GPU build stays, and `whisper_model` and `whisper_gpu` keep their values |
+| WHIS-12 | The one when the server of the GPU build stops at once | the GPU build, whose server ends right after its start with a message in `server.log` | an install ends and starts the server | the Whisper page's error holds that message and says that turning the GPU build off and installing again brings back the CPU build |
 
 ## Requirements
 
@@ -600,6 +602,8 @@ These requirements cover `companion/whisper.go`, `package/install-whisper.ps1` a
 - With a language other than English, the default model is `ggml-base.bin`. A stored `ggml-base.en.bin` is the default and no choice of the player, and it stays in use only until `ggml-base.bin` is installed. Any other stored model is the player's choice and is kept. Check: the tests named for `WHIS-6` and `WHIS-7`.
 - The companion and the script see prerelease tags, recognize a GPU build by `cuda` or `cublas` in its name, and never take one as the CPU build. Check: the tests named for `WHIS-8` and `WHIS-9`.
 - Each request that asks a new server whether it is ready has a timeout. Check: the tests named for `WHIS-10`.
+- The setup wizard's button names no build and no model, so an install keeps the installed kind of build and the player's model. Where neither is there, it installs the CPU build and the default model. Check: the tests named for `WHIS-11`.
+- A server that stops within 20 seconds leaves its last log lines in the Whisper page's error. Check: the tests named for `WHIS-12`.
 
 The flags of `whisper-server` for `WHIS-3`:
 
@@ -612,7 +616,6 @@ The flags of `whisper-server` for `WHIS-3`:
 | `-l` | `auto`, which applies to a request that names no language | always |
 | `--vad`, `-vm` | on, with the path of `ggml-silero-v6.2.0.bin` | the file is in `whisper\models` |
 | `-vp` | `400` | with `--vad` |
-| `-vt` | `0.3` | with `--vad`, on the CPU build |
 
 ViceNet passes no other flag, so beam size, best-of, non-speech token suppression and flash attention keep the server's defaults.
 
