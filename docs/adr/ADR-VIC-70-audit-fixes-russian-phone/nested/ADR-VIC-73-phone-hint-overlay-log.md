@@ -25,6 +25,7 @@
 - Причина скрытия хранится в переменной `why` рядом с `visible`. Каждая ветка, которая скрывает окно, задаёт и причину.
 - `ovHideReason` и `ovNoteHide` лежат в `companion/fork_overlay.go` без тега сборки, поэтому их тесты выполняются на Linux.
 - Причины: `no game window`, `not in front`, `paused`, `nothing to draw`, `minimised`, `Omnisight is copying the screen`. Причина `nothing to draw` не заменяет более раннюю.
+- Записи с причиной `nothing to draw` временные. Когда станет известно, почему окно не появляется, их уберут вместе с правкой требования DASH-2.
 - `ovSurface.free` удаляет шрифты из всех трёх наборов.
 
 ## Последствия
