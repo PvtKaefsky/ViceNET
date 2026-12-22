@@ -724,9 +724,133 @@ func fixFace(pedID string) error {
 	// the way, still missing): start from the look the game made them with, which has their own hair and face in
 	// it, and put their clothes back in on top
 	if err := fixFaceFromBase(pedID, miss); err != nil {
-		return err
+		// (2.1.94) Sherrell, 21:34-21:36: one item of hers (7796F57D) went in from no list and no look, so she
+		// stayed invisible; each try showed her for a moment and lost her again. Last step: a fresh copy of them
+		// in the look they were first seen in (their own face and hair, the way they come back after a restart),
+		// right where they stand, with the clothes they had on put back on it
+		if rerr := respawnOwnLook(pedID); rerr != nil {
+			return fmt.Errorf("%v; a fresh copy of them couldn't be made either: %v", err, rerr)
+		}
+		return nil
 	}
 	return nil
+}
+
+// respawnLast (2.1.94): key -> when respawnOwnLook last ran for them (once in 3 minutes: never a loop)
+var respawnLast sync.Map
+
+// respawnOwnLook (2.1.94): swap the ped for a fresh copy of the same person in the look they were first seen in
+// (their outfit key: face, hair, body), where they stand; then the clothes they had on go back on. If those
+// clothes take part of their face or body with them again, they stay in the clothes of that first look instead
+// (visible, face and all). Companions stay companions; given guns come back by themselves (rearmGiven).
+func respawnOwnLook(pedID string) error {
+	n := npcSnapshot(pedID)
+	if n.Key == "" {
+		return errors.New("not a known person")
+	}
+	if v, ok := respawnLast.Load(n.Key); ok && time.Since(v.(time.Time)) < 3*time.Minute {
+		return errors.New("a fresh copy was made less than 3 minutes ago")
+	}
+	look := outfitFor(n)
+	if look == "" {
+		return errors.New("the look they were first seen in was never read")
+	}
+	s := currentWorld()
+	if s == nil {
+		return errors.New("no game")
+	}
+	p, ok := s.ped(pedID)
+	if !ok || p.Dead {
+		return errors.New("they aren't here")
+	}
+	if p.Veh {
+		return errors.New("they're in a car (it's done once they're out: press Fix face again)")
+	}
+	var clothes []string // what they have on now that's clothing
+	if items, err := listWorn(pedID); err == nil {
+		for _, it := range items {
+			if len(it) == 16 {
+				if cloth, known := gameSaysCloth(strings.ToUpper(it[8:])); known && cloth {
+					clothes = append(clothes, strings.ToUpper(it))
+				}
+			}
+		}
+	}
+	respawnLast.Store(n.Key, time.Now())
+	comp := isCompanionNPC(n)
+	id, err := spawnAt("SPAWN", n.ModelKey, p.X, p.Y, p.Z, p.H, look)
+	if err != nil {
+		return errors.New("the game didn't make them (" + err.Error() + ")")
+	}
+	for t0 := time.Now(); time.Since(t0) < 3*time.Second; time.Sleep(200 * time.Millisecond) {
+		if w := currentWorld(); w != nil {
+			if _, seen := w.ped(id); seen {
+				break
+			}
+		}
+	}
+	sendCmd("ACT", "despawn", pedID, noID, "")
+	linkEntity(n.Key, id)
+	keepAlive(id)
+	withNPC(n.Key, func(x *NPC) { x.Despawned, x.Waiting = false, false })
+	if comp {
+		sendCmd("ACT", companionCmd(), id, noID, "")
+	}
+	docWrite("outfits", fmt.Sprintf("%s: a fresh copy in the look they were first seen in (new ped %s, the old one removed)", n.Name, id))
+	time.Sleep(1500 * time.Millisecond)
+	own := ownBody(id)
+	fresh, _ := listWorn(id)
+	if m := bodyMissing(own, fresh); len(m) > 0 {
+		docWrite("outfits", fmt.Sprintf("%s: the fresh copy is missing %d of their own items too %v (their own face and hair as the game makes them)", n.Name, len(m), m))
+	}
+	if len(clothes) == 0 {
+		return nil
+	}
+	bodyFixMu.Store(id, true) // no repair runs on this change: it's checked here
+	err = setPieces(id, clothes)
+	time.Sleep(1500 * time.Millisecond)
+	after, lerr := listWorn(id)
+	if lerr == nil {
+		if lost := bodyMissing(bodyMissingBase(own, fresh), after); len(lost) > 0 {
+			// those clothes take part of them off again: back to the clothes of the first look
+			var freshClothes []string
+			for _, it := range fresh {
+				if len(it) == 16 {
+					if cloth, known := gameSaysCloth(strings.ToUpper(it[8:])); known && cloth {
+						freshClothes = append(freshClothes, strings.ToUpper(it))
+					}
+				}
+			}
+			docWrite("outfits", fmt.Sprintf("%s: the clothes they had on take %d of their own items off again %v: they stay in the clothes they were first seen in", n.Name, len(lost), lost))
+			setPieces(id, freshClothes)
+			time.Sleep(1200 * time.Millisecond)
+			withNPC(n.Key, func(x *NPC) { x.KeptClothes = append([]string(nil), freshClothes...) })
+			bodyFixMu.Delete(id)
+			return nil
+		}
+	}
+	bodyFixMu.Delete(id)
+	if err != nil {
+		docWrite("outfits", n.Name+": their clothes couldn't go back on the fresh copy: "+err.Error())
+	} else {
+		docWrite("outfits", n.Name+": their clothes are back on, face and hair as they were first seen")
+	}
+	return nil
+}
+
+// bodyMissingBase: their own items the fresh copy does have on (the ones to check after the clothes).
+func bodyMissingBase(own, fresh []string) []string {
+	miss := map[string]bool{}
+	for _, m := range bodyMissing(own, fresh) {
+		miss[strings.ToUpper(m)] = true
+	}
+	var out []string
+	for _, o := range own {
+		if !miss[strings.ToUpper(o)] {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 func fixFaceFromBase(pedID string, miss []string) error {

@@ -1303,7 +1303,7 @@ func render() string {
 			if s.Clock.H >= 12 {
 				ap = "PM"
 			}
-			right = fmt.Sprintf("%s %d:%02d %s", dayNames[s.Clock.Dow], h12, s.Clock.M, ap)
+			right = fmt.Sprintf("%s %d:%02d %s  -  ViceNet %s", dayNames[s.Clock.Dow], h12, s.Clock.M, ap, version) // (2.1.95) the version stays
 		}
 		f.text(bx+bw-0.01, by-0.027, smallS, 0xC9D1DEFF, 2, right)
 		bg, bar := uint32(0x0E1117EE), uint32(colAccent)
@@ -2079,7 +2079,7 @@ func isBeat(in string) bool {
 // capRoleplay (1.31): a roleplay beat only now and then: when this speaker's last two lines both had one, this
 // line's beats are dropped (a line that's only a beat keeps it).
 func capRoleplay(n NPC, line string) string {
-	line = normalizeRP(line)
+	line = normalizeRP(addMissingRP(line)) // (2.2.1) directions written as plain words get their asterisks first
 	if !strings.Contains(line, "*") || roleplayOnly(line) {
 		return line
 	}

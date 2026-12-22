@@ -29,7 +29,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.93"
+#define VN_VERSION "2.2.3"
 
 void padKey(int vk, bool down);
 namespace {
@@ -264,6 +264,10 @@ constexpr uint64_t N_WAYPOINT_ACTIVE = 0x3954A11BDFD4E440ull, N_WAYPOINT_OFF = 0
 constexpr uint64_t N_HASH64 = 0xD37EFD1FF61FC00Aull;        // _GET_SCRIPT_HASH_KEY_64 (string -> 64-bit key)
 constexpr uint64_t N_POP_TYPE = 0x492847A4521D779Dull;      // GET_ENTITY_POPULATION_TYPE
 constexpr uint64_t N_COLLIDED = 0x38B06F0020E78AE1ull;      // ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING
+constexpr uint64_t N_COWERING = 0x0A8FE2EB4F79373Full;     // (2.2.1) PED::_IS_PED_COWERING -> int
+constexpr uint64_t N_LAST_BONE = 0x42615B6328A69F09ull;    // (2.2.1) PED::GET_PED_LAST_DAMAGE_BONE(ped, int*) -> bool
+constexpr uint64_t N_FACE_MOOD = 0x59791CA11BEAE9E6ull;    // (2.2.1) PED::_SET_PLAYER_FACIAL_MOOD(ped, u32 mood, u32 prio 0..6)
+constexpr uint64_t N_FACE_MOOD_CLR = 0xCFD4D778F92C407Cull; // (2.2.1) PED::_CLEAR_PLAYER_FACIAL_MOOD(ped)
 constexpr uint64_t N_HIT_BY_VEH = 0x219A3BDC96A283D9ull;    // ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ANY_VEHICLE
 constexpr uint64_t N_BURNOUT = 0x03F9F3B7C0AFD657ull;       // VEHICLE::IS_VEHICLE_IN_BURNOUT
 constexpr uint64_t N_HORN = 0x379EC409C764E2E7ull;          // PED::_IS_PED_PRESSING_HORN
@@ -705,11 +709,13 @@ Entity g_reshow; uint64_t g_reshowUntil;  // a just-spawned ped is made visible 
 
 bool readable(uint64_t p, size_t n) {
     if (p < 0x10000 || p + n < p) return false;
-    MEMORY_BASIC_INFORMATION mi;
-    for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000)
-        if (!VirtualQuery(reinterpret_cast<void*>(q), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
-            (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
-            return false;
+    // One byte of each page is read through the system, which says no instead of faulting. VirtualQuery did this
+    // before: it walks the whole region to tell its size, 1.2 ms a call in the game's 500 MB blocks (measured in game
+    // 2026-12-20), against 0.002 ms for this.
+    for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000) {
+        char one; SIZE_T got = 0;
+        if (!ReadProcessMemory(reinterpret_cast<HANDLE>(-1ll), reinterpret_cast<const void*>(q < p ? p : q), &one, 1, &got) || got != 1) return false;
+    }
     return true;
 }
 
@@ -819,7 +825,15 @@ constexpr uint64_t N_HAS_WEAPON = 0x770BD74372134FD0ull;   // (2.0.53) HAS_PED_G
 constexpr uint64_t N_REMOVE_WEAPON = 0xFF803F19DF75E777ull; // (2.0.20) REMOVE_WEAPON_FROM_PED (ped, u32 weapon): queued inventory removal
 constexpr uint64_t N_SHOOT_AT = 0xF3B516B4BECDC0B1ull;      // SET_PED_SHOOTS_AT_COORD (ped, Vec3, i32 ms, u32 pattern, bool force)
 constexpr uint64_t N_VEH_TINT = 0xF572D40E6E37C972ull;      // SET_VEHICLE_TINT_RGB (veh, r, g, b)
-struct PendRm { Entity ped; uint32_t w; uint64_t at; } g_pendRm;
+struct GunId { uint64_t a = 0, b = 0; };
+GunId gunPartsRead(const Entity& ped, uint32_t gun);  // gunparts.h: which very gun, and its parts for gunPartsKey
+void gunPartsKey(Out& o);
+bool gunTake(const Entity& from, const Entity& me, uint32_t gun);
+void gunTakeDone(const char* why);
+void gunRemove(const Entity& ped, const GunId& id);
+void gunPartsCmd(const Entity& p, uint32_t gun, const char* list);
+void gunPartsStep();
+struct PendRm { Entity ped; uint32_t w; uint64_t at; GunId id; } g_pendRm;
 // (2.1.3) an NPC handing over a holstered gun draws it first and drops it a moment later; ShowWeapon puts the
 // gun away again after a few seconds
 struct PendDrop { Entity ped; uint64_t at; } g_pendDrop;
@@ -931,8 +945,8 @@ void rememberGun(const Entity& p, uint32_t h) {
     g_givenGun[g_givenGunNext] = GivenGun{p, h};
     g_givenGunNext = (g_givenGunNext + 1) % 16;
 }
+bool isGun(uint32_t h) { return h && h != W_UNARMED && h != joaat("weapon_unarmed"); }
 uint32_t gunOf(const Entity& p) {
-    auto isGun = [](uint32_t h) { return h && h != W_UNARMED && h != joaat("weapon_unarmed"); };
     uint32_t best = nativeOk(N_BEST_WEAPON) ? vh::invoke<uint32_t>(N_BEST_WEAPON, p, FALSE, FALSE) : 0u;
     if (isGun(best)) return best;
     if (!nativeOk(N_HAS_WEAPON)) return 0;
@@ -3167,6 +3181,7 @@ uint32_t pedWeapon(const Entity& p) {
 
 uint32_t g_rota;  // which quarter of the peds gets the slow reads (footing) this snapshot
 
+namespace backgun { uint32_t seenOn(const Entity& p); uint32_t seenOnPlayer(const Entity& me); }  // backgun.h
 // The extra fields for one ped (inside its JSON object).
 void pedSenses(Out& o, const Entity& p, const Vector3& c, float d, bool inVeh, bool armed, int i) {
     if (d > 60.f) return;
@@ -3176,6 +3191,7 @@ void pedSenses(Out& o, const Entity& p, const Vector3& c, float d, bool inVeh, b
         if (pedIs(N_PED_MELEE, p)) o.kb("mel", true);
         if (pedIs(N_PED_STUNNED, p)) o.kb("stun", true);
         if (armed) { uint32_t w = pedWeapon(p); if (w) o.ki("wpn", int64_t(w)); }
+        if (!inVeh) if (uint32_t w = backgun::seenOn(p)) o.ki("bwpn", int64_t(w));  // the long gun on their back
         if (!inVeh && pedIs(N_IN_WATER, p)) o.kb("wat", true);
         if (!inVeh && d < 35.f && (uint32_t(i) & 3) == (g_rota & 3)) {
             if (const char* f = footing(c)) { o.key("foot"); o.str(f); }
@@ -3910,6 +3926,7 @@ void sendSnapshot() {
         o.kb("conv", nativeOk(N_ANY_CONV) && AUDIO::_IS_ANY_CONVERSATION_PLAYING(FALSE));
         // 1.16: the weapon in hand, the radio station, any game speech playing, what the camera looks at
         if (WEAPON::IS_PED_ARMED(me, 7)) { uint32_t w = pedWeapon(me); if (w) o.ki("wpn", int64_t(w)); }
+        if (!veh.valid()) if (uint32_t w = backgun::seenOnPlayer(me)) o.ki("bwpn", int64_t(w));
         if (veh.valid() && nativeOk(N_RADIO_HASH)) o.ki("radio", int64_t(vh::invoke<uint32_t>(N_RADIO_HASH)));
         if (nativeOk(N_ANY_SPEECH)) o.kb("anysp", vh::invoke<bool>(N_ANY_SPEECH));
         if (const char* mv = moveState(me, veh.valid())) { o.key("mv"); o.str(mv); }
@@ -4004,6 +4021,14 @@ void sendSnapshot() {
         if (nativeOk(N_HIT_BY_VEH) && dist3(c, pc) < 60.f && vh::invoke<bool>(N_HIT_BY_VEH, p)) o.kb("hitv", true);
         o.kb("combat", PED::IS_PED_IN_COMBAT(p, Entity{}));
         o.kb("flee", PED::IS_PED_FLEEING(p));
+        // (2.2.1) cowering (fear without running), and where the last hit landed (hurt people close by only)
+        if (dist3(c, pc) < 40.f) {
+            if (nativeOk(N_COWERING) && vh::invoke<int>(N_COWERING, p) != 0) o.kb("cow", true);
+            if (nativeOk(N_LAST_BONE) && ENTITY::GET_ENTITY_HEALTH(p) < 200 && !PED::IS_PED_DEAD_OR_DYING(p, TRUE)) {
+                int bone = 0;
+                if (vh::invoke<bool>(N_LAST_BONE, p, reinterpret_cast<Any>(&bone)) && bone != 0) o.ki("bn", bone);
+            }
+        }
         bool shootingP = PED::IS_PED_SHOOTING(p);
         o.kb("shoot", shootingP);
         bool silP = shootingP && nativeOk(N_SILENCED) && vh::invoke<bool>(N_SILENCED, p);  // (2.1.91)
@@ -4750,6 +4775,26 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             vh::invoke<bool>(N_CUR_WEAPON, giver, reinterpret_cast<Any>(hb), 0, FALSE);
             wh = uint32_t(hb[0]);
         }
+        const uint32_t inHand = wh;
+        if (giver == me && sstarts(arg, "player:") && nativeOk(N_HAS_WEAPON)) {
+            // player:<hash>,<hash>: the guns that were meant, the likeliest first, in hand or put away. None of
+            // them in the player's inventory: hash 0, nothing is taken.
+            wh = 0;
+            for (const char* q = arg + 7; *q && !wh;) {
+                uint32_t h = uint32_t(parseI(q));
+                if (isGun(h) && (h == inHand || vh::invoke<bool>(N_HAS_WEAPON, me, h, 0, FALSE))) wh = h;
+                while (*q && *q != ',') ++q;
+                if (*q == ',') ++q;
+            }
+        }
+        if (giver != me && !sstarts(arg, "drop") && ENTITY::DOES_ENTITY_EXIST(giver) && !PED::IS_PED_DEAD_OR_DYING(giver, TRUE) &&
+            gunTake(giver, me, [&] {
+                uint32_t named = uint32_t(parseI(arg));  // the one they said, if they have it
+                if (isGun(named) && nativeOk(N_HAS_WEAPON) && vh::invoke<bool>(N_HAS_WEAPON, giver, named, 0, FALSE)) return named;
+                return isGun(wh) ? wh : gunOf(giver);
+            }())) return;  // straight into the player's inventory; the reply comes then
+        GunId mine{};
+        if (giver == me && isGun(wh)) mine = gunPartsRead(me, wh);  // the very gun in their hand, before it leaves it
         // (2.0.18) an NPC handing the player their gun: they drop it at the player's feet (the game's own drop,
         // DROP_PED_WEAPON), so the player can pick it up. The player can't arm an NPC that way (no native puts a
         // weapon into a ped's loadout here), so that direction stays ViceNet's ledger only.
@@ -4770,8 +4815,8 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // of the player's inventory a moment later (REMOVE_WEAPON_FROM_PED, the game's own queued removal, never
         // the weapon object in hand)
         if (giver == me && wh && wh != W_UNARMED && nativeOk(N_REMOVE_WEAPON)) {
-            WEAPON::SET_CURRENT_PED_WEAPON(me, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
-            g_pendRm.ped = me; g_pendRm.w = wh; g_pendRm.at = nowMs() + 800;
+            if (wh == inHand) WEAPON::SET_CURRENT_PED_WEAPON(me, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
+            g_pendRm.ped = me; g_pendRm.w = wh; g_pendRm.id = mine; g_pendRm.at = nowMs() + 800;
             ok = true;
         }
         // (2.0.10) NOT removed any more: taking the weapon object out of someone's hands while they hold it
@@ -4779,7 +4824,9 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // it into the receiver's loadout anyway. The weapon is only read (which gun it is) for ViceNet's ledger.
         (void)ok;
         Out& o = g_out; o.reset();
-        o.ch('{'); o.key("t"); o.str("weapon"); o.key("from"); if (giver == me) o.str("player"); else o.id(giver); o.key("to"); o.id(p); o.ki("hash", int64_t(wh)); o.kb("ok", ok); o.ch('}');
+        o.ch('{'); o.key("t"); o.str("weapon"); o.key("from"); if (giver == me) o.str("player"); else o.id(giver); o.key("to"); o.id(p); o.ki("hash", int64_t(wh)); o.kb("ok", ok);
+        if (giver == me && ok && (mine.a || mine.b)) gunPartsKey(o);  // what's fitted on it
+        o.ch('}');
         sendLine();
     } else if (sstarts(name, "shoot_air")) {
         // (2.0.20) warning shots into the air above them (SET_PED_SHOOTS_AT_COORD, the game's default pattern)
@@ -4935,6 +4982,11 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     } else if (sstarts(name, "givewpn")) {
         // (2.1.3) givewpn <weapon hash>: into p's own game inventory (the give-item task, giveQueue above)
         giveWeaponCmd(p, uint32_t(parseI(arg)));
+    } else if (sstarts(name, "gunparts")) {
+        // gunparts <weapon hash>|<slot.hash,...>: these parts and colours on the gun they were given
+        const char* bar = arg;
+        while (bar && *bar && *bar != '|') ++bar;
+        if (bar && *bar == '|') gunPartsCmd(p, uint32_t(parseI(arg)), bar + 1);
     } else if (sstarts(name, "wpnammo")) {
         // (2.1.3) wpnammo <weapon hash>: ammo for a gun they were just given (GET_PED_AMMO_TYPE_FROM_WEAPON,
         // SET_PED_AMMO_BY_TYPE: 120 rounds, as vise-menu's Weapons page gives)
@@ -5748,10 +5800,11 @@ void vhsStep() {
 // token}; fit 1 | 2<<32 = swap out (a weapon it replaces is removed, not dropped). The task is polled like a
 // spawn (status byte 5 = done, above 5 = refused). Replies {"t":"givewpn","id":p,"hash":h,"ok":..,"why":..}.
 constexpr uint64_t kGiveItemNative = 0xF6B90B9A3B4F8493ull;
-struct GiveJob { Entity p; uint32_t hash; bool active, pinned; uint64_t holder[4]; int frames, tries; uint64_t retryAt; };
+struct GiveJob { Entity p; uint32_t hash; uint8_t store; bool active, pinned; uint64_t holder[4]; int frames, tries; uint64_t retryAt; };
 GiveJob g_giveJobs[4];
 void giveReply(GiveJob& j, bool ok, const char* why) {
     if (!j.p.valid() && j.active) { j.active = false; return; }
+    if (j.store) { j.active = false; gunTakeDone(ok ? "" : why); return; }  // for the player: gunTake watches their inventory
     if (ok) rememberGun(j.p, j.hash);
     Out& o = g_out; o.reset();
     o.ch('{'); o.key("t"); o.str("givewpn"); o.key("id"); o.id(j.p); o.ki("hash", int64_t(j.hash)); o.kb("ok", ok);
@@ -5759,14 +5812,15 @@ void giveReply(GiveJob& j, bool ok, const char* why) {
     sendLine();
     j.active = false;
 }
-void giveQueue(const Entity& p, uint32_t hash) {
+// store: for the player, from an NPC (gunparts.h). 1: into the inventory, 2: carried in hand
+void giveQueue(const Entity& p, uint32_t hash, uint8_t store = 0) {
     for (auto& j : g_giveJobs) if (j.active && j.p == p && j.hash == hash) return;  // already on its way
     for (auto& j : g_giveJobs) {
         if (j.active) continue;
-        j = GiveJob{}; j.p = p; j.hash = hash; j.active = true;
+        j = GiveJob{}; j.p = p; j.hash = hash; j.store = store; j.active = true;
         return;
     }
-    GiveJob t{}; t.p = p; t.hash = hash; giveReply(t, false, "four hand-overs already under way");
+    GiveJob t{}; t.p = p; t.hash = hash; t.store = store; giveReply(t, false, "four hand-overs already under way");
 }
 // A vise-menu built with the vise_menu_local_give_item export (a local patch; not in upstream vise-menu) does the
 // same give on its own script tick, and falls back to the inventory's weapon transaction when there's no task
@@ -5784,8 +5838,8 @@ ViseMenuGiveFn viseMenuGive() {
 void giveStart(GiveJob& j, uint64_t now) {
     if (now < j.retryAt) return;
     if (!ENTITY::DOES_ENTITY_EXIST(j.p) || PED::IS_PED_DEAD_OR_DYING(j.p, TRUE)) { giveReply(j, false, "they're gone or dead"); return; }
-    if (nativeOk(N_HAS_WEAPON) && vh::invoke<bool>(N_HAS_WEAPON, j.p, j.hash, 0, FALSE)) { giveReply(j, true, "already had it"); return; }
-    if (ViseMenuGiveFn vg = viseMenuGive()) {
+    if (!j.store && nativeOk(N_HAS_WEAPON) && vh::invoke<bool>(N_HAS_WEAPON, j.p, j.hash, 0, FALSE)) { giveReply(j, true, "already had it"); return; }
+    if (ViseMenuGiveFn vg = j.store ? nullptr : viseMenuGive()) {
         if (vg(j.p.a, j.p.b, j.hash, 1) == 1) { giveReply(j, true, "queued in vise-menu"); return; }
     }
     if (!vhsGameBase()) { giveReply(j, false, "the game image wasn't found"); return; }
@@ -5796,7 +5850,7 @@ void giveStart(GiveJob& j, uint64_t now) {
         j.retryAt = now + 250; return;
     }
     uint64_t cells[10] = {j.p.a, j.p.b, 0, 0, uint64_t(j.hash), 1ull | (0xFFFFFFFFull << 32), 0xE4DF46D5ull << 32,
-                          1ull | (2ull << 32), 0, uint64_t(token)};
+                          j.store == 1 ? 2ull : j.store ? 0ull : 1ull | (2ull << 32), 0, uint64_t(token)};  // 2: stored; 0: carried, if there's room. Neither swaps a gun out
     nativeInit(kGiveItemNative);
     for (uint64_t c : cells) nativePush64(c);
     uint64_t task = nativeCall()[0];
@@ -5808,6 +5862,7 @@ void giveStart(GiveJob& j, uint64_t now) {
 }
 void giveStep() {
     uint64_t now = nowMs();
+    gunPartsStep();
     for (auto& j : g_giveJobs) {
         if (!j.active) continue;
         if (!j.pinned) { giveStart(j, now); continue; }
@@ -6646,6 +6701,23 @@ uint64_t entPtr(const Entity& e) {
     } __except (1) { out = 0; }
     return out && readable(out, 0xA8) ? out : 0;
 }
+void giveStore(const Entity& p, uint32_t gun, uint8_t how) { giveQueue(p, gun, how); }
+constexpr uint64_t N_SET_WEAPON_GUID = 0xC2A86DC7ED046A01ull;  // SET_CURRENT_PED_WEAPON_BY_GUID
+#include "gunparts.h"
+gunparts::List g_handed;
+GunId gunPartsRead(const Entity& ped, uint32_t gun) {
+    gunparts::Guid g = gunparts::gunId(ped, gun);
+    g_handed = gunparts::List{};
+    if (g.ok()) gunparts::readList(ped, gun, g_handed, g);
+    return GunId{g.a, g.b};
+}
+void gunPartsKey(Out& o) { o.key("parts"); gunparts::writeList(o, g_handed); }
+bool gunTake(const Entity& from, const Entity& me, uint32_t gun) { return gunparts::takeStart(from, me, gun); }
+void gunTakeDone(const char* why) { gunparts::takeDone(why); }
+void gunRemove(const Entity& ped, const GunId& id) { gunparts::removeGun(ped, gunparts::Guid{id.a, id.b}); }
+void gunPartsCmd(const Entity& p, uint32_t gun, const char* list) { if (gun && p.valid()) gunparts::queue(p, gun, list); }
+void gunPartsStep() { gunparts::step(); gunparts::takeStep(); }
+#include "backgun.h"
 // the ped ECS record, its address checked against the getter's `imul ecx,[rip+X]` (X = record +0x14)
 uint8_t* pedEcsRec() {
     if (g_pedRecOk < 0) {
@@ -9833,6 +9905,18 @@ void handleLine(char* line) {
                 }
             }
         }
+    } else if (sstarts(cmd, "FACEMOOD")) {
+        // FACEMOOD <ped> <mood hash32 hex | 0 = clear>: (2.2.1) their face shows the mood they're in
+        Entity p = parseId(nextField(s));
+        char* h = nextField(s);
+        if (p.valid() && ENTITY::DOES_ENTITY_EXIST(p) && h) {
+            uint32_t mh = (uint32_t)parseHex(h, 8);
+            if (mh == 0) {
+                if (nativeOk(N_FACE_MOOD_CLR)) vh::invoke<void>(N_FACE_MOOD_CLR, p);
+            } else if (nativeOk(N_FACE_MOOD)) {
+                vh::invoke<void>(N_FACE_MOOD, p, (int)mh, 3);
+            }
+        }
     } else if (sstarts(cmd, "OFCAR")) {
         // OFCAR <ped> <0|1>: (2.1.85) in the other car after you (1) or back to the companion loop (0)
         Entity p = parseId(nextField(s));
@@ -9842,6 +9926,10 @@ void handleLine(char* line) {
             if (on && !c->ofCar) { c->busyUntil = 0; leaveGroup(p); }
             c->ofCar = on;
         }
+    } else if (sstarts(cmd, "BACKGUN")) {
+        // BACKGUN <0|1>: companions' put-away long guns on their backs (backgun.h)
+        char* v = nextField(s);
+        backgun::g_on = v && *v == '1';
     } else if (sstarts(cmd, "SEATS")) {
         // SEATS <0|1>: (2.1.81) companions may use a car's outside seats
         char* v = nextField(s);
@@ -10659,7 +10747,10 @@ void frameTick() {
                 hz.at = 0;
             }
             if (ready && g_pendRm.at && now >= g_pendRm.at) {  // (2.0.20) the handed-over gun leaves the inventory
-                if (g_pendRm.ped.valid() && ENTITY::DOES_ENTITY_EXIST(g_pendRm.ped)) vh::invoke<void>(N_REMOVE_WEAPON, g_pendRm.ped, g_pendRm.w);
+                if (g_pendRm.ped.valid() && ENTITY::DOES_ENTITY_EXIST(g_pendRm.ped)) {
+                    if ((g_pendRm.id.a || g_pendRm.id.b) && nativeOk(N_REMOVE_WEAPON_GUID)) gunRemove(g_pendRm.ped, g_pendRm.id);  // that very gun, not another of its kind
+                    else vh::invoke<void>(N_REMOVE_WEAPON, g_pendRm.ped, g_pendRm.w);
+                }
                 g_pendRm.at = 0;
             }  // (2.0.20) native HUD available on this build?
             if (ready) quietSense(now);
@@ -10674,7 +10765,7 @@ void frameTick() {
             }
             if (ready && now >= nextSnap) { nextSnap = now + 250; uint64_t t0 = nowMs(); sendSnapshot(); tSnap = nowMs() - t0; }
             else if (ready && now >= nextSpos) { nextSpos = now + 40; sendSpeakerPos(); }
-            if (ready) { hopInNotJack(); settleTick(); passengerRadioTick(); vsTick(); warpTick(); drawWithMeTick(); }
+            if (ready) { hopInNotJack(); settleTick(); passengerRadioTick(); vsTick(); warpTick(); drawWithMeTick(); backgun::tick(); }
             if (ready && now >= nextScripts) { nextScripts = now + 1000; sendScripts(); }
             if (ready && g_reshow.valid() && now < g_reshowUntil && (g_frame & 15) == 0 && ENTITY::DOES_ENTITY_EXIST(g_reshow)) {
                 ENTITY::SET_ENTITY_VISIBLE(g_reshow, TRUE);  // the game can hide a ped it just made for a moment
@@ -10791,7 +10882,7 @@ void purgeEnt(const Entity& p) {
     for (auto& x : g_pkg) if (same(x.ped) || same(x.target)) x = Pkg{};
     for (auto& x : g_settle) if (same(x.e)) x = Settle{};
     Entity* kept[] = {&g_facePend.p, &g_reshow, &g_sampling, &g_pendRm.ped, &g_pendDrop.ped, &g_lookEnt, &g_covFor,
-                      &g_guardDriver, &g_boardDriver, &g_pair.a, &g_pair.b};
+                      &g_guardDriver, &g_boardDriver, &g_pair.a, &g_pair.b, &gunparts::g_take.p};
     for (Entity* e : kept) if (same(*e)) *e = Entity{};
     if (same(g_paxDriver)) g_paxDriver = g_paxVeh = Entity{};
     for (auto& d : g_lists) for (auto& e : d.anchor) if (same(e)) e = Entity{};
@@ -10804,6 +10895,8 @@ void purgeEnt(const Entity& p) {
     if (same(g_promptOn)) promptClear();
     if (same(g_prompt2On)) prompt2Clear();
     for (auto& j : g_giveJobs) if (same(j.p)) { if (j.active) giveReply(j, false, "they're gone"); j.p = Entity{}; j.active = j.pinned; }
+    for (auto& j : gunparts::g_jobs) if (same(j.p)) j = gunparts::Job{};
+    for (auto& x : backgun::g_people) if (same(x.ped)) x = backgun::Person{};
     for (auto& j : g_cloth) if (same(j.p)) j.p = Entity{};
     for (auto& d : g_dictUse) if (same(d.p)) d.p = Entity{};
     for (auto& j : g_jaw) if (same(j.p)) { j.on = false; j.p = Entity{}; faceOff(int(&j - g_jaw)); }

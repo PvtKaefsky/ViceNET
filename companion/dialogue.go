@@ -576,6 +576,7 @@ func npcRespond(speaker, target, trigger string, chain int) {
 
 // npcRespondT: the same within a speech turn (turns.go): the line is dropped if a higher priority replaced it.
 func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
+	noteTalkRequest(speaker)              // (2.1.95) one line per thing that happens: the mood reaction waits for this
 	if visitorHolding(speaker, trigger) { // (2.1.50) their first words to you are why they came
 		docWrite("visit", npcName(speaker)+": held back a line before their arrival line")
 		return
@@ -699,7 +700,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if scene != "" && time.Since(at) > 3*time.Minute {
 		scene = ""
 	}
-	items := strings.Join(n.Items, ", ")
+	items := itemsWithParts(n) // a gun with what is on it
 	if items == "" {
 		items = "nothing much"
 	}
@@ -944,11 +945,13 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if !givesOwnNumber(n, target, action, speech) {
 		speech = stripSpokenNumber(n, speech, action) // (2.0.61) numbers only through the contact actions
 	}
-	written := speech               // with every beat still in it
-	speech = capRoleplay(n, speech) // (1.31) balanced asterisks; a beat only now and then
+	speech = maskUnknownNames(speaker, speech) // (2.1.94) no names of people they don't know
+	written := speech                          // with every beat still in it
+	speech = capRoleplay(n, speech)            // (1.31) balanced asterisks; a beat only now and then
 	if turn.Cancelled() || strings.TrimSpace(speech) == "" {
 		return
 	}
+	tone = gameMoodTone(speaker, tone) // (2.1.95) the voice of the mood they're in right now
 	vol := volumeOf(tone, selfTalk)
 	if onPhone && vol != "shout" {
 		vol = "phone"
@@ -1415,6 +1418,7 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 	line, thought := splitThought(line)
 	line, tone := splitTone(line)
 	line, action, params := splitAction(line)
+	line = addMissingRP(line) // (2.2.1) a direction written as plain words gets its asterisks
 	if len(acts) == 0 {
 		action = ""
 	}
@@ -1730,7 +1734,11 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out := pluginContextFor(speaker)
 	out = append(out, runInFor(speaker, target)...)
 	out = append(out, varietyNote(n)...)
-	out = append(out, repeatedTopicNote(n)...) // (2.0.31)
+	out = append(out, repeatedTopicNote(n)...)    // (2.0.31)
+	out = append(out, gameMoodNote(speaker)...)   // (2.1.95)
+	out = append(out, bizVisitorNote(speaker)...) // (2.1.95) a business visitor knows why they're here
+	out = append(out, aggressorNote(speaker)...)  // (2.1.96) every one of a crew knows what they came for
+	out = append(out, bondNote(speaker)...)       // (2.2.2) their family, partner, roommates, who they live with
 	out = append(out, companionCalmNote(n)...)
 	out = append(out, captiveNote(n)...)
 	out = append(out, transportNote(n)...) // (2.0.34)
@@ -1770,6 +1778,7 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, carConditionNote(speaker)...) // (2.0.18) flat tyre, a door open
 	out = append(out, formationNote(n)...)          // (2.0.19) how they're walking with the player
 	out = append(out, storyNote(n)...)              // (2.0.19) the player's criminal profile, their partner
+	out = append(out, backGunNotes(n)...)           // long guns in plain view, theirs and other people's
 	out = append(out, hotWordsNote()...)
 	out = append(out, trespassNote(n)...) // (2.1.90) where the player has been warned off
 	out = append(out, togetherNote(n)...) // (2.1.90) how long with the player, what happened together

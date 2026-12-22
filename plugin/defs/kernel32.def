@@ -19,6 +19,7 @@ EXPORTS
   GetProcAddress
   SetNamedPipeHandleState
   GetLastError
+  ReadProcessMemory
   CreateThread
   GetCurrentThreadId
   TryAcquireSRWLockShared

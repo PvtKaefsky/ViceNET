@@ -238,6 +238,9 @@ func dayApplies(days string, dow int) bool {
 
 // scheduleNow: what they'd usually be doing at this hour on this day.
 func scheduleNow(n NPC, hour float64, dow int) (ScheduleItem, bool) {
+	if o := overrideNow(n); o != nil { // (2.2.2) their day on hold: where they are instead, until it's up
+		return o.item(), true
+	}
 	var cur ScheduleItem
 	found := false
 	for _, it := range scheduleOf(n) {

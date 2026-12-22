@@ -92,7 +92,7 @@ func streetName(h uint32, x, y float64) string {
 
 func locationAt(x, y float64, interior int64, street, cross int64) LocInfo {
 	li := LocInfo{Country: "United States", State: "Leonida", Indoors: interior != 0}
-	if l := nearestPlaces(x, y, 1, nil); len(l) > 0 {
+	if l := nearestPlaces(x, y, 1, func(p Place) bool { return !storyHomeName(p.Name) }); len(l) > 0 { // (2.2.1)
 		p := l[0]
 		li.Region, li.District, li.Landmark = p.Region, p.District, p.Name
 		li.LandmarkM = math.Round(math.Hypot(p.X-x, p.Y-y))
@@ -101,7 +101,7 @@ func locationAt(x, y float64, interior int64, street, cross int64) LocInfo {
 		}
 	}
 	if l := nearestPlaces(x, y, 1, func(p Place) bool {
-		return strings.Contains(p.Category, "Business") || strings.Contains(p.Category, "Home") || strings.Contains(p.Category, "Food") || strings.Contains(p.Category, "Shop")
+		return !storyHomeName(p.Name) && (strings.Contains(p.Category, "Business") || strings.Contains(p.Category, "Home") || strings.Contains(p.Category, "Food") || strings.Contains(p.Category, "Shop"))
 	}); len(l) > 0 && math.Hypot(l[0].X-x, l[0].Y-y) < 30 {
 		li.Building = l[0].Name
 	}
@@ -191,6 +191,12 @@ func resolvePlace(name, actor string) (Place, bool) {
 		return Place{}, false
 	}
 	s := currentWorld()
+	// (2.2.1) "here" in any of its spellings, including the name a "here" was given ("where Jason is"): that
+	// name's "jason" matched the story's "Jason's House" in the place list, so every meet-up "at my location" was
+	// set at Jason's House
+	if hereWords[q] || (strings.HasPrefix(q, "where ") && strings.Contains(q, strings.ToLower(playerName()))) {
+		q = "here"
+	}
 	switch q {
 	case "here", "player", "me", "you":
 		if s != nil {
@@ -204,6 +210,9 @@ func resolvePlace(name, actor string) (Place, bool) {
 	qt := tokens(q)
 	for _, p := range places {
 		n := strings.ToLower(p.Name)
+		if storyHomeName(n) && n != q {
+			continue // (2.2.1) the story's homes ("Jason's House") only when asked for by their exact name
+		}
 		sc := 0.0
 		switch {
 		case n == q:
@@ -264,4 +273,27 @@ func districtPlace(q string, s *Snapshot) (Place, bool) {
 		return Place{}, false
 	}
 	return Place{X: best.X, Y: best.Y, Name: best.Name, District: best.Name, Category: "district"}, true
+}
+
+// hereWords (2.2.1): ways of saying "where the player is".
+var hereWords = map[string]bool{"here": true, "player": true, "me": true, "you": true, "my location": true, "your location": true,
+	"where i am": true, "where you are": true, "my spot": true, "your spot": true, "my pin": true, "your pin": true,
+	"the pin": true, "my current location": true, "your current location": true, "right here": true}
+
+// storyHomeName (2.2.1): a place named after a story character's home ("Jason's House", "Lucia's apartment"):
+// the game's map names, not where the player lives now (after the story it isn't even their house), so never
+// picked by a loose match or offered as a place to meet.
+func storyHomeName(n string) bool {
+	n = strings.ToLower(n)
+	for _, who := range []string{strings.ToLower(playerName()), "jason", "lucia"} {
+		if who == "" {
+			continue
+		}
+		for _, x := range []string{"'s house", "'s home", "'s apartment", "'s place", "'s safehouse", "'s motel", "’s house", "’s home"} {
+			if strings.Contains(n, who+x) {
+				return true
+			}
+		}
+	}
+	return false
 }

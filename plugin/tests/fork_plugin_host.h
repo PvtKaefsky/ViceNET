@@ -81,12 +81,11 @@ intptr_t_ CallNextHookEx(void*, int, uintptr_t wp, intptr_t_ lp) {
     ++g_forwarded; g_lastForwarded = *k;
     return 0;
 }
-SIZE_T VirtualQuery(LPCVOID p, MEMORY_BASIC_INFORMATION* mi, SIZE_T) {
-    void* page = reinterpret_cast<void*>(uintptr_t(p) & ~uintptr_t(0xFFF));
-    if (msync(page, 0x1000, MS_ASYNC)) return 0;
-    *mi = MEMORY_BASIC_INFORMATION{};
-    mi->BaseAddress = page; mi->RegionSize = 0x1000; mi->State = MEM_COMMIT; mi->Protect = 4;
-    return sizeof *mi;
+BOOL ReadProcessMemory(HANDLE, LPCVOID from, void* to, SIZE_T n, SIZE_T* got) {
+    void* page = reinterpret_cast<void*>(uintptr_t(from) & ~uintptr_t(0xFFF));
+    if (msync(page, 0x1000, MS_ASYNC)) return FALSE;
+    memcpy(to, from, n); *got = n;
+    return TRUE;
 }
 BOOL WriteFile(HANDLE, const void* data, DWORD n, DWORD* written, void*) {
     if (g_sentN + n + 1 > sizeof g_sent) g_sentN = 0;

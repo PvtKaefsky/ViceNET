@@ -39,13 +39,28 @@ func crewCarModel(leader NPC) string {
 			return mk
 		}
 	}
-	for _, m := range []string{"stanierg2", "buffalo6", "lowline"} {
+	// (2.1.95) a different car each time: it was always the first one there (the Stanier G2), so every off-duty
+	// cop crew came in the same grey sedan. Now any of the three unmarked-capable police models or a plain
+	// four-door from the everyday cars.
+	var opts []string
+	seen := map[string]bool{}
+	add := func(m string) {
 		mk := modelKeyOf(m)
-		if len(rtVehicles) == 0 || rtHas(mk) {
-			return mk
+		if mk != "" && !seen[mk] && (len(rtVehicles) == 0 || rtHas(mk)) && carSeatsFour(mk) {
+			seen[mk] = true
+			opts = append(opts, mk)
 		}
 	}
-	return ""
+	for _, m := range []string{"stanierg2", "buffalo6", "lowline"} {
+		add(m)
+	}
+	for _, c := range carTiers["mid"] {
+		add(c.model)
+	}
+	if len(opts) == 0 {
+		return ""
+	}
+	return opts[rand.Intn(len(opts))]
 }
 
 func carSeatsFour(mk string) bool {
@@ -158,13 +173,66 @@ func crewDriveUp(ids []string, target string) {
 		tgt = noID
 	}
 	attack := func(why string) {
+		// (2.1.95) out of the car first, for real: told to fight while still inside, they fought from the car,
+		// circling and ramming things and never getting out (5 off-duty cops, 23:50). The car stops, they get
+		// out (told again while anyone's still in), and only someone on their feet is sent at you; after 8 s
+		// whoever's still inside is sent anyway.
+		sendCmd("ACT", "park", ids[0], noID, "")
+		time.Sleep(800 * time.Millisecond)
 		for _, id := range ids {
 			sendCmd("ACT", "leave_vehicle", id, noID, "")
 		}
-		time.Sleep(1500 * time.Millisecond)
-		for _, id := range ids {
-			sendCmd("ACT", "attack", id, tgt, "")
+		sent := map[string]bool{}
+		for t0 := time.Now(); time.Since(t0) < 8*time.Second && len(sent) < len(ids); time.Sleep(500 * time.Millisecond) {
+			s := currentWorld()
+			if s == nil {
+				continue
+			}
+			again := time.Since(t0) > 2500*time.Millisecond && int(time.Since(t0)/time.Second)%2 == 0
+			for _, id := range ids {
+				if sent[id] {
+					continue
+				}
+				p, ok := s.ped(id)
+				if ok && p.Dead {
+					sent[id] = true
+					continue
+				}
+				if ok && !p.Veh {
+					sendCmd("ACT", "attack", id, tgt, "")
+					sent[id] = true
+				} else if again {
+					sendCmd("ACT", "leave_vehicle", id, noID, "")
+				}
+			}
 		}
+		for _, id := range ids {
+			if !sent[id] {
+				sendCmd("ACT", "attack", id, tgt, "")
+			}
+		}
+		// (2.1.96) and they really go for you: anyone out of the car who isn't fighting a few seconds later is
+		// told again (4 cops got out, stood there with their guns drawn and never came at you)
+		go func() {
+			for try := 0; try < 4; try++ {
+				time.Sleep(3 * time.Second)
+				s := currentWorld()
+				if s == nil {
+					continue
+				}
+				idle := 0
+				for _, id := range ids {
+					if p, ok := s.ped(id); ok && !p.Dead && !p.Down && !p.Combat {
+						idle++
+						sendCmd("ACT", "attack", id, tgt, "")
+					}
+				}
+				if idle == 0 {
+					return
+				}
+				docWrite("intel", fmt.Sprintf("crew: %d of them weren't fighting yet: told again", idle))
+			}
+		}()
 		docWrite("intel", fmt.Sprintf("crew of %d out of their car: %s", len(ids), why))
 		// (2.1.74) one of them says what this is as they go for you: you were being dragged out of your car by
 		// people who never said a word
@@ -188,17 +256,33 @@ func crewDriveUp(ids []string, target string) {
 	}
 	time.Sleep(2 * time.Second)
 	best, bestAt := math.MaxFloat64, time.Now()
-	var lastCmd time.Time
+	var lastCmd, missing time.Time
 	for t0 := time.Now(); time.Since(t0) < 4*time.Minute; time.Sleep(1500 * time.Millisecond) {
 		s := currentWorld()
 		if s == nil {
 			continue
 		}
 		drv, ok := s.ped(ids[0])
-		if !ok || drv.Dead {
-			attack("their driver is gone")
+		if ok && drv.Dead {
+			attack("their driver is dead")
 			return
 		}
+		if !ok {
+			// (2.1.95) not in range yet (they're set down far off): that isn't "gone". Out of range at 2 s,
+			// they were told to fight from 300 m away in their car. They keep driving; 45 s unseen: gone.
+			if missing.IsZero() {
+				missing = time.Now()
+			} else if time.Since(missing) > 45*time.Second {
+				attack("their driver is gone")
+				return
+			}
+			if time.Since(lastCmd) > 6*time.Second {
+				lastCmd = time.Now()
+				sendCmd("ACT", "drive_car", ids[0], noID, fmt.Sprintf("%.1f,%.1f,%.1f,10,fast", s.Player.X, s.Player.Y, s.Player.Z))
+			}
+			continue
+		}
+		missing = time.Time{}
 		tx, ty, tz := s.Player.X, s.Player.Y, s.Player.Z
 		if target != "player" {
 			p, ok := s.ped(target)

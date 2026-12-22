@@ -71,12 +71,15 @@ void removedPerson() {
                         &g_staff[1].ped, &g_warped[1].p, &g_emoteHold[1].ped, &g_eoc[1].e, &g_eoc[0].comp, &g_track[1].ped, &g_chase[1].ped, &g_inside[1].ped,
                         &g_appr[1].p, &g_appr[0].t, &g_pkg[1].ped, &g_pkg[0].target, &g_settle[1].e, &g_aims[0].aimer, &g_aims[1].target, &g_pendHolster[1].ped,
                         &g_lists[0].anchor[2], &g_lists[1].anchor[3], &g_comp[2].foe, &g_givenGun[4].ped, &g_lstart[5].ped, &g_cov[6].e,
-                        &g_vhsJobs[1].before[2], &g_giveJobs[1].p, &g_giveJobs[2].p, &g_cloth[1].p, &g_jaw[1].p};
+                        &g_vhsJobs[1].before[2], &g_giveJobs[1].p, &g_giveJobs[2].p, &g_cloth[1].p, &g_jaw[1].p,
+                        &gunparts::g_take.p, &gunparts::g_jobs[1].p, &backgun::g_people[1].ped};
     for (Entity* e : single) *e = gone;
     g_comp[2].ped = ent(12);
     g_prompt = 41; g_prompt2 = 42;
     g_pair.b = me; g_pair.active = g_pair.started = g_pair.sure = true; g_pair.stopAt = g_clock + 60000;
     g_giveJobs[1].active = g_giveJobs[2].active = g_giveJobs[2].pinned = true; g_cloth[1].active = true; g_cloth[1].stage = 1; scpy(g_cloth[1].req, "c7", 24);
+    gunparts::g_take.phase = 1; gunparts::g_take.me = me; gunparts::g_take.until = g_clock + 3000; gunparts::g_jobs[1].active = true;
+    g_giveJobs[3] = GiveJob{}; g_giveJobs[3].p = me; g_giveJobs[3].store = 1; g_giveJobs[3].active = g_giveJobs[3].pinned = true;
     g_jaw[1].on = true; g_paxVeh = car;
     g_facePend.until = g_pendRm.at = g_pendDrop.at = g_reshowUntil = g_guardUntil = g_boardUntil = g_pendingFollow.until = g_clock + 4000;
     g_sentN = 0;
@@ -95,6 +98,9 @@ void removedPerson() {
     CHECK("PLUG-4", !g_pair.active);
     CHECK("PLUG-4", !g_giveJobs[1].active && g_giveJobs[2].active && g_giveJobs[2].frames > 0);
     CHECK("PLUG-4", sentHas("\"req\":\"c7\",") && !g_cloth[1].active);
+    CHECK("PLUG-4", g_giveJobs[3].active && g_giveJobs[3].frames > 0 && !gunparts::g_jobs[1].active);
+    CHECK("PLUG-4", !gunparts::g_take.phase && sentHas("\"direct\":true"));
+    g_giveJobs[3] = GiveJob{};
     g_giveJobs[2].frames = 300; g_sentN = 0;
     giveStep();
     CHECK("PLUG-4", !g_giveJobs[2].active && !sentHas("\"givewpn\""));

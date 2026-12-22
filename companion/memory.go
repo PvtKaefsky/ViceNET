@@ -843,3 +843,22 @@ func dropHotWordMemories() int {
 	}
 	return n
 }
+
+// freshMemories (2.1.94): what happened to them lately (memories from the last `within`), newest first, at most
+// max: a text right after a shootout gets answered by someone who knows they were just in one.
+func freshMemories(id string, within time.Duration, max int) []*Memory {
+	key := memKey(id)
+	if key == "" {
+		key = id
+	}
+	memMu.Lock()
+	list := append([]*Memory(nil), memories[key]...)
+	memMu.Unlock()
+	var out []*Memory
+	for i := len(list) - 1; i >= 0 && len(out) < max; i-- {
+		if m := list[i]; m != nil && time.Since(m.Time) <= within && strings.TrimSpace(m.Content) != "" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
