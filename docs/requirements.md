@@ -766,6 +766,8 @@ These requirements cover what the player asks for and what the model writes into
 | RUORD-13 | The one when a name tries to leave its folder | none | the names `../x` and `..\x` are given for a chain and for a trigger file | the chain is `x`, the trigger name is refused, and no file outside the folder is touched |
 | RUORD-14 | The one when an order's description matches nobody | the player aims at one person while another stands nearer | the model runs `AttackTarget` with `the guy in the hat`, then with `Марко`, a name nobody has | the person aimed at is attacked both times |
 | RUORD-15 | The one when nobody fits at all | nobody in the player's aim | the model runs `AttackTarget`, then `GoOver`, with `раненая женщина` while only healthy men are near | not found, and nobody is attacked or approached |
+| RUORD-27 | The one when an order names a person in a Russian case form | the language `ru`, and near the companion `Herman Black`, whose name form is `Герман Блэк`, and a nearer man | the model runs `AttackTarget`, then `GoOver`, with `Германа`, `Герману Блэку`, `мужика Германа`, `раненого Германа` and `того парня` | Herman for the first three, nobody for the fourth, the nearer man for the last |
+| RUORD-28 | The one when the model reads what a person did lately | a person who ran `WaitHere` 3 minutes ago and `GetInCar` just now | the companion builds `recentActsNote` | it says `3 minutes ago` and `just now`, with no second `ago` |
 | RUORD-16 | The one when a line starts with a time or a word and a colon | none | the companion calls `cleanSpeech` on `9:30, не опаздывай.`, `Слушай: я занят.` and, for the NPC `Mia`, `Mia: hey` | the first two whole, and `hey` |
 | RUORD-17 | The one when a sum has a separator or is a large number | none | the model writes the amount `1,000` for `BuckPlayer`, and the JSON number `1500000` | 1000, and the text `1500000` |
 | RUORD-18 | The one when a man's clothes hold a woman's word | a man, and the catalogue without Hot-CofVIe | the companion checks a bracelet, dress pants and an item of the category `Dresses` | the first two fit him, the third does not |
@@ -786,6 +788,8 @@ These requirements cover what the player asks for and what the model writes into
 - The diary follows the chosen language. Check: the tests named for `RUORD-11`.
 - Names of save chains and trigger files may hold letters and digits of any script, and nothing that leaves their folder. Check: the tests named for `RUORD-12` and `RUORD-13`.
 - An attack goes to the person named, then to the person aimed at, then to the person described. An attack or an approach whose words fit nobody does nothing. Check: the tests named for `RUORD-14` and `RUORD-15`.
+- `AttackTarget`, `AimAt`, `Brawl`, `GoOver` and `GoSeePerson` read the name of a person near in its Russian form and that form's singular cases as the stored name. `AimAt`, `Brawl` and `GoOver` read the player's name that way too. A word such as `тому` with no name after it names nobody. Check: the tests named for `RUORD-27`.
+- The note on a person's recent actions gives each time once. Check: the tests named for `RUORD-28`.
 - `cleanSpeech` removes only a known name or speech label before a colon. Check: the tests named for `RUORD-16` and `HEUR-1`.
 - Amounts keep their value whatever form the model gives them. Check: the tests named for `RUORD-17`.
 - Clothes are matched to a person by whole words and the item's category. Check: the tests named for `RUORD-18`.
