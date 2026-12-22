@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 var (
@@ -18,12 +19,15 @@ var (
 	pplVehRe    = pplWords(`driver|passenger|водител\pL*|пассажир\pL*`)
 	pplAnyRe    = pplWords(`persons?|people|someone|somebody|anyone|anybody|them|they|stranger|strangers|nearest|closest|nearby|kid|enemy|enemies|attacker|attackers|target|bystander|pedestrian|` +
 		`человек\pL*|люди|людей|людям|кого-нибудь|кто-нибудь|кого-то|кто-то|любого|любой|их|них|этих|тех|ближайш\pL*|враг\pL*|прохож\pL*|незнаком\pL*|цел(?:ь|и)`)
-	pplWhoRe  = regexp.MustCompile(`(?:^|\PL)(?:(?:who|whoever|whose|(?:one|person|guy|man|woman|girl|kid|dude|lady|cop) that|котор\pL*)(?:\PL|$)|кто(?:[^\pL-]|$))|['’]s(?:\PL|$)`)
-	pplNearRe = pplWords(`next to|near|beside|behind|with|by|of|in front of|рядом|возле|около|у|с|со|за|перед`)
-	pplThat   = `(?:the|an?|that|this|этот|этого|тот|того|эту|ту)`
-	pplGuy    = `(?:guy|man|dude|girl|woman|lady|мужик|мужика|мужчина|мужчину|парень|парня|женщина|женщину|девушка|девушку)`
-	pplRoles  = []string{"narrator", "assistant", "npc", "you", "player", "рассказчик", "игрок"}
-	pplTitles = `(?:mr|mrs|ms|miss|dr|doctor|officer|detective|мистер|миссис|мисс|доктор|офицер|детектив)\.?`
+	pplWhoRe    = regexp.MustCompile(`(?:^|\PL)(?:(?:who|whoever|whose|(?:one|person|guy|man|woman|girl|kid|dude|lady|cop) that|котор\pL*)(?:\PL|$)|кто(?:[^\pL-]|$))|['’]s(?:\PL|$)`)
+	pplNearRe   = pplWords(`next to|near|beside|behind|with|by|of|in front of|рядом|возле|около|у|с|со|за|перед`)
+	pplThat     = `(?:the|an?|that|this|этот|этого|тот|того|эту|ту)`
+	pplThose    = `(?:т(?:от|ого|ому|ом|ем|а|у|ой)|эт(?:от|ого|ому|ом|им|а|у|ой))`
+	pplAloneRe  = regexp.MustCompile(`(?i)^\s*` + pplThose + `\s*(?:[,(.!?]|$)`)
+	pplBeforeRe = regexp.MustCompile(`(?i)(^|\PL)` + pplThose + `(\s+\pL)`)
+	pplGuy      = `(?:guy|man|dude|girl|woman|lady|мужик(?:а|у|ом)?|мужчин(?:а|у|е|ой)|парень|парн(?:я|ю|ем)|женщин(?:а|у|е|ой)|девушк(?:а|у|е|ой))`
+	pplRoles    = []string{"narrator", "assistant", "npc", "you", "player", "рассказчик", "игрок"}
+	pplTitles   = `(?:mr|mrs|ms|miss|dr|doctor|officer|detective|мистер|миссис|мисс|доктор|офицер|детектив)\.?`
 )
 
 type pplWant struct{ female, male, cop, hurt, veh, known bool }
@@ -123,16 +127,36 @@ func pplNamed(name, want string) bool {
 	return false
 }
 
+// pplLatin returns a description with the Russian names in it, in any singular case form, as they are stored, in lower case.
+// "That one" with no name after it names nobody, although "тому" is also a form of a name.
+func pplLatin(want string) string {
+	if pplAloneRe.MatchString(pplHead(want)) {
+		return strings.ToLower(want)
+	}
+	named := nameWordRe.ReplaceAllStringFunc(strings.ToLower(want), func(w string) string {
+		_, n := utf8.DecodeRuneInString(w)
+		return strings.ToUpper(w[:n]) + w[n:]
+	})
+	return strings.ToLower(strings.TrimPrefix(latinNames("x "+named), "x "))
+}
+
+// pplCalled returns a function that reports whether a description names the person of a stored name, as pplNamed does, also
+// where it gives the name in a Russian case form.
+func pplCalled(want string) func(name string) bool {
+	latin := pplLatin(want)
+	return func(name string) bool { return pplNamed(name, want) || pplNamed(name, latin) }
+}
+
 // pplDescribed reads a description as pplRead does, and knows nobody where it also holds the first or last name of a person
-// near who fits it.
+// near who fits it, in any singular case form. A word like "that" is no name there.
 func pplDescribed(s *Snapshot, self, want string) pplWant {
-	w := pplRead(want)
+	w, head := pplRead(want), pplHead(pplLatin(pplBeforeRe.ReplaceAllString(want, "$1$2")))
 	for _, p := range s.Peds {
 		if p.ID == self || !p.Human || !w.fits(p) {
 			continue
 		}
 		for _, n := range pplForms(npcName(p.ID)) {
-			if f := strings.Fields(n); n != "someone" && len(f) > 0 && pplWords(regexp.QuoteMeta(f[0])+`|`+regexp.QuoteMeta(f[len(f)-1])).MatchString(pplHead(want)) {
+			if f := strings.Fields(n); n != "someone" && len(f) > 0 && pplWords(regexp.QuoteMeta(f[0])+`|`+regexp.QuoteMeta(f[len(f)-1])).MatchString(head) {
 				return pplWant{}
 			}
 		}
