@@ -15,7 +15,7 @@ const (
 	numJason = 0x072B3FF4
 )
 
-func Test_RUORD_30_AsksForANumber(t *testing.T) {
+func Test_RUORD_34_AsksForANumber(t *testing.T) {
 	for line, want := range map[string]bool{
 		"Люси, дай свой телефон.": true, "Я имел ввиду номер.": true, "Я имела в виду номер телефона": true, "Поделись номером": true, "Поделишься своим номерком?": true, "Как тебе позвонить?": true,
 		"Давай свой номер телефона": true, "Дай-ка номер": true, "Дашь номерок?": true, "Диктуй номер": true, "А номер?": true, "Люси, а номер?": true, "Номер телефона?": true, "Какой у тебя телефон?": true,
