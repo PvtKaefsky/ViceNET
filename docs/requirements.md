@@ -625,7 +625,7 @@ These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dicta
 
 - Every clip of the game's own speech is recognized as English, and every clip of the player as the chosen language. Check: the tests named for `SPCH-1`.
 - Text that consists only of a known Russian junk phrase, whatever its case and end punctuation, is not used, whether it came from push-to-talk, a game line or dictation. A subtitle credit such as `Субтитры сделал` with a name counts as one. The short English entries a player may say, such as `thank you`, apply to game lines only. Check: the tests named for `SPCH-2` and `SPCH-3`.
-- A fallback voice speaks the line's language, or the line stays silent. The engine the player chose is not switched. Check: the tests named for `SPCH-4`, `SPCH-5` and `SPCH-6`.
+- A fallback voice never reads a Russian line unless it speaks Russian: the line stays silent. A line in another language that no installed Windows voice speaks takes any installed one. The engine the player chose is not switched. Check: the tests named for `SPCH-4`, `SPCH-5` and `SPCH-6`.
 - The dashboard's voice note covers Windows voices. Check: the tests named for `SPCH-7`.
 - Lowering the sample rate removes what the lower rate cannot carry. Check: the tests named for `SPCH-8`.
 - Name hints are written in the language of the clip. Check: the tests named for `SPCH-9`.
