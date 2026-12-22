@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1148,11 +1150,13 @@ func jValue(v any) any {
 		}
 		return x
 	case []any:
+		x = slices.Clone(x)
 		for i := range x {
 			x[i] = jValue(x[i])
 		}
 		return x
 	case map[string]any:
+		x = maps.Clone(x)
 		for k := range x {
 			x[k] = jValue(x[k])
 		}

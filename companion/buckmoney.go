@@ -25,6 +25,7 @@ var (
 
 // amountSaid: the first sum of money in a line (0: none).
 func amountSaid(line string) int {
+	line = ruMoney(line)
 	for _, m := range moneyRe.FindAllStringSubmatchIndex(line, -1) {
 		unit := ""
 		if m[4] >= 0 {

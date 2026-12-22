@@ -333,7 +333,7 @@ type cmQuery struct {
 }
 
 func parseClothDesc(desc string) cmQuery {
-	d := clothPhrases.Replace(strings.ToLower(desc))
+	d := clothPhrases.Replace(strings.ToLower(enClothes(desc)))
 	var q cmQuery
 	q.cats = map[string]bool{}
 	for _, w := range cmWord.FindAllString(d, -1) {
@@ -504,7 +504,7 @@ func nameHitOf(x cmItem, kd kindDef) bool {
 // own stay with the piece before: "black and white sneakers" is one).
 func splitPieces(desc string) []string {
 	var out []string
-	for _, part := range regexp.MustCompile(`(?i),|;|\band\b|\bwith\b|&|\bplus\b`).Split(desc, -1) {
+	for _, part := range regexp.MustCompile(`(?i),|;|\band\b|\bwith\b|&|\bplus\b`).Split(enClothes(desc), -1) {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue

@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -170,4 +171,116 @@ func nameFormList(d map[string]string) [][2]string {
 		})
 	}
 	return nameSnap
+}
+
+var (
+	nameWordRe = regexp.MustCompile(`\p{L}+(?:['’-]\p{L}+)*`)
+)
+
+// latinNames returns text with each Cyrillic word that names a person around the player, or the player, replaced by that
+// name as it is stored, for matching a line against stored names. It reads the cached name forms and their singular case
+// endings. A word that may be an ordinary one, in lower case or at the start of a sentence, counts only as an address
+// between punctuation marks, or at the start where its form is long enough. text is not for display.
+func latinNames(text string) string {
+	if curLang().Code != "ru" || !strings.ContainsFunc(text, isCyrillic) {
+		return text
+	}
+	s := currentWorld()
+	if s == nil {
+		return text
+	}
+	stored := []string{playerName()}
+	for _, p := range s.Peds {
+		if p.Human {
+			full, _ := nameParts(p.ID)
+			stored = append(stored, full)
+		}
+	}
+	type form struct {
+		name string
+		base int
+	}
+	exact, cased := map[string]form{}, map[string]form{}
+	i18nMu.Lock()
+	d := i18nLoadLocked("ru")
+	for _, n := range stored {
+		words, forms := strings.Fields(n), strings.Fields(d[nameFormKey+n])
+		if len(words) == 0 || len(forms) == 0 {
+			continue
+		}
+		if len(words) != len(forms) {
+			words, forms = words[:1], forms[:1]
+		}
+		for i, f := range forms {
+			f = nameFold(f)
+			v := form{words[i], utf8.RuneCountInString(f)}
+			if _, ok := exact[f]; !ok {
+				exact[f] = v
+			}
+			for _, c := range nameCases(f) {
+				if _, ok := cased[c]; !ok {
+					cased[c] = v
+				}
+			}
+		}
+	}
+	i18nMu.Unlock()
+	if len(exact) == 0 {
+		return text
+	}
+	var out strings.Builder
+	last := 0
+	for _, m := range nameWordRe.FindAllStringIndex(text, -1) {
+		w := text[m[0]:m[1]]
+		key := nameFold(w)
+		f, whole := exact[key]
+		if !whole {
+			var ok bool
+			if f, ok = cased[key]; !ok {
+				continue
+			}
+		}
+		before := strings.TrimRight(text[:m[0]], " \t\n\"'«“”„—–-(")
+		after := strings.TrimLeft(text[m[1]:], " \t\n\"'»“”)")
+		starts := before == "" || strings.ContainsAny(before[len(before)-1:], ".!?:;") || strings.HasSuffix(before, "…")
+		alone := (starts || strings.HasSuffix(before, ",")) && (after == "" || strings.ContainsAny(after[:1], ",.!?:;") || strings.HasPrefix(after, "…"))
+		first, size := utf8.DecodeRuneInString(w)
+		second, _ := utf8.DecodeRuneInString(w[size:])
+		capital := unicode.IsUpper(first) && !unicode.IsUpper(second)
+		if capital && !starts || whole && (alone || starts && f.base >= 4) || capital && f.base >= 5 {
+			out.WriteString(text[last:m[0]] + f.name)
+			last = m[1]
+		}
+	}
+	return out.String() + text[last:]
+}
+
+// ruNamesSelf reports whether a Russian line gives first as the speaker's own name.
+func ruNamesSelf(text, first string) bool {
+	name := `[\s—–-]+` + regexp.QuoteMeta(first) + `(?:\s+(?-i:\p{Lu})\pL+)?`
+	return regexp.MustCompile(`(?i)(?:^|[^\pL])(?:(?:меня зовут|зови(?:те)? меня)` + name + `(?:[^\pL]|$)|(?:я|это)` + name + `(?:\s*(?:[,.!?…;:—–]|$)|\s+(?:и|а|из)\s))`).MatchString(text)
+}
+
+func nameFold(s string) string { return strings.ReplaceAll(strings.ToLower(s), "ё", "е") }
+
+// nameCases returns the singular case forms Russian gives a first name or surname whose folded nominative is f, none for
+// a name that does not decline.
+func nameCases(f string) []string {
+	r, n := utf8.DecodeLastRuneInString(f)
+	stem, ends := f, "а у ом ем е"
+	switch r {
+	case 'а':
+		stem, ends = f[:len(f)-n], "ы и е у ой ей"
+	case 'я':
+		stem, ends = f[:len(f)-n], "и е ю ей"
+	case 'й', 'ь':
+		stem, ends = f[:len(f)-n], "я ю ем е и ью"
+	case 'о', 'е', 'и', 'у', 'ы', 'э', 'ю':
+		return nil
+	}
+	var out []string
+	for _, e := range strings.Fields(ends) {
+		out = append(out, stem+e)
+	}
+	return out
 }

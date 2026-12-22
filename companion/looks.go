@@ -352,8 +352,7 @@ func noteLiveCar(key string, lk carLook) {
 func readLiveCarLater(key, veh string) {
 	time.Sleep(14 * time.Second)
 	if lk, ok := readCarLook(veh); ok {
-		noteLiveCar(key, lk)
-		docWrite("looks", npcName(key)+": their car in the game: "+npcSnapshot(key).Car.LiveColor)
+		recordLiveCar(key, lk)
 	}
 }
 

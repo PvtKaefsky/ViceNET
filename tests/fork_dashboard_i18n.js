@@ -62,6 +62,18 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
       check(n > 0, `CHOICE-9: ${sel} category lists ${n} entries`);
     }
 
+    let lang;
+    await pg.route('**/api/apps', r => r.fulfill({json: {seen: true, kit: true, phone: false, hud: false}}));
+    await pg.route('**/api/i18n', async r => { if (lang === 'ru') return r.fallback(); const res = await r.fetch(); await r.fulfill({response: res, json: {...await res.json(), lang, dict: {}}}); });
+    for (const [l, parts] of [['en', ['opens from its tile', 'switches frame generation off']], ['ru', ['открывается с плитки', 'отключает генерацию кадров']]]) {
+      lang = l;
+      await pg.goto(URL + '/#settings'); await pg.reload(); await pg.waitForTimeout(2000);
+      const line = await pg.evaluate("document.querySelector('#app-st').textContent");
+      check([...parts, 'game_ui', 'enable_overlay = true', 'frame_gen_compat = off'].every(p => line.includes(p)) && !/not available|недоступ/.test(line),
+        `DASH-1: the phone line in ${l}: ${line}`);
+    }
+    await pg.unroute('**/api/apps'); await pg.unroute('**/api/i18n');
+
     const memText = 'Mike told me about the beach cafe by the pier';
     await fetch(URL + '/api/fw/memory/add', {method: 'POST', body: JSON.stringify({id: 'vn:vn-0001', content: memText, importance: 0.6})});
     await pg.evaluate("sessionStorage.setItem('vn-mem','vn:vn-0001')");

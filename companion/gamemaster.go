@@ -729,12 +729,12 @@ func companionAside(id string, phone bool) {
 		sendCmd("ACT", "scenario", id, noID, fmt.Sprintf("%d:%d", h, 22000))
 		publish("gm", "Game Master", who+" takes a call", nil)
 		trig := fmt.Sprintf("(Your phone: you're on a short call with someone from your own life (a friend, family, work: whoever fits you), not %s. Say your side of it, in the moment, a line or two; we only hear you. Then you'll hang up.)", playerName())
-		requestSpeak(P1Directed, "gmf", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "player", trig, 1, t) })
+		requestSpeak(P1Directed, "gmf", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "phone", trig, 1, t) })
 		return
 	}
 	publish("gm", "Game Master", who+" mutters to themselves", nil)
 	trig := "(Mutter something to yourself, under your breath: a thought out loud about something around you or on your mind. Not to anyone; a few words.)"
-	requestSpeak(P1Directed, "gmf", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "player", trig, 1, t) })
+	requestSpeak(P1Directed, "gmf", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "self", trig, 1, t) })
 }
 
 // somethingHappened (2.0.53): an event worth talking about (importance 2+, not just someone talking) in the last d.

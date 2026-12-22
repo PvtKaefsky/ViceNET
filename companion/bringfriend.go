@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Bringing a friend (2.0.68): the "bring" parameter of VisitPlayer, PickUpPlayer and GroupMeet.
@@ -77,7 +78,7 @@ func looksLikeName(s string) bool {
 	}
 	for _, x := range w {
 		r := []rune(x)
-		if len(r) < 2 || r[0] < 'A' || r[0] > 'Z' {
+		if len(r) < 2 || !unicode.IsUpper(r[0]) {
 			return false
 		}
 	}

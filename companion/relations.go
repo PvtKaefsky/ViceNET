@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -63,23 +62,25 @@ func pairKey(a, b string) (string, string, string) {
 func relFile() string { return filepath.Join(chainDir(), "relationships.json") }
 
 func loadRelations() {
+	known := storedPeople()
 	relMu.Lock()
 	defer relMu.Unlock()
 	rels = map[string]*Relation{}
-	if b, err := os.ReadFile(relFile()); err == nil {
-		_ = json.Unmarshal(b, &rels)
-	}
+	storeLoad(relFile(), &rels)
+	dropStrangerRelations(known)
 }
 
 func saveRelations() {
+	storeSaveMu.Lock()
+	defer storeSaveMu.Unlock()
+	writeRelations(relFile())
+}
+
+func writeRelations(path string) {
 	relMu.Lock()
 	b, err := json.Marshal(rels)
 	relMu.Unlock()
-	if err == nil {
-		_ = os.MkdirAll(chainDir(), 0o755)
-		_ = os.WriteFile(relFile()+".tmp", b, 0o644)
-		_ = os.Rename(relFile()+".tmp", relFile())
-	}
+	storeWrite(path, b, err)
 }
 
 // bumpRelation adds familiarity and liking between two actors (note is kept, the last few).

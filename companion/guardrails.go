@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Guardrails (1.23):
@@ -289,10 +290,10 @@ func repeatedTopicNote(n NPC) []string {
 	for _, l := range lines {
 		seen := map[string]bool{}
 		for _, w := range strings.FieldsFunc(strings.ToLower(l), func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r == '\'')
+			return !(unicode.IsLetter(r) || r == '\'')
 		}) {
 			w = strings.Trim(w, "'")
-			if len(w) < 5 || topicStop[w] || seen[w] {
+			if len([]rune(w)) < 5 || topicStop[w] || seen[w] {
 				continue
 			}
 			seen[w] = true

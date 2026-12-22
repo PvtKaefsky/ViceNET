@@ -3,9 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -678,26 +683,108 @@ var (
 // maskedKeysLost: providers whose key an older version had saved masked (shown on the dashboard once).
 var maskedKeysLost []string
 
-func loadConfig(dir string) {
-	cfgPath = filepath.Join(dir, "config.json")
+var (
+	cfgSaveMu  sync.Mutex
+	cfgDamaged []string
+)
+
+func readConfigFile(path string) (*Config, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	b = bytes.TrimSpace(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")))
+	if len(b) == 0 {
+		return nil, fs.ErrNotExist
+	}
+	if b[0] != '{' {
+		return nil, errors.New("it holds no settings")
+	}
 	c := defaultConfig()
-	b, err := os.ReadFile(cfgPath)
-	if err != nil || len(bytes.TrimSpace(b)) == 0 {
-		if bb, e2 := os.ReadFile(cfgPath + ".bak"); e2 == nil {
-			logf("config.json missing or empty: using config.json.bak")
-			b, err = bb, nil
+	// Decoding into the default slice would reuse its elements (and their fields): start empty;
+	// missing presets are added back below.
+	c.Providers = nil
+	err = json.Unmarshal(b, c)
+	var wrongType *json.UnmarshalTypeError
+	if err != nil && !errors.As(err, &wrongType) {
+		return nil, err
+	}
+	if c.Roles == nil {
+		c.Roles = map[string]Role{}
+	}
+	if c.Actions == nil {
+		c.Actions = map[string]ActionSetting{}
+	}
+	return c, err
+}
+
+func readConfig() *Config {
+	cfgSaveMu.Lock()
+	defer cfgSaveMu.Unlock()
+	cfgDamaged = nil
+	c, err := readConfigFile(cfgPath)
+	if err == nil {
+		return c
+	}
+	logf("config.json: %v", err)
+	if !errors.Is(err, fs.ErrNotExist) {
+		cfgDamaged = append(cfgDamaged, cfgPath)
+	}
+	bak, bakErr := readConfigFile(cfgPath + ".bak")
+	if !errors.Is(bakErr, fs.ErrNotExist) && (c != nil || bakErr != nil) {
+		cfgDamaged = append(cfgDamaged, cfgPath+".bak")
+	}
+	switch {
+	case c != nil:
+		return c
+	case bak != nil:
+		logf("using the settings of config.json.bak")
+		return bak
+	}
+	logf("no saved settings: using the defaults")
+	return defaultConfig()
+}
+
+func setConfigAside(path string) error {
+	dir := filepath.Dir(path)
+	to := filepath.Join(dir, "config.bad.json")
+	for i := 2; ; i++ {
+		_, err := os.Stat(to)
+		if errors.Is(err, fs.ErrNotExist) {
+			break
 		}
+		if err != nil {
+			return err
+		}
+		to = filepath.Join(dir, fmt.Sprintf("config.bad-%d.json", i))
+	}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		err = os.Rename(path, to)
+	} else if err = writeSynced(to, b); err != nil {
+		_ = os.Remove(to)
 	}
 	if err == nil {
-		// Decoding into the default slice would reuse its elements (and their fields): start empty;
-		// missing presets are added back below.
-		c.Providers = nil
-		if err := json.Unmarshal(b, c); err != nil {
-			logf("config.json can't be read (%v); using defaults and keeping a copy as config.bad.json", err)
-			_ = os.WriteFile(filepath.Join(dir, "config.bad.json"), b, 0o644)
-			c = defaultConfig()
-		}
+		logf("%s can't be used as it is: kept as %s", filepath.Base(path), filepath.Base(to))
 	}
+	return err
+}
+
+func writeSynced(path string, b []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	return errors.Join(err, f.Sync(), f.Close())
+}
+
+func loadConfig(dir string) {
+	cfgPath = filepath.Join(dir, "config.json")
+	c := readConfig()
 	// New presets added in later versions; keep the user's keys and URLs for known ones.
 	have := map[string]bool{}
 	for _, p := range c.Providers {
@@ -792,7 +879,7 @@ func loadConfig(dir string) {
 			c.NarratorVolume = 1.0
 		}
 	}
-	if c.Volume <= 0 {
+	if c.Volume < 0 {
 		c.Volume = 1.3
 	}
 	if c.Volume > 3 {
@@ -1334,6 +1421,8 @@ func loadConfig(dir string) {
 }
 
 func saveConfig() {
+	cfgSaveMu.Lock()
+	defer cfgSaveMu.Unlock()
 	cfgMu.RLock()
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	cfgMu.RUnlock()
@@ -1345,15 +1434,23 @@ func saveConfig() {
 		logf("config: refusing to save masked API keys")
 		return
 	}
+	for len(cfgDamaged) > 0 {
+		if err := setConfigAside(cfgDamaged[0]); err != nil {
+			logf("config: not saving, because %s can't be kept: %v", cfgDamaged[0], err)
+			return
+		}
+		cfgDamaged = cfgDamaged[1:]
+	}
 	tmp := cfgPath + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	if err := writeSynced(tmp, b); err != nil {
 		logf("config: can't write %s: %v", tmp, err)
 		return
 	}
 	if err := os.Rename(tmp, cfgPath); err != nil {
 		// Windows refuses to replace a file another program has open (an editor, an antivirus scan): write it
 		// in place instead, so nothing is lost.
-		if err2 := os.WriteFile(cfgPath, b, 0o600); err2 != nil {
+		_ = os.Rename(tmp, cfgPath+".bak")
+		if err2 := writeSynced(cfgPath, b); err2 != nil {
 			logf("config: can't save %s: %v / %v", cfgPath, err, err2)
 			return
 		}
@@ -1406,6 +1503,20 @@ func cloneConfig(src *Config) Config {
 	c.FemaleVoices = append([]string(nil), src.FemaleVoices...)
 	c.PlayerItems = append([]string(nil), src.PlayerItems...)
 	c.DisabledNatives = append([]string(nil), src.DisabledNatives...)
+	c.WorldEventsOff = slices.Clone(src.WorldEventsOff)
+	c.GeminiMaleVoices, c.GeminiFemaleVoices = slices.Clone(src.GeminiMaleVoices), slices.Clone(src.GeminiFemaleVoices)
+	c.FaceMoods, c.PlayerBio = cp(src.FaceMoods), cp(src.PlayerBio)
+	c.TTSPrices, c.PartnerRels = maps.Clone(src.TTSPrices), maps.Clone(src.PartnerRels)
+	c.Plugins = maps.Clone(src.Plugins)
+	for id, st := range c.Plugins {
+		st.Settings = maps.Clone(st.Settings)
+		c.Plugins[id] = st
+	}
+	c.OutfitRules = slices.Clone(src.OutfitRules)
+	for i := range c.OutfitRules {
+		r := &c.OutfitRules[i]
+		r.Words, r.Wear, r.TakeOff, r.Not = slices.Clone(r.Words), slices.Clone(r.Wear), slices.Clone(r.TakeOff), slices.Clone(r.Not)
+	}
 	return c
 }
 

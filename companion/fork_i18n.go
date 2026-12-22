@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -287,6 +288,10 @@ func ruVoiceNotes(c Config) [][2]string {
 		case "eleven_flash_v2", "eleven_turbo_v2", "eleven_monolingual_v1":
 			out = append(out, [2]string{"This ElevenLabs model speaks English only:", c.ElevenLabsModel})
 		}
+	case "windows":
+		if len(winPool(true)) == 0 {
+			out = append(out, [2]string{noRuWindowsVoice, ""})
+		}
 	case "piper":
 		out = append(out, [2]string{"ViceNet's Piper voices speak English only.", ""})
 	case "pockettts":
@@ -296,8 +301,8 @@ func ruVoiceNotes(c Config) [][2]string {
 			out = append(out, [2]string{"Kokoro does not speak Russian.", ""})
 		}
 	}
-	if c.STTProvider == "whisper_local" && strings.HasSuffix(c.WhisperModel, ".en.bin") {
-		out = append(out, [2]string{"This local Whisper model hears English only:", c.WhisperModel})
+	if c.STTProvider == "whisper_local" && strings.HasSuffix(whisperModelPath(), ".en.bin") {
+		out = append(out, [2]string{"This local Whisper model hears English only:", filepath.Base(whisperModelPath())})
 	}
 	return out
 }

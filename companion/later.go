@@ -57,7 +57,7 @@ var numWords = map[string]float64{"a": 1, "an": 1, "one": 1, "half an": 0.5, "a 
 
 // parseWhen: a later time in s, relative to now (game time). ok is false for "now" or no time at all.
 func parseWhen(s string, now time.Time) (time.Time, bool) {
-	l := strings.ToLower(strings.TrimSpace(s))
+	l := strings.ToLower(strings.TrimSpace(ruWhen(s, now)))
 	if l == "" || whenNowRe.MatchString(l) && !strings.Contains(l, " at ") && !whenInRe.MatchString(l) {
 		return time.Time{}, false
 	}

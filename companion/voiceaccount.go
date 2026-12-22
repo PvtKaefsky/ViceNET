@@ -58,7 +58,10 @@ func providerReq(provider, method, url string) ([]byte, error) {
 	if key == "" {
 		return nil, fmt.Errorf("no %s API key (API Keys page)", provider)
 	}
-	req, _ := http.NewRequest(method, url, nil)
+	req, err := http.NewRequest(method, url, nil)
+	if err != nil {
+		return nil, err
+	}
 	if provider == "inworld" {
 		if !strings.HasPrefix(key, "Basic ") {
 			key = "Basic " + key

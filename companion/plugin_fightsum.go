@@ -235,7 +235,7 @@ func fsTick(p *Plugin) {
 		if hp > 0 {
 			pt.LastHP = hp
 		}
-		if pt.HP0 > 0 && hp > 0 && float64(hp)/float64(pt.HP0) < near && !pt.NearDeath {
+		if pt.HP0 > 0 && hp > 0 && fightHealthLeft(hp, pt.HP0) < near && !pt.NearDeath {
 			pt.NearDeath = true
 		}
 		if dead && !pt.Dead {
@@ -449,7 +449,7 @@ func fsHurtWord(pt *fsPart) string {
 	if pt.HP0 <= 0 || pt.Hurt == 0 {
 		return "not hurt"
 	}
-	lost := 1 - float64(pt.HPMin)/float64(pt.HP0)
+	lost := 1 - fightHealthLeft(pt.HPMin, pt.HP0)
 	switch {
 	case lost > 0.5:
 		return "badly hurt"

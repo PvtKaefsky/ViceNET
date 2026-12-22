@@ -127,6 +127,7 @@ type ProviderStats struct {
 
 func initCallLog() {
 	name := filepath.Join(baseDir, "logs", "ai_calls-"+time.Now().Format("2006-01-02")+".jsonl")
+	pruneCallLogs(filepath.Dir(name), time.Now())
 	f, err := os.OpenFile(name, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err == nil {
 		callFile = f
@@ -316,7 +317,12 @@ func chatWith(role, provider string, m ModelParam, maxTokens, timeoutS int, msgs
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutS)*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(bb))
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(bb))
+	if err != nil {
+		rec.Error = err.Error()
+		recordCall(rec)
+		return "", err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	if key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
@@ -422,7 +428,12 @@ func decide(name string, state map[string]any, q DecisionQuestion, who string) (
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(t)*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
+	if err != nil {
+		rec.Error = err.Error()
+		recordCall(rec)
+		return "", nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+key)
 	t0 := time.Now()
@@ -475,6 +486,9 @@ func stripThinking(s string) string {
 		}
 		s = s[:i] + s[i+j+len("</think>"):]
 	}
+	if i := strings.LastIndex(s, "</think>"); i >= 0 {
+		s = s[i+len("</think>"):]
+	}
 	return strings.TrimSpace(s)
 }
 
@@ -488,7 +502,10 @@ func listModels(pid string) ([]string, error) {
 	if p.Decisions {
 		base = "https://openrouter.ai/api/v1"
 	}
-	req, _ := http.NewRequest("GET", strings.TrimRight(base, "/")+"/models", nil)
+	req, err := http.NewRequest("GET", strings.TrimRight(base, "/")+"/models", nil)
+	if err != nil {
+		return nil, err
+	}
 	if k := providerKey(p); k != "" {
 		req.Header.Set("Authorization", "Bearer "+k)
 	}

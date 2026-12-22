@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"strings"
@@ -152,11 +153,21 @@ Reply with JSON only: {"name": "exact name, or none", "wear": "the piece(s) they
 		what = "fewer clothes (" + strings.TrimSpace(r.Off) + " off)"
 	}
 	docWrite("outfits", fmt.Sprintf("%s wants to change: %s (%s)", n.Name, what, strings.TrimSpace(r.Why)))
+	young := youthRefused(p.ID) != ""
+	if young {
+		if err := changeOutfitItem(p.ID, r.Wear, r.Off); err != nil {
+			docWrite("outfits", n.Name+": couldn't change: "+err.Error())
+			return
+		}
+	}
 	if c.OutfitJudgeSay {
 		trig := fmt.Sprintf("(What you've got on doesn't suit this (%s), so you're changing: %s. Say so in one short, natural line, in your own words, to %s. No ACTION line: you're already doing it.)", strings.TrimSpace(r.Why), what, playerName())
 		id := p.ID
 		requestSpeak(P3Reaction, "outfit-self", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "player", trig, 0, t) })
 		time.Sleep(2500 * time.Millisecond)
+	}
+	if young {
+		return
 	}
 	if err := changeOutfitItem(p.ID, r.Wear, r.Off); err != nil {
 		docWrite("outfits", n.Name+": couldn't change: "+err.Error())
@@ -165,9 +176,14 @@ Reply with JSON only: {"name": "exact name, or none", "wear": "the piece(s) they
 
 // changeOutfitItem: off first (when asked), then the new pieces on (a piece of the same kind is swapped).
 func changeOutfitItem(pid, wear, off string) error {
+	if err := youthStyle(pid, wear); err != nil {
+		return err
+	}
 	var errs []error
 	if off = strings.TrimSpace(off); off != "" {
-		if _, err := takeOff(pid, off); err != nil {
+		if _, err := takeOff(pid, off); errors.Is(err, errYouthClothes) && strings.TrimSpace(wear) != "" {
+			docWrite("outfits", npcName(pid)+": "+off+" not taken off first: "+err.Error())
+		} else if err != nil {
 			errs = append(errs, err)
 		}
 		if strings.TrimSpace(wear) != "" {

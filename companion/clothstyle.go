@@ -198,8 +198,11 @@ func dressInStyle(who, desc string) (string, error) {
 	}
 	cur := wornPieces(items)
 	rememberOriginal(pid, cur)
-	_, picks, err := lookFor(desc, pedIsMale(pid))
+	style, picks, err := lookFor(desc, pedIsMale(pid))
 	if err != nil {
+		return "", err
+	}
+	if err := youthStyle(pid, style, desc); err != nil {
 		return "", err
 	}
 	keepCats := map[string]bool{"Underwear": true, "Socks": true, "Watches & bracelets": true, "Rings": true, "Earrings": true, "Necklaces": true, "Glasses & face": true}
@@ -234,6 +237,9 @@ func dressOutfit(who, outfit, pieces string) (string, []string, error) {
 	pid := clothPedID(who)
 	if pid == "" {
 		return "", nil, errors.New("they aren't around")
+	}
+	if err := youthStyle(pid, outfit, pieces); err != nil {
+		return "", nil, err
 	}
 	male := pedIsMale(pid)
 	var want []string

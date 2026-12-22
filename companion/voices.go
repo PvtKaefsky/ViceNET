@@ -148,6 +148,9 @@ func resample(p *PCM, rate int) *PCM {
 	if p.Rate == rate || len(p.Data) == 0 {
 		return p
 	}
+	if rate < p.Rate {
+		return downsample(p, rate)
+	}
 	n := int(float64(len(p.Data)) * float64(rate) / float64(p.Rate))
 	out := &PCM{Rate: rate, Data: make([]int16, n)}
 	for i := range out.Data {
@@ -419,7 +422,10 @@ func inworldPost(path string, body any) ([]byte, error) {
 		return nil, errors.New("no Inworld API key (API Keys page)")
 	}
 	bb, _ := json.Marshal(body)
-	req, _ := http.NewRequest("POST", inworldBase()+path, bytes.NewReader(bb))
+	req, err := http.NewRequest("POST", inworldBase()+path, bytes.NewReader(bb))
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	auth := key
 	if !strings.HasPrefix(auth, "Basic ") {
@@ -519,7 +525,10 @@ func inworldGet(path string) ([]byte, error) {
 	if key == "" {
 		return nil, errors.New("no Inworld API key (API Keys page)")
 	}
-	req, _ := http.NewRequest("GET", inworldBase()+path, nil)
+	req, err := http.NewRequest("GET", inworldBase()+path, nil)
+	if err != nil {
+		return nil, err
+	}
 	auth := key
 	if !strings.HasPrefix(auth, "Basic ") {
 		auth = "Basic " + auth
@@ -567,7 +576,7 @@ func inworldClone(name string, files []string) (string, error) {
 		return "", fmt.Errorf("only %.1f s of reference audio (Inworld needs 5-15 s)", secs)
 	}
 	raw, err := inworldPost("/voices/v1/voices:clone", map[string]any{
-		"displayName": name, "langCode": "EN_US", "description": "Cloned by ViceNet from GTA VI reference audio",
+		"displayName": name, "langCode": "AUTO", "description": "Cloned by ViceNet from GTA VI reference audio",
 		"voiceSamples":          []map[string]any{{"audioData": base64.StdEncoding.EncodeToString(wav)}},
 		"audioProcessingConfig": map[string]any{"removeBackgroundNoise": true},
 	})
@@ -635,7 +644,10 @@ func elevenClone(name string, files []string) (string, error) {
 	if n == 0 {
 		return "", errors.New("no reference files")
 	}
-	req, _ := http.NewRequest("POST", elevenBase()+"/voices/add", &body)
+	req, err := http.NewRequest("POST", elevenBase()+"/voices/add", &body)
+	if err != nil {
+		return "", err
+	}
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	req.Header.Set("xi-api-key", key)
 	rec := &AICall{Time: time.Now(), Kind: "tts", Role: "voice_clone", Provider: "elevenlabs", Model: name, Input: fmt.Sprintf("%d files", n)}
@@ -680,16 +692,16 @@ func synthesizeNPCOpt(text string, n NPC, fallback, tone string, stream bool) (*
 	// dropped their voice match and design, and their new bio got them a different voice. Unless the setting says a
 	// new voice on becoming persistent (then the lock is cleared there), or you set a voice for them yourself.
 	if c.KeepFirstVoice && !hasVoiceOverride(n) && bankSK == "" {
-		if eng, v, ok := strings.Cut(n.FirstVoice, "|"); ok && eng == c.TTSEngine && v != "" {
+		if eng, v, ok := strings.Cut(n.FirstVoice, "|"); ok && eng == c.TTSEngine && v != "" && !otherLangVoice(eng, v) {
 			if eng == "pockettts" { // (2.1.19) a better voice for them now (their recording, or a bundled one): it's theirs
 				if best := pocketVoiceFor(n); pocketVoiceRank(best) > pocketVoiceRank(v) {
 					v = best
 					withNPC(n.Key, func(x *NPC) { x.FirstVoice = eng + "|" + best })
 				}
 			}
-			pcm, err := synthesizeToneS(text, v, tone, stream)
-			if err == nil {
-				return pcm, nil
+			pcm, err := synthesizeToneS(text, voiceWithSex(v, n.Male), tone, stream)
+			if err == nil || errors.Is(err, errNoWindowsVoice) {
+				return pcm, err
 			}
 			docWrite("voice", n.Name+": their first voice failed ("+err.Error()+"): picking again")
 			withNPC(n.Key, func(x *NPC) { x.FirstVoice = "" })
@@ -754,7 +766,7 @@ func synthesizeNPCOpt(text string, n NPC, fallback, tone string, stream bool) (*
 			}
 		}
 	}
-	pcm, err := synthesizeToneS(text, voice, tone, stream)
+	pcm, err := synthesizeToneS(text, voiceWithSex(voice, n.Male), tone, stream)
 	if err != nil && c.TTSEngine == "inworld" && isLibraryVoice(voice) && voiceRefused(err) {
 		// (1.23) a library voice this Inworld account can't use (a bundled voice made on another account):
 		// cloned here from its sample, or dropped so a new one is designed
@@ -801,7 +813,7 @@ var (
 		Saved, Discarded int
 		Last             string
 	}
-	lastAISpeech time.Time
+	lastAISpeech aiSpeechTime
 	harvErr      string
 )
 
@@ -825,7 +837,7 @@ func harvestStart(id string, player bool) {
 	for _, t := range harvActive {
 		t.overlap = true // two voices at once: neither clip is clean
 	}
-	harvActive[id] = &harvestTrack{start: time.Now(), overlap: len(harvActive) > 0 || time.Now().Before(lastAISpeech.Add(300*time.Millisecond)), player: player}
+	harvActive[id] = &harvestTrack{start: time.Now(), overlap: len(harvActive) > 0 || time.Now().Before(lastAISpeech.Get().Add(300*time.Millisecond)), player: player}
 }
 
 func harvestEnd(id string) {
@@ -844,7 +856,7 @@ func harvestEnd(id string) {
 			camDist = dist(p.X, p.Y, p.Z+0.6, w.Cam.X, w.Cam.Y, w.Cam.Z)
 		}
 	}
-	clean := !t.overlap && d >= 500*time.Millisecond && d <= 15*time.Second && time.Since(lastAISpeech) >= d+time.Second
+	clean := !t.overlap && d >= 500*time.Millisecond && d <= 15*time.Second && time.Since(lastAISpeech.Get()) >= d+time.Second
 	// what to do with the clip: a voice sample (NPCs only), and/or writing down what was said
 	n := npcSnapshot(id)
 	h := voiceHex(n)
@@ -885,6 +897,7 @@ func harvestEnd(id string) {
 				sampleDone(id, false)
 			}
 			if textWhy == "" {
+				freeGameSlot()
 				textWhy = why
 			}
 			vanillaUnheard(id, textWhy)

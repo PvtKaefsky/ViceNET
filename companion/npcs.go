@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -306,6 +305,8 @@ func npcName(id string) string {
 		return playerName()
 	}
 	if n := getNPC(id); n != nil {
+		npcMu.Lock()
+		defer npcMu.Unlock()
 		return n.Name
 	}
 	return "someone"
@@ -419,7 +420,7 @@ func npcSnapshot(id string) NPC {
 	npcMu.Lock()
 	defer npcMu.Unlock()
 	if n := lookup(id); n != nil {
-		c := *n
+		c := npcCopy(n)
 		c.History = append([]Line(nil), n.History...)
 		c.Memories = append([]string(nil), n.Memories...)
 		c.Traits = append([]string(nil), n.Traits...)
@@ -467,7 +468,10 @@ func describePersona(n NPC) string {
 }
 
 func playerName() string {
-	if n := strings.TrimSpace(C().PlayerName); n != "" {
+	cfgMu.RLock()
+	n := strings.TrimSpace(cfg.PlayerName)
+	cfgMu.RUnlock()
+	if n != "" {
 		return n
 	}
 	if s := currentWorld(); s != nil {
@@ -542,7 +546,7 @@ func voiceTable() []VoiceRow {
 	npcMu.Lock()
 	list := make([]NPC, 0, len(npcs))
 	for _, n := range npcs {
-		list = append(list, *n)
+		list = append(list, npcCopy(n))
 	}
 	npcMu.Unlock()
 	rows := map[string]*VoiceRow{}
@@ -618,7 +622,7 @@ func allNPCs() []NPC {
 	defer npcMu.Unlock()
 	out := make([]NPC, 0, len(npcs))
 	for _, n := range npcs {
-		out = append(out, *n)
+		out = append(out, npcCopy(n))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].LastSeen.After(out[j].LastSeen) })
 	return out
@@ -627,11 +631,14 @@ func allNPCs() []NPC {
 func npcStorePath() string { return filepath.Join(chainDir(), "npcs.json") }
 
 func loadNPCStore() {
-	if b, err := os.ReadFile(npcStorePath()); err == nil {
+	if b, err := storeRead(npcStorePath()); err == nil {
 		var m map[string]*NPC
-		if json.Unmarshal(b, &m) == nil {
+		if storeDecode(npcStorePath(), b, &m) {
 			npcMu.Lock()
 			for k, n := range m {
+				if n == nil {
+					continue
+				}
 				if n.Key == "" {
 					n.Key = k
 				}
@@ -668,6 +675,12 @@ func loadNPCStore() {
 }
 
 func saveNPCStore() {
+	storeSaveMu.Lock()
+	defer storeSaveMu.Unlock()
+	writeNPCStore(npcStorePath())
+}
+
+func writeNPCStore(path string) {
 	npcMu.Lock()
 	// Persistent characters are kept for good; ambient ones while seen in the last 2 hours.
 	keep := map[string]*NPC{}
@@ -681,12 +694,7 @@ func saveNPCStore() {
 	npcs = keep
 	b, err := json.Marshal(keep)
 	npcMu.Unlock()
-	if err == nil {
-		tmp := npcStorePath() + ".tmp"
-		if os.WriteFile(tmp, b, 0o644) == nil {
-			_ = os.Rename(tmp, npcStorePath())
-		}
-	}
+	storeWrite(path, b, err)
 }
 
 // (2.1.12) cheap lookups for hot paths (audio callbacks 25 times a second, every AI call): no copy of the
