@@ -27,6 +27,7 @@ import struct
 import threading
 import time
 import urllib.request
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 
@@ -47,6 +48,41 @@ WAYPOINT_RE = re.compile(
 PROMISE_RE = re.compile(
     r"\b(?:i\s+owe\s+you|i'll\s+meet\s+you|meet\s+me\s+at|i\s+promise|got\s+your\s+back|i'll\s+pay\s+you|count\s+on\s+me)\b",
     re.I,
+)
+WAYPOINT_RE_RU = re.compile(
+    r"(?<!\bне )\b(?:(?:по)?ставь(?:\s+мне)?\s+(?:метку|точку|маркер)|отметь(?:\s+мне)?|(?:(?:проложи|построй)(?:\s+мне)?\s+)?маршрут"
+    r"|(?:отвези|довези|подбрось)(?:\s+(?:меня|нас))?|поехали|едем|поедем)(?:\s+на\s+карте)?(?:\s+(?:на|во?|ко?|до))?"
+    r"\s+([a-zа-яё0-9'&.\-\s]{3,48})",
+    re.I,
+)
+PROMISE_RE_RU = re.compile(
+    r"(?<!\bне )\b(?:обещаю|клянусь|даю\s+слово|встретимся\s+(?:на|во?|у)|заплачу\s+(?:тебе|вам)|(?:тебе|вам)\s+заплачу"
+    r"|рассчитывай(?:те)?\s+на\s+меня|може(?:шь|те)\s+(?:(?!не\s)\w+\s+)?(?:на\s+меня\s+рассчитывать|рассчитывать\s+на\s+меня)|прикрою\s+(?:тебя|вас)|(?:тебя|вас)\s+прикрою"
+    r"|я\s+(?:(?:тебе|вам)\s+долж(?:ен|на)|долж(?:ен|на)\s+(?:тебе|вам))"
+    r"(?![^.,!?;]*\s(?!(?:пят[ьи]|шест[ьи]|девят[ьи]|десят[ьи]|\w+дцат[ьи]|двести|треть|часть|опять|почти|ночь|эти|мелочь|путь)\b)\w+(?:ть|ти|чь)(?:ся|сь)?\b))\b",
+    re.I,
+)
+PLACES_RU = {
+    "аэропорт": "airport", "банк": "bank", "бар": "bar", "бич": "beach", "больниц": "hospital", "вайс": "vice",
+    "вашингтон": "washington", "вокзал": "train station", "гостиниц": "hotel", "заправк": "gas station",
+    "казино": "casino", "кафе": "cafe", "клуб": "club", "магазин": "store", "маяк": "lighthouse",
+    "метро": "metro", "мост": "bridge", "мотел": "motel", "музе": "museum", "океан": "ocean", "отел": "hotel",
+    "оушен": "ocean", "парк": "park", "пирс": "pier", "пляж": "beach", "полици": "police", "полицейск": "police",
+    "порт": "port", "причал": "marina", "ресторан": "restaurant", "рынк": "market", "рынок": "market",
+    "сити": "city", "стадион": "stadium", "станци": "station", "тюрьм": "prison", "участк": "police station",
+    "участок": "police station", "ферм": "farm", "церк": "church", "центр": "center",
+}
+PLACE_RE_RU = re.compile(
+    r"\b(?:полицейск\w+\s+(?=участ))?(" + "|".join(PLACES_RU) + r")(?:[аеиоуыюяьй]|[аеиоуыюя][вйымх]|[ая]ми|ого|ому|овь|ви|вь)?\b"
+)
+REASONS_RU = {"fight": "драку", "assault": "нападение", "robbery": "ограбление"}
+RUMORS_RU = (
+    (r"VCPD responding to a (\d+)-star pursuit in (.+)\.", r"полиция устроила погоню в районе \2, звёзд розыска: \1."),
+    (r"Someone just gave VCPD the slip after a (\d+)-star chase near (.+)\.", r"кто-то ушёл от погони в районе \2, звёзд розыска: \1."),
+    (r"Explosion reported in (.+); witnesses scrambling\.", r"в районе \1 прогремел взрыв, свидетели разбегаются."),
+    (r"A fight just broke out in (.+)\.", r"в районе \1 случилась драка."),
+    (r"A assault just broke out in (.+)\.", r"в районе \1 случилось нападение."),
+    (r"A robbery just broke out in (.+)\.", r"в районе \1 случилось ограбление."),
 )
 
 DEFAULT_STATE = {
@@ -85,10 +121,10 @@ def single_instance() -> bool:
         return True
 
 
-def api_req(method: str, path: str, body: dict | None = None, timeout: float = 6.0) -> dict | list | None:
+def api_req(method: str, path: str, body: dict | None = None, timeout: float = 6.0, base: str = "") -> dict | list | None:
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(
-        f"{BASE_URL}{path}",
+        f"{base or BASE_URL}{path}",
         data=data,
         method=method,
         headers={"Content-Type": "application/json"} if data is not None else {},
@@ -125,7 +161,10 @@ def load_locations(vn_dir: Path) -> list[tuple[str, float, float, float]]:
 
 
 def match_location(query: str, locs: list[tuple[str, float, float, float]]) -> tuple[str, float, float, float] | None:
-    q = re.sub(r"[^a-z0-9\s]", "", query.lower()).strip()
+    said = query.lower().replace("-", " ") if re.search(r"[а-яё]", query, re.I) else query.lower()
+    said = re.sub(r"\b(?:на\s+карте|пожалуйста|прямо\s+сейчас|сейчас|для\s+меня)\b", "", said)
+    q, translated = PLACE_RE_RU.subn(lambda m: PLACES_RU[m.group(1)], said)
+    q = re.sub(r"[^a-zа-яё0-9\s]", "", q).strip()
     q = re.sub(r"\b(?:on\s+my\s+map|please|right\s+now|now|for\s+me)\b", "", q).strip()
     if len(q) < 3:
         return None
@@ -137,7 +176,7 @@ def match_location(query: str, locs: list[tuple[str, float, float, float]]) -> t
         if nl == q:
             return (name, x, y, z)
         if q in nl:
-            score = len(q) / max(1, len(nl)) + 0.5
+            score = len(q) / max(1, len(nl)) + 0.5 + (0.5 if translated and nl.endswith(q) else 0.0)
         else:
             n_words = set(nl.split())
             overlap = len(q_words & n_words)
@@ -148,12 +187,41 @@ def match_location(query: str, locs: list[tuple[str, float, float, float]]) -> t
     return best if best_score >= 0.72 else None
 
 
+def speech_interval(line: str) -> tuple[float, float] | None:
+    """When the player said this voice line, from ViceNet's list of speech-to-text calls."""
+    root = BASE_URL.removesuffix("/api/v1")
+    for c in api_req("GET", "/api/calls?limit=40", base=root) or []:
+        heard = str(c.get("preview") or "").strip().rstrip("…")
+        if c.get("kind") != "stt" or c.get("error") or not (heard == line.rstrip("…") or len(heard) >= 40 and line.startswith(heard)):
+            continue
+        call = api_req("GET", f"/api/calls/{c['id']}", base=root)
+        m = re.match(r"([\d.]+) s of", str((call or {}).get("input")))
+        if not m:
+            return None
+        try:
+            end = datetime.fromisoformat(c["time"]).timestamp()
+        except ValueError:
+            return None
+        return end - float(m.group(1)), end
+    return None
+
+
+def russian_ui() -> bool:
+    return (api_req("GET", "/config?key=language") or {}).get("value") == "ru"
+
+
+def rumor_ru(summary: str) -> str:
+    for pattern, text in RUMORS_RU:
+        if re.fullmatch(pattern, summary):
+            return re.sub(pattern, text, summary)
+    return ""
+
+
 class MicToneMonitor:
     """Lightweight pure-ctypes winmm shared mic RMS sampler (0 MiB VRAM, <0.1% CPU)."""
 
     def __init__(self) -> None:
-        self.last_rms: float = 0.0
-        self.peak_recent: float = 0.0
+        self.levels: deque[tuple[float, float]] = deque(maxlen=400)
         self._stop = False
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
@@ -213,8 +281,7 @@ class MicToneMonitor:
                         v = buf[i] / 32768.0
                         sq += v * v
                     rms = math.sqrt(sq / max(1, count // 4))
-                    self.last_rms = rms
-                    self.peak_recent = max(rms, self.peak_recent * 0.72)
+                    self.levels.append((time.time(), rms))
                 time.sleep(0.35)
             winmm.waveInStop(hwi)
             winmm.waveInUnprepareHeader(hwi, ctypes.byref(hdr), ctypes.sizeof(hdr))
@@ -222,9 +289,13 @@ class MicToneMonitor:
         except Exception:
             return
 
-    def classify(self, text: str) -> str:
+    def peak(self, spoken: tuple[float, float] | None) -> float:
+        if not spoken:
+            return 0.0
+        return max((rms for at, rms in list(self.levels) if spoken[0] <= at <= spoken[1] + 0.3), default=0.0)
+
+    def classify(self, text: str, rms: float) -> str:
         t = text.strip()
-        rms = self.peak_recent
         if t.count("!") >= 2 or (len(t) >= 8 and sum(1 for c in t if c.isupper()) / max(1, len(t)) > 0.55) or rms >= 0.20:
             return "shouting / aggressive and loud"
         if rms > 0.004 and rms <= 0.024:
@@ -377,15 +448,16 @@ def shift_mood(state: dict, name: str, delta: int) -> None:
 
 def director_spark_hook(state: dict) -> None:
     """RimWorld/L4D AI Drama Director: spark an emergent world hook during long quiet stretches."""
+    ru = russian_ui()
     # 1. If there is a Nemesis with a ViceNet ID, chance to text a threat or visit!
     rivals = [(nm, info) for nm, info in state["nemeses"].items() if info.get("id")]
     if rivals and random.random() < 0.45:
         nm, info = random.choice(rivals)
         d = state.get("district") or "Vice City"
-        api_req("POST", "/phone/npc-text", {
-            "contact": info["id"],
-            "text": f"Don't think I forgot about {info['reason']} in {info['district']}. Watch your back around {d}.",
-        })
+        msg = f"Don't think I forgot about {info['reason']} in {info['district']}. Watch your back around {d}."
+        if ru:
+            msg = f"Думаешь, я уже не помню про {REASONS_RU.get(info['reason'], 'всё')} в районе {info['district']}? Оглядывайся, когда будешь в районе {d}."
+        api_req("POST", "/phone/npc-text", {"contact": info["id"], "text": msg})
         if info.get("score", 0) >= 25 and random.random() < 0.40:
             api_req("POST", f"/actors/{info['id']}/visit", {"urgent": True, "target": "player", "by": ""})
             log(f"Drama Director: Nemesis {nm} ({info['tier']}) dispatched to visit player in {d}!")
@@ -405,6 +477,11 @@ def director_spark_hook(state: dict) -> None:
         msg = f"Word around {latest['district']} is wild — {latest['summary'].lower()} Swing by {d} if you need a hand."
     else:
         msg = f"Slow night out here. You around {d}? Got something to tell you in person."
+    if ru:
+        rumor = rumor_ru(state["rumors"][-1]["summary"]) if state["rumors"] else ""
+        msg = f"Тихая ночь сегодня. Ты где-то рядом, в районе {d}? Есть разговор, лучше при встрече."
+        if rumor:
+            msg = f"Слышишь, что говорят? {rumor[0].upper()}{rumor[1:]} Заезжай в район {d}, если нужна помощь."
     res = api_req("POST", "/phone/npc-text", {"contact": pick["vn_id"], "text": msg, "meet": d})
     if res is not None:
         log(f"Drama Director: Contact text from {pick.get('name', pick['vn_id'])}: {msg}")
@@ -430,10 +507,10 @@ def handle_event(ev: dict, state: dict, timers: dict, locs: list, mic: MicToneMo
     if etype == "dialogue_player":
         line = str(data.get("dialogue") or ev.get("text") or "").strip()
         if line:
-            state["voice_tone"] = mic.classify(line)
+            state["voice_tone"] = mic.classify(line, mic.peak(speech_interval(line) if data.get("source") == "voice" else None))
             changed = True
             # Voice-Activated GPS Waypoints
-            m = WAYPOINT_RE.search(line)
+            m = WAYPOINT_RE.search(line) or WAYPOINT_RE_RU.search(line)
             if m and locs:
                 hit = match_location(m.group(1), locs)
                 if hit:
@@ -442,7 +519,7 @@ def handle_event(ev: dict, state: dict, timers: dict, locs: list, mic: MicToneMo
                     api_req("POST", "/notify", {"text": f"GPS SET: {nm}"})
                     log(f"Voice GPS -> {nm} ({x:.1f}, {y:.1f}, {z:.1f})")
             # Track explicit player promises/debts
-            if PROMISE_RE.search(line):
+            if PROMISE_RE.search(line) or PROMISE_RE_RU.search(line):
                 who = str(data.get("listener") or ev.get("target_name") or "a local")
                 state["obligations"].append({"who": who, "detail": line[:90], "ts": datetime.now().strftime("%H:%M")})
                 state["obligations"] = state["obligations"][-6:]

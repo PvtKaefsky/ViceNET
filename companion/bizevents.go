@@ -902,6 +902,7 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 	start := time.Now()
 	var farSince time.Time
 	came := false
+	down := map[string]bool{}
 	end := func(outcome string, leave bool) {
 		if leave {
 			bizLeave(ev)
@@ -931,13 +932,16 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 		if s == nil {
 			continue
 		}
-		alive, fighting := 0, false
+		alive, fighting := len(ev.IDs), false
 		var lastTalk time.Time
 		for _, id := range ev.IDs {
 			q, ok := s.ped(id)
-			if ok && !q.Dead && !q.Down {
-				alive++
-				fighting = fighting || q.Combat
+			if ok {
+				down[id] = q.Dead || q.Down
+				fighting = fighting || q.Combat && !down[id]
+			}
+			if down[id] {
+				alive--
 			}
 			n := npcSnapshot(id)
 			if n.LastTalk.After(lastTalk) {
@@ -960,7 +964,7 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 		case d > 300:
 			if farSince.IsZero() {
 				farSince = time.Now()
-			} else if time.Since(farSince) > time.Minute {
+			} else if time.Since(farSince) > bizFarFor {
 				if came {
 					end(fmt.Sprintf("You left; %s went off after a while.", ev.Group), true)
 				} else {

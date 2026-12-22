@@ -61,6 +61,8 @@ type Visit struct {
 	greeted            bool      // they said their arrival line
 	arrivalSaid        bool      // (2.1.50) the arrival line (with why they came) has been asked for
 	prepped            bool      // (2.1.53) their first line is being made ahead
+	goneSince          time.Time
+	goneCheck          time.Time
 }
 
 var (
@@ -320,7 +322,7 @@ func runVisit(v *Visit) {
 			publish("action", v.Name, v.Name+"'s visit didn't happen: "+failWhy, nil)
 			addMemory(v.Key, "You meant to go see "+v.TargetName+" but didn't make it ("+failWhy+"). You are NOT there waiting.")
 			if v.Target == "player" && hasContact(v.Key) && !v.Hostile {
-				npcTexts(v.Key, visitFailText(), "", "visit")
+				npcTexts(v.Key, npcTextLocal(visitFailText()), "", "visit")
 			}
 		}
 	}()
@@ -464,6 +466,13 @@ func runVisit(v *Visit) {
 		visitMu.Unlock()
 		if cancel { // (2.1.31) called off from the IntelEngine page (the only way a visit ends early)
 			failWhy = "you called it off from the dashboard"
+			if v.Ent != "" {
+				sendCmd("ACT", "release", v.Ent, noID, "")
+			}
+			return
+		}
+		if visitTargetGone(v, s) {
+			failWhy = v.TargetName + " is gone"
 			if v.Ent != "" {
 				sendCmd("ACT", "release", v.Ent, noID, "")
 			}
@@ -647,7 +656,7 @@ func runVisit(v *Visit) {
 		}
 		if !v.texted && v.Target == "player" && d > 35 && hasContact(v.Key) {
 			v.texted = true
-			npcTexts(v.Key, visitText(n, p.Veh), "", "visit")
+			npcTexts(v.Key, npcTextLocal(visitText(n, p.Veh)), "", "visit")
 		}
 		v.texted = true
 		// (1.29) the player is driving (faster than 10 mph): the visitor drives after them and shouts out of the
@@ -1199,7 +1208,7 @@ func visitorHolding(id, trigger string) bool {
 	if v == nil || v.Target != "player" || v.arrivalSaid || v.State == "failed" || v.State == "" || time.Since(v.Started) > 20*time.Minute {
 		return false
 	}
-	if strings.Contains(trigger, " says to you") || strings.Contains(trigger, " whispers to you") || strings.Contains(trigger, "says to you and") {
+	if strings.Contains(trigger, " says to you") || strings.Contains(trigger, playerName()+" says to ") || strings.Contains(trigger, " whispers to you") || strings.Contains(trigger, "says to you and") {
 		return false // the player spoke to them: they answer
 	}
 	// (2.1.85) calling out to you from a way off is let through too (their piece still waits until they're with you)
