@@ -120,6 +120,8 @@ WINIMPORT BOOL   WINAPI GetKeyboardState(BYTE*);
 WINIMPORT int    WINAPI ToUnicode(UINT, UINT, const BYTE*, WCHAR*, int, UINT);
 WINIMPORT int    WINAPI ToUnicodeEx(UINT, UINT, const BYTE*, WCHAR*, int, UINT, void*);
 WINIMPORT void*  WINAPI GetKeyboardLayout(DWORD);
+WINIMPORT int    WINAPI GetKeyboardLayoutList(int, void**);
+WINIMPORT BOOL   WINAPI PostMessageW(void*, UINT, uint64_t, int64_t);
 WINIMPORT short  WINAPI GetAsyncKeyState(int);
 WINIMPORT short  WINAPI GetKeyState(int);
 WINIMPORT void*  WINAPI GetForegroundWindow(void);

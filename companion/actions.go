@@ -63,6 +63,8 @@ var actionDefs = []*ActionDef{
 		Effect: "the companion script (Settings: bodyguard - your relationship group, fights to the end - or plain follow): follows, rides along", When: "not already a bodyguard, not police",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return !n.Guard && !n.Police },
 		run: func(s *Snapshot, n NPC, _ map[string]string) string {
+			onPackageRemoved(n.ID, WaitPackage)
+			unregisterPackage(n.ID, WaitPackage)
 			act("bodyguard", n, "", "")
 			setFollowing(n.ID, true, true)
 			return n.Name + " is now your companion"
@@ -848,6 +850,8 @@ var actionDefs = []*ActionDef{
 		When:     "the player is in a vehicle, you're not fighting",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return s.Player.Veh && !p.Combat },
 		run: func(s *Snapshot, n NPC, _ map[string]string) string {
+			onPackageRemoved(n.ID, WaitPackage)
+			unregisterPackage(n.ID, WaitPackage)
 			// (2.0.2) their own car first (spawned now if it isn't nearby), so one ask is enough; else the closest
 			if p, ok := s.ped(n.ID); ok && !p.Veh {
 				if veh, how := ownCarNear(n); veh != "" {
