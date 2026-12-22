@@ -100,6 +100,63 @@ func Test_RUORD_27_EachActionReadsARussianName(t *testing.T) {
 	}
 }
 
+func Test_RUORD_29_ClothesAndNicknamesNameAPersonInRussian(t *testing.T) {
+	s := namedScene(t, pplPed("5", 2, true), pplPed("9", 9, true))
+	id, herman, dana := strings.Repeat("7", 32), strings.Repeat("9", 32), strings.Repeat("6", 32)
+	npcMu.Lock()
+	npcs[dana] = &NPC{Key: dana, ID: dana, Name: "Dana Reed", Age: 30, LastSeen: time.Now()}
+	npcMu.Unlock()
+	pair, a, b := pairKey(id, dana)
+	relMu.Lock()
+	rels[pair] = &Relation{A: a, B: b, Familiarity: 5}
+	relMu.Unlock()
+	t.Cleanup(func() {
+		relMu.Lock()
+		delete(rels, pair)
+		relMu.Unlock()
+		npcMu.Lock()
+		delete(npcs, dana)
+		npcMu.Unlock()
+	})
+	for who, want := range map[string]struct{ person, wears string }{
+		"Германа": {herman, herman}, "Герману Блэку": {herman, herman}, "Блэком": {herman, herman}, "Герман": {herman, herman}, "герману": {herman, herman}, "Herman": {herman, herman},
+		"Джейсону": {"player", s.Player.ID}, "Дану": {dana, ""}, "Дане Рид": {dana, ""}, "Дана": {dana, ""}, "Марка": {}, "тому": {}, "": {},
+	} {
+		if got, _ := resolvePerson(npcSnapshot(id), who); got != want.person {
+			t.Errorf("%q: the nickname goes to %q, want %q", who, got, want.person)
+		}
+		if got := clothPedID(who); got != want.wears {
+			t.Errorf("%q: the clothes of %q, want %q", who, got, want.wears)
+		}
+	}
+	if got := giveNickname(npcSnapshot(id), "Германа", "Гера", ""); got != `Mia Stone calls Herman Black "Гера" now` {
+		t.Error(got)
+	}
+	withNPC(dana, func(n *NPC) { n.Name = "Tom Hale" })
+	for who, want := range map[string]string{"тому": "", "Тома": dana, "Том": dana, "Тому Хейлу": dana} {
+		if got, _ := resolvePerson(npcSnapshot(id), who); got != want {
+			t.Errorf("%q: the nickname goes to %q, want %q", who, got, want)
+		}
+	}
+	withNPC(herman, func(n *NPC) { n.Name = "Tom Hale" })
+	for who, want := range map[string]string{"тому": "", "Тома": herman, "Том": herman, "Тому Хейлу": herman} {
+		if got := clothPedID(who); got != want {
+			t.Errorf("%q: the clothes of %q, want %q", who, got, want)
+		}
+	}
+}
+
+func Test_RUORD_29_CopiedClothesNeedAPerson(t *testing.T) {
+	id := strings.Repeat("7", 32)
+	shirt, player := youthPiece(t, "T-shirts & shirts", "T-Shirt"), strings.Repeat("a", 32)
+	g := youthWorld(t, id, 30, map[string][]string{id: {shirt}, player: {shirt}})
+	for _, c := range [][2]string{{"", id}, {id, ""}} {
+		if err := copyOutfit(c[0], c[1]); err == nil || g.sets != 0 {
+			t.Errorf("copied to %q from %q: %v, %d changes", c[0], c[1], err, g.sets)
+		}
+	}
+}
+
 func Test_RUORD_28_AgeOfAnActionSaidOnce(t *testing.T) {
 	key := t.Name()
 	noteDone(key, "WaitHere", nil)
