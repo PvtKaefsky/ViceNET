@@ -102,3 +102,55 @@ func Test_SPCH_16_MenuStepsDownToZero(t *testing.T) {
 		t.Errorf("volume %v after a step up, want 0.1", c.Volume)
 	}
 }
+
+func Test_SPCH_17_WaitingGameLineIsMuted(t *testing.T) {
+	engConfig(t)
+	p := testPed("94", 3)
+	g := withFakeGame(t, snap(p))
+	oldQueue := speechQ
+	t.Cleanup(func() { speechQ = oldQueue })
+	eventually(t, "the game runs", 5*time.Second, func() bool { return gameState() == "playing" })
+	for volume, sent := range map[float64]bool{0: false, 0.5: true} {
+		updateConfig(func(c *Config) { c.Volume, c.GameLines, c.TTSEngine, c.Subtitles = 0.5, "all", "off", true })
+		g.mu.Lock()
+		g.cmds = nil
+		g.mu.Unlock()
+		speechQ = make(chan *utterance, 1)
+		if u := sayTone(p.ID, "Marco", "Yo, what's up.", "", NPC{ID: p.ID}); u.gameCtx == "" {
+			t.Fatal("no recorded line was chosen")
+		}
+		close(speechQ)
+		updateConfig(func(c *Config) { c.Volume = volume })
+		start := time.Now()
+		runSpeech()
+		if took := time.Since(start); took < 2500*time.Millisecond {
+			t.Errorf("volume %v: the line took %v", volume, took)
+		}
+		g.mu.Lock()
+		played := slices.ContainsFunc(g.cmds, func(c string) bool { return strings.HasPrefix(c, "SAMPLE") })
+		g.mu.Unlock()
+		uiMu.Lock()
+		shown := slices.ContainsFunc(subs, func(s subtitle) bool { return s.id == p.ID })
+		subs = nil
+		uiMu.Unlock()
+		if played != sent || shown == sent {
+			t.Errorf("volume %v: recording asked for %v, subtitle %v", volume, played, shown)
+		}
+	}
+}
+
+func Test_SPCH_17_NoSampleAtZero(t *testing.T) {
+	engConfig(t)
+	p := testPed("95", 3)
+	withFakeGame(t, snap(p))
+	eventually(t, "the game runs", 5*time.Second, func() bool { return gameState() == "playing" })
+	last := lastAISpeech.Get()
+	t.Cleanup(func() { lastAISpeech.Set(last) })
+	lastAISpeech.Set(time.Now().Add(-time.Hour))
+	for volume, want := range map[float64]bool{0: false, 0.5: true} {
+		updateConfig(func(c *Config) { c.Volume = volume })
+		if got := maySampleNow(p.ID); got != want {
+			t.Errorf("volume %v: may ask for a sample %v, want %v", volume, got, want)
+		}
+	}
+}
