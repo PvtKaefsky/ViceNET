@@ -1239,9 +1239,10 @@ void releaseComp(const Entity& p) {
     if (ENTITY::DOES_ENTITY_EXIST(p)) {
         if (c->boat.valid() && ENTITY::IS_ENTITY_ATTACHED(p)) ENTITY::DETACH_ENTITY(p, TRUE, TRUE);  // (2.1.21)
         PED::REMOVE_PED_FROM_GROUP(p);
+        PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_ALWAYS_FIGHT, FALSE);
+        PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_NO_FLEE_FROM_COMBAT, FALSE);
+        PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, FALSE);
         if (c->guard) {
-            PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_ALWAYS_FIGHT, FALSE);
-            PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, FALSE);
             if (c->origGroup) PED::SET_PED_RELATIONSHIP_GROUP_HASH(p, c->origGroup);
             if (c->origHome) PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(p, c->origHome);
         }
@@ -1777,10 +1778,11 @@ void wantedRelTick(const Entity& me) {
             uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(e)) == 0xA49E591Cu) cop = e;
     }
     if (!cop.valid()) return;
+    uint32_t mine = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(me)), prel = partnerRelNow(me);
     for (auto& c : g_comp) {
         if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
         uint32_t side = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(c.ped));
-        if (!side || side == 0xA49E591Cu) continue;
+        if (!side || side == 0xA49E591Cu || (side != mine && side != prel)) continue;
         bool have = false;
         for (auto& w : g_wrel) if (w.on && w.side == side) have = true;
         if (have) continue;
@@ -2263,7 +2265,7 @@ void maintainComps() {
             if ((dist3(cp, mc) > g_warpDist || otherFloor) && now >= c.warpAt) {
                 c.vzSince = 0;
                 c.warpAt = now + 10000;
-                int wr = veh.valid() ? boardRank(veh, slot) : 0;
+                int wr = veh.valid() ? boardRank(veh, int(&c - g_comp)) : 0;
                 int seat = veh.valid() ? freeSeatN(veh, wr) : -1;
                 // (2.1.85) the same seat count as getting in: someone ranked past the free seats isn't put in the
                 // last one (a boat, a helicopter or a plane keeps the old way)
@@ -2327,7 +2329,7 @@ void maintainComps() {
         if (veh.valid() && pedInVeh && PED::GET_VEHICLE_PED_IS_USING(c.ped, FALSE) == veh) joinGroupNow(c.ped);  // (2.0.48) in your car
         if (veh.valid() && !pedInVeh && !inCombat && !(PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) && PED::GET_VEHICLE_PED_IS_USING(c.ped, FALSE) == veh)) {
             // (2.0.15) a free passenger seat only: never a seat someone (you) is in, so nobody gets dragged out
-            int rank = boardRank(veh, slot);
+            int rank = boardRank(veh, int(&c - g_comp));
             int seat = freeSeatN(veh, rank);
             // (2.0.84) a boat (or a helicopter or plane): there's no door to walk to, and getting aboard from the
             // dock or the water doesn't work for them. Once you're aboard (in any seat) they're put straight into a
@@ -2558,14 +2560,12 @@ void boardTick() {
     for (int s2 = -1; s2 < 4 && !meSeated; ++s2) meSeated = vh::invoke<Entity>(N_SEAT_PED, veh, s2) == me;
     if (!meSeated) return;
     uint64_t now = nowMs();
-    int slot = 0;
     for (auto& c : g_comp) {
         if (!c.ped.valid()) continue;
         if (!ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;  // not counted, as in maintainComps
-        int mySlot = slot++;
         if (c.ofCar || c.waiting || c.boat.valid() || (c.busyUntil && now < c.busyUntil) || c.outUntil || c.freeUntil) continue;
         if (PED::IS_PED_IN_COMBAT(c.ped, Entity{}) || PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) || aimingNow(c.ped)) continue;
-        int rank = boardRank(veh, mySlot);
+        int rank = boardRank(veh, int(&c - g_comp));
         if (rank >= freeSeatCount(veh)) continue;
         int seat = freeSeatN(veh, rank);
         if (seat < 0) continue;
@@ -4687,7 +4687,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (d0 > 6.f && nativeOk(N_NAV_TO_ENTITY)) vh::invoke<void>(N_NAV_TO_ENTITY, p, t, sp, 0);
         else if (nativeOk(N_GO_TO_ENTITY)) TASK::TASK_GO_TO_ENTITY(p, t, -1, 2.0f, sp);
         apprAdd(p, t, sp);
-    } else if (sstarts(name, "calm_down")) {
+    } else if (sstarts(name, "calm_down") && !findComp(p)) {
         // Talked down: stop fighting, and ignore the fight around them for a while (the companion sends
         // "unblock" later) so they don't jump straight back in.
         TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
@@ -5554,7 +5554,7 @@ int pedsOfModelAt(uint64_t key, const Vector3& at, float r, Entity* out, int max
     int n = 0;
     for (uint64_t i = 0; i < count && n < max; ++i) {
         Entity e; e.a = q[5 + i * 2]; e.b = q[6 + i * 2];
-        if (!e.valid() || e == self || !ENTITY::DOES_ENTITY_EXIST(e) || !ENTITY::IS_ENTITY_A_PED(e)) continue;
+        if (!e.valid() || goneEnt(e) || e == self || !ENTITY::DOES_ENTITY_EXIST(e) || !ENTITY::IS_ENTITY_A_PED(e)) continue;
         if (dist3(ENTITY::GET_ENTITY_COORDS(e, FALSE), at) > r) continue;
         if (modelKey(e) != key) continue;
         out[n++] = e;
@@ -5727,6 +5727,7 @@ constexpr uint64_t kGiveItemNative = 0xF6B90B9A3B4F8493ull;
 struct GiveJob { Entity p; uint32_t hash; bool active, pinned; uint64_t holder[4]; int frames, tries; uint64_t retryAt; };
 GiveJob g_giveJobs[4];
 void giveReply(GiveJob& j, bool ok, const char* why) {
+    if (!j.p.valid() && j.active) { j.active = false; return; }
     if (ok) rememberGun(j.p, j.hash);
     Out& o = g_out; o.reset();
     o.ch('{'); o.key("t"); o.str("givewpn"); o.key("id"); o.id(j.p); o.ki("hash", int64_t(j.hash)); o.kb("ok", ok);
@@ -5897,7 +5898,7 @@ int clothTaskState(ClothJob& j) {
 void clothStep() {
     for (auto& j : g_cloth) {
         if (!j.active) continue;
-        if (!ENTITY::DOES_ENTITY_EXIST(j.p) || PED::IS_PED_DEAD_OR_DYING(j.p, TRUE)) { clothReply(j, false, "they're gone"); continue; }
+        if (!ENTITY::DOES_ENTITY_EXIST(j.p) || PED::IS_PED_DEAD_OR_DYING(j.p, TRUE)) { j.coll = 0xFFFF; clothReply(j, false, "they're gone"); continue; }
         if (j.stage == 0) {
             if (!vhsGameBase() || getGameVersion() != kVhsBuild) { clothReply(j, false, "only game build 1.0.2.1 is known"); continue; }
             if (!nativeOk(N_OC_FETCH) || !nativeOk(N_OC_ADD) || !nativeOk(N_OC_INS)) { clothReply(j, false, "the game's outfit natives aren't there"); continue; }
@@ -10724,6 +10725,22 @@ void purgeEnt(const Entity& p) {
     for (auto& x : g_appr) if (same(x.p) || same(x.t)) x = Appr{};
     for (auto& x : g_pkg) if (same(x.ped) || same(x.target)) x = Pkg{};
     for (auto& x : g_settle) if (same(x.e)) x = Settle{};
+    Entity* kept[] = {&g_facePend.p, &g_reshow, &g_sampling, &g_pendRm.ped, &g_pendDrop.ped, &g_lookEnt, &g_covFor,
+                      &g_guardDriver, &g_boardDriver, &g_pair.a, &g_pair.b};
+    for (Entity* e : kept) if (same(*e)) *e = Entity{};
+    if (same(g_paxDriver)) g_paxDriver = g_paxVeh = Entity{};
+    for (auto& d : g_lists) for (auto& e : d.anchor) if (same(e)) e = Entity{};
+    for (auto& c : g_comp) if (same(c.foe)) c.foe = Entity{};
+    for (auto& x : g_givenGun) if (same(x.ped)) x = GivenGun{};
+    for (auto& x : g_lstart) if (same(x.ped)) x = LineStart{};
+    for (auto& x : g_cov) if (same(x.e)) x = CovEnt{};
+    if (same(g_pendingFollow.ped)) g_pendingFollow = PendingFollow{};
+    for (auto& j : g_vhsJobs) for (auto& e : j.before) if (same(e)) e = Entity{};
+    if (same(g_promptOn)) promptClear();
+    if (same(g_prompt2On)) prompt2Clear();
+    for (auto& j : g_giveJobs) if (same(j.p)) { if (j.active) giveReply(j, false, "they're gone"); j.p = Entity{}; j.active = j.pinned; }
+    for (auto& j : g_cloth) if (same(j.p)) j.p = Entity{};
+    for (auto& j : g_jaw) if (same(j.p)) { j.on = false; j.p = Entity{}; faceOff(int(&j - g_jaw)); }
 }
 
 }  // namespace
