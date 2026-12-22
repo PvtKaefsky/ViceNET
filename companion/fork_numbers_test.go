@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -161,6 +162,7 @@ func Test_RUORD_33_NobodyAdded(t *testing.T) {
 		{"Дай свой номер", "Вот его номер: 305-970-8620."}, {"give me his number", "It's 305-970-8620."}, {"give me your number", "No. Call 305-970-8620."}, {"give me your number", "I'm not giving you that. Try 305-970-8620."}, {"give me your number", "Oh, no. Call 305-970-8620."},
 		{"Дай свой номер", "*качает головой* Нет. Звони в полицию, 305-970-8620."}, {"Дай свой номер", "Ну нет. Вот другой: 305-970-8620."}, {"Дай свой номер", "Вот номер моей сестры: 305-970-8620."}, {"Дай свой номер", "Позвони моему брату: 305-970-8620."},
 		{"Дай свой номер", "Вот номер такси: 305-970-8620."}, {"Дай свой номер", "За 1 500 000 евро."}, {"give me the taxi number", "It's 305-970-8620."}, {"You got a number for Tony?", "It's 305-970-8620."}, {"give me your number", "Call my brother, 305-970-8620."},
+		{"Дай номер такси кстати", "305-970-8620."}, {"Дай номер Кайла", "305-970-8620."}, {"Дай свой номер машины", "305-970-8620."}, {"Дай номер такси чтобы уехать", "305-970-8620."}, {"Дай свой номер машины а то забуду", "305-970-8620."}, {"Кинь телефон", "305-970-8620."}, {"Дай свой номер кстати", "Не дам. Звони в справочную: 305-970-8620."},
 	}
 	var asked []string
 	for _, c := range lines {
@@ -186,6 +188,60 @@ func Test_RUORD_33_NobodyAdded(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	if hasContact(ids[0]) {
 		t.Error("the taxi's number was saved as Mia's")
+	}
+}
+
+func Test_RUORD_35_SmallWordsAroundTheRequest(t *testing.T) {
+	n := NPC{Name: "Ray Reyes"}
+	for line, own := range map[string]bool{
+		"Ну я нормально. Дай свой номер кстати.": true, "Дай номер пожалуйста": true, "Скинь номер, если не жалко": true, "Оставь свой номер на всякий случай": true, "Дай номер сюда": true, "Дай номер ну пожалуйста": true, "Дай номер твой": true, "Дай номерок что ли": true,
+		"Продиктуй номер ещё раз": true, "Какой у тебя номер кстати?": true, "Дай уже свой номер": true, "Давай сюда номер": true, "Запиши мне свой номер": true, "Дай номер телефона плиз": true, "А номер, кстати?": true, "Дай телефончик": true,
+		"Номер свой дай": true, "Свой номер скажи пожалуйста": true, "Ты мне номерок не дашь?": true, "Телефон свой оставь": true, "Рэй, номер телефона дай": true, "Номер сюда": true, "Номер свой давай сюда": true, "Номер дай мне": true, "А номер можно?": true,
+		"А какой номер у тебя?": true, "А номер у тебя какой?": true, "Твой номер какой?": true, "Кинь номерок": true, "Можешь дать свой номер?": true, "Мне бы твой номер": true, "Давай обменяемся номерами": true, "Давай номерами обменяемся": true, "Как с тобой можно связаться?": true,
+		"Дай номер такси": false, "Дай номер такси пожалуйста": false, "Дай номер Кайла": false, "Дай свой номер машины": false, "Дай свой номер машины кстати": false, "Номер машины дай": false, "Номер такси дай": false, "Его номер дай": false, "Дай его номер кстати": false, "Запиши мой номер кстати": false,
+		"Этот номер запиши": false, "Номер запиши": false, "Свой номер не дам": false, "Номер кстати, хороший": false, "Сними номер, давай": false, "Сними номер, пожалуйста": false, "Давай снимем номер": false, "Дай номер мне снять": false, "Кинь телефон": false, "Давай сюда телефон": false, "Телефон давай сюда": false,
+		"Мне бы твой номер машины": false, "Мне бы твой телефон позвонить": false, "Дай телефон сюда": false, "Дай телефон мне": false, "Твой телефон сюда": false, "Телефон свой сюда": false, "Телефон свой давай сюда": false,
+		"Дай свой номер чтобы я позвонил": true, "Дай свой номер а то потеряемся": true, "Дай номер кстати чтоб не потеряться": true, "Кинь номерок вдруг пригодится": true, "Скажи свой номер если что": true, "Номер свой дай на случай чего": true, "Дай свой телефон чтобы я тебе позвонил": true,
+		"Дай номер такси чтобы уехать": false, "Дай свой номер машины а то забуду": false, "Мне бы твой номер машины чтобы найти её": false, "Его номер дай чтобы я позвонил": false, "Дай номер Кайла а то потеряю": false, "Кинь телефон чтобы я позвонил": false, "Сними номер чтобы отдохнуть": false, "Дай телефон сюда а то разобью": false,
+	} {
+		orderMu.Lock()
+		orderText = ""
+		orderMu.Unlock()
+		numAskMu.Lock()
+		numAskAt = time.Time{}
+		numAskMu.Unlock()
+		notePlayerOrder(line)
+		n.History = []Line{{Speaker: "player", Text: line, Time: time.Now()}}
+		if got := playerAskedNumber() && numAskedOwn(n); got != own {
+			t.Errorf("%q asks for their own number: %v", line, got)
+		}
+		if own && !numberTalkOK(n) {
+			t.Errorf("GiveContactToPlayer not offered after %q", line)
+		}
+	}
+	if n.History = []Line{{Speaker: "player", Text: "Дай свой номер машины", Time: time.Now()}}; numberTalkOK(n) {
+		t.Error("GiveContactToPlayer offered after a request for a car's number")
+	}
+}
+
+func Test_RUORD_35_ContactSaved(t *testing.T) {
+	const answer = "Ну, номер, значит. Ладно, держи, а то потом скажешь, что Толли жмотничает. 985-8092, записывай, только не звони в три ночи."
+	const run = "\nACTION: GiveContactToPlayer PARAMS: {\"number\": \"(305) 985-8092\"}"
+	for _, c := range [][2]string{{"Ну я нормально. Дай свой номер кстати.", run}, {"Ну я нормально. Дай свой номер кстати.", ""}, {"Номер свой дай", ""}, {"Кинь номерок", ""}, {"Можешь дать свой номер?", ""}, {"Давай обменяемся номерами", ""}, {"А какой номер у тебя?", ""}, {"Дай свой номер чтобы я позвонил", ""}, {"Дай свой номер а то потеряемся", ""}} {
+		ask, action := c[0], c[1]
+		t.Run(ask+action, func(t *testing.T) {
+			id := numPeople(t, "Ray Reyes")[0]
+			t.Cleanup(func() { removeContact(npcSnapshot(id).Key); withNPC(id, func(n *NPC) { n.Phone = "" }) })
+			if said := numTalk(t, id, ask, answer+action); said != answer {
+				t.Errorf("said %q", said)
+			}
+			if !numSaved(id) {
+				t.Fatal("no contact")
+			}
+			if got := phoneOf(id); action == "" && !regexp.MustCompile(`^\(\d{3}\) 985-8092$`).MatchString(got) {
+				t.Errorf("number %s", got)
+			}
+		})
 	}
 }
 

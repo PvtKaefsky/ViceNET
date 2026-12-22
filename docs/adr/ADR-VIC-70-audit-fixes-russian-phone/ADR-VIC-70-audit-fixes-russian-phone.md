@@ -264,6 +264,7 @@ Whisper измерен 2026-12-22 на компьютере `PvtKaefsky`: i5-146
 | [ADR-VIC-134](nested/ADR-VIC-134-lead-memory-names.md) | [#134](https://github.com/PvtKaefsky/ViceNET/pull/134) | Записи под придуманным именем возвращаются герою |
 | [ADR-VIC-137](nested/ADR-VIC-137-phone-suggestions-russian.md) | [#137](https://github.com/PvtKaefsky/ViceNET/pull/137) | Выбранный ответ виден на телефоне, предлагаемые ответы ждут собеседника, подсказка по кнопкам и записи о событиях на русском |
 | [ADR-VIC-138](nested/ADR-VIC-138-companions-wait-when-told.md) | [#138](https://github.com/PvtKaefsky/ViceNET/pull/138) | Спутник остаётся ждать, когда согласился на словах |
+| [ADR-VIC-140](nested/ADR-VIC-140-number-request-forms.md) | [#140](https://github.com/PvtKaefsky/ViceNET/pull/140) | Просьба о номере узнаётся и с лишними словами рядом, и контакт сохраняется |
 
 ## Связанные решения
 
