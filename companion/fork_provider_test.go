@@ -12,14 +12,14 @@ func Test_ENG_11_MalformedProviderAddress(t *testing.T) {
 			c.Providers[i].BaseURL, c.Providers[i].APIKey = "http://localhost :1234/v1", engKey
 		}
 		c.ElevenLabsKey = engKey
-		c.Roles["decisions"] = Role{Provider: "openrouter_decisions", Models: []ModelParam{{Name: "m"}}}
+		c.Roles["decisions"] = Role{Provider: "openrouter_decisions", Models: []ModelParam{{Name: "eng-11"}}}
 	})
 	callMu.Lock()
 	first := callID
 	callMu.Unlock()
 	for name, call := range map[string]func() error{
 		"chat": func() error {
-			_, err := chatWith("default", "openrouter", ModelParam{Name: "m"}, 10, 1, []Msg{{Role: "user", Content: "hi"}}, "")
+			_, err := chatWith("default", "openrouter", ModelParam{Name: "eng-11"}, 10, 1, []Msg{{Role: "user", Content: "hi"}}, "")
 			return err
 		},
 		"decide": func() error {
@@ -40,7 +40,13 @@ func Test_ENG_11_MalformedProviderAddress(t *testing.T) {
 	}
 	callMu.Lock()
 	defer callMu.Unlock()
-	if callID != first+2 {
-		t.Errorf("%d failed calls recorded, want chat and decide", callID-first)
+	recorded := 0
+	for _, c := range calls {
+		if c.ID > first && c.Model == "eng-11" && c.Error != "" {
+			recorded++
+		}
+	}
+	if recorded != 2 {
+		t.Errorf("%d failed calls recorded, want chat and decide", recorded)
 	}
 }
