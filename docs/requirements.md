@@ -815,6 +815,7 @@ These requirements cover who hears, answers and repeats what, in `companion/`: `
 | TALK-11 | The one when a companion may chime in | two companions, one of whom just answered the player, and random numbers below, then above, the chance | the companion picks who speaks next in the first round after the player's line, then in a later round | in the first round the other companion speaks below the chance of 25 percent and not above it, and in a later round never |
 | TALK-12 | The one when one of three people stays quiet | three people addressed, of whom the first answers and the second answers `[QUIET]` | the third waits for their turn | their turn starts within one second of the second's answer |
 | TALK-13 | The one when the player looks at the in-game voice row | the engine `qwen3tts`, then `pockettts` | the player opens the row and goes through its choices | the row names the engine in use, and both engines are among the choices |
+| TALK-14 | The one when a phone call or a mutter opens like an agreement | an NPC who said `Smells like rain again.` less than 30 seconds ago, and another NPC who answers a line after someone said `I'm good, man, thanks.` | the other NPC says `Yeah, see you on Tuesday.` and `I'm good, man, call me tomorrow.` on the phone, then `Yeah, smells like trouble.` to themselves | all three lines are spoken and recorded |
 
 ## Requirements
 
@@ -825,6 +826,7 @@ These requirements cover who hears, answers and repeats what, in `companion/`: `
 - Limits on the length of a word, a nickname, a trigger's text and an emote count characters, spaces and punctuation included. Check: the tests named for `TALK-8`.
 - The start of the history block stays the same between lines as long as it can. Check: the tests named for `TALK-9`.
 - An answer held back as an echo leaves no trace as a spoken line. Check: the tests named for `TALK-10`.
+- A phone call or a mutter answers nobody, so it is never held back as an agreement with someone nearby or as an answer already given. The check against repeated lines still applies to it. Check: the tests named for `TALK-14`.
 - After an NPC's line to the player, another companion joins in with a chance of 25 percent, and after an NPC's line to someone else with 50 percent, once per chain. Check: the tests named for `TALK-11`.
 - A person who chose to stay quiet delays nobody. Check: the tests named for `TALK-12`.
 - The voice row lists every engine ViceNet has. Check: the tests named for `TALK-13`.
