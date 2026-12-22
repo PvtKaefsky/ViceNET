@@ -43,7 +43,7 @@ Each of these folders has one file per category. All files in a folder have the 
 
 ## Notes
 
-- **Language:** the strings are the game's **Brazilian Portuguese (pt-BR)** localisation. The hashes do not depend on the language, so you can join them with the text of other languages.
+- **Language:** the names are the game's **English** text. They were read in Brazilian Portuguese (pt-BR) and replaced by the English text of the same label. Street names were matched through the game's `locationnamelookups.meta`, which gives the label of each street hash. District points were matched by their text. `items/clothing.tsv` has both languages. The hashes do not depend on the language, so you can join them with the text of other languages.
 - **Hashes:** 32-bit, upper-case hex, as the game stores them. Vehicle model keys are 64-bit (see METHOD.md).
 - **Escapes:** a tab, newline or backslash inside a value is written as `\t`, `\n` or `\\`.
 - **Source:** everything was observed live in memory. Nothing comes from static RE or from other projects' data.
@@ -59,7 +59,7 @@ Each of these folders has one file per category. All files in a folder have the 
   | POIs (now in locations) | 24 of 1,136 |
   | shops (now in locations) | 1 of 139 |
   | items | 22 of 595 |
-  | vehicles | **all 327** model names and 64-bit keys are already in VISE's static asset catalog. What this repo adds is the runtime confirmation, the pt-BR names, make and class. |
+  | vehicles | **all 327** model names and 64-bit keys are already in VISE's static asset catalog. What this repo adds is the runtime confirmation, the names, make and class. |
   | other locations, label_tables | not compared yet |
 
 ## Licence

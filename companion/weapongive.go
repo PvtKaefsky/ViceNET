@@ -35,7 +35,7 @@ func gameWeaponNameRe() *regexp.Regexp {
 		seen := map[string]bool{}
 		for _, n := range rtWeapons {
 			l := strings.ToLower(strings.TrimSpace(n))
-			if len([]rune(l)) < 4 || seen[l] || l == "desarmado" || l == "unarmed" {
+			if len([]rune(l)) < 4 || seen[l] || l == "unarmed" {
 				continue
 			}
 			seen[l] = true
@@ -53,7 +53,7 @@ func isUnarmedHash(h uint32) bool {
 		return true
 	}
 	l := strings.ToLower(weaponName(h))
-	return l == "desarmado" || l == "unarmed"
+	return l == "unarmed"
 }
 
 // ---------------------------------------------------------------- given_weapons.json

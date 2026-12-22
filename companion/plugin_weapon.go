@@ -135,7 +135,7 @@ func weaponCheck(id string) {
 	names := map[uint32]string{}
 	for h, name := range rtWeapons {
 		low := strings.ToLower(name)
-		if name == "" || low == "desarmado" || low == "unarmed" || strings.Contains(low, "vara de pesca") || strings.Contains(low, "fishing") {
+		if name == "" || low == "unarmed" || strings.Contains(low, "fishing") {
 			continue
 		}
 		hs = append(hs, strconv.FormatUint(uint64(h), 10))
