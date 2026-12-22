@@ -241,7 +241,7 @@ func TestLongSuggestionWrapsOnPanel(t *testing.T) {
 	}
 }
 
-func Test_PHONE_18_CutSuggestions(t *testing.T) {
+func Test_PHONE_21_CutSuggestions(t *testing.T) {
 	meta, _ := roleDef("meta")
 	for _, c := range []struct {
 		limit int

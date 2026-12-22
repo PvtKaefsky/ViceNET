@@ -335,7 +335,7 @@ These requirements hold in both phone versions: `native`, drawn on the game phon
 | PHONE-15 | The one when the native view marks typing | a contact that is typing | the companion builds `APPPHONE` | the contact item's seventh field is `1` |
 | PHONE-16 | The one when the phone is opened from the tile while open | ViceNet's phone open in a conversation | the player taps the ViceNet tile on the game phone | the conversation stays open and is drawn on the game phone |
 | PHONE-17 | The one when a controller is reported | the apps script's status report says VISE reads a controller | the companion builds the contact list's hint | the hint names `Cross` and `Circle` and no keyboard key |
-| PHONE-18 | The one when the suggestions are cut at the token limit | the `meta` role with the limit it ships with, then with 400, and a stub `meta` that returns two replies and part of a third with `finish_reason` `length` | the player opens a conversation | the request's `max_tokens` is 1024, then 400, no suggestion shows, and `meta` is not asked again until a new message arrives or the player presses Square |
+| PHONE-21 | The one when the suggestions are cut at the token limit | the `meta` role with the limit it ships with, then with 400, and a stub `meta` that returns two replies and part of a third with `finish_reason` `length` | the player opens a conversation | the request's `max_tokens` is 1024, then 400, no suggestion shows, and `meta` is not asked again until a new message arrives or the player presses Square |
 
 ## Requirements
 
@@ -344,7 +344,7 @@ These requirements hold in both phone versions: `native`, drawn on the game phon
 - The phone asks for suggestions when a conversation opens, after each new message and on Square, keeps them per conversation until a new message arrives, and shows none while it waits. Check: the tests named for `PHONE-5`, `PHONE-7` and `PHONE-8`.
 - A sent suggestion goes through the function typed text goes through. Check: the tests named for `PHONE-6`.
 - With no AI provider, no suggestion shows and no call is made for one. Check: the tests named for `PHONE-9`.
-- An answer that stopped at the token limit gives no suggestion. The phone asks for at least 1024 tokens where the `meta` role has the limit it ships with, and keeps any other `max_tokens` of 300 or more. Check: the tests named for `PHONE-18`.
+- An answer that stopped at the token limit gives no suggestion. The phone asks for at least 1024 tokens where the `meta` role has the limit it ships with, and keeps any other `max_tokens` of 300 or more. Check: the tests named for `PHONE-21`.
 - In a conversation, push-to-talk puts the recognized text into the message field and talks to no NPC. Cross sends it, Circle clears it, and typing on the keyboard works as before. Check: the tests named for `PHONE-10` and `PHONE-11`.
 - The phone's hints name controller buttons while the companion reports a controller, and keys otherwise. Check: the tests named for `PHONE-17`.
 - With the language `ru`, phone stamps and the phone's clock use the 24-hour clock. Check: the tests named for `PHONE-12`.
