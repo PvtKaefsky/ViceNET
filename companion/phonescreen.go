@@ -22,7 +22,7 @@ func phoneParts(msgs []PhoneMsg) []PhoneMsg {
 			q := m
 			q.Text = p
 			if i < len(parts)-1 {
-				q.Action = ""
+				q.Action, q.Quest = "", "" // (2.2.5) the quest card goes under the last part only
 			}
 			out = append(out, q)
 		}

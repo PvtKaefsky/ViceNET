@@ -428,6 +428,64 @@ Events: `npc_bond_set`, `npc_household_set`.
 | Crouching is stealth (2.1.90) | `GET /player/stealth` -> `{crouching, speech_radius_m}` |
 | Silenced guns, hurt cries, crews, visits | events `gunfire_silenced`, `npc_visit_arrived`, `meeting_planned`; `GET /visits`, `GET /rides` |
 
+## Quests (2.2.5, phase 1)
+
+A quest is a job one of your contacts offers you by text. The offer text carries the quest. Under it, in the in-game phone and on the dashboard: **Accept**, **Deny**, **Deny (Silent)**. The quest manager owns every change of state. Steps are checked against the game's own snapshots, never decided by the AI. Quests are saved per save chain in `saves/<chain>/quests/quests.json` (atomic writes).
+
+**Statuses:** `draft` → `pending` (offered) → `in_progress` → `completed`; or `pending` → `declined` / `expired` / `cancelled`; `in_progress` → `failed` / `abandoned` / `cancelled`. A finished status never changes again. Deny and Deny (Silent) are both `declined`; `decisionMode` is `explicit` or `silent`.
+
+**Deny (Silent):** nothing is sent and the giver is told nothing. In their prompts and in the `get_quest_status` decorator it reads as unanswered. Some game time later (1-3 hours) they may text again, as someone left on read. It has no relationship cost.
+
+**Phase 1 objective types** (`GET /quests/objective-types` lists all of them, with the phase that brings the rest):
+
+| Type | Params | Done when |
+|---|---|---|
+| `GoToLocation` | `locationKey`, `radius` (25) | you're within the radius of the place |
+| `VisitLocation` | `locationKey`, `radius` (40) | the same, for an establishment's area |
+| `MeetNPC` | `actorId`, `radius` (6) | they're in the game, alive, and you're within the radius |
+| `WaitForDuration` | `minutes` (game) | that much game time has passed |
+| `RemainInArea` | `locationKey`, `radius` (30), `minutes` | you've stayed that long (leaving starts the count again) |
+
+A quest that uses any other type is refused with the phase it comes in.
+
+**Locations** (`locations: {key: {...}}`): `{"place": "Ocean Beach"}` (a place ViceNet knows), `{"locationType": "home"|"work", "actorId": "vn-0021"}`, or `{"x":..,"y":..,"z":..}`. They're resolved when the quest is made; one ViceNet can't find refuses the quest.
+
+**Rewards:** `rewards.money` is paid once when the quest is completed, on BuckMe (ViceNet's ledger, from the giver's own cash; your game wallet isn't changed), with transaction id `qtx_<questId>`. A payment that fails stays `owed` and is tried again. `rewards.affinity` (-20..20) changes how the giver feels about you.
+
+| Endpoint | |
+|---|---|
+| `GET /api/v1/quests?status=&category=&actor=` | all quests |
+| `GET /api/v1/quests/{id}` | one quest (with `availableDecisions` while pending) |
+| `POST /api/v1/quests` | create and validate; `"offer": true` and `"message"` text it to you at once |
+| `POST /api/v1/quests/{id}/offer` | `{"message"}`: the giver texts the offer |
+| `POST /api/v1/quests/{id}/decision` | `{"decision": "accept"\|"deny"\|"deny_silent", "messageId"}` |
+| `POST /api/v1/quests/{id}/abandon`, `/cancel`, `/track`, `/untrack` | |
+| `GET /api/v1/quests/{id}/objectives`, `/participants`, `/history` | |
+| `GET /api/v1/quests/objective-types`, `/capabilities`, `/debug` | |
+| `GET /api/v1/actors/{id}/quests` | quests a person gives or is in |
+| `POST /api/v1/phone/npc-text` | `questId` (one of their drafts): that text offers it |
+| `GET /api/v1/phone/threads/{id}` | now with `quests`: each attached quest as it stands |
+
+Example:
+
+```json
+POST /api/v1/quests
+{"title": "Stranded at the Beach", "giverId": "vn-0021", "summary": "Come get me at the beach",
+ "locations": {"pickup": {"place": "Ocean Beach"}},
+ "objectives": [{"type": "GoToLocation", "params": {"locationKey": "pickup", "radius": 25}},
+                {"type": "MeetNPC", "params": {"actorId": "vn-0021", "radius": 6}}],
+ "rewards": {"money": 250, "affinity": 5}, "offerDurationGameMinutes": 120, "completionDurationGameMinutes": 240,
+ "offer": true, "message": "Hey, my car died at the beach. Can you come get me? I'll give you $250."}
+```
+
+**Events** (on the bus, not short-lived: NPCs aren't told them by themselves): `quest_generated`, `quest_offered`, `quest_accepted`, `quest_declined`, `quest_silently_declined` (internal), `quest_started`, `quest_completed`, `quest_failed`, `quest_expired`, `quest_abandoned`, `quest_cancelled`, `quest_objective_started`, `quest_objective_completed`, `quest_objective_failed`, `quest_reward_paid`, `quest_reward_failed`. The rest of the spec's names are registered for later phases. Data: `questId`, `questType`, `questTitle`, `objectiveId`, `previousState`, `newState`, `reason`, `gameMinute`, `saveChain`.
+
+**Decorators:** `has_active_quest(actor)`, `has_pending_quest(actor)`, `get_active_quests()`, `get_quest_status(questId)`.
+
+**Settings** (dashboard: Quests > Settings): `quests_enabled`, `quest_max_pending`, `quest_max_active`, `quest_allow_multiple_active`, `quest_offer_expiration_minutes`, `quest_max_reward`, `quest_ledger_rewards_enabled`, `quest_relationship_consequences_enabled`, `quest_auto_track`, `quest_notifications_enabled`, `quest_debug_enabled`.
+
+**Not in phase 1:** IntelEngine writing quests by itself, templates, chains, follow-ups (phase 3); spawned participants, combat and vehicle steps (phase 4); quest items (phase 5); following, races and photos (phase 6).
+
 ## What 2.2.4 added
 
 | What | Where | Notes |

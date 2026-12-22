@@ -119,6 +119,9 @@ func drawPhone(f *frame, now time.Time) {
 			f.text(sx+0.014, iy+0.011, 0.016, 0xFFFFFFFF, 0, string(vis)+caret)
 		}
 		help := "Enter: send  -  Up/Down: scroll  -  Backspace: back"
+		if _, _, live := liveOfferIn(phoneKey); live && len(phoneTyped) == 0 {
+			help = "Left/Right: pick Accept / Deny / Deny (Silent) - Enter" // (2.2.5)
+		}
 		if grp != nil {
 			help = "@: mention - Tab: name & members - /name X"
 		}
@@ -152,6 +155,16 @@ func drawPhone(f *frame, now time.Time) {
 				actLines = wrap(strings.ReplaceAll(m.Action, "MeetPlayer: ", "Meeting at "), 30)
 				bh += float64(len(actLines)) * lineH
 			}
+			// (2.2.5) a text that offers a quest: the job under it, and the three buttons while it waits on you
+			var qLines []string
+			qLive := false
+			if m.Quest != "" {
+				qLines, qLive = questCardLines(m.Quest)
+				bh += float64(len(qLines)) * lineH
+				if qLive {
+					bh += 0.032
+				}
+			}
 			stampH := 0.0
 			if m.From != "event" && m.Stamp != "" && (i == 0 || msgs[i-1].From != m.From || msgs[i-1].Stamp != m.Stamp) {
 				stampH = 0.018 // (2.0.10) the time, above the bubble (once per run of same-time messages)
@@ -167,6 +180,30 @@ func drawPhone(f *frame, now time.Time) {
 				}
 			}
 			bw += 0.018
+			for _, ql := range qLines {
+				if tw := textW(ql, 0.013) + 0.018; tw > bw {
+					bw = tw
+				}
+			}
+			if qLive {
+				bw = sw - 0.020 // the buttons need the whole width
+			}
+			drawQuest := func(by float64) {
+				if len(qLines) == 0 {
+					return
+				}
+				qy := by + 0.007 + float64(len(lines)+len(actLines))*lineH
+				for k, ql := range qLines {
+					col := uint32(0xF5C26BFF)
+					if k > 0 {
+						col = 0xC8CED8FF
+					}
+					f.text(bx0(m, sx, sw, bw)+0.009, qy+float64(k)*lineH, 0.013, col, 0, ql)
+				}
+				if qLive {
+					drawQuestButtons(f, sx+0.010, qy+float64(len(qLines))*lineH+0.002, sw-0.020)
+				}
+			}
 			bx, bg, fg := sx+0.010, uint32(0x2C2F37FF), uint32(0xE8ECF2FF)
 			if m.From == "event" {
 				// (1.22) an in-person note: grey, centred, no bubble
@@ -192,6 +229,7 @@ func drawPhone(f *frame, now time.Time) {
 				for k, al := range actLines {
 					f.text(bx+0.009, y+stampH+0.007+float64(len(lines)+k)*lineH, 0.013, 0x8CF0A8FF, 0, al)
 				}
+				drawQuest(y + stampH)
 				continue
 			}
 			f.rect(bx, y, bw, bh, bg)
@@ -201,6 +239,7 @@ func drawPhone(f *frame, now time.Time) {
 			for k, al := range actLines {
 				f.text(bx+0.009, y+0.007+float64(len(lines)+k)*lineH, 0.013, 0x8CF0A8FF, 0, al)
 			}
+			drawQuest(y)
 		}
 		if phoneScroll > 0 {
 			f.text(sx+sw/2, top+0.058, 0.013, colDim, 1, fmt.Sprintf("(%d newer below)", phoneScroll))
@@ -212,3 +251,11 @@ func drawPhone(f *frame, now time.Time) {
 // phoneText (1.26): phone messages keep their emoji (the overlay draws them with Segoe UI Emoji); only spacing is
 // tidied.
 func phoneText(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// bx0 (2.2.5): where a message's bubble starts (player's on the right).
+func bx0(m PhoneMsg, sx, sw, bw float64) float64 {
+	if m.From == "player" {
+		return sx + sw - 0.010 - bw
+	}
+	return sx + 0.010
+}

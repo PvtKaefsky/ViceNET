@@ -1,5 +1,21 @@
 # ViceNet changelog
 
+## 2.2.5
+
+- **Quests, phase 1.** A quest is a job one of your contacts offers you by text.
+  - **The offer:** the text comes with the job under it: mission, reward, place and when the offer expires. Below that are **Accept**, **Deny** and **Deny (Silent)**, in the in-game phone and on the dashboard's Phone & Texts page. In the game, with the text box empty, Left/Right picks a button and Enter chooses. Only texts that carry a job have the buttons. You can still text them about it before you choose.
+  - **Accept:** your "I'm in" goes in the thread and they answer as usual. The mission starts, and your map's waypoint goes to its first step (the waypoint can be turned off).
+  - **Deny:** a short no is sent as your text, and they answer as usual. It costs a little of how they feel about you.
+  - **Deny (Silent):** nothing is sent and they're told nothing. To them you just never answered. Some game time later they may text again ("guess you're busy", "found someone else"). There's no penalty for it.
+  - **Steps:** checked against the game itself, never decided by the AI. Phase 1 has five: go to a place, visit a place, meet someone in person, stay somewhere for a while, and wait. A quest that uses a later phase's step is refused.
+  - **Rewards:** paid once when you finish, on BuckMe from the giver's own cash. BuckMe is ViceNet's ledger, not your game wallet. Each payment has its own transaction id, so it can't be paid twice. If they can't pay, it's kept as owed and tried again.
+  - **Notices:** one per event: Mission Received, Mission Accepted, Objective Completed (with what's next), Mission Completed, Mission Failed, Mission Expired.
+  - **Saved per save chain:** `saves/<chain>/quests/quests.json`. Offers, answers, progress and payments survive a restart.
+  - **What the giver knows:** their replies know about the job they offered and where it stands, as they'd know it.
+  - **API:** `/api/v1/quests` (list, create, offer, decision, abandon, cancel, track, objectives, participants, history, objective types, capabilities, debug) and `/api/v1/actors/{id}/quests`. Plus quest events, four decorators, and a `questId` on `/phone/npc-text`. Documented in API.md.
+  - **Dashboard:** a new Quests page with Active, Offers, History, a test mission, objective types, Settings and a Debugger.
+  - **Not yet:** nobody offers a job by themselves. IntelEngine writing quests comes in phase 3. Until then offers come from the API, mods, or the test tab on the Quests page.
+
 ## 2.2.4
 
 - **Fix Face.**

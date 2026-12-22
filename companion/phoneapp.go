@@ -241,6 +241,9 @@ func phoneViewLocked(now time.Time) string {
 				hRole, hMgr = staffTag(phoneKey)
 			}
 			hint = "Enter send · Up/Down scroll · /l your location · Backspace back"
+			if _, _, live := liveOfferIn(phoneKey); live && len(phoneTyped) == 0 {
+				hint = "Left/Right: Accept / Deny / Deny (Silent) · Enter choose" // (2.2.5)
+			}
 		}
 		if phoneScroll > 0 {
 			items = append(items, pvItem("n", fmt.Sprintf("(%d newer below)", phoneScroll), "dim"))
@@ -285,6 +288,13 @@ func phoneViewLocked(now time.Time) string {
 				break
 			}
 			size += len(it) + 1
+			// (2.2.5) a text that offers a quest: the job under it, and the three buttons while it waits on you
+			// (kept in reverse here: the list is turned the right way round below)
+			if m.Quest != "" {
+				if ql, live := questCardLines(m.Quest); len(ql) > 0 {
+					ms = append(ms, pvItem("q", strings.Join(ql, " · "), b01(live), fmt.Sprint(questSel)))
+				}
+			}
 			ms = append(ms, it)
 		}
 		for i := len(ms) - 1; i >= 0; i-- {

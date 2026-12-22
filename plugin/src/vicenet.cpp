@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.2.4"
+#define VN_VERSION "2.2.5"
 
 namespace {
 
@@ -8787,6 +8787,31 @@ local function drawThread(x, y, w, h, items)
       if cy - bh < miny then break end
       cy -= bh
       for k, l in ipairs(ls) do text(x + (w - tw(l)) / 2, cy + (k - 1) * lh, l, DIM) end
+      cy -= 6
+    elseif m.k == "q" then
+      -- (2.2.5) the quest a text offers, and Accept / Deny / Deny (Silent) while it waits on you
+      local ls = wrap(m.a, w - 24)
+      local live = m.b == "1"
+      local bh = #ls * lh + (live and (lh + 12) or 0) + 6
+      if cy - bh < miny then break end
+      cy -= bh
+      vise.ui.draw_rect(x + 4, cy, w - 8, bh, 0.20, 0.17, 0.10, 1, 8)
+      for k, l in ipairs(ls) do text(x + 10, cy + 3 + (k - 1) * lh, l, WARN) end
+      if live then
+        local labels = {"Accept", "Deny", "Deny (Silent)"}
+        local sel = tonumber(m.c) or -1
+        local gap, tot = 6, 12
+        for _, l in ipairs(labels) do tot += tw(l) + 14 end
+        local bx = x + math.max(6, (w - tot) / 2)
+        local by = cy + 3 + #ls * lh + 3
+        for i, l in ipairs(labels) do
+          local bw = tw(l) + 14
+          if i - 1 == sel then vise.ui.draw_rect(bx, by, bw, lh + 6, ACC[1], ACC[2], ACC[3], 1, 6)
+          else vise.ui.draw_rect(bx, by, bw, lh + 6, 0.23, 0.25, 0.30, 1, 6) end
+          text(bx + 7, by + 3, l, WHITE)
+          bx += bw + gap
+        end
+      end
       cy -= 6
     else
       local mine = m.k == "m>"

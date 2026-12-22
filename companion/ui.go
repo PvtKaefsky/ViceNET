@@ -265,6 +265,11 @@ func keyPhone(p page, vk int, ch rune) {
 			openGroupEdit(id)
 			return
 		}
+		if (vk == vkLeft || vk == vkRight || vk == vkReturn) && questKey(vk) { // (2.2.5) a quest offer's buttons
+			uiMu.Unlock()
+			uiDirty()
+			return
+		}
 		switch {
 		case vk == vkEscape || (vk == vkBack && len(phoneTyped) == 0):
 			stack = []page{pgPhone}
@@ -305,6 +310,7 @@ func keyPhone(p page, vk int, ch rune) {
 			uiDirty()
 			return
 		case ch >= 0x20 && len(phoneTyped) < 300:
+			questSel = -1
 			phoneTyped = append(phoneTyped, ch)
 			if ch == ' ' {
 				phoneTyped = fillLocationTyped(phoneTyped) // (2.0.64) "/l " becomes your location

@@ -94,6 +94,7 @@ func loadChain() {
 	chainMu.Unlock()
 	saveChainState()
 	loadPhone()
+	loadQuests() // (2.2.5)
 	logf("save chain %q: %s", C().SaveChain, dir)
 }
 

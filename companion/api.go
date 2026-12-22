@@ -86,6 +86,7 @@ func apiV1(mux *http.ServeMux) {
 	apiActorMeta(h)  // (2.1.28 apimeta.go) a mod's own fields on a person, shown with where they came from
 	apiStatusTags(h) // (statustags.go) a mod's few words on a person, shown with them in prompts
 	apiLife(h)       // (2.2.2 apilife.go) schedules, homes, work, tourists, households, and 2.1.47-2.2.1's features
+	apiQuests(h)     // (2.2.5 quest_api.go) quests, phase 1
 
 	// ---- mods
 	h("POST /api/v1/mods/register", func(w http.ResponseWriter, r *http.Request) {
