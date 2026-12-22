@@ -52,17 +52,21 @@ try {
   }
 } catch { Write-Host " (GitHub API not reachable, using the pinned build)" }
 $bin = Join-Path $wd "bin"
-$zip = Join-Path $wd "whisper-bin.zip"
-Write-Host " Downloading $($asset.browser_download_url)"
-Get-Verified $asset.browser_download_url $zip $asset.name ("$($asset.digest)" -replace "^sha256:", "")
-foreach ($d in "$bin.new", "$bin.old") { if (Test-Path -LiteralPath $d) { Remove-Item -Recurse -Force -LiteralPath $d } }
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::ExtractToDirectory($zip, "$bin.new")
-Remove-Item -LiteralPath $zip
-if (-not (Get-ChildItem -LiteralPath "$bin.new" -Recurse -Filter "whisper-server.exe")) { throw "whisper-server.exe isn't in the release zip." }
-Rename-Item -LiteralPath $bin "bin.old"
-try { Rename-Item -LiteralPath "$bin.new" "bin" } catch { Rename-Item -LiteralPath "$bin.old" "bin"; throw }
-Remove-Item -Recurse -Force -LiteralPath "$bin.old" -ErrorAction SilentlyContinue
+$from = Join-Path $bin "build.url"
+if (-not (Get-ChildItem -LiteralPath $bin -Recurse -Filter "whisper-server.exe") -or -not (Test-Path -LiteralPath $from) -or [IO.File]::ReadAllText($from) -ne $asset.browser_download_url) {
+  $zip = Join-Path $wd "whisper-bin.zip"
+  Write-Host " Downloading $($asset.browser_download_url)"
+  Get-Verified $asset.browser_download_url $zip $asset.name ("$($asset.digest)" -replace "^sha256:", "")
+  foreach ($d in "$bin.new", "$bin.old") { if (Test-Path -LiteralPath $d) { Remove-Item -Recurse -Force -LiteralPath $d } }
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [IO.Compression.ZipFile]::ExtractToDirectory($zip, "$bin.new")
+  Remove-Item -LiteralPath $zip
+  if (-not (Get-ChildItem -LiteralPath "$bin.new" -Recurse -Filter "whisper-server.exe")) { throw "whisper-server.exe isn't in the release zip." }
+  [IO.File]::WriteAllText("$bin.new/build.url", $asset.browser_download_url)
+  Rename-Item -LiteralPath $bin "bin.old"
+  try { Rename-Item -LiteralPath "$bin.new" "bin" } catch { Rename-Item -LiteralPath "$bin.old" "bin"; throw }
+  Remove-Item -Recurse -Force -LiteralPath "$bin.old" -ErrorAction SilentlyContinue
+} else { Write-Host " This build is already installed." }
 $exe = Get-ChildItem -LiteralPath (Join-Path $wd "bin") -Recurse -Filter "whisper-server.exe" | Select-Object -First 1
 
 $mp = Join-Path (Join-Path $wd "models") $Model

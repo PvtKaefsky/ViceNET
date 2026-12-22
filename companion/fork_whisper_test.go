@@ -28,6 +28,9 @@ const (
 type whisperToStub struct{ host string }
 
 func (s whisperToStub) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Hostname() == "127.0.0.1" {
+		return (&http.Transport{DisableKeepAlives: true}).RoundTrip(r)
+	}
 	r = r.Clone(r.Context())
 	r.Header.Set("X-Stub-Host", r.URL.Host)
 	r.URL.Scheme, r.URL.Host, r.Host = "http", s.host, s.host
@@ -69,6 +72,25 @@ func whisperPut(t *testing.T, size int64, parts ...string) {
 	}
 	defer f.Close()
 	if err := f.Truncate(size); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func whisperBuildFrom(t *testing.T, url string) {
+	t.Helper()
+	if err := os.WriteFile(whisperBuildURLFile(filepath.Join(whisperDir(), "bin")), []byte(url), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func whisperStubServer(t *testing.T, script string) {
+	t.Helper()
+	whisperPut(t, 1, "bin", "whisper-server")
+	exe := filepath.Join(whisperDir(), "bin", "whisper-server")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(exe, 0o755); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -238,7 +260,7 @@ func Test_WHIS_2_BadBuildKeepsTheCPUBuild(t *testing.T) {
 	if err := os.WriteFile(p, b.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := whisperSwapBuild(p); err == nil || !strings.Contains(err.Error(), "whisper-server") {
+	if err := whisperSwapBuild(p, "x"); err == nil || !strings.Contains(err.Error(), "whisper-server") {
 		t.Errorf("error: %v", err)
 	}
 	if whisperExe() == "" {
@@ -390,7 +412,9 @@ func Test_WHIS_11_WizardKeepsTheGPUBuildAndTheModel(t *testing.T) {
 	const model = "ggml-large-v3-turbo-q5_0.bin"
 	asked := make(chan string, 9)
 	whisperSandbox(t, func(w http.ResponseWriter, r *http.Request) {
-		asked <- r.URL.Path
+		if !strings.HasSuffix(r.URL.Path, "/releases") {
+			asked <- r.URL.Path
+		}
 		http.NotFound(w, r)
 	})
 	updateConfig(func(c *Config) { c.WhisperModel, c.WhisperGPU = model, true })
@@ -398,6 +422,7 @@ func Test_WHIS_11_WizardKeepsTheGPUBuildAndTheModel(t *testing.T) {
 	whisperPut(t, 1, "models", whisperVAD)
 	whisperPut(t, 1, "bin", "ggml-cuda.dll")
 	whisperPut(t, 1, "bin", "whisper-server")
+	whisperBuildFrom(t, whisperPins[true].URL)
 	var in struct {
 		Model string `json:"model"`
 		GPU   bool   `json:"gpu"`
@@ -417,21 +442,14 @@ func Test_WHIS_12_StoppedServerSaysWhy(t *testing.T) {
 	}
 	for _, gpu := range []bool{true, false} {
 		whisperSandbox(t, http.NotFound)
-		http.DefaultTransport = &http.Transport{}
 		updateConfig(func(c *Config) { c.WhisperPort = 1 })
 		whisperPut(t, 11<<20, "models", whisperDefaultEN)
 		whisperPut(t, 1, "models", whisperVAD)
 		if gpu {
 			whisperPut(t, 1, "bin", "ggml-cuda.dll")
 		}
-		whisperPut(t, 1, "bin", "whisper-server")
-		exe := filepath.Join(whisperDir(), "bin", "whisper-server")
-		if err := os.WriteFile(exe, []byte("#!/bin/sh\necho out of video memory\nexit 3\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chmod(exe, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		whisperStubServer(t, "echo out of video memory\nexit 3\n")
+		whisperBuildFrom(t, whisperPins[gpu].URL)
 		whisperInstallAndWait(t, "", false)
 		msg := ""
 		for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && !strings.Contains(msg, "out of video memory"); time.Sleep(20 * time.Millisecond) {
@@ -439,6 +457,71 @@ func Test_WHIS_12_StoppedServerSaysWhy(t *testing.T) {
 		}
 		if !strings.Contains(msg, "out of video memory") || strings.Contains(msg, "go back to the CPU build") != gpu {
 			t.Errorf("GPU build %v: error: %s", gpu, msg)
+		}
+	}
+}
+
+func Test_WHIS_14_OldBuildOfTheSameKindIsReplaced(t *testing.T) {
+	build := whisperZip(t, false)
+	chosen := "https://github.com/stub/" + whCPUZip
+	oldPin := whisperPins[false]
+	t.Cleanup(func() { whisperPins[false] = oldPin })
+	pin := "https://github.com/stub/pin/" + whCPUZip
+	whisperPins[false] = whisperAsset{Name: whCPUZip, URL: pin, Digest: whisperSum(build)}
+	for _, c := range []struct {
+		from, missing, then string
+		zips                int
+	}{
+		{"", "none", chosen, 1},
+		{"https://github.com/stub/old/" + whCPUZip, "none", chosen, 1},
+		{chosen, "none", chosen, 0},
+		{"", ".zip", "", 2},
+		{"", "/stub/" + whCPUZip, pin, 2},
+		{pin, "/stub/" + whCPUZip, pin, 1},
+	} {
+		zips := make(chan string, 9)
+		whisperSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/releases"):
+				_, _ = w.Write(whisperReleases(t, map[string]string{whCPUZip: whisperSum(build)}))
+			case strings.HasSuffix(r.URL.Path, ".zip"):
+				zips <- r.URL.Path
+				if strings.HasSuffix(r.URL.Path, c.missing) {
+					http.NotFound(w, r)
+					return
+				}
+				_, _ = w.Write(build)
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		whisperPut(t, 11<<20, "models", whisperDefaultEN)
+		whisperPut(t, 1, "bin", "Release", "whisper-server")
+		whisperPut(t, 1, "bin", "Release", "old.dll")
+		if c.from != "" {
+			whisperBuildFrom(t, c.from)
+		}
+		hubMu.Lock()
+		before := feedID
+		hubMu.Unlock()
+		msg := whisperInstallAndWait(t, whisperDefaultEN, false)
+		if gone := !fileExists(filepath.Join(whisperDir(), "bin", "Release", "old.dll")); gone != (c.from != c.then) || whisperExe() == "" {
+			t.Errorf("%+v: replaced %v, exe %q", c, gone, whisperExe())
+		}
+		if len(zips) != c.zips {
+			t.Errorf("%+v: asked for %d zips", c, len(zips))
+		}
+		if b, _ := os.ReadFile(whisperBuildURLFile(filepath.Join(whisperDir(), "bin"))); string(b) != c.then {
+			t.Errorf("%+v: build.url holds %q", c, b)
+		}
+		if strings.Contains(msg, "HTTP 404") {
+			t.Errorf("%+v: the install failed: %s", c, msg)
+		}
+		hubMu.Lock()
+		said := feedID > before && strings.HasPrefix(feed[len(feed)-1].Text, "The installed Whisper build stays: ")
+		hubMu.Unlock()
+		if said != (c.then != chosen && c.from == c.then) {
+			t.Errorf("%+v: the Live Feed says that the build stays: %v", c, said)
 		}
 	}
 }
@@ -646,6 +729,11 @@ function New-Object {
     [IO.File]::Copy("$env:WH_STUB/$from", $args[1])
   }
 }
+if ($env:WH_BUILD_FROM) {
+  $b = (New-Item -ItemType Directory -Force "$env:WH_STUB/Vice [RP]/whisper/bin").FullName
+  Set-Content -LiteralPath "$b/whisper-server.exe" "old"
+  [IO.File]::WriteAllText("$b/build.url", $env:WH_BUILD_FROM)
+}
 if ($env:WH_HAS_MODEL) {
   $f = [IO.File]::Create((New-Item -ItemType Directory -Force "$env:WH_STUB/Vice [RP]/whisper/models").FullName + "/ggml-base.en.bin")
   $f.SetLength(11MB); $f.Close()
@@ -735,5 +823,24 @@ func Test_WHIS_9_ScriptTakesNoGPUBuildAsTheCPUOne(t *testing.T) {
 	_, out, _ := whisperRunScript(t, rel, nil, nil)
 	if !strings.Contains(out, "GET "+whisperPins[false].URL) {
 		t.Errorf("the pinned CPU build was not asked for:\n%s", out)
+	}
+}
+
+func Test_WHIS_14_ScriptReplacesAnOldBuildOnly(t *testing.T) {
+	good := whisperZip(t, false)
+	chosen := "https://github.com/stub/" + whCPUZip
+	t.Setenv("WH_HAS_MODEL", "1")
+	for from, replaced := range map[string]bool{"": true, "https://github.com/stub/old/" + whCPUZip: true, chosen: false} {
+		t.Setenv("WH_BUILD_FROM", from)
+		dir, out, err := whisperRunScript(t, whisperReleases(t, map[string]string{whCPUZip: whisperSum(good)}), good, []byte("damaged"))
+		if err != nil || strings.Contains(out, "GET "+chosen) != replaced {
+			t.Errorf("%q: %v\n%s", from, err, out)
+		}
+		if b, _ := os.ReadFile(whisperBuildURLFile(filepath.Join(dir, "bin"))); string(b) != chosen {
+			t.Errorf("%q: build.url holds %q", from, b)
+		}
+		if from != "" && fileExists(filepath.Join(dir, "bin", "whisper-server.exe")) == replaced {
+			t.Errorf("%q: the old build was replaced: %v", from, !replaced)
+		}
 	}
 }

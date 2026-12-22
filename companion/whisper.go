@@ -298,27 +298,9 @@ func doInstallWhisper(model string, gpu bool) error {
 		}
 	}
 	whisperInstallVAD()
-	if whisperExe() == "" || gpu != whisperHasGPU() {
-		setProgress("finding a whisper.cpp release with a Windows build", 0, 0)
-		asset := whisperAssetURL(gpu)
-		zipPath := filepath.Join(whisperDir(), asset.Name)
-		if err := whisperDownload(asset.URL, zipPath, "downloading "+asset.Name, asset.sha()); err != nil {
-			pin := whisperPins[gpu]
-			manual := fmt.Sprintf("Manual install: download %s from %s and unzip it into %s", pin.Name, pin.URL, filepath.Join(whisperDir(), "bin"))
-			if asset.URL == pin.URL {
-				return fmt.Errorf("%v. %s", err, manual)
-			}
-			logf("whisper: %v; trying the pinned build", err)
-			zipPath = filepath.Join(whisperDir(), pin.Name)
-			if err2 := whisperDownload(pin.URL, zipPath, "downloading "+pin.Name+" (pinned build)", pin.sha()); err2 != nil {
-				return fmt.Errorf("%v; %v. %s", err, err2, manual)
-			}
-		}
-		defer os.Remove(zipPath)
-		setProgress("unpacking "+filepath.Base(zipPath), 0, 0)
-		if err := whisperSwapBuild(zipPath); err != nil {
-			return err
-		}
+	setProgress("finding a whisper.cpp release with a Windows build", 0, 0)
+	if err := whisperUpdateBuild(gpu, whisperAssetURL(gpu)); err != nil {
+		return err
 	}
 	updateConfig(func(c *Config) { c.WhisperGPU = gpu })
 	setProgress("installed", 1, 1)

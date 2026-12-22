@@ -607,8 +607,8 @@ These requirements cover `companion/whisper.go`, `package/install-whisper.ps1` a
 - The setup wizard's button names no build and no model, so an install keeps the installed kind of build and the player's model. Where neither is there, it installs the CPU build and the default model. Check: the tests named for `WHIS-11`.
 - A server that stops within 20 seconds leaves its last log lines in the Whisper page's error. Check: the tests named for `WHIS-12`.
 - An install puts the address of the build's zip into `whisper\bin\build.url`, as part of the build. Check: the tests named for `WHIS-14`.
-- The companion and the script replace a build whose `build.url` is missing or names another zip than the one they choose. That zip is the pinned `b5907` one where the release list can't be read, and the companion also takes the pinned one where the chosen zip can't be downloaded. Check: the tests named for `WHIS-14`.
-- Where the companion can download neither zip and the installed build is of the chosen kind, that build stays, the Live Feed says why, and the install goes on. Check: the tests named for `WHIS-14`.
+- The companion and the script replace a build whose `build.url` is missing or names another zip than the one they choose. That zip is the pinned `b5907` one where the release list can't be read, and the companion also takes the pinned one where the chosen zip can't be downloaded and the installed build is not the pinned one. Check: the tests named for `WHIS-14`.
+- Where the companion can't replace a build of the chosen kind, that build stays, the Live Feed says why, and the install goes on. Check: the tests named for `WHIS-14`.
 - A server that stops by itself after more than 20 seconds leaves its last log lines in the log and in the Live Feed, on the GPU build with the way back to the CPU build. ViceNet does not change the build. Check: the tests named for `WHIS-15`.
 
 The flags of `whisper-server` for `WHIS-3`:

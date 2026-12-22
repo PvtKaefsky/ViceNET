@@ -73,6 +73,50 @@ func whisperHasGPU() bool {
 	})
 }
 
+func whisperBuildURLFile(bin string) string { return filepath.Join(bin, "build.url") }
+
+func whisperBuildIsFrom(gpu bool, url string) bool {
+	b, _ := os.ReadFile(whisperBuildURLFile(filepath.Join(whisperDir(), "bin")))
+	return whisperExe() != "" && gpu == whisperHasGPU() && string(b) == url
+}
+
+// whisperUpdateBuild installs asset unless the installed build came from its URL. Where that fails and the installed
+// build is of the wanted kind, it stays, the Live Feed says why, and the error is nil.
+func whisperUpdateBuild(gpu bool, asset whisperAsset) error {
+	if whisperBuildIsFrom(gpu, asset.URL) {
+		return nil
+	}
+	usable := whisperExe() != "" && gpu == whisperHasGPU()
+	err := whisperInstallBuild(gpu, asset)
+	if err == nil || !usable || whisperExe() == "" {
+		return err
+	}
+	logf("whisper: the installed build stays: %v", err)
+	publish("system", "", "The installed Whisper build stays: "+err.Error(), nil)
+	return nil
+}
+
+// whisperInstallBuild downloads asset, or the pinned build where that fails and it is not the installed one, and puts it
+// in place of the installed build.
+func whisperInstallBuild(gpu bool, asset whisperAsset) error {
+	zipPath := filepath.Join(whisperDir(), asset.Name)
+	if err := whisperDownload(asset.URL, zipPath, "downloading "+asset.Name, asset.sha()); err != nil {
+		pin := whisperPins[gpu]
+		manual := fmt.Sprintf("Manual install: download %s from %s and unzip it into %s", pin.Name, pin.URL, filepath.Join(whisperDir(), "bin"))
+		if asset.URL == pin.URL || whisperBuildIsFrom(gpu, pin.URL) {
+			return fmt.Errorf("%v. %s", err, manual)
+		}
+		logf("whisper: %v; trying the pinned build", err)
+		asset, zipPath = pin, filepath.Join(whisperDir(), pin.Name)
+		if err2 := whisperDownload(pin.URL, zipPath, "downloading "+pin.Name+" (pinned build)", pin.sha()); err2 != nil {
+			return fmt.Errorf("%v; %v. %s", err, err2, manual)
+		}
+	}
+	defer os.Remove(zipPath)
+	setProgress("unpacking "+filepath.Base(zipPath), 0, 0)
+	return whisperSwapBuild(zipPath, asset.URL)
+}
+
 func whisperModelFile(m string) string {
 	return filepath.Join(whisperDir(), "models", filepath.Base(m))
 }
@@ -182,9 +226,9 @@ func whisperSendSilence(url string) {
 	logf("local Whisper warm-up: HTTP %d after %.1f s", resp.StatusCode, time.Since(start).Seconds())
 }
 
-// whisperSwapBuild unpacks a build beside the installed one and puts it in its place. On an error the installed
-// build stays.
-func whisperSwapBuild(zipPath string) error {
+// whisperSwapBuild unpacks the build that came from url beside the installed one and puts it in its place. On an error
+// the installed build stays.
+func whisperSwapBuild(zipPath, url string) error {
 	bin := filepath.Join(whisperDir(), "bin")
 	next, old := bin+".new", bin+".old"
 	defer os.RemoveAll(next)
@@ -196,6 +240,9 @@ func whisperSwapBuild(zipPath string) error {
 	}
 	if whisperExeIn(next) == "" {
 		return fmt.Errorf("%s has no whisper-server.exe (the release layout changed?)", filepath.Base(zipPath))
+	}
+	if err := os.WriteFile(whisperBuildURLFile(next), []byte(url), 0o644); err != nil {
+		return err
 	}
 	if err := os.RemoveAll(old); err != nil {
 		return err
