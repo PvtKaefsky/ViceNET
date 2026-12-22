@@ -161,7 +161,7 @@ func nemesisReason(nm *Nemesis) string {
 	var l []string
 	for i := len(nm.Reasons) - 1; i >= 0 && len(l) < 2; i-- {
 		r := nm.Reasons[i]
-		l = append(l, fmt.Sprintf("%s %s at %s, %s ago", playerName(), r.What, r.Where, humanAgo(r.At)))
+		l = append(l, fmt.Sprintf("%s %s at %s, %s", playerName(), r.What, r.Where, humanAgo(r.At)))
 	}
 	return strings.Join(l, "; and before that ")
 }
@@ -492,6 +492,10 @@ func crewModels(n NPC) []string {
 
 // inPoliceHit: the player killed a cop: off-duty officers come for them, out of sight first, and say why.
 func inPoliceHit(s *Snapshot, max int) bool {
+	if s.Player.Interior != 0 || s.Player.Veh || !copHitMu.TryLock() {
+		return false
+	}
+	defer copHitMu.Unlock()
 	nemMu.Lock()
 	nemLoadLocked()
 	idx := -1
@@ -504,12 +508,10 @@ func inPoliceHit(s *Snapshot, max int) bool {
 	}
 	var kill CopKill
 	if idx >= 0 {
-		nemData.CopKills[idx].Used = true
 		kill = nemData.CopKills[idx]
-		nemSaveLocked()
 	}
 	nemMu.Unlock()
-	if idx < 0 || s.Player.Interior != 0 || s.Player.Veh {
+	if idx < 0 {
 		return false
 	}
 	models := policeModels()
@@ -523,7 +525,7 @@ func inPoliceHit(s *Snapshot, max int) bool {
 	if max > 2 {
 		n = 2 + rand.Intn(max-1)
 	}
-	why := fmt.Sprintf("%s killed %s at %s, %s ago: one of yours", playerName(), kill.Name, kill.Where, humanAgo(kill.At))
+	why := fmt.Sprintf("%s killed %s at %s, %s: one of yours", playerName(), kill.Name, kill.Where, humanAgo(kill.At))
 	var first string
 	if hostileByCar() { // (2.1.31) mostly they drive up, in an unmarked car
 		if id, err := spawnCrewCars(s, crewCarModel(NPC{}), models, n, "player", func(id string) { // (2.1.65) 4 to a car
@@ -555,6 +557,7 @@ func inPoliceHit(s *Snapshot, max int) bool {
 	if first == "" {
 		return false
 	}
+	useCopKill(kill)
 	trig := "(You're a cop and you came after " + playerName() + " off the books, because " + why + ". One short, cold line as you close in that makes it clear that's why.)" + aboutNote()
 	speakWhenClose(first, "player", trig, "intel-copHit")
 	go companionsLearnWhy(fmt.Sprintf("%d off-duty cops", n), playerName(), strings.Replace(why, ": one of yours", ": one of theirs", 1)) // (2.1.49)
@@ -675,10 +678,10 @@ func playerCrossedGang(s *Snapshot, gang string) string {
 				continue
 			}
 			if p, ok := s.ped(a); ok && gangOf(p) == gang {
-				return e.Text + " (" + humanAgo(e.Time) + " ago)"
+				return e.Text + " (" + humanAgo(e.Time) + ")"
 			}
 			if n := npcSnapshot(a); strings.EqualFold(n.Group, gang) {
-				return e.Text + " (" + humanAgo(e.Time) + " ago)"
+				return e.Text + " (" + humanAgo(e.Time) + ")"
 			}
 		}
 	}

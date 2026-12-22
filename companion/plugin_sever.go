@@ -89,11 +89,7 @@ func svNote(s string) {
 }
 
 func svAmount(s string) int {
-	v, _ := strconv.Atoi(strings.NewReplacer("$", "", ",", "", " ", "").Replace(s))
-	if v < 0 {
-		v = -v
-	}
-	return v
+	return debtAmount(s)
 }
 
 func svDebtOf(key, owes string) *svDebt { return svDebts[key+"|"+owes] }
@@ -202,7 +198,7 @@ func svActions() []*ActionDef {
 			eligible: func(pd Ped, n NPC, s *Snapshot) bool { return debts() && owedBy(n, "player") > 0 },
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
 				mins := p.num("due_min")
-				if v := svAmount(prm["deadline_min"]); v > 0 && v <= 600 {
+				if v, _ := strconv.Atoi(strings.TrimSpace(prm["deadline_min"])); v > 0 && v <= 600 {
 					mins = float64(v)
 				}
 				msg := ""

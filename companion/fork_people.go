@@ -4,9 +4,36 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
 )
+
+var (
+	thousandsRe    = regexp.MustCompile(`\b\d{1,3}(?:[\s\x{a0}\x{202f}.'_]\d{3})+\b`)
+	commaDecimalRe = regexp.MustCompile(`(\d),(\d{1,2})\b`)
+	ruThousandRe   = regexp.MustCompile(`(?i)(\d)[\s\x{a0}\x{202f}]*(?:ты[сщ]\pL*|косар\pL*|к(\PL|$))`)
+	ruMillionRe    = regexp.MustCompile(`(?i)(\d)[\s\x{a0}\x{202f}]*(?:млн|миллион)\pL*`)
+	copHitMu       sync.Mutex
+)
+
+// debtAmount returns the dollars a model wrote for a loan or a debt, 0 where there are none. It reads thousands set
+// apart by a space, a dot or a comma, Russian words for thousand and million, and ignores a sign.
+func debtAmount(s string) int {
+	s = thousandsRe.ReplaceAllStringFunc(s, func(n string) string {
+		return strings.Map(func(r rune) rune {
+			if r < '0' || r > '9' {
+				return -1
+			}
+			return r
+		}, n)
+	})
+	s = commaDecimalRe.ReplaceAllString(s, "$1.$2")
+	s = ruThousandRe.ReplaceAllString(s, "${1}k$2")
+	s = ruMillionRe.ReplaceAllString(s, "$1 million")
+	return amountParam(strings.TrimLeft(s, "$ -+"))
+}
 
 // npcCopy copies a record and its maps. The caller holds npcMu.
 func npcCopy(n *NPC) NPC {
@@ -135,4 +162,17 @@ func dropStrangerRelations(known map[string]bool) {
 	if n := before - len(rels); n > 0 {
 		logf("store: %d relations that are empty or of people no longer stored are dropped", n)
 	}
+}
+
+// useCopKill marks the story of kill as told.
+func useCopKill(kill CopKill) {
+	nemMu.Lock()
+	defer nemMu.Unlock()
+	nemLoadLocked()
+	for i, k := range nemData.CopKills {
+		if k.At.Equal(kill.At) && k.Name == kill.Name {
+			nemData.CopKills[i].Used = true
+		}
+	}
+	nemSaveLocked()
 }

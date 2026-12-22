@@ -216,3 +216,119 @@ func Test_STORE_18_PlayerNameCopiesNothing(t *testing.T) {
 		t.Errorf("%v allocations, name %q", n, playerName())
 	}
 }
+
+func Test_STORE_19_DebtAmounts(t *testing.T) {
+	for in, want := range map[string]int{"500 долларов": 500, "500.00": 500, "$500": 500, "5,000": 5000, "5 000": 5000, "1 000 000 $": 1000000, "$10k": 10000, "-200": 200, "20": 20, "+500": 500, "1 000": 1000,
+		"5.000 долларов": 5000, "5 тысяч долларов": 5000, "1,5 тыс.": 1500, "10тыс": 10000, "5к долларов": 5000, "5к": 5000, "5 косарей": 5000, "5_000": 5000, "2 миллиона": 2000000, "$5,000.50": 5000, "": 0, "nothing": 0} {
+		if got := svAmount(in); got != want {
+			t.Errorf("svAmount(%q) = %d, want %d", in, got, want)
+		}
+	}
+}
+
+func Test_STORE_20_StoryWaits(t *testing.T) {
+	withChain(t, "store20")
+	intel := C().Plugins["intel"]
+	updateConfig(func(c *Config) {
+		p := c.Plugins["intel"]
+		p.Settings = map[string]any{"hostile_car_pct": 0.0}
+		c.Plugins["intel"] = p
+	})
+	roadNodeMu.Lock()
+	dead, deadAt := roadNodeDead, roadNodeDeadAt
+	roadNodeDead, roadNodeDeadAt = true, time.Now()
+	roadNodeMu.Unlock()
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			case l := <-cmdCh:
+				if f := strings.Split(l, "\t"); f[0] == "SPAWN" {
+					deliverReply(f[1], []byte(`{"ok":true,"id":"`+strings.Repeat("e", 32)+`"}`))
+				}
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		close(stop)
+		<-done
+		roadNodeMu.Lock()
+		roadNodeDead, roadNodeDeadAt = dead, deadAt
+		roadNodeMu.Unlock()
+		updateConfig(func(c *Config) { c.Plugins["intel"] = intel })
+	})
+	used := func() bool {
+		nemMu.Lock()
+		defer nemMu.Unlock()
+		return nemData.CopKills[0].Used
+	}
+	locked(&nemMu, func() {
+		nemLoadLocked()
+		nemData.CopKills = []CopKill{{Name: "Officer Diaz", Where: "Ocean Drive", At: time.Now().Add(-3 * time.Hour), Model: "0123456789ABCDEF"}}
+	})()
+	driving, indoors, outside := snap(), snap(), snap()
+	driving.Player.Veh = true
+	indoors.Player.Interior = 7
+	for _, s := range []*Snapshot{driving, indoors} {
+		if inPoliceHit(s, 2) || used() {
+			t.Fatal("the story was used up while it had to wait")
+		}
+	}
+	locked(&copHitMu, func() {
+		if inPoliceHit(outside, 2) {
+			t.Error("two checks at once both started the story")
+		}
+	})()
+	if !inPoliceHit(outside, 2) || !used() {
+		t.Error("the story did not start outside")
+	}
+}
+
+func Test_STORE_21_OneAgo(t *testing.T) {
+	at := time.Now().Add(-3*time.Hour - time.Minute)
+	got := nemesisReason(&Nemesis{Reasons: []NemReason{{What: "knocked them out", Where: "Ocean Drive", At: at}}})
+	if !strings.HasSuffix(got, "at Ocean Drive, 3 hours ago") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func Test_STORE_22_NewSuggestionStays(t *testing.T) {
+	asked, answer := make(chan struct{}), make(chan struct{})
+	withAI(t, func(w http.ResponseWriter, _ *http.Request) {
+		close(asked)
+		<-answer
+		w.Write([]byte(`{"choices":[{"message":{"content":"{\"1\": \"refused\", \"2\": \"open\"}"}}]}`))
+	})
+	locked(&agMu, func() {
+		agLastRes = time.Time{}
+		agOpen = []*agTopic{{Name: "Ana", Direction: "beach", At: time.Now()}, {Name: "Bo", Direction: "bar", At: time.Now()}}
+	})()
+	t.Cleanup(locked(&agMu, func() { agOpen = nil }))
+	agResolve(pluginByID("agency"))
+	select {
+	case <-asked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no question was asked")
+	}
+	locked(&agMu, func() { agOpen = append(agOpen, &agTopic{Name: "Cy", Direction: "cinema", At: time.Now()}) })()
+	close(answer)
+	names := ""
+	for range 200 {
+		time.Sleep(20 * time.Millisecond)
+		locked(&agMu, func() {
+			names = ""
+			for _, o := range agOpen {
+				names += o.Name + " "
+			}
+		})()
+		if !strings.Contains(names, "Ana") {
+			break
+		}
+	}
+	if names != "Bo Cy " {
+		t.Errorf("open: %s", names)
+	}
+}

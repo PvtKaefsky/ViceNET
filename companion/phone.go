@@ -526,7 +526,7 @@ func npcAnswersText(key string) {
 	}
 	meet := ""
 	if m := pendingMeeting(key); m != nil {
-		meet = fmt.Sprintf("You agreed to meet %s at %s (%s ago).", playerName(), m.Place, humanAgo(m.Created))
+		meet = fmt.Sprintf("You agreed to meet %s at %s (%s).", playerName(), m.Place, humanAgo(m.Created))
 		if m.State == "scheduled" {
 			what := map[string]string{"meet": "meet " + playerName() + " at " + m.Place, "visit": "come over to " + playerName(), "ride": "pick " + playerName() + " up"}[m.Kind]
 			meet = fmt.Sprintf("You planned to %s %s (game time). It hasn't happened yet.", what, whenText(m.At))
@@ -1129,7 +1129,7 @@ func gmText(force bool) (string, error) {
 		}
 		l := fmt.Sprintf("- %s (%s): %s, %s; %s", c.VNID, c.Name, c.Label, c.Level, describePersona(n))
 		if c.Last != "" {
-			l += fmt.Sprintf("; last text %s ago: %q", humanAgo(c.LastTime), truncate(c.Last, 80))
+			l += fmt.Sprintf("; last text %s: %q", humanAgo(c.LastTime), truncate(c.Last, 80))
 		} else {
 			l += "; you have never texted"
 		}

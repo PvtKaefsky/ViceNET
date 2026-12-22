@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -625,16 +626,13 @@ func agResolve(p *Plugin) {
 		_ = json.Unmarshal([]byte(jsonObjRe.FindString(out)), &m)
 		agMu.Lock()
 		defer agMu.Unlock()
-		var keep []*agTopic
 		for i, t := range open {
 			v := m[fmt.Sprint(i+1)]
 			if v == "happened" || v == "refused" || time.Since(t.At) > time.Hour {
-				t.Resolved = v
-				continue
+				t.Resolved = firstNonEmpty(v, "expired")
 			}
-			keep = append(keep, t)
 		}
-		agOpen = keep
+		agOpen = slices.DeleteFunc(agOpen, func(t *agTopic) bool { return t.Resolved != "" })
 	}()
 }
 
