@@ -686,7 +686,7 @@ func recallExplain(id, query string, max int, all bool) []Recalled {
 		return nil
 	}
 	if c.MemorySearchQuery && roleUsable("meta") && query != "" && !all {
-		if q, err := chat("meta", []Msg{{Role: "user", Content: renderPrompt("memory_query", map[string]any{"name": npcName(id), "trigger": query, "recent": heardBy(id, 4)})}}, npcName(id)); err == nil && strings.TrimSpace(q) != "" {
+		if q, err := searchQuery([]Msg{{Role: "user", Content: renderPrompt("memory_query", map[string]any{"name": npcName(id), "trigger": query, "recent": heardBy(id, 4)})}}, npcName(id)); err == nil && strings.TrimSpace(q) != "" {
 			query = strings.TrimSpace(q) + " " + query
 		}
 	}
