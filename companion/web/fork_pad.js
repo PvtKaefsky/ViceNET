@@ -17,15 +17,18 @@ function padNote(v){if(!padIsBind(v))return '';
  const none=FORK.pad_reported&&!FORK.pad?'<span class="err">VISE reads no controller, so this binding does nothing in game.</span> ':'';
  return `${none}<span class="muted">The game also sees this button: its own action happens too.</span>`}
 function forkPaint(){document.querySelectorAll('.fork-pad').forEach(e=>{const i=document.getElementById('kb-'+e.dataset.f);forkPut(e,padNote(i?i.value:0))});
- const notes=I18N.lang==='ru'?FORK.voice_notes||[]:[];
- document.querySelectorAll('.fork-vn').forEach(e=>{forkPut(e,notes.map(([t,id])=>`<span class="pill warn">${esc(t)}${id?` <code class="noi18n">${esc(id)}</code>`:''}</span>`).join(' '))})}
+ document.querySelectorAll('.fork-vn').forEach(e=>forkPut(e,forkNotes()))}
+function forkNotes(){return (I18N.lang==='ru'&&FORK.voice_notes||[]).map(([t,id])=>`<span class="pill warn">${esc(t)}${id?` <code class="noi18n">${esc(id)}</code>`:''}</span>`).join(' ')}
 function forkPut(e,h){if(e.dataset.h!==h){e.dataset.h=h;e.innerHTML=h}}
-async function forkFetch(){try{FORK=await get('/api/fork/state')}catch{}forkPaint()}
+async function forkFetch(){if(document.hidden)return;try{FORK=await get('/api/fork/state')}catch{}forkPaint()}
 
 const forkKeyLabel=keyLabel;keyLabel=v=>padIsBind(v)?padLabel(v):forkKeyLabel(v);
 const forkKeybindBtn=keybindBtn;keybindBtn=(f,v)=>`<div>${forkKeybindBtn(f,v)}<div class="fork-pad" data-f="${f}">${padNote(v)}</div></div>`;
 const forkSetKey=setKey;setKey=(f,v)=>{forkSetKey(f,v);forkPaint()};
-const forkLangSelect=langSelect;langSelect=()=>forkLangSelect()+'<span class="fork-vn"></span>';
+const forkLangSelect=langSelect;langSelect=()=>{const h=forkNotes();return `${forkLangSelect()}<span class="fork-vn" data-h="${esc(h)}">${h}</span>`};
+function forkCancelKey(){if(!keyListen)return;try{keyListen.cancel()}catch{}}
+window.addEventListener('hashchange',forkCancelKey,true);
+for(const n of ['click','auxclick','contextmenu'])document.addEventListener(n,e=>{if(!e.target.closest('.listening'))forkCancelKey()},true);
 const forkListenKey=listenKey;listenKey=field=>{forkListenKey(field);const b=document.getElementById('kbb-'+field);if(b)b.textContent=PAD_PROMPT;
  const mine=keyListen,ignore=padPressed(),order=[];
  const tick=()=>{if(keyListen!==mine)return;const now=padPressed();
@@ -35,4 +38,5 @@ const forkListenKey=listenKey;listenKey=field=>{forkListenKey(field);const b=doc
   requestAnimationFrame(tick)};
  requestAnimationFrame(tick)};
 
+document.addEventListener('visibilitychange',forkFetch);
 forkFetch();setInterval(forkFetch,3000);
