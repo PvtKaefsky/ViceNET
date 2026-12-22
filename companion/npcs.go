@@ -646,6 +646,7 @@ func loadNPCStoreLocked() {
 					n.ID, n.Despawned = "", true
 				}
 				ensureIdentity(n)
+				repairLead(n)
 				repairFromBio(n)          // (2.0.53)
 				namesFromPersistReason(n) // (2.1.5) who already knew the player's name before persistence stopped meaning it
 				if n.First == "" {
