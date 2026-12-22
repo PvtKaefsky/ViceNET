@@ -669,7 +669,11 @@ func recallExplain(id, query string, max int, all bool) []Recalled {
 		max = 5
 	}
 	memMu.Lock()
-	list := append([]*Memory(nil), memories[key]...)
+	var list []*Memory
+	for _, m := range memories[key] {
+		c := *m
+		list = append(list, &c)
+	}
 	memMu.Unlock()
 	if len(list) == 0 {
 		return nil

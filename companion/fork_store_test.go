@@ -256,6 +256,7 @@ func fillChain(tag string) {
 		hrtLoad()
 		hrt.Pairs["player|"+tag] = &hrtPair{A: "player", B: tag, Status: "dating"}
 		hrt.Dates[tag] = 3
+		hrtCheated[key] = true
 	})()
 	locked(&svMu, func() {
 		svLoad()
@@ -384,7 +385,7 @@ func Test_STORE_11_NewChainIsEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	saveEveryStore()
-	if len(npcs) != 0 || len(memories) != 0 || len(rels) != 0 || len(staff.Employees) != 0 || len(hrt.Pairs) != 0 || len(svDebts) != 0 ||
+	if len(npcs) != 0 || len(memories) != 0 || len(rels) != 0 || len(staff.Employees) != 0 || len(hrt.Pairs) != 0 || len(hrtCheated) != 0 || len(svDebts) != 0 ||
 		len(muList) != 0 || len(agBuried) != 0 || len(phoneData.Threads) != 0 || len(phoneData.Groups) != 0 {
 		t.Error("the new chain is not empty")
 	}

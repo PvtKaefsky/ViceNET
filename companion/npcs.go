@@ -305,6 +305,8 @@ func npcName(id string) string {
 		return playerName()
 	}
 	if n := getNPC(id); n != nil {
+		npcMu.Lock()
+		defer npcMu.Unlock()
 		return n.Name
 	}
 	return "someone"
@@ -418,7 +420,7 @@ func npcSnapshot(id string) NPC {
 	npcMu.Lock()
 	defer npcMu.Unlock()
 	if n := lookup(id); n != nil {
-		c := *n
+		c := npcCopy(n)
 		c.History = append([]Line(nil), n.History...)
 		c.Memories = append([]string(nil), n.Memories...)
 		c.Traits = append([]string(nil), n.Traits...)
@@ -466,7 +468,10 @@ func describePersona(n NPC) string {
 }
 
 func playerName() string {
-	if n := strings.TrimSpace(C().PlayerName); n != "" {
+	cfgMu.RLock()
+	n := strings.TrimSpace(cfg.PlayerName)
+	cfgMu.RUnlock()
+	if n != "" {
 		return n
 	}
 	if s := currentWorld(); s != nil {
@@ -541,7 +546,7 @@ func voiceTable() []VoiceRow {
 	npcMu.Lock()
 	list := make([]NPC, 0, len(npcs))
 	for _, n := range npcs {
-		list = append(list, *n)
+		list = append(list, npcCopy(n))
 	}
 	npcMu.Unlock()
 	rows := map[string]*VoiceRow{}
@@ -617,7 +622,7 @@ func allNPCs() []NPC {
 	defer npcMu.Unlock()
 	out := make([]NPC, 0, len(npcs))
 	for _, n := range npcs {
-		out = append(out, *n)
+		out = append(out, npcCopy(n))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].LastSeen.After(out[j].LastSeen) })
 	return out

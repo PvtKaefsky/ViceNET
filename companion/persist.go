@@ -282,9 +282,7 @@ func persistNPC(id, reason string) (string, error) {
 		}
 	}
 	chainMu.Lock()
-	if chainState.Next < 1 {
-		chainState.Next = 1
-	}
+	chainState.Next = max(chainState.Next, nextFreeVN())
 	vn := fmt.Sprintf("vn-%04d", chainState.Next)
 	chainState.Next++
 	chainMu.Unlock()
@@ -324,6 +322,8 @@ func persistNPC(id, reason string) (string, error) {
 	if key != oldKey {
 		rekeyMemories(oldKey, key)
 		rekeyRelations(oldKey, key)
+		rekeyHearts(oldKey, key)
+		rekeySever(oldKey, key)
 	}
 	saveChainState()
 	persistMu.Unlock()
@@ -570,11 +570,20 @@ func enrichPersona(key string) {
 	})
 	extra := fmt.Sprintf("Name: %s. Born %s (age %d). Appearance: %s", name, dob.Format("January 2, 2006"), age, appearanceText(ap))
 	b, err := generateBio(key, extra)
-	if err != nil || b == nil {
+	failed := err != nil || b == nil
+	if failed {
 		b = &Bio{Source: "persist", Generated: time.Now()}
 	}
 	b.FullName, b.DateOfBirth, b.Looks, b.Tattoos, b.Clothing = name, dob.Format("2006-01-02"), ap.Description, ap.Tattoos, ap.Clothing
-	withNPC(key, func(x *NPC) { x.Bio = b })
+	withNPC(key, func(x *NPC) {
+		if failed && x.Bio != nil {
+			if d, err := time.Parse("2006-01-02", x.Bio.DateOfBirth); err == nil {
+				x.Age, x.DOB, dob = year-d.Year(), x.Bio.DateOfBirth, d
+			}
+			return
+		}
+		x.Bio = b
+	})
 	// (2.0.64) the "Shared their number" card only for someone who really gave you their number (it came up for
 	// everyone made persistent: friends of friends, followers, people who know someone you know)
 	if hasContact(key) {

@@ -228,7 +228,7 @@ func loadChainStoresLocked() {
 	staff, staffOK = staffStore{Employees: map[string]*Employee{}, Roles: map[string]*StaffRole{}, Ledgers: map[string]*Ledger{}}, false
 	loadStaffLocked()
 	hrt = hrtState{Pairs: map[string]*hrtPair{}, Seen: map[string]int{}, Items: map[string]int{}, Dates: map[string]float64{}, DateDay: map[string]string{}, Checked: map[string]bool{}}
-	hrtLoaded = false
+	hrtCheated, hrtLoaded = map[string]bool{}, false
 	hrtLoad()
 	svDebts, svBonds, svBucked, svLog, svLoaded = map[string]*svDebt{}, map[string]*svBond{}, map[string]int{}, nil, false
 	svLoad()
