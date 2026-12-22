@@ -372,6 +372,7 @@ func (f *flowParser) value() (any, error) {
 		out := []any{}
 		for {
 			f.ws()
+			start := f.i
 			if f.i < len(f.s) && f.s[f.i] == ']' {
 				f.i++
 				return out, nil
@@ -388,12 +389,16 @@ func (f *flowParser) value() (any, error) {
 			if f.i >= len(f.s) {
 				return nil, fmt.Errorf("unclosed [ in %q", f.s)
 			}
+			if f.i == start {
+				return nil, fmt.Errorf("unexpected %q in %q", f.s[f.i], f.s)
+			}
 		}
 	case '{':
 		f.i++
 		out := map[string]any{}
 		for {
 			f.ws()
+			start := f.i
 			if f.i < len(f.s) && f.s[f.i] == '}' {
 				f.i++
 				return out, nil
@@ -417,6 +422,9 @@ func (f *flowParser) value() (any, error) {
 			}
 			if f.i >= len(f.s) {
 				return nil, fmt.Errorf("unclosed { in %q", f.s)
+			}
+			if f.i == start {
+				return nil, fmt.Errorf("unexpected %q in %q", f.s[f.i], f.s)
 			}
 		}
 	case '"', '\'':
