@@ -261,8 +261,10 @@ const S = {
     await play('Lucia');
     check(await shows(pg, 'Lucia', 'Now free.'), 'DASH-67: the page follows the switch back to Lucia');
     await pg.click('button:text-is("Design Bio with AI")'); await pg.waitForSelector('#dbio-guide'); await play('Jason');
+    const role = stored().roles.CharacterProfileGeneration;
     await post('/api/roles', {roles: {CharacterProfileGeneration: {provider: 'custom', models: [{name: 'm', temperature: 0.1}], max_tokens: 500, timeout_s: 30}}});
-    llm.reply = '{"summary":"Boxes on Sundays."}'; await pg.click('#dbio-go'); await sleep(1500); llm.reply = 'ok';
+    try { llm.reply = '{"summary":"Boxes on Sundays."}'; await pg.click('#dbio-go'); await sleep(1500); }
+    finally { llm.reply = 'ok'; await post('/api/roles', {roles: {CharacterProfileGeneration: role}}); }
     check(bios().Lucia.summary === 'Boxes on Sundays.' && bios().Jason.summary === 'Runs boats at night.', `DASH-67: a designed biography goes to the character it was asked for ${JSON.stringify(bios())}`);
     await play('');
   },
