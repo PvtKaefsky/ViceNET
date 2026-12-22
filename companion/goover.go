@@ -137,7 +137,7 @@ func resolveGoTarget(s *Snapshot, n NPC, me Ped, want string) (goTarget, bool) {
 		if q.ID == n.ID || !q.Human {
 			continue
 		}
-		if nm := strings.ToLower(npcName(q.ID)); nm != "" && nm != "someone" && (nm == lw || strings.Contains(lw, nm) || strings.Contains(nm, lw)) {
+		if pplNamed(npcName(q.ID), lw) {
 			return goTarget{ped: q.ID, label: npcName(q.ID), x: q.X, y: q.Y, z: q.Z}, true
 		}
 	}
@@ -172,23 +172,16 @@ func resolveGoTarget(s *Snapshot, n NPC, me Ped, want string) (goTarget, bool) {
 		}
 	}
 	// by description: hurt / down / dead first when the words say so, then man / woman / cop, nearest to them
-	hurt := strings.Contains(lw, "hurt") || strings.Contains(lw, "injur") || strings.Contains(lw, "down") || strings.Contains(lw, "ground") ||
-		strings.Contains(lw, "bleed") || strings.Contains(lw, "shot") || strings.Contains(lw, "dead") || strings.Contains(lw, "body") || strings.Contains(lw, "lying")
-	female := strings.Contains(lw, "woman") || strings.Contains(lw, "girl") || strings.Contains(lw, "lady") || strings.Contains(lw, "her")
-	male := !female && (strings.Contains(lw, "man") || strings.Contains(lw, "guy") || strings.Contains(lw, "dude") || strings.Contains(lw, "him"))
-	cop := strings.Contains(lw, "cop") || strings.Contains(lw, "police") || strings.Contains(lw, "officer")
+	who := pplDescribed(s, n.ID, lw)
 	best, bd := Ped{}, math.MaxFloat64
 	for _, q := range s.Peds {
 		if q.ID == n.ID || !q.Human {
 			continue
 		}
-		if hurt && !(q.Dead || q.Down || q.Ragdoll || q.DS >= 4 || (q.HP > 0 && q.HP < 150)) {
+		if !who.hurt && q.Dead {
 			continue
 		}
-		if !hurt && q.Dead {
-			continue
-		}
-		if (female && q.Male) || (male && !q.Male) || (cop && !isCopGroup(q.Grp)) {
+		if !who.fits(q) {
 			continue
 		}
 		if d := math.Hypot(q.X-me.X, q.Y-me.Y); d < bd {

@@ -249,15 +249,11 @@ func fitsSex(it clothingItem, male bool) bool {
 		return strings.Contains(f, "L")
 	}
 	t := strings.ToLower(it.Name + " " + it.Style + " " + it.MenuName)
-	for _, w := range femaleWords {
-		if strings.Contains(t, w) {
-			return !male
-		}
+	if it.Category == "Dresses" || clothFemaleRe.MatchString(t) {
+		return !male
 	}
-	for _, w := range maleWords {
-		if strings.Contains(t, w) {
-			return male
-		}
+	if clothMaleRe.MatchString(t) {
+		return male
 	}
 	return true
 }
