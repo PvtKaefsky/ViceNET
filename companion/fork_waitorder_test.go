@@ -61,7 +61,7 @@ func waitTalk(t *testing.T, c waitCase) {
 
 func Test_WAIT_7_AgreedInWordsOnly(t *testing.T) {
 	for _, c := range []waitCase{
-		{ask: "Подожди здесь.", answer: "Ладно, стою…", action: "hold_here"},
+		{ask: "Подожди здесь.", answer: "Ладно, стою. Только не долго, ясно? Мент вон там ходит, мне светиться ни к чему.", action: "hold_here"},
 		{ask: "Wait here", answer: "Sure, I'll be right here.", action: "hold_here"},
 	} {
 		t.Run(c.ask, func(t *testing.T) { waitTalk(t, c) })
@@ -122,6 +122,8 @@ func Test_WAIT_9_WhatIsAnOrder(t *testing.T) {
 		"Of course not.": "", "Конечно нет.": "", "Конечно, нет.": "", "Not okay.": "", "Не ладно.": "", "Это не ладно.": "", "Not sure about that.": "", "I'm not fine with that.": "", "Не понял?": "", "Не ясно зачем.": "", "Ok, but why?": "", "Are you sure?": "", "Ага, щас.": "", "Ага, разбежался.": "",
 		"Fine, I'm out of here.": "", "Okay, bye. I'm heading home.": "", "Sure, whatever, I'm leaving.": "", "Okay, coming.": "", "Okay, let's go.": "", "Okay, I'll come.": "", "Okay, I'll follow you.": "", "Yes, but I'm right behind you.": "",
 		"Ладно, идём.": "", "Хорошо, я следом.": "", "Понял, бегу следом.": "", "Ладно, я домой.": "", "Ок, я ухожу.": "", "Конечно, буду здесь.": "WaitHere", "Понял, жду.": "WaitHere", "Fine, I'll wait.": "WaitHere",
+		"Ладно, стою. Только не долго, ясно? Мент вон там ходит, мне светиться ни к чему.": "WaitHere", "Ладно, стою. Только глаза не спускай, а то я сама себе не доверяю, блядь.": "WaitHere", "Ну и жди, раз сказал. Только я тебе не собака, чтоб по команде сидеть.": "",
+		"Ясно. А с чего бы мне тут торчать?": "", "Понятно. И зачем мне это?": "", "Fine. Why should I?": "", "Ага. А ещё чего тебе?": "", "Ждать? Ладно.": "WaitHere", "Sure, boss. How long?": "WaitHere", "Хорошо?": "", "Ждать здесь?": "", "Okay?!": "", "Okay!?": "", "Okay…? I don't get it.": "", "Ладно. Пойдём вместе?": "", "Мент ходит. Ясно? Не нравится мне это.": "",
 		"Fine, I'll walk.": "", "Ладно, я лучше прогуляюсь.": "", "Ладно, я пошла.": "", "Хорошо, я поехала.": "", "Ладно, я ушла.": "", "Ладно, я пошёл.": "", "Ага, как же.": "", "Конечно, размечтался.": "",
 	} {
 		if got := agreesToWait(NPC{Name: "Mia Torres"}, Ped{}, order, reply, both); got != want {

@@ -21,11 +21,12 @@ var (
 	waitCarRe   = regexp.MustCompile(`(?i)(?:in (?:the|my|your) car|в ` + ruCar + `)\PL*$`)
 	waitBackRe  = regexp.MustCompile(`(?i)(?:^|\PL)(?:не надо|не нужно|забудь|отбой|отставить|поехали|never ?mind|forget it|scratch that|actually,? no)\PL*$`)
 	waitNegRe   = regexp.MustCompile(`(?i)(?:^|\PL)(?:не|not|never|dont|\pL+n['’]t)(?:\PL|$)`)
+	waitAskRe   = regexp.MustCompile(`[^.!?…\n]*[.!…]*\?`)
 	waitYesRe   = orRussian(regexp.MustCompile(`(?i)\b`+yesEn+`\b`), yesRu, ruFrom+`да`+ruTill)
 
-	waitRefuseRe = orRussian(regexp.MustCompile(`(?i)\?|\b(?:no way|(?:hell|fuck) no|forget it|not a chance|absolutely not|yeah,? right|with you|com(?:e|ing)|go(?:ing)?|follow\w*|leav(?:e|ing)|heading|walk\w*|out|bye|behind|along|`+
+	waitRefuseRe = orRussian(regexp.MustCompile(`(?i)\b(?:no way|(?:hell|fuck) no|forget it|not a chance|absolutely not|why should i|yeah,? right|with you|com(?:e|ing)|go(?:ing)?|follow\w*|leav(?:e|ing)|heading|walk\w*|out|bye|behind|along|`+
 		`(?:not|never|\w+n['’]t) (?:\w+ )?(?:`+yesEn+`|wait(?:ing)?|stay(?:ing)?)|`+yesEn+`,? not)\b`),
-		`не (?:\pL+ )?(?:`+yesRu+`|буду|стану|хочу|собираюсь|оставлю)|(?:`+yesRu+`),? нет|да ладно|ни за что|(?:с|за) (?:тобой|вами)|щас|как же|разбежал\pL*|размечтал\pL*|прогуля\pL*|следом|домой|`+
+		`не (?:\pL+ )?(?:`+yesRu+`|буду|стану|хочу|собираюсь|оставлю)|(?:`+yesRu+`),? нет|да ладно|ни за что|с чего|зачем мне|ещ[её] чего|(?:с|за) (?:тобой|вами)|щас|как же|разбежал\pL*|размечтал\pL*|прогуля\pL*|следом|домой|`+
 			`(?:вы|по|у)?(?:ид|йд|ед)(?:у|[её]м)(?:те)?|(?:у|вы)хожу|бегу|поед[уе]\pL*|по(?:шли|ехали|гнали)|(?:по|у)ш(?:[её]л|ла)|поехала|сваливаю`,
 		ruFrom+`(?:no|nope|(?:ну )?(?:уж )?нет(?: уж)?)`+ruTill)
 )
@@ -36,7 +37,7 @@ var (
 func agreesToWait(n NPC, p Ped, trigger, reply string, offered []*ActionDef) string {
 	quoted := strings.SplitN(trigger, `"`, 3)
 	if len(quoted) < 3 || !playerSaidIt(trigger) || leadNameOf(&n) != "" ||
-		!waitYesRe.MatchString(reply) || waitRefuseRe.MatchString(reply) || soundsLikeDecline(reply) {
+		!waitYesRe.MatchString(waitAskRe.ReplaceAllString(reply, "")) || waitRefuseRe.MatchString(reply) || soundsLikeDecline(reply) {
 		return ""
 	}
 	order, forOther := "", false
