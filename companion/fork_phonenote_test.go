@@ -101,3 +101,11 @@ func Test_PHONE_24_ListShowsTheNote(t *testing.T) {
 		t.Errorf("the stored note became %q", th[len(th)-1].Text)
 	}
 }
+
+func TestPhoneNotesTranslatesOtherEvents(t *testing.T) {
+	withLanguage(t, "ru", nil)
+	got := phoneNotes([]PhoneMsg{{From: "event", Text: "people who died"}, {From: "npc", Text: "people who died"}})
+	if got[0].Text != "погибшие" || got[1].Text != "people who died" {
+		t.Fatalf("the event shows as %q and the message as %q", got[0].Text, got[1].Text)
+	}
+}
