@@ -284,7 +284,12 @@ func actorInfo(id string) map[string]any {
 	m := map[string]any{
 		"UUID": n.ID, "key": n.Key, "name": n.Name, "isValid": ok && !p.Dead, "isFemale": !n.Male,
 		"gender": map[bool]string{true: "male", false: "female"}[n.Male], "age": int64(n.Age), "occupation": n.Occupation,
-		"traits": jValue(n.Traits), "mood": n.Mood, "isPolice": n.Police, "group": n.Group, "isFollower": n.Following,
+		"traits": jValue(n.Traits), "mood": func() string { // (2.1.95) the in-game mood first, while it lasts
+			if gm, _ := gameMoodOf(n.ID); gm != "" {
+				return gm
+			}
+			return n.Mood
+		}(), "moodWhy": func() string { _, w := gameMoodOf(n.ID); return w }(), "isPolice": n.Police, "group": n.Group, "isFollower": n.Following,
 		"isBodyguard": n.Guard, "isPersistent": n.Persistent, "items": jValue(n.Items), "bucked": int64(n.Bucked),
 		"voice": func() string { v, _ := effectiveVoice(*n); return v }(), "gameVoice": fmt.Sprintf("%08X", uint32(n.GameVoice)), "packages": jValue(packageNames(n.ID)),
 		"memoryCount": int64(len(n.Memories)), "__str__": n.Name,
@@ -358,6 +363,7 @@ func actorInfo(id string) map[string]any {
 		m["movement"] = moveText(p.Mv)
 		m["footing"] = footText(p.Foot)
 		m["weapon"] = weaponText(p.Wpn)
+		m["weaponOnBack"] = weaponText(p.Bwpn)
 		var with []string
 		var withIDs []map[string]any // (2.0.13) the dashboard links each one
 		for _, c := range companionsOf(s, p.ID) {

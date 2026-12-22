@@ -126,3 +126,4 @@ WINIMPORT short  WINAPI GetAsyncKeyState(int);
 WINIMPORT short  WINAPI GetKeyState(int);
 WINIMPORT void*  WINAPI GetForegroundWindow(void);
 WINIMPORT DWORD  WINAPI GetWindowThreadProcessId(void*, DWORD*);
+WINIMPORT BOOL WINAPI ReadProcessMemory(HANDLE, LPCVOID, void*, SIZE_T, SIZE_T*);

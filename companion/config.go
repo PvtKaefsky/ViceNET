@@ -167,6 +167,8 @@ type Config struct {
 	RecentSpeechWinS    int                    `json:"recent_speech_window_s"`
 	KeyContinue         int                    `json:"key_continue"`           // continue the scene (0 = none; menu works too)
 	DecisionMoods       bool                   `json:"decision_moods"`         // the decision model sets NPC moods
+	GameMoods           bool                   `json:"game_moods"`             // (2.1.95) moods from what happens to them in the game, with reactions
+	GameMoodFaces       bool                   `json:"game_mood_faces"`        // (2.2.1) their face shows that mood (the game's facial moods)
 	EmoteVerify         bool                   `json:"emote_verify"`           // 1.7: the vision role checks emotes it sees played and fixes wrong labels
 	PairedAnims         string                 `json:"paired_anims"`           // 2.0.21: two-person animations (pairedanim.go), one per line
 	TakeoverCars        bool                   `json:"takeover_cars"`          // 2.0.21: a visitor's car takes an ordinary traffic car's place
@@ -336,6 +338,7 @@ type Config struct {
 	KeepPassengerSeat        bool              `json:"keep_passenger_seat"`      // 2.0.72: lose the struggle for the wheel as their passenger: kept in your seat
 	OverflowCars             bool              `json:"overflow_cars"`            // 2.1.81: your car is full: the rest follow in one of their cars
 	OutsideSeats             bool              `json:"outside_seats"`            // 2.1.81: companions may ride on a car's outside seats (hood, back)
+	BackGuns                 bool              `json:"back_guns"`                // companions' put-away long guns shown on their backs, on the game's strap (off by default)
 	CompanionCarMPH          int               `json:"companion_car_mph"`        // 2.1.85: how fast companions drive after you in their own car (mph)
 	CompanionCarRush         bool              `json:"companion_car_rush"`       // 2.1.88: through lights and round traffic instead of stopping
 	CrouchSilence            bool              `json:"crouch_silence"`           // 2.1.90: companions keep quiet while you crouch
@@ -500,6 +503,8 @@ func defaultConfig() *Config {
 		MaxRecentSpeech:          10,
 		RecentSpeechWinS:         60,
 		DecisionMoods:            true,
+		GameMoods:                true,
+		GameMoodFaces:            true,
 		EmoteVerify:              true,
 		SubtitleMode:             "overhead", // (2.0.62) ViceNet's own subtitles again (not the game's)
 		PairedAnims:              defaultPairedAnims,

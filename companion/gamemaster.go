@@ -87,6 +87,12 @@ func eligibleForGM(p Ped, s *Snapshot) bool {
 	if (p.Follower || p.Guard) && C().CrouchSilence && s.Player.Stealth {
 		return false // (2.1.90) you're crouched: your companions keep quiet
 	}
+	if _, agg := aggressorOf(p.ID); agg {
+		return false // (2.1.96) people who came to hurt someone don't stop for a chat about the weather
+	}
+	if _, vis := bizLive.Load(p.ID); vis {
+		return false // (2.1.96) nor business visitors, who are here for something
+	}
 	return p.Human && !p.Dead && !p.Combat && !p.Flee && !p.Ragdoll && !unconscious(p) && !p.Shoot && !p.Prot && s.distToPlayer(p) <= nearbyR() &&
 		!(justPlacedNear(p.ID) && s.distToPlayer(p) > 6) // (2.0.38) someone just put near you: you go to them
 }
@@ -272,6 +278,7 @@ func gmConversation() bool {
 		ma, mb := npcNameMaskerX(s, pr.a.ID, both), npcNameMaskerX(s, pr.b.ID, both)
 		gmEvents = mb(ma(gmEvents))
 		heard = mb(ma(heard))
+		topic = mb(ma(topic)) // (2.1.94) the topic named people too ("Renee Pierce's horn honking")
 	}
 	out, err := chatL("default", maskPlayerName(maskID, []Msg{{Role: "user", Content: renderPrompt("gm_conversation.tmpl", map[string]any{
 		"Setting": renderPrompt("setting.tmpl", nil), "Player": playerName(), "World": worldContext(s), "Scene": scene,
@@ -372,6 +379,7 @@ func gmConversation() bool {
 		if l.b {
 			id, n = pr.b.ID, nb
 		}
+		l.text = maskUnknownNames(id, l.text)                                                                                                             // (2.1.94) no names of people they don't know
 		l.text = capRoleplay(npcSnapshot(id), stripSpokenNumber(npcSnapshot(id), tameSpanish(npcSnapshot(id), tameFillers(npcSnapshot(id), l.text)), "")) // (1.25) the same filler limits as one-on-one talk; (2.0.61) no phone numbers
 		if l.text == "" {
 			continue

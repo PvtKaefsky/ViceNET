@@ -1,5 +1,139 @@
 # ViceNet changelog
 
+## 2.2.3
+
+- **Guns change hands for real** (pull request #85, by shyncf-source).
+  - **You give a gun:** it leaves your inventory, and the NPC gets the same model with the same parts and colours. They're told what's on it, but only the parts the game confirmed. You can name a gun you've put away ("take this Kozlov"); if you don't have the gun you named, nothing is taken.
+  - **An NPC gives you a gun:** it goes into your inventory instead of dropping at your feet. If that fails, they keep it and know they still have it.
+  - **Parts come back:** they're kept per person (`given_parts.json`), so a persistent NPC gets them back when they return.
+  - **Give All Gun:** still gives each companion a plain copy of your gun.
+  - **Long guns on the back:** a new setting, "Companions carry long guns on their back" (`back_guns`), off by default. A companion's put-away long gun shows on the game's own strap. It's hidden in vehicles and while the gun is drawn. Strangers near enough to see it know that person is armed, and the same goes for a long gun on your back.
+  - **Turning parts off:** an empty `gunparts_off.txt` beside ViceNet.exe gives plain guns, which NPCs drop at your feet as before.
+  - **Frame rate:** the plugin's memory check is cheaper, for every caller, not only this.
+  - **Game build:** all of this is for build 1.0.2.1. The game's functions are checked byte by byte first, and a fault turns the feature off until the next start.
+  - **Known problem:** the Vom Feuer VF5C "Scrapper" variant looks plain on the NPC.
+- **API.md has 2.2.2's new API in it now.** The documentation for 2.2.2 (people's lives: schedules, homes, work, tourists and hotels, getting home and leaving for work, a day on hold, bonds and households; and what 2.1.47-2.2.1 added) went into the copy that the build overwrites, so it never shipped. It's in the real one now, together with the gun hand-overs and `back_guns`, and the dashboard's API page shows it.
+
+## 2.2.2
+
+- **API: people's lives** (docs/API.md, "People's lives").
+  - **Their day, home and work:** `GET/POST /actors/{id}/schedule`, `POST /actors/{id}/home`, `POST /actors/{id}/workplace`. Real places only; the schedule they had is kept and can be brought back.
+  - **Tourists and hotel rooms:** `GET/POST /actors/{id}/stay` (visitor kind, hometown, hotel, room), `GET /tourists`, `GET /hotels` (with who's staying where).
+  - **Getting home and leaving for work:** every 10 s, each person with a ViceNet ID is checked against their day. Moves send `npc_schedule_changed`, `npc_left_home` and `npc_left_for_work`, then `npc_arrived_home`, `npc_arrived_at_work` or `npc_arrived` once they're there. "There" means seen within 40 m in the game, or the trip's time by car when they're not in the world.
+  - **A day on hold:** `POST /actors/{id}/home-visit` (they stay home for a while, and know why), `POST /actors/{id}/schedule/override` (anywhere), `POST /actors/{id}/schedule/resume`. It goes on by itself when the time is up. While it lasts, it's their schedule everywhere ViceNet uses it. Events: `npc_schedule_override`, `npc_schedule_resumed`.
+  - **Bonds and households:** `GET/POST/DELETE /bonds` (spouse, partner, parent, child, sibling, family, roommate, household, friend, coworker, ex). Bonds are kept both ways and in the save chain.
+    - **What a bond does:** bonded people know each other's names, start well acquainted, and have their people in their prompt.
+    - **Households:** `GET/POST /households`, `POST /households/{hid}/leave`, `DELETE /households/{hid}`. Members move in to one home (their own is kept for when they leave), are bonded to each other, and know who they live with. Events: `npc_bond_set`, `npc_household_set`.
+- **API: what 2.1.47-2.2.1 added.**
+  - **Moods:** `GET /actors/{id}/mood`, `GET /moods`.
+  - **Companions:** `GET /companions` (since when, what happened together), `POST /actors/{id}/follow`, `POST /companions/give-gun`.
+  - **Getting hurt:** `GET /actors/{id}/ordeal`.
+  - **Employees and business visits:** `GET /employees`, `GET/POST /business-visits`.
+  - **IntelEngine:** `GET /intel/stories`, `GET /nemeses`.
+  - **Outfits:** `GET /actors/{id}/outfit`, `POST /actors/{id}/outfit/fix-face`, `/outfit/original`, `/outfit/copy`.
+  - **Stealth:** `GET /player/stealth`.
+  - **The rest:** the actions that came with these releases (hiring, outfits...) run through `POST /actions/{name}/execute`, as before; API.md lists them.
+
+## 2.2.1
+
+- **Meet-ups "at my location" no longer go to "Jason's House".**
+  - **What went wrong:** a meet-up "here" was renamed "where Jason is" before it was looked up. The "jason" in that matched the story's "Jason's House" in the game's place list, so every "meet me at my location" was set there. After the story, that isn't even your house.
+  - **"Here" stays here:** "here" (and "my location", "where I am", "my pin" and the like) stays where you are.
+  - **Story homes left out:** places named after a story character's home (Jason's or Lucia's house, apartment, place...) are left out of meet-up matching, meet-up suggestions and the "where you are" text. You can still get one by asking for its exact name.
+- **Visitors drive to you and get out.**
+  - **Stuck getting into their car:** Elena was "seated in her car to drive over" every 40 s for minutes and never came. A visitor out of range who fails to get going twice is now taken away and put at the wheel of their car, on a road out of sight 120 to 320 m from you, and drives the rest.
+  - **No closer while out of range:** a visitor driving over out of range who gets no closer is set down behind you after 1 minute (was 2.5).
+  - **Driving away from you:** 50 m further than the closest they got, they're told where you are now at once. The second time, their car is set down on a road out of sight 120 m behind you and they drive the rest. Where they're heading becomes where you are now, not where you were when the visit started.
+- **Actions written without asterisks get them.**
+  - **What went wrong:** weaker models wrote stage directions as plain words ("doesn't look up from his screen That's 'cause...", "...not a course. beat And you'll get your forty", "Whole clip. shifts the Klose to his other hand").
+  - **Fixed before the line is used:** a direction that starts with something done (shrugs, leans, taps, doesn't...), or a lone "beat" or "pause", is put in asterisks before the line is spoken, shown or filtered. This works up to where the spoken words start again; a name inside the direction ("the Klose") doesn't cut it short.
+  - **The prompts:** they also say so now, with a wrong and a right example.
+- **More moods, each with its own trigger.**
+  - **New sudden moods:**
+    - **Rides with you:** scared (you're driving over 85 mph), shaken (you crashed), terrified (you rolled the car).
+    - **Danger:** terrified (cowering: the game's own check, new), panicked (underwater), startled (falling, or suddenly in the water).
+    - **Other:** suspicious (they spotted you sneaking), nervous (companions, while you're wanted).
+  - **New lasting states:** these set the mood and the prompt but leave the voice's own tone.
+    - **Things they're doing:** impatient (honking), excited (burnout, partying), reckless (driving over 78 mph), hurried (sprinting), distracted (on the phone), busy (working out), tense (gun up or in hand).
+    - **From the game's scenarios:** tipsy (drinking), relaxed (smoking), desperate (begging).
+    - **From how they feel about you:** hostile, wary, friendly.
+  - **One trigger per mood:** each of the 27 moods has its own trigger, `vicenet_mood_<mood>`, on the Triggers page.
+    - **Sudden ones:** always get a line.
+    - **Lasting ones:** get a line only now and then, with a lower chance and a longer cooldown.
+    - **2.1.95's single `vicenet_mood_reacts`:** removed (if unchanged).
+  - **Where they were hit:** the game's "last damaged bone" is read for hurt people within 40 m. If it's a known bone, the cry says where (head, chest, left leg...); otherwise the line still picks. Every bone is logged ("hit, bone N"), so the list can be checked against this game build.
+  - **Faces show the mood:** while a mood lasts, the game's own facial mood is put on their face (stressed, angry, injured, happy, drunk...), and it's taken off when they calm down. Setting: "Their face shows that mood" (Conversations), on by default.
+
+## 2.1.96
+
+- **Every member of an IntelEngine crew knows why they're there.**
+  - **The crew's reason, on every line:** "You came after Jason to hurt them, because ..." was written for crews but never put in their prompts. It now goes into every line of everyone in the crew.
+  - **Off-duty cops who came by car:** they're marked as the attackers too. Only the ones who came on foot were marked before, so the 4 who got out of their car stood around and chatted.
+  - **No chatter scenes for crews or visitors:** crew members and business visitors are left out of the Game Master's chatter scenes. Junior and Xavier had a chat about "gunfire this afternoon" in the middle of their hit.
+- **Crews that get out of their car come at you.** Anyone out of the car who isn't fighting is told to attack again every 3 s, up to 4 times. The 4 cops stood there with their guns drawn: that wasn't meant to happen, they were supposed to attack.
+- **People who get hurt out of nowhere cry out right away.** This is for someone who wasn't already hurt and isn't fighting you: a punch, a bullet, a car.
+  - **How often:** about 85% of the time.
+  - **The line:** one short line straight away, on the quick combat model: the pain and where it hurts, the shock, begging ("OUCH, MY LEG!", "MY CHEST, I'M BLEEDING, HELP ME!", "HE ACTUALLY SHOT ME, PLEASE DON'T KILL ME!").
+  - **How they got hurt:** read from the game at that moment. Shot means you or someone nearby fired in the last 1.5 s; also hit by a car, or punched or beaten (and whether it was you). Being on the ground or knocked over counts too.
+  - **Where the hit landed:** ViceNet doesn't read that from the game, so the body part in the line is the AI's pick.
+  - **No doubled line:** the slower mood reaction from 2.1.95 stays out of it for that hit.
+
+## 2.1.95
+
+- **Moods from what happens in the game.**
+  - **How it's read:** the game has no way to read how a ped feels (it only lets scripts push a mood onto a face). So twice a second, the mood of people within 30 m is read from what the game says is happening to them:
+
+    | Mood | What's happening |
+    |---|---|
+    | threatened | a gun pointed at them |
+    | terrified | running for their life |
+    | in pain | knocked down, writhing or stunned |
+    | shocked | hit by a car, knocked off their feet or their car rolled |
+    | panicked | their car is on fire |
+    | hurt | just lost health, and whether it was you |
+    | angry | in a fight, or fighting you |
+    | scared | shots right by them (alarmed, for companions) |
+    | worried | a companion: another one went down, or you're badly hurt |
+    | alarmed | the game says they're reacting to a threat |
+    | shaken | their car hit something |
+  - **What a change does:**
+    - It's their mood: on the dashboard, in the `mood` metadata (with `moodWhy`) and in their prompts ("RIGHT NOW you're threatened: Jason is pointing a gun at you").
+    - It sets their tone of voice while it lasts, unless the line already has a fitting one.
+    - Each change makes them say something, through the new trigger **vicenet_mood_reacts** on the new event **mood_change**.
+  - **One line per thing that happens:** they only react when nothing else already has them talking (the gun-pointed reaction, an answer to you, a hit-by-car line). The same person reacts at most once in 25 s.
+  - **Calming down:** after 20 seconds of nothing, they're back to the mood they had.
+  - **The setting:** "Moods from what happens in the game" (Conversations), on by default.
+- **Business visitors introduce themselves and keep the deal straight.**
+  - **Names first:** their first line has them say their name and who they're with, then why they came. On every later line, someone who hasn't said their name yet does that before anything else.
+  - **Why they're here, on every line:** while the visit lasts, each visitor's prompt says who they are here (even if their profile says something else: Shane Paul's said chauffeur), why they came, the stage (waiting for you, or already talking to the staff) and the money.
+  - **The money the right way round:** visits now come with a "deal" that says plainly who pays whom, how much and for what (e.g. "they pay Jason $4,000 to film there"). Visitors are told to keep it straight and say it so it can't be heard the wrong way round. Before, Shane Paul came to pay you but sounded like he wanted paying ("Four grand up front, cash").
+- **Moods follow the tone of voice:** every tone now gives a mood (shouting, furious, menacing: angry; pleading, terrified: scared; and so on). Moods used to stay "neutral" whenever the tone wasn't one of the mood names.
+- **Off-duty cops come in different cars.** IntelEngine's off-duty cop crews (and any crew with no car of its own) picked the first car on the list every time: the grey Stanier G2. Now it's a random one: the Stanier G2, the Buffalo or the Lowline (all unmarked), or any everyday four-door sedan or SUV.
+- **IntelEngine crews get out of their car and fight.**
+  - **What went wrong:** a crew set down far away (out of range of what ViceNet sees) was counted as "driver gone" 2 seconds in. They were told to fight from inside their car, so they circled and rammed things and never got out (5 off-duty cops, 23:50).
+  - **Out of range isn't gone:** a driver out of range keeps driving over, and only counts as gone after 45 s unseen.
+  - **Getting out:** when they pull up, the car stops, everyone gets out (told again while anyone's still inside), and each one is sent at you once they're on their feet. Anyone still inside after 8 s is sent anyway.
+- **No more "at at" and "ago ago"** in IntelEngine reasons ("Jason killed Desmond at at Drug spot … 5 hours ago ago") and in several other texts: work visits, texts, last seen, fights, actions.
+- **The text box shows the ViceNet version again**, next to the game's day and time.
+- **NPC voice volume above 125%:** voices now carry further instead of getting louder sample by sample. Full volume reaches further from the speaker and the fade is longer. A voice that's already levelled most likely just clipped when it was made louder, so 260% sounded about like 130%. Below 125% the slider is the loudness itself, as before.
+
+## 2.1.94
+
+- **Fix face: a fresh copy when nothing else works.**
+  - What went wrong: one of Sherrell's own items (7796F57D) wouldn't go back on in any outfit, so she stayed invisible. Each try showed her for a moment, then lost her again.
+  - **New last step:** after the item-by-item try and the try from the look the game made her with, she's swapped for a fresh copy of herself, where she stands. The copy is in the look she was first seen in (her own face, hair and body, the way people come back after a restart).
+  - **Clothes:** the clothes she had on go back on the copy. If they take part of her face or body off again, she stays in the clothes of that first look instead, visible.
+  - **What carries over:** companions stay companions, and given guns come back by themselves.
+  - **Limits:** this happens at most once in 3 minutes per person, and not while they're in a car.
+- **Texting someone near you:**
+  - **They react in person again.** 2.1.92 told people texting you never to say they're where you are unless "with" you, so someone nearby texted as if they were elsewhere. Being near you now counts too.
+  - **The in-person reaction reaches further:** within 10 m as before, or within 25 m when you can see each other.
+- **Texts know what just happened to them.** Their memories from the last 30 minutes (up to 3, newest first) now come first when they text you back, so "you hurt?" after a shootout gets answered by someone who knows they were in one.
+- **No names of people they don't know.**
+  - **What went wrong:** a scene's topic named someone ("Renee Pierce's horn honking"), and a man who'd never met her said her full name.
+  - **Checked on every line:** every line is now checked just before it's said, in conversations with you and in scenes between NPCs. The full name of anyone the speaker doesn't know becomes "that woman" or "that guy".
+  - **Scene topics:** these are masked like the rest of the scene.
+
 ## 2.1.93
 
 - **IntelEngine business visits have variety, and they're good news as well as trouble.**

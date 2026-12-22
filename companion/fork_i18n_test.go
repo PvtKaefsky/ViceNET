@@ -225,6 +225,11 @@ func hudFixedKeys() map[string]bool {
 	for _, l := range helpLines(C()) {
 		add(l.s)
 	}
+	for _, day := range dayNames {
+		for _, half := range []string{"AM", "PM"} {
+			add(fmt.Sprintf("%s 9:05 %s  -  ViceNet %s", day, half, version))
+		}
+	}
 	stts := []string{"none"}
 	for _, p := range C().Providers {
 		stts = append(stts, p.ID)
@@ -278,7 +283,7 @@ var hudNotUI = map[string]string{
 	"Your texts with ViceNet contacts are in the ViceNet app on this phone.": "a game notice, through tr",
 	"ViceNet app: %d unread message(s) from your contacts.":                  "a game notice, through tr",
 	"AM": "a part of the text box's game day and time", "PM": "a part of the text box's game day and time",
-	"%s %d:%02d %s": "the text box's game day and time, whose whole text the dictionary carries",
+	"%s %d:%02d %s  -  ViceNet %s": "the text box's game day and time, checked for every day in hudFixedKeys",
 }
 
 func Test_I18N_4_HUDAndSettingsCovered(t *testing.T) {

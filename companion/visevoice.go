@@ -53,6 +53,15 @@ func playVISE(pcm *PCM, id string, vol float64, kind string) bool {
 	case "self":
 		near, far = 1.2, 18
 	}
+	// (2.1.95) the volume setting: above 125% the line isn't made louder sample by sample (an already levelled
+	// voice just clipped: 260% sounded like 130%); it carries further instead: full volume over a bigger circle
+	// around the speaker and a longer fade. Below that it's the loudness itself, as before.
+	if vol > 1.25 {
+		scale := vol / 1.25
+		near *= scale
+		far *= 1 + (scale-1)*0.6
+		vol = 1.25
+	}
 	slot := n % 4
 	sendCmd("VPLAY", fmt.Sprint(slot), id, "vicenet_voice/"+name, fmt.Sprintf("%.1f", near), fmt.Sprintf("%.1f", far), fmt.Sprintf("%.2f", vol))
 	end := time.Now().Add(pcm.Duration())

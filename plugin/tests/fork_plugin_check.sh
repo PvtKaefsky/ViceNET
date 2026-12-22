@@ -4,9 +4,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 plugin="$here/.."
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-python3 - "$plugin/src/vicenet.cpp" > "$work/checked_natives.inc" <<'PY' || exit 1
+python3 - "$plugin/src/vicenet.cpp" "$plugin/src/gunparts.h" "$plugin/src/backgun.h" > "$work/checked_natives.inc" <<'PY' || exit 1
 import re, sys
-source = open(sys.argv[1], encoding="utf-8").read()
+source = "\n".join(open(path, encoding="utf-8").read() for path in sys.argv[1:])
 values = {}
 for name, value in re.findall(r"\b(N_\w+|k\w+) = (0x[0-9A-Fa-f]+)ull", source):
     values.setdefault(name, []).append(value)
