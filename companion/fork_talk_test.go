@@ -521,3 +521,33 @@ func Test_TALK_13_VoiceRowListsEveryEngine(t *testing.T) {
 		t.Errorf("Russian label %q", got)
 	}
 }
+
+func Test_TALK_14_CallAndMutterAreNoEcho(t *testing.T) {
+	ids := talkPeople(t, nil, "Bob Stone", "Lucia Caminos")
+	var line atomic.Value
+	line.Store("")
+	talkAI(t, func(string) string { return line.Load().(string) })
+	t.Cleanup(func() {
+		answerMu.Lock()
+		delete(followPrior, ids[1])
+		answerMu.Unlock()
+	})
+	for _, c := range []struct{ target, line, prior string }{
+		{"phone", "Yeah, see you on Tuesday.", ""},
+		{"self", "Yeah, smells like trouble.", ""},
+		{"phone", "I'm good, man, call me tomorrow.", "I'm good, man, thanks."},
+		{"self", "Need a coffee real bad.", "Need a coffee too."},
+	} {
+		talkClear(t)
+		withNPC(ids[1], func(n *NPC) { n.History = nil })
+		answerMu.Lock()
+		followPrior[ids[1]] = []string{c.prior}
+		answerMu.Unlock()
+		addDialogue(ids[0], "", "Smells like rain again.", "ai", false, "")
+		line.Store(c.line)
+		npcRespondT(ids[1], c.target, "(Say something.)", 1, nil)
+		if l := lastDLines(1); len(l) != 1 || l[0].SpeakerID != ids[1] || l[0].Text != c.line {
+			t.Errorf("%s: %q was held back: %+v", c.target, c.line, l)
+		}
+	}
+}
