@@ -261,6 +261,7 @@ Whisper измерен 2026-12-22 на компьютере `PvtKaefsky`: i5-146
 | [ADR-VIC-125](nested/ADR-VIC-125-stuck-errand.md) | [#125](https://github.com/PvtKaefsky/ViceNET/pull/125) | Поручение, которое не удаётся выполнить, заканчивается само |
 | [ADR-VIC-128](nested/ADR-VIC-128-companion-guns-aim.md) | [#128](https://github.com/PvtKaefsky/ViceNET/pull/128) | Спутник не бросает оружие по приказу стрелять, а прицел с перерывами замечают |
 | [ADR-VIC-129](nested/ADR-VIC-129-kept-outfit-body.md) | [#129](https://github.com/PvtKaefsky/ViceNET/pull/129) | Спутник без тела восстанавливается, а испортивший его комплект больше не надевается |
+| [ADR-VIC-137](nested/ADR-VIC-137-phone-suggestions-russian.md) | [#137](https://github.com/PvtKaefsky/ViceNET/pull/137) | Выбранный ответ виден на телефоне, предлагаемые ответы ждут собеседника, подсказка по кнопкам и записи о встрече на русском |
 
 ## Связанные решения
 
