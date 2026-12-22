@@ -516,7 +516,7 @@ def handle_event(ev: dict, state: dict, timers: dict, locs: list, mic: MicToneMo
                 if hit:
                     nm, x, y, z = hit
                     api_req("POST", "/waypoint", {"x": x, "y": y, "z": z})
-                    api_req("POST", "/notify", {"text": f"GPS SET: {nm}"})
+                    api_req("POST", "/notify", {"text": f"МЕТКА: {nm}" if russian_ui() else f"GPS SET: {nm}"})
                     log(f"Voice GPS -> {nm} ({x:.1f}, {y:.1f}, {z:.1f})")
             # Track explicit player promises/debts
             if PROMISE_RE.search(line) or PROMISE_RE_RU.search(line):
@@ -558,7 +558,7 @@ def handle_event(ev: dict, state: dict, timers: dict, locs: list, mic: MicToneMo
             changed = True
             if (now - timers["last_news"]) >= NEWS_COOLDOWN_SEC:
                 timers["last_news"] = now
-                api_req("POST", "/notify", {"text": f"VCPD SCANNER: {stars}-star pursuit in {d}"})
+                api_req("POST", "/notify", {"text": f"СКАНЕР VCPD: погоня, район {d}, звёзд розыска: {stars}" if russian_ui() else f"VCPD SCANNER: {stars}-star pursuit in {d}"})
                 api_req("POST", "/events/short-lived", {"eventType": "weazel_news", "description": f"Weazel News Flash: {headline}", "ttlMs": 420000})
 
     elif etype == "wanted_lost":
@@ -588,7 +588,7 @@ def handle_event(ev: dict, state: dict, timers: dict, locs: list, mic: MicToneMo
         changed = True
         if (now - timers["last_news"]) >= NEWS_COOLDOWN_SEC:
             timers["last_news"] = now
-            api_req("POST", "/notify", {"text": f"WEAZEL NEWS: Explosion reported in {d}"})
+            api_req("POST", "/notify", {"text": f"WEAZEL NEWS: взрыв, район {d}" if russian_ui() else f"WEAZEL NEWS: Explosion reported in {d}"})
             api_req("POST", "/events/short-lived", {"eventType": "weazel_news", "description": f"Breaking Weazel News: {headline}", "ttlMs": 420000})
 
     elif etype in ("fight", "assault", "robbery"):
