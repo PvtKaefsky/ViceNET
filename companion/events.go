@@ -198,7 +198,7 @@ func recentEvents(witness string, max int) []Event {
 		}
 		out = append(out, e)
 	}
-	return out
+	return withSharedEvents(out, witness, max)
 }
 
 func allEvents() []Event {
