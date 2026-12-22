@@ -1142,6 +1142,12 @@ These requirements cover the files of `companion/`, `package/` and `tools/` the 
 
 These requirements cover `actions.go`, `brawl.go`, `companionmoves.go` and `textboxopts.go` in `companion/`. They belong to issue #107. `come_along` is the game command that ends a wait and starts the follow again.
 
+`WAIT-7` to `WAIT-9` belong to issue #133 and cover `npcRespondT` in `companion/dialogue.go` and `companion/fork_waitorder.go`. A waiting order is a line of the player's that tells the listener to stay behind:
+
+- English: "wait" or "stay" with "here" or "in the car", "stay put" or "wait for me".
+- Russian: «подожди», «жди», «стой», «постой», «оставайся» or «останься» with «здесь», «тут» or «в машине», «жди меня», or «постой» with nothing after it. The polite and plural forms count too.
+- No order: a negated one ("don't wait here", «не жди здесь»), one after a condition («когда приедем, жди здесь»), one before or after an "if" in the same sentence, one whose subject is "I", "we", "he", "she" or "they" ("I'll wait here"), one after "let's", "did" or "you'd", and «стой» or «постой» without one of those places before other words («Стой, не бей его»), which mean "stop".
+
 ## Scenarios
 
 | ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
@@ -1152,6 +1158,9 @@ These requirements cover `actions.go`, `brawl.go`, `companionmoves.go` and `text
 | WAIT-4 | The one when the wait package is already gone | a companion recorded as waiting, without the wait package | `FollowOnFoot`, `FollowInCar`, `BecomeCompanion` or `FollowPlayerInCar` runs | the game gets exactly one `come_along` |
 | WAIT-5 | The one when a fist fight ends | a companion after `WaitHere` who was in a fist fight | 12 seconds pass after the fight | the game gets `unbusy` and exactly one `come_along`, and the companion is no longer recorded as waiting |
 | WAIT-6 | The one when Teleport All brings a waiting companion | a companion after `WaitHere` or `WaitInCar` | `Teleport All` runs | the game gets `comp_fix`, then `comp_bring`, and the companion is no longer recorded as waiting. A companion who was not waiting gets `comp_bring` alone |
+| WAIT-7 | The one when a follower agrees in words only | a person who has `WaitHere` on offer, because they follow the player and are not waiting | the player says face to face «Подожди здесь.» or "Wait here", and the reply agrees and names no action | `WaitHere` runs: the game gets `hold_here`, and the person is recorded as waiting |
+| WAIT-8 | The one when the follower waits in the car | the WAIT-7 person, in a car, or on foot and told to wait in the car | the WAIT-7 reply | `WaitInCar` runs where it is on offer, otherwise `WaitHere` |
+| WAIT-9 | The one when there is nothing to repair | the WAIT-7 person | the reply declines or names another action, the player's line is no waiting order, or the person has no wait on offer, because they do not follow the player or wait already, or is a story lead | no wait starts. An action the reply names runs as before |
 
 ## Requirements
 
@@ -1159,6 +1168,8 @@ These requirements cover `actions.go`, `brawl.go`, `companionmoves.go` and `text
 - A companion who waits in a car is told to get out after the wait has ended. Check: the tests named for `WAIT-3`.
 - The end of a fist fight ends a wait in the record as well as in the game. Check: the tests named for `WAIT-5`.
 - `Teleport All` ends a wait in the game before it brings the companion, also when both sit in the same car. Check: the tests named for `WAIT-6`, and in game with a companion told to wait in the car the player sits in.
+- A person who follows the player and answers a waiting order face to face without declining and without naming an action waits, without a further AI request. Check: the tests named for `WAIT-7` and `WAIT-8`, and in game with a recruited passer-by told «Подожди здесь».
+- A story lead, a person who declines, and a person who was given no waiting order do not start to wait this way. Check: the tests named for `WAIT-9`.
 
 ## Errands to a person or a place
 
