@@ -335,6 +335,9 @@ These requirements hold in both phone versions: `native`, drawn on the game phon
 | PHONE-15 | The one when the native view marks typing | a contact that is typing | the companion builds `APPPHONE` | the contact item's seventh field is `1` |
 | PHONE-16 | The one when the phone is opened from the tile while open | ViceNet's phone open in a conversation | the player taps the ViceNet tile on the game phone | the conversation stays open and is drawn on the game phone |
 | PHONE-17 | The one when a controller is reported | the apps script's status report says VISE reads a controller | the companion builds the contact list's hint | the hint names `Cross` and `Circle` and no keyboard key |
+| PHONE-18 | The one when a character of the game's story gives their number | the player is Jason, and `Lucia Caminos`, a protected person with a game character hash and no ViceNet ID, is near | Lucia gives her number, then the companion saves and loads its people and relations | the contact list holds Lucia before and after, and a text to `Lucia Caminos` is delivered |
+| PHONE-19 | The one when the player switches to a contact | the contact list holds Lucia, and Jason has given his number too | the player is Jason, then Lucia. In a second case, the player is Jason, and a person with a ViceNet ID and the name `Lucia Caminos` is a contact too | the list never holds the character the player controls, and no text to them is accepted. In the second case, one `Lucia Caminos` is listed, the one with the ViceNet ID |
+| PHONE-20 | The one when a story character could be asked to come over | PHONE-18 | the companion lists the phone actions for Lucia, a meeting with her is asked for through the API, and the Game Master picks who texts | `MeetPlayer`, `VisitPlayer`, `PickUpPlayer` and `GroupMeet` are not offered, the meeting is refused, and the Game Master is not offered Lucia |
 
 ## Requirements
 
@@ -350,6 +353,8 @@ These requirements hold in both phone versions: `native`, drawn on the game phon
 - Phone text is translated before it is cut to its width. Check: the tests named for `PHONE-13`.
 - Composed phone text is translated at display time, and stored relation levels, names and thread data stay as stored. Check: the tests named for `PHONE-14`.
 - The native view colours `typing...` from the contact item's seventh field, in every language. Check: the tests named for `PHONE-15`, and a read of the Luau the plugin writes.
+- A person the game protects, who gets no ViceNet ID, is a contact as others are after giving their number, and stays one after a restart. The phone does not list the character the player controls, or a person with no ViceNet ID beside a contact of the same name. Check: the tests named for `PHONE-18` and `PHONE-19`.
+- The phone offers no meet-up, visit or ride with such a person, and the Game Master sends no texts from them. Check: the tests named for `PHONE-20`.
 - While ViceNet's phone is open, in either version, the game phone's own controls are off. Check: in game, the game phone does not react while ViceNet's phone is open.
 - Opening ViceNet's phone from the tile keeps a phone page that is already open and draws it on the game phone. Check: the tests named for `PHONE-16`.
 - When the player puts the game phone away while `on_hud` runs, the log and the dashboard's status line say that the game phone is put away, and neither says that VISE lacks a feature. While the apps script reports neither the phone app nor `on_hud`, they say what `DASH-1` states, whether or not the phone is put away. Check: a read of the status strings, and the dashboard's status line after the phone is put away.
@@ -600,6 +605,7 @@ These requirements cover `companion/whisper.go`, `package/install-whisper.ps1` a
 | WHIS-10 | The one when a new server accepts a connection and does not answer | a stub server that never answers a request | the companion waits for the server to be ready | the wait ends within 40 seconds, and the state says that the server did not start |
 | WHIS-11 | The one when the setup wizard installs Whisper over a GPU build | the GPU build is installed, `whisper\bin\build.url` holds the address of the zip an install chooses, and `whisper_model` is `ggml-large-v3-turbo-q5_0.bin` | the player presses `Install local Whisper` in the setup wizard | no build and no model that is already there is downloaded, the GPU build stays, and `whisper_model` and `whisper_gpu` keep their values |
 | WHIS-12 | The one when the server of the GPU build stops at once | the GPU build, whose server ends right after its start with a message in `server.log` | an install ends and starts the server | the Whisper page's error holds that message and says that turning the GPU build off and installing again brings back the CPU build |
+| WHIS-13 | The one when the player looks at the model list | in turn: a PC whose Windows folder holds `System32\nvcuda.dll`, which NVIDIA's driver installs, and a PC without it | the player opens the Whisper page, in English and in Russian | only `ggml-large-v3-turbo-q5_0.bin` is marked, as recommended with the GPU build, then only `ggml-small.bin` is marked, as recommended. Every entry is in the page's language, and the model in use and the model an install of the default takes are those of `WHIS-6` and `WHIS-7` |
 | WHIS-14 | The one when another build of the same kind is installed | a CPU build, in turn with no `whisper\bin\build.url`, with the address of another zip in it, and with the address of the zip an install chooses | the player starts an install of the CPU build with the companion, and with the script | the first two builds are replaced and `build.url` then holds the chosen zip's address, and the third is not downloaded again. Where the companion can download neither zip, the installed build stays and the install still succeeds |
 | WHIS-15 | The one when the server stops later | a server that has run longer than 20 seconds and then ends with a message in `server.log` | it stops without ViceNet stopping it | the log and the Live Feed show that message, on the GPU build with the way back to the CPU build |
 
@@ -615,6 +621,7 @@ These requirements cover `companion/whisper.go`, `package/install-whisper.ps1` a
 - Each request that asks a new server whether it is ready has a timeout. Check: the tests named for `WHIS-10`.
 - The setup wizard's button names no build and no model, so an install keeps the installed kind of build and the player's model. Where neither is there, it installs the CPU build and the default model. Check: the tests named for `WHIS-11`.
 - A server that stops within 20 seconds leaves its last log lines in the Whisper page's error. Check: the tests named for `WHIS-12`.
+- The Whisper page marks one model: `ggml-large-v3-turbo-q5_0.bin` where NVIDIA's driver is installed, as recommended with the GPU build, and `ggml-small.bin` elsewhere, as recommended. The mark changes no setting. Check: the tests named for `WHIS-13`.
 - An install puts the address of the build's zip into `whisper\bin\build.url`, as part of the build. Check: the tests named for `WHIS-14`.
 - The companion and the script replace a build whose `build.url` is missing or names another zip than the one they choose. That zip is the pinned `b5907` one where the release list can't be read, and the companion also takes the pinned one where the chosen zip can't be downloaded and the installed build is not the pinned one. Check: the tests named for `WHIS-14`.
 - Where the companion can't replace a build of the chosen kind, that build stays, the Live Feed says why, and the install goes on. Check: the tests named for `WHIS-14`.
@@ -677,7 +684,7 @@ These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dicta
 
 ## Settings, provider calls and parsers
 
-These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go`, `llm.go`, `gemini.go`, `api.go`, `jinja.go`, `yaml.go` and the settings endpoints of `web.go` in `companion/`. They belong to part E, issue #63. `ENG-14` belongs to issue #83, and `ENG-15`, which covers `decisions2.go`, to issue #66. The good copy is whichever of `config.json` and `config.json.bak` decodes.
+These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go`, `llm.go`, `gemini.go`, `api.go`, `jinja.go`, `yaml.go` and the settings endpoints of `web.go` in `companion/`. They belong to part E, issue #63. `ENG-14` belongs to issue #83, and `ENG-15`, which covers `decisions2.go`, to issue #66. `ENG-16` to `ENG-18`, which cover the speech-style step in `dialect.go`, belong to issue #112. The good copy is whichever of `config.json` and `config.json.bak` decodes.
 
 ## Scenarios
 
@@ -698,6 +705,9 @@ These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go
 | ENG-13 | The one when a model's answer holds only the closing thinking tag | the answer `She is lying.</think>Hey.` | the companion calls `stripThinking` | `Hey.` |
 | ENG-14 | The one when the DevBridge token is shown on the dashboard | a stored DevBridge token | the dashboard reads `GET /api/settings`, sends the token field back as it was shown, and then sends a new token, and a mod reads `GET /api/v1/config` | the reply holds the token masked, as it does for the ElevenLabs key, and `GET /api/v1/config` holds no token. The stored token is as before after the first request, and is the new one after the second |
 | ENG-15 | The one when a chat model makes a decision | the `decisions` role on a chat provider, with no `max_tokens`, then with 200 | the companion calls `decide` | the request's `max_tokens` is 1024, then 200 |
+| ENG-16 | The one when a line is said again in the speaker's own style | the translator role with the limit it ships with, then with 200, then with none | the companion rewrites one line, and then a scene of two lines | the request's `max_tokens` is 1024, then 200, then absent |
+| ENG-17 | The one when the rewritten line is cut at the token limit | a line, and in turn: a rewrite the provider ends with `finish_reason` `length`, and one with no `finish_reason` that used every token of the limit | the companion rewrites the line, and then a scene that ends with it | the line, and the scene, are spoken as first written |
+| ENG-18 | The one when nothing says that the rewritten line was cut | a line of 70 characters and the rewrite `Эй,`, the same line and a whole rewrite, the line `Да, конечно, я всё понял.` and the rewrite `Ага.`, a short line after a beat of 60 characters and its rewrite without the beat, and any line and an empty answer | the companion rewrites each line, and a scene that ends with the first | the first line and its scene stay as first written, the whole rewrite, `Ага.` and the rewrite without the beat are spoken, and the line with the empty answer stays |
 
 ## Requirements
 
@@ -712,6 +722,9 @@ These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go
 - Text up to a closing thinking tag is not spoken. Check: the tests named for `ENG-13`.
 - `GET /api/settings` and `GET /api/v1/config` hold no API key and no token in clear, and a masked token sent back changes nothing. Check: the tests named for `ENG-14`.
 - A decision asked from a chat model has room for a model that thinks before it answers: 1024 tokens where the role sets no `max_tokens`. A role's own `max_tokens` of 60 or more is kept. Check: the tests named for `ENG-15`.
+- The speech-style step asks for at least 1024 tokens where its role has the limit it ships with. Any other `max_tokens` the role sets is kept, and a role with none sends none. Check: the tests named for `ENG-16`.
+- A rewritten line that stopped at the token limit is never spoken: the line stays as first written. Check: the tests named for `ENG-17`.
+- A rewritten line is refused when the line as first written is longer than twice the rewrite plus 40 characters. Beats between asterisks do not count. A scene with a refused or cut line keeps every line as first written. Check: the tests named for `ENG-17` and `ENG-18`.
 
 ## Saved people, relations and memories
 
@@ -854,6 +867,10 @@ These requirements cover what the player asks for and what the model writes into
 | RUORD-17 | The one when a sum has a separator or is a large number | none | the model writes the amount `1,000` for `BuckPlayer`, and the JSON number `1500000` | 1000, and the text `1500000` |
 | RUORD-18 | The one when a man's clothes hold a woman's word | a man, and the catalogue without Hot-CofVIe | the companion checks a bracelet, dress pants and an item of the category `Dresses` | the first two fit him, the third does not |
 | RUORD-19 | The one when the two make plans in Russian | three lines each in the last 30 minutes, with no word about a number | the player says `Давай встретимся завтра` | `GiveContactToPlayer` is offered, as after `let's meet up tomorrow` |
+| RUORD-31 | The one when a number is said in Russian words | none | a person says `Ой, номер... Ладно. Триста пять, девять-семь-ноль... нет, девять-пять-ноль, восемь-шесть-два-ноль.`, `305, девять семь ноль, 86-20`, `Триста пять долларов`, `В девять тридцать, дом сто двадцать` or `12.07.2026 в 21:00` | the first two count as a phone number, the rest do not |
+| RUORD-32 | The one when a person says their number and the model runs no action | a person is near, and the player does not have their number. Once in Russian and once in English | the player asks as in RUORD-34, or with `give me your number`, and the model answers with the number of RUORD-31, or `305-970-8620`, and no action | the number is in the line that is said, the contact's number is `(305) 970-8620` after the digits and the one they had before after the words, the person is a contact, the notice about their number shows in the chosen language, and the phone's contact list holds them once |
+| RUORD-33 | The one when nobody gives their own number | as RUORD-32 | the model answers with no action: a refusal that holds a number, an agreement with no number, a price, a time or an address after `Дай свой номер`, the number of RUORD-31 after `Где мой телефон?` or `Сними номер в отеле`, or that number after `Дай его номер`, `Дай номер твоего друга` or `give me his number`. In a last case, the player asked another person | no contact is added |
+| RUORD-34 | The one when the player asks for a phone number in Russian | none | the player says `Люси, дай свой телефон.`, `Я имел ввиду номер.`, `Поделись номером` or `Как тебе позвонить?`, then `Сними номер в отеле`, `Где мой телефон?` or `Скажи, где мой телефон` | the first four count as asking for a number, the last three do not |
 
 ## Requirements
 
@@ -864,6 +881,8 @@ These requirements cover what the player asks for and what the model writes into
 - A person whose birth date, in their record or their bio, is less than 18 years ago, or is not written as `YYYY-MM-DD`, is treated as under 18 for clothing, whatever age is recorded. Check: the tests named for `RUORD-24`.
 - For a person treated as under 18 for clothing, no job puts on a whole outfit, because its pieces cannot be checked, and a role whose name or description names the `sexy` style puts on nothing. A whole outfit a job stored on their record is not used to bring them in. This holds after they are hired again. An outfit stored in another way, one first seen during a job included, is used. Check: the tests named for `RUORD-25` and `RUORD-26`.
 - Russian sums, times and refusals are read as their English forms are. Check: the tests named for `RUORD-4`, `RUORD-5` and `RUORD-6`.
+- Asking a person for their number and hearing them say it adds them to the phone's contacts with no action from the model, in Russian and in English. A Russian number counts where seven or more digits are said in a row, in number words, digits or both. Commas, hyphens, full stops, `...` and words such as `нет` or `потом` do not end the row. A colon, a slash, a full stop or comma between two digits and any other word do. A row with a currency sign before it, or a unit of money, time or length after it, does not count. A number written as `305-970-8620` or `305.970.8620` always counts. A 7 or 10 digit number said wholly in digits becomes the person's number unless someone else has it, and otherwise the contact keeps the number ViceNet gave them. Check: the tests named for `RUORD-34`, `RUORD-31` and `RUORD-32`.
+- Nobody is added who refuses, says no number, gives a price, a time or an address, gives someone else's number, or was not the one asked. Check: the tests named for `RUORD-33`.
 - A Russian question brings in the part of the bio it asks about. Check: the tests named for `RUORD-7`.
 - Each pattern variable in the table matches Russian lines of its meaning, and its English matches stay. The common-word lists hold common Russian words. Check: the tests named for `RUORD-8` and `RUORD-9`.
 - Clothes and weapons named in Russian are found, and the model is asked to write their values in English. Check: the tests named for `RUORD-10` and `RUORD-11`.
@@ -1033,7 +1052,7 @@ These requirements cover the files of `companion/`, `package/` and `tools/` the 
 
 ## Waiting and following
 
-These requirements cover `actions.go` and `companionmoves.go` in `companion/`. They belong to issue #107. `come_along` is the game command that ends a wait and starts the follow again.
+These requirements cover `actions.go`, `brawl.go`, `companionmoves.go` and `textboxopts.go` in `companion/`. They belong to issue #107. `come_along` is the game command that ends a wait and starts the follow again.
 
 ## Scenarios
 
@@ -1043,11 +1062,15 @@ These requirements cover `actions.go` and `companionmoves.go` in `companion/`. T
 | WAIT-2 | The one when nobody was waiting | a companion who follows the player | `FollowOnFoot`, `FollowInCar`, `BecomeCompanion` or `FollowPlayerInCar` runs | no `come_along` |
 | WAIT-3 | The one when the companion waits in a car | a companion after `WaitInCar` | `FollowOnFoot` runs | the game gets `unbusy`, then exactly one `come_along`, and `leave_vehicle` last |
 | WAIT-4 | The one when the wait package is already gone | a companion recorded as waiting, without the wait package | `FollowOnFoot`, `FollowInCar`, `BecomeCompanion` or `FollowPlayerInCar` runs | the game gets exactly one `come_along` |
+| WAIT-5 | The one when a fist fight ends | a companion after `WaitHere` who was in a fist fight | 12 seconds pass after the fight | the game gets `unbusy` and exactly one `come_along`, and the companion is no longer recorded as waiting |
+| WAIT-6 | The one when Teleport All brings a waiting companion | a companion after `WaitHere` or `WaitInCar` | `Teleport All` runs | the game gets `comp_fix`, then `comp_bring`, and the companion is no longer recorded as waiting. A companion who was not waiting gets `comp_bring` alone |
 
 ## Requirements
 
 - `FollowOnFoot`, `FollowInCar`, `BecomeCompanion`, `FollowPlayerInCar` and `ComeAlong` each end a wait in the game as well as in the record, once. Check: the tests named for `WAIT-1`, `WAIT-2` and `WAIT-4`, and in game with a companion told to wait and then to follow.
 - A companion who waits in a car is told to get out after the wait has ended. Check: the tests named for `WAIT-3`.
+- The end of a fist fight ends a wait in the record as well as in the game. Check: the tests named for `WAIT-5`.
+- `Teleport All` ends a wait in the game before it brings the companion, also when both sit in the same car. Check: the tests named for `WAIT-6`, and in game with a companion told to wait in the car the player sits in.
 
 ## The phone hint and ViceNet's own window
 
