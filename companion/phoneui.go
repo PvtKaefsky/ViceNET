@@ -122,7 +122,7 @@ func drawPhone(f *frame, now time.Time) {
 		}
 		f.text(sx+sw/2, bottom-0.030, 0.013, colDim, 1, phoneHint(help))
 		// messages, newest at the bottom
-		msgs := stamped(thread(phoneKey)) // (2.0.10) with "2 hours ago" / "Saturday, 9:41 PM" stamps
+		msgs := phoneNotes(stamped(thread(phoneKey))) // (2.0.10) with "2 hours ago" / "Saturday, 9:41 PM" stamps
 		phoneMu.Lock()
 		typing := phoneTyping[phoneKey]
 		phoneMu.Unlock()
@@ -139,7 +139,7 @@ func drawPhone(f *frame, now time.Time) {
 		const lineH, sz = 0.023, 0.016
 		for i := end - 1; i >= 0; i-- {
 			m := msgs[i]
-			txt := phoneMsgText(m)
+			txt := phoneText(m.Text)
 			if grp != nil && m.From == "npc" {
 				txt = strings.Fields(hrtName(m.Who) + " x")[0] + ": " + txt // who wrote it, in a group
 			}

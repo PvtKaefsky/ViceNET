@@ -238,6 +238,24 @@ do
   if peak < 200 then error("PLUG-18 the full page is not full: " .. peak) end
 end
 
+for dot, loads in { ["●"] = true, ["-"] = false } do
+  local self = screen(loads, true)
+  local items = { { k = "s", a = "Yes" }, { k = "S", a = "Later" }, { k = "s", a = "No" }, { k = "i", a = "Later" } }
+  show(self, page({ title = "Lucia", thread = true, items = items }))
+  start(dot .. " Later", if loads then dot else "- Later")
+  start("Yes", "Yes")
+  start("No", "No")
+  start("Later", "Later")
+  local marks = {}
+  for _, p in pieces do
+    if string.find(p.s, dot, 1, true) then marks[p.y] = true end
+  end
+  local rows = 0
+  for _ in marks do rows += 1 end
+  check("PLUG-28 rows with the mark", rows, 1)
+  check("PLUG-28 the picked suggestion's own text", items[2].a, "Later")
+end
+
 for reason, state in { invalid_arg = { false, false }, ["its texture is not in the dictionary"] = { true, false } } do
   local self, module = screen(state[1], state[2])
   local every = {}

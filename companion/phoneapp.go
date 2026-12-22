@@ -239,7 +239,7 @@ func phoneViewLocked(now time.Time) string {
 		if phoneScroll > 0 {
 			items = append(items, pvItem("n", fmt.Sprintf("(%d newer below)", phoneScroll), "dim"))
 		}
-		msgs := stamped(thread(phoneKey))
+		msgs := phoneNotes(stamped(thread(phoneKey)))
 		if phoneFromTile {
 			msgs = phoneParts(msgs)
 		}
