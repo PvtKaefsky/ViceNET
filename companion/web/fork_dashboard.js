@@ -137,4 +137,12 @@ vwTick=on=>{voiceBoxes().forEach(c=>{if(!on||shown(c))c.checked=on});vwCount()};
 vwShift=(e,el)=>{const all=voiceBoxes().filter(shown),i=all.indexOf(el),j=all.indexOf(VW.last);
  if(e.shiftKey&&j>=0)for(let k=Math.min(i,j);k<=Math.max(i,j);k++)all[k].checked=el.checked;
  VW.last=el;vwCount()};
+
+window.wzWhisper=async stored=>{const w=await get('/api/fw/whisper'),marked=w.models.find(m=>m.label.includes(' - recommended')),nvidia=marked.label.includes('NVIDIA');
+ const kept=w.exe||stored&&stored!=='ggml-base.en.bin',model=WZ.whModel??(kept?w.selected_model:marked.file),gpu=WZ.whGPU??(w.exe?w.gpu:nvidia);
+ return `<div><span id="wz-wl">Local Whisper</span><div class="sdesc">Downloads once: the model (its size is in the list) and whisper.cpp, about 9 MB, or about 735 MB for the NVIDIA GPU build.</div></div>
+  <div style="min-width:0"><select id="wz-wm" style="width:100%" aria-labelledby="wz-wl" onchange="WZ.whModel=this.value">${w.models.map(m=>`<option value="${m.file}" ${m.file===model?'selected':''}>${esc(m.label)} (${m.size_mb} MB)</option>`).join('')}${w.models.some(m=>m.file===model)?'':`<option selected>${esc(model)}</option>`}</select>
+  ${nvidia||w.gpu?`<label class="switch"><input type="checkbox" id="wz-wg" ${gpu?'checked':''} onchange="WZ.whGPU=this.checked"> NVIDIA GPU build (CUDA)</label>`:''}
+  <button onclick="wzWhisperInstall()">Install local Whisper</button></div>`};
+window.wzWhisperInstall=async()=>{await post('/api/fw/whisper/install',{model:$('#wz-wm').value,gpu:!!$('#wz-wg')?.checked});toast('Installing Whisper… (progress on the Whisper page)')};
 })();

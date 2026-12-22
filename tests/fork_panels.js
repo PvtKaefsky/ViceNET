@@ -5,12 +5,12 @@ const fs = require('fs'), os = require('os'), path = require('path');
 
 const BIN = path.resolve(process.argv[2]), ONLY = process.argv.slice(3);
 const PORT = 20000 + process.pid % 20000, URL = `http://127.0.0.1:${PORT}`;
-const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vn-')), docs = fs.mkdtempSync(path.join(os.tmpdir(), 'vnd-')), chain = path.join(work, 'saves', 'default');
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vn-')), docs = fs.mkdtempSync(path.join(os.tmpdir(), 'vnd-')), chain = path.join(work, 'saves', 'default'), driver = path.join(work, 'System32', 'nvcuda.dll');
 const dict = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'companion', 'fork_i18n_ru.json'), 'utf8'));
 const write = (file, o) => fs.writeFileSync(file, JSON.stringify(o));
 const stored = () => JSON.parse(fs.readFileSync(path.join(work, 'config.json'), 'utf8'));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const fails = [];
+const fails = [], WINDOWS = process.platform === 'win32';
 const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fails.push(what); };
 const get = async u => (await fetch(URL + u)).json();
 const post = async (u, b) => { const r = await fetch(URL + u, {method: 'POST', body: JSON.stringify(b || {})}); if (!r.ok) throw new Error(`${u}: ${r.status} ${await r.text()}`); return r.json().catch(() => ({})); };
@@ -45,6 +45,12 @@ const role = (provider, name) => ({provider, models: [{name, temperature: 0.3}],
 const roleList = async () => (await get('/api/providers')).roles;
 const setRoles = async pick => post('/api/roles', {roles: Object.fromEntries((await roleList()).map((r, i) => [r.name, pick(r.name, i)]))});
 const setSpeech = language => post('/api/roles', {roles: {}, stt: {provider: 'openai', model: 'whisper-1', language}});
+const TURBO = 'ggml-large-v3-turbo-q5_0.bin', SMALL = 'ggml-small.bin';
+const russian = async f => { await post('/api/language', {code: 'ru'}); try { await f(); } finally { await post('/api/language', {code: 'en'}); } };
+const nvidia = on => { fs.mkdirSync(path.dirname(driver), {recursive: true}); if (on) fs.writeFileSync(driver, ''); else fs.rmSync(driver, {force: true}); };
+const models = (pg, list) => pg.evaluate(s => [...document.querySelectorAll(s + ' option')].map(o => ({file: o.value, text: o.textContent, on: o.selected})), list);
+const marked = list => list.filter(o => /recommended|рекомендуется/.test(o.text)).map(o => o.file).join();
+const untranslated = (pg, texts) => pg.sent.filter(([u]) => u === '/api/i18n/translate').flatMap(([, b]) => JSON.parse(b).strings).filter(t => texts.test(t)).join();
 const next = async (pg, step) => { await pg.button('Save & continue').click(); await pg.locator(`.wzsteps .on:has-text("${step}")`).waitFor(); };
 
 const S = {
@@ -77,6 +83,37 @@ const S = {
       const pg = await open('setup'); await pg.evaluate(() => { WZ.step = 2; render(); }); await pg.locator('#wz-tkey').waitFor(); await next(pg, 'Keybinds');
       check(stored().tts_provider === provider && stored().voice_cloning === false, `DASH-40: ${provider} voices stay ${stored().tts_provider}, cloning ${stored().voice_cloning}`);
     }
+  },
+  async 'WHIS-13'() {
+    for (const gpu of [true, false]) {
+      nvidia(gpu);
+      const seen = async lang => {
+        const pg = await open('whisper'); await sleep(1500);
+        const list = await models(pg, '#wm'), sent = untranslated(pg, / MB\)$|Bigger models/);
+        check(marked(list) === (gpu ? TURBO : SMALL) && (lang === 'en' || list.every(o => o.text.endsWith('МБ)'))) && !sent, `WHIS-13: ${gpu ? 'with' : 'without'} NVIDIA in ${lang}, the page marks ${marked(list)}, sent for translation: "${sent}"`);
+      };
+      await seen('en'); await russian(() => seen('ru'));
+    }
+  },
+  async 'WHIS-16'() {
+    const cases = [[true, {}, TURBO, true], [false, {}, SMALL, null], [true, {selected_model: 'ggml-small.en.bin'}, 'ggml-small.en.bin', true], [true, {selected_model: 'ggml-base.bin'}, 'ggml-base.bin', true], [true, {selected_model: 'ggml-medium.bin'}, 'ggml-medium.bin', true], [true, {exe: 'whisper-server.exe', gpu: false, selected_model: 'ggml-base.en.bin'}, 'ggml-base.en.bin', false], [false, {exe: 'whisper-server.exe', gpu: true, selected_model: TURBO}, TURBO, true]];
+    for (const [gpu, now, model, build] of cases) {
+      nvidia(gpu);
+      const seen = async lang => {
+        const pg = await open('setup', {routes: {'**/api/fw/whisper': patched(w => Object.assign(w, now)), '**/api/settings': patched(c => { c.whisper_model = now.selected_model || c.whisper_model; }), '**/api/fw/whisper/install': {}}});
+        await pg.evaluate(() => { WZ.step = 2; WZ.stt = 'whisper_local'; render(); }); await pg.locator('#wz-wm').waitFor(); await sleep(1500);
+        const list = await models(pg, '#wz-wm'), box = await pg.evaluate(() => document.querySelector('#wz-wg')?.checked ?? null), early = pg.posts('/api/fw/whisper/install'), text = await pg.locator('.kv:has(#wz-wm)').innerText(), sent = untranslated(pg, / MB\)$|^(Downloads once.*|Local Whisper|Install local Whisper|NVIDIA GPU build.*)$/);
+        await pg.locator('#wz-wm ~ button').click(); const said = await pg.said(), asked = pg.sent.find(([u]) => u === '/api/fw/whisper/install')?.[1];
+        check(marked(list) === (gpu ? TURBO : SMALL) && list.find(o => o.on).file === model && box === build && !early && /9 .*735 /.test(text) && asked === JSON.stringify({model, gpu: !!build}) && !sent && (lang === 'en' || said.startsWith('Whisper устанавливается')),
+          `WHIS-16: ${gpu ? 'with' : 'without'} NVIDIA and ${JSON.stringify(now)} in ${lang}, the wizard shows ${list.find(o => o.on).file}, GPU build ${box}, ${early} requests before the press, then ${asked}, "${said}", sent for translation: "${sent}"`);
+      };
+      await seen('en'); await russian(() => seen('ru'));
+    }
+    nvidia(true);
+    const pg = await open('setup', {routes: {'**/api/fw/whisper/install': {}}}); await pg.evaluate(() => { WZ.step = 2; WZ.stt = 'whisper_local'; render(); });
+    await pg.selectOption('#wz-wm', SMALL); await pg.click('#wz-wg'); await pg.locator('.wzcard:has([value=off])').click(); await sleep(600);
+    await pg.locator('#wz-wm ~ button').click(); await pg.said(); const asked = pg.sent.find(([u]) => u === '/api/fw/whisper/install')[1];
+    check(asked === JSON.stringify({model: SMALL, gpu: false}), `WHIS-16: another choice stays after the page is drawn again: ${asked}`);
   },
   async 'DASH-35'() {
     await post('/api/tts', {engine: 'qwen3tts', provider: 'qwen3tts'}); await post('/api/fw/qwen3tts/settings', {language: 'Russian'});
@@ -302,10 +339,11 @@ const S = {
   write(path.join(work, 'config.json'), {port: PORT, tts_engine: 'off', game_master: false, omnisight_interval_s: 0, language: 'en', whisper_auto_start: false, setup_done: true});
   write(path.join(chain, 'npcs.json'), {a1: SHAWN});
   try {
-    proc = spawn(BIN, ['--dir', work], {stdio: 'ignore', env: {...process.env, VICENET_DOCS: docs}});
+    proc = spawn(BIN, ['--dir', work], {stdio: 'ignore', env: {...process.env, VICENET_DOCS: docs, ...!WINDOWS && {SystemRoot: work}}});
     if (!await until(() => fetch(URL + '/api/i18n').then(r => r.ok, () => false), 20000)) throw new Error('the companion did not start');
     browser = await chromium.launch();
     for (const id of Object.keys(S)) if (!ONLY.length || ONLY.includes(id)) {
+      if (WINDOWS && id.startsWith('WHIS')) { console.log(`skip ${id}: it replaces SystemRoot, which Windows needs`); continue; }
       try { await S[id](); } catch (e) { check(false, `${id}: ${String(e.message || e).split('\n').slice(0, 3).join(' ')}`); }
       await Promise.all(browser.contexts().map(c => c.close()));
     }
