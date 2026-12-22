@@ -38,6 +38,7 @@ These requirements hold in every language. A first letter is the first Unicode c
 | TEXT-6 | The one when a translated notice is at its longest | the language `ru`, and a choice notice whose title and body each translate to Russian longer than 250 bytes, with the answers `Yes`, `No`, `Later` and `Never` | the companion packs the notice for the plugin | the title and the body are each at most 250 bytes and valid UTF-8, and the kind, title, body, secs, answers, pic and req all fit in the plugin's 700-byte `UiEntry` |
 | TEXT-7 | The one when text is already in Russian | none | the companion calls `translatable` on `Мария прислала сообщение` and on `Mike sent a message` | `false` for the first, `true` for the second |
 | TEXT-8 | The one when the talk prompt names an NPC | the NPCs `Михаил`, `Mateo` and `José`, and an NPC whose Cyrillic name makes the label longer than 60 bytes | the companion calls `promptLabel` for each | `TALK - МИХАИЛ`, `TALK - MATEO` and `TALK - JOSE`, and for the last NPC the longest prefix of `TALK - ` followed by the upper-cased name that is valid UTF-8 and at most 60 bytes |
+| TEXT-9 | The one when a Russian notice names a place | the language `ru`, and texts no dictionary or template has | the companion shows `МЕТКА: Ocean Beach`, `СКАНЕР VCPD: погоня, район Little Haiti, звёзд розыска: 3` and `Мария sent a message` | the first two are shown as they are and never reach the AI translator, and the third is sent to it as before |
 
 ## Requirements
 
@@ -46,6 +47,7 @@ These requirements hold in every language. A first letter is the first Unicode c
 - The cuts in `mapicons.go` and `names.go` keep their byte limits and never split a UTF-8 sequence. Check: the tests named for `TEXT-5`.
 - A notice's title and body are each capped to 250 bytes after translation, as the English ones are before it, so translation adds no bytes beyond the English caps to the plugin's 700-byte entry. Check: the tests named for `TEXT-6`.
 - `translatable` returns `false` for text that holds no Latin letter, and keeps its other conditions, so neither `tr()` nor `POST /api/i18n/translate` sends such text to the AI translator. Check: the tests named for `TEXT-7`.
+- With the language `ru`, `tr()` does not send a text to the AI translator that starts with a Russian label in capitals and a colon or holds a lower-case Russian word, and that holds no lower-case English word besides those inside the place names of `package/locations.txt`, such as `of`. The dictionary and the templates still apply to it. Check: the tests named for `TEXT-9`.
 - `promptLabel` builds the native talk prompt as `TALK - ` followed by the NPC's name upper-cased, with its Cyrillic letters kept and every other character handled by `asciiOnly` as before, cut to at most 60 bytes without splitting a UTF-8 sequence. A name with no Cyrillic letter gives the same label as at `0d1ae59`. Check: the tests named for `TEXT-8`, and in game with the language `ru`, whether the prompt on an NPC with a Cyrillic name shows the name.
 
 ## Words in any script
@@ -599,7 +601,7 @@ These requirements cover `companion/whisper.go`, `package/install-whisper.ps1` a
 
 ## Speech in and out
 
-These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dictate.go`) and voices (`voices.go`, `voicedesign.go`, `speech.go`, `voicesample.go`, `tts.go`, `sapi_windows.go`, `fork_i18n.go`), all in `companion/`. They belong to part D, issue #62. `SPCH-16` also covers `ui.go` and belongs to issue #83. A game line is a line the game's own voices speak, and those voices speak English. A junk phrase is one Whisper writes for noise or silence. A Windows voice is one of the voices installed in Windows, each with its own language.
+These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dictate.go`) and voices (`voices.go`, `voicedesign.go`, `speech.go`, `voicesample.go`, `tts.go`, `sapi_windows.go`, `fork_i18n.go`), all in `companion/`. They belong to part D, issue #62. `SPCH-16` also covers `ui.go`. `SPCH-16` and `SPCH-17` belong to issue #83. A game line is a line the game's own voices speak, and those voices speak English. A junk phrase is one Whisper writes for noise or silence. A Windows voice is one of the voices installed in Windows, each with its own language.
 
 ## Scenarios
 
@@ -621,6 +623,7 @@ These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dicta
 | SPCH-14 | The one when Windows has no voices | an empty list of Windows voices, and each of the two fallbacks to a Windows voice in `tts.go` | an NPC speaks | an error, and no panic |
 | SPCH-15 | The one when AI speech and game lines overlap | one goroutine that plays AI speech and one that checks game lines | both run under the race detector | no race on the time of the last AI speech |
 | SPCH-16 | The one when AI voices are muted | a stored voice volume of 0 | ViceNet starts again, the dashboard saves the same volume, and an NPC speaks | the volume is still 0, nothing is heard through any route, and the line takes as long as before. In the settings menu, the step down from 10% leads to 0% |
+| SPCH-17 | The one when the voices are muted while lines of the game are due | a person whose voice has too few recordings, and a recorded game line already waiting to be spoken | the player sets the voice volume to 0, and ViceNet looks for a voice sample and reaches the waiting line | nobody is asked to speak a game line, and the waiting line is shown as a subtitle for its usual time |
 
 ## Requirements
 
@@ -635,10 +638,11 @@ These requirements cover speech recognition (`stt.go`, `vanilla.go`, `fork_dicta
 - A missing Windows voice is an error for the caller to handle. Check: the tests named for `SPCH-14`.
 - The time of the last AI speech is read and written under one lock. Check: the tests named for `SPCH-15`, run with `go test -race`.
 - A voice volume of 0 mutes every AI voice, the narrator included, and is kept as stored. Check: the tests named for `SPCH-16`.
+- At a voice volume of 0 ViceNet asks nobody for a voice sample. A recorded game line chosen as an answer before the mute is not played. Check: the tests named for `SPCH-17`.
 
 ## Settings, provider calls and parsers
 
-These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go`, `llm.go`, `gemini.go`, `api.go`, `jinja.go` and `yaml.go` in `companion/`. They belong to part E, issue #63. The good copy is whichever of `config.json` and `config.json.bak` decodes.
+These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go`, `llm.go`, `gemini.go`, `api.go`, `jinja.go`, `yaml.go` and the settings endpoints of `web.go` in `companion/`. They belong to part E, issue #63. `ENG-14` belongs to issue #83. The good copy is whichever of `config.json` and `config.json.bak` decodes.
 
 ## Scenarios
 
@@ -657,6 +661,7 @@ These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go
 | ENG-11 | The one when a provider address is malformed | the base address `http://localhost :1234/v1` | the companion calls the provider for chat, a decision, the voice account, a model download, the list of models and Gemini speech | an error each time, and no panic |
 | ENG-12 | The one when a session's settings are written to the log folder | a DevBridge token, an API key, an ElevenLabs key and a Hugging Face token | the companion writes the `-config.json` session log | none of the four is in the file in clear |
 | ENG-13 | The one when a model's answer holds only the closing thinking tag | the answer `She is lying.</think>Hey.` | the companion calls `stripThinking` | `Hey.` |
+| ENG-14 | The one when the DevBridge token is shown on the dashboard | a stored DevBridge token | the dashboard reads `GET /api/settings`, sends the token field back as it was shown, and then sends a new token | the reply holds the token masked, as it does for the ElevenLabs key. The stored token is as before after the first request, and is the new one after the second |
 
 ## Requirements
 
@@ -669,10 +674,11 @@ These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go
 - A request that cannot be built is returned as an error. Check: the tests named for `ENG-11`.
 - The session's settings log holds no secret in clear. Check: the tests named for `ENG-12`.
 - Text up to a closing thinking tag is not spoken. Check: the tests named for `ENG-13`.
+- `GET /api/settings` holds no secret in clear, and a masked secret sent back changes nothing. Check: the tests named for `ENG-14`.
 
 ## Saved people, relations and memories
 
-These requirements cover the save files of people and their stores, and `memory.go`, in `companion/`. They belong to part F, issue #64. `STORE-23` to `STORE-25` also cover `bios.go`, `persist.go`, `relations.go`, `awareness.go`, `bizevents.go`, `ordeal.go`, `plugin_intel.go`, `plugin_kidnap.go` and `plugin_fightsum.go`, and belong to issue #83. A store is one of `memories.json`, `npcs.json`, `relationships.json`, `knowledge.json`, `chain.json`, and the files of `phone.go`, `employees.go`, `intel_crime.go`, `plugin_hearts.go`, `plugin_sever.go`, `meetup.go`, `plugin_agency.go` and `weapongive.go`. A chain is one save with its own stores. `knowledge.json` is the one store all chains share. The configured embedding model is the provider's, or the offline embedder `local-hash-384` where no provider is configured.
+These requirements cover the save files of people and their stores, and `memory.go`, in `companion/`. They belong to part F, issue #64. `STORE-23` to `STORE-29` also cover `bios.go`, `persist.go`, `npcs.go`, `web2.go`, `web3.go`, `dynamicbio.go`, `relations.go`, `awareness.go`, `bizevents.go`, `ordeal.go`, `plugin_intel.go`, `plugin_kidnap.go` and `plugin_fightsum.go`, and belong to issue #83. A store is one of `memories.json`, `npcs.json`, `relationships.json`, `knowledge.json`, `chain.json`, and the files of `phone.go`, `employees.go`, `intel_crime.go`, `plugin_hearts.go`, `plugin_sever.go`, `meetup.go`, `plugin_agency.go` and `weapongive.go`. A chain is one save with its own stores. `knowledge.json` is the one store all chains share. The configured embedding model is the provider's, or the offline embedder `local-hash-384` where no provider is configured.
 
 ## Scenarios
 
@@ -703,6 +709,10 @@ These requirements cover the save files of people and their stores, and `memory.
 | STORE-23 | The one when a reply comes after the chain was switched | a request for a bio, for a persona and for an agency suggestion about a person of one chain | the player switches to a chain with another person under the same key before each reply | that person, and the new chain's agency suggestions, stay as they were |
 | STORE-24 | The one when other ages are told | a sighting, a business event, a last meeting, a fight, a kidnapping and an ordeal, each some minutes old, and then each just made | the companion builds each text | each older one has one `ago`, and each new one says `just now` without it |
 | STORE-25 | The one when a line is said to oneself or into a phone | none | an NPC's line has the target `self`, then `phone` | no relation is made for either |
+| STORE-26 | The one when a look is described while the chain is switched | a request to describe a person of one chain | the player switches to a chain with another person under the same key before the description comes | the request fails with HTTP 409, and that person stays as they were |
+| STORE-27 | The one when a request starts during the switch | two chains, each with its own person, memory and relation under the same key | requests read the chain's name and then the person, their memories and their relations while the player switches back and forth | each request sees only what belongs to the chain it read |
+| STORE-28 | The one when a daily bio comes after the chain was switched | dynamic bios on, and a daily bio being written for a person of one chain | the player switches to a chain with another person under the same key before it comes | that person keeps their bio, and their own daily bio can still be written the same day |
+| STORE-29 | The one when a save has nothing to remember | a chain with no memory and no knowledge entry | the dashboard reads `GET /api/fw/memory` | `npcs` and `knowledge` are each `[]` |
 
 ## Requirements
 
@@ -721,8 +731,11 @@ These requirements cover the save files of people and their stores, and `memory.
 - A story is used up when it starts. Check: the tests named for `STORE-20`.
 - Crime ages and agency suggestions are kept as they are meant. Check: the tests named for `STORE-21` and `STORE-22`.
 - A reply is stored only in the chain it was asked for. Check: the tests named for `STORE-23`.
+- An appearance and a daily bio are replies too, and a dropped daily bio does not use up the day of the person in the new chain. Check: the tests named for `STORE-26` and `STORE-28`.
+- The chain's name and its people change in one step, and the old chain's memories and relations are removed in the same step, so no request pairs one chain's name with another chain's data. Check: the tests named for `STORE-27`.
 - Every age is told with at most one `ago`. Check: the tests named for `STORE-24`.
 - A relation is made only between people. Check: the tests named for `STORE-25`.
+- `GET /api/fw/memory` gives an empty list of people or of knowledge as `[]`. Check: the tests named for `STORE-29`.
 
 ## Russian orders and values
 
@@ -843,7 +856,7 @@ These requirements cover who hears, answers and repeats what, in `companion/`: `
 
 ## Rides, visits, businesses and Living World
 
-These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `overflow.go`, `gamemaster.go`, `events.go` and `llw/leonida_living_world.py` in `companion/`. They belong to part I, issue #67. `EVT-14` and `EVT-15` belong to issue #83. Living World is the script in `llw/`.
+These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `overflow.go`, `gamemaster.go`, `events.go` and `llw/leonida_living_world.py` in `companion/`. They belong to part I, issue #67. `EVT-14` to `EVT-16` belong to issue #83. Living World is the script in `llw/`.
 
 ## Scenarios
 
@@ -864,6 +877,7 @@ These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `o
 | EVT-13 | The one when the player asks Living World in Russian | none | the player says `Поставь метку на пляж`, then `Я обещаю` | the marker is set at the beach, and a promise is noted |
 | EVT-14 | The one when Living World shows a notice in Russian | the language `ru`, then `en` | the player sets a marker by voice, gets three wanted stars, and an explosion happens | each notice is in Russian, with the place's name as it is, then the English one as before |
 | EVT-15 | The one when the player talks to a group with a visitor in it | a person walking to the player on a visit | the player says a line to the whole group, and in another run nobody speaks to the visitor | the visitor answers in the first run, and in the second says nothing before they arrive |
+| EVT-16 | The one when a ride is called off | a driver whose line about the ride is about to be asked for, waits for its turn, or is being written | the player calls the ride off, and in another run the ride ends by itself | the line is not spoken, and in the other run it is |
 
 ## Requirements
 
@@ -878,6 +892,7 @@ These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `o
 - Living World's marker, promise and place matching work for Russian lines. Check: the tests named for `EVT-13`.
 - Living World's notices are in the chosen language. Check: the tests named for `EVT-14`.
 - A visitor on the way answers what the player says to them, alone or in a group. Check: the tests named for `EVT-15`.
+- A ride that was called off says nothing more about itself. A ride that ends by itself still says why. Check: the tests named for `EVT-16`.
 
 ## Places, notices, people and packages
 
