@@ -327,6 +327,7 @@ func detectEvents(prev, cur *Snapshot) {
 	}
 	watchWanted(prev, cur)
 	watchArea(cur)  // (2.1.2) county / town / district crossings
+	noteHeldGun(cur) // which gun the player means when it is put away
 	rearmGiven(cur) // (2.1.3) given guns back to people who reappear
 	groanTick(cur)  // (2.1.9) the unconscious groan (local lines, no AI)
 	// (2.1.50) the player opened the trunk of the car they were in: going in for something

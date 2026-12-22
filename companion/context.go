@@ -108,6 +108,9 @@ func pedState(p Ped) string {
 	case p.Armed:
 		st = append(st, "holding a weapon")
 	}
+	if b := backGunText(p.Bwpn); b != "" && !p.Veh {
+		st = append(st, b)
+	}
 	if p.Veh {
 		if v := pedVehicleText(p.Vmk, p.Drv); v != "" {
 			st = append(st, v)
@@ -191,6 +194,9 @@ func playerText(s *Snapshot) string {
 		st = append(st, "holding "+w)
 	case p.Armed:
 		st = append(st, "holding a weapon")
+	}
+	if b := backGunText(p.Bwpn); b != "" && !p.Veh {
+		st = append(st, b)
 	}
 	if p.Aim != "" && p.Aim != noID {
 		st = append(st, "aiming at someone")
