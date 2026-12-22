@@ -62,14 +62,14 @@ const S = {
     const title = await pg.locator('#main h1').first().textContent();
     check(!title.startsWith('Setup'), `DASH-19: the keys page opened while the wizard loads shows "${title}"`);
   },
-  async 'DASH-54'() {
+  async 'DASH-66'() {
     await setRoles((name, i) => name === 'default' ? role('openrouter', 'chosen/model') : role('ollama', i > 3 && i < 6 ? 'second' : 'llama')); await setSpeech('');
     await post('/api/tts', {engine: 'openai', provider: 'kokoro', cloning: false});
     const state = () => { const c = stored(); return JSON.stringify([c.roles, c.tts_engine, c.tts_provider, c.voice_cloning, c.stt_provider, c.stt_model, c.stt_language]); }, before = state();
     const pg = await open('setup'); await pg.button('Set up ViceNet').click(); await sleep(400);
     const shown = await pg.evaluate(() => document.querySelector('input[name=llm]:checked')?.value);
     await next(pg, 'Voices'); await next(pg, 'Keybinds'); await pg.button('Finish').click(); await sleep(500);
-    check(shown === 'ollama' && state() === before, `DASH-54: the wizard shows ${shown} and walking through it ${state() === before ? 'changes nothing' : 'changed ' + state()}`);
+    check(shown === 'ollama' && state() === before, `DASH-66: the wizard shows ${shown} and walking through it ${state() === before ? 'changes nothing' : 'changed ' + state()}`);
   },
   async 'DASH-40'() {
     for (const provider of ['openai', 'kokoro']) {
