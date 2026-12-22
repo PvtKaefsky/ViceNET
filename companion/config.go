@@ -331,6 +331,7 @@ type Config struct {
 	KeepPassengerSeat        bool              `json:"keep_passenger_seat"`      // 2.0.72: lose the struggle for the wheel as their passenger: kept in your seat
 	OverflowCars             bool              `json:"overflow_cars"`            // 2.1.81: your car is full: the rest follow in one of their cars
 	OutsideSeats             bool              `json:"outside_seats"`            // 2.1.81: companions may ride on a car's outside seats (hood, back)
+	BackGuns                 bool              `json:"back_guns"`                // companions' put-away long guns shown on their backs, on the game's strap (off by default)
 	CompanionCarMPH          int               `json:"companion_car_mph"`        // 2.1.85: how fast companions drive after you in their own car (mph)
 	CompanionCarRush         bool              `json:"companion_car_rush"`       // 2.1.88: through lights and round traffic instead of stopping
 	CrouchSilence            bool              `json:"crouch_silence"`           // 2.1.90: companions keep quiet while you crouch

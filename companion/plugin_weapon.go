@@ -111,7 +111,7 @@ func weaponContext(p *Plugin, id string) []string {
 	}
 	switch {
 	case game != "":
-		return []string{"You have on you: " + game + ". You know it's there: if a fight starts you can draw it (only when it really comes to that)."}
+		return []string{"You have on you: " + game + "." + partsFacts(firstNonEmpty(npcSnapshot(id).Key, id), game) + " You know it's there: if a fight starts you can draw it (only when it really comes to that)."}
 	case conf == "no":
 		return []string{"You usually carry " + w + ", but you don't have it on you today."}
 	}

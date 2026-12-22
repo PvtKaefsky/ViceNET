@@ -363,6 +363,7 @@ func actorInfo(id string) map[string]any {
 		m["movement"] = moveText(p.Mv)
 		m["footing"] = footText(p.Foot)
 		m["weapon"] = weaponText(p.Wpn)
+		m["weaponOnBack"] = weaponText(p.Bwpn)
 		var with []string
 		var withIDs []map[string]any // (2.0.13) the dashboard links each one
 		for _, c := range companionsOf(s, p.ID) {

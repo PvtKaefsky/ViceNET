@@ -699,7 +699,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if scene != "" && time.Since(at) > 3*time.Minute {
 		scene = ""
 	}
-	items := strings.Join(n.Items, ", ")
+	items := itemsWithParts(n) // a gun with what is on it
 	if items == "" {
 		items = "nothing much"
 	}
@@ -1773,6 +1773,7 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, carConditionNote(speaker)...) // (2.0.18) flat tyre, a door open
 	out = append(out, formationNote(n)...)          // (2.0.19) how they're walking with the player
 	out = append(out, storyNote(n)...)              // (2.0.19) the player's criminal profile, their partner
+	out = append(out, backGunNotes(n)...) // long guns in plain view, theirs and other people's
 	out = append(out, hotWordsNote()...)
 	out = append(out, trespassNote(n)...) // (2.1.90) where the player has been warned off
 	out = append(out, togetherNote(n)...) // (2.1.90) how long with the player, what happened together
