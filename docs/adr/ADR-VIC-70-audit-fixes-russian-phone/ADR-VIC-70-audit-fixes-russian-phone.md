@@ -262,6 +262,7 @@ Whisper измерен 2026-12-22 на компьютере `PvtKaefsky`: i5-146
 | [ADR-VIC-128](nested/ADR-VIC-128-companion-guns-aim.md) | [#128](https://github.com/PvtKaefsky/ViceNET/pull/128) | Спутник не бросает оружие по приказу стрелять, а прицел с перерывами замечают |
 | [ADR-VIC-129](nested/ADR-VIC-129-kept-outfit-body.md) | [#129](https://github.com/PvtKaefsky/ViceNET/pull/129) | Спутник без тела восстанавливается, а испортивший его комплект больше не надевается |
 | [ADR-VIC-134](nested/ADR-VIC-134-lead-memory-names.md) | [#134](https://github.com/PvtKaefsky/ViceNET/pull/134) | Записи под придуманным именем возвращаются герою |
+| [ADR-VIC-140](nested/ADR-VIC-140-number-request-forms.md) | [#140](https://github.com/PvtKaefsky/ViceNET/pull/140) | Просьба о номере узнаётся и с лишними словами рядом, и контакт сохраняется |
 
 ## Связанные решения
 
