@@ -935,7 +935,7 @@ function npcClear(mode){const what={all:'EVERYONE ViceNet knows',persistent:'eve
  if(!confirm('Clear '+what+'? This can\'t be undone. Your companions with you right now are kept.'))return;
  post('/api/fw/npcs/clear',{mode,keys:[...NPCSEL]}).then(r=>{toast('Cleared '+r.cleared);NPCSEL.clear();window.NPCSELMODE=false;render()}).catch(e=>toast(e.message,true))}
 async function playerCard(){const p=await get('/api/player/bio');const b=p.bio||{};const ed=sessionStorage.getItem('vn-pedit')==='1';
- const f=(k,l,c)=>ed?`<div class="bio-block" style="border-left-color:${c}"><div class="bio-h" style="color:${c}">${l}</div><textarea data-pb="${k}" rows="7">${esc(b[k]||'')}</textarea></div>`:((b[k]||'').trim()?`<div class="bio-block" style="border-left-color:${c}"><div class="bio-h" style="color:${c}">${l}</div><div class="bio-t">${mdLite(b[k])}</div></div>`:'');
+ const f=(k,l,c)=>ed?`<div class="bio-block" style="border-left-color:${c}"><div class="bio-h" style="color:${c}">${l}</div><textarea data-pb="${k}" data-of="${esc(p.name)}" rows="7">${esc(b[k]||'')}</textarea></div>`:((b[k]||'').trim()?`<div class="bio-block" style="border-left-color:${c}"><div class="bio-h" style="color:${c}">${l}</div><div class="bio-t">${mdLite(b[k])}</div></div>`:'');
  const blocks=BIO_BLOCKS.filter(([k])=>k!=='interject_summary');
  return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Your character: ${esc(p.name)}</h2><div class="row">
   <button class="primary" onclick="designBioModal('player','${esc(p.name)}')">Design Bio with AI</button>${ed?`<button class="primary" onclick="savePlayerBio()">Save</button><button onclick="sessionStorage.removeItem('vn-pedit');render()">Cancel</button>`:`<button onclick="sessionStorage.setItem('vn-pedit','1');render()">Edit</button>`}</div></div>
@@ -943,11 +943,11 @@ async function playerCard(){const p=await get('/api/player/bio');const b=p.bio||
   ${ed?`<div class="bio-editor">${blocks.map(([k,l,c])=>f(k,l,c)).join('')}</div>`:(Object.values(b).some(v=>(v||'').trim())?`<div class="bio-grid">${blocks.map(([k,l,c])=>f(k,l,c)).join('')}</div>`:'<p class="muted">No bio yet. NPCs see your appearance; people who know you also know who you are. Write it (Edit) or design it with AI.</p>')}</div>`}
 async function savePlayerBio(){const bio={};document.querySelectorAll('[data-pb]').forEach(x=>bio[x.dataset.pb]=x.value);try{await post('/api/player/bio',{bio,name:$('#pl-name').value,items:$('#pl-items').value.split(',').map(x=>x.trim()).filter(Boolean)});sessionStorage.removeItem('vn-pedit');toast('Saved');render()}catch(e){toast(e.message,true)}}
 function designBioModal(key,name){modal(`<h2 style="margin-top:0">Design ${esc(name)}'s bio with AI</h2><p class="muted">A few lines to steer it (who they are, their past, how they talk, what they want). Leave it empty for one that fits what the game shows.</p>
- <textarea id="dbio-guide" class="mtext" rows="7" placeholder="e.g. Grew up in Little Cuba, ex-boxer, works the door at a club on Ocean Beach, soft-spoken until he isn't…"></textarea>
+ <textarea id="dbio-guide" data-of="${esc(name)}" class="mtext" rows="7" placeholder="e.g. Grew up in Little Cuba, ex-boxer, works the door at a club on Ocean Beach, soft-spoken until he isn't…"></textarea>
  ${key!=='player'?`<label class="switch" style="margin-top:8px"><input type="checkbox" id="dbio-home"> give them a new home</label>`:''}
  <div class="row" style="margin-top:10px"><button class="primary" id="dbio-go" onclick="designBioGo('${esc(key)}')">Generate with AI</button><span class="muted" id="dbio-st"></span></div>`)}
 async function designBioGo(key){const b=$('#dbio-go');b.disabled=true;$('#dbio-st').textContent='Writing… (can take a minute)';const guide=$('#dbio-guide').value;
- try{ if(key==='player') await post('/api/player/bio/generate',{guide},330000); else await post('/api/character/generate',{key,extra:guide,new_address:!!($('#dbio-home')||{}).checked},330000);
+ try{ if(key==='player') await post('/api/player/bio/generate',{guide,of:$('#dbio-guide').dataset.of},330000); else await post('/api/character/generate',{key,extra:guide,new_address:!!($('#dbio-home')||{}).checked},330000);
   closeModal();toast('Bio written');render()}catch(e){b.disabled=false;$('#dbio-st').textContent='';toast('Bio failed: '+e.message,true)}}
 Object.assign(pages,{
 async npcs(){

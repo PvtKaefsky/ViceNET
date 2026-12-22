@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -173,15 +174,41 @@ func nameFormList(d map[string]string) [][2]string {
 	return nameSnap
 }
 
-var (
-	nameWordRe = regexp.MustCompile(`\p{L}+(?:['’-]\p{L}+)*`)
-)
+var nameWordRe = regexp.MustCompile(`\p{L}+(?:['’-]\p{L}+)*`)
+
+var nameHeard = map[string]string{"Lucia": "лючия лусия люсия лучия люся луси"}
+
+var nameStop = map[string]bool{}
+
+func init() {
+	for _, w := range strings.Fields(`беном берри бланк брака браке валяй видим вилла вином вынесу газом героина гранд греха дайте дамой данной делала
+		делали делаю делая делом долой домой домом достанем достану дураком дурой душой дюжина дюжину дюжины закон имени
+		камерой карма карман кармана кармане карману карманы карри карта карте картель картина картине картину карту кость
+		кричу круче крыса крысу курите линию лучшие максимум малой мартини мелодию мелодия мести милое милый минни миром
+		молоком мышей мэром надену наедине никому няней одета пение перелом повел полет полета полететь полетим полетит порой
+		потер потере потеряем потом пулей путей путем пятом район района районе раком рейса рейсом родня романы рулем салон
+		самом сарай святой сидим синей сирена сирены скота слева слива слова слове слову совета совете совету советы станем стану
+		стена стене стену степени степень судом сыном сядем теней тоном уйдем фильм франк хорошем часом чудом шанса шансом`) {
+		nameStop[w] = true
+	}
+}
+
+type nearName struct {
+	name, form string
+	who        int
+}
 
 // latinNames returns text with each Cyrillic word that names a person around the player, or the player, replaced by that
 // name as it is stored, for matching a line against stored names. It reads the cached name forms and their singular case
 // endings. A word that may be an ordinary one, in lower case or at the start of a sentence, counts only as an address
 // between punctuation marks, or at the start where its form is long enough. text is not for display.
-func latinNames(text string) string {
+func latinNames(text string) string { return readNames(text, false) }
+
+// heardNames does what latinNames does for words the player said, which speech recognition may have misheard: it also
+// reads the forms of nameHeard, and a text that names nobody near is read once more by nameMisheard.
+func heardNames(text string) string { return readNames(text, true) }
+
+func readNames(text string, heard bool) string {
 	if curLang().Code != "ru" || !strings.ContainsFunc(text, isCyrillic) {
 		return text
 	}
@@ -199,11 +226,13 @@ func latinNames(text string) string {
 	type form struct {
 		name string
 		base int
+		who  int
 	}
+	var near []nearName
 	exact, cased := map[string]form{}, map[string]form{}
 	i18nMu.Lock()
 	d := i18nLoadLocked("ru")
-	for _, n := range stored {
+	for who, n := range stored {
 		words, forms := strings.Fields(n), strings.Fields(d[nameFormKey+n])
 		if len(words) == 0 || len(forms) == 0 {
 			continue
@@ -213,7 +242,10 @@ func latinNames(text string) string {
 		}
 		for i, f := range forms {
 			f = nameFold(f)
-			v := form{words[i], utf8.RuneCountInString(f)}
+			v := form{words[i], utf8.RuneCountInString(f), who}
+			if i == 0 {
+				near = append(near, nearName{words[i], f, who})
+			}
 			if _, ok := exact[f]; !ok {
 				exact[f] = v
 			}
@@ -225,11 +257,31 @@ func latinNames(text string) string {
 		}
 	}
 	i18nMu.Unlock()
+	named := func(w string) bool { return exact[w].name != "" || cased[w].name != "" }
+	for who, n := range stored {
+		first, _, _ := strings.Cut(n, " ")
+		if !heard {
+			break
+		}
+		for _, f := range strings.Fields(nameHeard[first]) {
+			near = append(near, nearName{first, f, who})
+			for i, c := range append([]string{f}, nameCases(f)...) {
+				if named(c) || nameOfAnother(c, first) {
+					continue
+				}
+				if v := (form{first, 5, who}); i == 0 {
+					exact[c] = v
+				} else {
+					cased[c] = v
+				}
+			}
+		}
+	}
 	if len(exact) == 0 {
 		return text
 	}
 	var out strings.Builder
-	last := 0
+	last, found := 0, false
 	for _, m := range nameWordRe.FindAllStringIndex(text, -1) {
 		w := text[m[0]:m[1]]
 		key := nameFold(w)
@@ -240,19 +292,120 @@ func latinNames(text string) string {
 				continue
 			}
 		}
-		before := strings.TrimRight(text[:m[0]], " \t\n\"'«“”„—–-(")
-		after := strings.TrimLeft(text[m[1]:], " \t\n\"'»“”)")
-		starts := before == "" || strings.ContainsAny(before[len(before)-1:], ".!?:;") || strings.HasSuffix(before, "…")
-		alone := (starts || strings.HasSuffix(before, ",")) && (after == "" || strings.ContainsAny(after[:1], ",.!?:;") || strings.HasPrefix(after, "…"))
-		first, size := utf8.DecodeRuneInString(w)
-		second, _ := utf8.DecodeRuneInString(w[size:])
-		capital := unicode.IsUpper(first) && !unicode.IsUpper(second)
+		starts, alone, capital := namePlace(text, m[0], m[1])
 		if capital && !starts || whole && (alone || starts && f.base >= 4) || capital && f.base >= 5 {
 			out.WriteString(text[last:m[0]] + f.name)
-			last = m[1]
+			last, found = m[1], found || f.who > 0
 		}
 	}
+	text = out.String() + text[last:]
+	if found || !heard {
+		return text
+	}
+	return nameMisheard(text, near, named)
+}
+
+// namePlace reports how the word text[from:to] stands: at the start of a sentence, alone between punctuation marks, and
+// with a capital letter followed by none.
+func namePlace(text string, from, to int) (starts, alone, capital bool) {
+	w := text[from:to]
+	before := strings.TrimRight(text[:from], " \t\n\"'«“”„—–-(")
+	after := strings.TrimLeft(text[to:], " \t\n\"'»“”)")
+	starts = before == "" || strings.ContainsAny(before[len(before)-1:], ".!?:;") || strings.HasSuffix(before, "…")
+	alone = (starts || strings.HasSuffix(before, ",")) && (after == "" || strings.ContainsAny(after[:1], ",.!?:;") || strings.HasPrefix(after, "…"))
+	first, size := utf8.DecodeRuneInString(w)
+	second, _ := utf8.DecodeRuneInString(w[size:])
+	return starts, alone, unicode.IsUpper(first) && !unicode.IsUpper(second)
+}
+
+// nameMisheard returns text with each capitalised Cyrillic word that is close to the first name of exactly one person of
+// near replaced by that name. At the start of a sentence the word has to stand alone and is compared with the nominative
+// only. A word that named knows, that belongs to another known person, that describes a person or that is ordinary stays.
+func nameMisheard(text string, near []nearName, named func(string) bool) string {
+	var out strings.Builder
+	last := 0
+	for _, m := range nameWordRe.FindAllStringIndex(text, -1) {
+		w := nameFold(text[m[0]:m[1]])
+		starts, alone, capital := namePlace(text, m[0], m[1])
+		if !capital || starts && !alone || named(w) || nameStop[w] || topicStop[w] || pplRead(w).known {
+			continue
+		}
+		hit, many := -1, false
+		for i, n := range near {
+			if nameClose(w, n.form) || !starts && slices.ContainsFunc(nameCases(n.form), func(c string) bool { return nameClose(w, c) }) {
+				many = many || hit >= 0 && near[hit].who != n.who
+				hit = i
+			}
+		}
+		if hit < 0 || many || nameOfAnother(w, near[hit].name) {
+			continue
+		}
+		out.WriteString(text[last:m[0]] + near[hit].name)
+		last = m[1]
+	}
 	return out.String() + text[last:]
+}
+
+// nameSound gives the letters speech recognition confuses the same number, 1 for vowels and the letters it drops.
+var nameSound = map[rune]int{}
+
+func init() {
+	for i, like := range []string{"аеиоуыэюяйьъ", "бп", "вф", "гкх", "дт", "жзсцчшщ", "лр", "мн"} {
+		for _, r := range like {
+			nameSound[r] = i + 1
+		}
+	}
+}
+
+// nameClose reports whether two folded words start with the same letter and differ in at most one letter, or two where
+// both have seven or more. Neither may have fewer than five. Letters differ only within one group of nameSound, and only
+// a vowel, й, ь, ъ or a letter that repeats the sound before it may be missing.
+func nameClose(a, b string) bool {
+	const never = 9
+	x, y := []rune(a), []rune(b)
+	short := min(len(x), len(y))
+	if short < 5 || x[0] != y[0] {
+		return false
+	}
+	gap := func(w []rune, i int) int {
+		if s := nameSound[w[i]]; s == 1 || i > 0 && s == nameSound[w[i-1]] {
+			return 1
+		}
+		return never
+	}
+	row := make([]int, len(y)+1)
+	for j := range y {
+		row[j+1] = row[j] + gap(y, j)
+	}
+	for i := range x {
+		diag := row[0]
+		row[0] += gap(x, i)
+		for j := range y {
+			cost := diag
+			if x[i] != y[j] {
+				cost++
+				if nameSound[x[i]] != nameSound[y[j]] {
+					cost = never
+				}
+			}
+			diag = row[j+1]
+			row[j+1] = min(cost, diag+gap(x, i), row[j]+gap(y, j))
+		}
+	}
+	return row[len(y)] <= 1 || short >= 7 && row[len(y)] == 2
+}
+
+// nameOfAnother reports whether the folded word w is a form of the cached first name of somebody not called first.
+func nameOfAnother(w, first string) bool {
+	i18nMu.Lock()
+	defer i18nMu.Unlock()
+	for _, p := range nameFormList(i18nLoadLocked("ru")) {
+		f, _, _ := strings.Cut(nameFold(p[1]), " ")
+		if o, _, _ := strings.Cut(p[0], " "); o != first && (f == w || slices.Contains(nameCases(f), w)) {
+			return true
+		}
+	}
+	return false
 }
 
 // ruNamesSelf reports whether a Russian line gives first as the speaker's own name.
