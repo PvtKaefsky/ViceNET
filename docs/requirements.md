@@ -990,6 +990,24 @@ These requirements cover the files of `companion/`, `package/` and `tools/` the 
 - A fighter's health is measured from 100, where the game counts a person as dead. Check: the tests named for `COMP-18`.
 - `bar`, `hr`, `law`, `mill`, `port` and `tow` name a job or a workplace only as whole words. Check: the tests named for `COMP-19`.
 
+## Waiting and following
+
+These requirements cover `actions.go` and `companionmoves.go` in `companion/`. They belong to issue #107. `come_along` is the game command that ends a wait and starts the follow again.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| WAIT-1 | The one when a waiting companion is told to follow | a companion after `WaitHere` | `FollowOnFoot`, `FollowInCar`, `BecomeCompanion`, `FollowPlayerInCar` or `ComeAlong` runs | the game gets exactly one `come_along` for that person, before `car_follow` where the action sends it, and the companion is no longer recorded as waiting |
+| WAIT-2 | The one when nobody was waiting | a companion who follows the player | `FollowOnFoot`, `FollowInCar`, `BecomeCompanion` or `FollowPlayerInCar` runs | no `come_along` |
+| WAIT-3 | The one when the companion waits in a car | a companion after `WaitInCar` | `FollowOnFoot` runs | the game gets `unbusy`, then exactly one `come_along`, and `leave_vehicle` last |
+| WAIT-4 | The one when the wait package is already gone | a companion recorded as waiting, without the wait package | `FollowOnFoot`, `FollowInCar`, `BecomeCompanion` or `FollowPlayerInCar` runs | the game gets exactly one `come_along` |
+
+## Requirements
+
+- `FollowOnFoot`, `FollowInCar`, `BecomeCompanion`, `FollowPlayerInCar` and `ComeAlong` each end a wait in the game as well as in the record, once. Check: the tests named for `WAIT-1`, `WAIT-2` and `WAIT-4`, and in game with a companion told to wait and then to follow.
+- A companion who waits in a car is told to get out after the wait has ended. Check: the tests named for `WAIT-3`.
+
 ## The phone hint and ViceNet's own window
 
 These requirements cover `web/index.html`, `fork_i18n_ru.json`, `fork_phonepad.go` and `overlay_windows.go` in `companion/`. They belong to part K, issue #69. Frame generation safe mode is the mode in which VISE 0.9.1 and later stop calling `on_hud`. `frame_gen_compat = off` in `vise.ini` turns the mode off. It also turns frame generation off. `on_hud` is silent in that mode and also with `enable_overlay = false`, and the companion cannot tell the two apart. It cannot tell either from a missing library.
