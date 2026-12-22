@@ -163,41 +163,45 @@ func renamed(n *NPC, vn string) *NPC {
 }
 
 func Test_LEAD_4_RenamedLeadIsPutRight(t *testing.T) {
-	const chain = "lead4"
+	t.Run("Lucia", func(t *testing.T) { leadIsPutRight(t, "lead4-lucia", luciaKey, luciaHash, "Lucia", "Caminos") })
+	t.Run("Jason", func(t *testing.T) { leadIsPutRight(t, "lead4-jason", jasonKey, jasonHash, "Jason", "Duval") })
+}
+
+func leadIsPutRight(t *testing.T, chain, key, hash, first, last string) {
 	withChain(t, chain)
-	fixed := leadPerson(luciaKey, luciaHash)
-	fixed.First, fixed.Last = "Lucia", "Caminos"
+	fixed := leadPerson(key, hash)
+	fixed.First, fixed.Last = first, last
 	b, err := json.Marshal(fixed)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := string(b)
-	addPerson(renamed(leadPerson(luciaKey, luciaHash), "vn-0052"))
+	addPerson(renamed(leadPerson(key, hash), "vn-0052"))
 	setIDCounter(53)
-	pk, x, y := pairKey(luciaKey, "player")
+	pk, x, y := pairKey(key, "player")
 	locked(&relMu, func() { rels[pk] = &Relation{A: x, B: y, Familiarity: 12, Affinity: 30, Contact: true} })()
 	locked(&memMu, func() {
-		memories[luciaKey] = []*Memory{{ID: 1, Actor: luciaKey, Content: "The pier at night."}}
+		memories[key] = []*Memory{{ID: 1, Actor: key, Content: "The pier at night."}}
 		memDirty = true
 	})()
 	locked(&phoneMu, func() {
-		phoneData.Threads[luciaKey] = []PhoneMsg{{From: "npc", Text: "On my way."}}
+		phoneData.Threads[key] = []PhoneMsg{{From: "npc", Text: "On my way."}}
 		savePhoneLocked()
 	})()
 	for i := 1; i <= 2; i++ {
 		reload(t, chain)
-		if got := personJSON(t, luciaKey); got != want {
+		if got := personJSON(t, key); got != want {
 			t.Errorf("load %d:\n got %s\nwant %s", i, got, want)
 		}
-		if r := getRelation(luciaKey, "player"); r.Familiarity != 12 || r.Affinity != 30 || !r.Contact {
+		if r := getRelation(key, "player"); r.Familiarity != 12 || r.Affinity != 30 || !r.Contact {
 			t.Errorf("load %d: relation %+v", i, r)
 		}
 		locked(&memMu, func() {
-			if m := memories[luciaKey]; len(m) != 1 || m[0].Content != "The pier at night." {
+			if m := memories[key]; len(m) != 1 || m[0].Content != "The pier at night." {
 				t.Errorf("load %d: memories %+v", i, m)
 			}
 		})()
-		if th := thread(luciaKey); len(th) != 1 || th[0].Text != "On my way." {
+		if th := thread(key); len(th) != 1 || th[0].Text != "On my way." {
 			t.Errorf("load %d: texts %+v", i, th)
 		}
 	}
