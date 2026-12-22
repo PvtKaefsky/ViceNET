@@ -240,3 +240,41 @@ func TestLongSuggestionWrapsOnPanel(t *testing.T) {
 		}
 	}
 }
+
+func Test_PHONE_18_CutSuggestions(t *testing.T) {
+	meta, _ := roleDef("meta")
+	for _, c := range []struct {
+		limit int
+		want  any
+	}{{meta.Default.MaxTokens, 1024.0}, {400, 400.0}} {
+		withSuggestAI(t, "")
+		asked := rewriteServer(t, &rewriteReply{text: "On my way\nGive me ten minutes\nNot", finish: "length"}, 0)
+		updateConfig(func(cfg *Config) {
+			cfg.Roles["meta"] = Role{Provider: "lmstudio", Models: []ModelParam{{"local-model", 0}}, MaxTokens: c.limit}
+		})
+		key := phoneContacts(t, 1)[0]
+		suggestFor(key)
+		for end := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			suggestMu.Lock()
+			busy := suggests[key].busy
+			suggestMu.Unlock()
+			if !busy {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatal("no answer arrived")
+			}
+		}
+		if got := (*asked)["max_tokens"]; got != c.want {
+			t.Errorf("limit %d: asked for %v, want %v", c.limit, got, c.want)
+		}
+		*asked = nil
+		if l, _ := suggestFor(key); l != nil {
+			t.Errorf("limit %d: a cut answer gives %q", c.limit, l)
+		}
+		time.Sleep(100 * time.Millisecond)
+		if *asked != nil {
+			t.Errorf("limit %d: asked again with nothing new", c.limit)
+		}
+	}
+}
