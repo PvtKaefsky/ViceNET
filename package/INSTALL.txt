@@ -197,7 +197,8 @@ UNINSTALL
 Run uninstall.bat (next to install.bat in this zip). It finds your build like the installer does, waits for the
 game to close, stops ViceNet.exe and removes ViceNet.asi, the plugins\ViceNet folder, the two Luau scripts
 ViceNet.asi wrote (scripts\vicenet_ui.luau, scripts\vicenet_apps.luau and their scripts\.data\*.json) and
-scripts\lib\vicenet_phone_screen.luau, and the scripts\vicenet_fonts folder with the two fonts ViceNet.asi put there.
+scripts\lib\vicenet_phone_screen.luau, the three scripts\lib\vicenet_fork_* files with the phone's Russian letters,
+and the scripts\vicenet_fonts folder with the two fonts ViceNet.asi put there.
 K keeps your settings, keys, saves, voices and prompts (moved to ViceNet-backup\ViceNet-removed-<date> in the
 build folder); D deletes them for good (asked twice). VISE and the game aren't touched.
 By hand: delete <build folder>\bin\plugins\ViceNet.asi, the <build folder>\bin\plugins\ViceNet folder and the
