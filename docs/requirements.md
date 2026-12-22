@@ -884,7 +884,7 @@ These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `o
 | EVT-20 | The one when a ride ends before it arrives | a ride that set the marker | the ride is called off, and in other runs it arrives, the player moves the marker first, or the player's marker was at the destination before | the marker is taken off in the first run, and stays in the others |
 | EVT-21 | The one when the player names a kind of place | the real `locations.txt` | a ride is asked for to `на пляж`, `до ближайшей больницы`, `the nearest store`, `в бар`, `ближайший город` and the like | the nearest place of that kind. For a city, the nearest town other than the one the player is in |
 | EVT-22 | The one when the player names a district | the real `locations.txt` | a ride is asked for to `Vice Beach`, then to `Vice Beach Police Department` | the middle of the district, then the police department |
-| EVT-23 | The one when nobody knows the place | an ordinary driver | a ride is asked for in person to `Qwertyville` | the driver says so in one line. No ride starts and no marker is set |
+| EVT-23 | The one when nobody knows the place | an ordinary driver | a ride is asked for in person to `Qwertyville` | the driver says so in one line and no marker is set. `GiveRide` still starts the ride, which goes to the mark on the map or waits for one |
 | EVT-24 | The one when the player faces a passenger while somebody else drives | the player in a car somebody else drives, facing Lucia, a passenger | the player says `Поехали на пляж`, `Как тебе этот город?`, then `Lucia, let's go to the beach` | the first line is for the driver, and the others are for Lucia |
 | EVT-25 | The one when the model replaces the player's word by a name | the player said `Поехали на пляж` to the driver within the last minute | the model asks for a ride to `Vice Beach` | the ride goes to the nearest beach. Where the player named the place, it goes there |
 
@@ -907,7 +907,7 @@ These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `o
 - A ride that ends without the player's word is explained once by the driver, if they are alive. Check: the tests named for `EVT-19`.
 - A ride that ends before it arrives takes off the marker it set, and never one the player set. Check: the tests named for `EVT-20`.
 - A general word for one of the kinds of place in `placeKinds` (`fork_placekinds.go`), in Russian or English, leads to the nearest place of that kind. An exact place name comes next, then an exact district or town name, then the closest match among all places. Check: the tests named for `EVT-21` and `EVT-22`.
-- A driver asked for a ride in person says so when no place fits the words. Check: the tests named for `EVT-23`.
+- A driver asked for a ride in person says so when no place fits the words. `GiveRide` then starts the ride with no destination, and `SetRideDestination` and `GiveRideToPerson` change nothing. Check: the tests named for `EVT-23`.
 - While somebody else drives the player, a line that asks to be driven, or that names a kind of place with a word such as `ближайший` or `давай на`, is for the driver unless it names another person or the player picked the listener in the game's menu. Check: the tests named for `EVT-24`.
 - The player's own word for a kind of place, said within the last minute, counts more than a place name the model picked for it. Check: the tests named for `EVT-25`.
 

@@ -264,18 +264,41 @@ func Test_EVT_20_EndedRideTakesItsMarkerAway(t *testing.T) {
 
 func Test_EVT_23_UnknownPlaceIsSaid(t *testing.T) {
 	lookupsPlaces(t)
-	driver := driverPed("75")
-	s := rideWorld(t, driver)
+	driver, rider := driverPed("75"), testPed("89", 1)
+	s := rideWorld(t, driver, rider)
 	observeNPCs(s)
+	withNPC(rider.ID, func(x *NPC) { x.Name, x.First = "Vera Bell", "Vera" })
 	g := withFakeGame(t, s)
 	n := npcSnapshot(driver.ID)
-	for name, param := range map[string]string{"SetRideDestination": "place", "GiveRide": "destination"} {
+	for name, prm := range map[string]map[string]string{
+		"SetRideDestination": {"place": "Qwertyville"},
+		"GiveRideToPerson":   {"passenger": "Vera Bell", "destination": "Qwertyville"},
+	} {
 		said := rideTurns(t)
-		prm := map[string]string{param: "Qwertyville"}
 		actionByName(name).run(s, n, prm)
 		if l := said(); len(l) != 1 || !strings.Contains(l[0], "Qwertyville") || prm["_failed"] == "" || activeRide(n.Key) != nil {
 			t.Errorf("%s: lines %q, failed %q, ride %v", name, l, prm["_failed"], activeRide(n.Key))
 		}
+	}
+
+	said := rideTurns(t)
+	prm := map[string]string{"destination": "Qwertyville"}
+	actionByName("GiveRide").run(s, n, prm)
+	if l := said(); len(l) != 1 || !strings.Contains(l[0], "Qwertyville") || prm["_failed"] != "" {
+		t.Errorf("GiveRide: lines %q, failed %q", l, prm["_failed"])
+	}
+	r := activeRide(n.Key)
+	if r == nil {
+		t.Fatal("GiveRide: no ride")
+	}
+	lookupsWait(t, "the ride never began", func() bool { return hasPackage(driver.ID, BusyPackage) })
+	rideMu.Lock()
+	hasDest := r.HasDest
+	r.State = "failed"
+	rideMu.Unlock()
+	lookupsWait(t, "the ride never ended", func() bool { return !hasPackage(driver.ID, BusyPackage) })
+	if hasDest {
+		t.Error("GiveRide: the ride has a destination")
 	}
 	if strings.Contains(g.markerAt(), "true") {
 		t.Error("a marker is set")

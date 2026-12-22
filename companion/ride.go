@@ -742,11 +742,10 @@ func rideActions() []*ActionDef {
 				}
 				var dest *Place
 				if d := strings.TrimSpace(prm["destination"]); d != "" && !strings.EqualFold(d, "map") {
-					pl, ok := ridePlace(n, d, prm)
-					if !ok {
-						return ""
+					if pl, ok := ridePlace(n, d, prm); ok {
+						dest = &pl
 					}
-					dest = &pl
+					delete(prm, "_failed")
 				}
 				msg, err := startRide(n, "player", dest, "asked in person")
 				if err != nil {

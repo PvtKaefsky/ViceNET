@@ -52,8 +52,8 @@ func ridePlace(n NPC, name string, prm map[string]string) (Place, bool) {
 // rideTellGap for each reason.
 func rideWont(n NPC, prm map[string]string, why, trig string) {
 	prm["_failed"] = why
-	docWrite("ride", n.Name+": no ride ("+why+")")
-	publish("action", n.Name, "no ride: "+why, nil)
+	docWrite("ride", n.Name+": "+why)
+	publish("action", n.Name, "ride: "+why, nil)
 	key := n.Key + "|" + why
 	rideMu.Lock()
 	again := time.Since(rideTold[key]) < rideTellGap
