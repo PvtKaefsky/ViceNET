@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -146,6 +147,13 @@ func Test_PHONE_6_SuggestionSentAsTypedText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	old := currentWorld()
+	t.Cleanup(func() { setWorld(old) })
+	hurt := slices.Clone(old.Peds)
+	for i := range hurt {
+		hurt[i].HP = 100
+	}
+	setWorld(snap(hurt...))
 	withPhone(t, false)
 	for _, key := range []string{keys[0], groupPrefix + g.ID} {
 		openThread(key)

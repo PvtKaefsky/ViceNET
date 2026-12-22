@@ -335,6 +335,9 @@ These requirements hold in both phone versions: `native`, drawn on the game phon
 | PHONE-15 | The one when the native view marks typing | a contact that is typing | the companion builds `APPPHONE` | the contact item's seventh field is `1` |
 | PHONE-16 | The one when the phone is opened from the tile while open | ViceNet's phone open in a conversation | the player taps the ViceNet tile on the game phone | the conversation stays open and is drawn on the game phone |
 | PHONE-17 | The one when a controller is reported | the apps script's status report says VISE reads a controller | the companion builds the contact list's hint | the hint names `Cross` and `Circle` and no keyboard key |
+| PHONE-18 | The one when a character of the game's story gives their number | the player is Jason, and `Lucia Caminos`, a protected person with a game character hash and no ViceNet ID, is near | Lucia gives her number, then the companion saves and loads its people and relations | the contact list holds Lucia before and after, and a text to `Lucia Caminos` is delivered |
+| PHONE-19 | The one when the player switches to a contact | the contact list holds Lucia, and Jason has given his number too | the player is Jason, then Lucia. In a second case, the player is Jason, and a person with a ViceNet ID and the name `Lucia Caminos` is a contact too | the list never holds the character the player controls, and no text to them is accepted. In the second case, one `Lucia Caminos` is listed, the one with the ViceNet ID |
+| PHONE-20 | The one when a story character could be asked to come over | PHONE-18 | the companion lists the phone actions for Lucia, a meeting with her is asked for through the API, and the Game Master picks who texts | `MeetPlayer`, `VisitPlayer`, `PickUpPlayer` and `GroupMeet` are not offered, the meeting is refused, and the Game Master is not offered Lucia |
 | PHONE-21 | The one when the suggestions are cut at the token limit | the `meta` role with the limit it ships with, then with 400, and a stub `meta` that returns two replies and part of a third with `finish_reason` `length` | the player opens a conversation | the request's `max_tokens` is 1024, then 400, no suggestion shows, and `meta` is not asked again until a new message arrives or the player presses Square |
 
 ## Requirements
@@ -352,6 +355,8 @@ These requirements hold in both phone versions: `native`, drawn on the game phon
 - Phone text is translated before it is cut to its width. Check: the tests named for `PHONE-13`.
 - Composed phone text is translated at display time, and stored relation levels, names and thread data stay as stored. Check: the tests named for `PHONE-14`.
 - The native view colours `typing...` from the contact item's seventh field, in every language. Check: the tests named for `PHONE-15`, and a read of the Luau the plugin writes.
+- A person the game protects, who gets no ViceNet ID, is a contact as others are after giving their number, and stays one after a restart. The phone does not list the character the player controls, or a person with no ViceNet ID beside a contact of the same name. Check: the tests named for `PHONE-18` and `PHONE-19`.
+- The phone offers no meet-up, visit or ride with such a person, and the Game Master sends no texts from them. Check: the tests named for `PHONE-20`.
 - While ViceNet's phone is open, in either version, the game phone's own controls are off. Check: in game, the game phone does not react while ViceNet's phone is open.
 - Opening ViceNet's phone from the tile keeps a phone page that is already open and draws it on the game phone. Check: the tests named for `PHONE-16`.
 - When the player puts the game phone away while `on_hud` runs, the log and the dashboard's status line say that the game phone is put away, and neither says that VISE lacks a feature. While the apps script reports neither the phone app nor `on_hud`, they say what `DASH-1` states, whether or not the phone is put away. Check: a read of the status strings, and the dashboard's status line after the phone is put away.
@@ -547,8 +552,8 @@ These requirements cover `plugin/src/vicenet.cpp`, the Luau it writes, the phone
 | PLUG-2 | The one when the phone cannot be drawn | in turn: the game phone is put away, the phone is up with `on_hud` silent and `SCREEN` nil, the phone is up with `on_hud` silent, `SCREEN` not nil and a view that is not the tile's, and the same after that view, which arrived with the phone up, is gone, with the phone still up and the tile not tapped | the Luau calls `phoneOk` | `false` each time |
 | PLUG-3 | The one when a companion is told to calm down | a companion in a fight, and a person who is no companion in a fight | the companion program sends `ACT calm_down` for each | the companion loses their foe and joins no fight for the seconds the command names, and the other person is calmed as before |
 | PLUG-4 | The one when a removed person is still in use | a person who is held by each entity field the plugin keeps between ticks, such as the talk prompt, a companion's foe, the paired animation, an outfit job and the driver handles | the plugin deletes that person and calls `purgeEnt` | no field holds the person's handle, and no later tick passes it to a game function |
-| PLUG-5 | The one when the keyboard layout is switched while typing | the text box is open with an English layout, and Russian is the next layout | the player presses Ctrl + Shift, or Win + Space, and then a letter key | Windows gets the layout keys, and the text box gets the Russian letter |
-| PLUG-6 | The one when a key is held as the text box opens | the player walks with W held | the text box opens and the player lets W go | the game gets the key-up of W, and gets no key pressed after the box opened apart from those Windows needs |
+| PLUG-5 | The one when the keyboard layout is switched while typing | the text box is open with an English layout, Russian is the next layout, and Ctrl + Shift is the hotkey Windows uses | the player presses and releases Ctrl + Shift, or Win + Space, and then presses a letter key | the game window gets one layout-change request, and the text box gets the Russian letter and no space |
+| PLUG-6 | The one when a key is held as the text box opens | the player walks with W held | the text box opens and the player lets W go | the game gets the key-up of W, and gets no key pressed after the box opened apart from the Windows key and those `PLUG-27` names. The same holds for Shift, Ctrl, Alt and Space, and none of them stays pressed when the box closes while it is held |
 | PLUG-7 | The one when Caps Lock changes in another window | the game loses focus with Shift held | the player lets Shift go and presses Caps Lock in another window, returns and types in the text box | the letters have the case of the current Caps Lock state, and Shift, Ctrl and Alt count as up |
 | PLUG-8 | The one when a person leaves during their outfit change | an outfit job whose game task is running | the person stops existing | the companion program gets the failure reply, and the plugin does not release the outfit collection the task uses |
 | PLUG-9 | The one when companions board after one was dismissed | three companions in slots 0, 1 and 2, of whom slot 0 was dismissed | the other two board one car | their boarding ranks are 0 and 1 |
@@ -562,13 +567,17 @@ These requirements cover `plugin/src/vicenet.cpp`, the Luau it writes, the phone
 | PLUG-17 | The one when a spawned person has settled | nine people or cars spawned within eight seconds | each one's settling time ends, or it stops existing | the collision-loading flag of each one that exists is switched off once, after its own settling time |
 | PLUG-18 | The one when the phone's own screen shows Russian | the page is drawn on the game phone's screen, and VISE's letter atlas has no Cyrillic | a page holds Russian letters, `«`, `»`, `„`, `№`, `−` or `●`, alone or mixed with Latin text | each of these characters is one piece of ViceNet's letter picture, in its place in the line and with capitals as tall as the Latin ones, VISE's `ui_kit_draw.text` gets none of them, and no frame of a full Russian Messages page draws more than 335 script sprites, the library's own budget, where each message is a part of at most 160 letters, as the companion sends it to this screen. A contact's circle holds the first letter of its Russian name |
 | PLUG-19 | The one when the letter picture does not load | VISE refuses ViceNet's letter picture | pages with Russian text are drawn on the game phone's screen | the Russian text is in Latin letters, and `vise.log` gets the line `ViceNet phone: no Cyrillic letters: <reason>` once |
+| PLUG-25 | The one when the player types a capital letter and a space | the text box is open | the player presses and holds Shift, Ctrl, Alt or Space, alone or with a letter, or Win + Space | the game gets none of the four keys, the text box still gets the capital letter, the space typed without the Windows key and the Ctrl of a shortcut, and after the Windows key with any of these keys the Start menu stays closed. With the box closed, the game gets all of them |
+| PLUG-26 | The one when Windows uses another layout hotkey | in turn, Windows' hotkey between languages is left Alt + Shift, Ctrl + Shift, none, and not set in the registry | the player presses Alt + Shift, Ctrl + Shift and Win + Space in the text box | only the chosen hotkey and Win + Space send a request, one for each press. Not set counts as left Alt + Shift. A key pressed after the two hotkey keys and before the first of them is released cancels the request |
+| PLUG-27 | The one when the player leaves the text box with Alt + Tab | the text box is open | the player presses Alt, without Ctrl, with Tab, Esc or F1 to F12 | Windows and the game get Alt and that key, and both key-ups. With any other key, neither is passed on |
 
 ## Requirements
 
 - ViceNet's phone counts as drawable when the game phone is up, drawing has not failed, and one of two holds. `on_hud` ran in the last 3 seconds, whatever the view. Or the phone-screen library is loaded (`SCREEN` is not nil), the view, if there is one, is the tile's, and no page opened without the tile has arrived since the game phone came up or the tile was last tapped. Check: the tests named for `PLUG-1` and `PLUG-2`, and in game with VISE's frame generation on, whether tapping ViceNet's tile opens its phone.
 - `ACT calm_down` for a companion ends their fight and starts their break. For anyone else it works as before. Check: the tests named for `PLUG-3`, and in game, whether a companion stays out of the fight after Calm Down.
 - `purgeEnt` clears every field that can hold a deleted person's handle. Check: the tests named for `PLUG-4`.
-- While the text box captures the keyboard, Windows still gets Shift, Ctrl, Alt, the Windows key and Space with the Windows key held, and the key-up of each key the game saw go down. Check: the tests named for `PLUG-5` and `PLUG-6`, and in game, whether the layout switches in the text box and the character stops walking.
+- While the text box captures the keyboard, the game and Windows get only the Windows key, Alt without Ctrl with Tab, Esc or F1 to F12, and the key-up of each key they saw go down. Check: the tests named for `PLUG-6`, `PLUG-25` and `PLUG-27`, and in game, whether the character stands still while the player types a capital letter and a space, and whether the Start menu stays closed after Win + Space.
+- In the text box, the layout hotkey between languages set in `HKCU\Keyboard Layout\Toggle`, value `Language Hotkey` or, without it, `Hotkey`, and Win + Space each post one `WM_INPUTLANGCHANGEREQUEST` for the next installed layout to the game window. The hotkey counts when either of its two keys is let go. Check: the tests named for `PLUG-5` and `PLUG-26`, and in game, whether the layout switches in the text box.
 - The Caps Lock state and the modifier keys are read again when the game window comes back to the front. Check: the tests named for `PLUG-7`.
 - An outfit collection is not released while a game task may use it. Check: the tests named for `PLUG-8`.
 - A companion's boarding rank counts from their own slot. Check: the tests named for `PLUG-9`.
@@ -600,15 +609,43 @@ These requirements cover `companion/whisper.go`, `package/install-whisper.ps1` a
 | WHIS-8 | The one when the newest builds are on a prerelease tag | a release list whose newest entry with zips is a prerelease, holding `whisper-bin-x64.zip` and `whisper-bin-win-cuda-12.4.0-x64.zip` | the companion and the script each pick a build for the GPU, then for the CPU | the `cuda-12` zip, then `whisper-bin-x64.zip` |
 | WHIS-9 | The one when a release has no CPU zip | a release that holds only zips named `cuda`, `cublas` or `arm` | the companion and the script each pick a CPU build | neither picks one of them |
 | WHIS-10 | The one when a new server accepts a connection and does not answer | a stub server that never answers a request | the companion waits for the server to be ready | the wait ends within 40 seconds, and the state says that the server did not start |
+| WHIS-11 | The one when the setup wizard installs Whisper over a GPU build | the GPU build is installed, `whisper\bin\build.url` holds the address of the zip an install chooses, and `whisper_model` is `ggml-large-v3-turbo-q5_0.bin` | the player presses `Install local Whisper` in the setup wizard | no build and no model that is already there is downloaded, the GPU build stays, and `whisper_model` and `whisper_gpu` keep their values |
+| WHIS-12 | The one when the server of the GPU build stops at once | the GPU build, whose server ends right after its start with a message in `server.log` | an install ends and starts the server | the Whisper page's error holds that message and says that turning the GPU build off and installing again brings back the CPU build |
+| WHIS-13 | The one when the player looks at the model list | in turn: a PC whose Windows folder holds `System32\nvcuda.dll`, which NVIDIA's driver installs, and a PC without it | the player opens the Whisper page, in English and in Russian | only `ggml-large-v3-turbo-q5_0.bin` is marked, as recommended with the GPU build, then only `ggml-small.bin` is marked, as recommended. Every entry is in the page's language, and the model in use and the model an install of the default takes are those of `WHIS-6` and `WHIS-7` |
+| WHIS-14 | The one when another build of the same kind is installed | a CPU build, in turn with no `whisper\bin\build.url`, with the address of another zip in it, and with the address of the zip an install chooses | the player starts an install of the CPU build with the companion, and with the script | the first two builds are replaced and `build.url` then holds the chosen zip's address, and the third is not downloaded again. Where the companion can download neither zip, the installed build stays and the install still succeeds |
+| WHIS-15 | The one when the server stops later | a server that has run longer than 20 seconds and then ends with a message in `server.log` | it stops without ViceNet stopping it | the log and the Live Feed show that message, on the GPU build with the way back to the CPU build |
 
 ## Requirements
 
 - Changing between the CPU and the GPU build installs the chosen build. `whisper_gpu` and the installed build change only after a download that succeeded. Check: the tests named for `WHIS-1` and `WHIS-2`.
-- The server's flags come from the benchmark on the player's PC. Part C adds a table of the flags to this section, in its own commit before the code, and its decision record holds the measurement. Check: the tests named for `WHIS-3`.
+- The server's flags come from the benchmark on the player's PC, whose measurement the part's decision record holds. They are those of the table below. Check: the tests named for `WHIS-3`.
+- An install also downloads the speech detection file `ggml-silero-v6.2.0.bin`, checked like a model. An install where only that download fails still succeeds, and the server then starts without the speech detection flags. Check: the tests named for `WHIS-3`.
+- Once a server of the GPU build is ready, ViceNet sends it one request with a silent clip and speech detection off, so that the graphics card's first use happens before the player speaks. Check: the tests named for `WHIS-3`.
 - Every model and build has an expected SHA-256, from ViceNet itself or from the release's own published digest, and a file that does not match is never installed. Check: the tests named for `WHIS-4` and `WHIS-5`.
 - With a language other than English, the default model is `ggml-base.bin`. A stored `ggml-base.en.bin` is the default and no choice of the player, and it stays in use only until `ggml-base.bin` is installed. Any other stored model is the player's choice and is kept. Check: the tests named for `WHIS-6` and `WHIS-7`.
 - The companion and the script see prerelease tags, recognize a GPU build by `cuda` or `cublas` in its name, and never take one as the CPU build. Check: the tests named for `WHIS-8` and `WHIS-9`.
 - Each request that asks a new server whether it is ready has a timeout. Check: the tests named for `WHIS-10`.
+- The setup wizard's button names no build and no model, so an install keeps the installed kind of build and the player's model. Where neither is there, it installs the CPU build and the default model. Check: the tests named for `WHIS-11`.
+- A server that stops within 20 seconds leaves its last log lines in the Whisper page's error. Check: the tests named for `WHIS-12`.
+- The Whisper page marks one model: `ggml-large-v3-turbo-q5_0.bin` where NVIDIA's driver is installed, as recommended with the GPU build, and `ggml-small.bin` elsewhere, as recommended. The mark changes no setting. Check: the tests named for `WHIS-13`.
+- An install puts the address of the build's zip into `whisper\bin\build.url`, as part of the build. Check: the tests named for `WHIS-14`.
+- The companion and the script replace a build whose `build.url` is missing or names another zip than the one they choose. That zip is the pinned `b5907` one where the release list can't be read, and the companion also takes the pinned one where the chosen zip can't be downloaded and the installed build is not the pinned one. Check: the tests named for `WHIS-14`.
+- Where the companion can't replace a build of the chosen kind, that build stays, the Live Feed says why, and the install goes on. Check: the tests named for `WHIS-14`.
+- A server that stops by itself after more than 20 seconds leaves its last log lines in the log and in the Live Feed, on the GPU build with the way back to the CPU build. ViceNet does not change the build. Check: the tests named for `WHIS-15`.
+
+The flags of `whisper-server` for `WHIS-3`:
+
+| Flag | Value | When |
+| --- | --- | --- |
+| `-m` | the model in use | always |
+| `--host`, `--port` | `127.0.0.1` and `whisper_port`, `8178` where it is 0 | always |
+| `--inference-path` | `/v1/audio/transcriptions` | always |
+| `-t` | half of the logical processors, at least 2 and at most 8 | always |
+| `-l` | `auto`, which applies to a request that names no language | always |
+| `--vad`, `-vm` | on, with the path of `ggml-silero-v6.2.0.bin` | the file is in `whisper\models` |
+| `-vp` | `400` | with `--vad` |
+
+ViceNet passes no other flag, so beam size, best-of, non-speech token suppression and flash attention keep the server's defaults.
 
 ## Speech in and out
 
@@ -756,6 +793,28 @@ These requirements cover the save files of people and their stores, and `memory.
 - A relation is made only between people. Check: the tests named for `STORE-25`.
 - `GET /api/fw/memory` gives an empty list of people or of knowledge as `[]`. Check: the tests named for `STORE-29`.
 
+## Story leads stay themselves
+
+These requirements cover `persist.go`, `npcs.go` and `fork_leads.go`, in `companion/`. A story lead is Lucia Caminos or Jason Duval, recognized by the game's character hash. A hash alone makes nobody a lead: ordinary people the game made carry one too. Here, persistent means having a ViceNet ID.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| LEAD-1 | The one when a lead gets to know a persistent person | Lucia's record, and a persistent person she gets along with | their acquaintance passes the level that makes others persistent, or the companion calls `persistNPC` with her record key | she has no ViceNet ID, her record is unchanged, no profile is requested, and the ID counter of `chain.json` is unchanged |
+| LEAD-2 | The one when a protected person is named by a record key | a person in the world whom the game marks as protected, whose record key differs from their entity reference | the companion calls `persistNPC` with the key, then with the entity reference | an error each time, and no ViceNet ID |
+| LEAD-3 | The one when an ordinary person gets to know a persistent one | two ordinary people, one of them persistent | their acquaintance passes the level | the other one becomes persistent |
+| LEAD-4 | The one when a save already holds a renamed lead | an `npcs.json` in which Lucia, or Jason, has a ViceNet ID, an invented name, and a biography, birth date and look written after they got the ID | the companion loads the save, writes it and loads it again | after each load they are `Lucia Caminos`, or `Jason Duval`, without the ID, its date and reason, the biography and its occupation, the birth date, the nickname and the look. Their age, history, memories, relations, contact, voice and car are as before, they are still kept in the save, and the freed ID is given to nobody |
+| LEAD-5 | The one when the player wrote part of it | renamed leads with a biography last saved by the player or a mod, one older than the ID, a birth date and nickname saved in the dashboard's form, and a home and workplace the player set | the companion loads the save | each of these values is kept, and each lead has their own name |
+| LEAD-6 | The one when nothing is wrong | a lead without a ViceNet ID, and an ordinary persistent person with a character hash | the companion loads the save | both records are as they were |
+
+## Requirements
+
+- A story lead, and a person in the world whom the game marks as protected, never becomes persistent, whichever way the person is named. Check: the tests named for `LEAD-1` and `LEAD-2`.
+- Everyone else becomes persistent as before. Check: the tests named for `LEAD-3`.
+- A lead that a save holds as a persistent person is put right at load, once. What the lead lived through stays, and so do the values `LEAD-5` names. A name typed for a lead gives way to the game's name, and a biography the AI rewrote after the ID was given is removed. Check: the tests named for `LEAD-4` and `LEAD-5`.
+- No other record is changed by that. Check: the tests named for `LEAD-6`.
+
 ## Russian orders and values
 
 These requirements cover what the player asks for and what the model writes into an action, in `companion/`: `actions.go`, `attackorder.go`, `goover.go`, `buckmoney.go`, `later.go`, `biorotate.go`, `clothmatch.go`, `outfits.go`, `i18n.go` and the fork files that hold the Russian forms. They belong to part G, issue #65. English lines give the same results as before unless a line below says otherwise.
@@ -814,6 +873,10 @@ These requirements cover what the player asks for and what the model writes into
 | RUORD-17 | The one when a sum has a separator or is a large number | none | the model writes the amount `1,000` for `BuckPlayer`, and the JSON number `1500000` | 1000, and the text `1500000` |
 | RUORD-18 | The one when a man's clothes hold a woman's word | a man, and the catalogue without Hot-CofVIe | the companion checks a bracelet, dress pants and an item of the category `Dresses` | the first two fit him, the third does not |
 | RUORD-19 | The one when the two make plans in Russian | three lines each in the last 30 minutes, with no word about a number | the player says `Давай встретимся завтра` | `GiveContactToPlayer` is offered, as after `let's meet up tomorrow` |
+| RUORD-31 | The one when a number is said in Russian words | none | a person says `Ой, номер... Ладно. Триста пять, девять-семь-ноль... нет, девять-пять-ноль, восемь-шесть-два-ноль.`, `305, девять семь ноль, 86-20`, `Триста пять долларов`, `В девять тридцать, дом сто двадцать` or `12.07.2026 в 21:00` | the first two count as a phone number, the rest do not |
+| RUORD-32 | The one when a person says their number and the model runs no action | a person is near, and the player does not have their number. Once in Russian and once in English | the player asks as in RUORD-34, or with `give me your number`, and the model answers with the number of RUORD-31, or `305-970-8620`, and no action | the number is in the line that is said, the contact's number is `(305) 970-8620` after the digits and the one they had before after the words, the person is a contact, the notice about their number shows in the chosen language, and the phone's contact list holds them once |
+| RUORD-33 | The one when nobody gives their own number | as RUORD-32 | the model answers with no action: a refusal that holds a number, an agreement with no number, a price, a time or an address after `Дай свой номер`, the number of RUORD-31 after `Где мой телефон?` or `Сними номер в отеле`, or that number after `Дай его номер`, `Дай номер твоего друга` or `give me his number`. In a last case, the player asked another person | no contact is added |
+| RUORD-34 | The one when the player asks for a phone number in Russian | none | the player says `Люси, дай свой телефон.`, `Я имел ввиду номер.`, `Поделись номером` or `Как тебе позвонить?`, then `Сними номер в отеле`, `Где мой телефон?` or `Скажи, где мой телефон` | the first four count as asking for a number, the last three do not |
 
 ## Requirements
 
@@ -824,6 +887,8 @@ These requirements cover what the player asks for and what the model writes into
 - A person whose birth date, in their record or their bio, is less than 18 years ago, or is not written as `YYYY-MM-DD`, is treated as under 18 for clothing, whatever age is recorded. Check: the tests named for `RUORD-24`.
 - For a person treated as under 18 for clothing, no job puts on a whole outfit, because its pieces cannot be checked, and a role whose name or description names the `sexy` style puts on nothing. A whole outfit a job stored on their record is not used to bring them in. This holds after they are hired again. An outfit stored in another way, one first seen during a job included, is used. Check: the tests named for `RUORD-25` and `RUORD-26`.
 - Russian sums, times and refusals are read as their English forms are. Check: the tests named for `RUORD-4`, `RUORD-5` and `RUORD-6`.
+- Asking a person for their number and hearing them say it adds them to the phone's contacts with no action from the model, in Russian and in English. A Russian number counts where seven or more digits are said in a row, in number words, digits or both. Commas, hyphens, full stops, `...` and words such as `нет` or `потом` do not end the row. A colon, a slash, a full stop or comma between two digits and any other word do. A row with a currency sign before it, or a unit of money, time or length after it, does not count. A number written as `305-970-8620` or `305.970.8620` always counts. A 7 or 10 digit number said wholly in digits becomes the person's number unless someone else has it, and otherwise the contact keeps the number ViceNet gave them. Check: the tests named for `RUORD-34`, `RUORD-31` and `RUORD-32`.
+- Nobody is added who refuses, says no number, gives a price, a time or an address, gives someone else's number, or was not the one asked. Check: the tests named for `RUORD-33`.
 - A Russian question brings in the part of the bio it asks about. Check: the tests named for `RUORD-7`.
 - Each pattern variable in the table matches Russian lines of its meaning, and its English matches stay. The common-word lists hold common Russian words. Check: the tests named for `RUORD-8` and `RUORD-9`.
 - Clothes and weapons named in Russian are found, and the model is asked to write their values in English. Check: the tests named for `RUORD-10` and `RUORD-11`.
@@ -888,7 +953,7 @@ These requirements cover who hears, answers and repeats what, in `companion/`: `
 
 ## Rides, visits, businesses and Living World
 
-These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `overflow.go`, `gamemaster.go`, `events.go` and `llw/leonida_living_world.py` in `companion/`. They belong to part I, issue #67. `EVT-14` to `EVT-16` belong to issue #83. Living World is the script in `llw/`.
+These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `overflow.go`, `gamemaster.go`, `events.go` and `llw/leonida_living_world.py` in `companion/`. They belong to part I, issue #67. `EVT-14` to `EVT-16` belong to issue #83. `EVT-18` also covers `companionpkgs.go`, `EVT-21` and `EVT-22` cover `location.go`, and `EVT-24` covers `dialogue.go`. Living World is the script in `llw/`.
 
 ## Scenarios
 
@@ -910,6 +975,15 @@ These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `o
 | EVT-14 | The one when Living World shows a notice in Russian | the language `ru`, then `en` | the player sets a marker by voice, gets three wanted stars, and an explosion happens | each notice is in Russian, with the place's name as it is, then the English one as before |
 | EVT-15 | The one when the player talks to a group with a visitor in it | a person walking to the player on a visit | the player says a line to the whole group, and in another run nobody speaks to the visitor | the visitor answers in the first run, and in the second says nothing before they arrive |
 | EVT-16 | The one when a ride is called off | a driver whose line about the ride is about to be asked for, waits for its turn, or is being written | the player calls the ride off, and in another run the ride ends by itself | the line is not spoken, and in the other run it is |
+| EVT-17 | The one when the game keeps the driver for itself | the player in the game's own rideshare, whose driver the game protects | the player asks to go somewhere, twice within 20 seconds | the driver refuses in one spoken line. The marker, the packages and the game's own ride stay as they are |
+| EVT-18 | The one when a companion's name changes | an unprotected companion at the wheel | their name changes, and in another run the game no longer has them as a follower | they stay a companion in the first run. In the second the packages are removed and the log says why |
+| EVT-19 | The one when a ride ends by itself | a ride whose driver sits as a passenger in the player's car, one that takes longer than 25 minutes, and one whose driver the game takes over for more than 5 seconds | the companion checks the ride | each ride ends, and the driver says why once |
+| EVT-20 | The one when a ride ends before it arrives | a ride that set the marker | the ride is called off, and in other runs it arrives, the player moves the marker first, or the player's marker was at the destination before | the marker is taken off in the first run, and stays in the others |
+| EVT-21 | The one when the player names a kind of place | the real `locations.txt` | a ride is asked for to `на пляж`, `до ближайшей больницы`, `the nearest store`, `в бар`, `ближайший город` and the like | the nearest place of that kind. For a city, the nearest town other than the one the player is in |
+| EVT-22 | The one when the player names a district | the real `locations.txt` | a ride is asked for to `Vice Beach`, then to `Vice Beach Police Department` | the middle of the district, then the police department |
+| EVT-23 | The one when nobody knows the place | an ordinary driver | a ride is asked for in person to `Qwertyville` | the driver says so in one line and no marker is set. `GiveRide` still starts the ride, which goes to the mark on the map or waits for one |
+| EVT-24 | The one when the player faces a passenger while somebody else drives | the player in a car somebody else drives, facing Lucia, a passenger | the player says `Поехали на пляж`, `Как тебе этот город?`, then `Lucia, let's go to the beach` | the first line is for the driver, and the others are for Lucia |
+| EVT-25 | The one when the model replaces the player's word by a name | the player said `Поехали на пляж` to the driver within the last minute | the model asks for a ride to `Vice Beach` | the ride goes to the nearest beach. Where the player named the place, it goes there |
 
 ## Requirements
 
@@ -925,6 +999,14 @@ These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `o
 - Living World's notices are in the chosen language. Check: the tests named for `EVT-14`.
 - A visitor on the way answers what the player says to them, alone or in a group. Check: the tests named for `EVT-15`.
 - A ride that was called off says nothing more about itself. A ride that ends by itself still says why. Check: the tests named for `EVT-16`.
+- A driver the game keeps for itself gives no ride, and nothing of the ride is set up. Asked in person, they refuse in one spoken line, at most once in 20 seconds. A ride by text, by plan or by getting into their car is refused in the log. Check: the tests named for `EVT-17`.
+- A companion stays one when their name changes, and the log gives the reason when the game's loss of a follower ends it. Check: the tests named for `EVT-18`.
+- A ride that ends without the player's word is explained once by the driver, if they are alive. Check: the tests named for `EVT-19`.
+- A ride that ends before it arrives takes off the marker it set, and never one the player set. Check: the tests named for `EVT-20`.
+- A general word for one of the kinds of place in `placeKinds` (`fork_placekinds.go`), in Russian or English, leads to the nearest place of that kind. An exact place name comes next, then an exact district or town name, then the closest match among all places. Check: the tests named for `EVT-21` and `EVT-22`.
+- A driver asked for a ride in person says so when no place fits the words. `GiveRide` then starts the ride with no destination, and `SetRideDestination` and `GiveRideToPerson` change nothing. Check: the tests named for `EVT-23`.
+- While somebody else drives the player, a line that asks to be driven, or that names a kind of place with a word such as `ближайший` or `давай на`, is for the driver unless it names another person or the player picked the listener in the game's menu. Check: the tests named for `EVT-24`.
+- The player's own word for a kind of place, said within the last minute, counts more than a place name the model picked for it. Check: the tests named for `EVT-25`.
 
 ## Places, notices, people and packages
 
@@ -971,6 +1053,28 @@ These requirements cover the files of `companion/`, `package/` and `tools/` the 
 - The developer tools wait at least 30 seconds for a transcription and accept words of any script. Check: the tests named for `COMP-17`.
 - A fighter's health is measured from 100, where the game counts a person as dead. Check: the tests named for `COMP-18`.
 - `bar`, `hr`, `law`, `mill`, `port` and `tow` name a job or a workplace only as whole words. Check: the tests named for `COMP-19`.
+
+## Waiting and following
+
+These requirements cover `actions.go`, `brawl.go`, `companionmoves.go` and `textboxopts.go` in `companion/`. They belong to issue #107. `come_along` is the game command that ends a wait and starts the follow again.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| WAIT-1 | The one when a waiting companion is told to follow | a companion after `WaitHere` | `FollowOnFoot`, `FollowInCar`, `BecomeCompanion`, `FollowPlayerInCar` or `ComeAlong` runs | the game gets exactly one `come_along` for that person, before `car_follow` where the action sends it, and the companion is no longer recorded as waiting |
+| WAIT-2 | The one when nobody was waiting | a companion who follows the player | `FollowOnFoot`, `FollowInCar`, `BecomeCompanion` or `FollowPlayerInCar` runs | no `come_along` |
+| WAIT-3 | The one when the companion waits in a car | a companion after `WaitInCar` | `FollowOnFoot` runs | the game gets `unbusy`, then exactly one `come_along`, and `leave_vehicle` last |
+| WAIT-4 | The one when the wait package is already gone | a companion recorded as waiting, without the wait package | `FollowOnFoot`, `FollowInCar`, `BecomeCompanion` or `FollowPlayerInCar` runs | the game gets exactly one `come_along` |
+| WAIT-5 | The one when a fist fight ends | a companion after `WaitHere` who was in a fist fight | 12 seconds pass after the fight | the game gets `unbusy` and exactly one `come_along`, and the companion is no longer recorded as waiting |
+| WAIT-6 | The one when Teleport All brings a waiting companion | a companion after `WaitHere` or `WaitInCar` | `Teleport All` runs | the game gets `comp_fix`, then `comp_bring`, and the companion is no longer recorded as waiting. A companion who was not waiting gets `comp_bring` alone |
+
+## Requirements
+
+- `FollowOnFoot`, `FollowInCar`, `BecomeCompanion`, `FollowPlayerInCar` and `ComeAlong` each end a wait in the game as well as in the record, once. Check: the tests named for `WAIT-1`, `WAIT-2` and `WAIT-4`, and in game with a companion told to wait and then to follow.
+- A companion who waits in a car is told to get out after the wait has ended. Check: the tests named for `WAIT-3`.
+- The end of a fist fight ends a wait in the record as well as in the game. Check: the tests named for `WAIT-5`.
+- `Teleport All` ends a wait in the game before it brings the companion, also when both sit in the same car. Check: the tests named for `WAIT-6`, and in game with a companion told to wait in the car the player sits in.
 
 ## The phone hint and ViceNet's own window
 

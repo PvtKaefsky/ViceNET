@@ -7,7 +7,7 @@ import (
 )
 
 func Test_EVT_16_CalledOffRideIsSilent(t *testing.T) {
-	driver := testPed("66", 3)
+	driver := testPed("67", 3)
 	observeNPCs(snap(driver))
 	withFakeGame(t, snap(driver))
 	eventually(t, "the game runs", 5*time.Second, func() bool { return gameState() == "playing" })

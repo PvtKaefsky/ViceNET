@@ -56,6 +56,7 @@ type Ride struct {
 	mX, mY     float64
 	marked     bool
 	ended      bool
+	pin        *[2]float64
 }
 
 var (
@@ -98,6 +99,9 @@ func rideNagGap() time.Duration {
 
 // startRide: n drives passenger ("player" or an entity) to dest (nil = the map waypoint; NPC passengers need one).
 func startRide(n NPC, passenger string, dest *Place, why string, bring ...string) (string, error) {
+	if rideProtected(n) {
+		return "", errRideProtected
+	}
 	if passenger == "player" {
 		encounterHow(n.Key, "ride")
 	}
@@ -197,6 +201,7 @@ func runRide(r *Ride) {
 		}
 		comp := r.madeComp
 		rideMu.Unlock()
+		rideUnpin(r)
 		// (2.0.53) not when they're now following you in their car: that keeps them busy at the wheel (taking the
 		// busy package away here let the on-foot follow pull Marisol out of her car into yours, 15:40:33)
 		if comp && !carFollowing(r.Key) { // (2.0.38) the ride is over: they're your companion as usual (on foot with you)
@@ -232,7 +237,8 @@ func runRide(r *Ride) {
 			rideMarkerMoved(r, x, y)
 		}
 	}
-	for time.Since(r.Started) < 25*time.Minute {
+	free := time.Now()
+	for time.Since(r.Started) < rideLimit {
 		time.Sleep(time.Second)
 		refresh()
 		if cur.State == "failed" {
@@ -271,6 +277,12 @@ func runRide(r *Ride) {
 		}
 		r.missSince = time.Time{}
 		if dp.Dead {
+			return
+		}
+		if !dp.Prot {
+			free = time.Now()
+		} else if time.Since(free) > rideTakenAfter {
+			rideSay(r, "(Something urgent of your own came up, so you can't go on driving "+r.PassName+". Tell them the ride is over. One short line.)", P1Directed)
 			return
 		}
 		n := npcSnapshot(r.Key)
@@ -328,8 +340,9 @@ func runRide(r *Ride) {
 				// put back in, 22:03)
 				docWrite("ride", r.Name+" is in your car with you: the ride in their own car is off")
 				rideMu.Lock()
-				r.State, r.Note = "failed", "riding in the player's car"
+				r.State, r.Note, r.ended = "failed", "riding in the player's car", true
 				rideMu.Unlock()
+				rideSay(r, "(You're a passenger in "+r.PassName+"'s car, so you won't drive them in your own car. Tell them. One short line.)", P2Urgent)
 				return
 			}
 			if dp.Veh {
@@ -590,6 +603,7 @@ func runRide(r *Ride) {
 			}
 		}
 	}
+	rideSay(r, "(The ride with "+r.PassName+" has taken far too long, so you're ending it here. Tell them. One short line.)", P1Directed)
 }
 
 func rideStatus() []map[string]any {
@@ -716,18 +730,22 @@ func inRide(id string) bool {
 
 func rideActions() []*ActionDef {
 	return []*ActionDef{
-		{Name: "GiveRide", Category: "Companion", DefaultOn: true, Params: `{"destination": "optional: a place name; leave empty and they'll mark it on the map"}`,
+		{Name: "GiveRide", Category: "Companion", DefaultOn: true, Params: `{"destination": "optional: a place name, or the player's own word for any place of a kind (beach, hospital, nearest town), never a name you picked for it; leave empty and they'll mark it on the map"}`,
 			Description: "Give the player a ride in your car: you get in the driver's seat (your own car), wait for them to get in, then drive where they want (a place they named, or what they mark on the map).",
 			Effect:      "own car, waits at the wheel (hurries them every 10 s), drives to the destination or the map waypoint", When: "not fighting",
 			eligible: func(p Ped, n NPC, s *Snapshot) bool {
 				return !p.Combat && activeRide(n.Key) == nil && !(p.Veh && p.Inpv && s.Player.Veh) /* (2.0.91) already riding in your car */
 			},
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
+				if rideRefused(n, prm) {
+					return ""
+				}
 				var dest *Place
 				if d := strings.TrimSpace(prm["destination"]); d != "" && !strings.EqualFold(d, "map") {
-					if pl, ok := resolvePlace(d, n.ID); ok {
+					if pl, ok := ridePlace(n, d, prm); ok {
 						dest = &pl
 					}
+					delete(prm, "_failed")
 				}
 				msg, err := startRide(n, "player", dest, "asked in person")
 				if err != nil {
@@ -743,14 +761,16 @@ func rideActions() []*ActionDef {
 				return !p.Combat && otherPeople(s, n.ID) > 0 && activeRide(n.Key) == nil
 			},
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
+				if rideRefused(n, prm) {
+					return ""
+				}
 				t, ok := findPedByDescription(s, n.ID, strings.ToLower(prm["passenger"]))
 				if !ok {
 					publish("action", n.Name, "GiveRideToPerson: nobody here like "+prm["passenger"], nil)
 					return ""
 				}
-				pl, ok := resolvePlace(prm["destination"], n.ID)
+				pl, ok := ridePlace(n, prm["destination"], prm)
 				if !ok {
-					publish("action", n.Name, "GiveRideToPerson: no place called "+prm["destination"], nil)
 					return ""
 				}
 				getNPC(t.ID)
@@ -886,7 +906,7 @@ func travelNote(speakerID string) []string {
 func rideNote(key string) []string {
 	r := activeRide(key)
 	if r == nil {
-		return nil
+		return rideBusyNote(key)
 	}
 	rideMu.Lock()
 	defer rideMu.Unlock()
@@ -923,14 +943,16 @@ func rideNote(key string) []string {
 
 func init() {
 	actionDefs = append(actionDefs, &ActionDef{Name: "SetRideDestination", Category: "Rides", DefaultOn: true,
-		Params:      `{"place": "where you're driving: a business, landmark, street or district (what the passenger asked for, or where you're headed)"}`,
+		Params:      `{"place": "where you're driving: a business, landmark, street or district (what the passenger asked for, or where you're headed). For any place of a kind (beach, hospital, nearest town) pass the passenger's own word, never a name you picked for it"}`,
 		Description: "You're driving and the player is your passenger: set (or change) where you're driving the two of you, and go there.",
 		Effect:      "your ride's destination is set and you drive there (TASK_VEHICLE_DRIVE_TO_COORD)", When: "you're driving, the player is in your car",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return p.Veh && p.Drv && p.Inpv && s.Player.Veh },
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
-			pl, ok := resolvePlace(strings.TrimSpace(prm["place"]), n.ID)
+			if rideRefused(n, prm) {
+				return ""
+			}
+			pl, ok := ridePlace(n, prm["place"], prm)
 			if !ok {
-				publish("action", n.Name, "SetRideDestination: no place called "+prm["place"], nil)
 				return ""
 			}
 			if pl.Z == 0 {
@@ -952,7 +974,7 @@ func init() {
 				}
 				rideMu.Unlock()
 			}
-			_ = setWaypoint(pl.X, pl.Y, pl.Z)
+			ridePin(n.Key, pl)
 			return n.Name + " is driving you to " + pl.Name
 		}})
 }

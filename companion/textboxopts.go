@@ -190,6 +190,9 @@ func groupOptions() []tbOpt {
 					withNPC(x.Key, func(v *NPC) { v.Waiting = false })
 				}
 				unregisterPackage(id, WaitPackage)
+				if x.Waiting {
+					sendCmd("ACT", "comp_fix", id, noID, "follow")
+				}
 				sendCmd("ACT", "comp_bring", id, noID, "")
 				n++
 			}

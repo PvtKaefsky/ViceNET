@@ -247,7 +247,7 @@ func nameTag(id string) string {
 
 // persistNPC makes someone persistent (no-op, returning the existing ID, if they already are).
 func persistNPC(id, reason string) (string, error) {
-	if pedProtected(id) {
+	if persistBarred(id) {
 		return "", errors.New("story characters and mission characters aren't made persistent")
 	}
 	persistMu.Lock()
