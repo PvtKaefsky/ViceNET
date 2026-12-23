@@ -266,8 +266,9 @@ func judgeStep(q Quest, o QuestObjective, line, who string) {
 	default:
 		return
 	}
+	chain := C().SaveChain
 	out, err := chat("default", []Msg{{Role: "user", Content: question}}, "Quests")
-	if err != nil {
+	if err != nil || C().SaveChain != chain {
 		return
 	}
 	ans := strings.ToUpper(strings.TrimSpace(out))

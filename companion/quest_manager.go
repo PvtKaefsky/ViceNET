@@ -870,12 +870,12 @@ func quietFollowUp(q Quest) {
 	}
 	prompt := fmt.Sprintf(`You are %s. A while ago you texted %s asking for help with something (%q: %s). They never answered: no reply at all. Write ONE short text you'd send now, in your own voice, the way you'd react to being left on read (e.g. you found someone else, they must be busy, did they get your message). Only the text itself, no quotes.`,
 		n.Name, playerName(), q.Title, firstNonEmpty(q.Summary, q.OfferText))
-	out, err := chat("default", withLang([]Msg{{Role: "user", Content: prompt}}), n.Name)
+	out, err := chatText("default", withLang([]Msg{{Role: "user", Content: prompt}}), n.Name)
 	if err != nil {
 		return
 	}
 	out = strings.Trim(strings.TrimSpace(out), "\"")
-	if out == "" || len(out) > 300 {
+	if out == "" || len([]rune(out)) > 300 {
 		return
 	}
 	npcTexts(q.GiverKey, out, "", "quest")
