@@ -32,6 +32,7 @@ The in-game plugin `ViceNet.asi` talks to the companion `ViceNet.exe` over the n
 | `companion/fork_keys.go` | fork | Controller bindings: held buttons, combination matching and button names |
 | `companion/fork_store.go`, `companion/fork_latereply.go` | fork | Saves: loading and writing save files, damaged files kept aside, the locks of a save chain switch, and replies dropped after one |
 | `companion/fork_memory.go` | fork | Word matching for memories in Russian, and new embeddings for memories saved with another model |
+| `companion/fork_memlang.go` | fork | The rule that keeps the spoken language out of new memories, and the `game_language` decorator |
 | `companion/fork_people.go`, `companion/fork_traits.go` | fork | People: debt amounts, copies of a person, free ViceNet IDs, a person's new key in the stores, and personality values the player moved while a reply was written |
 | `companion/fork_leads.go` | fork | Story leads: who may not become persistent, and the repair of a lead that a save holds as a persistent person |
 | `companion/fork_lead_traces.go` | fork | Story leads: the repair of what a save holds under an invented name |
@@ -39,6 +40,7 @@ The in-game plugin `ViceNet.asi` talks to the companion `ViceNet.exe` over the n
 | `companion/fork_rideoff.go`, `companion/fork_ridekeep.go` | fork | Rides: lines of a ride that was called off are dropped, a ride a driver cannot give is refused with a spoken reason, and a ride clears only the marker it set |
 | `companion/fork_gunorders.go` | fork | Guns: when a companion is not offered to drop theirs, how long the player's aim at a person goes on, and one line for one aim |
 | `companion/fork_goover.go` | fork | `GoOver` errands: whether a person still gets on, when a newer order replaces the errand, and the end of an errand that gets nowhere |
+| `companion/fork_waitorder.go` | fork | Orders to wait: when a companion who agrees in words starts waiting, here or in the car |
 | `companion/fork_placekinds.go` | fork | Places by a general word: the nearest place of a kind, the nearest other town, a district's point, and the driver as the listener of a line about going somewhere |
 | `companion/fork_calledfar.go` | fork | A line that calls a companion who is out of earshot: it goes to nobody, and the notice says who can't hear the player |
 | `companion/fork_speech.go`, `companion/fork_voices.go`, `companion/fork_mute.go` | fork | Speech: the order of player clips and game lines, Russian Whisper phrases for silence, Windows and Pocket voices by language, resampling with a low-pass filter, and muting at volume 0 |
