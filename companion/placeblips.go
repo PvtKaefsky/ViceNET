@@ -36,7 +36,7 @@ func wantedPlaceBlips() map[string]placeBlip {
 			if w.N < 1 || (w.X == 0 && w.Y == 0) {
 				continue
 			}
-			out["wp:"+strings.ToLower(w.Name)] = placeBlip{label: blipLabel(fmt.Sprintf("%s (%d working)", w.Name, w.N)), x: w.X, y: w.Y, z: w.Z, color: colorBlue}
+			out["wp:"+strings.ToLower(w.Name)] = placeBlip{label: blipLabel(w.Name + " " + hudText(fmt.Sprintf("(%d working)", w.N))), x: w.X, y: w.Y, z: w.Z, color: colorBlue}
 		}
 	}
 	s := currentWorld()
@@ -58,13 +58,15 @@ func wantedPlaceBlips() map[string]placeBlip {
 		if x == 0 && y == 0 {
 			continue
 		}
-		out["q:"+q.ID] = placeBlip{label: blipLabel("Mission: " + q.Title + " - " + objWords(q, o)), x: x, y: y, z: z, color: colorYellow}
+		out["q:"+q.ID] = placeBlip{label: blipLabel(hudText("Mission:") + " " + q.Title + " - " + questTextStep(q, o)), x: x, y: y, z: z, color: colorYellow}
 	}
 	return out
 }
 
 func blipLabel(l string) string {
-	l = asciiOnly(l)
+	if curLang().Code != "ru" {
+		l = asciiOnly(l)
+	}
 	if r := []rune(l); len(r) > 100 {
 		l = strings.TrimSpace(string(r[:97])) + "..."
 	}

@@ -484,7 +484,7 @@ func bizTick(s *Snapshot) {
 	bizMu.Unlock()
 	switch what {
 	case "announce":
-		noticeInfo("", "At "+cp.Place, fmt.Sprintf("%s turned up: %s Get over there; it's on your map.", capFirst(cp.Pick.Group), cp.Pick.Purpose))
+		questTextVisit(cp.Place, fmt.Sprintf("%s turned up: %s Get over there; it's on your map.", capFirst(cp.Pick.Group), cp.Pick.Purpose))
 		emitEvent("business_event_called", map[string]any{"kind": cp.Pick.Kind, "place": cp.Place, "group": cp.Pick.Group, "purpose": cp.Pick.Purpose}, "", "player",
 			EmitOpts{Text: fmt.Sprintf("At %s (%s's place), %s turned up: %s. %s is being told to come.", cp.Place, playerName(), cp.Pick.Group, cp.Pick.Purpose, playerName()), Importance: 4, TTL: 15 * time.Minute})
 		all, _ := staffAt(cp.Place)
@@ -599,7 +599,7 @@ func missedBiz(p *bizPlan, day, stage string) {
 	if loss > 0 {
 		cost = fmt.Sprintf(" It cost $%d of the takings.", loss)
 	}
-	noticeInfo("", "At "+p.Place, "You didn't make it. "+outcome+cost)
+	questTextVisit(p.Place, "You didn't make it. "+outcome+cost)
 	docWrite("intel", fmt.Sprintf("business event at %s ended without you: %s (lost $%d)", p.Place, outcome, loss))
 }
 
@@ -1118,7 +1118,7 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 		bizRecordLocked(p, day, outcome+" ("+playerName()+" was there)")
 		saveStaffLocked()
 		staffMu.Unlock()
-		noticeInfo("", "At "+p.Place, outcome)
+		questTextVisit(p.Place, outcome)
 		docWrite("intel", "business event at "+p.Place+" over: "+outcome)
 	}
 	for {
@@ -1846,10 +1846,10 @@ func bizResolve(ev *bizEvent, yes bool, why string) string {
 				docWrite("intel", fmt.Sprintf("business event at %s: you agreed but didn't have $%d", ev.Place, ev.Amount))
 				return bizResolveNo(ev, s, "he agreed but didn't have the money")
 			}
-			noticeInfo("", "At "+ev.Place, fmt.Sprintf("You paid %s $%s.", ev.Group, commas(ev.Amount)))
+			questTextVisit(ev.Place, fmt.Sprintf("You paid %s $%s.", ev.Group, commas(ev.Amount)))
 		case "them":
 			giveToPlayer(ev.Amount)
-			noticeInfo("", "At "+ev.Place, fmt.Sprintf("%s paid you $%s.", capFirst(ev.Group), commas(ev.Amount)))
+			questTextVisit(ev.Place, fmt.Sprintf("%s paid you $%s.", capFirst(ev.Group), commas(ev.Amount)))
 		}
 		for _, id := range ev.IDs {
 			addMemory(id, fmt.Sprintf("At %s, %s agreed: %s.", ev.Place, playerName(), ev.IfYes))

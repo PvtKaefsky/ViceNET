@@ -113,32 +113,32 @@ func questCardLines(id string) (lines []string, live bool) {
 	if !ok {
 		return nil, false
 	}
-	lines = append(lines, "Mission: "+q.Title)
+	lines = append(lines, hudText("Mission:")+" "+q.Title)
 	if q.Summary != "" && q.Summary != q.OfferText { // (2.2.6) why: what it's for
-		lines = append(lines, "Why: "+truncate(stripVNIDs(q.Summary), 160))
+		lines = append(lines, hudText("Why:")+" "+truncate(stripVNIDs(q.Summary), 160))
 	}
-	lines = append(lines, "Job: "+questStepsWords(q)) // (2.2.6) exactly what you'd have to do
+	lines = append(lines, questTextSteps(q)) // (2.2.6) exactly what you'd have to do
 	if q.Rewards.Money > 0 {
-		lines = append(lines, "Reward: $"+commas(q.Rewards.Money))
+		lines = append(lines, hudText("Reward:")+" $"+commas(q.Rewards.Money))
 	}
 	for _, o := range q.Objectives {
 		if l := q.Locations[pStr(o, "locationKey")]; l != nil {
-			lines = append(lines, "Location: "+l.Label)
+			lines = append(lines, hudText("Location:")+" "+questTextPlace(q, l))
 			break
 		}
 	}
 	switch q.Status {
 	case QPending:
 		if q.OfferExpiresGame > 0 {
-			lines = append(lines, "Expires: "+gameMinuteClock(q.OfferExpiresGame))
+			lines = append(lines, hudText("Expires:")+" "+questTextClock(q.OfferExpiresGame))
 		}
 		return lines, true
 	case QDeclined:
-		lines = append(lines, "Declined")
+		lines = append(lines, hudText("Declined"))
 	case QInProgress, QAccepted:
-		lines = append(lines, "Accepted - in progress")
+		lines = append(lines, hudText("Accepted - in progress"))
 	default:
-		lines = append(lines, strings.ToUpper(string(q.Status[:1]))+strings.ReplaceAll(string(q.Status[1:]), "_", " "))
+		lines = append(lines, hudText(strings.ToUpper(string(q.Status[:1]))+strings.ReplaceAll(string(q.Status[1:]), "_", " ")))
 	}
 	return lines, false
 }

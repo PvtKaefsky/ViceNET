@@ -478,7 +478,7 @@ func init() {
 							x.PayShort = !done
 						})
 						if msg != "" {
-							noticeInfo("", cq.Title, msg)
+							questTextInfo(cq.Title, msg)
 							docWrite("quests", cq.Title+": "+msg)
 						}
 					}()
