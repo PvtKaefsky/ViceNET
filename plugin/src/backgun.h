@@ -48,6 +48,7 @@ uint64_t objectOf(uint32_t id) {  // a weapon object by its id (0: gone)
 constexpr uint32_t kRules = 0x0AB56E30u, kRuleOnRemove = 0x041095B0u;  // the rules object; the part's "taken away" function
 volatile LONG g_keep[8];  // entity ids (0: free). The game asks from its worker threads
 uint32_t (*g_neededOrig)(uint64_t);
+uint64_t* g_ask;
 uint32_t neededOurs(uint64_t e) {
     LONG id = *reinterpret_cast<const volatile LONG*>(e + 0x9C);
     if (id) for (auto& k : g_keep) if (k == id) return 3;
@@ -69,6 +70,7 @@ void keepHook(uint64_t now) {  // looked at every 2 s: the table could be made a
         if (!part || !readable(part + 0x4B * 0x150, 0x150)) return;
         part += 0x4B * 0x150;
         uint64_t* ask = reinterpret_cast<uint64_t*>(part + 0x50);
+        g_ask = ask;
         if (*ask == reinterpret_cast<uint64_t>(&neededOurs)) return;
         if (*ask != base + kNeeded.rva || rd<uint64_t>(part + 0x40) != base + kRuleOnRemove) {
             said = 2;
@@ -80,6 +82,13 @@ void keepHook(uint64_t now) {  // looked at every 2 s: the table could be made a
         logLine(said ? "ViceNet: gun on the back: kept there again (new table)" : "ViceNet: gun on the back: kept there from now on");
         said = 1;
     } __except (1) { said = 2; logLine("ViceNet: gun on the back: keeping it there failed"); }
+}
+void unhook() {
+    __try {
+        if (!readable(uint64_t(g_ask), 8) || *g_ask != reinterpret_cast<uint64_t>(&neededOurs)) return;
+        *const_cast<volatile uint64_t*>(g_ask) = reinterpret_cast<uint64_t>(g_neededOrig);
+        logLine("ViceNet: gun on the back: the game's own function is back in its table");
+    } __except (1) { logLine("ViceNet: gun on the back: putting the game's own function back failed"); }
 }
 // their entity id when a long gun is put away on their back, even if its object is gone (0: none)
 uint32_t wearerId(const Entity& ped) {
