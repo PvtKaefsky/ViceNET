@@ -113,32 +113,32 @@ func questCardLines(id string) (lines []string, live bool) {
 	if !ok {
 		return nil, false
 	}
-	lines = append(lines, "Mission: "+q.Title)
+	lines = append(lines, hudText("Mission:")+" "+q.Title)
 	if q.Summary != "" && q.Summary != q.OfferText { // (2.2.6) why: what it's for
-		lines = append(lines, "Why: "+truncate(stripVNIDs(q.Summary), 160))
+		lines = append(lines, hudText("Why:")+" "+truncate(stripVNIDs(q.Summary), 160))
 	}
-	lines = append(lines, "Job: "+questStepsWords(q)) // (2.2.6) exactly what you'd have to do
+	lines = append(lines, questTextSteps(q)) // (2.2.6) exactly what you'd have to do
 	if q.Rewards.Money > 0 {
-		lines = append(lines, "Reward: $"+commas(q.Rewards.Money))
+		lines = append(lines, hudText("Reward:")+" $"+commas(q.Rewards.Money))
 	}
 	for _, o := range q.Objectives {
 		if l := q.Locations[pStr(o, "locationKey")]; l != nil {
-			lines = append(lines, "Location: "+l.Label)
+			lines = append(lines, hudText("Location:")+" "+questTextPlace(q, l))
 			break
 		}
 	}
 	switch q.Status {
 	case QPending:
 		if q.OfferExpiresGame > 0 {
-			lines = append(lines, "Expires: "+gameMinuteClock(q.OfferExpiresGame))
+			lines = append(lines, hudText("Expires:")+" "+questTextClock(q.OfferExpiresGame))
 		}
 		return lines, true
 	case QDeclined:
-		lines = append(lines, "Declined")
+		lines = append(lines, hudText("Declined"))
 	case QInProgress, QAccepted:
-		lines = append(lines, "Accepted - in progress")
+		lines = append(lines, hudText("Accepted - in progress"))
 	default:
-		lines = append(lines, strings.ToUpper(string(q.Status[:1]))+strings.ReplaceAll(string(q.Status[1:]), "_", " "))
+		lines = append(lines, hudText(strings.ToUpper(string(q.Status[:1]))+strings.ReplaceAll(string(q.Status[1:]), "_", " ")))
 	}
 	return lines, false
 }
@@ -183,32 +183,4 @@ func questKey(vk int) bool {
 		return true
 	}
 	return false
-}
-
-// drawQuestButtons: the three buttons in a row (selected one in the accent colour).
-func drawQuestButtons(f *frame, x, y, w float64) {
-	const sz = 0.012
-	gap := 0.004
-	var widths []float64
-	total := 0.0
-	for _, l := range questBtnLabels {
-		bw := textW(l, sz) + 0.012
-		widths = append(widths, bw)
-		total += bw
-	}
-	total += gap * float64(len(widths)-1)
-	bx := x + (w-total)/2
-	sel := questSel
-	if sel < 0 {
-		sel = 0 // (2.2.7) one is always shown selected
-	}
-	for i, l := range questBtnLabels {
-		bg := uint32(0x3A3F4BFF)
-		if i == sel {
-			bg = colAccent
-		}
-		f.rect(bx, y, widths[i], 0.024, bg)
-		f.text(bx+widths[i]/2, y+0.005, sz, 0xFFFFFFFF, 1, l)
-		bx += widths[i] + gap
-	}
 }

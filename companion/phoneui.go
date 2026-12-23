@@ -159,9 +159,6 @@ func drawPhone(f *frame, now time.Time) {
 			if m.Quest != "" {
 				qLines, qLive = questCardLines(m.Quest)
 				bh += float64(len(qLines)) * lineH
-				if qLive {
-					bh += 0.032
-				}
 			}
 			stampH := 0.0
 			if m.From != "event" && m.Stamp != "" && (i == 0 || msgs[i-1].From != m.From || msgs[i-1].Stamp != m.Stamp) {
@@ -196,10 +193,7 @@ func drawPhone(f *frame, now time.Time) {
 					if k > 0 {
 						col = 0xC8CED8FF
 					}
-					f.text(bx0(m, sx, sw, bw)+0.009, qy+float64(k)*lineH, 0.013, col, 0, ql)
-				}
-				if qLive {
-					drawQuestButtons(f, sx+0.010, qy+float64(len(qLines))*lineH+0.002, sw-0.020)
+					f.textRaw(bx0(m, sx, sw, bw)+0.009, qy+float64(k)*lineH, 0.013, col, 0, ql)
 				}
 			}
 			bx, bg, fg := sx+0.010, uint32(0x2C2F37FF), uint32(0xE8ECF2FF)

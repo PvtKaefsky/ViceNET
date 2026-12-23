@@ -318,7 +318,7 @@ func offerQuest(id, text string) (Quest, error) {
 	}
 	text = strings.TrimSpace(firstNonEmpty(text, q.OfferText, q.Summary))
 	if text == "" {
-		text = "Got a job for you if you want it."
+		text = questTextOwn("Got a job for you if you want it.")
 	}
 	q.OfferText = text
 	q.MessageID = fmt.Sprintf("msg_%06d", msgNext)
@@ -334,7 +334,9 @@ func offerQuest(id, text string) (Quest, error) {
 	npcTextsN(c.GiverKey, text, "", "quest", notes) // one notice: "Mission Received" (or the text's own, with quest notices off)
 	attachQuestToLastText(c.GiverKey, c.ID, c.MessageID)
 	if notes { // (2.2.6) one notice: the text itself, in the game's phone pill, marked as a mission
-		feedNotice(c.GiverKey, c.GiverName, "Mission: "+c.Title, "sms") // (2.2.7) short: the job and its buttons are on the phone
+		mission := hudText("Mission:") + " " + c.Title
+		questTextNotice(pillText(mission))
+		feedNotice(c.GiverKey, displayName(c.GiverName), mission, "sms") // (2.2.7) short: the job and its buttons are on the phone
 	}
 	questEvent("quest_offered", c, "", "")
 	return c, nil
@@ -428,7 +430,7 @@ func decideQuest(id, decision, messageID string) (Quest, error) {
 		saveQuestsLocked()
 		cq := copyQuest(q)
 		questMu.Unlock()
-		replyToOffer(cq, playerYesLines[rand.Intn(len(playerYesLines))])
+		replyToOffer(cq, questTextOwn(playerYesLines[rand.Intn(len(playerYesLines))]))
 		questNotice(cq, "Mission Accepted", cq.Title)
 		questEvent("quest_accepted", cq, string(QPending), "")
 		questEvent("quest_started", cq, string(QAccepted), "")
@@ -446,7 +448,7 @@ func decideQuest(id, decision, messageID string) (Quest, error) {
 		saveQuestsLocked()
 		c := copyQuest(q)
 		questMu.Unlock()
-		replyToOffer(c, playerNoLines[rand.Intn(len(playerNoLines))])
+		replyToOffer(c, questTextOwn(playerNoLines[rand.Intn(len(playerNoLines))]))
 		if C().QuestRelationshipConsequences {
 			bumpRelation(c.GiverKey, "player", 0, -2, "turned down a job they offered")
 		}
@@ -590,7 +592,7 @@ func questTick() {
 				if q.Current+1 < len(q.Objectives) {
 					startObjectiveLocked(q, q.Current+1)
 					n := *q.cur()
-					out[len(out)-1].extra = objWords(copyQuest(q), &n) // one notice: "done - next: ..."
+					out[len(out)-1].extra = questTextStep(copyQuest(q), &n) // one notice: "done - next: ..."
 					out = append(out, questAnnounce{kind: "quest_objective_started", q: copyQuest(q), obj: &n, quiet: true})
 				} else {
 					out[len(out)-1].quiet = true // "Mission Completed" is the one notice
@@ -659,7 +661,7 @@ func announceQuest(a questAnnounce) {
 		questNotice(q, "Mission Expired", q.Title)
 		questEvent("quest_expired", q, a.prev, a.extra)
 	case "quest_failed":
-		questNotice(q, "Mission Failed", q.Title+": "+a.extra)
+		questNotice(q, "Mission Failed", q.Title+": "+questTextOf(a.extra))
 		addMemory(q.GiverKey, fmt.Sprintf("The job you gave %s (%s) fell through: %s.", playerName(), q.Title, a.extra))
 		questEvent("quest_failed", q, a.prev, a.extra)
 	case "quest_completed":
@@ -671,16 +673,16 @@ func announceQuest(a questAnnounce) {
 		questEvent("quest_completed", q, a.prev, "")
 	case "quest_objective_completed":
 		if !a.quiet { // the last one: the "Mission Completed" notice is the only one
-			t := objWords(q, a.obj)
+			t := questTextStep(q, a.obj)
 			if a.extra != "" {
-				t += " - next: " + a.extra
+				t += " - " + hudText("next:") + " " + a.extra
 			}
 			questNotice(q, "Objective Completed", t)
 		}
 		questObjEvent("quest_objective_completed", q, a.obj, "")
 	case "quest_objective_started":
 		if !a.quiet {
-			questNotice(q, "Objective Updated", objWords(q, a.obj))
+			questNotice(q, "Objective Updated", questTextStep(q, a.obj))
 		}
 		questObjEvent("quest_objective_started", q, a.obj, "")
 		questWaypoint(q) // (2.2.10) the new step's place (or person) goes on the GPS, every time
@@ -806,7 +808,7 @@ func endQuest(id string, to QuestStatus, reason string, from []QuestStatus) (Que
 	questMu.Unlock()
 	uiDirty()
 	if to == QAbandoned {
-		questNotice(c, "Mission Failed", c.Title+": abandoned")
+		questNotice(c, "Mission Failed", c.Title+": "+hudText("abandoned"))
 		addMemory(c.GiverKey, fmt.Sprintf("%s dropped the job you gave them (%s).", playerName(), c.Title))
 		if C().QuestRelationshipConsequences {
 			bumpRelation(c.GiverKey, "player", 0, -3, "dropped a job they took on")
@@ -887,9 +889,9 @@ func questNotice(q Quest, title, text string) {
 		return
 	}
 	if C().GameNotices {
-		feedNotice(q.GiverKey, title, text, "quest")
+		feedNotice(q.GiverKey, title, questTextNotice(text), "quest")
 	} else {
-		notify(title + ": " + text)
+		notify(questTextNotice(hudText(title) + ": " + text))
 	}
 }
 

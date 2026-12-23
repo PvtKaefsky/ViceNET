@@ -10,6 +10,7 @@ import (
 )
 
 func questPublic(q Quest) map[string]any {
+	questTextPublic(q)
 	objs := []map[string]any{}
 	for i, o := range q.Objectives {
 		objs = append(objs, map[string]any{"id": o.ID, "type": o.Type, "params": o.Params, "status": o.Status, "progress": o.Progress,
