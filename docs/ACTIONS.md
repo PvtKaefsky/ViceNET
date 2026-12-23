@@ -79,6 +79,7 @@ on or off and its YAML edited on the dashboard's **Actions** page (`actions\*.ya
 
 | Action | What it does | Parameters | Rules | On by default |
 |---|---|---|---|---|
+| `HoldHands` | Take the player's hand and walk hand in hand with them, or let go again. When they ask for it or reach for your hand and you want to, or on your own when you two are close enough for that. *In game:* the game's own hand holding, until a fight, a car or one of you lets go. | {"hold": "yes to take the player's hand, no to let go of it"} | `is_follower == true; is_in_vehicle == false; player_in_vehicle == false; is_in_combat == false` | yes |
 | `PairedAnimWithPerson` | Do a two-person animation with someone else nearby (not the player): a hug, a handshake, a high five, a kiss, handing something over, a slap or a headbutt (only the ones this game has). *In game:* both play the paired animation, lined up face to face. | {"anim": "which one (the list in the description)", "target": "who, someone right next to you (not the player)"} | `is_in_vehicle == false; is_in_combat == false` | yes |
 | `PairedAnimWithPlayer` | Do a two-person animation with the player, face to face: a hug, a handshake, a high five, a kiss, handing something over, a slap or a headbutt (only the ones this game has). You step up to them and you both do it. *In game:* both play the paired animation, lined up face to face. | {"anim": "which one (the list in the description)"} | `is_in_vehicle == false; player_in_vehicle == false; is_in_combat == false` | yes |
 

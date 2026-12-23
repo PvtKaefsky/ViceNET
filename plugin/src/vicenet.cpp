@@ -210,7 +210,9 @@ constexpr uint64_t N_THREAD_NEXT = 0x817C8283C31C04E9ull;
 constexpr uint64_t N_THREAD_HASH = 0xCA4D7C2F8DB34762ull;
 constexpr uint64_t N_TURN_TO_FACE = 0xEEACAC53A52DC2BFull;
 // (2.0.19) its real arguments (VIper's notes): (ped, target, i32 ms, i32, f32); ViceHook's header passes six
-inline void turnToFace(const Entity& p, const Entity& t, int ms) { vh::invoke<void>(N_TURN_TO_FACE, p, t, ms, 0, 0.f); }
+bool handHeld(const Entity& p);  // companionmenu.h
+// Hand in hand the turn would take the place of the hold's own task, and the hand let go with every line: the head still turns.
+inline void turnToFace(const Entity& p, const Entity& t, int ms) { if (!handHeld(p)) vh::invoke<void>(N_TURN_TO_FACE, p, t, ms, 0, 0.f); }
 constexpr uint64_t N_GO_TO_ENTITY = 0x14F2E77D95F8EDBAull;
 constexpr uint64_t N_RAISE_WANTED = 0x88C97E5E37D82C5Full;
 constexpr uint64_t N_PERSCHAR_FROM_PED = 0xC2AFEF69CD5E1C47ull;
@@ -880,6 +882,8 @@ struct Companion { Entity ped; bool ofCar = false; /* (2.1.85) driving or riding
     float goodD = 0; uint64_t goodAt = 0;  // (2.1.10) the closest they've got lately, and when  // (2.1.8) who they were set on, and when (retargeting in a fight)
     bool rt = false; uint32_t rtSeq = 0, rtSent = 0; uint64_t rtSince = 0, rtAt = 0, rtProg = 0; float rtBest = 0; int rtSkips = 0; };  // (2.1.7) retracing your path  // (2.0.75) route planner when far; progress; catch-up  // (2.0.72) broke off a fight to stay with you; walking to their car door  // (2.0.69) crouch, cover, vault, levels  // (2.0.68) caught on something: routed around it
 Companion g_comp[8];
+void holdAgain(uint64_t now);  // companionmenu.h
+bool holdMakesWay(const char* name, const Entity& p);
 void ofCarClearAll() { for (auto& c : g_comp) c.ofCar = false; }
 // (2.0.89) people ViceNet just teleported (into your car, aboard, onto your trail, back to you after a respawn,
 // placed by a command): the knocks and "hit by a car" a warp can cause aren't real damage, so for 8 s their
@@ -919,18 +923,25 @@ void rememberGun(const Entity& p, uint32_t h) {
     g_givenGunNext = (g_givenGunNext + 1) % 16;
 }
 bool isGun(uint32_t h) { return h && h != W_UNARMED && h != joaat("weapon_unarmed"); }
+// every gun of the game's own lists, without the knives, the fishing rod and Unarmed
+constexpr uint32_t kGameGuns[] = {0x01B42DD9u, 0x298D4E30u, 0x5DD5E66Du, 0xEDDA1BF8u, 0x13A8DC79u, 0xF238661Cu, 0x5EA6E528u,
+    0x5875B5DCu, 0x362C337Eu, 0x63701876u, 0xE685E32Fu, 0xB0942FB7u, 0xF6A49C8Cu, 0x5694B416u,  // items/weapons.tsv
+    0x1CDD313Eu, 0x1FEF3CBDu, 0x218CBD7Du, 0x241C85A2u, 0x29EB8AE0u, 0x2E40179Cu, 0x2F824957u,  // label_tables/weapons.tsv
+    0x3A7F4DE1u, 0x3B209582u, 0x3DB03763u, 0x40C2BFB8u, 0x42A2194Au, 0x58A6DAA2u, 0x5DDF8E20u,
+    0x62315124u, 0x63900E61u, 0x6EE185ACu, 0x7115D13Au, 0x73C0E6BDu, 0x77080F3Eu, 0x78F78BADu,
+    0x796A1F2Au, 0x817F229Bu, 0x8A47693Cu, 0x9A605B86u, 0x9B877501u, 0x9FCAD864u, 0xA0F6D6A7u,
+    0xA4C51AAEu, 0xA96D4140u, 0xACBF3E81u, 0xB371B958u, 0xB46F4EFEu, 0xC4E9D4EDu, 0xCF339C0Du,
+    0xD1882243u, 0xD20C3144u, 0xDD26FA33u, 0xF2FB85F4u, 0xF6F083A9u};
 uint32_t gunOf(const Entity& p) {
     uint32_t best = nativeOk(N_BEST_WEAPON) ? vh::invoke<uint32_t>(N_BEST_WEAPON, p, FALSE, FALSE) : 0u;
-    if (isGun(best)) return best;
-    if (!nativeOk(N_HAS_WEAPON)) return 0;
+    if (!nativeOk(N_HAS_WEAPON)) return isGun(best) ? best : 0;
     auto has = [&](uint32_t h) { return isGun(h) && vh::invoke<bool>(N_HAS_WEAPON, p, h, 0, FALSE); };
+    if (has(best)) return best;  // "best" can name a gun they handed over: told to draw that, they drew nothing
     for (auto& k : g_givenGun) if (k.ped.valid() && k.ped == p && has(k.hash)) return k.hash;
-    // weapons.tsv without the knives, the fishing rod and Unarmed
-    static const uint32_t guns[] = {0x01B42DD9u, 0x298D4E30u, 0x5DD5E66Du, 0xEDDA1BF8u, 0x13A8DC79u, 0xF238661Cu, 0x5EA6E528u,
-                                    0x5875B5DCu, 0x362C337Eu, 0x63701876u, 0xE685E32Fu, 0xB0942FB7u, 0xF6A49C8Cu, 0x5694B416u};
-    for (uint32_t h : guns) if (has(h)) return h;
+    for (uint32_t h : kGameGuns) if (has(h)) return h;
     return 0;
 }
+bool handingOver();  // handover.h
 void drawWithMeTick() {
     uint64_t now = nowMs();
     if (now < g_drawAt) return;
@@ -940,6 +951,7 @@ void drawWithMeTick() {
     bool drawn = WEAPON::IS_PED_ARMED(me, 4) != FALSE;  // 4: a gun in hand (not fists or a melee weapon)
     if (drawn == g_meDrawn) return;
     g_meDrawn = drawn;
+    if (handingOver()) return;  // that gun is drawn to be handed over: nobody copies it
     if (!g_drawWithMe || !nativeOk(N_SET_CUR_WEAPON)) return;
     for (auto& c : g_comp) {
         Entity p = c.ped;
@@ -1021,6 +1033,7 @@ int followGait(const Entity& me) {
     return v < 2.2f ? 1 : v < 5.5f ? 2 : 3;
 }
 void followTask(const Entity& p, const Entity& me, int slot) {
+    if (handHeld(p)) return;  // hand in hand they walk by the hold's own task: a follow order would let go of the hand
     Vector3 off = formOffset(slot, compCount());
     if (Companion* k = findComp(p)) if (k->hasSlot) { off.x = k->sx; off.y = k->sy; }  // (2.0.59) their side of you
     int gait = followGait(me);
@@ -2028,7 +2041,7 @@ void maintainComps() {
         // way nothing touches the IntelEngine crew in their car. No follow, no boarding your car, no catch-up, no
         // fight handling (which cleared their driving task and their hold), no ped group (the group AI pulls a
         // member out of their car to follow you).
-        if (c.ofCar) { ++slot; continue; }
+        if (c.ofCar || handHeld(c.ped)) { ++slot; continue; }  // holding hands: companionmenu.h
         // (2.1.78) holding a gun on someone (AimAt): nothing here touches them (no follow, no combat positioning,
         // no burst of fire), or the aim and those took turns every couple of seconds. You getting in a car ends it.
         if (aimingNow(c.ped)) {
@@ -2666,7 +2679,7 @@ void maintainFootFollow(uint64_t now) {
     // who's walking with you, and how far to your right each of them is
     Companion* list[8]; float lat[8]; int n = 0;
     for (auto& c : g_comp) {
-        if (!c.ped.valid() || !c.footOk || n >= 8) continue;
+        if (!c.ped.valid() || !c.footOk || n >= 8 || handHeld(c.ped)) continue;  // footOk may be from before the hands joined
         if (!ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
         if (PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) || PED::IS_PED_IN_COMBAT(c.ped, Entity{}) || emoting(c.ped)) continue;
         Vector3 pc = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
@@ -4486,6 +4499,7 @@ bool pairing(const Entity& p);  // defined with the paired animations (PR #6)
 void pairStop();
 void runAction(const char* name, const Entity& p, const Entity& target, const char* arg) {
     Entity me = PLAYER::PLAYER_PED_ID();
+    if (handHeld(p) && !holdMakesWay(name, p)) return;  // the hand is let go for another task, before that task begins
     // (2.0.39) anything that gives a follower-in-their-car another job ends the chasing
     if (sstarts(name, "park") || sstarts(name, "leave_vehicle") || sstarts(name, "drive_car") || sstarts(name, "board_last_car") ||
         sstarts(name, "stop_following") || sstarts(name, "dismiss") || sstarts(name, "unbusy") || sstarts(name, "clear"))
@@ -4721,7 +4735,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     } else if (sstarts(name, "stand_face")) {
         // (2.0.80) StandUp: they get up (or drop what they're doing), turn to who they're talking to, and from
         // now on the conversation may turn them to face it
-        TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+        if (!handHeld(p)) TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
         pkgEngage(p);
         if (nativeOk(N_TURN_TO_FACE)) turnToFace(p, t, 3000);
     } else if (sstarts(name, "face")) {
@@ -4786,6 +4800,13 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // Replies {"t":"weapon","from":p,"hash":...,"ok":...} so ViceNet knows what it was.
         uint32_t wh = 0; bool ok = false;
         Entity giver = sstarts(arg, "player") ? me : p;  // "player": the player hands theirs to p
+        if (handingOver()) {  // the Companion menu's hand-over is moving a gun or a thing right now: never two at once
+            Out& o = g_out; o.reset();
+            o.ch('{'); o.key("t"); o.str("weapon"); o.key("from"); if (giver == me) o.str("player"); else o.id(giver);
+            o.ki("hash", 0); o.kb("ok", false); o.kb("direct", giver != me); o.key("why"); o.str("another hand-over is under way"); o.ch('}');
+            sendLine();
+            return;
+        }
         if (nativeOk(N_CUR_WEAPON)) {
             alignas(16) uint64_t hb[2] = {0, 0};
             vh::invoke<bool>(N_CUR_WEAPON, giver, reinterpret_cast<Any>(hb), 0, FALSE);
@@ -4931,6 +4952,10 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (!c || !ENTITY::DOES_ENTITY_EXIST(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE)) return;
         bool inVeh = PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) != FALSE;
         uint64_t now = nowMs();
+        if (handHeld(p) && !inVeh && !sstarts(arg, "combat")) {  // hand in hand: the hold gets the clean start, the hand isn't let go
+            holdAgain(now);
+            return;
+        }
         c->breakUntil = 0; c->fightAt = 0; c->busyUntil = 0; c->freeUntil = 0; c->outUntil = 0;
         c->navFar = false; c->navUp = false; c->bestD = 0; c->stuckN = 0; c->unstuckUntil = 0; c->movedAt = now; c->warpAt = 0;
         Vector3 cp = ENTITY::GET_ENTITY_COORDS(p, FALSE); c->px = cp.x; c->py = cp.y;
@@ -5420,7 +5445,7 @@ void maintainPkgs(uint64_t now) {
             if (k.target.valid() && ENTITY::DOES_ENTITY_EXIST(k.target) && now >= k.nextTask) { k.nextTask = now + 1500; headLook(k.ped, k.target); }
             continue;
         }
-        if (findComp(k.ped) && k.kind != 'h') {
+        if (findComp(k.ped) && (k.kind != 'h' || handHeld(k.ped))) {  // hand in hand: never told to stand still
             // (1.23) a follower talking to someone keeps following, but turns their head to them (and, standing
             // still next to you, turns to face them): before, followers never looked at the NPC they talked to
             if (k.kind == 't' && now >= k.nextTask && k.target.valid() && ENTITY::DOES_ENTITY_EXIST(k.target)) {
@@ -7669,7 +7694,8 @@ constexpr uint64_t N_NO_COLLIDE = 0x7DDC3C721FC840F9ull, N_SCEN_EXIT_NOW = 0xADD
 struct PairJob {
     Entity a, b; uint32_t da, ca, db, cb; float fwd, side, hdg; bool loop; int ms;
     uint64_t until, startAt, stopAt, checkAt, keyAt; bool active, started, sure, midLogged, holding; int retries; uint32_t ca2, cb2; float fwd2, side2, hdg2, seen;
-    int face, mouth; float near; uint64_t headAt, mouthAt[2]; int mouthStep[2], mouthN; float jawLo[2], jawHi[2];
+    int face, mouth; float near; int fit, gapMm, sideMm;  // fit: a kiss that makes up for their heights (kissfit.h)
+    uint64_t headAt, mouthAt[2]; int mouthStep[2], mouthN; float jawLo[2], jawHi[2];
     Vector3 pa, pb, la, lb; float ha, hb, lha, lhb, minGap, minAt; char req[24];
 } g_pair;
 bool pairing(const Entity& p) { return g_pair.started && (g_pair.a == p || g_pair.b == p); }
@@ -7812,8 +7838,11 @@ void pairFaceTick(uint64_t now) {
         }
     }
 }
+void kissEnd();  // kissfit.h
+bool kissGoOn();
 void pairStop() {
     if (g_pair.started) pairFaceEnd();
+    kissEnd();
     if (g_pair.started) {
         if (g_pair.sure) {
             pairLog("over", "");
@@ -7830,6 +7859,7 @@ void pairFail(const char* why) {
     pairLog("didn't play", why);
     pairReply(false, why);
     if (g_pair.started) pairFaceEnd();
+    kissEnd();
     g_pair.sure = true;  // answered
     if (g_pair.started) { pairLetGo(g_pair.a, g_pair.da, g_pair.ca); pairLetGo(g_pair.b, g_pair.db, g_pair.cb); }
     g_pair.active = false; g_pair.started = false; g_pair.sure = false;
@@ -7854,7 +7884,7 @@ void pairGoOn(uint64_t now) {
     Entity me = PLAYER::PLAYER_PED_ID();
     uint64_t len = g.a == me || g.b == me ? 300000 : 12000;  // 5 min at most, should the keys not be seen
     emoteHoldSet(g.a, len + 500); emoteHoldSet(g.b, len + 500);
-    pairPlay(false, 0.f); pairPlay(true, 0.f);
+    if (!kissGoOn()) { pairPlay(false, 0.f); pairPlay(true, 0.f); }  // a fitted kiss goes on from its own origin, at its heights
     g.stopAt = now + len; g.checkAt = now + 400;
 }
 struct Pad { DWORD n; unsigned short btn; unsigned char lt, rt; short lx, ly, rx, ry; };
@@ -7897,6 +7927,28 @@ bool padMoves() {
     if (!padRead(p)) return false;
     return p.lx > 12000 || p.lx < -12000 || p.ly > 12000 || p.ly < -12000;
 }
+#include "kissfit.h"
+// Is this person really in a fight? The game marks the player "in combat" for moments because of someone who only stands
+// near; that mark would hide the Companion menu's pages, let go of hands and cut paired animations. For the player: only
+// blows being exchanged, or someone who is fighting them. For anyone else: the game's mark.
+bool reallyFights(const Entity& e) {
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!(e == me)) return PED::IS_PED_IN_COMBAT(e, Entity{}) != FALSE;
+    static uint64_t next = 0; static bool fights = false;
+    uint64_t now = nowMs();
+    if (now < next) return fights;
+    next = now + 200;
+    static uint64_t melee = resolveName("PED::IS_PED_IN_MELEE_COMBAT");
+    fights = melee && vh::invoke<bool>(melee, me);
+    for (int i = 0; i < g_pedCount && !fights; ++i) {
+        const Entity& p = g_peds[i];
+        if (!p.valid() || p == me || findComp(p) || !ENTITY::DOES_ENTITY_EXIST(p) || !PED::IS_PED_IN_COMBAT(p, me) || foeDown(p)) continue;
+        // someone beaten stays "in combat" with you where they lie; so does an unarmed one who only stands somewhere near
+        float d = dist3(ENTITY::GET_ENTITY_COORDS(p, FALSE), ENTITY::GET_ENTITY_COORDS(me, FALSE));
+        fights = d < 10.f || (d < 60.f && WEAPON::IS_PED_ARMED(p, 7));
+    }
+    return fights;
+}
 void pairTick(uint64_t now) {
     if (!g_pair.active) return;
     PairJob& g = g_pair;
@@ -7920,8 +7972,9 @@ void pairTick(uint64_t now) {
         g.ha = h * RAD2DEG;
         pairPlaceB(g.fwd, g.side, g.hdg);
         pairHold(g.a); pairHold(g.b);
-        if (nativeOk(N_SET_COORDS)) ENTITY::SET_ENTITY_COORDS(g.b, g.pb, FALSE, FALSE, FALSE, FALSE, 0.f);
-        if (nativeOk(N_ENT_HEADING_SET)) vh::invoke<void>(N_ENT_HEADING_SET, g.b, g.hb / RAD2DEG);
+        const bool fit = g.fit && kissFitReady();  // then the clip itself brings B to A
+        if (!fit && nativeOk(N_SET_COORDS)) ENTITY::SET_ENTITY_COORDS(g.b, g.pb, FALSE, FALSE, FALSE, FALSE, 0.f);
+        if (!fit && nativeOk(N_ENT_HEADING_SET)) vh::invoke<void>(N_ENT_HEADING_SET, g.b, g.hb / RAD2DEG);
         if (nativeOk(N_NO_COLLIDE)) {  // the two bodies overlap: the game would push them half a metre apart
             vh::invoke<void>(N_NO_COLLIDE, g.a, g.b, FALSE);
             vh::invoke<void>(N_NO_COLLIDE, g.b, g.a, FALSE);
@@ -7929,14 +7982,15 @@ void pairTick(uint64_t now) {
         // how long: the list's ms; else a loop 12 s, a clip played once until its end (20 s at most)
         uint64_t len = g.ms > 0 ? uint64_t(g.ms) : g.loop ? 12000 : 20000;
         emoteHoldSet(g.a, len + 500); emoteHoldSet(g.b, len + 500);  // following and turning to face wait until it's over
-        pairPlay(false, 0.f); pairPlay(true, 0.f);
+        if (fit) { g_kiss = KissFit{}; g_kiss.gap = float(g.gapMm) / 1000.f; g_kiss.side = float(g.sideMm) / 1000.f; kissStart(); }
+        else { pairPlay(false, 0.f); pairPlay(true, 0.f); }
         g.started = true; g.startAt = now; g.stopAt = now + len; g.checkAt = now + 400; g.retries = 0; g.keyAt = 0;
         g.la = g.pa; g.lha = g.ha; g.lb = g.pb; g.lhb = g.hb; g.minGap = 1e9f; g.minAt = 0.f;
         g.mouth = 0; g.near = 9.f; g.headAt = now + 300; g.mouthN = 0; g.jawLo[0] = g.jawLo[1] = 9.f; g.jawHi[0] = g.jawHi[1] = 0.f;
         return;
     }
     if (now >= g.stopAt) { if (g.sure) pairStop(); else pairFail("the game ended it at once"); return; }
-    if (PED::IS_PED_IN_COMBAT(g.a, Entity{}) || PED::IS_PED_IN_COMBAT(g.b, Entity{})) { if (g.sure) pairStop(); else pairFail("a fight"); return; }
+    if (reallyFights(g.a) || reallyFights(g.b)) { if (g.sure) pairStop(); else pairFail("a fight"); return; }
     // the player walks off (W A S D held for half a second): it's over
     if (g.sure && (g.a == PLAYER::PLAYER_PED_ID() || g.b == PLAYER::PLAYER_PED_ID())) {
         DWORD fpid = 0; void* fw = GetForegroundWindow(); if (fw) GetWindowThreadProcessId(fw, &fpid);
@@ -7948,6 +8002,7 @@ void pairTick(uint64_t now) {
     }
     { float d = pairGap(); if (d < g.minGap) { g.minGap = d; g.minAt = float(now - g.startAt); } }
     pairFaceTick(now);
+    if (kissTick(now)) { g.startAt = now; g.checkAt = now + 400; g.seen = 0.f; }  // from the first frame again
     if (now < g.checkAt) return;
     g.checkAt = now + 400;
     int sa = pairStatus(g.a), sb = pairStatus(g.b);
@@ -7979,12 +8034,27 @@ void pairTick(uint64_t now) {
     }
     // a kiss that lasts isn't forced on a player the game has doing something else (getting in a car, falling, aiming)
     if (g.holding && ((!onA && g.a == PLAYER::PLAYER_PED_ID()) || (!onB && g.b == PLAYER::PLAYER_PED_ID()))) { pairStop(); return; }
+    // a fitted kiss can't go on from the middle (B would stand too far away): both again from the start, early on; in its
+    // loop, the same loop again from the same origin
+    if (g_kiss.stage) {
+        if (g.retries == 0 || !g.holding) pairLog("someone was pulled off", !onA && !onB ? "both" : !onA ? "the first" : "the second");
+        ++g.retries;
+        if (g.holding ? g.retries > 6 : g.retries > 2 || g.seen > 0.35f) { if (g.sure) pairStop(); else pairFail("the game ended it at once"); return; }
+        if (!onB) pairHold(g.b);
+        if (!onA) pairHold(g.a);
+        if (g.holding) { kissGoOn(); return; }
+        kissStart(); g.startAt = now; g.seen = 0.f;
+        return;
+    }
     // the game gave one of them something else to do: back on the clip, where the other one is in it
     if (g.retries == 0) pairLog("someone was pulled off", !onA && !onB ? "both" : !onA ? "the first" : "the second");
     if (++g.retries > 6) { if (g.sure) pairStop(); else pairFail("the game ended it at once"); return; }
     if (!onB) { pairHold(g.b); pairPlay(true, onA ? fa : g.loop ? fb : g.seen, true); }
     if (!onA) { pairHold(g.a); pairPlay(false, onB ? fb : g.loop ? fa : g.seen, true); }
 }
+
+#include "handover.h"
+#include "companionmenu.h"
 
 // TAKECAR <req> <min m> <max m> <count>: up to <count> ordinary traffic cars (an ambient driver at the wheel, not the
 // player's, not police, nobody's mission car) between min and max metres away and off screen; each is taken out of
@@ -9949,7 +10019,18 @@ void handleLine(char* line) {
     } else if (sstarts(cmd, "PROMPT")) {
         // PROMPT <ped id> <text>: the game's world prompt on that ped ("" or no id: none)
         Entity p = parseId(nextField(s));
-        promptSet(p, s);
+        if (!fmTalkLater(p, s)) promptSet(p, s);  // companionmenu.h: a page of the Companion menu is open
+    } else if (sstarts(cmd, "PMENU")) {
+        // PMENU <id,id,...>: who has "Companion" in the game's focus menu (companionmenu.h)
+        fmPeople(nextField(s));
+    } else if (sstarts(cmd, "PMPAGE")) {
+        // PMPAGE <id> <page> <a|b|...>: what the choice opens; empty: nothing, the menu closes
+        Entity p = parseId(nextField(s)); char* page = nextField(s);
+        fmPage(p, page, nextField(s));
+    } else if (sstarts(cmd, "HHOLD")) {
+        // HHOLD <npc> <on|off>: holding hands
+        Entity p = parseId(nextField(s));
+        holdCmd(p, sstarts(nextField(s), "on"));
     } else if (sstarts(cmd, "LMENU_CLOSE")) {
         lmenuClose();
     } else if (sstarts(cmd, "LMENU")) {
@@ -10066,8 +10147,18 @@ void handleLine(char* line) {
             if (!sv) break; list = c + 1;
         }
         o.raw("]}"); sendLine();
+    } else if (sstarts(cmd, "PHAND")) {
+        // PHAND <req> <npc> <give|take> <gun|item> [<gun>,<gun>]: the game's own hand-over (handover.h)
+        char* req = nextField(s); Entity p = parseId(nextField(s));
+        bool give = sstarts(nextField(s), "give"), gun = sstarts(nextField(s), "gun");
+        handStart(req, p, give, gun, nextField(s));
+    } else if (sstarts(cmd, "PGUNS")) {
+        // PGUNS <req> <npc|player>: the guns they have (handover.h)
+        char* req = nextField(s);
+        const char* who = nextField(s);
+        handGunList(req, sstarts(who, "player") ? PLAYER::PLAYER_PED_ID() : parseId(who));
     } else if (sstarts(cmd, "PAIR")) {
-        // PAIR <req> <a|player> <b|player> <dictA> <clipA> <dictB> <clipB> <fwd*100> <side*100> <heading deg> <loop> <ms> [<then clipA> <then clipB> <fwd*100> <side*100> <heading> <kissing faces 0-2>] | PAIR stop
+        // PAIR <req> <a|player> <b|player> <dictA> <clipA> <dictB> <clipB> <fwd*100> <side*100> <heading deg> <loop> <ms> [<then clipA> <then clipB> <fwd*100> <side*100> <heading> <kissing faces 0-2> <fit the heights 0|1> <gap mm> <side mm>] | PAIR stop
         char* req = nextField(s);
         if (sstarts(req, "stop")) { pairStop(); }
         else if (!nativeOk(N_SCRIPTED_ANIM) || !nativeOk(N_REQ_DICT) || !nativeOk(N_DICT_LOADED)) { scpy(g_pair.req, req, sizeof(g_pair.req)); pairReply(false, "this game build has no scripted-animation command"); }
@@ -10085,9 +10176,11 @@ void handleLine(char* line) {
             g_pair.hdg = float(parseI(nextField(s))); g_pair.loop = parseI(nextField(s)) != 0; g_pair.ms = int(parseI(nextField(s)));
             g_pair.ca2 = uint32_t(parseI(nextField(s))); g_pair.cb2 = uint32_t(parseI(nextField(s)));
             g_pair.fwd2 = float(parseI(nextField(s))) / 100.f; g_pair.side2 = float(parseI(nextField(s))) / 100.f; g_pair.hdg2 = float(parseI(nextField(s))); g_pair.face = int(parseI(nextField(s)));
+            g_pair.fit = int(parseI(nextField(s))); g_pair.gapMm = int(parseI(nextField(s))); g_pair.sideMm = int(parseI(nextField(s)));
             bool okA = a.valid() && ENTITY::DOES_ENTITY_EXIST(a) && (a == me || !pedProtected(a));
             bool okB = b.valid() && ENTITY::DOES_ENTITY_EXIST(b) && (b == me || !pedProtected(b));
             if (!okA || !okB || a == b || !g_pair.da || !g_pair.ca) pairReply(false, "bad partners or animation");
+            else if (handingOver() && (g_hand.giver == a || g_hand.giver == b || g_hand.recv == a || g_hand.recv == b)) pairReply(false, "busy: a hand-over is under way");
             else { g_pair.active = true; g_pair.until = nowMs() + 3000; }
         }
     } else if (sstarts(cmd, "VEHCTL")) {
@@ -10641,7 +10734,7 @@ void frameTick() {
             }
             if (ready && !g_nhChecked) nhCheck();
             if (ready && !g_mmChecked) mmCheck();
-            if (ready) { busPoll(now); vkTick(now); pairTick(now); jawTick(now); }
+            if (ready) { busPoll(now); vkTick(now); pairTick(now); jawTick(now); handTick(now); holdTick(now); focusMenuTick(now); }
             if (ready && g_pendDrop.at && now >= g_pendDrop.at) {  // (2.1.3) the drawn gun goes down at the player's feet
                 if (g_pendDrop.ped.valid() && ENTITY::DOES_ENTITY_EXIST(g_pendDrop.ped) && !PED::IS_PED_DEAD_OR_DYING(g_pendDrop.ped, TRUE))
                     vh::invoke<void>(N_DROP_WEAPON, g_pendDrop.ped, FALSE, FALSE);

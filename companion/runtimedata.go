@@ -159,15 +159,12 @@ func loadRuntimeData() {
 				}
 			})
 		}
+		addMoreGuns()
 		for _, f := range []string{"food_and_drink", "food_and_drink_2"} {
 			readTSV(filepath.Join(dir, "items", f+".tsv"), func(c []string) {
-				if len(c) >= 2 {
-					if h, err := strconv.ParseUint(c[0], 16, 32); err == nil {
-						name := ""
-						if len(c) >= 2 {
-							name = enName(c[1])
-						}
-						rtFood[uint32(h)] = firstNonEmpty(name, "a drink")
+				if len(c) >= 3 { // list, item, text
+					if h, err := strconv.ParseUint(c[1], 16, 32); err == nil {
+						rtFood[uint32(h)] = firstNonEmpty(enName(c[2]), "a drink")
 					}
 				}
 			})

@@ -125,6 +125,7 @@ var builtinRules = map[string]string{
 	"FireWarningShots":     "is_armed == true",
 	"PairedAnimWithPlayer": "is_in_vehicle == false; player_in_vehicle == false; is_in_combat == false",
 	"PairedAnimWithPerson": "is_in_vehicle == false; is_in_combat == false",
+	"HoldHands":            "is_follower == true; is_in_vehicle == false; player_in_vehicle == false; is_in_combat == false",
 	"DropYourGun":          "is_armed == true",
 	"GetInPlayerVehicle":   "player_in_vehicle() == true; is_in_vehicle == false",
 	"Wait":                 "is_in_vehicle == false",

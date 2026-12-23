@@ -503,6 +503,7 @@ func handleGameLine(line []byte) {
 		faceHookMu.Lock()
 		faceHookOn = false // a new game session: asked again
 		faceHookMu.Unlock()
+		companionMenuReset()
 		sendFaceHook()  // (2.1.71)
 		sendFormation() // (2.0.19)
 		uiResend()
@@ -620,6 +621,12 @@ func handleGameLine(line []byte) {
 			docWrite("vehicle", "you got in as a passenger with "+npcName(h.Driver)+" (not a carjack)")
 			go onHopIn(h.Driver)
 		}
+	case "pmenu": // companionmenu.go: a choice in the Companion menu
+		onCompanionMenu(line)
+	case "pmenu_on":
+		onCompanionMenuUp(line)
+	case "handhold":
+		onHandhold(line)
 	case "prompt2":
 		onPrompt2(line)
 	case "prompt_yield":
