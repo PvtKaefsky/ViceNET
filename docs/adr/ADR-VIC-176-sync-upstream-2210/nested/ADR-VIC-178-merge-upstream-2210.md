@@ -1,6 +1,6 @@
 # ADR-VIC-178: слияние upstream 2.2.10 в форк
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-23
 - Pull request: [#178](https://github.com/PvtKaefsky/ViceNET/pull/178)
 - Задачи: #174

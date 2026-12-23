@@ -1,6 +1,6 @@
 # ADR-VIC-189: документация слияния с upstream 2.2.10
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-23
 - Pull request: [#189](https://github.com/PvtKaefsky/ViceNET/pull/189)
 - Задачи: #174, #175
