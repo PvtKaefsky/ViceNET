@@ -280,6 +280,75 @@ for reason, state in { invalid_arg = { false, false }, ["its texture is not in t
   end
   check("PLUG-19 the log line", table.concat(lines, "\n"), "ViceNet phone: no Cyrillic letters: " .. reason)
 end
+
+local CHARACTER = "[%z\1-\127\194-\244][\128-\191]*"
+local failed = {}
+local function attempt(what, run)
+  local ok, why = pcall(run)
+  if not ok then table.insert(failed, what .. ": " .. tostring(why)) end
+  return ok
+end
+local function counted(v)
+  local self = screen(true, true)
+  for _ = 1, 12 do
+    check("the page is drawn on the phone", count_steps(self.tick, 0.001, v), true)
+    if count > 335 then error(count .. " pieces in one frame, more than 335") end
+  end
+end
+
+local rows = {
+  { what = "the title", text = "Александра Константинопольская", x = 26, y = 38 + 36 * 0.21, stop = 592 - 5 * 22 * 0.5,
+    page = function(text) return page({ title = text, clock = "14:05", items = {} }) end },
+  { what = "the name", text = "Александра Константинопольская", x = 116, y = 116 + 33 + 29 * 0.21, stop = 554,
+    page = function(text) return page({ title = "Чаты", items = { { k = "c", a = text, b = "Да", c = "3", role = "Mechanic" } } }) end },
+  { what = "the last text", text = "Встретимся у старой лодочной станции возле моста", x = 116, y = 116 + 72 + 24 * 0.21, stop = 554,
+    page = function(text) return page({ title = "Чаты", items = { { k = "c", a = "Анна", b = text, c = "3" } } }) end },
+}
+for _, row in rows do
+  local whole = {}
+  for ch in string.gmatch(row.text, CHARACTER) do table.insert(whole, ch) end
+  for _, accent in { "ã", "é", "ç", "Á", "ñ", "ü" } do
+    for at = 1, #whole do
+      local text = table.concat(whole, "", 1, at - 1) .. accent .. table.concat(whole, "", at + 1)
+      local ok = attempt("PLUG-31 " .. row.what .. ' "' .. text .. '"', function()
+        counted(row.page(text))
+        local shown, _, stop = lineWith(row.x, row.y)
+        check("the end of the row", string.sub(shown, -3), "...")
+        if stop > row.stop then error(shown .. " ends at " .. stop .. ", past " .. row.stop) end
+        if stop < (row.x + row.stop) / 2 then error(shown .. " ends at " .. stop .. ", before the middle of its row") end
+      end)
+      if not ok then break end
+    end
+  end
+end
+
+local function said(n)
+  local text = string.rep("Завтра утром я жду тебя у старого причала возле моста и покажу новую лодку ", 4)
+  local out = {}
+  for ch in string.gmatch(text, CHARACTER) do
+    if #out < n then table.insert(out, ch) end
+  end
+  return table.concat(out)
+end
+local function contacts(...)
+  local items = {}
+  for i, n in { ... } do
+    table.insert(items, { k = if i == 1 then "C" else "c", c = "2", b = said(n),
+      a = ({ "Анна Белова", "Борис Щукин", "Вера Жукова", "Глеб Орлов", "Дарья Котова", "Егор Фомин" })[i] })
+  end
+  return items
+end
+attempt("PLUG-32 three contacts", function()
+  local items = contacts(125, 271, 122)
+  table.insert(items, { k = "c", a = "+ Новая группа", b = "Групповой чат - выбери 2+ контакта" })
+  table.insert(items, { k = "c", a = "+ Контакт по номеру", b = "Контакты - введи номер" })
+  table.insert(items, { k = "c", a = "Архив чатов (2)", b = "Архив - люди, которые умерли" })
+  counted(page({ title = "Сообщения", clock = "14:05", items = items }))
+end)
+attempt("PLUG-32 six contacts", function()
+  counted(page({ title = "Сообщения", clock = "14:05", items = contacts(271, 271, 271, 271, 271, 271) }))
+end)
+if #failed > 0 then error(table.concat(failed, "\n"), 0) end
 LUAU
 ${CXX:-clang++} -std=c++17 -O1 -w -I"$luau/include" -o "$work/luau_load" "$here/../../probe/luau_load.cpp" \
   -Wl,--start-group "$luau"/lib/*.a -Wl,--end-group || exit 1

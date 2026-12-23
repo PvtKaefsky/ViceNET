@@ -333,3 +333,13 @@ for check in "phone-tile:fork_phone_tile_test.sh fork_phone_letters_test.sh" plu
   done
   record "${check%%:*}" "$status" "$(elapsed "$start")"
 done
+
+start=$EPOCHREALTIME
+status=fail
+script="$WORK/plugin/tests/fork_phone_letters_test.sh"
+if grep -q PLUG-31 "$script" && grep -q PLUG-32 "$script"; then
+  bash "$script" && status=pass
+else
+  echo "phone-steps -> no test for PLUG-31 and PLUG-32"
+fi
+record phone-steps "$status" "$(elapsed "$start")"

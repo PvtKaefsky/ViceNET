@@ -60,6 +60,7 @@
 | Beat | companion | A gesture or an action written between asterisks in an NPC's reply, which is not read aloud. | `ruBeat` | stage direction |
 | Windows voice | companion | A speech voice installed in Windows that ViceNet speaks with through SAPI. | `windowsSay`, `sapiOfLang` | system voice |
 | Phone tile | game | The screen area of the game's own phone in which VISE lets a mod draw an app. | `view.tile`, `phoneOk` | phone app window |
+| Step limit | game | The 120000 steps at which VISE stops one callback of a script, where a step is one Luau VM interrupt outside garbage collection, such as at a call, a return or a turn of a loop, and is a different thing from a job's `Step`. | `count_steps` in `probe/luau_load.cpp` | |
 | Job | companion | Work that a person ViceNet knows gives the player by text, made of steps and an optional reward, `задание` in Russian, which is a different thing from an employee's job. | `Quest` | mission |
 | Offer | companion | A text in which a giver proposes a job to the player, `предложение` in Russian. | `offerQuest` | request |
 | Waiting offer | companion | An offer the player has not answered and whose time has not run out, `ждёт вашего ответа` on the Russian dashboard. | `QPending`, `liveOfferIn` | open job |

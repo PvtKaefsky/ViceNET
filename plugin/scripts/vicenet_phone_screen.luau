@@ -146,6 +146,16 @@ Screen.short = short
 local function width(s: string, size: number, face: any): number
     return Draw.measure(plain(s), size, face)
 end
+local function fit(s: string, n: number, size: number, face: any, room: number): string
+    local line = short(s, n)
+    local w = width(line, size, face)
+    while n > 5 and w > room do
+        n = math.max(5, math.min(n - 1, math.floor(n * room / w)))
+        line = short(line, n)
+        w = width(line, size, face)
+    end
+    return line
+end
 local function wrap(s: string, size: number, max_w: number): { string }
     local lines, line, lw = {}, "", 0
     local space = width("n n", size) - width("nn", size)
@@ -282,10 +292,7 @@ local function layout(v: any, top_row: number): ({ Band }, number)
         text(v.clock, W - PAD, 48, 22, C.muted, nil, "right")
     end
     local room = W - PAD * 2 - (if v.clock ~= "" then width(v.clock, 22) + 16 else 0)
-    local title = short(v.title, 26)
-    while #title > 4 and width(title, 36, "bold") > room do
-        title = short(title, letters(title) - 1 - (if string.sub(title, -3) == "..." then 0 else 2))
-    end
+    local title = fit(v.title, 26, 36, "bold", room)
     text(title, PAD, 38, 36, C.white, "bold")
     if sub ~= "" then
         local s = short(sub, if role ~= "" then 26 else 34)
@@ -566,18 +573,12 @@ local function layout(v: any, top_row: number): ({ Band }, number)
             end
             local rl = if it.role ~= "" then short(it.role, 11) .. (if it.mgr then " M" else "") else ""
             local rw = if rl ~= "" then width(rl, 20, "bold") + 12 else 0
-            local nm = short(it.a, 24)
-            while letters(nm) > 5 and width(nm, 29, "bold") > room2 - rw do
-                nm = short(it.a, letters(nm) - 1)
-            end
+            local nm = fit(it.a, 24, 29, "bold", room2 - rw)
             text(nm, x, y + 33, 29, C.white, "bold")
             if rl ~= "" then
                 text(rl, x + width(nm, 29, "bold") + 12, y + 40, 20, C.good, "bold")
             end
-            local line = short(it.b, share)
-            while letters(line) > 5 and width(line, 24) > room2 do
-                line = short(it.b, letters(line) - 1)
-            end
+            local line = fit(it.b, share, 24, nil, room2)
             text(line, x, y + 72, 24, if it.b == "typing..." then C.good elseif badge > 0 then C.white else C.muted)
         elseif it.k == "R" or it.k == "r" then
             text(short(it.a, 30), PAD + 6, y + 12, 27, C.white)

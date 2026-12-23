@@ -45,6 +45,26 @@ static int removedPrint(lua_State* L)
     luaL_errorL(L, "print is not available in VISE Luau; use vise.log(message)");
 }
 
+static int steps = 0;
+
+static void countStep(lua_State* L, int gc)
+{
+    if (gc < 0 && ++steps >= 120000)
+        luaL_errorL(L, "a callback ran past 120000 steps");
+}
+
+static int countSteps(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    steps = 0;
+    lua_callbacks(L)->interrupt = countStep;
+    int status = lua_pcall(L, lua_gettop(L) - 1, LUA_MULTRET, 0);
+    lua_callbacks(L)->interrupt = nullptr;
+    if (status != LUA_OK)
+        lua_error(L);
+    return lua_gettop(L);
+}
+
 static void openLibrary(lua_State* L, const char* name, lua_CFunction loader)
 {
     lua_pushcfunction(L, loader, name);
@@ -130,6 +150,8 @@ int main(int argc, char** argv)
     openLibrary(L, "", luaopen_base);
     lua_pushcfunction(L, removedPrint, "print");
     lua_setglobal(L, "print");
+    lua_pushcfunction(L, countSteps, "count_steps");
+    lua_setglobal(L, "count_steps");
     openLibrary(L, LUA_MATHLIBNAME, luaopen_math);
     openLibrary(L, LUA_STRLIBNAME, luaopen_string);
     openLibrary(L, LUA_TABLIBNAME, luaopen_table);
