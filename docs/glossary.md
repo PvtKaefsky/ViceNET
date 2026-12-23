@@ -48,7 +48,7 @@
 | Name writer | companion | The companion code that sends a person's name to the `meta` role and asks for its Cyrillic form, at most three times per name. | `askNameForm`, `namePrompt` | name translator |
 | Name form | companion | The Cyrillic form of a name that the name writer received and accepted, kept in `i18n\ru.json` under the key `\x00name:<name>`, shown for the name and matched in Russian text. | `nameFormKey`, `nameFormAnswer` | transliteration |
 | Placeholder text | companion | A description of a game line's kind that `speechContexts` holds after `viConvLabels` is merged into it, shown in parentheses over the speaker until the line's words are written down. | `speechContexts`, `onVanillaSpeech` | game-line label |
-| Save chain | companion | A named set of save files, one of which is current, that keeps its own people, memories, relations, phone and staff. | `cfg.SaveChain`, `chainDir` | save slot, profile |
+| Save chain | companion | A named set of save files, one of which is current, that keeps its own people, memories, relations, phone, staff and jobs. | `cfg.SaveChain`, `chainDir` | save slot, profile |
 | Store | companion | One kind of saved data of a save chain, held in memory and written to its own JSON file. | `storeLoad`, `storeWrite` | database |
 | Set-aside file | companion | A store file that could not be read, kept beside the new one with `.bad`, `.bad-2` and so on added to its name. | `storeSetAside` | backup |
 | Late reply | companion | A provider's reply that arrives after the save chain it was asked for was switched, and is dropped. | `withNPCIn` | stale answer |
@@ -60,3 +60,10 @@
 | Beat | companion | A gesture or an action written between asterisks in an NPC's reply, which is not read aloud. | `ruBeat` | stage direction |
 | Windows voice | companion | A speech voice installed in Windows that ViceNet speaks with through SAPI. | `windowsSay`, `sapiOfLang` | system voice |
 | Phone tile | game | The screen area of the game's own phone in which VISE lets a mod draw an app. | `view.tile`, `phoneOk` | phone app window |
+| Job | companion | Work that a person ViceNet knows gives the player by text, made of steps and an optional reward, `задание` in Russian, which is a different thing from an employee's job. | `Quest` | mission |
+| Offer | companion | A text in which a giver proposes a job to the player, `предложение` in Russian. | `offerQuest` | request |
+| Waiting offer | companion | An offer the player has not answered and whose time has not run out, `ждёт вашего ответа` on the Russian dashboard. | `QPending`, `liveOfferIn` | open job |
+| Answer | companion | The player's choice on a waiting offer, one of `Accept`, `Deny` and `Deny (Silent)`, in Russian `Принять`, `Отклонить` and `Отклонить (молча)`. | `decideQuest`, `questTextAnswers` | reply, button |
+| Step | companion | One thing a job asks the player to do, checked by its type's handler, `цель` in Russian notices. | `QuestObjective`, `regObj` | task |
+| Giver | companion | The person who offers a job and pays its reward, `тот, кто дал задание` in Russian. | `GiverKey`, `GiverName` | client, quest giver |
+| Job card | companion | The lines under an offer's text on the phone: the job's title, reason, steps, reward, place, and expiry or state. | `questCardLines` | quest panel |
