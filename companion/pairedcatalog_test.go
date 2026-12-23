@@ -8,7 +8,7 @@ import (
 func TestPairedCatalog(t *testing.T) {
 	updateConfig(func(c *Config) { c.PairedAnims = defaultPairedAnims })
 	l := pairedAnims()
-	if len(l) != 37 {
+	if len(l) != 43 {
 		t.Fatalf("catalog: %d anims", len(l))
 	}
 	if l[0].Name != "hug" || animHash(l[0].DictA) != joaat("scripted@non_interactive_events@interaction@close_goodbye@warm-embrace@generic@stand@1m_1f") || animHash(l[0].ClipB) != joaat("action_ped_00") || l[0].Ms != 0 || l[0].Fwd != 0.51 || l[0].Hdg != 180 {

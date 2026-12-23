@@ -1826,7 +1826,7 @@ func answersOwnLine(speaker, trigger string) bool {
 // promptExtras (1.31): the plugin context lines plus ViceNet's own notes for this line: a chance run-in, what
 // they said lately (variety), and what was just said in their group chats.
 func promptExtras(n NPC, speaker, target string) []string {
-	out := pluginContextFor(speaker)
+	out := append(holdNote(speaker), pluginContextFor(speaker)...) // hand in hand with the player right now
 	out = append(out, runInFor(speaker, target)...)
 	out = append(out, varietyNote(n)...)
 	out = append(out, repeatedTopicNote(n)...)    // (2.0.31)

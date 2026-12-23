@@ -61,7 +61,7 @@ var busyActs = map[string]time.Duration{
 // busy package (above following) for its duration, so the follow loop leaves them alone within the leash.
 func followerTakenOver(game string, n NPC, target, arg string) {
 	d, ok := busyActs[game]
-	if !ok || !(n.Following || n.Guard) {
+	if !ok || !(n.Following || n.Guard) || game == "scenario" && handHeldNow() == n.ID { // hand in hand a standing emote is left out (the plugin): not busy
 		return
 	}
 	if game == "scenario" {
