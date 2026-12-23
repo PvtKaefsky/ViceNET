@@ -230,7 +230,7 @@ func pendingWeapon(from, to, said string) {
 // weaponHanded: ViceNet.asi took the weapon from the giver's hands ({"t":"weapon"}): it goes on the ledger
 // under its real name. The game can't put a gun into someone else's loadout from a plugin yet, so the
 // receiver has it on ViceNet's ledger (an NPC can say they have it; the player's wheel doesn't change).
-func weaponHanded(from string, hash uint32, ok bool) {
+func weaponHanded(from string, hash uint32, ok bool, parts string) {
 	weapMu.Lock()
 	var h weaponHandoff
 	for i, w := range weapWait {
@@ -244,17 +244,23 @@ func weaponHanded(from string, hash uint32, ok bool) {
 	if h.to == "" {
 		return
 	}
+	if !ok && hash == 0 && h.from == "player" {
+		playerHasNoGun(h.to, h.said)
+		return
+	}
 	name := weaponName(hash)
 	if name == "" || isUnarmedHash(hash) {
 		name = h.said
 	}
 	real := false
 	if ok && h.from == "player" && h.to != "player" {
-		real = giveRealWeapon(h.to, hash) // (2.1.3) into their own game inventory; confirmed ~6 s later
+		setParts(npcSnapshot(h.to).Key, hash, gunParts{Want: parts}) // its parts and colours go with it
+		real = giveRealWeapon(h.to, hash)                            // (2.1.3) into their own game inventory; confirmed ~6 s later
 	}
 	if ok && h.from != "player" && h.to == "player" {
 		if k := npcSnapshot(h.from).Key; k != "" {
 			forgetGiven(k, hash) // (2.1.3) given back: not theirs to get back on the next spawn
+			gunGone(k, name)     // nor do they believe they still carry it
 		}
 	}
 	if !ok {
@@ -272,7 +278,7 @@ func weaponHanded(from string, hash uint32, ok bool) {
 
 // takesPlayersGun (2.1.45): the player's line hands over the gun in their hands ("take this gun", "here, this is
 // your gun", "use this one instead", "hold my pistol") and the reply takes it (not "no", "keep it", "I'm good").
-// Only while the player really holds a gun. The item is the gun's game name when known.
+// Only while the player holds a gun, or did a moment ago (playergun.go). The item is the gun's game name when known.
 var (
 	gunHandRe   = regexp.MustCompile(`(?i)\b(take|grab|hold|have|use|catch|carry)\b (this|my|the|a|it|that)\b[^."!?]{0,20}\b(gun|piece|pistol|rifle|weapon|shotgun|strap|smg|one)\b|\b(this|that|it)('?s| is) (yours|your (gun|piece|pistol|rifle|weapon))\b|\bhere'?s? ?,? (a|my|this|your) (gun|piece|pistol|rifle|weapon)\b`)
 	gunWordRe   = regexp.MustCompile(`(?i)\b(gun|piece|pistol|rifle|weapon|shotgun|strap|smg|heat)\b`)
@@ -280,21 +286,24 @@ var (
 )
 
 func takesPlayersGun(trigger, reply string) (string, bool) {
-	s := currentWorld()
-	if s == nil || !s.Player.Armed || s.Player.Wpn == 0 || isUnarmedHash(uint32(s.Player.Wpn)) {
+	gun := gunInHand(currentWorld())
+	if gun == 0 {
+		gun = lastHeldGun() // put away while they answered
+	}
+	if gun == 0 {
 		return "", false
 	}
 	said := trigger
 	if i := strings.Index(said, "\""); i >= 0 {
 		said = said[i+1:]
 	}
-	if !gunHandRe.MatchString(said) || !gunWordRe.MatchString(said) {
+	if (!gunHandRe.MatchString(said) || !gunWordRe.MatchString(said)) && !gunHeldOut(said, weaponName(gun)) {
 		return "", false
 	}
 	if gunRefuseRe.MatchString(reply) {
 		return "", false
 	}
-	name := weaponName(uint32(s.Player.Wpn))
+	name := weaponName(gun)
 	if name == "" {
 		name = "gun"
 	}

@@ -225,6 +225,7 @@ func api(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-cache")
 		ch := subscribe()
 		defer unsubscribe(ch)
+		fl.Flush()
 		ping := time.NewTicker(15 * time.Second)
 		defer ping.Stop()
 		for {
@@ -483,6 +484,7 @@ func api(mux *http.ServeMux) {
 		c.Providers = nil
 		c.ElevenLabsKey = mask(c.ElevenLabsKey)
 		c.HFToken = mask(c.HFToken)
+		c.DevBridgeToken = mask(c.DevBridgeToken)
 		writeJSON(w, c)
 	})
 	mux.HandleFunc("POST /api/settings", func(w http.ResponseWriter, r *http.Request) {
@@ -492,17 +494,21 @@ func api(mux *http.ServeMux) {
 			return
 		}
 		// Only plain settings; providers, roles, keys and maps have their own endpoints.
-		for _, k := range []string{"providers", "roles", "actions", "script_labels", "voice_overrides", "elevenlabs_key", "hf_token", "disabled_natives", "plugins"} {
-			delete(in, k)
+		for _, k := range []string{"providers", "roles", "actions", "script_labels", "voice_overrides", "elevenlabs_key", "hf_token", "disabled_natives", "plugins", "player_bios"} {
+			dashDrop(in, k)
 		}
+		dashDropMasked(in)
+		dashRoundWhole(in)
 		b, _ := json.Marshal(in)
-		var err error
-		updateConfig(func(c *Config) { err = json.Unmarshal(b, c) })
+		err := json.Unmarshal(b, new(Config))
+		if err == nil {
+			updateConfig(func(c *Config) { err = json.Unmarshal(b, c) })
+		}
 		if err != nil {
 			fail(w, 400, err.Error())
 			return
 		}
-		if _, ok := in["formation"]; ok || in["formation_spacing"] != nil || in["companion_pace"] != nil || in["companions_fight"] != nil || in["keep_passenger_seat"] != nil || in["companion_catch_up_m"] != nil || in["companions_draw_guns"] != nil || in["companions_car_shoot"] != nil || in["companion_combat_nav"] != nil || in["combat_leash_m"] != nil || in["combat_back_m"] != nil || in["cops_target_companions"] != nil {
+		if _, ok := in["formation"]; ok || in["formation_spacing"] != nil || in["companion_pace"] != nil || in["companions_fight"] != nil || in["keep_passenger_seat"] != nil || in["companion_catch_up_m"] != nil || in["companions_draw_guns"] != nil || in["back_guns"] != nil || in["outside_seats"] != nil || in["companions_car_shoot"] != nil || in["companion_combat_nav"] != nil || in["combat_leash_m"] != nil || in["combat_back_m"] != nil || in["cops_target_companions"] != nil {
 			sendFormation() // (2.0.19)
 		}
 		writeJSON(w, map[string]bool{"ok": true})
@@ -757,6 +763,12 @@ func api(mux *http.ServeMux) {
 			if old := n.Bio; old != nil { // fields the editor doesn't show stay
 				if b.Address == nil {
 					b.Address = old.Address
+				}
+				if b.Schedule == nil {
+					b.Schedule = old.Schedule
+				}
+				if b.Public == nil {
+					b.Public = old.Public
 				}
 				b.DateOfBirth = firstNonEmpty(b.DateOfBirth, old.DateOfBirth)
 				b.PedType = firstNonEmpty(b.PedType, old.PedType)

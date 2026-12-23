@@ -57,7 +57,7 @@ var numWords = map[string]float64{"a": 1, "an": 1, "one": 1, "half an": 0.5, "a 
 
 // parseWhen: a later time in s, relative to now (game time). ok is false for "now" or no time at all.
 func parseWhen(s string, now time.Time) (time.Time, bool) {
-	l := strings.ToLower(strings.TrimSpace(s))
+	l := strings.ToLower(strings.TrimSpace(ruWhen(s, now)))
 	if l == "" || whenNowRe.MatchString(l) && !strings.Contains(l, " at ") && !whenInRe.MatchString(l) {
 		return time.Time{}, false
 	}
@@ -227,7 +227,7 @@ func planLater(n NPC, kind, place, dest string, at time.Time) (*Meeting, error) 
 	phoneNote(n.Key, fmt.Sprintf("Planned: %s %s.", strings.Replace(what, playerName(), "you", 1), whenText(at)))
 	title := map[string]string{"meet": "Meeting " + place, "visit": "Coming over", "ride": "Picking you up"}[kind]
 	uiCard(n.Key, n.Name, title+" "+whenText(at)+".")
-	emitEvent("meeting_planned", map[string]any{"vn_id": n.VNID, "place": place, "at": clock12(at), "kind": kind}, n.Key, "player",
+	emitShared("meeting_planned", map[string]any{"vn_id": n.VNID, "place": place, "at": clock12(at), "kind": kind}, n.Key, "player",
 		EmitOpts{Text: n.Name + " plans " + what + " " + whenText(at), Importance: 3})
 	return m, nil
 }

@@ -29,7 +29,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.1.93"
+#define VN_VERSION "2.2.3"
 
 void padKey(int vk, bool down);
 namespace {
@@ -42,6 +42,15 @@ size_t slen(const char* s) { size_t n = 0; while (s[n]) ++n; return n; }
 void scpy(char* d, const char* s, size_t cap) { size_t i = 0; for (; s[i] && i + 1 < cap; ++i) d[i] = s[i]; d[i] = 0; }
 bool sstarts(const char* s, const char* p) { while (*p) if (*s++ != *p++) return false; return true; }
 bool seq(const char* a, const char* b) { while (*a && *a == *b) { ++a; ++b; } return *a == *b; }
+bool g_ru;
+const char* tr(const char* en, const char* ru) { return g_ru ? ru : en; }
+void ucut(char* s, size_t cap) {
+    size_t n = slen(s);
+    if (n < cap) return;
+    n = cap - 1;
+    while (n && (uint8_t(s[n]) & 0xC0) == 0x80) --n;
+    s[n] = 0;
+}
 float fabsf_(float v) { return v < 0 ? -v : v; }
 float dist3(const Vector3& a, const Vector3& b) {
     float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
@@ -134,7 +143,7 @@ int64_t parseI(const char* s) {
 // ---------------------------------------------------------------- natives that might be missing
 // Checked once with nativeExists; uncertain audio natives are skipped if the build doesn't have them.
 struct NativeCheck { uint64_t id; int state; };  // state: 0 unknown, 1 ok, 2 missing
-NativeCheck g_checks[200];
+NativeCheck g_checks[400];
 bool g_voiceLos = true;  // VOICELOS 0|1 (1.17): send line of sight for close peds (voice occlusion)
 bool g_threatEv = false; // THREATEV 0|1 (1.21): the game's own threat responses of close peds (opt-in: a ped query)
 constexpr uint64_t N_RESPONDING_THREAT = 0xBCC0D32988ADA440ull;  // PED::IS_PED_RESPONDING_TO_THREAT (ViceHook's native DB)
@@ -255,6 +264,10 @@ constexpr uint64_t N_WAYPOINT_ACTIVE = 0x3954A11BDFD4E440ull, N_WAYPOINT_OFF = 0
 constexpr uint64_t N_HASH64 = 0xD37EFD1FF61FC00Aull;        // _GET_SCRIPT_HASH_KEY_64 (string -> 64-bit key)
 constexpr uint64_t N_POP_TYPE = 0x492847A4521D779Dull;      // GET_ENTITY_POPULATION_TYPE
 constexpr uint64_t N_COLLIDED = 0x38B06F0020E78AE1ull;      // ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING
+constexpr uint64_t N_COWERING = 0x0A8FE2EB4F79373Full;     // (2.2.1) PED::_IS_PED_COWERING -> int
+constexpr uint64_t N_LAST_BONE = 0x42615B6328A69F09ull;    // (2.2.1) PED::GET_PED_LAST_DAMAGE_BONE(ped, int*) -> bool
+constexpr uint64_t N_FACE_MOOD = 0x59791CA11BEAE9E6ull;    // (2.2.1) PED::_SET_PLAYER_FACIAL_MOOD(ped, u32 mood, u32 prio 0..6)
+constexpr uint64_t N_FACE_MOOD_CLR = 0xCFD4D778F92C407Cull; // (2.2.1) PED::_CLEAR_PLAYER_FACIAL_MOOD(ped)
 constexpr uint64_t N_HIT_BY_VEH = 0x219A3BDC96A283D9ull;    // ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ANY_VEHICLE
 constexpr uint64_t N_BURNOUT = 0x03F9F3B7C0AFD657ull;       // VEHICLE::IS_VEHICLE_IN_BURNOUT
 constexpr uint64_t N_HORN = 0x379EC409C764E2E7ull;          // PED::_IS_PED_PRESSING_HORN
@@ -338,13 +351,13 @@ bool g_capsInit;
 
 void OnKeyboard(DWORD key, WORD, BYTE scanCode, BOOL, BOOL isWithAlt, BOOL wasDownBefore, BOOL isUpNow) {
     bool down = !isUpNow;
+    if (!g_capsInit) { g_capsInit = true; g_caps = (GetKeyState(0x14) & 1) != 0; }
     switch (key) {
     case 0x10: case 0xA0: case 0xA1: g_shift = down; break;   // VK_SHIFT, VK_LSHIFT, VK_RSHIFT
     case 0x11: case 0xA2: case 0xA3: g_ctrl = down; break;    // VK_CONTROL, VK_LCONTROL, VK_RCONTROL
     case 0x12: case 0xA4: case 0xA5: g_alt = down; break;     // VK_MENU, VK_LMENU, VK_RMENU
     case 0x14: if (down && !wasDownBefore) g_caps = !g_caps; break;  // Caps Lock
     }
-    if (!g_capsInit) { g_capsInit = true; g_caps = (GetKeyState(0x14) & 1) != 0; }
     if (down && wasDownBefore && !g_capture) return;  // ignore auto-repeat unless typing
     // (1.14) The text box opens on the companion's side, a round trip away: keys typed right after the text box
     // key used to arrive before CAPTURE did and were lost. Capturing starts here at once; ViceNet.exe confirms it
@@ -696,11 +709,13 @@ Entity g_reshow; uint64_t g_reshowUntil;  // a just-spawned ped is made visible 
 
 bool readable(uint64_t p, size_t n) {
     if (p < 0x10000 || p + n < p) return false;
-    MEMORY_BASIC_INFORMATION mi;
-    for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000)
-        if (!VirtualQuery(reinterpret_cast<void*>(q), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
-            (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
-            return false;
+    // One byte of each page is read through the system, which says no instead of faulting. VirtualQuery did this
+    // before: it walks the whole region to tell its size, 1.2 ms a call in the game's 500 MB blocks (measured in game
+    // 2026-12-20), against 0.002 ms for this.
+    for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000) {
+        char one; SIZE_T got = 0;
+        if (!ReadProcessMemory(reinterpret_cast<HANDLE>(-1ll), reinterpret_cast<const void*>(q < p ? p : q), &one, 1, &got) || got != 1) return false;
+    }
     return true;
 }
 
@@ -810,7 +825,15 @@ constexpr uint64_t N_HAS_WEAPON = 0x770BD74372134FD0ull;   // (2.0.53) HAS_PED_G
 constexpr uint64_t N_REMOVE_WEAPON = 0xFF803F19DF75E777ull; // (2.0.20) REMOVE_WEAPON_FROM_PED (ped, u32 weapon): queued inventory removal
 constexpr uint64_t N_SHOOT_AT = 0xF3B516B4BECDC0B1ull;      // SET_PED_SHOOTS_AT_COORD (ped, Vec3, i32 ms, u32 pattern, bool force)
 constexpr uint64_t N_VEH_TINT = 0xF572D40E6E37C972ull;      // SET_VEHICLE_TINT_RGB (veh, r, g, b)
-struct PendRm { Entity ped; uint32_t w; uint64_t at; } g_pendRm;
+struct GunId { uint64_t a = 0, b = 0; };
+GunId gunPartsRead(const Entity& ped, uint32_t gun);  // gunparts.h: which very gun, and its parts for gunPartsKey
+void gunPartsKey(Out& o);
+bool gunTake(const Entity& from, const Entity& me, uint32_t gun);
+void gunTakeDone(const char* why);
+void gunRemove(const Entity& ped, const GunId& id);
+void gunPartsCmd(const Entity& p, uint32_t gun, const char* list);
+void gunPartsStep();
+struct PendRm { Entity ped; uint32_t w; uint64_t at; GunId id; } g_pendRm;
 // (2.1.3) an NPC handing over a holstered gun draws it first and drops it a moment later; ShowWeapon puts the
 // gun away again after a few seconds
 struct PendDrop { Entity ped; uint64_t at; } g_pendDrop;
@@ -876,6 +899,7 @@ struct Companion { Entity ped; bool ofCar = false; /* (2.1.85) driving or riding
     uint64_t cnAt = 0, cnLogAt = 0, infAt = 0; Vector3 defAt{}; bool defArea = false;  // (2.1.39) combat positioning: the defensive area around you
     uint64_t fireAt = 0, shotAt = 0, fireLogAt = 0;  // (2.1.38) holding aim without firing: made to fire
     uint64_t dbAt = 0, dbUntil = 0;  // (2.1.28) shooting from your car at whoever's fighting you
+    bool holsterDue = false;
     uint64_t offMeAt = 0;  // (2.1.88) taken off you by the per-frame check (offMeTick)
     bool relSet = false;  // (2.1.28 experimental) put in the player's relationship group: theirs comes back on release
     Entity boat;  // (2.1.21) standing on your boat (attached to it): there was no free seat for them
@@ -921,8 +945,8 @@ void rememberGun(const Entity& p, uint32_t h) {
     g_givenGun[g_givenGunNext] = GivenGun{p, h};
     g_givenGunNext = (g_givenGunNext + 1) % 16;
 }
+bool isGun(uint32_t h) { return h && h != W_UNARMED && h != joaat("weapon_unarmed"); }
 uint32_t gunOf(const Entity& p) {
-    auto isGun = [](uint32_t h) { return h && h != W_UNARMED && h != joaat("weapon_unarmed"); };
     uint32_t best = nativeOk(N_BEST_WEAPON) ? vh::invoke<uint32_t>(N_BEST_WEAPON, p, FALSE, FALSE) : 0u;
     if (isGun(best)) return best;
     if (!nativeOk(N_HAS_WEAPON)) return 0;
@@ -941,15 +965,19 @@ void drawWithMeTick() {
     Entity me = PLAYER::PLAYER_PED_ID();
     if (!me.valid() || PED::IS_PED_DEAD_OR_DYING(me, TRUE)) return;
     bool drawn = WEAPON::IS_PED_ARMED(me, 4) != FALSE;  // 4: a gun in hand (not fists or a melee weapon)
-    if (drawn == g_meDrawn) return;
+    bool changed = drawn != g_meDrawn;
     g_meDrawn = drawn;
     if (!g_drawWithMe || !nativeOk(N_SET_CUR_WEAPON)) return;
     for (auto& c : g_comp) {
         Entity p = c.ped;
+        if (changed) c.holsterDue = !drawn && p.valid();
         if (!p.valid() || !ENTITY::DOES_ENTITY_EXIST(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE) || PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) continue;
         if (drawn) {
-            if (uint32_t gun = gunOf(p)) vh::invoke<void>(N_SET_CUR_WEAPON, p, gun, FALSE, 0, FALSE, FALSE, 4);
-        } else if (!PED::IS_PED_IN_COMBAT(p, Entity{})) {
+            if (uint32_t gun = changed ? gunOf(p) : 0u) vh::invoke<void>(N_SET_CUR_WEAPON, p, gun, FALSE, 0, FALSE, FALSE, 4);
+        } else if (PED::IS_PED_IN_COMBAT(p, Entity{})) {
+            c.holsterDue = true;
+        } else if (c.holsterDue && !aimingNow(p)) {
+            c.holsterDue = false;
             vh::invoke<void>(N_SET_CUR_WEAPON, p, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
         }
     }
@@ -1239,9 +1267,10 @@ void releaseComp(const Entity& p) {
     if (ENTITY::DOES_ENTITY_EXIST(p)) {
         if (c->boat.valid() && ENTITY::IS_ENTITY_ATTACHED(p)) ENTITY::DETACH_ENTITY(p, TRUE, TRUE);  // (2.1.21)
         PED::REMOVE_PED_FROM_GROUP(p);
+        PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_ALWAYS_FIGHT, FALSE);
+        PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_NO_FLEE_FROM_COMBAT, FALSE);
+        PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, FALSE);
         if (c->guard) {
-            PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_ALWAYS_FIGHT, FALSE);
-            PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, FALSE);
             if (c->origGroup) PED::SET_PED_RELATIONSHIP_GROUP_HASH(p, c->origGroup);
             if (c->origHome) PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(p, c->origHome);
         }
@@ -1777,10 +1806,11 @@ void wantedRelTick(const Entity& me) {
             uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(e)) == 0xA49E591Cu) cop = e;
     }
     if (!cop.valid()) return;
+    uint32_t mine = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(me)), prel = partnerRelNow(me);
     for (auto& c : g_comp) {
         if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
         uint32_t side = uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(c.ped));
-        if (!side || side == 0xA49E591Cu) continue;
+        if (!side || side == 0xA49E591Cu || (side != mine && side != prel)) continue;
         bool have = false;
         for (auto& w : g_wrel) if (w.on && w.side == side) have = true;
         if (have) continue;
@@ -2263,7 +2293,7 @@ void maintainComps() {
             if ((dist3(cp, mc) > g_warpDist || otherFloor) && now >= c.warpAt) {
                 c.vzSince = 0;
                 c.warpAt = now + 10000;
-                int wr = veh.valid() ? boardRank(veh, slot) : 0;
+                int wr = veh.valid() ? boardRank(veh, int(&c - g_comp)) : 0;
                 int seat = veh.valid() ? freeSeatN(veh, wr) : -1;
                 // (2.1.85) the same seat count as getting in: someone ranked past the free seats isn't put in the
                 // last one (a boat, a helicopter or a plane keeps the old way)
@@ -2327,7 +2357,7 @@ void maintainComps() {
         if (veh.valid() && pedInVeh && PED::GET_VEHICLE_PED_IS_USING(c.ped, FALSE) == veh) joinGroupNow(c.ped);  // (2.0.48) in your car
         if (veh.valid() && !pedInVeh && !inCombat && !(PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) && PED::GET_VEHICLE_PED_IS_USING(c.ped, FALSE) == veh)) {
             // (2.0.15) a free passenger seat only: never a seat someone (you) is in, so nobody gets dragged out
-            int rank = boardRank(veh, slot);
+            int rank = boardRank(veh, int(&c - g_comp));
             int seat = freeSeatN(veh, rank);
             // (2.0.84) a boat (or a helicopter or plane): there's no door to walk to, and getting aboard from the
             // dock or the water doesn't work for them. Once you're aboard (in any seat) they're put straight into a
@@ -2558,14 +2588,12 @@ void boardTick() {
     for (int s2 = -1; s2 < 4 && !meSeated; ++s2) meSeated = vh::invoke<Entity>(N_SEAT_PED, veh, s2) == me;
     if (!meSeated) return;
     uint64_t now = nowMs();
-    int slot = 0;
     for (auto& c : g_comp) {
         if (!c.ped.valid()) continue;
         if (!ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;  // not counted, as in maintainComps
-        int mySlot = slot++;
         if (c.ofCar || c.waiting || c.boat.valid() || (c.busyUntil && now < c.busyUntil) || c.outUntil || c.freeUntil) continue;
         if (PED::IS_PED_IN_COMBAT(c.ped, Entity{}) || PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) || aimingNow(c.ped)) continue;
-        int rank = boardRank(veh, mySlot);
+        int rank = boardRank(veh, int(&c - g_comp));
         if (rank >= freeSeatCount(veh)) continue;
         int seat = freeSeatN(veh, rank);
         if (seat < 0) continue;
@@ -3153,6 +3181,7 @@ uint32_t pedWeapon(const Entity& p) {
 
 uint32_t g_rota;  // which quarter of the peds gets the slow reads (footing) this snapshot
 
+namespace backgun { uint32_t seenOn(const Entity& p); uint32_t seenOnPlayer(const Entity& me); }  // backgun.h
 // The extra fields for one ped (inside its JSON object).
 void pedSenses(Out& o, const Entity& p, const Vector3& c, float d, bool inVeh, bool armed, int i) {
     if (d > 60.f) return;
@@ -3162,6 +3191,7 @@ void pedSenses(Out& o, const Entity& p, const Vector3& c, float d, bool inVeh, b
         if (pedIs(N_PED_MELEE, p)) o.kb("mel", true);
         if (pedIs(N_PED_STUNNED, p)) o.kb("stun", true);
         if (armed) { uint32_t w = pedWeapon(p); if (w) o.ki("wpn", int64_t(w)); }
+        if (!inVeh) if (uint32_t w = backgun::seenOn(p)) o.ki("bwpn", int64_t(w));  // the long gun on their back
         if (!inVeh && pedIs(N_IN_WATER, p)) o.kb("wat", true);
         if (!inVeh && d < 35.f && (uint32_t(i) & 3) == (g_rota & 3)) {
             if (const char* f = footing(c)) { o.key("foot"); o.str(f); }
@@ -3719,7 +3749,7 @@ void visBlipTick() {
             else if (dist3(c, g_visAt[i]) > 12.f) { visBlipOff(i); continue; }
         }
         if (g_visBlip[i] && !g_visNamed[i] && g_visName[i][0]) {
-            char nm[96]; scpy(nm, g_visName[i], sizeof nm); size_t n = slen(nm); scpy(nm + n, " (on the way)", sizeof(nm) - n);
+            char nm[96]; scpy(nm, g_visName[i], sizeof nm); size_t n = slen(nm); scpy(nm + n, tr(" (on the way)", " (в пути)"), sizeof(nm) - n);
             g_visNamed[i] = true;
             blipName(g_visBlip[i], nm);
         }
@@ -3756,7 +3786,7 @@ void compBlips() {
         if (!have) compBlipMake(i, e);
         // the blip's name as plain text through the game's own blip naming (any length), else a borrowed label
         if (g_compBlip[i] && !g_compBlipNamed[i] && g_compName[i][0] && g_compNameFor[i] == e) {
-            char nm[96]; scpy(nm, g_compName[i], sizeof nm); size_t n = slen(nm); scpy(nm + n, g_comp[i].waiting ? " (waiting)" : " (with you)", sizeof(nm) - n);
+            char nm[96]; scpy(nm, g_compName[i], sizeof nm); size_t n = slen(nm); scpy(nm + n, g_comp[i].waiting ? tr(" (waiting)", " (ждёт)") : tr(" (with you)", " (с вами)"), sizeof(nm) - n);
             if (blipName(g_compBlip[i], nm)) { g_compBlipNamed[i] = true; g_compLabel[i] = 1; }
         }
         if (g_compBlip[i] && !g_compLabel[i] && g_compName[i][0] && g_compNameFor[i] == e && g_nSetLabel && nativeOk(N_BLIP_TEXT)) {
@@ -3896,6 +3926,7 @@ void sendSnapshot() {
         o.kb("conv", nativeOk(N_ANY_CONV) && AUDIO::_IS_ANY_CONVERSATION_PLAYING(FALSE));
         // 1.16: the weapon in hand, the radio station, any game speech playing, what the camera looks at
         if (WEAPON::IS_PED_ARMED(me, 7)) { uint32_t w = pedWeapon(me); if (w) o.ki("wpn", int64_t(w)); }
+        if (!veh.valid()) if (uint32_t w = backgun::seenOnPlayer(me)) o.ki("bwpn", int64_t(w));
         if (veh.valid() && nativeOk(N_RADIO_HASH)) o.ki("radio", int64_t(vh::invoke<uint32_t>(N_RADIO_HASH)));
         if (nativeOk(N_ANY_SPEECH)) o.kb("anysp", vh::invoke<bool>(N_ANY_SPEECH));
         if (const char* mv = moveState(me, veh.valid())) { o.key("mv"); o.str(mv); }
@@ -3990,6 +4021,14 @@ void sendSnapshot() {
         if (nativeOk(N_HIT_BY_VEH) && dist3(c, pc) < 60.f && vh::invoke<bool>(N_HIT_BY_VEH, p)) o.kb("hitv", true);
         o.kb("combat", PED::IS_PED_IN_COMBAT(p, Entity{}));
         o.kb("flee", PED::IS_PED_FLEEING(p));
+        // (2.2.1) cowering (fear without running), and where the last hit landed (hurt people close by only)
+        if (dist3(c, pc) < 40.f) {
+            if (nativeOk(N_COWERING) && vh::invoke<int>(N_COWERING, p) != 0) o.kb("cow", true);
+            if (nativeOk(N_LAST_BONE) && ENTITY::GET_ENTITY_HEALTH(p) < 200 && !PED::IS_PED_DEAD_OR_DYING(p, TRUE)) {
+                int bone = 0;
+                if (vh::invoke<bool>(N_LAST_BONE, p, reinterpret_cast<Any>(&bone)) && bone != 0) o.ki("bn", bone);
+            }
+        }
         bool shootingP = PED::IS_PED_SHOOTING(p);
         o.kb("shoot", shootingP);
         bool silP = shootingP && nativeOk(N_SILENCED) && vh::invoke<bool>(N_SILENCED, p);  // (2.1.91)
@@ -4687,7 +4726,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (d0 > 6.f && nativeOk(N_NAV_TO_ENTITY)) vh::invoke<void>(N_NAV_TO_ENTITY, p, t, sp, 0);
         else if (nativeOk(N_GO_TO_ENTITY)) TASK::TASK_GO_TO_ENTITY(p, t, -1, 2.0f, sp);
         apprAdd(p, t, sp);
-    } else if (sstarts(name, "calm_down")) {
+    } else if (sstarts(name, "calm_down") && !findComp(p)) {
         // Talked down: stop fighting, and ignore the fight around them for a while (the companion sends
         // "unblock" later) so they don't jump straight back in.
         TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
@@ -4736,6 +4775,26 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             vh::invoke<bool>(N_CUR_WEAPON, giver, reinterpret_cast<Any>(hb), 0, FALSE);
             wh = uint32_t(hb[0]);
         }
+        const uint32_t inHand = wh;
+        if (giver == me && sstarts(arg, "player:") && nativeOk(N_HAS_WEAPON)) {
+            // player:<hash>,<hash>: the guns that were meant, the likeliest first, in hand or put away. None of
+            // them in the player's inventory: hash 0, nothing is taken.
+            wh = 0;
+            for (const char* q = arg + 7; *q && !wh;) {
+                uint32_t h = uint32_t(parseI(q));
+                if (isGun(h) && (h == inHand || vh::invoke<bool>(N_HAS_WEAPON, me, h, 0, FALSE))) wh = h;
+                while (*q && *q != ',') ++q;
+                if (*q == ',') ++q;
+            }
+        }
+        if (giver != me && !sstarts(arg, "drop") && ENTITY::DOES_ENTITY_EXIST(giver) && !PED::IS_PED_DEAD_OR_DYING(giver, TRUE) &&
+            gunTake(giver, me, [&] {
+                uint32_t named = uint32_t(parseI(arg));  // the one they said, if they have it
+                if (isGun(named) && nativeOk(N_HAS_WEAPON) && vh::invoke<bool>(N_HAS_WEAPON, giver, named, 0, FALSE)) return named;
+                return isGun(wh) ? wh : gunOf(giver);
+            }())) return;  // straight into the player's inventory; the reply comes then
+        GunId mine{};
+        if (giver == me && isGun(wh)) mine = gunPartsRead(me, wh);  // the very gun in their hand, before it leaves it
         // (2.0.18) an NPC handing the player their gun: they drop it at the player's feet (the game's own drop,
         // DROP_PED_WEAPON), so the player can pick it up. The player can't arm an NPC that way (no native puts a
         // weapon into a ped's loadout here), so that direction stays ViceNet's ledger only.
@@ -4756,8 +4815,8 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // of the player's inventory a moment later (REMOVE_WEAPON_FROM_PED, the game's own queued removal, never
         // the weapon object in hand)
         if (giver == me && wh && wh != W_UNARMED && nativeOk(N_REMOVE_WEAPON)) {
-            WEAPON::SET_CURRENT_PED_WEAPON(me, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
-            g_pendRm.ped = me; g_pendRm.w = wh; g_pendRm.at = nowMs() + 800;
+            if (wh == inHand) WEAPON::SET_CURRENT_PED_WEAPON(me, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
+            g_pendRm.ped = me; g_pendRm.w = wh; g_pendRm.id = mine; g_pendRm.at = nowMs() + 800;
             ok = true;
         }
         // (2.0.10) NOT removed any more: taking the weapon object out of someone's hands while they hold it
@@ -4765,7 +4824,9 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // it into the receiver's loadout anyway. The weapon is only read (which gun it is) for ViceNet's ledger.
         (void)ok;
         Out& o = g_out; o.reset();
-        o.ch('{'); o.key("t"); o.str("weapon"); o.key("from"); if (giver == me) o.str("player"); else o.id(giver); o.key("to"); o.id(p); o.ki("hash", int64_t(wh)); o.kb("ok", ok); o.ch('}');
+        o.ch('{'); o.key("t"); o.str("weapon"); o.key("from"); if (giver == me) o.str("player"); else o.id(giver); o.key("to"); o.id(p); o.ki("hash", int64_t(wh)); o.kb("ok", ok);
+        if (giver == me && ok && (mine.a || mine.b)) gunPartsKey(o);  // what's fitted on it
+        o.ch('}');
         sendLine();
     } else if (sstarts(name, "shoot_air")) {
         // (2.0.20) warning shots into the air above them (SET_PED_SHOOTS_AT_COORD, the game's default pattern)
@@ -4835,13 +4896,16 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (arg[0] >= '0' && arg[0] <= '9') { secs = 0; for (const char* q = arg; *q >= '0' && *q <= '9'; ++q) secs = secs * 10 + (*q - '0'); }
         if (secs < 5) secs = 5;
         if (secs > 120) secs = 120;
+        aimDrop(p);
         c->foe = Entity{};
         c->breakUntil = now + (uint64_t)secs * 1000; c->fightAt = c->breakUntil; c->dbUntil = 0; c->dbAt = c->breakUntil;
         if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, TRUE);
         if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) {
             TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+            if (nativeOk(N_SET_CUR_WEAPON)) vh::invoke<void>(N_SET_CUR_WEAPON, p, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
             followTask(p, me, 0);
         } else {
+            c->holsterDue = true;
             TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);  // in a car: they stop shooting and sit
         }
         logLine("ViceNet: Calm Down: a companion stops fighting");
@@ -4918,6 +4982,11 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     } else if (sstarts(name, "givewpn")) {
         // (2.1.3) givewpn <weapon hash>: into p's own game inventory (the give-item task, giveQueue above)
         giveWeaponCmd(p, uint32_t(parseI(arg)));
+    } else if (sstarts(name, "gunparts")) {
+        // gunparts <weapon hash>|<slot.hash,...>: these parts and colours on the gun they were given
+        const char* bar = arg;
+        while (bar && *bar && *bar != '|') ++bar;
+        if (bar && *bar == '|') gunPartsCmd(p, uint32_t(parseI(arg)), bar + 1);
     } else if (sstarts(name, "wpnammo")) {
         // (2.1.3) wpnammo <weapon hash>: ammo for a gun they were just given (GET_PED_AMMO_TYPE_FROM_WEAPON,
         // SET_PED_AMMO_BY_TYPE: 120 rounds, as vise-menu's Weapons page gives)
@@ -5519,6 +5588,10 @@ void vhsReply(VhsJob& j, bool ok, const Entity& out, const char* why) {
     o.key("why"); o.str(why); o.ch('}');
     sendLine();
     j.active = false;
+    extern uint64_t g_nModelGone;
+    if (!j.vise || !j.veh || !g_nModelGone) return;
+    for (auto& o2 : g_vhsJobs) if (o2.active && o2.vise && o2.veh && o2.key == j.key) return;
+    vh::invoke<void>(g_nModelGone, j.key);
 }
 
 // (2.0.28) VISE's own create natives, VISE::_CREATE_PED and VISE::_CREATE_VEHICLE (registered on 1.0.2.1 only;
@@ -5554,7 +5627,7 @@ int pedsOfModelAt(uint64_t key, const Vector3& at, float r, Entity* out, int max
     int n = 0;
     for (uint64_t i = 0; i < count && n < max; ++i) {
         Entity e; e.a = q[5 + i * 2]; e.b = q[6 + i * 2];
-        if (!e.valid() || e == self || !ENTITY::DOES_ENTITY_EXIST(e) || !ENTITY::IS_ENTITY_A_PED(e)) continue;
+        if (!e.valid() || goneEnt(e) || e == self || !ENTITY::DOES_ENTITY_EXIST(e) || !ENTITY::IS_ENTITY_A_PED(e)) continue;
         if (dist3(ENTITY::GET_ENTITY_COORDS(e, FALSE), at) > r) continue;
         if (modelKey(e) != key) continue;
         out[n++] = e;
@@ -5606,10 +5679,7 @@ void viseSpawnStep(VhsJob& j) {
         }
     }
     if (!out.valid()) {
-        if (now > j.vUntil) {
-            if (j.veh && g_nModelGone) vh::invoke<void>(g_nModelGone, j.key);
-            vhsReply(j, false, Entity{}, "spawn (VISE): it didn't show up at the point");
-        }
+        if (now > j.vUntil) vhsReply(j, false, Entity{}, "spawn (VISE): it didn't show up at the point");
         return;
     }
     if (!j.veh) {
@@ -5618,7 +5688,6 @@ void viseSpawnStep(VhsJob& j) {
         g_reshow = out; g_reshowUntil = nowMs() + 3000;
     } else {
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(out, TRUE, TRUE);
-        if (g_nModelGone) vh::invoke<void>(g_nModelGone, j.key);
     }
     settleSpawned(out, j.veh);
     vhsReply(j, true, out, "");
@@ -5665,24 +5734,31 @@ void vhsStart(VhsJob& j) {
 // has nothing to land on. It's told to load collision around itself and to fall (not frozen, dynamic); a car
 // is set on its wheels once the ground is there (settleTick).
 constexpr uint64_t N_LOAD_COLL = 0x12B7F8D164611CE5ull, N_VEH_ON_GROUND = 0xFE1F80AD8D9CCCDAull, N_COLL_LOADED = 0xAD4630A3414E9FF6ull;
-struct Settle { Entity e; bool veh; uint64_t until; };
-Settle g_settle[8];
+struct Settle { Entity e; bool veh; uint64_t until; bool down; };
+Settle g_settle[64];
 void settleSpawned(const Entity& e, bool veh) {
     if (!e.valid() || !ENTITY::DOES_ENTITY_EXIST(e)) return;
     if (nativeOk(N_LOAD_COLL)) ENTITY::SET_ENTITY_LOAD_COLLISION_FLAG(e, TRUE);
     ENTITY::FREEZE_ENTITY_POSITION(e, FALSE);
     ENTITY::SET_ENTITY_DYNAMIC(e, TRUE);
-    for (auto& x : g_settle) if (!x.until) { x.e = e; x.veh = veh; x.until = nowMs() + 8000; return; }
+    for (auto& x : g_settle) if (x.e == e) { x = Settle{e, veh, nowMs() + 8000, false}; return; }
+    for (auto& x : g_settle) if (!x.until) { x = Settle{e, veh, nowMs() + 8000, false}; return; }
 }
 void settleTick() {
     uint64_t now = nowMs();
     for (auto& x : g_settle) {
         if (!x.until) continue;
-        if (now > x.until || !ENTITY::DOES_ENTITY_EXIST(x.e)) { x.until = 0; continue; }
+        bool there = ENTITY::DOES_ENTITY_EXIST(x.e);
+        if (now > x.until || !there) {
+            if (there && nativeOk(N_LOAD_COLL)) ENTITY::SET_ENTITY_LOAD_COLLISION_FLAG(x.e, FALSE);
+            x = Settle{};
+            continue;
+        }
+        if (x.down) continue;
         if (nativeOk(N_COLL_LOADED) && !ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(x.e)) continue;
         if (x.veh && nativeOk(N_VEH_ON_GROUND)) VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(x.e, FALSE, 0, FALSE);
         ENTITY::FREEZE_ENTITY_POSITION(x.e, FALSE);
-        x.until = 0;
+        x.down = true;
     }
 }
 
@@ -5724,9 +5800,11 @@ void vhsStep() {
 // token}; fit 1 | 2<<32 = swap out (a weapon it replaces is removed, not dropped). The task is polled like a
 // spawn (status byte 5 = done, above 5 = refused). Replies {"t":"givewpn","id":p,"hash":h,"ok":..,"why":..}.
 constexpr uint64_t kGiveItemNative = 0xF6B90B9A3B4F8493ull;
-struct GiveJob { Entity p; uint32_t hash; bool active, pinned; uint64_t holder[4]; int frames, tries; uint64_t retryAt; };
+struct GiveJob { Entity p; uint32_t hash; uint8_t store; bool active, pinned; uint64_t holder[4]; int frames, tries; uint64_t retryAt; };
 GiveJob g_giveJobs[4];
 void giveReply(GiveJob& j, bool ok, const char* why) {
+    if (!j.p.valid() && j.active) { j.active = false; return; }
+    if (j.store) { j.active = false; gunTakeDone(ok ? "" : why); return; }  // for the player: gunTake watches their inventory
     if (ok) rememberGun(j.p, j.hash);
     Out& o = g_out; o.reset();
     o.ch('{'); o.key("t"); o.str("givewpn"); o.key("id"); o.id(j.p); o.ki("hash", int64_t(j.hash)); o.kb("ok", ok);
@@ -5734,14 +5812,15 @@ void giveReply(GiveJob& j, bool ok, const char* why) {
     sendLine();
     j.active = false;
 }
-void giveQueue(const Entity& p, uint32_t hash) {
+// store: for the player, from an NPC (gunparts.h). 1: into the inventory, 2: carried in hand
+void giveQueue(const Entity& p, uint32_t hash, uint8_t store = 0) {
     for (auto& j : g_giveJobs) if (j.active && j.p == p && j.hash == hash) return;  // already on its way
     for (auto& j : g_giveJobs) {
         if (j.active) continue;
-        j = GiveJob{}; j.p = p; j.hash = hash; j.active = true;
+        j = GiveJob{}; j.p = p; j.hash = hash; j.store = store; j.active = true;
         return;
     }
-    GiveJob t{}; t.p = p; t.hash = hash; giveReply(t, false, "four hand-overs already under way");
+    GiveJob t{}; t.p = p; t.hash = hash; t.store = store; giveReply(t, false, "four hand-overs already under way");
 }
 // A vise-menu built with the vise_menu_local_give_item export (a local patch; not in upstream vise-menu) does the
 // same give on its own script tick, and falls back to the inventory's weapon transaction when there's no task
@@ -5759,8 +5838,8 @@ ViseMenuGiveFn viseMenuGive() {
 void giveStart(GiveJob& j, uint64_t now) {
     if (now < j.retryAt) return;
     if (!ENTITY::DOES_ENTITY_EXIST(j.p) || PED::IS_PED_DEAD_OR_DYING(j.p, TRUE)) { giveReply(j, false, "they're gone or dead"); return; }
-    if (nativeOk(N_HAS_WEAPON) && vh::invoke<bool>(N_HAS_WEAPON, j.p, j.hash, 0, FALSE)) { giveReply(j, true, "already had it"); return; }
-    if (ViseMenuGiveFn vg = viseMenuGive()) {
+    if (!j.store && nativeOk(N_HAS_WEAPON) && vh::invoke<bool>(N_HAS_WEAPON, j.p, j.hash, 0, FALSE)) { giveReply(j, true, "already had it"); return; }
+    if (ViseMenuGiveFn vg = j.store ? nullptr : viseMenuGive()) {
         if (vg(j.p.a, j.p.b, j.hash, 1) == 1) { giveReply(j, true, "queued in vise-menu"); return; }
     }
     if (!vhsGameBase()) { giveReply(j, false, "the game image wasn't found"); return; }
@@ -5771,7 +5850,7 @@ void giveStart(GiveJob& j, uint64_t now) {
         j.retryAt = now + 250; return;
     }
     uint64_t cells[10] = {j.p.a, j.p.b, 0, 0, uint64_t(j.hash), 1ull | (0xFFFFFFFFull << 32), 0xE4DF46D5ull << 32,
-                          1ull | (2ull << 32), 0, uint64_t(token)};
+                          j.store == 1 ? 2ull : j.store ? 0ull : 1ull | (2ull << 32), 0, uint64_t(token)};  // 2: stored; 0: carried, if there's room. Neither swaps a gun out
     nativeInit(kGiveItemNative);
     for (uint64_t c : cells) nativePush64(c);
     uint64_t task = nativeCall()[0];
@@ -5783,6 +5862,7 @@ void giveStart(GiveJob& j, uint64_t now) {
 }
 void giveStep() {
     uint64_t now = nowMs();
+    gunPartsStep();
     for (auto& j : g_giveJobs) {
         if (!j.active) continue;
         if (!j.pinned) { giveStart(j, now); continue; }
@@ -5897,7 +5977,7 @@ int clothTaskState(ClothJob& j) {
 void clothStep() {
     for (auto& j : g_cloth) {
         if (!j.active) continue;
-        if (!ENTITY::DOES_ENTITY_EXIST(j.p) || PED::IS_PED_DEAD_OR_DYING(j.p, TRUE)) { clothReply(j, false, "they're gone"); continue; }
+        if (!ENTITY::DOES_ENTITY_EXIST(j.p) || PED::IS_PED_DEAD_OR_DYING(j.p, TRUE)) { j.coll = 0xFFFF; clothReply(j, false, "they're gone"); continue; }
         if (j.stage == 0) {
             if (!vhsGameBase() || getGameVersion() != kVhsBuild) { clothReply(j, false, "only game build 1.0.2.1 is known"); continue; }
             if (!nativeOk(N_OC_FETCH) || !nativeOk(N_OC_ADD) || !nativeOk(N_OC_INS)) { clothReply(j, false, "the game's outfit natives aren't there"); continue; }
@@ -6621,6 +6701,23 @@ uint64_t entPtr(const Entity& e) {
     } __except (1) { out = 0; }
     return out && readable(out, 0xA8) ? out : 0;
 }
+void giveStore(const Entity& p, uint32_t gun, uint8_t how) { giveQueue(p, gun, how); }
+constexpr uint64_t N_SET_WEAPON_GUID = 0xC2A86DC7ED046A01ull;  // SET_CURRENT_PED_WEAPON_BY_GUID
+#include "gunparts.h"
+gunparts::List g_handed;
+GunId gunPartsRead(const Entity& ped, uint32_t gun) {
+    gunparts::Guid g = gunparts::gunId(ped, gun);
+    g_handed = gunparts::List{};
+    if (g.ok()) gunparts::readList(ped, gun, g_handed, g);
+    return GunId{g.a, g.b};
+}
+void gunPartsKey(Out& o) { o.key("parts"); gunparts::writeList(o, g_handed); }
+bool gunTake(const Entity& from, const Entity& me, uint32_t gun) { return gunparts::takeStart(from, me, gun); }
+void gunTakeDone(const char* why) { gunparts::takeDone(why); }
+void gunRemove(const Entity& ped, const GunId& id) { gunparts::removeGun(ped, gunparts::Guid{id.a, id.b}); }
+void gunPartsCmd(const Entity& p, uint32_t gun, const char* list) { if (gun && p.valid()) gunparts::queue(p, gun, list); }
+void gunPartsStep() { gunparts::step(); gunparts::takeStep(); }
+#include "backgun.h"
 // the ped ECS record, its address checked against the getter's `imul ecx,[rip+X]` (X = record +0x14)
 uint8_t* pedEcsRec() {
     if (g_pedRecOk < 0) {
@@ -7575,6 +7672,37 @@ const KissFace kKissFace[2][6] = {
     {{"ja_kiss_enter_01", 620}, {"ja_open_kiss_enter", 780}, {"ja_big_open_kiss_enter", 1000}, {"ja_open_kiss_loop", 0}, {"ja_open_kiss_exit", 840}, {"ja_kiss_exit_01", 1450}},
     {{"lu_kiss_enter_01", 580}, {"lu_open_kiss_enter_01", 660}, {"lu_big_open_kiss_enter_01", 1000}, {"lu_open_kiss_loop_01", 0}, {"lu_open_kiss_exit_01", 760}, {"lu_kiss_exit_01", 1450}},
 };
+constexpr uint64_t N_DICT_GONE = 0xAC5CC2B9B89CEBAFull;
+struct DictUse { Entity p; uint32_t dict; bool face; uint64_t until; };
+DictUse g_dictUse[64]; bool g_dictFull;
+void dictWant(const Entity& p, uint32_t dict, bool face) {
+    vh::invoke<void>(N_REQ_DICT, dict);
+    DictUse* slot = nullptr;
+    for (auto& d : g_dictUse) {
+        bool mine = d.dict && d.face == face && d.p == p;
+        if (mine && d.dict == dict) slot = &d;
+        else if (mine && face && !d.until) d.until = nowMs() + 2000;
+        else if (!d.dict && !slot) slot = &d;
+    }
+    if (!slot) { g_dictFull = true; return; }
+    *slot = DictUse{p, dict, face, 0};
+}
+void dictTick(uint64_t now) {
+    static uint64_t next;
+    if (now < next) return;
+    next = now + 500;
+    for (auto& d : g_dictUse) {
+        if (!d.dict || (!(d.until && now > d.until) && d.p.valid() && ENTITY::DOES_ENTITY_EXIST(d.p))) continue;
+        uint32_t dict = d.dict;
+        d = DictUse{};
+        bool used = g_dictFull;
+        for (auto& o : g_dictUse) if (o.dict == dict) used = true;
+        if (!used && nativeOk(N_DICT_GONE)) vh::invoke<void>(N_DICT_GONE, dict);
+    }
+}
+void pairDictsEnd() {
+    for (auto& d : g_dictUse) if (d.dict && !d.face && !d.until && (d.p == g_pair.a || d.p == g_pair.b)) d.until = nowMs() + 2000;
+}
 bool pairMouth(const Entity& p) { return g_pair.started && g_pair.mouth == 1 && (g_pair.a == p || g_pair.b == p); }
 void kissFace(int who, int what) {
     const Entity& p = who ? g_pair.b : g_pair.a;
@@ -7653,12 +7781,14 @@ void pairStop() {
         pairLetGo(g_pair.b, g_pair.db, g_pair.cb);
     }
     if (g_pair.active && !g_pair.sure) pairReply(false, "stopped before it began");
+    pairDictsEnd();
     g_pair.active = false; g_pair.started = false; g_pair.sure = false;
 }
 void pairFail(const char* why) {
     pairLog("didn't play", why);
     pairReply(false, why);
     if (g_pair.started) pairFaceEnd();
+    pairDictsEnd();
     g_pair.sure = true;  // answered
     if (g_pair.started) { pairLetGo(g_pair.a, g_pair.da, g_pair.ca); pairLetGo(g_pair.b, g_pair.db, g_pair.cb); }
     g_pair.active = false; g_pair.started = false; g_pair.sure = false;
@@ -7734,8 +7864,8 @@ void pairTick(uint64_t now) {
     if (!g.started) {
         if (now < g.checkAt) return;
         g.checkAt = now + 100;
-        if (g.face && nativeOk(N_PLAY_FACIAL)) for (auto* dict : kKissDict) vh::invoke<void>(N_REQ_DICT, joaat(dict));  // not waited for
-        vh::invoke<void>(N_REQ_DICT, g.da); if (g.db != g.da) vh::invoke<void>(N_REQ_DICT, g.db);
+        if (g.face && nativeOk(N_PLAY_FACIAL)) for (auto* dict : kKissDict) { dictWant(g.a, joaat(dict), false); dictWant(g.b, joaat(dict), false); }  // not waited for
+        dictWant(g.a, g.da, false); dictWant(g.b, g.db, false);
         if (!vh::invoke<bool>(N_DICT_LOADED, g.da) || !vh::invoke<bool>(N_DICT_LOADED, g.db)) { if (now > g.until) pairFail("the animation didn't load"); return; }
         // adults only, both of them, checked right before it plays
         const char* no = notAdult(g.a); if (!no) no = notAdult(g.b);
@@ -8426,6 +8556,7 @@ local lastSave = 0
 local function clean(s) return (string.gsub(tostring(s or ""), "[|;\"\\%c]", " ")) end
 -- (2.0.65) the game's own phone open (VISE can't open it for us): only then is ViceNet drawn inside it
 local phoneOpenNow = false
+local view, onPanel = nil, false
 local function gamePhoneOpen()
   if type(vise.gameui) ~= "table" or type(vise.gameui.phone) ~= "table" or vise.gameui.phone.is_open == nil then return false end
   local ok, r = pcall(vise.gameui.phone.is_open)
@@ -8440,7 +8571,7 @@ end
 local phoneDrewAt, viewAt, phoneFailed, failSaid = -100000, -100000, false, false
 local hudWhy = "?"
 local function phoneOk()
-  if not (NOW - hudAt < 3000 and phoneOpenNow) then return false end
+  if not phoneOpenNow or not (NOW - hudAt < 3000 or (SCREEN ~= nil and not onPanel and (view == nil or view.tile))) then return false end
   return not phoneFailed
 end
 local function hudOk() return NOW - hudAt < 3000 end  -- (2.0.77) the HUD callback is being drawn
@@ -8575,7 +8706,6 @@ end
 registered = UI ~= nil
 
 -- Phone: ViceNet.exe works the phone (same keys as the F2 phone); this draws its screen inside the game phone
-local view = nil
 local app = nil
 if PhoneApp ~= nil then
   local ok, a = pcall(PhoneApp.create_app, { id = "vicenet", title = "Messages", subtitle = "", rows = {} })
@@ -9253,7 +9383,7 @@ local function tileTick()
   tileTry = NOW + 5000
   if tileKey == nil then tileKey = tileIcon() end
   local opts = { id = "vicenet", label = "ViceNet", on_open = function()
-      heldKeys, quietUntil = true, NOW + 1200
+      heldKeys, quietUntil, onPanel = true, NOW + 1200, false
       event("phone_open")
     end }
   if tileKey ~= nil then opts.icon = tileKey else opts.icon_key = "0x59F80CD85776D231" end
@@ -9297,6 +9427,7 @@ vise.on_tick(function(dt)
   if t ~= nil then
     local was = view
     view = parseView(t)
+    if view ~= nil then onPanel = not view.tile end
     if was == nil and view ~= nil then viewAt = NOW end
   end
   t = readBlock(HUD_SEQ, HUD_DATA, HUD_CAP)  -- (2.0.77)
@@ -9342,7 +9473,7 @@ vise.on_tick(function(dt)
     tileSeen, goneFor = false, 0
     if onScreen then onScreen = false; pcall(SCREEN.close) end
   end
-  if not phoneOpenNow then phoneFailed = false
+  if not phoneOpenNow then phoneFailed, onPanel = false, false
   elseif view ~= nil and not phoneFailed and NOW - viewAt > 1500 and NOW - phoneDrewAt > 1500 then
     phoneFailed = true
     if not failSaid then
@@ -9451,6 +9582,11 @@ void pauseLabelSet(const char* s) {
     if (s[n]) while (n && (uint8_t(s[n]) & 0xC0) == 0x80) --n;
     if (!n) return;
     memcpy(g_pauseLabelWant, s, n); g_pauseLabelWant[n] = 0;
+    bool ru = seq(g_pauseLabelWant, "Настройки ViceNet");
+    if (ru == g_ru) return;
+    g_ru = ru;
+    for (int i = 0; i < 8; ++i) { g_compBlipNamed[i] = false; }
+    for (auto& named : g_visNamed) named = false;
 }
 void handleLine(char* line) {
     char* s = line;
@@ -9633,8 +9769,8 @@ void handleLine(char* line) {
             } else if (ifQuiet && nativeOk(N_SPEECH_PLAYING) && AUDIO::IS_AMBIENT_SPEECH_PLAYING(p)) {
                 // the silent vanilla line has the mouth already
             } else {
-                vh::invoke<void>(N_REQ_DICT, dict);
-                if (vh::invoke<bool>(N_DICT_LOADED, dict)) vh::invoke<void>(N_PLAY_FACIAL, p, anim, dict);
+                dictWant(p, dict, true);
+                if (vh::invoke<bool>(N_DICT_LOADED, dict)) { vh::invoke<void>(N_PLAY_FACIAL, p, anim, dict); if (g_facePend.p == p) g_facePend.until = 0; }
                 else { g_facePend.p = p; g_facePend.anim = anim; g_facePend.dict = dict; g_facePend.until = nowMs() + 1500; }  // (1.31) loads async: retried
             }
         }
@@ -9769,6 +9905,18 @@ void handleLine(char* line) {
                 }
             }
         }
+    } else if (sstarts(cmd, "FACEMOOD")) {
+        // FACEMOOD <ped> <mood hash32 hex | 0 = clear>: (2.2.1) their face shows the mood they're in
+        Entity p = parseId(nextField(s));
+        char* h = nextField(s);
+        if (p.valid() && ENTITY::DOES_ENTITY_EXIST(p) && h) {
+            uint32_t mh = (uint32_t)parseHex(h, 8);
+            if (mh == 0) {
+                if (nativeOk(N_FACE_MOOD_CLR)) vh::invoke<void>(N_FACE_MOOD_CLR, p);
+            } else if (nativeOk(N_FACE_MOOD)) {
+                vh::invoke<void>(N_FACE_MOOD, p, (int)mh, 3);
+            }
+        }
     } else if (sstarts(cmd, "OFCAR")) {
         // OFCAR <ped> <0|1>: (2.1.85) in the other car after you (1) or back to the companion loop (0)
         Entity p = parseId(nextField(s));
@@ -9778,6 +9926,10 @@ void handleLine(char* line) {
             if (on && !c->ofCar) { c->busyUntil = 0; leaveGroup(p); }
             c->ofCar = on;
         }
+    } else if (sstarts(cmd, "BACKGUN")) {
+        // BACKGUN <0|1>: companions' put-away long guns on their backs (backgun.h)
+        char* v = nextField(s);
+        backgun::g_on = v && *v == '1';
     } else if (sstarts(cmd, "SEATS")) {
         // SEATS <0|1>: (2.1.81) companions may use a car's outside seats
         char* v = nextField(s);
@@ -9942,6 +10094,7 @@ void handleLine(char* line) {
             else {
                 Entity e = parseId(who);
                 if (!(e == g_visEnt[slot])) { visBlipOff(slot); g_visEnt[slot] = e; }
+                ucut(name, sizeof g_visName[slot]);
                 if (!seq(name, g_visName[slot])) { scpy(g_visName[slot], name, sizeof g_visName[slot]); g_visNamed[slot] = false; }
             }
         }
@@ -9950,6 +10103,7 @@ void handleLine(char* line) {
         int slot = int(parseI(nextField(s)));
         char* coords = nextField(s);
         char* name = nextField(s);
+        ucut(name, 124);
         blipSet(slot, coords, name);
     } else if (sstarts(cmd, "NATOFF")) {
         char* f = nextField(s);
@@ -10146,6 +10300,7 @@ void handleLine(char* line) {
         else pkgApply(p, kind, t, run);
     } else if (sstarts(cmd, "COMPNAME")) {
         Entity p = parseId(nextField(s));
+        ucut(s, sizeof g_compName[0]);
         compName(p, s);
     } else if (sstarts(cmd, "PAUSELABEL")) {
         pauseLabelSet(s);
@@ -10207,8 +10362,8 @@ void forwardKeys() {
         if (g_pipe == INVALID_HANDLE_VALUE) continue;
         Out& o = g_out; o.reset();
         o.ch('{'); o.key("t"); o.str("key"); o.ki("vk", k.vk); o.kb("down", k.down);
-        o.kb("shift", (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0); o.ki("ch", k.ch);
-        o.kb("ctrl", (GetAsyncKeyState(0x11) & 0x8000) != 0); o.kb("alt", (GetAsyncKeyState(0x12) & 0x8000) != 0); o.ch('}');
+        o.kb("shift", g_shift || (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0); o.ki("ch", k.ch);
+        o.kb("ctrl", g_ctrl || (GetAsyncKeyState(0x11) & 0x8000) != 0); o.kb("alt", g_alt || (GetAsyncKeyState(0x12) & 0x8000) != 0); o.ch('}');
         sendLine();
     }
     __atomic_store_n(&g_keyTail, t, __ATOMIC_RELEASE);
@@ -10499,7 +10654,7 @@ void hopInNotJack() {
             // someone outside your group is a carjack to the game, so you went for the driver's seat
             g_boardDriver = vh::invoke<Entity>(N_SEAT_PED, veh, -1); g_boardUntil = now + 12000;
             TASK::CLEAR_PED_TASKS(me, TRUE, FALSE);
-            if (g_hopSeat == -3) { showNotification("No free seat in there"); g_hopUntil = 0; }
+            if (g_hopSeat == -3) { showNotification(tr("No free seat in there", "Там нет свободных мест")); g_hopUntil = 0; }
             else if (nativeOk(N_INTO_VEH)) {
                 // (2.0.62) straight into the passenger seat, no walk to the door: nothing between E and sitting
                 // down for the game to turn into a carjack (the game's own get-in went for the driver's door
@@ -10527,7 +10682,7 @@ void hopInNotJack() {
         if (ours && seatKnown && seat == -1 && fresh) {
             int ps = (veh == g_hopVeh && g_hopSeat != -3) ? g_hopSeat : freePassengerSeat(veh);
             TASK::CLEAR_PED_TASKS(me, TRUE, FALSE);
-            if (ps == -3) { if (now > g_hopUntil) showNotification("No free seat in there"); g_hopUntil = now + 1500; g_hopVeh = veh; g_hopSeat = -3; return; }
+            if (ps == -3) { if (now > g_hopUntil) showNotification(tr("No free seat in there", "Там нет свободных мест")); g_hopUntil = now + 1500; g_hopVeh = veh; g_hopSeat = -3; return; }
             // (2.0.62) straight into the passenger seat instead of another walk round to its door
             if (nativeOk(N_INTO_VEH)) {
                 vh::invoke<void>(N_INTO_VEH, me, veh, ps);
@@ -10565,7 +10720,7 @@ void frameTick() {
             for (; t != h; ++t)
                 if (g_keys[t & 255].vk == g_menuKey && g_keys[t & 255].down && now - g_lastWaitNote > 4000 && now > 15000 + g_startedAt) {
                     g_lastWaitNote = now;
-                    showNotification(g_launches ? "ViceNet is still connecting... try again in a moment" : "ViceNet is starting...");
+                    showNotification(g_launches ? tr("ViceNet is still connecting... try again in a moment", "ViceNet ещё подключается... попробуйте чуть позже") : tr("ViceNet is starting...", "ViceNet запускается..."));
                 }
             __atomic_store_n(&g_keyTail, t, __ATOMIC_RELEASE);
         } else {
@@ -10578,7 +10733,7 @@ void frameTick() {
             }
             if (ready && !g_nhChecked) nhCheck();
             if (ready && !g_mmChecked) mmCheck();
-            if (ready) { busPoll(now); vkTick(now); pairTick(now); jawTick(now); }
+            if (ready) { busPoll(now); vkTick(now); pairTick(now); dictTick(now); jawTick(now); }
             if (ready && g_pendDrop.at && now >= g_pendDrop.at) {  // (2.1.3) the drawn gun goes down at the player's feet
                 if (g_pendDrop.ped.valid() && ENTITY::DOES_ENTITY_EXIST(g_pendDrop.ped) && !PED::IS_PED_DEAD_OR_DYING(g_pendDrop.ped, TRUE))
                     vh::invoke<void>(N_DROP_WEAPON, g_pendDrop.ped, FALSE, FALSE);
@@ -10592,7 +10747,10 @@ void frameTick() {
                 hz.at = 0;
             }
             if (ready && g_pendRm.at && now >= g_pendRm.at) {  // (2.0.20) the handed-over gun leaves the inventory
-                if (g_pendRm.ped.valid() && ENTITY::DOES_ENTITY_EXIST(g_pendRm.ped)) vh::invoke<void>(N_REMOVE_WEAPON, g_pendRm.ped, g_pendRm.w);
+                if (g_pendRm.ped.valid() && ENTITY::DOES_ENTITY_EXIST(g_pendRm.ped)) {
+                    if ((g_pendRm.id.a || g_pendRm.id.b) && nativeOk(N_REMOVE_WEAPON_GUID)) gunRemove(g_pendRm.ped, g_pendRm.id);  // that very gun, not another of its kind
+                    else vh::invoke<void>(N_REMOVE_WEAPON, g_pendRm.ped, g_pendRm.w);
+                }
                 g_pendRm.at = 0;
             }  // (2.0.20) native HUD available on this build?
             if (ready) quietSense(now);
@@ -10607,7 +10765,7 @@ void frameTick() {
             }
             if (ready && now >= nextSnap) { nextSnap = now + 250; uint64_t t0 = nowMs(); sendSnapshot(); tSnap = nowMs() - t0; }
             else if (ready && now >= nextSpos) { nextSpos = now + 40; sendSpeakerPos(); }
-            if (ready) { hopInNotJack(); settleTick(); passengerRadioTick(); vsTick(); warpTick(); drawWithMeTick(); }
+            if (ready) { hopInNotJack(); settleTick(); passengerRadioTick(); vsTick(); warpTick(); drawWithMeTick(); backgun::tick(); }
             if (ready && now >= nextScripts) { nextScripts = now + 1000; sendScripts(); }
             if (ready && g_reshow.valid() && now < g_reshowUntil && (g_frame & 15) == 0 && ENTITY::DOES_ENTITY_EXIST(g_reshow)) {
                 ENTITY::SET_ENTITY_VISIBLE(g_reshow, TRUE);  // the game can hide a ped it just made for a moment
@@ -10723,6 +10881,25 @@ void purgeEnt(const Entity& p) {
     for (auto& x : g_appr) if (same(x.p) || same(x.t)) x = Appr{};
     for (auto& x : g_pkg) if (same(x.ped) || same(x.target)) x = Pkg{};
     for (auto& x : g_settle) if (same(x.e)) x = Settle{};
+    Entity* kept[] = {&g_facePend.p, &g_reshow, &g_sampling, &g_pendRm.ped, &g_pendDrop.ped, &g_lookEnt, &g_covFor,
+                      &g_guardDriver, &g_boardDriver, &g_pair.a, &g_pair.b, &gunparts::g_take.p};
+    for (Entity* e : kept) if (same(*e)) *e = Entity{};
+    if (same(g_paxDriver)) g_paxDriver = g_paxVeh = Entity{};
+    for (auto& d : g_lists) for (auto& e : d.anchor) if (same(e)) e = Entity{};
+    for (auto& c : g_comp) if (same(c.foe)) c.foe = Entity{};
+    for (auto& x : g_givenGun) if (same(x.ped)) x = GivenGun{};
+    for (auto& x : g_lstart) if (same(x.ped)) x = LineStart{};
+    for (auto& x : g_cov) if (same(x.e)) x = CovEnt{};
+    if (same(g_pendingFollow.ped)) g_pendingFollow = PendingFollow{};
+    for (auto& j : g_vhsJobs) for (auto& e : j.before) if (same(e)) e = Entity{};
+    if (same(g_promptOn)) promptClear();
+    if (same(g_prompt2On)) prompt2Clear();
+    for (auto& j : g_giveJobs) if (same(j.p)) { if (j.active) giveReply(j, false, "they're gone"); j.p = Entity{}; j.active = j.pinned; }
+    for (auto& j : gunparts::g_jobs) if (same(j.p)) j = gunparts::Job{};
+    for (auto& x : backgun::g_people) if (same(x.ped)) x = backgun::Person{};
+    for (auto& j : g_cloth) if (same(j.p)) j.p = Entity{};
+    for (auto& d : g_dictUse) if (same(d.p)) d.p = Entity{};
+    for (auto& j : g_jaw) if (same(j.p)) { j.on = false; j.p = Entity{}; faceOff(int(&j - g_jaw)); }
 }
 
 }  // namespace
@@ -10755,18 +10932,57 @@ bool gameInFront() {
     if (w) GetWindowThreadProcessId(w, &pid);
     return pid == GetCurrentProcessId();
 }
+bool g_passed[256];
+volatile char g_layoutChord;
+void keysAway() { g_shift = g_ctrl = g_alt = g_capsInit = false; g_layoutChord = 0; }
+char layoutHotkey() {
+    using Get = LONG(WINAPI*)(void*, LPCSTR, LPCSTR, DWORD, DWORD*, void*, DWORD*);
+    static const Get get = reinterpret_cast<Get>(GetProcAddress(LoadLibraryA("advapi32.dll"), "RegGetValueA"));
+    const char* names[] = {"Language Hotkey", "Hotkey"};
+    for (const char* name : names) {
+        char v[8]; DWORD n = sizeof(v);
+        if (get && !get(reinterpret_cast<void*>(intptr_t(int32_t(0x80000001))), "Keyboard Layout\\Toggle", name, 2, nullptr, v, &n)) return v[0];
+    }
+    return '1';
+}
+void nextLayout() {
+    void* w = GetForegroundWindow();
+    void* now = GetKeyboardLayout(GetWindowThreadProcessId(w, nullptr));
+    void* all[32];
+    int n = GetKeyboardLayoutList(32, all), i = 0;
+    while (i < n && all[i] != now) ++i;
+    if (n > 1) PostMessageW(w, 0x0050, 2, reinterpret_cast<intptr_t>(all[(i + 1) % n]));
+}
 intptr_t WINAPI llKeyProc(int code, uintptr_t wp, intptr_t lp) {
     if (code == 0 && lp) {
         const KBDLLHOOKSTRUCT* k = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
         bool down = wp == 0x0100 || wp == 0x0104;  // WM_KEYDOWN, WM_SYSKEYDOWN
         DWORD vk = k->vkCode & 0xFF;
-        if (gameInFront() && !(k->flags & 0x10)) {  // not injected
+        bool front = gameInFront();
+        if (front && !(k->flags & 0x10)) {  // not injected
             bool was = g_keyDown[vk];
             g_keyDown[vk] = down;
-            OnKeyboard(vk, 1, BYTE(k->scanCode), (k->flags & 1) != 0, (k->flags & 0x20) != 0, was, !down);
+            bool win = ((GetAsyncKeyState(0x5B) | GetAsyncKeyState(0x5C)) & 0x8000) != 0;
+            if (vk != 0x20 || !win) OnKeyboard(vk, 1, BYTE(k->scanCode), (k->flags & 1) != 0, (k->flags & 0x20) != 0, was, !down);
             // typing: the game must not see the keys (Alt-Tab, the Windows key and Ctrl-Alt-Del still work)
-            bool sys = vk == 0x5B || vk == 0x5C || vk == 0x12 || vk == 0xA4 || vk == 0xA5 || (k->flags & 0x20);
-            if (g_capture && !sys) return 1;
+            bool mod = vk >= 0xA0 && vk <= 0xA5;
+            if (down && !was) g_layoutChord = !g_capture || !mod || !g_shift || g_ctrl == g_alt ? 0 : g_ctrl ? '2' : g_keyDown[0xA4] ? '1' : 0;
+            else if (!down && mod) {
+                if (g_layoutChord && g_layoutChord == layoutHotkey()) nextLayout();
+                g_layoutChord = 0;
+            }
+            if (g_capture && win && down && !was && vk != 0x5B && vk != 0x5C) {
+                vkSend(0xE8, false); vkSend(0xE8, true);
+                if (vk == 0x20) nextLayout();
+            }
+            bool altSys = g_alt && !g_ctrl && (vk == 0x09 || vk == 0x1B || (vk >= 0x70 && vk <= 0x7B));
+            DWORD alt = g_keyDown[0xA5] ? 0xA5 : 0xA4;
+            if (g_capture && altSys && down && !g_passed[alt]) {
+                vkSend(uint16_t(alt), false); vkSend(uint16_t(vk), false);
+                return 1;
+            }
+            bool sys = vk == 0x5B || vk == 0x5C || altSys;
+            if (g_capture && !sys && (down || !g_passed[vk])) return 1;
             // (2.0.6) E / F next to a car one of ViceNet's people drives: ViceNet seats the player as a passenger,
             // so the game doesn't get the key (it would pull the driver out)
             // (2.0.49) E only: F goes to the game as always (talking to someone next to the car)
@@ -10779,8 +10995,11 @@ intptr_t WINAPI llKeyProc(int code, uintptr_t wp, intptr_t lp) {
                 if (GetTickCount64() < g_eBlockUntil) g_eBlockUntil = GetTickCount64() + 600;  // held: still kept
                 return 1;
             }
-        } else if (!down) {
-            g_keyDown[vk] = false;
+            g_passed[vk] = down;
+        } else {
+            if (!down) g_keyDown[vk] = false;
+            g_passed[vk] = down;
+            if (!front) keysAway();
         }
     }
     return CallNextHookEx(nullptr, code, wp, lp);
@@ -10803,6 +11022,7 @@ void VISE_CALL onTick(void*, double) {
     // (2.1.46) the pause menu row is added on the first tick, as VISE's own Custom Radio Settings does ("deferring
     // VISE pause entry until first script tick"), not while the plugin is still loading
     if (!g_pauseTried) { g_pauseTried = true; pauseEntryRegister(g_host); padSubscribe(g_host); }
+    if (!gameInFront()) keysAway();
     if (!g_nativesLive) {
         int32_t present = 0;
         const char cap[] = "natives";

@@ -78,10 +78,7 @@ func freeVoiceSlots(provider string, n int) (int, []string) {
 		ids[i] = cand[i].ID
 	}
 	done, errs := deleteAccountVoices(provider, ids)
-	gone := map[string]bool{}
-	for _, id := range ids {
-		gone[id] = true
-	}
+	gone := goneVoices(provider, ids, errs)
 	cloneMu.Lock()
 	for k, id := range clones {
 		if gone[id] {

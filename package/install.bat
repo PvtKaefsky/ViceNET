@@ -1,6 +1,6 @@
 @echo off
 rem =================================================================================================
-rem  ViceNet 2.1.93 - installer for any VIctory-based build (larp, Ignition, ...) with VISE
+rem  ViceNet 2.2.3 - installer for any VIctory-based build (larp, Ignition, ...) with VISE
 rem
 rem  ViceNet goes into the "plugins" folder next to VISE (vise_core.dll; VISE loads every plugins\*.asi).
 rem  (2.1) Wherever your build keeps VISE: a "bin" folder (larp, Ignition: bin\plugins), the build folder itself
@@ -34,7 +34,7 @@ goto args
 :args_done
 
 echo.
-echo  ViceNet 2.1.93 installer (any VIctory-based build with VISE: larp, Ignition, Vodka, ...)
+echo  ViceNet 2.2.3 installer (any VIctory-based build with VISE: larp, Ignition, Vodka, ...)
 echo  ==============================
 echo.
 
@@ -142,6 +142,7 @@ copy /y "%SRC%\bin\plugins\ViceNet.asi" "%T%\ViceNet.asi" >nul 2>&1 || goto copy
 xcopy /e /i /q /y "%SRC%\bin\plugins\ViceNet" "%T%\ViceNet" >nul 2>&1 || goto copy_failed
 rem the module that draws ViceNet on the game phone's display (without it ViceNet keeps its panel over the phone)
 if exist "%SRC%\bin\scripts\lib\vicenet_phone_screen.luau" xcopy /i /q /y "%SRC%\bin\scripts\lib\vicenet_phone_screen.luau" "%VD%\scripts\lib" >nul 2>&1
+if exist "%SRC%\bin\scripts\lib\vicenet_fork_text.luau" xcopy /i /q /y "%SRC%\bin\scripts\lib\vicenet_fork_*" "%VD%\scripts\lib" >nul 2>&1
 fc /b "%SRC%\bin\plugins\ViceNet.asi" "%T%\ViceNet.asi" >nul 2>&1 || goto copy_failed
 fc /b "%SRC%\bin\plugins\ViceNet\ViceNet.exe" "%T%\ViceNet\ViceNet.exe" >nul 2>&1 || goto copy_failed
 echo.
@@ -157,7 +158,7 @@ echo  dashboard's Whisper page later.)
 choice /c YN /n /m " Install the local Whisper now? (Y/N) "
 if errorlevel 2 goto whisper_done
 powershell -NoProfile -ExecutionPolicy Bypass -File "%SRC%\install-whisper.ps1" -ViceNetDir "%T%\ViceNet" || (echo  Whisper download failed. Try the dashboard's Whisper page, or by hand: get whisper-bin-x64.zip from
-echo  github.com/ggml-org/whisper.cpp/releases/tag/v1.8.2 and unzip it into "%T%\ViceNet\whisper\bin")
+echo  github.com/ggml-org/whisper.cpp/releases/tag/b5907 and unzip it into "%T%\ViceNet\whisper\bin")
 :whisper_done
 echo.
 echo  Start the game as usual (borderless or windowed, so ViceNet's overlay shows over it).

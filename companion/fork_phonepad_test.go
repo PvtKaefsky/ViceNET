@@ -46,6 +46,7 @@ func phoneContacts(t *testing.T, n int) []string {
 			npcMu.Unlock()
 		})
 	}
+	personaWritten(t)
 	return keys
 }
 
@@ -426,7 +427,7 @@ func TestGroupMembersNotQueued(t *testing.T) {
 	}
 	c := Contact{Key: "vn:x", Name: "Mike", Label: "Tony's cousin", Level: "met once"}
 	phoneSub(c)
-	pvLocal([]string{"e\x1FTony is running late and driving over."})
+	phoneNotes([]PhoneMsg{{From: "event", Text: "Tony is running late and driving over."}})
 	if q := queued(); len(q) != 0 {
 		t.Fatalf("queued for the AI translator: %q", q)
 	}

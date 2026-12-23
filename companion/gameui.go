@@ -81,7 +81,7 @@ func gameUIx(kind, title, body string, secs float64, answers []string, pic strin
 	if kind != UIChoice && kind != UIGroup {
 		// (2.0.89) one notice per thing: the same words again within 8 s are dropped, and actions use
 		// noticeShownSince so their result line isn't shown on top of the notice the action itself put up
-		if dupNotice(title+"\x00"+body) || sameAsRecentNotice(body) {
+		if sameAsRecentNotice(body) || dupNotice(title+"\x00"+body) {
 			return
 		}
 		lastNoticeNs.Store(time.Now().UnixNano())
@@ -439,7 +439,7 @@ func sameAsRecentNotice(body string) bool {
 				both++
 			}
 		}
-		if small >= 2 && float64(both) >= 0.75*float64(small) {
+		if small >= 2 && both == small {
 			dup = true
 		}
 	}

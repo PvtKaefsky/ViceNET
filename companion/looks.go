@@ -108,7 +108,7 @@ func readOutfit(id string) (string, bool) {
 
 // outfitFor: the outfit key to spawn them with ("" = none known: a random outfit, as before).
 func outfitFor(n NPC) string {
-	if len(n.Outfit) == 24 && sameModel(n.OutfitMK, n.ModelKey) {
+	if len(n.Outfit) == 24 && sameModel(n.OutfitMK, n.ModelKey) && (!jobOutfit(n) || youthRefused(n.Key) == "") {
 		return n.Outfit
 	}
 	return ""
@@ -352,8 +352,7 @@ func noteLiveCar(key string, lk carLook) {
 func readLiveCarLater(key, veh string) {
 	time.Sleep(14 * time.Second)
 	if lk, ok := readCarLook(veh); ok {
-		noteLiveCar(key, lk)
-		docWrite("looks", npcName(key)+": their car in the game: "+npcSnapshot(key).Car.LiveColor)
+		recordLiveCar(key, lk)
 	}
 }
 

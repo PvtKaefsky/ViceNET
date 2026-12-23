@@ -238,6 +238,9 @@ func dayApplies(days string, dow int) bool {
 
 // scheduleNow: what they'd usually be doing at this hour on this day.
 func scheduleNow(n NPC, hour float64, dow int) (ScheduleItem, bool) {
+	if o := overrideNow(n); o != nil { // (2.2.2) their day on hold: where they are instead, until it's up
+		return o.item(), true
+	}
 	var cur ScheduleItem
 	found := false
 	for _, it := range scheduleOf(n) {
@@ -524,7 +527,7 @@ func ensureSchedule(id string) {
 		logf("usual day for %s didn't fit their job (%s): writing it again", n.Name, n.Occupation)
 	}
 	pedMu.Lock()
-	if schedPending[n.Key] {
+	if schedPending[n.Key] || time.Since(schedFailed[n.Key]) < schedRetry {
 		pedMu.Unlock()
 		return
 	}
@@ -535,6 +538,7 @@ func ensureSchedule(id string) {
 		schedMu <- struct{}{}
 		defer func() { <-schedMu }()
 		if err := writeSchedule(n.Key); err != nil {
+			schedNoteFailure(n.Key, err)
 			logf("schedule for %s: %v", n.Name, err)
 		}
 	}()
@@ -562,7 +566,7 @@ func writeSchedule(key string) error {
 		x, y = home.X, home.Y
 	}
 	if x == 0 && y == 0 {
-		return fmt.Errorf("no position known")
+		return errNoPosition
 	}
 	so := scheduleOptions(n, x, y, cash, home == nil)
 	about := bioText(n)

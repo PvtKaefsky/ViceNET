@@ -1,0 +1,614 @@
+package main
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type youthGame struct {
+	mu     sync.Mutex
+	worn   map[string][]string
+	sets   int
+	others []string
+	reject string
+	fails  int
+	refuse string
+}
+
+func youthParse(list string) (out []string) {
+	for _, r := range strings.Split(list, ",") {
+		n, _ := strconv.ParseUint(regexp.MustCompile(`^[0-9A-Fa-f]*`).FindString(r), 16, 64)
+		out = append(out, fmt.Sprintf("%08X", uint32(n)))
+	}
+	return out
+}
+
+func (g *youthGame) wearing(id string) []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.worn[id])
+}
+
+func (g *youthGame) answer(cmd string) {
+	f := strings.Split(cmd, "\t")
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	switch f[0] {
+	case "CLOTHLS":
+		b, _ := json.Marshal(map[string]any{"ok": true, "items": g.worn[f[2]]})
+		deliverReply(f[1], b)
+	case "CLOTHSET":
+		g.sets++
+		if g.refuse != "" {
+			g.worn[f[2]] = slices.DeleteFunc(g.worn[f[2]], func(it string) bool { return slices.Contains(youthParse(f[4]), it[8:]) })
+			deliverReply(f[1], []byte(g.refuse))
+			g.refuse = ""
+			return
+		}
+		now := slices.DeleteFunc(slices.Clone(g.worn[f[2]]), func(it string) bool { return slices.Contains(youthParse(f[4]), it[8:]) })
+		for _, a := range strings.Split(f[3], ",") {
+			if a != "-" {
+				now = append(now, strings.Repeat("0", 16-len(a))+a)
+			}
+		}
+		bad := []string{}
+		if g.fails > 0 {
+			now = slices.DeleteFunc(now, func(it string) bool {
+				if it[8:] == g.reject {
+					bad = append(bad, it[8:])
+				}
+				return it[8:] == g.reject
+			})
+			if len(bad) > 0 {
+				g.fails--
+			}
+		}
+		g.worn[f[2]] = now
+		b, _ := json.Marshal(map[string]any{"ok": true, "bad": bad})
+		deliverReply(f[1], b)
+	default:
+		g.others = append(g.others, cmd)
+	}
+}
+
+func init() {
+	baseDir = cmp.Or(os.Getenv("VN_REALCLOTH"), "..")
+	cmBuild()
+	gameWeaponNameRe()
+	baseDir = ""
+}
+
+func youthCatalogue(t *testing.T) {
+	t.Helper()
+	if len(clothingItems()) == 0 {
+		t.Fatal("no clothes catalogue")
+	}
+}
+
+func youthQuickBios(t *testing.T) {
+	t.Helper()
+	c := C()
+	on, roles, providers := c.QuickBios, c.Roles, c.Providers
+	t.Cleanup(func() { updateConfig(func(c *Config) { c.QuickBios, c.Roles, c.Providers = on, roles, providers }) })
+	updateConfig(func(c *Config) {
+		c.QuickBios, c.Providers = true, append(slices.Clone(providers), Provider{ID: "youth"})
+		c.Roles = maps.Clone(roles)
+		r := c.Roles["meta"]
+		r.Provider, r.Models = "youth", []ModelParam{{Name: "m"}}
+		c.Roles["meta"] = r
+	})
+	if !roleUsable("meta") {
+		t.Fatal("no meta role")
+	}
+}
+
+func youthPiece(t *testing.T, category, name string) string {
+	t.Helper()
+	for _, it := range clothingItems() {
+		if it.Category == category && strings.Contains(it.Name, name) {
+			return "00000000" + it.ID
+		}
+	}
+	t.Fatalf("no %s %q", category, name)
+	return ""
+}
+
+func youthWorld(t *testing.T, id string, age int, worn map[string][]string) *youthGame {
+	t.Helper()
+	youthCatalogue(t)
+	peds := []Ped{{ID: id, X: 2, Human: true, HP: 200}}
+	for k := range worn {
+		if k != id && k != strings.Repeat("a", 32) {
+			peds = append(peds, Ped{ID: k, X: 3, Human: true, HP: 200})
+		}
+	}
+	old := currentWorld()
+	setWorld(snap(peds...))
+	npcMu.Lock()
+	for _, p := range peds {
+		a := 30
+		if p.ID == id {
+			a = age
+		}
+		npcs[p.ID] = &NPC{Key: p.ID, ID: p.ID, Name: "Youth" + p.ID[:4], Age: a, LastSeen: time.Now()}
+		byEntity[p.ID] = p.ID
+	}
+	npcMu.Unlock()
+	g := &youthGame{worn: worn}
+	stop, done := make(chan struct{}), make(chan struct{})
+	for len(cmdCh) > 0 {
+		<-cmdCh
+	}
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case c := <-cmdCh:
+				g.answer(c)
+			case <-stop:
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		close(stop)
+		<-done
+		npcMu.Lock()
+		for _, p := range peds {
+			delete(npcs, p.ID)
+			delete(byEntity, p.ID)
+		}
+		npcMu.Unlock()
+		setWorld(old)
+	})
+	return g
+}
+
+func Test_RUORD_3_NoUndressingUnder18(t *testing.T) {
+	youthCatalogue(t)
+	id, other := strings.Repeat("7", 32), strings.Repeat("8", 32)
+	shirt, trousers := youthPiece(t, "T-shirts & shirts", "T-Shirt"), youthPiece(t, "Pants & jeans", "Jeans")
+	dress, bare := youthPiece(t, "Dresses", "Dress"), youthPiece(t, "Underwear", "Bikini Bottoms")
+	rule := OutfitRule{Name: "Beach and pool", Wear: []string{"swimwear"}, TakeOff: []string{"top", "bottom", "full", "outerwear", "feet", "hat"}}
+	wear := func(what string) func() error {
+		return func() error { _, err := wearDescribed(id, []string{what}); return err }
+	}
+	off := func(what string) func() error { return func() error { return changeOutfitItem(id, "", what) } }
+	bySelf := func(action string) func() error {
+		return func() error {
+			prm := map[string]string{"what": "everything"}
+			actionByName(action).run(currentWorld(), npcSnapshot(id), prm)
+			if prm["_failed"] != errYouthClothes.Error() {
+				return errors.New(prm["_failed"])
+			}
+			return errYouthClothes
+		}
+	}
+	byAdult := func(action string) func() error {
+		return func() error {
+			prm := map[string]string{"what": "shoes", "who": npcName(id)}
+			actionByName(action).run(currentWorld(), npcSnapshot(other), prm)
+			if prm["_failed"] != errYouthClothes.Error() {
+				return errors.New(prm["_failed"])
+			}
+			return errYouthClothes
+		}
+	}
+	clothed := map[string]func() error{
+		"TakeOffClothes": bySelf("TakeOffClothes"), "RemoveOutfit": bySelf("RemoveOutfit"),
+		"TakeOffClothes by an adult": byAdult("TakeOffClothes"), "RemoveOutfit by an adult": byAdult("RemoveOutfit"),
+		"CopyOutfit": func() error { return copyOutfit(id, other) }, "a red bikini": wear("a red bikini"), "a black bra": wear("a black bra"),
+		"a towel": wear("a towel"), "everything off": func() error { _, err := takeOff(id, "everything"); return err },
+		"own pieces from the dashboard": func() error { return clothSet(id, nil, []string{shirt[8:], trousers[8:], dress[8:]}) },
+		"pieces in one entry":           func() error { return clothSet(id, nil, []string{shirt[8:] + "," + trousers[8:] + "," + dress[8:]}) },
+		"a trailing space":              func() error { return clothSet(id, nil, []string{shirt[8:] + " ", dress[8:] + " "}) },
+		"no leading zeros":              func() error { return clothSet(id, nil, []string{strings.TrimLeft(shirt[8:], "0") + ";"}) },
+		"two items in one run":          func() error { return clothSet(id, nil, []string{shirt + trousers}) },
+		"Beach and pool": func() error {
+			p, _ := currentWorld().ped(id)
+			if _, ok := matchCloth("swimwear", false, map[string]bool{}); !ok {
+				return errors.New("no swimwear")
+			}
+			dressForPlace(p, npcSnapshot(id), rule, true)
+			envMu.Lock()
+			defer envMu.Unlock()
+			if envOn[id] != rule.Name || envPrev[id] != nil {
+				return errors.New("the rule is tried again")
+			}
+			delete(envOn, id)
+			return errYouthClothes
+		},
+	}
+	with := func(m map[string]func() error, name string, f func() error) map[string]func() error {
+		out := map[string]func() error{name: f}
+		for k, v := range m {
+			out[k] = v
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name string
+		worn []string
+		do   map[string]func() error
+	}{
+		{"shirt and trousers", []string{shirt, trousers}, with(clothed, "the shirt off", off("shirt"))},
+		{"dress", []string{dress}, with(clothed, "a white t-shirt", wear("a white t-shirt"))},
+		{"jeans and no top", []string{trousers}, map[string]func() error{"the jeans off": off("jeans"), "pants": func() error { _, err := takeOff(id, "pants"); return err }}},
+	} {
+		for _, age := range []int{16, 17} {
+			for what, f := range c.do {
+				t.Run(c.name+"/"+what, func(t *testing.T) {
+					g := youthWorld(t, id, age, map[string][]string{id: c.worn, other: {bare}})
+					if err := f(); !errors.Is(err, errYouthClothes) {
+						t.Errorf("age %d: %v", age, err)
+					}
+					if g.sets != 0 || !slices.Equal(g.wearing(id), c.worn) {
+						t.Errorf("age %d: %d changes, wearing %v", age, g.sets, g.wearing(id))
+					}
+				})
+			}
+		}
+	}
+}
+
+func Test_RUORD_20_ShirtSwapUnder18(t *testing.T) {
+	youthCatalogue(t)
+	id := strings.Repeat("7", 32)
+	shirt, jeans := youthPiece(t, "T-shirts & shirts", "T-Shirt"), youthPiece(t, "Pants & jeans", "Jeans")
+	g := youthWorld(t, id, 16, map[string][]string{id: {shirt, jeans}})
+	if err := changeOutfitItem(id, "a black t-shirt", "shirt"); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.wearing(id); slices.Contains(got, shirt) || len(got) != 2 {
+		t.Fatalf("wearing %v", got)
+	}
+	time.Sleep(3 * time.Second)
+}
+
+func Test_RUORD_3_RejectedPieceUnder18(t *testing.T) {
+	youthCatalogue(t)
+	id := strings.Repeat("7", 32)
+	shirt, jeans := youthPiece(t, "T-shirts & shirts", "T-Shirt"), youthPiece(t, "Pants & jeans", "Jeans")
+	dress := youthPiece(t, "Dresses", "Dress")
+	g := youthWorld(t, id, 16, map[string][]string{id: {shirt, jeans}})
+	g.reject, g.fails = dress[8:], 2
+	if err := clothSet(id, []string{dress[8:]}, []string{shirt[8:], jeans[8:]}); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.wearing(id); !slices.Equal(got, []string{shirt, jeans}) {
+		t.Fatalf("wearing %v", got)
+	}
+	time.Sleep(3 * time.Second)
+}
+
+func Test_RUORD_3_PutBackUnder18(t *testing.T) {
+	youthCatalogue(t)
+	id := strings.Repeat("7", 32)
+	shirt, jeans := "0000ABCD"+youthPiece(t, "T-shirts & shirts", "T-Shirt")[8:], youthPiece(t, "Pants & jeans", "Jeans")
+	tee, cap := "", youthPiece(t, "Hats & caps", "Cap")
+	for _, it := range clothingItems() {
+		if it.Category == "T-shirts & shirts" && it.ID != shirt[8:] && !youthBare(it) {
+			tee = "00000000" + it.ID
+		}
+	}
+	no := `{"ok":false,"why":"dressing didn't finish in time"}`
+	bikini := youthPiece(t, "Underwear", "Bikini Bottoms")
+	for _, c := range []struct {
+		name    string
+		add, rm []string
+		reject  string
+		refuse  string
+		want    []string
+		sets    int
+	}{
+		{"an unworn bikini off, the change refused", nil, []string{bikini[8:]}, "", no, []string{shirt, jeans}, 1},
+		{"an unworn bikini off, the jeans refused", nil, []string{bikini[8:]}, jeans[8:], "", []string{shirt, jeans}, 2},
+		{"a cap on, the jeans refused", []string{cap}, nil, jeans[8:], "", []string{shirt, cap, jeans}, 2},
+		{"a shirt swap, the jeans refused", []string{tee}, []string{shirt[8:]}, jeans[8:], "", []string{tee, jeans}, 2},
+		{"a shirt swap, an unreadable answer", []string{tee}, []string{shirt[8:]}, "", "{", []string{jeans, shirt}, 2},
+		{"a shirt swap refused", []string{tee}, []string{shirt[8:]}, "", no, []string{jeans, shirt}, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := youthWorld(t, id, 16, map[string][]string{id: {shirt, jeans}})
+			g.reject, g.refuse = c.reject, c.refuse
+			if c.reject != "" {
+				g.fails = 1
+			}
+			if err := clothSet(id, c.add, c.rm); (err != nil) != (c.refuse != "") {
+				t.Errorf("error %v", err)
+			}
+			g.mu.Lock()
+			sets := g.sets
+			g.mu.Unlock()
+			if got := g.wearing(id); !slices.Equal(got, c.want) || sets != c.sets {
+				t.Errorf("%d changes, wearing %v, want %v", sets, got, c.want)
+			}
+			time.Sleep(3 * time.Second)
+		})
+	}
+}
+
+func Test_RUORD_3_CoverComesBackUnder18(t *testing.T) {
+	youthCatalogue(t)
+	id := strings.Repeat("7", 32)
+	shirt, jeans, hoodie := youthPiece(t, "T-shirts & shirts", "T-Shirt"), youthPiece(t, "Pants & jeans", "Jeans"), youthPiece(t, "Hoodies", "Hoodie")
+	g := youthWorld(t, id, 16, map[string][]string{id: {shirt, jeans, hoodie}})
+	g.reject, g.fails = shirt[8:], 2
+	if err := clothSet(id, nil, []string{hoodie[8:]}); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.wearing(id); !slices.Equal(got, []string{jeans, hoodie}) {
+		t.Fatalf("wearing %v", got)
+	}
+	time.Sleep(3 * time.Second)
+}
+
+func Test_RUORD_3_AccessoryActionKeepsPants(t *testing.T) {
+	youthCatalogue(t)
+	id := strings.Repeat("7", 32)
+	jeans := []string{youthPiece(t, "Pants & jeans", "Jeans")}
+	g := youthWorld(t, id, 17, map[string][]string{id: jeans})
+	actionByName("TakeOffAccessory").run(currentWorld(), npcSnapshot(id), map[string]string{"item": "pants"})
+	time.Sleep(300 * time.Millisecond)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.sets != 0 || !slices.Equal(g.worn[id], jeans) || len(g.others) != 0 {
+		t.Fatalf("%d changes, wearing %v, sent %q", g.sets, g.worn[id], g.others)
+	}
+}
+
+func Test_RUORD_20_JacketUnder18(t *testing.T) {
+	youthCatalogue(t)
+	id := strings.Repeat("7", 32)
+	worn := []string{youthPiece(t, "T-shirts & shirts", "T-Shirt"), youthPiece(t, "Pants & jeans", "Jeans")}
+	g := youthWorld(t, id, 16, map[string][]string{id: worn})
+	if _, err := wearDescribed(id, []string{"a blue jacket and a cap"}); err != nil {
+		t.Fatal(err)
+	}
+	var cats []string
+	for _, p := range wornPieces(g.wearing(id)) {
+		cats = append(cats, p.Category)
+	}
+	for _, c := range []string{"T-shirts & shirts", "Pants & jeans", "Jackets", "Hats & caps"} {
+		if !slices.Contains(cats, c) {
+			t.Fatalf("no %s in %v", c, cats)
+		}
+	}
+	time.Sleep(3 * time.Second)
+}
+
+func Test_RUORD_20_AdultsAndPlayerUnaffected(t *testing.T) {
+	youthCatalogue(t)
+	id, player := strings.Repeat("7", 32), strings.Repeat("a", 32)
+	shirt := youthPiece(t, "T-shirts & shirts", "T-Shirt")
+	youthWorld(t, id, 18, map[string][]string{id: {shirt}, player: {shirt}})
+	for _, who := range []string{id, player} {
+		if _, err := youthClothesOK(who, nil, []string{shirt}); err != nil {
+			t.Errorf("%s: %v", who[:1], err)
+		}
+	}
+}
+
+func Test_RUORD_21_NoSexyStyleUnder18(t *testing.T) {
+	youthCatalogue(t)
+	id := strings.Repeat("7", 32)
+	worn := []string{youthPiece(t, "T-shirts & shirts", "T-Shirt"), youthPiece(t, "Pants & jeans", "Jeans"), youthPiece(t, "Jackets", "Jacket")}
+	mux := http.NewServeMux()
+	webOutfits(mux)
+	dashboard := func(op, what string, items ...string) func() error {
+		return func() error {
+			body, _ := json.Marshal(map[string]any{"op": op, "what": what, "items": items})
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/fw/outfits/"+id, bytes.NewReader(body)))
+			if strings.Contains(w.Body.String(), errYouthClothes.Error()) {
+				return errYouthClothes
+			}
+			return errors.New(w.Body.String())
+		}
+	}
+	style := func(what string) func() error {
+		return func() error { _, err := dressInStyle(id, what); return err }
+	}
+	outfit := func(what, pieces string) func() error {
+		return func() error { _, _, err := dressOutfit(id, what, pieces); return err }
+	}
+	wear := func(what string) func() error {
+		return func() error { _, err := wearDescribed(id, []string{what}); return err }
+	}
+	for what, f := range map[string]func() error{
+		"the style":              style("something sexy"),
+		"the style in capital":   style("SEXY and black"),
+		"hot weather, unnamed":   style("something for hot weather"),
+		"an outfit":              outfit("something sexy", ""),
+		"hot weather, no pieces": outfit("something for hot weather", ""),
+		"an outfit's pieces":     outfit("something seductive", "black t-shirt, black jeans"),
+		"the word in a piece":    outfit("a party look", "a sexy black t-shirt, jeans"),
+		"after another style":    outfit("fancy and sexy", "white blouse, black skirt"),
+		"in Russian":             outfit("сексуальный образ", "black t-shirt, black jeans"),
+		"one piece":              wear("a slutty black dress"),
+		"one Russian piece":      wear("откровенное платье"),
+		"a swap":                 func() error { return changeOutfitItem(id, "a sexy dress", "jacket") },
+		"the dashboard's style":  dashboard("style", "something sexy"),
+		"the dashboard's swap":   dashboard("change", "a sexy dress", worn[2][8:]),
+		"another form":           wear("a skimpier dress"),
+		"an accent":              wear("a risqué dress"),
+		"a short Russian form":   wear("платье, образ сексуален"),
+		"a place rule": func() error {
+			p, _ := currentWorld().ped(id)
+			dressForPlace(p, npcSnapshot(id), OutfitRule{Name: "Sexy night", Wear: []string{"a sexy dress"}, TakeOff: []string{"top"}}, false)
+			envMu.Lock()
+			defer envMu.Unlock()
+			if envOn[id] != "Sexy night" {
+				return errors.New("the rule is tried again")
+			}
+			delete(envOn, id)
+			return errYouthClothes
+		},
+	} {
+		for _, age := range []int{16, 17} {
+			t.Run(what, func(t *testing.T) {
+				g := youthWorld(t, id, age, map[string][]string{id: worn})
+				if err := f(); !errors.Is(err, errYouthClothes) {
+					t.Errorf("age %d: %v", age, err)
+				}
+				if g.sets != 0 || !slices.Equal(g.wearing(id), worn) {
+					t.Errorf("age %d: %d changes, wearing %v", age, g.sets, g.wearing(id))
+				}
+			})
+		}
+	}
+}
+
+func Test_RUORD_22_OtherWordsAndAdults(t *testing.T) {
+	youthCatalogue(t)
+	youthQuickBios(t)
+	id := strings.Repeat("7", 32)
+	worn := []string{youthPiece(t, "T-shirts & shirts", "T-Shirt"), youthPiece(t, "Pants & jeans", "Jeans")}
+	for _, c := range []struct {
+		name string
+		age  int
+		do   func() error
+	}{
+		{"hot pink", 16, func() error { _, err := wearDescribed(id, []string{"a hot pink t-shirt"}); return err }},
+		{"hot weather", 16, func() error {
+			_, _, err := dressOutfit(id, "something for hot weather", "white t-shirt, denim shorts")
+			return err
+		}},
+		{"an adult", 18, func() error {
+			withNPC(id, func(n *NPC) { n.Quick = &QuickBio{Age: 18} })
+			_, err := dressInStyle(id, "something sexy")
+			return err
+		}},
+		{"a guessed age, quick bios off", 34, func() error {
+			updateConfig(func(c *Config) { c.QuickBios = false })
+			_, err := dressInStyle(id, "something sexy")
+			return err
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := youthWorld(t, id, c.age, map[string][]string{id: worn})
+			if err := c.do(); err != nil {
+				t.Fatal(err)
+			}
+			if slices.Equal(g.wearing(id), worn) {
+				t.Fatal("nothing changed")
+			}
+			time.Sleep(3 * time.Second)
+		})
+	}
+}
+
+func Test_RUORD_23_AgeNotRecorded(t *testing.T) {
+	youthCatalogue(t)
+	id := strings.Repeat("7", 32)
+	worn := []string{youthPiece(t, "T-shirts & shirts", "T-Shirt"), youthPiece(t, "Pants & jeans", "Jeans")}
+	youthQuickBios(t)
+	for name, age := range map[string]int{"no age": 0, "a guessed age": 34} {
+		t.Run(name, func(t *testing.T) {
+			g := youthWorld(t, id, age, map[string][]string{id: worn})
+			prm := map[string]string{}
+			actionByName("TakeOffClothes").run(currentWorld(), npcSnapshot(id), prm)
+			if prm["_failed"] != errYouthClothes.Error() {
+				t.Errorf("TakeOffClothes: %q", prm["_failed"])
+			}
+			if _, err := dressInStyle(id, "something sexy"); !errors.Is(err, errYouthClothes) {
+				t.Errorf("the style: %v", err)
+			}
+			if g.sets != 0 || !slices.Equal(g.wearing(id), worn) {
+				t.Errorf("%d changes, wearing %v", g.sets, g.wearing(id))
+			}
+			if _, err := wearDescribed(id, []string{"a blue jacket"}); err != nil {
+				t.Fatal(err)
+			}
+			if got := g.wearing(id); len(got) != 3 {
+				t.Errorf("wearing %v", got)
+			}
+			time.Sleep(3 * time.Second)
+		})
+	}
+}
+
+func Test_RUORD_23_AgeRecorded(t *testing.T) {
+	youthQuickBios(t)
+	for name, c := range map[string]struct {
+		n    NPC
+		want bool
+	}{
+		"a guess":            {NPC{Age: 34}, false},
+		"no age, a bio":      {NPC{Bio: &Bio{}}, false},
+		"a quick bio":        {NPC{Age: 34, Quick: &QuickBio{Age: 34}}, true},
+		"a full bio":         {NPC{Age: 34, Bio: &Bio{}}, true},
+		"a stored home":      {NPC{Age: 34, Quick: &QuickBio{Home: &Address{}}}, false},
+		"an ageless sketch":  {NPC{Age: 34, Quick: &QuickBio{Made: time.Now()}}, true},
+		"a story character":  {NPC{Age: 34, Persistent: true}, true},
+		"the model's letter": {NPC{Age: 24, ModelName: "a_f_y_aa_touristgeneral_mixed_mixed_mid_00"}, true},
+		"a model of any age": {NPC{Age: 24, ModelName: "a_f_x_aa_touristgeneral_mixed_mixed_mid_00"}, false},
+	} {
+		if got := youthAgeKnown(c.n); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	updateConfig(func(c *Config) { c.QuickBios = false })
+	if !youthAgeKnown(NPC{Age: 34}) || youthAgeKnown(NPC{}) {
+		t.Error("with quick bios off, a guessed age stands and no age does not")
+	}
+}
+
+func Test_RUORD_24_BirthDateUnder18(t *testing.T) {
+	youthCatalogue(t)
+	id := strings.Repeat("7", 32)
+	worn := []string{youthPiece(t, "T-shirts & shirts", "T-Shirt"), youthPiece(t, "Pants & jeans", "Jeans")}
+	born := func(years, days int) string { return time.Now().AddDate(-years, 0, days).Format("2006-01-02") }
+	for name, c := range map[string]struct {
+		set     func(n *NPC)
+		refused bool
+	}{
+		"in the bio":     {func(n *NPC) { n.Bio = &Bio{DateOfBirth: born(16, 0)} }, true},
+		"in the record":  {func(n *NPC) { n.Persistent, n.DOB = true, born(16, 0) }, true},
+		"in words":       {func(n *NPC) { n.Bio = &Bio{DateOfBirth: "March 5, 2012"} }, true},
+		"no birth date":  {func(n *NPC) { n.Bio = &Bio{} }, false},
+		"18 in two days": {func(n *NPC) { n.Bio = &Bio{DateOfBirth: born(18, 2)} }, true},
+		"18 already":     {func(n *NPC) { n.Bio, n.DOB = &Bio{DateOfBirth: born(18, -2)}, born(18, -2) }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := youthWorld(t, id, 20, map[string][]string{id: worn})
+			withNPC(id, c.set)
+			_, err := dressInStyle(id, "something sexy")
+			if errors.Is(err, errYouthClothes) != c.refused || (g.sets == 0) != c.refused {
+				t.Errorf("%v, %d changes", err, g.sets)
+			}
+			time.Sleep(3 * time.Second)
+		})
+	}
+}
+
+func Test_RUORD_23_PlayerUnaffected(t *testing.T) {
+	youthCatalogue(t)
+	youthQuickBios(t)
+	id, player := strings.Repeat("7", 32), strings.Repeat("a", 32)
+	shirt := youthPiece(t, "T-shirts & shirts", "T-Shirt")
+	g := youthWorld(t, id, 34, map[string][]string{player: {shirt}})
+	if why := youthRefused(player); why != "" {
+		t.Error(why)
+	}
+	prm := map[string]string{"who": "player", "what": "top"}
+	actionByName("TakeOffClothes").run(currentWorld(), npcSnapshot(id), prm)
+	time.Sleep(3 * time.Second)
+	if prm["_failed"] != "" || len(g.wearing(player)) != 0 {
+		t.Errorf("%q, wearing %v", prm["_failed"], g.wearing(player))
+	}
+}

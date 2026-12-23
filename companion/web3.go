@@ -73,6 +73,7 @@ func webV3(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/fw/persistent/describe", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ VN string }
 		_ = readBody(r, &in)
+		chain := C().SaveChain
 		n, found := personaByID(in.VN)
 		if !found {
 			fail(w, 404, "no such persistent NPC")
@@ -83,12 +84,15 @@ func webV3(mux *http.ServeMux) {
 			fail(w, 409, n.Name+" has to be on screen, close by (and the vision role needs a key)")
 			return
 		}
-		withNPC(n.Key, func(x *NPC) {
+		if !withNPCIn(chain, n.Key, func(x *NPC) {
 			x.Appearance = ap
 			if x.Bio != nil {
 				x.Bio.Looks, x.Bio.Tattoos, x.Bio.Clothing = ap.Description, ap.Tattoos, ap.Clothing
 			}
-		})
+		}) {
+			fail(w, 409, errChainSwitched.Error())
+			return
+		}
 		ok(w, ap)
 	})
 	mux.HandleFunc("POST /api/fw/persistent/forget", func(w http.ResponseWriter, r *http.Request) {

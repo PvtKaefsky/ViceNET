@@ -39,6 +39,11 @@ a mod can be a ViceHook `.asi`, a Python script, a Node tool, anything that can 
 | (persistent NPCs, 1.3) | `GET /persistent`, `POST /persistent`, `POST /persistent/{vn}/recall` |
 | (relationships, 1.3) | `GET/POST /relationships` |
 | (save chains, 1.3) | `GET/POST /savechain` |
+| (schedules, homes, work; 2.2.2) | `GET/POST /actors/{id}/schedule`, `POST /actors/{id}/home`, `POST /actors/{id}/workplace` |
+| (a day on hold; 2.2.2) | `POST /actors/{id}/home-visit`, `POST /actors/{id}/schedule/override`, `POST /actors/{id}/schedule/resume` |
+| (tourists, hotels; 2.2.2) | `GET/POST /actors/{id}/stay`, `GET /tourists`, `GET /hotels` |
+| (bonds, households; 2.2.2) | `GET/POST/DELETE /bonds`, `GET/POST /households`, `POST /households/{hid}/leave` |
+| (moods, companions, employees, visits, stories, outfits; 2.2.2) | see "What 2.1.47-2.2.3 added" |
 
 ---
 
@@ -101,7 +106,7 @@ format); you can also drop your own YAML there. `POST /actions` registers one at
 - **Execution** (`executor`): `{"type": "http", "url": ...}` - ViceNet POSTs `{"action", "speaker", "params", "player"}`
   to your mod when an NPC picks it; `{"type": "game", "command": "scenario", "target": "player", "arg": "{{ params.hash }}:8000"}`
   runs a ViceNet.asi command; `{"type": "builtin", "name": "FollowPlayer"}` reuses a built-in.
-- `GET /actions` (all, with definitions), `GET /actions/{name}` (registered? enabled?), `DELETE /actions/{name}`,
+- `GET /actions` (all, with definitions), `GET /actions/{name}` (registered? enabled?), `DELETE /actions/{name}` (only an action a mod registered through the API; 404 for any other),
   `POST /actions/{name}/check {"actor": id}` (eligibility with every condition's value),
   `POST /actions/{name}/execute {"actor": id, "params": {...}}`, `GET /actors/{id}/eligible-actions`.
 
@@ -120,7 +125,7 @@ memory system watch the bus.
 
 - `POST /events/short-lived` `{"eventType": "bribe_offer", "description": "Jason offered the cop $200", "sourceActor": "player", "targetActor": id, "ttlMs": 300000, "data": {...}}`
 - `POST /events` `{"eventType": "<registered type>", "data": {...}, "originator": id, "target": id, "shortLived": true}`
-- `POST /events/mod` `{"event_name": "BribeMod_Paid", "str_arg": "200", "num_arg": 200, "actor": id}` (for `mod_event` triggers)
+- `POST /events/mod` `{"event_name": "BribeMod_Paid", "str_arg": "200", "num_arg": 200, "actor": id}` (for `mod_event` triggers; the sender is `sender_name`, or the `X-ViceNet-Mod` header, or `api` without either)
 - `GET /events?actor=id` - active short-lived events.
 - `GET /events/stream?types=dialogue,death` - **server-sent events**, one JSON event per bus event, live.
 
@@ -202,7 +207,7 @@ Roles are the dashboard's LLM roles (default, combat, meta, memory, ...).
 - `POST /api/v1/actors/{id}/bio/regenerate` `{"extra": "...", "new_address": false}`: writes the bio again (it's written once on its own, the first time you talk). The home stays unless `new_address` is true.
 - `POST /api/v1/waypoint` `{"x":..,"y":..,"z":..}` or `{"actor": id, "to": "home"|"position"}` or `{"off": true}`: sets the in-game map waypoint (GPS route).
 - Every NPC has a ViceNet UUID (`uuid` in records, `vnUuid` in decorators) that never changes; the dashboard page for a person is `/#npc/<uuid>`.
-- `POST /api/v1/actors/{id}/visit` `{"urgent": false, "target": "player", "by": "car"|"foot"|""}` (1.29): they come to see the player. `car`: in their own car (spawned out of sight unless they're already within 250 m), they park at the curb near the player, get out and walk up. If the player is driving faster than 10 mph the visitor drives after them, shouting out of the window, and pulls up when the player slows down.
+- `POST /api/v1/actors/{id}/visit` `{"urgent": false, "target": "player", "by": "car"|"foot"|""}` (1.29): they come to see the player. `car`: in their own car (spawned out of sight, unless they're within 120 m, or within 250 m and in a car or while the player is indoors: then they come as they are; someone farther off who is still in the game drives over from there), they park at the curb near the player, get out and walk up. If the player is driving faster than 10 mph the visitor drives after them, shouting out of the window, and pulls up when the player slows down.
 
 ## Persistent NPCs (1.3)
 
@@ -224,7 +229,7 @@ One ped never gets two IDs.
 
 Acquaintance/friendship between any two people (the player is `"player"`): familiarity grows with every line exchanged
 and things done together; affinity (-100..100) with gifts, money, help, and drops with attacks. Levels: stranger, met once,
-acquaintance, friend, close friend, enemy.
+acquaintance, friend, close friend, confidant (with the player only), enemy.
 - `GET /relationships?actor=id` (everyone they know) or `GET /relationships` (all pairs)
 - `POST /relationships {"a": id, "b": "player", "familiarity": 2, "affinity": 10, "note": "helped with the car", "contact": true}`
 - Decorators: `get_relationship(a, b)`, `get_relationship_level`, `get_familiarity`, `get_affinity`, `is_acquainted`,
@@ -247,7 +252,7 @@ in-game phone (the ViceNet app on the game's phone). Contacts are addressed by V
   every `gm_text_minutes` at most while the player is playing.
 - `GET /phone/meetings`, `POST /phone/meetings {"contact", "place"}`: meetings. The NPC walks or drives there; if the
   game despawned them, they are respawned at the place (same model, same ViceNet ID) when the player gets within ~130 m.
-  States: pending, traveling, waiting, met, expired, cancelled.
+  States: pending, scheduled, traveling, waiting, met, expired, cancelled.
 - `POST /phone/read/{id}`: mark a conversation read.
 - `DELETE /phone/contacts/{id}` (1.31): remove a contact (their thread is deleted, they leave your group chats, open
   plans are cancelled; they still know you).
@@ -272,7 +277,7 @@ in-game phone (the ViceNet app on the game's phone). Contacts are addressed by V
 These are the dashboard's own endpoints (under `/api`, not `/api/v1`); read-only and handy for tools:
 - `GET /api/feed`: the Live feed. Items are `{id, time, kind, who, text, data}`; a spoken line or text has
   `data.call`, the ID of the AI call that wrote it.
-- `GET /api/calls`, `GET /api/calls/{id}`: AI calls (newest first; the last 1000). One call has the full request
+- `GET /api/calls`, `GET /api/calls/{id}`: AI calls (newest first; the last 4,000 are kept). One call has the full request
   messages, the response, HTTP status, latency, prompt/completion/cached tokens and the estimated cost.
 - `GET /api/meetups`: NPC-to-NPC meetups (the `PlanMeetup` action): `[{id, a_name, b_name, place, at, state, note}]`.
   States: planned, happening, happened, expired, cancelled. Both NPCs are placed there only when the player comes
@@ -321,6 +326,107 @@ ids Hot-CofVIe shows (`id` can be `player`). ViceNet names each piece from the g
 names for what everyone sees on that person, ahead of the Vision model's description (which then isn't asked about
 them). `"street": true` adds "plus street clothes" (unnamed pieces). Unknown ids come back in `unknown`. An empty list
 with `"street": false` removes it. `GET /actors/{id}/worn` returns `{"items": [names], "street": bool}`.
+
+## People's lives (2.2.2)
+
+`{id}` is an entity id, a record key, a ViceNet ID (`vn-0007`), a UUID or a name, everywhere below.
+
+### Their day, home and work
+- `GET /actors/{id}/schedule` -> `{person, schedule: [{startTime, category, locationName, locationCoords, days}], home, workplace, now, on_hold}`.
+  `now` is the part of the day they're in (or the day on hold); `on_hold` is the override, if any.
+- `POST /actors/{id}/schedule {"schedule": [{"startTime": "08:30" | 8.5, "category": "work|home|relax|errands", "location": "a place name | home | work", "locationCoords": [x,y,z], "days": "daily|weekdays|weekends"}]}`:
+  their whole day, replaced. Places must be real (the game's place list). Their own schedule is kept, and
+  `POST /actors/{id}/workplace {"reset": true}` brings it back. They remember the change.
+- `POST /actors/{id}/home`, with one of these bodies:
+  - `{"place": "Aurum Condominiums", "text": "Apt 7C, Aurum Condominiums"}`
+  - `{"text": "...", "x": .., "y": .., "z": .., "kind": "apartment"}`
+  - `{"here": true, "text": "my place"}` (where the player is)
+  - `{"reset": true}` (the home they had)
+- `POST /actors/{id}/workplace`, with one of these bodies:
+  - `{"place": "Fleeca Bank, Vice Beach", "start": "09:00", "end": "17:00", "days": "weekdays"}`: their work hours, at that place.
+  - `{"here": true, "name": "..."}`
+  - `{"reset": true}`
+
+### Tourists and hotel rooms
+- `GET /actors/{id}/stay` -> `{person, tourist, visitor_kind, hometown, staying_at (address), hotel, room}`. `visitor_kind` is
+  `tourist`, `international` or `snowbird` when the game made them a visitor. `room` is read from their address ("Room 214, ...").
+- `POST /actors/{id}/stay {"hotel": "a hotel or motel by name", "room": "214", "hometown": "Columbus, Ohio"}` (any of them):
+  they're a visitor staying there.
+- `GET /tourists`: everyone ViceNet keeps who's a visitor, with where they're staying.
+- `GET /hotels[?occupied=1]`: the game's hotels and motels, each with its `guests` (who's staying there, and their room).
+
+### Getting home, leaving for work (events)
+Every 10 s, each person with a ViceNet ID is checked against their day (or the day on hold). A move to the next part of
+the day sends events on `GET /events/stream`, for triggers and mods:
+- `npc_schedule_changed`: any move (`from`, `category`, `place`).
+- `npc_left_home`: from home.
+- `npc_left_for_work`: to work.
+- `npc_arrived_home`, `npc_arrived_at_work`, `npc_arrived` (anywhere else): once they're there.
+  `by: "seen"` means they were seen within 40 m of it in the game. `by: "schedule"` means they're not in the world:
+  it's after the trip's time by car.
+
+Each event's data: `vn_id`, `key`, `name`, `category`, `place`, `x`, `y`, `from`, `from_place`, `on_hold`. Companions with
+the player aren't on their day, so nothing is sent for them. The first check on someone only learns where they are.
+
+### A day on hold (a visit at home)
+- `POST /actors/{id}/home-visit {"minutes": 90, "who": "Jason", "reason": "..."}` (or `"until": "22:00"`): they stay home
+  until then. Their day is on hold, and they remember why.
+- `POST /actors/{id}/schedule/override {"category": "home|work|relax|errands|visit", "location": "home | work | a place name", "x":..,"y":..,"z":.., "minutes": 60 | "until": "in 2 hours", "reason": "..."}`:
+  anywhere, for a while.
+- `POST /actors/{id}/schedule/resume`: their usual day goes on now. It also goes on by itself when the time is up.
+
+The day on hold is what their schedule says while it lasts: where they are for the visit pin, texts, `GET .../schedule`
+and the events above (staying home sends `npc_left_...` and `npc_arrived_home`). Events: `npc_schedule_override`,
+`npc_schedule_resumed`.
+
+### Bonds and households
+A bond is what two people are to each other for good:
+- `spouse`, `partner`, `parent`, `child`, `sibling`, `family`
+- `roommate`, `household`
+- `friend`, `coworker`, `ex`, `other`
+
+Words like `sister`, `husband` or `mom` work too. Bonds are kept both ways (a parent's child is the child's parent) and in
+the save chain (`bonds.json`). People bonded to each other:
+- **Names:** they know each other's names.
+- **Relationship:** they start well acquainted (familiarity, affinity).
+- **Prompts:** their prompt lists their people ("Your people: Rosa Reyes (your older sister), ...").
+
+Endpoints:
+- `GET /bonds[?actor=id]`
+- `POST /bonds {"a": id, "b": id, "kind": "sister", "label": "her older sister", "note": "..."}`
+- `DELETE /bonds?a=id&b=id[&kind=sibling]`
+
+A household is people who live together:
+- `GET /households`, `GET /households/{hid}` (members with their bonds)
+- `POST /households {"name": "the Reyes family", "kind": "family|couple|roommates|household", "members": [ids], "home_of": id}`:
+  - **Home:** everyone moves in to one home: `home_of` is the member whose home it becomes (or give `"home": {address}`;
+    by default it's the first member's). Each member's own home is kept and comes back when they leave.
+  - **Bonds:** everyone is bonded to everyone else (family; `couple`: partners; `roommates`: roommates), unless `"bonds": false`.
+  - **One each:** a person is in one household at a time.
+  - **Changing one:** send `"id": "hh-3"` to change a household.
+  - **Prompts:** a member's prompt says who they live with and where.
+- `POST /households/{hid}/leave {"actor": id}` (back to their own home)
+- `DELETE /households/{hid}`
+
+Events: `npc_bond_set`, `npc_household_set`.
+
+## What 2.1.47-2.2.3 added
+
+| Feature | API |
+|---|---|
+| Moods from the game (2.1.95, 2.2.1) | `GET /actors/{id}/mood` -> `{game_mood, why, lasting, mood, talk_mood}`; `GET /moods` (everyone near in a mood); event `mood_change` (`mood`, `why`, `loud`); triggers `vicenet_mood_<mood>` |
+| Companions (how long, what happened) | `GET /companions` (with `since`, `together`, `mood`); `POST /actors/{id}/follow {"on": true, "guard": false}` |
+| Give All Gun (2.1.88) | `POST /companions/give-gun` (a plain copy of the gun in the player's hand, to every companion) |
+| Real gun hand-overs (2.2.3) | the actions `AcceptItemFromPlayer` (the player hands a gun over: "take this Kozlov", in their hands or put away) and `GiveItemToPlayer` / `GiveItemToPerson`, through `POST /actions/{name}/execute`. The gun changes hands in the game with its parts and colours (kept per person in the save chain's `given_parts.json`). An NPC who gives you a gun puts it in your inventory. Results and failures come as `item` notices on `GET /events/stream`. An empty `gunparts_off.txt` beside ViceNet.exe turns parts off (plain guns, dropped at your feet as before). |
+| Long guns on companions' backs (2.2.3) | the setting `back_guns` (`GET/POST /config`, off by default). Strangers near enough to see the gun know that person is armed. |
+| Getting hurt stays with them (2.1.91) | `GET /actors/{id}/ordeal` |
+| Employees (2.1.60-2.1.64) | `GET /employees`; hire, fire, raise, train, collect: the actions `HireNPC`, `FireNPC`, `GiveRaise`, `TrainEmployee`, `CollectEarnings`, `UpdateNPCRole` through `POST /actions/{name}/execute` |
+| Business visits (2.1.75, 2.1.92-2.1.95) | `GET /business-visits` (the last 30, how each ended, and the ones going on); `POST /business-visits {"place", "kind"}` |
+| IntelEngine stories | `GET /intel/stories` |
+| Nemeses (2.1.93) | `GET /nemeses` (score, reasons, crew) |
+| Outfits (2.1.76-2.1.94) | `GET /actors/{id}/outfit` (items, named pieces, kept and original clothes); `POST /actors/{id}/outfit/fix-face`, `/outfit/original`, `/outfit/copy {"from": "player" or id}`; dressing by description: the actions `ChangeOutfit`, `DressInStyle`, `WearClothes`, `TakeOffClothes`, `CopyOutfit`, `RemoveOutfit` through `POST /actions/{name}/execute` |
+| Crouching is stealth (2.1.90) | `GET /player/stealth` -> `{crouching, speech_radius_m}` |
+| Silenced guns, hurt cries, crews, visits | events `gunfire_silenced`, `npc_visit_arrived`, `meeting_planned`; `GET /visits`, `GET /rides` |
 
 ## Game
 

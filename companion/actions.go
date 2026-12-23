@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"regexp"
@@ -62,6 +63,8 @@ var actionDefs = []*ActionDef{
 		Effect: "the companion script (Settings: bodyguard - your relationship group, fights to the end - or plain follow): follows, rides along", When: "not already a bodyguard, not police",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return !n.Guard && !n.Police },
 		run: func(s *Snapshot, n NPC, _ map[string]string) string {
+			onPackageRemoved(n.ID, WaitPackage)
+			unregisterPackage(n.ID, WaitPackage)
 			act("bodyguard", n, "", "")
 			setFollowing(n.ID, true, true)
 			return n.Name + " is now your companion"
@@ -314,12 +317,12 @@ var actionDefs = []*ActionDef{
 			if prm["item"] == "" {
 				return ""
 			}
-			if isWeaponWord(prm["item"]) {
-				// (2.1.3) a holstered gun counts too: they draw it, then drop it (ViceNet.asi's drop_weapon)
+			if isWeaponWord(prm["item"]) || gunTheyHave(n, prm["item"]) != 0 {
+				// (2.1.3) a holstered gun counts too (ViceNet.asi's drop_weapon)
 				if p, ok := s.ped(n.ID); ok && (p.Armed || hasGameWeapon(n)) {
 					pendingWeapon(n.ID, "player", prm["item"])
-					act("drop_weapon", n, "", "")
-					return n.Name + " dropped their " + prm["item"] + " at your feet: pick it up" // (2.0.18) a real drop
+					act("drop_weapon", n, "", gunToHand(n, prm["item"]))
+					return n.Name + " is handing you their " + prm["item"] // into the player's inventory (gunTaken)
 				}
 			}
 			transferItem(n.ID, "player", prm["item"])
@@ -369,7 +372,7 @@ var actionDefs = []*ActionDef{
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
 			w := strings.ToLower(strings.TrimSpace(prm["target"]))
 			target := ""
-			if w == "" || w == "player" || w == "you" || strings.Contains(w, strings.ToLower(playerName())) {
+			if w == "" || w == "player" || w == "you" || strings.Contains(w, strings.ToLower(playerName())) || pplLatin(w) == strings.ToLower(playerName()) {
 				target = "player"
 			} else if t, ok := findPedByDescription(s, n.ID, w); ok {
 				target = t.ID
@@ -420,10 +423,10 @@ var actionDefs = []*ActionDef{
 			if prm["item"] == "" {
 				return ""
 			}
-			if isWeaponWord(prm["item"]) && s != nil && s.Player.Armed {
+			if guns := playerGuns(s, prm["item"]); len(guns) > 0 && gameConnected() { // in hand or put away
 				// the real gun: out of the player's loadout (the game's remove); its name comes back from the game
 				pendingWeapon("player", n.ID, prm["item"])
-				act("drop_weapon", n, "", "player")
+				act("drop_weapon", n, "", playerGunArg(guns))
 				return n.Name + " took your " + prm["item"]
 			}
 			transferItem("player", n.ID, prm["item"])
@@ -435,7 +438,7 @@ var actionDefs = []*ActionDef{
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return onFoot(p) && !p.Combat && !n.Police },
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
 			target := "player"
-			if w := strings.TrimSpace(strings.ToLower(prm["target"])); w != "" && w != "player" && w != "me" && w != strings.ToLower(playerName()) {
+			if w := strings.TrimSpace(strings.ToLower(prm["target"])); w != "" && w != "player" && w != "me" && pplLatin(w) != strings.ToLower(playerName()) {
 				t, ok := findPedByDescription(s, n.ID, w)
 				if !ok || !t.Human {
 					return ""
@@ -547,7 +550,7 @@ var actionDefs = []*ActionDef{
 		Effect:      "the visit sequence: drive or walk up, call out, then talk", When: "someone else you know is around",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return !p.Combat && !p.Inpv },
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
-			want := strings.ToLower(strings.TrimSpace(prm["name"]))
+			want := pplLatin(strings.TrimSpace(prm["name"]))
 			for _, q := range s.Peds {
 				if q.ID == n.ID || !q.Human || q.Dead {
 					continue
@@ -600,7 +603,7 @@ var actionDefs = []*ActionDef{
 			id := n.ID
 			what := firstNonEmpty(prm["item"], "hat")
 			go func() {
-				if _, err := takeOff(id, what); err != nil {
+				if _, err := takeOff(id, what); err != nil && !errors.Is(err, errYouthClothes) {
 					act("knock_off_prop", n, "", "")
 					bodyRepair(id, nil, true)
 				}
@@ -612,7 +615,7 @@ var actionDefs = []*ActionDef{
 		Description: "Send the player money on BuckMe (the phone payment app), only what you have on you: if you can't afford the whole amount, nothing is sent.", Effect: "ledger + your carried cash; the player's wallet isn't changed", When: "you have money on you",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return pocketCash(n.Key) > 0 },
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
-			amt, _ := strconv.Atoi(strings.Trim(prm["amount"], "$ "))
+			amt := amountParam(prm["amount"])
 			if _, why := npcBucksPlayer(n.Key, amt); why != "" {
 				prm["_failed"] = why
 			}
@@ -847,6 +850,8 @@ var actionDefs = []*ActionDef{
 		When:     "the player is in a vehicle, you're not fighting",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return s.Player.Veh && !p.Combat },
 		run: func(s *Snapshot, n NPC, _ map[string]string) string {
+			onPackageRemoved(n.ID, WaitPackage)
+			unregisterPackage(n.ID, WaitPackage)
 			// (2.0.2) their own car first (spawned now if it isn't nearby), so one ask is enough; else the closest
 			if p, ok := s.ped(n.ID); ok && !p.Veh {
 				if veh, how := ownCarNear(n); veh != "" {
@@ -944,12 +949,12 @@ func splitAction(reply string) (speech, action string, params map[string]string)
 				if l, ok := v.([]any); ok { // (1.27) arrays (GroupMeet members): comma-separated
 					var parts []string
 					for _, x := range l {
-						parts = append(parts, strings.TrimSpace(fmt.Sprint(x)))
+						parts = append(parts, strings.TrimSpace(paramText(x)))
 					}
 					params[k] = strings.Join(parts, ",")
 					continue
 				}
-				params[k] = fmt.Sprint(v)
+				params[k] = paramText(v)
 			}
 		}
 	}
@@ -995,7 +1000,7 @@ func cleanSpeech(s string) string {
 		if ll := strings.ToLower(strings.TrimLeft(l, "* ")); strings.HasPrefix(ll, "tone:") || strings.HasPrefix(ll, "tone :") || strings.HasPrefix(ll, "emote:") || strings.HasPrefix(ll, "action:") {
 			continue
 		}
-		if i := strings.Index(l, ":"); i > 0 && i < 30 && !strings.Contains(l[:i], " ") {
+		if i := strings.Index(l, ":"); i > 0 && i < 30 && !strings.Contains(l[:i], " ") && pplSpeaker(l[:i]) {
 			l = strings.TrimSpace(l[i+1:])
 		}
 		l = stripSpeechLabel(l) // (2.1.41) "Out loud: …", "Nervous: …": a label, never said
@@ -1147,31 +1152,35 @@ func actionPast(name string) string {
 	return "did: " + name
 }
 
-func findPedByDescription(s *Snapshot, self, want string) (Ped, bool) {
-	if s == nil {
-		return Ped{}, false
-	}
+func findPedByName(s *Snapshot, self, want string) (Ped, bool) {
+	called := pplCalled(want)
 	for _, p := range s.Peds {
 		if p.ID == self || p.Dead {
 			continue
 		}
 		n := getNPC(p.ID)
-		if n != nil && want != "" && (strings.Contains(strings.ToLower(n.Name), want) || strings.Contains(want, strings.ToLower(lastName(n.Name)))) {
+		if n != nil && called(n.Name) {
 			return p, true
 		}
 	}
+	return Ped{}, false
+}
+
+func findPedByDescription(s *Snapshot, self, want string) (Ped, bool) {
+	if s == nil {
+		return Ped{}, false
+	}
+	if p, ok := findPedByName(s, self, want); ok {
+		return p, true
+	}
+	who := pplDescribed(s, self, want)
 	best, bd := Ped{}, 1e9
 	for _, p := range s.Peds {
 		if p.ID == self || p.Dead || !p.Human {
 			continue
 		}
-		if strings.Contains(want, "woman") && p.Male || (strings.Contains(want, "man") && !strings.Contains(want, "woman") && !p.Male) {
+		if !who.fits(p) {
 			continue
-		}
-		if strings.Contains(want, "cop") || strings.Contains(want, "police") || strings.Contains(want, "officer") {
-			if !isCopGroup(p.Grp) {
-				continue
-			}
 		}
 		if d := s.distToPlayer(p); d < bd {
 			best, bd = p, d
@@ -1265,7 +1274,7 @@ func recentActsNote(key string) []string {
 		if time.Since(a.At) > 45*time.Minute {
 			break
 		}
-		d := humanAgo(a.At) + " ago"
+		d := humanAgo(a.At)
 		if a.Detail != "" {
 			d = a.Detail + "; " + d
 		}

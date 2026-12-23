@@ -16,7 +16,7 @@ var (
 
 func bridgeLine(n NPC, p Ped, s *Snapshot) {
 	c := C()
-	if !c.BridgeLines || p.PC != 0 || p.Prot || p.Veh {
+	if c.Volume <= 0 || !c.BridgeLines || p.PC != 0 || p.Prot || p.Veh {
 		return
 	}
 	matches := c.TTSEngine == "off"

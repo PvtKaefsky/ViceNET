@@ -49,9 +49,11 @@ type Visit struct {
 	Hostile                            bool   // 2.0.2: they come to hurt the player
 	companion                          bool   // 2.0.32: became the player's companion within 100 m
 	attacked                           bool
-	DestX, DestY, DestZ                float64 // 2.0.59: where they drive to: where the target was when the visit was set up
-	Crew                               int     // (2.1.28) a hostile visitor's crew, spawned with them when they go for it
-	carTries                           int     // (2.1.28) times they were sent to their car and didn't get in
+	DestX, DestY, DestZ                float64   // 2.0.59: where they drive to: where the target was when the visit was set up
+	Crew                               int       // (2.1.28) a hostile visitor's crew, spawned with them when they go for it
+	carTries                           int       // (2.1.28) times they were sent to their car and didn't get in
+	awayAt                             time.Time // (2.2.1) last time they were caught driving away
+	awayN                              int
 	destSet                            bool
 	// (2.1.31)
 	Reason, Expect     string    // why they're coming, what to expect (friendly visits from the Director)
@@ -61,6 +63,8 @@ type Visit struct {
 	greeted            bool      // they said their arrival line
 	arrivalSaid        bool      // (2.1.50) the arrival line (with why they came) has been asked for
 	prepped            bool      // (2.1.53) their first line is being made ahead
+	goneSince          time.Time
+	goneCheck          time.Time
 }
 
 var (
@@ -320,7 +324,7 @@ func runVisit(v *Visit) {
 			publish("action", v.Name, v.Name+"'s visit didn't happen: "+failWhy, nil)
 			addMemory(v.Key, "You meant to go see "+v.TargetName+" but didn't make it ("+failWhy+"). You are NOT there waiting.")
 			if v.Target == "player" && hasContact(v.Key) && !v.Hostile {
-				npcTexts(v.Key, visitFailText(), "", "visit")
+				npcTexts(v.Key, npcTextLocal(visitFailText()), "", "visit")
 			}
 		}
 	}()
@@ -352,7 +356,7 @@ func runVisit(v *Visit) {
 					if v.driveBest == 0 || d < v.driveBest-40 {
 						v.driveBest, v.driveBestAt = d, time.Now()
 					}
-					stuck := time.Since(v.driveBestAt) > 150*time.Second
+					stuck := time.Since(v.driveBestAt) > 60*time.Second // (2.2.1) was 2.5 min
 					visitMu.Unlock()
 					if stuck && s.Player.Interior == 0 {
 						bx, by, bz := spawnBehind(s, 160)
@@ -379,9 +383,23 @@ func runVisit(v *Visit) {
 						v.carTries++
 						n := v.carTries
 						visitMu.Unlock()
-						if n > 2 {
-							// (2.1.28) they walked to it and never got in (18 minutes of "getting in their car" in the
-							// log): out of sight as they are, they're put in its driver's seat and drive over
+						if n > 1 {
+							// (2.2.1) Elena: "seated in it to drive over" every 40 s for minutes, never coming. Out of
+							// range, a second failure: they're taken away there and put at the wheel of their car on a
+							// road out of sight 120-320 m from you, and drive the rest (in range from the start)
+							if id, how, err := spawnInCarMin(pn, s, false, 120); err == nil {
+								sendCmd("ACT", "despawn", v.Ent, noID, "")
+								linkEntity(v.Key, id)
+								keepAlive(id)
+								visitMu.Lock()
+								v.Ent, v.By, v.parkSet, v.outOfCar, v.carTries = id, "car", false, false, 0
+								v.driveBest, v.driveBestAt = 0, time.Now()
+								visitMu.Unlock()
+								seenAt, best, bestAt = time.Time{}, math.MaxFloat64, time.Now()
+								go driveOverWhenIn(pn.Key, id)
+								docWrite("visit", v.Name+": "+why+"; never got going: at the wheel of their car out of sight nearer you now ("+how+")")
+								return
+							}
 							sendCmd("ACT", "seat_in_car", v.Ent, veh, "")
 							docWrite("visit", v.Name+": "+why+"; couldn't get into their car twice, seated in it to drive over")
 						} else {
@@ -469,6 +487,13 @@ func runVisit(v *Visit) {
 			}
 			return
 		}
+		if visitTargetGone(v, s) {
+			failWhy = v.TargetName + " is gone"
+			if v.Ent != "" {
+				sendCmd("ACT", "release", v.Ent, noID, "")
+			}
+			return
+		}
 		if bring && v.Ent != "" {
 			respawn(s, "brought closer from the dashboard")
 		}
@@ -540,6 +565,33 @@ func runVisit(v *Visit) {
 		}
 		if seenAt.IsZero() {
 			seenAt, bestAt = time.Now(), time.Now()
+		}
+		// (2.2.1) driving AWAY from you: 50 m further than the closest they got, told again at once where you are;
+		// a second time, their car is set down on a road out of sight 120 m behind you and they drive the rest
+		if dd := math.Hypot(p.X-s.Player.X, p.Y-s.Player.Y); v.Target == "player" && p.Veh && !v.chasing && !v.companion && best < math.MaxFloat64 && dd > best+50 && time.Since(v.awayAt) > 15*time.Second {
+			v.awayAt = time.Now()
+			v.awayN++
+			if v.awayN >= 2 && s.Player.Interior == 0 {
+				bx, by, bz := spawnBehind(s, 120)
+				if rx, ry, rz, _, ok := roadNode(bx, by, bz); ok {
+					sendCmd("ACT", "relocate_car", v.Ent, noID, fmt.Sprintf("%.1f,%.1f,%.1f", rx, ry, rz+0.5))
+					v.awayN = 0
+					docWrite("visit", fmt.Sprintf("%s: driving away from you (%.0f m, was %.0f): set down on a road out of sight behind you", v.Name, dd, best))
+				}
+			} else {
+				docWrite("visit", fmt.Sprintf("%s: driving away from you (%.0f m, was %.0f): told again where you are", v.Name, dd, best))
+			}
+			best, bestAt = dd, time.Now()
+			v.parkSet, v.lastCmd = false, time.Now()
+			v.DestX, v.DestY, v.DestZ = s.Player.X, s.Player.Y, s.Player.Z // where you are now, not where you were
+			ent := v.Ent
+			go func() {
+				time.Sleep(time.Second)
+				if w := currentWorld(); w != nil {
+					sendCmd("ACT", "drive_car", ent, noID, fmt.Sprintf("%.1f,%.1f,%.1f,8,fast", w.Player.X, w.Player.Y, w.Player.Z))
+				}
+			}()
+			continue
 		}
 		// stuck: no closer for 90 s (blocked path, wrong side of a wall, lost in traffic): brought in again
 		if dd := math.Hypot(p.X-s.Player.X, p.Y-s.Player.Y); v.Target == "player" && !v.chasing && !v.companion {
@@ -647,7 +699,7 @@ func runVisit(v *Visit) {
 		}
 		if !v.texted && v.Target == "player" && d > 35 && hasContact(v.Key) {
 			v.texted = true
-			npcTexts(v.Key, visitText(n, p.Veh), "", "visit")
+			npcTexts(v.Key, npcTextLocal(visitText(n, p.Veh)), "", "visit")
 		}
 		v.texted = true
 		// (1.29) the player is driving (faster than 10 mph): the visitor drives after them and shouts out of the
@@ -1199,7 +1251,7 @@ func visitorHolding(id, trigger string) bool {
 	if v == nil || v.Target != "player" || v.arrivalSaid || v.State == "failed" || v.State == "" || time.Since(v.Started) > 20*time.Minute {
 		return false
 	}
-	if strings.Contains(trigger, " says to you") || strings.Contains(trigger, " whispers to you") || strings.Contains(trigger, "says to you and") {
+	if strings.Contains(trigger, " says to you") || strings.Contains(trigger, playerName()+" says to ") || strings.Contains(trigger, " whispers to you") || strings.Contains(trigger, "says to you and") {
 		return false // the player spoke to them: they answer
 	}
 	// (2.1.85) calling out to you from a way off is let through too (their piece still waits until they're with you)

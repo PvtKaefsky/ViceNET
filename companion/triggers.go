@@ -105,6 +105,10 @@ var exampleTriggers = []Trigger{
 func loadTriggers() {
 	dir := triggersDir()
 	_ = os.MkdirAll(dir, 0o755)
+	// (2.2.1) 2.1.95's one trigger for every mood is replaced by one per mood (moodtriggers.go)
+	if b, err := os.ReadFile(filepath.Join(dir, "vicenet_mood_reacts.yaml")); err == nil && strings.Contains(string(b), "React out loud right now, short, the way a real person in that moment would") {
+		_ = os.Remove(filepath.Join(dir, "vicenet_mood_reacts.yaml"))
+	}
 	for _, t := range exampleTriggers {
 		p := filepath.Join(dir, t.Name+".yaml")
 		if _, err := os.Stat(p); os.IsNotExist(err) {
@@ -350,7 +354,7 @@ func condMatch(c SchemaCondition, fields map[string]any) bool {
 		case []any:
 			n = int64(len(x))
 		case string:
-			n = int64(len(x))
+			n = int64(len([]rune(x)))
 		}
 		switch c.Operator {
 		case "length_equals":

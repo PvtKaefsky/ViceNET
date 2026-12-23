@@ -8,7 +8,7 @@ import (
 var (
 	dictStart     = micStart
 	dictStop      = micStop
-	dictRecognize = func(p *PCM) (string, error) { return transcribeHint(p, nameHints()) }
+	dictRecognize = playerSpeech
 	dictHeld      bool
 	dictKey       string
 )

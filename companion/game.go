@@ -61,6 +61,8 @@ type Ped struct {
 	Vc       bool     `json:"vc"`             // their vehicle hit something
 	Bike     bool     `json:"bike"`           // on a motorbike or bicycle
 	Hitv     bool     `json:"hitv"`           // was hit by a vehicle
+	Cow      bool     `json:"cow,omitempty"`  // (2.2.1) cowering (the game's own check), within 40 m
+	Bn       int      `json:"bn,omitempty"`   // (2.2.1) the bone their last hit landed on (hurt, within 40 m)
 	Pop      int      `json:"pop"`            // the game's population type
 	Vmk      string   `json:"vmk"`            // their vehicle's model key (close vehicles only)
 	Drv      bool     `json:"drv"`            // they're driving it
@@ -71,6 +73,7 @@ type Ped struct {
 	Mel      bool     `json:"mel"`            // in a fist fight / melee
 	Stun     bool     `json:"stun"`           // being stunned
 	Wpn      int64    `json:"wpn"`            // weapon in hand (hash), 0 = none
+	Bwpn     int64    `json:"bwpn,omitempty"` // the long gun to be seen on their back (hash), 0 = none
 	Wat      bool     `json:"wat"`            // in water
 	Foot     string   `json:"foot"`           // road, sidewalk, offroad ("" = not read this time)
 	Gix      string   `json:"gix"`            // the game's ped group handle (same = same group)
@@ -117,6 +120,7 @@ type Player struct {
 	Vfire    bool     `json:"vfire"`   // on fire
 	Veng     *float64 `json:"veng"`    // engine health
 	Wpn      int64    `json:"wpn"`     // 1.16: weapon in hand
+	Bwpn     int64    `json:"bwpn"`    // the long gun to be seen on their back
 	Radio    int64    `json:"radio"`   // radio station hash (in a vehicle)
 	AnySp    bool     `json:"anysp"`   // any game speech playing
 	Mv       string   `json:"mv"`
@@ -390,7 +394,7 @@ func sendGameSettings() {
 			keys += "," + itoa(k)
 		}
 	}
-	lastModKeys = keys
+	lastModKeys.Store(keys)
 	sendCmd("KEYS", keys)
 	sendPauseLabel()
 	nk := c.KeyNPCTalk & 0xFF // (2.1.36) the key that talks to the person you face (none: F)
@@ -410,7 +414,7 @@ func sendGameSettings() {
 	go maybeLoadViceHook()
 	sendCmd("CALMNEAR", b01(c.CalmNear))
 	sendCmd("OVERHEAD", "3", fmt.Sprintf("%.1f", math.Max(6, c.OverheadMaxDist)), fmt.Sprintf("%.2f", math.Max(0, math.Min(1, c.OverheadMinAlpha))))
-	lastMuteIDs = ""
+	lastMuteIDs.Store("")
 	sendCmd("RADIUS", fmt.Sprintf("%.0f", math.Max(45, c.HearingRadius+10)))
 	for _, n := range c.DisabledNatives {
 		sendCmd("NATOFF", n)
@@ -660,14 +664,24 @@ func handleGameLine(line []byte) {
 		onGaveGun(line)
 	case "givewpn": // (2.1.3) a real gun into someone's game inventory
 		onGiveWpn(line)
+	case "gunparts": // what's on the gun they were given
+		onGunParts(line)
 	case "weapon":
 		var w struct {
-			From string `json:"from"`
-			Hash int64  `json:"hash"`
-			OK   bool   `json:"ok"`
+			From  string `json:"from"`
+			Hash  int64  `json:"hash"`
+			OK    bool   `json:"ok"`
+			Parts string `json:"parts"` // what's fitted on it
+			// an NPC's gun straight into the player's inventory; why: it didn't work, they keep it
+			Direct bool   `json:"direct"`
+			Why    string `json:"why"`
 		}
 		if json.Unmarshal(line, &w) == nil {
-			go weaponHanded(w.From, uint32(w.Hash), w.OK)
+			if w.Direct {
+				go gunTaken(w.From, uint32(w.Hash), w.OK, w.Why)
+			} else {
+				go weaponHanded(w.From, uint32(w.Hash), w.OK, w.Parts)
+			}
 		}
 	case "spawned", "spawnedveh", "node", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay", "clothls", "clothset": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
 		var v struct {
@@ -953,7 +967,7 @@ func sameSpace(s *Snapshot, p Ped) bool {
 
 // sendMuteIDs: in list mode, the peds whose vanilla lines are muted: persistent NPCs (ViceNet is their voice
 // now), and with "talked", everyone ViceNet has voiced.
-var lastMuteIDs string
+var lastMuteIDs atomic.Value
 
 func sendMuteIDs() {
 	c := C()
@@ -981,8 +995,7 @@ func sendMuteIDs() {
 	if len(ids) > 0 {
 		list = strings.Join(ids, ",")
 	}
-	if list != lastMuteIDs {
-		lastMuteIDs = list
+	if lastMuteIDs.Swap(list) != list {
 		sendCmd("MUTEIDS", list)
 	}
 }

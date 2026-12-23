@@ -3,7 +3,7 @@ set -uo pipefail
 
 OUT=${CHECKS_OUT:-/results/checks.jsonl}
 WORK=${CHECKS_WORK:-/work}
-LIMIT=600
+LIMIT=1200
 : > "$OUT"
 
 record() {
@@ -118,7 +118,7 @@ scratch=$(mktemp -d)
 built=fail
 git clone -q "$WORK" "$scratch/tree" && (cd "$scratch/tree/companion" && timeout "$LIMIT" go build -o "$scratch/vicenet-linux" .) && built=pass
 serve() {
-  mkdir "$scratch/$1"
+  mkdir -p "$scratch/$1"
   printf '%s' "$3" > "$scratch/$1/config.json"
   "$scratch/vicenet-linux" -dir "$scratch/$1" > "$scratch/$1.log" 2>&1 &
   pid=$!
@@ -159,6 +159,48 @@ if [ "$built" = pass ]; then
   [ "$settings" = "neutral balanced" ] && [ "$intel" = "Prefer near home/work|Prefer near home/work|Prefer near home/work|Anywhere|Anywhere" ] && status=pass
 fi
 record ru-choices "$status" "$(elapsed "$start")"
+
+start=$EPOCHREALTIME
+status=fail
+saves=fail
+if [ "$built" = pass ]; then
+  url=http://127.0.0.1:8094
+  damaged='{"a|player":{"a'
+  relations="$scratch/panel/saves/default/relationships.json"
+  mkdir -p "$(dirname "$relations")"
+  printf '%s' "$damaged" > "$relations"
+  serve panel 8094 '{"port":8094,"hearing_radius":45}'
+  refused=$(curl -s -o /dev/null -w '%{http_code}' -X POST --data '{"hearing_radius":30,"volume":"loud"}' "$url/api/settings")
+  radius=$(curl -s "$url/api/settings" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("hearing_radius"))')
+  saved=$(curl -s -o /dev/null -w '%{http_code}' -X POST --data '{"hearing_radius":30}' "$url/api/settings")
+  halt
+  kept=$(cat "$relations.bad" 2> /dev/null)
+  echo "dashboard-settings -> POST /api/settings with a wrong volume: ${refused:-none}, hearing_radius 45 after it: ${radius:-none}, POST with a valid radius: ${saved:-none}"
+  echo "saves -> damaged relationships.json kept as relationships.json.bad: ${kept:-none}"
+  [ "$refused" = 400 ] && [ "$radius" = 45 ] && [ "$saved" = 200 ] && status=pass
+  [ "$kept" = "$damaged" ] && saves=pass
+fi
+record dashboard-settings "$status" "$(elapsed "$start")"
+record saves "$saves" "$(elapsed "$start")"
+
+scenarios() {
+  local start=$EPOCHREALTIME status=fail check=$1 family=$2 ids id
+  shift 2
+  ids=$(IFS='|'; echo "$*")
+  if [ -x "$scratch/companion.test" ]; then
+    (cd "$scratch/tree/companion" && timeout "$LIMIT" "$scratch/companion.test" -test.v -test.run "^Test_${family}_($ids)_") > "$scratch/$check.txt" 2>&1 && status=pass
+    grep -E '^ *--- (FAIL|SKIP)|^panic' "$scratch/$check.txt"
+    for id in "$@"; do
+      grep -q "^--- PASS: Test_${family}_${id}_" "$scratch/$check.txt" && continue
+      echo "$check -> no passing test for $family-$id"
+      status=fail
+    done
+  fi
+  record "$check" "$status" "$(elapsed "$start")"
+}
+[ "$built" = pass ] && (cd "$scratch/tree/companion" && timeout "$LIMIT" go test -c -o "$scratch/companion.test" .)
+scenarios ru-speech SPCH 1 2 4 6 9
+scenarios ru-orders RUORD 1 4 5 10 27
 rm -rf -- "$scratch"
 
 start=$EPOCHREALTIME
@@ -170,3 +212,12 @@ if bash "$WORK/probe/luau_load.sh" "$WORK/plugin/src/vicenet.cpp" "$WORK/plugin/
   fi
 fi
 record luau-load "$status" "$(elapsed "$start")"
+
+for check in "phone-tile:fork_phone_tile_test.sh fork_phone_letters_test.sh" plugin-natives:fork_plugin_check.sh; do
+  start=$EPOCHREALTIME
+  status=pass
+  for script in ${check#*:}; do
+    bash "$WORK/plugin/tests/$script" || status=fail
+  done
+  record "${check%%:*}" "$status" "$(elapsed "$start")"
+done

@@ -684,12 +684,12 @@ func webV2(mux *http.ServeMux) {
 	// ---- memory
 	mux.HandleFunc("GET /api/fw/memory", func(w http.ResponseWriter, r *http.Request) {
 		counts := allMemoryCounts()
-		var rows []map[string]any
+		rows := []map[string]any{}
 		for k, n := range counts {
 			rows = append(rows, map[string]any{"key": k, "name": npcSnapshot(k).Name, "count": n})
 		}
 		sort.Slice(rows, func(i, j int) bool { return rows[i]["count"].(int) > rows[j]["count"].(int) })
-		ok(w, map[string]any{"status": memoryStatus(), "npcs": rows, "knowledge": knowledgeList(), "settings": map[string]any{
+		ok(w, map[string]any{"status": memoryStatus(), "npcs": rows, "knowledge": append([]*Knowledge{}, knowledgeList()...), "settings": map[string]any{
 			"weights": C().MemWeights, "max_recall": C().MemoryMaxRecall}})
 	})
 	mux.HandleFunc("GET /api/fw/memory/npc", func(w http.ResponseWriter, r *http.Request) { ok(w, memoriesOf(r.URL.Query().Get("id"))) })

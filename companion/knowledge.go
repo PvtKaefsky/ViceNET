@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -40,19 +39,10 @@ func knowledgeFile() string { return filepath.Join(baseDir, "knowledge.json") }
 var knowRemoved []string
 
 func loadKnowledge() {
-	b, err := os.ReadFile(knowledgeFile())
 	knowMu.Lock()
 	defer knowMu.Unlock()
 	var f knowledgeFileT
-	if err == nil {
-		if json.Unmarshal(b, &f) != nil || f.Entries == nil {
-			// 1.4 and older: a bare list
-			var k []*Knowledge
-			if json.Unmarshal(b, &k) == nil {
-				f.Entries = k
-			}
-		}
-	}
+	loaded := storeLoad(knowledgeFile(), &f)
 	have := map[string]bool{}
 	for _, k := range f.Entries {
 		have[k.ID] = true
@@ -87,14 +77,14 @@ func loadKnowledge() {
 		}
 	}
 	knowledge, knowRemoved = f.Entries, f.Removed
-	if err != nil || added > 0 {
+	if !loaded || added > 0 {
 		writeKnowledgeLocked()
 	}
 }
 
 func writeKnowledgeLocked() {
-	b, _ := json.MarshalIndent(knowledgeFileT{Entries: knowledge, Removed: knowRemoved}, "", "  ")
-	_ = os.WriteFile(knowledgeFile(), b, 0o644)
+	b, err := json.MarshalIndent(knowledgeFileT{Entries: knowledge, Removed: knowRemoved}, "", "  ")
+	storeWrite(knowledgeFile(), b, err)
 }
 
 func saveKnowledge(k []*Knowledge) error {
@@ -277,7 +267,7 @@ func (k *Knowledge) matches(id string, kc knowCtx, lc string) bool {
 // KnowledgeBudget characters) so the AI call carries a few relevant facts, never the whole pack. Plus what's
 // around them (named places nearby) when that is on. context "" = writing their bio.
 func knowledgeFor(id, context string) []string {
-	lc := strings.ToLower(context)
+	lc := loreContext(context)
 	kc := knowContext(id)
 	type cand struct {
 		text  string
@@ -329,7 +319,7 @@ func knowledgeFor(id, context string) []string {
 
 // knowledgeWhy: for the dashboard: which entries apply to an NPC and why the others don't.
 func knowledgeWhy(id, context string) []map[string]any {
-	lc := strings.ToLower(context)
+	lc := loreContext(context)
 	kc := knowContext(id)
 	var out []map[string]any
 	for _, k := range knowledgeList() {
@@ -405,7 +395,7 @@ func knowledgeForText(key, context string) []string {
 	n := npcSnapshot(key)
 	kc := knowContext(firstNonEmpty(n.ID, key))
 	kc.place = ""
-	lc := strings.ToLower(context)
+	lc := loreContext(context)
 	var out []string
 	used, budget := 0, C().KnowledgeBudget/2
 	if budget <= 0 {

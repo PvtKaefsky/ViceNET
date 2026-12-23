@@ -63,7 +63,10 @@ func ollamaPull(base, model string) error {
 	body, _ := json.Marshal(map[string]any{"model": model, "stream": false})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "POST", root+"/api/pull", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, "POST", root+"/api/pull", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -113,8 +116,13 @@ func switchEmbedding(provider, model string) {
 	}
 	memMu.Unlock()
 	setEmJob("state", "re-embedding", "done", 0, "total", len(all))
+	kept := 0
 	for i, m := range all {
 		v, name := embedText(m.Content)
+		if provider != "local" && name == "local-hash-384" {
+			kept++
+			continue
+		}
 		memMu.Lock()
 		m.Embedding, m.EmbedModel = v, name
 		memDirty = true
@@ -125,7 +133,7 @@ func switchEmbedding(provider, model string) {
 	}
 	setEmJob("state", "done", "done", len(all))
 	saveMemories()
-	publish("system", "", fmt.Sprintf("Memory embedding model is now %s; %d memories re-embedded", firstNonEmpty(model, "ViceNet offline"), len(all)), nil)
+	publish("system", "", fmt.Sprintf("Memory embedding model is now %s; %d memories re-embedded", firstNonEmpty(model, "ViceNet offline"), len(all)-kept), nil)
 }
 
 func registerEmbedding(mux *http.ServeMux) {

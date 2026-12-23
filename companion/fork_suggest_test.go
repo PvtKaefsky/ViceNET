@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -146,6 +147,13 @@ func Test_PHONE_6_SuggestionSentAsTypedText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	old := currentWorld()
+	t.Cleanup(func() { setWorld(old) })
+	hurt := slices.Clone(old.Peds)
+	for i := range hurt {
+		hurt[i].HP = 100
+	}
+	setWorld(snap(hurt...))
 	withPhone(t, false)
 	for _, key := range []string{keys[0], groupPrefix + g.ID} {
 		openThread(key)
@@ -238,5 +246,101 @@ func TestLongSuggestionWrapsOnPanel(t *testing.T) {
 		if !strings.Contains(screen, s) {
 			t.Fatalf("the panel does not show %q", s)
 		}
+	}
+}
+
+func Test_PHONE_21_CutSuggestions(t *testing.T) {
+	meta, _ := roleDef("meta")
+	for _, c := range []struct {
+		limit int
+		want  any
+	}{{meta.Default.MaxTokens, 1024.0}, {400, 400.0}} {
+		withSuggestAI(t, "")
+		asked := rewriteServer(t, &rewriteReply{text: "On my way\nGive me ten minutes\nNot", finish: "length"}, 0)
+		updateConfig(func(cfg *Config) {
+			cfg.Roles["meta"] = Role{Provider: "lmstudio", Models: []ModelParam{{"local-model", 0}}, MaxTokens: c.limit}
+		})
+		key := phoneContacts(t, 1)[0]
+		suggestFor(key)
+		for end := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			suggestMu.Lock()
+			busy := suggests[key].busy
+			suggestMu.Unlock()
+			if !busy {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatal("no answer arrived")
+			}
+		}
+		if got := (*asked)["max_tokens"]; got != c.want {
+			t.Errorf("limit %d: asked for %v, want %v", c.limit, got, c.want)
+		}
+		*asked = nil
+		if l, _ := suggestFor(key); l != nil {
+			t.Errorf("limit %d: a cut answer gives %q", c.limit, l)
+		}
+		time.Sleep(100 * time.Millisecond)
+		if *asked != nil {
+			t.Errorf("limit %d: asked again with nothing new", c.limit)
+		}
+	}
+}
+
+func Test_PHONE_22_NoSuggestionsBeforeAnAnswer(t *testing.T) {
+	st := withSuggestAI(t, threeReplies)
+	keys := phoneContacts(t, 1)
+	withPhone(t, false)
+	openThread(keys[0])
+	phoneScreen(false)
+	waitSuggest(t, keys[0])
+	n, at := st.count(), time.Now().Add(time.Second)
+	appendMsg(keys[0], PhoneMsg{From: "player", Text: "I am at the pier", Time: at, Read: true})
+	appendMsg(keys[0], PhoneMsg{From: "event", Text: "They met.", Time: at.Add(time.Second), Read: true})
+	press(vkDDown)
+	if s := suggestPicked(keys[0]); s != "" {
+		t.Fatalf("Cross would send %q, which the phone does not show", s)
+	}
+	for range 10 {
+		if l, _ := suggestFor(keys[0]); l != nil {
+			t.Fatalf("suggestions shown before an answer: %q", l)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st.count() != n {
+		t.Fatalf("meta asked %d times before an answer", st.count()-n)
+	}
+	press(vkSquare)
+	waitSuggest(t, keys[0])
+	if st.count() != n+1 {
+		t.Fatalf("Square asked meta %d times, want once", st.count()-n)
+	}
+	if s := suggestPicked(keys[0]); s != "On my way" {
+		t.Fatalf("the pick after Square is %q", s)
+	}
+	appendMsg(keys[0], PhoneMsg{From: "npc", Text: "coming", Time: at.Add(2 * time.Second), Read: true})
+	waitSuggest(t, keys[0])
+	if st.count() != n+2 {
+		t.Fatalf("the answer asked meta %d times, want once", st.count()-n-1)
+	}
+	updateConfig(func(c *Config) { c.Roles["meta"] = Role{Provider: "nosuchprovider", Models: []ModelParam{{"m", 0}}} })
+	if s := suggestPicked(keys[0]); s != "" {
+		t.Fatalf("with no provider, Cross would send %q, which the phone does not show", s)
+	}
+}
+
+func Test_PHONE_22_SquareDuringAnOlderAsk(t *testing.T) {
+	st := withSuggestAI(t, threeReplies)
+	keys := phoneContacts(t, 1)
+	withPhone(t, false)
+	openThread(keys[0])
+	suggestMu.Lock()
+	suggests[keys[0]] = &suggestSet{sig: "older", busy: true, gen: 1}
+	suggestMu.Unlock()
+	appendMsg(keys[0], PhoneMsg{From: "player", Text: "I am at the pier", Time: time.Now(), Read: true})
+	press(vkSquare)
+	waitSuggest(t, keys[0])
+	if s := suggestPicked(keys[0]); st.count() != 1 || s == "" {
+		t.Fatalf("Square asked meta %d times and gave %q", st.count(), s)
 	}
 }

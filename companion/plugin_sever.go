@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -57,7 +56,7 @@ func svLoad() {
 		return
 	}
 	svLoaded = true
-	b, err := os.ReadFile(svFile())
+	b, err := storeRead(svFile())
 	if err != nil {
 		return
 	}
@@ -65,7 +64,7 @@ func svLoad() {
 		Debts map[string]*svDebt
 		Bonds map[string]*svBond
 	}
-	if json.Unmarshal(b, &st) == nil {
+	if storeDecode(svFile(), b, &st) {
 		if st.Debts != nil {
 			svDebts = st.Debts
 		}
@@ -76,8 +75,8 @@ func svLoad() {
 }
 
 func svSave() {
-	b, _ := json.MarshalIndent(map[string]any{"Debts": svDebts, "Bonds": svBonds}, "", " ")
-	_ = os.WriteFile(svFile(), b, 0644)
+	b, err := json.MarshalIndent(map[string]any{"Debts": svDebts, "Bonds": svBonds}, "", " ")
+	storeWrite(svFile(), b, err)
 	svLastSav = time.Now()
 }
 
@@ -90,11 +89,7 @@ func svNote(s string) {
 }
 
 func svAmount(s string) int {
-	v, _ := strconv.Atoi(strings.NewReplacer("$", "", ",", "", " ", "").Replace(s))
-	if v < 0 {
-		v = -v
-	}
-	return v
+	return debtAmount(s)
 }
 
 func svDebtOf(key, owes string) *svDebt { return svDebts[key+"|"+owes] }
@@ -203,7 +198,7 @@ func svActions() []*ActionDef {
 			eligible: func(pd Ped, n NPC, s *Snapshot) bool { return debts() && owedBy(n, "player") > 0 },
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
 				mins := p.num("due_min")
-				if v := svAmount(prm["deadline_min"]); v > 0 && v <= 600 {
+				if v, _ := strconv.Atoi(strings.TrimSpace(prm["deadline_min"])); v > 0 && v <= 600 {
 					mins = float64(v)
 				}
 				msg := ""

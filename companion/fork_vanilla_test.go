@@ -70,7 +70,9 @@ func Test_VANILLA_4_EachDropLogsItsReason(t *testing.T) {
 			t.Errorf("log line %q, want reason %q", l, why)
 		}
 	}
-	updateConfig(func(c *Config) { c.LogVanillaSpeech, c.OverheadVanilla, c.TranscribeVanilla = true, false, false })
+	updateConfig(func(c *Config) {
+		c.LogVanillaSpeech, c.OverheadVanilla, c.TranscribeVanilla, c.STTProvider = true, false, false, "groq"
+	})
 	onVanillaSpeech("vn-test-4", joaat("GENERIC_HI"), false)
 	if l := lastLog(); !strings.Contains(l, "[GENERIC_HI]: speech-to-text off") {
 		t.Errorf("log line %q", l)

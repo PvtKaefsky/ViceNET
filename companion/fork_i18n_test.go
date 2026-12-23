@@ -225,6 +225,11 @@ func hudFixedKeys() map[string]bool {
 	for _, l := range helpLines(C()) {
 		add(l.s)
 	}
+	for _, day := range dayNames {
+		for _, half := range []string{"AM", "PM"} {
+			add(fmt.Sprintf("%s 9:05 %s  -  ViceNet %s", day, half, version))
+		}
+	}
 	stts := []string{"none"}
 	for _, p := range C().Providers {
 		stts = append(stts, p.ID)
@@ -278,7 +283,7 @@ var hudNotUI = map[string]string{
 	"Your texts with ViceNet contacts are in the ViceNet app on this phone.": "a game notice, through tr",
 	"ViceNet app: %d unread message(s) from your contacts.":                  "a game notice, through tr",
 	"AM": "a part of the text box's game day and time", "PM": "a part of the text box's game day and time",
-	"%s %d:%02d %s": "the text box's game day and time, whose whole text the dictionary carries",
+	"%s %d:%02d %s  -  ViceNet %s": "the text box's game day and time, checked for every day in hudFixedKeys",
 }
 
 func Test_I18N_4_HUDAndSettingsCovered(t *testing.T) {
@@ -454,6 +459,8 @@ func Test_VOICE_1_LanguageKeepsVoices(t *testing.T) {
 	updateConfig(func(c *Config) {
 		c.TTSEngine, c.ElevenLabsModel, c.STTProvider, c.WhisperModel = "elevenlabs", "eleven_flash_v2", "whisper_local", "ggml-base.en.bin"
 	})
+	whisperEmptyFolder(t)
+	whisperPut(t, 1, "models", "ggml-base.en.bin")
 	if !setLanguage("ru") {
 		t.Fatal("setLanguage")
 	}
@@ -470,7 +477,8 @@ func Test_VOICE_1_LanguageKeepsVoices(t *testing.T) {
 			t.Errorf("note %q has no dictionary entry", n[0])
 		}
 	}
-	c.ElevenLabsModel, c.WhisperModel = "eleven_flash_v2_5", "ggml-small.bin"
+	updateConfig(func(c *Config) { c.ElevenLabsModel, c.WhisperModel = "eleven_flash_v2_5", "ggml-small.bin" })
+	c = C()
 	if n := ruVoiceNotes(c); len(n) != 0 {
 		t.Errorf("multilingual models noted: %v", n)
 	}
@@ -894,5 +902,26 @@ func TestTemplatePartWithPlaceholderText(t *testing.T) {
 	want := strings.NewReplacer("{1}", "{2}", "{2}", "Mateo").Replace(forkRu["Meet {1} - {2}"])
 	if got, ok := tmplLookup("Meet {2} - Mateo"); !ok || got != want {
 		t.Fatalf("%q, %v, want %q", got, ok, want)
+	}
+}
+
+func Test_I18N_18_KeysMatchTheirLookup(t *testing.T) {
+	for k := range forkRu {
+		if p := tmplPH.ReplaceAllString(k, ""); i18nNum.ReplaceAllString(p, "#") != p {
+			t.Errorf("%q holds a number, so no lookup finds it", k)
+		}
+	}
+	const hint = "D-pad pick · Cross send · Square new replies · L1/R1 scroll · Circle back"
+	want := "Крестовина выбор · Крест отправить · Квадрат новые ответы · L1/R1 прокрутка · Круг назад"
+	withLanguage(t, "ru", map[string]string{i18nNum.ReplaceAllString(hint, "#"): "D-pad выбор · L#/R# прокрутка"})
+	resetTmplCache(t)
+	if got := tr(hint); got != want {
+		t.Errorf("tr: %q", got)
+	}
+	if got := hudText(hint); got != want {
+		t.Errorf("hudText: %q", got)
+	}
+	if got := hudText("Group chat - pick 2+ contacts"); !strings.HasSuffix(got, " - выберите 2+ контакта") {
+		t.Errorf("the new group's row: %q", got)
 	}
 }

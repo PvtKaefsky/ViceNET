@@ -235,7 +235,7 @@ func fsTick(p *Plugin) {
 		if hp > 0 {
 			pt.LastHP = hp
 		}
-		if pt.HP0 > 0 && hp > 0 && float64(hp)/float64(pt.HP0) < near && !pt.NearDeath {
+		if pt.HP0 > 0 && hp > 0 && fightHealthLeft(hp, pt.HP0) < near && !pt.NearDeath {
 			pt.NearDeath = true
 		}
 		if dead && !pt.Dead {
@@ -449,7 +449,7 @@ func fsHurtWord(pt *fsPart) string {
 	if pt.HP0 <= 0 || pt.Hurt == 0 {
 		return "not hurt"
 	}
-	lost := 1 - float64(pt.HPMin)/float64(pt.HP0)
+	lost := 1 - fightHealthLeft(pt.HPMin, pt.HP0)
 	switch {
 	case lost > 0.5:
 		return "badly hurt"
@@ -734,7 +734,7 @@ func fsStatus(p *Plugin) map[string]any {
 			parts = append(parts, map[string]any{"name": pt.Name, "side": map[string]string{"you": "your side", "them": "other side"}[pt.Side],
 				"state": fsHurtWord(pt), "hurt_times": pt.Hurt, "kills": len(pt.Kills), "ran": pt.Ran, "how": fsHow(pt, "player")})
 		}
-		m := map[string]any{"fight": b.ID, "where": b.Where, "started": humanAgo(b.Start) + " ago", "people": parts, "witnesses": len(b.Witness)}
+		m := map[string]any{"fight": b.ID, "where": b.Where, "started": humanAgo(b.Start), "people": parts, "witnesses": len(b.Witness)}
 		if b.End.IsZero() {
 			m["state"] = "going on"
 		} else {

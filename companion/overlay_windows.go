@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"image"
 	"image/draw"
 	_ "image/jpeg"
@@ -171,8 +172,10 @@ func (s *ovSurface) free() {
 		pDeleteDC.Call(s.mdc)
 		pDeleteObject.Call(s.mbmp)
 	}
-	for _, f := range s.fonts {
-		pDeleteObject.Call(f)
+	for _, set := range []map[int]uintptr{s.fonts, s.efonts, s.ifonts} {
+		for _, f := range set {
+			pDeleteObject.Call(f)
+		}
 	}
 	*s = ovSurface{}
 }
@@ -504,6 +507,7 @@ func runOverlay() {
 		}
 		fg, _, _ := pGetForegroundWindowO.Call()
 		visible := game != 0 && (fg == game || fg == hwnd) && (gameState() != "paused" || pausePageOn.Load()) // the pause menu / map: no overlay (2.1.81: unless ViceNet's settings are open from it)
+		why := ovHideReason(visible, game != 0, fg == game || fg == hwnd)
 		// (2.0.14) nothing to draw: no window. A full-screen layered window over the game, even an empty one, keeps
 		// Windows compositing every game frame (no direct flip), which made the game's own phone and the map
 		// transition slow. It's only up while there's text on screen.
@@ -515,13 +519,17 @@ func runOverlay() {
 			lastContent = time.Now()
 		} else if time.Since(lastContent) > 500*time.Millisecond {
 			visible = false
+			why = cmp.Or(why, "nothing to draw")
 		}
 		if ic, _, _ := pIsIconic.Call(game); ic != 0 {
 			visible = false
+			why = "minimised"
 		}
 		if ovCaptureReq.Load() > 0 { // (2.0.62) Omnisight is copying the screen
 			visible = false
+			why = "Omnisight is copying the screen"
 		}
+		ovNoteHide(why)
 		if !visible {
 			if shown {
 				pShowWindow.Call(hwnd, 0)

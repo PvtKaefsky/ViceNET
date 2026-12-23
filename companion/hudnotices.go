@@ -59,10 +59,11 @@ func showStyled(style, title, body, pic string, secs float64) {
 		if title != "" && title != "ViceNet" && t != "" {
 			t = title + ": " + t
 		}
-		if t == "" || errorRepeat(t) || dupNotice("help\x00"+t) || sameAsRecentNotice(t) {
+		text, _, _ := nhOK()
+		if t == "" || text && (errorRepeat(t) || sameAsRecentNotice(t) || dupNotice("help\x00"+t)) {
 			return
 		}
-		if text, _, _ := nhOK(); text {
+		if text {
 			lastNoticeNs.Store(time.Now().UnixNano())
 			sendCmd("NHUD", "help", strconv.Itoa(int(secs)), uiText(tr(uiText(t))))
 			return

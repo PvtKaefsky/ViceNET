@@ -1,11 +1,12 @@
 @echo off
 rem =================================================================================================
-rem  ViceNet 2.1.93 - uninstaller
+rem  ViceNet 2.2.3 - uninstaller
 rem
 rem  Takes ViceNet out of a VIctory-based build with VISE (larp, Ignition, Vodka, ...):
 rem    plugins\ViceNet.asi                      the in-game part
 rem    plugins\ViceNet\                         the companion, its data and the dashboard
 rem    scripts\vicenet_ui.luau, vicenet_apps.luau and their scripts\.data\*.json   written by ViceNet.asi
+rem    scripts\vicenet_fonts\                   the phone's fonts, written by ViceNet.asi
 rem  Your settings, keys, saves, voices and prompts are kept by default: plugins\ViceNet is moved to
 rem  ViceNet-backup\ViceNet-removed-<date> in the build folder (run install.bat again later and copy it back,
 rem  or delete it). Answer D instead to delete everything for good.
@@ -113,8 +114,11 @@ if exist "%T%\ViceNet.asi" del /f /q "%T%\ViceNet.asi" || goto remove_failed
 if exist "%SD%\vicenet_ui.luau" del /f /q "%SD%\vicenet_ui.luau" >nul 2>&1
 if exist "%SD%\vicenet_apps.luau" del /f /q "%SD%\vicenet_apps.luau" >nul 2>&1
 if exist "%SD%\lib\vicenet_phone_screen.luau" del /f /q "%SD%\lib\vicenet_phone_screen.luau" >nul 2>&1
+if exist "%SD%\lib\vicenet_fork_text.luau" del /f /q "%SD%\lib\vicenet_fork_*" >nul 2>&1
 if exist "%SD%\.data\vicenet_ui.json" del /f /q "%SD%\.data\vicenet_ui.json" >nul 2>&1
 if exist "%SD%\.data\vicenet_apps.json" del /f /q "%SD%\.data\vicenet_apps.json" >nul 2>&1
+if exist "%SD%\vicenet_fonts\" del /f /q "%SD%\vicenet_fonts\vicenet.ttf" "%SD%\vicenet_fonts\vicenet_ru.ttf" >nul 2>&1
+if exist "%SD%\vicenet_fonts\" rmdir "%SD%\vicenet_fonts" >nul 2>&1
 if not exist "%T%\ViceNet\" goto done
 if not defined KEEP goto delete_all
 set "STAMP="

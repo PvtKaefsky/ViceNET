@@ -74,7 +74,7 @@ func bioTextFor(n NPC, context string) string {
 	if q := strings.TrimSpace(quirkSection(n)); q != "" {
 		rest = append(rest, bioBlock{"", q, nil}) // has its own heading
 	}
-	low := strings.ToLower(context)
+	low := strings.ToLower(bioCues(context))
 	in := make([]bool, len(rest))
 	for i, r := range rest {
 		for _, w := range r.words {

@@ -17,7 +17,7 @@ var socialPostureWords = []struct {
 	v int
 }{
 	{"makeitrain", 3}, {"twerk", 3}, {"dance", 3}, {"dancing", 3}, {"party", 3}, {"club", 2}, {"strip", 2}, {"pole", 2}, {"cheer", 2},
-	{"flirt", 3}, {"hangout", 2}, {"hang out", 2}, {"drink", 1}, {"beer", 1}, {"cocktail", 1}, {"toast", 2}, {"selfie", 1}, {"music", 1},
+	{"flirt", 3}, {"flirty", 3}, {"grabdrink", 1}, {"fallasleep", -2}, {"hangout", 2}, {"hang out", 2}, {"drink", 1}, {"beer", 1}, {"cocktail", 1}, {"toast", 2}, {"selfie", 1}, {"music", 1},
 	{"guitar", 1}, {"bongo", 1}, {"musician", 1}, {"chat", 1}, {"smoke", 0}, {"beg", -1}, {"sleep", -2}, {"passed out", -2}, {"read", -1},
 	{"sit ground", -1}, {"tweak", -1},
 }
@@ -30,7 +30,7 @@ func postureSocial(scenario string) int {
 	}
 	best, found := 0, false
 	for _, x := range socialPostureWords {
-		if strings.Contains(s, x.w) {
+		if hasWholeWord(s, x.w) {
 			if !found || x.v > best || (best <= 0 && x.v < best) {
 				best, found = x.v, true
 			}
@@ -93,8 +93,8 @@ func workSocial(n NPC) bool {
 		}
 	}
 	o := strings.ToLower(n.Occupation)
-	for _, w := range []string{"bartend", "waitress", "waiter", "server", "dancer", "stripper", "promoter", "dj", "hostess", "bouncer", "barista", "bottle girl"} {
-		if strings.Contains(o, w) {
+	for _, w := range []string{"bartend", "bartender", "bartending", "waitress", "waiter", "server", "dancer", "stripper", "promoter", "dj", "hostess", "bouncer", "barista", "bottle girl"} {
+		if hasWholeWord(o, w) {
 			return true
 		}
 	}

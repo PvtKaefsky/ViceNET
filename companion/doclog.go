@@ -59,6 +59,7 @@ func initDocLog() {
 	}
 	c.ElevenLabsKey = mask(c.ElevenLabsKey)
 	c.HFToken = mask(c.HFToken)
+	c.DevBridgeToken = mask(c.DevBridgeToken)
 	if b, err := json.MarshalIndent(c, "", "  "); err == nil {
 		_ = os.WriteFile(filepath.Join(dir, docSession+"-config.json"), b, 0o644)
 	}

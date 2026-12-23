@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -43,6 +42,8 @@ type NPC struct {
 	Following       bool              `json:"following"`
 	Guard           bool              `json:"guard"`
 	Mood            string            `json:"mood"`
+	GameMood        string            `json:"game_mood,omitempty"`     // (2.1.95) from what's happening to them in the game right now
+	GameMoodWhy     string            `json:"game_mood_why,omitempty"` // and why
 	History         []Line            `json:"history"`
 	Memories        []string          `json:"memories"`
 	Summarized      int               `json:"summarized"`          // history lines already turned into memories
@@ -91,31 +92,32 @@ type NPC struct {
 	Nicknames       map[string]Nick   `json:"nicknames,omitempty"`         // 1.25: what they call people (key or "player")
 	DetourUntil     time.Time         `json:"-"`                           // 1.22: off doing a LocalInteraction until then
 	// v1.3 persistent NPCs (persist.go)
-	VNID          string     `json:"vn_id,omitempty"` // ViceNet ID in this save chain
-	PersistedAt   time.Time  `json:"persisted_at,omitempty"`
-	PersistReason string     `json:"persist_reason,omitempty"`
-	PrevName      string     `json:"prev_name,omitempty"`
-	GameLabel     string     `json:"game_label,omitempty"` // the game's generic label: Local, Police Officer...
-	Nickname      string     `json:"nickname,omitempty"`
-	DOB           string     `json:"dob,omitempty"` // YYYY-MM-DD
-	Appearance    Appearance `json:"appearance"`
-	ModelKey      string     `json:"model_key,omitempty"`    // 64-bit model key (hex) for respawning
-	Outfit        string     `json:"outfit,omitempty"`       // (2.0.67) the 12-byte outfit key (hex) they were seen in: the same look when respawned
-	OutfitMK      string     `json:"outfit_mk,omitempty"`    // the model it was read on
-	DynamicBio    *bool      `json:"dynamic_bio,omitempty"`  // (2.1.74) their bio rewritten once per in-game day (nil: the old all-companions switch)
-	KeptClothes   []string   `json:"kept_clothes,omitempty"` // (2.1.74) the pieces a companion keeps on (16 hex each)
-	OrigClothes   []string   `json:"orig_clothes,omitempty"` // (2.1.74) what they first had on, when ViceNet read it
-	OrigBody      []string   `json:"orig_body,omitempty"`    // (2.1.85) their own body items (face, head, hair, hands, skin) the first clean time they were read
-	CompSince     time.Time  `json:"comp_since,omitempty"`   // (2.1.90) with the player since (game time)
-	CompSinceReal time.Time  `json:"comp_since_real,omitempty"`
-	Together      []Line     `json:"together,omitempty"`    // (2.1.90) notable things that happened with the player around (game time)
-	OutfitDesc    string     `json:"outfit_desc,omitempty"` // (2.0.68) what that outfit is (garments and colours), from the Vision model
-	FirstVoice    string     `json:"first_voice,omitempty"` // (2.0.76) "engine|voice": the voice they were first heard in, kept from then on
-	OutfitDescAt  time.Time  `json:"outfit_desc_at,omitempty"`
-	LastPos       [3]float64 `json:"last_pos"`
-	MetAt         string     `json:"met_at,omitempty"`
-	Despawned     bool       `json:"despawned,omitempty"`
-	Respawns      int        `json:"respawns,omitempty"`
+	VNID          string         `json:"vn_id,omitempty"` // ViceNet ID in this save chain
+	PersistedAt   time.Time      `json:"persisted_at,omitempty"`
+	PersistReason string         `json:"persist_reason,omitempty"`
+	PrevName      string         `json:"prev_name,omitempty"`
+	GameLabel     string         `json:"game_label,omitempty"` // the game's generic label: Local, Police Officer...
+	Nickname      string         `json:"nickname,omitempty"`
+	DOB           string         `json:"dob,omitempty"` // YYYY-MM-DD
+	Appearance    Appearance     `json:"appearance"`
+	ModelKey      string         `json:"model_key,omitempty"`      // 64-bit model key (hex) for respawning
+	Outfit        string         `json:"outfit,omitempty"`         // (2.0.67) the 12-byte outfit key (hex) they were seen in: the same look when respawned
+	OutfitMK      string         `json:"outfit_mk,omitempty"`      // the model it was read on
+	DynamicBio    *bool          `json:"dynamic_bio,omitempty"`    // (2.1.74) their bio rewritten once per in-game day (nil: the old all-companions switch)
+	KeptClothes   []string       `json:"kept_clothes,omitempty"`   // (2.1.74) the pieces a companion keeps on (16 hex each)
+	OrigClothes   []string       `json:"orig_clothes,omitempty"`   // (2.1.74) what they first had on, when ViceNet read it
+	OrigBody      []string       `json:"orig_body,omitempty"`      // (2.1.85) their own body items (face, head, hair, hands, skin) the first clean time they were read
+	SchedOverride *SchedOverride `json:"sched_override,omitempty"` // (2.2.2) their day on hold (a visit at home...), from the API
+	CompSince     time.Time      `json:"comp_since,omitempty"`     // (2.1.90) with the player since (game time)
+	CompSinceReal time.Time      `json:"comp_since_real,omitempty"`
+	Together      []Line         `json:"together,omitempty"`    // (2.1.90) notable things that happened with the player around (game time)
+	OutfitDesc    string         `json:"outfit_desc,omitempty"` // (2.0.68) what that outfit is (garments and colours), from the Vision model
+	FirstVoice    string         `json:"first_voice,omitempty"` // (2.0.76) "engine|voice": the voice they were first heard in, kept from then on
+	OutfitDescAt  time.Time      `json:"outfit_desc_at,omitempty"`
+	LastPos       [3]float64     `json:"last_pos"`
+	MetAt         string         `json:"met_at,omitempty"`
+	Despawned     bool           `json:"despawned,omitempty"`
+	Respawns      int            `json:"respawns,omitempty"`
 	// 1.14: what kind of ped the game made them
 	ModelName string `json:"model_name,omitempty"` // the game's model name (from its 64-bit model key), e.g. a_m_m_aa_corporate_formal_mixed_high_00
 	PedType   string `json:"ped_type,omitempty"`
@@ -306,6 +308,8 @@ func npcName(id string) string {
 		return playerName()
 	}
 	if n := getNPC(id); n != nil {
+		npcMu.Lock()
+		defer npcMu.Unlock()
 		return n.Name
 	}
 	return "someone"
@@ -419,7 +423,7 @@ func npcSnapshot(id string) NPC {
 	npcMu.Lock()
 	defer npcMu.Unlock()
 	if n := lookup(id); n != nil {
-		c := *n
+		c := npcCopy(n)
 		c.History = append([]Line(nil), n.History...)
 		c.Memories = append([]string(nil), n.Memories...)
 		c.Traits = append([]string(nil), n.Traits...)
@@ -467,7 +471,10 @@ func describePersona(n NPC) string {
 }
 
 func playerName() string {
-	if n := strings.TrimSpace(C().PlayerName); n != "" {
+	cfgMu.RLock()
+	n := strings.TrimSpace(cfg.PlayerName)
+	cfgMu.RUnlock()
+	if n != "" && leadNamed(n) == "" {
 		return n
 	}
 	if s := currentWorld(); s != nil {
@@ -477,6 +484,9 @@ func playerName() string {
 		case 0xD058819F:
 			return "Lucia"
 		}
+	}
+	if n != "" {
+		return n
 	}
 	return "the player"
 }
@@ -542,7 +552,7 @@ func voiceTable() []VoiceRow {
 	npcMu.Lock()
 	list := make([]NPC, 0, len(npcs))
 	for _, n := range npcs {
-		list = append(list, *n)
+		list = append(list, npcCopy(n))
 	}
 	npcMu.Unlock()
 	rows := map[string]*VoiceRow{}
@@ -618,7 +628,7 @@ func allNPCs() []NPC {
 	defer npcMu.Unlock()
 	out := make([]NPC, 0, len(npcs))
 	for _, n := range npcs {
-		out = append(out, *n)
+		out = append(out, npcCopy(n))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].LastSeen.After(out[j].LastSeen) })
 	return out
@@ -626,12 +636,14 @@ func allNPCs() []NPC {
 
 func npcStorePath() string { return filepath.Join(chainDir(), "npcs.json") }
 
-func loadNPCStore() {
-	if b, err := os.ReadFile(npcStorePath()); err == nil {
+func loadNPCStoreLocked() {
+	if b, err := storeRead(npcStorePath()); err == nil {
 		var m map[string]*NPC
-		if json.Unmarshal(b, &m) == nil {
-			npcMu.Lock()
+		if storeDecode(npcStorePath(), b, &m) {
 			for k, n := range m {
+				if n == nil {
+					continue
+				}
 				if n.Key == "" {
 					n.Key = k
 				}
@@ -640,6 +652,7 @@ func loadNPCStore() {
 					n.ID, n.Despawned = "", true
 				}
 				ensureIdentity(n)
+				repairLead(n)
 				repairFromBio(n)          // (2.0.53)
 				namesFromPersistReason(n) // (2.1.5) who already knew the player's name before persistence stopped meaning it
 				if n.First == "" {
@@ -654,9 +667,14 @@ func loadNPCStore() {
 					byEntity[n.ID] = n.Key
 				}
 			}
-			npcMu.Unlock()
 		}
 	}
+}
+
+func loadNPCStore() {
+	npcMu.Lock()
+	loadNPCStoreLocked()
+	npcMu.Unlock()
 	npcSaverOnce.Do(func() {
 		go func() {
 			for range time.Tick(time.Minute) {
@@ -668,6 +686,12 @@ func loadNPCStore() {
 }
 
 func saveNPCStore() {
+	storeSaveMu.Lock()
+	defer storeSaveMu.Unlock()
+	writeNPCStore(npcStorePath())
+}
+
+func writeNPCStore(path string) {
 	npcMu.Lock()
 	// Persistent characters are kept for good; ambient ones while seen in the last 2 hours.
 	keep := map[string]*NPC{}
@@ -681,12 +705,7 @@ func saveNPCStore() {
 	npcs = keep
 	b, err := json.Marshal(keep)
 	npcMu.Unlock()
-	if err == nil {
-		tmp := npcStorePath() + ".tmp"
-		if os.WriteFile(tmp, b, 0o644) == nil {
-			_ = os.Rename(tmp, npcStorePath())
-		}
-	}
+	storeWrite(path, b, err)
 }
 
 // (2.1.12) cheap lookups for hot paths (audio callbacks 25 times a second, every AI call): no copy of the

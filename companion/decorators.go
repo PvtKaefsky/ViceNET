@@ -118,7 +118,7 @@ func registerExternalDecorator(d Decorator) error {
 			return renderString(dd.Name, dd.Template, map[string]any{"args": args, "player": playerInfo()})
 		}
 	case "url":
-		if !strings.HasPrefix(d.URL, "http://127.0.0.1") && !strings.HasPrefix(d.URL, "http://localhost") {
+		if !callbackIsLocal(d.URL) {
 			return fmt.Errorf("callback URLs must be on this PC (http://127.0.0.1:...)")
 		}
 		cache := map[string]struct {
@@ -135,7 +135,7 @@ func registerExternalDecorator(d Decorator) error {
 			}
 			cmu.Unlock()
 			body, _ := json.Marshal(map[string]any{"decorator": dd.Name, "args": args})
-			cl := &http.Client{Timeout: 400 * time.Millisecond}
+			cl := &http.Client{Timeout: 400 * time.Millisecond, CheckRedirect: callbackRedirect}
 			resp, err := cl.Post(dd.URL, "application/json", bytes.NewReader(body))
 			if err != nil {
 				return nil, err
@@ -185,7 +185,7 @@ func resolveActor(id string) (Ped, *NPC, bool) {
 	n := lookup(id)
 	var cp *NPC
 	if n != nil {
-		c := *n
+		c := npcCopy(n)
 		cp = &c
 		id = n.ID
 	}
@@ -284,7 +284,12 @@ func actorInfo(id string) map[string]any {
 	m := map[string]any{
 		"UUID": n.ID, "key": n.Key, "name": n.Name, "isValid": ok && !p.Dead, "isFemale": !n.Male,
 		"gender": map[bool]string{true: "male", false: "female"}[n.Male], "age": int64(n.Age), "occupation": n.Occupation,
-		"traits": jValue(n.Traits), "mood": n.Mood, "isPolice": n.Police, "group": n.Group, "isFollower": n.Following,
+		"traits": jValue(n.Traits), "mood": func() string { // (2.1.95) the in-game mood first, while it lasts
+			if gm, _ := gameMoodOf(n.ID); gm != "" {
+				return gm
+			}
+			return n.Mood
+		}(), "moodWhy": func() string { _, w := gameMoodOf(n.ID); return w }(), "isPolice": n.Police, "group": n.Group, "isFollower": n.Following,
 		"isBodyguard": n.Guard, "isPersistent": n.Persistent, "items": jValue(n.Items), "bucked": int64(n.Bucked),
 		"voice": func() string { v, _ := effectiveVoice(*n); return v }(), "gameVoice": fmt.Sprintf("%08X", uint32(n.GameVoice)), "packages": jValue(packageNames(n.ID)),
 		"memoryCount": int64(len(n.Memories)), "__str__": n.Name,
@@ -358,6 +363,7 @@ func actorInfo(id string) map[string]any {
 		m["movement"] = moveText(p.Mv)
 		m["footing"] = footText(p.Foot)
 		m["weapon"] = weaponText(p.Wpn)
+		m["weaponOnBack"] = weaponText(p.Bwpn)
 		var with []string
 		var withIDs []map[string]any // (2.0.13) the dashboard links each one
 		for _, c := range companionsOf(s, p.ID) {

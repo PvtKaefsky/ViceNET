@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -63,9 +64,8 @@ func lastGameExe() string {
 
 // gameDirs: the game executable's folder and the folders above it (a VIper mod's files are in <game>\mods\<package>).
 func gameDirs() []string {
-	ex := lastGameExe()
 	var out []string
-	if ex != "" {
+	for _, ex := range []string{lastGameExe(), baseDir} {
 		d := filepath.Dir(strings.ReplaceAll(ex, "\\", string(filepath.Separator)))
 		for i := 0; i < 4 && d != "" && d != "." && d != string(filepath.Separator); i++ {
 			out = append(out, d)
@@ -260,7 +260,7 @@ func modWatchKeys() []int {
 	return out
 }
 
-var lastModKeys string
+var lastModKeys atomic.Value
 
 // refreshModKeys: re-sends the watched keys when a mod's hotkey setting changed.
 func refreshModKeys() {
@@ -271,7 +271,7 @@ func refreshModKeys() {
 			keys += "," + itoa(k)
 		}
 	}
-	if keys != lastModKeys && lastModKeys != "" {
+	if last := lastModKeys.Load(); last != nil && last != keys {
 		sendGameSettings()
 	}
 }

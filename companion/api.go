@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -51,7 +52,9 @@ func modName(r *http.Request, body string) string {
 
 func touchMod(name string) {
 	modMu.Lock()
-	if m := mods[strings.ToLower(name)]; m != nil {
+	k := strings.ToLower(name)
+	if m := cmp.Or(mods[k], knownMods[k]); m != nil {
+		mods[k] = m
 		m.LastSeen = time.Now()
 	}
 	modMu.Unlock()
@@ -85,6 +88,7 @@ func apiV1(mux *http.ServeMux) {
 	apiWorn(h)       // (2.1.28 outfitwear.go) a mod's list of the clothing pieces someone has on
 	apiActorMeta(h)  // (2.1.28 apimeta.go) a mod's own fields on a person, shown with where they came from
 	apiStatusTags(h) // (statustags.go) a mod's few words on a person, shown with them in prompts
+	apiLife(h)       // (2.2.2 apilife.go) schedules, homes, work, tourists, households, and 2.1.47-2.2.1's features
 
 	// ---- mods
 	h("POST /api/v1/mods/register", func(w http.ResponseWriter, r *http.Request) {
@@ -234,6 +238,10 @@ func apiV1(mux *http.ServeMux) {
 		}
 		if in.CallbackURL != "" && af.Executor.URL == "" {
 			af.Executor = Executor{Type: "http", URL: in.CallbackURL}
+		}
+		if af.Executor.URL != "" && !callbackIsLocal(af.Executor.URL) {
+			fail(w, 400, "callbackUrl must be on this PC")
+			return
 		}
 		if in.TriggeringEventTypesCsv != "" {
 			for _, t := range strings.Split(in.TriggeringEventTypesCsv, ",") {
@@ -686,7 +694,7 @@ func apiV1(mux *http.ServeMux) {
 			return chatWith(role, rr.Provider, m, mt, rr.TimeoutS, []Msg{{Role: "user", Content: prompt}}, "mod:"+modName(r, in.Mod))
 		}
 		if in.CallbackURL != "" {
-			if !strings.HasPrefix(in.CallbackURL, "http://127.0.0.1") && !strings.HasPrefix(in.CallbackURL, "http://localhost") {
+			if !callbackIsLocal(in.CallbackURL) {
 				fail(w, 400, "callbackUrl must be on this PC")
 				return
 			}
@@ -697,7 +705,7 @@ func apiV1(mux *http.ServeMux) {
 					res["error"] = err.Error()
 				}
 				b, _ := json.Marshal(res)
-				cl := &http.Client{Timeout: 10 * time.Second}
+				cl := &http.Client{Timeout: 10 * time.Second, CheckRedirect: callbackRedirect}
 				if resp, err := cl.Post(in.CallbackURL, "application/json", bytes.NewReader(b)); err == nil {
 					resp.Body.Close()
 				}
@@ -965,7 +973,7 @@ func apiV1(mux *http.ServeMux) {
 	// ---- config, game, notifications
 	h("GET /api/v1/config", func(w http.ResponseWriter, r *http.Request) {
 		c := C()
-		c.Providers, c.ElevenLabsKey, c.HFToken = nil, "", ""
+		c.Providers, c.ElevenLabsKey, c.HFToken, c.DevBridgeToken = nil, "", "", ""
 		b, _ := json.Marshal(c)
 		var m map[string]any
 		_ = json.Unmarshal(b, &m)

@@ -222,6 +222,8 @@ func init() {
 					rideMu.Unlock()
 				}
 				forgetOverflow(n.Key) // (2.1.81) asked for: theirs to keep, not an overflow car that stops when you get out
+				onPackageRemoved(n.ID, WaitPackage)
+				unregisterPackage(n.ID, WaitPackage)
 				startCarFollow(n)
 				addMemory(n.Key, "You're following "+playerName()+" in your own car.")
 				return n.Name + " follows you in their car"
@@ -384,7 +386,7 @@ func followOnFoot(n NPC, why string) {
 		r.Note = "you told them to get out"
 		rideMu.Unlock()
 	}
-	withNPC(n.Key, func(x *NPC) { x.Waiting = false })
+	onPackageRemoved(n.ID, WaitPackage)
 	unregisterPackage(n.ID, WaitPackage)
 	unregisterPackage(n.ID, BusyPackage)
 	sendCmd("ACT", "unbusy", n.ID, noID, "")

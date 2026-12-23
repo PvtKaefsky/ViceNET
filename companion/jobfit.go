@@ -24,10 +24,10 @@ var jobKinds = []jobKindDef{
 	{"hotel", []string{"hotel", "housekeep", "concierge", "bellhop", "front desk", "motel", "valet"}},
 	{"retail", []string{"retail", "cashier", "store", "shop", "clerk", "sales associate", "stocker", "boutique"}},
 	{"medical", []string{"nurse", "doctor", "surgeon", "paramedic", "medic", "pharmac", "dental", "hygienist", "clinic"}},
-	{"gas", []string{"gas station", "car wash", "mechanic", "auto shop", "tow"}},
+	{"gas", []string{"gas station", "car wash", "mechanic", "auto shop", "tow", "towing", "tow truck"}},
 	{"entertainment", []string{"dancer", "stripper", "dj", "psychic", "fortune teller", "promoter", "musician", "club", "casino", "bowling", "arcade"}},
-	{"office", []string{"office", "accountant", "lawyer", "attorney", "paralegal", "insurance", "real estate", "travel agent", "marketing", "banker", "bank teller", "teller", "hr ", "manager", "it support", "tech", "consultant", "broker", "analyst", "developer", "receptionist", "secretary"}},
-	{"industrial", []string{"warehouse", "dock", "port", "factory", "plant", "trucker", "forklift", "mill", "farm", "refinery", "logging", "mining"}},
+	{"office", []string{"office", "accountant", "lawyer", "attorney", "paralegal", "insurance", "real estate", "travel agent", "marketing", "banker", "bank teller", "teller", "hr", "manager", "it support", "tech", "consultant", "broker", "analyst", "developer", "receptionist", "secretary"}},
+	{"industrial", []string{"warehouse", "dock", "port", "airport", "seaport", "factory", "plant", "trucker", "forklift", "mill", "sawmill", "millwright", "millworker", "farm", "refinery", "logging", "mining"}},
 	{"security", []string{"security", "guard", "bouncer", "doorman"}},
 	{"beach", []string{"lifeguard", "surf", "boat", "marina", "fisher", "charter"}},
 }
@@ -44,17 +44,17 @@ func jobKind(n NPC) string {
 	if n.Police {
 		return "emergency"
 	}
-	model := strings.ToLower(n.ModelName)
+	model := strings.ReplaceAll(strings.ToLower(n.ModelName), "_", " ")
 	for _, k := range jobKinds {
 		for _, w := range k.words {
-			if strings.Contains(occ, w) {
+			if holdsJobWord(occ, w) {
 				return k.kind
 			}
 		}
 	}
 	for _, k := range jobKinds {
 		for _, w := range k.words {
-			if strings.Contains(model, strings.ReplaceAll(w, " ", "")) {
+			if holdsJobWord(model, strings.ReplaceAll(w, " ", "")) {
 				return k.kind
 			}
 		}
@@ -71,7 +71,7 @@ func jobFits(kind string, p Place) bool {
 	cat := p.Category
 	has := func(ws ...string) bool {
 		for _, w := range ws {
-			if strings.Contains(name, w) {
+			if holdsJobWord(name, w) {
 				return true
 			}
 		}
@@ -89,11 +89,11 @@ func jobFits(kind string, p Place) bool {
 	case "medical":
 		return has("hospital", "clinic", "medical", "pharmacy", "dental", "health", "care") || (strings.Contains(cat, "Emergency") && !has("police", "sheriff", "fire"))
 	case "gas":
-		return strings.Contains(cat, "Gas") || has("auto", "garage", "car wash", "tow", "motor", "tire")
+		return strings.Contains(cat, "Gas") || has("auto", "garage", "car wash", "tow", "towing", "motor", "tire")
 	case "office":
 		return strings.Contains(cat, "Business") || strings.Contains(cat, "Services") || has("bank", "office", "tower", "plaza", "agency", "realty", "insurance", "law")
 	case "industrial":
-		return strings.Contains(cat, "Industrial") || strings.Contains(cat, "Transport") || has("port", "dock", "warehouse", "farm", "mill")
+		return strings.Contains(cat, "Industrial") || strings.Contains(cat, "Transport") || has("port", "dock", "warehouse", "farm", "mill", "sawmill")
 	case "security":
 		return !strings.Contains(cat, "Nature") && !strings.Contains(cat, "Homes")
 	case "entertainment":

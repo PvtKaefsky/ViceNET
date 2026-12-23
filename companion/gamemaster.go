@@ -87,6 +87,12 @@ func eligibleForGM(p Ped, s *Snapshot) bool {
 	if (p.Follower || p.Guard) && C().CrouchSilence && s.Player.Stealth {
 		return false // (2.1.90) you're crouched: your companions keep quiet
 	}
+	if _, agg := aggressorOf(p.ID); agg {
+		return false // (2.1.96) people who came to hurt someone don't stop for a chat about the weather
+	}
+	if _, vis := bizLive.Load(p.ID); vis {
+		return false // (2.1.96) nor business visitors, who are here for something
+	}
 	return p.Human && !p.Dead && !p.Combat && !p.Flee && !p.Ragdoll && !unconscious(p) && !p.Shoot && !p.Prot && s.distToPlayer(p) <= nearbyR() &&
 		!(justPlacedNear(p.ID) && s.distToPlayer(p) > 6) // (2.0.38) someone just put near you: you go to them
 }
@@ -272,6 +278,7 @@ func gmConversation() bool {
 		ma, mb := npcNameMaskerX(s, pr.a.ID, both), npcNameMaskerX(s, pr.b.ID, both)
 		gmEvents = mb(ma(gmEvents))
 		heard = mb(ma(heard))
+		topic = mb(ma(topic)) // (2.1.94) the topic named people too ("Renee Pierce's horn honking")
 	}
 	out, err := chatL("default", maskPlayerName(maskID, []Msg{{Role: "user", Content: renderPrompt("gm_conversation.tmpl", map[string]any{
 		"Setting": renderPrompt("setting.tmpl", nil), "Player": playerName(), "World": worldContext(s), "Scene": scene,
@@ -372,6 +379,7 @@ func gmConversation() bool {
 		if l.b {
 			id, n = pr.b.ID, nb
 		}
+		l.text = maskUnknownNames(id, l.text)                                                                                                             // (2.1.94) no names of people they don't know
 		l.text = capRoleplay(npcSnapshot(id), stripSpokenNumber(npcSnapshot(id), tameSpanish(npcSnapshot(id), tameFillers(npcSnapshot(id), l.text)), "")) // (1.25) the same filler limits as one-on-one talk; (2.0.61) no phone numbers
 		if l.text == "" {
 			continue
@@ -729,12 +737,12 @@ func companionAside(id string, phone bool) {
 		sendCmd("ACT", "scenario", id, noID, fmt.Sprintf("%d:%d", h, 22000))
 		publish("gm", "Game Master", who+" takes a call", nil)
 		trig := fmt.Sprintf("(Your phone: you're on a short call with someone from your own life (a friend, family, work: whoever fits you), not %s. Say your side of it, in the moment, a line or two; we only hear you. Then you'll hang up.)", playerName())
-		requestSpeak(P1Directed, "gmf", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "player", trig, 1, t) })
+		requestSpeak(P1Directed, "gmf", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "phone", trig, 1, t) })
 		return
 	}
 	publish("gm", "Game Master", who+" mutters to themselves", nil)
 	trig := "(Mutter something to yourself, under your breath: a thought out loud about something around you or on your mind. Not to anyone; a few words.)"
-	requestSpeak(P1Directed, "gmf", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "player", trig, 1, t) })
+	requestSpeak(P1Directed, "gmf", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "self", trig, 1, t) })
 }
 
 // somethingHappened (2.0.53): an event worth talking about (importance 2+, not just someone talking) in the last d.

@@ -23,30 +23,34 @@ func runDynamicBios() {
 		if !ok {
 			continue
 		}
-		day := now.Format("2006-01-02")
-		for _, n := range allNPCs() {
-			if !dynamicBioOn(n) || n.Deceased || n.Key == "" || n.Bio == nil {
-				continue
-			}
-			if d, _ := n.Meta[bioDayField].(string); d == day {
-				continue
-			}
-			if d, _ := n.Meta[bioDayField].(string); d == "" {
-				// first time: today counts as written (the bio they have is today's); the rewrite comes tomorrow
-				setBioDay(n.Key, day)
-				continue
-			}
-			if err := rewriteBioDynamic(n); err != nil {
-				logf("dynamic bio for %s: %v", n.Name, err)
-			}
-			setBioDay(n.Key, day) // also on failure: tried today
-			break                 // one per minute
-		}
+		updateDynamicBio(now.Format("2006-01-02"))
 	}
 }
 
-func setBioDay(key, day string) {
-	withNPC(key, func(x *NPC) {
+func updateDynamicBio(day string) {
+	chain := C().SaveChain
+	for _, n := range allNPCs() {
+		if !dynamicBioOn(n) || n.Deceased || n.Key == "" || n.Bio == nil {
+			continue
+		}
+		if d, _ := n.Meta[bioDayField].(string); d == day {
+			continue
+		}
+		if d, _ := n.Meta[bioDayField].(string); d == "" {
+			// first time: today counts as written (the bio they have is today's); the rewrite comes tomorrow
+			setBioDay(chain, n.Key, day)
+			continue
+		}
+		if err := rewriteBioDynamic(chain, n); err != nil {
+			logf("dynamic bio for %s: %v", n.Name, err)
+		}
+		setBioDay(chain, n.Key, day) // also on failure: tried today
+		break                        // one per minute
+	}
+}
+
+func setBioDay(chain, key, day string) {
+	withNPCIn(chain, key, func(x *NPC) {
 		if x.Meta == nil {
 			x.Meta = map[string]any{}
 		}
@@ -54,7 +58,7 @@ func setBioDay(key, day string) {
 	})
 }
 
-func rewriteBioDynamic(n NPC) error {
+func rewriteBioDynamic(chain string, n NPC) error {
 	old := n.Bio
 	prev, _ := json.Marshal(map[string]string{"summary": old.Summary, "personality": old.Personality, "background": old.Background,
 		"relationships": old.Relationships, "aspirations": old.Aspirations, "occupation": old.Occupation, "speech_style": old.SpeechStyle})
@@ -79,7 +83,9 @@ func rewriteBioDynamic(n NPC) error {
 		b.Clothing = old.Clothing
 	}
 	b.Source = "dynamic"
-	withNPC(n.Key, func(x *NPC) { x.Bio = b })
+	if !withNPCIn(chain, n.Key, func(x *NPC) { x.Bio = b }) {
+		return errChainSwitched
+	}
 	publish("bio", n.Name, n.Name+"'s bio was updated for today (dynamic bios)", nil)
 	return nil
 }
