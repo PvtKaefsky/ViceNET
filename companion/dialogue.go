@@ -790,6 +790,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if combat && !(n.Following || n.Guard || p.Follower || p.Guard) {
 		role = "combat" // (2.0.34) companions keep their usual model in a fight: they know you, and say new things
 	}
+	chat := func(role string, msgs []Msg, who string) (string, error) {
+		return chatSpoken(target == "player" && turn != nil && turn.Mode == "player", role, msgs, who)
+	}
 	thinking(speaker, true)
 	reply, err := chat(role, withLang(maskPlayerName(speaker, dialogueMessages(n, data))), n.Name)
 	thinking(speaker, false)
@@ -1415,7 +1418,7 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 	if len(acts) > 0 {
 		rd["Actions"], rd["ActionNames"] = actionListText(acts, best.ID), actionNames(acts)
 	}
-	line, err := chat(role, withLang(maskPlayerName(best.ID, []Msg{{Role: "user", Content: renderPrompt("reaction.tmpl", rd)}})), n.Name)
+	line, err := chatSpoken(false, role, withLang(maskPlayerName(best.ID, []Msg{{Role: "user", Content: renderPrompt("reaction.tmpl", rd)}})), n.Name)
 	if err != nil {
 		return
 	}

@@ -62,7 +62,7 @@ func prepArrival(id, eventText string, fight bool) {
 		"SpeechStyle": speechStyleFor(n, id), "Manner": mannerFor(n, id), "Actions": "", "ActionNames": "",
 	}
 	t0 := time.Now()
-	line, err := chat(role, withLang(maskPlayerName(id, []Msg{{Role: "user", Content: renderPrompt("reaction.tmpl", rd)}})), n.Name)
+	line, err := chatSpoken(false, role, withLang(maskPlayerName(id, []Msg{{Role: "user", Content: renderPrompt("reaction.tmpl", rd)}})), n.Name)
 	if err != nil {
 		docWrite("prep", n.Name+": the line couldn't be made ahead ("+truncate(err.Error(), 80)+"); it's made when they get there")
 		return

@@ -288,6 +288,7 @@ Whisper измерен 2026-12-22 на компьютере `PvtKaefsky`: i5-146
 | [ADR-VIC-138](nested/ADR-VIC-138-companions-wait-when-told.md) | [#138](https://github.com/PvtKaefsky/ViceNET/pull/138) | Спутник остаётся ждать, когда согласился на словах |
 | [ADR-VIC-140](nested/ADR-VIC-140-number-request-forms.md) | [#140](https://github.com/PvtKaefsky/ViceNET/pull/140) | Просьба о номере узнаётся и с лишними словами рядом, и контакт сохраняется |
 | [ADR-VIC-144](nested/ADR-VIC-144-short-answer-room.md) | [#144](https://github.com/PvtKaefsky/ViceNET/pull/144) | Модель, которая рассуждает перед коротким ответом, получает запас токенов, а реплика ждёт поисковую фразу для воспоминаний не дольше 3 секунд |
+| [ADR-VIC-145](nested/ADR-VIC-145-spoken-notes.md) | [#145](https://github.com/PvtKaefsky/ViceNET/pull/145) | Персонаж не произносит заметки модели |
 | [ADR-VIC-147](nested/ADR-VIC-147-memory-language-mention.md) | [#147](https://github.com/PvtKaefsky/ViceNET/pull/147) | Язык разговора не попадает в новые воспоминания |
 
 ## Связанные решения
