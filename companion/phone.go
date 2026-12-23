@@ -570,7 +570,7 @@ func npcAnswersText(key string) {
 		"since_text": inPersonSince(n, lastTextTime(key), 24),
 		"knowledge":  withMeetSpots(knowledgeForText(key, phoneThreadText(key, 4))), // (2.0.11) only what the texts bring up; (2.1.56) real places to meet
 	})
-	out, err := chat("default", withLang([]Msg{{Role: "user", Content: prompt}}), n.Name+" (text)")
+	out, err := chatText("default", withLang([]Msg{{Role: "user", Content: prompt}}), n.Name+" (text)")
 	if err != nil {
 		publish("system", "", "Text reply failed: "+err.Error(), nil)
 		return

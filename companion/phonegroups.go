@@ -284,7 +284,7 @@ func groupReplyU(g *PhoneGroup, key string, mentioned, unprompted bool) bool {
 		"members_ids":  groupMemberIDs(g),
 		"player_quiet": !mentioned && playerQuietInGroup(gk), // (2.0.62)
 	})
-	out, err := chat("default", withLang([]Msg{{Role: "user", Content: prompt}}), n.Name+" (group text)")
+	out, err := chatText("default", withLang([]Msg{{Role: "user", Content: prompt}}), n.Name+" (group text)")
 	if err != nil {
 		return false
 	}
