@@ -57,13 +57,7 @@ hang ten | 0x2534f4cb | 0x24176d84 | 0x2534f4cb | 0x24176d84 | 1.40 | 0 | 180 | 
 call me | 0x2534f4cb | 0x21814280 | 0x2534f4cb | 0x21814280 | 1.40 | 0 | 180 | 0 | 1700
 wave | 0x6f5ae843 | 0xcd852836 | 0x6f5ae843 | 0xcd852836 | 1.60 | 0 | 180 | 0 | 2567
 dance | 0x13dbdfb6 | 0xe2e47ff9 | 0x13dbdfb6 | 0xe2e47ff9 | 1.50 | 0 | 180 | 0 | 4867
-cheer | 0x90a9c8c9 | 0x23c53301 | 0x90a9c8c9 | 0x23c53301 | 1.50 | 0 | 180 | 0 | 3133
-laugh | 0x6a4221f8 | 0x1c261747 | 0x6a4221f8 | 0x1c261747 | 1.40 | 0 | 180 | 0 | 2000
-flirt | 0x00bf847a | 0x7ffa8a3d | 0x00bf847a | 0x7ffa8a3d | 1.30 | 0 | 180 | 0 | 3283
-shrug | 0x85205e2a | 0x228ab117 | 0x85205e2a | 0x228ab117 | 1.40 | 0 | 180 | 0 | 1667
-cry | 0x5e28e226 | 0x6cb353cb | 0x5e28e226 | 0x6cb353cb | 1.40 | 0 | 180 | 0 | 4367
 drink | 0x007d844d | 0x888d3326 | 0x007d844d | 0x888d3326 | 1.40 | 0 | 180 | 0 | 3400
-smoke | 0x8dff3e68 | 0x6826b5a4 | 0x8dff3e68 | 0x6826b5a4 | 1.40 | 0 | 180 | 0 | 3417
 greet | 0x0121b1a3 | 0x2446f1b3 | 0x0121b1a3 | 0x2446f1b3 | 1.50 | 0 | 180 | 0 | 3000
 calm down | 0x019f87c0 | 0xcfddbd84 | 0x019f87c0 | 0xcfddbd84 | 1.50 | 0 | 180 | 0 | 3900
 dismiss | 0x0121b1a3 | 0x678ca090 | 0x0121b1a3 | 0x678ca090 | 1.50 | 0 | 180 | 0 | 3800
@@ -133,6 +127,11 @@ var (
 	paKnown bool
 )
 
+// faceOnlyClips: six gestures of the 2.1.16 catalog (cheer, laugh, flirt, shrug, cry, smoke) are clips for the face alone. With
+// nothing for the body both people stood in a T-pose, back to back, until it was over. They are off the list; a saved list may
+// still have them, so those lines are passed over too.
+var faceOnlyClips = map[uint32]bool{0x23c53301: true, 0x1c261747: true, 0x7ffa8a3d: true, 0x228ab117: true, 0x6cb353cb: true, 0x6826b5a4: true}
+
 func pairedAnims() []pairedAnim {
 	txt := C().PairedAnims
 	if strings.TrimSpace(txt) == "" {
@@ -167,7 +166,7 @@ func pairedList(txt string) []pairedAnim {
 		if a.DictB == "" {
 			a.DictB = a.DictA
 		}
-		if a.Name != "" && a.DictA != "" && a.ClipA != "" && a.ClipB != "" {
+		if a.Name != "" && a.DictA != "" && a.ClipA != "" && a.ClipB != "" && !faceOnlyClips[animHash(a.ClipA)] && !faceOnlyClips[animHash(a.ClipB)] {
 			out = append(out, a)
 		}
 	}

@@ -55,7 +55,7 @@ func pairedAlias(name string) (want []string, only bool) {
 	case has("shake", "dap", "high five"):
 		return []string{"handshake"}, false
 	case has("cheer", "celebrat"):
-		return []string{"celebrate", "cheer"}, false
+		return []string{"celebrate"}, false
 	case has("long", "lasting", "make out", "making out", "makeout"):
 		return []string{"long kiss", "passionate kiss"}, false
 	case has("passion", "deep", "french"):
