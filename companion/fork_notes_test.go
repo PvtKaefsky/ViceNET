@@ -9,6 +9,13 @@ import (
 const (
 	notesLong = "The mutter should be short and tired. Ray is alone on the pier, so he should not address anyone. It could mention the rain or the cold coffee. Keep it under twelve words and in Russian."
 	notesLine = "Опять этот дождь, и кофе остыл."
+	notesName = "Ray is muttering alone at the motel, sweating, staring at the Taco Bomb direction and the Митчел thing again. " +
+		"He should say something new: maybe about the heat, the dead AC, or the sweaty guy by the wall. " +
+		"Keep it under 15 words, Russian, Southern-flavored."
+	notesQuotes = "Ray is alone, muttering, so this is a mutter, not a reply. Mood: hot, hungry, tacos still not out, " +
+		"worried about Mitchel and Hector. Avoid repeating \"Митчел\", \"мужик\", \"тако бы щас\". Something new: the heat, " +
+		"the hat, or the Sandking's brake job. Keep it short, Russian, crude-ish."
+	notesFormat = "Wait, the format requires the ACTION line after dialogue, then TONE and VIBE. Let me restate correctly."
 )
 
 func notesSay(t *testing.T, target string, turn *SpeechTurn, answers ...string) (id string, asked func() int) {
@@ -41,6 +48,8 @@ func Test_TALK_22_NotesBeforeTheLine(t *testing.T) {
 	for name, answer := range map[string]string{
 		"an empty line":       notesLong + "\n\n" + notesLine,
 		"a single line break": notesLong + "\n" + notesLine,
+		"a Russian name":      notesName + "\n\n" + notesLine + "\n\nTONE: annoyed",
+		"quoted Russian":      notesQuotes + "\n\n" + notesLine + "\n\nTONE: annoyed\n\nEMOTE: sweat",
 		"a thought that goes on": "THOUGHT: I need a line that fits the mood.\nIt has to sound tired, and it must not repeat the last one.\n" +
 			notesLine,
 	} {
@@ -55,7 +64,7 @@ func Test_TALK_22_NotesBeforeTheLine(t *testing.T) {
 
 func Test_TALK_23_NotesAfterTheLine(t *testing.T) {
 	const first, second = "Ладно, стою здесь.", "Ладно, постою, только недолго."
-	answer := first + "\nACTION: WaitHere\n\nWait, the format requires a VIBE line.\n\n" + second + "\nACTION: Flee\nVIBE: 1"
+	answer := first + "\n\nWaitHere\n\n" + notesFormat + "\n\n" + second + "\nTONE: amused\nACTION: Flee\nVIBE: 1"
 	id, _ := notesSay(t, "player", nil, answer)
 	if got := notesSaid(id); got != first+"|"+first {
 		t.Errorf("recorded %q", got)
@@ -63,6 +72,7 @@ func Test_TALK_23_NotesAfterTheLine(t *testing.T) {
 	withLanguage(t, "ru", nil)
 	kept, _ := withoutNotes(answer)
 	kept, vibe, ok := splitVibe(kept)
+	kept, _ = splitTone(kept)
 	if speech, action, _ := splitAction(kept); speech != first || action != "WaitHere" || vibe != 1 || !ok {
 		t.Errorf("%q, action %q, vibe %d", speech, action, vibe)
 	}
@@ -75,7 +85,7 @@ func Test_TALK_23_ActionsBesideNotes(t *testing.T) {
 		"ACTION: GiveItemToPlayer\nPARAMS: {\"item\": \"old leather jacket\"}",
 		"ACTION: GiveItemToPlayer PARAMS: {\n\"item\": \"old leather jacket\"\n}",
 	} {
-		for _, answer := range []string{notesLong + "\n\n" + notesLine + "\n" + action, notesLine + "\n" + notesLong + "\n" + action, notesLong + "\n" + notesLine + " " + action} {
+		for _, answer := range []string{notesLong + "\n\n" + notesLine + "\n" + action, notesLine + "\n" + notesName + "\n" + notesLine + "\n" + action, notesLine + "\n" + notesLong + "\n" + action, notesLong + "\n" + notesLine + " " + action} {
 			kept, _ := withoutNotes(answer)
 			if speech, name, params := splitAction(kept); speech != notesLine || name != "GiveItemToPlayer" || params["item"] != "old leather jacket" {
 				t.Errorf("%q: %q, action %q %v", answer, speech, name, params)
@@ -86,9 +96,18 @@ func Test_TALK_23_ActionsBesideNotes(t *testing.T) {
 
 func Test_TALK_23_ActionNamedInTheNotes(t *testing.T) {
 	withLanguage(t, "ru", nil)
-	kept, _ := withoutNotes("I could use GiveItemToPlayer PARAMS: {\"item\": \"old leather jacket\"} but nobody asked, so no.\nНе дам.\nACTION: NONE")
-	if speech, action, _ := splitAction(kept); speech != "Не дам." || action != "NONE" {
-		t.Errorf("%q, action %q", speech, action)
+	kept, _ := withoutNotes("Не дам.\n" + notesFormat + "\nWaitHere")
+	if speech, action, _ := splitAction(kept); speech != "Не дам." || action != "" {
+		t.Errorf("a name after the notes: %q, action %q", speech, action)
+	}
+	for _, notes := range []string{
+		"I could use GiveItemToPlayer PARAMS: {\"item\": \"old leather jacket\"} but nobody asked, so no.",
+		"He could run off, which would look like this:\nFlee\nNo, he is too tired and would rather stay.",
+	} {
+		kept, _ := withoutNotes(notes + "\nНе дам.\nACTION: NONE")
+		if speech, action, _ := splitAction(kept); speech != "Не дам." || action != "NONE" {
+			t.Errorf("%q: %q, action %q", notes, speech, action)
+		}
 	}
 }
 
@@ -97,8 +116,10 @@ func Test_TALK_24_NotesInTheSameParagraph(t *testing.T) {
 	for _, answer := range []string{
 		"Keep it short. The mutter should be tired and must not address anyone nearby. " + notesLine,
 		"Here is the line: \"" + notesLine + "\"",
-		"The player said \"Подожди здесь, я быстро\" and walks off.\n" + notesLine,
+		"The player said \"Подожди здесь, я быстро\" and walks off, so Mia answers.\n" + notesLine,
 		"RESPONSE:\n" + notesLine,
+		"**Note** the mutter must be short, tired and stay in **Russian**.\n" + notesLine,
+		"**Note**, the mutter must be short and tired (**Russian**).\n" + notesLine,
 		"I should write something short about the bad weather and the coffee: " + notesLine,
 	} {
 		kept, onlyNotes := withoutNotes(answer)
@@ -153,6 +174,11 @@ func Test_TALK_27_WhatStays(t *testing.T) {
 		"Coño, ты где был? Встретимся у Traders Union.",
 		"Жду тут:\nOcean View Motel",
 		"Ну ты даёшь.\n*shrugs and looks away*",
+		"Ты чё, опять припёрся?\nvete pa'l carajo, anda.\nДержись от меня подальше.",
+		"THOUGHT: He is late again.\n*wipes sweat off his forehead under the hat brim*\nНу наконец-то.\nTONE: annoyed",
+		"*wipes sweat off his forehead under the hat brim* Ну наконец-то.",
+		"*wipes sweat off his forehead under the hat brim*",
+		"*wipes sweat off his forehead under the hat brim* OK.",
 		"OK.",
 		"¡Hola, asere!",
 		"THOUGHT: He is late again and I am tired of waiting for him.\nTONE: annoyed\n*вздыхает* Ну наконец-то.\nEMOTE: shrug\nVIBE: -1\nACTION: GiveItemToPlayer PARAMS: {\"item\": \"a very old and rather heavy leather jacket\"}",

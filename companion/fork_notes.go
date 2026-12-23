@@ -18,8 +18,8 @@ var (
 	machineLines = []*regexp.Regexp{actionLineRe, vibeRe, toneLineRe, emoteLineRe, inPersonRe}
 	latinWordRe  = regexp.MustCompile(`\p{Latin}[\p{Latin}'’]*`)
 	quotedRe     = regexp.MustCompile(`([^:\s]\s*)["“«][^"“”«»]*["”»]`)
-	quotationRe  = regexp.MustCompile(`["“«][^"“”«»]*["”»]`)
-	noteBeatRe   = regexp.MustCompile(`^\s*(\*[^*]+\*[\s.,!?…]*)+$`)
+	asideRe      = regexp.MustCompile(`["“«][^"“”«»]*["”»]|\*\pL[^*:]*\*`)
+	noteBeatRe   = regexp.MustCompile(`\*\pL[^*:]*\*`)
 	notePieceRe  = regexp.MustCompile(`[.!?…:]*[^.!?…:]+[.!?…:]*`)
 	quoteMask    = strings.NewReplacer(".", "_", "!", "_", "?", "_", ":", "_", "…", "‥")
 )
@@ -36,38 +36,30 @@ func (st scriptText) letters(s string) (n int) {
 	return n
 }
 
-func smallWords(words []string) (n int) {
-	for _, w := range words {
-		if unicode.IsLower([]rune(w)[0]) {
-			n++
-		}
-	}
-	return n
-}
-
 // notePiece reports whether a sentence is one of the model's notes: noteWords Latin words or more with more than three
-// Latin letters for each letter of the script, or a Latin introduction that ends with a colon. Quoted words don't count.
+// Latin letters for each letter of the script, or a Latin introduction that ends with a colon. Quoted words and beats
+// don't count.
 func (st scriptText) notePiece(s string) bool {
-	s = quotationRe.ReplaceAllString(s, "")
+	s = asideRe.ReplaceAllString(s, "")
 	words, script := latinWordRe.FindAllString(s, -1), st.letters(s)
 	return len(words) >= noteWords && len([]rune(strings.Join(words, ""))) > 3*script ||
-		script == 0 && smallWords(words) > 0 && strings.HasSuffix(s, ":")
+		script == 0 && strings.HasSuffix(s, ":") && slices.ContainsFunc(words, func(w string) bool { return unicode.IsLower([]rune(w)[0]) })
 }
 
-// noteLine reports whether a whole line is one of the model's notes.
+// noteLine reports whether a whole line without letters of the script is one of the model's notes: noteWords Latin words
+// or more, or fewer that end with a colon. Beats don't count.
 func (st scriptText) noteLine(line string) bool {
-	plain := quotedRe.ReplaceAllString(line, "$1")
+	plain := quotedRe.ReplaceAllString(noteBeatRe.ReplaceAllString(line, ""), "$1")
 	words := latinWordRe.FindAllString(plain, -1)
 	if len(words) == 0 || st.letters(plain) > 0 {
 		return false
 	}
-	return len(words) >= noteWords ||
-		!noteBeatRe.MatchString(line) && (smallWords(words) >= 2 || strings.HasSuffix(strings.TrimSpace(plain), ":"))
+	return len(words) >= noteWords || strings.HasSuffix(strings.TrimSpace(plain), ":")
 }
 
-// pieces cuts a line into sentences. A mark inside a quotation doesn't end one.
+// pieces cuts a line into sentences. A mark inside a quotation or a beat doesn't end one.
 func pieces(line string) (out []string) {
-	masked := quotationRe.ReplaceAllStringFunc(line, quoteMask.Replace)
+	masked := asideRe.ReplaceAllStringFunc(line, quoteMask.Replace)
 	for _, at := range notePieceRe.FindAllStringIndex(masked, -1) {
 		out = append(out, line[at[0]:at[1]])
 	}
@@ -83,7 +75,7 @@ func (st scriptText) spokenPieces(line string) string {
 	var kept strings.Builder
 	introduced := false
 	for _, s := range all {
-		script := st.letters(s) > 0
+		script := st.letters(quotedRe.ReplaceAllString(s, "$1")) > 0
 		if introduced || !st.notePiece(s) && (script || !latinWordRe.MatchString(s)) {
 			kept.WriteString(s)
 		}
@@ -124,6 +116,12 @@ func withoutNotes(reply string) (kept string, onlyNotes bool) {
 	seen := map[*regexp.Regexp]bool{}
 	dropped, said, over, latin := false, false, false, 0
 	for _, line := range strings.Split(rest, "\n") {
+		if a := actionByName(line); a != nil && !over {
+			if !said {
+				continue
+			}
+			line = "ACTION: " + a.Name
+		}
 		if i := slices.IndexFunc(machineLines, func(re *regexp.Regexp) bool { return re.MatchString(line) }); i >= 0 {
 			if !seen[machineLines[i]] {
 				out, parsed = append(out, line), append(parsed, line)
@@ -131,9 +129,9 @@ func withoutNotes(reply string) (kept string, onlyNotes bool) {
 			seen[machineLines[i]] = true
 			continue
 		}
-		words := len(latinWordRe.FindAllString(line, -1))
+		words := len(latinWordRe.FindAllString(noteBeatRe.ReplaceAllString(line, ""), -1))
 		piece := st.spokenPieces(line)
-		note := st.noteLine(piece)
+		note := st.noteLine(piece) || piece == "" && words > 0
 		if note || over || piece != line {
 			dropped = true
 		}
