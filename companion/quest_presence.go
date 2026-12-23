@@ -76,11 +76,11 @@ func inferStepLocation(q *Quest, i int) {
 				continue
 			}
 			lt := strings.ToLower(l.LocationType)
-			if lt == "home" && (strings.Contains(desc, "home") || strings.Contains(desc, "place") || strings.Contains(desc, "apartment") || strings.Contains(desc, "house")) {
+			if lt == "home" && (strings.Contains(desc, "home") || strings.Contains(desc, "place") || strings.Contains(desc, "apartment") || strings.Contains(desc, "house") || questWordHome.MatchString(desc)) {
 				set(k)
 				return
 			}
-			if lt == "work" && (strings.Contains(desc, "work") || strings.Contains(desc, "shift") || strings.Contains(desc, "job")) {
+			if lt == "work" && (strings.Contains(desc, "work") || strings.Contains(desc, "shift") || strings.Contains(desc, "job") || questWordWork.MatchString(desc)) {
 				set(k)
 				return
 			}

@@ -382,7 +382,7 @@ func intelNamesMatch(q *Quest, g NPC) error {
 			if w0 == "" || !unicode.IsUpper([]rune(w0)[0]) {
 				continue // a name is capitalised ("will" isn't Will)
 			}
-			w := strings.ToLower(w0)
+			w := questWordName(w0, o.Description, ids)
 			for _, k := range known {
 				if w != k.first && strings.TrimSuffix(w, "s") != k.first {
 					continue
