@@ -120,6 +120,7 @@ It worked when the command exits 0 and its last line reads `Built build/ViceNet-
 - Letter picture: `python3 tools/fork_phone_letters.py` writes the picture and its table, and `--check` exits 1 where the committed ones differ. It needs network access and `clang`, or the C compiler `CC` names, and downloads Roboto 2.138 and imgui's `imstb_truetype.h`, both pinned by SHA-256.
 - Plugin checks: `bash plugin/tests/fork_plugin_check.sh`. They need Python 3 and `clang++` or the compiler `CXX` names.
 - Job checks: the probe's check `job-offer` plays the game's side of the link, offers two jobs over the API and answers them with controller buttons, and its check `quest-words` runs the Go tests of `RUORD-36` to `RUORD-43`.
+- Road checks: the probe's check `off-road` runs the Go tests of `WAIT-10` to `WAIT-13`.
 - Game lines: each `game line not written down: <name> [<kind>]: <reason>` line in `ViceNet.log` ends with one of these reasons: `speech-to-text off`, `replaced by a newer line`, `no end within 20 s`, `not written within 20 s`, `too short (<seconds> s)`, `too long (<seconds> s)`, `an AI voice was playing`, `too far`, `three lines already being written down`, `another line already being written down`, `your own words come first`, `no audio captured`, `too quiet (level <level>)`, `speech-to-text error: <error>` or `taken as noise`. The table in [requirements.md](requirements.md), section "Game-line placeholders and why a game line is not written down", gives when each applies.
 
 ## Syncing with upstream
