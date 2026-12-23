@@ -179,6 +179,7 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     await pg.evaluate("EMP_EDIT='p:ana';empDraw();document.getElementById('ee-outfit').value='custom'");
     await said('the uniform of an employee who is away', /^чтобы узнать, что надето на человеке/, "empSaveEdit('p:ana')");
     await said("the role's uniform", /^надели: \d+$/, "roleApply('guard',false)");
+    await said("a role's outfit taken from an employee", /^Одежда теперь задана для роли «guard» по образцу: Ana Cruz \(вещей: 3\)\.$/, `toast("Ana Cruz's outfit is now the guard outfit (3 pieces).")`);
     await pg.evaluate("severGo('roles');empLoad()"); await pg.waitForTimeout(800);
     await pg.evaluate(press('[onclick*="clear_outfit"]')); await pg.waitForTimeout(500);
     check(asked.length === 3 && asked[0] === 'Отказаться от этого задания?' && /^Надеть одежду роли «guard» на всех в этой роли/.test(asked[1]) && asked[2] === 'Убрать одежду роли «guard»?', `DASH-69: the questions ${JSON.stringify(asked)}`);

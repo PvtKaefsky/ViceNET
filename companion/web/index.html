@@ -176,7 +176,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"'\\]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','\\':'&#92;'}[c]));
 async function get(u){const r=await fetch(u);const j=await r.json();if(!r.ok)throw new Error(j.error||r.statusText);return j}
 async function post(u,b,ms){const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),ms||90000);let r;try{r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{}),signal:ac.signal})}catch(e){clearTimeout(tm);throw new Error(e.name==='AbortError'?'No answer after '+Math.round((ms||90000)/1000)+' s (is ViceNet.exe running? see the Log page)':'ViceNet.exe isn\'t answering: '+e.message)}clearTimeout(tm);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.statusText);return j}
-function toast(t,bad){const e=$('#toast');e.textContent=t;e.style.borderColor=bad?'var(--bad)':'var(--line)';e.style.pointerEvents=bad?'auto':'none';e.title=bad?'click to close':'';e.onclick=()=>e.classList.remove('show');e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),bad?Math.min(15000,4000+t.length*40):2600)}
+function toast(t,bad){const e=$('#toast');e.textContent=trT(String(t??''));e.style.borderColor=bad?'var(--bad)':'var(--line)';e.style.pointerEvents=bad?'auto':'none';e.title=bad?'click to close':'';e.onclick=()=>e.classList.remove('show');e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),bad?Math.min(15000,4000+t.length*40):2600)}
 const time = t => {const d=new Date(t);if(isNaN(d)||String(t).startsWith('0001'))return '';return d.toDateString()===new Date().toDateString()?d.toLocaleTimeString():d.toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})}; // (2.1.15) the date too when it isn't today
 // (2.1.15) a full timestamp: date and time, and how long ago (hover for the exact time); '' when there's none
 const when = (t,label='') => {if(!t||String(t).startsWith('0001'))return '';const d=new Date(t);if(isNaN(d))return '';const s=(Date.now()-d)/1000;
@@ -845,16 +845,16 @@ function trT(s){const v=forkDict(s),PART=/(\{\d\}|#)/;if(v!==undefined||I18N.lan
 function questPlace(l,q){const n=l.label||'',first=n.slice(0,-8);if(I18N.lang!=='ru'||l.locationType!=='home'||!n.endsWith("'s place"))return n;
  const full=(!l.actorId||l.actorId===q.giverId)&&(q.giverName||'').startsWith(first)?[q.giverName]:Object.keys(I18N.dict).filter(k=>k.startsWith('\u0000name:'+first+' ')).map(k=>k.slice(6));
  return trN("{x}'s place",full.length===1?full[0]:first)}
-async function qDecide(id,d,mid){try{await post('/api/v1/quests/'+id+'/decision',{decision:d,messageId:mid});toast({accept:'Accepted',deny:'Declined: your answer was sent',deny_silent:'Declined silently: nothing was sent'}[d]);render()}catch(e){toast(trT(e.message),true)}}
-async function qAct(id,a){if(a==='abandon'&&!confirm('Abandon this mission?'))return;try{await post('/api/v1/quests/'+id+'/'+a,{});toast('Done');render()}catch(e){toast(trT(e.message),true)}}
-async function qIntel(any){try{toast('IntelEngine is writing a job...');const r=await post('/api/v1/quests/generate',any?{}:{giverId:$('#qt-who').value},180000);toast(trN('Offered: {x} (check your phone)',r.title||r.id||'a job'));render()}catch(e){toast(trT(e.message),true)}}
+async function qDecide(id,d,mid){try{await post('/api/v1/quests/'+id+'/decision',{decision:d,messageId:mid});toast({accept:'Accepted',deny:'Declined: your answer was sent',deny_silent:'Declined silently: nothing was sent'}[d]);render()}catch(e){toast(e.message,true)}}
+async function qAct(id,a){if(a==='abandon'&&!confirm('Abandon this mission?'))return;try{await post('/api/v1/quests/'+id+'/'+a,{});toast('Done');render()}catch(e){toast(e.message,true)}}
+async function qIntel(any){try{toast('IntelEngine is writing a job...');const r=await post('/api/v1/quests/generate',any?{}:{giverId:$('#qt-who').value},180000);toast(trN('Offered: {x} (check your phone)',r.title||r.id||'a job'));render()}catch(e){toast(e.message,true)}}
 async function qTest(){const c=$('#qt-who').value,place=$('#qt-place').value.trim(),kind=$('#qt-kind').value,money=+$('#qt-money').value||0,title=$('#qt-title').value.trim()||'A favour',msg=$('#qt-msg').value.trim(),why=$('#qt-why').value.trim();
  if(!c){toast('Pick a contact',true);return}
  if(!why){toast('Say why they need it (what it\'s for): it goes in the offer, and it\'s what they tell you if you ask',true);return}
  const q={title,giverId:c,summary:why,rewards:{money},locations:{},objectives:[]};
  if(kind==='meet'){q.objectives.push({type:'MeetNPC',params:{actorId:c,radius:6}})}
  else{if(!place){toast('Name a place',true);return}q.locations.spot={place};q.objectives.push({type:'GoToLocation',params:{locationKey:'spot',radius:25}});if(kind==='stay')q.objectives.push({type:'RemainInArea',params:{locationKey:'spot',radius:30,minutes:15}})}
- try{const r=await post('/api/v1/quests',Object.assign(q,{offer:true,message:msg,mod:'dashboard'}));toast(trN('Offered: {x} (check your phone)',r.id));render()}catch(e){toast(trT(e.message),true)}}
+ try{const r=await post('/api/v1/quests',Object.assign(q,{offer:true,message:msg,mod:'dashboard'}));toast(trN('Offered: {x} (check your phone)',r.id));render()}catch(e){toast(e.message,true)}}
 pages.quests = async function(){
  const [qs,st,types,cs]=await Promise.all([get('/api/v1/quests').catch(()=>[]),get('/api/settings'),get('/api/v1/quests/objective-types').catch(()=>[]),get('/api/v1/phone/contacts').catch(()=>[])]);
  const tab=sessionStorage.getItem('vn-q-tab')||'active';
@@ -2074,9 +2074,9 @@ function empEditor(e){const roles=(EMP.roles||[]).map(r=>r.name);const others=(E
 async function empSaveEdit(k){const v=id=>document.getElementById(id);const e=(EMP.employees||[]).find(x=>x.key===k)||{};
  try{await post('/api/fw/employees/'+encodeURIComponent(k),{do:'edit',role:v('ee-role').value.trim(),desc:v('ee-desc').value.trim(),terms:v('ee-terms').value,pay:+v('ee-pay').value||0,cut:+v('ee-cut').value||0,start:v('ee-start').value,end:v('ee-end').value,allday:v('ee-allday').checked,armed:v('ee-armed').checked,manager:v('ee-mgr').checked,manager_notes:v('ee-mnotes').value.trim()});
   const om=v('ee-outfit').value;
-  if(om!==(e.outfit||'none')||om==='custom'){const r=await post('/api/fw/employees/'+encodeURIComponent(k),{do:'outfit',mode:om});toast(trT(r.message||'Saved'))}else toast('Saved');
-  EMP_EDIT='';empLoad()}catch(x){toast(trT(x.message),true)}}
-async function roleApply(role,all){const m=!!(document.getElementById('role-mgr')||{}).checked;const q=(all?'Put the {x} outfit on EVERY employee':'Put the {x} outfit on everyone in that role')+(m?', managers included?':' (managers keep their own look)?');if(!confirm(trN(q,role)))return;try{const r=await post('/api/fw/roles',{role,do:all?'apply_all':'apply_role',managers:m});toast(trT(r.message||'Done'));empLoad()}catch(e){toast(trT(e.message),true)}}
+  if(om!==(e.outfit||'none')||om==='custom'){const r=await post('/api/fw/employees/'+encodeURIComponent(k),{do:'outfit',mode:om});toast(r.message||'Saved')}else toast('Saved');
+  EMP_EDIT='';empLoad()}catch(x){toast(x.message,true)}}
+async function roleApply(role,all){const m=!!(document.getElementById('role-mgr')||{}).checked;const q=(all?'Put the {x} outfit on EVERY employee':'Put the {x} outfit on everyone in that role')+(m?', managers included?':' (managers keep their own look)?');if(!confirm(trN(q,role)))return;try{const r=await post('/api/fw/roles',{role,do:all?'apply_all':'apply_role',managers:m});toast(r.message||'Done');empLoad()}catch(e){toast(e.message,true)}}
 function fmtH(h){h=+h||0;const H=Math.floor(h)%24,M=Math.round((h-Math.floor(h))*60);return H+':'+String(M).padStart(2,'0')}
 async function empDo(key,what,q){if(q&&!confirm(q))return;try{const r=await post('/api/fw/employees/'+encodeURIComponent(key),{do:what});toast(r.message||'Done');empLoad()}catch(e){toast(e.message,true)}}
 async function hwDo(key,what,q){if(!confirm(q))return;try{const r=await post('/api/fw/npc/'+encodeURIComponent(key)+'/homework',{do:what});toast(r.message||'Done');render()}catch(e){toast(e.message,true)}}
