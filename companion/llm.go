@@ -277,6 +277,8 @@ func chatWith(role, provider string, m ModelParam, maxTokens, timeoutS int, msgs
 		recordCall(rec)
 		return "", errors.New(rec.Error)
 	}
+	limit := maxTokens
+	maxTokens = withThinkRoom(provider, m.Name, limit)
 	body := map[string]any{"model": m.Name, "messages": wireMessages(msgs, m.Name)}
 	if strings.HasPrefix(p.ID, "openrouter") {
 		body["usage"] = map[string]any{"include": true} // returns cached tokens and cost
@@ -382,6 +384,11 @@ func chatWith(role, provider string, m ModelParam, maxTokens, timeoutS int, msgs
 	rec.Response = text
 	rec.Cut = stoppedAtLimit(out.Choices[0].FinishReason, rec.OutTok, maxTokens)
 	recordCall(rec)
+	if text == "" && rec.Cut && limit > 0 && maxTokens == limit {
+		if left := gaveNoAnswer(ctx, provider, m.Name); left > 0 {
+			return chatWith(role, provider, m, limit, left, msgs, who)
+		}
+	}
 	return text, nil
 }
 
