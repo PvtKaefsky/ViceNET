@@ -805,6 +805,7 @@ struct GunId { uint64_t a = 0, b = 0; };
 GunId gunPartsRead(const Entity& ped, uint32_t gun);  // gunparts.h: which very gun, and its parts for gunPartsKey
 void gunPartsKey(Out& o);
 bool gunTake(const Entity& from, const Entity& me, uint32_t gun);
+void lentNote(const Entity& p, uint32_t gun, bool given);  // handover.h: a gun he gave them, watched
 void gunTakeDone(const char* why);
 void gunRemove(const Entity& ped, const GunId& id);
 void gunPartsCmd(const Entity& p, uint32_t gun, const char* list);
@@ -4935,6 +4936,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // DROP_PED_WEAPON), so the player can pick it up. The player can't arm an NPC that way (no native puts a
         // weapon into a ped's loadout here), so that direction stays ViceNet's ledger only.
         if (giver != me && wh && wh != W_UNARMED && nativeOk(N_DROP_WEAPON) && ENTITY::DOES_ENTITY_EXIST(giver)) {
+            lentNote(giver, wh, false);  // dropped for him: theirs is gone
             vh::invoke<void>(N_DROP_WEAPON, giver, FALSE, FALSE);
             ok = true;
         } else if (giver != me && nativeOk(N_DROP_WEAPON) && nativeOk(N_BEST_WEAPON) && nativeOk(N_SET_CUR_WEAPON) &&
@@ -4944,6 +4946,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             if (best) {
                 vh::invoke<void>(N_SET_CUR_WEAPON, giver, best, TRUE, 0, FALSE, FALSE, 4);
                 g_pendDrop.ped = giver; g_pendDrop.at = nowMs() + 700;
+                lentNote(giver, best, false);
                 wh = best; ok = true;
             }
         }
@@ -5981,7 +5984,7 @@ struct GiveJob { Entity p; uint32_t hash; uint8_t store; bool active, pinned; ui
 GiveJob g_giveJobs[4];
 void giveReply(GiveJob& j, bool ok, const char* why) {
     if (j.store) { j.active = false; gunTakeDone(ok ? "" : why); return; }  // for the player: gunTake watches their inventory
-    if (ok) rememberGun(j.p, j.hash);
+    if (ok) { rememberGun(j.p, j.hash); lentNote(j.p, j.hash, true); }
     Out& o = g_out; o.reset();
     o.ch('{'); o.key("t"); o.str("givewpn"); o.key("id"); o.id(j.p); o.ki("hash", int64_t(j.hash)); o.kb("ok", ok);
     o.key("why"); o.str(why); o.ch('}');
@@ -6896,7 +6899,7 @@ GunId gunPartsRead(const Entity& ped, uint32_t gun) {
     return GunId{g.a, g.b};
 }
 void gunPartsKey(Out& o) { o.key("parts"); gunparts::writeList(o, g_handed); }
-bool gunTake(const Entity& from, const Entity& me, uint32_t gun) { return gunparts::takeStart(from, me, gun); }
+bool gunTake(const Entity& from, const Entity& me, uint32_t gun) { bool on = gunparts::takeStart(from, me, gun); if (on) lentNote(from, gun, false); return on; }
 void gunTakeDone(const char* why) { gunparts::takeDone(why); }
 void gunRemove(const Entity& ped, const GunId& id) { gunparts::removeGun(ped, gunparts::Guid{id.a, id.b}); }
 void gunPartsCmd(const Entity& p, uint32_t gun, const char* list) { if (gun && p.valid()) gunparts::queue(p, gun, list); }
@@ -8168,6 +8171,7 @@ void pairTick(uint64_t now) {
 }
 
 #include "handover.h"
+#include "handeditems.h"
 #include "companionmenu.h"
 
 // TAKECAR <req> <min m> <max m> <count>: up to <count> ordinary traffic cars (an ambient driver at the wheel, not the
@@ -10315,6 +10319,8 @@ void handleLine(char* line) {
         char* req = nextField(s); Entity p = parseId(nextField(s));
         bool give = sstarts(nextField(s), "give"), gun = sstarts(nextField(s), "gun");
         handStart(req, p, give, gun, nextField(s));
+    } else if (sstarts(cmd, "PHEAT")) {
+        eatStart(parseId(nextField(s)));  // PHEAT <npc>: what was just handed to them is food or a drink (handeditems.h)
     } else if (sstarts(cmd, "PGUNS")) {
         // PGUNS <req> <npc|player>: the guns they have (handover.h)
         char* req = nextField(s);
@@ -10897,7 +10903,7 @@ void frameTick() {
             }
             if (ready && !g_nhChecked) nhCheck();
             if (ready && !g_mmChecked) mmCheck();
-            if (ready) { busPoll(now); vkTick(now); pairTick(now); jawTick(now); handTick(now); holdTick(now); focusMenuTick(now); }
+            if (ready) { busPoll(now); vkTick(now); pairTick(now); jawTick(now); handTick(now); lentTick(now); eatTick(now); smokeIndoorsTick(now); holdTick(now); focusMenuTick(now); }
             if (ready && g_pendDrop.at && now >= g_pendDrop.at) {  // (2.1.3) the drawn gun goes down at the player's feet
                 if (g_pendDrop.ped.valid() && ENTITY::DOES_ENTITY_EXIST(g_pendDrop.ped) && !PED::IS_PED_DEAD_OR_DYING(g_pendDrop.ped, TRUE))
                     vh::invoke<void>(N_DROP_WEAPON, g_pendDrop.ped, FALSE, FALSE);

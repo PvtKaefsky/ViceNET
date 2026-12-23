@@ -60,8 +60,11 @@ func gameHandover(n NPC, give bool, what string, guns []uint32) error {
 	if what == "gun" {
 		gunMoved(n, uint32(r.Hash), give, r.Parts)
 	} else {
-		name = foodName(r.Item)
+		name = handThingName(r.Item)
 		itemMoved(n, name, give)
+		if give && foodName(r.Item) != "" {
+			sendCmd("PHEAT", n.ID) // they bite or sip by themselves, but would never finish it: the plugin ends it (handeditems.h)
+		}
 	}
 	docWrite("action", fmt.Sprintf("the game's hand-over with %s: %s %s %s", n.Name, dir, what, name))
 	return nil
@@ -156,6 +159,11 @@ func gunMoved(n NPC, h uint32, give bool, parts string) {
 	transferItem("player", n.ID, name)
 }
 
+// handThings: things for the hand that the game's food list doesn't hold
+var handThings = map[uint32]string{0x3C9C3511: "Cigarette", 0xDBECA8C0: "Vape", 0x2C9435B6: "Cigar", 0xA1DE5A95: "Joint"}
+
+func handThingName(h uint32) string { return firstNonEmpty(foodName(h), handThings[h]) }
+
 // itemMoved: a real thing went from hand to hand: both lists, and the event everyone near who saw it keeps.
 func itemMoved(n NPC, name string, give bool) {
 	from, to := "player", n.ID
@@ -168,7 +176,7 @@ func itemMoved(n NPC, name string, give bool) {
 		return
 	}
 	transferItem(from, to, name)
-	if give { // food or a drink: had on the spot, not carried for good
+	if give && name != "Vape" { // food, a drink or a smoke: had on the spot, not carried for good
 		time.AfterFunc(3*time.Minute, func() {
 			withNPC(n.Key, func(x *NPC) {
 				if i := hasItem(x.Items, name); i >= 0 {

@@ -296,3 +296,16 @@ func TestPairedAlias(t *testing.T) {
 		t.Error(o)
 	}
 }
+
+// What goes from hand to hand has a name: the game's food and drink, and the smokes its food list doesn't hold.
+func TestHandedThingNames(t *testing.T) {
+	loadRuntimeData()
+	for h, want := range map[uint32]string{0xA1DE5A95: "Joint", 0x3C9C3511: "Cigarette", 0x12345678: ""} {
+		if got := handThingName(h); got != want {
+			t.Errorf("%08X: %q, want %q", h, got, want)
+		}
+	}
+	if handThingName(0x5B24B1B1) == "" || foodName(0xA1DE5A95) != "" {
+		t.Error("a cocktail has a name, a joint is not eaten")
+	}
+}
