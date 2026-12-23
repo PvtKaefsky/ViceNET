@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +17,11 @@ type thinkReply struct {
 	hang         bool
 	after        time.Duration
 }
+
+const (
+	thinkAsk  = "Which memories fit?"
+	thinkLine = "still got that red boat?"
+)
 
 var (
 	thoughtOnly = thinkReply{finish: "length"}
@@ -47,14 +53,18 @@ func (s *thinkServer) fields(t *testing.T, name string) []any {
 	return out
 }
 
-// withThinkServer answers the chat requests to every provider in ids with replies in turn, the last one again and again,
-// and forgets which models think first.
+// withThinkServer answers the chat requests that hold thinkAsk or thinkLine, to every provider in ids, with replies in
+// turn, the last one again and again. It refuses any other request, and forgets which models think first.
 func withThinkServer(t *testing.T, ids []string, replies ...thinkReply) *thinkServer {
 	t.Helper()
 	s := &thinkServer{replies: replies}
 	done := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(b), thinkAsk) && !strings.Contains(string(b), thinkLine) {
+			http.Error(w, "a request another test left behind", http.StatusTeapot)
+			return
+		}
 		s.mu.Lock()
 		reply := s.replies[min(len(s.bodies), len(s.replies)-1)]
 		s.bodies = append(s.bodies, string(b))
@@ -95,7 +105,7 @@ func setThinkRole(role, provider, model string, limit, timeoutS int) {
 
 func askThinker(t *testing.T, role string) string {
 	t.Helper()
-	out, err := chat(role, []Msg{{Role: "user", Content: "Which memories fit?"}}, "test")
+	out, err := chat(role, []Msg{{Role: "user", Content: thinkAsk}}, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +137,7 @@ func Test_ENG_19_BothRequestsShareTheTimeLimit(t *testing.T) {
 	s := withThinkServer(t, []string{"lmstudio"}, thinkReply{finish: "length", after: 1200 * time.Millisecond}, thinkReply{hang: true})
 	setThinkRole("meta", "lmstudio", "thinker", 100, 3)
 	start := time.Now()
-	out, err := chat("meta", []Msg{{Role: "user", Content: "Which memories fit?"}}, "test")
+	out, err := chat("meta", []Msg{{Role: "user", Content: thinkAsk}}, "test")
 	if took := time.Since(start); err == nil || took > 3500*time.Millisecond || len(s.asked()) != 2 {
 		t.Errorf("%q, %v after %v and %d requests", out, err, took, len(s.asked()))
 	}
@@ -165,7 +175,7 @@ func Test_ENG_20_ManyAskAtOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _ = chat("meta", []Msg{{Role: "user", Content: "Which memories fit?"}}, "test")
+			_, _ = chat("meta", []Msg{{Role: "user", Content: thinkAsk}}, "test")
 		}()
 	}
 	wg.Wait()
@@ -240,7 +250,7 @@ func Test_ENG_23_SlowSearchDoesNotHoldTheReply(t *testing.T) {
 		m.Embedding, m.EmbedModel = localEmbed(m.Content), "local-hash-384"
 		locked(&memMu, func() { memories["x"] = []*Memory{m} })()
 		start := time.Now()
-		got := recallMemories("x", "do you still have the red boat?", 5)
+		got := recallMemories("x", thinkLine, 5)
 		if took := time.Since(start); took > c.atMost+500*time.Millisecond {
 			t.Errorf("%s: the reply waited %v", c.name, took)
 		}
