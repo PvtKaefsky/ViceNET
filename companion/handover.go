@@ -1,8 +1,8 @@
 package main
 
 // The game's own hand-over between the player and a companion (plugin/src/handover.h): the game moves both, and the very
-// gun, or the very thing in the hand, goes from one to the other. ViceNet's records follow it. It's the Companion menu's
-// (companionmenu.go); what is handed over in talk still goes the older way (AcceptItemFromPlayer, GiveItemToPlayer), and
+// gun, or the very thing in the hand, goes from one to the other. ViceNet's records follow it. The Companion menu uses it
+// (companionmenu.go), and so does what is handed over in talk (AcceptItemFromPlayer, GiveItemToPlayer: handovertalk.go);
 // justHanded keeps the two from moving something twice.
 
 import (
@@ -19,10 +19,12 @@ const (
 	sameGunYouWhy = "you already carry the same gun"
 	onlyPistolWhy = "it is the only pistol" // the game never hands over the only short gun someone has
 	gameSaysNo    = "the game says it can't be done now"
+	handBusyWhy   = "another hand-over is under way"
 )
 
 // gameHandover: give: from the player to them. what: "gun" (which one: drawn first when it is put away) or "item".
-func gameHandover(n NPC, give bool, what string, guns []uint32) error {
+// said: the words for the thing in talk, for one without a known name.
+func gameHandover(n NPC, give bool, what string, guns []uint32, said string) error {
 	dir := "take"
 	if give {
 		dir = "give"
@@ -61,6 +63,9 @@ func gameHandover(n NPC, give bool, what string, guns []uint32) error {
 		gunMoved(n, uint32(r.Hash), give, r.Parts)
 	} else {
 		name = handThingName(r.Item)
+		if name == "" && !handAnyRe.MatchString(said) {
+			name = strings.TrimSpace(said)
+		}
 		itemMoved(n, name, give)
 		if give && foodName(r.Item) != "" {
 			sendCmd("PHEAT", n.ID) // they bite or sip by themselves, but would never finish it: the plugin ends it (handeditems.h)
@@ -304,7 +309,7 @@ func menuMoveGun(n NPC, page string, g menuGun) {
 	case g.Only:
 		menuSay(n, onlyPistolWhy+": "+g.Name)
 	default:
-		if err := gameHandover(n, page == menuGive, "gun", []uint32{g.Hash}); err != nil {
+		if err := gameHandover(n, page == menuGive, "gun", []uint32{g.Hash}, ""); err != nil {
 			menuSay(n, err.Error())
 		}
 	}

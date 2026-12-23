@@ -10315,10 +10315,12 @@ void handleLine(char* line) {
         }
         o.raw("]}"); sendLine();
     } else if (sstarts(cmd, "PHAND")) {
-        // PHAND <req> <npc> <give|take> <gun|item> [<gun>,<gun>]: the game's own hand-over (handover.h)
+        // PHAND <req> <npc> <give|take> <gun|item|look> [<gun>,<gun>]: the game's own hand-over (handover.h)
         char* req = nextField(s); Entity p = parseId(nextField(s));
-        bool give = sstarts(nextField(s), "give"), gun = sstarts(nextField(s), "gun");
-        handStart(req, p, give, gun, nextField(s));
+        bool give = sstarts(nextField(s), "give");
+        const char* what = nextField(s);
+        if (sstarts(what, "look")) handLook(req, p, give);
+        else { bool gun = sstarts(what, "gun"); handStart(req, p, give, gun, nextField(s)); }
     } else if (sstarts(cmd, "PHEAT")) {
         eatStart(parseId(nextField(s)));  // PHEAT <npc>: what was just handed to them is food or a drink (handeditems.h)
     } else if (sstarts(cmd, "PGUNS")) {
