@@ -6,7 +6,7 @@
 
 | Решение | Pull request | Дата | Статус | О чём |
 | --- | --- | --- | --- | --- |
-| [ADR-VIC-176](ADR-VIC-176-sync-upstream-2210/ADR-VIC-176-sync-upstream-2210.md) | [#176](https://github.com/PvtKaefsky/ViceNET/pull/176) | 2026-12-23 | На рассмотрении | Слияние upstream 2.2.10: задания на русском языке и с контроллера, русские слова в проверках визитов, возврат функции игры в её таблицу при выгрузке плагина |
+| [ADR-VIC-176](ADR-VIC-176-sync-upstream-2210/ADR-VIC-176-sync-upstream-2210.md) | [#176](https://github.com/PvtKaefsky/ViceNET/pull/176) | 2026-12-23 | Принято | Слияние upstream 2.2.10: задания на русском языке и с контроллера, русские слова в проверках визитов, возврат функции игры в её таблицу при выгрузке плагина |
 | [ADR-VIC-70](ADR-VIC-70-audit-fixes-russian-phone/ADR-VIC-70-audit-fixes-russian-phone.md) | [#70](https://github.com/PvtKaefsky/ViceNET/pull/70) | 2026-12-22 | Принято | Исправления по итогам полного аудита: телефон в игре, русский язык, локальный Whisper, сохранения, панель и спутники, слияние upstream 2.2.3 |
 | [ADR-VIC-58](ADR-VIC-58-sync-upstream-2193/ADR-VIC-58-sync-upstream-2193.md) | [#58](https://github.com/PvtKaefsky/ViceNET/pull/58) | 2026-12-21 | Принято | Слияние upstream 2.1.93: страница меню паузы из upstream с переведённой подписью форка, устаревшие изменения форка удалены |
 | [ADR-VIC-49](ADR-VIC-49-vise-load-russian-names/ADR-VIC-49-vise-load-russian-names.md) | [#49](https://github.com/PvtKaefsky/ViceNET/pull/49) | 2026-12-20 | Принято | Загрузка скрипта приложений на VISE без библиотеки `utf8` и проверка `luau-load`, имя в нижних субтитрах без разрыва, кириллические имена с переведёнными пометками, русские заглушки игровых реплик и причины их потери в журнале |
