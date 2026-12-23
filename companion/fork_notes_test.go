@@ -8,6 +8,7 @@ import (
 
 const (
 	notesLong = "The mutter should be short and tired. Ray is alone on the pier, so he should not address anyone. It could mention the rain or the cold coffee. Keep it under twelve words and in Russian."
+	notesAsk  = "(Say something about rain.)"
 	notesLine = "Опять этот дождь, и кофе остыл."
 	notesName = "Ray is muttering alone at the motel, sweating, staring at the Taco Bomb direction and the Митчел thing again. " +
 		"He should say something new: maybe about the heat, the dead AC, or the sweaty guy by the wall. " +
@@ -18,16 +19,21 @@ const (
 	notesFormat = "Wait, the format requires the ACTION line after dialogue, then TONE and VIBE. Let me restate correctly."
 )
 
+// notesSay has Mia Torres speak while the model gives answers in turn, the last one again and again. Only requests with
+// notesAsk get one and are counted.
 func notesSay(t *testing.T, target string, turn *SpeechTurn, answers ...string) (id string, asked func() int) {
 	t.Helper()
 	id = numPeople(t, "Mia Torres")[0]
 	calls := make(chan string, 16)
 	talkAI(t, func(body string) string {
+		if !strings.Contains(body, notesAsk) {
+			return "OK."
+		}
 		calls <- body
 		return answers[min(len(calls), len(answers))-1]
 	})
 	updateConfig(func(c *Config) { c.Thoughts = true })
-	npcRespondT(id, target, "(Say something.)", 0, turn)
+	npcRespondT(id, target, notesAsk, 0, turn)
 	return id, func() int { return len(calls) }
 }
 
@@ -156,6 +162,10 @@ func Test_TALK_26_ThePlayerWaits(t *testing.T) {
 	s := *currentWorld()
 	g := withFakeGame(t, &s)
 	talkAI(t, func(string) string { return notesLong })
+	dupMu.Lock()
+	recentNotes = nil
+	clear(dupSeen)
+	dupMu.Unlock()
 	npcRespondT(id, "player", "(Say something.)", 0, &SpeechTurn{Mode: "player"})
 	if got := notesSaid(id); got != "" {
 		t.Errorf("recorded %q", got)
