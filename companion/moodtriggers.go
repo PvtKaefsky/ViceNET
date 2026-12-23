@@ -48,4 +48,11 @@ func init() {
 			Response:    TriggerResponse{Type: "npc_dialogue", Content: "*You're " + m.mood + ": {{ event.data.why }}.* " + m.say + " Short, in your own voice.", TargetScope: "target"},
 			Audience:    "target", Enabled: true, Probability: pf(m.prob), CooldownSeconds: float64(m.cd), Priority: 3})
 	}
+	// (2.2.4) the game's flee flag: when someone stops running, they say something (catching their breath, looking
+	// back, what just happened). Starting to flee is the "terrified" mood above (one line, not two).
+	exampleTriggers = append(exampleTriggers, Trigger{Name: "vicenet_flee_stopped",
+		Description: "(2.2.4) Someone who was running away in fear stopped (the game's flee flag): they react out loud.",
+		RawCriteria: map[string]any{"eventType": "npc_flee_changed", "schemaConditions": []any{map[string]any{"fieldPath": "fleeing", "operator": "equals", "value": false}}},
+		Response:    TriggerResponse{Type: "npc_dialogue", Content: "*You were running for your life and you've just stopped.* Catch your breath, look back, say what just happened or what you'll do now. Short, in your own voice.", TargetScope: "target"},
+		Audience:    "target", Enabled: true, Probability: pf(0.8), CooldownSeconds: 20, Priority: 3})
 }

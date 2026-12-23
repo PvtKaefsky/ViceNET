@@ -186,6 +186,9 @@ func revealLevelOf(id string, male bool) int {
 
 // revealingNote: "; dressed revealingly for here" (or "; naked in public") when it fits, else "".
 func revealingNote(id string, male bool, x, y float64, interior int64) string {
+	if w := workOutfitNoteFor(id); w != "" {
+		return w // (2.2.10) the job's outfit at work isn't "dressed revealingly": it's their uniform
+	}
 	lvl := revealLevelOf(id, male)
 	if lvl == 0 || dressedNormallyHere(x, y, interior) {
 		return ""
@@ -229,6 +232,9 @@ func checkRevealing(s *Snapshot) {
 		lvl := revealLevelOf(w.id, w.male)
 		if lvl == 0 || dressedNormallyHere(w.x, w.y, w.in) {
 			continue
+		}
+		if lvl == 1 && workOutfitNoteFor(w.id) != "" {
+			continue // (2.2.10) the job's outfit, at work: their uniform, not news
 		}
 		where := describeLocation(w.x, w.y, w.in)
 		k := wornKey(w.id) + "|" + where

@@ -176,7 +176,7 @@ func TestPackages(t *testing.T) {
 	}
 	updateConfig(func(c *Config) { c.TalkPackage = true; c.TalkPackageIdleS = 1 })
 	applyTalkPackage(p.ID, "player")
-	if !hasPackage(p.ID, TalkPackage) || !strings.Contains(packageText(p.ID), "ENGAGED") {
+	if !hasPackage(p.ID, TalkToPlayerPackage) || !strings.Contains(packageText(p.ID), "ENGAGED") {
 		t.Fatal("talk package missing")
 	}
 	got := ""
@@ -186,7 +186,7 @@ func TestPackages(t *testing.T) {
 	if !strings.HasPrefix(got, "PKG\t"+p.ID+"\ttalk") {
 		t.Fatalf("plugin command %q", got)
 	}
-	if v, _ := renderString("t", `{% if has_package(npc.UUID, "ViceNet_TalkPackage") %}[ENGAGED]{% endif %}`, map[string]any{"npc": actorInfo(p.ID)}); v != "[ENGAGED]" {
+	if v, _ := renderString("t", `{% if has_package(npc.UUID, "ViceNet_TalkToPlayerPackage") %}[ENGAGED]{% endif %}`, map[string]any{"npc": actorInfo(p.ID)}); v != "[ENGAGED]" {
 		t.Fatalf("decorator: %q", v)
 	}
 	registerPackage(p.ID, "ModPkg", 90, 0, false, "hold", "", "test")
@@ -195,13 +195,13 @@ func TestPackages(t *testing.T) {
 	}
 	unregisterPackage(p.ID, "ModPkg")
 	// expiry: drop the talk package after its idle time
-	scheduleRemoval(p.ID, TalkPackage, -time.Second)
+	scheduleRemoval(p.ID, TalkToPlayerPackage, -time.Second)
 	go runPackages()
 	deadline := time.Now().Add(3 * time.Second)
-	for hasPackage(p.ID, TalkPackage) && time.Now().Before(deadline) {
+	for hasPackage(p.ID, TalkToPlayerPackage) && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
-	if hasPackage(p.ID, TalkPackage) {
+	if hasPackage(p.ID, TalkToPlayerPackage) {
 		t.Fatal("not removed after idle time")
 	}
 }

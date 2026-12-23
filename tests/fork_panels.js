@@ -308,13 +308,13 @@ const S = {
   },
   async 'DASH-58'() {
     await post('/api/player/bio', {items: ['phone', 'map']});
-    const pg = await open('npcs', {store: {'vn-pedit': '1'}}); await pg.locator('#pl-items').waitFor();
+    const pg = await open('player', {store: {'vn-pedit': '1'}}); await pg.locator('#pl-items').waitFor();
     await pg.type('#pl-items', 'phone, map, gum'); await post('/api/player/bio', {items: ['phone', 'lighter']}); await sleep(5500);
     await pg.evaluate(() => { savePlayerBio(); savePlayerBio(); }); await sleep(600);
     check(stored().player_items.slice().sort().join() === 'gum,lighter,phone', `DASH-58: the stored items are ${stored().player_items}`);
-    await pg.route('**/api/fw/npclist*', async r => { await sleep(800); await r.continue(); });
+    await pg.route('**/api/player/bio', async r => { if (r.request().method() === 'GET') await sleep(800); await r.continue(); });
     const save = async item => { await pg.evaluate(() => { sessionStorage.setItem('vn-pedit', '1'); render(); }); await pg.locator('#pl-items').waitFor(); await sleep(1000); await pg.type('#pl-items', item); await pg.evaluate(() => { savePlayerBio(); }); };
-    await save('rope'); await sleep(300); await pg.evaluate(() => { location.hash = '#log'; }); await sleep(1500); await pg.evaluate(() => { location.hash = '#npcs'; }); await sleep(1500);
+    await save('rope'); await sleep(1100); await pg.evaluate(() => { location.hash = '#log'; }); await sleep(1500); await pg.evaluate(() => { location.hash = '#player'; }); await sleep(1500);
     await save('torch');
     check(await until(() => stored().player_items.join() === 'torch', 3000), `DASH-58: a save after the page was left during the last one stores ${stored().player_items}`);
   },

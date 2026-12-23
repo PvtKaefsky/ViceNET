@@ -43,6 +43,7 @@ var gsRows = []gsRow{
 		Options: []string{"location", "objective", "dot"}, OptLabels: []string{"Location", "Objective", "Small Dot"}},
 
 	{Key: "meetup_blips", Tab: "World", Kind: "toggle", Label: "Meetup Map Icons", Desc: "An icon on every planned meetup, gone an hour after."},
+	{Key: "workplace_blips", Tab: "World", Kind: "toggle", Label: "Workplace Map Icons", Desc: "A blue icon on every place you have people working at."},
 	{Key: "takeover_cars", Tab: "World", Kind: "toggle", Label: "Visitors From Traffic", Desc: "A visitor's car takes the place of a traffic car out of sight."},
 	{Key: "stealth", Tab: "World", Kind: "toggle", Label: "Sneaking Hides You", Desc: "While crouched, NPCs only know you're there once they see you."},
 	{Key: "native_prompt", Tab: "World", Kind: "toggle", Label: "TALK Prompt", Desc: "The game's TALK prompt on the person you face."},

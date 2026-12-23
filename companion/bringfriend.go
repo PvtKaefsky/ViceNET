@@ -176,7 +176,7 @@ func friendFollowsHost(fEnt, hostEnt string) {
 	}
 	h := npcSnapshot(hostEnt)
 	if h.Following || h.Guard {
-		unregisterPackage(fEnt, TalkPackage)
+		dropTalk(fEnt)
 		if makeCompanion(fEnt, "came along with "+h.Name) {
 			docWrite("visit", npcName(fEnt)+" came along with your companion "+h.Name+": a companion too")
 		}

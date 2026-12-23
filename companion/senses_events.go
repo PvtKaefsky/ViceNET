@@ -12,6 +12,7 @@ import (
 func init() {
 	m := time.Minute
 	schema("mood_change", "Mood changed", "Something in the game just changed how someone feels: sudden (threatened, terrified, in pain, hurt, shocked, panicked, angry, scared, worried, shaken, alarmed, startled, suspicious, nervous) or a lasting state (impatient, excited, reckless, hurried, distracted, tipsy, relaxed, busy, desperate, tense, hostile, wary, friendly).", true, m/2, "{{ text }}", sf("mood", "string", "the new mood"), sf("why", "string", "what happened"), sf("loud", "bool", "a sudden mood (true) or a lasting state (false)"))
+	schema("npc_flee_changed", "Started or stopped fleeing", "(2.2.4) The game's own flee flag on someone changed: they started running away in fear, or stopped.", true, m/2, "{{ text }}", sf("fleeing", "bool", "true: started fleeing; false: stopped"), sf("name", "string", "who"))
 	schema("weapon_drawn", "Weapon drawn", "Someone nearby took out a weapon.", true, 5*m, "{{ text }}", sf("weapon", "string", "the weapon"))
 	schema("weapon_holstered", "Weapon put away", "Someone nearby put their weapon away.", true, 3*m, "{{ text }}")
 	schema("entered_vehicle", "Got in a vehicle", "Someone nearby got into a vehicle (seat: driver or passenger; player_vehicle: the player's car).", true, 2*m, "{{ text }}", sf("seat", "string", "driver or passenger"), sf("driver", "bool", ""), sf("player_vehicle", "bool", ""))

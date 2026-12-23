@@ -33,6 +33,8 @@ type PhoneMsg struct {
 	Action   string    `json:"action,omitempty"` // e.g. MeetPlayer: Ocean Beach
 	Source   string    `json:"source,omitempty"` // reply | gamemaster | mod:<name> | dashboard
 	Who      string    `json:"who,omitempty"`    // 1.23: in a group chat, the member who wrote it
+	ID       string    `json:"id,omitempty"`     // (2.2.5) a message's own id (messages that carry a quest)
+	Quest    string    `json:"quest,omitempty"`  // (2.2.5) the quest it offers (its state is the quest manager's)
 }
 
 type Meeting struct {
@@ -245,7 +247,8 @@ func playerTexts(idOrVN, text, source string, noReply bool) error {
 		return errors.New(n.Name + " is dead: the message can't be delivered")
 	}
 	appendMsg(n.Key, PhoneMsg{From: "player", Text: text, Time: time.Now(), GameTime: gameClock(), Read: true, Source: source})
-	notePlayerSaid(n.Key, text) // (2.0.16)
+	notePlayerSaid(n.Key, text)       // (2.0.16)
+	go questTexted(n.Key, text, true) // (2.2.6)
 	addMemory(n.Key, fmt.Sprintf("%s texted you: %q", playerName(), text))
 	emitShared("phone_message", map[string]any{"from": "player", "to": n.VNID, "text": text}, "player", n.Key, EmitOpts{Text: playerName() + " texted " + n.Name + ": " + text})
 	publish("phone", playerName(), "→ "+n.Name+": "+text, nil)
@@ -258,20 +261,24 @@ func playerTexts(idOrVN, text, source string, noReply bool) error {
 
 // npcTexts: the NPC sends you a text (a reply, the Game Master, a mod). A notification shows unless you're
 // reading that conversation.
-func npcTexts(key, text, action, source string) {
+func npcTexts(key, text, action, source string) { npcTextsN(key, text, action, source, false) }
+
+// npcTextsN (2.2.5): quiet = no text notice (a quest offer shows its own "Mission Received" instead: one notice).
+func npcTextsN(key, text, action, source string, quiet bool) {
 	n, ok := personaByKey(key)
 	if !ok || strings.TrimSpace(text) == "" {
 		return
 	}
 	text = strings.TrimSpace(text)
-	noteAskedPlayer(key, text) // (2.0.16)
+	noteAskedPlayer(key, text)       // (2.0.16)
+	go questTexted(key, text, false) // (2.2.6)
 	appendMsg(key, PhoneMsg{From: "npc", Text: text, Time: time.Now(), GameTime: gameClock(), Read: phoneViewing(key), Action: action, Source: source})
 	addMemory(key, fmt.Sprintf("You texted %s: %q", playerName(), text))
 	emitShared("phone_message", map[string]any{"from": firstNonEmpty(n.VNID, n.Key), "to": "player", "text": text, "source": source}, key, "player", EmitOpts{Text: n.Name + " texted " + playerName() + ": " + text})
 	publish("phone", n.Name, text, map[string]any{"call": lastCallFor(n.Name)})
 	docDialogue(fmt.Sprintf("[text] %s -> %s: %s", n.Name, playerName(), text))
-	if !phoneViewing(key) && C().GameNotices {
-		feedNotice(key, n.Name+" (ViceNet app)", text, "sms") // (2.1.67) ONE notice per text, saying where to read it
+	if !quiet && !phoneViewing(key) && C().GameNotices {
+		feedNotice(key, n.Name, text, "sms") // (2.1.67) ONE notice per text; (2.2.6) the game's own phone pill
 	}
 }
 
@@ -357,6 +364,9 @@ func phoneThreadText(key string, max int) string {
 			who = playerName()
 		}
 		fmt.Fprintf(&b, "[%s %s] %s: %s\n", humanAgo(m.Time), m.GameTime, who, m.Text)
+		if m.Quest != "" {
+			b.WriteString(questOfferNote(m.Quest) + "\n") // (2.2.5) the job this text offered, as the sender knows it
+		}
 	}
 	return strings.TrimSpace(b.String())
 }
@@ -1346,11 +1356,23 @@ func phoneAPI(mux *http.ServeMux) {
 			fail(w, 404, err.Error())
 			return
 		}
-		ok(w, map[string]any{"contact": n.VNID, "name": n.Name, "messages": stamped(thread(n.Key))})
+		msgs := stamped(thread(n.Key))
+		qs := map[string]any{} // (2.2.5) each attached quest as the quest manager has it, with the choices left
+		for _, m := range msgs {
+			if m.Quest != "" {
+				if q, found := questCopy(m.Quest); found {
+					qs[m.Quest] = questPublic(q)
+				}
+			}
+		}
+		ok(w, map[string]any{"contact": n.VNID, "name": n.Name, "messages": msgs, "quests": qs})
 	})
 	// a text from the NPC to the player ({"contact": "vn-0001", "text": "...", "meet": "optional place"})
 	h("POST /api/v1/phone/npc-text", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Contact, Text, Meet, Mod string }
+		var in struct {
+			Contact, Text, Meet, Mod string
+			QuestID                  string `json:"questId"`
+		}
 		if readJSON(r, &in) != nil || in.Text == "" {
 			fail(w, 400, "contact and text are needed")
 			return
@@ -1358,6 +1380,20 @@ func phoneAPI(mux *http.ServeMux) {
 		n, err := contactKey(in.Contact)
 		if err != nil {
 			fail(w, 404, err.Error())
+			return
+		}
+		if in.QuestID != "" { // (2.2.5) the text offers a quest (a draft of theirs): the same as POST /quests/{id}/offer
+			q, found := questCopy(in.QuestID)
+			if !found || q.GiverKey != n.Key {
+				fail(w, 400, "questId: no draft quest of "+n.Name+"'s with that id")
+				return
+			}
+			c, err := offerQuest(in.QuestID, in.Text)
+			if err != nil {
+				fail(w, 409, err.Error())
+				return
+			}
+			ok(w, map[string]any{"quest": questPublic(c)})
 			return
 		}
 		act := ""

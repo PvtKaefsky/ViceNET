@@ -202,7 +202,7 @@ key(0x0D)
 wait_for(lambda: has("ACT\tbodyguard\t" + A), "embedded action FollowPlayer -> ACT bodyguard")
 wait_for(lambda: noticed("is with you (companion)"), "notification: companion")
 wait_for(lambda: has("PKG\t" + A + "\ttalk"), "conversation package: stop, face, follow")
-wait_for(lambda: any(p["name"] == "ViceNet_TalkPackage" and p["actor"] == A for p in api("/api/fw/packages")), "package listed")
+wait_for(lambda: any(p["name"] == "ViceNet_TalkToPlayerPackage" and p["actor"] == A for p in api("/api/fw/packages")), "package listed")
 wait_for(lambda: has("ACT\tscenario\t" + A), "emote played")
 el = api("/api/emotes/log")
 assert el and el[0]["query"] == "dance" and el[0]["method"] == "meta LLM" and el[0]["chosen"], el[:1]

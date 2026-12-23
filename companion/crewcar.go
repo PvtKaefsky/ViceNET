@@ -199,7 +199,7 @@ func crewDriveUp(ids []string, target string) {
 					continue
 				}
 				if ok && !p.Veh {
-					sendCmd("ACT", "attack", id, tgt, "")
+					sendCmd("ACT", crewAttackAct(id), id, tgt, "")
 					sent[id] = true
 				} else if again {
 					sendCmd("ACT", "leave_vehicle", id, noID, "")
@@ -208,7 +208,7 @@ func crewDriveUp(ids []string, target string) {
 		}
 		for _, id := range ids {
 			if !sent[id] {
-				sendCmd("ACT", "attack", id, tgt, "")
+				sendCmd("ACT", crewAttackAct(id), id, tgt, "")
 			}
 		}
 		// (2.1.96) and they really go for you: anyone out of the car who isn't fighting a few seconds later is
@@ -224,7 +224,7 @@ func crewDriveUp(ids []string, target string) {
 				for _, id := range ids {
 					if p, ok := s.ped(id); ok && !p.Dead && !p.Down && !p.Combat {
 						idle++
-						sendCmd("ACT", "attack", id, tgt, "")
+						sendCmd("ACT", crewAttackAct(id), id, tgt, "")
 					}
 				}
 				if idle == 0 {
@@ -295,7 +295,7 @@ func crewDriveUp(ids []string, target string) {
 		if !drv.Veh {
 			// never got in (or got out): on foot from here
 			for _, id := range ids {
-				sendCmd("ACT", "attack", id, tgt, "")
+				sendCmd("ACT", crewAttackAct(id), id, tgt, "")
 			}
 			return
 		}
@@ -317,4 +317,12 @@ func crewDriveUp(ids []string, target string) {
 		}
 	}
 	attack("took too long: out on foot")
+}
+
+// crewAttackAct (2.2.6): a crew that came with fists fights with fists; everyone else attacks with what they have.
+func crewAttackAct(id string) string {
+	if st, _ := hostileStyle.Load(id); st == "fists" {
+		return "brawl"
+	}
+	return "attack"
 }

@@ -309,3 +309,23 @@ func takesPlayersGun(trigger, reply string) (string, bool) {
 	}
 	return name, true
 }
+
+// gunNegRe (2.2.10): "I'm not giving you shit", "fuck no", "you'll have to kill me": not an offer.
+var gunNegRe = regexp.MustCompile(`(?i)\b(not|no|never|ain'?t|won'?t|don'?t|nothing|fuck (off|no|you)|kill me|over my dead)\b`)
+
+// gunNotOffered (2.2.10): the player's gun can't go to this person now: someone who came to shake the player
+// down or hurt them (a business visitor, a crew, anyone after them), or the player's words refuse. Mariela
+// Barrios (an extortion visit) "took the gun you held out" after "I'm not giving you shit. fuck off".
+func gunNotOffered(speaker, trigger string) bool {
+	if bizVisitorOf(speaker) != nil {
+		return true
+	}
+	if _, ok := aggressorOf(speaker); ok {
+		return true
+	}
+	said := trigger
+	if i := strings.Index(said, "\""); i >= 0 {
+		said = said[i+1:]
+	}
+	return gunNegRe.MatchString(said)
+}

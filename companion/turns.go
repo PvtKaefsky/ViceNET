@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -38,7 +39,29 @@ type SpeechTurn struct {
 	Merged     int      // requests this line answers (1 = just its own)
 	Depth      int      // NPC-to-NPC replies so far
 	AlsoEvents []string // the other merged requests
+	Key        string   // (2.2.6) what asked for it (combat-…, hurt-…, trigger:<name>…)
 	cancelled  atomic.Bool
+}
+
+// overriding (2.2.6): a line that cuts a normal line off: the combat model's, or one asked for by fear, a threat,
+// pain or shock (the game's own reactions and the negative mood triggers).
+func (t *SpeechTurn) overriding() bool {
+	if t == nil || t.Mode != "urgent" {
+		return false
+	}
+	k := t.Key
+	for _, p := range []string{"combat-", "hurt-", "aim-", "gun-pointed", "spotted", "intel-", "keeps-crashing", "brawl", "heard-voices"} {
+		if strings.HasPrefix(k, p) {
+			return true
+		}
+	}
+	if m, ok := strings.CutPrefix(k, "trigger:vicenet_mood_"); ok {
+		switch strings.ReplaceAll(m, "_", " ") {
+		case "threatened", "terrified", "in pain", "hurt", "shocked", "panicked", "angry", "scared", "shaken", "alarmed", "startled":
+			return true
+		}
+	}
+	return k == "trigger:vicenet_flee_stopped"
 }
 
 func (t *SpeechTurn) Cancelled() bool { return t != nil && t.cancelled.Load() }
@@ -260,7 +283,7 @@ func runTurns() {
 			if r == nil {
 				break
 			}
-			t := &SpeechTurn{Mode: prioNames[r.prio], Merged: r.merged, Depth: r.depth, AlsoEvents: r.also}
+			t := &SpeechTurn{Mode: prioNames[r.prio], Merged: r.merged, Depth: r.depth, AlsoEvents: r.also, Key: r.key}
 			turnMu.Lock()
 			turnCur, turnCurT = r, t
 			turnMu.Unlock()

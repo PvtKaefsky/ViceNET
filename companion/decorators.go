@@ -313,13 +313,21 @@ func actorInfo(id string) map[string]any {
 		m["speechStyle"] = n.Bio.SpeechStyle
 	}
 	m["numberTalkOK"] = numberTalkOK(*n) && !attackedPlayerRecently(n.Key) // (2.0.61) GiveContactToPlayer
-	m["askedForNumber"] = playerAskedForNumber(*n)                         // (2.0.61) ShareNumber
+	if ev := bizVisitorOf(id); ev != nil && ev.Result != nil && ev.Result.Load() == 0 {
+		m["bizOpen"] = true // (2.2.10) BizAgreed / BizRefused
+	} else {
+		m["bizOpen"] = false
+	}
+	m["askedForNumber"] = playerAskedForNumber(*n) // (2.0.61) ShareNumber
 	if ok && s != nil {
 		m["health"] = int64(p.HP)
 		m["isDead"] = p.Dead
 		m["isInCombat"] = p.Combat
 		m["inPlayerVehicle"] = p.Inpv
 		m["isFleeing"] = p.Flee
+		if p.Hr != nil { // (2.2.4) the game's own hearing check on the player (within 40 m)
+			m["canHearPlayer"] = *p.Hr
+		}
 		m["isShooting"] = p.Shoot
 		m["isArmed"] = p.Armed
 		m["isKnockedDown"] = p.Ragdoll
@@ -448,6 +456,7 @@ func init() {
 	boolDeco("is_follower", "Following the player (ViceNet companion or bodyguard).", func(m map[string]any) bool { return jTruthy(m["isFollower"]) })
 	boolDeco("is_bodyguard", "The player's bodyguard.", func(m map[string]any) bool { return jTruthy(m["isBodyguard"]) })
 	boolDeco("knows_numbers", "Has other people's phone numbers (1.23).", func(m map[string]any) bool { return jTruthy(m["knowsNumbers"]) })
+	boolDeco("business_visit_open", "(2.2.10) On a business visit to the player's place that hasn't been decided yet (BizAgreed / BizRefused).", func(m map[string]any) bool { return jTruthy(m["bizOpen"]) })
 	boolDeco("number_talk_ok", "(2.0.61) A real conversation with the player (3+ lines each way in the last 30 min) where numbers or plans came up, and they haven't attacked the player in the last 2 hours.", func(m map[string]any) bool { return jTruthy(m["numberTalkOK"]) })
 	boolDeco("asked_for_number", "(2.0.61) The player asked them for a phone number in the last 5 minutes.", func(m map[string]any) bool { return jTruthy(m["askedForNumber"]) })
 	boolDeco("is_waiting", "A follower or bodyguard told to wait (1.19).", func(m map[string]any) bool { return jTruthy(m["isWaiting"]) })
@@ -467,6 +476,7 @@ func init() {
 	boolDeco("is_at_work", "Staff at work here, not a customer (1.17).", func(m map[string]any) bool { return jTruthy(m["atWork"]) })
 	boolDeco("is_armed", "Holding a weapon.", func(m map[string]any) bool { return jTruthy(m["isArmed"]) })
 	boolDeco("is_fleeing", "Running away in fear.", func(m map[string]any) bool { return jTruthy(m["isFleeing"]) })
+	boolDeco("can_hear_player", "The game says they can hear the player right now (its own hearing check, within 40 m; 2.2.4).", func(m map[string]any) bool { return jTruthy(m["canHearPlayer"]) })
 	boolDeco("is_knocked_down", "Ragdolled / on the ground.", func(m map[string]any) bool { return jTruthy(m["isKnockedDown"]) })
 	boolDeco("is_using_scenario", "Playing a scenario (sitting, smoking, dancing...).", func(m map[string]any) bool { return jTruthy(m["isUsingScenario"]) })
 	boolDeco("is_persistent", "A named character whose bio and memories persist across sessions.", func(m map[string]any) bool { return jTruthy(m["isPersistent"]) })
