@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"net/http"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -204,6 +206,39 @@ func Test_RUORD_42_StepAtWork(t *testing.T) {
 	for line, want := range map[string]string{"Поговорим после моей смены": "work", "Загляни ко мне на работу": "work", "Встреть её у работы": "work", "Meet me after my shift": "work", "Предложи ей сменить тему": "pier", "Скажи, что это сработало": "pier"} {
 		if got := questWordPlace(line); got != want {
 			t.Errorf("%q: %q, want %q", line, got, want)
+		}
+	}
+}
+
+func Test_STORE_32_JobWrittenBeforeASwitch(t *testing.T) {
+	const reply = `{"title":"A word","why":"I need to talk.","offer_text":"Come see me.","objectives":[{"type":"SpeakToNPC","params":{},"description":"Talk to me"}],"locations":{}}`
+	defer manualAI.Add(-1)
+	manualAI.Add(1)
+	withFakeGame(t, snap())
+	for _, late := range []bool{false, true} {
+		withChain(t, "store32a")
+		clearJobs := locked(&questMu, func() { questByID, questNext = map[string]*Quest{}, 1 })
+		clearJobs()
+		t.Cleanup(clearJobs)
+		withAI(t, func(w http.ResponseWriter, _ *http.Request) {
+			if late {
+				if err := switchChain("store32b"); err != nil {
+					t.Error(err)
+				}
+				addPerson(latePerson("Bo Lind"))
+				setContact(lateKey)
+			}
+			answerWith(w, reply)
+		})
+		updateConfig(func(c *Config) { c.QuestsEnabled, c.Roles["default"] = true, c.Roles["meta"] })
+		addPerson(latePerson("Ana"))
+		setContact(lateKey)
+		_, err := intelQuest(lateKey)
+		if errors.Is(err, errChainSwitched) != late || !late && err != nil {
+			t.Errorf("chain switched %v: %v", late, err)
+		}
+		if got := len(allQuests()); (got == 0) != late {
+			t.Errorf("chain switched %v: %d jobs", late, got)
 		}
 	}
 }

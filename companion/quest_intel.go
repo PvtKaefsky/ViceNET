@@ -88,6 +88,7 @@ func intelGivers() []NPC {
 
 // intelQuest: IntelEngine writes one job from giverKey ("" = it picks a contact) and offers it. The quest id.
 func intelQuest(giverKey string) (string, error) {
+	chain := C().SaveChain
 	givers := intelGivers()
 	if len(givers) == 0 {
 		return "", fmt.Errorf("no contact to give a job")
@@ -113,6 +114,9 @@ func intelQuest(giverKey string) (string, error) {
 		out, err := chat("default", withLang(msgs), "IntelEngine")
 		if err != nil {
 			return "", err
+		}
+		if C().SaveChain != chain {
+			return "", errChainSwitched
 		}
 		q, offer, err := parseIntelQuest(out, g)
 		if err == nil {
