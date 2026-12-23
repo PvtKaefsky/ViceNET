@@ -219,6 +219,9 @@ func onVanillaSpeech(id string, h uint32, isPlayer bool) {
 	if n, ok := speechByHash[h]; ok && n == "PROVOKE_TRESPASS" && !isPlayer { // (2.1.90) the game warned you off
 		go noteTrespass(id)
 	}
+	if isPlayer {
+		go onPlayerSpeech(h) // (2.2.9) the player's interaction lines are events, whether or not game lines are logged
+	}
 	if !C().LogVanillaSpeech {
 		return
 	}

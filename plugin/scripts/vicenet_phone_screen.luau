@@ -390,8 +390,8 @@ local function layout(v: any, top_row: number): ({ Band }, number)
                 y -= 12
                 band_done()
             elseif m.k == "q" then
-                -- (2.2.5) the job a text offers; (2.2.7) while it waits on you, the three choices one under the other,
-                -- full width, the selected one filled and marked (Accept until you move), and how to choose
+                -- (2.2.5) the job a text offers; (2.2.9) while it waits on you, Accept / Deny / Deny (Silent) side by side
+                -- as words on one line (always whole), the selected one in < > (Accept until you move)
                 local ls = wrap(m.a, 22, W - PAD * 2 - 36)
                 if #ls > 9 then -- long jobs: the first lines (the dashboard and the map have the rest)
                     local cut = {}
@@ -406,8 +406,8 @@ local function layout(v: any, top_row: number): ({ Band }, number)
                 if sel < 0 or sel > 2 then
                     sel = 0
                 end
-                local rowH, rowGap = 44, 8
-                local bh = #ls * 29 + 18 + (if live then 3 * (rowH + rowGap) + 34 else 0)
+                -- (2.2.9) one row, side by side, as plain words so it always fits whole: the selected one in < >
+                local bh = #ls * 29 + 18 + (if live then 34 else 0)
                 if y - bh < y0 then
                     break
                 end
@@ -419,15 +419,15 @@ local function layout(v: any, top_row: number): ({ Band }, number)
                 end
                 if live then
                     local labels = { "Accept", "Deny", "Deny (Silent)" }
-                    local by = y + 14 + #ls * 29
-                    local bx, bw = PAD + 18, W - PAD * 2 - 36
+                    local parts = {}
                     for i, l in labels do
-                        local on = i - 1 == sel
-                        round(bx, by, bw, rowH, 14, if on then C.accent else { 70, 74, 90, 1 })
-                        text((if on then "> " else "   ") .. l, bx + 16, by + 9, 22, C.white, if on then "bold" else nil)
-                        by += rowH + rowGap
+                        parts[i] = if i - 1 == sel then "< " .. l .. " >" else l
                     end
-                    text("Left/Right to choose, Enter to confirm", bx, by + 2, 18, C.muted)
+                    local row, sz = table.concat(parts, "   "), 22
+                    while sz > 14 and width(row, sz, "bold") > W - PAD * 2 - 36 do
+                        sz -= 2 -- always whole: smaller before it would run off the card
+                    end
+                    text(row, PAD + 18, y + 10 + #ls * 29, sz, C.white, "bold")
                 end
                 y -= 8
                 band_done()

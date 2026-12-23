@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.2.8"
+#define VN_VERSION "2.2.9"
 
 namespace {
 
@@ -8855,28 +8855,22 @@ local function drawThread(x, y, w, h, items)
       for k, l in ipairs(ls) do text(x + (w - tw(l)) / 2, cy + (k - 1) * lh, l, DIM) end
       cy -= 6
     elseif m.k == "q" then
-      -- (2.2.5) the quest a text offers; (2.2.7) the three choices one under the other, one always marked
+      -- (2.2.5) the quest a text offers; (2.2.9) Accept / Deny / Deny (Silent) side by side as words on one line,
+      -- the selected one in < > (Accept until you move)
       local ls = wrap(m.a, w - 24)
       if #ls > 8 then local c = {} for k = 1, 8 do c[k] = ls[k] end c[8] = c[8] .. " ..." ls = c end
       local live = m.b == "1"
-      local bh = #ls * lh + (live and (3 * (lh + 10) + lh + 4) or 0) + 6
+      local bh = #ls * lh + (live and (lh + 6) or 0) + 6
       if cy - bh < miny then break end
       cy -= bh
       vise.ui.draw_rect(x + 4, cy, w - 8, bh, 0.20, 0.17, 0.10, 1, 8)
       for k, l in ipairs(ls) do text(x + 10, cy + 3 + (k - 1) * lh, l, WARN) end
       if live then
-        local labels = {"Accept", "Deny", "Deny (Silent)"}
+        local labels, parts = {"Accept", "Deny", "Deny (Silent)"}, {}
         local sel = tonumber(m.c) or 0
         if sel < 0 or sel > 2 then sel = 0 end
-        local by = cy + 3 + #ls * lh + 4
-        for i, l in ipairs(labels) do
-          local on = i - 1 == sel
-          if on then vise.ui.draw_rect(x + 10, by, w - 20, lh + 6, ACC[1], ACC[2], ACC[3], 1, 6)
-          else vise.ui.draw_rect(x + 10, by, w - 20, lh + 6, 0.23, 0.25, 0.30, 1, 6) end
-          text(x + 18, by + 3, (on and "> " or "   ") .. l, WHITE)
-          by += lh + 10
-        end
-        text(x + 10, by, "Left/Right: choose  Enter: confirm", DIM)
+        for i, l in ipairs(labels) do parts[i] = (i - 1 == sel) and ("< " .. l .. " >") or l end
+        text(x + 10, cy + 3 + #ls * lh + 3, fit(table.concat(parts, "  "), w - 20), WHITE)
       end
       cy -= 6
     else
@@ -9988,6 +9982,21 @@ void handleLine(char* line) {
         Out& o = g_out; o.reset();
         o.ch('{'); o.key("t"); o.str("node"); o.key("req"); o.str(req); o.kb("ok", ok && (np[0] != 0 || np[1] != 0));
         o.kf("x", np[0]); o.kf("y", np[1]); o.kf("z", np[2]); o.kf("h", hd[0]); o.ch('}');
+        sendLine();
+    } else if (sstarts(cmd, "PEDSAFE")) {
+        // (2.2.9) PEDSAFE <req> <x,y,z> <flags>: the game's own safe spot for a person near there: on its ped
+        // navmesh (pavement, a floor inside a real interior), never inside a solid building with no interior.
+        // Also says which interior the spot is in (0: outside).
+        char* req = nextField(s);
+        Vector3 c = parseXYZ(nextField(s));
+        int fl = int(parseI(nextField(s)));
+        alignas(16) float sp[4] = {0, 0, 0, 0};
+        bool ok = nativeOk(0x75BE663549E37178ull) && vh::invoke<bool>(0x75BE663549E37178ull, v3(c.x, c.y, c.z), TRUE, reinterpret_cast<Any>(sp), fl);
+        int inter = 0;
+        if (ok && nativeOk(0xA3B96F8F322C9361ull)) inter = INTERIOR::GET_INTERIOR_AT_COORDS(v3(sp[0], sp[1], sp[2]));
+        Out& o = g_out; o.reset();
+        o.ch('{'); o.key("t"); o.str("pedsafe"); o.key("req"); o.str(req); o.kb("ok", ok && (sp[0] != 0 || sp[1] != 0));
+        o.kf("x", sp[0]); o.kf("y", sp[1]); o.kf("z", sp[2]); o.kf("int", (float)inter); o.ch('}');
         sendLine();
     } else if (sstarts(cmd, "SPAWNVEH")) {
         // SPAWNVEH <req> <model key hex> <x,y,z> <heading>: a vehicle (an NPC's own car)

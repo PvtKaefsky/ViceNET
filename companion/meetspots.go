@@ -30,7 +30,7 @@ func meetSpots(limit int) []Place {
 	var l []pd
 	seen := map[string]bool{}
 	for _, p := range places {
-		if _, ok := want[p.Category]; !ok || seen[p.Name] || p.Name == "" || strings.ContainsAny(p.Name, "?\"") || storyHomeName(p.Name) {
+		if _, ok := want[p.Category]; !ok || offLimitsPlace(p) != "" || seen[p.Name] || p.Name == "" || strings.ContainsAny(p.Name, "?\"") || storyHomeName(p.Name) {
 			continue
 		}
 		if strings.Contains(p.Flags, "closed") || strings.Contains(p.Flags, "demolished") || strings.Contains(p.Flags, "may-not-exist") || strings.Contains(p.Flags, "under-construction") {
@@ -77,7 +77,7 @@ func meetSpotsText() string {
 		}
 		b = append(b, fmt.Sprintf("%s (%s, %s%s)", p.Name, strings.ToLower(strings.TrimSuffix(p.Category, " & Other")), where, d))
 	}
-	return "Real places to meet near " + playerName() + " (if a meet-up place comes up, it's one of these, by this exact name; never make up a business, street or district): " + strings.Join(b, "; ") + "."
+	return "Real places to meet near " + playerName() + " (if a meet-up place comes up, it's one of these, by this exact name; never make up a business, street or district): " + strings.Join(b, "; ") + ". " + mealRule // (2.2.9)
 }
 
 // realPlace: name is a place the game knows (not a district guessed from part of a made-up name).

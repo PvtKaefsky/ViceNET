@@ -1,5 +1,36 @@
 # ViceNet changelog
 
+## 2.2.9
+
+- **Offer buttons back side by side.**
+  - Accept, Deny and Deny (Silent) are on one row again, as words, with the selected one in "< >" (for example "< Accept >   Deny   Deny (Silent)"). Accept is selected until you press Left/Right.
+  - The row is plain text, so it always shows whole. Before, a button could be cut off. On a narrow screen the text gets smaller rather than running off the card.
+  - This replaces 2.2.8's buttons stacked one under the other.
+- **What you do goes down as an event.** These are small events (importance 1) in the short-term event log. They're never big ones, and the people who could know about them do:
+  - **The game's interaction lines:** greet, antagonize or threaten, thanks, insult and so on. Every line you say through the game's own options is an event. It's addressed to the person you're looking at (within 10 m), or else the nearest person in front of you (6 m). Threats, insults and provoking are marked as "antagonized". Heard by people in earshot, like any spoken line. This works whether or not game lines are being written down.
+  - **Buying:** when your wallet goes down while you're on foot, you "paid $12 at Cafe Carraway". It doesn't count when the bank moved, ViceNet took the money, or you were wasted or busted. The place is the named shop, food spot, gas station or service within 40 m. If your health went up right after, "and ate or drank something" is added. A new weapon in hand adds "and has a new <gun> in hand". The game doesn't say what you bought, so it isn't said. Only people with a clear line of sight to you, or within 3 m, know: it's seen, not heard.
+  - **ATMs:** cash up and bank down by the same amount means you took cash out. The reverse means you put money in. Seen the same way.
+- **The quest pin is exactly on the person.**
+  - For any step about a person (meet, talk, convince, find out, introduce, report in person), the map icon sits on exactly where that person is whenever they're in the world, wherever that is. It moves with them, updated every 2 seconds to within 2 m.
+  - A tracked quest's waypoint follows them too: it's re-set each time they've moved 8 m.
+  - Only while they aren't in the world yet does the pin show the place they'll be brought to.
+  - A step that doesn't say where now uses their work, or else their home, so they're always brought somewhere. Before, such a step had no pin.
+  - The same person showing in the game under another entity is found too.
+- **People brought for a quest are put somewhere they can actually stand.**
+  - They used to be placed at a random point near the place, sometimes inside a building with no interior.
+  - Now the spot is the game's own safe spot for a person (`GET_SAFE_COORD_FOR_PED`): on its walking mesh, meaning a pavement or the floor of a real interior, and not in water.
+  - Failing that, the pavement by the nearest road. With neither, they aren't placed until there is one.
+  - Someone walking over walks to such a spot too.
+- **No jobs on restricted or hostile ground.** Every quest step so far is non-violent, so a job can't send you where you'd be trespassing:
+  - police stations, prisons, military and radar bases
+  - airport airside (runways, hangars, the control tower)
+  - power plants, substations, industrial yards, gated or secured sites
+  - anywhere someone in the game warned you off in the last 15 minutes
+  - Being within 60 m of such a place counts. IntelEngine is told this, and a job that uses one anyway is sent back with the reason.
+  - Those places are also never offered as meet-up spots.
+  - Hospitals, city hall, libraries and post offices are fine.
+- **Restaurants are for meeting at, not eating at.** NPCs suggesting a meet-up, IntelEngine writing a job, and the person who gave you a job are all told: a restaurant, diner, cafe or bar can be where you meet (out front, at the door), never what the meeting is for. No "let's grab a bite", because you can't sit down and eat or drink with anyone. They meet there for a reason: to talk, pass on news, pick someone up.
+
 ## 2.2.8
 
 - **The phone pill is short.** A text's notification shows its first few words (about 24 characters). A job offer shows only "Mission: <title>". The full text and the buttons are on the phone.

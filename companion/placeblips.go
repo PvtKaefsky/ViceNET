@@ -7,6 +7,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -49,7 +50,10 @@ func wantedPlaceBlips() map[string]placeBlip {
 		}
 		x, y, z, ok := stepSpot(q, o, s)
 		if ok && stepPerson(q, o) != "" {
-			x, y = float64(int(x/5)*5), float64(int(y/5)*5) // a person: moved every 5 m, not every step they take
+			x, y = math.Round(x/2)*2, math.Round(y/2)*2 // (2.2.9) a person: where they are (to 2 m), kept up every 2 s
+			if q.Tracked {
+				followWaypoint(q.ID, x, y, z)
+			}
 		}
 		if x == 0 && y == 0 {
 			continue
@@ -70,7 +74,7 @@ func blipLabel(l string) string {
 // runPlaceBlips keeps those icons in step (every 4 s).
 func runPlaceBlips() {
 	for {
-		time.Sleep(4 * time.Second)
+		time.Sleep(2 * time.Second)
 		if !gameConnected() || !guiOK() {
 			continue
 		}
@@ -99,4 +103,23 @@ func resetPlaceBlips() {
 	pbMu.Lock()
 	pbShown = map[string]string{}
 	pbMu.Unlock()
+}
+
+// followWaypoint (2.2.9): the tracked step's waypoint stays on its person as they move (re-set when they've
+// moved 8 m from where it was put).
+var (
+	wpMu   sync.Mutex
+	wpLast = map[string][2]float64{}
+)
+
+func followWaypoint(qid string, x, y, z float64) {
+	wpMu.Lock()
+	l, ok := wpLast[qid]
+	if ok && math.Hypot(l[0]-x, l[1]-y) < 8 {
+		wpMu.Unlock()
+		return
+	}
+	wpLast[qid] = [2]float64{x, y}
+	wpMu.Unlock()
+	go func() { _ = setWaypoint(x, y, z) }()
 }

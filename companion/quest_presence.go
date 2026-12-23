@@ -13,6 +13,7 @@ package main
 //     for an escort goes back to their own life (unless they were your companion already).
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"math/rand"
@@ -92,6 +93,27 @@ func inferStepLocation(q *Quest, i int) {
 			continue
 		}
 		if k := pStr(p, "locationKey"); k != "" && (endsAt[p.Type] || personSteps[p.Type] != nil) {
+			set(k)
+			return
+		}
+	}
+	// 3. (2.2.9) nothing says where: their work, else their home (where they'll be brought while they're out
+	// of the world; once they're in it, the map follows them wherever they are)
+	if who == "" || o.Type == "RecruitNPC" {
+		return
+	}
+	if q.Locations == nil {
+		q.Locations = map[string]*QuestLocation{}
+	}
+	for _, lt := range []string{"work", "home"} {
+		k := "where_" + who
+		if l := q.Locations[k]; l != nil && l.Resolved {
+			set(k)
+			return
+		}
+		l := &QuestLocation{LocationType: lt, ActorID: who}
+		if resolveQuestLocation(q, k, l) == nil && l.Resolved && offLimitsAt(l.X, l.Y, "") == "" {
+			q.Locations[k] = l
 			set(k)
 			return
 		}
@@ -193,13 +215,17 @@ func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who 
 		}
 		mark()
 		if d > 150 && !onScreen(s, p.X, p.Y) {
-			if x, y, ok := offScreenNear(s, l.X, l.Y, 6, 20); ok {
-				placePed(id, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, l.Z))
+			if x, y, z, ok := safeNear(s, l.X, l.Y, l.Z); ok { // (2.2.9) on the navmesh, never inside a solid building
+				placePed(id, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z))
 				docWrite("quests", fmt.Sprintf("%s: %s placed at %s (out of sight) for %q", q.Title, n.Name, l.Label, objWords(q, o)))
 				return
 			}
 		}
-		travel(n, l.X+rand.Float64()*3-1.5, l.Y+rand.Float64()*3-1.5, l.Z, false)
+		tx, ty, tz := l.X, l.Y, l.Z
+		if sx, sy, sz, _, ok := pedSafeSpot(l.X, l.Y, l.Z); ok { // (2.2.9) a spot a person can actually stand on
+			tx, ty, tz = sx, sy, sz
+		}
+		travel(n, tx+rand.Float64()*2-1, ty+rand.Float64()*2-1, tz, false)
 		docWrite("quests", fmt.Sprintf("%s: %s heads to %s for %q (%.0f m off)", q.Title, n.Name, l.Label, objWords(q, o), d))
 		return
 	}
@@ -207,12 +233,12 @@ func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who 
 	if time.Since(last) < 20*time.Second || n.ModelKey == "" {
 		return
 	}
-	x, y, ok := offScreenNear(s, l.X, l.Y, 4, 18)
+	x, y, z, ok := safeNear(s, l.X, l.Y, l.Z) // (2.2.9) the game's navmesh: pavement or a real interior's floor
 	if !ok {
-		return // you're looking right at it: next time
+		return // you're looking right at it, or no safe spot right now: next time
 	}
 	mark()
-	nid, err := spawnPersonAt(n, x, y, l.Z+0.5, 0)
+	nid, err := spawnPersonAt(n, x, y, z+0.3, 0)
 	if err != nil {
 		docWrite("quests", fmt.Sprintf("%s: %s couldn't be brought to %s (%v)", q.Title, n.Name, l.Label, err))
 		return
@@ -274,4 +300,60 @@ func questStepDone(q Quest, o QuestObjective, escorted bool) {
 		dropTalk(n.ID)
 		docWrite("quests", fmt.Sprintf("%s: %s is where they needed to be; back to their own life", q.Title, n.Name))
 	}
+}
+
+// pedSafeSpot (2.2.9): the game's own safe spot for a person near (x, y, z): on its ped navmesh (a pavement, or a
+// floor in a real interior), never inside a solid building that has no interior, and not in water. inter is the
+// interior it's in (0: outside).
+func pedSafeSpot(x, y, z float64) (float64, float64, float64, int, bool) {
+	if !gameActive() {
+		return 0, 0, 0, 0, false
+	}
+	for _, fl := range []int{2 | 8, 8, 0} { // not isolated + not water; then not water; then anything on the navmesh
+		req, ch := newReq()
+		sendCmd("PEDSAFE", req, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z), fmt.Sprint(fl))
+		b, err := awaitReply(req, ch, 3*time.Second)
+		if err != nil {
+			return 0, 0, 0, 0, false
+		}
+		var r struct {
+			OK      bool `json:"ok"`
+			X, Y, Z float64
+			Int     float64 `json:"int"`
+		}
+		_ = json.Unmarshal(b, &r)
+		if r.OK && math.Hypot(r.X-x, r.Y-y) < 60 {
+			return r.X, r.Y, r.Z, int(r.Int), true
+		}
+	}
+	return 0, 0, 0, 0, false
+}
+
+// safeNear (2.2.9): a safe spot for a person near the place, out of your sight (see offScreenNear), checked
+// against the game's navmesh. Falls back to the pavement by the nearest road. ok=false: none right now.
+func safeNear(s *Snapshot, x, y, z float64) (float64, float64, float64, bool) {
+	for try := 0; try < 5; try++ {
+		cx, cy, ok := offScreenNear(s, x, y, 4, 18)
+		if !ok {
+			return 0, 0, 0, false
+		}
+		sx, sy, sz, _, ok := pedSafeSpot(cx, cy, z)
+		if !ok {
+			continue
+		}
+		d := math.Hypot(sx-s.Player.X, sy-s.Player.Y)
+		if d >= 60 || (d >= 25 && !onScreen(s, sx, sy)) {
+			return sx, sy, sz, true
+		}
+	}
+	// the pavement by the nearest road (a car's kerb, 4 m in)
+	if rx, ry, rz, rh, ok := roadNode(x, y, z); ok {
+		hr := rh * math.Pi / 180
+		px, py := rx+math.Cos(hr)*4.2, ry+math.Sin(hr)*4.2
+		d := math.Hypot(px-s.Player.X, py-s.Player.Y)
+		if math.Hypot(px-x, py-y) < 80 && (d >= 60 || (d >= 25 && !onScreen(s, px, py))) {
+			return px, py, rz, true
+		}
+	}
+	return 0, 0, 0, false
 }

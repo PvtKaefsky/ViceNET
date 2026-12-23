@@ -182,7 +182,12 @@ func validateQuest(q *Quest) error {
 		}
 		if err := resolveQuestLocation(q, k, l); err != nil {
 			return err
+		} // (2.2.9) no job sends you somewhere you'd be trespassing or in hostile ground (all steps so far are
+		// non-violent): police stations, prisons, bases, airside, plants and yards, or where someone warned you off
+		if why := offLimitsAt(l.X, l.Y, l.Place); why != "" {
+			return fmt.Errorf("location %q (%s) is off limits for this kind of job: %s; pick a public place", k, firstNonEmpty(l.Label, l.Place), why)
 		}
+
 	}
 	seen := map[string]bool{}
 	for i, o := range q.Objectives {

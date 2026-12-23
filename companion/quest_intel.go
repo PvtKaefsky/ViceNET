@@ -264,6 +264,8 @@ RULES:
 - Grounded in who %s is and what's going on in their life (their bio, their work, the people they know). Ordinary, believable Vice City: a ride, a word with someone, getting someone to agree to something, finding something out, bringing two people together, showing up somewhere, checking on someone. Gritty is fine.
 - Every step must be doable with the steps above, in order. Nothing outside them: no knocking on doors, searching, carrying or handing over items, picking locks, phone calls, photos, fights, cars to steal. If the job's story needs one of those, pick a different job.
 - A step about a person (meet, talk, convince, find out, introduce, report in person) gets a "locationKey": where that person is for it (their home, their work, or the place of the step before). The game brings them there.
+- Only public places a person can walk into or stand outside without trespassing. Never a police station, prison, military or radar base, airport airside (runway, hangar, tower), power plant, substation, industrial yard, gated or secured site, or gang ground: ViceNet refuses those.
+- %s
 - IDs (vn-...) go ONLY in params and "people": never in "why", "offer_text" or a step's "description" (people don't talk in IDs).
 - People by their exact ID from the list (actorId / otherId). Places in "locations": {"key": {"place": "exact name from PLACES"}} or {"key": {"locationType": "home" or "work", "actorId": "vn-..."}}. Steps use those keys.
 - "why" says why %s needs this, plainly (it's shown to %s before they accept). "offer_text" is the text %s sends, in their own voice, saying what and why.
@@ -271,7 +273,7 @@ RULES:
 
 Answer only JSON:
 {"title":"short","why":"why they need it, one or two sentences","offer_text":"their text to %s","category":"favor | work | personal | business","reward":0,"hours_to_finish":0,"people":["vn-..."],"locations":{"key":{"place":"..."}},"objectives":[{"type":"...","params":{...},"description":"the step in a few words"}]}`,
-		g.Name, g.Name, playerName(), g.Name, playerName())
+		g.Name, mealRule, g.Name, playerName(), g.Name, playerName())
 	return b.String()
 }
 

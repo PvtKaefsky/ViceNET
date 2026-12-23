@@ -533,6 +533,16 @@ POST /api/v1/quests
 | Presence | quests | Within 180 m of a person step's place, the people it needs are brought there (walked, placed out of sight, or made again out of sight). The player's companions are never moved. |
 | After a step | quests | `TransportNPC` done: the passenger gets out and walks to the place. `EscortNPC` done: someone who joined only for it stops following. |
 
+## What 2.2.9 added
+
+| What | Where | Notes |
+|---|---|---|
+| Off-limits places | quest validation | A quest location at, or within 60 m of, a restricted or hostile place is refused with the reason. That means police, prisons, bases, airside, industrial and utility sites, gated sites, and places the player was warned off. All quest steps are non-violent. |
+| Person step place fallback | quest objectives | A person step with no `locationKey` that names no place and follows no place-ending step gets a `where_<vn_id>` location: the person's work, else their home. |
+| `PEDSAFE <req> <x,y,z> <flags>` | ViceNet.asi pipe | The game's safe spot for a person near a point (`GET_SAFE_COORD_FOR_PED`), plus the interior it's in. Quest placement uses it. |
+| `player_said`, `player_antagonized`, `player_bought`, `player_atm` events | event bus | Importance 1, short-lived. The player's interaction lines, with data `context` and `to`. Purchases, with data `amount`, `place` and `ate`. ATM use, with data `amount` and `kind` (withdraw or deposit). Purchase and ATM witnesses are only those with line of sight to the player, or within 3 m. |
+| Map icon on people | game | A person step's icon and the tracked waypoint follow the person's exact position (2 m, every 2 s) whenever they're in the world. |
+
 ## Game
 
 `GET /game/state` (player, world text, raw snapshot), `POST /game/command {"command": "ACT", "args": ["wait", id, "", ""]}`

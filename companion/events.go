@@ -79,6 +79,11 @@ func (s *Snapshot) witnessesOfKind(kindNow string, x, y, z, radius float64) []st
 		if d > 8 && p.Hr != nil && !*p.Hr && (p.Los == nil || !*p.Los) && math.Hypot(s.Player.X-x, s.Player.Y-y) < 6 && !loudKind(kindNow) {
 			continue
 		}
+		// (2.2.9) something the player did that's seen, not heard (paying at a counter, an ATM): only who has a
+		// clear line of sight to them, or is right next to them
+		if seenKind(kindNow) && !(d <= 3 || (d <= 25 && p.Los != nil && *p.Los)) {
+			continue
+		}
 		if d <= radius {
 			w = append(w, p.ID)
 		}
@@ -414,8 +419,9 @@ func detectEvents(prev, cur *Snapshot) {
 		aimStart = map[string]time.Time{}
 	}
 
-	detectDriving(prev, cur)     // (2.0.9) drivers crashing over and over
-	detectPlayerState(prev, cur) // (2.0.6) carrying, busted, wasted, guns pointed between NPCs
+	detectDriving(prev, cur)       // (2.0.9) drivers crashing over and over
+	detectPlayerState(prev, cur)   // (2.0.6) carrying, busted, wasted, guns pointed between NPCs
+	detectPlayerActions(prev, cur) // (2.2.9) buying, ATMs: small events those who see it know
 
 	// Peds
 	for _, p := range cur.Peds {

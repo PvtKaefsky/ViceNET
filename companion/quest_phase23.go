@@ -111,11 +111,20 @@ func defaultGiver(q *Quest, o *QuestObjective) error {
 // livePed: the person's ped right now (their ViceNet ID -> the game's ped), if they're in the world.
 func livePed(s *Snapshot, vn string) (NPC, Ped, bool) {
 	n, ok := apiPerson(vn)
-	if !ok || n.ID == "" || s == nil {
+	if !ok || s == nil {
 		return n, Ped{}, false
 	}
-	p, ok := s.ped(n.ID)
-	return n, p, ok
+	if n.ID != "" {
+		if p, ok := s.ped(n.ID); ok {
+			return n, p, true
+		}
+	}
+	if id, ok := inWorld(s, n); ok { // (2.2.9) the same person under another entity
+		if p, ok := s.ped(id); ok {
+			return n, p, true
+		}
+	}
+	return n, Ped{}, false
 }
 
 // ---------------------------------------------------------------- the hooks
@@ -315,7 +324,7 @@ func questPersonNote(n NPC) []string {
 	for _, st := range liveSteps() {
 		q, o := st.q, st.o
 		if q.GiverID == n.VNID {
-			out = append(out, fmt.Sprintf("You gave %s a job: %q (%s). Right now they're on: %s. Only that is the job; don't ask them for anything else.", playerName(), q.Title, q.Summary, objWords(q, &o)))
+			out = append(out, fmt.Sprintf("You gave %s a job: %q (%s). Right now they're on: %s. Only that is the job; don't ask them for anything else. %s", playerName(), q.Title, stripVNIDs(q.Summary), objWords(q, &o), mealRule))
 			continue
 		}
 		if stepActor(&q, &o) != n.VNID && pStr(&o, "otherId") != n.VNID {
@@ -745,12 +754,10 @@ func stepPerson(q Quest, o *QuestObjective) string {
 	return ""
 }
 
-// stepSpot: where a step's map icon and waypoint go. (2.2.7) A step about a person at a place: the place
-// until you're within 60 m of it, then the person.
+// stepSpot: where a step's map icon and waypoint go. (2.2.9) A step about a person: exactly where that person
+// is, whenever they're in the world (wherever they are, not where they're meant to be); only while they aren't
+// yet, the place they'll be brought to.
 func stepSpot(q Quest, o *QuestObjective, s *Snapshot) (float64, float64, float64, bool) {
-	if l := q.Locations[pStr(o, "locationKey")]; l != nil && l.Resolved && personSteps[o.Type] != nil && s != nil && math.Hypot(s.Player.X-l.X, s.Player.Y-l.Y) > 60 {
-		return l.X, l.Y, l.Z, true
-	}
 	if who := stepPerson(q, o); who != "" {
 		if _, p, ok := livePed(s, who); ok {
 			return p.X, p.Y, p.Z, true
