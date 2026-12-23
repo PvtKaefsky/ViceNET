@@ -179,6 +179,19 @@ func youthLost(ok bool, bad, add, rm []string) []string {
 	return bad
 }
 
+// youthInWorkOutfit reports whether an employee may be said to be in their work outfit: true for everyone youthRefused
+// accepts, and for the others only where the last reading of what they wear holds every piece the outfit names.
+func youthInWorkOutfit(e Employee) bool {
+	if youthRefused(e.Key) == "" {
+		return true
+	}
+	wornMu.Lock()
+	on := worn[wornKey(e.Key)].Names
+	wornMu.Unlock()
+	names := workOutfitPieces(e)
+	return len(names) > 0 && !slices.ContainsFunc(names, func(name string) bool { return !slices.Contains(on, name) })
+}
+
 func youthKit(item string) string {
 	item = strings.ToUpper(item)
 	return item[max(0, len(item)-8):]

@@ -53,8 +53,8 @@ func walkOverToTalk(speaker, target string) {
 		return
 	}
 	run := d > 20 || talkUrgent(speaker)
-	if hasPackage(speaker, TalkPackage) {
-		unregisterPackage(speaker, TalkPackage) // its stop-and-face would cancel the walk; it's put back on arrival
+	if inTalk(speaker) {
+		dropTalk(speaker) // its stop-and-face would cancel the walk; it's put back on arrival
 	}
 	comp := isCompanionID(speaker)
 	if comp {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -445,4 +446,192 @@ func TestPhoneControlsBackAfterFormOverPhone(t *testing.T) {
 	if got := sentCmd(t, "PHONECTL"); len(got) < 2 || got[1] != "0" {
 		t.Fatalf("PHONECTL after a form replaced the phone: %q", got)
 	}
+}
+
+func eachOffer(t *testing.T, code string, f func(t *testing.T, native bool, key string, offer func() Quest, asked func() int)) {
+	n := questTextCast(t, code)
+	st := withSuggestAI(t, threeReplies)
+	eachVersion(t, func(t *testing.T, native bool) {
+		f(t, native, n.Key, func() Quest {
+			phoneMu.Lock()
+			delete(phoneData.Threads, n.Key)
+			phoneMu.Unlock()
+			q := questTextJob(t, n, "Pier")
+			openThread(n.Key)
+			phoneScreen(native)
+			return q
+		}, st.count)
+	})
+}
+
+func Test_PHONE_26_OfferShowsAnswers(t *testing.T) {
+	for code, accept := range map[string]string{"ru": "Принять", "en": "Accept"} {
+		t.Run(code, func(t *testing.T) {
+			eachOffer(t, code, func(t *testing.T, native bool, key string, offer func() Quest, asked func() int) {
+				before := asked()
+				q := offer()
+				questTextAnswerRows(t, native, accept)
+				time.Sleep(50 * time.Millisecond)
+				if asked() != before {
+					t.Fatal("meta was asked while the offer waits")
+				}
+				if _, err := decideQuest(q.ID, "deny_silent", ""); err != nil {
+					t.Fatal(err)
+				}
+				waitSuggest(t, key)
+				suggestMu.Lock()
+				suggests = map[string]*suggestSet{}
+				suggestMu.Unlock()
+			})
+		})
+	}
+}
+
+type offerAnswer struct {
+	keys []int
+	want QuestStatus
+	mode string
+}
+
+func offerDecided(t *testing.T, id string) Quest {
+	t.Helper()
+	eventually(t, "the offer is decided", 3*time.Second, func() bool { return questTextState(id).Status != QPending })
+	return questTextState(id)
+}
+
+func offerAnswers(t *testing.T, offer func() Quest, key func(int), cases []offerAnswer) {
+	t.Helper()
+	for i, c := range cases {
+		q := offer()
+		for _, k := range c.keys {
+			key(k)
+		}
+		if got := offerDecided(t, q.ID); got.Status != c.want || got.DecisionMode != c.mode {
+			t.Fatalf("case %d: %s %q, want %s %q", i+1, got.Status, got.DecisionMode, c.want, c.mode)
+		}
+		if got := threadPlayerText(q.GiverKey); slices.Contains(suggestParse(threeReplies), got) {
+			t.Fatalf("case %d: the suggestion %q was sent", i+1, got)
+		}
+		_, _ = endQuest(q.ID, QCancelled, "", []QuestStatus{QInProgress})
+	}
+}
+
+func Test_PHONE_27_OfferAnsweredByController(t *testing.T) {
+	eachOffer(t, "ru", func(t *testing.T, native bool, key string, offer func() Quest, asked func() int) {
+		offerAnswers(t, offer, press, []offerAnswer{
+			{[]int{vkCross}, QInProgress, ""},
+			{[]int{vkDDown, vkCross}, QDeclined, "explicit"},
+			{[]int{vkDDown, vkDDown, vkCross}, QDeclined, "silent"},
+			{[]int{vkDDown, vkDUp, vkCross}, QInProgress, ""},
+			{[]int{vkDUp, vkCross}, QInProgress, ""},
+			{[]int{vkDDown, vkDDown, vkDDown, vkCross}, QDeclined, "silent"},
+		})
+	})
+}
+
+func Test_PHONE_28_SquareLeavesOffer(t *testing.T) {
+	eachOffer(t, "ru", func(t *testing.T, native bool, key string, offer func() Quest, asked func() int) {
+		q, before := offer(), asked()
+		press(vkDDown)
+		press(vkSquare)
+		time.Sleep(50 * time.Millisecond)
+		questTextAnswerRows(t, native, "Отклонить")
+		if asked() != before || questTextState(q.ID).Status != QPending {
+			t.Fatalf("meta asked %d times, the job is %s", asked()-before, questTextState(q.ID).Status)
+		}
+		_, _ = endQuest(q.ID, QCancelled, "", []QuestStatus{QPending})
+	})
+}
+
+func Test_PHONE_29_TypedTextLeavesOffer(t *testing.T) {
+	const typed = "Сколько платишь?"
+	eachOffer(t, "ru", func(t *testing.T, native bool, key string, offer func() Quest, asked func() int) {
+		q, before := offer(), asked()
+		for _, last := range []int{vkCross, vkCircle} {
+			uiMu.Lock()
+			phoneTyped = []rune(typed)
+			uiMu.Unlock()
+			questTextAnswerRows(t, native, "")
+			press(vkSquare)
+			questTextAnswerRows(t, native, "")
+			press(last)
+			uiMu.Lock()
+			left, p := string(phoneTyped), cur()
+			uiMu.Unlock()
+			if left != "" || p != pgThread {
+				t.Fatalf("the field holds %q on page %v", left, p)
+			}
+			waitPlayerText(t, key, typed)
+			questTextAnswerRows(t, native, "Принять")
+		}
+		if asked() != before || questTextState(q.ID).Status != QPending {
+			t.Fatalf("meta asked %d times, the job is %s", asked()-before, questTextState(q.ID).Status)
+		}
+		_, _ = endQuest(q.ID, QCancelled, "", []QuestStatus{QPending})
+	})
+}
+
+func Test_PHONE_30_OfferHintNamesControls(t *testing.T) {
+	bridge := `{"t":"app_bridge","kit":true,"phone":true,"hud":true,"aud":false,"pad":%v}`
+	t.Cleanup(func() { handleGameLine([]byte(fmt.Sprintf(bridge, false))) })
+	for code, w := range map[string][2][]string{
+		"ru": {{"Крестовина", "Крест ", "L1/R1", "Круг"}, {"Left/Right", "отклонить (молча)", "Enter"}},
+		"en": {{"D-pad", "Cross", "L1/R1", "Circle"}, {"Left/Right", "Accept", "Enter"}},
+	} {
+		t.Run(code, func(t *testing.T) {
+			eachOffer(t, code, func(t *testing.T, native bool, key string, offer func() Quest, asked func() int) {
+				q := offer()
+				for i, on := range []bool{true, false} {
+					handleGameLine([]byte(fmt.Sprintf(bridge, on)))
+					screen := strings.ReplaceAll(phoneScreen(native), "Крест:", "Крест ")
+					for _, s := range w[i] {
+						if !strings.Contains(screen, s) {
+							t.Errorf("controller %v: the hint has no %q", on, s)
+						}
+					}
+					if on && (strings.Contains(screen, "Enter") || strings.Contains(screen, w[1][0])) {
+						t.Error("the controller's hint names keys")
+					}
+				}
+				_, _ = endQuest(q.ID, QCancelled, "", []QuestStatus{QPending})
+			})
+		})
+	}
+}
+
+func Test_PHONE_31_OfferAnsweredByKeyboard(t *testing.T) {
+	eachOffer(t, "ru", func(t *testing.T, native bool, key string, offer func() Quest, asked func() int) {
+		offerAnswers(t, offer, func(vk int) { keyPhone(pgThread, vk, 0) }, []offerAnswer{
+			{[]int{vkRight, vkReturn}, QDeclined, "explicit"},
+			{[]int{vkLeft, vkReturn}, QDeclined, "silent"},
+			{[]int{vkRight, vkRight, vkRight, vkReturn}, QInProgress, ""},
+		})
+	})
+}
+
+func Test_PHONE_32_SuggestionsAfterOffer(t *testing.T) {
+	eachOffer(t, "ru", func(t *testing.T, native bool, key string, offer func() Quest, asked func() int) {
+		for i, end := range []func(id string){
+			func(string) { press(vkDDown); press(vkDDown); press(vkCross) },
+			func(id string) {
+				questMu.Lock()
+				questByID[id].OfferExpiresGame = 1
+				questMu.Unlock()
+				questTick()
+			},
+		} {
+			q, before := offer(), asked()
+			end(q.ID)
+			offerDecided(t, q.ID)
+			phoneScreen(native)
+			waitSuggest(t, key)
+			screen := phoneScreen(native)
+			if !strings.Contains(screen, "On my way") || strings.Contains(screen, "Отклонить (молча)") {
+				t.Fatal("the suggestions do not show in place of the answers")
+			}
+			if asked() != before+1 {
+				t.Fatalf("case %d: meta asked %d times, want once", i+1, asked()-before)
+			}
+		}
+	})
 }

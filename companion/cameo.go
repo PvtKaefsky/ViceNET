@@ -352,7 +352,7 @@ func ambientScene(key, id string, sx, sy float64) {
 	}
 	time.Sleep(50 * time.Second)
 	if w := currentWorld(); w != nil {
-		if p, ok := w.ped(id); ok && !p.Follower && !p.Guard && !hasPackage(id, TalkPackage) {
+		if p, ok := w.ped(id); ok && !p.Follower && !p.Guard && !inTalk(id) {
 			sendCmd("ACT", "wander", id, noID, "")
 		}
 	}

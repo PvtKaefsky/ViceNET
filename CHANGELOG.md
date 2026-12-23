@@ -1,5 +1,240 @@
 # ViceNet changelog
 
+## 2.2.10
+
+- **People in a mission step are really there.**
+  - "Meet Flor at Quickscope": Flor never came, because the spot she'd be made on had to be out of your sight, and with you standing right there none was found. Nothing was logged either.
+  - Now people are brought from 250 m, and also for the next step while you're still on the way, so they're there before you arrive.
+  - If a spot right there can't be found, they're made 20 to 70 m off out of sight and walk over. As a last resort, anywhere at the place you're not looking.
+  - Every reason someone couldn't be brought is now written to the log.
+  - The pin is on them as soon as they're in the world.
+- **No more walking into doors.** People brought for a mission are now placed on an outdoor spot first (Lily walked into a locked door trying to reach a spot inside).
+- **The person who gave you a job knows all about it.**
+  - They know every step, which one you're on and where you're meeting. When you walk up, they were expecting you and tell you what's next.
+  - The people a step sends you to know you're coming and why.
+  - Jobs that are waiting for your answer, done or failed are known too.
+- **IntelEngine jobs:**
+  - **No more "time ran out" while you're driving there.** Game time runs about 30 times faster than real time, so "2 hours" was 4 real minutes. Jobs now get at least two game days, about 1.5 real hours.
+  - **Names and IDs must match.** "Meet Kavya at Rico's" had Vanessa's ID. A step whose words name someone else is sent back.
+  - **Cars come with the job.** A job about someone's car must use the new AcquireVehicle step, which parks the car at the place, then take it somewhere with DeliverVehicle. "Drive the Sugoi" with no car is sent back.
+  - **Their job now, not their old one.** Someone who works for you is written as your employee, with your description of the job. The job they ask for comes from that work (and for a manager, from running the place). Any other job in their bio is called the past.
+  - **Companions never give you jobs.** This applies to every source, not just IntelEngine.
+- **Missions, phase 4: fights and cars.**
+  - **DefeatHostiles / SurviveEncounter:** the enemies are made out of sight near the place when you're within 120 m, and come at you.
+  - **ProtectNPC:** enemies come for the person you protect.
+  - **DefeatNPC / CompleteBrawl:** the person squares up when you're within 12 m. Pulling a gun fails a brawl.
+  - **LoseWantedLevel:** done after 10 seconds with no stars.
+  - **AcquireVehicle:** the owner's own car, or a named model, is parked at the place. Done when you're behind its wheel.
+  - **DeliverVehicle / ProtectVehicle / KeepVehicleIntact:** checked against that car's position and health.
+  - The map points at the car, or at the nearest enemy.
+- **Missions, phase 5: things and money, handed over in person.**
+  - **AcquireItem / DeliverItem:** the game has no way to put an object in the world here, so the item changes hands when you meet and talk, and the quest keeps track of it.
+  - **CollectMoney / TransferMoney:** real money. Paying needs the cash on you.
+- **Reactions to mission progress.** When a job moves on, is done, fails or runs out of time, the person who gave it reacts if they're with you, or else your nearest companion.
+- **GPS follows the mission.**
+  - Every new step puts its place, or person, on your GPS.
+  - Asking a passenger to "put it in the GPS" puts their mission's next place in, if they're part of a running job.
+- **Business visits have two endings, and they happen.**
+  - Each visit now has a yes outcome and a no outcome that every visitor knows: what happens if you agree, what they do if you refuse, and whether they attack, leave angry or just leave.
+  - New actions BizAgreed / BizRefused make the outcome happen. Money moves as agreed.
+  - "Fuck off, I'm not paying" is now a refusal: a crew shaking you down goes for you, instead of walking off like nothing happened. "Deal, I'll pay" is an agreement.
+- **Your gun stays yours.** A visitor or anyone after you can never take your gun. "I'm not giving you shit" is no longer read as handing it over.
+- **No pace action.** The AI no longer changes your companions' pace on its own. Only `/pace` in the text box (and the menus) does.
+- **Old copies are removed.** When someone is swapped for a fresh copy and the game keeps the old one, it's now deleted the hard way: out of any car and out of every task, then deleted. If the game still won't let go, it's hidden for good (invisible, no collision, underground).
+- **Face and hair aren't taken off any more.** Whitney's face and hair went missing when her kept outfit went back on: pieces of her own body that the game counts as unnamed clothing were taken off with the change, and the game wouldn't take them back. No clothing change takes off a piece of someone's own body any more.
+- **Someone standing close is an event.**
+  - When the player, or anyone who's a threat, stands within 10 m of a person for 3 seconds, that's a short-lived event for them and whoever sees it. "A threat" means armed, aiming, swinging, in a fight on the move, or after someone.
+  - Not for your companions, and not between people of the same group (the game's relationship group, or walking together).
+  - Its importance follows the threat: 1 standing near, 2 right up close (3 m), 3 armed, 4 gun in hand or after them, 5 aiming at them.
+  - When the game itself has that person react to you being too close ("what are you staring at", "watch it"), it's one higher, and the event says they let you know they didn't like it.
+  - Once every 3 minutes per pair.
+- **On duty, the job comes first.**
+  - An employee at work now has it in their prompt that the role and your description shape what they do, how they talk to you (their boss), the jobs they ask for and how they talk with coworkers.
+  - They know their work outfit by its pieces and that it's their uniform.
+  - Everyone near knows who is in a work outfit, so nobody remarks on it, and a work outfit at work is never "dressed revealingly".
+- **Manager notes.** A manager gets "[MANAGER]" context: keep the staff working, handle trouble, report to you. "Manager notes" is a new field on the Hire and Change Job forms and the dashboard's employee editor. It appears once Manager is ticked, and only the manager gets it.
+
+## 2.2.9
+
+- **Offer buttons back side by side.**
+  - Accept, Deny and Deny (Silent) are on one row again, as words, with the selected one in "< >" (for example "< Accept >   Deny   Deny (Silent)"). Accept is selected until you press Left/Right.
+  - The row is plain text, so it always shows whole. Before, a button could be cut off. On a narrow screen the text gets smaller rather than running off the card.
+  - This replaces 2.2.8's buttons stacked one under the other.
+- **What you do goes down as an event.** These are small events (importance 1) in the short-term event log. They're never big ones, and the people who could know about them do:
+  - **The game's interaction lines:** greet, antagonize or threaten, thanks, insult and so on. Every line you say through the game's own options is an event. It's addressed to the person you're looking at (within 10 m), or else the nearest person in front of you (6 m). Threats, insults and provoking are marked as "antagonized". Heard by people in earshot, like any spoken line. This works whether or not game lines are being written down.
+  - **Buying:** when your wallet goes down while you're on foot, you "paid $12 at Cafe Carraway". It doesn't count when the bank moved, ViceNet took the money, or you were wasted or busted. The place is the named shop, food spot, gas station or service within 40 m. If your health went up right after, "and ate or drank something" is added. A new weapon in hand adds "and has a new <gun> in hand". The game doesn't say what you bought, so it isn't said. Only people with a clear line of sight to you, or within 3 m, know: it's seen, not heard.
+  - **ATMs:** cash up and bank down by the same amount means you took cash out. The reverse means you put money in. Seen the same way.
+- **The quest pin is exactly on the person.**
+  - For any step about a person (meet, talk, convince, find out, introduce, report in person), the map icon sits on exactly where that person is whenever they're in the world, wherever that is. It moves with them, updated every 2 seconds to within 2 m.
+  - A tracked quest's waypoint follows them too: it's re-set each time they've moved 8 m.
+  - Only while they aren't in the world yet does the pin show the place they'll be brought to.
+  - A step that doesn't say where now uses their work, or else their home, so they're always brought somewhere. Before, such a step had no pin.
+  - The same person showing in the game under another entity is found too.
+- **People brought for a quest are put somewhere they can actually stand.**
+  - They used to be placed at a random point near the place, sometimes inside a building with no interior.
+  - Now the spot is the game's own safe spot for a person (`GET_SAFE_COORD_FOR_PED`): on its walking mesh, meaning a pavement or the floor of a real interior, and not in water.
+  - Failing that, the pavement by the nearest road. With neither, they aren't placed until there is one.
+  - Someone walking over walks to such a spot too.
+- **No jobs on restricted or hostile ground.** Every quest step so far is non-violent, so a job can't send you where you'd be trespassing:
+  - police stations, prisons, military and radar bases
+  - airport airside (runways, hangars, the control tower)
+  - power plants, substations, industrial yards, gated or secured sites
+  - anywhere someone in the game warned you off in the last 15 minutes
+  - Being within 60 m of such a place counts. IntelEngine is told this, and a job that uses one anyway is sent back with the reason.
+  - Those places are also never offered as meet-up spots.
+  - Hospitals, city hall, libraries and post offices are fine.
+- **Restaurants are for meeting at, not eating at.** NPCs suggesting a meet-up, IntelEngine writing a job, and the person who gave you a job are all told: a restaurant, diner, cafe or bar can be where you meet (out front, at the door), never what the meeting is for. No "let's grab a bite", because you can't sit down and eat or drink with anyone. They meet there for a reason: to talk, pass on news, pick someone up.
+
+## 2.2.8
+
+- **The phone pill is short.** A text's notification shows its first few words (about 24 characters). A job offer shows only "Mission: <title>". The full text and the buttons are on the phone.
+- **The offer buttons always show which one is selected.**
+  - Accept, Deny and Deny (Silent) are now one under the other, full width, so all three always fit.
+  - The selected one is filled and marked with ">". Accept is selected until you press Left/Right. A line under them says "Left/Right to choose, Enter to confirm".
+  - Before, nothing was selected until you pressed an arrow, and the row of three could run off the card.
+  - Long job cards show their first lines with "...". The full job is on the dashboard.
+- **No IDs in what people say.** "Vanessa (vn-0625)" was in an offer. IntelEngine is told IDs go only in a job's data, and any ID left in a job's title, why, text or step words is removed. Older jobs' "why" lines are cleaned when shown.
+- **Steps about a person have a place, and the map goes there.**
+  - "Meet Brandi at The Vault" now points at The Vault.
+  - A step about a person takes the place its words name ("at The Vault", "at her place", "at work"), or the place the step before ends at.
+  - The map icon and waypoint go to that place until you're within 60 m, then to the person.
+  - The step reads "meet Brandi at The Vault (0.8 mi away)" while you're on the way.
+  - IntelEngine is told to give every person step a place.
+- **The person is there when you get there.**
+  - You stood at The Vault and Brandi never came (quest_000004): nothing brought her.
+  - Now, once you're within 180 m of the place, anyone the step needs who isn't there is brought. Someone nearby walks or drives over. Someone far away is placed there out of sight. Someone gone from the world is made again there, out of sight, at least 25 m from you or out of the camera's view.
+  - Your companions are never moved by a quest.
+- **People you drive somewhere get out.** When a ride step is done, they get out of your car and walk to the place. Valerie stayed sitting in your car.
+- **Escorts end properly.** Someone who joined you only for an escort goes back to their own life once they're there.
+
+## 2.2.7
+
+- **Quests, phase 2.** Six new steps, each checked against the game or the real conversation:
+  - **SpeakToNPC:** talk with someone in person. It's done when they've answered your lines (2 by default). A line of theirs you didn't prompt doesn't count.
+  - **TransportNPC:** they ride in your car, and you both get to the place.
+  - **EscortNPC:** once you're within 8 m, they come with you as a companion. It's done when they get to the place alive.
+  - **ReportBack:** tell the giver how it went, by text, in person, or either.
+  - **RecruitNPC:** they agree to come with you as a companion.
+  - **ReturnToNPC:** go back to the giver, or to someone else.
+- **Quests, phase 3: the steps.**
+  - **PersuadeNPC:** talk someone into something. It's done when they actually agree in what they say, in person or by text.
+  - **ObtainInformation:** find something out from the right person. It's done when they actually tell you.
+  - **IntroduceNPCs:** bring two people together. Both have to be within 5 m of each other and with you, and talking.
+  - **MakeDecision:** pick one of 2 to 4 options and tell the giver. The choice is kept on the quest.
+  - **AttendEvent:** be at a place at a set game time and stay for a while. Missing it fails the step.
+  - **EndVisit:** someone's visit to you comes to an end.
+  - **How "agree", "told you" and "chose" are judged:** one yes/no question to the model about the actual line they said, or you said. Nothing that wasn't said counts.
+  - The people in a quest know their part. Someone you have to convince knows you may try, and decides for themselves. Someone with information knows it and decides whether to tell you. Someone being driven knows where they're going.
+- **Quests, phase 3: IntelEngine writes jobs.**
+  - Now and then, one of your contacts texts you a job of their own. It's written from their bio, how they stand with you, the people they know (by their real ViceNet IDs) and real places: theirs, yours, and named places near you.
+  - It can only use steps the game can check. It goes through the same validation as any quest. A job naming a place ViceNet can't find, a person it doesn't keep, or a step it can't check is sent back once with the reason, then dropped. Every job has a "why".
+  - One job at a time from the same person. Never from someone who's with you right now, or from an enemy. Never while you're wanted or in a fight.
+  - **Settings:** Quests > Settings has "IntelEngine writes jobs" (on) and the real minutes between offers (at least 40). Needs IntelEngine on.
+  - On the Quests page's test tab, IntelEngine can write one now, from the person you pick or from anyone.
+- **Map icon and waypoint follow the step.** A step about a person points at that person (for a ride, the person until they're in your car, then the place).
+- **`POST /api/v1/actors/{id}/goto`.**
+  - Sends someone to a place (x, y, z, or a place name). A companion's following is paused for the trip and given back afterwards; nothing else about them changes.
+  - Ends with one `actor_goto_finished` event: arrived, failed (dead, gone, called back, replaced) or timeout.
+- **Leftover combat flags are no longer a fight.**
+  - The game keeps people in its combat or flee state long after a fight. ViceNet now treats someone as fighting only when they're shooting, swinging, or have a threat they can see or hear: shooting within 80 m (a silenced gun within 15 m), a fist fight within 15 m, a gun on them, or someone after them who's actually moving. Nobody behind walls, in another building or shut in a car counts.
+  - Without that, there's no combat model, no fight lines, no fight chatter and no "in a fight" in their prompt.
+  - Your employees and companions left frozen in the game's combat task are taken out of it after 10 s.
+  - The staff code also does this itself: someone in combat who's standing still and not shooting or swinging for 15 s is taken out of it.
+- **Listeners turn to who's talking to them.** Brooks Beck answered Valerie without turning to her, because a leftover flee flag counted as a fight. With no threat around, the speaker and the listener face each other.
+- **Staff at work use the place.**
+  - A spot (a seat, a wall, a smoke, a drink) is theirs for 1 to 3 minutes, then they get up and go to another one.
+  - Each try starts from a different random point around the workplace, so it's a different spot each time.
+  - The walk-around now goes to another part of the place.
+  - The reason they all stood in one place was the leftover combat flag (above). The staff code skipped anyone the game said was "in combat".
+- **Staff move in a fight.** Your employees now take cover, advance on the enemy and flank (offensive combat movement, medium range), instead of standing on the spot and shooting.
+- **Staff stand down for real.** At a business visit, standing down used a plain clear that left the game's combat task on. It now takes them out of it.
+- **Business visitors arrive out of sight.**
+  - If you're already within 90 m of the place when a visit comes, they pull up at a kerb at least 40 m from you, out of the camera's view, and walk over to you. They used to appear right in front of you.
+  - A visit that's already going on (waiting, an argument, a fight) is spawned while you're still 90 to 200 m away, so it's there before you arrive.
+
+## 2.2.6
+
+- **Quest buttons on the phone.** The phone screen showed the job as a bubble with 0, 1, 2 and -1 under it. The job now shows as a gold card with **Accept**, **Deny** and **Deny (Silent)** under it, with arrows. The selected button is highlighted. Left/Right picks a button and Enter chooses.
+- **Quests say why and what to do.**
+  - The card now has **Why:** (what the job is for) and **Job:** (every step, in order).
+  - The giver is told those exact steps, and not to ask you for anything the game can't do (knocking on a door, searching a house).
+  - The Quests page's test mission now needs the "Why".
+- **Every mission you accept is on the map.** The one you just accepted is tracked, and every mission in progress gets a yellow icon on its current step, named "Mission: <title> - <step>". The second mission you accepted used to show nothing.
+- **Workplaces show on the map.** The game's own location icon draws nothing on 1.0.2.1. Workplaces now use VISE's map icons: blue, named "<place> (N working)".
+- **Texts use the game's own phone notification.** On VISE 0.9.7, incoming texts show in the game's bottom-right phone pill, with its sound. A quest offer is one notification ("Mission: ..."), not two. On an older VISE, the old card is still used.
+- **Urgent lines cut in.** A line from the combat model, or from a fear, threat, pain or shock trigger, now stops whatever ordinary line that person is saying and starts at once. Ordinary lines still waiting are dropped.
+- **Hostile visitors come armed or with fists.** Nemesis visitors and crews now come either with guns out and shooting, or with fists up first. The roll doesn't depend on what you're holding. The chance of guns is set in Settings > Hostile visitors (default 60%).
+- **NPCs answer each other's questions.** When one NPC asks another something, the other always answers.
+  - This works past the follow-up and chain limits and the speaker-choice model.
+  - If their reply was going to be nothing, they're asked once more.
+  - They don't answer if they're too far apart, can't hear it, are in a fight, or are still busy after 4 seconds.
+  - A chain of questions stops after 12 lines.
+- **Business visit: one intro.**
+  - Jalen said his intro to you, then a different intro to the cashier 0.4 s later. The line meant for your staff is no longer said once you're close or the leader has started talking to you.
+  - A visitor's first line made ahead now only counts as ready once its voice is ready too. It used to be voiced a second time on the spot.
+  - A line made ahead that comes too late, after they've already spoken, is dropped.
+- **Business visitors know they're on the same side.**
+  - **The cause:** in your log, the PandaMart ViceNet mod gave both visitors (Jalen and Rodolfo) the packages "[PANDAMART] works for the player" and "[YOUR BOSS OWNS THIS PLACE] You work at Salon Belle", plus the memory "Jason owns Salon Belle, where I work. He's my boss now". This happened one second after they arrived. Rodolfo then argued with Jalen as if he were the owner ("six hundred, fine... I ain't paying twice").
+  - **Now:** while a business visit lasts, ViceNet refuses any mod's package or memory that says one of the visitors works there or for you. The refusal is logged once per person.
+  - Each visitor's prompt now names who they came with ("you're on the same side, you back each other up") and says they don't work at your place and you aren't their boss.
+- **Each business location is its own place.**
+  - IntelEngine was shown every visit at all your places as one list, so an electrical crew came to the gas station over a film crew's permit from a different place.
+  - Now it gets the visits at this place and the visits at your other places as separate lists. Each other place is named "a COMPLETELY different place", with its distance.
+  - A visit only follows from another place when the visitors would really know about it and have a good reason to come to this address. Then the purpose and opener must name the other place.
+  - The "word gets around" memory visitors get says where each earlier visit happened too.
+- **Staff stand down once.** "stands down (none of them is still fighting)" was sent and logged every 2 seconds for each person. It's now once per person until they fight again.
+- **Employees on the dashboard.**
+  - The People tab has **Edit job & outfit**: role, description, terms, pay, cut, hours, 24 h, armed, manager, and outfit. The outfit can be the role's, what they wear now (custom), none, or like someone else.
+  - The Roles tab has **Put on everyone in the role** and **Put on all employees**. Managers keep their own look unless you tick "Include managers".
+- **Dismissed companions go back to their work outfit.** An employee you made a companion and then dismissed puts their work outfit back on.
+- **Action events carry both ids.** Action events now include the live `entity` id and the persistent `vn_id`.
+
+## 2.2.5
+
+- **Quests, phase 1.** A quest is a job one of your contacts offers you by text.
+  - **The offer:** the text comes with the job under it: mission, reward, place and when the offer expires. Below that are **Accept**, **Deny** and **Deny (Silent)**, in the in-game phone and on the dashboard's Phone & Texts page. In the game, with the text box empty, Left/Right picks a button and Enter chooses. Only texts that carry a job have the buttons. You can still text them about it before you choose.
+  - **Accept:** your "I'm in" goes in the thread and they answer as usual. The mission starts, and your map's waypoint goes to its first step (the waypoint can be turned off).
+  - **Deny:** a short no is sent as your text, and they answer as usual. It costs a little of how they feel about you.
+  - **Deny (Silent):** nothing is sent and they're told nothing. To them you just never answered. Some game time later they may text again ("guess you're busy", "found someone else"). There's no penalty for it.
+  - **Steps:** checked against the game itself, never decided by the AI. Phase 1 has five: go to a place, visit a place, meet someone in person, stay somewhere for a while, and wait. A quest that uses a later phase's step is refused.
+  - **Rewards:** paid once when you finish, on BuckMe from the giver's own cash. BuckMe is ViceNet's ledger, not your game wallet. Each payment has its own transaction id, so it can't be paid twice. If they can't pay, it's kept as owed and tried again.
+  - **Notices:** one per event: Mission Received, Mission Accepted, Objective Completed (with what's next), Mission Completed, Mission Failed, Mission Expired.
+  - **Saved per save chain:** `saves/<chain>/quests/quests.json`. Offers, answers, progress and payments survive a restart.
+  - **What the giver knows:** their replies know about the job they offered and where it stands, as they'd know it.
+  - **API:** `/api/v1/quests` (list, create, offer, decision, abandon, cancel, track, objectives, participants, history, objective types, capabilities, debug) and `/api/v1/actors/{id}/quests`. Plus quest events, four decorators, and a `questId` on `/phone/npc-text`. Documented in API.md.
+  - **Dashboard:** a new Quests page with Active, Offers, History, a test mission, objective types, Settings and a Debugger.
+  - **Not yet:** nobody offers a job by themselves. IntelEngine writing quests comes in phase 3. Until then offers come from the API, mods, or the test tab on the Quests page.
+
+## 2.2.4
+
+- **Fix Face.**
+  - **The cause:** your logs show the game refusing exactly the face and hair items it was asked to put back ("the game's outfit wouldn't take ... [886b7f9d 5c44f20d ...]"). The game won't take an item when something already in the outfit is in its place, and ViceNet always put the face in last, so whatever clothing sat there won every time.
+  - **Now:** their own body goes in first. A piece of clothing that won't sit with their face is the one left off. It's remembered and never put back on them, including by the kept-outfit check.
+  - **Invisible people:** the "look the model was made with" step is gone. That look came back with 2 to 5 items and no body, which is what left people invisible except their pants. Fix Face on someone who's invisible now puts their own body back first.
+  - **The fresh copy (last resort):** the old copy is now checked in the game's ped list after it's removed, and the log says whether it's really gone.
+- **No more duplicates of persistent people.** Two parts of ViceNet could bring the same person back at the same moment (Brianna Butler "is back" twice at 05:38:18, two of her in the game). Bringing someone back is now one at a time per person, and the second request finds the first one's ped.
+- **Hostile visitors keep attacking.** Shawn Spencer said "I'm here to finish it", the game's fight ended 7 seconds later with nobody hit, and he stood there. Someone who came to hurt you now gets the attack again whenever they stand idle near you, for 4 minutes. It stops if they die, run, or are talked down (CalmDown), or if you're far away.
+- **Business visits came back.** The day's visit was planned at 22:55 for the next morning, the game was closed before it came, and that game day stayed marked as done, so you saw no visit on 2019-10-25 after that. Now a visit that never came is planned again. If the game's date hasn't moved in 100 minutes of real time since the last plan, another one is planned.
+- **Hit location fixed.** The game reports the hit bone by the hash of its name (skel_pelvis, skel_r_thigh, skel_l_forearm...), not by the GTA V ids 2.2.1 looked up. That's why your hand came out as "hip" and your right foot as "jaw". Checked against the hits in your logs. A bone ViceNet doesn't know is logged and left out of the line.
+- **Talking to you: ViceNet_TalkToPlayerPackage.** It's separate from ViceNet_TalkPackage, which is now only for people talking to each other. It stays on until at least 30 seconds after they stop speaking, so you have time to answer.
+- **People in the same group keep walking while they talk.** If the game has them in the same group, or they're out together, or both are your companions, they no longer stop, turn and face each other. They talk and keep going.
+- **People look at who they're talking to for the whole line.** Before, the look lasted 3.5 seconds. Now the speaker looks at who they're talking to and an NPC listener looks back, companions included. It doesn't apply to anyone walking, in a car, fighting, fleeing or cowering.
+- **Dismissed staff use the place.** At work, they look for the game's activity spots (benches, walls, smokes, drinks) up to 40 m around the workplace and from where they stand. Once at a spot, they're left there. The walk around now comes only once every six steps, in a small circle.
+- **No carjacking your companions.** The moment the game starts you pulling one of your companions or employees out of the driver's seat, the jack is cancelled and you're seated as their passenger. This happens whatever key or button started it. Anyone else can still be jacked.
+- **Carjacked, not "hit by a car".** Someone you drag out of their car is shocked because you just took their car. It no longer says a car hit them.
+- **Smoother lip sync.** Each mouth shape now blends into the next instead of jumping every 40 ms. The movement goes by time rather than by frame, so it's no longer near-instant at high frame rates. The lip corners ease slowest and widen a little as the mouth opens.
+- **NPC voices.** Your Inworld plan's 100 custom voices were full, and ViceNet found nothing of its own to delete ("0 of ViceNet's inworld voices deleted"), so nobody's own game voice could be cloned.
+  - **More voices it can clear:** it now also reads the account's voice list and can delete ViceNet voices it had lost track of. Unused ones go first. Your own voices, voices you set for someone, and voice-bank clones are never deleted.
+  - **Deleted voices are remade:** a voice that's gone from the account is dropped from everyone who used it, so their own voice is made again.
+- **Hearing and fleeing.**
+  - **Hearing:** the game's own check of whether someone can hear you is read for people within 40 m (`can_hear_player`). Something you do quietly where you stand doesn't reach people who can neither hear nor see you, so they can't talk about it or pass it on. Loud things still carry.
+  - **Fleeing:** a new event, `npc_flee_changed`, fires when someone starts or stops fleeing. A new trigger, `vicenet_flee_stopped`, has them say something once they stop running. Starting to flee is covered by the terrified mood trigger.
+- **Text box options:** **Hire NPC** next to the contact option, and **Edit NPC Job** for someone who already works for you.
+- **Hire / job forms:** a long description wraps onto up to six lines while you're on it, so what you type stays visible. Off it, the first line shows with "...".
+- **Map icons on your workplaces:** a blue, named icon on every place with at least one employee posted, showing how many. It's on by default (`workplace_blips`, Settings and the in-game settings).
+- **Long guns on the back** are on by default now, and turned on for you once.
+- **NPCs page:** you're at the top, as yourself, marked Player. Click to open your own page, where your bio and items are edited. Your bio is no longer edited on the NPCs page.
+
 ## 2.2.3
 
 - **Guns change hands for real** (pull request #85, by shyncf-source).

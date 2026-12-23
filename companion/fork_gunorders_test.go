@@ -176,6 +176,14 @@ func aimLines(t *testing.T, digits string, talked bool, total, off time.Duration
 	talkAI(t, func(string) string {
 		return []string{"Whoa, easy with that thing!", "Please, my kids need me.", "Take the wallet and go.", "What did I ever do to you?"}[aimAsked.Add(1)%4]
 	})
+	evMu.Lock()
+	old := slices.Clone(events)
+	evMu.Unlock()
+	t.Cleanup(func() {
+		evMu.Lock()
+		events = old
+		evMu.Unlock()
+	})
 	turnMu.Lock()
 	turnQ, recentLines = nil, nil
 	turnMu.Unlock()

@@ -612,3 +612,71 @@ func Test_RUORD_23_PlayerUnaffected(t *testing.T) {
 		t.Errorf("%q, wearing %v", prm["_failed"], g.wearing(player))
 	}
 }
+
+func Test_RUORD_44_WorkOutfitNoteUnder18(t *testing.T) {
+	youthCatalogue(t)
+	fits := func(category string, male bool) string {
+		for _, it := range clothingItems() {
+			if it.Category == category && fitsSex(it, male) && !fitsSex(it, !male) && !youthBare(it) {
+				return "00000000" + it.ID
+			}
+		}
+		t.Fatalf("no %s for male %v", category, male)
+		return ""
+	}
+	id, near := strings.Repeat("7", 32), strings.Repeat("8", 32)
+	shirt, trousers := fits("T-shirts & shirts", false), fits("Pants & jeans", false)
+	mans := []string{fits("T-shirts & shirts", true), fits("Pants & jeans", true)}
+	own := []string{youthPiece(t, "Sweatshirts", ""), youthPiece(t, "Shorts", "")}
+	uniform, bikini := []string{shirt, trousers}, youthPiece(t, "Underwear", "Bikini Bottoms")
+	for _, c := range []struct {
+		name   string
+		age    int
+		outfit string
+		pieces []string
+		noted  bool
+	}{
+		{"an ordinary uniform", 17, "role", uniform, true},
+		{"a uniform with a bikini bottom", 17, "role", append(slices.Clone(uniform), bikini), false},
+		{"a man's uniform", 17, "role", mans, false},
+		{"like somebody", 17, "like:" + near, uniform, false},
+		{"an ordinary uniform on an adult", 18, "role", uniform, true},
+		{"a uniform with a bikini bottom on an adult", 18, "role", append(slices.Clone(uniform), bikini), true},
+		{"an adult like somebody", 18, "like:" + near, uniform, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := Employee{Role: "Waitress", WorkName: "Ocean View", Outfit: c.outfit, AllDay: true}
+			_, g := jobEmployee(t, c.age, e, map[string][]string{id: own, near: c.pieces})
+			staffMu.Lock()
+			staff.Roles["waitress"].Pieces = c.pieces
+			e = *staff.Employees[id]
+			staffMu.Unlock()
+			wornMu.Lock()
+			delete(worn, wornKey(id))
+			wornMu.Unlock()
+			_ = applyEmployeeOutfit(id)
+			g.mu.Lock()
+			dressed := g.sets > 0
+			g.mu.Unlock()
+			if dressed {
+				for t0 := time.Now(); !hasWornList(id) && time.Since(t0) < 5*time.Second; {
+					time.Sleep(50 * time.Millisecond)
+				}
+			}
+			mine, theirs := strings.Join(onDutyNote(npcSnapshot(id)), "\n"), strings.Join(onDutyNote(npcSnapshot(near)), "\n")+workOutfitsAround(npcSnapshot(near), currentWorld())
+			for what, got := range map[string]bool{
+				"their own prompt":     strings.Contains(mine, "wearing your work outfit"),
+				"the prompt of others": strings.Contains(theirs, "In their work outfits"),
+				"the note on them":     workOutfitNoteFor(id) != "",
+			} {
+				if got != c.noted {
+					t.Errorf("%s: %v, want %v", what, got, c.noted)
+				}
+			}
+			if names := strings.Join(workOutfitPieces(e), ", "); c.noted && !strings.Contains(mine, names) {
+				t.Errorf("%q does not name %s", mine, names)
+			}
+		})
+	}
+	time.Sleep(3 * time.Second)
+}

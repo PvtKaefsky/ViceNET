@@ -94,7 +94,7 @@ func ojPeople(s *Snapshot) []Ped {
 	}
 	if C().OutfitJudgeOthers {
 		for _, p := range s.Peds {
-			if p.Human && !p.Follower && !p.Guard && p.PC == 0 && s.distToPlayer(p) <= 8 && hasPackage(pkgActor(p.ID), TalkPackage) {
+			if p.Human && !p.Follower && !p.Guard && p.PC == 0 && s.distToPlayer(p) <= 8 && inTalk(p.ID) {
 				add(p)
 			}
 		}

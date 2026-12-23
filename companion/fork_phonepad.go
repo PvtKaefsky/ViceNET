@@ -21,6 +21,11 @@ var phListKeys = map[int]int{phUp: vkUp, phDown: vkDown, phCross: vkReturn, phCi
 
 // forkPhoneKey works a phone page: keyboard keys as before, controller buttons as the phone's button table states.
 func forkPhoneKey(p page, vk int, ch rune) {
+	if p != pgThread {
+		uiMu.Lock()
+		questSel = -1
+		uiMu.Unlock()
+	}
 	if vk < phFirst || vk > phLast {
 		keyPhone(p, vk, ch)
 		return
@@ -63,6 +68,9 @@ func phoneThreadPad(vk int) {
 		if k, ok := map[int]int{phUp: vkUp, phDown: vkDown, phCross: vkReturn, phCircle: vkEscape}[vk]; ok {
 			keyPhone(pgThread, k, 0)
 		}
+		return
+	}
+	if !typed && questTextPad(key, vk) {
 		return
 	}
 	switch vk {
@@ -142,6 +150,8 @@ var phonePadHints = map[string]string{
 	"Enter send · Up/Down scroll · /l your location · Backspace back":     "D-pad pick · Cross send · Square new replies · L1/R1 scroll · Circle back",
 	"Enter: open  -  Del: remove  -  Backspace: close":                    "Cross: open  -  Square: remove  -  Circle: close",
 	"Enter: send  -  Up/Down: scroll  -  Backspace: back":                 "Cross: send  -  L1/R1: scroll  -  Circle: back",
+	"Left/Right: Accept / Deny / Deny (Silent) · Enter choose":            "D-pad pick · Cross choose · L1/R1 scroll · Circle back",
+	"Left/Right: pick Accept / Deny / Deny (Silent) - Enter":              "D-pad: pick  -  Cross: choose  -  L1/R1: scroll  -  Circle: back",
 	"@: mention - Tab: name & members - /name X":                          "Cross: send - D-pad Right: name & members",
 }
 

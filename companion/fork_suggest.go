@@ -38,8 +38,12 @@ func suggestSig(key string) (string, bool) {
 
 // suggestFor returns the conversation's suggestions and the picked one. It asks the meta role for new ones when the
 // conversation changed since the last ask and its last text is not the player's own, and returns none while it waits,
-// when only the player has written since the last ask, or when no AI provider is set up.
+// when only the player has written since the last ask, or when no AI provider is set up. While a job offer waits in the
+// conversation, it asks for nothing and returns the offer's answers, or none where the message field holds text. uiMu is held.
 func suggestFor(key string) ([]string, int) {
+	if l, pick, ok := questTextAnswers(key); ok {
+		return l, pick
+	}
 	if !roleUsable("meta") {
 		return nil, 0
 	}
@@ -152,9 +156,9 @@ func suggestPicked(key string) string {
 }
 
 // suggestRefresh asks for new suggestions for the conversation now, where an AI provider is set up and no ask for the
-// conversation as it is runs already.
+// conversation as it is runs already. While a job offer waits in the conversation, it asks for nothing.
 func suggestRefresh(key string) {
-	if !roleUsable("meta") {
+	if _, _, offer := liveOfferIn(key); offer || !roleUsable("meta") {
 		return
 	}
 	sig, _ := suggestSig(key)
