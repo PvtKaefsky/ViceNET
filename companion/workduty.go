@@ -42,7 +42,7 @@ func workOutfitPieces(e Employee) []string {
 
 // inWorkOutfit: an employee on duty with a work outfit set (they're in it at work).
 func inWorkOutfit(e Employee, s *Snapshot) bool {
-	return e.Status == "active" && e.Outfit != "" && e.Outfit != "none" && e.onDuty(s)
+	return e.Status == "active" && e.Outfit != "" && e.Outfit != "none" && e.onDuty(s) && youthInWorkOutfit(e)
 }
 
 // onDutyNote: for an on-duty employee's own prompt.
