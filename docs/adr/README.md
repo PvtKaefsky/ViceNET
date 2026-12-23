@@ -6,6 +6,7 @@
 
 | Решение | Pull request | Дата | Статус | О чём |
 | --- | --- | --- | --- | --- |
+| [ADR-VIC-196](ADR-VIC-196-people-left-on-road/ADR-VIC-196-people-left-on-road.md) | [#196](https://github.com/PvtKaefsky/ViceNET/pull/196) | 2026-12-23 | На рассмотрении | Люди, которых ViceNET оставляет стоять на дороге после высадки, ожидания или разговора, уходят в ближайшее безопасное место |
 | [ADR-VIC-194](ADR-VIC-194-phone-page-steps/ADR-VIC-194-phone-page-steps.md) | [#194](https://github.com/PvtKaefsky/ViceNET/pull/194) | 2026-12-23 | Принято | Страница контактов на экране игрового телефона укладывается в предел шагов VISE: обрезка на диакритических буквах и длинные русские сообщения |
 | [ADR-VIC-176](ADR-VIC-176-sync-upstream-2210/ADR-VIC-176-sync-upstream-2210.md) | [#176](https://github.com/PvtKaefsky/ViceNET/pull/176) | 2026-12-23 | Принято | Слияние upstream 2.2.10: задания на русском языке и с контроллера, русские слова в проверках визитов, возврат функции игры в её таблицу при выгрузке плагина |
 | [ADR-VIC-70](ADR-VIC-70-audit-fixes-russian-phone/ADR-VIC-70-audit-fixes-russian-phone.md) | [#70](https://github.com/PvtKaefsky/ViceNET/pull/70) | 2026-12-22 | Принято | Исправления по итогам полного аудита: телефон в игре, русский язык, локальный Whisper, сохранения, панель и спутники, слияние upstream 2.2.3 |
