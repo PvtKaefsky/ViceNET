@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -101,6 +102,7 @@ func allStores() []storeCase {
 		}},
 		{knowledgeFile(), loadKnowledge, locked(&knowMu, writeKnowledgeLocked)},
 		{phoneFile(), loadPhone, locked(&phoneMu, savePhoneLocked)},
+		{questFile(), loadQuests, locked(&questMu, saveQuestsLocked)},
 		{staffPath(), func() { staffMu.Lock(); staffOK = false; staffMu.Unlock(); loadStaff() }, saveStaff},
 		{hrtFile(), locked(&hrtMu, func() { hrtLoaded = false; hrtLoad() }), locked(&hrtMu, hrtSave)},
 		{svFile(), locked(&svMu, func() { svLoaded = false; svLoad() }), locked(&svMu, svSave)},
@@ -316,6 +318,11 @@ func fillChain(tag string) {
 		phoneData.Threads[tag] = []PhoneMsg{{Text: tag}}
 		phoneData.Groups = map[string]*PhoneGroup{tag: {Name: tag}}
 	})()
+	locked(&questMu, func() {
+		q := &Quest{ID: fmt.Sprintf("quest_%06d", questNext), Title: tag}
+		questByID[q.ID] = q
+		questNext++
+	})()
 	storeRelation := &Relation{A: "player", B: key, Notes: []string{tag}}
 	locked(&relMu, func() { rels["player|"+key] = storeRelation })()
 	locked(&memMu, func() {
@@ -325,7 +332,7 @@ func fillChain(tag string) {
 }
 
 func chainStoreFiles() []string {
-	return []string{npcStorePath(), relFile(), memFile(), staffPath(), hrtFile(), svFile(), meetupFile(), agFile(), phoneFile()}
+	return []string{npcStorePath(), relFile(), memFile(), staffPath(), hrtFile(), svFile(), meetupFile(), agFile(), phoneFile(), questFile()}
 }
 
 func saveEveryStore() {
@@ -356,7 +363,7 @@ func Test_STORE_10_ChainsStayApart(t *testing.T) {
 	saveEveryStore()
 	for _, f := range chainStoreFiles() {
 		two := readFile(t, f)
-		one := readFile(t, filepath.Join(filepath.Dir(filepath.Dir(f)), "store10one", filepath.Base(f)))
+		one := readFile(t, strings.Replace(f, "store10two", "store10one", 1))
 		if !strings.Contains(one, "Zoya") || strings.Contains(one, "Boris") {
 			t.Errorf("%s of chain one: %.300s", filepath.Base(f), one)
 		}
@@ -410,7 +417,7 @@ func Test_STORE_10_SaveDuringTheSwitch(t *testing.T) {
 		if !strings.Contains(readFile(t, f), "Zoya") {
 			t.Errorf("%s lost chain one's data", filepath.Base(f))
 		}
-		other, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(f)), "store10b", filepath.Base(f)))
+		other, err := os.ReadFile(strings.Replace(f, "store10a", "store10b", 1))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) || bytes.Contains(other, []byte("Zoya")) {
 			t.Errorf("%s of the other chain: %v %.200s", filepath.Base(f), err, other)
 		}
@@ -426,7 +433,7 @@ func Test_STORE_11_NewChainIsEmpty(t *testing.T) {
 	}
 	saveEveryStore()
 	if len(npcs) != 0 || len(memories) != 0 || len(rels) != 0 || len(staff.Employees) != 0 || len(hrt.Pairs) != 0 || len(hrtCheated) != 0 || len(svDebts) != 0 ||
-		len(muList) != 0 || len(agBuried) != 0 || len(phoneData.Threads) != 0 || len(phoneData.Groups) != 0 {
+		len(muList) != 0 || len(agBuried) != 0 || len(phoneData.Threads) != 0 || len(phoneData.Groups) != 0 || len(questByID) != 0 {
 		t.Error("the new chain is not empty")
 	}
 	if readFile(t, knowledgeFile()) != file || len(knowledgeList()) != entries {
@@ -495,5 +502,147 @@ func Test_STORE_10_LateMemoryStaysOut(t *testing.T) {
 	withChain(t, "store10c")
 	if m := storeMemory("zz", "I saw a boat burn at the pier.", MemoryOpts{Source: "segment", chain: "another"}); m != nil {
 		t.Errorf("a memory of another chain was stored: %+v", m)
+	}
+}
+
+func offerJob(t *testing.T, giver, title string) Quest {
+	t.Helper()
+	key := "vn:vn-0001"
+	addPerson(&NPC{Key: key, VNID: "vn-0001", Persistent: true, Name: giver})
+	setContact(key)
+	job := newTestQuest(npcSnapshot(key), 0)
+	job.Title = title
+	q, err := createQuest(job, "test")
+	if err == nil {
+		q, err = offerQuest(q.ID, title)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q
+}
+
+func savedJobs(t *testing.T, chain string) []questSaved {
+	t.Helper()
+	var d questFileData
+	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(baseDir, "saves", chain, "quests", "quests.json"))), &d); err != nil {
+		t.Fatal(err)
+	}
+	return d.Quests
+}
+
+func changeJobs(id string) (stop func()) {
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	atOnce(&wg, func() {
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				locked(&questMu, func() {
+					if q := questByID[id]; q != nil {
+						q.EndReason = "changed"
+					}
+					saveQuestsLocked()
+				})()
+				time.Sleep(100 * time.Microsecond)
+			}
+		}
+	})
+	return func() {
+		close(done)
+		wg.Wait()
+	}
+}
+
+func forgetChains(pattern string) {
+	dirs, _ := filepath.Glob(filepath.Join(baseDir, "saves", pattern))
+	for _, d := range dirs {
+		_ = os.RemoveAll(d)
+	}
+}
+
+func Test_STORE_6_JobNumbersFollowTheJobs(t *testing.T) {
+	forgetChains("store6jobs")
+	questTestWorld(t)
+	withChain(t, "store6jobs")
+	putFile(t, questFile(), `{"next":"lots","msgNext":"lots","quests":[{"id":"quest_000004","messageId":"msg_000007","title":"Zoya one"}]}`)
+	loadQuests()
+	if q := offerJob(t, "Boris", "Boris one"); q.ID != "quest_000005" || q.MessageID != "msg_000008" {
+		t.Errorf("the next job is %s with the message %s", q.ID, q.MessageID)
+	}
+	if jobs := savedJobs(t, "store6jobs"); len(jobs) != 2 || jobs[0].Title != "Zoya one" {
+		t.Errorf("the file holds %+v", jobs)
+	}
+}
+
+func Test_STORE_30_JobsStayWithTheirChain(t *testing.T) {
+	forgetChains("store30*")
+	questTestWorld(t)
+	withChain(t, "store30two")
+	offerJob(t, "Boris", "Boris one")
+	if err := switchChain("store30one"); err != nil {
+		t.Fatal(err)
+	}
+	for _, title := range []string{"Zoya one", "Zoya two", "Zoya three"} {
+		offerJob(t, "Zoya", title)
+	}
+	locked(&questMu, func() { questByID["quest_000003"].Status = QDeclined })()
+	if err := switchChain("store30two"); err != nil {
+		t.Fatal(err)
+	}
+	if jobs := savedJobs(t, "store30one"); len(jobs) != 3 || jobs[2].Status != QDeclined {
+		t.Errorf("chain one's last answer is not in its file: %+v", jobs)
+	}
+	stop := changeJobs("quest_000002")
+	for range 5 {
+		for _, name := range []string{"store30one", "store30two"} {
+			if err := switchChain(name); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	stop()
+	for chain, want := range map[string][]string{"store30one": {"Zoya one", "Zoya two", "Zoya three"}, "store30two": {"Boris one"}} {
+		var got []string
+		for _, q := range savedJobs(t, chain) {
+			got = append(got, q.Title)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s holds the jobs %q, want %q", chain, got, want)
+		}
+	}
+	if q := offerJob(t, "Boris", "Boris two"); q.ID != "quest_000002" || q.MessageID != "msg_000002" {
+		t.Errorf("chain two's next job is %s with the message %s", q.ID, q.MessageID)
+	}
+}
+
+func Test_STORE_31_NewChainHasNoJobs(t *testing.T) {
+	forgetChains("store31*")
+	questTestWorld(t)
+	withChain(t, "store31one")
+	for _, title := range []string{"Zoya one", "Zoya two", "Zoya three"} {
+		offerJob(t, "Zoya", title)
+	}
+	for i := range 5 {
+		stop := changeJobs("quest_000002")
+		err := switchChain(fmt.Sprintf("store31three%d", i))
+		stop()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if jobs := allQuests(); len(jobs) != 0 {
+			t.Errorf("the new chain lists %d jobs", len(jobs))
+		}
+		if m, _, ok := liveOfferIn("vn:vn-0001"); ok {
+			t.Errorf("the phone shows the offer %q", m.Text)
+		}
+		if q := offerJob(t, "Boris", "Boris one"); q.ID != "quest_000001" || q.MessageID != "msg_000001" {
+			t.Errorf("the new chain's first job is %s with the message %s", q.ID, q.MessageID)
+		}
+		if err := switchChain("store31one"); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

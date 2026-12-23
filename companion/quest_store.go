@@ -5,7 +5,7 @@ package main
 
 import (
 	"encoding/json"
-	"os"
+	"fmt"
 	"path/filepath"
 	"sort"
 	"sync"
@@ -35,16 +35,14 @@ type questFileData struct {
 func loadQuests() {
 	questMu.Lock()
 	defer questMu.Unlock()
+	loadQuestsLocked()
+}
+
+func loadQuestsLocked() {
 	questByID, questNext, msgNext = map[string]*Quest{}, 1, 1
-	b, err := os.ReadFile(questFile())
-	if err != nil {
-		return
-	}
 	var d questFileData
-	if json.Unmarshal(b, &d) != nil {
+	if !storeLoad(questFile(), &d) {
 		// a damaged file is kept aside, never overwritten silently
-		_ = os.Rename(questFile(), questFile()+".damaged")
-		logf("quests: quests.json couldn't be read; kept as quests.json.damaged")
 		return
 	}
 	for i := range d.Quests {
@@ -52,6 +50,10 @@ func loadQuests() {
 		q.QuietCheckGame, q.QuietDone = d.Quests[i].QuietCheckGame, d.Quests[i].QuietDone
 		qq := q
 		questByID[q.ID] = &qq
+		var n, m int
+		fmt.Sscanf(q.ID, "quest_%d", &n)
+		fmt.Sscanf(q.MessageID, "msg_%d", &m)
+		d.Next, d.MsgNext = max(d.Next, n+1), max(d.MsgNext, m+1)
 	}
 	if d.Next > questNext {
 		questNext = d.Next
@@ -68,14 +70,7 @@ func saveQuestsLocked() {
 		d.Quests = append(d.Quests, questSaved{Quest: *q, QuietCheckGame: q.QuietCheckGame, QuietDone: q.QuietDone})
 	}
 	b, err := json.MarshalIndent(d, "", " ")
-	if err != nil {
-		return
-	}
-	_ = os.MkdirAll(questDir(), 0o755)
-	tmp := questFile() + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, questFile())
-	}
+	storeWrite(questFile(), b, err)
 }
 
 func questsSortedLocked() []*Quest {

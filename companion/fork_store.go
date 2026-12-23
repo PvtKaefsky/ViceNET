@@ -196,7 +196,7 @@ func (f *knowledgeFileT) UnmarshalJSON(b []byte) error {
 
 // chainStoreLocks are held together while the save chain changes, so that no store writes one chain's data to
 // another's file.
-var chainStoreLocks = []*sync.Mutex{&persistMu, &storeSaveMu, &phoneMu, &staffMu, &hrtMu, &svMu, &muMu, &agMu, &givenMu}
+var chainStoreLocks = []*sync.Mutex{&persistMu, &storeSaveMu, &phoneMu, &staffMu, &hrtMu, &svMu, &muMu, &agMu, &givenMu, &questMu}
 
 func lockChainStores() {
 	for {
@@ -216,6 +216,7 @@ func lockChainStores() {
 
 func saveChainStoresLocked() {
 	savePhoneLocked()
+	saveQuestsLocked()
 	if staffOK {
 		saveStaffLocked()
 	}
@@ -232,6 +233,7 @@ func saveChainStoresLocked() {
 
 func loadChainStoresLocked() {
 	loadPhoneLocked()
+	loadQuestsLocked()
 	staff, staffOK = staffStore{Employees: map[string]*Employee{}, Roles: map[string]*StaffRole{}, Ledgers: map[string]*Ledger{}}, false
 	loadStaffLocked()
 	hrt = hrtState{Pairs: map[string]*hrtPair{}, Seen: map[string]int{}, Items: map[string]int{}, Dates: map[string]float64{}, DateDay: map[string]string{}, Checked: map[string]bool{}}
