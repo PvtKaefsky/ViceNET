@@ -119,7 +119,7 @@ func Test_TALK_24_NotesInTheSameParagraph(t *testing.T) {
 		"The player said \"Подожди здесь, я быстро\" and walks off, so Mia answers.\n" + notesLine,
 		"RESPONSE:\n" + notesLine,
 		"**Note** the mutter must be short, tired and stay in **Russian**.\n" + notesLine,
-		"**Note**, the mutter must be short and tired (**Russian**).\n" + notesLine,
+		"**Note**, the mutter must be short, quiet and tired today (**Russian**).\n" + notesLine,
 		"I should write something short about the bad weather and the coffee: " + notesLine,
 	} {
 		kept, onlyNotes := withoutNotes(answer)
