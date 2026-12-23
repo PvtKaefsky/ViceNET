@@ -11588,6 +11588,7 @@ extern "C" __declspec(dllexport) void VISE_CALL vise_plugin_shutdown(const vise_
     g_running = false;
     g_crumb[0] = 0;  // (2.1.37) a clean exit: whatever native was last isn't the culprit of anything
     if (host && vise_handle_valid(g_tickHandle)) host->unregister_tick(host->ctx, g_tickHandle);
+    backgun::unhook();
     pauseEntryUnregister(host);
     padUnsubscribe(host);
     if (g_hookThread) PostThreadMessageW(g_hookThread, 0x0012 /* WM_QUIT */, 0, 0);
