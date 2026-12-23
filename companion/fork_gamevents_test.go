@@ -15,6 +15,7 @@ import (
 type fakeGame struct {
 	mu     sync.Mutex
 	marker string
+	spot   string
 	cmds   []string
 }
 
@@ -62,6 +63,10 @@ func withFakeGame(t *testing.T, s *Snapshot) *fakeGame {
 				switch f[0] {
 				case "WPGET":
 					reply = g.marker
+				case "PEDSAFE":
+					if g.spot != "" {
+						reply = g.spot
+					}
 				case "WAYPOINT":
 					reply = `{"ok":true}`
 					var x, y, z float64

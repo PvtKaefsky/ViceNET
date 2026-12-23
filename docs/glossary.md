@@ -68,3 +68,4 @@
 | Step | companion | One thing a job asks the player to do, checked by its type's handler, `цель` in Russian notices. | `QuestObjective`, `regObj` | task |
 | Giver | companion | The person who offers a job and pays its reward, `тот, кто дал задание` in Russian. | `GiverKey`, `GiverName` | client, quest giver |
 | Job card | companion | The lines under an offer's text on the phone: the job's title, reason, steps, reward, place, and expiry or state. | `questCardLines` | quest panel |
+| Safe spot | companion | A place on the game's own walking map near a person, such as a pavement, which the game names on request, and which counts for a person left on a road when it is outdoors and at most 40 metres away. | `PEDSAFE`, `pedSafeSpot` | safe place, pavement |
