@@ -183,6 +183,117 @@ fi
 record dashboard-settings "$status" "$(elapsed "$start")"
 record saves "$saves" "$(elapsed "$start")"
 
+start=$EPOCHREALTIME
+status=fail
+if [ "$built" = pass ]; then
+  serve offers 8095 '{"port":8095,"language":"ru","tts_engine":"off","game_master":false}'
+  timeout -k 10 120 python3 - http://127.0.0.1:8095 << 'PY' && status=pass
+import json, socket, sys, time, urllib.error, urllib.request
+
+CROSS, DOWN = 0xC3, 0xCC
+PED, PLAYER, NOBODY = "1" * 32, "f" * 32, "0" * 32
+ANSWERS = ["Принять", "Отклонить", "Отклонить (молча)"]
+STEP = "Что сделать: Добраться до места: the pier"
+game = socket.create_connection(("127.0.0.1", 18095), timeout=10)
+game.settimeout(0.05)
+unread, page = b"", []
+
+
+def api(path, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(sys.argv[1] + path, data, {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            return json.load(answer)
+    except urllib.error.HTTPError as error:
+        sys.exit(f"job-offer -> {path} answers {error.code}: {error.read().decode(errors='replace').strip()}")
+
+
+def send(**message):
+    game.sendall(json.dumps(message).encode() + b"\n")
+
+
+def press(button):
+    send(t="key", vk=button, down=True)
+    send(t="key", vk=button, down=False)
+
+
+def snapshot():
+    send(t="snap", ms=int(time.time() * 1000), weather={}, cam={"y": -3, "z": 1},
+         player={"id": PLAYER, "hp": 200, "maxhp": 200, "male": True, "aim": NOBODY},
+         clock={"h": 21, "m": 5, "dow": 6, "day": 4, "mon": 6, "yr": 2026},
+         peds=[{"id": PED, "x": 2, "y": 2, "male": True, "human": True, "hp": 200}])
+
+
+def wait(what, ready):
+    global unread, page
+    end = time.monotonic() + 15
+    while time.monotonic() < end:
+        snapshot()
+        try:
+            unread += game.recv(65536)
+        except socket.timeout:
+            pass
+        *lines, unread = unread.split(b"\n")
+        for line in lines:
+            name, _, view = line.decode().partition("\t")
+            if name == "APPPHONE":
+                page = [item.split("\x1f") for item in view.split("\x1d")]
+        if ready():
+            return
+    sys.exit(f"job-offer -> no {what}, last phone page: {page}")
+
+
+def rows():
+    return [(item[0], item[1]) for item in page if item[0] in ("s", "S")]
+
+
+def picked(answer):
+    return lambda: rows() == [("S" if a == answer else "s", a) for a in ANSWERS]
+
+
+def offer(title):
+    quest = api("/api/v1/quests", {
+        "title": title, "giverId": giver, "offer": True, "message": "Нужна помощь на пирсе.",
+        "locations": {"pier": {"x": 300, "y": 300, "label": "the pier"}},
+        "objectives": [{"type": "GoToLocation", "params": {"locationKey": "pier"}}]})
+    return quest["id"]
+
+
+def state(quest):
+    job = api("/api/v1/quests/" + quest)
+    return job["status"], job["decisionMode"]
+
+
+send(t="hello", v="1.1.0", pid=1, game=1021, hook=302)
+send(t="app_bridge", kit=True, phone=True, hud=True, aud=False, pad=True)
+wait("person near the player", lambda: any(n["id"] == PED for n in api("/api/npcs")["nearby"]))
+giver = api("/api/fw/persistent/persist", {"id": PED})["vn_id"]
+api("/api/v1/relationships", {"a": PED, "b": "player", "contact": True})
+
+refused = offer("Первое дело")
+send(t="app_ev", e="phone_open")
+wait("contact on the phone", lambda: any(item[0] == "C" for item in page))
+press(CROSS)
+wait("Russian answers with the first one picked", picked(ANSWERS[0]))
+if not any(item[0] == "q" and STEP in item[1] for item in page):
+    sys.exit(f"job-offer -> no Russian job card with {STEP!r}: {page}")
+press(DOWN)
+wait("second answer picked after Down", picked(ANSWERS[1]))
+press(CROSS)
+wait("job declined after Cross", lambda: state(refused) == ("declined", "explicit"))
+
+wait("phone page without the answers after the decline", lambda: not rows())
+accepted = offer("Второе дело")
+wait("answers to the second offer", picked(ANSWERS[0]))
+press(CROSS)
+wait("job in progress after Cross", lambda: state(accepted)[0] == "in_progress")
+print(f"job-offer -> Down and Cross: {state(refused)[0]}, Cross: {state(accepted)[0]}")
+PY
+  halt
+fi
+record job-offer "$status" "$(elapsed "$start")"
+
 scenarios() {
   local start=$EPOCHREALTIME status=fail check=$1 family=$2 ids id
   shift 2
@@ -201,6 +312,7 @@ scenarios() {
 [ "$built" = pass ] && (cd "$scratch/tree/companion" && timeout "$LIMIT" go test -c -o "$scratch/companion.test" .)
 scenarios ru-speech SPCH 1 2 4 6 9
 scenarios ru-orders RUORD 1 4 5 10 27
+scenarios quest-words RUORD 36 37 38 39 40 41 42 43
 rm -rf -- "$scratch"
 
 start=$EPOCHREALTIME
