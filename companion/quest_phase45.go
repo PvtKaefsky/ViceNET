@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -197,7 +198,7 @@ func questCar(q *Quest, s *Snapshot) (string, float64, float64, float64, bool, b
 	if !ok {
 		return "", 0, 0, 0, false, false
 	}
-	driving := s.Player.VInfo != nil && s.Player.VInfo.ID == v.ID
+	driving := inThatCar(s, v.ID, v.MK, v.X, v.Y)
 	if driving {
 		return v.ID, s.Player.X, s.Player.Y, s.Player.Z, true, true
 	}
@@ -291,6 +292,14 @@ func init() {
 				st4Set(q, o, func(x *step4) { *x = step4{Started: time.Now()} })
 			},
 			Tick: func(q *Quest, o *QuestObjective, s *Snapshot, gm int64) objResult {
+				// (2.2.11) something that's in the car you just got (a wallet in the trunk): getting in was getting it.
+				// "Get the wallet out of the trunk" waited for Vy to hand it over in person, miles away.
+				if name == "AcquireItem" && itemFromCar(q, o) {
+					st4Mu.Lock()
+					questItems[q.ID] = append(questItems[q.ID], pStr(o, "item"))
+					st4Mu.Unlock()
+					return objResult{Done: true}
+				}
 				n, p, ok := livePed(s, pStr(o, "actorId"))
 				if n.Deceased || (ok && p.Dead) {
 					if brawl {
@@ -350,7 +359,7 @@ func init() {
 
 	// ---- cars
 	regObj(&objHandler{Name: "AcquireVehicle", Phase: 4, Desc: "Get a particular car: it's parked at the place (made there when you're within 250 m); done when you're behind its wheel.",
-		Params: []objParam{{"ownerId", "string", "whose car (their own car, as ViceNet knows it); or give model", false}, {"model", "string", "a game vehicle model name (e.g. sugoi), when it's nobody's car", false}, {"locationKey", "string", "where it's parked", true}},
+		Params: []objParam{{"ownerId", "string", "whose car (their own car, as ViceNet knows it); or give model", false}, {"model", "string", "a game vehicle model name (e.g. sugoi), when it's nobody's car", false}, {"locationKey", "string", "where it's parked", true}, {"items", "string", "what's in the car, ;-separated (yours once you're in it)", false}},
 		Validate: func(q *Quest, o *QuestObjective) error {
 			if _, err := questLoc(q, o); err != nil {
 				return err
@@ -369,7 +378,34 @@ func init() {
 				return objResult{Failed: true, Reason: err.Error()}
 			}
 			st := st4Read(q, o)
+			adopt := func(vid string, x, y, z float64, mk string) {
+				st4Set(q, o, func(st *step4) { st.Veh, st.VehX, st.VehY, st.VehZ, st.spawning = vid, x, y, z, false })
+				st4Mu.Lock()
+				questVeh[q.ID] = struct {
+					ID, MK  string
+					X, Y, Z float64
+				}{vid, mk, x, y, z}
+				st4Mu.Unlock()
+			}
+			// (2.2.13) the owner's own car, wherever it is: you're at the wheel of it, that's the step done (this was
+			// only checked after the mission's own car had been made, and that never happened at Esther's place)
+			own, hasOwner := apiPerson(pStr(o, "ownerId"))
+			if s.Player.Drv && s.Player.VInfo != nil && s.Player.VInfo.ID != "" && hasOwner && own.CarEnt != "" && own.CarEnt == s.Player.VInfo.ID {
+				adopt(own.CarEnt, s.Player.X, s.Player.Y, s.Player.Z, s.Player.VInfo.MK)
+				return carStepDone(q, o)
+			}
 			if st.Veh == "" {
+				// (2.2.13) the owner's car is already in the world near the place (brought with them): that's the car,
+				// no second copy of it
+				if hasOwner && own.CarEnt != "" {
+					for _, v := range s.Vehs {
+						if v.ID == own.CarEnt && math.Hypot(v.X-l.X, v.Y-l.Y) <= placeR(o, 25) {
+							adopt(v.ID, v.X, v.Y, v.Z, v.MK)
+							docWrite("quests", fmt.Sprintf("%s: %s's own car is at %s: that's the car", q.Title, own.Name, l.Label))
+							return objResult{Progress: "get in the car at " + l.Label}
+						}
+					}
+				}
 				if math.Hypot(s.Player.X-l.X, s.Player.Y-l.Y) <= 250 && !st.spawning {
 					st4Set(q, o, func(x *step4) { x.spawning = true })
 					go spawnQuestCar(copyQuest(q), *o, l)
@@ -379,8 +415,8 @@ func init() {
 			if hp := vehHP(s, st.Veh); hp >= 0 && hp < 0.05 {
 				return objResult{Failed: true, Reason: "the car was wrecked"}
 			}
-			if s.Player.VInfo != nil && s.Player.VInfo.ID == st.Veh && s.Player.Drv {
-				return objResult{Done: true}
+			if s.Player.Drv && inThatCar(s, st.Veh, carModelFor(q, o), st.VehX, st.VehY) {
+				return carStepDone(q, o)
 			}
 			return objResult{Progress: "get in the car at " + l.Label}
 		}})
@@ -403,7 +439,7 @@ func init() {
 				}
 			}
 			d := math.Hypot(x-l.X, y-l.Y)
-			if d <= pNum(o, "radius", 25) {
+			if d <= placeR(o, 25) {
 				return objResult{Done: true}
 			}
 			if !driving {
@@ -451,6 +487,14 @@ func init() {
 				st4Set(q, o, func(x *step4) { *x = step4{} })
 			},
 			Tick: func(q *Quest, o *QuestObjective, s *Snapshot, gm int64) objResult {
+				// (2.2.11) something that's in the car you just got (a wallet in the trunk): getting in was getting it.
+				// "Get the wallet out of the trunk" waited for Vy to hand it over in person, miles away.
+				if name == "AcquireItem" && itemFromCar(q, o) {
+					st4Mu.Lock()
+					questItems[q.ID] = append(questItems[q.ID], pStr(o, "item"))
+					st4Mu.Unlock()
+					return objResult{Done: true}
+				}
 				n, p, ok := livePed(s, pStr(o, "actorId"))
 				if n.Deceased || (ok && p.Dead) {
 					return objResult{Failed: true, Reason: n.Name + " died"}
@@ -505,19 +549,8 @@ func init() {
 		})
 	inPerson("DeliverItem", "Hand something to someone: you need to have it (an AcquireItem step got it); when you meet and talk, it's handed over.", item, validItem,
 		func(q Quest, o QuestObjective, n NPC) (bool, string) {
-			st4Mu.Lock()
-			have := false
-			want := strings.ToLower(pStr(&o, "item"))
-			for i, it := range questItems[q.ID] {
-				l := strings.ToLower(it)
-				if l == want || strings.Contains(l, want) || strings.Contains(want, l) {
-					questItems[q.ID] = append(questItems[q.ID][:i], questItems[q.ID][i+1:]...)
-					have = true
-					break
-				}
-			}
-			st4Mu.Unlock()
-			if !have && !stepBefore(q, "AcquireItem") {
+			have := takeQuestItem(q, pStr(&o, "item"))
+			if !have && !stepBefore(q, "AcquireItem") && !stepBefore(q, "AcquireVehicle") {
 				have = true // nothing in the job got it first: you had it with you
 			}
 			if !have {
@@ -639,6 +672,20 @@ func spawnQuestCar(q Quest, o QuestObjective, l *QuestLocation) {
 		}
 	}
 	if !ok {
+		// (2.2.13) no kerb out of your sight (or the game answered no road node there, as at Esther's place): an
+		// open spot on the ground near the place, still out of your sight, facing away from you
+		for try := 0; try < 6 && !ok; try++ {
+			cx, cy, good := offScreenNear(s, l.X, l.Y, 8, 45)
+			if !good {
+				continue
+			}
+			if px, py, pz, in, good := pedSafeSpot(cx, cy, l.Z); good && in == 0 && !onScreen(s, px, py) && math.Hypot(px-s.Player.X, py-s.Player.Y) >= 20 {
+				x, y, z, h, ok = px, py, pz, math.Atan2(-(px-s.Player.X), py-s.Player.Y)*180/math.Pi, true
+			}
+		}
+	}
+	if !ok {
+		presLog("car:"+q.ID, fmt.Sprintf("%s: no spot out of your sight for the car at %s yet: trying again", q.Title, l.Label))
 		time.Sleep(5 * time.Second)
 		st4Set(&q, &o, func(x *step4) { x.spawning = false })
 		return
@@ -648,6 +695,10 @@ func spawnQuestCar(q Quest, o QuestObjective, l *QuestLocation) {
 		st4Set(&q, &o, func(x *step4) { x.spawning = false })
 		docWrite("quests", fmt.Sprintf("%s: the car couldn't be made at %s (%v)", q.Title, l.Label, err))
 		return
+	}
+	// (2.2.13) someone's own car looks like theirs (colour, parts): "Esther's dark red Intruder" came out another colour
+	if own, ok := apiPerson(pStr(&o, "ownerId")); ok && own.Car != nil {
+		go fitOwnCar(own, id)
 	}
 	st4Set(&q, &o, func(st *step4) { st.Veh, st.VehX, st.VehY, st.VehZ, st.spawning = id, x, y, z, false })
 	st4Mu.Lock()
@@ -742,4 +793,220 @@ func objWords45(q Quest, o *QuestObjective) string {
 		return fmt.Sprintf("Pay %s $%s", who("actorId"), commas(int(pNum(o, "amount", 0))))
 	}
 	return ""
+}
+
+// (2.2.11) A mission's hand-overs through the people's own actions: when the person an AcquireItem step is
+// about hands the player something (GiveItemToPlayer), that IS the step's hand-over (it used to need a second
+// meeting); when the player hands the DeliverItem step's person something, that's the delivery. Anyone else in
+// a running mission can't fake a hand-over: GiveItemToPlayer isn't theirs to use while they're in a step.
+
+// questHandover: the live hand-over step this person is in ("AcquireItem" / "DeliverItem"), and its item.
+func questHandover(vn string, typ string) (Quest, QuestObjective, bool) {
+	if vn == "" {
+		return Quest{}, QuestObjective{}, false
+	}
+	for _, st := range liveSteps() {
+		if st.o.Type == typ && pStr(&st.o, "actorId") == vn {
+			return st.q, st.o, true
+		}
+	}
+	return Quest{}, QuestObjective{}, false
+}
+
+// inQuestStep: this person is part of a running mission's current step.
+func inQuestStep(vn string) bool {
+	if vn == "" {
+		return false
+	}
+	for _, st := range liveSteps() {
+		for _, k := range []string{"actorId", "otherId"} {
+			if pStr(&st.o, k) == vn {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// questGaveToPlayer: n handed the player something (their action). True when it was a mission's hand-over.
+func questGaveToPlayer(n NPC) bool {
+	q, o, ok := questHandover(n.VNID, "AcquireItem")
+	if !ok {
+		return false
+	}
+	if st := st4Read(&q, &o); st.Given || st.Paying {
+		return true // the step's own hand-over is already done / under way: no second copy
+	}
+	item := pStr(&o, "item")
+	st4Set(&q, &o, func(x *step4) { x.Given = true })
+	st4Mu.Lock()
+	questItems[q.ID] = append(questItems[q.ID], item)
+	st4Mu.Unlock()
+	addMemory(n.Key, fmt.Sprintf("You gave %s %s (for %s's job: %s).", playerName(), item, q.GiverName, q.Title))
+	docWrite("quests", fmt.Sprintf("%s: %s handed you %s", q.Title, n.Name, item))
+	return true
+}
+
+// questPlayerGave: the player handed n something (their action). True when it was a mission's delivery.
+func questPlayerGave(n NPC) bool {
+	q, o, ok := questHandover(n.VNID, "DeliverItem")
+	if !ok {
+		return false
+	}
+	if st := st4Read(&q, &o); st.Given || st.Paying {
+		return true // the step's own hand-over is already done / under way: no second copy
+	}
+	st4Set(&q, &o, func(x *step4) { x.Given = true })
+	takeQuestItem(q, pStr(&o, "item"))
+	addMemory(n.Key, fmt.Sprintf("%s brought you %s (from %s: %s).", playerName(), pStr(&o, "item"), q.GiverName, q.Title))
+	docWrite("quests", fmt.Sprintf("%s: you handed %s %s", q.Title, n.Name, pStr(&o, "item")))
+	return true
+}
+
+// inThatCar (2.2.11): the player is in this car. By its entity (ViceNet.asi sends the car's entity since 2.2.11:
+// before, it never did, and getting into a mission's car never counted), else by the same model where it was
+// parked (or where the game last saw it).
+func inThatCar(s *Snapshot, id, mk string, px, py float64) bool {
+	v := s.Player.VInfo
+	if v == nil || !s.Player.Veh {
+		return false
+	}
+	if v.ID != "" {
+		return v.ID == id
+	}
+	if mk == "" || !sameModel(v.MK, mk) || v.MK == "" {
+		return false
+	}
+	for _, x := range s.Vehs {
+		if x.ID == id {
+			px, py = x.X, x.Y
+		}
+	}
+	return math.Hypot(s.Player.X-px, s.Player.Y-py) < 6
+}
+
+var inCarRe = regexp.MustCompile(`(?i)\b(trunk|boot|glove ?box|glove compartment|back seat|front seat|under the seat|console|in (the|her|his|their|my) (car|ride|truck|van)|from (the|her|his|their) (car|ride|truck|van)|out of (the|her|his|their) (car|ride|truck|van))\b`)
+
+// itemFromCar: an AcquireItem step for something kept in the car an earlier AcquireVehicle step got you.
+func itemFromCar(q *Quest, o *QuestObjective) bool {
+	if !inCarRe.MatchString(pStr(o, "item") + " " + o.Description) {
+		return false
+	}
+	for i := 0; i < len(q.Objectives) && q.Objectives[i] != o; i++ {
+		if x := q.Objectives[i]; x != nil && x.Type == "AcquireVehicle" && x.Status == ObjCompleted {
+			return true
+		}
+	}
+	return false
+}
+
+// questKeepsThem (2.2.11): this person gave you a mission that's under way, or is in its current step.
+func questKeepsThem(vn string) bool {
+	if vn == "" {
+		return false
+	}
+	for _, q := range allQuests() {
+		if q.Status == QInProgress && q.GiverID == vn {
+			return true
+		}
+	}
+	return inQuestStep(vn)
+}
+
+// placeR (2.2.13): how close counts as "at the place" for a mission step: the step's own radius, but never less
+// than the setting (200 m by default). Standing at Esther's place didn't count: the step wanted 25 m.
+func placeR(o *QuestObjective, def float64) float64 {
+	r := pNum(o, "radius", def)
+	if m := C().QuestPlaceRadius; m > r {
+		r = m
+	}
+	return r
+}
+
+// carStepDone (2.2.13): the car's got; whatever the job says is in it (items) is yours too.
+func carStepDone(q *Quest, o *QuestObjective) objResult {
+	if items := strings.TrimSpace(pStr(o, "items")); items != "" {
+		st4Mu.Lock()
+		for _, it := range strings.Split(items, ";") {
+			if it = strings.TrimSpace(it); it != "" {
+				questItems[q.ID] = append(questItems[q.ID], it)
+			}
+		}
+		st4Mu.Unlock()
+	}
+	return objResult{Done: true}
+}
+
+var itemStop = map[string]bool{"a": true, "an": true, "the": true, "her": true, "his": true, "their": true, "my": true, "your": true, "of": true, "in": true,
+	"from": true, "with": true, "to": true, "for": true, "and": true, "it": true, "that": true, "this": true, "back": true, "trunk": true, "car": true, "seat": true}
+
+func itemWords(s string) []string {
+	var out []string
+	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '\'') }) {
+		w = strings.TrimSuffix(strings.TrimSuffix(w, "'s"), "s")
+		if len(w) >= 3 && !itemStop[w] {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// itemMatch (2.2.15): two ways of naming the same thing ("a Cartier watch in a hotel envelope" and "the Cartier
+// watch"): every word that matters in one is in the other.
+func itemMatch(a, b string) bool {
+	wa, wb := itemWords(a), itemWords(b)
+	if len(wa) == 0 || len(wb) == 0 {
+		return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+	}
+	in := func(ws []string, set []string) bool {
+		for _, w := range ws {
+			ok := false
+			for _, x := range set {
+				if x == w {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				return false
+			}
+		}
+		return true
+	}
+	return in(wa, wb) || in(wb, wa)
+}
+
+// takeQuestItem (2.2.15): you have it (and hand it over now). By its name, however it's worded; or, since what you
+// carry is only kept while ViceNet runs, because a step before it that got it is done: step 1 "got the watch",
+// step 2 said "you don't have the Cartier watch yet".
+func takeQuestItem(q Quest, want string) bool {
+	st4Mu.Lock()
+	for i, it := range questItems[q.ID] {
+		if itemMatch(it, want) {
+			questItems[q.ID] = append(questItems[q.ID][:i], questItems[q.ID][i+1:]...)
+			st4Mu.Unlock()
+			return true
+		}
+	}
+	st4Mu.Unlock()
+	got := 0
+	for i, o := range q.Objectives {
+		if o == nil || i >= q.Current || o.Status != ObjCompleted {
+			continue
+		}
+		switch o.Type {
+		case "AcquireItem":
+			if itemMatch(pStr(o, "item"), want) {
+				return true
+			}
+			got++
+		case "AcquireVehicle":
+			for _, it := range strings.Split(pStr(o, "items"), ";") {
+				if strings.TrimSpace(it) != "" && itemMatch(it, want) {
+					return true
+				}
+			}
+		}
+	}
+	return got == 1 // one thing was got in this job: that's what's handed over
 }

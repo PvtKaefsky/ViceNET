@@ -372,6 +372,9 @@ func spawnCrew(v *Visit, leader Ped) {
 	}
 	style := firstNonEmpty(v.Style, "gun")
 	onSpawn := func(id string) {
+		visitMu.Lock()
+		v.CrewIDs = append(v.CrewIDs, id) // (2.2.18) the leader waits for these
+		visitMu.Unlock()
 		addMemory(id, "You came with "+n.Name+" to settle a score with "+v.TargetName+": "+v.Why)
 		markAggressor(id, v.Target, "you came with "+n.Name+" to settle a score: "+v.Why) // (2.1.50)
 		armForStyle(id, style)                                                            // (2.2.6) the way their leader came

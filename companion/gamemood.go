@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	rnd "math/rand"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -284,6 +285,7 @@ func gameMoodTick() {
 			shots = append(shots, [2]float64{p.X, p.Y})
 		}
 	}
+	noteDowns(s) // (2.2.21) who saw each one go down
 	// companions see one of their own (or you, badly hurt) go down
 	downNear := map[string]string{}
 	var followers []Ped
@@ -298,7 +300,15 @@ func gameMoodTick() {
 		}
 		for _, o := range followers {
 			if o.ID != f.ID && (o.Down || o.Wr || o.Dead) && math.Hypot(o.X-f.X, o.Y-f.Y) < 25 {
-				downNear[f.ID] = npcName(o.ID) + " just went down"
+				// (2.2.21) "just went down" only for someone who was there when it happened (Yanelis, called over
+				// later, said she saw Julie go down hard); anyone else finds them hurt
+				if w, ago := downWitnessed(o.ID, f.ID); w && ago < 2*time.Minute {
+					downNear[f.ID] = npcName(o.ID) + " just went down"
+				} else if w {
+					downNear[f.ID] = npcName(o.ID) + " is still down, badly hurt (you saw it happen a few minutes ago)"
+				} else {
+					downNear[f.ID] = npcName(o.ID) + " is down, badly hurt (you didn't see it happen; you found them like this)"
+				}
 			}
 		}
 	}
@@ -549,4 +559,109 @@ func jackedNow(s *Snapshot, id string) string {
 		return playerName() + " just dragged you out of your car and took it"
 	}
 	return "someone just dragged you out of your car and took it"
+}
+
+// afraidState (2.2.11): someone is scared right now, or was a moment ago: running for their life, cowering, or in a
+// frightened mood from the game (shots, a gun on them), or they stopped running less than 3 minutes ago. While
+// that lasts, what's on their mind is the danger: Leslie stopped running, said "you ain't the one shootin', right?",
+// and her next line was a joke about a girl's bikini.
+func afraidState(id string) (string, bool) {
+	gmoodMu.Lock()
+	st := gmoods[id]
+	var mood, why string
+	var since, fleeAt time.Time
+	var fleeing bool
+	if st != nil {
+		mood, why, since, fleeing, fleeAt = st.mood, st.why, st.since, st.fleeing, st.fleeAt
+	}
+	gmoodMu.Unlock()
+	if s := currentWorld(); s != nil {
+		if p, ok := s.ped(id); ok {
+			if p.Flee {
+				return "you're running for your life", true
+			}
+			if p.Cow {
+				return "you're cowering, scared out of your mind", true
+			}
+		}
+	}
+	switch mood {
+	case "terrified", "threatened", "scared", "panicked", "shaken", "alarmed":
+		if time.Since(since) < 4*time.Minute {
+			return why, true
+		}
+	}
+	if st != nil && !fleeing && !fleeAt.IsZero() && time.Since(fleeAt) < 3*time.Minute {
+		return "you were just running for your life and you've only now stopped", true
+	}
+	return "", false
+}
+
+// fearNote: for the prompt of someone who's scared.
+func fearNote(id string) []string {
+	why, ok := afraidState(id)
+	if !ok {
+		return nil
+	}
+	return []string{fmt.Sprintf("[SCARED] You're frightened right now (%s). That comes before everything: what you say and do is about the danger, getting safe, who's shooting, whether it's over, the people you care about. You don't joke, flirt, gossip or comment on how people look or dress until you've calmed down.", firstNonEmpty(why, "something dangerous just happened"))}
+}
+
+// afraidSkip: a reaction or chat that isn't about danger, for someone who's scared: skipped.
+func afraidSkip(id, what string) bool {
+	if _, ok := afraidState(id); !ok {
+		return false
+	}
+	if dangerTextRe.MatchString(what) {
+		return false
+	}
+	docWrite("mood", npcName(id)+": scared, so no line about something else ("+truncate(what, 60)+")")
+	return true
+}
+
+var dangerTextRe = regexp.MustCompile(`(?i)\b(shoot|shot|shots|gun|fire|firing|bullet|kill|dead|die|dying|bleed|blood|hurt|injur|attack|fight|punch|stab|knife|run|running|flee|fled|scream|police|cops?|siren|crash|explo|bomb|threat|danger|hostage|rob|robbery|mug)`)
+
+// (2.2.21) who was there when someone went down: everyone within 25 m (and the player) at the moment they first
+// showed as down. Kept until they're up again (or 10 minutes).
+var (
+	downMu   sync.Mutex
+	downAt   = map[string]time.Time{}
+	downSeen = map[string]map[string]bool{}
+)
+
+func noteDowns(s *Snapshot) {
+	downMu.Lock()
+	defer downMu.Unlock()
+	now := time.Now()
+	here := map[string]bool{}
+	for _, o := range s.Peds {
+		if !o.Human || !(o.Down || o.Wr || o.Dead) {
+			continue
+		}
+		here[o.ID] = true
+		if _, ok := downAt[o.ID]; ok {
+			continue
+		}
+		downAt[o.ID] = now
+		w := map[string]bool{"player": math.Hypot(o.X-s.Player.X, o.Y-s.Player.Y) < 40}
+		for _, p := range s.Peds {
+			if p.ID != o.ID && p.Human && !p.Dead && math.Hypot(o.X-p.X, o.Y-p.Y) < 25 {
+				w[p.ID] = true
+			}
+		}
+		downSeen[o.ID] = w
+	}
+	for id, t := range downAt {
+		if (!here[id] && now.Sub(t) > 20*time.Second) || now.Sub(t) > 10*time.Minute {
+			delete(downAt, id)
+			delete(downSeen, id)
+		}
+	}
+}
+
+// downWitnessed: viewer was there when who went down, and how long ago that was.
+func downWitnessed(who, viewer string) (bool, time.Duration) {
+	downMu.Lock()
+	defer downMu.Unlock()
+	t, ok := downAt[who]
+	return ok && downSeen[who][viewer], time.Since(t)
 }

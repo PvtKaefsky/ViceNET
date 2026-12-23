@@ -73,6 +73,10 @@ func playVISE(pcm *PCM, id string, vol float64, kind string) bool {
 		if speechCut.Load() != cut { // (2.1.35) the player spoke: stopped (cutForPlayer sent VSTOP)
 			break
 		}
+		if dead, _ := speakerState(id); dead { // (2.2.11) they died mid-line: the line stops there
+			sendCmd("VSTOP", fmt.Sprint(slot))
+			break
+		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	return true

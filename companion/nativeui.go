@@ -156,9 +156,12 @@ func syncNativeUI() {
 			// (1.18) only when the player is really turned to them, close: the game shows one interaction at a
 			// time, and a TALK prompt on someone standing by an elevator, a door or a shop counter took that
 			// slot from the game's own prompt (calling the elevator stopped working)
-			if p, ok := s.ped(id); ok && !p.Dead && !p.Combat && !p.Flee && !p.Veh && p.Human && s.distToPlayer(p) < 2.6 && p.PC == 0 &&
+			// (2.2.15) someone doing an idle animation ViceNet gave them (a job's person waiting with a smoke or their
+			// phone), or anyone ViceNet keeps, gets TALK too: the F went missing on them. A stale "in a fight" flag
+			// from the game (nobody to fight) doesn't hide it either.
+			if p, ok := s.ped(id); ok && !p.Dead && !(p.Combat && inRealFight(s, p)) && !p.Flee && !p.Veh && p.Human && s.distToPlayer(p) < 2.6 && p.PC == 0 &&
 				playerFacing(s, p) < 40 && s.Player.Speed < 2.5 && time.Since(promptBackoff()) > 20*time.Second &&
-				!p.Scen && !seatsAround(s) {
+				(!p.Scen || promptThroughScenario(id)) && !seatsAround(s) {
 				want = id
 			}
 		}
@@ -174,7 +177,7 @@ func syncNativeUI() {
 		uiMu.Lock()
 		open := menuOpen
 		uiMu.Unlock()
-		if p, ok := s.ped(curOn); ok && !open && !p.Dead && !p.Combat && !p.Flee && !p.Veh && s.distToPlayer(p) < 3.4 &&
+		if p, ok := s.ped(curOn); ok && !open && !p.Dead && !(p.Combat && inRealFight(s, p)) && !p.Flee && !p.Veh && s.distToPlayer(p) < 3.4 &&
 			playerFacing(s, p) < 70 && s.Player.Speed < 3.5 {
 			want = curOn
 		}
@@ -415,4 +418,14 @@ func voicePicked() string {
 	}
 	voicePickAt = time.Now() // talking keeps the pick
 	return voicePickID
+}
+
+// promptThroughScenario (2.2.15): TALK shows on this person even while they're in an animation: ViceNet's own
+// people (kept, staff, a job's person) and anyone ViceNet put in that animation.
+func promptThroughScenario(id string) bool {
+	n := npcSnapshot(id)
+	if n.VNID != "" || n.Persistent {
+		return true
+	}
+	return emotedRecently(id)
 }

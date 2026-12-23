@@ -338,6 +338,24 @@ func questPersonNote(n NPC) []string {
 				where = " here at " + l.Label
 			}
 			out = append(out, fmt.Sprintf("%s asked %s to come see you%s: %s (%s). You're expecting them: when they show up you know what it's about and play your part in it, as yourself.", q.GiverName, playerName(), where, objWords(q, &o), stripVNIDs(q.Summary)))
+		case "DeliverItem", "AcquireItem", "CollectMoney", "TransferMoney":
+			// (2.2.14) the man the envelope was for didn't know what he was there for ("the guy for what?")
+			where := ""
+			if l := q.Locations[pStr(&o, "locationKey")]; l != nil {
+				where = " at " + l.Label
+			}
+			var what string
+			switch o.Type {
+			case "DeliverItem":
+				what = fmt.Sprintf("%s is bringing you %s from %s. You're waiting%s for exactly that: when a man or woman walks up to you, you check if they're from %s (\"%s sent you?\") and take it.", playerName(), firstNonEmpty(pStr(&o, "item"), "something"), q.GiverName, where, firstWord(q.GiverName), firstWord(q.GiverName))
+			case "AcquireItem":
+				what = fmt.Sprintf("You're holding %s for %s, and %s is coming%s to collect it for them. When they walk up and say %s sent them, you hand it over (GiveItemToPlayer).", firstNonEmpty(pStr(&o, "item"), "something"), q.GiverName, playerName(), where, firstWord(q.GiverName))
+			case "CollectMoney":
+				what = fmt.Sprintf("You owe %s money (%s), and %s is coming%s to collect it for them. You know what it's about the moment they say %s's name; whether you pay up easily is up to you.", q.GiverName, moneyWords(pNum(&o, "amount", 0)), playerName(), where, firstWord(q.GiverName))
+			case "TransferMoney":
+				what = fmt.Sprintf("%s is bringing you money (%s) from %s%s. You're expecting it.", playerName(), moneyWords(pNum(&o, "amount", 0)), q.GiverName, where)
+			}
+			out = append(out, what+" What it's about: "+stripVNIDs(q.Summary))
 		case "PersuadeNPC":
 			out = append(out, fmt.Sprintf("%s may try to talk you into this: %s. It's your call: agree only if they convince you, as yourself.", playerName(), pStr(&o, "goal")))
 		case "ObtainInformation":
@@ -465,7 +483,7 @@ func init() {
 				qSigMu.Unlock()
 			}
 			sg := sigRead(q, o)
-			r := pNum(o, "radius", 30)
+			r := placeR(o, 30)
 			dp := math.Hypot(p.X-l.X, p.Y-l.Y)
 			if sg.Rode && dp <= r && math.Hypot(s.Player.X-l.X, s.Player.Y-l.Y) <= r+10 {
 				return objResult{Done: true}
@@ -504,7 +522,7 @@ func init() {
 					}
 				}()
 			}
-			r := pNum(o, "radius", 30)
+			r := placeR(o, 30)
 			dp := math.Hypot(p.X-l.X, p.Y-l.Y)
 			if dp <= r && s.distToPlayer(p) <= r+15 {
 				return objResult{Done: true}
@@ -617,7 +635,7 @@ func init() {
 				stay = 1
 			}
 			d := math.Hypot(s.Player.X-l.X, s.Player.Y-l.Y)
-			in := d <= pNum(o, "radius", 40)
+			in := d <= placeR(o, 40)
 			switch {
 			case gm < start:
 				o.InSince = 0
@@ -810,7 +828,8 @@ func questGiverNotes(n NPC) []string {
 		case QPending:
 			out = append(out, base+" You texted it and are waiting for their answer.")
 		case QAccepted, QInProgress:
-			out = append(out, base+fmt.Sprintf(" %s said yes. If they're here with you now, you were expecting them: greet them like it (\"there you are\"), and tell them what's next, nothing beyond the steps. %s", playerName(), mealRule))
+			out = append(out, base+fmt.Sprintf(" %s said yes. If they're here with you now, you were expecting them: greet them like it (\"there you are\"), and tell them what's next, nothing beyond the steps. %s", playerName(), mealRule)+
+				" When they ask where or what's next (in person or by text), you answer straight away and plainly, with the exact place names in the steps above: no stalling, no other talk first, and never a street, landmark, directions or a place that isn't in the steps.") // (2.2.11) Esther sent the player to a made-up "Victor's on 8th, past the laundromat"
 		case QCompleted:
 			if time.Since(q.EndedAt) < 6*time.Hour {
 				out = append(out, base+" "+playerName()+" did it. You're grateful.")
@@ -822,4 +841,11 @@ func questGiverNotes(n NPC) []string {
 		}
 	}
 	return out
+}
+
+func moneyWords(v float64) string {
+	if v <= 0 {
+		return "the money"
+	}
+	return fmt.Sprintf("$%.0f", v)
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"image"
 	"image/jpeg"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +24,7 @@ var (
 	omniJPEG  []byte
 	omniErr   string
 	omniForce = make(chan struct{}, 1)
+	omniPos   [3]float64 // (2.2.11) where the player was for it: x, y, interior
 )
 
 func omnisightNow() {
@@ -35,6 +37,13 @@ func omnisightNow() {
 func sceneDescription() (string, time.Time) {
 	omniMu.Lock()
 	defer omniMu.Unlock()
+	// (2.2.11) only for where it was seen: employees at Rico's in Rockridge talked about "the pump" because the last
+	// picture was of the gas station in La Perle, minutes and miles earlier
+	if s := currentWorld(); s != nil && omniDesc != "" {
+		if math.Hypot(s.Player.X-omniPos[0], s.Player.Y-omniPos[1]) > 60 || float64(s.Player.Interior) != omniPos[2] {
+			return "", omniAt
+		}
+	}
 	return omniDesc, omniAt
 }
 
@@ -90,7 +99,9 @@ func omnisightOnce() error {
 	}
 	s := currentWorld()
 	place, indoors, weather, tm := "Vice City", false, "", ""
+	var pos [3]float64
 	if s != nil {
+		pos = [3]float64{s.Player.X, s.Player.Y, float64(s.Player.Interior)}
 		place = describeLocation(s.Player.X, s.Player.Y, s.Player.Interior)
 		indoors = s.Player.Interior != 0
 		weather, _ = weatherNow(s) // (2.0.88)
@@ -107,7 +118,7 @@ func omnisightOnce() error {
 	}
 	out = strings.TrimSpace(out)
 	omniMu.Lock()
-	omniDesc, omniAt, omniJPEG, omniErr = out, time.Now(), buf.Bytes(), ""
+	omniDesc, omniAt, omniJPEG, omniErr, omniPos = out, time.Now(), buf.Bytes(), "", pos
 	omniMu.Unlock()
 	if docDir != "" {
 		_ = os.WriteFile(filepath.Join(docDir, docSession+"-omnisight-latest.jpg"), buf.Bytes(), 0o644)

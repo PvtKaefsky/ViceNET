@@ -125,7 +125,7 @@ func healthNote(id string) []string {
 		return nil
 	}
 	if downedAwake(p) { // (2.1.38) down on the ground but conscious: begging, not chatting
-		return []string{"You're down on the ground, hurt too badly to get up, and at the mercy of whoever is around you. You're begging for your life: plead, bargain, promise anything, apologise, say who's waiting for you at home. Short, broken, breathless sentences, voice shaking. No threats, no jokes, no attitude."}
+		return []string{"You're down on the ground, hurt too badly to get up, maybe dying, and at the mercy of whoever is around you. You're in agony: gasping, cursing the pain, begging for your life, bargaining, calling for someone, saying who's waiting for you at home. Short, broken, breathless words, voice shaking. No speeches, no jokes."}
 	}
 	psMu.Lock()
 	where := hurtWhere[id]
@@ -181,6 +181,9 @@ func downedAwake(p Ped) bool {
 func unconscious(p Ped) bool {
 	if p.Dead {
 		return false
+	}
+	if p.Wr && !p.Ragdoll {
+		return false // (2.2.11) writhing or crawling on the ground: hurt, but awake (they can speak, in agony)
 	}
 	if p.Down || (p.Ragdoll && p.HP > 0 && p.HP < 150) { // (2.0.18) the game says downed
 		return true
