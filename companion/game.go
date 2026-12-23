@@ -62,7 +62,8 @@ type Ped struct {
 	Bike     bool     `json:"bike"`           // on a motorbike or bicycle
 	Hitv     bool     `json:"hitv"`           // was hit by a vehicle
 	Cow      bool     `json:"cow,omitempty"`  // (2.2.1) cowering (the game's own check), within 40 m
-	Bn       int      `json:"bn,omitempty"`   // (2.2.1) the bone their last hit landed on (hurt, within 40 m)
+	Bn       int      `json:"bn,omitempty"`   // (2.2.1) the bone their last hit landed on (joaat of its name; hurt, within 40 m)
+	Hr       *bool    `json:"hr,omitempty"`   // (2.2.4) the game says they can hear the player right now (within 40 m; nil = not read)
 	Pop      int      `json:"pop"`            // the game's population type
 	Vmk      string   `json:"vmk"`            // their vehicle's model key (close vehicles only)
 	Drv      bool     `json:"drv"`            // they're driving it
@@ -482,6 +483,7 @@ func handleGameLine(line []byte) {
 		onAppHello()      // (2.0.28) the settings page and the phone app's blocks are empty
 		lastCompBlip = "" // a fresh ViceNet.asi: send the companions' icon look again
 		resetMeetBlips()  // (2.0.86) and the meet-up blips
+		resetPlaceBlips() // (2.2.6) workplaces and missions
 		resetAreaWatch()  // (2.1.2) no area-change event for where a new game starts
 		go wipeOnStart()  // (2.1.12) a share of the non-persistent people wiped at every game start
 		if h.Pid != 0 && h.Pid != gamePID {
@@ -682,7 +684,7 @@ func handleGameLine(line []byte) {
 				go weaponHanded(w.From, uint32(w.Hash), w.OK, w.Parts)
 			}
 		}
-	case "spawned", "spawnedveh", "node", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay", "clothls", "clothset": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
+	case "spawned", "spawnedveh", "node", "pedsafe", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay", "clothls", "clothset": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
 		var v struct {
 			Req string `json:"req"`
 		}

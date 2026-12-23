@@ -86,6 +86,8 @@ func apiV1(mux *http.ServeMux) {
 	apiActorMeta(h)  // (2.1.28 apimeta.go) a mod's own fields on a person, shown with where they came from
 	apiStatusTags(h) // (statustags.go) a mod's few words on a person, shown with them in prompts
 	apiLife(h)       // (2.2.2 apilife.go) schedules, homes, work, tourists, households, and 2.1.47-2.2.1's features
+	apiQuests(h)     // (2.2.5 quest_api.go) quests
+	apiGoto(h)       // (2.2.6 actor_goto.go) send someone somewhere, hear back how it went
 
 	// ---- mods
 	h("POST /api/v1/mods/register", func(w http.ResponseWriter, r *http.Request) {
@@ -591,6 +593,10 @@ func apiV1(mux *http.ServeMux) {
 		if in.Behaviour == "" {
 			in.Behaviour = "none"
 		}
+		if bizRefuseJob(in.Actor, in.Name) { // (2.2.6) business visitors don't work here
+			fail(w, 409, "this person is a visitor on a business visit, not staff")
+			return
+		}
 		p := registerPackage(in.Actor, in.Name, in.Priority, in.Flags, in.Persistent, in.Behaviour, in.Target, modName(r, in.Mod))
 		if p == nil {
 			fail(w, 400, "packages are for NPCs")
@@ -899,6 +905,10 @@ func apiV1(mux *http.ServeMux) {
 		}
 		if readJSON(r, &in) != nil || in.Content == "" {
 			fail(w, 400, "content is required")
+			return
+		}
+		if bizRefuseJob(r.PathValue("id"), in.Content) { // (2.2.6) business visitors don't work here
+			fail(w, 409, "this person is a visitor on a business visit, not staff")
 			return
 		}
 		m := storeMemory(r.PathValue("id"), in.Content, MemoryOpts{Importance: in.Importance, Emotion: in.Emotion, Tags: in.Tags, Source: "api"})

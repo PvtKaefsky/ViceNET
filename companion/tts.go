@@ -108,10 +108,16 @@ func synthesizeT(text, voice, tone string, useTone, stream bool) (*PCM, error) {
 		rec.Provider = "elevenlabs"
 		rec.Model = c.ElevenLabsModel + " / " + voice
 		pcm, err = elevenLabsSpeech(c, text, voice, t)
+		if err != nil && voiceGoneErr(err) {
+			go forgetVoiceID("elevenlabs", voice)
+		}
 	case "inworld":
 		rec.Provider = "inworld"
 		rec.Model = c.InworldModel + " / " + voice
 		pcm, err = inworldSpeech(c, text, voice, t)
+		if err != nil && voiceGoneErr(err) {
+			go forgetVoiceID("inworld", voice) // (2.2.4) deleted from the account: made again
+		}
 	case "gemini":
 		rec.Provider = "gemini_tts"
 		rec.Model = geminiModel(c) + " / " + voice
@@ -381,4 +387,10 @@ func elevenLabsTimed(key, voice string, body []byte) (*PCM, error) {
 		pcm.Words = append(pcm.Words, cur)
 	}
 	return pcm, nil
+}
+
+// voiceGoneErr (2.2.4): the engine says that voice doesn't exist (any more).
+func voiceGoneErr(err error) bool {
+	e := strings.ToLower(err.Error())
+	return strings.Contains(e, "404") || strings.Contains(e, "voice_not_found") || (strings.Contains(e, "voice") && strings.Contains(e, "not found"))
 }

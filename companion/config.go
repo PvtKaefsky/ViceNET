@@ -77,154 +77,170 @@ type Config struct {
 	KeyPTT        int    `json:"key_ptt"`
 
 	// Behaviour
-	MuteVanillaSpeech   bool                   `json:"mute_vanilla_speech"`
-	VanillaMute         string                 `json:"vanilla_mute"`       // whose vanilla lines are muted: persistent | talked | all | none
-	TranscribeVanilla   bool                   `json:"transcribe_vanilla"` // write down what NPCs actually say (speech-to-text on the game's audio)
-	MutePain            bool                   `json:"mute_pain"`
-	HearingRadius       float64                `json:"hearing_radius"`
-	EmbeddedActions     bool                   `json:"embedded_actions"`
-	ActionsEnabled      bool                   `json:"actions_enabled"`
-	ActionScaffold      bool                   `json:"action_scaffold"`     // (2.1.37) more than one action per line, via a second action call
-	ActionScaffoldMax   int                    `json:"action_scaffold_max"` // most actions one line can run (default 3)
-	Subtitles           bool                   `json:"subtitles"`
-	GameMaster          bool                   `json:"game_master"`
-	GMInterval          int                    `json:"gm_interval_s"`
-	GMMaxLines          int                    `json:"gm_max_lines"`
-	DefaultTone         string                 `json:"default_tone"` // tone of lines without one (1.5): not cheerful
-	ToneVoices          bool                   `json:"tone_voices"`
-	FaceAnims           bool                   `json:"face_anims"`    // mouth and mood facial clips while an AI line plays (best effort)
-	FaceTalk            string                 `json:"face_talk"`     // "anim@dict" for talking
-	FaceMoods           map[string]string      `json:"face_moods"`    // mood -> "anim@dict"      // each line's tone changes how TTS says it
-	NearbyRadius        float64                `json:"nearby_radius"` // 1.8: only NPCs this close (m) make AI lines and are heard
-	Plugins             map[string]PluginState `json:"plugins"`
-	Formation           string                 `json:"formation"`            // 2.0.19: loose | line | column | wedge | circle
-	FormationSpacing    float64                `json:"formation_spacing"`    // metres between companions
-	CompanionPace       string                 `json:"companion_pace"`       // auto (your pace) | walk | run | sprint
-	TTSPrices           map[string]float64     `json:"tts_prices,omitempty"` // 2.0.17: $ per 1M characters, per TTS provider (for the cost estimate)             // Plugin Hub (1.13)
-	WorldEvents         bool                   `json:"world_events"`         // 1.13: crashes, burnouts, bikers coming off... NPCs react
-	WorldEventsOff      []string               `json:"world_events_off"`     // catalog ids switched off
-	CalmNear            bool                   `json:"calm_near"`            // standing close isn't a provocation
-	GMFollowers         bool                   `json:"gm_followers"`         // the Game Master has followers/bodyguards talk
-	GMFollowersS        int                    `json:"gm_followers_s"`       // every N seconds (10-60)
-	GMFollowersChance   float64                `json:"gm_followers_chance"`  // 1.25: chance a companion speaks at each check-in (0-1, scaled by traits)
-	RadioVoiceBoost     float64                `json:"radio_voice_boost"`
-	FollowerLeashM      int                    `json:"follower_leash_m"`
-	GroupChatter        bool                   `json:"group_chatter"`         // 1.27: group chats talk on their own now and then
-	PersistAfterDeath   bool                   `json:"persist_after_death"`   // 2.0.5: a persistent NPC who dies stays dead (memories, narration, archived chat)
-	MeetupRadiusM       float64                `json:"meetup_radius_m"`       // 1.31: NPC-to-NPC meetups happen when you're this close to the place
-	MeetupWindowH       float64                `json:"meetup_window_h"`       // 1.31: ... within this many game hours after the time
-	GroupChatterMin     int                    `json:"group_chatter_min"`     // ... at most every N minutes      // 1.26: a follower busy with something else is free within this radius     // 1.25: NPCs in your car talk this much louder over the radio (1 = off)
-	MeetingWaypoint     bool                   `json:"meeting_waypoint"`      // 1.14: a meeting sets the map waypoint
-	BizEvents           bool                   `json:"biz_events"`            // (2.1.60) IntelEngine events at your workplaces
-	BizEventEveryMin    int                    `json:"biz_event_every_min"`   // (2.1.60) at most one per place this often
-	BioBlocksPerLine    int                    `json:"bio_blocks_per_line"`   // (2.1.58) extra bio parts per dialogue line, in turn (0 = the whole bio)
-	QuickBios           bool                   `json:"quick_bios"`            // 1.15: Meta role sketches ambient NPCs before they talk
-	BioBudget           int                    `json:"bio_budget"`            // 2.0.31: bios started per 5 minutes at most (the person you talk to always gets one)
-	BridgeLines         bool                   `json:"bridge_lines"`          // 1.16: a real game line while the AI reply is made
-	NativePrompt        bool                   `json:"native_prompt"`         // 1.16: the game's "TALK" prompt on the person you face
-	NativeMenu          bool                   `json:"native_menu"`           // 1.16: F3 menu rows in the game's own list menu
-	NativeBlips         bool                   `json:"native_blips"`          // 1.16: contacts' homes and meetings as map blips (experimental)
-	VoiceDesign         bool                   `json:"voice_design"`          // 1.15.1: design Inworld/ElevenLabs voices from speech styles
-	VoiceDesignFirst    bool                   `json:"voice_design_first"`    // a designed voice before a cloned one
-	VoiceDesignMatch    float64                `json:"voice_design_match"`    // share a designed voice at this fit (0-1), else design a new one
-	VoiceDesignPerHour  int                    `json:"voice_design_per_hour"` // at most this many new designs an hour
-	Stealth             bool                   `json:"stealth"`               // 1.6: sneaking hides who you are from NPCs who haven't spotted you
-	VoiceMemoryDays     float64                `json:"voice_memory_days"`     // NPCs who heard you speak recognise your voice for N game days
-	SpeechNoise         bool                   `json:"speech_noise"`          // speaking while hidden draws unaware NPCs to the voice
-	PhoneAnim           bool                   `json:"phone_anim"`            // F2 also plays the player's phone animation (it opens the game's blank phone)
-	GameLines           string                 `json:"game_lines"`            // 1.10: off | short | all: NPCs say real recorded lines (their own voice) instead of TTS
-	Thoughts            bool                   `json:"thoughts"`              // 1.17: every line comes with an inner thought (kept, indexed, shown back)
-	ThoughtsKept        int                    `json:"thoughts_kept"`         // thoughts kept per NPC (default 15)
-	ThoughtChance       int                    `json:"thought_chance"`        // (2.1.28) % of lines that come with a thought (default 35)
-	DialectPass         bool                   `json:"dialect_pass"`          // 1.17: each line is re-said through the speaker's speech style (1.28: the Universal Translator page; off by default)
-	TranslatorScenes    bool                   `json:"translator_scenes"`     // 1.28: ... Game Master scenes too
-	TranslatorExtra     string                 `json:"translator_extra"`      // 1.28: the player's own extra instructions for it
-	SelfTalk            bool                   `json:"self_talk"`             // 1.17: people alone mutter to themselves now and then
-	SelfTalkS           int                    `json:"self_talk_s"`           // at most one every N seconds
-	PlaceChatter        bool                   `json:"place_chatter"`         // 1.17: how much people talk follows the place and their role
-	StaffInitiative     bool                   `json:"staff_initiative"`      // 1.17: people at work start conversations with customers
-	WeatherReactions    bool                   `json:"weather_reactions"`     // 1.17: people react when the weather changes
-	ShoutRadius         float64                `json:"shout_radius"`          // 1.17: a shout reaches this far (m)
-	VoiceOcclusion      bool                   `json:"voice_occlusion"`
-	ThreatEvents        bool                   `json:"threat_events"`        // 1.21: IS_PED_RESPONDING_TO_THREAT as a native event (opt-in)
-	LoadViceHook        bool                   `json:"load_vicehook"`        // 1.19: load plugins\ViceNet\vicehook\ViceHook.dll next to VISE (spawning through it)      // 1.17: voices behind walls, doors, car windows or out of sight are muffled
-	Diaries             bool                   `json:"diaries"`              // 1.23: NPCs write diary entries
-	DiaryMinutes        int                    `json:"diary_minutes"`        // 1.23: at most one entry per person per (real minutes)
-	FollowerDetourS     int                    `json:"follower_detour_s"`    // 1.22: a follower off on a LocalInteraction comes back after this
-	HeadLook            bool                   `json:"head_look"`            // 1.16.3: talkers turn their head to who they talk to
-	LipsyncGame         bool                   `json:"lipsync_game"`         // 1.9: mouths move with the game's own visemes (a silent vanilla line under the AI voice)
-	Visemes             bool                   `json:"visemes"`              // mouths follow the TTS audio's own word timing (Inworld, ElevenLabs)
-	STTNameHints        bool                   `json:"stt_name_hints"`       // send nearby names to external speech-to-text
-	STTNameHintsLocal   bool                   `json:"stt_name_hints_local"` // ... and to local Whisper (off: it can turn a line into "3.")
-	SpeakerStrictness   string                 `json:"speaker_strictness"`   // chatty, balanced, strict
-	MaxChainDepth       int                    `json:"max_chain_depth"`      // NPC-to-NPC replies in a row
-	MaxRecentSpeech     int                    `json:"max_recent_speech"`    // lines from triggers/reactions/replies per window
-	RecentSpeechWinS    int                    `json:"recent_speech_window_s"`
-	KeyContinue         int                    `json:"key_continue"`           // continue the scene (0 = none; menu works too)
-	DecisionMoods       bool                   `json:"decision_moods"`         // the decision model sets NPC moods
-	GameMoods           bool                   `json:"game_moods"`             // (2.1.95) moods from what happens to them in the game, with reactions
-	GameMoodFaces       bool                   `json:"game_mood_faces"`        // (2.2.1) their face shows that mood (the game's facial moods)
-	EmoteVerify         bool                   `json:"emote_verify"`           // 1.7: the vision role checks emotes it sees played and fixes wrong labels
-	PairedAnims         string                 `json:"paired_anims"`           // 2.0.21: two-person animations (pairedanim.go), one per line
-	TakeoverCars        bool                   `json:"takeover_cars"`          // 2.0.21: a visitor's car takes an ordinary traffic car's place
-	MeetupBlips         bool                   `json:"meetup_blips"`           // 2.0.21: a named map icon on every planned meetup (gone an hour after)
-	MeetupIcon          string                 `json:"meetup_icon"`            // location | objective | dot
-	CompanionIcon       string                 `json:"companion_icon"`         // location | objective | dot
-	CompanionIconColour string                 `json:"companion_icon_colour"`  // friendly | yellow | blue | green | none
-	BoneLipsync         bool                   `json:"bone_lipsync"`           // 2.0.21: the jaw moves with the AI voice (face rig, experimental)
-	PreferBankVoice     bool                   `json:"prefer_bank_voice"`      // 2.1.71: Inworld/ElevenLabs: a person with a game voice-bank recording speaks with its clone, before a designed or first voice
-	OutfitKeep          bool                   `json:"outfit_keep"`            // 2.1.74: companions keep their outfit (put back on when it's gone)
-	OutfitEnv           bool                   `json:"outfit_env"`             // 2.1.74: companions dress for the place (OutfitRules)
-	OutfitEnvSay        bool                   `json:"outfit_env_say"`         // 2.1.74: ... and say so
-	OutfitRules         []OutfitRule           `json:"outfit_rules"`           // 2.1.74
-	OutfitJudge         bool                   `json:"outfit_judge"`           // 2.1.75: people change by themselves when their clothes don't suit the place
-	OutfitJudgeSay      bool                   `json:"outfit_judge_say"`       // 2.1.75: ... and say so
-	OutfitJudgeOthers   bool                   `json:"outfit_judge_others"`    // 2.1.75: also people talking with the player (not just companions)
-	OutfitJudgeGapMin   float64                `json:"outfit_judge_gap_min"`   // 2.1.75: at most one check every N minutes
-	OutfitJudgeChance   float64                `json:"outfit_judge_chance"`    // 2.1.75: when someone would change, how often they really do
-	BankMakeRoom        bool                   `json:"bank_make_room"`         // 2.1.73: at the plan's voice limit, ViceNet's own older voices make way for voice-bank clones
-	VoiceBankVotes      int                    `json:"voice_bank_votes"`       // 2.1.73: how many of someone's lines must agree on a voice bank before it's theirs
-	LipsyncDelayMs      int                    `json:"lipsync_delay_ms"`       // 2.1.71: VISE starts a line's audio this long after it's asked to; the mouth waits as long
-	LipsyncStrength     int                    `json:"lipsync_strength"`       // 2.1.71: how far mouths open and shape (%)
-	AIOn                bool                   `json:"ai_on"`                  // 2.0.89: the master switch: off, no AI calls at all
-	CompanionsCarShoot  bool                   `json:"companions_car_shoot"`   // (2.1.28) companions riding with you shoot from the car in your fights
-	CompanionCombatNav  bool                   `json:"companion_combat_nav"`   // (2.1.38) in a fight companions keep to the player's side
-	CombatLeashM        int                    `json:"combat_leash_m"`         // farther than this from the player in a fight: brought back
-	CombatBackM         int                    `json:"combat_back_m"`          // brought back to this distance, then they fight on
-	CopsTargetComps     bool                   `json:"cops_target_companions"` // (2.1.41) your enemies (the police too) fight your companions too
-	PartnerRels         map[string]int64       `json:"partner_rels,omitempty"` // (2.1.39) the story partner's relationship group per player model, learned in game
-	ExpPlayerRelGroup   bool                   `json:"exp_player_rel_group"`   // (2.1.28 experimental) companions join the player's relationship group while theirs
-	CompanionsDrawGuns  bool                   `json:"companions_draw_guns"`   // 2.1: companions draw their guns when the player does
-	HotWordMemories     bool                   `json:"hot_word_memories"`      // 2.0.95: words many people overuse go into everyone's memory; off by default
-	TalkPromptMode      string                 `json:"talk_prompt_mode"`       // 2.0.92: what the TALK prompt (F) does: "textbox" (open it, them picked) or "voice" (pick them for voice chat)
-	NPCOutfitVision     bool                   `json:"npc_outfit_vision"`      // (2.1.28) the Vision model reads what kept NPCs wear (when no mod sent their pieces)
-	PlayerOutfitVision  bool                   `json:"player_outfit_vision"`   // 2.0.90: the Vision model reads what the player wears (once per outfit)
-	CarStopEvents       bool                   `json:"car_stop_events"`        // 2.0.90: refuel / repair / respray events
-	AreaEvents          bool                   `json:"area_events"`            // 2.1.2: county / town / district crossings are events
-	StartupNPCWipe      string                 `json:"startup_npc_wipe"`       // 2.1.12: off | half | 75 | all of the non-persistent people at game start
-	SubsOffscreenBottom bool                   `json:"subs_offscreen_bottom"`  // 2.1.12: a nearby NPC's line moves to the bottom when they're off screen (off: it isn't shown)
-	AreaReactions       bool                   `json:"area_reactions"`         // 2.1.2: a companion speaks up on a county or town change
-	NPCManage           bool                   `json:"npc_manage"`             // 2.0.26: MANAGE in the corner menu (2.0.88: companions only, no PERSIST)
-	NPCManageRange      float64                `json:"npc_manage_range"`       // 2.0.88: how close (m) you stand to a companion for MANAGE
-	GamePhone           bool                   `json:"game_phone"`             // 2.0.28: the F2 phone drawn inside the game phone (VISE 0.4's phone app shell)
-	SubtitleMode        string                 `json:"subtitle_mode"`          // overhead (AI lines of NPCs on screen above their head) or bottom
-	OverheadHeight      float64                `json:"overhead_height"`        // metres above the NPC's position (about the top of the head = 1.0)
-	OverheadSize        float64                `json:"overhead_size"`          // text size
-	OverheadMaxDist     float64                `json:"overhead_max_dist"`      // further than this: at the bottom
-	OverheadVanilla     bool                   `json:"overhead_vanilla"`
-	OverheadMinAlpha    float64                `json:"overhead_min_alpha"` // overhead text at the max distance: this opaque (0..1)   // also the game's own lines (as written down)
-	KnowledgeMax        int                    `json:"knowledge_max"`      // at most this many World Knowledge entries per prompt
-	KnowledgeNearby     bool                   `json:"knowledge_nearby"`   // NPCs know the named places around them
-	KnowledgeBudget     int                    `json:"knowledge_budget"`   // 2.0.11: at most this many characters of world knowledge per prompt
-	LoreEnabled         bool                   `json:"lore_enabled"`       // 2.0.11: the Leonida lore pack (world_knowledge)
-	GMReactions         bool                   `json:"gm_reactions"`       // nearby NPCs react to game lines and events on their own
-	GMReactChance       float64                `json:"gm_react_chance"`    // 0..1 per line/event
-	GMReactGapS         int                    `json:"gm_react_gap_s"`     // at least this many seconds between reactions
-	Narration           bool                   `json:"narration"`
-	NarrationSpoken     bool                   `json:"narration_spoken"`
-	WitnessReactions    bool                   `json:"witness_reactions"`
-	EventTTLMinutes     int                    `json:"event_ttl_minutes"`
-	MetricTemperature   bool                   `json:"metric_temperature"`
+	MuteVanillaSpeech  bool                   `json:"mute_vanilla_speech"`
+	VanillaMute        string                 `json:"vanilla_mute"`       // whose vanilla lines are muted: persistent | talked | all | none
+	TranscribeVanilla  bool                   `json:"transcribe_vanilla"` // write down what NPCs actually say (speech-to-text on the game's audio)
+	MutePain           bool                   `json:"mute_pain"`
+	HearingRadius      float64                `json:"hearing_radius"`
+	EmbeddedActions    bool                   `json:"embedded_actions"`
+	ActionsEnabled     bool                   `json:"actions_enabled"`
+	ActionScaffold     bool                   `json:"action_scaffold"`     // (2.1.37) more than one action per line, via a second action call
+	ActionScaffoldMax  int                    `json:"action_scaffold_max"` // most actions one line can run (default 3)
+	Subtitles          bool                   `json:"subtitles"`
+	GameMaster         bool                   `json:"game_master"`
+	GMInterval         int                    `json:"gm_interval_s"`
+	GMMaxLines         int                    `json:"gm_max_lines"`
+	DefaultTone        string                 `json:"default_tone"` // tone of lines without one (1.5): not cheerful
+	ToneVoices         bool                   `json:"tone_voices"`
+	FaceAnims          bool                   `json:"face_anims"`    // mouth and mood facial clips while an AI line plays (best effort)
+	FaceTalk           string                 `json:"face_talk"`     // "anim@dict" for talking
+	FaceMoods          map[string]string      `json:"face_moods"`    // mood -> "anim@dict"      // each line's tone changes how TTS says it
+	NearbyRadius       float64                `json:"nearby_radius"` // 1.8: only NPCs this close (m) make AI lines and are heard
+	Plugins            map[string]PluginState `json:"plugins"`
+	Formation          string                 `json:"formation"`            // 2.0.19: loose | line | column | wedge | circle
+	FormationSpacing   float64                `json:"formation_spacing"`    // metres between companions
+	CompanionPace      string                 `json:"companion_pace"`       // auto (your pace) | walk | run | sprint
+	TTSPrices          map[string]float64     `json:"tts_prices,omitempty"` // 2.0.17: $ per 1M characters, per TTS provider (for the cost estimate)             // Plugin Hub (1.13)
+	WorldEvents        bool                   `json:"world_events"`         // 1.13: crashes, burnouts, bikers coming off... NPCs react
+	WorldEventsOff     []string               `json:"world_events_off"`     // catalog ids switched off
+	CalmNear           bool                   `json:"calm_near"`            // standing close isn't a provocation
+	GMFollowers        bool                   `json:"gm_followers"`         // the Game Master has followers/bodyguards talk
+	GMFollowersS       int                    `json:"gm_followers_s"`       // every N seconds (10-60)
+	GMFollowersChance  float64                `json:"gm_followers_chance"`  // 1.25: chance a companion speaks at each check-in (0-1, scaled by traits)
+	RadioVoiceBoost    float64                `json:"radio_voice_boost"`
+	FollowerLeashM     int                    `json:"follower_leash_m"`
+	GroupChatter       bool                   `json:"group_chatter"`         // 1.27: group chats talk on their own now and then
+	PersistAfterDeath  bool                   `json:"persist_after_death"`   // 2.0.5: a persistent NPC who dies stays dead (memories, narration, archived chat)
+	MeetupRadiusM      float64                `json:"meetup_radius_m"`       // 1.31: NPC-to-NPC meetups happen when you're this close to the place
+	MeetupWindowH      float64                `json:"meetup_window_h"`       // 1.31: ... within this many game hours after the time
+	GroupChatterMin    int                    `json:"group_chatter_min"`     // ... at most every N minutes      // 1.26: a follower busy with something else is free within this radius     // 1.25: NPCs in your car talk this much louder over the radio (1 = off)
+	MeetingWaypoint    bool                   `json:"meeting_waypoint"`      // 1.14: a meeting sets the map waypoint
+	BizEvents          bool                   `json:"biz_events"`            // (2.1.60) IntelEngine events at your workplaces
+	BizEventEveryMin   int                    `json:"biz_event_every_min"`   // (2.1.60) at most one per place this often
+	BioBlocksPerLine   int                    `json:"bio_blocks_per_line"`   // (2.1.58) extra bio parts per dialogue line, in turn (0 = the whole bio)
+	QuickBios          bool                   `json:"quick_bios"`            // 1.15: Meta role sketches ambient NPCs before they talk
+	BioBudget          int                    `json:"bio_budget"`            // 2.0.31: bios started per 5 minutes at most (the person you talk to always gets one)
+	BridgeLines        bool                   `json:"bridge_lines"`          // 1.16: a real game line while the AI reply is made
+	NativePrompt       bool                   `json:"native_prompt"`         // 1.16: the game's "TALK" prompt on the person you face
+	NativeMenu         bool                   `json:"native_menu"`           // 1.16: F3 menu rows in the game's own list menu
+	NativeBlips        bool                   `json:"native_blips"`          // 1.16: contacts' homes and meetings as map blips (experimental)
+	VoiceDesign        bool                   `json:"voice_design"`          // 1.15.1: design Inworld/ElevenLabs voices from speech styles
+	VoiceDesignFirst   bool                   `json:"voice_design_first"`    // a designed voice before a cloned one
+	VoiceDesignMatch   float64                `json:"voice_design_match"`    // share a designed voice at this fit (0-1), else design a new one
+	VoiceDesignPerHour int                    `json:"voice_design_per_hour"` // at most this many new designs an hour
+	Stealth            bool                   `json:"stealth"`               // 1.6: sneaking hides who you are from NPCs who haven't spotted you
+	VoiceMemoryDays    float64                `json:"voice_memory_days"`     // NPCs who heard you speak recognise your voice for N game days
+	SpeechNoise        bool                   `json:"speech_noise"`          // speaking while hidden draws unaware NPCs to the voice
+	PhoneAnim          bool                   `json:"phone_anim"`            // F2 also plays the player's phone animation (it opens the game's blank phone)
+	GameLines          string                 `json:"game_lines"`            // 1.10: off | short | all: NPCs say real recorded lines (their own voice) instead of TTS
+	Thoughts           bool                   `json:"thoughts"`              // 1.17: every line comes with an inner thought (kept, indexed, shown back)
+	ThoughtsKept       int                    `json:"thoughts_kept"`         // thoughts kept per NPC (default 15)
+	ThoughtChance      int                    `json:"thought_chance"`        // (2.1.28) % of lines that come with a thought (default 35)
+	DialectPass        bool                   `json:"dialect_pass"`          // 1.17: each line is re-said through the speaker's speech style (1.28: the Universal Translator page; off by default)
+	TranslatorScenes   bool                   `json:"translator_scenes"`     // 1.28: ... Game Master scenes too
+	TranslatorExtra    string                 `json:"translator_extra"`      // 1.28: the player's own extra instructions for it
+	SelfTalk           bool                   `json:"self_talk"`             // 1.17: people alone mutter to themselves now and then
+	SelfTalkS          int                    `json:"self_talk_s"`           // at most one every N seconds
+	PlaceChatter       bool                   `json:"place_chatter"`         // 1.17: how much people talk follows the place and their role
+	StaffInitiative    bool                   `json:"staff_initiative"`      // 1.17: people at work start conversations with customers
+	WeatherReactions   bool                   `json:"weather_reactions"`     // 1.17: people react when the weather changes
+	ShoutRadius        float64                `json:"shout_radius"`          // 1.17: a shout reaches this far (m)
+	VoiceOcclusion     bool                   `json:"voice_occlusion"`
+	ThreatEvents       bool                   `json:"threat_events"`        // 1.21: IS_PED_RESPONDING_TO_THREAT as a native event (opt-in)
+	LoadViceHook       bool                   `json:"load_vicehook"`        // 1.19: load plugins\ViceNet\vicehook\ViceHook.dll next to VISE (spawning through it)      // 1.17: voices behind walls, doors, car windows or out of sight are muffled
+	Diaries            bool                   `json:"diaries"`              // 1.23: NPCs write diary entries
+	DiaryMinutes       int                    `json:"diary_minutes"`        // 1.23: at most one entry per person per (real minutes)
+	FollowerDetourS    int                    `json:"follower_detour_s"`    // 1.22: a follower off on a LocalInteraction comes back after this
+	HeadLook           bool                   `json:"head_look"`            // 1.16.3: talkers turn their head to who they talk to
+	LipsyncGame        bool                   `json:"lipsync_game"`         // 1.9: mouths move with the game's own visemes (a silent vanilla line under the AI voice)
+	Visemes            bool                   `json:"visemes"`              // mouths follow the TTS audio's own word timing (Inworld, ElevenLabs)
+	STTNameHints       bool                   `json:"stt_name_hints"`       // send nearby names to external speech-to-text
+	STTNameHintsLocal  bool                   `json:"stt_name_hints_local"` // ... and to local Whisper (off: it can turn a line into "3.")
+	SpeakerStrictness  string                 `json:"speaker_strictness"`   // chatty, balanced, strict
+	MaxChainDepth      int                    `json:"max_chain_depth"`      // NPC-to-NPC replies in a row
+	MaxRecentSpeech    int                    `json:"max_recent_speech"`    // lines from triggers/reactions/replies per window
+	RecentSpeechWinS   int                    `json:"recent_speech_window_s"`
+	KeyContinue        int                    `json:"key_continue"`    // continue the scene (0 = none; menu works too)
+	DecisionMoods      bool                   `json:"decision_moods"`  // the decision model sets NPC moods
+	GameMoods          bool                   `json:"game_moods"`      // (2.1.95) moods from what happens to them in the game, with reactions
+	GameMoodFaces      bool                   `json:"game_mood_faces"` // (2.2.1) their face shows that mood (the game's facial moods)
+	EmoteVerify        bool                   `json:"emote_verify"`    // 1.7: the vision role checks emotes it sees played and fixes wrong labels
+	PairedAnims        string                 `json:"paired_anims"`    // 2.0.21: two-person animations (pairedanim.go), one per line
+	TakeoverCars       bool                   `json:"takeover_cars"`   // 2.0.21: a visitor's car takes an ordinary traffic car's place
+	MeetupBlips        bool                   `json:"meetup_blips"`    // 2.0.21: a named map icon on every planned meetup (gone an hour after)
+	WorkplaceBlips     bool                   `json:"workplace_blips"` // (2.2.4) a blue map icon on every place you have people working at
+	HostileGunPct      int                    `json:"hostile_gun_pct"` // (2.2.6) a hostile visitor (nemesis, payback) comes guns out this often; else fists first
+	// (2.2.5) quests (phase 1)
+	QuestsEnabled                 bool             `json:"quests_enabled"`
+	QuestMaxActive                int              `json:"quest_max_active"`
+	QuestMaxPending               int              `json:"quest_max_pending"`
+	QuestOfferExpiration          int              `json:"quest_offer_expiration_minutes"` // game minutes to answer an offer
+	QuestMaxReward                int              `json:"quest_max_reward"`
+	QuestLedgerRewards            bool             `json:"quest_ledger_rewards_enabled"`
+	QuestRelationshipConsequences bool             `json:"quest_relationship_consequences_enabled"`
+	QuestAutoTrack                bool             `json:"quest_auto_track"`
+	QuestNotifications            bool             `json:"quest_notifications_enabled"`
+	QuestAllowMultipleActive      bool             `json:"quest_allow_multiple_active"`
+	QuestDebug                    bool             `json:"quest_debug_enabled"`
+	QuestIntel                    bool             `json:"quest_intel_enabled"`    // (2.2.7) IntelEngine writes jobs your contacts offer you
+	QuestIntelMinutes             int              `json:"quest_intel_minutes"`    // (2.2.7) real minutes between IntelEngine's job offers (at least)
+	MeetupIcon                    string           `json:"meetup_icon"`            // location | objective | dot
+	CompanionIcon                 string           `json:"companion_icon"`         // location | objective | dot
+	CompanionIconColour           string           `json:"companion_icon_colour"`  // friendly | yellow | blue | green | none
+	BoneLipsync                   bool             `json:"bone_lipsync"`           // 2.0.21: the jaw moves with the AI voice (face rig, experimental)
+	PreferBankVoice               bool             `json:"prefer_bank_voice"`      // 2.1.71: Inworld/ElevenLabs: a person with a game voice-bank recording speaks with its clone, before a designed or first voice
+	OutfitKeep                    bool             `json:"outfit_keep"`            // 2.1.74: companions keep their outfit (put back on when it's gone)
+	OutfitEnv                     bool             `json:"outfit_env"`             // 2.1.74: companions dress for the place (OutfitRules)
+	OutfitEnvSay                  bool             `json:"outfit_env_say"`         // 2.1.74: ... and say so
+	OutfitRules                   []OutfitRule     `json:"outfit_rules"`           // 2.1.74
+	OutfitJudge                   bool             `json:"outfit_judge"`           // 2.1.75: people change by themselves when their clothes don't suit the place
+	OutfitJudgeSay                bool             `json:"outfit_judge_say"`       // 2.1.75: ... and say so
+	OutfitJudgeOthers             bool             `json:"outfit_judge_others"`    // 2.1.75: also people talking with the player (not just companions)
+	OutfitJudgeGapMin             float64          `json:"outfit_judge_gap_min"`   // 2.1.75: at most one check every N minutes
+	OutfitJudgeChance             float64          `json:"outfit_judge_chance"`    // 2.1.75: when someone would change, how often they really do
+	BankMakeRoom                  bool             `json:"bank_make_room"`         // 2.1.73: at the plan's voice limit, ViceNet's own older voices make way for voice-bank clones
+	VoiceBankVotes                int              `json:"voice_bank_votes"`       // 2.1.73: how many of someone's lines must agree on a voice bank before it's theirs
+	LipsyncDelayMs                int              `json:"lipsync_delay_ms"`       // 2.1.71: VISE starts a line's audio this long after it's asked to; the mouth waits as long
+	LipsyncStrength               int              `json:"lipsync_strength"`       // 2.1.71: how far mouths open and shape (%)
+	AIOn                          bool             `json:"ai_on"`                  // 2.0.89: the master switch: off, no AI calls at all
+	CompanionsCarShoot            bool             `json:"companions_car_shoot"`   // (2.1.28) companions riding with you shoot from the car in your fights
+	CompanionCombatNav            bool             `json:"companion_combat_nav"`   // (2.1.38) in a fight companions keep to the player's side
+	CombatLeashM                  int              `json:"combat_leash_m"`         // farther than this from the player in a fight: brought back
+	CombatBackM                   int              `json:"combat_back_m"`          // brought back to this distance, then they fight on
+	CopsTargetComps               bool             `json:"cops_target_companions"` // (2.1.41) your enemies (the police too) fight your companions too
+	PartnerRels                   map[string]int64 `json:"partner_rels,omitempty"` // (2.1.39) the story partner's relationship group per player model, learned in game
+	ExpPlayerRelGroup             bool             `json:"exp_player_rel_group"`   // (2.1.28 experimental) companions join the player's relationship group while theirs
+	CompanionsDrawGuns            bool             `json:"companions_draw_guns"`   // 2.1: companions draw their guns when the player does
+	HotWordMemories               bool             `json:"hot_word_memories"`      // 2.0.95: words many people overuse go into everyone's memory; off by default
+	TalkPromptMode                string           `json:"talk_prompt_mode"`       // 2.0.92: what the TALK prompt (F) does: "textbox" (open it, them picked) or "voice" (pick them for voice chat)
+	NPCOutfitVision               bool             `json:"npc_outfit_vision"`      // (2.1.28) the Vision model reads what kept NPCs wear (when no mod sent their pieces)
+	PlayerOutfitVision            bool             `json:"player_outfit_vision"`   // 2.0.90: the Vision model reads what the player wears (once per outfit)
+	CarStopEvents                 bool             `json:"car_stop_events"`        // 2.0.90: refuel / repair / respray events
+	AreaEvents                    bool             `json:"area_events"`            // 2.1.2: county / town / district crossings are events
+	StartupNPCWipe                string           `json:"startup_npc_wipe"`       // 2.1.12: off | half | 75 | all of the non-persistent people at game start
+	SubsOffscreenBottom           bool             `json:"subs_offscreen_bottom"`  // 2.1.12: a nearby NPC's line moves to the bottom when they're off screen (off: it isn't shown)
+	AreaReactions                 bool             `json:"area_reactions"`         // 2.1.2: a companion speaks up on a county or town change
+	NPCManage                     bool             `json:"npc_manage"`             // 2.0.26: MANAGE in the corner menu (2.0.88: companions only, no PERSIST)
+	NPCManageRange                float64          `json:"npc_manage_range"`       // 2.0.88: how close (m) you stand to a companion for MANAGE
+	GamePhone                     bool             `json:"game_phone"`             // 2.0.28: the F2 phone drawn inside the game phone (VISE 0.4's phone app shell)
+	SubtitleMode                  string           `json:"subtitle_mode"`          // overhead (AI lines of NPCs on screen above their head) or bottom
+	OverheadHeight                float64          `json:"overhead_height"`        // metres above the NPC's position (about the top of the head = 1.0)
+	OverheadSize                  float64          `json:"overhead_size"`          // text size
+	OverheadMaxDist               float64          `json:"overhead_max_dist"`      // further than this: at the bottom
+	OverheadVanilla               bool             `json:"overhead_vanilla"`
+	OverheadMinAlpha              float64          `json:"overhead_min_alpha"` // overhead text at the max distance: this opaque (0..1)   // also the game's own lines (as written down)
+	KnowledgeMax                  int              `json:"knowledge_max"`      // at most this many World Knowledge entries per prompt
+	KnowledgeNearby               bool             `json:"knowledge_nearby"`   // NPCs know the named places around them
+	KnowledgeBudget               int              `json:"knowledge_budget"`   // 2.0.11: at most this many characters of world knowledge per prompt
+	LoreEnabled                   bool             `json:"lore_enabled"`       // 2.0.11: the Leonida lore pack (world_knowledge)
+	GMReactions                   bool             `json:"gm_reactions"`       // nearby NPCs react to game lines and events on their own
+	GMReactChance                 float64          `json:"gm_react_chance"`    // 0..1 per line/event
+	GMReactGapS                   int              `json:"gm_react_gap_s"`     // at least this many seconds between reactions
+	Narration                     bool             `json:"narration"`
+	NarrationSpoken               bool             `json:"narration_spoken"`
+	WitnessReactions              bool             `json:"witness_reactions"`
+	EventTTLMinutes               int              `json:"event_ttl_minutes"`
+	MetricTemperature             bool             `json:"metric_temperature"`
 
 	// Voice
 	TTSEngine      string   `json:"tts_engine"` // windows | openai | elevenlabs | inworld | gemini | piper | qwen3tts | off
@@ -331,7 +347,7 @@ type Config struct {
 	KeepPassengerSeat        bool              `json:"keep_passenger_seat"`      // 2.0.72: lose the struggle for the wheel as their passenger: kept in your seat
 	OverflowCars             bool              `json:"overflow_cars"`            // 2.1.81: your car is full: the rest follow in one of their cars
 	OutsideSeats             bool              `json:"outside_seats"`            // 2.1.81: companions may ride on a car's outside seats (hood, back)
-	BackGuns                 bool              `json:"back_guns"`                // companions' put-away long guns shown on their backs, on the game's strap (off by default)
+	BackGuns                 bool              `json:"back_guns"`                // companions' put-away long guns shown on their backs, on the game's strap (on by default since 2.2.4)
 	CompanionCarMPH          int               `json:"companion_car_mph"`        // 2.1.85: how fast companions drive after you in their own car (mph)
 	CompanionCarRush         bool              `json:"companion_car_rush"`       // 2.1.88: through lights and round traffic instead of stopping
 	CrouchSilence            bool              `json:"crouch_silence"`           // 2.1.90: companions keep quiet while you crouch
@@ -415,258 +431,273 @@ func defaultProviders() []Provider {
 
 func defaultConfig() *Config {
 	c := &Config{
-		Port:                     8080,
-		Providers:                defaultProviders(),
-		Roles:                    defaultRoles(),
-		Actions:                  map[string]ActionSetting{},
-		Plugins:                  map[string]PluginState{"kidnap": {Enabled: true}, "syndicate": {Enabled: true}}, // 2.0.21: idle unless their VIper mod runs
-		KeyMenu:                  0x72,                                                                            // F3
-		KeyNPCTalk:               0x46,
-		NoticeAction:             "tip",
-		NoticePicture:            "card",
-		NoticeInfo:               "help",
-		KeyTalk:                  0,    // none: F3 opens the text box (F4 is the game's)
-		KeyPTT:                   0x4E, // N
-		MuteVanillaSpeech:        true,
-		VanillaMute:              "persistent",
-		TranscribeVanilla:        true,
-		MutePain:                 false,
-		HearingRadius:            30,
-		EmbeddedActions:          true,
-		ActionsEnabled:           true,
-		ActionScaffoldMax:        3,
-		Subtitles:                true,
-		GameMaster:               true,
-		GMInterval:               45, // 1.16.2: twice as often
-		GMMaxLines:               6,
-		DefaultTone:              "neutral",
-		ToneVoices:               true,
-		FaceAnims:                true,
-		FaceTalk:                 "mic_chatter@mp_facial",
-		FaceMoods:                defaultFaceMoods(),
-		NearbyRadius:             16,
-		WorldEvents:              true,
-		CalmNear:                 true,
-		GMFollowers:              true,
-		GMFollowersS:             35,
-		BioBudget:                10,
-		GMFollowersChance:        0.6,
-		RadioVoiceBoost:          1.25,
-		FollowerLeashM:           100,
-		GroupChatter:             true,
-		GroupChatterMin:          45, // (2.0.62) was 8
-		MeetupRadiusM:            150,
-		PersistAfterDeath:        true,
-		MeetupWindowH:            4,
-		MeetingWaypoint:          true,
-		QuickBios:                true,
-		BioBlocksPerLine:         3,
-		BridgeLines:              false,
-		NativePrompt:             true,
-		NativeMenu:               false,
-		NativeBlips:              false,
-		VoiceDesign:              true,
-		VoiceDesignFirst:         true,
-		VoiceDesignMatch:         0.7,
-		VoiceDesignPerHour:       60,
-		Stealth:                  true,
-		VoiceMemoryDays:          3,
-		LipsyncGame:              true,
-		HeadLook:                 true,
-		FollowerDetourS:          120,
-		Diaries:                  true,
-		DiaryMinutes:             30,
-		Thoughts:                 true,
-		OverheadVanilla:          true,
-		ThoughtsKept:             15,
-		ThoughtChance:            35,
-		DialectPass:              false,
-		TranslatorScenes:         true,
-		SelfTalk:                 true,
-		SelfTalkS:                45,
-		PlaceChatter:             true,
-		StaffInitiative:          true,
-		WeatherReactions:         true,
-		ShoutRadius:              40,
-		VoiceOcclusion:           true,
-		Visemes:                  true,
-		STTNameHints:             true,
-		SpeakerStrictness:        "balanced",
-		MaxChainDepth:            3,
-		MaxRecentSpeech:          10,
-		RecentSpeechWinS:         60,
-		DecisionMoods:            true,
-		GameMoods:                true,
-		GameMoodFaces:            true,
-		EmoteVerify:              true,
-		SubtitleMode:             "overhead", // (2.0.62) ViceNet's own subtitles again (not the game's)
-		PairedAnims:              defaultPairedAnims,
-		TakeoverCars:             true,
-		MeetupBlips:              true,
-		MeetupIcon:               "location",
-		CompanionIcon:            "location",
-		CompanionIconColour:      "friendly",
-		BoneLipsync:              true, // (2.1.71) FaceEngine lip sync
-		LipsyncDelayMs:           95,
-		PreferBankVoice:          true,
-		VoiceBankVotes:           1,
-		OutfitKeep:               true,
-		OutfitEnv:                true,
-		OutfitEnvSay:             true,
-		OutfitRules:              defaultOutfitRules(),
-		OutfitJudge:              true,
-		OutfitJudgeSay:           true,
-		OutfitJudgeOthers:        true,
-		OutfitJudgeGapMin:        8,
-		OutfitJudgeChance:        1,
-		LipsyncStrength:          100,
-		AIOn:                     true,
-		CompanionsDrawGuns:       true,
-		CompanionsCarShoot:       true,
-		TalkPromptMode:           "textbox",
-		PlayerOutfitVision:       true,
-		NPCOutfitVision:          true,
-		CarStopEvents:            true,
-		AreaEvents:               true,
-		StartupNPCWipe:           "half",
-		SubsOffscreenBottom:      true,
-		AreaReactions:            true,
-		NPCManage:                false, // (2.0.89) off by default
-		PhoneAnim:                true,  // (2.0.89) on by default: the player holds the phone (stand_cellphone, 2.0.86)
-		NPCManageRange:           2.5,
-		GamePhone:                true,
-		OverheadHeight:           1.15,
-		OverheadSize:             0.021,
-		OverheadMaxDist:          18,
-		OverheadMinAlpha:         0.2,
-		KnowledgeMax:             12,
-		KnowledgeNearby:          true,
-		KnowledgeBudget:          1600,
-		LoreEnabled:              true,
-		CompKnowMoney:            true,
-		CombatState:              true,
-		ModelPerSpeaker:          true,
-		Qwen3TTSModel:            "0.6B",
-		CompanionsFight:          true,
-		CompanionCombatNav:       true,
-		CombatLeashM:             10,
-		CombatBackM:              4,
-		CopsTargetComps:          true,
-		KeepPassengerSeat:        true,
-		OverflowCars:             true,
-		CompanionCarMPH:          100,
-		CompanionCarRush:         true,
-		CrouchSilence:            true,
-		CrouchHearPct:            45,
-		HostilesInvestigate:      true,
-		CompanionCatchUpM:        75,
-		KeepFirstVoice:           true,
-		Language:                 "en",
-		VISESpatialVoices:        true,
-		MeetBlips:                true,
-		Qwen3TTSPort:             8890,
-		Qwen3TTSLanguage:         "English",
-		Qwen3TTSStream:           true,
-		Qwen3TTSPocketFallback:   true,
-		LearnVoiceBanks:          true,
-		VoiceBankURL:             defaultVoiceBankURL,
-		VoiceBankAuto:            true,
-		PocketTTSPort:            8891,
-		PocketTTSClone:           true,
-		PocketTTSThreads:         2,
-		CompanionScript:          "bodyguard",
-		CompKnowCar:              true,
-		GMReactions:              true,
-		GMReactChance:            1.0, // 1.16.2: as many reactions as possible
-		GMReactGapS:              5,
-		Narration:                true,
-		NarrationSpoken:          false,
-		WitnessReactions:         true,
-		EventTTLMinutes:          8,
-		MetricTemperature:        false,
-		TTSEngine:                "windows",
-		TTSProvider:              "openai",
-		TTSModel:                 "gpt-4o-mini-tts",
-		Volume:                   1.3, // 1.19: 30% louder by default
-		NarratorVolume:           1.0,
-		STTProvider:              "whisper_local",
-		STTModel:                 "whisper-1",
-		STTLanguage:              "en",
-		ScriptLabels:             map[string]string{},
-		VoiceOverrides:           map[string]string{},
-		UseDecisions:             true,
-		SpeakerFollowUps:         2,
-		Emotes:                   true,
-		EmoteMetaPick:            true,
-		OmnisightItems:           true,
-		OmnisightInterval:        180,
-		AutoBios:                 true,
-		MemorySummaries:          true,
-		LogVanillaSpeech:         true,
-		PlayerItems:              []string{"phone", "wallet", "sunglasses", "car keys"},
-		ConfigVersion:            version,
-		PromptCaching:            true,
-		TriggersEnabled:          true,
-		TriggerStates:            map[string]bool{},
-		TalkPackage:              true,
-		TalkPackageIdleS:         10,
-		MemoryMaxRecall:          5,
-		MemoryConcurrency:        3,
-		MemMaxGapS:               240,
-		MemMaxSegmentS:           1200,
-		MemMinSegmentS:           0,
-		MemMaxEvents:             80,
-		MemMinEvents:             5,
-		MemDecayDays:             14,
-		MemSimilarityThreshold:   0.0,
-		MemMinRelevance:          0.12,
-		MemWeights:               MemWeights{Semantic: 0.45, Temporal: 0.15, Actor: 0.15, Emotional: 0.05, Location: 0.10, Keyword: 0.10},
-		EmbeddingProvider:        "local",
-		EmbeddingModel:           "text-embedding-3-small",
-		WhisperAutoStart:         true,
-		WhisperModel:             "ggml-base.en.bin",
-		WhisperPort:              8178,
-		VoiceCloning:             true,
-		HarvestSamples:           true,
-		VoiceSampling:            true,
-		FeedY:                    0.30,
-		KeyPhone:                 0, // (2.1.65) no F2: the ViceNet app on the game's phone
-		KeyGameMenu:              0, // (2.1.29) no key: the settings page is on VISE's Mods page (F10) and the dashboard
-		GMTexts:                  true,
-		GMTextMinutes:            45, // (2.0.62) was 15
-		GameNotices:              true,
-		GameVoiceFX:              true,
-		InworldModel:             "inworld-tts-2-flash",
-		GeminiTTSModel:           "gemini-3.8-flash-tts",
-		GeminiTTSLang:            "en-US",
-		GeminiTTSStyle:           "A street-level Vice City local talking, not performing; natural, unscripted",
-		ElevenLabsModel:          "eleven_flash_v2_5",
-		APICallbacksOnly:         true,
-		SaveChain:                "default",
-		PersistFriends:           true,
-		PersistFriendsOfContacts: true,
-		AcquaintanceAt:           3,
-		FriendAt:                 10,
-		ConfidantFam:             40,
-		ConfidantAff:             75,
-		KeepAliveMax:             32, // (2.1.74) was 16
-		NameTag:                  true,
-		NameTagX:                 0.962,
-		NameTagY:                 0.941,
-		CombatChatter:            true,
-		CombatChatterS:           4,
-		NameGen:                  true,
-		DevBridge:                true,
-		NameGenEveryMin:          60,
-		NameGenCount:             30,
-		FollowerIdleS:            240,
-		CarFollowNearS:           5,
-		CarFollowMidS:            10,
-		CarFollowFarS:            20,
-		GoOverRangeM:             200,
-		GoOverReturnM:            200,
-		StreetLabels:             map[string]string{},
-		PlayerActivities:         true,
+		Port:                          8080,
+		Providers:                     defaultProviders(),
+		Roles:                         defaultRoles(),
+		Actions:                       map[string]ActionSetting{},
+		Plugins:                       map[string]PluginState{"kidnap": {Enabled: true}, "syndicate": {Enabled: true}}, // 2.0.21: idle unless their VIper mod runs
+		KeyMenu:                       0x72,                                                                            // F3
+		KeyNPCTalk:                    0x46,
+		NoticeAction:                  "tip",
+		NoticePicture:                 "card",
+		NoticeInfo:                    "help",
+		KeyTalk:                       0,    // none: F3 opens the text box (F4 is the game's)
+		KeyPTT:                        0x4E, // N
+		MuteVanillaSpeech:             true,
+		VanillaMute:                   "persistent",
+		TranscribeVanilla:             true,
+		MutePain:                      false,
+		HearingRadius:                 30,
+		EmbeddedActions:               true,
+		ActionsEnabled:                true,
+		ActionScaffoldMax:             3,
+		Subtitles:                     true,
+		GameMaster:                    true,
+		GMInterval:                    45, // 1.16.2: twice as often
+		GMMaxLines:                    6,
+		DefaultTone:                   "neutral",
+		ToneVoices:                    true,
+		FaceAnims:                     true,
+		FaceTalk:                      "mic_chatter@mp_facial",
+		FaceMoods:                     defaultFaceMoods(),
+		NearbyRadius:                  16,
+		WorldEvents:                   true,
+		CalmNear:                      true,
+		GMFollowers:                   true,
+		GMFollowersS:                  35,
+		BioBudget:                     10,
+		GMFollowersChance:             0.6,
+		RadioVoiceBoost:               1.25,
+		FollowerLeashM:                100,
+		GroupChatter:                  true,
+		GroupChatterMin:               45, // (2.0.62) was 8
+		MeetupRadiusM:                 150,
+		PersistAfterDeath:             true,
+		MeetupWindowH:                 4,
+		MeetingWaypoint:               true,
+		QuickBios:                     true,
+		BioBlocksPerLine:              3,
+		BridgeLines:                   false,
+		NativePrompt:                  true,
+		NativeMenu:                    false,
+		NativeBlips:                   false,
+		VoiceDesign:                   true,
+		VoiceDesignFirst:              true,
+		VoiceDesignMatch:              0.7,
+		VoiceDesignPerHour:            60,
+		Stealth:                       true,
+		VoiceMemoryDays:               3,
+		LipsyncGame:                   true,
+		HeadLook:                      true,
+		FollowerDetourS:               120,
+		Diaries:                       true,
+		DiaryMinutes:                  30,
+		Thoughts:                      true,
+		OverheadVanilla:               true,
+		ThoughtsKept:                  15,
+		ThoughtChance:                 35,
+		DialectPass:                   false,
+		TranslatorScenes:              true,
+		SelfTalk:                      true,
+		SelfTalkS:                     45,
+		PlaceChatter:                  true,
+		StaffInitiative:               true,
+		WeatherReactions:              true,
+		ShoutRadius:                   40,
+		VoiceOcclusion:                true,
+		Visemes:                       true,
+		STTNameHints:                  true,
+		SpeakerStrictness:             "balanced",
+		MaxChainDepth:                 3,
+		MaxRecentSpeech:               10,
+		RecentSpeechWinS:              60,
+		DecisionMoods:                 true,
+		GameMoods:                     true,
+		GameMoodFaces:                 true,
+		EmoteVerify:                   true,
+		SubtitleMode:                  "overhead", // (2.0.62) ViceNet's own subtitles again (not the game's)
+		PairedAnims:                   defaultPairedAnims,
+		TakeoverCars:                  true,
+		MeetupBlips:                   true,
+		WorkplaceBlips:                true, // (2.2.4)
+		HostileGunPct:                 60,   // (2.2.6)
+		QuestsEnabled:                 true, // (2.2.5)
+		QuestMaxActive:                3,
+		QuestMaxPending:               5,
+		QuestOfferExpiration:          240,
+		QuestMaxReward:                25000,
+		QuestLedgerRewards:            true,
+		QuestRelationshipConsequences: true,
+		QuestAutoTrack:                true,
+		QuestNotifications:            true,
+		QuestAllowMultipleActive:      true,
+		QuestIntel:                    true, // (2.2.7)
+		QuestIntelMinutes:             40,   // (2.2.7)
+		MeetupIcon:                    "location",
+		CompanionIcon:                 "location",
+		CompanionIconColour:           "friendly",
+		BoneLipsync:                   true, // (2.1.71) FaceEngine lip sync
+		LipsyncDelayMs:                95,
+		PreferBankVoice:               true,
+		VoiceBankVotes:                1,
+		OutfitKeep:                    true,
+		OutfitEnv:                     true,
+		OutfitEnvSay:                  true,
+		OutfitRules:                   defaultOutfitRules(),
+		OutfitJudge:                   true,
+		OutfitJudgeSay:                true,
+		OutfitJudgeOthers:             true,
+		OutfitJudgeGapMin:             8,
+		OutfitJudgeChance:             1,
+		LipsyncStrength:               100,
+		AIOn:                          true,
+		CompanionsDrawGuns:            true,
+		BackGuns:                      true, // (2.2.4)
+		CompanionsCarShoot:            true,
+		TalkPromptMode:                "textbox",
+		PlayerOutfitVision:            true,
+		NPCOutfitVision:               true,
+		CarStopEvents:                 true,
+		AreaEvents:                    true,
+		StartupNPCWipe:                "half",
+		SubsOffscreenBottom:           true,
+		AreaReactions:                 true,
+		NPCManage:                     false, // (2.0.89) off by default
+		PhoneAnim:                     true,  // (2.0.89) on by default: the player holds the phone (stand_cellphone, 2.0.86)
+		NPCManageRange:                2.5,
+		GamePhone:                     true,
+		OverheadHeight:                1.15,
+		OverheadSize:                  0.021,
+		OverheadMaxDist:               18,
+		OverheadMinAlpha:              0.2,
+		KnowledgeMax:                  12,
+		KnowledgeNearby:               true,
+		KnowledgeBudget:               1600,
+		LoreEnabled:                   true,
+		CompKnowMoney:                 true,
+		CombatState:                   true,
+		ModelPerSpeaker:               true,
+		Qwen3TTSModel:                 "0.6B",
+		CompanionsFight:               true,
+		CompanionCombatNav:            true,
+		CombatLeashM:                  10,
+		CombatBackM:                   4,
+		CopsTargetComps:               true,
+		KeepPassengerSeat:             true,
+		OverflowCars:                  true,
+		CompanionCarMPH:               100,
+		CompanionCarRush:              true,
+		CrouchSilence:                 true,
+		CrouchHearPct:                 45,
+		HostilesInvestigate:           true,
+		CompanionCatchUpM:             75,
+		KeepFirstVoice:                true,
+		Language:                      "en",
+		VISESpatialVoices:             true,
+		MeetBlips:                     true,
+		Qwen3TTSPort:                  8890,
+		Qwen3TTSLanguage:              "English",
+		Qwen3TTSStream:                true,
+		Qwen3TTSPocketFallback:        true,
+		LearnVoiceBanks:               true,
+		VoiceBankURL:                  defaultVoiceBankURL,
+		VoiceBankAuto:                 true,
+		PocketTTSPort:                 8891,
+		PocketTTSClone:                true,
+		PocketTTSThreads:              2,
+		CompanionScript:               "bodyguard",
+		CompKnowCar:                   true,
+		GMReactions:                   true,
+		GMReactChance:                 1.0, // 1.16.2: as many reactions as possible
+		GMReactGapS:                   5,
+		Narration:                     true,
+		NarrationSpoken:               false,
+		WitnessReactions:              true,
+		EventTTLMinutes:               8,
+		MetricTemperature:             false,
+		TTSEngine:                     "windows",
+		TTSProvider:                   "openai",
+		TTSModel:                      "gpt-4o-mini-tts",
+		Volume:                        1.3, // 1.19: 30% louder by default
+		NarratorVolume:                1.0,
+		STTProvider:                   "whisper_local",
+		STTModel:                      "whisper-1",
+		STTLanguage:                   "en",
+		ScriptLabels:                  map[string]string{},
+		VoiceOverrides:                map[string]string{},
+		UseDecisions:                  true,
+		SpeakerFollowUps:              2,
+		Emotes:                        true,
+		EmoteMetaPick:                 true,
+		OmnisightItems:                true,
+		OmnisightInterval:             180,
+		AutoBios:                      true,
+		MemorySummaries:               true,
+		LogVanillaSpeech:              true,
+		PlayerItems:                   []string{"phone", "wallet", "sunglasses", "car keys"},
+		ConfigVersion:                 version,
+		PromptCaching:                 true,
+		TriggersEnabled:               true,
+		TriggerStates:                 map[string]bool{},
+		TalkPackage:                   true,
+		TalkPackageIdleS:              10,
+		MemoryMaxRecall:               5,
+		MemoryConcurrency:             3,
+		MemMaxGapS:                    240,
+		MemMaxSegmentS:                1200,
+		MemMinSegmentS:                0,
+		MemMaxEvents:                  80,
+		MemMinEvents:                  5,
+		MemDecayDays:                  14,
+		MemSimilarityThreshold:        0.0,
+		MemMinRelevance:               0.12,
+		MemWeights:                    MemWeights{Semantic: 0.45, Temporal: 0.15, Actor: 0.15, Emotional: 0.05, Location: 0.10, Keyword: 0.10},
+		EmbeddingProvider:             "local",
+		EmbeddingModel:                "text-embedding-3-small",
+		WhisperAutoStart:              true,
+		WhisperModel:                  "ggml-base.en.bin",
+		WhisperPort:                   8178,
+		VoiceCloning:                  true,
+		HarvestSamples:                true,
+		VoiceSampling:                 true,
+		FeedY:                         0.30,
+		KeyPhone:                      0, // (2.1.65) no F2: the ViceNet app on the game's phone
+		KeyGameMenu:                   0, // (2.1.29) no key: the settings page is on VISE's Mods page (F10) and the dashboard
+		GMTexts:                       true,
+		GMTextMinutes:                 45, // (2.0.62) was 15
+		GameNotices:                   true,
+		GameVoiceFX:                   true,
+		InworldModel:                  "inworld-tts-2-flash",
+		GeminiTTSModel:                "gemini-3.8-flash-tts",
+		GeminiTTSLang:                 "en-US",
+		GeminiTTSStyle:                "A street-level Vice City local talking, not performing; natural, unscripted",
+		ElevenLabsModel:               "eleven_flash_v2_5",
+		APICallbacksOnly:              true,
+		SaveChain:                     "default",
+		PersistFriends:                true,
+		PersistFriendsOfContacts:      true,
+		AcquaintanceAt:                3,
+		FriendAt:                      10,
+		ConfidantFam:                  40,
+		ConfidantAff:                  75,
+		KeepAliveMax:                  32, // (2.1.74) was 16
+		NameTag:                       true,
+		NameTagX:                      0.962,
+		NameTagY:                      0.941,
+		CombatChatter:                 true,
+		CombatChatterS:                4,
+		NameGen:                       true,
+		DevBridge:                     true,
+		NameGenEveryMin:               60,
+		NameGenCount:                  30,
+		FollowerIdleS:                 240,
+		CarFollowNearS:                5,
+		CarFollowMidS:                 10,
+		CarFollowFarS:                 20,
+		GoOverRangeM:                  200,
+		GoOverReturnM:                 200,
+		StreetLabels:                  map[string]string{},
+		PlayerActivities:              true,
 	}
 	for _, a := range actionDefs {
 		c.Actions[a.Name] = ActionSetting{Enabled: a.DefaultOn}
@@ -972,6 +1003,21 @@ func loadConfig(dir string) {
 				c.Plugins[id] = st
 			}
 		}
+	}
+	if versionLess(c.ConfigVersion, "2.2.7") {
+		c.QuestIntel, c.QuestIntelMinutes = true, 40 // (2.2.7) new
+	}
+	if versionLess(c.ConfigVersion, "2.2.6") {
+		c.HostileGunPct = 60 // (2.2.6) new
+	}
+	if versionLess(c.ConfigVersion, "2.2.5") { // (2.2.5) quests: new settings at their defaults
+		d := defaultConfig()
+		c.QuestsEnabled, c.QuestMaxActive, c.QuestMaxPending, c.QuestOfferExpiration, c.QuestMaxReward = d.QuestsEnabled, d.QuestMaxActive, d.QuestMaxPending, d.QuestOfferExpiration, d.QuestMaxReward
+		c.QuestLedgerRewards, c.QuestRelationshipConsequences, c.QuestAutoTrack, c.QuestNotifications, c.QuestAllowMultipleActive = d.QuestLedgerRewards, d.QuestRelationshipConsequences, d.QuestAutoTrack, d.QuestNotifications, d.QuestAllowMultipleActive
+	}
+	if versionLess(c.ConfigVersion, "2.2.4") {
+		c.WorkplaceBlips = true // (2.2.4) new
+		c.BackGuns = true       // (2.2.4) companions carry long guns on their backs: on by default now (it shipped off)
 	}
 	if versionLess(c.ConfigVersion, "2.1.92") {
 		// (2.1.92) IntelEngine's attacks on by default, ambushes up to 10: settings still at the old defaults move

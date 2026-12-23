@@ -428,6 +428,134 @@ Events: `npc_bond_set`, `npc_household_set`.
 | Crouching is stealth (2.1.90) | `GET /player/stealth` -> `{crouching, speech_radius_m}` |
 | Silenced guns, hurt cries, crews, visits | events `gunfire_silenced`, `npc_visit_arrived`, `meeting_planned`; `GET /visits`, `GET /rides` |
 
+## Quests (2.2.5, phase 1)
+
+A quest is a job one of your contacts offers you by text. The offer text carries the quest. Under it, in the in-game phone and on the dashboard: **Accept**, **Deny**, **Deny (Silent)**. The quest manager owns every change of state. Steps are checked against the game's own snapshots, never decided by the AI. Quests are saved per save chain in `saves/<chain>/quests/quests.json` (atomic writes).
+
+**Statuses:** `draft` → `pending` (offered) → `in_progress` → `completed`; or `pending` → `declined` / `expired` / `cancelled`; `in_progress` → `failed` / `abandoned` / `cancelled`. A finished status never changes again. Deny and Deny (Silent) are both `declined`; `decisionMode` is `explicit` or `silent`.
+
+**Deny (Silent):** nothing is sent and the giver is told nothing. In their prompts and in the `get_quest_status` decorator it reads as unanswered. Some game time later (1-3 hours) they may text again, as someone left on read. It has no relationship cost.
+
+**Phase 1 objective types** (`GET /quests/objective-types` lists all of them, with the phase that brings the rest):
+
+| Type | Params | Done when |
+|---|---|---|
+| `GoToLocation` | `locationKey`, `radius` (25) | you're within the radius of the place |
+| `VisitLocation` | `locationKey`, `radius` (40) | the same, for an establishment's area |
+| `MeetNPC` | `actorId`, `radius` (6) | they're in the game, alive, and you're within the radius |
+| `WaitForDuration` | `minutes` (game) | that much game time has passed |
+| `RemainInArea` | `locationKey`, `radius` (30), `minutes` | you've stayed that long (leaving starts the count again) |
+
+A quest that uses any other type is refused with the phase it comes in.
+
+**Locations** (`locations: {key: {...}}`): `{"place": "Ocean Beach"}` (a place ViceNet knows), `{"locationType": "home"|"work", "actorId": "vn-0021"}`, or `{"x":..,"y":..,"z":..}`. They're resolved when the quest is made; one ViceNet can't find refuses the quest.
+
+**Rewards:** `rewards.money` is paid once when the quest is completed, on BuckMe (ViceNet's ledger, from the giver's own cash; your game wallet isn't changed), with transaction id `qtx_<questId>`. A payment that fails stays `owed` and is tried again. `rewards.affinity` (-20..20) changes how the giver feels about you.
+
+| Endpoint | |
+|---|---|
+| `GET /api/v1/quests?status=&category=&actor=` | all quests |
+| `GET /api/v1/quests/{id}` | one quest (with `availableDecisions` while pending) |
+| `POST /api/v1/quests` | create and validate; `"offer": true` and `"message"` text it to you at once |
+| `POST /api/v1/quests/{id}/offer` | `{"message"}`: the giver texts the offer |
+| `POST /api/v1/quests/{id}/decision` | `{"decision": "accept"\|"deny"\|"deny_silent", "messageId"}` |
+| `POST /api/v1/quests/{id}/abandon`, `/cancel`, `/track`, `/untrack` | |
+| `GET /api/v1/quests/{id}/objectives`, `/participants`, `/history` | |
+| `GET /api/v1/quests/objective-types`, `/capabilities`, `/debug` | |
+| `GET /api/v1/actors/{id}/quests` | quests a person gives or is in |
+| `POST /api/v1/phone/npc-text` | `questId` (one of their drafts): that text offers it |
+| `GET /api/v1/phone/threads/{id}` | now with `quests`: each attached quest as it stands |
+
+Example:
+
+```json
+POST /api/v1/quests
+{"title": "Stranded at the Beach", "giverId": "vn-0021", "summary": "Come get me at the beach",
+ "locations": {"pickup": {"place": "Ocean Beach"}},
+ "objectives": [{"type": "GoToLocation", "params": {"locationKey": "pickup", "radius": 25}},
+                {"type": "MeetNPC", "params": {"actorId": "vn-0021", "radius": 6}}],
+ "rewards": {"money": 250, "affinity": 5}, "offerDurationGameMinutes": 120, "completionDurationGameMinutes": 240,
+ "offer": true, "message": "Hey, my car died at the beach. Can you come get me? I'll give you $250."}
+```
+
+**Events** (on the bus, not short-lived: NPCs aren't told them by themselves): `quest_generated`, `quest_offered`, `quest_accepted`, `quest_declined`, `quest_silently_declined` (internal), `quest_started`, `quest_completed`, `quest_failed`, `quest_expired`, `quest_abandoned`, `quest_cancelled`, `quest_objective_started`, `quest_objective_completed`, `quest_objective_failed`, `quest_reward_paid`, `quest_reward_failed`. The rest of the spec's names are registered for later phases. Data: `questId`, `questType`, `questTitle`, `objectiveId`, `previousState`, `newState`, `reason`, `gameMinute`, `saveChain`.
+
+**Decorators:** `has_active_quest(actor)`, `has_pending_quest(actor)`, `get_active_quests()`, `get_quest_status(questId)`.
+
+**Settings** (dashboard: Quests > Settings): `quests_enabled`, `quest_max_pending`, `quest_max_active`, `quest_allow_multiple_active`, `quest_offer_expiration_minutes`, `quest_max_reward`, `quest_ledger_rewards_enabled`, `quest_relationship_consequences_enabled`, `quest_auto_track`, `quest_notifications_enabled`, `quest_debug_enabled`.
+
+**Not in phase 1:** IntelEngine writing quests by itself, templates, chains, follow-ups (phase 3); spawned participants, combat and vehicle steps (phase 4); quest items (phase 5); following, races and photos (phase 6).
+
+## What 2.2.4 added
+
+| What | Where | Notes |
+|---|---|---|
+| `npc_flee_changed` event | event bus, triggers | The game's own flee flag on someone changed. Data: `fleeing` (bool), `name`. Default trigger `vicenet_flee_stopped` makes them say something when they stop running (starting to flee is the `vicenet_mood_terrified` trigger). |
+| `can_hear_player` decorator / `canHearPlayer` field | decorators, actor info | The game's own hearing check (`_CAN_PED_HEAR_TARGET_PED`) on the player, for people within 40 m. Missing when it wasn't read. Something the player does quietly where they stand doesn't reach people who can't hear or see them, so they can't talk about it or pass it on. Loud things (gunfire, crashes, sirens, shouts) still carry. |
+| `ViceNet_TalkToPlayerPackage` | packages | The talk package when the partner is the player: stop, face, follow at talking distance, kept on until 30 s after their last word. `ViceNet_TalkPackage` is now for people talking with each other only. People in the same game group (walking together) get neither: they keep going. |
+| Hit location | `mood_change` `why`, hurt lines | The last-hit bone the game reports is the joaat of the bone's name (`skel_r_hand`, `skel_l_calf`...), not a GTA V skeleton id. Bones ViceNet doesn't know are logged and not named in the line. |
+| `workplace_blips` setting | `/api/settings` | Blue, named map icon on each place with at least one employee posted. |
+
+## What 2.2.6 added
+
+| What | Where | Notes |
+|---|---|---|
+| `entity`, `vn_id`, `name` on action events | `action` event `data` | Every action event now carries the live ped id (`entity`), the persistent id (`vn_id`, empty for someone who isn't persistent) and the name. |
+| `hostile_gun_pct` setting | `/api/settings` | Chance (0-100, default 60) that a hostile visitor or crew comes with guns out and shooting. Otherwise they come with fists up first. Rolled per visit, never from what the player is holding. |
+| SMS notices | game | Incoming texts use VISE 0.9.7's native phone notification (`VISE::_PHONE_NOTIFY`): the game's bottom-right pill with its sound. On an older VISE, the previous card is used. |
+| Map icons | game | Workplaces (blue, "<place> (N working)") and each in-progress quest's current step (yellow, "Mission: <title> - <step>") are drawn through VISE's game UI blips, every 4 s. |
+| Urgent lines cut in | speech | A line from the combat model, or from a fear, threat, pain or shock trigger (`trigger:vicenet_mood_*`, `vicenet_flee_stopped`, combat/hurt/aim keys), stops an ordinary line that is playing and starts at once. Ordinary lines still queued are dropped. |
+| Questions between NPCs | dialogue | A line said to another NPC that asks something always gets that NPC's answer, past `speaker_follow_ups`, `max_chain_depth` and the speaker-choice model. Not when they're over 25 m apart, can't hear it, are in a fight, or stay busy for 4 s. A chain of questions stops after 12 lines. |
+| `POST /api/fw/employees/{key}` `do: "edit"` | dashboard | Body fields: `role`, `desc`, `terms`, `start`, `end`, `work`, `pay`, `cut`, `manager`, `allday`, `armed`. Only the fields sent change. |
+| `POST /api/fw/employees/{key}` `do: "outfit"` | dashboard | `mode`: `role` (the role's outfit), `none`, `custom` (what they wear now is kept as their work outfit), or `like:<key>` (another person's look). |
+| `POST /api/fw/roles` `do: "apply_role"` / `"apply_all"` | dashboard | Puts a role's outfit on everyone in that role, or on all employees. Managers keep their own look unless `managers: true`. |
+| Business visitors aren't staff | `POST /api/v1/packages`, `POST /api/v1/actors/{id}/memories` | While someone is a visitor on a business visit, a package or memory saying they work there or for the player (works for/at/here, my/your boss, employee, payroll...) gets 409 `this person is a visitor on a business visit, not staff`. Everything else is accepted as before. |
+| Quest card fields | quests, phone | The phone card shows "Why:" (the quest's `summary`) and "Job:" (its steps in order). The giver is told the steps and not to ask for anything beyond them. |
+
+## What 2.2.7 added
+
+| What | Where | Notes |
+|---|---|---|
+| Quest steps, phase 2 | `/api/v1/quests` objectives | `SpeakToNPC` {actorId (default giver), exchanges (2)}, `TransportNPC` {actorId, locationKey, radius 30}, `EscortNPC` {actorId, locationKey, radius 30}, `ReportBack` {actorId (default giver), how: text, person or either}, `RecruitNPC` {actorId}, `ReturnToNPC` {actorId (default giver), radius 6}. |
+| Quest steps, phase 3 | `/api/v1/quests` objectives | `PersuadeNPC` {actorId, goal}, `ObtainInformation` {actorId, info}, `IntroduceNPCs` {actorId, otherId}, `MakeDecision` {options: 2-4 strings, actorId (default giver)}; the choice is written to the objective's `params.chosen`. `AttendEvent` {locationKey, hour, minute, minutes 20, radius 40}, `EndVisit` {actorId}. Phase 4 and later are still refused. |
+| `POST /api/v1/quests/generate` | quests | `{"giverId": "vn-..."}` or `{}` (IntelEngine picks a contact). IntelEngine writes a job and the giver texts it. Answers the quest, or 409 with the reason. |
+| `quest_intel_enabled`, `quest_intel_minutes` | `/api/settings` | IntelEngine's own job offers (default on, at least 40 real minutes apart). |
+| `POST /api/v1/actors/{id}/goto` | actors | Body: `x`, `y`, `z` or `place`, plus `radius` (2.5 m), `timeoutSeconds` (120, at most 1800) and `run`. Answers `gotoId`, `vn_id`, `entity`. A companion's following is paused for the trip and given back afterwards. |
+| `actor_goto_finished` event | event bus | Data: `gotoId`, `result` (arrived, failed or timeout), `reason`, `vn_id`, `entity`, `x`, `y`, `z`. |
+| Fight detection | combat state, decorators | Someone counts as fighting only when shooting, in a fist fight, or in the game's combat or flee state with a threat they can see or hear. The game's flags alone no longer count. |
+| `end_combat` | ViceNet.asi `game` executors | Takes someone out of the game's combat task (on foot at once; in a car the normal clear). |
+
+## What 2.2.8 added
+
+| What | Where | Notes |
+|---|---|---|
+| `locationKey` on person steps | quest objectives | `MeetNPC`, `SpeakToNPC`, `ReturnToNPC`, `ReportBack`, `RecruitNPC`, `PersuadeNPC`, `ObtainInformation`, `MakeDecision` and `IntroduceNPCs` take an optional `locationKey`: where the person is for the step. Left out, it's the quest place the step's `description` names, or where the step before ends. A key that isn't in the quest's locations is refused. |
+| Presence | quests | Within 180 m of a person step's place, the people it needs are brought there (walked, placed out of sight, or made again out of sight). The player's companions are never moved. |
+| After a step | quests | `TransportNPC` done: the passenger gets out and walks to the place. `EscortNPC` done: someone who joined only for it stops following. |
+
+## What 2.2.9 added
+
+| What | Where | Notes |
+|---|---|---|
+| Off-limits places | quest validation | A quest location at, or within 60 m of, a restricted or hostile place is refused with the reason. That means police, prisons, bases, airside, industrial and utility sites, gated sites, and places the player was warned off. All quest steps are non-violent. |
+| Person step place fallback | quest objectives | A person step with no `locationKey` that names no place and follows no place-ending step gets a `where_<vn_id>` location: the person's work, else their home. |
+| `PEDSAFE <req> <x,y,z> <flags>` | ViceNet.asi pipe | The game's safe spot for a person near a point (`GET_SAFE_COORD_FOR_PED`), plus the interior it's in. Quest placement uses it. |
+| `player_said`, `player_antagonized`, `player_bought`, `player_atm` events | event bus | Importance 1, short-lived. The player's interaction lines, with data `context` and `to`. Purchases, with data `amount`, `place` and `ate`. ATM use, with data `amount` and `kind` (withdraw or deposit). Purchase and ATM witnesses are only those with line of sight to the player, or within 3 m. |
+| Map icon on people | game | A person step's icon and the tracked waypoint follow the person's exact position (2 m, every 2 s) whenever they're in the world. |
+
+## What 2.2.10 added
+
+| What | Where | Notes |
+|---|---|---|
+| Quest steps, phase 4 | objectives | `DefeatHostiles`, `SurviveEncounter`, `ProtectNPC` (with `count` 1-6, `who`, `style` gun or fists, `locationKey`; `seconds` for survive; `actorId` for protect). `DefeatNPC` and `CompleteBrawl` (with `actorId`). `LoseWantedLevel`. `AcquireVehicle` (with `ownerId` or `model`, and `locationKey`). `DeliverVehicle` and `ProtectVehicle` (with `locationKey`, `radius`, `minHealth`), and `KeepVehicleIntact` (with `minHealth`, `seconds`): these three need an `AcquireVehicle` step before them. |
+| Quest steps, phase 5 | objectives | `AcquireItem` and `DeliverItem` (with `item`, `actorId`): handed over in person, tracked by the quest. `CollectMoney` and `TransferMoney` (with `actorId`, `amount`): real money. Phase 6 is still refused. |
+| Business visit endings | `bizPick` | `if_yes`, `if_no`, `if_no_do` (attack, leave_angry or leave), `amount`, `payer` (player, them or none). Filled in by kind when missing. |
+| `BizAgreed`, `BizRefused` actions | actions | Eligible on an undecided business visit (decorator `business_visit_open`). |
+| `manager_notes` | `POST /api/fw/employees/{key}` with `do: "edit"`, and the employee JSON | The player's notes for a manager. |
+| `despawn_hard` | ViceNet.asi `game` executors | Deletes a ped the deferred delete left behind (out of its car and tasks, then `DELETE_PED`), or hides it for good. |
+| `standing_close` event | event bus | Short-lived. Data: `distance`, `threat` (1-5, also the importance). Actors: who's standing close, then the person. |
+| `SetPace` action | removed | The pace is set with `/pace` or the menus. |
+
 ## Game
 
 `GET /game/state` (player, world text, raw snapshot), `POST /game/command {"command": "ACT", "args": ["wait", id, "", ""]}`

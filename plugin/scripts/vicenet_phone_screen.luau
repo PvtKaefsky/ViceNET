@@ -389,6 +389,48 @@ local function layout(v: any, top_row: number): ({ Band }, number)
                 end
                 y -= 12
                 band_done()
+            elseif m.k == "q" then
+                -- (2.2.5) the job a text offers; (2.2.9) while it waits on you, Accept / Deny / Deny (Silent) side by side
+                -- as words on one line (always whole), the selected one in < > (Accept until you move)
+                local ls = wrap(m.a, 22, W - PAD * 2 - 36)
+                if #ls > 9 then -- long jobs: the first lines (the dashboard and the map have the rest)
+                    local cut = {}
+                    for k = 1, 9 do
+                        cut[k] = ls[k]
+                    end
+                    cut[9] = cut[9] .. " ..."
+                    ls = cut
+                end
+                local live = m.b == "1"
+                local sel = tonumber(m.c) or 0
+                if sel < 0 or sel > 2 then
+                    sel = 0
+                end
+                -- (2.2.9) one row, side by side, as plain words so it always fits whole: the selected one in < >
+                local bh = #ls * 29 + 18 + (if live then 34 else 0)
+                if y - bh < y0 then
+                    break
+                end
+                band(y - bh - 8, y)
+                y -= bh
+                round(PAD, y, W - PAD * 2, bh, 18, { 58, 46, 24, 1 })
+                for k, l in ls do
+                    text(l, PAD + 18, y + 8 + (k - 1) * 29, 22, C.warn)
+                end
+                if live then
+                    local labels = { "Accept", "Deny", "Deny (Silent)" }
+                    local parts = {}
+                    for i, l in labels do
+                        parts[i] = if i - 1 == sel then "< " .. l .. " >" else l
+                    end
+                    local row, sz = table.concat(parts, "   "), 22
+                    while sz > 14 and width(row, sz, "bold") > W - PAD * 2 - 36 do
+                        sz -= 2 -- always whole: smaller before it would run off the card
+                    end
+                    text(row, PAD + 18, y + 10 + #ls * 29, sz, C.white, "bold")
+                end
+                y -= 8
+                band_done()
             else
                 local mine = m.k == "m>"
                 local act = short(m.c, 40)

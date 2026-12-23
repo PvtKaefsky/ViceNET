@@ -81,6 +81,12 @@ func feedNotice(npc, title, text, app string) {
 		}
 		return
 	}
+	if app == "sms" {
+		// (2.2.6) every incoming text: GTA VI's own bottom-right phone pill (VISE 0.9.7+), with the sender's picture
+		// and the SMS badge; vicenet_ui.luau falls back to the card on an older VISE
+		gameUIx("sms", title, pillText(text), 6, nil, avatarFor(npc), nil, true) // (2.2.7) short: the phone has the rest
+		return
+	}
 	gameUI(UICard, title, text, 6, nil, avatarFor(npc), nil)
 }
 
@@ -472,4 +478,21 @@ func roundCard(aspect int) image.Image {
 		}
 	}
 	return img
+}
+
+// pillText (2.2.7): the first words of a text for the phone pill (about 24 characters, cut at a word), "..." after.
+func pillText(t string) string {
+	t = strings.Join(strings.Fields(t), " ")
+	r := []rune(t)
+	if len(r) <= 26 {
+		return t
+	}
+	cut := 24
+	for i := 24; i > 12; i-- {
+		if r[i] == ' ' {
+			cut = i
+			break
+		}
+	}
+	return strings.TrimSpace(string(r[:cut])) + "..."
 }

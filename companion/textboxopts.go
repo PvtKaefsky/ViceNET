@@ -85,6 +85,19 @@ func textBoxOptions(id string) []tbOpt {
 	} else {
 		out = append(out, tbOpt{label: "Get Contact", run: runAct("GiveContactToPlayer")})
 	}
+	// (2.2.4) next to the contact: hire them, or change the job of someone who works for you (the same forms the
+	// HireNPC action and the employee menu open)
+	if isEmployee(id) {
+		out = append(out, tbOpt{label: "Edit NPC Job", run: func() string {
+			go roleForm(npcSnapshot(id))
+			return ""
+		}})
+	} else if !n.Police {
+		out = append(out, tbOpt{label: "Hire NPC", run: func() string {
+			go hireForm(npcSnapshot(id), "", "", 0)
+			return ""
+		}})
+	}
 	return out
 }
 

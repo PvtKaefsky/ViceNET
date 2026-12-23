@@ -119,6 +119,7 @@ var takeFromPlayer = func(amount int) int {
 		time.Sleep(200 * time.Millisecond)
 	}
 	req, ch := newReq()
+	noteOwnMoney() // (2.2.9) not a purchase of the player's
 	sendCmd("PAY", req, strconv.Itoa(amount))
 	return awaitPay(ch, 30*time.Second, 200*time.Millisecond, gameActive, func() bool {
 		worldMu.RLock()

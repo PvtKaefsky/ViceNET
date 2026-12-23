@@ -47,6 +47,7 @@ type Visit struct {
 	parkSet                            bool
 	From                               string // 1.29: where they came from (their schedule)
 	Hostile                            bool   // 2.0.2: they come to hurt the player
+	Style                              string // (2.2.6) a hostile visit: "gun" (guns out, shooting) or "fists" (fists first)
 	companion                          bool   // 2.0.32: became the player's companion within 100 m
 	attacked                           bool
 	DestX, DestY, DestZ                float64   // 2.0.59: where they drive to: where the target was when the visit was set up
@@ -155,6 +156,12 @@ func startVisitFull(n NPC, target string, urgent bool, why, bring, by string, ho
 		ent, how = "", "being brought into the world"
 	}
 	v := &Visit{Key: n.Key, Name: n.Name, Target: target, TargetName: tname, Ent: ent, Urgent: urgent, State: "setting_off", Started: time.Now(), Why: why, Bring: bring, By: by, From: comingFrom(n), Hostile: hostile}
+	if hostile { // (2.2.6) guns out or fists first: a roll (Settings: hostile_gun_pct), never what the player is holding
+		v.Style = "fists"
+		if rand.Float64()*100 < float64(C().HostileGunPct) {
+			v.Style = "gun"
+		}
+	}
 	// (2.0.59) the destination: where the player (or the person visited) is right now
 	if target == "player" {
 		v.DestX, v.DestY, v.DestZ, v.destSet = s.Player.X, s.Player.Y, s.Player.Z, true
@@ -386,7 +393,7 @@ func runVisit(v *Visit) {
 							// range, a second failure: they're taken away there and put at the wheel of their car on a
 							// road out of sight 120-320 m from you, and drive the rest (in range from the start)
 							if id, how, err := spawnInCarMin(pn, s, false, 120); err == nil {
-								sendCmd("ACT", "despawn", v.Ent, noID, "")
+								despawnPed(v.Ent) // (2.2.10) checked: never two of them
 								linkEntity(v.Key, id)
 								keepAlive(id)
 								visitMu.Lock()
@@ -500,7 +507,7 @@ func runVisit(v *Visit) {
 			old := v.Ent
 			if e, ok := entityInfo(old); ok && e.Exists {
 				if math.Hypot(e.X-s.Player.X, e.Y-s.Player.Y) > 80 {
-					sendCmd("ACT", "despawn", old, noID, "")
+					despawnPed(old) // (2.2.10) checked: never two of them
 				} else {
 					sendCmd("ACT", "release", old, noID, "")
 				}
@@ -674,7 +681,22 @@ func runVisit(v *Visit) {
 				v.attacked = true
 				v.State = "arrived"
 				markAggressor(v.Ent, v.Target, v.Why) // (2.1.50) they know THEY came for them
-				aimThenAttack(v.Ent, v.Target)        // (2.1.50) gun on them, their piece said, then they open fire
+				if v.Style == "fists" {
+					// (2.2.6) fists first: weapons away, straight into a fist fight
+					tg := v.Target
+					if tg == "player" {
+						tg = noID
+					}
+					sendCmd("ACT", "brawl", v.Ent, tg, "")
+					hostileStyle.Store(v.Ent, "fists")
+				} else {
+					// (2.2.6) guns out: armed if they had no gun of their own (the game's police-officer loadout), then
+					// the gun on them, their piece said, and they open fire
+					sendCmd("ACT", "arm_if_unarmed", v.Ent, noID, "")
+					hostileStyle.Store(v.Ent, "gun")
+					aimThenAttack(v.Ent, v.Target)
+				}
+				go pressAttack(v.Ent, v.Target) // (2.2.4) and they keep at it
 				if v.Crew > 0 {
 					go spawnCrew(v, p) // (2.1.28) their crew piles out with them
 				}
@@ -1213,7 +1235,7 @@ func briefStay(v *Visit) {
 				requestSpeak(P1Directed, "visit-leave", trig, 0, func(t *SpeechTurn) { npcRespondT(ent, tgt, trig, 1, t) })
 				time.Sleep(6 * time.Second)
 			}
-			unregisterPackage(ent, TalkPackage)
+			dropTalk(ent)
 			n = npcSnapshot(v.Key)
 			if n.Following || n.Guard {
 				break
@@ -1257,4 +1279,88 @@ func hostileVisitor(id string) bool {
 	}
 	v := visitOf(n.Key)
 	return v != nil && v.Hostile && time.Since(v.Started) < 30*time.Minute
+}
+
+// talkedDown (2.2.4): ped id -> when they took the CalmDown action (talked down: they stop pressing an attack).
+var talkedDown sync.Map
+
+// hostileStyle (2.2.6): ped id -> "gun" or "fists": how a hostile visitor and their crew came at the player.
+var hostileStyle sync.Map
+
+// armForStyle (2.2.6): a crew member set up the way their leader came: armed (if they had no gun) or fists.
+func armForStyle(id, style string) {
+	hostileStyle.Store(id, style)
+	if style == "gun" {
+		sendCmd("ACT", "arm_if_unarmed", id, noID, "")
+	}
+}
+
+// pressAttack (2.2.4): someone who came to hurt the player keeps at it. Shawn Spencer, 06:18: said "I'm here to
+// finish it", the game's fight ended 7 s later with nobody hit, and he stood there for good: the visit was over
+// for ViceNet once the attack was given once. Now, for 4 minutes: whenever they're not fighting (the game dropped
+// it), not fleeing, not down and not holding the player at gunpoint, and the player is within 80 m, the attack is
+// given again (every 3 s at most). It stops when they're dead, flee, were talked down (CalmDown), or the player is
+// far away.
+func pressAttack(id, target string) {
+	start := time.Now()
+	time.Sleep(12 * time.Second) // their line and the aim first (aimThenAttack)
+	idle := 0
+	for time.Since(start) < 4*time.Minute {
+		time.Sleep(3 * time.Second)
+		if v, ok := talkedDown.Load(id); ok && v.(time.Time).After(start) {
+			docWrite("visit", npcName(id)+": talked down: no longer pressing the attack")
+			return
+		}
+		s := currentWorld()
+		if s == nil {
+			continue
+		}
+		p, ok := s.ped(id)
+		if !ok || p.Dead {
+			return
+		}
+		if p.Flee {
+			return
+		}
+		tx, ty, alive := s.Player.X, s.Player.Y, s.Player.HP > 0
+		t := ""
+		if target != "" && target != "player" && target != noID {
+			q, ok := s.ped(target)
+			if !ok || q.Dead {
+				return
+			}
+			tx, ty, alive, t = q.X, q.Y, true, target
+		}
+		if !alive {
+			continue
+		}
+		d := math.Hypot(p.X-tx, p.Y-ty)
+		if d > 150 {
+			return
+		}
+		if p.Combat || p.Shoot || p.Down || p.Ragdoll || p.Veh || aimingAt(id) != "" || d > 80 {
+			idle = 0
+			continue
+		}
+		idle++
+		if idle < 2 { // idle on two checks in a row (6 s): not just between the game's own attack moves
+			continue
+		}
+		n := npcSnapshot(id)
+		if n.ID == "" {
+			n.ID = id
+		}
+		docWrite("visit", fmt.Sprintf("%s: standing around %.0f m from who they came for: attacking again", npcName(id), d))
+		if st, _ := hostileStyle.Load(id); st == "fists" {
+			tg := t
+			if tg == "" {
+				tg = noID
+			}
+			sendCmd("ACT", "brawl", id, tg, "") // (2.2.6) still with their fists
+		} else {
+			act("attack", n, t, "")
+		}
+		idle = 0
+		time.Sleep(3 * time.Second)
+	}
 }
