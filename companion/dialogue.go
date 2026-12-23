@@ -183,7 +183,7 @@ func lastExchangeText() string {
 	return npcName(sp) + " was speaking to " + npcName(tg) + "."
 }
 
-var groupLineRe = regexp.MustCompile(`(?i)\b(girls|ladies|guys|fellas|boys|y'?all|you all|you two|both of you|everyone|everybody|team|squad)\b`)
+var groupLineRe = regexp.MustCompile(`(?i)\b(girls|ladies|guys|fellas|boys|y'?all|you all|you two|you both|both of you|you guys|you girls|everyone|everybody|team|squad)\b`)
 
 // selectTarget: who answers the player's line. The Decisions LLM decides from the line, who the player
 // faces, the conversation so far and who is around (SkyrimNet's player_dialogue_target_selector); the
@@ -244,6 +244,17 @@ func selectTarget(text string) (string, string) {
 		docWrite("decision", fmt.Sprintf("player line %q -> %s answers (riding with them)", text, npcName(mate)))
 		return mate, "riding with them"
 	}
+	// (2.2.21) the last 3 people the player talked with, still in hearing range, come first unless the line names
+	// someone else: "so you both want to hang with me?" went to Precious, a stranger he happened to face, not to
+	// Amanda and Julie standing right there in the conversation.
+	partners, pwhy, pid := partnerTarget(s, open, look, low0)
+	if pid != "" {
+		docWrite("decision", fmt.Sprintf("player line %q -> %s answers (%s)", text, npcName(pid), pwhy))
+		return pid, pwhy
+	}
+	if len(partners) > 0 {
+		open, look = partners, "" // the choice below is between them only
+	}
 	// Facing someone new decides it: the player turned from whoever they were talking to (the attendant) to
 	// the person right next to them and spoke ("Hi, what's your name?"). Unless the line names somebody else,
 	// the one they face now is the one they talk to, no matter who the last exchange was with.
@@ -299,7 +310,7 @@ func selectTarget(text string) (string, string) {
 			if p.ID == look {
 				prof["tags"] = append(prof["tags"].([]string), "LOOKED AT")
 			}
-			if p.ID == lastSp && time.Since(lastAt) < 2*time.Minute {
+			if (p.ID == lastSp && time.Since(lastAt) < 2*time.Minute) || len(partners) > 0 {
 				prof["tags"] = append(prof["tags"].([]string), "TALKING WITH THE PLAYER")
 			}
 			nearby[k] = prof
@@ -615,6 +626,8 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	if talkUrgent(speaker) {
 		ensureQuickBio(speaker, 0) // (1.16.2) in a fight nobody waits: quick lines first
+	} else if chain == 0 && target == "player" {
+		ensureQuickBio(speaker, 900*time.Millisecond) // (2.2.17) your reply doesn't wait 2.5 s for a bio
 	} else {
 		ensureQuickBio(speaker, 2500*time.Millisecond) // (1.15) who they are, before they open their mouth
 	}
@@ -622,7 +635,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	// instead of the player's line being lost.
 	asked := strings.HasSuffix(trigger, questionMark) // (2.2.6) someone asked them something: they answer
 	got := claim(speaker)
-	for i := 0; !got && ((chain == 0 && target == "player" && i < 6) || (asked && i < 16)); i++ {
+	for i := 0; !got && asked && !(chain == 0 && target == "player") && i < 16; i++ { // (2.2.17) your reply goes ahead at once
 		time.Sleep(250 * time.Millisecond)
 		got = claim(speaker)
 	}
@@ -671,6 +684,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	// flagged after running from a fight, answered Valerie without turning to her (no facing in a "fight")
 	threat := threatPerceived(s, p)
 	combat := (p.Combat && threat) || p.Shoot || (p.Flee && threat) || s.Player.Shooting || (n.Police && s.Player.Wanted > 0)
+	if downedAwake(p) {
+		combat = true // (2.2.11) down and in agony: the combat model's short, raw lines (cut off if they die)
+	}
 	onPhone := target == "phone"
 	selfTalk := target == "self" || onPhone
 	targetName := npcName(target)
@@ -683,7 +699,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	// SkyrimNet's conversation package: out of combat, the speaker stops, faces and briefly follows who
 	// they talk to (and an NPC listener does the same); removed after enough idle time.
-	if selfTalk || inRide(speaker) || inRide(target) {
+	if selfTalk || inRide(speaker) || inRide(target) || (target == "player" && visitorWalking(speaker)) {
+		// (2.2.21) a visitor still walking over calls out on the way: no stop, no turn (Vanessa went back and
+		// forth between facing you and walking on)
 		// muttering to themselves, or a ride going on (the driver at the wheel, a passenger on the way to the car):
 		// they keep doing what they do
 	} else if !combat {
@@ -797,25 +815,92 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if combat && !(n.Following || n.Guard || p.Follower || p.Guard) {
 		role = "combat" // (2.0.34) companions keep their usual model in a fight: they know you, and say new things
 	}
+	// (2.2.17) streamed: the line is spoken the moment it's written (the reply puts TONE and the line first);
+	// the thought, emote, action and vibe after it are read once the rest has arrived
 	thinking(speaker, true)
-	reply, err := chat(role, withLang(maskPlayerName(speaker, dialogueMessages(n, data))), n.Name)
-	thinking(speaker, false)
-	if err != nil {
-		notify("ViceNet AI error: " + truncate(err.Error(), 160))
-		publish("system", "", "AI error: "+err.Error(), nil)
-		return
+	type streamRes struct {
+		text string
+		err  error
 	}
+	earlyCh, fullCh := make(chan string, 1), make(chan streamRes, 1)
+	go func() {
+		sent := false
+		t, e := chatStream(role, withLang(maskPlayerName(speaker, dialogueMessages(n, data))), n.Name, func(sofar string) {
+			if !sent {
+				if early, ok := lineReady(sofar); ok {
+					sent = true
+					earlyCh <- early
+				}
+			}
+		})
+		fullCh <- streamRes{t, e}
+	}()
+	var reply string
+	var fullRes *streamRes
+	select {
+	case reply = <-earlyCh:
+	case r := <-fullCh:
+		fullRes = &r
+	}
+	thinking(speaker, false)
+	waitFull := func() streamRes {
+		if fullRes == nil {
+			r := <-fullCh
+			fullRes = &r
+		}
+		return *fullRes
+	}
+	if fullRes != nil {
+		if fullRes.err != nil {
+			notify("ViceNet AI error: " + truncate(fullRes.err.Error(), 160))
+			publish("system", "", "AI error: "+fullRes.err.Error(), nil)
+			return
+		}
+		reply = fullRes.text
+	}
+	streamedEarly := fullRes == nil
+	reasked := false
 	if turn.Cancelled() {
 		docWrite("turn", n.Name+"'s line was replaced by a more urgent one before it was spoken")
 		return
 	}
 	reply, thought := splitThought(reply)
-	reply, vibe, hasVibe := splitVibe(reply) // (2.0.10) how the player's line landed (never spoken)
+	thought = maskUnknownNames(speaker, thought) // (2.2.13) their thoughts can't use a name they don't know either
+	reply, vibe, hasVibe := splitVibe(reply)     // (2.0.10) how the player's line landed (never spoken)
 	reply, tone := splitTone(reply)
 	reply, emote := splitEmote(reply)
 	speech, action, params := splitAction(reply)
 	if !embedded {
 		action, params = "", nil
+	}
+	// finishRest (2.2.17): the parts after the line, from the whole reply (once it's in), unless the line was
+	// asked for again (then they belong to a line that isn't said)
+	finishRest := func() {
+		if !streamedEarly || reasked {
+			return
+		}
+		streamedEarly = false
+		r := waitFull()
+		if r.err != nil || r.text == "" {
+			return
+		}
+		rest, th := splitThought(r.text)
+		if thought == "" {
+			thought = maskUnknownNames(speaker, th)
+		}
+		rest, v, hv := splitVibe(rest)
+		if !hasVibe {
+			vibe, hasVibe = v, hv
+		}
+		rest, _ = splitTone(rest)
+		rest, em := splitEmote(rest)
+		if emote == "" {
+			emote = em
+		}
+		_, a, pa := splitAction(rest)
+		if embedded && action == "" {
+			action, params = a, pa
+		}
 	}
 	if strings.Contains(strings.ToUpper(speech), "[QUIET]") { // (2.0.50) chose to say nothing (GoOver's arrival)
 		speech = ""
@@ -832,12 +917,13 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			s2, _, _ := splitAction(again)
 			s2 = strings.TrimSpace(s2)
 			if s2 != "" && !strings.EqualFold(strings.Trim(s2, " .!*"), "nothing") && !strings.Contains(strings.ToUpper(s2), "[QUIET]") {
-				speech, tone = s2, firstNonEmpty(t2, tone)
+				speech, tone, reasked = s2, firstNonEmpty(t2, tone), true
 				docWrite("decision", n.Name+" was asked a question and said nothing: asked again, answered")
 			}
 		}
 	}
 	if speech == "" {
+		finishRest()
 		keepThought(speaker, thought, "", target) // thought it, said nothing
 		return
 	}
@@ -845,6 +931,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if prev := repeatOf(n, speaker, speech); prev != "" && combat {
 		// (2.0.34) mid-fight there's no time to ask again: a repeated line just isn't said
 		docWrite("guardrail", n.Name+" would have repeated (in a fight): "+speech)
+		finishRest()
 		keepThought(speaker, thought, "", target)
 		if embedded && action != "" {
 			runActionLLM(s, n, action, params)
@@ -861,10 +948,11 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			s2, a2, p2 := splitAction(again)
 			if strings.EqualFold(strings.TrimSpace(s2), "nothing") || s2 == "" || repeatOf(n, speaker, s2) != "" {
 				docWrite("guardrail", n.Name+" would have repeated: "+speech)
+				finishRest()
 				keepThought(speaker, thought, "", target)
 				return
 			}
-			speech, tone = s2, firstNonEmpty(t2, tone)
+			speech, tone, reasked = s2, firstNonEmpty(t2, tone), true
 			if embedded && a2 != "" {
 				action, params = a2, p2
 			}
@@ -885,10 +973,11 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			s2, a2, p2 := splitAction(again)
 			if strings.EqualFold(strings.TrimSpace(s2), "nothing") || s2 == "" || aboutPlayerThird(s2) {
 				docWrite("guardrail", n.Name+" would have talked about "+playerName()+" in the third person right in front of them: "+speech)
+				finishRest()
 				keepThought(speaker, thought, "", target)
 				return
 			}
-			speech, tone = s2, firstNonEmpty(t2, tone)
+			speech, tone, reasked = s2, firstNonEmpty(t2, tone), true
 			if embedded && a2 != "" {
 				action, params = a2, p2
 			}
@@ -911,10 +1000,11 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 				s2, a2, p2 := splitAction(again)
 				if strings.EqualFold(strings.TrimSpace(s2), "nothing") || s2 == "" || aboutPresentThird(s2, present) != "" {
 					docWrite("guardrail", n.Name+" would have talked about "+who+" in the third person right in front of them: "+speech)
+					finishRest()
 					keepThought(speaker, thought, "", target)
 					return
 				}
-				speech, tone = s2, firstNonEmpty(t2, tone)
+				speech, tone, reasked = s2, firstNonEmpty(t2, tone), true
 				if embedded && a2 != "" {
 					action, params = a2, p2
 				}
@@ -940,6 +1030,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			s2, a2, p2 := splitAction(again)
 			if strings.EqualFold(strings.TrimSpace(s2), "nothing") || strings.TrimSpace(s2) == "" {
 				docWrite("guardrail", n.Name+" would have made up a shared past: "+speech)
+				finishRest()
 				keepThought(speaker, thought, "", target)
 				return
 			}
@@ -947,11 +1038,12 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 				s2 = dropSentences(s2, b2)
 				docWrite("guardrail", n.Name+" made up a shared past twice; left out: "+strings.Join(b2, " "))
 				if strings.TrimSpace(s2) == "" {
+					finishRest()
 					keepThought(speaker, thought, "", target)
 					return
 				}
 			}
-			speech, tone = s2, firstNonEmpty(t2, tone)
+			speech, tone, reasked = s2, firstNonEmpty(t2, tone), true
 			if embedded && a2 != "" {
 				action, params = a2, p2
 			}
@@ -968,8 +1060,12 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	speech = varyOpener(n, tameSpanish(n, tameFillers(n, speech)))
 	speech = stripSpokenNumber(n, speech, action) // (2.0.61) numbers only through the contact actions
 	speech = maskUnknownNames(speaker, speech)    // (2.1.94) no names of people they don't know
-	written := speech                             // with every beat still in it
-	speech = capRoleplay(n, speech)               // (1.31) balanced asterisks; a beat only now and then
+	custNoteLine(speaker)                         // (2.2.14) a walk-in customer's talk is still going
+	if target == "player" {
+		clearIntroOwed(speaker) // (2.2.15) they've spoken to you: their intro is said
+	}
+	written := speech               // with every beat still in it
+	speech = capRoleplay(n, speech) // (1.31) balanced asterisks; a beat only now and then
 	if strings.TrimSpace(speech) == "" {
 		return
 	}
@@ -981,7 +1077,6 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if vol == "shout" && !strings.HasSuffix(speech, "!") {
 		speech = strings.TrimRight(speech, ".?, ") + "!"
 	}
-	keepThought(speaker, thought, speech, target)
 	addHistory(speaker, n.Name, speech)
 	noteWordsUsed(speaker, speech) // (2.0.6) words everyone's using
 	go seedHotWordMemories()
@@ -993,21 +1088,25 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		addHistory(target, n.Name, speech)
 	}
 	addDialogue(speaker, tgtID, speech, "ai", false, "")
-	if hasVibe && target == "player" && !combat {
-		go applyVibe(speaker, n, vibe) // (2.0.10) rapport moves for real
-	}
 	publish("speech", n.Name+" → "+targetName, speech, map[string]any{"tone": toneOf(tone).Name, "volume": vol, "call": lastCallFor(n.Name)})
 	if prev := echoesOther(speaker, speech); prev != "" { // (2.1.53) only backing up what someone else said
 		docWrite("guardrail", n.Name+" would only have agreed with \""+truncate(prev, 60)+"\" ("+truncate(speech, 60)+"): not said")
+		finishRest()
 		keepThought(speaker, thought, "", target)
 		return
 	}
 	if prev := tooLikeOthers(speaker, speech); prev != "" { // (2.1.53) the same answer someone just gave
 		docWrite("guardrail", n.Name+" would have said much the same as was just said ("+truncate(prev, 60)+"): stayed quiet")
+		finishRest()
 		keepThought(speaker, thought, "", target)
 		return
 	}
 	u := sayToneVU(speaker, n.Name, speech, tone, n, vol, combat || turn.overriding()) // (2.2.6) a combat / fear line cuts a normal one off
+	finishRest()                                                                       // (2.2.17) the rest of the reply, now the line is under way
+	keepThought(speaker, thought, speech, target)
+	if hasVibe && target == "player" && !combat {
+		go applyVibe(speaker, n, vibe) // (2.0.10) rapport moves for real
+	}
 	if vol == "shout" {
 		go shoutHeard(speaker, target, speech)
 	} else if selfTalk && !onPhone {
@@ -1459,6 +1558,10 @@ func witnessReact(e Event) {
 		if combatActive(id) || (fightOn && isCompanionID(id)) {
 			continue
 		}
+		// (2.2.11) someone scared doesn't remark on anything but the danger
+		if afraidSkip(id, e.Text) {
+			continue
+		}
 		// (1.17) the one closest to where it happened reacts (and who the player can hear)
 		if s.distToPlayer(p) >= nearbyR() {
 			continue
@@ -1513,6 +1616,8 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 		return
 	}
 	line, thought := splitThought(line)
+	thought = maskUnknownNames(best.ID, thought) // (2.2.13)
+	line = maskUnknownNames(best.ID, line)
 	line, tone := splitTone(line)
 	line, action, params := splitAction(line)
 	line = addMissingRP(line) // (2.2.1) a direction written as plain words gets its asterisks
@@ -1630,10 +1735,38 @@ func sinceLastSpoke(id string, max int) string {
 	if len(since) > max {
 		since = since[len(since)-max:]
 	}
-	if len(since) == 0 {
+	// (2.2.21) the conversation with the player they were standing in, from before their own last line: Amanda,
+	// next to Julie the whole time, said "You ain't told me what the job is yet" after the player had told Julie
+	// ("robbery in capri", "even splits"); a line of her own in a side scene had cut it from what she knew. Their
+	// own exchanges with the player are in their history already; this is what was said to and by the others.
+	inSince := map[int64]bool{}
+	for _, d := range since {
+		inSince[d.ID] = true
+	}
+	var convo []DLine
+	for _, d := range lines {
+		if inSince[d.ID] || time.Since(d.Time) > 5*time.Minute || !playerConvoLine(d) || d.SpeakerID == id || d.TargetID == id {
+			continue
+		}
+		convo = append(convo, d)
+	}
+	if len(convo) > 8 {
+		convo = convo[len(convo)-8:]
+	}
+	if len(since) == 0 && len(convo) == 0 {
 		return ""
 	}
-	return dialogueText(since)
+	out := ""
+	if len(convo) > 0 {
+		out = "(Earlier, in the conversation with " + playerName() + " you're standing in; you heard all of it:)\n" + dialogueText(convo)
+		if len(since) > 0 {
+			out += "\n(Since your last line:)\n"
+		}
+	}
+	if len(since) > 0 {
+		out += dialogueText(since)
+	}
+	return out
 }
 
 // identityText: the structured part of a persistent NPC's bio (name, date of birth, look).
@@ -1730,7 +1863,7 @@ func companionNote(n NPC) string {
 	}
 	// (2.0.68) spending time together is the point: no pushing food, errands or the next place on them
 	return "; you're " + playerName() + "'s companion right now: you're in the same boat, you go where they go, fight side by side, until they dismiss you. Being together IS the point: hang out, talk about what's around you (the place, the people, what you notice), ask them things, tell stories (funny ones too) from your own life. " +
-		playerName() + " leads: when they mention a plan, you go with it and add to it (an idea for it, something you know about the place). Don't push your own errands, food or drinks, or going somewhere else, least of all right after you got somewhere: only if they bring it up, or you truly can't put it off. If you've truly had enough you can quit (StopFollowing). Asked to get a friend over (or you want one there), you can really call one with BringFriend - also a friend of yours " + playerName() + " has never met, whom you name and describe. When " + playerName() + " lets you go, that ends it and you use StopFollowing: \"you can go home\", \"go home\", \"you can head out / take off / go\", \"you're free to go\", \"I don't need you anymore\", \"that's all for today\", \"we're done for today\", \"I'll catch you later\", \"go do your thing\", \"you're dismissed\" and anything like it. (\"Let's go home\" or \"go home with me\" is NOT that: that's going somewhere together.)"
+		playerName() + " leads: when they mention a plan, you go with it and add to it (an idea for it, something you know about the place). Don't push your own errands, food or drinks, or going somewhere else, least of all right after you got somewhere: only if they bring it up, or you truly can't put it off. If you've truly had enough you can quit (StopFollowing). Something you want that can't happen here and now (there's no action for it: taking someone hurt to a clinic or a hospital, a stop somewhere, an errand): you don't say you're doing it now, and you don't walk off to do it. You put it straight after what's happening (\"Fine, we hit the lab. Then she's going to a clinic, straight after, no arguing.\"), and you stick to it: if it matters to you, you keep your position, bring it back up once the job's done, and don't drop it just because " + playerName() + " brushed it off. You can disagree and still go along. Asked to get a friend over (or you want one there), you can really call one with BringFriend - also a friend of yours " + playerName() + " has never met, whom you name and describe. When " + playerName() + " lets you go, that ends it and you use StopFollowing: \"you can go home\", \"go home\", \"you can head out / take off / go\", \"you're free to go\", \"I don't need you anymore\", \"that's all for today\", \"we're done for today\", \"I'll catch you later\", \"go do your thing\", \"you're dismissed\" and anything like it. (\"Let's go home\" or \"go home with me\" is NOT that: that's going somewhere together.)"
 }
 
 // agreesToComeAlong (1.27): the player asked them to come along (follow me, let's go inside, come with me, get out
@@ -1829,11 +1962,17 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out := append(holdNote(speaker), pluginContextFor(speaker)...) // hand in hand with the player right now
 	out = append(out, runInFor(speaker, target)...)
 	out = append(out, varietyNote(n)...)
-	out = append(out, repeatedTopicNote(n)...)    // (2.0.31)
+	out = append(out, repeatedTopicNote(n)...) // (2.0.31)
+	out = append(out, fearNote(speaker)...)    // (2.2.11) scared: the danger comes first
+	if target == "player" {
+		out = append(out, introNote(speaker)...) // (2.2.15) an intro still owed: their answer starts with it
+	}
 	out = append(out, gameMoodNote(speaker)...)   // (2.1.95)
 	out = append(out, bizVisitorNote(speaker)...) // (2.1.95) a business visitor knows why they're here
 	out = append(out, questPersonNote(n)...)      // (2.2.6) a quest they're part of (giver, someone to convince...)
 	out = append(out, onDutyNote(n)...)           // (2.2.10) on duty: the job shapes everything; their work outfit
+	out = append(out, placeInfoNote(n)...)        // (2.2.11) what the player wrote about the place they're at
+	out = append(out, customerNote(speaker)...)   // (2.2.11) a walk-in customer and the staff serving them
 	out = append(out, aggressorNote(speaker)...)  // (2.1.96) every one of a crew knows what they came for
 	out = append(out, bondNote(speaker)...)       // (2.2.2) their family, partner, roommates, who they live with
 	out = append(out, companionCalmNote(n)...)
@@ -1968,4 +2107,54 @@ func keepFacing(speaker, target string) {
 func moving(s *Snapshot, id string) bool {
 	p, ok := s.ped(id)
 	return ok && p.Mv != "" && p.Mv != "still"
+}
+
+var replyLabelRe = regexp.MustCompile(`(?i)^\s*\**\s*(THOUGHT|TONE|EMOTE|ACTION|VIBE)\s*\**\s*:`)
+
+// lineReady (2.2.17): while a reply streams in, the part that can be spoken now: the line itself is written and
+// the next labelled line (THOUGHT, EMOTE, ACTION, VIBE, or TONE after it) has begun. A TONE line has to be
+// complete (the voice needs it). With the reply ordered TONE, line, THOUGHT..., this is about a third of the way in.
+func lineReady(sofar string) (string, bool) {
+	lines := strings.Split(sofar, "\n")
+	complete := len(lines) - 1 // the last one may still be arriving
+	speechSeen, toneDone := false, false
+	var keep []string
+	for i, l := range lines {
+		lab := replyLabelRe.FindStringSubmatch(l)
+		if lab == nil {
+			if i >= complete { // a line still being written: wait for it
+				return "", false
+			}
+			if strings.TrimSpace(l) != "" {
+				speechSeen = true
+			}
+			keep = append(keep, l)
+			continue
+		}
+		name := strings.ToUpper(lab[1])
+		if speechSeen {
+			if name == "TONE" && i >= complete {
+				return "", false // the tone after the line: wait until it's whole
+			}
+			if name == "TONE" {
+				keep = append(keep, l)
+				toneDone = true
+			}
+			if !toneDone {
+				return "", false // no tone yet (an older reply order): the whole reply is used
+			}
+			return strings.Join(keep, "\n"), true
+		}
+		if name == "TONE" {
+			if i >= complete {
+				return "", false
+			}
+			toneDone = true
+		}
+		if name == "THOUGHT" && i >= complete {
+			return "", false
+		}
+		keep = append(keep, l)
+	}
+	return "", false
 }

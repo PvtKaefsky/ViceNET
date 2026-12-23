@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.2.10"
+#define VN_VERSION "2.2.25"
 
 namespace {
 
@@ -880,8 +880,13 @@ struct Companion { Entity ped; bool ofCar = false; /* (2.1.85) driving or riding
     Entity boat;  // (2.1.21) standing on your boat (attached to it): there was no free seat for them
     uint64_t inVehAt = 0;  // (2.1.53) last seen in a vehicle
     float goodD = 0; uint64_t goodAt = 0;  // (2.1.10) the closest they've got lately, and when  // (2.1.8) who they were set on, and when (retargeting in a fight)
-    bool rt = false; uint32_t rtSeq = 0, rtSent = 0; uint64_t rtSince = 0, rtAt = 0, rtProg = 0; float rtBest = 0; int rtSkips = 0; };  // (2.1.7) retracing your path  // (2.0.75) route planner when far; progress; catch-up  // (2.0.72) broke off a fight to stay with you; walking to their car door  // (2.0.69) crouch, cover, vault, levels  // (2.0.68) caught on something: routed around it
+    bool rt = false; uint32_t rtSeq = 0, rtSent = 0; uint64_t rtSince = 0, rtAt = 0, rtProg = 0; float rtBest = 0; int rtSkips = 0;
+    int obKnee = 0, obChest = 0; uint64_t obAt = 0, obActAt = 0; };  // (2.2.21) what's in front of them on the follow task  // (2.1.7) retracing your path  // (2.0.75) route planner when far; progress; catch-up  // (2.0.72) broke off a fight to stay with you; walking to their car door  // (2.0.69) crouch, cover, vault, levels  // (2.0.68) caught on something: routed around it
 Companion g_comp[8];
+// (2.2.21) the line-of-sight probe and its result (the same natives as lookProbe's, below)
+constexpr uint64_t N_OB_PROBE = 0xC22B06F181160A27ull, N_OB_RESULT = 0xAEF704E212175383ull;
+float vnSin(float x);
+float vnCos(float x);
 void holdAgain(uint64_t now);  // companionmenu.h
 bool holdMakesWay(const char* name, const Entity& p);
 void ofCarClearAll() { for (auto& c : g_comp) c.ofCar = false; }
@@ -2946,6 +2951,51 @@ void maintainFootFollow(uint64_t now) {
                 continue;
             }
             if (d < 6.f) c.stuckN = 0;
+            // (2.2.21) what's right in front of them while they follow. The follow task steers straight at its spot
+            // beside you, and the stuck checks above only fire once they've stopped getting anywhere, so while you
+            // keep walking they ran into benches, posts, cars and walls again and again. Two short line-of-sight
+            // probes ahead of them (1.6 m, the way they face; world, vehicles and objects, not people): at knee and
+            // at chest height. Only the knee one hit (something low: a bench, a low wall, a railing): if that's
+            // what stops them they vault it (the game's climb task; nothing climbable, nothing happens), otherwise
+            // they walk round it. Both hit (a wall, a car, a post): round it. "Round it" is the game's route planner
+            // to you for 3 s (the same as the step clear above), then the follow task again.
+            if (nativeOk(N_OB_PROBE) && nativeOk(N_OB_RESULT) && !handHeld(c.ped)) {  // hand in hand: the hold walks them
+                float cs = ENTITY::GET_ENTITY_SPEED(c.ped);
+                if (c.obKnee || c.obChest) {
+                    alignas(16) uint64_t hk[2] = {0, 0}, hc[2] = {0, 0}, e1[2], n1[2], e2[2], n2[2];
+                    alignas(16) Entity ek, ec;
+                    int sk = c.obKnee ? vh::invoke<int>(N_OB_RESULT, c.obKnee, reinterpret_cast<Any>(hk), reinterpret_cast<Any>(e1), reinterpret_cast<Any>(n1), reinterpret_cast<Any>(&ek)) : 2;
+                    int sc = c.obChest ? vh::invoke<int>(N_OB_RESULT, c.obChest, reinterpret_cast<Any>(hc), reinterpret_cast<Any>(e2), reinterpret_cast<Any>(n2), reinterpret_cast<Any>(&ec)) : 2;
+                    if (sk != 1) c.obKnee = 0;
+                    if (sc != 1) c.obChest = 0;
+                    bool obWait = (sk == 1 || sc == 1) && now - c.obAt < 1000;
+                    if (!obWait) {
+                        bool knee = sk == 2 && (hk[0] & 0xFF) != 0, chest = sc == 2 && (hc[0] & 0xFF) != 0;
+                        c.obKnee = c.obChest = 0;  // a late one is dropped (the game frees it once read or timed out)
+                        if (knee && d > 3.f && now - c.obActAt > 3000) {
+                            c.obActAt = now;
+                            if (!chest && cs < 1.2f && nativeOk(N_TASK_CLIMB)) {
+                                c.climbTried = true; c.movedAt = now;
+                                vh::invoke<void>(N_TASK_CLIMB, c.ped, FALSE);
+                                c.unstuckUntil = now + 1500;  // a moment to vault, then the follow task (above)
+                            } else if (nativeOk(N_NAV_TO_ENTITY)) {
+                                vh::invoke<void>(N_NAV_TO_ENTITY, c.ped, me, d > 15.f ? 2.0f : 1.4f, 0);
+                                PED::SET_PED_KEEP_TASK(c.ped, TRUE);
+                                c.unstuckUntil = now + 3000;
+                            }
+                            continue;
+                        }
+                    }
+                } else if (d > 3.f && (cs > 0.4f || walking) && now - c.obAt > 300) {
+                    float h = ENTITY::GET_ENTITY_HEADING(c.ped) * 0.0174533f;
+                    float fx2 = -vnSin(h), fy2 = vnCos(h);
+                    Vector3 k0 = cpos, c0 = cpos; k0.z -= 0.5f; c0.z += 0.4f;
+                    Vector3 k1 = k0, c1 = c0; k1.x += fx2 * 1.6f; k1.y += fy2 * 1.6f; c1.x += fx2 * 1.6f; c1.y += fy2 * 1.6f;
+                    c.obKnee = vh::invoke<int>(N_OB_PROBE, k0, k1, 19, c.ped, 7);
+                    c.obChest = vh::invoke<int>(N_OB_PROBE, c0, c1, 19, c.ped, 7);
+                    c.obAt = now;
+                }
+            }
         }
         // their spot: kept for at least 3 s
         Vector3 want = spots[i];
@@ -3958,7 +4008,9 @@ void sendSnapshot() {
         if (nativeOk(N_ANY_SPEECH)) o.kb("anysp", vh::invoke<bool>(N_ANY_SPEECH));
         if (const char* mv = moveState(me, veh.valid())) { o.key("mv"); o.str(mv); }
         if (!veh.valid()) { if (const char* f = footing(pc)) { o.key("foot"); o.str(f); } }
-        if (veh.valid()) { o.key("vinfo"); o.ch('{'); vehSenses(o, veh); o.ch('}'); }
+        // (2.2.11) the car's own entity too: a mission's "get in the car" step compares it with the car it parked
+        // (it was never sent, so getting into the car never counted)
+        if (veh.valid()) { o.key("vinfo"); o.ch('{'); o.key("id"); o.id(veh); vehSenses(o, veh); o.ch('}'); }
         vehCare(o, me, veh, pc);  // (2.0.90) fuel, repairs, paint: gas stops, repairs and resprays
         // (2.0.56) the game's own stolen flag on the car you're in (IS_VEHICLE_STOLEN)
         if (veh.valid() && nativeOk(0x14E9193CDDCCA2CFull)) o.kb("vstl", VEHICLE::IS_VEHICLE_STOLEN(veh) != FALSE);
@@ -4391,8 +4443,50 @@ void apprAdd(const Entity& p, const Entity& t, float sp) {
     if (slot < 0) slot = 0;
     g_appr[slot] = Appr{p, t, GetTickCount64() + 60000, sp, false};
 }
+// (2.2.21) personal space. People ViceNet sent walking (approach, goto, a talk or follow package) kept walking into
+// the player: a go-to aimed 2 m short of where the player WAS (re-aimed only every 2 s), or the route planner, which
+// doesn't stop short of a person at all. Whoever ViceNet tasked in the last 60 s and is now within 1.8 m of the
+// player, still moving toward them, is stopped there and turned to face them (checked every 400 ms). Companions
+// keep their own follow (their formation spot is beside you).
+struct Space { Entity p; uint64_t until, stopAt; };
+Space g_space[24];
+void spaceAdd(const Entity& p) {
+    if (!p.valid()) return;
+    uint64_t now = GetTickCount64();
+    int slot = -1;
+    for (int i = 0; i < 24; ++i) {
+        if (g_space[i].p == p) { slot = i; break; }
+        if (slot < 0 && (!g_space[i].p.valid() || now > g_space[i].until)) slot = i;
+    }
+    if (slot < 0) slot = 0;
+    uint64_t st = g_space[slot].p == p ? g_space[slot].stopAt : 0;
+    g_space[slot] = Space{p, now + 60000, st};
+}
+void spaceTick(uint64_t now) {
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!me.valid() || PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE)) return;
+    Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+    for (auto& s : g_space) {
+        if (!s.p.valid()) continue;
+        if (now > s.until || !ENTITY::DOES_ENTITY_EXIST(s.p) || PED::IS_PED_DEAD_OR_DYING(s.p, TRUE)) { s = Space{}; continue; }
+        if (findComp(s.p) || PED::IS_PED_IN_ANY_VEHICLE(s.p, FALSE, FALSE, FALSE) || PED::IS_PED_IN_COMBAT(s.p, Entity{}) || PED::IS_PED_FLEEING(s.p)) continue;
+        if (now - s.stopAt < 1200) continue;  // just stopped: give the stop a moment
+        Vector3 a = ENTITY::GET_ENTITY_COORDS(s.p, FALSE);
+        float dx = mc.x - a.x, dy = mc.y - a.y, dz = mc.z - a.z;
+        float d2 = dx * dx + dy * dy;
+        if (d2 > 1.8f * 1.8f || dz > 2.f || dz < -2.f || ENTITY::GET_ENTITY_SPEED(s.p) < 0.6f) continue;
+        float hh = ENTITY::GET_ENTITY_HEADING(s.p), fx = -fsin(hh), fy = fsin(hh + 1.5707963f);
+        float l = __builtin_sqrtf(d2); if (l < 0.05f) l = 0.05f;
+        if ((fx * dx + fy * dy) / l < 0.5f) continue;  // walking past or away: fine
+        TASK::CLEAR_PED_TASKS(s.p, FALSE, FALSE);
+        if (nativeOk(N_TURN_TO_FACE)) turnToFace(s.p, me, 3000);
+        s.stopAt = now;
+        for (auto& a2 : g_appr) if (a2.p == s.p) a2 = Appr{};  // their walk over is done
+    }
+}
 void apprTick() {
     uint64_t now = GetTickCount64();
+    spaceTick(now);
     for (auto& a : g_appr) {
         if (!a.p.valid()) continue;
         if (now > a.until || !ENTITY::DOES_ENTITY_EXIST(a.p) || !ENTITY::DOES_ENTITY_EXIST(a.t) || PED::IS_PED_DEAD_OR_DYING(a.p, TRUE) ||
@@ -4756,6 +4850,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (d0 > 6.f && nativeOk(N_NAV_TO_ENTITY)) vh::invoke<void>(N_NAV_TO_ENTITY, p, t, sp, 0);
         else if (nativeOk(N_GO_TO_ENTITY)) TASK::TASK_GO_TO_ENTITY(p, t, -1, 2.0f, sp);
         apprAdd(p, t, sp);
+        if (t == me) spaceAdd(p);  // (2.2.21)
     } else if (sstarts(name, "calm_down")) {
         // Talked down: stop fighting, and ignore the fight around them for a while (the companion sends
         // "unblock" later) so they don't jump straight back in.
@@ -4775,6 +4870,10 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         bool runIt = false;  // (1.16.2) "x,y,z,run": run there; walking otherwise
         for (const char* q = arg; *q; ++q) if (q[0] == 'r' && q[1] == 'u' && q[2] == 'n') { runIt = true; break; }
         // (2.0.75) on foot: the game's route planner (around obstacles); the any-means go-to otherwise
+        {  // (2.2.21) a walk to a spot near the player (walking over to talk): personal space on the way
+            Vector3 mcp = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+            if ((d.x - mcp.x) * (d.x - mcp.x) + (d.y - mcp.y) * (d.y - mcp.y) < 6.f * 6.f) spaceAdd(p);
+        }
         if (nativeOk(N_NAV_TO_COORD) && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) { vh::invoke<void>(N_NAV_TO_COORD, p, d, runIt ? 2.0f : 1.2f); PED::SET_PED_KEEP_TASK(p, TRUE); }
         else if (nativeOk(N_GO_ANY_MEANS)) { TASK::TASK_GO_TO_COORD_ANY_MEANS(p, d, runIt ? 2.0f : 1.2f, Entity{}, FALSE, 786603u, -1.f); PED::SET_PED_KEEP_TASK(p, TRUE); }
     } else if (sstarts(name, "drive_us")) {
@@ -5033,6 +5132,20 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (w && ENTITY::DOES_ENTITY_EXIST(p) && nativeOk(N_AMMO_TYPE) && nativeOk(N_SET_AMMO_TYPE)) {
             uint32_t at = vh::invoke<uint32_t>(N_AMMO_TYPE, p, w);
             if (at) vh::invoke<void>(N_SET_AMMO_TYPE, p, at, 120, 0u);
+        }
+    } else if (sstarts(name, "despawn_car")) {
+        // (2.2.11) a walk-in customer's car, once they've driven off out of sight: the car (the target) out of the
+        // world, never one the player is in or drives. The driver is removed with "despawn" right after.
+        constexpr uint64_t N_DELETE_DEFERRED_V = 0x18DF83E9A16B15F6ull;
+        Entity v = target;
+        if (v.valid() && ENTITY::DOES_ENTITY_EXIST(v) && ENTITY::IS_ENTITY_A_VEHICLE(v) && nativeOk(N_DELETE_DEFERRED_V)) {
+            Entity mine = PED::GET_VEHICLE_PED_IS_USING(me, FALSE);
+            if (!(mine.valid() && mine == v)) {
+                ENTITY::SET_ENTITY_AS_MISSION_ENTITY(v, TRUE, TRUE);
+                vh::invoke<void>(N_DELETE_DEFERRED_V, v);
+                purgeEnt(v);
+                logLine("ViceNet: a customer's car was removed");
+            }
         }
     } else if (sstarts(name, "despawn_hard")) {
         // (2.2.10) the old copy is still there after the deferred delete (Whitney White, 6 s later): out of any car
@@ -5379,6 +5492,7 @@ void pkgApply(const Entity& p, const char* kind, const Entity& target, bool run)
     if (!k) return;
     bool fresh = !k->ped.valid();
     k->ped = p; k->target = target; k->kind = kind[0]; k->nextTask = 0; k->run = run;
+    if (!target.valid() || target == PLAYER::PLAYER_PED_ID()) spaceAdd(p);  // (2.2.21)
     if (fresh) k->freshUntil = nowMs() + 6000;
     if (fresh) {
         k->busy = !standingFree(p);
@@ -8301,9 +8415,38 @@ local function gui()
   return GUI
 end
 local blipIds = {}
+-- (2.2.11) custom markers (VISE map styles + sprites): "mission" (a gold ! pin) and "work:<0xRRGGBB>" (a briefcase in
+-- that colour). A sprite the game can't make falls back to a coloured stock style, then to a plain coloured blip.
+local styles = {}
+local function markerStyle(G, spec)
+  if spec == nil or spec == "" or G == nil or G.map == nil then return nil end
+  if styles[spec] ~= nil then return styles[spec] or nil end
+  local mp, st = G.map, nil
+  local rgb = 0xFFC414
+  local img, shape, size = "vicenet_pics/blip_mission.png", "pin", 1.25
+  if string.sub(spec, 1, 5) == "work:" then
+    rgb = tonumber(string.sub(spec, 6)) or 0x2ECC71
+    img, shape, size = "vicenet_pics/blip_work.png", "circle", 1.05
+  end
+  local nm = "vn_" .. string.gsub(spec, "[^%w]", "_")
+  if mp.sprite ~= nil then
+    local okS, sp = pcall(mp.sprite, nm, { image = img, shape = shape, fit = "inside", rim = 8, rim_color = 0xFFFFFF, ground = rgb })
+    if okS and sp then
+      local okT, s2 = pcall(mp.style, nm, { sprite = sp, size = size })
+      if okT and s2 then st = s2 end
+    end
+  end
+  if st == nil and mp.style ~= nil then
+    local okT, s2 = pcall(mp.style, nm .. "_c", { sprite_color = rgb, frame_color = 0x202020 })
+    if okT and s2 then st = s2 end
+  end
+  if st == nil then vise.log("ViceNet: custom marker " .. spec .. " not available: plain blip") end
+  styles[spec] = st or false
+  return st
+end
 local function blipCmd(kind, title, body, req)
   local G = gui()
-  local key, x, y, z, col = body, nil, nil, nil, 0x96085F9C
+  local key, x, y, z, col, spec = body, nil, nil, nil, 0x96085F9C, nil
   local bar = string.find(body, "|", 1, true)
   if bar then
     key = string.sub(body, 1, bar - 1)
@@ -8311,12 +8454,16 @@ local function blipCmd(kind, title, body, req)
     local c = string.split(parts[1] or "", ",")
     x, y, z = tonumber(c[1]), tonumber(c[2]), tonumber(c[3])
     if parts[2] ~= nil and parts[2] ~= "" then col = tonumber(parts[2]) or col end  -- (2.2.6) its colour (COLOR_* hash)
+    if parts[3] ~= nil and parts[3] ~= "" then spec = parts[3] end  -- (2.2.11) a custom marker
   end
   if kind == "unblip" then key = title end
   if G ~= nil and blipIds[key] ~= nil then pcall(G.remove_blip, blipIds[key]); blipIds[key] = nil end
   if kind == "unblip" then return end
   if G == nil or x == nil or y == nil or z == nil then answer(req, -1); return end
-  local okb, id, err = pcall(G.blip, { coords = { x = x, y = y, z = z }, color = col, text = title })
+  local st = markerStyle(G, spec)
+  local okb, id, err = false, nil, nil
+  if st ~= nil then okb, id, err = pcall(G.blip, { coords = { x = x, y = y, z = z }, style = st, text = title }) end
+  if not okb or id == nil then okb, id, err = pcall(G.blip, { coords = { x = x, y = y, z = z }, color = col, text = title }) end
   if not okb or id == nil then
     vise.log("ViceNet: a blip with words was refused (" .. tostring(okb and err or id) .. "): placing it without them")
     okb, id, err = pcall(G.blip, { coords = { x = x, y = y, z = z }, color = col })
@@ -8952,21 +9099,27 @@ local function drawThread(x, y, w, h, items)
     elseif m.k == "q" then
       -- (2.2.5) the quest a text offers; (2.2.9) Accept / Deny / Deny (Silent) side by side as words on one line,
       -- the selected one in < > (Accept until you move)
+      -- (2.2.11) up to 7 lines, fewer when there's less room: the choices always show (two rows if one won't fit)
       local ls = wrap(m.a, w - 24)
-      if #ls > 8 then local c = {} for k = 1, 8 do c[k] = ls[k] end c[8] = c[8] .. " ..." ls = c end
       local live = m.b == "1"
-      local bh = #ls * lh + (live and (lh + 6) or 0) + 6
-      if cy - bh < miny then break end
-      cy -= bh
-      vise.ui.draw_rect(x + 4, cy, w - 8, bh, 0.20, 0.17, 0.10, 1, 8)
-      for k, l in ipairs(ls) do text(x + 10, cy + 3 + (k - 1) * lh, l, WARN) end
+      local rows = {}
       if live then
         local labels, parts = {"Accept", "Deny", "Deny (Silent)"}, {}
         local sel = tonumber(m.c) or 0
         if sel < 0 or sel > 2 then sel = 0 end
         for i, l in ipairs(labels) do parts[i] = (i - 1 == sel) and ("< " .. l .. " >") or l end
-        text(x + 10, cy + 3 + #ls * lh + 3, fit(table.concat(parts, "  "), w - 20), WHITE)
+        local one = table.concat(parts, "  ")
+        if fit(one, w - 20) == one then rows = {one} else rows = {parts[1] .. "  " .. parts[2], parts[3]} end
       end
+      local maxL = 7
+      while maxL > 1 and (maxL * lh + #rows * (lh + 2) + 12) > (cy - miny) do maxL -= 1 end
+      if #ls > maxL then local c = {} for k = 1, maxL do c[k] = ls[k] end c[maxL] = c[maxL] .. " ..." ls = c end
+      local bh = #ls * lh + #rows * (lh + 2) + 10
+      if cy - bh < miny then break end
+      cy -= bh
+      vise.ui.draw_rect(x + 4, cy, w - 8, bh, 0.20, 0.17, 0.10, 1, 8)
+      for k, l in ipairs(ls) do text(x + 10, cy + 3 + (k - 1) * lh, l, WARN) end
+      for k, r in ipairs(rows) do text(x + 10, cy + 6 + #ls * lh + (k - 1) * (lh + 2), fit(r, w - 20), WHITE) end
       cy -= 6
     else
       local mine = m.k == "m>"
@@ -9696,7 +9849,17 @@ void handleLine(char* line) {
         g_vsPed[k] = Entity{};
     } else if (sstarts(cmd, "ACT")) {
         char* name = nextField(s);
-        Entity p = parseId(nextField(s));
+        char* pid = nextField(s);
+        Entity p = parseId(pid);
+        // (2.2.25) despawn_hard is sent for a ped the deferred delete didn't remove (it's still in the game 4-6 s
+        // later). That delete had put it on the "gone" list, so its id came back invalid here and despawn_hard did
+        // nothing: the old copy of someone whose look was fixed stayed standing next to the new one. Their id is
+        // taken as it is when the game still lists that ped among the people near you this moment (the game's own
+        // list, so it's a live ped, not freed memory).
+        if (!p.valid() && sstarts(name, "despawn_hard") && slen(pid) >= 32) {
+            Entity raw; raw.a = parseHex(pid, 16); raw.b = parseHex(pid + 16, 16);
+            for (int i = 0; i < g_pedCount; ++i) if (g_peds[i] == raw) { p = raw; break; }
+        }
         Entity t = parseId(nextField(s));
         runAction(name, p, t, nextField(s));
     } else if (sstarts(cmd, "FACE")) {

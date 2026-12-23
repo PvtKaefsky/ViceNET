@@ -149,8 +149,19 @@ func speakPrepped(id, target string) bool {
 	if volumeOf(pl.tone, false) == "shout" {
 		go shoutHeard(id, target, pl.line)
 	}
+	if target == "player" {
+		clearIntroOwed(id) // (2.2.15)
+	}
 	docWrite("prep", n.Name+": said the line made ahead")
 	return true
+}
+
+// dropPrepped (2.2.15): a line made ahead that's no longer to be said (its intro was already said in an answer).
+func dropPrepped(id string) {
+	prepMu.Lock()
+	delete(prepLines, id)
+	prepGaveUp[id] = time.Now()
+	prepMu.Unlock()
 }
 
 func prepReady(id string) bool {

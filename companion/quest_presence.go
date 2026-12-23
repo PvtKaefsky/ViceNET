@@ -198,12 +198,21 @@ func presenceSteps() []liveStep {
 			continue
 		}
 		out = append(out, liveStep{copyQuest(q), *o})
-		if endsAt[o.Type] && q.Current+1 < len(q.Objectives) {
-			nx := q.Objectives[q.Current+1]
-			if nx != nil {
-				c := copyQuest(q)
-				inferStepLocation(&c, q.Current+1)
-				out = append(out, liveStep{c, *c.Objectives[q.Current+1]})
+		if (endsAt[o.Type] || o.Type == "AcquireVehicle" || o.Type == "DeliverVehicle" || o.Type == "ProtectVehicle") && q.Current+1 < len(q.Objectives) {
+			for i := q.Current + 1; i < len(q.Objectives) && i <= q.Current+3; i++ {
+				nx := q.Objectives[i]
+				if nx == nil {
+					break
+				}
+				fromCar := nx.Type == "AcquireItem" && inCarRe.MatchString(pStr(nx, "item")+" "+nx.Description)
+				if !fromCar { // (2.2.13) nobody is brought for a thing that's in the car (Esther was walked home for it)
+					c := copyQuest(q)
+					inferStepLocation(&c, i)
+					out = append(out, liveStep{c, *c.Objectives[i]})
+					break
+				}
+				// (2.2.11) a thing from the car is got the moment you're in it: the person after it (Joel, who
+				// gets the wallet) is brought ahead of time too
 			}
 		}
 	}
@@ -247,7 +256,11 @@ func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who 
 	if id, here := inWorld(s, n); here {
 		p, _ := s.ped(id)
 		d := math.Hypot(p.X-l.X, p.Y-l.Y)
-		if d <= 25 || time.Since(last) < 20*time.Second {
+		if d <= 25 {
+			questIdle(&q, o, n, p) // (2.2.14) waiting there doing something, not standing like a post
+			return
+		}
+		if time.Since(last) < 20*time.Second {
 			return
 		}
 		mark()
@@ -258,11 +271,8 @@ func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who 
 				return
 			}
 		}
-		tx, ty, tz := l.X, l.Y, l.Z
-		if sx, sy, sz, _, ok := pedSafeSpot(l.X, l.Y, l.Z); ok { // a spot a person can actually stand on
-			tx, ty, tz = sx, sy, sz
-		}
-		travel(n, tx+rand.Float64()*2-1, ty+rand.Float64()*2-1, tz, false)
+		tx, ty, tz := stepPost(&q, o, l)
+		travel(n, tx, ty, tz, false)
 		docWrite("quests", fmt.Sprintf("%s: %s heads to %s for %q (%.0f m off)", q.Title, n.Name, l.Label, objWords(q, o), d))
 		return
 	}
@@ -290,10 +300,7 @@ func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who 
 	withNPC(n.Key, func(x *NPC) { x.Despawned = false; x.ID = nid })
 	if walk {
 		// made a little way off (you're right there): they walk over
-		tx, ty, tz := l.X, l.Y, l.Z
-		if sx, sy, sz, _, ok := pedSafeSpot(l.X, l.Y, l.Z); ok {
-			tx, ty, tz = sx, sy, sz
-		}
+		tx, ty, tz := stepPost(&q, o, l)
 		go func(id string) {
 			time.Sleep(1500 * time.Millisecond)
 			sendCmd("ACT", "goto", id, noID, fmt.Sprintf("%.1f,%.1f,%.1f", tx, ty, tz))
@@ -488,4 +495,163 @@ func hasParam(h *objHandler, name string) bool {
 		}
 	}
 	return false
+}
+
+var (
+	postMu    sync.Mutex
+	stepPosts = map[string][3]float64{} // quest+step -> where that person waits (picked once, different each job)
+	idleAt    = map[string]time.Time{}  // quest+step -> when they were last given something to do
+)
+
+// stepPost (2.2.14): where someone waits for a step: a spot of its own around the place (3-15 m out, a random
+// direction, the game's safe ground), chosen once per job and kept, so it isn't the same spot every time.
+func stepPost(q *Quest, o *QuestObjective, l *QuestLocation) (float64, float64, float64) {
+	k := q.ID + "/" + o.ID
+	postMu.Lock()
+	if p, ok := stepPosts[k]; ok {
+		postMu.Unlock()
+		return p[0], p[1], p[2]
+	}
+	postMu.Unlock()
+	px, py, pz := l.X, l.Y, l.Z
+	for try := 0; try < 4; try++ {
+		a, r := rand.Float64()*2*math.Pi, 3+rand.Float64()*12
+		if sx, sy, sz, in, ok := pedSafeSpot(l.X+r*math.Cos(a), l.Y+r*math.Sin(a), l.Z); ok && in == 0 && math.Hypot(sx-l.X, sy-l.Y) < 30 {
+			px, py, pz = sx, sy, sz
+			break
+		}
+		if try == 3 {
+			if sx, sy, sz, _, ok := pedSafeSpot(l.X, l.Y, l.Z); ok {
+				px, py, pz = sx, sy, sz
+			}
+		}
+	}
+	postMu.Lock()
+	stepPosts[k] = [3]float64{px, py, pz}
+	postMu.Unlock()
+	return px, py, pz
+}
+
+var idleQueries = []string{"smoke", "phone", "lean", "drink coffee", "arms crossed", "wait impatient", "texting", "stretch"}
+
+// questIdle (2.2.14): someone waiting for you at a job's place is doing something while they wait (a smoke, their
+// phone, leaning on something), picked fresh now and then; not when they're talking, walking or in trouble.
+func questIdle(q *Quest, o *QuestObjective, n NPC, p Ped) {
+	if p.Dead || p.Combat || p.Flee || p.Veh || p.Follower || p.Guard || (p.Mv != "" && p.Mv != "still") {
+		return
+	}
+	if pedSpeakingNow(p.ID) || p.Conv {
+		return
+	}
+	k := q.ID + "/" + o.ID
+	postMu.Lock()
+	if time.Since(idleAt[k]) < 75*time.Second {
+		postMu.Unlock()
+		return
+	}
+	idleAt[k] = time.Now()
+	postMu.Unlock()
+	go playEmote(p.ID, n.Name, "", idleQueries[rand.Intn(len(idleQueries))], p.Male, 70*time.Second)
+}
+
+var (
+	greetMu   sync.Mutex
+	greeted   = map[string]bool{} // quest+step -> the person in it has called out to you
+	greetPrep = map[string]bool{} // quest+step -> their first line is being made ahead
+	introMu   sync.Mutex
+	introDue  = map[string]string{} // entity -> the intro they owe you (said first, or at the start of their answer)
+)
+
+func setIntroOwed(id, trig string) { introMu.Lock(); introDue[id] = trig; introMu.Unlock() }
+func clearIntroOwed(id string)     { introMu.Lock(); delete(introDue, id); introMu.Unlock() }
+func introOwed(id string) bool {
+	introMu.Lock()
+	defer introMu.Unlock()
+	_, ok := introDue[id]
+	return ok
+}
+
+// introNote (2.2.15): someone who still owes you their intro (you spoke first): their answer starts with it.
+func introNote(id string) []string {
+	introMu.Lock()
+	t, ok := introDue[id]
+	introMu.Unlock()
+	if !ok {
+		return nil
+	}
+	return []string{"[FIRST LINE] You haven't introduced yourself to " + playerName() + " yet, and they've just spoken to you. Answer them AND do your intro in the same line, intro first: " + strings.Trim(t, "()")}
+}
+
+// runQuestGreet (2.2.14): the person a job sends you to speaks first when you walk up (within 14 m, on foot or
+// slow), once per step: who they are, that they're the one, what it's about, in their own voice. You walked up to
+// the envelope man and he had nothing to say until you asked "are you the guy?"; Rosario stood there silent too.
+func runQuestGreet() {
+	for {
+		time.Sleep(time.Second)
+		if !isConnected() || !gameActive() {
+			continue
+		}
+		s := currentWorld()
+		if s == nil || s.Player.Speed > 7 || s.Player.Shooting {
+			continue
+		}
+		for _, st := range liveSteps() {
+			q, o := st.q, st.o
+			who := stepPerson(q, &o)
+			if who == "" || (o.Type == "ReportBack" && pStr(&o, "how") == "text") {
+				continue
+			}
+			n, p, ok := livePed(s, who)
+			if !ok || p.Dead || p.Combat || p.Flee || p.Follower || p.Guard || isCompanionNPC(n) {
+				continue
+			}
+			d := s.distToPlayer(p)
+			if d > 50 || d < 0.5 {
+				continue
+			}
+			if _, af := afraidState(p.ID); af {
+				continue
+			}
+			k := q.ID + "/" + o.ID
+			what := objWords(q, &o)
+			var trig string
+			if q.GiverID == n.VNID {
+				trig = fmt.Sprintf("(%s is walking up to you right now: you sent them on your job (%s) and this step is: %s. You see them coming: call out first, a short line that greets them like you were waiting for them and goes straight to it.)", playerName(), q.Title, what)
+			} else {
+				trig = fmt.Sprintf("(%s is walking up to you right now: %s sent them to you for this: %s. You spot them first: call out, one short line, so they know you're the one they're looking for: you're expecting someone from %s, and what it's about. In your own voice.)", playerName(), q.GiverName, what, firstWord(q.GiverName))
+			}
+			// (2.2.15) the line is made ahead while you're still coming (within 50 m), so it's ready the moment you're
+			// close (it took 22 s and your "hey" came first); it's owed until said: if you speak first, their answer
+			// starts with it
+			greetMu.Lock()
+			prepped, done := greetPrep[k], greeted[k]
+			greetPrep[k] = true
+			if d <= 14 {
+				greeted[k] = true
+			}
+			greetMu.Unlock()
+			if done {
+				continue
+			}
+			id := p.ID
+			if !prepped {
+				setIntroOwed(id, trig)
+				go prepArrival(id, trig, false)
+			}
+			if d > 14 {
+				continue
+			}
+			sendCmd("ACT", "face", p.ID, noID, "")
+			if !introOwed(id) {
+				dropPrepped(id)
+				continue // already said (you spoke first and their answer had it)
+			}
+			if speakPrepped(id, "player") {
+				clearIntroOwed(id)
+			} else {
+				requestSpeak(P1Directed, "quest-greet", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "player", trig, 1, t) })
+			}
+			docWrite("quests", fmt.Sprintf("%s: %s calls out to you (%s)", q.Title, n.Name, what))
+		}
+	}
 }

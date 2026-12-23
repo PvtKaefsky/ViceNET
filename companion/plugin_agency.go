@@ -423,8 +423,14 @@ func agAsk(p *Plugin, l agLens, comps []Ped) {
 	for _, c := range comps {
 		ids = append(ids, c.ID)
 	}
+	heardNow := heardAround(s.Player.X, s.Player.Y, s.Player.Z, 10, 10*time.Minute)
+	playerHere := false
 	if note := earshotNote(s, ids, ""); note != "" {
 		committed += "\n" + note + " So a conversation between two of them is never about " + playerName() + " or anyone else within earshot; anything about " + playerName() + " is said TO " + playerName() + "."
+		playerHere = true
+		if l.ID == "conversation" { // (2.2.21) two people talking between themselves don't rehash what the player just said, in front of them
+			heardNow = withoutPlayerTalk(heardNow)
+		}
 	}
 	prompt := fmt.Sprintf(`%s
 
@@ -458,7 +464,7 @@ Never a question whose answer they already have (listed under each companion: wh
 Never pick a buried topic or a reworded version of one, for any companion (another person raising the same thing is still a repeat). Pick something new or answer none.
 A proposal is a question or a suggestion the player can turn down. Never assume the player agreed to anything, said yes earlier, or owes anyone: nothing is planned until they say so. Nobody feels guilty or awkward about the player waiting while they do something: friends wait for each other, no tension about it.`,
 		renderPrompt("setting", nil), playerName(), l.Name, l.Question, strings.Join(people, "\n"), others, worldContext(s), committed,
-		dialogueText(heardAround(s.Player.X, s.Player.Y, s.Player.Z, 10, 10*time.Minute)), eventLines(recentEvents("", 5)), agBuriedText())
+		dialogueText(heardNow), eventLines(recentEvents("", 5)), agBuriedText())
 	out, err := chat("default", []Msg{{Role: "user", Content: prompt}}, "Agency: "+l.Name)
 	var r struct {
 		Speaker, With, Direction string
@@ -492,6 +498,16 @@ A proposal is a question or a suggestion the player can turn down. Never assume 
 		if with == "" || with == id {
 			agMu.Unlock()
 			return // a conversation needs two people here
+		}
+		// (2.2.21) not someone still talking with the player (they're busy with you), and not a talk about what the
+		// player just said while the player stands there
+		if (!npcSnapshot(with).Following && !npcSnapshot(with).Guard && inPlayerConvo(s, with)) || (playerHere && topicFromPlayerTalk(r.Direction)) {
+			st[0]--
+			st[1]++
+			agStats[l.ID] = st
+			agMu.Unlock()
+			publish("gm", "Agency", "Not lined up (about what "+playerName()+" just said, or with someone still talking to "+playerName()+"): "+truncate(r.Direction, 120), nil)
+			return
 		}
 		// the companion starts it (the Game Master's check-ins go by companions)
 		isComp := func(x string) bool {

@@ -104,7 +104,7 @@ func init() {
 				return objResult{Failed: true, Reason: err.Error()}
 			}
 			d := math.Hypot(s.Player.X-l.X, s.Player.Y-l.Y)
-			r := pNum(o, "radius", 25)
+			r := placeR(o, 25)
 			if d <= r {
 				return objResult{Done: true}
 			}
@@ -119,7 +119,7 @@ func init() {
 				return objResult{Failed: true, Reason: err.Error()}
 			}
 			d := math.Hypot(s.Player.X-l.X, s.Player.Y-l.Y)
-			if d <= pNum(o, "radius", 40) {
+			if d <= placeR(o, 40) {
 				return objResult{Done: true}
 			}
 			return objResult{Progress: fmt.Sprintf("%s: %s away", l.Label, distWords(d))}
@@ -183,7 +183,7 @@ func init() {
 				return objResult{Failed: true, Reason: err.Error()}
 			}
 			d := math.Hypot(s.Player.X-l.X, s.Player.Y-l.Y)
-			if d > pNum(o, "radius", 30) {
+			if d > placeR(o, 30) {
 				o.InSince = 0
 				return objResult{Progress: fmt.Sprintf("get to %s (%s away)", l.Label, distWords(d))}
 			}

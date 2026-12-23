@@ -249,6 +249,21 @@ func chatMin(role string, msgs []Msg, who string, minTokens int) (string, error)
 }
 
 func chatWith(role, provider string, m ModelParam, maxTokens, timeoutS int, msgs []Msg, who string) (string, error) {
+	return chatWithS(role, provider, m, maxTokens, timeoutS, msgs, who, nil)
+}
+
+// chatStream (2.2.17): chat, with the reply streamed: onDelta gets the text so far as it arrives (so a line can be
+// spoken the moment it's written). A provider that doesn't stream answers as usual and onDelta gets it whole.
+func chatStream(role string, msgs []Msg, who string, onDelta func(sofar string)) (string, error) {
+	r, ok := C().Roles[role]
+	if !ok {
+		r = C().Roles["default"]
+	}
+	m := modelFor(role, r, who)
+	return chatWithS(role, r.Provider, m, r.MaxTokens, r.TimeoutS, msgs, who, onDelta)
+}
+
+func chatWithS(role, provider string, m ModelParam, maxTokens, timeoutS int, msgs []Msg, who string, onDelta func(string)) (string, error) {
 	if err := aiGate(who); err != nil {
 		return "", err
 	}
@@ -304,6 +319,12 @@ func chatWith(role, provider string, m ModelParam, maxTokens, timeoutS int, msgs
 			body["max_tokens"] = maxTokens
 		}
 	}
+	if onDelta != nil {
+		body["stream"] = true
+		if strings.HasPrefix(p.ID, "openrouter") || isOpenAI {
+			body["stream_options"] = map[string]any{"include_usage": true}
+		}
+	}
 	if p.ID == "deepseek" || strings.Contains(strings.ToLower(p.BaseURL), "api.deepseek.com") {
 		// (2.0.51) DeepSeek's models think first by default (slow, and the thinking eats max_tokens): off
 		body["thinking"] = map[string]any{"type": "disabled"}
@@ -334,8 +355,22 @@ func chatWith(role, provider string, m ModelParam, maxTokens, timeoutS int, msgs
 		return "", err
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	rec.Status = resp.StatusCode
+	if onDelta != nil && resp.StatusCode/100 == 2 && strings.Contains(resp.Header.Get("Content-Type"), "event-stream") {
+		text, pt, ot, ct, cost, serr := readSSE(resp.Body, onDelta)
+		rec.LatencyMS = time.Since(t0).Milliseconds()
+		rec.PromptTok, rec.OutTok, rec.CachedTok, rec.Cost = pt, ot, ct, cost
+		if serr != nil && strings.TrimSpace(text) == "" {
+			rec.Error = "stream: " + serr.Error()
+			recordCall(rec)
+			return "", errors.New(rec.Error)
+		}
+		text = stripThinking(text)
+		rec.Response = text
+		recordCall(rec)
+		return text, nil
+	}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	var out struct {
 		Choices []struct {
 			Message struct {
@@ -373,7 +408,65 @@ func chatWith(role, provider string, m ModelParam, maxTokens, timeoutS int, msgs
 	text := stripThinking(out.Choices[0].Message.Content)
 	rec.Response = text
 	recordCall(rec)
+	if onDelta != nil {
+		onDelta(text) // didn't stream: the whole reply at once
+	}
 	return text, nil
+}
+
+// readSSE (2.2.17): an OpenAI-style streamed reply ("data: {...}" lines, "data: [DONE]" at the end).
+func readSSE(r io.Reader, onDelta func(string)) (text string, promptTok, outTok, cachedTok int, cost float64, err error) {
+	var b strings.Builder
+	sc := bufio.NewScanner(io.LimitReader(r, 4<<20))
+	sc.Buffer(make([]byte, 64*1024), 1<<20)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if data == "[DONE]" {
+			break
+		}
+		var ch struct {
+			Choices []struct {
+				Delta struct {
+					Content string `json:"content"`
+				} `json:"delta"`
+			} `json:"choices"`
+			Usage *struct {
+				PromptTokens     int     `json:"prompt_tokens"`
+				CompletionTokens int     `json:"completion_tokens"`
+				Cost             float64 `json:"cost"`
+				Details          struct {
+					CachedTokens int `json:"cached_tokens"`
+				} `json:"prompt_tokens_details"`
+				CacheHit int `json:"prompt_cache_hit_tokens"`
+			} `json:"usage"`
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal([]byte(data), &ch) != nil {
+			continue
+		}
+		if ch.Error != nil && ch.Error.Message != "" {
+			err = errors.New(ch.Error.Message)
+			break
+		}
+		if ch.Usage != nil {
+			promptTok, outTok, cost = ch.Usage.PromptTokens, ch.Usage.CompletionTokens, ch.Usage.Cost
+			cachedTok = max(ch.Usage.Details.CachedTokens, ch.Usage.CacheHit)
+		}
+		if len(ch.Choices) > 0 && ch.Choices[0].Delta.Content != "" {
+			b.WriteString(ch.Choices[0].Delta.Content)
+			onDelta(b.String())
+		}
+	}
+	if e := sc.Err(); e != nil && err == nil {
+		err = e
+	}
+	return b.String(), promptTok, outTok, cachedTok, cost, err
 }
 
 // ---------------------------------------------------------------- Decisions API (SkyrimNet's "decisions" role)

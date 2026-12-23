@@ -143,6 +143,13 @@ type Config struct {
 	SelfTalkS          int                    `json:"self_talk_s"`           // at most one every N seconds
 	PlaceChatter       bool                   `json:"place_chatter"`         // 1.17: how much people talk follows the place and their role
 	StaffInitiative    bool                   `json:"staff_initiative"`      // 1.17: people at work start conversations with customers
+	Customers          bool                   `json:"customers"`             // (2.2.11) walk-in customers for customer-facing roles
+	QuestPlaceRadius   float64                `json:"quest_place_radius"`    // (2.2.13) "at the place" for mission steps: within this many metres
+	QuestMinTripM      float64                `json:"quest_min_trip_m"`      // (2.2.14) a job's start and end places at least this far apart
+	CustomerEveryMin   float64                `json:"customer_every_min"`    // about one per employee every N real minutes
+	CustomerMaxAt      int                    `json:"customer_max_at"`       // at most this many at one place at once
+	CustomerCarPct     int                    `json:"customer_car_pct"`      // % who come by car (park 70-100 m off)
+	CustomerOutsidePct int                    `json:"customer_outside_pct"`  // % who aren't from around here
 	WeatherReactions   bool                   `json:"weather_reactions"`     // 1.17: people react when the weather changes
 	ShoutRadius        float64                `json:"shout_radius"`          // 1.17: a shout reaches this far (m)
 	VoiceOcclusion     bool                   `json:"voice_occlusion"`
@@ -503,6 +510,13 @@ func defaultConfig() *Config {
 		SelfTalkS:                     45,
 		PlaceChatter:                  true,
 		StaffInitiative:               true,
+		Customers:                     true,
+		QuestPlaceRadius:              200,
+		QuestMinTripM:                 500,
+		CustomerEveryMin:              4,
+		CustomerMaxAt:                 2,
+		CustomerCarPct:                35,
+		CustomerOutsidePct:            10,
 		WeatherReactions:              true,
 		ShoutRadius:                   40,
 		VoiceOcclusion:                true,

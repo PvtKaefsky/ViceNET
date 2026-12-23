@@ -84,6 +84,9 @@ func generateBio(id, extra string) (*Bio, error) { return generateBioOpts(id, ex
 // generateBioOpts: newHome = pick a new address too (else a known home is kept).
 func generateBioOpts(id, extra string, newHome bool) (*Bio, error) {
 	n := npcSnapshot(id)
+	if strings.HasPrefix(n.PersistReason, "made for a mission") && n.Occupation != "" {
+		extra = strings.TrimSpace("They were made for a job and this is fixed: they are " + n.Occupation + ". Their whole profile fits that (job, background, why they'd be where they are). " + extra) // (2.2.14)
+	}
 	s := currentWorld()
 	g := "male"
 	if !n.Male {
@@ -202,8 +205,12 @@ func generateBioOpts(id, extra string, newHome bool) (*Bio, error) {
 		if x.Car == nil && x.ModelName != "" {
 			x.Car = assignCar(*x)
 		}
-		if b.Occupation != "" {
+		if b.Occupation != "" && !strings.HasPrefix(x.PersistReason, "made for a mission") {
 			x.Occupation = b.Occupation
+		} else if strings.HasPrefix(x.PersistReason, "made for a mission") {
+			// (2.2.14) someone made for a job stays what the job made them (the debt collector came out a
+			// rideshare driver who'd never heard of the envelope)
+			x.Bio.Occupation = x.Occupation
 		}
 		enforceModelJob(x)
 		if x.DOB == "" {
