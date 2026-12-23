@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -77,6 +79,7 @@ type utterance struct {
 	narrator       bool
 	npc            *NPC      // the speaker (voice cloning)
 	groan          bool      // (2.1.9) an unconscious person's groan (local words, audio cached per voice)
+	urgent         bool      // (2.2.6) a combat / fear / threat / pain / shock line: it cuts a normal line off
 	audio          chan *PCM // filled by the synth goroutine (nil = no audio)
 	started        chan struct{}
 	done           chan struct{}
@@ -154,8 +157,14 @@ func enqueue(u *utterance) {
 		if u.groan && pcm != nil {
 			groanStore(u.voice, u.text, pcm)
 		}
+		if u.urgent {
+			cutNormalLine() // (2.2.6) its voice is ready: the normal line being said stops now
+		}
 		u.audio <- pcm
 	}()
+	if u.urgent {
+		dropQueuedNormal() // (2.2.6) normal lines waiting to be said give way
+	}
 	select {
 	case speechQ <- u:
 	default:
@@ -187,6 +196,11 @@ func volumeOf(tone string, self bool) string {
 }
 
 func sayToneV(id, name, text, tone string, n NPC, vol string) *utterance {
+	return sayToneVU(id, name, text, tone, n, vol, false)
+}
+
+// sayToneVU (2.2.6): urgent = a line that cuts off a normal one being said (see enqueue).
+func sayToneVU(id, name, text, tone string, n NPC, vol string, urgent bool) *utterance {
 	if id != "" { // (2.1.41) last safety net: a label in front ("Out loud:", "Nervous:") is never said
 		if t2, tn := stripToneWords(text); tn != "" {
 			text = t2
@@ -197,7 +211,7 @@ func sayToneV(id, name, text, tone string, n NPC, vol string) *utterance {
 		text = stripSpeechLabel(strings.TrimSpace(text))
 	}
 	nn := n
-	u := &utterance{id: id, name: name, text: text, voice: voiceFor(n), npc: &nn, tone: tone, vol: vol}
+	u := &utterance{id: id, name: name, text: text, voice: voiceFor(n), npc: &nn, tone: tone, vol: vol, urgent: urgent}
 	if dead, out := speakerState(id); dead || out { // (2.1.9) the dead say nothing; the unconscious only groan
 		docWrite("speech", npcName(id)+" can't speak (dead or unconscious): line dropped")
 		return droppedUtterance(u)
@@ -302,6 +316,8 @@ func runSpeech() {
 			sendCmd("SPEAK", u.id, "1")
 		}
 		close(u.started)
+		playingUrgent.Store(u.urgent) // (2.2.6) what's being said now: an urgent line can cut a normal one
+		playingNormal.Store(!u.urgent)
 		lastAISpeech.Set(time.Now().Add(dur))
 		if u.id != "" { // (2.1.74) when their line ends (a hostile visitor opens fire right after it)
 			lineEndMu.Lock()
@@ -347,6 +363,8 @@ func runSpeech() {
 			}
 		}
 		lastAISpeech.Set(time.Now())
+		playingUrgent.Store(false)
+		playingNormal.Store(false)
 		close(faceDone)
 		if u.id != "" {
 			sendCmd("SPEAK", u.id, "0")
@@ -544,4 +562,51 @@ func radioOn(h int64) bool {
 	}
 	n := strings.ToUpper(strings.TrimSpace(radioName(h)))
 	return n != "OFF" && n != "RADIO OFF" && !strings.Contains(n, "RADIO_OFF")
+}
+
+// (2.2.6) urgent lines (the combat model's, or asked for by fear, a threat, pain or shock) override normal ones:
+// a normal line being said stops the moment the urgent one's voice is ready, and normal lines waiting are dropped.
+var (
+	playingUrgent atomic.Bool
+	playingNormal atomic.Bool
+)
+
+func cutNormalLine() {
+	if !playingNormal.Load() || playingUrgent.Load() {
+		return
+	}
+	speechCut.Add(1)
+	for k := 0; k < 4; k++ {
+		sendCmd("VSTOP", fmt.Sprint(k))
+	}
+	docWrite("speech", "a combat / fear line is ready: the line being said was cut off")
+}
+
+func dropQueuedNormal() {
+	var keep []*utterance
+	for {
+		select {
+		case q := <-speechQ:
+			if q.urgent {
+				keep = append(keep, q)
+				continue
+			}
+			go func(q *utterance) { // dropped: its synth finishes into the channel, then it's closed out
+				<-q.audio
+				speakingMu.Lock()
+				speakingNow--
+				speakingMu.Unlock()
+				close(q.started)
+				close(q.done)
+			}(q)
+		default:
+			for _, q := range keep {
+				select {
+				case speechQ <- q:
+				default:
+				}
+			}
+			return
+		}
+	}
 }

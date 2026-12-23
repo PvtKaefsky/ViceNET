@@ -49,7 +49,7 @@ type keptPerson struct {
 	bodyWins      bool
 	hides         string
 	sets, spawned int
-	base          int
+	firsts        []int
 }
 
 func (g *keptGame) dress(p *keptPed, who *keptPerson, items []string, taker string) (bad []string) {
@@ -102,12 +102,11 @@ func (g *keptGame) answer(cmd, taker string) {
 			return
 		}
 		who.sets++
-		add, base := strings.CutPrefix(f[3], "base:")
-		now := slices.Concat(p.body, p.clothes)
-		if base {
-			who.base++
-			now = slices.Concat(who.own, who.first)
+		add, first := strings.CutPrefix(f[3], "first:")
+		if first {
+			who.firsts[len(who.firsts)-1]++
 		}
+		now := slices.Concat(p.body, p.clothes)
 		rm := strings.Split(f[4], ",")
 		now = slices.DeleteFunc(now, func(it string) bool { return slices.Contains(rm, it[8:]) })
 		for _, a := range strings.Split(add, ",") {
@@ -115,7 +114,7 @@ func (g *keptGame) answer(cmd, taker string) {
 				now = append(now, a)
 			}
 		}
-		b, _ := json.Marshal(map[string]any{"ok": true, "bad": g.dress(p, who, now, taker), "nbase": len(who.own) + len(who.first)})
+		b, _ := json.Marshal(map[string]any{"ok": true, "bad": g.dress(p, who, now, taker)})
 		deliverReply(f[1], b)
 	case "SPAWN":
 		for id, who := range g.person {
@@ -255,6 +254,7 @@ func Test_KeptOutfitBody(t *testing.T) {
 			respawnLast.Delete(c.id)
 			clothChanged.Delete(c.who.id)
 			c.who.sets = 0
+			c.who.firsts = append(c.who.firsts, 0)
 			if p := g.peds[c.who.id]; round == c.breaks {
 				p.broken, p.body = true, slices.DeleteFunc(slices.Clone(p.body), func(it string) bool { return it == keptHead })
 			}
@@ -293,8 +293,8 @@ func Test_KeptOutfitBody(t *testing.T) {
 			if c.who.spawned != c.spawned {
 				t.Errorf("%d fresh copies, want %d", c.who.spawned, c.spawned)
 			}
-			if c.noLook && c.who.base != 3 {
-				t.Errorf("%d repairs, want 3", c.who.base)
+			if want := []int{2, 2, 2, 0, 0, 0}; c.noLook && !slices.Equal(c.who.firsts, want) {
+				t.Errorf("the six checks put the body on %v times, want %v", c.who.firsts, want)
 			}
 		})
 	}

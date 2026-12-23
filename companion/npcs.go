@@ -107,6 +107,7 @@ type NPC struct {
 	KeptClothes   []string       `json:"kept_clothes,omitempty"`   // (2.1.74) the pieces a companion keeps on (16 hex each)
 	OrigClothes   []string       `json:"orig_clothes,omitempty"`   // (2.1.74) what they first had on, when ViceNet read it
 	OrigBody      []string       `json:"orig_body,omitempty"`      // (2.1.85) their own body items (face, head, hair, hands, skin) the first clean time they were read
+	FaceClash     []string       `json:"face_clash,omitempty"`     // (2.2.4) clothing kits the game won't keep on together with their own face and hair (8 hex)
 	SchedOverride *SchedOverride `json:"sched_override,omitempty"` // (2.2.2) their day on hold (a visit at home...), from the API
 	CompSince     time.Time      `json:"comp_since,omitempty"`     // (2.1.90) with the player since (game time)
 	CompSinceReal time.Time      `json:"comp_since_real,omitempty"`

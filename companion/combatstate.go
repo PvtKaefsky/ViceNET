@@ -114,10 +114,16 @@ func trackCombat(cur *Snapshot, old map[string]Ped) {
 		if hit && p.Veh && !shotAt(cur, p.ID) {
 			hit, hitBy = false, ""
 		}
-		attack := (p.Combat && !o.Combat) || (p.Shoot && !o.Shoot) || (p.Mel && !o.Mel)
-		fighting := p.Combat || p.Shoot || p.Mel || p.Flee
+		// (2.2.6) the game's combat flag alone counts only when there's a threat they can see or hear: an
+		// employee stood still "about to scrap" for 20 minutes after a fight, with nobody near her fighting
+		threat := threatPerceived(cur, p)
+		attack := (p.Combat && !o.Combat && (threat || hit)) || (p.Shoot && !o.Shoot) || (p.Mel && !o.Mel)
+		fighting := ((p.Combat || p.Flee) && threat) || p.Shoot || p.Mel
 		if (p.Follower || p.Guard) && !p.Shoot && !realFightRecent() {
 			fighting = false // (2.1.74) a companion's lingering combat flag with nobody after you isn't a fight
+		}
+		if p.Combat && !threat && !p.Shoot && !p.Mel {
+			staleCombat(p)
 		}
 		if st == nil || !st.Active {
 			if !hit && !attack {
@@ -203,6 +209,13 @@ func trackCombat(cur *Snapshot, old map[string]Ped) {
 		if now.Sub(st.Last) > quiet {
 			st.Active, st.Ended = false, now
 			docWrite("combat", fmt.Sprintf("%s: fight over (%s; hit %d time%s, %.0f s)", npcName(p.ID), st.Started, st.Hits, plural(st.Hits), st.Ended.Sub(st.Since).Seconds()))
+		}
+	}
+	for id, t := range staleLast { // (2.2.6)
+		if now.Sub(t) > 5*time.Minute {
+			delete(staleLast, id)
+			delete(staleSince, id)
+			delete(staleSent, id)
 		}
 	}
 	for id, st := range combats {
@@ -326,6 +339,85 @@ func scanRealFight(s *Snapshot) bool {
 		}
 	}
 	return false
+}
+
+// threatPerceived (2.2.6): someone p can see or hear is fighting: shooting (heard up to 80 m, a silenced gun
+// 15 m), in a fist fight right by them (15 m), or fighting p or the one p is fighting (30 m). Nobody behind
+// walls, in another building or shut in a car counts. The player too.
+func threatPerceived(s *Snapshot, p Ped) bool {
+	if s == nil {
+		return false
+	}
+	pl := s.Player
+	if !isolated(p, pl.X, pl.Y, pl.Z, pl.Interior) {
+		d := s.distToPlayer(p)
+		if pl.Shooting && (d <= 80 && !pl.Sil || d <= 15) {
+			return true
+		}
+		if pl.Combat && (p.Tgt == "player" || d <= 10) && d <= 30 {
+			return true
+		}
+	}
+	for _, q := range s.Peds {
+		if q.ID == p.ID || q.Dead || !q.Human || unconscious(q) {
+			continue
+		}
+		d := pedDist(p, q)
+		if d > 80 || isolatedFromPed(p, q) {
+			continue
+		}
+		switch {
+		case q.Shoot && (!q.Sil && d <= 80 || d <= 15):
+			return true
+		case q.Mel && d <= 15:
+			return true
+		case q.Aimg && d <= 30 && q.Tgt == p.ID:
+			return true // a gun on them
+		case q.Combat && d <= 30 && (q.Tgt == p.ID || (p.Tgt != "" && q.ID == p.Tgt)) && q.Mv != "" && q.Mv != "still":
+			// someone after them (or the one they fight) who's actually on the move: two people the game left
+			// "fighting" each other, both standing still, aren't a threat to each other
+			return true
+		}
+	}
+	return false
+}
+
+// inRealFight (2.2.6): p is in a fight right now: shooting, swinging, or in the game's combat (or fleeing) with
+// a threat they can see or hear. The game's flags alone aren't enough: they stay on long after a fight.
+func inRealFight(s *Snapshot, p Ped) bool {
+	if p.Shoot || p.Mel {
+		return true
+	}
+	return (p.Combat || p.Flee) && threatPerceived(s, p)
+}
+
+// staleCombat (2.2.6): the game keeps one of yours (a companion or an employee) in its combat task with nothing
+// to fight: after 10 s of that they're taken out of it (once every 30 s at most), so they don't stand frozen.
+var (
+	staleSince = map[string]time.Time{} // (combatMu held) when the stale flag was first seen, this stretch
+	staleLast  = map[string]time.Time{} // the last update it was seen
+	staleSent  = map[string]time.Time{}
+)
+
+func staleCombat(p Ped) {
+	now := time.Now()
+	if now.Sub(staleLast[p.ID]) > 3*time.Second {
+		staleSince[p.ID] = now // a new stretch
+	}
+	staleLast[p.ID] = now
+	if now.Sub(staleSince[p.ID]) < 10*time.Second || now.Sub(staleSent[p.ID]) < 30*time.Second {
+		return
+	}
+	staleSent[p.ID] = now
+	follower := p.Follower || p.Guard
+	go func(id string) {
+		n := npcSnapshot(id)
+		if _, isStaff := employeeByKey(n.Key); !isStaff && !follower && !n.Following && !n.Guard {
+			return
+		}
+		sendCmd("ACT", "end_combat", id, noID, "")
+		docWrite("combat", n.Name+": the game had them in a fight with nobody they could see or hear; taken out of it")
+	}(p.ID)
 }
 
 func realFightRecent() bool {

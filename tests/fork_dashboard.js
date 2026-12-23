@@ -174,7 +174,7 @@ const S = {
   },
   async 'DASH-12'() {
     const text = 'A new summary that is not saved yet';
-    const a = open('npcs', {store: {'vn-pedit': '1'}}).then(async pg => {
+    const a = open('player', {store: {'vn-pedit': '1'}}).then(async pg => {
       await pg.fill('[data-pb=summary]', text); await pg.click('#main h1'); await sleep(15000);
       check(await pg.val('[data-pb=summary]') === text, "DASH-12: the player's bio text stays while the page refreshes");
     });
@@ -240,7 +240,7 @@ const S = {
   async 'DASH-15'() {
     const names = [];
     for (const [name, bio] of [[null, 'Runs the marina.'], ['Мария', null], ['', null]]) {
-      const pg = await open('npcs', {store: {'vn-pedit': '1'}});
+      const pg = await open('player', {store: {'vn-pedit': '1'}});
       if (name !== null) await pg.fill('#pl-name', name);
       if (bio) await pg.fill('[data-pb=summary]', bio);
       await pg.click('button:text-is("Save")'); await sleep(600);
@@ -252,7 +252,7 @@ const S = {
     const play = name => post('/api/player', {name}), bios = () => stored().player_bios || {};
     const shows = (pg, name, bio) => until(() => pg.evaluate(([n, b]) => { const t = document.querySelector('#main').textContent; return t.includes('Your character: ' + n) && document.querySelector('#pl-name').value === n && t.includes(b); }, [name, bio]), 10000);
     for (const [name, summary] of [['Jason', 'Runs boats at night.'], ['Lucia', 'Left prison in spring.']]) { await play(name); await post('/api/player/bio', {bio: {summary}}); }
-    const pg = await open('npcs', {store: {'vn-pedit': '1'}});
+    const pg = await open('player', {store: {'vn-pedit': '1'}});
     await pg.locator('[data-pb=summary]').pressSequentially(' Now free.'); await pg.evaluate(() => document.activeElement.blur());
     await play('Jason'); await sleep(6000);
     await pg.click('button:text-is("Save")'); await sleep(600);

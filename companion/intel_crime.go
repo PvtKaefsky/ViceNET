@@ -364,9 +364,11 @@ func spawnCrew(v *Visit, leader Ped) {
 	if tgt == "player" {
 		tgt = noID
 	}
+	style := firstNonEmpty(v.Style, "gun")
 	onSpawn := func(id string) {
 		addMemory(id, "You came with "+n.Name+" to settle a score with "+v.TargetName+": "+v.Why)
 		markAggressor(id, v.Target, "you came with "+n.Name+" to settle a score: "+v.Why) // (2.1.50)
+		armForStyle(id, style)                                                            // (2.2.6) the way their leader came
 	}
 	left := v.Crew
 	if v.outOfCar || v.By == "car" {
@@ -435,13 +437,21 @@ func spawnCrew(v *Visit, leader Ped) {
 					}
 					if d < 16 {
 						aimed[id] = true
-						sendCmd("ACT", "aim_at", id, tgt, "20,0")
+						if style == "fists" {
+							sendCmd("ACT", "brawl", id, tgt, "") // (2.2.6) fists first
+						} else {
+							sendCmd("ACT", "aim_at", id, tgt, "20,0")
+						}
 					}
 				}
 			}
 			for _, id := range foot {
 				if !aimed[id] {
-					sendCmd("ACT", "aim_at", id, tgt, "20,0")
+					if style == "fists" {
+						sendCmd("ACT", "brawl", id, tgt, "")
+					} else {
+						sendCmd("ACT", "aim_at", id, tgt, "20,0")
+					}
 				}
 			}
 			// one or two of them have something to say as well

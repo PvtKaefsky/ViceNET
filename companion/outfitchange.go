@@ -65,7 +65,7 @@ func changeOutfit(key string) string {
 			}
 		}
 	}
-	sendCmd("ACT", "despawn", old, noID, "")
+	despawnPed(old) // (2.2.10) checked: never two of them
 	linkEntity(n.Key, id)
 	keepAlive(id)
 	withNPC(n.Key, func(x *NPC) {

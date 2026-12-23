@@ -34,6 +34,8 @@ type gameMoodState struct {
 	face                 string // (2.2.1) the facial mood on them now
 	lastHP               int
 	hurtByYou            bool
+	fleeSeen, fleeing    bool      // (2.2.4) the game's flee flag, as last seen
+	fleeAt               time.Time // when it last changed
 }
 
 var lastPlayerShot, lastAnyShot time.Time // (2.1.96) when the player / anyone near last fired
@@ -79,6 +81,8 @@ func readGameMood(s *Snapshot, p Ped, st *gameMoodState, shots [][2]float64, dow
 		return "threatened", pn + " is pointing a gun at you"
 	case p.Vf:
 		return "panicked", "your car is on fire"
+	case jackedNow(s, p.ID) != "":
+		return "shocked", jackedNow(s, p.ID)
 	case hitv:
 		return "shocked", "a car just hit you"
 	case p.Vr:
@@ -206,12 +210,48 @@ var gameFaceMood = map[string]string{"threatened": "mood_stressed_1", "terrified
 	"friendly": "mood_happy_1", "hostile": "mood_angry_1", "wary": "mood_frustrated_1", "tense": "mood_aiming_1",
 	"desperate": "mood_sulk_1"}
 
-// boneName (2.2.1): where a hit landed, for the bones known from the game's skeleton ids. Every bone is logged so
-// the list can be checked against this build; an unknown one leaves the line to say where it hurts.
-var boneName = map[int]string{31086: "head", 39317: "neck", 24816: "chest", 24817: "chest", 24818: "chest", 23553: "stomach",
-	57597: "stomach", 11816: "hip", 58271: "left thigh", 63931: "left leg", 14201: "left foot", 51826: "right thigh",
-	36864: "right leg", 52301: "right foot", 45509: "left arm", 61163: "left arm", 18905: "left hand", 40269: "right arm",
-	28252: "right arm", 57005: "right hand", 64729: "left shoulder", 10706: "right shoulder"}
+// bonePart (2.2.4): where a hit landed. The game hands back the hash of the bone's NAME (joaat), not the GTA V
+// skeleton ids 2.2.1 looked it up by: that's why a shot in the hand came out as "hip" and a kick to the right foot as
+// "jaw". Checked against this session's logs: -2127307239 is skel_pelvis, 911114022 skel_r_thigh, 86943994
+// skel_l_forearm, 862184825 skel_l_upperarm, -1351644736 skel_l_calf, -1274431331 skel_r_forearm, -99825948
+// skel_spine4, 1594195302 skel_neck1. A bone that isn't named here is logged and the line says nothing about where.
+var bonePartByHash = func() map[uint32]string {
+	m := map[uint32]string{}
+	add := func(part string, names ...string) {
+		for _, n := range names {
+			m[joaat(n)] = part
+		}
+	}
+	add("head", "skel_head", "skel_head0", "skel_head1", "fb_brow", "facial_facialroot")
+	add("face", "fb_jaw")
+	add("neck", "skel_neck", "skel_neck0", "skel_neck1", "skel_neck2", "skel_neck_1", "skel_neck_2")
+	add("stomach", "skel_spine0", "skel_spine1", "skel_spine2", "skel_spine_0", "skel_spine_1", "skel_spine_2")
+	add("chest", "skel_spine3", "skel_spine4", "skel_spine5", "skel_spine6", "skel_spine_3", "skel_spine_4")
+	add("hip", "skel_pelvis", "skel_pelvis1", "skel_root", "skel_spine_root")
+	for _, sd := range []struct{ k, w string }{{"l", "left"}, {"r", "right"}} {
+		add(sd.w+" shoulder", "skel_"+sd.k+"_clavicle")
+		add(sd.w+" upper arm", "skel_"+sd.k+"_upperarm", "rb_"+sd.k+"_upperarm_roll", "rb_"+sd.k+"_armroll")
+		add(sd.w+" forearm", "skel_"+sd.k+"_forearm", "rb_"+sd.k+"_forearm_roll", "rb_"+sd.k+"_forearmroll")
+		add(sd.w+" hand", "skel_"+sd.k+"_hand", "ik_"+sd.k+"_hand", "rb_"+sd.k+"_hand_roll")
+		for _, f := range []string{"00", "01", "02", "10", "11", "12", "20", "21", "22", "30", "31", "32", "40", "41", "42"} {
+			add(sd.w+" hand", "skel_"+sd.k+"_finger"+f)
+		}
+		add(sd.w+" thigh", "skel_"+sd.k+"_thigh", "rb_"+sd.k+"_thigh_roll", "rb_"+sd.k+"_thighroll")
+		add(sd.w+" knee", "mh_"+sd.k+"_knee", "skel_"+sd.k+"_knee")
+		add(sd.w+" leg", "skel_"+sd.k+"_calf", "rb_"+sd.k+"_calf_roll", "rb_"+sd.k+"_calfroll")
+		add(sd.w+" foot", "skel_"+sd.k+"_foot", "skel_"+sd.k+"_toe0", "skel_"+sd.k+"_toe1", "ik_"+sd.k+"_foot")
+		add(sd.w+" buttock", "skel_"+sd.k+"_buttock", "rb_"+sd.k+"_buttock")
+		add(sd.w+" breast", "skel_"+sd.k+"_breast", "rb_"+sd.k+"_breast")
+	}
+	return m
+}()
+
+func bonePart(bn int) string {
+	if bn == 0 {
+		return ""
+	}
+	return bonePartByHash[uint32(int32(bn))]
+}
 
 func gameMoodLoop() {
 	for {
@@ -288,8 +328,22 @@ func gameMoodTick() {
 			freshHurt = !wasHurt && !(p.Combat && p.Tgt == "player")
 			st.hurtAt, st.hurtByYou = now, p.Dmg
 			if p.Bn != 0 { // (2.2.1) every bone logged: the list is checked against this build of the game
-				docWrite("mood", fmt.Sprintf("%s: hit, bone %d (%s)", npcName(p.ID), p.Bn, firstNonEmpty(boneName[p.Bn], "not in the list")))
+				docWrite("mood", fmt.Sprintf("%s: hit, bone %d (%s)", npcName(p.ID), p.Bn, firstNonEmpty(bonePart(p.Bn), "not a bone ViceNet knows: where isn't said")))
 			}
+		}
+		// (2.2.4) the game's flee flag changed: an event of its own (fleeing true/false), for triggers and mods
+		if !st.fleeSeen {
+			st.fleeSeen, st.fleeing = true, p.Flee
+		} else if p.Flee != st.fleeing && now.Sub(st.fleeAt) > 3*time.Second {
+			st.fleeing, st.fleeAt = p.Flee, now
+			fl, name := p.Flee, npcName(p.ID)
+			go func(id string) {
+				txt := name + " stopped running away and is catching their breath"
+				if fl {
+					txt = name + " is running away in fear"
+				}
+				emitEvent("npc_flee_changed", map[string]any{"fleeing": fl, "name": name}, id, id, EmitOpts{Text: txt, ShortLived: true, Importance: 2, TTL: 2 * time.Minute})
+			}(p.ID)
 		}
 		st.prevHitv, st.prevVc, st.lastHP = p.Hitv, p.Vc, p.HP
 		mood, why := readGameMood(s, p, st, shots, downNear)
@@ -376,6 +430,8 @@ func gameMoodTick() {
 func hurtShout(s *Snapshot, p Ped, byYou bool) {
 	how := "hit, hard (a punch or a blow)"
 	switch {
+	case jackedNow(s, p.ID) != "":
+		how = "dragged out of your own car (" + jackedNow(s, p.ID) + ")"
 	case p.Hitv:
 		how = "hit by a car"
 	case time.Since(lastPlayerShot) < 1500*time.Millisecond && byYou:
@@ -385,7 +441,7 @@ func hurtShout(s *Snapshot, p Ped, byYou bool) {
 	case byYou:
 		how = "hit by " + playerName() + " (a punch or a blow)"
 	}
-	if part := boneName[p.Bn]; part != "" {
+	if part := bonePart(p.Bn); part != "" {
 		how += ", in the " + part
 	}
 	state := ""
@@ -481,4 +537,16 @@ func pedSpeakingNow(id string) bool {
 	lineEndMu.Lock()
 	defer lineEndMu.Unlock()
 	return time.Now().Before(lineEnd[id])
+}
+
+// jackedNow (2.2.4): "" or what happened, when they were just carjacked.
+func jackedNow(s *Snapshot, id string) string {
+	j, byPlayer := jackedJustNow(s, id)
+	switch {
+	case !j:
+		return ""
+	case byPlayer:
+		return playerName() + " just dragged you out of your car and took it"
+	}
+	return "someone just dragged you out of your car and took it"
 }

@@ -362,8 +362,23 @@ func drawForm(fr *frame) {
 		}
 	}
 	const rowH = 0.034
+	const lineH = 0.022 // (2.2.4) each extra line of a long text field
 	x, w := 0.26, 0.48
-	h := 0.05 + rowH*float64(nVis) + 0.075
+	// (2.2.4) a long text (a job's description) wraps onto more lines while you're on it, up to 6, the end (where
+	// you type) always in view; off it, its first line with "..." at the end. Before, it was cut at 62 characters
+	// and what you typed past that couldn't be seen.
+	var wrapped []string
+	if row < len(fields) && formWraps(fields[row]) {
+		wrapped = formWrap(fields[row].Value+"|", 62)
+		if len(wrapped) > 6 {
+			wrapped = append([]string{"..."}, wrapped[len(wrapped)-5:]...)
+		}
+	}
+	extra := 0.0
+	if len(wrapped) > 1 {
+		extra = lineH * float64(len(wrapped)-1)
+	}
+	h := 0.05 + rowH*float64(nVis) + 0.075 + extra
 	y := 0.5 - h/2
 	if y < 0.04 {
 		y = 0.04
@@ -379,9 +394,26 @@ func drawForm(fr *frame) {
 			continue
 		}
 		sel := i == row
+		if sel && len(wrapped) > 1 {
+			hh := rowH - 0.002 + lineH*float64(len(wrapped)-1)
+			fr.rect(x+0.006, yy-0.002, w-0.012, hh, colSel)
+			fr.rect(x+0.006, yy-0.002, 0.003, hh, colAccent)
+			fr.text(x+0.016, yy+0.008, smallS, colAccent, 0, fl.Label)
+			for k, ln := range wrapped {
+				fr.text(x+0.15, yy+0.008+lineH*float64(k), smallS, colText, 0, ln)
+			}
+			yy += rowH + lineH*float64(len(wrapped)-1)
+			continue
+		}
 		if sel {
 			fr.rect(x+0.006, yy-0.002, w-0.012, rowH-0.002, colSel)
 			fr.rect(x+0.006, yy-0.002, 0.003, rowH-0.002, colAccent)
+		}
+		if !sel && formWraps(fl) && len([]rune(fl.Value)) > 62 {
+			fr.text(x+0.016, yy+0.008, smallS, colDim, 0, fl.Label)
+			fr.text(x+0.15, yy+0.008, smallS, colText, 0, string([]rune(fl.Value)[:59])+"...")
+			yy += rowH
+			continue
 		}
 		lc := uint32(colDim)
 		if sel {
@@ -467,4 +499,34 @@ func drawForm(fr *frame) {
 		fr.text(bx+bw/2, yy+0.009, smallS, tc, 1, l)
 		bx += bw + 0.012
 	}
+}
+
+// formWraps (2.2.4): a free-text field (not a toggle, choice, person or place).
+func formWraps(f formField) bool {
+	switch f.Kind {
+	case "toggle", "choice", "people", "place", "info", "number":
+		return false
+	}
+	return true
+}
+
+// formWrap: the text in lines of at most n characters, broken between words where it can be.
+func formWrap(t string, n int) []string {
+	r := []rune(t)
+	var out []string
+	for len(r) > n {
+		cut := n
+		for k := n; k > n/2; k-- {
+			if r[k] == ' ' {
+				cut = k
+				break
+			}
+		}
+		out = append(out, strings.TrimRight(string(r[:cut]), " "))
+		r = r[cut:]
+		for len(r) > 0 && r[0] == ' ' {
+			r = r[1:]
+		}
+	}
+	return append(out, string(r))
 }
