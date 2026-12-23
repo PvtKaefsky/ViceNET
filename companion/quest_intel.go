@@ -88,6 +88,7 @@ func intelGivers() []NPC {
 
 // intelQuest: IntelEngine writes one job from giverKey ("" = it picks a contact) and offers it. The quest id.
 func intelQuest(giverKey string) (string, error) {
+	chain := C().SaveChain
 	givers := intelGivers()
 	if len(givers) == 0 {
 		return "", fmt.Errorf("no contact to give a job")
@@ -113,6 +114,9 @@ func intelQuest(giverKey string) (string, error) {
 		out, err := chat("default", withLang(msgs), "IntelEngine")
 		if err != nil {
 			return "", err
+		}
+		if C().SaveChain != chain {
+			return "", errChainSwitched
 		}
 		q, offer, err := parseIntelQuest(out, g)
 		if err == nil {
@@ -382,7 +386,7 @@ func intelNamesMatch(q *Quest, g NPC) error {
 			if w0 == "" || !unicode.IsUpper([]rune(w0)[0]) {
 				continue // a name is capitalised ("will" isn't Will)
 			}
-			w := strings.ToLower(w0)
+			w := questWordName(w0, o.Description, ids)
 			for _, k := range known {
 				if w != k.first && strings.TrimSuffix(w, "s") != k.first {
 					continue
