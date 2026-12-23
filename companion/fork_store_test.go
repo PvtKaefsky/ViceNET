@@ -565,8 +565,8 @@ func forgetChains(pattern string) {
 
 func Test_STORE_6_JobNumbersFollowTheJobs(t *testing.T) {
 	forgetChains("store6jobs")
-	questTestWorld(t)
 	withChain(t, "store6jobs")
+	questTestWorld(t)
 	putFile(t, questFile(), `{"next":"lots","msgNext":"lots","quests":[{"id":"quest_000004","messageId":"msg_000007","title":"Zoya one"}]}`)
 	loadQuests()
 	if q := offerJob(t, "Boris", "Boris one"); q.ID != "quest_000005" || q.MessageID != "msg_000008" {
@@ -579,8 +579,8 @@ func Test_STORE_6_JobNumbersFollowTheJobs(t *testing.T) {
 
 func Test_STORE_30_JobsStayWithTheirChain(t *testing.T) {
 	forgetChains("store30*")
-	questTestWorld(t)
 	withChain(t, "store30two")
+	questTestWorld(t)
 	offerJob(t, "Boris", "Boris one")
 	if err := switchChain("store30one"); err != nil {
 		t.Fatal(err)
@@ -620,8 +620,8 @@ func Test_STORE_30_JobsStayWithTheirChain(t *testing.T) {
 
 func Test_STORE_31_NewChainHasNoJobs(t *testing.T) {
 	forgetChains("store31*")
-	questTestWorld(t)
 	withChain(t, "store31one")
+	questTestWorld(t)
 	for _, title := range []string{"Zoya one", "Zoya two", "Zoya three"} {
 		offerJob(t, "Zoya", title)
 	}
