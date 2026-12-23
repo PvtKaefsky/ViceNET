@@ -576,3 +576,20 @@ func Test_STORE_32_LateAnswerAfterChainSwitch(t *testing.T) {
 		}
 	}
 }
+
+func Test_STORE_32_FollowUpAfterChainSwitch(t *testing.T) {
+	n := questTextCast(t, "ru")
+	chain, asked := C().SaveChain, 0
+	questTextModel(t, func() string {
+		asked++
+		updateConfig(func(c *Config) { c.SaveChain = "другая" })
+		return "Ты там живой вообще?"
+	})
+	for range 60 {
+		quietFollowUp(Quest{GiverKey: n.Key, Title: "Доставка"})
+		updateConfig(func(c *Config) { c.SaveChain = chain })
+	}
+	if th := thread(n.Key); asked == 0 || len(th) > 0 {
+		t.Errorf("the model was asked %d times, the new chain's phone holds %v", asked, th)
+	}
+}
