@@ -71,6 +71,7 @@ These requirements cover `tokens()` in `companion/memory.go`, `grWords()` in `co
 - `tokens()` and `grWords()` give the same tokens as at `0d1ae59` for ASCII text. Check: the tests named for `MEM-2`, and `TestGroupMentionsAndMembers` in `companion/v122_test.go`, which scores English lines with `grSimilar`.
 - `localEmbed` of text that holds a word returns a vector that is not all zero. Check: the tests named for `MEM-3`.
 - At load, the companion re-embeds each offline memory whose stored vector has 384 dimensions and differs from `localEmbed` of its text, where the new vector is not all zero. An offline memory is one saved by `local-hash-384`, or one saved with no model name while no remote embedding provider is configured. With no embedding provider, a memory stored with a zero vector before this change is then recalled by a query that shares its words. Check: the tests named for `MEM-4`. Memories saved with another model than the configured one are covered by `STORE-1`, `STORE-2` and `STORE-3`.
+- With any language except `en`, the default `memory_segment` prompt ends with the rule never to write which language someone spoke. The `game_language` decorator returns the code of the chosen language. Check: the tests named for `MEM-6`.
 
 ## Reviewed Russian dictionary
 

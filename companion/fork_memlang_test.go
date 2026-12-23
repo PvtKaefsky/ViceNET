@@ -10,6 +10,9 @@ func Test_MEM_6(t *testing.T) {
 	data := map[string]any{"name": "Maria", "events": "Kyle said: \"Привет\"", "related": []*Memory{{Content: "Kyle spoke Russian."}}}
 	for lang, want := range map[string]bool{"ru": true, "es": true, "en": false} {
 		withLanguage(t, lang, nil)
+		if code, err := decorators["game_language"].fn(nil); err != nil || code != lang {
+			t.Errorf("game_language = %v, %v, want %s", code, err, lang)
+		}
 		out := renderPrompt("memory_segment", data)
 		before, after, found := strings.Cut(out, "Kyle spoke Russian.")
 		if !found {
