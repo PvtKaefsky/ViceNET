@@ -1,5 +1,59 @@
 # ViceNet changelog
 
+## 2.2.10
+
+- **People in a mission step are really there.**
+  - "Meet Flor at Quickscope": Flor never came, because the spot she'd be made on had to be out of your sight, and with you standing right there none was found. Nothing was logged either.
+  - Now people are brought from 250 m, and also for the next step while you're still on the way, so they're there before you arrive.
+  - If a spot right there can't be found, they're made 20 to 70 m off out of sight and walk over. As a last resort, anywhere at the place you're not looking.
+  - Every reason someone couldn't be brought is now written to the log.
+  - The pin is on them as soon as they're in the world.
+- **No more walking into doors.** People brought for a mission are now placed on an outdoor spot first (Lily walked into a locked door trying to reach a spot inside).
+- **The person who gave you a job knows all about it.**
+  - They know every step, which one you're on and where you're meeting. When you walk up, they were expecting you and tell you what's next.
+  - The people a step sends you to know you're coming and why.
+  - Jobs that are waiting for your answer, done or failed are known too.
+- **IntelEngine jobs:**
+  - **No more "time ran out" while you're driving there.** Game time runs about 30 times faster than real time, so "2 hours" was 4 real minutes. Jobs now get at least two game days, about 1.5 real hours.
+  - **Names and IDs must match.** "Meet Kavya at Rico's" had Vanessa's ID. A step whose words name someone else is sent back.
+  - **Cars come with the job.** A job about someone's car must use the new AcquireVehicle step, which parks the car at the place, then take it somewhere with DeliverVehicle. "Drive the Sugoi" with no car is sent back.
+  - **Their job now, not their old one.** Someone who works for you is written as your employee, with your description of the job. The job they ask for comes from that work (and for a manager, from running the place). Any other job in their bio is called the past.
+  - **Companions never give you jobs.** This applies to every source, not just IntelEngine.
+- **Missions, phase 4: fights and cars.**
+  - **DefeatHostiles / SurviveEncounter:** the enemies are made out of sight near the place when you're within 120 m, and come at you.
+  - **ProtectNPC:** enemies come for the person you protect.
+  - **DefeatNPC / CompleteBrawl:** the person squares up when you're within 12 m. Pulling a gun fails a brawl.
+  - **LoseWantedLevel:** done after 10 seconds with no stars.
+  - **AcquireVehicle:** the owner's own car, or a named model, is parked at the place. Done when you're behind its wheel.
+  - **DeliverVehicle / ProtectVehicle / KeepVehicleIntact:** checked against that car's position and health.
+  - The map points at the car, or at the nearest enemy.
+- **Missions, phase 5: things and money, handed over in person.**
+  - **AcquireItem / DeliverItem:** the game has no way to put an object in the world here, so the item changes hands when you meet and talk, and the quest keeps track of it.
+  - **CollectMoney / TransferMoney:** real money. Paying needs the cash on you.
+- **Reactions to mission progress.** When a job moves on, is done, fails or runs out of time, the person who gave it reacts if they're with you, or else your nearest companion.
+- **GPS follows the mission.**
+  - Every new step puts its place, or person, on your GPS.
+  - Asking a passenger to "put it in the GPS" puts their mission's next place in, if they're part of a running job.
+- **Business visits have two endings, and they happen.**
+  - Each visit now has a yes outcome and a no outcome that every visitor knows: what happens if you agree, what they do if you refuse, and whether they attack, leave angry or just leave.
+  - New actions BizAgreed / BizRefused make the outcome happen. Money moves as agreed.
+  - "Fuck off, I'm not paying" is now a refusal: a crew shaking you down goes for you, instead of walking off like nothing happened. "Deal, I'll pay" is an agreement.
+- **Your gun stays yours.** A visitor or anyone after you can never take your gun. "I'm not giving you shit" is no longer read as handing it over.
+- **No pace action.** The AI no longer changes your companions' pace on its own. Only `/pace` in the text box (and the menus) does.
+- **Old copies are removed.** When someone is swapped for a fresh copy and the game keeps the old one, it's now deleted the hard way: out of any car and out of every task, then deleted. If the game still won't let go, it's hidden for good (invisible, no collision, underground).
+- **Face and hair aren't taken off any more.** Whitney's face and hair went missing when her kept outfit went back on: pieces of her own body that the game counts as unnamed clothing were taken off with the change, and the game wouldn't take them back. No clothing change takes off a piece of someone's own body any more.
+- **Someone standing close is an event.**
+  - When the player, or anyone who's a threat, stands within 10 m of a person for 3 seconds, that's a short-lived event for them and whoever sees it. "A threat" means armed, aiming, swinging, in a fight on the move, or after someone.
+  - Not for your companions, and not between people of the same group (the game's relationship group, or walking together).
+  - Its importance follows the threat: 1 standing near, 2 right up close (3 m), 3 armed, 4 gun in hand or after them, 5 aiming at them.
+  - When the game itself has that person react to you being too close ("what are you staring at", "watch it"), it's one higher, and the event says they let you know they didn't like it.
+  - Once every 3 minutes per pair.
+- **On duty, the job comes first.**
+  - An employee at work now has it in their prompt that the role and your description shape what they do, how they talk to you (their boss), the jobs they ask for and how they talk with coworkers.
+  - They know their work outfit by its pieces and that it's their uniform.
+  - Everyone near knows who is in a work outfit, so nobody remarks on it, and a work outfit at work is never "dressed revealingly".
+- **Manager notes.** A manager gets "[MANAGER]" context: keep the staff working, handle trouble, report to you. "Manager notes" is a new field on the Hire and Change Job forms and the dashboard's employee editor. It appears once Manager is ticked, and only the manager gets it.
+
 ## 2.2.9
 
 - **Offer buttons back side by side.**

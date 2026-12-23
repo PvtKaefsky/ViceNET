@@ -422,6 +422,7 @@ func detectEvents(prev, cur *Snapshot) {
 	detectDriving(prev, cur)       // (2.0.9) drivers crashing over and over
 	detectPlayerState(prev, cur)   // (2.0.6) carrying, busted, wasted, guns pointed between NPCs
 	detectPlayerActions(prev, cur) // (2.2.9) buying, ATMs: small events those who see it know
+	detectStandingClose(cur)       // (2.2.10) someone standing within 10 m of a person
 
 	// Peds
 	for _, p := range cur.Peds {

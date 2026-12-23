@@ -50,6 +50,11 @@ type bizEvent struct {
 	Target  string // who they're dealing with: an employee's ped id, or "player"
 	At      time.Time
 	ToYou   *atomic.Bool // (2.2.6) the leader has started talking to you: no more lines at your people
+	// (2.2.10) the two ways it ends, known to all of them from the start
+	IfYes, IfNo, IfNoDo string
+	Amount              int
+	Payer               string
+	Result              *atomic.Int32 // 0 open, 1 the player agreed, 2 the player refused
 }
 
 // bizNear (2.2.6): you're close enough that the leader is about to talk to you (or already is).
@@ -90,7 +95,12 @@ type bizPick struct {
 	TalkTo  string `json:"talk_to"`
 	Mood    string `json:"mood"`
 	Opener  string `json:"opener"`
-	Deal    string `json:"deal,omitempty"` // (2.1.95) the money, plainly: who pays whom, how much, for what
+	Deal    string `json:"deal,omitempty"`     // (2.1.95) the money, plainly: who pays whom, how much, for what
+	IfYes   string `json:"if_yes,omitempty"`   // (2.2.10) what happens if the player agrees
+	IfNo    string `json:"if_no,omitempty"`    // (2.2.10) what they do if the player refuses or tells them off
+	IfNoDo  string `json:"if_no_do,omitempty"` // (2.2.10) attack | leave_angry | leave
+	Amount  int    `json:"amount,omitempty"`   // (2.2.10) the money in the deal
+	Payer   string `json:"payer,omitempty"`    // (2.2.10) player | them | none
 }
 
 var (
@@ -756,7 +766,9 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 			docWrite("intel", fmt.Sprintf("business event at %s: you're there, so they pull up out of sight and walk over", place))
 		}
 	}
-	ev := &bizEvent{Place: place, X: x, Y: y, Z: z, Kind: pick.Kind, Group: pick.Group, Purpose: pick.Purpose, Deal: pick.Deal, Stage: stage, CarX: cx, CarY: cy, CarZ: cz, At: time.Now(), ToYou: new(atomic.Bool)}
+	bizOutcomes(&pick)
+	ev := &bizEvent{Place: place, X: x, Y: y, Z: z, Kind: pick.Kind, Group: pick.Group, Purpose: pick.Purpose, Deal: pick.Deal, Stage: stage, CarX: cx, CarY: cy, CarZ: cz, At: time.Now(), ToYou: new(atomic.Bool),
+		IfYes: pick.IfYes, IfNo: pick.IfNo, IfNoDo: pick.IfNoDo, Amount: pick.Amount, Payer: pick.Payer, Result: new(atomic.Int32)}
 	// their car: a patrol car for the police (the game's police build on a road car), else one that fits them
 	if pick.Kind == "police_inquiry" {
 		b := policeBuilds[rand.Intn(len(policeBuilds))]
@@ -1168,6 +1180,21 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 				}
 			}
 		}
+		// (2.2.10) decided: the ending that was set out for it
+		if ev.Result != nil && !ev.Hostile {
+			switch ev.Result.Load() {
+			case 1:
+				bizLeave(ev)
+				bizLeaving(ev, 25*time.Second)
+				end(capFirst(ev.Group)+": "+playerName()+" agreed. "+capFirst(ev.IfYes)+".", false)
+				return
+			case 2:
+				bizLeave(ev)
+				bizLeaving(ev, 25*time.Second)
+				end(capFirst(ev.Group)+": "+playerName()+" refused. "+capFirst(ev.IfNo)+".", false)
+				return
+			}
+		}
 		if fighting || ev.Hostile { // (2.1.78) turned on you: it ends when they're down or you've gone
 			continue
 		}
@@ -1423,7 +1450,7 @@ Time: %s. Pick ONE believable thing that happens now: a small group turns up the
 Fit it to what the place really is and to the people there: their roles, what they're paid (underpaid staff, a manager on big money, a partner's cut, how long they've been there), how much money the place has. Someone who heard what one of them gets paid, a worker's angry relative, a recruiter poaching the best one, someone who wants that job: all fair, when it fits.
 It must be a COMPLETELY different idea from every visit above: different people, a different reason, a different opener. Never the same kind of group with the same kind of ask again. It can follow from what happened before AT THIS PLACE (a consequence of a fight, a deal or a no; someone sent by people from an earlier visit here; the inspector who got paid off back for more), or be something new. Every place is a separate business at its own address: a deal, a permit, a fight or a problem at one of his other places belongs to THAT place, never to this one. Only link this visit to something at another place when these visitors would really know about it AND have a good reason to come HERE, to a different address, about it (e.g. the same gang wants payback from the owner wherever they can find him); then the purpose and the opener must say plainly that it happened at that other place, by name. When in doubt, keep it about this place only. Only things that really happened above; don't make up earlier visits.
 Kinds (use one of these): %s.
-Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three men from a rival crew')","count":2-4,"purpose":"why they came, specific, one sentence","talk_to":"player or employee","mood":"friendly | businesslike | tense | threatening","opener":"the first thing their leader says when they walk up, in their own voice, one or two sentences: they introduce themselves first (who they are, who they're with), then get to it","deal":"the money, if there is any, said plainly from %s's side: who pays whom, how much, for what (e.g. 'they pay %s $4,000 to film there' or '%s pays them $500 a week'), or 'none'"}`,
+Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three men from a rival crew')","count":2-4,"purpose":"why they came, specific, one sentence","talk_to":"player or employee","mood":"friendly | businesslike | tense | threatening","opener":"the first thing their leader says when they walk up, in their own voice, one or two sentences: they introduce themselves first (who they are, who they're with), then get to it","deal":"the money, if there is any, said plainly from %s's side: who pays whom, how much, for what (e.g. 'they pay %s $4,000 to film there' or '%s pays them $500 a week'), or 'none'","if_yes":"what happens if he agrees, plainly (e.g. 'he pays $500 and they leave the place alone this week')","if_no":"what they do right then if he refuses or tells them off (e.g. 'they beat him down and smash the front window', 'they leave and file the violation')","if_no_do":"attack | leave_angry | leave (a crew shaking him down attacks; officials and business people leave)","amount":0,"payer":"player | them | none"}`,
 		playerName(), place, holds, strings.Join(staffLines, "\n"), playerName(), histText, tod, lean, nemNote, strings.Join(kinds, ", "), playerName(), playerName(), playerName())
 	// (2.1.62) the default model: the decisions one is a classifier on some setups ("choice: none") and errored
 	// (2.1.93) a plan of a kind that isn't this time's (trouble when it's good news, the same kind as the last
@@ -1540,6 +1567,10 @@ func bizVisitorNote(id string) []string {
 		note += fmt.Sprintf(" You came here WITH %s: you're on the same side, you want the same thing, and you back each other up; you never argue with them as if they were the other side.", strings.Join(mates, " and "))
 	}
 	note += fmt.Sprintf(" You don't work here and %s isn't your boss: %s owns this place, and he and his staff are the people you came to deal with.", playerName(), playerName())
+	// (2.2.10) both ways it can end, and what to do the moment it's decided
+	if ev.IfYes != "" || ev.IfNo != "" {
+		note += fmt.Sprintf(" How this ends, one of two ways: if %s agrees, %s (then use BizAgreed). If he refuses, stalls you off or tells you where to go, %s (then use BizRefused, right then: you don't keep asking, and you never just walk off like nothing happened).", playerName(), firstNonEmpty(ev.IfYes, "you get what you came for and go"), firstNonEmpty(ev.IfNo, "you leave unhappy"))
+	}
 	if ev.Deal != "" && !strings.EqualFold(ev.Deal, "none") {
 		note += " The money, exactly: " + ev.Deal + ". Keep who pays whom straight in everything you say, and say it so it can't be heard the wrong way round."
 	}
@@ -1746,3 +1777,115 @@ func bizNoteStaff(key, workplace string) string {
 	}
 	return fmt.Sprintf("RIGHT NOW at work (%s): %s turned up %s (%s), and they're %s. %s has been told.", cp.Place, cp.Pick.Group, humanAgo(cp.Announced), cp.Pick.Purpose, state, playerName())
 }
+
+// bizOutcomes (2.2.10): every visit has its two endings: if the player agrees, and if he refuses. Filled in by
+// kind when the plan didn't say (a crew shaking him down attacks on a no).
+func bizOutcomes(p *bizPick) {
+	switch p.IfNoDo {
+	case "attack", "leave_angry", "leave":
+	default:
+		switch p.Kind {
+		case "protection_racket", "rival_crew":
+			p.IfNoDo = "attack"
+		case "police_inquiry", "inspector", "insurance", "customer_trouble":
+			p.IfNoDo = "leave_angry"
+		default:
+			p.IfNoDo = "leave"
+		}
+	}
+	if p.Payer != "player" && p.Payer != "them" {
+		p.Payer = "none"
+	}
+	if p.Amount < 0 {
+		p.Amount = 0
+	}
+	if p.Amount > 50000 {
+		p.Amount = 50000
+	}
+	if p.Amount == 0 {
+		p.Payer = "none"
+	}
+	if strings.TrimSpace(p.IfYes) == "" {
+		switch p.Payer {
+		case "player":
+			p.IfYes = fmt.Sprintf("he pays $%d and they go", p.Amount)
+		case "them":
+			p.IfYes = fmt.Sprintf("they pay him $%d and go", p.Amount)
+		default:
+			p.IfYes = "they get what they came for and go"
+		}
+	}
+	if strings.TrimSpace(p.IfNo) == "" {
+		switch p.IfNoDo {
+		case "attack":
+			p.IfNo = "they make him regret it, right there"
+		case "leave_angry":
+			p.IfNo = "they leave angry, and it'll come back on him"
+		default:
+			p.IfNo = "they leave"
+		}
+	}
+}
+
+// bizResolve (2.2.10): the visit is decided (BizAgreed / BizRefused, or the player's words): what was set out
+// for that ending happens. Once.
+func bizResolve(ev *bizEvent, yes bool, why string) string {
+	if ev == nil || ev.Result == nil || !ev.Result.CompareAndSwap(0, map[bool]int32{true: 1, false: 2}[yes]) {
+		return ""
+	}
+	s := currentWorld()
+	if yes {
+		switch ev.Payer {
+		case "player":
+			if r := takeFromPlayer(ev.Amount); r == payShort {
+				ev.Result.Store(2)
+				docWrite("intel", fmt.Sprintf("business event at %s: you agreed but didn't have $%d", ev.Place, ev.Amount))
+				return bizResolveNo(ev, s, "he agreed but didn't have the money")
+			}
+			noticeInfo("", "At "+ev.Place, fmt.Sprintf("You paid %s $%s.", ev.Group, commas(ev.Amount)))
+		case "them":
+			giveToPlayer(ev.Amount)
+			noticeInfo("", "At "+ev.Place, fmt.Sprintf("%s paid you $%s.", capFirst(ev.Group), commas(ev.Amount)))
+		}
+		for _, id := range ev.IDs {
+			addMemory(id, fmt.Sprintf("At %s, %s agreed: %s.", ev.Place, playerName(), ev.IfYes))
+		}
+		emitEvent("business_event", map[string]any{"place": ev.Place, "group": ev.Group, "stage": "agreed"}, ev.Leader, "player",
+			EmitOpts{Text: fmt.Sprintf("At %s, %s agreed with %s: %s", ev.Place, playerName(), ev.Group, ev.IfYes), Importance: 3, TTL: 20 * time.Minute})
+		docWrite("intel", fmt.Sprintf("business event at %s: you agreed (%s): %s", ev.Place, why, ev.IfYes))
+		return ev.Group + ": " + ev.IfYes
+	}
+	return bizResolveNo(ev, s, why)
+}
+
+func bizResolveNo(ev *bizEvent, s *Snapshot, why string) string {
+	for _, id := range ev.IDs {
+		addMemory(id, fmt.Sprintf("At %s, %s refused you (%s): %s.", ev.Place, playerName(), why, ev.IfNo))
+	}
+	docWrite("intel", fmt.Sprintf("business event at %s: you refused (%s): %s (%s)", ev.Place, why, ev.IfNo, ev.IfNoDo))
+	if ev.IfNoDo == "attack" && s != nil {
+		ev.Hostile = true
+		style := "fists"
+		if rand.Intn(100) < C().HostileGunPct {
+			style = "gun"
+		}
+		for _, id := range ev.IDs {
+			if q, ok := s.ped(id); ok && !q.Dead && !q.Down {
+				armForStyle(id, style)
+				markAggressor(id, "player", fmt.Sprintf("%s refused you at %s: %s", playerName(), ev.Place, ev.IfNo))
+				sendCmd("ACT", crewAttackAct(id), id, noID, "")
+				go pressAttack(id, "player")
+			}
+		}
+		emitEvent("business_event", map[string]any{"place": ev.Place, "group": ev.Group, "stage": "fight"}, ev.Leader, "player",
+			EmitOpts{Text: fmt.Sprintf("At %s, %s refused %s, and they went for him: %s", ev.Place, playerName(), ev.Group, ev.IfNo), Importance: 5, TTL: 20 * time.Minute})
+		return ev.Group + " turned on you"
+	}
+	emitEvent("business_event", map[string]any{"place": ev.Place, "group": ev.Group, "stage": "refused"}, ev.Leader, "player",
+		EmitOpts{Text: fmt.Sprintf("At %s, %s refused %s: %s", ev.Place, playerName(), ev.Group, ev.IfNo), Importance: 3, TTL: 20 * time.Minute})
+	return ev.Group + ": " + ev.IfNo
+}
+
+// bizRefusalRe (2.2.10): the player clearly turning them down.
+var bizRefusalRe = regexp.MustCompile(`(?i)\b(fuck (off|you|outta here|out of here)|get (lost|out|the fuck)|beat it|go away|piss off|no deal|hell no|not (paying|giving|gonna pay|gonna give|happening|interested)|i'?m not (paying|giving)|you'?re not getting|ain'?t (paying|giving)|kill me|over my dead body|get off my)\b`)
+var bizAgreeRe = regexp.MustCompile(`(?i)\b(deal|you got (it|a deal)|i'?ll pay|here'?s (the|your) (money|cash)|fine,? (i'?ll|take it)|okay,? (i'?ll|deal)|we have a deal)\b`)

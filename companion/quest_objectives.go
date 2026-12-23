@@ -33,7 +33,7 @@ type objHandler struct {
 	Tick     func(q *Quest, o *QuestObjective, s *Snapshot, gameMin int64) objResult
 }
 
-func (h *objHandler) supported() bool { return h.Phase <= 3 && h.Tick != nil } // (2.2.6) phases 1-3
+func (h *objHandler) supported() bool { return h.Phase <= 5 && h.Tick != nil } // (2.2.10) phases 1-5
 
 var objHandlers = map[string]*objHandler{}
 
@@ -202,20 +202,6 @@ func init() {
 		phase int
 		d     string
 	}{
-		{"ProtectNPC", 4, "Keep someone alive through a fight."},
-		{"DefeatNPC", 4, "Beat a particular person."},
-		{"DefeatHostiles", 4, "Beat the quest's enemies."},
-		{"SurviveEncounter", 4, "Live through it."},
-		{"LoseWantedLevel", 4, "Lose the cops."},
-		{"CompleteBrawl", 4, "Win a fistfight."},
-		{"AcquireVehicle", 4, "Get a particular car."},
-		{"DeliverVehicle", 4, "Bring a car somewhere."},
-		{"ProtectVehicle", 4, "Get a car there in one piece."},
-		{"KeepVehicleIntact", 4, "Keep a car's damage down."},
-		{"AcquireItem", 5, "Get a quest item."},
-		{"DeliverItem", 5, "Hand over a quest item."},
-		{"CollectMoney", 5, "Collect a payment."},
-		{"TransferMoney", 5, "Make a payment."},
 		{"FollowNPC", 6, "Follow someone without losing them."},
 		{"FollowVehicle", 6, "Tail a car."},
 		{"TakePhoto", 6, "Take a picture."},

@@ -413,9 +413,30 @@ var actionDefs = []*ActionDef{
 			transferItem(n.ID, t.ID, prm["item"])
 			return n.Name + " gave " + npcName(t.ID) + ": " + prm["item"]
 		}},
+	// (2.2.10) a business visit's two endings
+	{Name: "BizAgreed", Category: "Business", DefaultOn: true,
+		Description: "You came to {{ player.name }}'s place on business (see your situation): they just AGREED to what you came for. What you set out for a yes happens (the money changes hands) and you go.",
+		Effect:      "the yes ending of the visit (money moves as agreed), then they leave", When: "on a business visit, once they've said yes",
+		eligible: func(p Ped, n NPC, s *Snapshot) bool {
+			ev := bizVisitorOf(p.ID)
+			return ev != nil && ev.Result != nil && ev.Result.Load() == 0
+		},
+		run: func(s *Snapshot, n NPC, prm map[string]string) string {
+			return bizResolve(bizVisitorOf(n.ID), true, "they said yes")
+		}},
+	{Name: "BizRefused", Category: "Business", DefaultOn: true,
+		Description: "You came to {{ player.name }}'s place on business (see your situation): they just REFUSED, stalled you off or told you where to go. What you set out for a no happens, right now (a crew shaking them down goes for them).",
+		Effect:      "the no ending of the visit: they attack, or leave angry, as set out", When: "on a business visit, once they've said no",
+		eligible: func(p Ped, n NPC, s *Snapshot) bool {
+			ev := bizVisitorOf(p.ID)
+			return ev != nil && ev.Result != nil && ev.Result.Load() == 0
+		},
+		run: func(s *Snapshot, n NPC, prm map[string]string) string {
+			return bizResolve(bizVisitorOf(n.ID), false, "they refused")
+		}},
 	{Name: "AcceptItemFromPlayer", Category: "Items & money", DefaultOn: true, Params: `{"item": "what the player hands you"}`,
-		Description: "Take something the player is handing you (\"here, take my sunglasses\", \"take my gun\").", Effect: "ViceNet inventory: moves it from the player to you (a gun leaves the player's inventory for real and goes into yours: you can draw and use it once the game confirms it)", When: "always",
-		eligible: func(p Ped, n NPC, s *Snapshot) bool { return true },
+		Description: "Take something the player is handing you (\"here, take my sunglasses\", \"take my gun\"). Only when they actually offer it in words: never when they refuse, and never take it yourself.", Effect: "ViceNet inventory: moves it from the player to you (a gun leaves the player's inventory for real and goes into yours: you can draw and use it once the game confirms it)", When: "the player offered it",
+		eligible: func(p Ped, n NPC, s *Snapshot) bool { return bizVisitorOf(p.ID) == nil }, // (2.2.10) a visitor shaking you down can't take your things
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
 			if prm["item"] == "" {
 				return ""
@@ -517,6 +538,15 @@ var actionDefs = []*ActionDef{
 			if !playerAskedRecently(n.ID, 3*time.Minute) {
 				publish("action", n.Name, "ChangeDestination: skipped (you didn't ask or agree in the last 3 minutes)", nil)
 				return "" // the player has to ask or agree first
+			}
+			// (2.2.10) a job they're part of with a place to go: that goes in the GPS (Vanessa, being driven to her
+			// car, was asked to put the destination in)
+			if x, y, z, label, ok := questDestFor(n.VNID); ok {
+				if err := setWaypoint(x, y, z); err == nil {
+					noteDestName(x, y, label)
+					uiNote("pin", n.Name, "Heading to "+label+". Waypoint set.")
+					return ""
+				}
 			}
 			pl, ok := resolvePlace(strings.TrimSpace(prm["place"]), n.ID)
 			if !ok {

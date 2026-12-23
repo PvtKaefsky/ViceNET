@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // (2.2.5) quests, phase 1: offer, Accept / Deny / Deny (Silent), steps checked against the snapshot, one payment,
@@ -41,8 +42,8 @@ func newTestQuest(n NPC, money int) *Quest {
 func TestQuestValidation(t *testing.T) {
 	_, n := questTestWorld(t)
 	q := newTestQuest(n, 0)
-	q.Objectives = append(q.Objectives, &QuestObjective{Type: "ProtectNPC"})
-	if _, err := createQuest(q, "test"); err == nil || !strings.Contains(err.Error(), "phase 4") {
+	q.Objectives = append(q.Objectives, &QuestObjective{Type: "TakePhoto"})
+	if _, err := createQuest(q, "test"); err == nil || !strings.Contains(err.Error(), "phase 6") {
 		t.Fatal("a later phase's step must be refused:", err)
 	}
 	q = newTestQuest(n, 0)
@@ -277,7 +278,7 @@ func TestQuestPhase3Validation(t *testing.T) {
 // (2.2.6) phase 3: IntelEngine's answer goes through the same checks as any quest.
 func TestQuestIntelParse(t *testing.T) {
 	_, n := questTestWorld(t)
-	if p := intelQuestPrompt(n); !strings.Contains(p, "STEPS THE GAME CAN CHECK") || !strings.Contains(p, "PersuadeNPC") || strings.Contains(p, "ProtectNPC") {
+	if p := intelQuestPrompt(n); !strings.Contains(p, "STEPS THE GAME CAN CHECK") || !strings.Contains(p, "PersuadeNPC") || strings.Contains(p, "TakePhoto") {
 		t.Fatal("the prompt lists only the steps the game can check")
 	}
 	out := `{"title":"Ride","why":"My car's in the shop and I start a shift.","offer_text":"Can you get me to work? Car's dead.","reward":0,
@@ -325,5 +326,59 @@ func TestQuestStepPlaceAndIDs(t *testing.T) {
 	}
 	if got := pillText("Jason, baby, quick one. Vanessa hasn't shown her face"); len([]rune(got)) > 28 {
 		t.Fatal("the pill shows the first words only:", got)
+	}
+}
+
+// (2.2.10) phases 4 and 5: checks against the game, money that really moves.
+func TestQuestPhase45(t *testing.T) {
+	s, n := questTestWorld(t)
+	q := newTestQuest(n, 0)
+	q.Objectives = []*QuestObjective{{Type: "DeliverVehicle", Params: map[string]any{"locationKey": "pickup"}}}
+	if _, err := createQuest(q, "test"); err == nil {
+		t.Fatal("a car delivery needs the car first (AcquireVehicle)")
+	}
+	q = newTestQuest(n, 0)
+	q.Objectives = []*QuestObjective{{Type: "LoseWantedLevel"}, {Type: "TransferMoney", Params: map[string]any{"actorId": n.VNID, "amount": 50.0}}}
+	c, err := createQuest(q, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	paid := 0
+	old := takeFromPlayer
+	takeFromPlayer = func(a int) int { paid += a; return payDone }
+	defer func() { takeFromPlayer = old }()
+	c, _ = offerQuest(c.ID, "Pay my guy.")
+	if c, err = decideQuest(c.ID, "accept", c.MessageID); err != nil {
+		t.Fatal(err)
+	}
+	s.Player.Wanted = 2
+	questTick()
+	s.Player.Wanted = 0
+	questTick()
+	st4Mu.Lock()
+	for k, v := range st4 {
+		if strings.HasPrefix(k, c.ID+"/") {
+			v.ClearAt = time.Now().Add(-11 * time.Second)
+		}
+	}
+	st4Mu.Unlock()
+	questTick()
+	if q, _ := questCopy(c.ID); q.Current != 1 {
+		t.Fatal("no wanted level for 10 s: done")
+	}
+	questHeard("player", n.ID, "here's what I owe")
+	questHeard(n.ID, "player", "thanks")
+	questTick() // starts the payment
+	for i := 0; i < 50 && paid == 0; i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	questTick()
+	if paid != 50 {
+		q, _ := questCopy(c.ID)
+		t.Fatal("paid", paid, q.Current, q.Objectives[1].Status, q.Objectives[1].Progress, sigRead(&q, q.Objectives[1]))
+	}
+	if q, _ := questCopy(c.ID); q.Status != QCompleted {
+		t.Fatal("paid in person: done, got", q.Status)
 	}
 }

@@ -543,6 +543,19 @@ POST /api/v1/quests
 | `player_said`, `player_antagonized`, `player_bought`, `player_atm` events | event bus | Importance 1, short-lived. The player's interaction lines, with data `context` and `to`. Purchases, with data `amount`, `place` and `ate`. ATM use, with data `amount` and `kind` (withdraw or deposit). Purchase and ATM witnesses are only those with line of sight to the player, or within 3 m. |
 | Map icon on people | game | A person step's icon and the tracked waypoint follow the person's exact position (2 m, every 2 s) whenever they're in the world. |
 
+## What 2.2.10 added
+
+| What | Where | Notes |
+|---|---|---|
+| Quest steps, phase 4 | objectives | `DefeatHostiles`, `SurviveEncounter`, `ProtectNPC` (with `count` 1-6, `who`, `style` gun or fists, `locationKey`; `seconds` for survive; `actorId` for protect). `DefeatNPC` and `CompleteBrawl` (with `actorId`). `LoseWantedLevel`. `AcquireVehicle` (with `ownerId` or `model`, and `locationKey`). `DeliverVehicle` and `ProtectVehicle` (with `locationKey`, `radius`, `minHealth`), and `KeepVehicleIntact` (with `minHealth`, `seconds`): these three need an `AcquireVehicle` step before them. |
+| Quest steps, phase 5 | objectives | `AcquireItem` and `DeliverItem` (with `item`, `actorId`): handed over in person, tracked by the quest. `CollectMoney` and `TransferMoney` (with `actorId`, `amount`): real money. Phase 6 is still refused. |
+| Business visit endings | `bizPick` | `if_yes`, `if_no`, `if_no_do` (attack, leave_angry or leave), `amount`, `payer` (player, them or none). Filled in by kind when missing. |
+| `BizAgreed`, `BizRefused` actions | actions | Eligible on an undecided business visit (decorator `business_visit_open`). |
+| `manager_notes` | `POST /api/fw/employees/{key}` with `do: "edit"`, and the employee JSON | The player's notes for a manager. |
+| `despawn_hard` | ViceNet.asi `game` executors | Deletes a ped the deferred delete left behind (out of its car and tasks, then `DELETE_PED`), or hides it for good. |
+| `standing_close` event | event bus | Short-lived. Data: `distance`, `threat` (1-5, also the importance). Actors: who's standing close, then the person. |
+| `SetPace` action | removed | The pace is set with `/pace` or the menus. |
+
 ## Game
 
 `GET /game/state` (player, world text, raw snapshot), `POST /game/command {"command": "ACT", "args": ["wait", id, "", ""]}`

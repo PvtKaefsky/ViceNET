@@ -393,7 +393,7 @@ func runVisit(v *Visit) {
 							// range, a second failure: they're taken away there and put at the wheel of their car on a
 							// road out of sight 120-320 m from you, and drive the rest (in range from the start)
 							if id, how, err := spawnInCarMin(pn, s, false, 120); err == nil {
-								sendCmd("ACT", "despawn", v.Ent, noID, "")
+								despawnPed(v.Ent) // (2.2.10) checked: never two of them
 								linkEntity(v.Key, id)
 								keepAlive(id)
 								visitMu.Lock()
@@ -507,7 +507,7 @@ func runVisit(v *Visit) {
 			old := v.Ent
 			if e, ok := entityInfo(old); ok && e.Exists {
 				if math.Hypot(e.X-s.Player.X, e.Y-s.Player.Y) > 80 {
-					sendCmd("ACT", "despawn", old, noID, "")
+					despawnPed(old) // (2.2.10) checked: never two of them
 				} else {
 					sendCmd("ACT", "release", old, noID, "")
 				}

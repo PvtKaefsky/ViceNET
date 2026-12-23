@@ -40,3 +40,29 @@ func TestPlayerBoughtEvent(t *testing.T) {
 		t.Fatal("only who can see the player knows:", got.Witnesses)
 	}
 }
+
+// (2.2.10) someone standing within 10 m for 3 s: a small event, its weight by the threat.
+func TestStandingClose(t *testing.T) {
+	cur := &Snapshot{Player: Player{X: 0, Y: 0, Armed: true, Wpn: 123},
+		Peds: []Ped{{ID: "near", Human: true, X: 2, Y: 0}, {ID: "far", Human: true, X: 30, Y: 0}, {ID: "comp", Human: true, X: 1, Y: 0, Follower: true}}}
+	closeSince = map[closeKey]time.Time{}
+	closeSaid = map[closeKey]time.Time{}
+	detectStandingClose(cur)
+	closeSince[closeKey{"player", "near"}] = time.Now().Add(-4 * time.Second)
+	closeSince[closeKey{"player", "comp"}] = time.Now().Add(-4 * time.Second)
+	detectStandingClose(cur)
+	var got []Event
+	evMu.Lock()
+	for _, e := range events {
+		if e.Kind == "standing_close" {
+			got = append(got, e)
+		}
+	}
+	evMu.Unlock()
+	if len(got) != 1 || !inList(got[0].Actors, "near") {
+		t.Fatal("one event, for the person close by (not the companion, not the far one):", got)
+	}
+	if got[0].Importance != 4 {
+		t.Fatal("a gun in hand, right up close: importance 4, got", got[0].Importance)
+	}
+}

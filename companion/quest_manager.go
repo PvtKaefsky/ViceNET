@@ -275,6 +275,18 @@ func createQuest(q *Quest, source string) (Quest, error) {
 
 // offerQuest: the giver texts you the offer; it waits for your answer (Pending). Nothing is spawned or set up.
 func offerQuest(id, text string) (Quest, error) {
+	// (2.2.10) a companion (with you right now) never gives you a job
+	questMu.Lock()
+	gk := ""
+	if x, ok := questByID[id]; ok {
+		gk = x.GiverKey
+	}
+	questMu.Unlock()
+	if gk != "" {
+		if g := npcSnapshot(gk); g.Following || g.Guard {
+			return Quest{}, errors.New(g.Name + " is your companion right now: companions don't give you jobs")
+		}
+	}
 	questMu.Lock()
 	q, ok := questByID[id]
 	if !ok {
@@ -641,6 +653,7 @@ func failQuestLocked(q *Quest, reason string) {
 
 func announceQuest(a questAnnounce) {
 	q := a.q
+	go questReaction(a) // (2.2.10) the giver (if they're with you) or your companions react to it
 	switch a.kind {
 	case "quest_expired":
 		questNotice(q, "Mission Expired", q.Title)
@@ -670,9 +683,7 @@ func announceQuest(a questAnnounce) {
 			questNotice(q, "Objective Updated", objWords(q, a.obj))
 		}
 		questObjEvent("quest_objective_started", q, a.obj, "")
-		if q.Tracked {
-			questWaypoint(q)
-		}
+		questWaypoint(q) // (2.2.10) the new step's place (or person) goes on the GPS, every time
 	case "quest_objective_failed":
 		questObjEvent("quest_objective_failed", q, a.obj, a.extra)
 	}
@@ -687,6 +698,9 @@ func objWords(q Quest, o *QuestObjective) string {
 		return o.Description
 	}
 	if w := objWords23(q, o); w != "" { // (2.2.6) phases 2 and 3
+		return w
+	}
+	if w := objWords45(q, o); w != "" { // (2.2.10) phases 4 and 5
 		return w
 	}
 	loc := func() string {
@@ -877,4 +891,61 @@ func questNotice(q Quest, title, text string) {
 	} else {
 		notify(title + ": " + text)
 	}
+}
+
+// questReaction (2.2.10): when a job moves on, is done, fails or runs out of time, the people with the player
+// react: the giver if they're right there (within 20 m), else the companion nearest the player. A trigger like
+// any other (urgent turn, keyed per quest), never on the phone.
+func questReaction(a questAnnounce) {
+	q := a.q
+	var what string
+	switch a.kind {
+	case "quest_objective_completed":
+		if a.obj == nil {
+			return
+		}
+		what = "that part's done: " + objWords(q, a.obj)
+		if q.Current < len(q.Objectives) {
+			if nx := q.cur(); nx != nil && nx.Status == ObjActive {
+				what += ". Next: " + objWords(q, nx)
+			}
+		}
+	case "quest_completed":
+		what = "the whole job is done"
+	case "quest_failed":
+		what = "it fell through: " + a.extra
+	case "quest_expired":
+		what = "time ran out on it"
+	default:
+		return
+	}
+	s := currentWorld()
+	if s == nil {
+		return
+	}
+	who := ""
+	if g := npcSnapshot(q.GiverKey); g.ID != "" {
+		if p, ok := s.ped(g.ID); ok && !p.Dead && s.distToPlayer(p) <= 20 {
+			who = g.ID
+		}
+	}
+	if who == "" {
+		best := 1e9
+		for _, p := range s.Peds {
+			if (p.Follower || p.Guard) && !p.Dead && !unconscious(p) {
+				if d := s.distToPlayer(p); d < best && d <= 25 {
+					best, who = d, p.ID
+				}
+			}
+		}
+	}
+	if who == "" {
+		return
+	}
+	trig := fmt.Sprintf("(%s's job for %s, %q: %s. React to it, to %s, as yourself: a line, not a speech.)", q.GiverName, playerName(), q.Title, what, playerName())
+	if npcSnapshot(who).VNID == q.GiverID {
+		trig = fmt.Sprintf("(The job you gave %s, %q: %s. React to it, to them, as yourself: a line.)", playerName(), q.Title, what)
+	}
+	requestSpeak(P3Reaction, "quest:"+q.ID, trig, 0, func(t *SpeechTurn) { npcRespondT(who, "player", trig, 0, t) })
+	docWrite("quests", fmt.Sprintf("%s: %s reacts (%s)", q.Title, npcName(who), what))
 }

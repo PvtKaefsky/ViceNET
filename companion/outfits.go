@@ -419,6 +419,29 @@ func clothSetMode(pedID, mode string, add, rm []string) ([]string, error) {
 	if pedID == "" {
 		return nil, errors.New("they aren't around")
 	}
+	// (2.2.10) a piece of their own body (face, hair, skin: in their own body as first read) is never taken off,
+	// whatever asked for it: the game wouldn't take it back afterwards
+	if len(rm) > 0 {
+		own := map[string]bool{}
+		for _, o := range ownBody(pedID) {
+			if len(o) == 16 {
+				own[strings.ToUpper(o[8:])] = true
+			}
+		}
+		if len(own) > 0 {
+			keep := rm[:0:0]
+			for _, r := range rm {
+				k := strings.ToUpper(r)
+				if len(k) == 16 {
+					k = k[8:]
+				}
+				if !own[k] {
+					keep = append(keep, r)
+				}
+			}
+			rm = keep
+		}
+	}
 	if len(add) == 0 && len(rm) == 0 {
 		return nil, nil
 	}
@@ -852,7 +875,7 @@ func respawnOwnLook(pedID string) error {
 	// (2.2.4) the old one has to be gone for real: never two of them. Removed, then checked in the game's ped list
 	// (same model at that handle) for 6 s. A handle the game hands to someone else (another model) is gone too.
 	oldGone := false
-	sendCmd("ACT", "despawn", pedID, noID, "")
+	despawnPed(pedID) // (2.2.10) checked: never two of them
 	{
 		for t0 := time.Now(); time.Since(t0) < 6*time.Second; time.Sleep(250 * time.Millisecond) {
 			w := currentWorld()
@@ -871,8 +894,9 @@ func respawnOwnLook(pedID string) error {
 	if oldGone {
 		docWrite("outfits", fmt.Sprintf("%s: a fresh copy in the look they were first seen in (new ped %s; the old one %s is gone)", n.Name, id, pedID))
 	} else {
-		docWrite("outfits", fmt.Sprintf("%s: a fresh copy in the look they were first seen in (new ped %s) - the old one %s is STILL in the game 6 s after it was removed", n.Name, id, pedID))
-		notify(n.Name + ": the old copy couldn't be removed by the game")
+		// (2.2.10) never two of them: the old copy is taken out the hard way (deleted, or hidden for good)
+		sendCmd("ACT", "despawn_hard", pedID, noID, "")
+		docWrite("outfits", fmt.Sprintf("%s: a fresh copy in the look they were first seen in (new ped %s); the old one %s was still in the game 6 s later, so it was removed the hard way", n.Name, id, pedID))
 	}
 	time.Sleep(1500 * time.Millisecond)
 	own := ownBody(id)
@@ -1203,8 +1227,18 @@ func setPieces(who string, want []string) error {
 			add = append(add, w)
 		}
 	}
+	// (2.2.10) never take off a piece of their own body (face, hair, skin...): an item the game counts as
+	// clothing with no name in any catalogue, but that is in their own body as first read, used to be taken off
+	// with an outfit change ("5 of their own items (face, hair...) went missing with the change") and the game
+	// wouldn't take it back. It stays on now.
+	own := map[string]bool{}
+	for _, o := range ownBody(pid) {
+		if len(o) == 16 {
+			own[strings.ToUpper(o[8:])] = true
+		}
+	}
 	for _, p := range cur {
-		if !wantIDs[p.ID] {
+		if !wantIDs[p.ID] && !own[p.ID] {
 			rm = append(rm, p.ID)
 		}
 	}
@@ -1883,4 +1917,22 @@ func firstErr(e ...error) error {
 		}
 	}
 	return nil
+}
+
+// despawnPed (2.2.10): a ped out of the world (a person swapped for a fresh copy of themselves). The game's
+// deferred delete first; 4 s later, if the game still has it, the hard way (deleted, or hidden for good).
+func despawnPed(id string) {
+	if id == "" {
+		return
+	}
+	sendCmd("ACT", "despawn", id, noID, "")
+	go func() {
+		time.Sleep(4 * time.Second)
+		if w := currentWorld(); w != nil {
+			if _, still := w.ped(id); still {
+				sendCmd("ACT", "despawn_hard", id, noID, "")
+				docWrite("outfits", "an old copy ("+id+") was still in the game 4 s after it was removed: removed the hard way")
+			}
+		}
+	}()
 }

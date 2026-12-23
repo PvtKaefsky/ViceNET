@@ -313,7 +313,12 @@ func actorInfo(id string) map[string]any {
 		m["speechStyle"] = n.Bio.SpeechStyle
 	}
 	m["numberTalkOK"] = numberTalkOK(*n) && !attackedPlayerRecently(n.Key) // (2.0.61) GiveContactToPlayer
-	m["askedForNumber"] = playerAskedForNumber(*n)                         // (2.0.61) ShareNumber
+	if ev := bizVisitorOf(id); ev != nil && ev.Result != nil && ev.Result.Load() == 0 {
+		m["bizOpen"] = true // (2.2.10) BizAgreed / BizRefused
+	} else {
+		m["bizOpen"] = false
+	}
+	m["askedForNumber"] = playerAskedForNumber(*n) // (2.0.61) ShareNumber
 	if ok && s != nil {
 		m["health"] = int64(p.HP)
 		m["isDead"] = p.Dead
@@ -451,6 +456,7 @@ func init() {
 	boolDeco("is_follower", "Following the player (ViceNet companion or bodyguard).", func(m map[string]any) bool { return jTruthy(m["isFollower"]) })
 	boolDeco("is_bodyguard", "The player's bodyguard.", func(m map[string]any) bool { return jTruthy(m["isBodyguard"]) })
 	boolDeco("knows_numbers", "Has other people's phone numbers (1.23).", func(m map[string]any) bool { return jTruthy(m["knowsNumbers"]) })
+	boolDeco("business_visit_open", "(2.2.10) On a business visit to the player's place that hasn't been decided yet (BizAgreed / BizRefused).", func(m map[string]any) bool { return jTruthy(m["bizOpen"]) })
 	boolDeco("number_talk_ok", "(2.0.61) A real conversation with the player (3+ lines each way in the last 30 min) where numbers or plans came up, and they haven't attacked the player in the last 2 hours.", func(m map[string]any) bool { return jTruthy(m["numberTalkOK"]) })
 	boolDeco("asked_for_number", "(2.0.61) The player asked them for a phone number in the last 5 minutes.", func(m map[string]any) bool { return jTruthy(m["askedForNumber"]) })
 	boolDeco("is_waiting", "A follower or bodyguard told to wait (1.19).", func(m map[string]any) bool { return jTruthy(m["isWaiting"]) })

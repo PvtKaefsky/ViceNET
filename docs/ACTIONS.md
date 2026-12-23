@@ -12,6 +12,13 @@ on or off and its YAML edited on the dashboard's **Actions** page (`actions\*.ya
 
 ## In-person actions
 
+### Business
+
+| Action | What it does | Parameters | Rules | On by default |
+|---|---|---|---|---|
+| `BizAgreed` | You came to {{ player.name }}'s place on business (see your situation): they just AGREED to what you came for. What you set out for a yes happens (the money changes hands) and you go. *In game:* the yes ending of the visit (money moves as agreed), then they leave. | none | `business_visit_open == true` | yes |
+| `BizRefused` | You came to {{ player.name }}'s place on business (see your situation): they just REFUSED, stalled you off or told you where to go. What you set out for a no happens, right now (a crew shaking them down goes for them). *In game:* the no ending of the visit: they attack, or leave angry, as set out. | none | `business_visit_open == true` | yes |
+
 ### Combat
 
 | Action | What it does | Parameters | Rules | On by default |
@@ -33,7 +40,6 @@ on or off and its YAML edited on the dashboard's **Actions** page (`actions\*.ya
 | `GiveRide` | Give the player a ride in your car: you get in the driver's seat (your own car), wait for them to get in, then drive where they want (a place they named, or what they mark on the map). *In game:* own car, waits at the wheel (hurries them every 10 s), drives to the destination or the map waypoint. | {"destination": "optional: a place name; leave empty and they'll mark it on the map"} | `is_in_combat == false` | yes |
 | `SetFormation` | The player told the group how to walk with them ("line up behind me", "spread out", "single file", "stay close", "surround me"). Everyone following them changes formation. *In game:* every companion follows in that formation. | {"formation": "loose \| line (abreast) \| column (single file behind) \| wedge (a V behind) \| circle (around)", "spacing": "optional: metres apart (1-6)"} | `is_follower == true` | yes |
 | `SetHome` | The player tells you this place, where they're standing, is your new home ("this is your place now", "you live here now", "stay here, this is home"). Only when they say so. *In game:* your home address becomes where the player is (your old one is kept, so it can be set back). | {"what": "optional: what the place is, in the player's words (\"my condo\", \"the safehouse\")"} | `is_follower == true` | yes |
-| `SetPace` | The player told the group how fast to go ("keep up", "hurry", "run", "slow down", "walk with me"). *In game:* every companion follows at that pace. | {"pace": "walk \| run \| sprint \| auto (match the player)"} | `is_follower == true` | yes |
 | `SetWork` | The player tells you this place, where they're standing, is where you work now ("you work here now", "this is your new job", "you'll be running this place"). Only when they say so. *In game:* your workplace becomes where the player is: your work hours are spent there (the old one is kept, so it can be set back). | {"what": "optional: what the place is, in the player's words (\"the club\", \"my shop\")"} | `is_follower == true` | yes |
 | `StandDown` | The player told you (and the others) to calm down, relax, stand down, stop fighting ("relax guys, we're good now"): you stop fighting and follow them again. Only when they said so. *In game:* drops the fight: no reacting to threats or joining fights for 20 s, then follows the player again (every companion within 60 m). | none | `is_follower == true; player_said_calm_down() == true` | yes |
 | `StopFollowing` | Stop hanging out with the player and go back to your own life. Also when the player lets you go in any words: "you can go home", "head out", "you're free to go", "I don't need you anymore", "that's all for today", "catch you later" (not "let's go home", which is going together). *In game:* removes the follow / bodyguard packages: leaves the group, gets their old group back, wanders off. | none | `is_follower == true` | yes |
@@ -81,7 +87,7 @@ on or off and its YAML edited on the dashboard's **Actions** page (`actions\*.ya
 | Action | What it does | Parameters | Rules | On by default |
 |---|---|---|---|---|
 | `AcceptBuck` | Accept money the player sends you on BuckMe when they offer it. *In game:* ledger + your carried cash (SET_PED_MONEY); the amount leaves the player's bank, then their wallet (build 1.0.2.1). | {"amount": "dollars"} | `always` | yes |
-| `AcceptItemFromPlayer` | Take something the player is handing you ("here, take my sunglasses", "take my gun"). *In game:* ViceNet inventory: moves it from the player to you (a gun leaves the player's inventory for real and goes into yours: you can draw and use it once the game confirms it). | {"item": "what the player hands you"} | `always` | yes |
+| `AcceptItemFromPlayer` | Take something the player is handing you ("here, take my sunglasses", "take my gun"). Only when they actually offer it in words: never when they refuse, and never take it yourself. *In game:* ViceNet inventory: moves it from the player to you (a gun leaves the player's inventory for real and goes into yours: you can draw and use it once the game confirms it). | {"item": "what the player hands you"} | `always` | yes |
 | `BuckPlayer` | Send the player money on BuckMe (the phone payment app), only what you have on you: if you can't afford the whole amount, nothing is sent. *In game:* ledger + your carried cash; the player's wallet isn't changed. | {"amount": "dollars"} | `always` | yes |
 | `GiveItemToPerson` | Hand one of your things to someone else nearby. *In game:* ViceNet inventory. | {"item": "one of your items", "target": "who"} | `get_inventory is_not_empty; nearby_npc_count > 0` | yes |
 | `GiveItemToPlayer` | Hand the player one of the things you're carrying. *In game:* ViceNet inventory: moves the item to the player. | {"item": "one of your items"} | `get_inventory is_not_empty` | yes |

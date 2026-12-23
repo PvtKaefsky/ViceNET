@@ -143,7 +143,7 @@ func questHeard(speaker, target, text string) {
 		q, o := st.q, st.o
 		k := q.ID + "/" + o.ID
 		switch o.Type {
-		case "SpeakToNPC", "ReportBack", "PersuadeNPC", "ObtainInformation", "MakeDecision":
+		case "SpeakToNPC", "ReportBack", "PersuadeNPC", "ObtainInformation", "MakeDecision", "AcquireItem", "DeliverItem", "CollectMoney", "TransferMoney":
 			n, ok := apiPerson(stepActor(&q, &o))
 			if !ok || n.ID == "" {
 				continue
@@ -321,16 +321,23 @@ func questPersonNote(n NPC) []string {
 		return nil
 	}
 	var out []string
+	out = append(out, questGiverNotes(n)...) // (2.2.10) the jobs they gave, in full
 	for _, st := range liveSteps() {
 		q, o := st.q, st.o
 		if q.GiverID == n.VNID {
-			out = append(out, fmt.Sprintf("You gave %s a job: %q (%s). Right now they're on: %s. Only that is the job; don't ask them for anything else. %s", playerName(), q.Title, stripVNIDs(q.Summary), objWords(q, &o), mealRule))
-			continue
+			continue // in questGiverNotes
 		}
 		if stepActor(&q, &o) != n.VNID && pStr(&o, "otherId") != n.VNID {
 			continue
 		}
 		switch o.Type {
+		case "MeetNPC", "SpeakToNPC", "ReturnToNPC", "ReportBack", "MakeDecision", "RecruitNPC":
+			// (2.2.10) someone the job sends the player to knows they're coming, and why
+			where := ""
+			if l := q.Locations[pStr(&o, "locationKey")]; l != nil {
+				where = " here at " + l.Label
+			}
+			out = append(out, fmt.Sprintf("%s asked %s to come see you%s: %s (%s). You're expecting them: when they show up you know what it's about and play your part in it, as yourself.", q.GiverName, playerName(), where, objWords(q, &o), stripVNIDs(q.Summary)))
 		case "PersuadeNPC":
 			out = append(out, fmt.Sprintf("%s may try to talk you into this: %s. It's your call: agree only if they convince you, as yourself.", playerName(), pStr(&o, "goal")))
 		case "ObtainInformation":
@@ -744,6 +751,8 @@ func stepPerson(q Quest, o *QuestObjective) string {
 		if !sigRead(&q, o).Rode {
 			return pStr(o, "actorId") // pick them up first
 		}
+	case "DefeatNPC", "CompleteBrawl", "ProtectNPC", "AcquireItem", "DeliverItem", "CollectMoney", "TransferMoney":
+		return pStr(o, "actorId")
 	case "EscortNPC":
 		if !sigRead(&q, o).Following {
 			return pStr(o, "actorId")
@@ -758,6 +767,11 @@ func stepPerson(q Quest, o *QuestObjective) string {
 // is, whenever they're in the world (wherever they are, not where they're meant to be); only while they aren't
 // yet, the place they'll be brought to.
 func stepSpot(q Quest, o *QuestObjective, s *Snapshot) (float64, float64, float64, bool) {
+	if s != nil {
+		if x, y, z, ok := stepSpot45(q, o, s); ok { // (2.2.10) the car, the nearest enemy
+			return x, y, z, true
+		}
+	}
 	if who := stepPerson(q, o); who != "" {
 		if _, p, ok := livePed(s, who); ok {
 			return p.X, p.Y, p.Z, true
@@ -770,4 +784,42 @@ func stepSpot(q Quest, o *QuestObjective, s *Snapshot) (float64, float64, float6
 		return l.X, l.Y, l.Z, true
 	}
 	return 0, 0, 0, false
+}
+
+// questGiverNotes (2.2.10): everything a person who gave the player a job knows about it: offered and waiting
+// for an answer, accepted, or under way (every step, which one the player is on, where they're to meet). Lily
+// gave a job to meet her at the pawn shop and greeted the player there as if she wasn't expecting them.
+func questGiverNotes(n NPC) []string {
+	var out []string
+	for _, q := range allQuests() {
+		if q.GiverID != n.VNID {
+			continue
+		}
+		var steps []string
+		for i, o := range q.Objectives {
+			mark := ""
+			if q.Status == QInProgress && i == q.Current {
+				mark = " <- they're on this one now"
+			} else if o.Status == ObjCompleted {
+				mark = " (done)"
+			}
+			steps = append(steps, fmt.Sprintf("%d. %s%s", i+1, objWords(q, o), mark))
+		}
+		base := fmt.Sprintf("You asked %s for this: %q. Why: %s. The steps: %s.", playerName(), q.Title, stripVNIDs(q.Summary), strings.Join(steps, "; "))
+		switch q.Status {
+		case QPending:
+			out = append(out, base+" You texted it and are waiting for their answer.")
+		case QAccepted, QInProgress:
+			out = append(out, base+fmt.Sprintf(" %s said yes. If they're here with you now, you were expecting them: greet them like it (\"there you are\"), and tell them what's next, nothing beyond the steps. %s", playerName(), mealRule))
+		case QCompleted:
+			if time.Since(q.EndedAt) < 6*time.Hour {
+				out = append(out, base+" "+playerName()+" did it. You're grateful.")
+			}
+		case QFailed, QAbandoned:
+			if time.Since(q.EndedAt) < 3*time.Hour {
+				out = append(out, base+" It didn't happen ("+string(q.Status)+"). You're let down.")
+			}
+		}
+	}
+	return out
 }

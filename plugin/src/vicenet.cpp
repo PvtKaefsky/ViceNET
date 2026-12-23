@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.2.9"
+#define VN_VERSION "2.2.10"
 
 namespace {
 
@@ -5008,6 +5008,31 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (w && ENTITY::DOES_ENTITY_EXIST(p) && nativeOk(N_AMMO_TYPE) && nativeOk(N_SET_AMMO_TYPE)) {
             uint32_t at = vh::invoke<uint32_t>(N_AMMO_TYPE, p, w);
             if (at) vh::invoke<void>(N_SET_AMMO_TYPE, p, at, 120, 0u);
+        }
+    } else if (sstarts(name, "despawn_hard")) {
+        // (2.2.10) the old copy is still there after the deferred delete (Whitney White, 6 s later): out of any car
+        // and out of every task at once, then DELETE_PED; and if the game still keeps it, it's hidden for good where
+        // it stands: invisible, no collision, frozen, under the ground, and let go.
+        if (p.valid() && !(p == me) && ENTITY::DOES_ENTITY_EXIST(p) && ENTITY::IS_ENTITY_A_PED(p)) {
+            if (Companion* c = findComp(p)) { PED::REMOVE_PED_FROM_GROUP(p); *c = Companion{}; }
+            for (auto& a : g_aims) if (a.aimer == p || a.target == p) a = AimState{};
+            for (auto& hz : g_pendHolster) if (hz.ped == p) hz = PendHolster{};
+            ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
+            if (nativeOk(0x834CDF67555CB075ull)) TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
+            Entity q = p;
+            if (nativeOk(0x066C9A3A33F10EBFull)) PED::DELETE_PED(reinterpret_cast<Any>(&q));
+            if (ENTITY::DOES_ENTITY_EXIST(p)) {
+                ENTITY::SET_ENTITY_VISIBLE(p, FALSE);
+                ENTITY::SET_ENTITY_COLLISION(p, FALSE, FALSE, FALSE);
+                Vector3 at = ENTITY::GET_ENTITY_COORDS(p, TRUE);
+                at.z -= 60.f;
+                ENTITY::SET_ENTITY_COORDS(p, at, FALSE, FALSE, FALSE, FALSE, 0.f);
+                ENTITY::FREEZE_ENTITY_POSITION(p, TRUE);
+                Entity r = p; ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&r));
+                logLine("ViceNet: despawn_hard: the game kept the ped; it's hidden (invisible, no collision, underground)");
+            } else logLine("ViceNet: despawn_hard: the ped was removed");
+            g_gone[g_goneN++ % 64] = p;
+            purgeEnt(p);
         }
     } else if (sstarts(name, "despawn")) {
         // (2.1.8) despawn: this ped out of the world for good (ChangeOutfit swaps a person for a freshly dressed copy

@@ -1040,10 +1040,28 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	// (2.1.45) you held your gun out ("take this gun", "here, this is yours") and they took it in words: that IS
 	// AcceptItemFromPlayer (the AI often only narrated "*takes it*" and skipped the action, so nothing moved)
-	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && actionEnabled("AcceptItemFromPlayer") {
+	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && actionEnabled("AcceptItemFromPlayer") && !gunNotOffered(speaker, trigger) {
 		if item, ok := takesPlayersGun(trigger, speech); ok {
 			action, params = "AcceptItemFromPlayer", map[string]string{"item": item}
 			docWrite("action", n.Name+" took the gun you held out (\""+truncate(speech, 60)+"\"), so AcceptItemFromPlayer runs")
+		}
+	}
+	// (2.2.10) a business visit decided in plain words: "fuck off, I'm not paying" is the no ending (they used to
+	// shrug and walk away), "deal, I'll pay" the yes
+	if target == "player" && !onPhone && (action == "" || strings.EqualFold(action, "NONE")) {
+		if ev := bizVisitorOf(speaker); ev != nil && ev.Result != nil && ev.Result.Load() == 0 {
+			said := trigger
+			if i := strings.Index(said, "\""); i >= 0 {
+				said = said[i+1:]
+			}
+			switch {
+			case bizRefusalRe.MatchString(said):
+				action, params = "BizRefused", map[string]string{"_forced": "1"}
+				docWrite("action", n.Name+": you turned them down (\""+truncate(said, 60)+"\"), so BizRefused runs")
+			case bizAgreeRe.MatchString(said) && !gunNegRe.MatchString(said):
+				action, params = "BizAgreed", map[string]string{"_forced": "1"}
+				docWrite("action", n.Name+": you agreed (\""+truncate(said, 60)+"\"), so BizAgreed runs")
+			}
 		}
 	}
 	// (2.1.61) you offered them a job: the hiring form opens, whatever they said back (questions about the pay, the
@@ -1815,6 +1833,7 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, gameMoodNote(speaker)...)   // (2.1.95)
 	out = append(out, bizVisitorNote(speaker)...) // (2.1.95) a business visitor knows why they're here
 	out = append(out, questPersonNote(n)...)      // (2.2.6) a quest they're part of (giver, someone to convince...)
+	out = append(out, onDutyNote(n)...)           // (2.2.10) on duty: the job shapes everything; their work outfit
 	out = append(out, aggressorNote(speaker)...)  // (2.1.96) every one of a crew knows what they came for
 	out = append(out, bondNote(speaker)...)       // (2.2.2) their family, partner, roommates, who they live with
 	out = append(out, companionCalmNote(n)...)

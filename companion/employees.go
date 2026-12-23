@@ -59,6 +59,8 @@ type Employee struct {
 	Output  int    `json:"output,omitempty"` // what they make a day at level 1 (0: worked out from the pay)
 	Level   int    `json:"level,omitempty"`  // training: 1..5
 	Manager bool   `json:"manager,omitempty"`
+	// (2.2.10) what the player tells the manager to do (shown when Manager is on): context for them alone
+	ManagerNotes string `json:"manager_notes,omitempty"`
 	// what they were before (put back when they're let go)
 	PrevJob      string `json:"prev_job,omitempty"`
 	PrevOutfit   string `json:"prev_outfit,omitempty"`
@@ -433,6 +435,7 @@ func hireForm(subject NPC, role, desc string, pay int) {
 			{Key: "pay", Label: "Pay ($ a day)", Kind: "number", Value: payTxt, When: notPartner},
 			{Key: "cut", Label: "Worker's cut (%)", Kind: "number", Max: 100, Help: "of what they make, theirs to keep (up to 100)", When: isPartnerForm},
 			{Key: "manager", Label: "Manager of the place?", Kind: "toggle", Value: "no"},
+			{Key: "mnotes", Label: "Manager notes", Kind: "text", Help: "what you want them to do as manager (only they get it)", When: isManagerForm},
 			{Key: "start", Label: "Start time", Kind: "text", Value: "9:00", When: notAllDay},
 			{Key: "end", Label: "End time", Kind: "text", Value: "17:00", When: notAllDay},
 			{Key: "allday", Label: "24 hours?", Kind: "toggle", Value: "no"},
@@ -553,6 +556,9 @@ func hireDone(btn int, f *formDef) {
 		staffMu.Lock()
 		staff.Employees[n.Key] = e
 		if manager {
+			e.ManagerNotes = strings.TrimSpace(f.val("mnotes")) // (2.2.10)
+		}
+		if manager {
 			setManagerLocked(n.Key)
 		}
 		saveStaffLocked()
@@ -670,6 +676,7 @@ func roleForm(n NPC) {
 			{Key: "pay", Label: "Pay ($ a day)", Kind: "number", Value: map[bool]string{true: strconv.Itoa(e.Pay), false: ""}[e.Pay > 0], When: notPartner},
 			{Key: "cut", Label: "Worker's cut (%)", Kind: "number", Max: 100, Help: "of what they make, theirs to keep (up to 100)", Value: map[bool]string{true: strconv.Itoa(e.Cut), false: ""}[e.Cut > 0], When: isPartnerForm},
 			{Key: "manager", Label: "Manager of the place?", Kind: "toggle", Value: map[bool]string{true: "yes", false: "no"}[e.Manager]},
+			{Key: "mnotes", Label: "Manager notes", Kind: "text", Value: e.ManagerNotes, Help: "what you want them to do as manager (only they get it)", When: isManagerForm},
 			{Key: "start", Label: "Start time", Kind: "text", Value: staffClock(e.Start), When: notAllDay},
 			{Key: "end", Label: "End time", Kind: "text", Value: staffClock(e.End), When: notAllDay},
 			{Key: "allday", Label: "24 hours?", Kind: "toggle", Value: map[bool]string{true: "yes", false: "no"}[e.AllDay]},
@@ -691,7 +698,7 @@ func roleForm(n NPC) {
 		}
 		editJob(e, jobEdit{Role: ff.val("role"), Desc: ff.val("desc"), Terms: ff.val("terms"), Pay: ff.val("pay"), Cut: ff.val("cut"),
 			Manager: ff.val("manager") == "yes", Start: ff.val("start"), End: ff.val("end"), AllDay: ff.val("allday") == "yes",
-			Armed: ff.val("armed") == "yes", Work: ff.val("work")})
+			Armed: ff.val("armed") == "yes", Work: ff.val("work"), ManagerNotes: ff.val("mnotes"), NotesSet: true})
 	}
 	openForm(f)
 }
@@ -700,6 +707,8 @@ func roleForm(n NPC) {
 type jobEdit struct {
 	Role, Desc, Terms, Pay, Cut, Start, End, Work string
 	Manager, AllDay, Armed                        bool
+	ManagerNotes                                  string // (2.2.10)
+	NotesSet                                      bool   // ManagerNotes was given (empty clears it)
 }
 
 // editJob: the job changed (role, pay, hours, terms, workplace, manager), told to them and saved.
@@ -746,6 +755,9 @@ func editJob(e Employee, j jobEdit) {
 		} else {
 			x.Manager = false
 		}
+		if j.NotesSet {
+			x.ManagerNotes = strings.TrimSpace(j.ManagerNotes)
+		}
 		rk := strings.ToLower(role)
 		if staff.Roles[rk] == nil {
 			staff.Roles[rk] = &StaffRole{Name: role}
@@ -766,6 +778,9 @@ func editJob(e Employee, j jobEdit) {
 
 // what the terms field says: which of the pay / cut / makes fields go with it
 func isPartnerForm(f *formDef) bool { return termsKey(f.val("terms")) == "partner" }
+
+// isManagerForm (2.2.10): the Manager notes field shows once Manager is on.
+func isManagerForm(f *formDef) bool { return f.val("manager") == "yes" }
 func notPartner(f *formDef) bool    { return !isPartnerForm(f) }
 
 // notAllDay (2.1.91): the start and end times only while "24 hours?" is off; hidden, they keep their values
@@ -962,7 +977,7 @@ func wearOutfit(key, okey, omk string) string {
 		}
 	}
 	comp := isCompanionNPC(n)
-	sendCmd("ACT", "despawn", old, noID, "")
+	despawnPed(old) // (2.2.10) checked: never two of them
 	linkEntity(n.Key, id)
 	keepAlive(id)
 	if comp {
@@ -1364,8 +1379,24 @@ func employeeNoteKey(key string) []string {
 	if e.PrevJob != "" {
 		before = " Before this job you were " + e.PrevJob + "; that's what you used to do."
 	}
-	return []string{fmt.Sprintf("[JOB] What you do NOW: you work for %s as their %s%s (%s), %s, at %s; %s.%s%s%s You're on %s's side: you'd never hurt them, and you back them up in a fight.",
+	out := []string{fmt.Sprintf("[JOB] What you do NOW: you work for %s as their %s%s (%s), %s, at %s; %s.%s%s%s You're on %s's side: you'd never hurt them, and you back them up in a fight.",
 		playerName(), e.Role, d, terms, e.hours(), e.WorkName, duty, gun, mgr, before, playerName())}
+	if hasM && m.Key == e.Key {
+		out = append(out, managerNote(e, mates))
+	}
+	return out
+}
+
+// managerNote (2.2.10): what managing the place means for them, and the player's own notes for the manager.
+func managerNote(e Employee, mates []string) string {
+	t := fmt.Sprintf("[MANAGER] You run %s for %s: the staff answer to you. Managing is your job, not a title: you keep everyone working their role and on shift, handle the customers, trouble and visitors yourself, keep the takings safe, call out slacking, and tell %s what matters (money, problems, who's not pulling their weight) without being asked. When %s is there you report to him like a manager does: short, about the place first.", e.WorkName, playerName(), playerName(), playerName())
+	if len(mates) == 0 {
+		t += " Nobody else works there yet."
+	}
+	if strings.TrimSpace(e.ManagerNotes) != "" {
+		t += " " + playerName() + "'s instructions for you as manager (they're for you alone, and you follow them): " + strings.TrimSpace(e.ManagerNotes)
+	}
+	return t
 }
 
 // staffNote: what the player's companions know about the staff (a short roster), and what anyone at a workplace
@@ -1649,10 +1680,14 @@ func staffAPI(mux *http.ServeMux) {
 				Role, Desc, Terms, Start, End, Work string
 				Pay, Cut                            *int
 				Manager, AllDay, Armed              *bool
+				ManagerNotes                        *string `json:"manager_notes"` // (2.2.10)
 			}
 			_ = json.Unmarshal(raw, &j)
 			ed := jobEdit{Role: j.Role, Desc: firstNonEmpty(j.Desc, e.Desc), Terms: j.Terms, Start: j.Start, End: j.End, Work: j.Work,
 				Manager: e.Manager, AllDay: e.AllDay, Armed: e.Armed}
+			if j.ManagerNotes != nil {
+				ed.ManagerNotes, ed.NotesSet = *j.ManagerNotes, true
+			}
 			if j.Pay != nil {
 				ed.Pay = strconv.Itoa(*j.Pay)
 			}

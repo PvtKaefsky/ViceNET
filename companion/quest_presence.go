@@ -140,7 +140,7 @@ func stepPeople(q Quest, o *QuestObjective) []string {
 
 func init() {
 	for t := range personSteps {
-		if h := objHandlers[t]; h != nil {
+		if h := objHandlers[t]; h != nil && !hasParam(h, "locationKey") {
 			h.Params = append(h.Params, objParam{"locationKey", "string", "where they are for this step (a key of the quest's locations). Left out: the place the step's words name, or where the step before ends", false})
 		}
 	}
@@ -163,16 +163,18 @@ func runQuestPresence() {
 
 func questPresenceTick() {
 	s := currentWorld()
-	if s == nil {
+	if s == nil || s.Player.PDead {
 		return
 	}
-	for _, st := range liveSteps() {
+	for _, st := range presenceSteps() {
 		q, o := st.q, st.o
 		l := q.Locations[pStr(&o, "locationKey")]
 		if l == nil || !l.Resolved || personSteps[o.Type] == nil {
 			continue
 		}
-		if math.Hypot(s.Player.X-l.X, s.Player.Y-l.Y) > 180 {
+		// (2.2.10) from 250 m: they're there before you are (at 180 m, with you already standing there, a spot out
+		// of your sight often couldn't be found and nobody came)
+		if math.Hypot(s.Player.X-l.X, s.Player.Y-l.Y) > 250 {
 			continue
 		}
 		for _, who := range stepPeople(q, &o) {
@@ -181,72 +183,157 @@ func questPresenceTick() {
 	}
 }
 
-// bringToStep: who is at l (within 25 m), or on the way there.
+// presenceSteps (2.2.10): the current step of each running quest, and the step after it when the current one
+// is getting you to a place (you're on your way to meet them: they're brought ahead of you).
+func presenceSteps() []liveStep {
+	questMu.Lock()
+	defer questMu.Unlock()
+	var out []liveStep
+	for _, q := range questsSortedLocked() {
+		if q.Status != QInProgress {
+			continue
+		}
+		o := q.cur()
+		if o == nil || o.Status != ObjActive {
+			continue
+		}
+		out = append(out, liveStep{copyQuest(q), *o})
+		if endsAt[o.Type] && q.Current+1 < len(q.Objectives) {
+			nx := q.Objectives[q.Current+1]
+			if nx != nil {
+				c := copyQuest(q)
+				inferStepLocation(&c, q.Current+1)
+				out = append(out, liveStep{c, *c.Objectives[q.Current+1]})
+			}
+		}
+	}
+	return out
+}
+
+var presSaid = map[string]time.Time{} // (presMu) a "couldn't bring them" line, once every 20 s per person
+
+func presLog(k, msg string) {
+	presMu.Lock()
+	t := presSaid[k]
+	ok := time.Since(t) > 20*time.Second
+	if ok {
+		presSaid[k] = time.Now()
+	}
+	presMu.Unlock()
+	if ok {
+		docWrite("quests", msg)
+	}
+}
+
+// bringToStep: who is at l (within 25 m), or on the way there. Never silent: what it couldn't do is logged.
 func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who string) {
 	n, ok := apiPerson(who)
-	if !ok || n.Deceased || n.Following || n.Guard {
-		return // a companion of yours comes with you: never moved by a quest
-	}
 	k := q.ID + "/" + o.ID + "/" + who
+	if !ok {
+		presLog(k, fmt.Sprintf("%s: %s isn't someone ViceNet keeps: can't be brought to %s", q.Title, who, l.Label))
+		return
+	}
+	if n.Deceased || n.Following || n.Guard {
+		return // dead, or a companion of yours (comes with you: never moved by a quest)
+	}
 	presMu.Lock()
 	last := presLast[k]
 	presMu.Unlock()
-	id, here := "", false
-	if n.ID != "" {
-		if p, ok := s.ped(n.ID); ok && !p.Dead {
-			id, here = n.ID, true
-		}
-	}
-	if !here {
-		if x, ok := inWorld(s, n); ok {
-			id, here = x, true
-		}
-	}
 	mark := func() {
 		presMu.Lock()
 		presLast[k] = time.Now()
 		presMu.Unlock()
 	}
-	if here {
+	if id, here := inWorld(s, n); here {
 		p, _ := s.ped(id)
 		d := math.Hypot(p.X-l.X, p.Y-l.Y)
-		if d <= 25 || time.Since(last) < 25*time.Second {
+		if d <= 25 || time.Since(last) < 20*time.Second {
 			return
 		}
 		mark()
 		if d > 150 && !onScreen(s, p.X, p.Y) {
-			if x, y, z, ok := safeNear(s, l.X, l.Y, l.Z); ok { // (2.2.9) on the navmesh, never inside a solid building
+			if x, y, z, ok := safeNear(s, l.X, l.Y, l.Z); ok { // on the navmesh, never inside a solid building
 				placePed(id, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z))
 				docWrite("quests", fmt.Sprintf("%s: %s placed at %s (out of sight) for %q", q.Title, n.Name, l.Label, objWords(q, o)))
 				return
 			}
 		}
 		tx, ty, tz := l.X, l.Y, l.Z
-		if sx, sy, sz, _, ok := pedSafeSpot(l.X, l.Y, l.Z); ok { // (2.2.9) a spot a person can actually stand on
+		if sx, sy, sz, _, ok := pedSafeSpot(l.X, l.Y, l.Z); ok { // a spot a person can actually stand on
 			tx, ty, tz = sx, sy, sz
 		}
 		travel(n, tx+rand.Float64()*2-1, ty+rand.Float64()*2-1, tz, false)
 		docWrite("quests", fmt.Sprintf("%s: %s heads to %s for %q (%.0f m off)", q.Title, n.Name, l.Label, objWords(q, o), d))
 		return
 	}
-	// not in the world: made again there, out of sight (and not right where you stand)
-	if time.Since(last) < 20*time.Second || n.ModelKey == "" {
+	// not in the world: made again there
+	if time.Since(last) < 8*time.Second {
 		return
 	}
-	x, y, z, ok := safeNear(s, l.X, l.Y, l.Z) // (2.2.9) the game's navmesh: pavement or a real interior's floor
-	if !ok {
-		return // you're looking right at it, or no safe spot right now: next time
+	if n.ModelKey == "" {
+		presLog(k, fmt.Sprintf("%s: %s has no known look (model) to bring back with", q.Title, n.Name))
+		return
 	}
 	mark()
+	x, y, z, walk, ok := spawnSpotFor(s, l)
+	if !ok {
+		presLog(k, fmt.Sprintf("%s: no safe spot for %s near %s right now (trying again)", q.Title, n.Name, l.Label))
+		return
+	}
 	nid, err := spawnPersonAt(n, x, y, z+0.3, 0)
 	if err != nil {
-		docWrite("quests", fmt.Sprintf("%s: %s couldn't be brought to %s (%v)", q.Title, n.Name, l.Label, err))
+		presLog(k, fmt.Sprintf("%s: %s couldn't be brought to %s (%v)", q.Title, n.Name, l.Label, err))
 		return
 	}
 	linkEntity(n.Key, nid)
 	keepAlive(nid)
-	withNPC(n.Key, func(x *NPC) { x.Despawned = false })
+	withNPC(n.Key, func(x *NPC) { x.Despawned = false; x.ID = nid })
+	if walk {
+		// made a little way off (you're right there): they walk over
+		tx, ty, tz := l.X, l.Y, l.Z
+		if sx, sy, sz, _, ok := pedSafeSpot(l.X, l.Y, l.Z); ok {
+			tx, ty, tz = sx, sy, sz
+		}
+		go func(id string) {
+			time.Sleep(1500 * time.Millisecond)
+			sendCmd("ACT", "goto", id, noID, fmt.Sprintf("%.1f,%.1f,%.1f", tx, ty, tz))
+		}(nid)
+	}
 	docWrite("quests", fmt.Sprintf("%s: %s is at %s for %q", q.Title, n.Name, l.Label, objWords(q, o)))
+}
+
+// spawnSpotFor (2.2.10): where to make someone again for a step at l. In order: right at the place out of your
+// sight; a little way off (20-70 m) out of your sight, walking over; and, so they always come, a spot at the
+// place you're not looking at, at least 10 m from you. Every spot is the game's own safe spot for a person.
+func spawnSpotFor(s *Snapshot, l *QuestLocation) (float64, float64, float64, bool, bool) {
+	if x, y, z, ok := safeNear(s, l.X, l.Y, l.Z); ok {
+		return x, y, z, false, true
+	}
+	for try := 0; try < 6; try++ {
+		a := rand.Float64() * 2 * math.Pi
+		r := 20 + rand.Float64()*50
+		cx, cy := l.X+r*math.Cos(a), l.Y+r*math.Sin(a)
+		sx, sy, sz, _, ok := pedSafeSpot(cx, cy, l.Z)
+		if !ok {
+			continue
+		}
+		d := math.Hypot(sx-s.Player.X, sy-s.Player.Y)
+		if d >= 15 && !onScreen(s, sx, sy) {
+			return sx, sy, sz, true, true
+		}
+	}
+	for try := 0; try < 6; try++ {
+		a := rand.Float64() * 2 * math.Pi
+		r := 5 + rand.Float64()*20
+		sx, sy, sz, _, ok := pedSafeSpot(l.X+r*math.Cos(a), l.Y+r*math.Sin(a), l.Z)
+		if !ok {
+			continue
+		}
+		if math.Hypot(sx-s.Player.X, sy-s.Player.Y) >= 10 && !onScreen(s, sx, sy) {
+			return sx, sy, sz, false, true
+		}
+	}
+	return 0, 0, 0, false, false
 }
 
 // offScreenNear: a point min-max m from (x,y), at least 25 m from you and out of the camera's view, or within
@@ -309,7 +396,9 @@ func pedSafeSpot(x, y, z float64) (float64, float64, float64, int, bool) {
 	if !gameActive() {
 		return 0, 0, 0, 0, false
 	}
-	for _, fl := range []int{2 | 8, 8, 0} { // not isolated + not water; then not water; then anything on the navmesh
+	// (2.2.10) outside first (not in an interior): a spot inside could be behind a locked door, and they walked into
+	// it; then not isolated, not water; then anything on the navmesh
+	for _, fl := range []int{2 | 4 | 8, 4 | 8, 2 | 8, 8} {
 		req, ch := newReq()
 		sendCmd("PEDSAFE", req, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z), fmt.Sprint(fl))
 		b, err := awaitReply(req, ch, 3*time.Second)
@@ -356,4 +445,47 @@ func safeNear(s *Snapshot, x, y, z float64) (float64, float64, float64, bool) {
 		}
 	}
 	return 0, 0, 0, false
+}
+
+// questDestFor (2.2.10): where a running job involving this person (as the giver, or someone in the current
+// step) wants the player to go next: the current step's place, else the next step's. ok=false: none.
+func questDestFor(vn string) (float64, float64, float64, string, bool) {
+	if vn == "" {
+		return 0, 0, 0, "", false
+	}
+	questMu.Lock()
+	defer questMu.Unlock()
+	for _, q := range questsSortedLocked() {
+		if q.Status != QInProgress {
+			continue
+		}
+		o := q.cur()
+		if o == nil {
+			continue
+		}
+		in := q.GiverID == vn
+		for _, k := range []string{"actorId", "otherId"} {
+			if pStr(o, k) == vn {
+				in = true
+			}
+		}
+		if !in {
+			continue
+		}
+		for i := q.Current; i < len(q.Objectives) && i <= q.Current+1; i++ {
+			if l := q.Locations[pStr(q.Objectives[i], "locationKey")]; l != nil && l.Resolved {
+				return l.X, l.Y, l.Z, l.Label, true
+			}
+		}
+	}
+	return 0, 0, 0, "", false
+}
+
+func hasParam(h *objHandler, name string) bool {
+	for _, p := range h.Params {
+		if p.Name == name {
+			return true
+		}
+	}
+	return false
 }

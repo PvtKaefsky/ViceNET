@@ -104,7 +104,7 @@ func formationNote(n NPC) []string {
 	} else {
 		t += ", at a " + pace + "."
 	}
-	return []string{t + " If " + playerName() + " tells you how to walk (\"line up\", \"get behind me\", \"spread out\", \"keep up\", \"slow down\"), use SetFormation / SetPace."}
+	return []string{t + " If " + playerName() + " tells you how to walk (\"line up\", \"get behind me\", \"spread out\", \"keep up\", \"slow down\"), use SetFormation."}
 }
 
 // formationCommand: /formation <kind> [spacing], /pace <walk|run|sprint|auto>.
@@ -158,17 +158,8 @@ func formationActions() []*ActionDef {
 				setFormation(k, sp, "")
 				return "Companions: " + formationWords(k)
 			}},
-		{Name: "SetPace", Category: "Companion", DefaultOn: true, Params: `{"pace": "walk | run | sprint | auto (match the player)"}`,
-			Description: "The player told the group how fast to go (\"keep up\", \"hurry\", \"run\", \"slow down\", \"walk with me\").",
-			Effect:      "every companion follows at that pace", When: "following the player", eligible: following,
-			run: func(s *Snapshot, n NPC, prm map[string]string) string {
-				p := strings.ToLower(strings.TrimSpace(prm["pace"]))
-				if _, ok := paceKinds[p]; !ok {
-					return ""
-				}
-				setFormation("", 0, p)
-				return "Companions' pace: " + p
-			}},
+		// (2.2.10) no SetPace action: the AI kept changing the group's pace on its own ("Valerie Reed → SetPace run").
+		// The pace is set only by what you type (the companion text box) and the menus.
 	}
 }
 
