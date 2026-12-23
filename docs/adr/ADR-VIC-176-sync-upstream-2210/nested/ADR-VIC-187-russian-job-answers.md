@@ -39,7 +39,7 @@
 
 ## Последствия
 
-- Ответить на задание можно без клавиатуры. Кнопок под сообщением больше нет на обоих телефонах, функция upstream `drawQuestButtons` удалена.
+- Ответить на задание можно без клавиатуры. Кнопок под сообщением больше нет на обоих телефонах, функция upstream `drawQuestButtons` остаётся в коде без вызова.
 - В словаре `companion/fork_i18n_ru.json` добавлено 350 записей.
 - В этом изменении затронуто 10 файлов upstream: `bizevents.go`, `phoneapp.go`, `phoneui.go`, `placeblips.go`, `quest_api.go`, `quest_manager.go`, `quest_phase23.go`, `quest_phase45.go`, `quest_phone.go` и `web/index.html` в `companion/`.
 - Новый вид шага в upstream показывается на английском, пока его слова не добавлены в `companion/fork_questtext.go`.

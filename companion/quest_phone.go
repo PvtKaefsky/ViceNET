@@ -184,3 +184,31 @@ func questKey(vk int) bool {
 	}
 	return false
 }
+
+// drawQuestButtons: the three buttons in a row (selected one in the accent colour).
+func drawQuestButtons(f *frame, x, y, w float64) {
+	const sz = 0.012
+	gap := 0.004
+	var widths []float64
+	total := 0.0
+	for _, l := range questBtnLabels {
+		bw := textW(l, sz) + 0.012
+		widths = append(widths, bw)
+		total += bw
+	}
+	total += gap * float64(len(widths)-1)
+	bx := x + (w-total)/2
+	sel := questSel
+	if sel < 0 {
+		sel = 0 // (2.2.7) one is always shown selected
+	}
+	for i, l := range questBtnLabels {
+		bg := uint32(0x3A3F4BFF)
+		if i == sel {
+			bg = colAccent
+		}
+		f.rect(bx, y, widths[i], 0.024, bg)
+		f.text(bx+widths[i]/2, y+0.005, sz, 0xFFFFFFFF, 1, l)
+		bx += widths[i] + gap
+	}
+}
