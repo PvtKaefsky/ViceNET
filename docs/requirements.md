@@ -63,6 +63,7 @@ These requirements cover `tokens()` in `companion/memory.go`, `grWords()` in `co
 | MEM-3 | The one when a Russian line is embedded | none | the companion calls `localEmbed` on `Мария рассказала о кафе на пляже` | a vector with at least one non-zero dimension |
 | MEM-4 | The one when a Russian memory saved before the fix is recalled | no embedding provider, and a memory `Мария рассказала о кафе на пляже` stored with a zero vector | the companion recalls memories for the query `кафе на пляже` | the memory is among the results |
 | MEM-5 | The one when an NPC repeats itself in Russian | none | the companion calls `grSimilar` on `слушай, я тебе уже говорил, не лезь туда` and `слушай, я же тебе говорил, не лезь туда` | at least 0.62, the threshold the repeat guard applies to the NPC's own recent lines |
+| MEM-6 | The one when a memory is written from Russian lines | the language `ru`, the default `memory_segment` prompt, and an older memory that says `Kyle spoke Russian.` | the companion renders the prompt for a new memory | after the older memory, the prompt tells the model `Never write which language someone spoke`. With any other language except `en` it does the same, and with `en` it has no such rule |
 
 ## Requirements
 
