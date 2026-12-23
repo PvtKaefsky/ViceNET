@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -513,17 +514,18 @@ func Test_I18N_26_PromptsAndAPIStayEnglish(t *testing.T) {
 	}
 }
 
-func questTextModel(t *testing.T, answer func() string) {
+func questTextModel(t *testing.T, answer func(prompt string) string) {
 	t.Helper()
 	withAI(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"choices":[{"message":{"content":` + jsonQuote(answer()) + `}}]}`))
+		b, _ := io.ReadAll(r.Body)
+		w.Write([]byte(`{"choices":[{"message":{"content":` + jsonQuote(answer(string(b))) + `}}]}`))
 	})
 	updateConfig(func(c *Config) { c.Roles["default"] = c.Roles["meta"] })
 }
 
 func questTextFollowUp(t *testing.T, n NPC, reply string) string {
 	t.Helper()
-	questTextModel(t, func() string { return reply })
+	questTextModel(t, func(string) string { return reply })
 	phoneMu.Lock()
 	delete(phoneData.Threads, n.Key)
 	phoneMu.Unlock()
@@ -563,8 +565,8 @@ func Test_STORE_32_LateAnswerAfterChainSwitch(t *testing.T) {
 		o := QuestObjective{ID: fmt.Sprint("persuade ", switched), Type: "PersuadeNPC", Params: map[string]any{"actorId": n.VNID, "goal": "leave town"}}
 		q := Quest{ID: "quest_000001", GiverID: n.VNID}
 		chain := C().SaveChain
-		questTextModel(t, func() string {
-			if switched {
+		questTextModel(t, func(prompt string) string {
+			if switched && strings.Contains(prompt, "I'll go.") {
 				updateConfig(func(c *Config) { c.SaveChain = "другая" })
 			}
 			return "YES"
@@ -579,17 +581,20 @@ func Test_STORE_32_LateAnswerAfterChainSwitch(t *testing.T) {
 
 func Test_STORE_32_FollowUpAfterChainSwitch(t *testing.T) {
 	n := questTextCast(t, "ru")
-	chain, asked := C().SaveChain, 0
-	questTextModel(t, func() string {
-		asked++
-		updateConfig(func(c *Config) { c.SaveChain = "другая" })
+	chain := C().SaveChain
+	var asked atomic.Int32
+	questTextModel(t, func(prompt string) string {
+		if strings.Contains(prompt, "They never answered") {
+			asked.Add(1)
+			updateConfig(func(c *Config) { c.SaveChain = "другая" })
+		}
 		return "Ты там живой вообще?"
 	})
 	for range 60 {
 		quietFollowUp(Quest{GiverKey: n.Key, Title: "Доставка"})
 		updateConfig(func(c *Config) { c.SaveChain = chain })
 	}
-	if th := thread(n.Key); asked == 0 || len(th) > 0 {
-		t.Errorf("the model was asked %d times, the new chain's phone holds %v", asked, th)
+	if th := thread(n.Key); asked.Load() == 0 || len(th) > 0 {
+		t.Errorf("the model was asked %d times, the new chain's phone holds %v", asked.Load(), th)
 	}
 }
