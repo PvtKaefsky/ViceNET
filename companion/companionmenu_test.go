@@ -40,16 +40,19 @@ func TestCompanionMenuPages(t *testing.T) {
 		}
 	}
 	walk(menuNext("", "Companion"))
-	if len(seen) != 6 || played != 14 {
+	if len(seen) != 8 || played != 14 {
 		t.Errorf("%d pages, %d animations", len(seen), played)
 	}
-	if got := strings.Join(menuPage("Companion", true, false, all), ","); got != "Give Item,Give Weapon,Take Weapon,Handhold,Anims" {
+	if got := strings.Join(menuPage("Companion", true, false, all), ","); got != "Give Item,Give...,Take...,Handhold,Anims" {
 		t.Error(got)
 	}
 	if menuPage("Companion", true, true, all)[3] != "Let Go" {
 		t.Error("no way to let go")
 	}
-	if menuNext(menuTake, "Back") != menuTop || menuNext(menuGive, "Back") != menuTop || menuNext(menuTake, "Klose K17 MCD") != "" {
+	if strings.Join(menuPage("Give...", false, false, all), ",") != "Give Weapon,Give Bag,,,Back" || strings.Join(menuPage("Take...", false, false, all), ",") != "Take Weapon,Take Bag,,,Back" {
+		t.Error("the weapon and the bag, in a fight too")
+	}
+	if menuNext(menuTake, "Back") != menuTakes || menuNext(menuGive, "Back") != menuGives || menuNext(menuGives, "Back") != menuTop || menuNext(menuGives, "Give Bag") != "" || menuNext(menuTake, "Klose K17 MCD") != "" {
 		t.Error("Back leads to the page before, a gun is something to do")
 	}
 	// only what this game has
@@ -62,7 +65,7 @@ func TestCompanionMenuPages(t *testing.T) {
 // Nobody who isn't an adult gets hands or animations, on any page (a fight asks the same way).
 func TestCompanionMenuAdultsOnly(t *testing.T) {
 	all := func(string) bool { return true }
-	if got := strings.Join(menuPage("Companion", false, true, all), ","); got != "Give Item,Give Weapon,Take Weapon" {
+	if got := strings.Join(menuPage("Companion", false, true, all), ","); got != "Give Item,Give...,Take..." {
 		t.Error(got)
 	}
 	for _, p := range []string{"Anims", "Hugs", "Kisses", "Greetings", "Fun"} {

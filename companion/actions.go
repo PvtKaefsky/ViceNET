@@ -321,6 +321,10 @@ var actionDefs = []*ActionDef{
 			if questGaveToPlayer(n) {
 				return n.Name + " handed it over"
 			}
+			if isBagWord(prm["item"]) && holdsBag(n) && gameConnected() { // the player's own bag: baghandover.go
+				startBag(n, false)
+				return n.Name + " is giving you your bag back"
+			}
 			if prm["item"] == "" || sameHandover(n.Key, prm["item"], false, 0) { // the Companion menu has just moved that gun
 				return ""
 			}
@@ -449,6 +453,10 @@ var actionDefs = []*ActionDef{
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
 			if questPlayerGave(n) { // (2.2.11) the mission's delivery, handed over in person
 				return n.Name + " took it"
+			}
+			if isBagWord(prm["item"]) && gameConnected() && canHandOver(s, n.ID) { // the one on the player's back: baghandover.go
+				startBag(n, true)
+				return n.Name + " is taking your " + prm["item"]
 			}
 			if prm["item"] == "" || sameHandover(n.Key, prm["item"], true, gunInHand(s)) { // the Companion menu has just moved that gun
 				return ""

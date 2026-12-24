@@ -1,8 +1,9 @@
 package main
 
 // "Companion" beside the game's own Greet / Taunt while the player focuses (right mouse button, LT) on someone who is with
-// them (plugin/src/companionmenu.h draws the pages and says what was chosen). Inside it: Give Item, Give Weapon, Take
-// Weapon, Handhold, Anims. The setting is "companion_menu". The hand-overs are in handover.go.
+// them (plugin/src/companionmenu.h draws the pages and says what was chosen). Inside it: Give Item, Give... (Give
+// Weapon, Give Bag), Take... (Take Weapon, Take Bag), Handhold, Anims. The setting is "companion_menu". The hand-overs are in
+// handover.go and baghandover.go.
 
 import (
 	"encoding/json"
@@ -14,14 +15,18 @@ import (
 const (
 	companionMenuRange = 12.0 // the game's focus reaches about this far
 
-	menuTop  = "Companion"
-	menuItem = "Give Item"
-	menuGive = "Give Weapon"
-	menuTake = "Take Weapon"
-	menuHold = "Handhold"
-	menuFree = "Let Go"
-	menuAnim = "Anims"
-	menuBack = "Back"
+	menuTop     = "Companion"
+	menuItem    = "Give Item"
+	menuGives   = "Give..."
+	menuTakes   = "Take..."
+	menuGive    = "Give Weapon"
+	menuTake    = "Take Weapon"
+	menuGiveBag = "Give Bag"
+	menuTakeBag = "Take Bag"
+	menuHold    = "Handhold"
+	menuFree    = "Let Go"
+	menuAnim    = "Anims"
+	menuBack    = "Back"
 )
 
 // the pages of Anims: what is read on the screen, and the animation it plays
@@ -123,7 +128,7 @@ func menuPage(page string, adult, holding bool, has func(string) bool) []string 
 	}
 	switch {
 	case page == menuTop:
-		l := []string{menuItem, menuGive, menuTake}
+		l := []string{menuItem, menuGives, menuTakes}
 		if !adult {
 			return l
 		}
@@ -131,6 +136,10 @@ func menuPage(page string, adult, holding bool, has func(string) bool) []string 
 			return append(l, menuFree, menuAnim)
 		}
 		return append(l, menuHold, menuAnim)
+	case page == menuGives:
+		return pad([]string{menuGive, menuGiveBag})
+	case page == menuTakes:
+		return pad([]string{menuTake, menuTakeBag})
 	case page == menuAnim && adult:
 		var l []string
 		for _, p := range []string{"Hugs", "Kisses", "Greetings", "Fun"} {
@@ -148,8 +157,14 @@ func menuPage(page string, adult, holding bool, has func(string) bool) []string 
 // menuNext: the page a choice opens, "" when it is something to do.
 func menuNext(page, pick string) string {
 	switch {
-	case page == "" && pick == menuTop, pick == menuBack && (page == menuAnim || page == menuGive || page == menuTake):
+	case page == "" && pick == menuTop, pick == menuBack && (page == menuAnim || page == menuGives || page == menuTakes):
 		return menuTop
+	case page == menuTop && (pick == menuGives || pick == menuTakes):
+		return pick
+	case pick == menuBack && page == menuGive:
+		return menuGives
+	case pick == menuBack && page == menuTake:
+		return menuTakes
 	case pick == menuAnim && page == menuTop, pick == menuBack && menuAnims[page] != nil:
 		return menuAnim
 	case page == menuAnim && menuAnims[pick] != nil:
@@ -202,7 +217,7 @@ func onCompanionMenu(line []byte) {
 	if json.Unmarshal(line, &m) != nil || m.ID == "" {
 		return
 	}
-	if m.Page == menuTop && (m.Pick == menuTake || m.Pick == menuGive) {
+	if m.Page == menuTakes && m.Pick == menuTake || m.Page == menuGives && m.Pick == menuGive {
 		go menuGuns(m.ID, m.Pick) // handover.go: which of the guns; the plugin waits for the page
 		return
 	}
@@ -240,6 +255,8 @@ func menuDo(id, page, pick string) {
 		if err := gameHandover(n, true, "item", nil, ""); err != nil {
 			menuSay(n, err.Error())
 		}
+	case menuGiveBag, menuTakeBag:
+		startBag(n, pick == menuGiveBag)
 	case menuHold:
 		if pairedAgeOK(id) != "" {
 			return
@@ -294,6 +311,14 @@ func menuWhy(name, why string) string {
 		return "You have no gun to give"
 	case has("they have no gun"):
 		return name + " has no gun to give you"
+	case has("the player carries no bag"):
+		return "You carry no bag to give"
+	case has("they carry no bag"):
+		return name + " carries no bag"
+	case has("the player already carries something"):
+		return "You already carry something"
+	case has("they already carry something"):
+		return name + " already carries something"
 	case has(sameGunWhy):
 		return name + " already carries a " + gun(sameGunWhy)
 	case has(sameGunYouWhy):
@@ -306,7 +331,7 @@ func menuWhy(name, why string) string {
 		return "The game doesn't allow handing that over right now"
 	case has("a fight", "busy", "under way"):
 		return "Not now: " + name + " is busy, or there is a fight"
-	case has("vehicle"):
+	case has("vehicle", "not on foot"):
 		return "Not in a vehicle"
 	case has("too far"):
 		return name + " is too far away"

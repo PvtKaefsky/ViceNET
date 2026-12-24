@@ -510,6 +510,7 @@ func handleGameLine(line []byte) {
 		faceHookOn = false // a new game session: asked again
 		faceHookMu.Unlock()
 		companionMenuReset()
+		bagsAgain()
 		sendFaceHook()  // (2.1.71)
 		sendFormation() // (2.0.19)
 		uiResend()
@@ -631,6 +632,10 @@ func handleGameLine(line []byte) {
 		onCompanionMenu(line)
 	case "pmenu_on":
 		onCompanionMenuUp(line)
+	case "bag": // baghandover.go
+		onBagReply(line)
+	case "bagfill":
+		onBagFill(line)
 	case "handhold":
 		onHandhold(line)
 	case "prompt2":

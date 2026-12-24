@@ -1252,6 +1252,7 @@ void compWarpReset(const Entity& p) {
     c->fightAt = 0;
 }
 
+void bagLeave(const Entity& p);  // baghandover.h: the player's bag on their back is kept
 void releaseComp(const Entity& p) {
     Companion* c = findComp(p);
     if (!c) return;
@@ -1279,6 +1280,7 @@ void releaseComp(const Entity& p) {
         // moment she quit, with you at the wheel); ViceNet lets them out once you stop or get out
         Entity meV = PED::GET_VEHICLE_PED_IS_USING(PLAYER::PLAYER_PED_ID(), FALSE);
         bool ridingWithMe = meV.valid() && PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) && PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == meV;
+        if (!PED::IS_PED_DEAD_OR_DYING(p, TRUE)) bagLeave(p);  // (PR #103) the bag they carry for you is kept
         if (!ridingWithMe) {
             TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
             TASK::TASK_WANDER_STANDARD(p, 10.f, 10);
@@ -4973,6 +4975,7 @@ void aimDrop(const Entity& p) { for (auto& a : g_aims) if (a.aimer.valid() && a.
 void purgeEnt(const Entity& p);
 bool pairing(const Entity& p);  // defined with the paired animations (PR #6)
 void pairStop();
+void bagStart(const Entity& p, const char* arg);  // baghandover.h
 void runAction(const char* name, const Entity& p, const Entity& target, const char* arg) {
     Entity me = PLAYER::PLAYER_PED_ID();
     if (handHeld(p) && !holdMakesWay(name, p)) return;  // the hand is let go for another task, before that task begins
@@ -5289,6 +5292,8 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             TASK::TASK_GO_TO_COORD_ANY_MEANS(p, d, kCalmSpeed, veh, TRUE, kCalm, -1.f);
             PED::SET_PED_KEEP_TASK(p, TRUE);
         }
+    } else if (sstarts(name, "bag_handover")) {
+        bagStart(p, arg);
     } else if (sstarts(name, "drop_weapon")) {
         // (1.15) take the weapon in hand away from p (giving it to someone): by its GUID, the game's own remove.
         // Replies {"t":"weapon","from":p,"hash":...,"ok":...} so ViceNet knows what it was.
@@ -5552,6 +5557,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             if (Companion* c = findComp(p)) { PED::REMOVE_PED_FROM_GROUP(p); *c = Companion{}; }
             for (auto& a : g_aims) if (a.aimer == p || a.target == p) a = AimState{};
             for (auto& hz : g_pendHolster) if (hz.ped == p) hz = PendHolster{};
+            bagLeave(p);
             ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
             if (nativeOk(0x834CDF67555CB075ull)) TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
             Entity q = p;
@@ -5575,6 +5581,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // the way VISE's vise-menu removes the peds and cars it spawned). Never the player.
         if (p.valid() && !(p == me) && ENTITY::DOES_ENTITY_EXIST(p) && ENTITY::IS_ENTITY_A_PED(p)) {
             if (Companion* c = findComp(p)) { PED::REMOVE_PED_FROM_GROUP(p); *c = Companion{}; }
+            bagLeave(p);
             constexpr uint64_t N_DELETE_DEFERRED = 0x18DF83E9A16B15F6ull;
             if (nativeOk(N_DELETE_DEFERRED)) {
                 TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
@@ -5742,7 +5749,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         markOurs(p);
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
     } else if (sstarts(name, "release")) {
-        if (!findComp(p)) { Entity q = p; ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&q)); }
+        if (!findComp(p)) { bagLeave(p); Entity q = p; ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&q)); }
     } else if (sstarts(name, "use_near")) {
         // (1.19) "x,y,z": the game's nearest free activity point there (the bench/wall/bar someone else is using)
         Vector3 c = parseXYZ(arg);
@@ -8638,6 +8645,7 @@ void pairTick(uint64_t now) {
 }
 
 #include "handover.h"
+#include "baghandover.h"
 #include "handeditems.h"
 #include "companionmenu.h"
 
@@ -10808,6 +10816,9 @@ void handleLine(char* line) {
         const char* what = nextField(s);
         if (sstarts(what, "look")) handLook(req, p, give);
         else { bool gun = sstarts(what, "gun"); handStart(req, p, give, gun, nextField(s)); }
+    } else if (sstarts(cmd, "PBAGOF")) {
+        Entity p = parseId(nextField(s));  // PBAGOF <npc> <id>: they hold the player's bag (baghandover.h)
+        bagHolder(p, nextField(s));
     } else if (sstarts(cmd, "PHEAT")) {
         eatStart(parseId(nextField(s)));  // PHEAT <npc>: what was just handed to them is food or a drink (handeditems.h)
     } else if (sstarts(cmd, "PGUNS")) {
@@ -10838,7 +10849,7 @@ void handleLine(char* line) {
             bool okA = a.valid() && ENTITY::DOES_ENTITY_EXIST(a) && (a == me || !pedProtected(a));
             bool okB = b.valid() && ENTITY::DOES_ENTITY_EXIST(b) && (b == me || !pedProtected(b));
             if (!okA || !okB || a == b || !g_pair.da || !g_pair.ca) pairReply(false, "bad partners or animation");
-            else if (handingOver() && (g_hand.giver == a || g_hand.giver == b || g_hand.recv == a || g_hand.recv == b)) pairReply(false, "busy: a hand-over is under way");
+            else if (bagMoving() || (handingOver() && (g_hand.giver == a || g_hand.giver == b || g_hand.recv == a || g_hand.recv == b))) pairReply(false, "busy: a hand-over is under way");
             else { g_pair.active = true; g_pair.until = nowMs() + 3000; }
         }
     } else if (sstarts(cmd, "VEHCTL")) {
@@ -11399,7 +11410,7 @@ void frameTick() {
             }
             if (ready && !g_nhChecked) nhCheck();
             if (ready && !g_mmChecked) mmCheck();
-            if (ready) { busPoll(now); vkTick(now); pairTick(now); jawTick(now); handTick(now); lentTick(now); eatTick(now); smokeIndoorsTick(now); holdTick(now); focusMenuTick(now); }
+            if (ready) { busPoll(now); vkTick(now); pairTick(now); jawTick(now); handTick(now); bagTick(now); bagStashTick(now); bagMakeTick(now); bagItemMakeTick(now); lentTick(now); eatTick(now); smokeIndoorsTick(now); holdTick(now); focusMenuTick(now); }
             if (ready && g_pendDrop.at && now >= g_pendDrop.at) {  // (2.1.3) the drawn gun goes down at the player's feet
                 if (g_pendDrop.ped.valid() && ENTITY::DOES_ENTITY_EXIST(g_pendDrop.ped) && !PED::IS_PED_DEAD_OR_DYING(g_pendDrop.ped, TRUE))
                     vh::invoke<void>(N_DROP_WEAPON, g_pendDrop.ped, FALSE, FALSE);
