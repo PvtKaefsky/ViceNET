@@ -18,6 +18,7 @@ struct FocusMenu {
     bool calm;  // the page was opened outside a fight
 } g_fm;
 Entity g_fmFor[8]; int g_fmForN;
+char g_fmWord[40];
 Entity g_fmTalk; char g_fmTalkText[64]; uint64_t g_fmTalkAt;  // TALK (the same F) steps aside while a page is open
 bool fmReady() {
     static bool looked = false, ok = false;
@@ -101,6 +102,8 @@ bool fmTalkLater(const Entity& p, const char* text) {
 // PMENU <id,id,...>: who gets the option
 void fmPeople(char* s) {
     g_fmForN = 0;
+    scpy(g_fmWord, "Companion", sizeof g_fmWord);
+    for (char* c = s; *c; ++c) if (*c == '|') { *c = 0; if (c[1]) scpy(g_fmWord, c + 1, sizeof g_fmWord); break; }
     while (*s && g_fmForN < 8) {
         char one[40]; size_t n = 0;
         for (; *s && *s != ','; ++s) if (n + 1 < sizeof one) one[n++] = *s;
@@ -133,7 +136,7 @@ void fmStep(uint64_t now) {
     if (f.on.valid() && (!ENTITY::DOES_ENTITY_EXIST(f.on) || (p.valid() && !(p == f.on)) || now - f.seenAt > FM_LOST_MS)) fmDrop();
     if (f.on.valid() && f.page[0] && f.calm && !f.askedAt && fmFight(f.on)) fmDrop();  // a fight began: back to "Companion"
     if (!f.on.valid()) {
-        if (p.valid() && now >= f.restUntil && !g_pair.active && !g_hand.phase) fmShow(p, "", "Companion");
+        if (p.valid() && now >= f.restUntil && !g_pair.active && !g_hand.phase) fmShow(p, "", g_fmWord);
         return;
     }
     if (f.askedAt) {  // chosen, the program's page hasn't come
