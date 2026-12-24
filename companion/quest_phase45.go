@@ -941,7 +941,7 @@ var itemStop = map[string]bool{"a": true, "an": true, "the": true, "her": true, 
 	"from": true, "with": true, "to": true, "for": true, "and": true, "it": true, "that": true, "this": true, "back": true, "trunk": true, "car": true, "seat": true}
 
 func itemWords(s string) []string {
-	var out []string
+	out := checkStems(s, 2, itemStop)
 	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '\'') }) {
 		w = strings.TrimSuffix(strings.TrimSuffix(w, "'s"), "s")
 		if len(w) >= 3 && !itemStop[w] {
