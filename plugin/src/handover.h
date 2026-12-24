@@ -41,7 +41,8 @@ uint32_t handGun(const Entity& p) {
     uint32_t h = uint32_t(hb[0]);
     return isGun(h) ? h : 0;
 }
-bool handingOver() { return g_hand.phase != 0; }
+bool bagMoving();  // baghandover.h
+bool handingOver() { return g_hand.phase != 0 || bagMoving(); }
 // The game wants the receiver's hands free. Companions draw when the player does, so the one a gun is drawn FOR has theirs
 // out too: it goes away first. Not in a fight.
 void handFree(uint64_t now) {
@@ -203,7 +204,7 @@ void handStart(const char* req, const Entity& npc, bool give, bool gun, const ch
     if (!npc.valid() || npc == me || !ENTITY::DOES_ENTITY_EXIST(npc) || pedProtected(npc) || PED::IS_PED_DEAD_OR_DYING(npc, TRUE) || PED::IS_PED_DEAD_OR_DYING(me, TRUE)) { handReply(false, "they can't"); return; }
     if (PED::GET_VEHICLE_PED_IS_USING(me, FALSE).valid() || PED::GET_VEHICLE_PED_IS_USING(npc, FALSE).valid()) { handReply(false, "not in a vehicle"); return; }
     // in a fight too: the game itself says whether it can be done
-    if (pairing(npc) || gunMoving(npc) || gunMoving(me)) { handReply(false, "they are busy"); return; }
+    if (pairing(npc) || gunMoving(npc) || gunMoving(me) || bagMoving()) { handReply(false, "they are busy"); return; }
     if (dist3(ENTITY::GET_ENTITY_COORDS(me, FALSE), ENTITY::GET_ENTITY_COORDS(npc, FALSE)) > HAND_NEAR_M) { handReply(false, "too far apart"); return; }
     if (gun) scpy(j.list, list ? list : "", sizeof j.list);
     for (auto& g : g_pendHolster) if (g.at && g.ped == npc) g.at = 0;  // ShowWeapon's putting away would undo it
