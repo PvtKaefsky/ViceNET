@@ -355,6 +355,7 @@ scenarios off-road WAIT 10 11 12 13
 scenarios check-words RUORD {45..60}
 scenarios reply-pieces TALK {37..42}
 scenarios ru-dialogue TALK 31 33 34 35 36
+scenarios place-names PHONE 33 34 35 36 37 38
 rm -rf -- "$scratch"
 
 start=$EPOCHREALTIME
