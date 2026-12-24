@@ -9770,10 +9770,9 @@ local function drawList(x, y, w, h, items)
 end
 local function drawThread(x, y, w, h, items)
   local lh = lineH()
-  local inp, ments, msgs, top, sugs = nil, {}, {}, nil, {}
+  local inp, ments, msgs, top = nil, {}, {}, nil
   for _, it in ipairs(items) do
     if it.k == "i" then inp = it
-    elseif it.k == "s" or it.k == "S" then table.insert(sugs, it)
     elseif it.k == "@" or it.k == "@!" then table.insert(ments, it)
     elseif it.k == "n" then top = it
     else table.insert(msgs, it) end
@@ -9786,17 +9785,6 @@ local function drawThread(x, y, w, h, items)
   else text(x + 10, iy + 6, tail(inp.a, w - 28) .. caret, WHITE) end
   local miny = y + (top and lh + 4 or 0)
   if top then text(x + (w - tw(top.a)) / 2, y, top.a, DIM) end
-  for k = #sugs, 1, -1 do
-    local it = sugs[k]
-    if iy - lh - 8 < miny then break end
-    iy -= lh + 8
-    vise.ui.draw_rect(x + 4, iy, w - 8, lh + 6, 0.12, 0.14, 0.18, 0.98, 8)
-    if it.k == "S" then
-      vise.ui.draw_rect(x + 4, iy, w - 8, lh + 6, SEL[1], SEL[2], SEL[3], SEL[4], 8)
-      vise.ui.draw_rect(x + 4, iy + 4, 3, lh - 2, ACC[1], ACC[2], ACC[3], ACC[4], 2)
-    end
-    text(x + 12, iy + 3, fit(it.a, w - 24), it.k == "S" and WHITE or DIM)
-  end
   local cy = iy - 6
   local maxw = math.floor(w * 0.86)
   for i = #msgs, 1, -1 do
@@ -9840,7 +9828,7 @@ local function drawThread(x, y, w, h, items)
       for k, r in ipairs(rows) do text(x + 10, cy + 6 + #ls * lh + (k - 1) * (lh + 2), fit(r, w - 20), WHITE) end
       cy -= 6
     else
-      local mine = m.k == "m>"
+      local mine = m.k ~= "m<"
       local ls = wrap(m.a, maxw - 12)
       local bw = 0
       for _, l in ipairs(ls) do bw = math.max(bw, tw(l)) end
@@ -9852,6 +9840,7 @@ local function drawThread(x, y, w, h, items)
       if cy - bh - sh < miny then break end
       cy -= bh
       local bx = mine and (x + w - 4 - bw) or (x + 4)
+      if m.k == "S" then vise.ui.draw_rect(bx - 2, cy - 2, bw + 4, bh + 4, WHITE[1], WHITE[2], WHITE[3], WHITE[4], 12) end
       if mine then vise.ui.draw_rect(bx, cy, bw, bh, 0.17, 0.48, 0.94, 1, 10)
       else vise.ui.draw_rect(bx, cy, bw, bh, 0.17, 0.18, 0.22, 1, 10) end
       for k, l in ipairs(ls) do text(bx + 6, cy + 3 + (k - 1) * lh, l, WHITE) end
