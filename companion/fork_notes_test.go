@@ -677,8 +677,10 @@ func placesAsk(t *testing.T, answer string) (n NPC, request func(mark string, as
 	away.Player.X, away.Player.Y = 1e6, 1e6
 	withFakeGame(t, away)
 	withNPC(n.Key, func(n *NPC) {
+		n.Name = "Marla Quint"
 		n.Bio = &Bio{Source: "ai", FullName: n.Name, Summary: "Works at Bowling Kingpin, sleeps in Port Gellhorn."}
 	})
+	n = npcSnapshot(n.Key)
 	loadStaff()
 	staffMu.Lock()
 	old := staff.Employees
