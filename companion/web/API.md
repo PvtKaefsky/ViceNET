@@ -557,6 +557,10 @@ POST /api/v1/quests
 | `standing_close` event | event bus | Short-lived. Data: `distance`, `threat` (1-5, also the importance). Actors: who's standing close, then the person. |
 | `SetPace` action | removed | The pace is set with `/pace` or the menus. |
 
+## What 2.2.33 added
+
+- Nothing new in the API: a fix to the phone screen script (scripts\lib\vicenet_phone_screen.luau).
+
 ## What 2.2.32 added
 
 - Nothing new in the API: PR #103 (bag hand-overs) merged with 2.2.31.
