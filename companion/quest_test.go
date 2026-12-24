@@ -15,7 +15,7 @@ func questTestWorld(t *testing.T) (*Snapshot, NPC) {
 	cfgMu.Lock()
 	old := cfg
 	c := *cfg
-	c.QuestsEnabled, c.QuestAutoTrack, c.QuestMaxPending, c.QuestMaxActive, c.QuestAllowMultipleActive = true, false, 10, 5, true
+	c.QuestsEnabled, c.QuestAutoTrack, c.QuestMaxPending, c.QuestMaxActive, c.QuestAllowMultipleActive, c.MemorySummaries = true, false, 10, 5, true, false
 	cfg = &c
 	cfgMu.Unlock()
 	t.Cleanup(func() { cfgMu.Lock(); cfg = old; cfgMu.Unlock() })
