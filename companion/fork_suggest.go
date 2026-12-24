@@ -106,7 +106,7 @@ func suggestAskPlace(key string, l []string) []string {
 			break
 		}
 		where := placeAskWhere
-		if pendingMeeting(key) != nil {
+		if p := pendingMeeting(key); p != nil && (p.Kind == "" || p.Kind == "meet") {
 			where = placeAskWhereTo
 		}
 		return []string{l[0], tr(where), tr(placeAskMarker)}

@@ -246,16 +246,20 @@ func Test_PHONE_36_QuestionsWhereATextNamesAPlace(t *testing.T) {
 func Test_PHONE_36_PlannedMeeting(t *testing.T) {
 	withSuggestAI(t, threeReplies)
 	placesAsMain(t)
-	keys := phoneContacts(t, 2)
+	kinds := []string{"meet", "", "visit", "ride"}
+	keys := phoneContacts(t, len(kinds)+1)
 	withLanguage(t, "ru", nil)
 	phoneMu.Lock()
 	old := phoneData.Meetings
-	phoneData.Meetings = []*Meeting{{Key: keys[0], Place: "Bowling Kingpin", State: "scheduled", Kind: "meet"}}
+	phoneData.Meetings = nil
+	for i, kind := range kinds {
+		phoneData.Meetings = append(phoneData.Meetings, &Meeting{Key: keys[i], Place: "Bowling Kingpin", State: "scheduled", Kind: kind})
+	}
 	phoneMu.Unlock()
 	t.Cleanup(func() { phoneMu.Lock(); phoneData.Meetings = old; phoneMu.Unlock() })
-	for i, want := range []string{"On my way|Куда ехать?|Дай метку на карте", "On my way|Это где?|Дай метку на карте"} {
-		if got := placeSuggestions(t, keys[i], "Жду у Bowling Kingpin."); got != want {
-			t.Errorf("PHONE-36: contact %d, the phone suggests %q, want %q", i, got, want)
+	for i, ask := range []string{"Куда ехать?", "Куда ехать?", "Это где?", "Это где?", "Это где?"} {
+		if got, want := placeSuggestions(t, keys[i], "Жду у Bowling Kingpin."), "On my way|"+ask+"|Дай метку на карте"; got != want {
+			t.Errorf("PHONE-36: contact %d of the plans %q and none, the phone suggests %q, want %q", i, kinds, got, want)
 		}
 	}
 }
