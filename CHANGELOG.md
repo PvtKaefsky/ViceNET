@@ -1,5 +1,9 @@
 # ViceNet changelog
 
+## 2.2.33
+
+- The ViceNet app on the game phone's own display is back. Opening it froze the phone screen script (VISE: "Luau execution budget exceeded" in vicenet_phone_screen.luau) and ViceNet fell back to its panel over the phone: a preview with an accented letter ("Loja of Conveniência") was cut longer than asked, so the loop that shortens a chat's name and preview to fit never ended. The cut now never runs past its length, and both loops shorten by one letter every round.
+
 ## 2.2.32
 
 - Merged PR #103 (companion menu Give... / Take..., the bag on the player's back) with 2.2.31. The one clash: a companion let go while riding in your car still keeps their seat (2.2.28), and the bag they carry for you is now kept for them in either case.

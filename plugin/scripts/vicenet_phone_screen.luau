@@ -132,10 +132,14 @@ local function short(s: string, n: number): string
     local out, left = {}, math.max(1, n - 3)
     for ch in string.gmatch(s, CHAR) do
         if ch ~= " " then
-            if left <= 0 then
+            -- (2.2.33) a letter that counts for more than one (an accent drawn as extra marks) never runs past n:
+            -- the cut used to come out longer than asked, and the shrink loops below never ended (the phone's
+            -- display stopped: "Luau execution budget exceeded" on a name like "Loja of Conveniencia")
+            local w = letters(ch)
+            if left <= 0 or w > left then
                 break
             end
-            left -= letters(ch)
+            left -= w
         end
         table.insert(out, ch)
     end
@@ -579,16 +583,20 @@ local function layout(v: any, top_row: number): ({ Band }, number)
             local rl = if it.role ~= "" then short(it.role, 11) .. (if it.mgr then " M" else "") else ""
             local rw = if rl ~= "" then width(rl, 20, "bold") + 12 else 0
             local nm = short(it.a, 24)
-            while letters(nm) > 5 and width(nm, 29, "bold") > room2 - rw do
-                nm = short(it.a, letters(nm) - 1)
+            local nn = math.min(24, letters(nm))
+            while nn > 5 and width(nm, 29, "bold") > room2 - rw do -- (2.2.33) always one shorter: it ends
+                nn -= 1
+                nm = short(it.a, nn)
             end
             text(nm, x, y + 33, 29, C.white, "bold")
             if rl ~= "" then
                 text(rl, x + width(nm, 29, "bold") + 12, y + 40, 20, C.good, "bold")
             end
             local line = short(it.b, share)
-            while letters(line) > 5 and width(line, 24) > room2 do
-                line = short(it.b, letters(line) - 1)
+            local ln = math.min(share, letters(line))
+            while ln > 5 and width(line, 24) > room2 do -- (2.2.33) always one shorter: it ends
+                ln -= 1
+                line = short(it.b, ln)
             end
             text(line, x, y + 72, 24, if it.b == "typing..." then C.good elseif badge > 0 then C.white else C.muted)
         elseif it.k == "R" or it.k == "r" then
