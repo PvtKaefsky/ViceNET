@@ -7150,12 +7150,6 @@ const NhSite g_mmSites[] = {
 constexpr uint32_t MM_BLIP_MGR = 0x0999ABD0u;
 bool g_mmChecked, g_mmBlipName, g_mmFace, g_faceBroken;
 uint8_t* g_mmBase;
-char g_mmWhy[64];
-void mmTell() {
-    Out& o = g_out; o.reset();
-    o.raw("{\"t\":\"mmem\""); o.kb("blipnames", g_mmBlipName); o.kb("face", g_mmFace); o.key("why"); o.str(g_mmWhy); o.ch('}');
-    sendLine();
-}
 void mmCheck() {
     if (g_mmChecked) return;
     g_mmChecked = true;
@@ -7173,8 +7167,9 @@ void mmCheck() {
     } else scpy(why, g_mmBase ? "not game build 1.0.2.1" : "game image not found", sizeof why);
     g_mmBlipName = ok[0] && ok[1] && ok[2] && ok[3] && ok[4];
     g_mmFace = ok[5] && ok[6] && ok[7];
-    scpy(g_mmWhy, why, sizeof g_mmWhy);
-    mmTell();
+    Out& o = g_out; o.reset();
+    o.raw("{\"t\":\"mmem\""); o.kb("blipnames", g_mmBlipName); o.kb("face", g_mmFace); o.key("why"); o.str(why); o.ch('}');
+    sendLine();
 }
 bool blipName(int id, const char* text) {
     mmCheck();
@@ -10891,7 +10886,6 @@ void tellAgain() {
     promptClear();
     g_fmForN = 0;
     if (g_namesLooked) uiTell();
-    if (g_mmChecked) mmTell();
 }
 void frameTick() {
     if (g_wasReady) { vhsStep(); giveStep(); clothStep(); vhsPollViceHook(); vfitTick(); keepPassengerSeat(); }
