@@ -221,7 +221,7 @@ func noteRagdoll(p Ped, at time.Time) {
 
 var groans = []string{"*groans* Nnngh...", "*groans*", "Ugh... hhh...", "*coughs* Mmmh...", "Aaah... *wheezes*", "Hnnngh..."}
 
-func groanLine() string { return groans[rand.Intn(len(groans))] }
+func groanLine() string { return npcTextLocal(groans[rand.Intn(len(groans))]) }
 
 // ---------------------------------------------------------------- coming back
 

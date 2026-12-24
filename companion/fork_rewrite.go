@@ -12,10 +12,17 @@ func rewriteRoom(role string) int {
 	return 0
 }
 
-// rewriteTooShort reports whether what is said out loud in line is longer than twice that of out plus 40 characters. A
-// line of 42 characters or fewer passes with any out that says something.
+// rewriteTooShort reports whether what is said out loud in line is longer than twice that of out plus 40 characters,
+// and out is not the end of line alone: out has to match the last piece of line and not the first, each piece 20
+// characters longer than out. A line of 42 characters or fewer passes with any out that says something.
 func rewriteTooShort(line, out string) bool {
-	return len([]rune(spokenPart(line))) > 2*len([]rune(spokenPart(out)))+40
+	said, kept := []rune(spokenPart(line)), spokenPart(out)
+	n := len([]rune(kept))
+	if len(said) <= 2*n+40 {
+		return false
+	}
+	first, last := string(said[:n+20]), string(said[len(said)-n-20:])
+	return grSimilar(last, kept) < 0.5 || grSimilar(first, kept) >= 0.5
 }
 
 // stoppedAtLimit reports whether an answer ended at its token limit: the provider says so in finish, or it gives no

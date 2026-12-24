@@ -354,6 +354,7 @@ scenarios quest-words RUORD 36 37 38 39 40 41 42 43
 scenarios off-road WAIT 10 11 12 13
 scenarios check-words RUORD {45..60}
 scenarios reply-pieces TALK {37..42}
+scenarios ru-dialogue TALK 31 33 34 35 36
 rm -rf -- "$scratch"
 
 start=$EPOCHREALTIME

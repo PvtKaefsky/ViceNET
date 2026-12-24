@@ -140,3 +140,38 @@ func Test_ENG_18_RewriteMuchShorterThanTheLine(t *testing.T) {
 		t.Errorf("a scene that ends with a cut line: %+v", got)
 	}
 }
+
+func Test_ENG_25_RewriteLeavesOutTheNotes(t *testing.T) {
+	const (
+		notes  = "Кайл не отвечает сразу. Он вытирает руки тряпкой и смотрит на открытый капот, потом бросает ключ в ящик. Ему явно не нравится этот вопрос, но он решает ответить честно."
+		speech = "Ладно, пригоняй тачку завтра утром, я гляну движок бесплатно."
+		styled = "Ладно, пригоняй тачку завтра утром, я гляну движок за так."
+		start  = "Кайл не отвечает сразу. Он вытирает руки тряпкой и смотрит"
+		middle = "и смотрит на открытый капот, потом бросает ключ в ящик."
+		line   = notes + " " + speech
+		twice  = speech + " " + notes + " " + speech
+	)
+	reply := &rewriteReply{finish: "stop"}
+	rewriteServer(t, reply, 512)
+	for _, c := range []struct{ name, line, answer, want string }{
+		{"the sentence alone", line, speech, speech},
+		{"the sentence in the speaker's style", line, styled, styled},
+		{"the sentence after a beat", line, "*вздыхает* " + speech, "*вздыхает* " + speech},
+		{"notes on lines of their own", notes + "\n\n" + speech, speech, speech},
+		{"stops inside the notes", line, start, line},
+		{"the middle of the notes", line, middle, line},
+		{"starts and ends the line", twice, speech, twice},
+		{"a beat alone", line, "*вздыхает*", line},
+	} {
+		reply.text = c.answer
+		if got := dialectPass(rewriteA, "", c.line, ""); got != c.want {
+			t.Errorf("ENG-25, %s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	for _, c := range []struct{ answer, want string }{{speech, speech}, {start, line}} {
+		reply.text = "A: Чё надо?\nB: " + c.answer
+		if got := rewriteScene(line); len(got) != 2 || got[1].text != c.want {
+			t.Errorf("ENG-25, a scene that ends with %q: %+v, want it to end with %q", c.answer, got, c.want)
+		}
+	}
+}

@@ -6,6 +6,7 @@
 
 | Решение | Pull request | Дата | Статус | О чём |
 | --- | --- | --- | --- | --- |
+| [ADR-VIC-219](ADR-VIC-219-russian-dialogue-notes/ADR-VIC-219-russian-dialogue-notes.md) | [#219](https://github.com/PvtKaefsky/ViceNET/pull/219) | 2026-12-24 | Принято | Персонажи не произносят русские заметки модели и ремарки, а английский сленг и звуки раненых заменяются русскими |
 | [ADR-VIC-202](ADR-VIC-202-sync-upstream-2225/ADR-VIC-202-sync-upstream-2225.md) | [#202](https://github.com/PvtKaefsky/ViceNET/pull/202) | 2026-12-24 | Принято | Слияние upstream 2.2.25: меню компаньона, конструктор заданий и новые проверки на русском языке, фильтр заметок модели перед ранней репликой, своя строка настроек в меню паузы |
 | [ADR-VIC-196](ADR-VIC-196-people-left-on-road/ADR-VIC-196-people-left-on-road.md) | [#196](https://github.com/PvtKaefsky/ViceNET/pull/196) | 2026-12-23 | Принято | Люди, которых ViceNET оставляет стоять на дороге после высадки, ожидания или разговора, уходят в ближайшее безопасное место |
 | [ADR-VIC-194](ADR-VIC-194-phone-page-steps/ADR-VIC-194-phone-page-steps.md) | [#194](https://github.com/PvtKaefsky/ViceNET/pull/194) | 2026-12-23 | Принято | Страница контактов на экране игрового телефона укладывается в предел шагов VISE: обрезка на диакритических буквах и длинные русские сообщения |

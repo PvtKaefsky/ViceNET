@@ -20,20 +20,25 @@ var (
 	ruBeatSureRe   = regexp.MustCompile(`^(?:вздых|вздох|улыб[ан]|улыбкой|усме[хш]|ухмыл|сме[её]тся|смеясь|засме|рассме|хмур|нахмур|кива|кивн|пожима|пожал|пожав|покач|кача[еяв]|качн|маш[еу]т|махн|отвора|отверн|отвод|сад[ия]т|огляд|озира|накл[ао]н|доста[её]т|подмиг|закат|морщ|хихик|фырк|хмык|кашля|зева|зевн|ш[её]п|прищур|пауза|голов|рук|плеч|глаз|бров|взгляд|губ)`)
 	ruBeatGerundRe = regexp.MustCompile(`[а-яё]{3,}[яа]сь$|вшись$|нув$|[бвгдзклмнпрстхчшжщ]ывая$|[гкхчщ]ивая$|^(?:по|при|в)?(?:пожим|кач|подним|опуск|вздых|кив|сжим|обним|потир|вытир)ая$|^(?:пожав|покачав|взяв|закатив|скрестив|обняв|прищурив|опустив|подняв|глядя|смотря|сидя|держа|поднося|шепча|крича|плача|морща)$`)
 	ruBeatNounRe   = regexp.MustCompile(`^(?:пауза|вздох|вздохом|смешок|смешком|усмешка|усмешкой|ухмылка|ухмылкой|улыбкой|ш[её]потом|вполголоса)$`)
+	ruBeatFirstRe  = regexp.MustCompile(`^(?:(?:вздыха|улыба|усмеха|ухмыля|хмур|пожима|покачива|отворачива|оглядыва|озира|наклоня|доста|подмигива|закатыва|хихика|фырка|хмыка|кашля|зева|прищурива|опуска|сжима|потира|вытира|закурива|скрещива|(?:по|при)?(?:кива|кача|поднима|обнима))ю(?:сь)?|целую|морщу(?:сь)?|смеюсь|сажусь|машу|отвожу|шепчу|смотрю|гляжу|сижу|держу|подношу|кричу|плачу)$`)
 	ruBeatSpokenRe = regexp.MustCompile(`^(?:я|мы|ты|вы|мне|меня|мной|мой|моя|мо[её]|мои|мою|нам|нас|давай|давайте)$`)
 	ruBeatAskRe    = regexp.MustCompile(`^(?:кто|что|как|где|куда|когда|почему|зачем|если|пусть)$`)
 )
 
-// ruBeat reports whether the words between two asterisks are a roleplay beat in Russian: something done or shown in the
-// third person, with a verb, a participle or a beat noun among the first three words. Spoken words, stress and names
-// written with a capital in each word are not.
+// ruBeat reports whether the words between two asterisks are a roleplay beat in Russian: four or more Russian words, or
+// something done or shown, with a verb in the third person, a known verb in the first, a participle or a beat noun among
+// the first three words. Spoken words, stress and names written with a capital in each word are not.
 func ruBeat(words []string) bool {
 	names := len(words) > 1
 	var low []string
+	russian := 0
 	for _, w := range words {
+		if strings.ContainsFunc(w, isCyrillic) {
+			russian++
+		}
 		r, _ := utf8.DecodeRuneInString(w)
 		names = names && unicode.IsUpper(r)
-		w = strings.Trim(strings.ToLower(w), ".,;:-—()")
+		w = strings.TrimFunc(strings.ToLower(w), func(r rune) bool { return !unicode.IsLetter(r) })
 		if ruBeatSpokenRe.MatchString(w) {
 			return false
 		}
@@ -42,8 +47,8 @@ func ruBeat(words []string) bool {
 	if names || ruBeatAskRe.MatchString(low[0]) || len(low) < 3 && low[0] == "не" {
 		return false
 	}
-	return slices.ContainsFunc(low[:min(3, len(low))], func(w string) bool {
-		return ruBeatNounRe.MatchString(w) || ruBeatGerundRe.MatchString(w) || ruBeatVerbRe.MatchString(w) && !ruBeatNotVerb.MatchString(w)
+	return russian >= 4 || slices.ContainsFunc(low[:min(3, len(low))], func(w string) bool {
+		return ruBeatFirstRe.MatchString(w) || ruBeatNounRe.MatchString(w) || ruBeatGerundRe.MatchString(w) || ruBeatVerbRe.MatchString(w) && !ruBeatNotVerb.MatchString(w)
 	})
 }
 
