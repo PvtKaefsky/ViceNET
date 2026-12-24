@@ -319,9 +319,10 @@ func chatSpoken(waits bool, role string, msgs []Msg, who string, say func(string
 	}
 }
 
-// chatText is chat for a text message: the answer comes without the model's notes, or whole where it was only notes.
+// chatText is chat for a text message, asked with the Russian names of the places in msgs: the answer comes without the
+// model's notes, or whole where it was only notes.
 func chatText(role string, msgs []Msg, who string) (string, error) {
-	reply, err := chat(role, msgs, who)
+	reply, err := chat(role, withPlaces(msgs), who)
 	if kept, onlyNotes := withoutNotes(reply, who); !onlyNotes {
 		logNotes(who, reply, kept)
 		reply = kept

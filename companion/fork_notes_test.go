@@ -661,3 +661,101 @@ func Test_TALK_34_NotesThatQuoteTheLine(t *testing.T) {
 		}
 	}
 }
+
+const (
+	placesPairs   = "\nBowling Kingpin = Боулинг-клуб «Воротила»\nPort Gellhorn = Порт-Геллхорн"
+	placesSetting = "\nVice City = Вайс-Сити\nLeonida = Леонида"
+)
+
+// placesAsk has a contact of the player, the manager of Rusty Anchor, whose bio names two places, and returns the
+// contact and a function that gives the last request with mark that ask makes. The model answers with answer.
+func placesAsk(t *testing.T, answer string) (n NPC, request func(mark string, ask func()) string) {
+	t.Helper()
+	placesAsMain(t)
+	n = questTextCast(t, "ru")
+	away := snap()
+	away.Player.X, away.Player.Y = 1e6, 1e6
+	withFakeGame(t, away)
+	withNPC(n.Key, func(n *NPC) {
+		n.Bio = &Bio{Source: "ai", FullName: n.Name, Summary: "Works at Bowling Kingpin, sleeps in Port Gellhorn."}
+	})
+	loadStaff()
+	staffMu.Lock()
+	old := staff.Employees
+	staff.Employees = map[string]*Employee{n.Key: {Key: n.Key, Name: n.Name, Status: "active", WorkName: "Rusty Anchor", Manager: true}}
+	staffMu.Unlock()
+	t.Cleanup(func() { staffMu.Lock(); staff.Employees = old; staffMu.Unlock() })
+	appendMsg(n.Key, PhoneMsg{From: "npc", Text: "Bowling Kingpin или Port Gellhorn, выбирай.", Time: time.Now(), Read: true})
+	var mu sync.Mutex
+	var asked []string
+	talkAI(t, func(body string) string {
+		var in struct{ Messages []struct{ Content string } }
+		if err := json.Unmarshal([]byte(body), &in); err != nil {
+			t.Errorf("PHONE-34: %v", err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, in.Messages[len(in.Messages)-1].Content)
+		return answer
+	})
+	return n, func(mark string, ask func()) string {
+		mu.Lock()
+		asked = nil
+		mu.Unlock()
+		ask()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, text := range slices.Backward(asked) {
+			if strings.Contains(text, mark) {
+				return text
+			}
+		}
+		t.Fatalf("PHONE-34: no request with %q in %d", mark, len(asked))
+		return ""
+	}
+}
+
+func Test_PHONE_34_RequestsEndWithThePairs(t *testing.T) {
+	n, request := placesAsk(t, "Давай там.\nACTION: GiveDirections PARAMS: {\"place\": \"Bowling Kingpin\"}")
+	const both = "Bowling Kingpin, Port Gellhorn"
+	group := &PhoneGroup{ID: "places", Name: "Places", Members: []string{n.Key}}
+	t.Cleanup(func() { phoneMu.Lock(); delete(phoneData.Threads, groupPrefix+group.ID); phoneMu.Unlock() })
+	for _, c := range []struct {
+		name, setting string
+		ask           func()
+	}{
+		{"a one-person text", placesSetting, func() { npcAnswersText(n.Key) }},
+		{"a group text", placesSetting, func() { groupReplyU(group, n.Key, false, false) }},
+		{"a quest text", "", func() {
+			for range 60 {
+				quietFollowUp(Quest{GiverKey: n.Key, Title: "Доставка", Summary: both})
+			}
+		}},
+		{"a workplace text", "", func() { placeStaffText("Rusty Anchor", "Text the boss: "+both+".", "Come over.") }},
+		{"the suggestions", "", func() { suggestAsk(n.Key, 0) }},
+	} {
+		phoneActMu.Lock()
+		clear(phoneActLast)
+		phoneActMu.Unlock()
+		if got := request(langNote(), c.ask); !strings.HasSuffix(got, langNote()+placesNote+c.setting+placesPairs) {
+			t.Errorf("PHONE-34: %s ends with %q", c.name, got[strings.LastIndex(got, langNote())+len(langNote()):])
+		}
+	}
+	for _, key := range []string{n.Key, groupPrefix + group.ID} {
+		if !slices.ContainsFunc(thread(key), func(m PhoneMsg) bool { return strings.Contains(m.Action, "GiveDirections: Bowling Kingpin") }) {
+			t.Errorf("PHONE-34: no action with the stored name in %+v", thread(key))
+		}
+	}
+	updateConfig(func(c *Config) { c.Language = "en" })
+	if got := request("Rusty Anchor", func() { placeStaffText("Rusty Anchor", "Text the boss: "+both+".", "Come over.") }); strings.Contains(got, "(PLACES:") {
+		t.Error("PHONE-34: a request in English has the pairs")
+	}
+}
+
+func Test_PHONE_34_JobHasNoPairs(t *testing.T) {
+	n, request := placesAsk(t, "{}")
+	got := request("You write ONE job", func() { _, _ = intelQuest(n.Key) })
+	if !strings.Contains(got, "Bowling Kingpin") || strings.Contains(got, "(PLACES:") {
+		t.Errorf("PHONE-34: the request for the job names the place: %v, has the pairs: %v", strings.Contains(got, "Bowling Kingpin"), strings.Contains(got, "(PLACES:"))
+	}
+}
