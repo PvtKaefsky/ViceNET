@@ -89,7 +89,20 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
       check([...parts, 'game_ui', 'enable_overlay = true', 'frame_gen_compat = off'].every(p => line.includes(p)) && !/not available|недоступ/.test(line),
         `DASH-1: the phone line in ${l}: ${line}`);
     }
-    await pg.unroute('**/api/apps'); await pg.unroute('**/api/i18n');
+    await pg.unroute('**/api/apps');
+
+    await pg.route('**/api/fw/npc?*', async r => { const res = await r.fetch(); await r.fulfill({response: res, json: {...await res.json(), actions: [{name: 'Wave', enabled: true, eligible: true, detail: []}]}}); });
+    for (const [l, button, pace] of [['en', 'Run', 'Run'], ['ru', 'Выполнить', 'Бег']]) {
+      lang = l;
+      const from = sent.length;
+      await pg.goto(URL + '/#npc/' + RAY + '/actions'); await pg.reload(); await pg.waitForTimeout(1500);
+      const b = await pg.evaluate("document.querySelector('button[onclick*=\"/api/fw/actions/run\"]')?.textContent");
+      await pg.goto(URL + '/#settings'); await pg.waitForTimeout(1500);
+      const p = await pg.evaluate("document.querySelector('[data-t=companion_pace] option[value=run]').textContent");
+      const run = sent.slice(from).filter(s => (JSON.parse(s).strings || []).includes('Run'));
+      check(b === button && p === pace && run.length === 0, `DASH-71: with ${l} the button reads ${b}, the pace ${p}, and Run is sent ${run.length} times`);
+    }
+    await pg.unroute('**/api/fw/npc?*'); await pg.unroute('**/api/i18n');
 
     const memText = 'Mike told me about the beach cafe by the pier';
     await fetch(URL + '/api/fw/memory/add', {method: 'POST', body: JSON.stringify({id: 'vn:vn-0001', content: memText, importance: 0.6})});

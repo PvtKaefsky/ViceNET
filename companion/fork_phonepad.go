@@ -220,15 +220,17 @@ func pvLocal(items []string) {
 	}
 }
 
-// phoneSub returns a contact row's subtitle in the language: typing, the last message, or its label and relation level.
+// phoneSub returns a contact row's subtitle in the language: typing, the last message with places under the names the
+// phone shows, or its label and relation level.
 func phoneSub(c Contact) string {
 	switch {
 	case c.Typing:
 		return tr("typing...")
-	case c.Last != "" && phoneNoteLast(c):
-		return phoneNoteText(phoneText(c.Last))
 	case c.Last != "":
-		return phoneLast(phoneText(c.Last))
+		if s, ok := phoneNoteSaved(c.Key, c.LastTime, c.Last); ok {
+			return phoneNoteText(phoneText(s))
+		}
+		return phoneLast(placesShown(phoneText(c.Last)))
 	}
 	return hudText(c.Label + " - " + c.Level)
 }

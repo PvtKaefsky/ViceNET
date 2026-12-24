@@ -250,7 +250,7 @@ func Test_PHONE_13_FixedRowsInRussian(t *testing.T) {
 		}
 		openThread(keys[0])
 		screen = phoneScreen(native)
-		for _, w := range []string{"Встреча: Ocean Beach", "Сообщение"} {
+		for _, w := range []string{"Встреча: Оушен-Бич", "Сообщение"} {
 			if !strings.Contains(screen, w) {
 				t.Errorf("conversation: no %q", w)
 			}

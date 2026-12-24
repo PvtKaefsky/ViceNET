@@ -8,9 +8,10 @@ import (
 )
 
 var (
-	phoneNoteNear = regexp.MustCompile(`^ · near `)
-	phoneNoteTime = regexp.MustCompile(` · (Mon|Tue|Wed|Thu|Fri|Sat|Sun) (\d{1,2}:\d\d)$`)
-	phoneNoteDays = map[string]string{"Mon": "Пн ", "Tue": "Вт ", "Wed": "Ср ", "Thu": "Чт ", "Fri": "Пт ", "Sat": "Сб ", "Sun": "Вс "}
+	phoneNoteNear  = regexp.MustCompile(`^ · near `)
+	phoneNoteTime  = regexp.MustCompile(` · (Mon|Tue|Wed|Thu|Fri|Sat|Sun) (\d{1,2}:\d\d)$`)
+	phoneNoteAsked = regexp.MustCompile(`^(GiveDirections: .+ \(on your map\)) \(place: .*\)$`)
+	phoneNoteDays  = map[string]string{"Mon": "Пн ", "Tue": "Вт ", "Wed": "Ср ", "Thu": "Чт ", "Fri": "Пт ", "Sat": "Сб ", "Sun": "Вс "}
 )
 
 const phoneNoteWhen = `(?:(tomorrow|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day) )?at (\d+:\d\d [AP]M)\.$`
@@ -58,28 +59,69 @@ var phoneNoteForms = []struct {
 	{regexp.MustCompile(`^.+? added (.+)$`), func(m []string) string { return "Теперь в группе: " + phoneNoteName(m[1]) }},
 }
 
-// phoneNotes returns a copy of msgs with the notes in the language, whole, before the phone cuts them into parts.
+// phoneNotes returns msgs, the open conversation's as forPlayer gives them, as the phone shows them before it cuts them
+// into parts. With the language ru, that is a copy with the notes in Russian, whole, and with places under their Russian
+// names in every text, note and action line. The phone draws at most 40 entries, counted back from the one it is
+// scrolled to, so messages before those stay as they are. uiMu is held.
 func phoneNotes(msgs []PhoneMsg) []PhoneMsg {
+	if curLang().Code != "ru" {
+		return msgs
+	}
 	msgs = slices.Clone(msgs)
-	for i, m := range msgs {
-		if m.From == "event" {
-			msgs[i].Text = phoneNoteText(phoneText(m.Text))
+	for i := max(0, len(msgs)-phoneScroll-40); i < len(msgs); i++ {
+		m := &msgs[i]
+		m.Action = phoneNoteAction(m.Action)
+		if m.From != "event" {
+			m.Text = placesShown(phoneText(m.Text))
+			continue
 		}
+		s, ok := phoneNoteSaved(phoneKey, m.Time, m.Text)
+		if !ok {
+			s = placesShown(m.Text)
+		}
+		m.Text = phoneNoteText(phoneText(s))
 	}
 	return msgs
 }
 
-// phoneNoteLast tells whether the entry that c shows as its last is a note. The conversation can hold newer entries than c.
-func phoneNoteLast(c Contact) bool {
+// phoneNoteAction returns the action line s with its places under their Russian names, and without the AI's own name for
+// a place that stands on the map. The language is ru.
+func phoneNoteAction(s string) string {
+	return placesShown(phoneNoteAsked.ReplaceAllString(s, "$1"))
+}
+
+// phoneNoteSaved returns the note of the conversation key that the phone shows as s, with its places under their Russian
+// names where the language is ru, or false where s is no note. Where s is the note's short form, the saved note is
+// shortened after its places are replaced, so that the place is whole until then. A note that has no short form is not
+// shortened: a comma in the Russian name would end it. A meeting's summary ends where the saved one's first sentence
+// does, whatever stops the Russian name holds. The conversation can hold newer entries than the one shown.
+func phoneNoteSaved(key string, at time.Time, s string) (string, bool) {
 	phoneMu.Lock()
-	defer phoneMu.Unlock()
-	return slices.ContainsFunc(phoneData.Threads[c.Key], func(m PhoneMsg) bool {
-		return m.From == "event" && m.Time.Equal(c.LastTime) && (m.Text == c.Last || inPersonNote(m) && shortInPerson(m.Text) == c.Last)
-	})
+	saved, whole := "", false
+	for _, m := range phoneData.Threads[key] {
+		if m.From == "event" && m.Time.Equal(at) && (m.Text == s || inPersonNote(m) && shortInPerson(m.Text) == s) {
+			saved, whole = m.Text, m.Text == s
+			break
+		}
+	}
+	phoneMu.Unlock()
+	if saved == "" {
+		return "", false
+	}
+	if what, ok := strings.CutPrefix(strings.TrimSpace(saved), "In person: "); ok {
+		if i := strings.IndexAny(what, ".!?"); i > 0 {
+			what = what[:i+1]
+		}
+		return "In person: " + truncate(placesShown(what), 90), true
+	}
+	if whole {
+		return placesShown(s), true
+	}
+	return shortInPerson(placesShown(saved)), true
 }
 
 // phoneNoteText returns the note s, in the short form that shortInPerson gives, in Russian where the language is ru, and
-// any other text as it is. Place names, group names and what a meeting's summary says stay as they are, and people have
+// any other text as it is. Places, group names and what a meeting's summary says stay as s has them, and people have
 // their display names. s must be a note: a message someone wrote can have the same form.
 func phoneNoteText(s string) string {
 	if curLang().Code != "ru" {

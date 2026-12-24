@@ -31,7 +31,7 @@
 | Recoded line | game | A HUD or phone line whose Cyrillic letters are replaced by their slots in the remap font before it is drawn with it. | `rmLine` | |
 | HUD font fallback | game | Drawing a HUD or phone line in VISE's default font where its font's atlas lacks Cyrillic and the line holds a character beyond Latin-1 that the remap font does not draw. | `cyrOk` | font patch |
 | Choice repair | companion | Putting a select setting stored or saved as the translation of exactly one option back to that option, at start and on save. | `repairChoices`, `forkChoices` | migration |
-| Suggested reply | companion | One of three replies the `meta` role writes for the player in a phone conversation, picked with the D-pad and sent with Cross. | `companion/fork_suggest.go` | quick reply, autocomplete |
+| Suggested reply | companion | One of the three replies the phone offers the player in a conversation, written by the `meta` role or, with the language `ru` in a one-person conversation where the contact's last text names a place, two of them fixed questions, picked with the D-pad and sent with Cross. | `companion/fork_suggest.go` | quick reply, autocomplete |
 | Dictation | companion | Push-to-talk in a phone conversation, which puts the recognized text into the message field and talks to no NPC. | `dictateKey` | voice input |
 | `PAUSELABEL` | game | The game-link message that carries the pause row's label, `ViceNet Settings` as `hudText` gives it. | `sendPauseLabel` | |
 | `KITWORDS` | game | The game-link message that carries the translations of VISE ui_kit's `Select`, `Exit`, `Back`, `On` and `Off` for ViceNet's settings page. | `sendPauseLabel` | |
@@ -47,6 +47,8 @@
 | Display name | companion | The form of a person's name that ViceNet shows: with the language `ru`, the cached name form where one exists, the dictionary's translation for `You`, `someone` and `stranger`, and otherwise the name as it is stored. | `displayName` | translated name |
 | Name writer | companion | The companion code that sends a person's name to the `meta` role and asks for its Cyrillic form, at most three times per name. | `askNameForm`, `namePrompt` | name translator |
 | Name form | companion | The Cyrillic form of a name that the name writer received and accepted, kept in `i18n\ru.json` under the key `\x00name:<name>`, shown for the name and matched in Russian text. | `nameFormKey`, `nameFormAnswer` | transliteration |
+| Stored name | companion | The name of a place in ViceNet's game data, used in saves, actions, searches and `/api/v1` replies. | `Place.Name` | English name, original name |
+| Russian name | companion | The words of the Russian game that ViceNet keeps for a place's stored name, shown on the phone with the language `ru`. | `placeRu`, `companion/fork_places_ru.json` | translated name, name form |
 | Placeholder text | companion | A description of a game line's kind that `speechContexts` holds after `viConvLabels` is merged into it, shown in parentheses over the speaker until the line's words are written down. | `speechContexts`, `onVanillaSpeech` | game-line label |
 | Save chain | companion | A named set of save files, one of which is current, that keeps its own people, memories, relations, phone, staff and jobs. | `cfg.SaveChain`, `chainDir` | save slot, profile |
 | Store | companion | One kind of saved data of a save chain, held in memory and written to its own JSON file. | `storeLoad`, `storeWrite` | database |
