@@ -9523,7 +9523,7 @@ end
 local HSUB = { ["\u{2026}"] = "...", ["\u{2019}"] = "'", ["\u{2018}"] = "'", ["\u{201C}"] = '"', ["\u{201D}"] = '"',
   ["\u{2013}"] = "-", ["\u{2014}"] = "-", ["\u{2192}"] = "->", ["\u{2190}"] = "<-", ["\u{2022}"] = "\u{00B7}" }
 local function hclean(s)
-  if not string.find(s, "[\128-\255]") then return s end
+  if not string.find(s, "\226", 1, true) then return s end
   for k, v in pairs(HSUB) do s = string.gsub(s, k, v) end
   return s
 end
