@@ -294,6 +294,44 @@ PY
 fi
 record job-offer "$status" "$(elapsed "$start")"
 
+start=$EPOCHREALTIME
+status=fail
+if [ "$built" = pass ]; then
+  serve maker 8096 '{"port":8096,"language":"ru"}'
+  timeout -k 10 60 python3 - http://127.0.0.1:8096 << 'PY' && status=pass
+import json, sys, urllib.error, urllib.request
+
+
+def fetch(path, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(sys.argv[1] + path, data, {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as answer:
+            return answer.read().decode()
+    except urllib.error.HTTPError as error:
+        sys.exit(f"mission-maker -> {path} answers {error.code}")
+
+
+texts = ["Mission maker", "Write this mission"]
+page = fetch("/")
+absent = [text for text in texts if text not in page]
+if absent:
+    sys.exit(f"mission-maker -> not on the dashboard page: {absent}")
+lists = json.loads(fetch("/api/v1/quests/blocks"))
+parts, templates = lists["blocks"], lists["templates"]
+if not parts or not templates:
+    sys.exit(f"mission-maker -> {len(parts)} parts, {len(templates)} templates")
+texts += [part["label"] for part in parts] + [template[key] for template in templates for key in ("name", "seed")]
+russian = json.loads(fetch("/api/i18n/translate", {"strings": texts}))["dict"]
+english = [text for text in texts if not any("\u0400" <= c <= "\u04ff" for c in russian.get(text, ""))]
+if english:
+    sys.exit(f"mission-maker -> no Russian for {english}")
+print(f"mission-maker -> {russian[texts[0]]}: {len(parts)} parts and {len(templates)} templates in Russian")
+PY
+  halt
+fi
+record mission-maker "$status" "$(elapsed "$start")"
+
 scenarios() {
   local start=$EPOCHREALTIME status=fail check=$1 family=$2 ids id
   shift 2
@@ -314,6 +352,8 @@ scenarios ru-speech SPCH 1 2 4 6 9
 scenarios ru-orders RUORD 1 4 5 10 27
 scenarios quest-words RUORD 36 37 38 39 40 41 42 43
 scenarios off-road WAIT 10 11 12 13
+scenarios check-words RUORD {45..60}
+scenarios reply-pieces TALK {37..42}
 rm -rf -- "$scratch"
 
 start=$EPOCHREALTIME
@@ -326,7 +366,7 @@ if bash "$WORK/probe/luau_load.sh" "$WORK/plugin/src/vicenet.cpp" "$WORK/plugin/
 fi
 record luau-load "$status" "$(elapsed "$start")"
 
-for check in "phone-tile:fork_phone_tile_test.sh fork_phone_letters_test.sh" plugin-natives:fork_plugin_check.sh; do
+for check in "phone-tile:fork_phone_tile_test.sh fork_phone_letters_test.sh" plugin-natives:fork_plugin_check.sh settings-steps:fork_settings_steps_test.sh; do
   start=$EPOCHREALTIME
   status=pass
   for script in ${check#*:}; do
