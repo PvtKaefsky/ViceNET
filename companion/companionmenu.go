@@ -91,7 +91,7 @@ func companionMenuPeople(s *Snapshot) []string {
 func syncCompanionMenu(s *Snapshot) {
 	want := ""
 	if C().CompanionMenu {
-		want = strings.Join(companionMenuPeople(s), ",")
+		want = companionMenuOffer(companionMenuPeople(s))
 	}
 	cmMu.Lock()
 	send := want != cmSent || want != "" && time.Since(cmSentAt) > 10*time.Second
@@ -202,6 +202,7 @@ func onCompanionMenu(line []byte) {
 	if json.Unmarshal(line, &m) != nil || m.ID == "" {
 		return
 	}
+	m.Pick = companionMenuPick(m.Page, m.Pick)
 	if m.Page == menuTop && (m.Pick == menuTake || m.Pick == menuGive) {
 		go menuGuns(m.ID, m.Pick) // handover.go: which of the guns; the plugin waits for the page
 		return
@@ -212,7 +213,7 @@ func onCompanionMenu(line []byte) {
 		cmMu.Unlock()
 		has := func(name string) bool { _, ok := menuAnimation(name); return ok }
 		if l := menuPage(next, !m.Fight && pairedAgeOK(m.ID) == "", holding, has); l != nil {
-			sendCmd("PMPAGE", m.ID, next, strings.Join(l, "|"))
+			sendCmd("PMPAGE", m.ID, next, companionMenuLabels(next, l))
 			return
 		}
 	}
