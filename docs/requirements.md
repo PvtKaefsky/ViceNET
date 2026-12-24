@@ -1258,6 +1258,18 @@ These requirements cover `actions.go`, `brawl.go`, `companionmoves.go` and `text
 
 A reply agrees when it holds a word of agreement or of waiting, such as "okay", "I'll be here", «ладно» or «стою», in a sentence that does not end in a question mark, and holds nowhere a word of refusal, leaving or coming along, such as "no way", "I'm coming" or «пойду».
 
+`WAIT-10` to `WAIT-16` belong to issue #195 and cover `companion/fork_offroad.go`, which sends a person ViceNET left standing on a road to a safe spot. These rules count for them:
+
+- A person stands still while they are on foot, the game reports them as still, and they stay within 0.5 metres of one place. They stand on a road while the last footing the game named for that place is `road`.
+- The safe spot is the one the game names. It counts when it is outdoors and at most 40 metres away.
+- A talk with the player goes on while a talk package holds the person, and for 30 seconds after the last line between the two. It is over at once when the player is more than 10 metres away, on foot or in a car.
+- A person who still stands there 5 seconds later is sent again, 3 times in all for one place.
+- A companion is sent only after an order to get out of the car, to wait or to step out. One without such an order follows as usual.
+- Never sent are a story lead, a character the game protects, and a person who is dead, unconscious, fleeing, cowering, stunned or aiming, or at whom the player aims.
+- The game plugin ends a step out once the player leaves the car or the two are more than 25 metres apart, so a safe spot farther away ends it. A companion whose step out has ended, or who follows again after getting out, is not sent while the player is on foot, nor after a step out while the two are more than 25 metres apart.
+- The companion program is not told when the game ends a step out or a car exit. Once the player sits in a car again near the companion, the order counts until its time is up: up to 10 minutes for a step out and 2 minutes for a car exit. A car exit also counts with the player on foot until its detour package ends.
+- A companion told to get out of a car other than the player's, while the player is on foot, is not sent.
+
 ## Scenarios
 
 | ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
@@ -1271,6 +1283,13 @@ A reply agrees when it holds a word of agreement or of waiting, such as "okay", 
 | WAIT-7 | The one when a follower agrees in words only | a person who has `WaitHere` on offer, because they follow the player and are not waiting | the player says face to face «Подожди здесь.» or "Wait here", and the reply agrees and names no action | `WaitHere` runs: the game gets `hold_here`, and the person is recorded as waiting |
 | WAIT-8 | The one when the follower waits in the car | the WAIT-7 person, in a car, or on foot and told to wait in the car | the WAIT-7 reply | `WaitInCar` runs where it is on offer, otherwise `WaitHere` |
 | WAIT-9 | The one when there is nothing to repair | the WAIT-7 person | the reply does not agree or names another action, the player's line holds no waiting order, or the person has no wait on offer, because they do not follow the player or wait already, or is a story lead | no wait starts. An action the reply names runs as before |
+| WAIT-10 | The one when a companion is told to get out in traffic | a companion in the player's car, in turn without and with a game character id and never with `prot`, the player stays in it, and no GPS destination is within 150 metres | `LeaveVehicle` runs and the companion stands still on a road for 2 seconds | the game gets exactly one `goto` for them, running, to the outdoor safe spot it named |
+| WAIT-11 | The one when a companion waits on the road | a companion after `WaitHere`, or after `StepOutOfCar` with the player in the car | they stand still on a road for 2 seconds | the `goto` of WAIT-10, again after 5 seconds while they are still there, 3 in all. The wait or the step out goes on |
+| WAIT-12 | The one when a talk has ended | a person who is no companion and talked with the player in the last 10 minutes | they stand still on a road for 2 seconds | the `goto` of WAIT-10 |
+| WAIT-13 | The one when the player leaves in the middle of a talk | the WAIT-12 person, still held by the talk, with the player more than 10 metres away | they stand still on a road for 2 seconds | the talk packages end first, then the `goto` of WAIT-10 |
+| WAIT-14 | The one when the talk goes on | the WAIT-12 person, held by the talk, with the player within 10 metres, in turn on foot and in a car | they stand still on a road for 2 seconds | none |
+| WAIT-15 | The one when they must not be moved | in turn: a companion who follows, also after a step out or a car exit that is over, one on an errand, the partner with and without `prot`, another story character with `prot`, an employee at work, a captive, a person in a fight, in a scenario, in an interaction, in a planned ride, a person the player never talked to, and any person while the player is wanted | they stand still on a road for 2 seconds | none |
+| WAIT-16 | The one when there is nowhere to go | the WAIT-12 person, and in turn: the game names no outdoor spot within 40 metres, the person is off the road already, the person walks on or the player becomes wanted before the game answers | 2 seconds pass | no `goto` |
 
 ## Requirements
 
@@ -1280,6 +1299,10 @@ A reply agrees when it holds a word of agreement or of waiting, such as "okay", 
 - `Teleport All` ends a wait in the game before it brings the companion, also when both sit in the same car. Check: the tests named for `WAIT-6`, and in game with a companion told to wait in the car the player sits in.
 - A person who follows the player and agrees to a waiting order face to face without naming an action waits, without a further AI request. Check: the tests named for `WAIT-7` and `WAIT-8`, and in game with a recruited passer-by told «Подожди здесь».
 - A story lead, a person who does not agree, and a person who was given no waiting order do not start to wait this way. Check: the tests named for `WAIT-9`.
+- A companion told to get out of the player's car, to wait or to step out, who stands still on a road, runs to the nearest safe spot, and ViceNET keeps the order they were given. Check: the tests named for `WAIT-10` and `WAIT-11`, and in game with a companion told to get out in a lane.
+- A person who talked with the player and is left standing on a road runs to the nearest safe spot once the talk is over. Check: the tests named for `WAIT-12` and `WAIT-13`, and in game with a passer-by the player talks to on a road and leaves.
+- A person whose talk with the player goes on, and a person whom something else holds or protects, are not sent anywhere. Check: the tests named for `WAIT-14` and `WAIT-15`, and in game with the partner told to wait on a road.
+- A person with no safe spot near, a person off the road and a person who walks on by themselves are sent nowhere. Check: the tests named for `WAIT-16`.
 
 ## Errands to a person or a place
 

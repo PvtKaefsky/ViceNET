@@ -313,6 +313,7 @@ scenarios() {
 scenarios ru-speech SPCH 1 2 4 6 9
 scenarios ru-orders RUORD 1 4 5 10 27
 scenarios quest-words RUORD 36 37 38 39 40 41 42 43
+scenarios off-road WAIT 10 11 12 13
 rm -rf -- "$scratch"
 
 start=$EPOCHREALTIME

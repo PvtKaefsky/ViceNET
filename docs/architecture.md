@@ -137,6 +137,7 @@ C4Context
 | Game lines are transcribed as English, and the player's clips in the chosen speech language | `transcribe` in `companion/stt.go`, `playerSpeech` in `companion/fork_speech.go` |
 | With the language `ru`, only a Windows voice that speaks Russian is used, and in another language with no voice of its own every Windows voice is | `sapiOfLang` in `companion/fork_voices.go` |
 | A voice volume of 0 mutes every AI voice, the narrator included | `lineVolume` in `companion/fork_mute.go` |
+| A person ViceNET left standing still on a road for 2 seconds is sent to a safe spot, 3 times at most for one place, and never a story lead, a character the game protects or a person something else holds | `clearRoad` and `leftOnRoad` in `companion/fork_offroad.go` |
 | A clothing change that would undress a person under 18, or put underwear, swimwear or the sexy style on them, is refused, a person whose age is not known counts as under 18, and the player is exempt | `youthRefused`, `youthClothesOK` and `youthStyle` in `companion/fork_youth_clothes.go` |
 | AI call logs dated more than 14 days ago are deleted | `pruneCallLogs` in `companion/fork_calllogs.go`, called from `companion/llm.go` |
 | The reason ViceNet's own window is hidden, `no game window`, `not in front` or `paused`, is logged when it changes | `ovHideReason` and `ovNoteHide` in `companion/fork_overlay.go` |
