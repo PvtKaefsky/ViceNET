@@ -129,7 +129,7 @@ func init() {
 }
 
 func rumorWords(t string) []string {
-	var out []string
+	out := checkStems(t, 4, rumorStop)
 	for _, w := range rumorWordRe.FindAllString(strings.ToLower(t), -1) {
 		w = strings.Trim(w, "'")
 		w = strings.TrimSuffix(w, "'s")
@@ -161,7 +161,7 @@ func topicFromPlayerTalk(topic string) bool {
 	if aboutPlayerRe.MatchString(topic) {
 		return true
 	}
-	if pn := strings.ToLower(playerFirstName()); len(pn) > 2 && regexp.MustCompile(`\b`+regexp.QuoteMeta(pn)+`\b`).MatchString(strings.ToLower(topic)) {
+	if pn := strings.ToLower(playerFirstName()); len(pn) > 2 && regexp.MustCompile(`\b`+regexp.QuoteMeta(pn)+`\b`).MatchString(strings.ToLower(latinNames(topic))) {
 		return true
 	}
 	var said []string

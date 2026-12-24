@@ -1699,6 +1699,7 @@ func companionAway(n NPC) bool {
 
 // companionNamedIn (2.2.11): the first name of one of the player's companions (not the sender) in a text.
 func companionNamedIn(msg, senderKey string) string {
+	msg = latinNames(msg)
 	for _, x := range allNPCs() {
 		if !(x.Following || x.Guard) || x.Deceased || x.Key == senderKey {
 			continue
