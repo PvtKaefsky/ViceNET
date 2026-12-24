@@ -3,6 +3,10 @@
 [![Total Downloads](https://img.shields.io/github/downloads/trevaun23/ViceNET/total?style=for-the-badge&label=Downloads&color=brightgreen)](https://github.com/trevaun23/ViceNET/releases)
 [![Join Community](https://img.shields.io/badge/Fluxer-Join%20Community-8557D3?style=for-the-badge)](https://fluxer.gg/3O0Ld3NX)
 
+## Gameplay Showcase
+[![ViceNET Gameplay Showcase](https://img.youtube.com/vi/fKSPGksc2Ko/maxresdefault.jpg)](https://youtu.be/fKSPGksc2Ko)
+*Click the image above to watch the gameplay showcase.*
+
 **AI NPCs for GTA VI story mode.** Talk to anyone in Vice City by typing or with your microphone, and they answer
 out loud, remember you, text you, come over and get on with their own lives.
 
