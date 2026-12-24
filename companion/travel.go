@@ -326,7 +326,14 @@ func ownCarNearAt0(n NPC, p Ped, s *Snapshot) (string, string) {
 	var spots []spot
 	// (2.0.34) on a road only (the game's road nodes), at least 8 m from them: never right next to them, never
 	// on a sidewalk, a lawn or in a building's doorway
+	// (2.2.29) first through the spawn placement service: beside the road, not in a lane, not on another car
+	if sp, ok := vehParkSpot(p.X, p.Y, p.Z, 8, 35, "own car of "+n.Name, nil); ok {
+		spots = append(spots, spot{sp.X, sp.Y, sp.Z, sp.H})
+	}
 	for _, off := range [][2]float64{{0, 15}, {15, 0}, {-15, 0}, {0, -15}, {0, 30}, {30, 0}, {-30, 0}, {0, -30}} {
+		if len(spots) > 0 {
+			break
+		}
 		ox := p.X - math.Sin(h)*off[1] + math.Cos(h)*off[0]
 		oy := p.Y + math.Cos(h)*off[1] + math.Sin(h)*off[0]
 		if x, y, z, hd, ok := roadNode(ox, oy, p.Z); ok {

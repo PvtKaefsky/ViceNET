@@ -13,7 +13,9 @@ import (
 	"strings"
 )
 
-var offLimitWords = []string{"prison", "penitentiary", "jail", "detention", "police", "sheriff", "radar base", "military", "naval base", "air force", "barracks", "runway", "hangar", "control tower", "airside", "power plant", "substation", "refinery", "gate building", "main gate", "service gate", "restricted", "compound", "rail yard", "shipyard", "container terminal", "water treatment"}
+var offLimitWords = []string{"prison", "penitentiary", "jail", "detention", "police", "sheriff", "radar base", "military", "naval base", "air force", "barracks", "runway", "hangar", "control tower", "airside", "power plant", "substation", "refinery", "gate building", "main gate", "service gate", "restricted", "compound", "rail yard", "shipyard", "container terminal", "water treatment",
+	// (2.2.26) gang ground ("Casa segura em Watson Bay", a Polilla Negra safehouse, was a job's meeting place)
+	"casa segura", "safehouse", "safe house", "stash house", "trap house", "drug spot", "drug lab", "hideout", "gang "}
 
 // offLimitsPlace: why this place is off limits for a non-violent job ("" = it's fine).
 func offLimitsPlace(p Place) string {
@@ -59,6 +61,52 @@ func offLimitsAt(x, y float64, name string) string {
 	}
 	if trespassAt(x, y) {
 		return "you were warned off there (trespassing)"
+	}
+	if g := gangGroundAt(x, y, name); g != "" {
+		return "gang ground (" + g + ")"
+	}
+	return ""
+}
+
+// gangGroundAt (2.2.26): a place gang members hold: someone ViceNet keeps from a gang's relationship group was first
+// met there, or a gang guard was last seen within 60 m of it.
+func gangGroundAt(x, y float64, name string) string {
+	for _, n := range personas() {
+		if !strings.HasPrefix(n.Group, "REL_GANG") || n.Deceased {
+			continue
+		}
+		if name != "" && n.FirstPlace != "" && strings.EqualFold(n.FirstPlace, name) {
+			return strings.TrimPrefix(n.Group, "REL_GANG_")
+		}
+		guard := strings.Contains(n.PedType, "grd") || strings.Contains(strings.ToLower(n.Occupation), "guard")
+		if guard && (x != 0 || y != 0) && (n.LastPos[0] != 0 || n.LastPos[1] != 0) && math.Hypot(n.LastPos[0]-x, n.LastPos[1]-y) <= 60 {
+			return strings.TrimPrefix(n.Group, "REL_GANG_")
+		}
+	}
+	return ""
+}
+
+// questPersonOK (2.2.26): someone a job may send the player to, and why not. Randy Allen, a Polilla Negra guard
+// the player had knocked out at the gang's safehouse, was the man to "have a quiet word with" there.
+func questPersonOK(n NPC, s *Snapshot) string {
+	if n.Deceased {
+		return "dead"
+	}
+	if _, ok := employeeByKey(n.Key); !ok && (strings.HasPrefix(n.Group, "REL_GANG") || strings.HasPrefix(n.PedType, "gang member")) {
+		return "a gang member"
+	}
+	if s != nil && n.ID != "" {
+		if p, ok := s.ped(n.ID); ok && (p.Dead || p.Down || p.Wr || unconscious(p)) {
+			return "down or dead right now"
+		}
+	}
+	nemMu.Lock()
+	nemLoadLocked()
+	nm := nemData.Nemeses[n.Key]
+	hate := nm != nil && nm.Score >= 10
+	nemMu.Unlock()
+	if hate {
+		return "holds a grudge against " + playerName()
 	}
 	return ""
 }

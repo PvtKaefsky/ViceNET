@@ -41,6 +41,9 @@ func knowsNameOf(a, b string) bool {
 	if questLinked(a, b) { // (2.2.14) the giver and the people their job sends you to know each other
 		return true
 	}
+	if visitCrewmates(a, b) { // (2.2.28) a visitor and the crew they came with
+		return true
+	}
 	switch relationLevel(getRelation(a, b)) {
 	case "friend", "close friend", "confidant", "partner":
 		return true
@@ -89,7 +92,8 @@ func noteNPCNamesHeard(speaker, text string) {
 		for _, k := range said {
 			if k != lk {
 				heardName[lk][k] = time.Now()
-				go setNameKnown(lk, k) // (2.2.11) kept
+				go setNameKnown(lk, k)                     // (2.2.11) kept
+				go noteNameLearned(lk, k, "heard it said") // (2.2.28) with where it came from
 			}
 		}
 	}

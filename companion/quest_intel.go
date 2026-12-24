@@ -277,8 +277,12 @@ func intelQuestPrompt(g NPC) string {
 		known float64
 	}
 	var people []who
+	ws := currentWorld()
 	for _, n := range personas() {
 		if n.VNID == "" || n.Deceased || n.Key == g.Key || n.Following || n.Guard || isCompanionNPC(n) { // (2.2.15) never your companions
+			continue
+		}
+		if questPersonOK(n, ws) != "" { // (2.2.26) not down or dead, not a gang member, not someone with a grudge
 			continue
 		}
 		people = append(people, who{n, math.Max(familiarity(g.ID, n.ID), familiarityKeys(g.Key, n.Key))})

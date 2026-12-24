@@ -659,17 +659,12 @@ func spawnQuestCar(q Quest, o QuestObjective, l *QuestLocation) {
 	}
 	var x, y, z, h float64
 	ok := false
-	for try := 0; try < 10 && !ok; try++ {
-		a := rand.Float64() * 2 * math.Pi
-		r := 5 + rand.Float64()*35
-		if rx, ry, rz, rh, good := roadNode(l.X+r*math.Cos(a), l.Y+r*math.Sin(a), l.Z); good {
-			hr := rh * math.Pi / 180
-			px, py := rx+math.Cos(hr)*2.5, ry+math.Sin(hr)*2.5 // at the kerb
-			d := math.Hypot(px-s.Player.X, py-s.Player.Y)
-			if d >= 60 || (d >= 20 && !onScreen(s, px, py)) {
-				x, y, z, h, ok = px, py, rz, rh, true
-			}
-		}
+	// (2.2.29) through the spawn placement service: beside the road (it was 2.5 m off the node: in the lane)
+	if sp, good := vehParkSpot(l.X, l.Y, l.Z, 5, 40, "job vehicle", func(px, py float64) bool {
+		d := math.Hypot(px-s.Player.X, py-s.Player.Y)
+		return d >= 60 || (d >= 20 && !onScreen(s, px, py))
+	}); good {
+		x, y, z, h, ok = sp.X, sp.Y, sp.Z, sp.H, true
 	}
 	if !ok {
 		// (2.2.13) no kerb out of your sight (or the game answered no road node there, as at Esther's place): an

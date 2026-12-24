@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "2.2.25"
+const version = "2.2.30"
 
 var (
 	baseDir string // ...\mods\ViceNet
@@ -91,6 +91,10 @@ func main() {
 	go runGameMaster()
 	go runGMReactions()
 	go runGMFollowers()
+	go needsLoop() // (2.2.29)
+	go offersLoop()
+	go staffSandboxLoop()
+	go sxLoadLoop()
 	go runDynamicBios()
 	go runEncounters()
 	go runDiaries()

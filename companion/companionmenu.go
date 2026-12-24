@@ -259,6 +259,7 @@ func menuPlay(s *Snapshot, n NPC, anim string) {
 		return
 	}
 	prm := map[string]string{"anim": anim, "_forced": "1"}
+	pairedViaMenu.Store(n.ID, time.Now()) // (2.2.26) the paired_anim event says it came from the menu
 	runActionQuiet(a, s, n, prm)
 	if why := prm["_failed"]; why != "" {
 		menuSay(n, why)
@@ -353,8 +354,12 @@ func onHandhold(line []byte) {
 			addMemory(n.Key, "You walked hand in hand with "+playerName()+".")
 		}
 		docWrite("action", "holding hands with "+n.Name)
+		if !had { // (2.2.26) for triggers (nothing about the holding itself changes)
+			emitEvent("hand_hold", map[string]any{"via_menu": asked}, "player", m.ID, EmitOpts{Text: playerName() + " took " + n.Name + "'s hand", ShortLived: true, Importance: 3})
+		}
 	case had:
 		docWrite("action", "no longer holding hands with "+n.Name+" "+m.Why)
+		emitEvent("hand_hold_end", map[string]any{"why": m.Why}, "player", m.ID, EmitOpts{Text: playerName() + " and " + n.Name + " let go of each other's hands", ShortLived: true, Importance: 2})
 	case asked:
 		menuSay(n, m.Why)
 	default:

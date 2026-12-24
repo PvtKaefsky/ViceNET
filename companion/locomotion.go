@@ -1,0 +1,144 @@
+package main
+
+// (2.2.26) The locomotion controller's reports (ViceNet.asi decides how people walk: the game's route planner, one
+// request per person with an owner and a priority, staged recovery). Here: its events for triggers and plugins
+// (never NPC memory or prompt context), the latest state of each walk for GET /api/v1/locomotion, and a way for
+// code here to wait for a walk to end (locoWait).
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"sort"
+	"sync"
+	"time"
+)
+
+type locoState struct {
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Req      int       `json:"req"`
+	Owner    string    `json:"owner"`
+	State    string    `json:"state"` // started | completed | failed | suspended | cancelled | recovery | refused
+	Why      string    `json:"why,omitempty"`
+	D        int       `json:"distance_m"`
+	To       string    `json:"to,omitempty"`
+	Prio     int       `json:"priority"`
+	Re       int       `json:"reassigns"`
+	X        float64   `json:"x"`
+	Y        float64   `json:"y"`
+	Z        float64   `json:"z"`
+	At       time.Time `json:"at"`
+	Started  time.Time `json:"started"`
+	Recovery int       `json:"recoveries"`
+}
+
+var (
+	locoMu    sync.Mutex
+	locoLast  = map[string]*locoState{}       // ped id -> the latest
+	locoWaits = map[string][]chan locoState{} // ped id -> waiting for the walk to end
+)
+
+func onLoco(line []byte) {
+	var m struct {
+		ID, Owner, Ev, Why, To string
+		Req, D, Type, Prio, Re int
+		X, Y, Z                float64
+	}
+	if json.Unmarshal(line, &m) != nil || m.ID == "" {
+		return
+	}
+	now := time.Now()
+	locoMu.Lock()
+	st := locoLast[m.ID]
+	if st == nil || st.Req != m.Req || m.Ev == "started" { // a new walk (ViceNet.asi numbers them from 1 again after a restart)
+		st = &locoState{ID: m.ID, Req: m.Req, Started: now}
+		locoLast[m.ID] = st
+	}
+	st.Name, st.Owner, st.State, st.Why, st.D, st.To, st.Prio, st.Re, st.X, st.Y, st.Z, st.At = npcName(m.ID), m.Owner, m.Ev, m.Why, m.D, m.To, m.Prio, m.Re, m.X, m.Y, m.Z, now
+	if m.Ev == "recovery" {
+		st.Recovery++
+	}
+	var wake []chan locoState
+	if m.Ev == "completed" || m.Ev == "failed" || m.Ev == "cancelled" || m.Ev == "suspended" {
+		wake = locoWaits[m.ID]
+		delete(locoWaits, m.ID)
+	}
+	snap := *st
+	if len(locoLast) > 200 { // only recent ones are kept
+		for k, v := range locoLast {
+			if now.Sub(v.At) > 10*time.Minute {
+				delete(locoLast, k)
+			}
+		}
+	}
+	locoMu.Unlock()
+	for _, c := range wake {
+		select {
+		case c <- snap:
+		default:
+		}
+	}
+	ev := map[string]string{"started": "locomotion_started", "completed": "locomotion_completed", "failed": "locomotion_failed",
+		"suspended": "locomotion_suspended", "recovery": "locomotion_recovery_started", "refused": "locomotion_target_unreachable"}[m.Ev]
+	where := "a spot"
+	if m.To != "" {
+		where = npcName(m.To)
+	}
+	text := fmt.Sprintf("%s: walk to %s (%s) %s", npcName(m.ID), where, m.Owner, m.Ev)
+	if m.Why != "" {
+		text += ": " + m.Why
+	}
+	if m.Ev == "failed" || m.Ev == "recovery" {
+		docWrite("loco", text)
+	}
+	if ev != "" {
+		emitEvent(ev, map[string]any{"owner": m.Owner, "why": m.Why, "distance": m.D}, m.ID, m.To, EmitOpts{Text: text, Importance: 1})
+	}
+}
+
+// locoWait: until the walk that person is on ends (arrived, failed, taken over), or the timeout. ok=false: timed out.
+func locoWait(id string, timeout time.Duration) (locoState, bool) {
+	c := make(chan locoState, 1)
+	locoMu.Lock()
+	locoWaits[id] = append(locoWaits[id], c)
+	locoMu.Unlock()
+	select {
+	case st := <-c:
+		return st, true
+	case <-time.After(timeout):
+		locoMu.Lock()
+		l := locoWaits[id]
+		for i, x := range l {
+			if x == c {
+				locoWaits[id] = append(l[:i:i], l[i+1:]...)
+				break
+			}
+		}
+		locoMu.Unlock()
+		return locoState{}, false
+	}
+}
+
+// locoNow: the latest report on that person's walk (State "" when none).
+func locoNow(id string) locoState {
+	locoMu.Lock()
+	defer locoMu.Unlock()
+	if st := locoLast[id]; st != nil {
+		return *st
+	}
+	return locoState{}
+}
+
+func webLocomotion(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/locomotion", func(w http.ResponseWriter, r *http.Request) {
+		locoMu.Lock()
+		var out []locoState
+		for _, v := range locoLast {
+			out = append(out, *v)
+		}
+		locoMu.Unlock()
+		sort.Slice(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
+		writeJSON(w, map[string]any{"walks": out})
+	})
+}

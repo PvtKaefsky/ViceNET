@@ -59,9 +59,18 @@ func gameHandover(n NPC, give bool, what string, guns []uint32) error {
 	}
 	if what == "gun" {
 		gunMoved(n, uint32(r.Hash), give, r.Parts)
+		gn := firstNonEmpty(name, "a gun")
+		if give { // (2.2.26) for triggers
+			emitEvent("gun_given", map[string]any{"gun": gn}, "player", n.ID, EmitOpts{Text: playerName() + " handed " + n.Name + " " + gn, ShortLived: true, Importance: 3})
+		} else {
+			emitEvent("gun_received", map[string]any{"gun": gn}, n.ID, "player", EmitOpts{Text: n.Name + " handed " + playerName() + " " + gn, ShortLived: true, Importance: 3})
+		}
 	} else {
 		name = foodName(r.Item)
 		itemMoved(n, name, give)
+		if give { // (2.2.26) for triggers (the menu only: a hand-over chosen in a line already has its line)
+			emitEvent("item_handed", map[string]any{"item": firstNonEmpty(name, "something")}, "player", n.ID, EmitOpts{Text: playerName() + " handed " + n.Name + " " + firstNonEmpty(name, "something"), ShortLived: true, Importance: 2})
+		}
 	}
 	docWrite("action", fmt.Sprintf("the game's hand-over with %s: %s %s %s", n.Name, dir, what, name))
 	return nil

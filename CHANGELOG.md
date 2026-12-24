@@ -1,5 +1,106 @@
 # ViceNet changelog
 
+## 2.2.30
+
+- Inner thoughts removed altogether: replies no longer include a THOUGHT line, so the spoken line comes sooner, and no separate AI call is made for thought triggers. Nothing about thoughts is kept, shown or put back into prompts; the setting is gone from the dashboard and the in-game settings page.
+- Live Feed: every line that came from an AI call shows the kind of call right after the time (MEMORY, GAMEMASTER, META, DIALOGUE, ACTION, CHARACTER BIO...), the same way on every line; provider, model, time and cost follow the line. Lines that used to show no tag (quick bios, Game Master lines) are now matched to their call.
+
+## 2.2.29
+
+- Story missions with the AI off: no message about it in the game any more (not the switch's own notice, not "AI is switched off" from each line, push-to-talk or scene). It's only written to the log.
+- Your crew is never hostile to itself: an employee fighting another employee or one of your companions is taken out of the fight and the hit is undone; the AI can't pick an attack, aim, brawl or warning shots against your crew.
+- Parked ViceNet cars go beside the road, never in a lane: one placement service (offset off the road node and checked against the lanes again, not on another car or another ViceNet spot, checked again right before the car is made, nothing placed if nowhere is safe) for business visitors, customers, job vehicles and NPCs' own cars.
+- Situational awareness: what's going on is recognised from the game (time together, dining, drinks, shopping, a ride, a fight, a suspected robbery, running your business), with confidence, evidence and everyone's part; it survives a short stop; people's lines and GameMaster scenes get it as each person knows it. New player events: movement, going inside or out, drawing or putting away a weapon.
+- Relationships in numbers: trust, respect, loyalty, romantic interest next to affinity and familiarity; one reward ledger (never twice for the same thing, less for the same thing again in a day, configurable table); it's in their prompt and shapes what they ask.
+- Companions get hungry, bored, stressed, want company, and suggest going somewhere real near you. Asking someone "do you need anything?", "hungry?", "need a ride?" may get a request or a plain no. You answer in conversation: sure / no / maybe later. Accepted: GPS to the place, they come along, it completes when you're there together for a while (a ride, when you drop them off). Casual requests pay nothing.
+- Staff at work: activities that fit their role (counter, cleaning the bar, under a car, by the door), spots they've seen used there (reserved, never two on one), coworkers, and the phone only now and then. Staff standing in the road at work are walked back.
+- Debug: Situations, Staff & cars pages. Native coverage document.
+
+## 2.2.28
+
+- Outfits: a fresh copy made to give someone their face or hair back now keeps exactly the look the game made. It used to put the outfit back on 2-3 s later, and that took their hair or face off again. Someone this happens to isn't dressed automatically any more (role outfit, kept outfit). Dressing that one person from their own menu or the Staff page, or "Keep this outfit", still tries; if it breaks them again, the repair catches it.
+- Companions quitting: StopFollowing picked by the AI is refused unless their line or your last words to them are about leaving.
+- Cars: a companion who quits while riding with you stays in their seat until you get out, or the car has been stopped for 20 s.
+- Social knowledge: one resolver for who knows whom (name or look, relation, role, source), names learned are kept with their source (social.json), visit crews know each other, and customers and staff know each other's role. The npc_name_learned event. Prompts use the job they have now.
+- Dialogue timing per line (Debug → Dialogue timing, /api/v1/dialogue/traces).
+- Working memory (15 min of what each person saw or did), where their things came from, and a causal-context section in their prompt (Settings → Framework).
+- GameMaster: scenes start from recent developments both people saw and haven't discussed; what only one saw is marked.
+- Inspector: Debug → Who knows what, /api/v1/social/*, /api/v1/memory/working.
+
+## 2.2.27
+
+**Hair and face: kept**
+- **Outfit changes keep everything of their body.** Some of a person's own items, like Kendra's hair, can't be put into an outfit one item at a time: the game refuses them. Every change used to rebuild the whole outfit item by item, so those were dropped. A fresh copy came out with her hair and lost it 2-3 s later when her clothes went back on.
+  - Now the new pieces go in first, then the game copies everything the person has on into the same outfit. A piece already replaced by a new one stays out.
+  - This is used only when the result checks out: every new piece in, every piece of their body in, and nothing that was meant to come off.
+  - When it doesn't check out, the old way runs with a guard: if a piece of their body would be lost, the change isn't made at all. They keep what they have on, hair and all, and the log says why.
+- **The record of what they had is kept.** 2.2.26 dropped items the game refused from the record. That's undone: the record keeps them, and when they're missing, a fresh copy from their first look puts them back.
+
+**Locomotion controller, phase 2 (ViceNet.asi)**
+- **One walk per person.** Walking someone somewhere for ViceNet goes through one controller: to a person ("approach"), to a spot ("goto"), and the talk package's follow. Each person has one walk at a time, with an owner and a priority, so a lower-priority walk doesn't take over a more important one. The same walk asked for again leaves their route alone.
+- **Spots are checked first.** A spot they're sent to is moved to the game's own safe spot for a person within 4 m (GET_SAFE_COORD_FOR_PED), so nobody is sent into a table, a wall or a car.
+- **Progress means actually moving.** It's measured by how far they've really moved, not how much closer they got in a straight line. A route round a building first goes away from the goal.
+- **Staged recovery, never a teleport:**
+  - after 3 s without progress, it waits (the game may still be planning)
+  - after 6 s, the route is asked for again
+  - after 12 s, a spot beside the goal is tried
+  - after 20 s, the walk is given up and reported
+- **Arriving.** They stop 1.6-2.6 m short of a person and turn to them. At a spot, the game's own stop.
+- **Companions on a controller walk.** Their following waits until the walk is over.
+- **Events and the API:**
+  - Every walk's start, arrival, failure, recovery and takeover reaches ViceNet.exe. They become events (`locomotion_started`, `locomotion_completed`, `locomotion_failed`, `locomotion_suspended`, `locomotion_recovery_started`, `locomotion_target_unreachable`) for triggers and plugins. They're never put in NPC memory or in what NPCs are told.
+  - `GET /api/v1/locomotion` lists the latest state of each walk.
+  - Walking over to talk ends when the controller says the walk is over.
+- **Not in this phase:** the navmesh path-query natives (NAVMESH_REQUEST_PATH and the rest) and TASK_FOLLOW_NAV_MESH_TO_COORD. None of them is checked against this game build yet. The route planner calls used here are ones ViceNet already runs in the game.
+
+## 2.2.26
+
+**Getting around (ViceNet.asi)**
+- **The route planner all the way.** Someone ViceNet sends to a person ("approach": visitors, customers, employees, people walking over to talk, missions) now uses the game's route planner the whole way, round furniture, cars and walls and through doors. Before, within 6 m they switched to the plain go-to, which steers straight at the person and walked them into whatever was in between. They stop 1.6-2.6 m short (further when they're running).
+- **One order, kept.** The same "walk to this person" order sent again while they're already on their way is no longer given to the game. Some walks repeated it every 2 s, and each new order made the game throw away the route and plan it again.
+- **Walking over to talk** goes to the person themselves, on the route planner, instead of to a spot 2 m short of them sent again every 2 s. That spot could be inside a table or a car.
+- **Talk package "follow"** uses the route planner at any distance, given again at most every 4.5 s while they're moving.
+- **The 2.2.21 obstacle probes are removed.** They swapped the follow task for the route planner or a vault whenever a ray ahead hit something, even while the game was already steering round it. They also read the game's heading as degrees when it's radians, so they mostly looked the wrong way.
+- **Companions talking to someone stay there.** When a companion walks over to someone or talks with them, their following waits. There's no walking back, and no "stuck for 20 s" move onto your path off screen. Every line they say to that person renews it for 45 s. Someone talking to a companion holds them the same way. It ends when you're 50 m from where you stood when it began, when you get in a car, when a fight starts, or when the companion talks to you.
+- **The talk package lasts 40 s after each line** (it was 10 s), renewed by every line, so people stay with who they're talking to instead of walking off the moment a line ends. This changes only if you had the old default of 10 s; a value you set yourself stays.
+- **Lifts.** While you ride a lift, companions within 4 m of you stand still and can't be hurt, until 4 s after it stops. Anyone left more than 3 m above or below you then is put beside you. Companions who got in with you sometimes fell and died on the way.
+- **Companions left far behind are brought to you again.** This happens past the catch-up distance (75 m by default), measured across, not counting height. It used to work only if your own path had a spot 14-45 m behind you. After a car ride, a taxi or turning back there was none, so nobody was brought. Now there's a fallback: the game's own safe spot for a person, 8 m behind you on your level.
+- **Out of the car, off the road.** A companion getting out of your car walks to their spot beside you even if you're standing right there. Rosario got out and stood in the middle of the road.
+
+**Companion menu events and triggers**
+- **New events:**
+  - `hand_hold` and `hand_hold_end` (holding hands)
+  - `item_handed` (the menu's hand-over)
+  - `gun_given` and `gun_received`
+  - `paired_anim` (every two-person animation, with the animation's name)
+- **New triggers, all on:** the person reacts out loud when you take their hand, hand them something, hand them a gun or get one from them, or do a menu animation with them. These triggers fire only for what you start from the menu, because something chosen in a line already has its line. Holding hands itself is unchanged.
+
+**Two-person animations**
+- **PairedAnimWithPlayer** is now only for someone with you: a companion, or someone talking with you right now. A customer talking with your employee did one with you instead of with the employee. **PairedAnimWithPerson** (with someone else) is there for everyone else.
+
+**Customers**
+- **The place's name is only a front.** When a place has "About this place", customers are told that its name is just the sign: nobody comes for what it suggests. A customer at "Wholesale Furniture Outlet" (described as a place for sex work) still asked for a sofa. Up to 600 characters of the description are used (it was 400).
+
+**Outfits**
+- **"Make outfit the role's" no longer dresses you.** An employee who wasn't in the game had no ped id, and an empty id meant you. Only "player" means you now.
+- **New clothes go on:**
+  - The person's body goes into the new outfit first, then the new pieces, then the clothes they had on.
+  - A new piece now replaces the old one in its slot. It used to lose to it ("the game's outfit wouldn't take 7 items").
+  - A new piece that won't sit with their hair is the one left out, not the hair.
+- **Face and hair:**
+  - Some of a person's own items can't be put on by the game at all: refused even when they go in first, before any clothing, and missing from a fresh copy too. These are now taken off the record of their body. Before, the repair retried them every 10 s forever ("a fresh copy was made less than 3 minutes ago").
+  - A fresh copy's own face and hair, as the game makes them, become what's kept.
+
+**Missions**
+- **Who a step can send you to.** Nobody down, unconscious or dead right now, no gang member, and nobody holding a grudge against you. Fight steps are the exception. In quest_000033 the step sent you to Randy Allen, a Polilla Negra guard you'd knocked out at the gang's safehouse.
+- **Gang ground is off limits** for jobs:
+  - places named as gang spots (casa segura, safehouse, stash or trap house, drug spot or lab, hideout)
+  - places gang members ViceNet keeps were first met at
+  - anywhere within 60 m of where a gang guard was last seen
+
+**Map**
+- **Workplace blips stay the same blip**, so a GPS route to one isn't dropped. Each blip's colour came from the place's position in a list that reshuffled, and its label carried the number working there. Any change removed the blip and made a new one. Now the colour comes from the place's name, the label is just the name, and the spot is kept unless it moves 30 m.
+
 ## 2.2.25
 
 - **Includes the companion menu from PR #100** (merged into main today). It adds hand-overs, holding hands, animations beside Greet and Taunt, 40 more gun names, and food and drink names. ViceNet 2.2.11 to 2.2.24 sit on top of it. Two spots overlapped and both changes were kept: the hand-over actions (a mission's hand-over and the menu's hand-over check), and the companion declarations in ViceNet.asi.

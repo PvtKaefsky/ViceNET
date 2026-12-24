@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"math/rand"
@@ -358,7 +359,8 @@ func playerSays(target, text, source string) {
 	if text == "" {
 		return
 	}
-	if formationCommand(text) { // (2.0.19) /formation wedge, /pace walk
+	offersOnPlayerLine(target, text) // (2.2.29) an answer to something asked, or a question that may lead to one
+	if formationCommand(text) {      // (2.0.19) /formation wedge, /pace walk
 		return
 	}
 	if carCommand(text) { // (2.0.6) /windows down, /lights on... (any seat)
@@ -586,6 +588,8 @@ func npcRespond(speaker, target, trigger string, chain int) {
 
 // npcRespondT: the same within a speech turn (turns.go): the line is dropped if a higher priority replaced it.
 func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
+	tr := beginTrace(speaker, target, trigger) // (2.2.28) timed stage by stage
+	defer tr.finish()
 	noteTalkRequest(speaker)              // (2.1.95) one line per thing that happens: the mood reaction waits for this
 	if visitorHolding(speaker, trigger) { // (2.1.50) their first words to you are why they came
 		docWrite("visit", npcName(speaker)+": held back a line before their arrival line")
@@ -718,6 +722,18 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		walkOverToTalk(speaker, target) // (2.1.78) over to them first, then the line
 		applyTalkPackage(speaker, target)
 		go keepFacing(speaker, target) // (2.2.4) they look at each other for the whole line
+		// (2.2.26) a companion talking with someone else keeps their talk hold for 45 s from every line (the follow
+		// waits); someone talking to a companion holds them too (they turn to them, and stay); a companion talking
+		// to you again ends it
+		if target != "player" && isCompanionID(speaker) {
+			sendCmd("ACT", "talk_hold", speaker, target, "45")
+		}
+		if target != "player" && isCompanionID(target) && !isCompanionID(speaker) {
+			sendCmd("ACT", "talk_hold", target, speaker, "45")
+		}
+		if target == "player" && isCompanionID(speaker) {
+			sendCmd("ACT", "talk_hold", speaker, noID, "0")
+		}
 	} else if target == "player" {
 		sendCmd("ACT", "face", speaker, noID, "")
 	}
@@ -736,7 +752,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	lately := latelyFor(speaker, recalled, 2) // (2.1.12) also in a fight; (2.1.24) 2, as background
 	data := map[string]any{
 		"NpcID": speaker, "Name": n.Name, "TargetName": targetName, "TargetID": target, "IsMan": n.Male, "IsWoman": !n.Male,
-		"Job": n.Occupation,
+		"Job": jobForPrompt(n),                                                                                                 // (2.2.28) their role now before the bio's occupation
 		"Bio": bioTextFor(n, trigger), "Police": n.Police, "Combat": combat, "PersistentMemories": persistentMemories(speaker), // (2.1.58) rotated
 		"Items": items, "Cash": p.Cash, "Bucked": n.Bucked, "PlayerItems": strings.Join(c.PlayerItems, ", "),
 		"World": worldContext(s), "Scene": scene, "Nearby": nearbyText(s, speaker, 6),
@@ -817,6 +833,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	// (2.2.17) streamed: the line is spoken the moment it's written (the reply puts TONE and the line first);
 	// the thought, emote, action and vibe after it are read once the rest has arrived
+	tr.mark("prompt_built")
 	thinking(speaker, true)
 	type streamRes struct {
 		text string
@@ -843,6 +860,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		fullRes = &r
 	}
 	thinking(speaker, false)
+	tr.mark("first_words")
 	waitFull := func() streamRes {
 		if fullRes == nil {
 			r := <-fullCh
@@ -852,7 +870,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	if fullRes != nil {
 		if fullRes.err != nil {
-			notify("ViceNet AI error: " + truncate(fullRes.err.Error(), 160))
+			if !errors.Is(fullRes.err, errAIOff) && !errors.Is(fullRes.err, errGameIdle) {
+				notify("ViceNet AI error: " + truncate(fullRes.err.Error(), 160))
+			}
 			publish("system", "", "AI error: "+fullRes.err.Error(), nil)
 			return
 		}
@@ -1088,6 +1108,10 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		addHistory(target, n.Name, speech)
 	}
 	addDialogue(speaker, tgtID, speech, "ai", false, "")
+	if tgtID == "player" {
+		offerVoiced(speaker, speech) // (2.2.29) what they were to ask is said now
+	}
+	tr.mark("spoken")
 	publish("speech", n.Name+" → "+targetName, speech, map[string]any{"tone": toneOf(tone).Name, "volume": vol, "call": lastCallFor(n.Name)})
 	if prev := echoesOther(speaker, speech); prev != "" { // (2.1.53) only backing up what someone else said
 		docWrite("guardrail", n.Name+" would only have agreed with \""+truncate(prev, 60)+"\" ("+truncate(speech, 60)+"): not said")
@@ -1101,6 +1125,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		keepThought(speaker, thought, "", target)
 		return
 	}
+	tr.mark("voice_requested")
 	u := sayToneVU(speaker, n.Name, speech, tone, n, vol, combat || turn.overriding()) // (2.2.6) a combat / fear line cuts a normal one off
 	finishRest()                                                                       // (2.2.17) the rest of the reply, now the line is under way
 	keepThought(speaker, thought, speech, target)
@@ -2018,6 +2043,12 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, hotWordsNote()...)
 	out = append(out, trespassNote(n)...) // (2.1.90) where the player has been warned off
 	out = append(out, togetherNote(n)...) // (2.1.90) how long with the player, what happened together
+	if C().CausalContext {
+		out = append(out, causalContext(speaker)...) // (2.2.28) what they saw happen, where their things came from
+	}
+	out = append(out, situationNote(speaker)...) // (2.2.29) the situation as they know it
+	out = append(out, relAttrNote(n)...)         // (2.2.29) how they see the player, in numbers, and what it means
+	out = append(out, offerNote(speaker)...)     // (2.2.29) something to ask, or that they need nothing
 	return append(out, groupChatNote(n.Key, target)...)
 }
 

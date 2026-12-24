@@ -92,6 +92,27 @@ var exampleTriggers = []Trigger{
 		RawCriteria: map[string]any{"eventType": "item_given", "schemaConditions": []any{map[string]any{"fieldPath": "originator", "operator": "equals", "value": "player"}}},
 		Response:    TriggerResponse{Type: "diary_entry", Content: "{{ player.name }} gave {{ target }} {{ event_json.item }}.", TargetScope: "target"},
 		Audience:    "target", Enabled: true, Probability: pf(0.5), CooldownSeconds: 60, Priority: 1},
+	// (2.2.26) the companion menu and two-person animations: the one it happened with says something
+	{Name: "vicenet_hand_hold_reacts", Description: "Someone whose hand the player takes says something about it.",
+		RawCriteria: map[string]any{"eventType": "hand_hold", "schemaConditions": []any{map[string]any{"fieldPath": "via_menu", "operator": "equals", "value": true}}},
+		Response:    TriggerResponse{Type: "npc_dialogue", Content: "*{{ player.name }} just took your hand; you're walking hand in hand now.* Say something short about it, in your own voice, the way you feel about them.", TargetScope: "target"},
+		Audience:    "target", Enabled: true, Probability: pf(0.8), CooldownSeconds: 120, Priority: 2},
+	{Name: "vicenet_item_given_reacts", Description: "A companion the player hands something to (companion menu) says something about it.",
+		RawCriteria: map[string]any{"eventType": "item_handed"},
+		Response:    TriggerResponse{Type: "npc_dialogue", Content: "*{{ player.name }} just handed you {{ event_json.item }}.* React to it, short, in your own voice.", TargetScope: "target"},
+		Audience:    "target", Enabled: true, Probability: pf(0.8), CooldownSeconds: 30, Priority: 2},
+	{Name: "vicenet_gun_given_reacts", Description: "A companion the player hands a gun to says something about it.",
+		RawCriteria: map[string]any{"eventType": "gun_given"},
+		Response:    TriggerResponse{Type: "npc_dialogue", Content: "*{{ player.name }} just handed you a gun: {{ event_json.gun }}.* React to it, short, in your own voice (how it feels in your hand, what it means that they gave it to you).", TargetScope: "target"},
+		Audience:    "target", Enabled: true, Probability: pf(0.9), CooldownSeconds: 30, Priority: 2},
+	{Name: "vicenet_gun_received_reacts", Description: "A companion who hands the player a gun says something as they do.",
+		RawCriteria: map[string]any{"eventType": "gun_received"},
+		Response:    TriggerResponse{Type: "npc_dialogue", Content: "*You just handed {{ player.name }} your gun: {{ event_json.gun }}.* Say something short as you hand it over, in your own voice.", TargetScope: "originator"},
+		Audience:    "originator", Enabled: true, Probability: pf(0.9), CooldownSeconds: 30, Priority: 2},
+	{Name: "vicenet_paired_anim_reacts", Description: "After a two-person animation with the player from the companion menu (a hug, a kiss, a handshake...), the other one says something.",
+		RawCriteria: map[string]any{"eventType": "paired_anim", "schemaConditions": []any{map[string]any{"fieldPath": "with_player", "operator": "equals", "value": true}, map[string]any{"fieldPath": "via_menu", "operator": "equals", "value": true}}},
+		Response:    TriggerResponse{Type: "npc_dialogue", Content: "*You and {{ player.name }} just did this together: {{ event_json.anim }}.* Say something short about it, in your own voice.", TargetScope: "originator_or_target"},
+		Audience:    "originator_or_target", Enabled: true, Probability: pf(0.8), CooldownSeconds: 60, Priority: 2},
 	{Name: "vicenet_death_thought", Description: "People who see someone die nearby have a dark thought about it (kept as a memory).",
 		RawCriteria: map[string]any{"eventType": "death"},
 		Response:    TriggerResponse{Type: "npc_thought", Content: "{{ event.text }}. You saw it happen.", TargetScope: "nearby", NearbyRadius: 25},
@@ -592,7 +613,10 @@ func runTrigger(t *Trigger, e Event) (string, error) {
 			npcRespondT(sp, "player", content, 0, tt)
 		})
 		return npcName(sp) + ": " + content, nil
-	case "player_thought":
+	case "player_thought", "npc_thought":
+		// (2.2.30) thoughts are gone: no AI call is made for these trigger responses
+		return "", nil
+	case "player_thought_removed":
 		out, err := generateThought("player", content)
 		if err != nil {
 			return "", err
@@ -608,7 +632,7 @@ func runTrigger(t *Trigger, e Event) (string, error) {
 		}
 		playerSays("", out, "trigger")
 		return out, nil
-	case "npc_thought":
+	case "npc_thought_removed":
 		var outs []string
 		for _, id := range limitN(npcTargets, 4) {
 			out, err := generateThought(id, content)

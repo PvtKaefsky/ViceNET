@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"math"
 	"time"
 )
 
@@ -56,11 +55,9 @@ func walkOverToTalk(speaker, target string) {
 	if inTalk(speaker) {
 		dropTalk(speaker) // its stop-and-face would cancel the walk; it's put back on arrival
 	}
-	comp := isCompanionID(speaker)
-	if comp {
-		sendCmd("ACT", "busy", speaker, noID, "20000,100")
-		defer sendCmd("ACT", "unbusy", speaker, noID, "")
-	}
+	// (2.2.26) a companion isn't made "busy" for the walk and freed on arrival any more (that sent them straight back
+	// to you once they got there, mid-conversation): walking over to someone gives them a talk hold in ViceNet.asi
+	// (the follow waits; every line to that person renews it; over when you're 50 m from where you stood)
 	how := "walks"
 	if run {
 		how = "runs"
@@ -81,15 +78,24 @@ func walkOverToTalk(speaker, target string) {
 		if dd <= 3.5 {
 			return
 		}
-		if time.Since(lastGo) > 2*time.Second { // they may move: the spot is taken again
+		// (2.2.26) the locomotion controller said the walk is over (arrived, or it couldn't get there)
+		if st := locoNow(speaker); !lastGo.IsZero() && st.At.After(lastGo) && (st.State == "completed" || st.State == "failed" || st.State == "cancelled" || st.State == "suspended") {
+			return
+		}
+		if lastGo.IsZero() {
+			// (2.2.26) the game's route planner to the person themselves (round furniture, cars and walls; ViceNet.asi
+			// stops them short and re-aims if the person moves on). A go-to a spot 2 m short of them, sent again every
+			// 2 s, could put the spot inside a table or a car, and every new order made the game plan the route again.
 			lastGo = time.Now()
-			// stop 2 m short of them, on the speaker's side
-			k := 2 / math.Max(dd, 0.1)
-			arg := fmt.Sprintf("%.1f,%.1f,%.1f", tx+(q.X-tx)*k, ty+(q.Y-ty)*k, tz)
+			pace := ""
 			if run && dd > 8 {
-				arg += ",run"
+				pace = "run"
 			}
-			sendCmd("ACT", "goto", speaker, noID, arg)
+			tid := target
+			if tid == "player" {
+				tid = noID
+			}
+			sendCmd("ACT", "approach", speaker, tid, pace)
 		}
 	}
 }

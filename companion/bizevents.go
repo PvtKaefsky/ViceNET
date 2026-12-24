@@ -665,23 +665,9 @@ func bizCarModel(kind string) string {
 // kerbSpot: a parking spot at the kerb near (x,y): a road node 25-70 m off, moved from the middle of the road to its
 // edge (the side nearer the place), facing along the road.
 func kerbSpot(x, y, z float64) (float64, float64, float64, float64) {
-	for _, d := range []float64{30, 45, 25, 60, 70} {
-		a := rand.Float64() * 2 * math.Pi
-		rx, ry, rz, rh, ok := roadNode(x+d*math.Cos(a), y+d*math.Sin(a), z)
-		if !ok {
-			continue
-		}
-		// GTA headings: forward is (-sin h, cos h); the road's sides are along (cos h, sin h)
-		hr := rh * math.Pi / 180
-		px, py := math.Cos(hr), math.Sin(hr)
-		best, bx, by := math.MaxFloat64, rx, ry
-		for _, side := range []float64{4.2, -4.2} {
-			cx, cy := rx+px*side, ry+py*side
-			if dd := math.Hypot(cx-x, cy-y); dd < best {
-				best, bx, by = dd, cx, cy
-			}
-		}
-		return bx, by, rz, rh
+	// (2.2.29) through the spawn placement service: beside the road, never in a lane, never on another car
+	if sp, ok := vehParkSpot(x, y, z, 25, 70, "business visitor", nil); ok {
+		return sp.X, sp.Y, sp.Z, sp.H
 	}
 	return x + 18, y + 18, z, 0
 }
@@ -712,20 +698,11 @@ func offScreenKerb(x, y, z float64) (float64, float64, float64, float64, bool) {
 	if s == nil {
 		return 0, 0, 0, 0, false
 	}
-	for try := 0; try < 24; try++ {
-		d := 45 + rand.Float64()*55
-		a := rand.Float64() * 2 * math.Pi
-		rx, ry, rz, rh, ok := roadNode(x+d*math.Cos(a), y+d*math.Sin(a), z)
-		if !ok {
-			continue
-		}
-		if math.Hypot(rx-s.Player.X, ry-s.Player.Y) < 40 || onScreen(s, rx, ry) {
-			continue
-		}
-		hr := rh * math.Pi / 180
-		return rx + math.Cos(hr)*4.2, ry + math.Sin(hr)*4.2, rz, rh, true
-	}
-	return 0, 0, 0, 0, false
+	// (2.2.29) through the spawn placement service
+	sp, ok := vehParkSpot(x, y, z, 45, 100, "business visitor (out of sight)", func(px, py float64) bool {
+		return math.Hypot(px-s.Player.X, py-s.Player.Y) >= 40 && !onScreen(s, px, py)
+	})
+	return sp.X, sp.Y, sp.Z, sp.H, ok
 }
 
 // spawnBizStage: the group brought in at the place, at the stage it's reached ("" = a random one that fits).
