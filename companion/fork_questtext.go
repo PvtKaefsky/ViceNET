@@ -154,6 +154,9 @@ var questTextParts = map[string]string{
 
 var questTextTmpls = buildTmpls(questTextParts)
 
+// questTextInCar matches what foldCarItems adds to a car's step for a thing that lies in the car.
+var questTextInCar = regexp.MustCompile(` ?\(((?:[^()]|\([^()]*\))+) is in it\)`)
+
 // questTextStep returns the words of the step o of q as the player reads them: in Russian where the language is ru, else
 // what objWords gives. A step's own description is looked up in the dictionary only. People have their display names, and
 // what a person or the AI wrote stays as it is.
@@ -162,7 +165,12 @@ func questTextStep(q Quest, o *QuestObjective) string {
 	if o == nil || curLang().Code != "ru" {
 		return w
 	}
-	if o.Description != "" {
+	bare := *o
+	bare.Description = ""
+	if o.Description != "" && w != objWords(q, &bare) {
+		if i := questTextInCar.FindStringIndex(w); i != nil && o.Type == "AcquireVehicle" {
+			return firstNonEmpty(hudText(w[:i[0]]), questTextStep(q, &bare)) + questTextInCar.ReplaceAllString(w[i[0]:], " (внутри: $1)")
+		}
 		return hudText(w)
 	}
 	form := o.Type

@@ -258,7 +258,7 @@ func menuGuns(id, page string) {
 		cmMu.Lock()
 		menuGunsShown[page+id] = l
 		cmMu.Unlock()
-		sendCmd("PMPAGE", id, page, strings.Join(menuGunsPage(l), "|"))
+		sendCmd("PMPAGE", id, page, companionMenuLabels(page, menuGunsPage(l)))
 		return
 	}
 	sendCmd("PMPAGE", id, "", "")
