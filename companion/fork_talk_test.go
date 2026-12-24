@@ -276,6 +276,28 @@ func Test_TALK_6_StressedWordsAreSpoken(t *testing.T) {
 	}
 }
 
+func Test_TALK_33_LongAndFirstPersonBeatsAreNotSpoken(t *testing.T) {
+	for _, beat := range []string{
+		"*вздыхаю*", "*закрываю лицо руками и отползаю назад*", "*лезет в карман за телефоном*",
+		"*вздыхаю…*", "*морщусь от боли*", "*закуриваю сигарету*", "*скрещиваю руки*", "*целую в щёку*", "*покиваю*", "*Молча киваю.*", "*рука на рукояти ножа*",
+	} {
+		line := beat + " Ладно, пошли."
+		if shown, spoken := normalizeRP(line), spokenPart(line); shown != line || spoken != "Ладно, пошли." {
+			t.Errorf("%q: shown %q, spoken %q", line, shown, spoken)
+		}
+	}
+	for _, words := range []string{
+		"Голову оторву", "Хочу домой", "Назад в будущее", "Не смотрю",
+		"Я ненавижу этот грёбаный город", "Ненавижу этот грёбаный город!", "Что за чёртов город", "Я… не знаю, честно",
+		"Большой Куш По Русски", "Никогда — слышишь — никогда", "never in a million",
+	} {
+		line := "*" + words + "* Ладно, пошли."
+		if want, got := words+" Ладно, пошли.", spokenPart(line); got != want {
+			t.Errorf("%q: spoken %q, want %q", line, got, want)
+		}
+	}
+}
+
 func Test_TALK_7_RepeatedRussianTopic(t *testing.T) {
 	note := func(lines ...string) string {
 		n := NPC{Name: "Bob Stone", Key: "talk7"}
