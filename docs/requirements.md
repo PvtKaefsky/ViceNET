@@ -1476,6 +1476,20 @@ A newer order replaces the errand. A companion told to come to the player or to 
 - A companion told to come, to follow on foot or to do something on the spot during an errand does not stay off the follow. Check: the tests named for `ERRAND-8`.
 - A pause is not counted as standing still. Check: the tests named for `ERRAND-7`.
 
+## An old copy leaves the game
+
+These requirements cover `despawnPed` in `companion/outfits.go`. They belong to issue #255. ViceNet swaps a person for a fresh copy, for example when `Fix face` cannot put the person's own items back on: it puts the fresh copy into the game and takes the old body out. While a story character is within 30 metres of the player, the game plugin protects every person the game counts as part of a mission, unless that person is on ViceNet's own list. `ACT despawn` makes a body part of a mission and takes it off that list. A body the game refuses to delete counts as gone once the plugin has hidden it for good, underground and without collision.
+
+## Scenarios
+
+| ID | Example | Given | When (actor and command) | Then (outcome, or "none") |
+| --- | --- | --- | --- | --- |
+| COPY-1 | The one when a story character stands near | a person on ViceNet's own list, a story character within 30 metres of the player, and a game that keeps a body after `ACT despawn` | ViceNet swaps the person for a fresh copy | the old body leaves the game, and the fresh copy and the story character stay |
+
+## Requirements
+
+- The old body of a person ViceNet swaps for a fresh copy leaves the game, also while a story character is near. Check: the tests named for `COPY-1`, and in game with the other story lead near and a companion whose face `Fix face` cannot put back, where ViceNet's log says `a fresh copy in the look they were first seen in`.
+
 ## The phone hint and ViceNet's own window
 
 These requirements cover `web/index.html`, `fork_i18n_ru.json`, `fork_phonepad.go` and `overlay_windows.go` in `companion/`. They belong to part K, issue #69. Frame generation safe mode is the mode in which VISE 0.9.1 and later stop calling `on_hud`. `frame_gen_compat = off` in `vise.ini` turns the mode off. It also turns frame generation off. `on_hud` is silent in that mode and also with `enable_overlay = false`, and the companion cannot tell the two apart. It cannot tell either from a missing library.
