@@ -88,7 +88,7 @@
 
 ### Люди на дороге
 
-- Проверка дороги из [ADR-VIC-196](../ADR-VIC-196-people-left-on-road/ADR-VIC-196-people-left-on-road.md) не трогает посетителя и человека из текущего шага задания: их местом управляют заведения и задания upstream ([ADR-VIC-205](nested/ADR-VIC-205-customers-stay-put.md)).
+- Проверка дороги из [ADR-VIC-196](../ADR-VIC-196-people-left-on-road/ADR-VIC-196-people-left-on-road.md) не трогает посетителя и человека из текущего шага задания ([ADR-VIC-205](nested/ADR-VIC-205-customers-stay-put.md)).
 
 ### Уведомление о принятом задании
 
@@ -101,7 +101,7 @@
 
 ### Требования, проба и документы
 
-- Требования записаны до кода ([ADR-VIC-203](nested/ADR-VIC-203-sync-2225-spec.md)). Они изменены в разделах спецификации: [PAUSE-4 до PAUSE-6](../../requirements.md#the-pause-menu-page), [PHONE-23 до PHONE-25](../../requirements.md#the-phone-with-a-controller), [MENU-1 до MENU-8](../../requirements.md#the-companion-menu), [I18N-19, I18N-22, I18N-27 до I18N-29](../../requirements.md#english-left-in-russian), [RUORD-45 до RUORD-60](../../requirements.md#russian-orders-and-values), [TALK-37 до TALK-43](../../requirements.md#how-a-conversation-runs), [WAIT-15](../../requirements.md#waiting-and-following) и [DASH-68, DASH-72 до DASH-75](../../requirements.md#the-dashboard-in-russian-and-its-key-buttons).
+- Требования записаны до кода ([ADR-VIC-203](nested/ADR-VIC-203-sync-2225-spec.md)). Они изменены в разделах спецификации: [от PAUSE-4 до PAUSE-6](../../requirements.md#the-pause-menu-page), [от PHONE-23 до PHONE-25](../../requirements.md#the-phone-with-a-controller), [от MENU-1 до MENU-8](../../requirements.md#the-companion-menu), [I18N-19, I18N-22, от I18N-27 до I18N-29](../../requirements.md#english-left-in-russian), [от RUORD-45 до RUORD-60](../../requirements.md#russian-orders-and-values), [от TALK-37 до TALK-43](../../requirements.md#how-a-conversation-runs), [WAIT-15](../../requirements.md#waiting-and-following) и [DASH-68, от DASH-72 до DASH-75](../../requirements.md#the-dashboard-in-russian-and-its-key-buttons).
 - A/B-проба получила проверки `mission-maker`, `check-words`, `reply-pieces` и `settings-steps` ([ADR-VIC-210](nested/ADR-VIC-210-sync-2225-probe.md)).
 - Документы форка описывают новые возможности и все изменённые файлы upstream ([ADR-VIC-212](nested/ADR-VIC-212-sync-2225-docs.md)).
 
@@ -191,7 +191,7 @@
 
 - `go test -race` иногда находит гонку в `Test_SPCH_16_MutedLineIsSilentAndKeepsItsTime`, на `main` тоже ([#211](https://github.com/PvtKaefsky/ViceNET/issues/211)).
 - `go test -race` изредка находит гонку в `Test_WAIT_2_NoWaitNoComeAlong`: `registerPackage` в upstream пишет `ActorName` вне своей блокировки. При повторе одного этого теста гонка нашлась в 1 запуске из 160 на `221f0e6`, до слияния, и ни в одном из 160 на `9af9e46`, после него.
-- DASH-18 в `tests/fork_dashboard.js` не проходит в образе Playwright, на `main` тоже ([ADR-VIC-176](../ADR-VIC-176-sync-upstream-2210/ADR-VIC-176-sync-upstream-2210.md)). В облачной среде без этого образа он проходит на `affa397`. Причина не установлена.
+- DASH-18 в `tests/fork_dashboard.js` не проходит в образе Playwright: на `f7fd2e8` и на тогдашнем `main` ([ADR-VIC-176](../ADR-VIC-176-sync-upstream-2210/ADR-VIC-176-sync-upstream-2210.md)). В облачной среде без этого образа он проходит на `affa397`. Причина не установлена.
 - `Test_STORE_10_SaveDuringTheSwitch` зависает, если запущен один ([#186](https://github.com/PvtKaefsky/ViceNET/issues/186)).
 - `bash build.sh` в облачной среде пропускает свою проверку панели: там нет Playwright для Python.
 
