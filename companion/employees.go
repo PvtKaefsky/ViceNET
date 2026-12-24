@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/rand"
 	"net/http"
 	"path/filepath"
 	"sort"
@@ -79,6 +80,8 @@ type StaffRole struct {
 	// one that fits them (CopyOutfit's matching)
 	Pieces     []string `json:"pieces,omitempty"`
 	PiecesMale bool     `json:"pieces_male,omitempty"`
+	// (2.2.11) customers come up to anyone in this role at work while the player is around (customers.go)
+	CustomerFacing bool `json:"customer_facing,omitempty"`
 }
 
 type staffStore struct {
@@ -91,6 +94,7 @@ type staffStore struct {
 	WorkLog    []WorkEntry           `json:"work_log"`              // (2.1.60) what happened at work (the bad days)
 	BizHistory []BizVisit            `json:"biz_history,omitempty"` // (2.1.93) the business visits so far (newest last)
 	JobOutfits map[string][]string   `json:"job_outfits,omitempty"`
+	PlaceInfo  map[string]string     `json:"place_info,omitempty"` // (2.2.11) place (lower case) -> what the player wrote about it
 }
 
 var (
@@ -434,6 +438,7 @@ func hireForm(subject NPC, role, desc string, pay int) {
 			{Key: "cut", Label: "Worker's cut (%)", Kind: "number", Max: 100, Help: "of what they make, theirs to keep (up to 100)", When: isPartnerForm},
 			{Key: "manager", Label: "Manager of the place?", Kind: "toggle", Value: "no"},
 			{Key: "mnotes", Label: "Manager notes", Kind: "text", Help: "what you want them to do as manager (only they get it)", When: isManagerForm},
+			{Key: "cust", Label: "Customer-facing?", Kind: "toggle", Value: yesNo(roleCustomerFacing(role)), Help: "customers come up to everyone in this role at work while you're around"},
 			{Key: "start", Label: "Start time", Kind: "text", Value: "9:00", When: notAllDay},
 			{Key: "end", Label: "End time", Kind: "text", Value: "17:00", When: notAllDay},
 			{Key: "allday", Label: "24 hours?", Kind: "toggle", Value: "no"},
@@ -446,8 +451,11 @@ func hireForm(subject NPC, role, desc string, pay int) {
 	}
 	f.OnPick = func(ff *formDef, i int) { // a past role: its description too
 		if ff.Fields[i].Key == "role" {
-			if r, ok := staffRoleOf(ff.Fields[i].Value); ok && r.Desc != "" {
-				ff.set("desc", r.Desc)
+			if r, ok := staffRoleOf(ff.Fields[i].Value); ok {
+				if r.Desc != "" {
+					ff.set("desc", r.Desc)
+				}
+				ff.set("cust", yesNo(r.CustomerFacing)) // (2.2.11) the role's setting
 			}
 		}
 	}
@@ -524,6 +532,8 @@ func hireDone(btn int, f *formDef) {
 	} else {
 		desc = staff.Roles[rk].Desc
 	}
+	staff.Roles[rk].CustomerFacing = f.val("cust") == "yes" // (2.2.11) the role's
+	saveStaffLocked()
 	staffMu.Unlock()
 	var names []string
 	for _, p := range people {
@@ -681,6 +691,7 @@ func roleForm(n NPC) {
 			{Key: "cut", Label: "Worker's cut (%)", Kind: "number", Max: 100, Help: "of what they make, theirs to keep (up to 100)", Value: map[bool]string{true: strconv.Itoa(e.Cut), false: ""}[e.Cut > 0], When: isPartnerForm},
 			{Key: "manager", Label: "Manager of the place?", Kind: "toggle", Value: map[bool]string{true: "yes", false: "no"}[e.Manager]},
 			{Key: "mnotes", Label: "Manager notes", Kind: "text", Value: e.ManagerNotes, Help: "what you want them to do as manager (only they get it)", When: isManagerForm},
+			{Key: "cust", Label: "Customer-facing?", Kind: "toggle", Value: yesNo(roleCustomerFacing(e.Role)), Help: "customers come up to everyone in this role at work while you're around"},
 			{Key: "start", Label: "Start time", Kind: "text", Value: staffClock(e.Start), When: notAllDay},
 			{Key: "end", Label: "End time", Kind: "text", Value: staffClock(e.End), When: notAllDay},
 			{Key: "allday", Label: "24 hours?", Kind: "toggle", Value: map[bool]string{true: "yes", false: "no"}[e.AllDay]},
@@ -691,8 +702,11 @@ func roleForm(n NPC) {
 	}
 	f.OnPick = func(ff *formDef, i int) {
 		if ff.Fields[i].Key == "role" {
-			if r, ok := staffRoleOf(ff.Fields[i].Value); ok && r.Desc != "" {
-				ff.set("desc", r.Desc)
+			if r, ok := staffRoleOf(ff.Fields[i].Value); ok {
+				if r.Desc != "" {
+					ff.set("desc", r.Desc)
+				}
+				ff.set("cust", yesNo(r.CustomerFacing)) // (2.2.11) the role's setting
 			}
 		}
 	}
@@ -702,7 +716,8 @@ func roleForm(n NPC) {
 		}
 		editJob(e, jobEdit{Role: ff.val("role"), Desc: ff.val("desc"), Terms: ff.val("terms"), Pay: ff.val("pay"), Cut: ff.val("cut"),
 			Manager: ff.val("manager") == "yes", Start: ff.val("start"), End: ff.val("end"), AllDay: ff.val("allday") == "yes",
-			Armed: ff.val("armed") == "yes", Work: ff.val("work"), ManagerNotes: ff.val("mnotes"), NotesSet: true})
+			Armed: ff.val("armed") == "yes", Work: ff.val("work"), ManagerNotes: ff.val("mnotes"), NotesSet: true,
+			Customer: ff.val("cust") == "yes", CustSet: true})
 	}
 	openForm(f)
 }
@@ -713,6 +728,7 @@ type jobEdit struct {
 	Manager, AllDay, Armed                        bool
 	ManagerNotes                                  string // (2.2.10)
 	NotesSet                                      bool   // ManagerNotes was given (empty clears it)
+	Customer, CustSet                             bool   // (2.2.11) the role is customer-facing (when CustSet)
 }
 
 // editJob: the job changed (role, pay, hours, terms, workplace, manager), told to them and saved.
@@ -768,6 +784,9 @@ func editJob(e Employee, j jobEdit) {
 		}
 		if x.Desc != "" {
 			staff.Roles[rk].Desc = x.Desc
+		}
+		if j.CustSet {
+			staff.Roles[rk].CustomerFacing = j.Customer
 		}
 		cp := *x
 		saveStaffLocked()
@@ -1125,6 +1144,7 @@ var (
 	staffSentAt   = map[string]time.Time{}
 	staffFollow   = map[string]bool{}
 	staffSpawnAt  = map[string]time.Time{}
+	staffDressed  = map[string]bool{} // (2.2.11) put in their work outfit since they were last (re)spawned
 	staffKeptAt   = map[string]time.Time{}
 	staffHomeSent = map[string]bool{}
 	staffKick     = make(chan struct{}, 1)
@@ -1196,6 +1216,11 @@ func staffWorld(s *Snapshot) {
 			// they should be: at work on their hours, at home off them. Only once you're close enough for the game
 			// to have that spot loaded (200 m), so nobody is dropped into an empty map; one at a time, not too often.
 			gone := n.ID == "" || n.Despawned
+			if gone {
+				staffMu.Lock()
+				delete(staffDressed, e.Key) // (2.2.11) a new body when they're back: dressed again
+				staffMu.Unlock()
+			}
 			if gone && !comp {
 				sx, sy, sz, ok := e.WorkX, e.WorkY, e.WorkZ, duty
 				if !duty {
@@ -1247,6 +1272,22 @@ func staffWorld(s *Snapshot) {
 		if resend {
 			sendCmd("STAFF", n.ID, mode, armed, fmt.Sprintf("%.1f,%.1f,%.1f", e.WorkX, e.WorkY, e.WorkZ), "15")
 		}
+		// (2.2.11) on the clock and here, they wear the work outfit: at the start of the game too (they stood around
+		// in their own clothes until they'd been a companion once). Once per body.
+		if duty && !comp && e.Outfit != "" && e.Outfit != "none" {
+			staffMu.Lock()
+			need := !staffDressed[e.Key]
+			staffDressed[e.Key] = true
+			staffMu.Unlock()
+			if need {
+				go func(k string) {
+					time.Sleep(2 * time.Second) // a fresh ped: let the game finish making it
+					if msg := applyEmployeeOutfit(k); msg != "" {
+						docWrite("staff", npcName(k)+": work outfit: "+msg)
+					}
+				}(e.Key)
+			}
+		}
 		// let go as a companion: back to work or home by their hours
 		if wasComp && !comp {
 			if e.Outfit != "" && e.Outfit != "none" { // (2.2.6) let go as a companion: back in their work outfit
@@ -1292,7 +1333,19 @@ func bringBack(e Employee, x, y, z float64, atWork bool) {
 	if atWork {
 		where = "work at " + e.WorkName
 	}
-	id, err := spawnPersonAt(n, x+2, y+2, z+0.5, 0)
+	// (2.2.11) somewhere around the place, not all on one spot: 4 to 25 m out in a random direction, on the game's
+	// own safe ground (pavement, a real floor); the old fixed offset stacked the whole crew on top of each other
+	sx, sy, sz := x+2, y+2, z+0.5
+	if atWork {
+		for try := 0; try < 3; try++ {
+			a, d := rand.Float64()*2*math.Pi, 4+rand.Float64()*21
+			if px, py, pz, _, ok := pedSafeSpot(x+d*math.Cos(a), y+d*math.Sin(a), z); ok && math.Hypot(px-x, py-y) < 35 {
+				sx, sy, sz = px, py, pz+0.3
+				break
+			}
+		}
+	}
+	id, err := spawnPersonAt(n, sx, sy, sz, rand.Float64()*360)
 	if err != nil {
 		docWrite("staff", n.Name+": couldn't be brought back to "+where+" ("+err.Error()+")")
 		return
@@ -1301,6 +1354,9 @@ func bringBack(e Employee, x, y, z float64, atWork bool) {
 	keepAlive(id)
 	withNPC(n.Key, func(x *NPC) { x.Despawned = false })
 	staffForget(n.Key)
+	staffMu.Lock()
+	delete(staffDressed, n.Key)
+	staffMu.Unlock()
 	docWrite("staff", n.Name+": back in the world, at "+where)
 	staffNudge()
 }
@@ -1606,6 +1662,7 @@ func staffAPI(mux *http.ServeMux) {
 			Manager string `json:"manager"`
 			Staff   int    `json:"staff"`
 			Makes   int    `json:"makes"`
+			Info    string `json:"info"` // (2.2.11)
 		}
 		var placesOut []place
 		seen := map[string]bool{}
@@ -1637,6 +1694,9 @@ func staffAPI(mux *http.ServeMux) {
 				}
 			}
 			placesOut = append(placesOut, pl)
+		}
+		for i := range placesOut {
+			placesOut[i].Info = placeInfo(placesOut[i].Place)
 		}
 		writeJSON(w, map[string]any{"employees": rows, "roles": roles, "last_pay_day": lpd, "places": placesOut, "work_log": workLogRows()})
 	})
@@ -1694,13 +1754,17 @@ func staffAPI(mux *http.ServeMux) {
 				Role, Desc, Terms, Start, End, Work string
 				Pay, Cut                            *int
 				Manager, AllDay, Armed              *bool
-				ManagerNotes                        *string `json:"manager_notes"` // (2.2.10)
+				ManagerNotes                        *string `json:"manager_notes"`   // (2.2.10)
+				CustomerFacing                      *bool   `json:"customer_facing"` // (2.2.11) the role's
 			}
 			_ = json.Unmarshal(raw, &j)
 			ed := jobEdit{Role: j.Role, Desc: firstNonEmpty(j.Desc, e.Desc), Terms: j.Terms, Start: j.Start, End: j.End, Work: j.Work,
 				Manager: e.Manager, AllDay: e.AllDay, Armed: e.Armed}
 			if j.ManagerNotes != nil {
 				ed.ManagerNotes, ed.NotesSet = *j.ManagerNotes, true
+			}
+			if j.CustomerFacing != nil {
+				ed.Customer, ed.CustSet = *j.CustomerFacing, true
 			}
 			if j.Pay != nil {
 				ed.Pay = strconv.Itoa(*j.Pay)
@@ -1778,11 +1842,25 @@ func staffAPI(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]any{"ok": true, "message": msg})
 	})
+	// (2.2.11) what the player wrote about one of their places ("" clears it)
+	mux.HandleFunc("POST /api/fw/workplaces", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Place string `json:"place"`
+			Info  string `json:"info"`
+		}
+		if readJSON(r, &in) != nil || strings.TrimSpace(in.Place) == "" {
+			fail(w, 400, "place is needed")
+			return
+		}
+		setPlaceInfo(in.Place, in.Info)
+		writeJSON(w, map[string]any{"ok": true})
+	})
 	mux.HandleFunc("POST /api/fw/roles", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Role     string `json:"role"`
 			Do       string `json:"do"`
 			Managers bool   `json:"managers"`
+			On       bool   `json:"on"` // (2.2.11) do:"customer_facing"
 		}
 		_ = readJSON(r, &in)
 		staffMu.Lock()
@@ -1795,6 +1873,13 @@ func staffAPI(mux *http.ServeMux) {
 		}
 		if in.Do == "clear_outfit" {
 			x.OutfitKey, x.OutfitMK, x.OutfitFrom, x.Pieces = "", "", "", nil
+		}
+		if in.Do == "customer_facing" { // (2.2.11)
+			x.CustomerFacing = in.On
+			saveStaffLocked()
+			staffMu.Unlock()
+			writeJSON(w, map[string]any{"ok": true, "message": map[bool]string{true: x.Name + ": customer-facing", false: x.Name + ": not customer-facing"}[in.On]})
+			return
 		}
 		// (2.2.6) the role's outfit on everyone in it ("everyone": on every employee, whatever their role);
 		// managers keep their own look unless "managers too"
@@ -2011,4 +2096,62 @@ func jobSection(n NPC) string {
 		}
 	}
 	return out
+}
+
+// placeInfo (2.2.11): what the player wrote about a place of theirs ("" none).
+func placeInfo(place string) string {
+	staffMu.Lock()
+	defer staffMu.Unlock()
+	return staff.PlaceInfo[strings.ToLower(strings.TrimSpace(place))]
+}
+
+func setPlaceInfo(place, info string) {
+	k := strings.ToLower(strings.TrimSpace(place))
+	staffMu.Lock()
+	if staff.PlaceInfo == nil {
+		staff.PlaceInfo = map[string]string{}
+	}
+	if t := strings.TrimSpace(info); t == "" {
+		delete(staff.PlaceInfo, k)
+	} else {
+		staff.PlaceInfo[k] = t
+	}
+	saveStaffLocked()
+	staffMu.Unlock()
+	docWrite("staff", "about "+place+": "+map[bool]string{true: "cleared", false: "saved"}[strings.TrimSpace(info) == ""])
+}
+
+// placeInfoNote (2.2.11): for anyone within 80 m of one of the player's places the player wrote about.
+func placeInfoNote(n NPC) []string {
+	s := currentWorld()
+	if s == nil || n.ID == "" {
+		return nil
+	}
+	p, ok := s.ped(n.ID)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, w := range workplaces() {
+		if math.Hypot(p.X-w.X, p.Y-w.Y) > 80 {
+			continue
+		}
+		if t := placeInfo(w.Name); t != "" {
+			out = append(out, fmt.Sprintf("[PLACE] %s, one of %s's businesses, where you are. What it REALLY is (from %s; this overrides what its name or sign suggests): %s", w.Name, playerName(), playerName(), t))
+		}
+	}
+	return out
+}
+
+// roleCustomerFacing (2.2.11): customers come up to people in this role.
+func roleCustomerFacing(role string) bool {
+	r, ok := staffRoleOf(role)
+	return ok && r.CustomerFacing
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
 }

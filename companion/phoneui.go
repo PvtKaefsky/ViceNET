@@ -125,7 +125,7 @@ func drawPhone(f *frame, now time.Time) {
 		}
 		f.text(sx+sw/2, bottom-0.030, 0.013, colDim, 1, phoneHint(help))
 		// messages, newest at the bottom
-		msgs := phoneNotes(stamped(thread(phoneKey))) // (2.0.10) with "2 hours ago" / "Saturday, 9:41 PM" stamps
+		msgs := phoneNotes(stamped(forPlayer(thread(phoneKey)))) // (2.2.23) in-person notes: the newest, short; (2.0.10) with "2 hours ago" / "Saturday, 9:41 PM" stamps
 		phoneMu.Lock()
 		typing := phoneTyping[phoneKey]
 		phoneMu.Unlock()

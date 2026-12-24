@@ -130,7 +130,7 @@ func ctxTarget(s *Snapshot, talk string) string {
 
 // syncPrompt2: the corner group follows the person you face (the same person the TALK prompt is on).
 func syncPrompt2(want string) {
-	if !C().NPCManage || !guiOK() {
+	if !C().NPCManage || !guiOK() || companionMenuUp() {
 		want = ""
 	}
 	nuiMu.Lock()

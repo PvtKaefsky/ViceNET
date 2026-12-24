@@ -260,7 +260,10 @@ print("omnisight OK")
 
 # 6. Game Master scene with gamemaster_evaluation planning.
 api("/api/settings", {"game_master": True})
-send(snapshot(peds)); time.sleep(0.2)
+# (2.2.21) everyone here has just talked with the player, and two strangers still in a conversation with the player
+# don't start a side scene; A is with the player (a companion), who may talk with them
+peds_gm = [ped(A, 2, True, follower=True), ped(B, 4, False), ped(COP, 7, True, grp=0xA49E591C)]
+send(snapshot(peds_gm)); time.sleep(0.2)
 api("/api/gm/trigger", {})
 wait_for(lambda: any("my AC died" in x["text"] for x in dialogue()), "GM scene", 15)
 assert any(m == "mock-gamemaster_evaluation" for m, _ in seen["chat"]), "gamemaster_evaluation used"

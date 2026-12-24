@@ -63,7 +63,7 @@ func prepArrival(id, eventText string, fight bool) {
 		"SpeechStyle": speechStyleFor(n, id), "Manner": mannerFor(n, id), "Actions": "", "ActionNames": "",
 	}
 	t0 := time.Now()
-	line, err := chatSpoken(false, role, withLang(maskPlayerName(id, []Msg{{Role: "user", Content: renderPrompt("reaction.tmpl", rd)}})), n.Name)
+	line, err := chatSpoken(false, role, withLang(maskPlayerName(id, []Msg{{Role: "user", Content: renderPrompt("reaction.tmpl", rd)}})), n.Name, nil)
 	if err != nil {
 		docWrite("prep", n.Name+": the line couldn't be made ahead ("+truncate(err.Error(), 80)+"); it's made when they get there")
 		return
@@ -149,8 +149,19 @@ func speakPrepped(id, target string) bool {
 	if volumeOf(pl.tone, false) == "shout" {
 		go shoutHeard(id, target, pl.line)
 	}
+	if target == "player" {
+		clearIntroOwed(id) // (2.2.15)
+	}
 	docWrite("prep", n.Name+": said the line made ahead")
 	return true
+}
+
+// dropPrepped (2.2.15): a line made ahead that's no longer to be said (its intro was already said in an answer).
+func dropPrepped(id string) {
+	prepMu.Lock()
+	delete(prepLines, id)
+	prepGaveUp[id] = time.Now()
+	prepMu.Unlock()
 }
 
 func prepReady(id string) bool {

@@ -1,5 +1,215 @@
 # ViceNet changelog
 
+## 2.2.25
+
+- **Includes the companion menu from PR #100** (merged into main today). It adds hand-overs, holding hands, animations beside Greet and Taunt, 40 more gun names, and food and drink names. ViceNet 2.2.11 to 2.2.24 sit on top of it. Two spots overlapped and both changes were kept: the hand-over actions (a mission's hand-over and the menu's hand-over check), and the companion declarations in ViceNet.asi.
+- **Companions holding your hand** are left out of the 2.2.21 obstacle check, so walking round or vaulting never lets go of the hand.
+- **The old copy is really removed when a look is fixed.** When "Fix face" swaps someone for a fresh copy and the game's deferred delete doesn't remove the old one, ViceNet sends a second, harder removal. That removal never ran: the first delete had marked the old ped as gone, so the command naming it was dropped. The log still said "removed the hard way", but the old copy stayed standing next to the new one. Now the hard removal runs whenever the game still lists that ped near you. It deletes the ped, or if the game keeps it, hides it for good (invisible, no collision, underground).
+
+## 2.2.24
+
+- **The person you protect is on your side.** During "Protect …" steps, that person becomes a companion for the length of the step. It starts once you're within 25 m of them, or as soon as the people coming for them show up. Your companions no longer take them for part of the fight, they don't fight back or swing at you, and they stay with you instead of wandering off. In quest_000030, Esther was shot at by your companions, fought them, and then went at you.
+- **Someone you bring along comes with you.** "Bring Esther to Sterling at Rico's" (introducing two people somewhere else) keeps the person you're bringing with you as a companion, on foot or in your car. Before, they set off on their own. It only applies when they're already with you (right after protecting them, or within 15 m) and the meeting is somewhere else.
+- **They go back to their own life afterwards.** Once the mission doesn't need them with you any more, they stop following. If they were already your companion before the mission, they stay.
+- **Mission people aren't pulled off to work.** Someone a mission had placed somewhere was turned round toward their job every few seconds ("due at work: heads to Rico's instead"). That's why Esther walked away as you arrived, and walked back and forth during the step.
+
+## 2.2.23
+
+- **In-person notes on the phone.** A contact's thread used to fill up with notes like "Ran into each other in person, Country: United States, state of Leonida; Area: …" and a summary for every meeting. Now you only see the newest one, short: "Ran into each other · The Shore Club · Mon 08:29", or the first sentence of the summary. This applies to the in-game phone, the dashboard and the contact list. Nothing changes for the NPC: their texts, memories and prompts still have every note in full.
+- **Mission maker** (Quests > Mission maker). Pick who it comes from and put 2 or 3 parts in order, for example "Get something from someone → Hand something over → Collect money". IntelEngine writes the mission around exactly those steps: why they need it, who's involved, the real places, and their text to you.
+  - You can add your own idea for what it's about.
+  - Parts that need another part first ("Hand something over" needs "Get something from someone", the car parts need "Get a car") are checked before it's sent.
+  - All the usual IntelEngine checks still apply.
+- **30 mission templates.** For example "Debt collector", "Car return", "Matchmaker", "Hot package", "Rent day" and "Peace offering". Each one is a set of steps and what the job is about.
+  - "IntelEngine: a job from the person above" now uses a random template by default, never one of the last 8 used. You can also pick one, or choose "No template" for the old behaviour.
+  - The mission maker can start from any template.
+
+## 2.2.22
+
+- **Personal space.** Someone ViceNet sent walking over to you is stopped and turned to face you once they're within 1.8 m and still heading into you, however close they started. This covers a visitor, someone walking over to talk, and someone with a talk package on. It's checked every 0.4 s. Companions keep their own spot beside you.
+- **Only people who saw it say they saw someone go down.** When a companion goes down, ViceNet now notes who was within 25 m at that moment. Anyone who wasn't there "finds them hurt" instead. Yanelis, called over later, said she saw Julie go down hard. Madison, who also came later, was worried that Julie "just went down".
+- **Companions don't claim what they can't do.** When a companion wants something there's no action for (taking a hurt friend to a clinic, a stop, an errand), they don't say they're doing it now. They put it straight after what you're doing ("We hit the lab, then she's going to a clinic") and keep to it. They bring it back up once the job's done, even if you brushed it off.
+
+## 2.2.21
+
+- **Who you're talking to.** When you haven't picked someone with F or the text bar and your line doesn't name anyone else, the last 3 people you talked with who are still within earshot come first:
+  - The one who just asked you a question answers.
+  - If none did, the one you're facing answers.
+  - If you're facing none of them, the choice is made between those 3 only, never a stranger who happens to be in front of you.
+  - A greeting to a new face right in front of you ("hey", "what's your name?", within 4 m) still goes to them.
+  - "You both" now counts as a line to more than one person.
+- **People hear the whole conversation they're standing in.** Someone next to you hears what you say to the person beside them, even after saying a line of their own in between. Amanda said "You ain't told me what the job is yet" after you'd told Julie, right next to her.
+- **More realistic gossip.**
+  - People still in a conversation with you (one of the last 3 you talked with, still in earshot) aren't pulled into side conversations with other people around. They wait for you. One of your companions can still join in with them, and your companions still chat with each other.
+  - While you can hear them, side conversations aren't made from what you just said. A topic about it is dropped, and so are lines retelling it.
+  - After you've walked off, your lines are marked as yours, so whoever brings it up gets who said what right (not "Julie's robbery proposal").
+  - Agency conversations follow the same rules.
+- **Visitors walk straight over.** A visitor who calls out on the way isn't stopped and turned to you by their own line. Stopping to talk no longer counts as being stuck. A sidestep comes after 12 s, not 8 s, and keeps to the same side (the side was random each time).
+- **Companions deal with what's in front of them.** While following, they check 1.6 m ahead at knee and chest height. Low things (a bench, a low wall, a railing): if that's what stops them, they vault it, otherwise they walk round it. Walls, cars and posts: they walk round on the game's route planner for 3 s, then follow again.
+
+## 2.2.20
+
+- **"About this place" now overrides what a place looks like.** What you write for a workplace is treated as what the place really is, over its name, its sign or what kind of business the game says it is. This applies to:
+  - **Walk-in customers:** they come for what you wrote, ask for it from their first line, and keep it in mind the whole talk.
+  - **Your staff serving them:** they get the same.
+  - **Everyone within 80 m:** they're told it's what the place really is.
+  - **IntelEngine business events:** who turns up, why, and what's at stake follow from it.
+  - **Jobs your employees give you:** they come from it.
+  - **Your staff's texts about visits:** they use it.
+  - **Visits you miss:** the outcome is written with it.
+- Customers at a place you've described as sex work or the like are mostly men.
+
+## 2.2.19
+
+- **People know their own name again.** The last check on every line hid names the speaker doesn't know. It matched by name, and so it also hid:
+  - Their own name, whenever anyone else ViceNet knows has the same name ("Josette doesn't know Josette": "that woman", when you asked her name).
+  - Your name, when there's a person called Jason in the game.
+  - Words from place names ("Rico" from Rico's).
+- **The check now leaves alone:**
+  - Every part of the speaker's own name and nickname.
+  - Your name.
+  - Any name belonging to someone the speaker does know.
+  - Words that are part of a place's name.
+- **One-word names are hidden only for someone actually around** (within 60 m, or seen in the last 10 minutes), not anyone seen in the last 2 hours.
+- **How each person's name knowledge works (unchanged, now applied correctly).** Everyone has their own. They know a name from:
+  - family, partners and roommates
+  - being your companions together
+  - working at the same place
+  - being friends or closer
+  - a job that links them (giver and the people in it)
+  - hearing it said near them, or being told it ("I'm Lily")
+
+  A name heard is kept across sessions.
+
+## 2.2.18
+
+- **A text from your place about every visit.** When a visit at one of your places is announced, the manager there (or, with no manager, someone working there) texts you about it in their own words: who turned up and what they want. The notice on the left goes away; the text stays in your messages with its time. It comes in quietly, since the announcement already showed (one notice per event). If you're not there when the visit ends (you never came, or you left before it was over), the same person texts again with how it ended and what it cost.
+- **Hostile crews arrive together.**
+  - A nemesis or other hostile visitor's crew is now sent off while the leader is still 220 m out, instead of when the leader reaches you.
+  - The leader holds back, about 30 m off and saying nothing, until the whole crew is within 35 m of whoever they came for (up to a minute). Then they all move together.
+  - Before, one man showed up and said his line, and the rest arrived 1-2 minutes later.
+
+## 2.2.17
+
+- **Lines are spoken the moment they're written.**
+  - Replies are streamed from the model, and the line goes to the voice as soon as it's complete. The thought, emote, action and vibe after it are read when the rest arrives and applied while the line plays.
+  - If the provider doesn't stream, the whole reply is used as before. The guardrails that sometimes ask for a line again still run first.
+- **The line comes first in the reply.** Every reply now reads TONE (one word, for the voice), then the line, then THOUGHT, EMOTE, ACTION and VIBE. The thought used to come first, so the voice waited for it. Your dialogue prompts update by themselves unless you've edited them; an edited prompt in the old order still works (it's just not sped up).
+- **Your reply skips the wait.** Your line already went ahead of every queued line, but the person answering could still wait up to 1.5 s for whatever they were doing and up to 2.5 s for a first bio. Now they answer at once, with at most 0.9 s for a bio.
+
+## 2.2.16
+
+- **Companions are never in a job.**
+  - IntelEngine isn't shown your companions as people it can use.
+  - A job naming one anywhere (a step's person, a car's owner, a home or work, a participant) is sent back. (Kavya, at your side, was "the one with the money bag at the Marbelle".)
+- **Jobs use places all over, not the same few.**
+  - Each job now gets its own list of 30 real places: every kind, 0.3-4 km from where the giver is based, in random order, with the distance shown.
+  - The last 8 jobs' places are left out. (It was the 16 places nearest you, so jobs around Rockridge kept going to Garage Janjak's.)
+- **Fewer wasted IntelEngine tries.** Someone who lives where they work (Brandi) had every job refused as "near home and near work". That rule now only applies when home and work are really apart.
+- **You have what you were given.**
+  - "A Cartier watch in a hotel envelope" (what the clerk handed over) and "the Cartier watch" (what the next step asks for) are now the same thing.
+  - A completed step that got something also counts if ViceNet restarted in between, since what you carry was only kept in memory.
+- **Intros are always said.**
+  - The line a job's person (or a business visitor's leader) greets you with is made ahead while you're still walking up (from 50 m), so it's ready when you're close. It took 22 s and your "hey" came first.
+  - If you speak first, their answer starts with the intro.
+  - A line made ahead is never said twice.
+- **The F (TALK) prompt is back on people doing an animation.** TALK didn't show on anyone in an animation, and 2.2.15 gave a job's waiting people one (a smoke, their phone). It now shows on ViceNet's own people and anyone ViceNet put in an animation. A stale "in a fight" flag from the game, with nobody to fight, doesn't hide it either.
+- **Checking names in lines is lighter.** It now only looks at people whose first name is actually in the line.
+
+## 2.2.15
+
+- **The people a job sends you to know their part.** Someone you're bringing something to, collecting from, picking something up from or paying now knows it all: who sent you, what you're bringing or collecting, where, and what it's about. They know the giver's name and the giver knows theirs. (The man the envelope was for said "the guy for what? You got the wrong number.")
+- **They speak first.** When you walk up to the person in the step you're on (within 14 m, on foot or slow), they call out once: who they are, that they're expecting you, what it's about. That includes the giver when the step is coming back to them (Rosario). Not while they're scared, fighting, or with you.
+- **New people made for a job keep who they are.** They now get a full name ("Marlon Duval", not "Marlon"). Their profile is written around the job they were made for and never replaces it. (The debt collector came out a rideshare driver who'd never heard of the envelope.)
+- **People waiting at a job's place wait somewhere different each time.** Each job picks its own spot 3-15 m around the place. While they wait they do something (a smoke, their phone, leaning, a coffee), picked fresh every minute or so, instead of standing still on the same spot.
+- **Business visitors don't get stuck by their car.** A stray hit as they arrived left the game flagging the plainclothes detectives as "in a fight" with nobody. They waited by their car, 118 m off, and never came over. Now, unless they really are fighting or something real threatens them, the flag is cleared and they carry on to why they came.
+- **Walk-in customers:** customers always walk up, never run. The employee walks over to meet them. The talk keeps going until it's settled: if it goes quiet for 12 s, the customer picks it back up. They give up after five tries or 4 minutes.
+
+## 2.2.14
+
+- **Names of strangers stay unknown, everywhere.**
+  - A death your companions see is written in each companion's own words: a name only if they knew it, otherwise "a woman you didn't know". This covers their memory, their list of deaths they've seen, and the line they react with. (Kavya screamed "Juana!" for a stranger you'd just run over.)
+  - The last check on every line now also catches one-word names ("Juana", not only "Juana Diaz") of anyone seen in the last 2 hours whose name the speaker doesn't know.
+  - Thoughts get the same check as spoken lines.
+- **A companion's earlier errand is called off.** If someone was sent to their own car (for a trip or a visit) and then became your companion, they now drop it the moment they join you. Kavya kept walking back to "her car" for minutes, climbing onto its roof, while the companion follow (the "Companions who fall behind are brought to you beyond (m)" setting) put her back by you each time. People walking to a car now go to a spot beside it, not onto it.
+- **IntelEngine jobs:**
+  - **Start and end at least 500 m apart.** Where a job starts and where it ends must be at least 500 m apart (Tasha, who the last job ended with, was right by where it started). You can change it on the dashboard (Quests > Settings > "Start and end at least (m) apart"); 0 turns it off.
+  - **A step can leave its place out.** It may also use a short name ("Rico's" for "Loja of Conveniência Rico's"). It's only refused when it names a different place. ("Collect the $500 Derek owes." was refused for not repeating "Cassava Cuban Cuisine".)
+  - **Your employees' workplace counts as their work.** Vy's "work" (Gas Station Xero) was rejected because her daily schedule had no workplace in it. Employees now use the workplace you gave them.
+  - **Answers wrapped in a ```json block are read.** Before, they failed with "not valid JSON".
+  - **Talking about money isn't handing it over.** "Convince him to drop the $2k" is fine. Only paying, handing over, envelopes, packages and tuition need a money or item step.
+
+## 2.2.13
+
+- **Being at a place counts within 200 m.** Steps that mean being somewhere (go there, deliver or protect the car, bring someone, attend, stay in an area) now count once you're within 200 m. A step can ask for more, never less. You can change the distance on the dashboard (Quests > Settings > "At the place within (m)").
+- **"Get the car" steps (quest_000022):**
+  - **The owner's own car counts wherever you find it.** If you're at the wheel of the owner's car, the step is done, even when the mission's own copy was never made. This used to be checked only after that copy existed, and it never got made at Esther's place.
+  - **No second copy.** If the owner's car is already at the place (brought with them), that is the car.
+  - **The car gets made.** When the game gives no road spot out of your sight (Esther's place), the car is put on open ground near the place, still out of your sight. A failure to place it is written to the log.
+  - **It looks like theirs.** A mission car that is someone's own car now gets their colour and parts. ("Esther's dark red Intruder" came out another colour.)
+- **Things in the car come with the car.** A job's "grab the bag out of the trunk" steps straight after "take the car" are now part of that step. The job reads "Take Esther's Intruder (the laundry bag from the trunk is in it)", then "drive it to the Loja". There's no get in, get out, grab it, get back in. Jobs already running (quest_000022) work the same way: those steps finish the moment you're in the car.
+- **Nobody is walked over for a thing that's in the car.** Esther was sent home for "the laundry bag in the trunk". Steps for items in the car are now skipped when bringing people, and the person for the step after is brought instead.
+
+## 2.2.12
+
+- **Scared people act scared.** Someone running for their life, cowering, or frightened by the game (shots, a gun on them) stays that way until they calm down. That includes the 3 minutes after they stop running.
+  - They don't react to anything but the danger.
+  - They don't join chats, mutter to themselves or greet you like staff.
+  - Every line they say puts the fear first. (Leslie stopped running, asked "you ain't the one shootin', right?", and then joked about a girl's bikini.)
+- **No more talk about things that aren't there.** The picture-based description of the surroundings is now only used near where it was taken. Employees at Rico's in Rockridge talked about "the pump" because the last picture was of the gas station in La Perle.
+- **No made-up news in texts.** A text about something that happened has to come from a real event or memory. A text that names one of your companions (who's been with you the whole time) is thrown out and asked for again. (Brandi texted she'd "just had to bail Kavya out" at Rico's while Kavya had been with you for days.)
+- **Employees in uniform aren't "dressed revealingly".** This now holds off the clock too, as long as they're still in the uniform ViceNet put on them. (Dulce, in her role's bikini, was news to everyone around.)
+- **Walk-in customers:**
+  - **They reach the counter.** They now use the game's route planner to walk to the employee themselves, instead of a spot next to them (people got stuck on objects and gave up). Anyone stuck on the way for about 18 s is moved next to the employee, but only when both spots are out of your sight.
+  - **The per-place limit holds.** Six customers came at once because the limit only counted customers who had already appeared. It now counts ones still on the way.
+- **Business visitors know whose side everyone is on.**
+  - They're told by name that your companions and staff are your people, not theirs. (Natasha, there to inspect the tanks, took your companion as her backup.)
+  - They're told they're not your friends.
+  - Once the visit is settled, they leave. For 2 minutes, anyone still hanging around is sent back to their car.
+  - Staff greetings no longer pick up visitors or customers as if they worked there.
+- **Missions:**
+  - **Getting in the car counts.** ViceNet.asi never sent the car you're in, so a "get the car" step could never finish. It does now. As a fallback, the same model where the car was parked counts too, and so does the owner's own car.
+  - **Things in the car.** "Get the wallet out of the trunk" now completes the moment you're in that car. The person you take it to is brought ahead of time.
+  - **The words match the places, start to finish.** Every step has to name its real place, or call it the person's place or work. A business named anywhere in a job must be one of its real places. ("The lot behind the Rico's" was really a lab in Ocean Beach; "Victor's Autocare" doesn't exist.)
+  - **Near home or near work, not both.** A job can have places near the giver's home or near their work, but a job with places near both is refused.
+  - **Givers answer straight.** Asked where (in person or by text), the giver names the exact place from the steps. No made-up streets or directions.
+  - **People in a mission stay put.** Someone who gave you a mission that's under way, or is in its current step, doesn't go off visiting anyone. (Esther drove 3 km and turned up as you texted her.)
+  - **No "Why" on the phone.** The message shows the job, not the reason restated. The dashboard keeps both.
+  - **Dashboard.** Active and Offers show every stage, numbered, with its place and state; the current one is marked. Click a mission's title for its details: why, their text, the stages, the reward.
+  - IntelEngine gets three tries at a job instead of two.
+
+## 2.2.11
+
+- **Walk-in customers ("Customer-facing?").**
+  - There's a new "Customer-facing?" checkbox on the Hire and Edit job forms, on the dashboard's job editor, and per role in the Roles tab. It applies to the whole role.
+  - Ordinary people come up to anyone in a customer-facing role, but only while you're within 150 m of the place and that employee is on the clock, not with you, and inside their work area. If they walk out of it, their customer leaves.
+  - Customers take the look of the ordinary people around the place. Some (10% by default) aren't from around here. Their sex fits the place (a strip club gets mostly men, a nail salon mostly women).
+  - Customers are never kept people, anyone's staff, police or story characters.
+  - **On foot:** they appear out of your sight 40-70 m away and walk (sometimes jog) up.
+  - **By car:** the car is parked at the kerb 70-100 m away, out of your sight, and they walk the rest of the way.
+  - They ask for what the place offers and talk it through. The employee serves them (ServeCustomer) or turns them away (TurnAwayCustomer). The customer can also call it (CustomerDone), and gives up after a few minutes if nothing is settled.
+  - Then they leave: on foot out of your sight, or back to the same car and off. They and their car are removed once you can't see them.
+  - Settings: on/off, how often, at most per place, % by car, % from elsewhere.
+- **About each workplace.** On the Places tab, each workplace card has an "About this place" box, with Save and Reset. Everyone within 80 m of the place knows it. Business visits and events at that place are written with it.
+- **Missions:**
+  - **Only real places.** A location is an exact place name from the game's own places, or someone's home or work. Made-up names and bare coordinates are sent back.
+  - **A job has to need you.** If every place in a job is within 150 m of the giver's own home or work, it's sent back (the tuition job started and ended next to Vanessa).
+  - **Money and things change hands with their own steps.** Paying, collecting, an envelope or a package must be a TransferMoney, CollectMoney, AcquireItem or DeliverItem step. A talk, visit or text that "pays" is sent back (the tuition was "paid" with one text).
+  - **New people for a job's parts.** IntelEngine can now make up to 3 new people (a bursar, a landlord, a buyer) instead of reusing someone who has no reason to be there. Each gets an ordinary look of their sex and a ViceNet ID, and is brought to their step's place. They're dropped again if the job isn't used.
+  - **Hand-overs are real.** When the person an AcquireItem step is about gives you something, that is the hand-over. Handing the DeliverItem person something is the delivery. Anyone else in a running step can no longer fake handing you something (Esther's envelope).
+  - **The next step shows on the left.** When a step is done you get one notice with the mission's title and "Next: ..." (no second one for the new step).
+  - **Who gave you a job shows in your messages.** In the ViceNet app, the contact list shows a "Mission" tag on whoever has a job out with you.
+  - **Long job texts fit.** The text gets up to 7 lines (fewer if there's less room). The Accept / Deny / Deny (Silent) buttons always have their row, splitting into two rows if they don't fit on one.
+- **Employees:**
+  - **In uniform from the start.** On the clock at the place, they're put in their work outfit once per body, including when you start the game there.
+  - **Spread out.** Employees brought back at work appear 4-25 m around the place on safe ground, not stacked on one spot.
+  - **They talk shop.** Two of your people on shift at the same place mostly talk about the work. A manager runs the crew: checks in, hands out tasks, keeps standards (using your manager notes).
+  - **Bad days are remembered.** When the place loses money, every employee there and the manager get a memory of it, with the amount. A missed business visit's loss is remembered too.
+  - **Role only in the top-right list.** The ViceNet app's contact list no longer shows the role or manager. The message header still does.
+- **Names are learned, not known.** People know someone's name only from family, being together as companions, working at the same place, being friends or closer, hearing it said, or being told ("I'm Lily"). Being nearby or some friendly points no longer teach it. A name once heard is kept.
+- **Agony before death.** Someone down and writhing (hurt but conscious) can now speak through the combat model. A line stops the moment they die.
+- **Custom map markers.** Mission pins and workplace blips use ViceNet's own markers (a gold "!" for missions, a briefcase for workplaces in different colours), drawn with VISE's map sprites. If VISE can't make them, the old coloured blips are used.
+
 ## 2.2.10
 
 - **People in a mission step are really there.**

@@ -40,7 +40,10 @@ func travel(n NPC, x, y, z float64, run bool) string {
 		return ""
 	}
 	// (2.1.62) an employee on their hours goes nowhere but work: already there, they stay put
-	if e, ok := employeeStays(n); ok && math.Hypot(x-e.WorkX, y-e.WorkY) > 60 {
+	// (2.2.24) not while a mission needs them somewhere: Esther, sent to Ajeja's Cafe for her part of a job, was
+	// turned round toward her work every few seconds ("due at work: heads to Rico's instead"), so she walked off as
+	// you arrived and wandered back and forth through the whole step
+	if e, ok := employeeStays(n); ok && math.Hypot(x-e.WorkX, y-e.WorkY) > 60 && !questKeepsThem(n.VNID) {
 		if math.Hypot(p.X-e.WorkX, p.Y-e.WorkY) < 60 {
 			docWrite("travel", n.Name+" is at work ("+e.WorkName+") on their hours: stays instead of going off somewhere")
 			return ""
@@ -97,6 +100,9 @@ func fetchOwnCarAndDrive(n NPC, x, y, z float64) {
 		if !ok || p.Dead || p.Combat {
 			return
 		}
+		if travelAbort(n, p) { // (2.2.13) became your companion meanwhile: they stay with you
+			return
+		}
 		if p.Veh {
 			travelMu.Lock()
 			delete(travelCarFails, n.Key)
@@ -146,6 +152,9 @@ func fetchOwnCarAndDrive(n NPC, x, y, z float64) {
 		if !ok || p.Dead || p.Combat {
 			return
 		}
+		if travelAbort(n, p) { // (2.2.13) became your companion meanwhile: they stay with you
+			return
+		}
 		if p.Veh {
 			driveParkWalk(n, x, y, z, "", true)
 			docWrite("travel", n.Name+" got into their car and drives off")
@@ -163,7 +172,12 @@ func fetchOwnCarAndDrive(n NPC, x, y, z float64) {
 				return
 			}
 		} else if dist(p.X, p.Y, p.Z, v.X, v.Y, v.Z) > 4 {
-			act("goto", n, "", fmt.Sprintf("%.1f,%.1f,%.1f", v.X, v.Y, v.Z)) // wait by the car, not in a bush
+			act("goto", n, "", besideCar(p, v)) // wait by the car (beside it: its own spot had them climb onto the roof), not in a bush
+		}
+	}
+	if w := currentWorld(); w != nil {
+		if p, ok := w.ped(n.ID); ok && travelAbort(n, p) {
+			return
 		}
 	}
 	docWrite("travel", n.Name+" didn't get into their car in time (and it's gone); walking")
@@ -185,7 +199,9 @@ func carGetIn(n NPC, veh string, wait time.Duration, walk bool) bool {
 	if walk {
 		if s := currentWorld(); s != nil {
 			if v, ok := vehByID(s, veh); ok {
-				act("goto", n, "", fmt.Sprintf("%.1f,%.1f,%.1f", v.X, v.Y, v.Z))
+				if p0, ok0 := s.ped(n.ID); ok0 {
+					act("goto", n, "", besideCar(p0, v))
+				}
 				for t0 := time.Now(); time.Since(t0) < 15*time.Second; time.Sleep(time.Second) {
 					w := currentWorld()
 					if w == nil {
@@ -193,6 +209,9 @@ func carGetIn(n NPC, veh string, wait time.Duration, walk bool) bool {
 					}
 					p, ok1 := w.ped(n.ID)
 					v2, ok2 := vehByID(w, veh)
+					if ok1 && travelAbort(n, p) {
+						return false
+					}
 					if !ok1 || !ok2 || dist(p.X, p.Y, p.Z, v2.X, v2.Y, v2.Z) < 3.5 {
 						break
 					}
@@ -205,7 +224,7 @@ func carGetIn(n NPC, veh string, wait time.Duration, walk bool) bool {
 		if w := currentWorld(); w != nil {
 			if p, ok := w.ped(n.ID); ok && p.Veh {
 				return true
-			} else if !ok || p.Dead {
+			} else if !ok || p.Dead || travelAbort(n, p) {
 				return false
 			}
 		}
@@ -586,4 +605,29 @@ func ownCarWhere(n NPC, s *Snapshot) (near bool, d float64) {
 		}
 	}
 	return false, 0
+}
+
+// travelAbort (2.2.13): they've become your companion (or bodyguard) since the trip started: the trip is off.
+// Kavya, asked to go somewhere before she joined you, kept walking back to "her car" for minutes (climbing onto
+// its roof) while the companion follow put her back by you each time.
+func travelAbort(n NPC, p Ped) bool {
+	cur := npcSnapshot(n.Key)
+	if cur.Following || cur.Guard || p.Follower || p.Guard || carFollowing(n.Key) {
+		if !(p.Veh && p.Inpv) {
+			docWrite("travel", n.Name+" is your companion now: the trip to their car is off")
+			return true
+		}
+	}
+	return false
+}
+
+// besideCar (2.2.13): a spot 2.5 m from the car on their side of it (walking to the car's own spot put them on
+// its roof).
+func besideCar(p Ped, v VehInfo) string {
+	dx, dy := p.X-v.X, p.Y-v.Y
+	l := math.Hypot(dx, dy)
+	if l < 0.5 {
+		dx, dy, l = 1, 0, 1
+	}
+	return fmt.Sprintf("%.1f,%.1f,%.1f", v.X+dx/l*2.5, v.Y+dy/l*2.5, v.Z)
 }

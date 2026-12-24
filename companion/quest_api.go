@@ -68,10 +68,37 @@ func apiQuests(h func(string, func(http.ResponseWriter, *http.Request))) {
 	// (2.2.6) phase 3: IntelEngine writes a job and the giver texts it
 	h("POST /api/v1/quests/generate", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			GiverID string `json:"giverId"`
+			GiverID  string   `json:"giverId"`
+			Template string   `json:"template"` // (2.2.23) a template's id, "random", or "" (free)
+			Blocks   []string `json:"blocks"`   // (2.2.23) the mission maker: 2-3 steps, in order
+			Hint     string   `json:"hint"`
 		}
 		_ = readJSON(r, &in)
-		id, err := intelQuest(in.GiverID)
+		var sh *intelShape
+		switch {
+		case len(in.Blocks) > 0:
+			if err := checkBlocks(in.Blocks); err != nil {
+				fail(w, 400, err.Error())
+				return
+			}
+			sh = &intelShape{Name: "mission maker", Blocks: in.Blocks, Hint: strings.TrimSpace(in.Hint)}
+		case in.Template == "random":
+			if t, ok := randomTemplate(); ok {
+				sh = &intelShape{Name: t.Name, Blocks: t.Blocks, Seed: t.Seed, Hint: strings.TrimSpace(in.Hint)}
+			}
+		case in.Template != "":
+			t, ok := templateByID(in.Template)
+			if !ok {
+				fail(w, 400, "no template "+in.Template)
+				return
+			}
+			if err := checkBlocks(t.Blocks); err != nil {
+				fail(w, 400, err.Error())
+				return
+			}
+			sh = &intelShape{Name: t.Name, Blocks: t.Blocks, Seed: t.Seed, Hint: strings.TrimSpace(in.Hint)}
+		}
+		id, err := intelQuestShaped(in.GiverID, sh)
 		if err != nil {
 			fail(w, 409, err.Error())
 			return
@@ -201,6 +228,20 @@ func apiQuests(h func(string, func(http.ResponseWriter, *http.Request))) {
 		if q, found := get(w, r.PathValue("id")); found {
 			ok(w, q.History)
 		}
+	})
+	// (2.2.23) the mission maker's parts and the templates
+	h("GET /api/v1/quests/blocks", func(w http.ResponseWriter, r *http.Request) {
+		var bl []questBlock
+		for _, b := range questBlocks {
+			if h := objHandlers[b.Type]; h != nil && h.supported() {
+				bl = append(bl, b)
+			}
+		}
+		var ts []map[string]any
+		for _, t := range questTemplates {
+			ts = append(ts, map[string]any{"id": t.ID, "name": t.Name, "blocks": t.Blocks, "seed": t.Seed, "ok": checkBlocks(t.Blocks) == nil})
+		}
+		ok(w, map[string]any{"blocks": bl, "templates": ts})
 	})
 	h("GET /api/v1/quests/objective-types", func(w http.ResponseWriter, r *http.Request) {
 		out := []map[string]any{}

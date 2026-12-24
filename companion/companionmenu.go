@@ -1,0 +1,408 @@
+package main
+
+// "Companion" beside the game's own Greet / Taunt while the player focuses (right mouse button, LT) on someone who is with
+// them (plugin/src/companionmenu.h draws the pages and says what was chosen). Inside it: Give Item, Give Weapon, Take
+// Weapon, Handhold, Anims. The setting is "companion_menu". The hand-overs are in handover.go.
+
+import (
+	"encoding/json"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	companionMenuRange = 12.0 // the game's focus reaches about this far
+
+	menuTop  = "Companion"
+	menuItem = "Give Item"
+	menuGive = "Give Weapon"
+	menuTake = "Take Weapon"
+	menuHold = "Handhold"
+	menuFree = "Let Go"
+	menuAnim = "Anims"
+	menuBack = "Back"
+)
+
+// the pages of Anims: what is read on the screen, and the animation it plays
+var menuAnims = map[string][][2]string{
+	"Hugs":      {{"Hug", "hug"}, {"Supportive Hug", "supportive hug"}, {"Playful Hug", "playful hug"}, {"Holding Hug", "holding hug"}},
+	"Kisses":    {{"Kiss", "kiss"}, {"Passionate Kiss", "passionate kiss"}, {"Long Kiss", "long kiss"}, {"Cheek Kiss", "kiss on the cheek"}},
+	"Greetings": {{"Fist Bump", "fist bump"}, {"Long Fist Bump", "long fist bump"}, {"Handshake", "handshake"}},
+	"Fun":       {{"Celebrate", "celebrate"}, {"Play Around", "play around"}, {"Playful Touch", "playful touch"}},
+}
+
+var (
+	cmMu     sync.Mutex
+	cmSent   string
+	cmSentAt time.Time
+	cmUp     bool   // the menu is on the screen: MANAGE, in the same corner on the same keys, stays away meanwhile
+	cmHand   string // whose hand the player holds
+	cmAsked  string // who the player asked it of in the menu: why it failed is told to the player then
+	cmNoted  = map[string]time.Time{}
+)
+
+// companionMenuReset: a fresh ViceNet.asi knows nothing of all this.
+func companionMenuReset() {
+	cmMu.Lock()
+	cmSent, cmUp, cmHand, cmAsked = "", false, "", ""
+	cmMu.Unlock()
+}
+
+func companionMenuUp() bool {
+	cmMu.Lock()
+	defer cmMu.Unlock()
+	return cmUp
+}
+
+// onCompanionMenuUp: {"t":"pmenu_on","on":..}
+func onCompanionMenuUp(line []byte) {
+	var m struct{ On bool }
+	if json.Unmarshal(line, &m) != nil {
+		return
+	}
+	cmMu.Lock()
+	cmUp = m.On
+	cmMu.Unlock()
+	if m.On {
+		syncPrompt2("") // the next snapshot after it closes brings MANAGE back
+	}
+}
+
+// companionMenuPeople: who has the option: those with the player, near, on foot. In a fight too, theirs or the player's:
+// then the menu holds the hand-overs only (the plugin says so with each choice, "fight").
+func companionMenuPeople(s *Snapshot) []string {
+	if s == nil || s.Player.Veh {
+		return nil
+	}
+	var l []string
+	for _, p := range s.Peds {
+		if p.Dead || p.Veh || p.Prot || !p.Human || p.PC != 0 || s.distToPlayer(p) > companionMenuRange || !isCompanionNow(s, p.ID) {
+			continue
+		}
+		if l = append(l, p.ID); len(l) == 8 {
+			break
+		}
+	}
+	return l
+}
+
+// syncCompanionMenu: with every snapshot; said again every 10 s, for a plugin that was loaded anew.
+func syncCompanionMenu(s *Snapshot) {
+	want := ""
+	if C().CompanionMenu {
+		want = strings.Join(companionMenuPeople(s), ",")
+	}
+	cmMu.Lock()
+	send := want != cmSent || want != "" && time.Since(cmSentAt) > 10*time.Second
+	if send {
+		cmSent, cmSentAt = want, time.Now()
+	}
+	cmMu.Unlock()
+	if send {
+		sendCmd("PMENU", want)
+	}
+}
+
+// menuPage: what a page holds, top to bottom, "" = that button stays empty. adult: may take part in the two-person
+// animations and hold hands; never in a fight. has: does this game have the animation.
+func menuPage(page string, adult, holding bool, has func(string) bool) []string {
+	anims := func(p string) (l []string) {
+		for _, x := range menuAnims[p] {
+			if has(x[1]) {
+				l = append(l, x[0])
+			}
+		}
+		return l
+	}
+	pad := func(l []string) []string { // Back always on the last button
+		for len(l) < 4 {
+			l = append(l, "")
+		}
+		return append(l, menuBack)
+	}
+	switch {
+	case page == menuTop:
+		l := []string{menuItem, menuGive, menuTake}
+		if !adult {
+			return l
+		}
+		if holding {
+			return append(l, menuFree, menuAnim)
+		}
+		return append(l, menuHold, menuAnim)
+	case page == menuAnim && adult:
+		var l []string
+		for _, p := range []string{"Hugs", "Kisses", "Greetings", "Fun"} {
+			if len(anims(p)) > 0 {
+				l = append(l, p)
+			}
+		}
+		return pad(l)
+	case menuAnims[page] != nil && adult:
+		return pad(anims(page))
+	}
+	return nil
+}
+
+// menuNext: the page a choice opens, "" when it is something to do.
+func menuNext(page, pick string) string {
+	switch {
+	case page == "" && pick == menuTop, pick == menuBack && (page == menuAnim || page == menuGive || page == menuTake):
+		return menuTop
+	case pick == menuAnim && page == menuTop, pick == menuBack && menuAnims[page] != nil:
+		return menuAnim
+	case page == menuAnim && menuAnims[pick] != nil:
+		return pick
+	}
+	return ""
+}
+
+func menuPicked(page, pick string) string {
+	for _, x := range menuAnims[page] {
+		if x[0] == pick {
+			return x[1]
+		}
+	}
+	return ""
+}
+
+// menuAnimation: one of the menu's animations by its own name: from the list in use, else as ViceNet ships it. A list saved
+// before the menu existed hasn't got them all, and it stays as it is.
+func menuAnimation(name string) (pairedAnim, bool) {
+	known := false
+	for _, l := range menuAnims {
+		for _, x := range l {
+			known = known || x[1] == name
+		}
+	}
+	if !known {
+		return pairedAnim{}, false
+	}
+	for _, a := range append(pairedAnims(), pairedList(defaultPairedAnims)...) {
+		if a.Name != name {
+			continue
+		}
+		paMu.Lock()
+		have := paHave[animHash(a.DictA)] && paHave[animHash(a.DictB)]
+		paMu.Unlock()
+		if have {
+			return a, true
+		}
+	}
+	return pairedAnim{}, false
+}
+
+// onCompanionMenu: {"t":"pmenu","id":..,"page":..,"pick":..,"fight":..}
+func onCompanionMenu(line []byte) {
+	var m struct {
+		ID, Page, Pick string
+		Fight          bool
+	}
+	if json.Unmarshal(line, &m) != nil || m.ID == "" {
+		return
+	}
+	if m.Page == menuTop && (m.Pick == menuTake || m.Pick == menuGive) {
+		go menuGuns(m.ID, m.Pick) // handover.go: which of the guns; the plugin waits for the page
+		return
+	}
+	if next := menuNext(m.Page, m.Pick); next != "" {
+		cmMu.Lock()
+		holding := cmHand == m.ID
+		cmMu.Unlock()
+		has := func(name string) bool { _, ok := menuAnimation(name); return ok }
+		if l := menuPage(next, !m.Fight && pairedAgeOK(m.ID) == "", holding, has); l != nil {
+			sendCmd("PMPAGE", m.ID, next, strings.Join(l, "|"))
+			return
+		}
+	}
+	sendCmd("PMPAGE", m.ID, "", "")
+	docWrite("ui", "Companion menu on "+shortName(m.ID)+": "+m.Pick)
+	go menuDo(m.ID, m.Page, m.Pick)
+}
+
+func menuDo(id, page, pick string) {
+	s := currentWorld()
+	n := npcSnapshot(id)
+	if s == nil || n.Key == "" || !isCompanionNow(s, id) {
+		return
+	}
+	if a := menuPicked(page, pick); a != "" {
+		menuPlay(s, n, a)
+		return
+	}
+	if page == menuTake || page == menuGive {
+		menuMoveGun(n, page, menuGunPicked(id, page, pick))
+		return
+	}
+	switch pick {
+	case menuItem:
+		if err := gameHandover(n, true, "item", nil); err != nil {
+			menuSay(n, err.Error())
+		}
+	case menuHold:
+		if pairedAgeOK(id) != "" {
+			return
+		}
+		cmMu.Lock()
+		cmAsked = id
+		cmMu.Unlock()
+		sendCmd("HHOLD", id, "on")
+	case menuFree:
+		sendCmd("HHOLD", id, "off")
+	}
+}
+
+func menuPlay(s *Snapshot, n NPC, anim string) {
+	a := actionByName("PairedAnimWithPlayer")
+	if a == nil || a.run == nil {
+		return
+	}
+	prm := map[string]string{"anim": anim, "_forced": "1"}
+	runActionQuiet(a, s, n, prm)
+	if why := prm["_failed"]; why != "" {
+		menuSay(n, why)
+	} else if notedNow(n.Key + "|" + anim) {
+		addMemory(n.Key, "You and "+playerName()+" did this together: "+anim+".")
+	}
+}
+
+// menuSay: why nothing happened, in words for the player.
+func menuSay(n NPC, why string) {
+	docWrite("ui", "Companion menu on "+n.Name+": not done: "+why)
+	uiToast(menuWhy(n.Name, why))
+}
+
+func menuWhy(name, why string) string {
+	has := func(l ...string) bool {
+		for _, w := range l {
+			if strings.Contains(why, w) {
+				return true
+			}
+		}
+		return false
+	}
+	gun := func(after string) string {
+		_, g, _ := strings.Cut(why, after+": ")
+		return firstNonEmpty(g, "gun")
+	}
+	switch {
+	case has("nothing in the hand"):
+		return "You have nothing in your hand to give"
+	case has("you have no gun", "no gun in the hand"):
+		return "You have no gun to give"
+	case has("they have no gun"):
+		return name + " has no gun to give you"
+	case has(sameGunWhy):
+		return name + " already carries a " + gun(sameGunWhy)
+	case has(sameGunYouWhy):
+		return "You already carry a " + gun(sameGunYouWhy)
+	case has(onlyPistolWhy):
+		return "The game doesn't let anyone hand over their only pistol"
+	case has(gameSaysNo + ": "):
+		return "The game doesn't allow handing over the " + gun(gameSaysNo) + " right now"
+	case has("can't be done now"):
+		return "The game doesn't allow handing that over right now"
+	case has("a fight", "busy", "under way"):
+		return "Not now: " + name + " is busy, or there is a fight"
+	case has("vehicle"):
+		return "Not in a vehicle"
+	case has("too far"):
+		return name + " is too far away"
+	}
+	return "That didn't work with " + name + " now"
+}
+
+// notedNow: one memory of a thing per 10 minutes, however often it is done.
+func notedNow(what string) bool {
+	cmMu.Lock()
+	defer cmMu.Unlock()
+	if time.Since(cmNoted[what]) < 10*time.Minute {
+		return false
+	}
+	cmNoted[what] = time.Now()
+	return true
+}
+
+// ---- hand in hand
+
+// onHandhold: {"t":"handhold","id":..,"on":..,"why":..}
+func onHandhold(line []byte) {
+	var m struct {
+		ID, Why string
+		On      bool
+	}
+	if json.Unmarshal(line, &m) != nil || m.ID == "" {
+		return
+	}
+	cmMu.Lock()
+	had, asked := cmHand == m.ID, cmAsked == m.ID
+	if m.On {
+		cmHand = m.ID
+	} else if had {
+		cmHand = ""
+	}
+	if asked {
+		cmAsked = ""
+	}
+	cmMu.Unlock()
+	n := npcSnapshot(m.ID)
+	switch {
+	case m.On:
+		if notedNow(n.Key + "|hands") {
+			addMemory(n.Key, "You walked hand in hand with "+playerName()+".")
+		}
+		docWrite("action", "holding hands with "+n.Name)
+	case had:
+		docWrite("action", "no longer holding hands with "+n.Name+" "+m.Why)
+	case asked:
+		menuSay(n, m.Why)
+	default:
+		docWrite("action", "not holding hands with "+n.Name+": "+m.Why)
+	}
+}
+
+func handHeldNow() string {
+	cmMu.Lock()
+	defer cmMu.Unlock()
+	return cmHand
+}
+
+// holdNote: for the prompt of the one whose hand the player holds.
+func holdNote(id string) []string {
+	if id == "" || handHeldNow() != id {
+		return nil
+	}
+	return []string{"RIGHT NOW you and " + playerName() + " are holding hands, side by side. It is still going on: don't take their hand again. HoldHands with \"no\" lets go."}
+}
+
+var handNo = map[string]bool{"no": true, "off": true, "false": true, "let go": true, "stop": true, "0": true}
+
+func holdActions() []*ActionDef {
+	return []*ActionDef{{Name: "HoldHands", Category: "Gestures", DefaultOn: true, Params: `{"hold": "yes to take the player's hand, no to let go of it"}`,
+		Description: "Take the player's hand and walk hand in hand with them, or let go again. When they ask for it or reach for your hand and you want to, or on your own when you two are close enough for that.",
+		Effect:      "the game's own hand holding, until a fight, a car or one of you lets go", When: "you are with the player, both on foot, no fight",
+		eligible: func(p Ped, n NPC, s *Snapshot) bool {
+			return (n.Following || p.Follower) && onFoot(p) && !s.Player.Veh && !p.Combat
+		},
+		run: func(s *Snapshot, n NPC, prm map[string]string) string {
+			held := handHeldNow() == n.ID
+			if handNo[strings.ToLower(strings.TrimSpace(prm["hold"]))] {
+				if held {
+					sendCmd("HHOLD", n.ID, "off")
+				}
+				return ""
+			}
+			if held {
+				return ""
+			}
+			if why := pairedAgeOK(n.ID); why != "" {
+				prm["_failed"] = "holding hands refused: " + why
+				return ""
+			}
+			sendCmd("HHOLD", n.ID, "on")
+			return ""
+		}}}
+}
+
+func init() { actionDefs = append(actionDefs, holdActions()...) }

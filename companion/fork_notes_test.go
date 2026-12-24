@@ -1,7 +1,14 @@
 package main
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -258,4 +265,236 @@ func Test_TALK_30_TextMessages(t *testing.T) {
 			}
 		}
 	}
+}
+
+const (
+	piecesPause = "pause"
+	piecesLine  = "TONE: annoyed\n" + notesLine + "\n"
+)
+
+// piecesAnswer is one answer of the model. At piecesPause in pieces the answer stops until the line is spoken, or, where
+// quiet is set, for long enough to see that nothing is. Without pieces, whole is the answer.
+type piecesAnswer struct {
+	pieces        []string
+	quiet         bool
+	finish, fails string
+	whole         string
+}
+
+type piecesTalk struct {
+	id      string
+	game    *fakeGame
+	early   atomic.Int32
+	mu      sync.Mutex
+	streams []bool
+	limits  []any
+}
+
+// piecesSay has a companion of the player answer notesAsk in lang, while the model gives answers in turn.
+func piecesSay(t *testing.T, lang, target string, turn *SpeechTurn, answers ...piecesAnswer) *piecesTalk {
+	t.Helper()
+	p := &piecesTalk{id: numPeople(t, "Mia Torres")[0]}
+	withLanguage(t, lang, nil)
+	s := *currentWorld()
+	p.game = withFakeGame(t, &s)
+	worldMu.Lock()
+	lastSnapAt, lastGTMove = time.Now(), time.Now()
+	worldMu.Unlock()
+	speechQ = make(chan *utterance, 8)
+	withNPC(p.id, func(n *NPC) { n.Following, n.Waiting = true, false })
+	t.Cleanup(func() {
+		withNPC(p.id, func(n *NPC) { n.Following, n.Waiting, n.PCHash = false, false, "" })
+		companionPackages(p.id, false, false)
+	})
+	talkAI(t, func(string) string { return "OK." })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var in map[string]any
+		_ = json.Unmarshal(b, &in)
+		a := piecesAnswer{whole: "OK."}
+		if strings.Contains(string(b), notesAsk) {
+			p.mu.Lock()
+			a = answers[min(len(p.streams), len(answers)-1)]
+			p.streams, p.limits = append(p.streams, in["stream"] == true), append(p.limits, in["max_tokens"])
+			p.mu.Unlock()
+		}
+		if in["stream"] != true {
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"content":`+jsonQuote(a.whole)+`}}]}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		send := func(data string) {
+			_, _ = io.WriteString(w, "data: "+data+"\n\n")
+			w.(http.Flusher).Flush()
+		}
+		for _, piece := range a.pieces {
+			if piece != piecesPause {
+				send(`{"choices":[{"delta":{"content":` + jsonQuote(piece) + `}}]}`)
+				continue
+			}
+			wait := 5 * time.Second
+			if a.quiet {
+				wait = 300 * time.Millisecond
+			}
+			for end := time.Now().Add(wait); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+				if notesSaid(p.id) != "" {
+					p.early.Add(1)
+					break
+				}
+			}
+		}
+		if a.fails != "" {
+			send(`{"error":{"message":` + jsonQuote(a.fails) + `}}`)
+			return
+		}
+		send(`{"choices":[{"delta":{},"finish_reason":` + jsonQuote(a.finish) + `}]}`)
+		send("[DONE]")
+	}))
+	t.Cleanup(srv.Close)
+	updateConfig(func(c *Config) {
+		c.Thoughts, c.Emotes, c.EmoteMetaPick, c.ActionsEnabled, c.EmbeddedActions = true, true, false, true, true
+		role := c.Roles["default"]
+		role.MaxTokens = 200
+		c.Roles["default"] = role
+		for i := range c.Providers {
+			if c.Providers[i].ID == "lmstudio" {
+				c.Providers[i].BaseURL = srv.URL + "/v1"
+			}
+		}
+	})
+	npcRespondT(p.id, target, notesAsk, 0, turn)
+	return p
+}
+
+// check fails the test unless line, or nothing where it is empty, was said once, early or not, after asked requests.
+func (p *piecesTalk) check(t *testing.T, line string, early bool, asked int) {
+	t.Helper()
+	want, voiced := "", []string(nil)
+	if line != "" {
+		want = line + "|" + line
+	}
+	for len(speechQ) > 0 {
+		u := <-speechQ
+		close(u.started)
+		voiced = append(voiced, u.text)
+	}
+	if got := notesSaid(p.id); got != want || strings.Join(voiced, "|") != line {
+		t.Errorf("recorded %q, voiced %q, want %q", got, voiced, line)
+	}
+	if got := p.early.Load() > 0; got != early {
+		t.Errorf("spoken before the end: %v, want %v", got, early)
+	}
+	if len(p.streams) != asked {
+		t.Errorf("%d requests, want %d", len(p.streams), asked)
+	}
+}
+
+func Test_TALK_37_CleanAnswerInPieces(t *testing.T) {
+	for lang, line := range map[string]string{"ru": notesLine, "en": "Rain again, and the coffee's cold."} {
+		t.Run(lang, func(t *testing.T) {
+			p := piecesSay(t, lang, "player", &SpeechTurn{Mode: "player"}, piecesAnswer{pieces: []string{
+				"TONE: ann", "oyed\n" + line[:10], line[10:] + "\nTHOU", "GHT: Again", piecesPause, " this rain.\nEMOTE: shrug\nACTION: WaitHere\nVIBE: 1"}})
+			p.check(t, line, true, 1)
+			n := npcSnapshot(p.id)
+			if len(n.Thoughts) != 1 || n.Thoughts[0].Text != "Again this rain." {
+				t.Errorf("thoughts %+v", n.Thoughts)
+			}
+			eventually(t, "the vibe", 5*time.Second, func() bool {
+				rpMu.Lock()
+				defer rpMu.Unlock()
+				return rpExchanges[n.Key] == 1 && rpLastVibe[n.Key] == 1
+			})
+			eventually(t, "the emote", 5*time.Second, func() bool {
+				emoteMu.Lock()
+				defer emoteMu.Unlock()
+				return slices.ContainsFunc(emoteLog, func(e EmoteSearch) bool { return e.Line == line && e.Query == "shrug" })
+			})
+			eventually(t, "the action", 5*time.Second, func() bool {
+				p.game.mu.Lock()
+				defer p.game.mu.Unlock()
+				return strings.Contains(strings.Join(p.game.cmds, "\n"), "hold_here")
+			})
+		})
+	}
+}
+
+func Test_TALK_38_NotesAfterTheLineInPieces(t *testing.T) {
+	const second = "\nЛадно, пусть льёт."
+	p := piecesSay(t, "ru", "player", nil, piecesAnswer{quiet: true, pieces: []string{piecesLine, notesFormat + second + "\n", "THOUGHT: Again", piecesPause, " this rain.\n"}})
+	p.check(t, notesLine, false, 1)
+	p = piecesSay(t, "ru", "player", nil, piecesAnswer{pieces: []string{piecesLine, "THOUGHT: Again this", piecesPause, " rain.\nVIBE: 1\n", notesFormat + second}})
+	p.check(t, notesLine, true, 1)
+}
+
+func Test_TALK_39_NotesBeforeTheLineInPieces(t *testing.T) {
+	for name, pieces := range map[string][]string{
+		"before the tone":          {notesLong + "\n", piecesLine, "THOUGHT: Again", piecesPause, " this rain."},
+		"after the tone":           {"TONE: annoyed\n", notesLong + "\n", notesLine + "\n", "THOUGHT: Again", piecesPause, " this rain."},
+		"on the line":              {"TONE: annoyed\n", notesLong + " " + notesLine + "\n", "THOUGHT: Again", piecesPause, " this rain."},
+		"short, ending in a colon": {"TONE: annoyed\nMy answer:\n", notesLine + "\n", "THOUGHT: Again", piecesPause, " this rain."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := piecesSay(t, "ru", "player", nil, piecesAnswer{quiet: true, pieces: pieces})
+			p.check(t, notesLine, false, 1)
+		})
+	}
+}
+
+func Test_TALK_39_ThinkingInPieces(t *testing.T) {
+	p := piecesSay(t, "ru", "player", nil, piecesAnswer{quiet: true, pieces: []string{
+		"<think>\nTONE: calm\nНет, не так.\nTHOUGHT: no\n", piecesPause, "</think>\n", piecesLine + "THOUGHT: Again this rain."}})
+	p.check(t, notesLine, false, 1)
+}
+
+func Test_TALK_40_OnlyNotesInPieces(t *testing.T) {
+	for name, only := range map[string]string{
+		"one long line":   notesLong,
+		"two short lines": "The user greets me.\nI should answer in character.",
+	} {
+		t.Run(name, func(t *testing.T) {
+			notes := piecesAnswer{quiet: true, pieces: []string{"TONE: annoyed\n", only + "\n", "THOUGHT: Again", piecesPause, " this rain."}}
+			p := piecesSay(t, "ru", "player", &SpeechTurn{Mode: "player"}, notes, piecesAnswer{whole: notesLong + "\n" + notesLine})
+			p.check(t, notesLine, false, 2)
+			p = piecesSay(t, "ru", "self", nil, notes)
+			p.check(t, "", false, 1)
+		})
+	}
+}
+
+func Test_TALK_41_EmptyAnswerInPieces(t *testing.T) {
+	for _, finish := range []string{"stop", "length"} {
+		t.Run(finish, func(t *testing.T) {
+			p := piecesSay(t, "ru", "player", &SpeechTurn{Mode: "player"}, piecesAnswer{finish: finish}, piecesAnswer{whole: notesLine})
+			p.check(t, notesLine, false, 2)
+			if !slices.Equal(p.streams, []bool{true, false}) || !slices.Equal(p.limits, []any{200.0, 200.0}) {
+				t.Errorf("in pieces %v, token limits %v", p.streams, p.limits)
+			}
+		})
+	}
+}
+
+func Test_TALK_42_AnswerInPiecesBreaksOff(t *testing.T) {
+	for name, a := range map[string]piecesAnswer{
+		"after the early line": {pieces: []string{piecesLine + "THOUGHT: Again", piecesPause}, fails: "overloaded"},
+		"at the token limit":   {pieces: []string{piecesLine + "THOUGHT: Again", piecesPause}, finish: "length"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := piecesSay(t, "ru", "player", &SpeechTurn{Mode: "player"}, a)
+			p.check(t, notesLine, true, 1)
+		})
+	}
+	errMuteMu.Lock()
+	clear(errMuted)
+	errMuteMu.Unlock()
+	dupMu.Lock()
+	recentNotes = nil
+	clear(dupSeen)
+	dupMu.Unlock()
+	p := piecesSay(t, "ru", "player", &SpeechTurn{Mode: "player"}, piecesAnswer{fails: "overloaded"})
+	p.check(t, "", false, 1)
+	eventually(t, "the notice", 5*time.Second, func() bool {
+		p.game.mu.Lock()
+		defer p.game.mu.Unlock()
+		return strings.Contains(strings.Join(p.game.cmds, "\n"), "overloaded")
+	})
 }

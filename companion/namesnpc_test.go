@@ -35,3 +35,21 @@ func TestGMLineKeepsBeat(t *testing.T) {
 		t.Fatalf("%+v", ls)
 	}
 }
+
+// (2.2.19) your own name, said by you, is never hidden, even when someone else ViceNet knows has it
+func TestOwnNameNeverMasked(t *testing.T) {
+	a := Ped{ID: strings.Repeat("a", 32), X: 3, Male: false, Human: true, HP: 200}
+	b := Ped{ID: strings.Repeat("b", 32), X: 20, Male: false, Human: true, HP: 200}
+	s := snap(a, b)
+	setWorld(s)
+	getNPC(a.ID)
+	getNPC(b.ID)
+	withNPC(a.ID, func(n *NPC) { n.Name, n.First = "Josette", "Josette" })
+	withNPC(b.ID, func(n *NPC) { n.Name, n.First = "Josette", "Josette" })
+	if got := maskUnknownNames(a.ID, "I'm Josette, nice to meet you."); !strings.Contains(got, "Josette") {
+		t.Fatalf("own name masked: %q", got)
+	}
+	if got := maskUnknownNames(a.ID, "Yo Jason, you good?"); !strings.Contains(got, "Jason") {
+		t.Fatalf("player's name masked: %q", got)
+	}
+}

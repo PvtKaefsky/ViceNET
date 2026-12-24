@@ -121,7 +121,8 @@ type Quest struct {
 	Objectives   []*QuestObjective         `json:"objectives"`
 	Current      int                       `json:"currentObjective"`
 	Rewards      QuestReward               `json:"rewards"`
-	Source       string                    `json:"source,omitempty"` // api | dashboard | intelengine | mod:<name>
+	Source       string                    `json:"source,omitempty"`    // api | dashboard | intelengine | mod:<name>
+	NewPeople    []string                  `json:"newPeople,omitempty"` // (2.2.11) people made for this job (ViceNet IDs)
 
 	OfferDurationGameMinutes      int `json:"offerDurationGameMinutes,omitempty"`
 	CompletionDurationGameMinutes int `json:"completionDurationGameMinutes,omitempty"`

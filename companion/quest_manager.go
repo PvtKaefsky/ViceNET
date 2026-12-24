@@ -123,6 +123,12 @@ func resolveQuestLocation(q *Quest, key string, l *QuestLocation) error {
 		if err != nil {
 			return err
 		}
+		// (2.2.13) someone who works for the player works where the player put them (Vy at Gas Station Xero: "she has no
+		// workplace" because her daily schedule had none)
+		if e, emp := employeeByKey(n.Key); emp && e.Status == "active" && (e.WorkX != 0 || e.WorkY != 0) {
+			l.X, l.Y, l.Z, l.Label = e.WorkX, e.WorkY, e.WorkZ, firstNonEmpty(l.Label, e.WorkName)
+			break
+		}
 		wp, ok := workplaceOf(n)
 		if !ok || (wp.LocationCoords[0] == 0 && wp.LocationCoords[1] == 0) {
 			return fmt.Errorf("location %q: %s has no workplace ViceNet knows", key, n.Name)
@@ -673,16 +679,14 @@ func announceQuest(a questAnnounce) {
 		questEvent("quest_completed", q, a.prev, "")
 	case "quest_objective_completed":
 		if !a.quiet { // the last one: the "Mission Completed" notice is the only one
-			t := questTextStep(q, a.obj)
-			if a.extra != "" {
-				t += " - " + hudText("next:") + " " + a.extra
-			}
-			questNotice(q, "Objective Completed", t)
+			// (2.2.11) one card on the left: what to do next, briefly (the "Objective Updated" card that followed is gone)
+			t := hudText("Next:") + " " + firstNonEmpty(a.extra, hudText("see the phone"))
+			questNotice(q, questTextNotice(q.Title), t)
 		}
 		questObjEvent("quest_objective_completed", q, a.obj, "")
 	case "quest_objective_started":
-		if !a.quiet {
-			questNotice(q, "Objective Updated", questTextStep(q, a.obj))
+		if !a.quiet && q.Current == 0 { // (2.2.11) later steps were already said with the step before's "Next:"
+			questNotice(q, questTextNotice(q.Title), hudText("Next:")+" "+questTextStep(q, a.obj))
 		}
 		questObjEvent("quest_objective_started", q, a.obj, "")
 		questWaypoint(q) // (2.2.10) the new step's place (or person) goes on the GPS, every time

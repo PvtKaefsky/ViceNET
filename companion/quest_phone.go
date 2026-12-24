@@ -114,9 +114,7 @@ func questCardLines(id string) (lines []string, live bool) {
 		return nil, false
 	}
 	lines = append(lines, hudText("Mission:")+" "+q.Title)
-	if q.Summary != "" && q.Summary != q.OfferText { // (2.2.6) why: what it's for
-		lines = append(lines, hudText("Why:")+" "+truncate(stripVNIDs(q.Summary), 160))
-	}
+	// (2.2.11) no "Why" on the phone: it repeated the job in other words (the dashboard's quest details keep it)
 	lines = append(lines, questTextSteps(q)) // (2.2.6) exactly what you'd have to do
 	if q.Rewards.Money > 0 {
 		lines = append(lines, hudText("Reward:")+" $"+commas(q.Rewards.Money))
@@ -211,4 +209,19 @@ func drawQuestButtons(f *frame, x, y, w float64) {
 		f.text(bx+widths[i]/2, y+0.005, sz, 0xFFFFFFFF, 1, l)
 		bx += widths[i] + gap
 	}
+}
+
+// questFromKey (2.2.11): this contact has a mission out with the player (offered and waiting, or under way).
+func questFromKey(key string) bool {
+	if key == "" {
+		return false
+	}
+	questMu.Lock()
+	defer questMu.Unlock()
+	for _, q := range questByID {
+		if q.GiverKey == key && (q.Status == QPending || q.Status == QAccepted || q.Status == QInProgress) {
+			return true
+		}
+	}
+	return false
 }

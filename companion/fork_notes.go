@@ -168,18 +168,62 @@ func logNotes(who, reply, kept string) {
 	}
 }
 
+// holdsNotes reports whether what has arrived of an answer holds one of the model's notes, or nothing but notes.
+func holdsNotes(early string) bool {
+	st := scriptText(gameScripts[curLang().Code])
+	if st == nil {
+		return false
+	}
+	if _, only := withoutNotes(early); only {
+		return true
+	}
+	rest, _ := splitThought(early)
+	return slices.ContainsFunc(strings.Split(rest, "\n"), func(line string) bool {
+		if slices.ContainsFunc(machineLines, func(re *regexp.Regexp) bool { return re.MatchString(line) }) {
+			return false
+		}
+		piece := st.spokenPieces(line)
+		return piece != line || st.noteLine(piece)
+	})
+}
+
+// chatEarly is chatStream that gives say the person's line, with its machine lines so far, once, before the answer has
+// ended. A line that holds notes isn't given. said reports that say was called.
+func chatEarly(role string, msgs []Msg, who string, say func(string)) (reply string, said bool, err error) {
+	ready := false
+	reply, err = chatStream(role, msgs, who, func(sofar string) {
+		if ready {
+			return
+		}
+		var early string
+		if early, ready = lineReady(stripThinking(sofar)); ready && !holdsNotes(early) {
+			said = true
+			say(early)
+		}
+	})
+	return reply, said, err
+}
+
 // chatSpoken is chat for what a person says out loud: the answer comes without the model's notes, and holds no speech
 // where it was only notes. With waits, the player waits for this answer: the model is asked once more, and a notice
-// says who stays silent if that fails too.
-func chatSpoken(waits bool, role string, msgs []Msg, who string) (string, error) {
+// says who stays silent if that fails too. A say that isn't nil gets the line early, as chatEarly gives it, and then the
+// model isn't asked again.
+func chatSpoken(waits bool, role string, msgs []Msg, who string, say func(string)) (string, error) {
 	for again := false; ; again = true {
-		reply, err := chat(role, msgs, who)
+		var reply string
+		var said bool
+		var err error
+		if say != nil && !again {
+			reply, said, err = chatEarly(role, msgs, who, say)
+		} else {
+			reply, err = chat(role, msgs, who)
+		}
 		if err != nil {
 			return "", err
 		}
 		kept, onlyNotes := withoutNotes(reply)
 		logNotes(who, reply, kept)
-		if !onlyNotes || !waits {
+		if !onlyNotes || !waits || said {
 			return kept, nil
 		}
 		if again {
