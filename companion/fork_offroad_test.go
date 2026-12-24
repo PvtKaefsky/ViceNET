@@ -266,6 +266,33 @@ func Test_WAIT_15_NeverMoved(t *testing.T) {
 				staffMu.Unlock()
 			})
 		}},
+		{"a walk-in customer", ped(func(*Ped) {}), func(r *roadScene) {
+			talks(r)
+			custMu.Lock()
+			custLive[r.id] = &customer{ID: r.id, Stage: "coming"}
+			custMu.Unlock()
+			r.t.Cleanup(func() {
+				custMu.Lock()
+				delete(custLive, r.id)
+				custMu.Unlock()
+			})
+		}},
+		{"in a running job's current step", ped(func(*Ped) {}), func(r *roadScene) {
+			talks(r)
+			const quest, vn = "wait-15", "vn-wait-15"
+			withNPC(r.id, func(n *NPC) { n.VNID = vn })
+			questMu.Lock()
+			questByID[quest] = &Quest{ID: quest, Status: QInProgress, Objectives: []*QuestObjective{
+				{Type: "DeliverItem", Status: ObjActive, Params: map[string]any{"actorId": vn}},
+			}}
+			questMu.Unlock()
+			r.t.Cleanup(func() {
+				questMu.Lock()
+				delete(questByID, quest)
+				questMu.Unlock()
+				withNPC(r.id, func(n *NPC) { n.VNID = "" })
+			})
+		}},
 		{"a captive", ped(func(*Ped) {}), func(r *roadScene) { talks(r); withNPC(r.id, func(n *NPC) { n.Captive = true }) }},
 		{"in a fight", ped(func(p *Ped) { p.Combat = true }), talks},
 		{"in a fist fight", ped(func(p *Ped) { p.Mel = true }), talks},

@@ -104,7 +104,7 @@ func leftOnRoad(s *Snapshot, p Ped) bool {
 		return false
 	}
 	n := npcSnapshot(p.ID)
-	if _, works := employeeStays(n); works || n.Captive || leadNameOf(&n) != "" {
+	if _, works := employeeStays(n); works || n.Captive || leadNameOf(&n) != "" || customerOf(p.ID) != nil || inQuestStep(n.VNID) {
 		return false
 	}
 	if isCompanionNPC(n) || p.Follower || p.Guard {
