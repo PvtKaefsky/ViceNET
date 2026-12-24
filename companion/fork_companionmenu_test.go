@@ -285,10 +285,39 @@ func Test_MENU_7_RefusalsInRussian(t *testing.T) {
 		"a fight":                  "Не сейчас: Рэй Рейес занимается другим делом, или идёт бой",
 		"in a vehicle":             "В машине нельзя",
 		"too far":                  "Рэй Рейес слишком далеко",
-		"something new":            "Рэй Рейес: сейчас не получилось",
+
+		"the player carries no bag":            "У вас нет сумки, чтобы отдать",
+		"they carry no bag":                    "Рэй Рейес: сумки нет",
+		"the player already carries something": "Вы уже что-то несёте",
+		"they already carry something":         "Рэй Рейес: руки уже заняты",
+
+		"something new": "Рэй Рейес: сейчас не получилось",
 	} {
 		if got := questTextNotices(t, func() { menuSay(n, why) }); !strings.HasSuffix(got, "| "+want) {
 			t.Errorf("%q shows %q, want %q", why, got, want)
+		}
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}
+
+func Test_MENU_9_BagNoticesInRussian(t *testing.T) {
+	n := questTextCast(t, "ru")
+	uiConnected(t)
+	updateConfig(func(c *Config) { c.NoticeAction = "card" })
+	t.Cleanup(func() { setBag(n.Key, nil) })
+	companionMenuUnqueue()
+	for items, holds := range map[string]string{
+		`[]`:                                  "она пуста",
+		`[{"h":"0A","q":1}]`:                  "в ней 1 вещь",
+		`[{"h":"0A","q":2},{"h":"0B","q":3}]`: "вещей в ней 5",
+	} {
+		for _, c := range [][2]string{{"take", "Рэй Рейес несёт вашу сумку: "}, {"give", "Рэй Рейес отдаёт вам сумку: "}} {
+			line := fmt.Sprintf(`{"t":"bag","id":%q,"dir":%q,"ok":true,"items":%s}`, n.ID, c[0], items)
+			if got, want := questTextNotices(t, func() { onBagReply([]byte(line)) }), c[1]+holds; !strings.HasSuffix(got, "| "+want) {
+				t.Errorf("%s %s shows %q, want %q", c[0], items, got, want)
+			}
 		}
 	}
 	if q := queued(); len(q) != 0 {

@@ -260,6 +260,80 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     const leak = sent.slice(before).filter(s => /Night run|can't give a job|needs |Rusty Anchor/.test(s));
     check(leak.length === 0, `DASH-73: no message is sent ${JSON.stringify(leak)}`);
 
+    const REFUSED = "objective objective_1: Ana Cruz can't be in this step: ";
+    for (const [why, want] of [['dead', 'нет в живых'], ['a gang member', 'состоит в банде'], ['down or dead right now', 'сейчас лежит без сил или нет в живых'], ['holds a grudge against Jason', 'держит обиду на игрока (Jason)']]) {
+      reply = {status: 409, json: {error: `${REFUSED}${why}; pick someone else`}};
+      await said('writing', /^IntelEngine сочиняет задание\.\.\.$/, make, 'DASH-83');
+      release(); await pg.waitForTimeout(1200);
+      const t = await pg.evaluate("document.querySelector('#toast').textContent");
+      check(t === `шаг objective_1: Ana Cruz не может в нём участвовать (${want}), выберите кого-нибудь другого`, `DASH-83: ${why}: ${t}`);
+    }
+    check(!sent.slice(before).some(s => s.includes('pick someone else')), 'DASH-83: no refusal is sent');
+    const outfit = await pg.evaluate(`trT("the role's outfit couldn't be put on: the game won't rebuild their hair or face in a new outfit: nothing was changed")`);
+    check(outfit === 'одежду роли не удалось надеть: игра не может сохранить волосы или лицо в новой одежде, поэтому ничего не изменено', `I18N-30: the dashboard's message: ${outfit}`);
+
+    await open('#settings');
+    for (const [id, rows] of Object.entries({
+      'DASH-76': {companion_car_mph: 'Предельная скорость машин компаньонов (миль/ч)', car_follow_supervisor: 'Следование на машине: контроль вождения', car_follow_task: 'Следование на машине: задача вождения', car_follow_supervisor_overflow: 'Контроль вождения и для второй машины', companion_stealth: 'Компаньоны крадутся вместе с вами'},
+      'DASH-77': {causal_context: 'Увиденное людьми отражается в их репликах', gm_developments: 'Game Master: сначала недавние события', situational_awareness: 'Понимание ситуации', relationship_progression: 'Развитие отношений', npc_needs: 'Потребности компаньонов', conversation_offers: 'Приглашения и просьбы в разговоре', activity_suggest_cooldown_min: 'Минут между предложениями одного компаньона', staff_sandbox: 'Занятия сотрудников на работе', companion_menu: 'Меню компаньона рядом с Greet и Taunt'},
+    })) for (const [key, want] of Object.entries(rows)) {
+      const [label, tip] = await pg.evaluate(k => { const d = document.querySelector(`[data-t=${k}],[data-n=${k}],[data-s=${k}]`).closest('.kv>*').previousElementSibling; return [d.firstChild.nodeValue.trim(), d.querySelector('.sdesc')?.textContent]; }, key);
+      const bare = ['car_follow_task', 'activity_suggest_cooldown_min'].includes(key);
+      check(label === want && (bare ? !tip : cyr(tip) && !/[A-Za-z]{2}/.test(tip.replace(/ViceNet\.asi|Greet|Taunt|LT/g, ''))), `${id}: the setting ${key}: ${label}: ${tip}`);
+    }
+    const [talk, tasks, menuTip] = await pg.evaluate(() => [[...document.querySelectorAll('#main h2')].some(h => h.textContent.trim() === 'Разговор'), [...document.querySelector('[data-t=car_follow_task]').options].map(o => o.text).join('|'), document.querySelector('[data-s=companion_menu]').closest('.kv>*').previousElementSibling.querySelector('.sdesc').textContent]);
+    check(talk && tasks === 'Ехать к вам (по умолчанию, проверено)|Игровая задача следования за машиной (в этой сборке не проверена)|Игровая задача сопровождения (в этой сборке не проверена)', `DASH-76: the heading and the choices of the driving task: ${tasks}`);
+    check(menuTip.includes('«Дать...»') && menuTip.includes('«Взять...»'), `DASH-77: the help of the companion menu names both pages: ${menuTip}`);
+
+    const NOW = new Date().toISOString(), SENT = ['Ray Reyes', 'Ana Cruz', 'first token', 'spoken aloud', 'cut short', 'shared meal', 'under way', 'main guest', 'sat down together', 'left early', 'Tiki Shack', 'grab a drink', 'she is thirsty', 'still open', 'kept a promise', 'came on time', 'sneaking about', 'private yard', 'catching up', 'escort', 'tall stranger', 'old neighbour', 'shop clerk', 'own eyes', 'saw it', 'a parcel changed hands', 'silver lighter', 'handed over', 'Bike Kitchen', 'late delivery', 'on the road', 'fresh stock', 'afbe12'];
+    const FULL = {
+      'dialogue/traces': {stats: {first_token: {n: 3, median_ms: 410, p90_ms: 700, p95_ms: 900}}, stages: ['first_token'], recent: [{speaker: 'Ray Reyes', target: 'player', outcome: 'spoken aloud', order: ['first_token'], stages_ms: {first_token: 410}, total_ms: 900}, {speaker: 'Ana Cruz', target: 'Ray Reyes', outcome: 'cut short', order: [], stages_ms: {}, total_ms: 5}]},
+      situation: {active: [{type: 'shared_meal', place: 'Tiki Shack', offer_id: 'o1', status: 'under way', confidence: 0.8, involvement: {a: 'main guest'}, names: {a: 'Ray Reyes'}, evidence: [{text: 'sat down together', weight: 2}], contradicting: [{text: 'left early'}]}], recent: [{type: 'shared_meal', status: 'under way', confidence: 0.5}], log: [], observer: []},
+      offers: {offers: [{name: 'Ana Cruz', kind: 'grab a drink', place: 'Tiki Shack', why: 'she is thirsty', status: 'still open'}]},
+      needs: {needs: {a: {name: 'Ana Cruz', hunger: 1, thirst: 2, boredom: 3, stress: 4, social: 5, fun: 6, fatigue: 7}}},
+      'relationship/history': {ledger: [{at: NOW, name: 'Ana Cruz', kind: 'kept_a promise', reason: 'came on time', applied: {trust: 1}, factor: 1}]},
+      workplace: {scenario_points: Array.from({length: 12}, () => ({workplace: 'Bike Kitchen', x: 1, y: 2, scenario: 0xafbe12, occupant: 'a', reserved_by: 'b', failures: 0})), log: []},
+      'vehicles/reservations': {reserved: [], log: []},
+      'business/visits': {visits: [{place: 'Bike Kitchen', kind: 'late delivery', lifecycle: 'on the road', purpose: 'fresh stock'}]},
+      stealth: {state: 'sneaking about', location: 'private yard', player_crouched: true, quiet_ordered: false, whisper_radius_m: 6, suppressed: 2, companions: [{name: 'Ray Reyes', whispers: true, in_combat: true}, {name: 'Ana Cruz', whispers: false}], log: []},
+      carfollow: {supervisor_on: true, task: 'escort', supervised: [{name: 'Ray Reyes', mode: 'catching up', d: 9, dz: 1, my: 3, you: 4, closing: 1, brake_m: 5, cruise: 8, max: 30, reissues: 0, parked: true}], sessions: [{npc: 'a', name: 'Ray Reyes', gen: 4, slot: 1}]},
+      'social/known': {name: 'Ray Reyes', people: [{knows_name: true, name: 'Ana Cruz', relation: 'old neighbour', role: 'shop clerk', source: 'own eyes', since: NOW}, {knows_name: false, seen_as: 'tall stranger', relation: 'old neighbour', source: 'own eyes'}, {knows_name: false, relation: 'old neighbour', source: 'own eyes'}]},
+      'memory/working': {working: [{at: NOW, how: 'saw_it', text: 'a parcel changed hands'}], items: [{item: 'silver lighter', how: 'handed over', from: 'Ana Cruz', at: NOW}]},
+    };
+    const EMPTY = {'dialogue/traces': {stats: {}, recent: [], stages: []}, situation: {}, offers: {}, needs: {}, 'relationship/history': {}, workplace: {scenario_points: FULL.workplace.scenario_points.slice(0, 1)}, 'vehicles/reservations': {}, 'business/visits': {}, stealth: {}, carfollow: {supervisor_on: false}, 'social/known': {name: 'Ray Reyes'}, 'memory/working': {}};
+    let data;
+    for (const p of Object.keys(FULL)) await pg.route(u => u.pathname === '/api/v1/' + p, r => r.fulfill({json: data[p]}));
+    const PANES = {
+      dlg: ['DASH-78', 'Скорость ответов', ['Этап', 'Реплик', 'Медиана', 'p90', 'p95', 'Последние реплики', 'Кто', 'Кому', 'Итог', 'Этапы (мс)', 'Всего', 'вы', 'последние 300 реплик'], ['В этом сеансе реплик ещё не было.']],
+      social: ['DASH-79', 'Кто что знает', ['Ray Reyes: люди вокруг', 'Человек', 'Знает имя', 'Откуда знакомы', 'Роль глазами этого человека', 'Источник', 'кто-то', 'Увиденное и сделанное (15 мин.)', 'Откуда взялись вещи'], ['Вокруг никого нет (или игра не подключена).', 'Ничего не сохранено.', 'Записей нет.']],
+      sit: ['DASH-80', 'Ситуации', ['Сейчас', 'Недавно закончилось', 'Приглашения и просьбы', 'Потребности компаньонов', 'Изменения отношений', 'Свои значения таблицы наград', '/api/v1/relationship/rewards', 'Наблюдатель', 'Журнал распознавания', 'Занятие', 'Статус', 'Увер.', 'Признаки', 'Что это', 'Зачем', 'Голод', 'Жажда', 'Скука', 'Стресс', 'Общение', 'Веселье', 'Усталость', 'Когда', 'Применено', 'по плану', 'против: left early', 'Сохранить'], ['Сейчас ничего не распознано.', 'Пока нет.', 'Пока нет компаньонов, за которыми идёт наблюдение.']],
+      world: ['DASH-81', 'Сотрудники и машины', ['Занятия сотрудников', 'замеченные на ваших рабочих местах (12)', 'Визиты в бизнес', 'Расстановка припаркованных машин', 'Место работы', 'Где', 'Сценарий', 'Занято', 'Забронировано', 'Сбоев', 'Сохранить'], ['замеченные на ваших рабочих местах (1)', 'Сейчас нет.']],
+      drive: ['DASH-82', 'Скрытность и вождение', ['Скрытность', 'Следование на машине', 'Состояние группы', 'Где вы', 'Вы пригнулись', 'Велено вести себя тихо', 'Шёпот слышен в пределах', '6 м', 'Реплик придержано', 'Компаньон', 'Шепчет', 'В бою', 'Водитель', 'Режим', 'Расстояние', 'Выше/ниже', 'Их скорость', 'Вы', 'Сближение', 'Нужно для торможения', 'Задано', 'Предел', 'Повторов задачи', 'Стоит', 'Контроль вождения вкл. · задача: escort. Скорость в м/с (×2.24 = миль/ч), расстояния в м.', 'Сеансы: Ray Reyes (#4, место 1)'], ['Контроль вождения выкл.', 'Сейчас никто не едет за вами на машине.']],
+    };
+    const MARKS = {social: 'да,нет,нет', world: Array(24).fill('да').join(), drive: 'да,да,нет,да'};
+    const flat = s => s.replace(/\s+/g, ' '), firstSent = sent.length, shownSent = [];
+    for (const [tab, [id, name, full, empty]] of Object.entries(PANES)) {
+      const pane = `.dbg-pane[data-tab="${tab}"]`;
+      for (const [what, d, words] of [['with data', FULL, full], ['with no data', EMPTY, empty]]) {
+        data = d;
+        await open('#spawn', ['vn-dbg', tab]);
+        if (tab === 'social') { await pg.fill('#sk-q', 'Ray Reyes'); await pg.click('#sk-q + button'); await pg.waitForTimeout(600); }
+        await russian(`${name} ${what}`, pane, [], id);
+        const text = flat(await pg.evaluate(p => document.querySelector(p).textContent, pane));
+        check(words.every(w => text.includes(w)), `${id}: ${name} ${what} says ${JSON.stringify(words.filter(w => !text.includes(w)))}`);
+        const marks = await pg.evaluate(p => [...document.querySelectorAll(p + ' td')].map(d => d.textContent).filter(t => /^(yes|no|да|нет)$/.test(t)).join(), pane);
+        check(marks === (d === FULL ? MARKS[tab] || '' : tab === 'world' ? 'да,да' : ''), `${id}: ${name} ${what} marks ${marks}`);
+        shownSent.push(...SENT.filter(v => text.includes(v)));
+      }
+      const link = await pg.evaluate(k => [...document.querySelectorAll('.tabs a')].find(a => a.getAttribute('onclick') === `dbgTab('${k}')`).textContent, tab);
+      check(link === name, `${id}: the tab is ${link}`);
+      if (tab === 'sit' || tab === 'world') await said('saved', /^Сохранено$/, press(`${pane} button[onclick^="saveJsonSet"]`), id);
+    }
+    check(SENT.every(v => shownSent.includes(v)), `DASH-78: sent values show as they are ${JSON.stringify(SENT.filter(v => !shownSent.includes(v)))}`);
+    const older = await pg.evaluate(() => ['status', 'ped', 'veh'].flatMap(k => { const out = [], w = document.createTreeWalker(document.querySelector(`.dbg-pane[data-tab="${k}"]`), NodeFilter.SHOW_TEXT); while (w.nextNode()) out.push(w.currentNode.nodeValue.trim().replace(/\d+/g, '#')); return out; }));
+    const leaks = sent.slice(firstSent).flatMap(s => JSON.parse(s).strings).filter(s => !older.includes(s));
+    check(leaks.length === 0, `DASH-78: the five Debug tabs send nothing ${JSON.stringify(leaks)}`);
+
     const longKey = 'Support for the Crime Syndicate mod';
     await pg.goto(URL + '/#plugins'); await pg.waitForTimeout(2500);
     const body = await pg.evaluate('document.body.innerText');
