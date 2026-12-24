@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -16,13 +17,13 @@ var shortNotes = []struct{ stored, en, ru string }{
 	{"Ran into each other in person, " + notePlace + "Area: Towns, Port Gellhorn; Street: Lewis Street; Landmark: at Dunk's Trailer; outdoors (Mon 01:54).",
 		"Ran into each other · Dunk's Trailer · Mon 01:54", "Случайная встреча · Dunk's Trailer · Пн 01:54"},
 	{"Met up in person as agreed, " + notePlace + "Street: 5th Street (near Ocean Drive); Landmark: about 300 m from Ocean Beach; Right here: Deli; indoors (Sun 23:05).",
-		"Met up · near Ocean Beach · Sun 23:05", "Встреча, как договаривались · рядом с Ocean Beach · Вс 23:05"},
+		"Met up · near Ocean Beach · Sun 23:05", "Встреча, как договаривались · рядом с Оушен-Бич · Вс 23:05"},
 	{"Ana Ruiz came over to see Lucia Caminos in person, " + notePlace + "Street: 5th Street (near Ocean Drive); indoors (07:00).",
 		"Ana Ruiz came over to see Lucia Caminos · 5th Street", "Визит: приходит Ана Руис, принимает Лусия Каминос · 5th Street"},
 	{"Ana Ruiz picked Lucia Caminos up, " + notePlace + "Area: Vice City, Bayside; outdoors ().",
-		"Ana Ruiz picked Lucia Caminos up · Vice City, Bayside", "Поездка: везёт Ана Руис, едет Лусия Каминос · Vice City, Bayside"},
+		"Ana Ruiz picked Lucia Caminos up · Vice City, Bayside", "Поездка: везёт Ана Руис, едет Лусия Каминос · Вайс-Сити, Бэйсайд"},
 	{"Ana Ruiz picked the player up, " + notePlace + "Area: Vice City, Bayside; outdoors ().",
-		"Ana Ruiz picked the player up · Vice City, Bayside", "Поездка: везёт Ана Руис, едет игрок · Vice City, Bayside"},
+		"Ana Ruiz picked the player up · Vice City, Bayside", "Поездка: везёт Ана Руис, едет игрок · Вайс-Сити, Бэйсайд"},
 	{"Ran into each other in person, " + notePlace + "outdoors (Mon 01:54).",
 		"Ran into each other · Mon 01:54", "Случайная встреча · Пн 01:54"},
 	{"Ran into each other in person, " + notePlace + "Landmark: about 300 m from " + noteLong + "; outdoors (Mon 01:54).",
@@ -44,6 +45,13 @@ func eachShortNote(t *testing.T, key string, f func(t *testing.T, stored, want s
 			}
 		}
 	}
+}
+
+// openConversation opens the conversation key on the native phone until the test ends.
+func openConversation(t *testing.T, key string) {
+	t.Helper()
+	withPhone(t, true)
+	openThread(key)
 }
 
 func phoneNoteShown(screen string) string {
@@ -110,6 +118,7 @@ func Test_PHONE_24_ListShowsTheNote(t *testing.T) {
 func Test_PHONE_25_OtherNotesInRussian(t *testing.T) {
 	withLanguage(t, "ru", map[string]string{nameFormKey + "Ana Ruiz": "Ана Руис", nameFormKey + "Kyle": "Кайл", nameFormKey + "Diana": "Диана"})
 	keys := phoneContacts(t, 1)
+	openConversation(t, keys[0])
 	for s, want := range map[string]string{
 		"Ana Ruiz died.": "Смерть: Ана Руис.",
 		"In person: Kyle asked about\nPort - Gellhorn.":                                   "При встрече: Kyle asked about Port - Gellhorn.",
@@ -131,6 +140,15 @@ func Test_PHONE_25_OtherNotesInRussian(t *testing.T) {
 		"Diana removed Kyle from the group":                                               "Больше не в группе: Кайл",
 		"Diana added Kyle":                                                                "Теперь в группе: Кайл",
 		`Diana named the group "Port"`:                                                    "Новое название группы: «Port»",
+		`Diana named the group "Ocean Beach"`:                                             "Новое название группы: «Оушен-Бич»",
+		"In person: Kyle asked about Ocean Beach. Then he left.":                          "При встрече: Kyle asked about Оушен-Бич.",
+		"Planned: meeting you at Ocean Beach at 3:04 PM.":                                 "План: встреча (Оушен-Бич), в 15:04.",
+		"The meeting at Ocean Beach didn't happen: Diana and Kyle never met up there.":    "Встреча не состоялась (Оушен-Бич): Диана и Кайл там не увиделись.",
+		"Planned: meeting you at Bar in Terraço Peacock Bay (North) at 3:04 PM.":          "План: встреча (Пикок-Бэй, северный бар), в 15:04.",
+		"Planned: meeting you at Police Impound, Capri at 3:04 PM.":                       "План: встреча (Штрафстоянка полиции Капри), в 15:04.",
+
+		"In person: You drove to Sugar Mill and talked. Then home.":                                                      "При встрече: You drove to Очистительный завод A. C. and talked.",
+		"In person: Kyle told you a long story about boats and the weather, then you both walked home past Ocean Beach.": "При встрече: Kyle told you a long story about boats and the weather, then you both walked home past Оу…",
 	} {
 		if strings.HasPrefix(s, "Diana ") {
 			appendMsg(keys[0], PhoneMsg{From: "event", Text: s, Time: time.Now(), Read: true})
@@ -186,4 +204,126 @@ func Test_PHONE_25_RowOlderThanTheConversation(t *testing.T) {
 			t.Errorf("the row of %q shows %q, want %q", c.text, got, c.want)
 		}
 	}
+}
+
+// placeShown stores m as the only message of the conversation key and checks, in both phone versions, that its text and
+// its action line show as text and action, and that the stored message keeps its own.
+func placeShown(t *testing.T, key string, m PhoneMsg, text, action string) {
+	t.Helper()
+	phoneMu.Lock()
+	delete(phoneData.Threads, key)
+	phoneMu.Unlock()
+	m.Time, m.Read = time.Now(), true
+	appendMsg(key, m)
+	eachVersion(t, func(t *testing.T, native bool) {
+		openThread(key)
+		screen := phoneScreen(native)
+		if !native {
+			var drawn []string
+			for _, l := range strings.Split(screen, "\n") {
+				if f := strings.Split(l, "\t"); f[0] == "T" {
+					drawn = append(drawn, f[len(f)-1])
+				}
+			}
+			for _, w := range []string{text, action} {
+				if !strings.Contains(strings.Join(drawn, " "), w) {
+					t.Errorf("PHONE-33: the standalone phone does not show %q", w)
+				}
+			}
+			return
+		}
+		for _, it := range strings.Split(screen, "\x1D") {
+			if f := strings.Split(it, "\x1F"); f[0] == "m<" || f[0] == "m>" || f[0] == "e" {
+				if want := strings.NewReplacer("…", "...", "–", "-").Replace(text); f[1] != want || f[3] != action {
+					t.Errorf("PHONE-33: the phone shows %q with %q, want %q with %q", f[1], f[3], want, action)
+				}
+				return
+			}
+		}
+		t.Errorf("PHONE-33: the phone does not show %q", text)
+	})
+	for _, c := range phoneList() {
+		if want := map[string]string{"player": tr("You:") + " "}[m.From] + text; c.Key == key && phoneSub(c) != want {
+			t.Errorf("PHONE-33: the list shows %q, want %q", phoneSub(c), want)
+		}
+	}
+	if th := thread(key); th[0].Text != m.Text || th[0].Action != m.Action {
+		t.Errorf("PHONE-33: the stored message became %q with %q", th[0].Text, th[0].Action)
+	}
+}
+
+func Test_PHONE_33_TextsAndActionLines(t *testing.T) {
+	placesAsMain(t)
+	key := phoneContacts(t, 1)[0]
+	for _, c := range []struct{ from, text, action, ru, ruAction, enAction string }{
+		{"npc", "Meet me at Ocean Beach.", "MeetPlayer: Ocean Beach", "Meet me at Оушен-Бич.", "Встреча: Оушен-Бич", "Meeting at Ocean Beach"},
+		{"player", "Is Ocean Beach far?", "", "Is Оушен-Бич far?", "", ""},
+		{"npc", "Not Capri Concert Hall, just Capri.", "", "Not Capri Concert Hall, just Капри.", "", ""},
+		{"npc", "Жду, Склад Paper Boys.", "", "Жду, Склад Paper Boys.", "", ""},
+		{"npc", "On the map", "GiveDirections: Ocean Beach (on your map)", "", "На карте: Оушен-Бич", ""},
+		{"npc", "On the map", "GiveDirections: Ocean Beach (on your map) (place: Оушен-Бич)", "", "На карте: Оушен-Бич", ""},
+		{"npc", "On the map", "GiveDirections: District Vice-Dale (West) (on your map) (place: Vice-Dale (the west))", "", "На карте: Запад округа Вайс-Дейл", ""},
+		{"npc", "Never heard of it", "GiveDirections: Capri Concert Hall (not a place the game knows)", "", "Метки нет, игра не знает такого места: Capri Concert Hall", ""},
+		{"npc", "I am here", "Sent their location", "", "Точка на карте", ""},
+		{"npc", "I am here", "Sent their location (Ocean Beach)", "", "Точка на карте: Оушен-Бич", ""},
+		{"npc", "I am here", "Sent their location (about 300 m from Ocean Beach)", "", "Точка на карте: примерно 300 м, ориентир: Оушен-Бич", ""},
+		{"npc", "I am here", "Sent their location (about 300 m from Ocean Beach, Port Gellhorn)", "", "Точка на карте: примерно 300 м, ориентир: Оушен-Бич, Порт-Геллхорн", ""},
+	} {
+		m := PhoneMsg{From: c.from, Text: c.text, Action: c.action}
+		withLanguage(t, "ru", nil)
+		placeShown(t, key, m, firstNonEmpty(c.ru, c.text), c.ruAction)
+		for _, q := range queued() {
+			if strings.Contains(c.text+c.action+c.ruAction, q) {
+				t.Errorf("PHONE-33: queued for the AI translator: %q", q)
+			}
+		}
+		withLanguage(t, "en", nil)
+		placeShown(t, key, m, c.text, firstNonEmpty(c.enAction, c.action))
+	}
+}
+
+func Test_PHONE_33_Notes(t *testing.T) {
+	placesAsMain(t)
+	key := phoneContacts(t, 1)[0]
+	const met, at, near, end = "Ran into each other in person, " + notePlace, "Landmark: at ", "Landmark: about 300 m from ", "; outdoors (Mon 01:54)."
+	for _, c := range []struct{ stored, ru, en string }{
+		{"Planned: meeting you at Ocean Beach at 3:04 PM.", "План: встреча (Оушен-Бич), в 15:04.", "Planned: meeting you at Ocean Beach at 3:04 PM."},
+		{met + at + "Bar Museu of Arte of the Futuro of Leonida" + end, "Случайная встреча · ФУМИЛ, бар · Пн 01:54",
+			"Ran into each other · Bar Museu of Arte of the Futuro of Leon… · Mon 01:54"},
+		{met + at + "Griffin - Estande cíclico - Desafio avançado" + end, "Случайная встреча · «Гриффин» – стрельбище «Петля» – испыта… · Пн 01:54",
+			"Ran into each other · Griffin - Estande cíclico - Desafio ava… · Mon 01:54"},
+		{met + near + "Saguão E of the Airport of Vice City" + end, "Случайная встреча · рядом с МАВС, зал E · Пн 01:54",
+			"Ran into each other · near Saguão E of the Airport of Vice Ci… · Mon 01:54"},
+		{met + at + "District Vice-Dale (West)" + end, "Случайная встреча · Запад округа Вайс-Дейл · Пн 01:54", "Ran into each other · District Vice-Dale · Mon 01:54"},
+		{met + near + "District Vice-Dale (West)" + end, "Случайная встреча · рядом с Запад округа Вайс-Дейл · Пн 01:54", "Ran into each other · near District Vice-Dale · Mon 01:54"},
+		{met + at + "Capri Concert Hall" + end, "Случайная встреча · Capri Concert Hall · Пн 01:54", "Ran into each other · Capri Concert Hall · Mon 01:54"},
+	} {
+		m := PhoneMsg{From: "event", Text: c.stored, Source: "in-person"}
+		withLanguage(t, "ru", nil)
+		placeShown(t, key, m, c.ru, "")
+		withLanguage(t, "en", nil)
+		placeShown(t, key, m, c.en, "")
+		if got := forPlayer(thread(key))[0].Text; got != c.en {
+			t.Errorf("PHONE-33: the API gives %q, want %q", got, c.en)
+		}
+	}
+}
+
+func Test_PHONE_33_LongConversation(t *testing.T) {
+	placesAsMain(t)
+	key := phoneContacts(t, 1)[0]
+	for i := range 60 {
+		appendMsg(key, PhoneMsg{From: "npc", Text: fmt.Sprintf("Ocean Beach %d", i), Time: time.Now(), Read: true})
+	}
+	withLanguage(t, "ru", nil)
+	eachVersion(t, func(t *testing.T, native bool) {
+		openThread(key)
+		for _, phoneScroll = range []int{0, 5, 30, 70} {
+			if screen := phoneScreen(native); strings.Contains(screen, "Ocean") {
+				t.Errorf("PHONE-33: scrolled by %d, the phone shows a stored name", phoneScroll)
+			} else if phoneScroll < 60 && !strings.Contains(screen, "Оушен-Бич") {
+				t.Errorf("PHONE-33: scrolled by %d, the phone does not show the Russian name", phoneScroll)
+			}
+		}
+	})
 }
