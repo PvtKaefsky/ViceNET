@@ -1,4 +1,5 @@
 {
+ "\u0000button:Run": "Выполнить",
  "\"local\" = offline; or a provider id with /embeddings (openai, ollama, lmstudio…)": "\"local\" = офлайн; или id провайдера с /embeddings (openai, ollama, lmstudio…)",
  "\"{1}\" isn't a part the mission maker has": "в конструкторе заданий нет части «{1}»",
  "\"{1}\" needs \"{2}\" before it": "для «{1}» сначала нужно «{2}»",
