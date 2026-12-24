@@ -150,11 +150,10 @@
 | Проверки плагина проходят | `fork_plugin_check.sh`, `fork_cmap_check.sh`, `fork_phone_tile_test.sh`, `fork_phone_letters_test.sh`, `fork_luau_load_test.sh` и `fork_settings_steps_test.sh` из `plugin/tests/` завершаются с кодом 0 | Запуск на `affa397`, Linux |
 | Страница настроек укладывается в предел шагов VISE | Число шагов на русском снизилось с 158338 до 62518, на английском с 10396 до 6496. Предел 120000 | Измерение в [ADR-VIC-206](nested/ADR-VIC-206-pause-row-settings-page.md) |
 | Проверки панели проходят | `fork_dashboard.js`, `fork_panels.js`, `fork_dashboard_i18n.js` и `fork_dashboard_translate.js` из `tests/` завершаются с кодом 0 | Запуск на `affa397`, Linux |
-| Четыре новые проверки пробы проходят на объединённой ветке | На `9b9f148` они не проходят: вкладки, тестов и скрипта, которые они запускают, там ещё нет | Запуск `probe/checks.sh` без Docker на `de7b1b6` с проверками из [#210](https://github.com/PvtKaefsky/ViceNET/pull/210), прошла 21 проверка из 21 |
+| A/B-проба не нашла регрессий и показала четыре новые проверки | `scripts/ab-probe.sh <repo> 9b9f148 39f213b` завершился с кодом 0: `verdict -> no regression, regressions=0 shown=4 failing=0`. `check-words`, `mission-maker`, `reply-pieces` и `settings-steps` не проходят на `9b9f148` и проходят на `39f213b`, остальные 17 проверок проходят на обоих. Причины отказов на `9b9f148` названы в [ADR-VIC-210](nested/ADR-VIC-210-sync-2225-probe.md) | Запуск на компьютере `PvtKaefsky` в Docker, базовый коммит `9b9f148`, проверяемый `39f213b` |
 
 ## Риски и непроверенное
 
-- A/B-проба ещё не запускалась, поэтому результата сравнения с `main` здесь нет.
 - В игре не проверено ничего. Проверки перечислены в шаге 4 раздела "Развёртывание".
 
 Меню паузы:
@@ -194,6 +193,7 @@
 - DASH-18 в `tests/fork_dashboard.js` не проходит в образе Playwright: на `f7fd2e8` и на тогдашнем `main` ([ADR-VIC-176](../ADR-VIC-176-sync-upstream-2210/ADR-VIC-176-sync-upstream-2210.md)). В облачной среде без этого образа он проходит на `affa397`. Причина не установлена.
 - `Test_STORE_10_SaveDuringTheSwitch` зависает, если запущен один ([#186](https://github.com/PvtKaefsky/ViceNET/issues/186)).
 - `bash build.sh` в облачной среде пропускает свою проверку панели: там нет Playwright для Python.
+- Проверка структуры кода `deslop-please` пропущена: инструмент не находит в репозитории проекта на Python или JavaScript и завершается с кодом 2 на `9b9f148` и на `39f213b`.
 
 ## Развёртывание
 
