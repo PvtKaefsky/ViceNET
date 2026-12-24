@@ -11739,9 +11739,10 @@ void pauseEntryRegister(const vise_host_api_v1* host) {
     if (!h->register_pause_entry) return;
     if (g_pauseLabelWant[0]) scpy(g_pauseLabel, g_pauseLabelWant, sizeof(g_pauseLabel));
     vn_pause_entry_desc_v1 d{};
-    d.size = sizeof(d); d.flags = 0; d.label = vise_str_view_t{g_pauseLabel, slen(g_pauseLabel)};
+    d.size = sizeof(d); d.flags = 1; d.label = vise_str_view_t{g_pauseLabel, slen(g_pauseLabel)};
     d.on_select = vnPauseSelect; d.on_command = vnPauseCommand; d.user = nullptr;
     vise_status_t st = h->register_pause_entry(host->ctx, &d, &g_pauseEntry);
+    if (st != VISE_OK) { d.flags = 0; st = h->register_pause_entry(host->ctx, &d, &g_pauseEntry); }
     g_pauseOn = st == VISE_OK;
     hostLog(g_pauseOn ? "ViceNet: ViceNet Settings registered in the pause menu (VISE pause_menu API)" : "ViceNet: the pause menu row couldn't be registered");
 }
