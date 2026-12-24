@@ -157,10 +157,16 @@ var questTextTmpls = buildTmpls(questTextParts)
 // questTextInCar matches what foldCarItems adds to a car's step for a thing that lies in the car.
 var questTextInCar = regexp.MustCompile(` ?\(((?:[^()]|\([^()]*\))+) is in it\)`)
 
-// questTextStep returns the words of the step o of q as the player reads them: in Russian where the language is ru, else
-// what objWords gives. A step's own description is looked up in the dictionary only. People have their display names, and
-// what a person or the AI wrote stays as it is.
+// questTextStep returns the words of the step o of q as the phone, the notices and the map show them: those of
+// questTextStored, with places under their Russian names where the language is ru.
 func questTextStep(q Quest, o *QuestObjective) string {
+	return placesShown(questTextStored(q, o))
+}
+
+// questTextStored returns the words of the step o of q in Russian where the language is ru, else what objWords gives.
+// Places keep their stored names. A step's own description is looked up in the dictionary only. People have their display
+// names, and what a person or the AI wrote stays as it is.
+func questTextStored(q Quest, o *QuestObjective) string {
 	w := objWords(q, o)
 	if o == nil || curLang().Code != "ru" {
 		return w
@@ -169,7 +175,7 @@ func questTextStep(q Quest, o *QuestObjective) string {
 	bare.Description = ""
 	if o.Description != "" && w != objWords(q, &bare) {
 		if i := questTextInCar.FindStringIndex(w); i != nil && o.Type == "AcquireVehicle" {
-			return firstNonEmpty(hudText(w[:i[0]]), questTextStep(q, &bare)) + questTextInCar.ReplaceAllString(w[i[0]:], " (внутри: $1)")
+			return firstNonEmpty(hudText(w[:i[0]]), questTextStored(q, &bare)) + questTextInCar.ReplaceAllString(w[i[0]:], " (внутри: $1)")
 		}
 		return hudText(w)
 	}
@@ -188,7 +194,7 @@ func questTextStep(q Quest, o *QuestObjective) string {
 		"{who}", questTextWho(stepActor(&q, o)),
 		"{other}", questTextWho(pStr(o, "otherId")),
 		"{owner}", questTextWho(pStr(o, "ownerId")),
-		"{place}", questTextPlace(q, q.Locations[pStr(o, "locationKey")]),
+		"{place}", questTextLabel(q, q.Locations[pStr(o, "locationKey")]),
 		"{crew}", firstNonEmpty(pStr(o, "who"), "банда"),
 		"{minutes}", fmt.Sprint(int(pNum(o, "minutes", 20))),
 		"{time}", fmt.Sprintf("%02d:%02d", int(pNum(o, "hour", 0)), int(pNum(o, "minute", 0))),
@@ -219,9 +225,15 @@ func questTextWho(id string) string {
 	return "этот человек"
 }
 
-// questTextPlace returns the label of a job's place l, which may be nil. In Russian, only the labels ViceNet words itself
-// are translated: the one of no named place, and a person's home.
+// questTextPlace returns the place l of a job, which may be nil, as the job card shows it: what questTextLabel gives,
+// under its Russian name where the language is ru.
 func questTextPlace(q Quest, l *QuestLocation) string {
+	return placesShown(questTextLabel(q, l))
+}
+
+// questTextLabel returns the label of a job's place l, which may be nil. In Russian, only the labels ViceNet words itself
+// are translated: the one of no named place, and a person's home.
+func questTextLabel(q Quest, l *QuestLocation) string {
 	if l != nil && curLang().Code != "ru" {
 		return l.Label
 	}
@@ -357,7 +369,7 @@ func questTextPut(s, ru string, once bool) {
 }
 
 // questTextPublic keeps the Russian of what the API says of the job q in English, for the dashboard: the steps, their
-// progress and the reason it ended.
+// progress and the reason it ended. Places keep their stored names there.
 func questTextPublic(q Quest) {
 	keep := func(s, ru string) {
 		if s != ru {
@@ -365,7 +377,7 @@ func questTextPublic(q Quest) {
 		}
 	}
 	for _, o := range q.Objectives {
-		keep(objWords(q, o), questTextStep(q, o))
+		keep(objWords(q, o), questTextStored(q, o))
 		keep(o.Progress, questTextOf(o.Progress))
 	}
 	keep(q.EndReason, questTextOf(q.EndReason))

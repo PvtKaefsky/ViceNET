@@ -166,8 +166,8 @@ func Test_I18N_19_CardInRussian(t *testing.T) {
 		questMu.Unlock()
 		want := []string{
 			"Задание: Night run",
-			"Что сделать: Добраться до места: Ocean Beach, затем Встретиться: Рэй Рейес, затем Подождать 5 мин",
-			"Награда: $1,500", "Место: Ocean Beach", st.line,
+			"Что сделать: Добраться до места: Оушен-Бич, затем Встретиться: Рэй Рейес, затем Подождать 5 мин",
+			"Награда: $1,500", "Место: Оушен-Бич", st.line,
 		}
 		got, _ := questCardLines(q.ID)
 		if !slices.Equal(got, want) {
@@ -190,7 +190,7 @@ func Test_I18N_19_CardInRussian(t *testing.T) {
 
 func Test_I18N_20_EveryStepInRussian(t *testing.T) {
 	n := questTextCast(t, "ru")
-	places := map[string]*QuestLocation{"home": {LocationType: "home", ActorID: n.VNID, Label: "Ray Reyes's place"}}
+	places := map[string]*QuestLocation{"home": {LocationType: "home", ActorID: n.VNID, Label: "Ray Reyes's place"}, "beach": {Label: "Ocean Beach"}, "bar": {Label: "Vice Bar"}}
 	q := Quest{GiverID: "nobody", Locations: places}
 	for _, name := range sortedKeys(objHandlers) {
 		h := objHandlers[name]
@@ -219,6 +219,8 @@ func Test_I18N_20_EveryStepInRussian(t *testing.T) {
 	}{
 		{"GoToLocation", "Добраться до места: указанная точка", nil},
 		{"GoToLocation", "Добраться до места: дом (Рэй Рейес)", map[string]any{"locationKey": "home"}},
+		{"GoToLocation", "Добраться до места: Оушен-Бич", map[string]any{"locationKey": "beach"}},
+		{"GoToLocation", "Добраться до места: Vice Bar", map[string]any{"locationKey": "bar"}},
 		{"DefeatNPC", "Вывести из строя: этот человек", nil},
 		{"DefeatHostiles", "Разобраться: банда, место: указанная точка", nil},
 		{"ReportBack", "Написать, как всё прошло: этот человек", map[string]any{"how": "text"}},
@@ -314,8 +316,8 @@ func Test_I18N_22_NoticesInRussian(t *testing.T) {
 	uiConnected(t)
 	named := q
 	named.Title, named.Current = "Mission", 0
-	for _, kind := range []string{"quest_objective_completed", "quest_objective_started"} {
-		shows("Mission | Дальше: ", func() { announceQuest(questAnnounce{kind: kind, q: named, obj: q.Objectives[0]}) })
+	for kind, want := range map[string]string{"quest_objective_completed": "подробности в телефоне", "quest_objective_started": "Добраться до места: Оушен-Бич"} {
+		shows("Mission | Дальше: "+want, func() { announceQuest(questAnnounce{kind: kind, q: named, obj: q.Objectives[0]}) })
 	}
 	npcMu.Lock()
 	npcs[n.Key].Deceased = true
@@ -454,7 +456,7 @@ func Test_I18N_24_MapLabelsInRussian(t *testing.T) {
 		}
 		return wantedPlaceBlips()["q:"+c.ID].label
 	}
-	if got := label("Доставка"); got != "Задание: Доставка - Добраться до места: Ocean Beach" {
+	if got := label("Доставка"); got != "Задание: Доставка - Добраться до места: Оушен-Бич" {
 		t.Errorf("job label %q", got)
 	}
 	if got := wantedPlaceBlips()["wp:vice bar"].label; got != "Vice Bar (работают: 3)" {
@@ -463,6 +465,40 @@ func Test_I18N_24_MapLabelsInRussian(t *testing.T) {
 	long := label(strings.Repeat("Доставка груза ", 9) + "вовремя")
 	if r := []rune(long); len(r) > 100 || len(r) < 90 || !utf8.ValidString(long) || !strings.HasSuffix(long, "...") || !strings.HasPrefix(long, "Задание: Доставка груза ") {
 		t.Errorf("long label of %d letters: %q", len(r), long)
+	}
+}
+
+func Test_PHONE_33_JobPlace(t *testing.T) {
+	for lang, w := range map[string]struct{ first, second, place, label string }{
+		"ru": {"Добраться до места: Оушен-Бич", "Ждать у входа, Оушен-Бич", "Место: Оушен-Бич", "Задание: Ocean Beach - Добраться до места: Оушен-Бич"},
+		"en": {"Go to Ocean Beach", "Ждать у входа, Ocean Beach", "Location: Ocean Beach", "Mission: Ocean Beach - Go to Ocean Beach"},
+	} {
+		t.Run(lang, func(t *testing.T) {
+			n := questTextCast(t, lang)
+			card := questTextCard(n)
+			card.Title, card.Objectives[2].Description = "Ocean Beach", "Ждать у входа, Ocean Beach"
+			q := questTextOffered(t, card, "Выручай")
+			lines, _ := questCardLines(q.ID)
+			for _, want := range []string{w.first, w.second, w.place} {
+				if !strings.Contains(strings.Join(lines, "\n"), want) {
+					t.Errorf("PHONE-33: the card shows %q, want %q in it", lines, want)
+				}
+			}
+			if _, err := decideQuest(q.ID, "accept", ""); err != nil {
+				t.Fatal(err)
+			}
+			if got := wantedPlaceBlips()["q:"+q.ID].label; got != w.label {
+				t.Errorf("PHONE-33: the map label is %q, want %q", got, w.label)
+			}
+			q = questTextState(q.ID)
+			questTextPublic(q)
+			if got, _ := questTextFind("Go to Ocean Beach", false); lang == "ru" && got != "Добраться до места: Ocean Beach" {
+				t.Errorf("PHONE-33: the dashboard shows %q", got)
+			}
+			if l := q.Locations["pickup"].Label; l != "Ocean Beach" {
+				t.Errorf("PHONE-33: the stored place became %q", l)
+			}
+		})
 	}
 }
 
