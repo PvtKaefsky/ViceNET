@@ -646,6 +646,7 @@ func npcAnswersText(key string) {
 	if actText == "" && (action == "" || strings.EqualFold(action, "MeetPlayer") || strings.EqualFold(action, "VisitPlayer")) {
 		actText = retryHeldPlan(n, text, last) // (2.1.56) "k see you in 20": the held meet-up goes ahead
 	}
+	actText = markerAfterAsk(n, text, last, actText)
 	if text != "" {
 		npcTexts(key, text, actText, "reply")
 	}
@@ -670,7 +671,7 @@ func runPhoneAction(n NPC, action string, params map[string]string) string {
 		return ""
 	}
 	// (1.27) the same action with the same details, right after the last one: once is enough
-	if phoneActionDup(n.Key, action, params) {
+	if phoneActionDup(n.Key, action, params) && !markerAgain(action, params) {
 		publish("action", n.Name, action+": already done a moment ago (duplicate skipped)", nil)
 		return ""
 	}
@@ -1231,7 +1232,7 @@ func gmText(force bool) (string, error) {
 	}
 	// (2.0.14) a text that repeats something they already opened with is thrown out and asked for again (once)
 	for try := 0; try < 2; try++ {
-		out, err := chat(role, withLang([]Msg{{Role: "user", Content: prompt}}), "Game Master (texts)")
+		out, err := chat(role, withPlaces(withLang([]Msg{{Role: "user", Content: prompt}})), "Game Master (texts)")
 		if err != nil {
 			return "", err
 		}

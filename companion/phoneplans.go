@@ -175,7 +175,7 @@ func giveDirections(n NPC, params map[string]string) string {
 	}
 	if !ok {
 		publish("action", n.Name, "GiveDirections: \""+params["place"]+"\" isn't a place the game knows", nil) // (2.1.56)
-		return ""
+		return unknownPlace(params["place"])
 	}
 	if err := setWaypoint(pl.X, pl.Y, pl.Z); err != nil {
 		publish("action", n.Name, "GiveDirections: the map marker couldn't be set ("+err.Error()+")", nil)
