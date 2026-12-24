@@ -1,6 +1,6 @@
 # ADR-VIC-257: русские тексты для нового в upstream 2.2.33
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-24
 - Pull request: [#257](https://github.com/PvtKaefsky/ViceNET/pull/257)
 - Задачи: #247

@@ -1,6 +1,6 @@
 # ADR-VIC-254: русские слова в проверках upstream 2.2.33
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-24
 - Pull request: [#254](https://github.com/PvtKaefsky/ViceNET/pull/254)
 - Задачи: #248
