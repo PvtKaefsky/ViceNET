@@ -91,6 +91,9 @@ func realPlace(name string) (Place, bool) {
 		pl.Name = "here" // (2.2.1) stays "here": its name ("where Jason is") was matched to "Jason's House" next
 		return pl, ok
 	}
+	if pl, ok := placeByName(name); ok {
+		return pl, true
+	}
 	head := strings.TrimSpace(strings.Split(q, ",")[0]) // "Joe's, Little Cuba" -> "joe's"
 	for _, p := range places {
 		n := strings.ToLower(p.Name)
