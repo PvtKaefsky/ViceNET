@@ -557,6 +557,10 @@ POST /api/v1/quests
 | `standing_close` event | event bus | Short-lived. Data: `distance`, `threat` (1-5, also the importance). Actors: who's standing close, then the person. |
 | `SetPace` action | removed | The pace is set with `/pace` or the menus. |
 
+## What 2.2.32 added
+
+- Nothing new in the API: PR #103 (bag hand-overs) merged with 2.2.31.
+
 ## What 2.2.31 added
 
 - `GET /api/v1/stealth`: the party's stealth state (Normal, Cautious, Stealth, Combat, Recovering), where you are (Authorized, Public, Restricted, Unauthorized, Unknown), whether you're crouched or told them to keep quiet, the whisper radius (4 m), lines held back, and who whispers.

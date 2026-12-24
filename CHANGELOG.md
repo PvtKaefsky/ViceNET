@@ -1,5 +1,9 @@
 # ViceNet changelog
 
+## 2.2.32
+
+- Merged PR #103 (companion menu Give... / Take..., the bag on the player's back) with 2.2.31. The one clash: a companion let go while riding in your car still keeps their seat (2.2.28), and the bag they carry for you is now kept for them in either case.
+
 ## 2.2.31
 
 - Merged PR #102 (companion menu: hand-overs in talk, held items, guns named) with 2.2.26-2.2.30; ViceNet's new walking code also keeps what's in a companion's hand.
