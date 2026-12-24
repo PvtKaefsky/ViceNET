@@ -67,5 +67,14 @@
 | Answer | companion | The player's choice on a waiting offer, one of `Accept`, `Deny` and `Deny (Silent)`, in Russian `Принять`, `Отклонить` and `Отклонить (молча)`. | `decideQuest`, `questTextAnswers` | reply, button |
 | Step | companion | One thing a job asks the player to do, checked by its type's handler, `цель` in Russian notices. | `QuestObjective`, `regObj` | task |
 | Giver | companion | The person who offers a job and pays its reward, `тот, кто дал задание` in Russian. | `GiverKey`, `GiverName` | client, quest giver |
-| Job card | companion | The lines under an offer's text on the phone: the job's title, reason, steps, reward, place, and expiry or state. | `questCardLines` | quest panel |
+| Job card | companion | The lines under an offer's text on the phone: the job's title, steps, reward, place, and expiry or state. | `questCardLines` | quest panel |
 | Safe spot | companion | A place on the game's own walking map near a person, such as a pavement, which the game names on request, and which counts for a person left on a road when it is outdoors and at most 40 metres away. | `PEDSAFE`, `pedSafeSpot` | safe place, pavement |
+| Current step | companion | The step of a running job that the player has to do now, whose people are not sent off a road. | `inQuestStep`, `liveSteps` | next step |
+| Mission maker | companion | The dashboard tab where the player picks a mission template, or two or three mission parts, for a job, `Конструктор заданий` in Russian, where mission is the name upstream shows for a job. | `companion/quest_templates.go` | quest editor |
+| Mission part | companion | A type of step that the mission maker offers, with the label it shows. | `questBlock` | block |
+| Mission template | companion | A ready order of two or three mission parts with a story idea, from which the `default` role writes a job. | `questTemplate`, `questTemplates` | preset |
+| Walk-in customer | companion | A person ViceNET spawns to come up to an employee at work, ask for what the place offers and leave, `клиент` in Russian. | `customer`, `customerOf` | visitor |
+| Customer-facing role | companion | A role of employees marked so that walk-in customers come to everyone in it, `Работа с клиентами?` in Russian, which is a different thing from the LLM use called a role. | `CustomerFacing`, `roleCustomerFacing` | |
+| Companion menu | game | The option beside the game's `Greet` and `Taunt` on a person who is with the player, with choices for handing over items and guns, holding hands and animations, `Компаньон` in Russian, which is a different thing from the program `ViceNet.exe`. | `onCompanionMenu`, `PMENU`, `PMPAGE` | partner menu |
+| Streamed reply | companion | A reply that the provider sends in pieces while the model writes it. | `chatStream` | |
+| Early line | companion | The spoken line of a streamed reply, taken from the pieces that have arrived and spoken before the reply has ended. | `lineReady`, `chatEarly` | |
