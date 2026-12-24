@@ -100,16 +100,17 @@ type NPC struct {
 	Nickname      string         `json:"nickname,omitempty"`
 	DOB           string         `json:"dob,omitempty"` // YYYY-MM-DD
 	Appearance    Appearance     `json:"appearance"`
-	ModelKey      string         `json:"model_key,omitempty"`      // 64-bit model key (hex) for respawning
-	Outfit        string         `json:"outfit,omitempty"`         // (2.0.67) the 12-byte outfit key (hex) they were seen in: the same look when respawned
-	OutfitMK      string         `json:"outfit_mk,omitempty"`      // the model it was read on
-	DynamicBio    *bool          `json:"dynamic_bio,omitempty"`    // (2.1.74) their bio rewritten once per in-game day (nil: the old all-companions switch)
-	KeptClothes   []string       `json:"kept_clothes,omitempty"`   // (2.1.74) the pieces a companion keeps on (16 hex each)
-	OrigClothes   []string       `json:"orig_clothes,omitempty"`   // (2.1.74) what they first had on, when ViceNet read it
-	OrigBody      []string       `json:"orig_body,omitempty"`      // (2.1.85) their own body items (face, head, hair, hands, skin) the first clean time they were read
-	FaceClash     []string       `json:"face_clash,omitempty"`     // (2.2.4) clothing kits the game won't keep on together with their own face and hair (8 hex)
-	SchedOverride *SchedOverride `json:"sched_override,omitempty"` // (2.2.2) their day on hold (a visit at home...), from the API
-	CompSince     time.Time      `json:"comp_since,omitempty"`     // (2.1.90) with the player since (game time)
+	ModelKey      string         `json:"model_key,omitempty"`         // 64-bit model key (hex) for respawning
+	Outfit        string         `json:"outfit,omitempty"`            // (2.0.67) the 12-byte outfit key (hex) they were seen in: the same look when respawned
+	OutfitMK      string         `json:"outfit_mk,omitempty"`         // the model it was read on
+	DynamicBio    *bool          `json:"dynamic_bio,omitempty"`       // (2.1.74) their bio rewritten once per in-game day (nil: the old all-companions switch)
+	KeptClothes   []string       `json:"kept_clothes,omitempty"`      // (2.1.74) the pieces a companion keeps on (16 hex each)
+	DressBreaks   bool           `json:"dress_breaks_body,omitempty"` // (2.2.28) putting clothes on them takes part of their face or hair off: no automatic dressing
+	OrigClothes   []string       `json:"orig_clothes,omitempty"`      // (2.1.74) what they first had on, when ViceNet read it
+	OrigBody      []string       `json:"orig_body,omitempty"`         // (2.1.85) their own body items (face, head, hair, hands, skin) the first clean time they were read
+	FaceClash     []string       `json:"face_clash,omitempty"`        // (2.2.4) clothing kits the game won't keep on together with their own face and hair (8 hex)
+	SchedOverride *SchedOverride `json:"sched_override,omitempty"`    // (2.2.2) their day on hold (a visit at home...), from the API
+	CompSince     time.Time      `json:"comp_since,omitempty"`        // (2.1.90) with the player since (game time)
 	CompSinceReal time.Time      `json:"comp_since_real,omitempty"`
 	Together      []Line         `json:"together,omitempty"`    // (2.1.90) notable things that happened with the player around (game time)
 	OutfitDesc    string         `json:"outfit_desc,omitempty"` // (2.0.68) what that outfit is (garments and colours), from the Vision model

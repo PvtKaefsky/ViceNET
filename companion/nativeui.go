@@ -204,6 +204,7 @@ func syncNativeUI() {
 	}
 	syncPrompt2(ctxTarget(s, want)) // (2.0.27) Persist / Manage in the game's corner menu for the person you face
 	syncCompanionMenu(s)            // "Companion" beside the game's Greet / Taunt
+	syncBags(s)                     // who holds the player's bag
 	// the F3 menu in the game's list menu
 	if c.NativeMenu && labels {
 		rows, sel := listMenuRows()

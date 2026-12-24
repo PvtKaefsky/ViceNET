@@ -433,6 +433,12 @@ func b01(b bool) string {
 // notify (1.23): a card notice like the phone's, with an icon for what it's about (never the hint box).
 func notify(text string) {
 	t := strings.TrimSpace(text)
+	// (2.2.29) nothing on screen about the AI being off or on hold: you switched it off for the story missions, and
+	// every line, push-to-talk or scene that would have used it put "AI is switched off" up again. Logged only.
+	if strings.Contains(t, errAIOff.Error()) || strings.Contains(t, errGameIdle.Error()) {
+		docWrite("notice", "not shown: "+t)
+		return
+	}
 	l := strings.ToLower(t)
 	icon := "info"
 	switch {
@@ -505,6 +511,7 @@ func handleGameLine(line []byte) {
 		faceHookOn = false // a new game session: asked again
 		faceHookMu.Unlock()
 		companionMenuReset()
+		bagsAgain()
 		sendFaceHook()  // (2.1.71)
 		sendFormation() // (2.0.19)
 		uiResend()
@@ -626,6 +633,10 @@ func handleGameLine(line []byte) {
 		onCompanionMenu(line)
 	case "pmenu_on":
 		onCompanionMenuUp(line)
+	case "bag": // baghandover.go
+		onBagReply(line)
+	case "bagfill":
+		onBagFill(line)
 	case "handhold":
 		onHandhold(line)
 	case "prompt2":
@@ -743,6 +754,10 @@ func handleGameLine(line []byte) {
 		if json.Unmarshal(line, &m) == nil && C().OverflowCars {
 			go onCarFull(m.ID)
 		}
+	case "carfol": // (2.2.31) the follow-in-car supervisor's state
+		onCarFol(line)
+	case "loco": // (2.2.26) the locomotion controller in ViceNet.asi
+		onLoco(line)
 	case "compstuck": // (2.1.74) a companion stuck on the way to you (ViceNet.asi's follow)
 		var m struct {
 			ID, How string

@@ -405,7 +405,7 @@ func Test_TALK_37_CleanAnswerInPieces(t *testing.T) {
 				"TONE: ann", "oyed\n" + line[:10], line[10:] + "\nTHOU", "GHT: Again", piecesPause, " this rain.\nEMOTE: shrug\nACTION: WaitHere\nVIBE: 1"}})
 			p.check(t, line, true, 1)
 			n := npcSnapshot(p.id)
-			if len(n.Thoughts) != 1 || n.Thoughts[0].Text != "Again this rain." {
+			if len(n.Thoughts) != 0 {
 				t.Errorf("thoughts %+v", n.Thoughts)
 			}
 			eventually(t, "the vibe", 5*time.Second, func() bool {
@@ -708,7 +708,7 @@ func placesAsk(t *testing.T, answer string) (n NPC, request func(mark string, as
 		mu.Lock()
 		defer mu.Unlock()
 		for _, text := range slices.Backward(asked) {
-			if strings.Contains(text, mark) {
+			if strings.Contains(text, mark) && strings.Contains(text, n.Name) {
 				return text
 			}
 		}

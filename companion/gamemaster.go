@@ -106,6 +106,9 @@ func gmConversation() bool {
 	if s == nil {
 		return false
 	}
+	if st := partyStealthState(); st == "Stealth" || st == "Cautious" || st == "Recovering" { // (2.2.31) sneaking: no scenes
+		return false
+	}
 	var cands []Ped
 	for _, p := range s.Peds {
 		if p.PC != 0 && !p.Follower && !p.Guard && s.distToPlayer(p) < 20 {
@@ -272,9 +275,30 @@ func gmConversation() bool {
 	if hereNote != "" {
 		planEvents = eventsWithoutPlayerTalk(planEvents)
 	}
+	// (2.2.28) what both of them saw in the last 15 minutes and haven't talked about yet, best first; and what only
+	// one of them saw (they can tell the other, the other doesn't know it)
+	devText := ""
+	var devBoth []wmEntry
+	if C().GMDevelopments {
+		var onlyA, onlyB []wmEntry
+		devBoth, onlyA, onlyB = gmSharedDevelopments(pr.a.ID, pr.b.ID, 4)
+		var dl []string
+		for _, x := range devBoth {
+			dl = append(dl, "- (both saw it, "+wmAgo(x.At)+") "+x.Text)
+		}
+		for _, x := range onlyA {
+			dl = append(dl, "- (only "+na.Name+" saw it, "+wmAgo(x.At)+"; "+nb.Name+" doesn't know unless told) "+x.Text)
+		}
+		for _, x := range onlyB {
+			dl = append(dl, "- (only "+nb.Name+" saw it, "+wmAgo(x.At)+"; "+na.Name+" doesn't know unless told) "+x.Text)
+		}
+		if len(dl) > 0 {
+			devText = "Recent developments, most worth talking about first (not talked about yet):\n" + strings.Join(dl, "\n") + "\n"
+		}
+	}
 	if topic == "" && roleUsable("gamemaster_evaluation") {
 		plan, err := chat("gamemaster_evaluation", []Msg{{Role: "user", Content: renderPrompt("gm_plan.tmpl", map[string]any{
-			"World": worldContext(s), "Scene": scene, "Events": eventLines(planEvents), "Heard": heard,
+			"World": worldContext(s), "Scene": scene, "Events": devText + eventLines(planEvents), "Heard": heard,
 			"A": describePersona(na) + "; " + pedState(pr.a), "B": describePersona(nb) + "; " + pedState(pr.b),
 		})}}, na.Name+" & "+nb.Name)
 		if err == nil {
@@ -308,8 +332,12 @@ func gmConversation() bool {
 		scene += "\n(Only " + knower + " knows " + playerName() + "'s name; " + other + " doesn't, so " + other + " never says it.)"
 	}
 	// people neither of them knows: by their look, not their name
-	gmEvents := eventLines(planEvents)
-	if s != nil { // (2.1.32) he or she for both of them, you, and the people around
+	gmEvents := devText + eventLines(planEvents)
+	if sit := gmSituationText(pr.a.ID, pr.b.ID); sit != "" { // (2.2.29) the situation as each of them knows it
+		scene += "\n(What's going on, as each of them knows it:\n" + sit + ")"
+	}
+	gmMarkDiscussed(pr.a.ID, pr.b.ID, devBoth) // (2.2.28) not offered to these two again for an hour
+	if s != nil {                              // (2.1.32) he or she for both of them, you, and the people around
 		pa := map[bool]string{true: "he/him", false: "she/her"}
 		scene += "\n(" + na.Name + ": " + pa[pr.a.Male] + "; " + nb.Name + ": " + pa[pr.b.Male] + ". " + pronounNote(s, pr.a.ID, []string{pr.b.ID}, nil) + ")"
 	}

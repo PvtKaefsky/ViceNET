@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"math/rand"
 	"regexp"
 	"strings"
 	"time"
@@ -41,17 +40,8 @@ func splitThought(reply string) (rest, thought string) {
 }
 
 // thoughtRoll (2.1.28): whether this line comes with a thought. Not every line needs one: ThoughtChance percent do.
-func thoughtRoll() bool {
-	c := C()
-	if !c.Thoughts {
-		return false
-	}
-	p := c.ThoughtChance
-	if p <= 0 || p > 100 {
-		p = 35
-	}
-	return rand.Intn(100) < p
-}
+// (2.2.30) thoughts are gone: no line asks for one (they made every reply longer and the spoken line later).
+func thoughtRoll() bool { return false }
 
 func thoughtsKept() int {
 	k := C().ThoughtsKept
@@ -67,10 +57,12 @@ func thoughtsKept() int {
 // keepThought stores one thought for an NPC (the newest ThoughtsKept), indexes it as a memory and shows it on the
 // Live Feed.
 func keepThought(id, thought, said, to string) {
-	thought = plainThought(strings.TrimSpace(thought))
-	if id == "" || id == "player" || thought == "" || !C().Thoughts {
+	// (2.2.30) thoughts are gone: a THOUGHT line a model writes anyway is cut from the reply (splitThought) and
+	// dropped here: not kept, not shown, not remembered
+	if true {
 		return
 	}
+	thought = plainThought(strings.TrimSpace(thought))
 	k := thoughtsKept()
 	name := ""
 	withNPC(id, func(n *NPC) {
@@ -92,6 +84,9 @@ func keepThought(id, thought, said, to string) {
 
 // thoughtsText: their recent thoughts for the prompt, oldest first (at most max).
 func thoughtsText(id string, max int) []string {
+	if true {
+		return nil // (2.2.30) thoughts are gone: none go back into prompts
+	}
 	n := npcSnapshot(id)
 	t := n.Thoughts
 	if max > 0 && len(t) > max {

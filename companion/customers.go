@@ -217,26 +217,17 @@ func spawnCustomer(e Employee, empID string) error {
 	byCar := rand.Intn(100) < C().CustomerCarPct
 	if byCar {
 		// a kerb 70-100 m off, out of your sight; the car is parked there and they walk the rest
+		// (2.2.29) a kerb 65-110 m off, out of your sight, through the spawn placement service (beside the road,
+		// never in a lane or on another car); the car is parked there and they walk the rest
 		found := false
-		for try := 0; try < 20 && !found; try++ {
-			d := 70 + rand.Float64()*30
-			a := rand.Float64() * 2 * math.Pi
-			rx, ry, rz, rh, ok := roadNode(e.WorkX+d*math.Cos(a), e.WorkY+d*math.Sin(a), e.WorkZ)
-			if !ok {
-				continue
-			}
-			hr := rh * math.Pi / 180
-			cx, cy := rx+math.Cos(hr)*4.2, ry+math.Sin(hr)*4.2
-			if dd := math.Hypot(cx-e.WorkX, cy-e.WorkY); dd < 65 || dd > 110 {
-				continue
-			}
-			if math.Hypot(cx-s.Player.X, cy-s.Player.Y) < 40 || onScreen(s, cx, cy) {
-				continue
-			}
+		if sp, ok := vehParkSpot(e.WorkX, e.WorkY, e.WorkZ, 65, 100, "customer car", func(cx, cy float64) bool {
+			dd := math.Hypot(cx-e.WorkX, cy-e.WorkY)
+			return dd >= 65 && dd <= 110 && math.Hypot(cx-s.Player.X, cy-s.Player.Y) >= 40 && !onScreen(s, cx, cy)
+		}); ok {
 			if vmk := bizCarModel("customer"); vmk != "" {
-				if veh, err := spawnVehAt(vmk, cx, cy, rz+0.3, rh); err == nil {
-					cu.Car, cu.CarX, cu.CarY, cu.CarZ = veh, cx, cy, rz
-					sx, sy, sz, sh = cx+math.Cos(hr)*1.8, cy+math.Sin(hr)*1.8, rz+0.5, rh
+				if veh, err := spawnParked(vmk, sp); err == nil {
+					cu.Car, cu.CarX, cu.CarY, cu.CarZ = veh, sp.X, sp.Y, sp.Z
+					sx, sy, sz, sh = sp.X+sp.KX*1.8, sp.Y+sp.KY*1.8, sp.Z+0.5, sp.H
 					found = true
 				}
 			}
@@ -276,7 +267,7 @@ func spawnCustomer(e Employee, empID string) error {
 	info := ""
 	if pi := placeInfo(e.WorkName); pi != "" {
 		// (2.2.20) what the player wrote is what the place really is, whatever its name says
-		info = " What this place REALLY is (this is why people come here, whatever its name or sign says): " + truncate(pi, 400)
+		info = " What this place REALLY is (this is why people come here, whatever its name or sign says): " + truncate(pi, 600) + " " + nameIsFront(e.WorkName)
 	}
 	addMemory(id, fmt.Sprintf("You're an ordinary customer at %s.%s You came to get something there from %s, the %s: something that place really offers and their job covers. You ask for it, talk it through if you need to, and once you've got it, or they won't help you, you say a short goodbye and go. You're a stranger to them: you don't know their names unless they tell you.",
 		e.WorkName, info, strings.Split(e.Name, " ")[0], what))
@@ -354,7 +345,7 @@ func custStep(s *Snapshot, cu *customer) {
 		sendCmd("ACT", "face", cu.EmpID, cu.ID, "")
 		trig := fmt.Sprintf("(You just walked up to %s at %s, the staff there. Ask for what you came for, in your own words: short, the way a customer does.)", strings.Split(e.Name, " ")[0], e.WorkName)
 		if pi := placeInfo(e.WorkName); pi != "" { // (2.2.20) what you came for comes from what the place really is
-			trig = fmt.Sprintf("(You just walked up to %s at %s. What this place really is, and why you came (not what its name suggests): %s Ask for what you came for, in your own words: short, the way a customer like you does.)", strings.Split(e.Name, " ")[0], e.WorkName, truncate(pi, 400))
+			trig = fmt.Sprintf("(You just walked up to %s, the staff here. What this place really is, and why you came: %s %s Ask for what you came for, in your own words: short, the way a customer like you does.)", strings.Split(e.Name, " ")[0], truncate(pi, 600), nameIsFront(e.WorkName))
 		}
 		id, emp := cu.ID, cu.EmpID
 		requestSpeak(P3Reaction, "customer", trig, 0, func(t *SpeechTurn) { npcRespondT(id, emp, trig, 0, t) })
@@ -547,7 +538,7 @@ func init() { actionDefs = append(actionDefs, customerActions()...) }
 func customerNote(speaker string) []string {
 	truth := func(place string) string {
 		if pi := placeInfo(place); pi != "" {
-			return " What " + place + " REALLY is (this overrides its name and sign, and decides what's asked for and sold here): " + truncate(pi, 400)
+			return " What " + place + " REALLY is (this overrides its name and sign, and decides what's asked for and sold here): " + truncate(pi, 600) + " " + nameIsFront(place)
 		}
 		return ""
 	}
@@ -573,4 +564,11 @@ func custNoteLine(id string) {
 			cu.LastLine = time.Now()
 		}
 	}
+}
+
+// nameIsFront (2.2.26): a place whose "About this place" says what it really is: its name is only a front. A
+// customer at "Wholesale Furniture Outlet", described as a place for sex work, still came in "lookin' for a new
+// sofa": the name outweighed the description.
+func nameIsFront(place string) string {
+	return "\"" + place + "\" is only the name on the sign: nobody comes here for what that name suggests, and you never ask for it."
 }
