@@ -120,8 +120,38 @@ func flushCompanionDeaths() {
 	if anyCompanion {
 		imp = 0.95
 	}
+	// (2.2.13) each companion's own words for the dead: a name only if they knew it (Kavya screamed "Juana!" for a
+	// stranger you'd just run over: her memory of it had been written with the name)
+	whatFor := func(viewer string) (string, [][2]string) {
+		var names []string
+		var pl [][2]string
+		for i, id := range dead {
+			n := npcSnapshot(id)
+			nm := deadNames[i]
+			if n.Name != "" && !knowsNameOf(viewer, id) && !knowsNameOf(viewer, n.Key) {
+				male := n.Male
+				if p, ok := s.ped(id); ok {
+					male = p.Male
+				}
+				g := "a woman"
+				if male {
+					g = "a man"
+				}
+				nm = strings.Replace(nm, n.Name, g+" you didn't know", 1)
+			} else {
+				for _, d := range plain {
+					if d[0] == n.Name {
+						pl = append(pl, d)
+					}
+				}
+			}
+			names = append(names, nm)
+		}
+		return strings.Join(names, " and "), pl
+	}
 	for _, c := range comps {
 		n := npcSnapshot(c.ID)
+		what, plain := whatFor(c.ID)
 		for _, d := range plain {
 			rememberDeath(firstNonEmpty(n.Key, c.ID), d[0], d[1])
 		}
@@ -138,7 +168,8 @@ func flushCompanionDeaths() {
 			best = c
 		}
 	}
-	trig := fmt.Sprintf("(%s %s right next to you. React out loud NOW, in your own way: shock, grief, anger, fear, a curse, their name - whatever you really feel. One or two short sentences.)", what, verb)
+	what, _ = whatFor(best.ID)
+	trig := fmt.Sprintf("(%s %s right next to you. React out loud NOW, in your own way: shock, grief, anger, fear, a curse, their name if you knew it - whatever you really feel. One or two short sentences.)", what, verb)
 	if anyCompanion {
 		trig = fmt.Sprintf("(%s %s right next to you - someone who was with you and %s. This hits hard. React out loud NOW: shock, grief, rage, saying their name. One or two short sentences.)", what, verb, playerName())
 	}

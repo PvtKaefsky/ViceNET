@@ -11,6 +11,7 @@ package main
 
 import (
 	"fmt"
+	"math/rand"
 	"strings"
 )
 
@@ -42,7 +43,15 @@ func workOutfitPieces(e Employee) []string {
 
 // inWorkOutfit: an employee on duty with a work outfit set (they're in it at work).
 func inWorkOutfit(e Employee, s *Snapshot) bool {
-	return e.Status == "active" && e.Outfit != "" && e.Outfit != "none" && e.onDuty(s) && youthInWorkOutfit(e)
+	if e.Status != "active" || e.Outfit == "" || e.Outfit == "none" {
+		return false
+	}
+	// (2.2.11) on the clock, or still in the uniform ViceNet put on this body (off the clock with you, say: Dulce,
+	// in the role's bikini, was "out dressed revealingly" to everyone around)
+	staffMu.Lock()
+	dressed := staffDressed[e.Key]
+	staffMu.Unlock()
+	return (e.onDuty(s) || dressed) && youthInWorkOutfit(e)
 }
 
 // onDutyNote: for an on-duty employee's own prompt.
@@ -105,4 +114,42 @@ func workOutfitNoteFor(id string) string {
 		return ""
 	}
 	return "; in their work outfit (" + firstNonEmpty(e.Role, "staff") + " at " + e.WorkName + ")"
+}
+
+// workTalkTopic (2.2.11): what two coworkers on shift talk about. Most of the time it's the work (the place, the
+// customers, the shift, the boss, what needs doing); when one is the manager, they act like it: check on the
+// other, hand out a task, fix a problem, keep standards. "" (the usual scene) the rest of the time.
+func workTalkTopic(a, b NPC, s *Snapshot) string {
+	ea, oka := employeeByKey(a.Key)
+	eb, okb := employeeByKey(b.Key)
+	if !oka || !okb || !strings.EqualFold(ea.WorkName, eb.WorkName) || !ea.onDuty(s) || !eb.onDuty(s) {
+		return ""
+	}
+	if isCompanionNPC(a) || isCompanionNPC(b) || rand.Float64() > 0.75 {
+		return ""
+	}
+	place := ea.WorkName
+	if info := placeInfo(place); info != "" {
+		place += " (" + truncate(info, 200) + ")"
+	}
+	m, hasM := placeManager(ea.WorkName)
+	if hasM && (m.Key == a.Key || m.Key == b.Key) {
+		boss, crew := ea, eb
+		if m.Key == b.Key {
+			boss, crew = eb, ea
+		}
+		jobs := []string{"checks how " + crew.Name + "'s shift is going and what they need",
+			"gives " + crew.Name + " a task that needs doing right now, fitting their role (" + crew.Role + ")",
+			"goes over something that went wrong or could go better, firmly but fairly",
+			"keeps the standards up: how customers are treated, how the place looks, being on time",
+			"talks through today's plan: who covers what, what's coming up"}
+		t := fmt.Sprintf("Work, on shift at %s: %s, the manager, takes the role seriously and %s.", place, boss.Name, jobs[rand.Intn(len(jobs))])
+		if boss.ManagerNotes != "" {
+			t += " How they manage: " + truncate(boss.ManagerNotes, 200)
+		}
+		return t
+	}
+	topics := []string{"a customer from earlier", "how the shift is going and what still needs doing", "the boss and how the place is run",
+		"something at work that annoys them", "how business has been lately", "who covers what today", "a tip, a regular or a problem at the place"}
+	return fmt.Sprintf("Work, on shift at %s: %s (%s) and %s (%s) talk about %s, staying in their roles.", place, a.Name, ea.Role, b.Name, eb.Role, topics[rand.Intn(len(topics))])
 }

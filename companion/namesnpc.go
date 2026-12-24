@@ -25,20 +25,31 @@ func knowsNameOf(a, b string) bool {
 	if a == "" || b == "" || a == b || a == "player" || b == "player" {
 		return true
 	}
-	if isTogether(a, b) || familiarity(a, b) >= 0.5 || getRelation(a, b).Familiarity >= 1 {
+	// (2.2.11) a name is learned, not picked up by standing near someone or by a few lines: everyone knew
+	// everyone's name, because being near or exchanging a line raised familiarity to the point it counted.
+	// Now: family, partners and roommates; your companions with each other; real friends (the friend level:
+	// time and liking together); and anyone who has heard the name said, or been told it (kept across sessions).
+	if bondBetween(a, b) != "" { // (2.2.2) family, partners, roommates
 		return true
 	}
 	if isCompanionID(a) && isCompanionID(b) {
 		return true
 	}
-	if bondBetween(a, b) != "" { // (2.2.2) family, partners, roommates
+	if coworkers(a, b) { // people who work together at the same place know each other
+		return true
+	}
+	if questLinked(a, b) { // (2.2.14) the giver and the people their job sends you to know each other
+		return true
+	}
+	switch relationLevel(getRelation(a, b)) {
+	case "friend", "close friend", "confidant", "partner":
 		return true
 	}
 	ka, kb := relKey(a), relKey(b)
 	heardNameMu.Lock()
-	defer heardNameMu.Unlock()
 	_, ok := heardName[ka][kb]
-	return ok
+	heardNameMu.Unlock()
+	return ok || nameKnownStored(ka, kb)
 }
 
 // noteNPCNamesHeard: someone said a line; the people in earshot learn the names (full or first) said in it of
@@ -50,6 +61,10 @@ func noteNPCNamesHeard(speaker, text string) {
 		return
 	}
 	var said []string // relation keys of the people named
+	// (2.2.11) the speaker saying their own name ("I'm Jalen") introduces them to everyone in earshot
+	if full, first := nameParts(speaker); full != "" && (nameIn(text, full) || (first != "" && nameIn(text, first))) && selfIntro(text) {
+		said = append(said, relKey(speaker))
+	}
 	for _, p := range s.Peds {
 		if !p.Human || p.ID == speaker {
 			continue
@@ -75,6 +90,7 @@ func noteNPCNamesHeard(speaker, text string) {
 		for _, k := range said {
 			if k != lk {
 				heardName[lk][k] = time.Now()
+				go setNameKnown(lk, k) // (2.2.11) kept
 			}
 		}
 	}
@@ -360,9 +376,61 @@ func maskUnknownNames(speaker, text string) string {
 		return text
 	}
 	sk := relKey(speaker)
+	// (2.2.19) names that are never masked: their OWN name (every part of it: "Josette doesn't know Josette" was
+	// someone else's record with the same first name), the player's name (other people named Jason), the name of
+	// whoever they're talking about by right (anyone with that name they know), and words that are part of a
+	// place's name ("Rico" from Rico's).
+	keep := map[string]bool{}
+	addParts := func(name string) {
+		for _, w := range strings.Fields(name) {
+			keep[strings.ToLower(strings.Trim(w, ".,'\""))] = true
+		}
+	}
+	self := npcSnapshot(speaker)
+	addParts(self.Name)
+	addParts(self.First + " " + self.Last + " " + self.Nickname)
+	addParts(playerName())
+	// only the people whose first name is in the line at all (checking everyone ViceNet knows, every line, was slow)
+	var cands []NPC
 	for _, n := range allNPCs() {
+		if f := strings.Fields(n.Name); len(f) > 0 && len(f[0]) >= 3 && strings.Contains(text, f[0]) {
+			cands = append(cands, n)
+		}
+	}
+	if len(cands) == 0 {
+		return text
+	}
+	for _, n := range cands {
+		if n.Key != sk && (knowsNameOf(speaker, firstNonEmpty(n.ID, n.Key)) || knowsNameOf(speaker, n.Key)) {
+			addParts(n.Name) // someone they know has this name: it stays (they may mean them)
+		}
+	}
+	w := currentWorld()
+	for _, n := range cands {
 		name := strings.TrimSpace(n.Name)
-		if !strings.Contains(name, " ") || n.Key == sk || (n.ID != "" && n.ID == speaker) || !nameIn(text, name) {
+		if name == "" || n.Key == sk || (n.ID != "" && n.ID == speaker) {
+			continue
+		}
+		parts := strings.Fields(name)
+		if keep[strings.ToLower(parts[0])] && (len(parts) == 1 || !nameIn(text, name)) {
+			continue
+		}
+		if !strings.Contains(name, " ") {
+			// a one-word name: only someone actually around now (within 60 m) or seen in the last 10 minutes,
+			// said as a name, and not a word of a place's name
+			if len(name) < 3 || !regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`).MatchString(text) || placeWord(name) {
+				continue
+			}
+			near := time.Since(n.LastSeen) < 10*time.Minute
+			if w != nil && n.ID != "" {
+				if p, ok := w.ped(n.ID); ok && w.distToPlayer(p) < 60 {
+					near = true
+				}
+			}
+			if !near {
+				continue
+			}
+		} else if !nameIn(text, name) {
 			continue
 		}
 		id := firstNonEmpty(n.ID, n.Key)
@@ -373,8 +441,80 @@ func maskUnknownNames(speaker, text string) string {
 		if !n.Male {
 			who = "that woman"
 		}
-		text = regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`).ReplaceAllString(text, who)
+		pat := `\b` + regexp.QuoteMeta(name) + `\b`
+		if keep[strings.ToLower(parts[0])] { // the first name is someone else's they know: only the full name goes
+			pat = `\b` + regexp.QuoteMeta(name) + `\b`
+		}
+		text = regexp.MustCompile(pat).ReplaceAllString(text, who)
 		docWrite("guardrail", fmt.Sprintf("%s doesn't know %s: their name in the line became %q", npcName(speaker), name, who))
 	}
 	return text
+}
+
+var (
+	placeWordsMu sync.Mutex
+	placeWords   map[string]bool
+)
+
+// placeWord (2.2.19): the word is part of a place's name (Rico's, Lârss...): not a person's name to hide.
+func placeWord(w string) bool {
+	placeWordsMu.Lock()
+	defer placeWordsMu.Unlock()
+	if placeWords == nil {
+		placeWords = map[string]bool{}
+		for _, p := range places {
+			for _, x := range strings.Fields(p.Name) {
+				x = strings.ToLower(strings.TrimSuffix(strings.Trim(x, ".,()-"), "'s"))
+				if len(x) >= 3 {
+					placeWords[x] = true
+				}
+			}
+		}
+	}
+	return placeWords[strings.ToLower(strings.TrimSuffix(w, "'s"))]
+}
+
+var selfIntroRe = regexp.MustCompile(`(?i)\b(i'?m|i am|my name'?s|my name is|call me|name'?s|this is)\b`)
+
+// selfIntro (2.2.11): a line that introduces the speaker ("I'm Jalen", "name's Jalen").
+func selfIntro(text string) bool { return selfIntroRe.MatchString(text) }
+
+// coworkers (2.2.11): both work for the player at the same place.
+func coworkers(a, b string) bool {
+	ea, ok1 := employeeByKey(relKey(a))
+	eb, ok2 := employeeByKey(relKey(b))
+	return ok1 && ok2 && ea.Status == "active" && eb.Status == "active" && strings.EqualFold(ea.WorkName, eb.WorkName)
+}
+
+// questLinked (2.2.14): one gave a running (or offered) job and the other is a person in it.
+func questLinked(a, b string) bool {
+	va, vb := strings.TrimPrefix(relKey(a), "vn:"), strings.TrimPrefix(relKey(b), "vn:")
+	if !strings.HasPrefix(va, "vn-") || !strings.HasPrefix(vb, "vn-") {
+		return false
+	}
+	// never waits on the quest lock (a line can be checked from inside a quest's own step): busy = not linked
+	if !questMu.TryLock() {
+		return false
+	}
+	defer questMu.Unlock()
+	for _, q := range questsSortedLocked() {
+		if q.Status != QInProgress && q.Status != QPending && q.Status != QAccepted {
+			continue
+		}
+		in := func(v string) bool {
+			if q.GiverID == v {
+				return true
+			}
+			for _, o := range q.Objectives {
+				if o != nil && (pStr(o, "actorId") == v || pStr(o, "otherId") == v) {
+					return true
+				}
+			}
+			return false
+		}
+		if (q.GiverID == va && in(vb)) || (q.GiverID == vb && in(va)) {
+			return true
+		}
+	}
+	return false
 }

@@ -135,6 +135,9 @@ func contacts() []Contact {
 		if len(th) > 0 {
 			l := th[len(th)-1]
 			c.Last, c.LastTime = l.Text, l.Time
+			if inPersonNote(l) { // (2.2.23) the short form in the list too
+				c.Last = shortInPerson(l.Text)
+			}
 			if l.From == "player" {
 				c.Last = "You: " + l.Text
 			}
@@ -1204,6 +1207,18 @@ func gmText(force bool) (string, error) {
 	if ms := meetSpotsText(); ms != "" { // (2.1.56) a meet-up only at a real place
 		prompt += "\n\n" + ms + " An invite names one of these in the message and in \"meet\"."
 	}
+	// (2.2.11) no made-up incidents: Brandi texted she'd "just had to bail Kavya out of a crazy situation at Rico's",
+	// with Kavya at your side as your companion for days
+	var withYou []string
+	for _, x := range allNPCs() {
+		if (x.Following || x.Guard) && !x.Deceased {
+			withYou = append(withYou, x.Name)
+		}
+	}
+	prompt += "\n\nFACTS ONLY: a text about something that happened (to them, to someone else, at a place) must be one of the events or memories listed above. Never invent an incident, a rescue, a fight, a favour or news about another person."
+	if len(withYou) > 0 {
+		prompt += " " + strings.Join(withYou, ", ") + " " + map[bool]string{true: "is", false: "are"}[len(withYou) == 1] + " with " + playerName() + " right now as his companion(s): nothing happened to them anywhere else, and nobody saw them somewhere without him."
+	}
 	role := "gamemaster_evaluation"
 	if !roleUsable(role) {
 		role = "default"
@@ -1234,6 +1249,17 @@ func gmText(force bool) (string, error) {
 		nn, err := contactKey(pick.Contact)
 		if err != nil {
 			break
+		}
+		// (2.2.11) a text about something that happened to one of your companions elsewhere can't be true
+		if cn := companionNamedIn(pick.Message, nn.Key); cn != "" {
+			docWrite("phone", fmt.Sprintf("%s's text named %s, who's been with you as a companion: thrown out (%s)", nn.Name, cn, truncate(pick.Message, 80)))
+			if try == 1 {
+				pick.Contact = ""
+				pick.Reason = "only had a story about someone who's with you"
+				break
+			}
+			prompt += "\n\n" + cn + " has been with " + playerName() + " the whole time: don't text about them. Pick something else."
+			continue
 		}
 		if m := strings.TrimSpace(pick.Meet); m != "" {
 			if pl, ok := realPlace(m); ok {
@@ -1356,8 +1382,8 @@ func phoneAPI(mux *http.ServeMux) {
 			fail(w, 404, err.Error())
 			return
 		}
-		msgs := stamped(thread(n.Key))
-		qs := map[string]any{} // (2.2.5) each attached quest as the quest manager has it, with the choices left
+		msgs := stamped(forPlayer(thread(n.Key))) // (2.2.23) in-person notes: the newest, short
+		qs := map[string]any{}                    // (2.2.5) each attached quest as the quest manager has it, with the choices left
 		for _, m := range msgs {
 			if m.Quest != "" {
 				if q, found := questCopy(m.Quest); found {
@@ -1669,4 +1695,18 @@ func companionAway(n NPC) bool {
 	p, d, ok := nearPlayer(n)
 	_ = p
 	return !ok || d > 150
+}
+
+// companionNamedIn (2.2.11): the first name of one of the player's companions (not the sender) in a text.
+func companionNamedIn(msg, senderKey string) string {
+	for _, x := range allNPCs() {
+		if !(x.Following || x.Guard) || x.Deceased || x.Key == senderKey {
+			continue
+		}
+		f := strings.Fields(x.Name)
+		if len(f) > 0 && len(f[0]) >= 3 && nameIn(msg, f[0]) {
+			return f[0]
+		}
+	}
+	return ""
 }

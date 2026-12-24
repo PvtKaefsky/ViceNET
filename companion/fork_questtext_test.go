@@ -165,7 +165,7 @@ func Test_I18N_19_CardInRussian(t *testing.T) {
 		questByID[q.ID].Status = st.status
 		questMu.Unlock()
 		want := []string{
-			"Задание: Night run", "Зачем: My cousin left it there",
+			"Задание: Night run",
 			"Что сделать: Добраться до места: Ocean Beach, затем Встретиться: Рэй Рейес, затем Подождать 5 мин",
 			"Награда: $1,500", "Место: Ocean Beach", st.line,
 		}
@@ -180,6 +180,9 @@ func Test_I18N_19_CardInRussian(t *testing.T) {
 				if !strings.Contains(screen, w) {
 					t.Errorf("%s: the phone does not show %q", st.status, w)
 				}
+			}
+			if strings.Contains(screen, "cousin") {
+				t.Errorf("%s: the reason is on the card", st.status)
 			}
 		})
 	}
@@ -261,19 +264,6 @@ func Test_I18N_21_CardAndMapLabelNotQueued(t *testing.T) {
 	}
 }
 
-func Test_I18N_21_ReasonThatMatchesATemplate(t *testing.T) {
-	n := questTextCast(t, "ru")
-	card := questTextCard(n)
-	card.Summary = "Mike is dead"
-	questTextOffered(t, card, "Выручай")
-	eachVersion(t, func(t *testing.T, native bool) {
-		openThread(n.Key)
-		if screen := phoneScreen(native); !strings.Contains(screen, "Зачем: Mike is dead") {
-			t.Error("the reason does not show as stored")
-		}
-	})
-}
-
 func Test_I18N_22_NoticesInRussian(t *testing.T) {
 	n := questTextCast(t, "ru")
 	uiConnected(t)
@@ -287,7 +277,9 @@ func Test_I18N_22_NoticesInRussian(t *testing.T) {
 		updateConfig(func(c *Config) { c.NoticeInfo = style })
 		var q Quest
 		shows("Рэй Рейес | Задание: Night run", func() { q = questTextOffered(t, questTextCard(n), "Выручай") })
-		shows("Задание принято | Night run", func() { _, _ = decideQuest(q.ID, "accept", "") })
+		if got := questTextNotices(t, func() { _, _ = decideQuest(q.ID, "accept", "") }); got != "Задание принято | Night run" {
+			t.Errorf("accepting shows %q", got)
+		}
 		shows("Задание провалено | Night run: вы отказались", func() { _, _ = abandonQuest(q.ID) })
 		for text, want := range map[string]string{
 			"Ray Reyes gave you ключ.":                "Рэй Рейес передаёт вам: ключ.",
@@ -306,10 +298,25 @@ func Test_I18N_22_NoticesInRussian(t *testing.T) {
 	q = questTextState(q.ID)
 	shows("Срок задания истёк | Night run", func() { announceQuest(questAnnounce{kind: "quest_expired", q: q}) })
 	shows("Задание выполнено | Night run", func() { announceQuest(questAnnounce{kind: "quest_completed", q: q}) })
-	shows("Цель выполнена | Добраться до места: Ocean Beach - дальше: Встретиться: Рэй Рейес", func() {
-		announceQuest(questAnnounce{kind: "quest_objective_completed", q: q, obj: q.Objectives[0], extra: questTextStep(q, q.Objectives[1])})
-	})
-	shows("Новая цель | Встретиться: Рэй Рейес", func() { announceQuest(questAnnounce{kind: "quest_objective_started", q: q, obj: q.Objectives[1]}) })
+	for next, want := range map[string]string{
+		questTextStep(q, q.Objectives[1]): "Night run | Дальше: Встретиться: Рэй Рейес",
+		"":                                "Night run | Дальше: подробности в телефоне",
+	} {
+		if got := questTextNotices(t, func() {
+			announceQuest(questAnnounce{kind: "quest_objective_completed", q: q, obj: q.Objectives[0], extra: next})
+			later := q
+			later.Current = 1
+			announceQuest(questAnnounce{kind: "quest_objective_started", q: later, obj: q.Objectives[1]})
+		}); got != want {
+			t.Errorf("a completed step shows %q, want %q", got, want)
+		}
+	}
+	uiConnected(t)
+	named := q
+	named.Title, named.Current = "Mission", 0
+	for _, kind := range []string{"quest_objective_completed", "quest_objective_started"} {
+		shows("Mission | Дальше: ", func() { announceQuest(questAnnounce{kind: kind, q: named, obj: q.Objectives[0]}) })
+	}
 	npcMu.Lock()
 	npcs[n.Key].Deceased = true
 	npcMu.Unlock()

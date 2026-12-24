@@ -36,6 +36,12 @@ passionate kiss | gameplay@locomotion@female_character@interactions@lucia@relati
 long kiss | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@hold@kissing@passionate_kiss@var01 | lucia_0_intro_action | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@hold@kissing@passionate_kiss@var01 | jason_0_intro_action | 0.59 | 0.05 | 180 | 0 | 0 | lucia_0_action_loop | jason_0_action_loop | 0.27 | 0.07 | 188
 supportive hug | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@supportive_hug@var01 | lucia_0_intro_action | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@supportive_hug@var01 | jason_0_intro_action | 0.91 | 0 | 180 | 0 | 0
 fist bump | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@paired_fist_bump | lucia_0_intro_action | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@paired_fist_bump | jason_0_intro_action | 0.70 | 0 | 180 | 0 | 0
+playful hug | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@playful_hugging@var01 | lucia_0_intro_action | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@playful_hugging@var01 | jason_0_intro_action | 0.55 | -0.03 | 180 | 0 | 0
+holding hug | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@hold@hugging@var01 | lucia_0_intro_action | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@hold@hugging@var01 | jason_0_intro_action | 0.63 | 0 | 180 | 0 | 0 | lucia_0_action_loop | jason_0_action_loop | 0.29 | 0 | 180
+long fist bump | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@paired_fist_bump@var02 | lucia_0_intro_action | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@paired_fist_bump@var02 | jason_0_intro_action | 0.74 | 0 | 180 | 0 | 0
+celebrate | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@celebrate@var01 | lucia_0_intro_action | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@celebrate@var01 | jason_0_intro_action | 0.63 | 0.01 | 180 | 0 | 0
+play around | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@playful@var_a | lucia_0_action | gameplay@locomotion@female_character@interactions@lucia@relationship@with_jason@playful@var_a | jason_0_action | 0.53 | 0 | 180 | 0 | 0
+playful touch | gameplay@locomotion@female_character@lucia@relationship@interaction@playful_jab@var01 | lucia_0_intro_action | gameplay@locomotion@female_character@lucia@relationship@interaction@playful_jab@var01 | jason_0_intro_action | 0.72 | 0.06 | 180 | 0 | 0
 slap | 0xc59f8ec2 | 0x3f3cd86f | 0xc59f8ec2 | 0xf350115d | 0.95 | 0 | 180 | 0 | 1667
 headbutt | 0x07375895 | 0x94f7e7f7 | 0x07375895 | 0x5780aa31 | 0.95 | 0 | 180 | 0 | 2333
 chestbump | 0x9e4b173b | 0xc6725852 | 0x9e4b173b | 0x4eef1d9b | 0.95 | 0 | 180 | 0 | 3500
@@ -51,13 +57,7 @@ hang ten | 0x2534f4cb | 0x24176d84 | 0x2534f4cb | 0x24176d84 | 1.40 | 0 | 180 | 
 call me | 0x2534f4cb | 0x21814280 | 0x2534f4cb | 0x21814280 | 1.40 | 0 | 180 | 0 | 1700
 wave | 0x6f5ae843 | 0xcd852836 | 0x6f5ae843 | 0xcd852836 | 1.60 | 0 | 180 | 0 | 2567
 dance | 0x13dbdfb6 | 0xe2e47ff9 | 0x13dbdfb6 | 0xe2e47ff9 | 1.50 | 0 | 180 | 0 | 4867
-cheer | 0x90a9c8c9 | 0x23c53301 | 0x90a9c8c9 | 0x23c53301 | 1.50 | 0 | 180 | 0 | 3133
-laugh | 0x6a4221f8 | 0x1c261747 | 0x6a4221f8 | 0x1c261747 | 1.40 | 0 | 180 | 0 | 2000
-flirt | 0x00bf847a | 0x7ffa8a3d | 0x00bf847a | 0x7ffa8a3d | 1.30 | 0 | 180 | 0 | 3283
-shrug | 0x85205e2a | 0x228ab117 | 0x85205e2a | 0x228ab117 | 1.40 | 0 | 180 | 0 | 1667
-cry | 0x5e28e226 | 0x6cb353cb | 0x5e28e226 | 0x6cb353cb | 1.40 | 0 | 180 | 0 | 4367
 drink | 0x007d844d | 0x888d3326 | 0x007d844d | 0x888d3326 | 1.40 | 0 | 180 | 0 | 3400
-smoke | 0x8dff3e68 | 0x6826b5a4 | 0x8dff3e68 | 0x6826b5a4 | 1.40 | 0 | 180 | 0 | 3417
 greet | 0x0121b1a3 | 0x2446f1b3 | 0x0121b1a3 | 0x2446f1b3 | 1.50 | 0 | 180 | 0 | 3000
 calm down | 0x019f87c0 | 0xcfddbd84 | 0x019f87c0 | 0xcfddbd84 | 1.50 | 0 | 180 | 0 | 3900
 dismiss | 0x0121b1a3 | 0x678ca090 | 0x0121b1a3 | 0x678ca090 | 1.50 | 0 | 180 | 0 | 3800
@@ -127,11 +127,20 @@ var (
 	paKnown bool
 )
 
+// faceOnlyClips: six gestures of the 2.1.16 catalog (cheer, laugh, flirt, shrug, cry, smoke) are clips for the face alone. With
+// nothing for the body both people stood in a T-pose, back to back, until it was over. They are off the list; a saved list may
+// still have them, so those lines are passed over too.
+var faceOnlyClips = map[uint32]bool{0x23c53301: true, 0x1c261747: true, 0x7ffa8a3d: true, 0x228ab117: true, 0x6cb353cb: true, 0x6826b5a4: true}
+
 func pairedAnims() []pairedAnim {
 	txt := C().PairedAnims
 	if strings.TrimSpace(txt) == "" {
 		txt = defaultPairedAnims
 	}
+	return pairedList(txt)
+}
+
+func pairedList(txt string) []pairedAnim {
 	var out []pairedAnim
 	for _, line := range strings.Split(txt, "\n") {
 		line = pairedFromCatalogLine(line)
@@ -157,7 +166,7 @@ func pairedAnims() []pairedAnim {
 		if a.DictB == "" {
 			a.DictB = a.DictA
 		}
-		if a.Name != "" && a.DictA != "" && a.ClipA != "" && a.ClipB != "" {
+		if a.Name != "" && a.DictA != "" && a.ClipA != "" && a.ClipB != "" && !faceOnlyClips[animHash(a.ClipA)] && !faceOnlyClips[animHash(a.ClipB)] {
 			out = append(out, a)
 		}
 	}
@@ -192,7 +201,7 @@ func pairedAvailable() []pairedAnim {
 	if ask {
 		var hs []string
 		seen := map[uint32]bool{}
-		for _, a := range all {
+		for _, a := range append(all[:len(all):len(all)], pairedList(defaultPairedAnims)...) { // the Companion menu's too
 			for _, d := range []string{a.DictA, a.DictB} {
 				if h := animHash(d); h != 0 && !seen[h] {
 					seen[h] = true
@@ -263,16 +272,20 @@ func findPaired(name string) (pairedAnim, bool) {
 			return a, true
 		}
 	}
+	if a, ok := menuAnimation(name); ok { // the Companion menu's, where your own list hasn't got it
+		return a, true
+	}
 	// other words for the same thing, then the longest name that fits ("a passionate kiss" isn't "kiss")
-	for _, w := range [][2]string{{"long", "long kiss"}, {"lasting", "long kiss"}, {"make out", "long kiss"}, {"making out", "long kiss"}, {"makeout", "long kiss"},
-		{"passion", "passionate kiss"}, {"deep", "passionate kiss"}, {"french", "passionate kiss"}, {"make out", "passionate kiss"}, {"long kiss", "passionate kiss"}} {
-		if strings.Contains(name, w[0]) {
-			for _, a := range av {
-				if a.Name == w[1] {
-					return a, true
-				}
+	want, only := pairedAlias(name)
+	for _, w := range want {
+		for _, a := range av {
+			if a.Name == w {
+				return a, true
 			}
 		}
+	}
+	if only {
+		return pairedAnim{}, false
 	}
 	best := -1
 	for i, a := range av {
@@ -289,6 +302,7 @@ func findPaired(name string) (pairedAnim, bool) {
 // playPaired: mover is lined up in front of anchor; mover plays the A half (they start it), anchor the B half.
 func playPaired(a pairedAnim, anchor, mover string) error {
 	req, ch := newReq()
+	fit, gap, side := kissFit(a)
 	then := func(c string) string {
 		if c == "" {
 			return "0"
@@ -303,7 +317,8 @@ func playPaired(a pairedAnim, anchor, mover string) error {
 		strconv.FormatUint(uint64(animHash(a.DictB)), 10), strconv.FormatUint(uint64(animHash(a.ClipB)), 10),
 		strconv.FormatUint(uint64(animHash(a.DictA)), 10), strconv.FormatUint(uint64(animHash(a.ClipA)), 10),
 		strconv.Itoa(int(math.Round(a.Fwd*100))), strconv.Itoa(int(math.Round(a.Side*100))), strconv.Itoa(int(a.Hdg)), loop, strconv.Itoa(a.Ms), then(a.ThenB), then(a.ThenA),
-		strconv.Itoa(int(math.Round(a.ThenFwd*100))), strconv.Itoa(int(math.Round(a.ThenSide*100))), strconv.Itoa(int(a.ThenHdg)), strconv.Itoa(kissFaces(a.Name)))
+		strconv.Itoa(int(math.Round(a.ThenFwd*100))), strconv.Itoa(int(math.Round(a.ThenSide*100))), strconv.Itoa(int(a.ThenHdg)), strconv.Itoa(kissFaces(a.Name)),
+		strconv.Itoa(fit), strconv.Itoa(gap), strconv.Itoa(side))
 	b, err := awaitReply(req, ch, 8*time.Second) // the plugin answers once it has seen both playing it
 	if err != nil {
 		return err
@@ -495,14 +510,7 @@ func offerPaired(names string) {
 	if names == "" {
 		return
 	}
-	one := "one of: " + names
-	if strings.Contains(names, "passionate kiss") {
-		one += " (kiss = short and tender, passionate kiss = deep, some seconds"
-		if strings.Contains(names, "long kiss") {
-			one += ", long kiss = a deep one that goes on until the player moves away"
-		}
-		one += ": take the one that fits what you say)"
-	}
+	one := pairedOffer(names)
 	params := map[string]string{
 		"PairedAnimWithPlayer": fmt.Sprintf(`{"anim": %q}`, one),
 		"PairedAnimWithPerson": fmt.Sprintf(`{"anim": %q, "target": "who, someone right next to you (not the player)"}`, one),

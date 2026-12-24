@@ -22,6 +22,7 @@ type placeBlip struct {
 	label   string
 	x, y, z float64
 	color   uint32
+	style   string // (2.2.11) "mission" | "work:<0xRRGGBB>": a custom marker (falls back to color)
 }
 
 var (
@@ -32,11 +33,12 @@ var (
 func wantedPlaceBlips() map[string]placeBlip {
 	out := map[string]placeBlip{}
 	if C().WorkplaceBlips {
-		for _, w := range workplaces() {
+		for i, w := range workplaces() {
 			if w.N < 1 || (w.X == 0 && w.Y == 0) {
 				continue
 			}
-			out["wp:"+strings.ToLower(w.Name)] = placeBlip{label: blipLabel(w.Name + " " + hudText(fmt.Sprintf("(%d working)", w.N))), x: w.X, y: w.Y, z: w.Z, color: colorBlue}
+			out["wp:"+strings.ToLower(w.Name)] = placeBlip{label: blipLabel(w.Name + " " + hudText(fmt.Sprintf("(%d working)", w.N))), x: w.X, y: w.Y, z: w.Z, color: colorBlue,
+				style: fmt.Sprintf("work:%d", workColors[i%len(workColors)])}
 		}
 	}
 	s := currentWorld()
@@ -58,7 +60,7 @@ func wantedPlaceBlips() map[string]placeBlip {
 		if x == 0 && y == 0 {
 			continue
 		}
-		out["q:"+q.ID] = placeBlip{label: blipLabel(hudText("Mission:") + " " + q.Title + " - " + questTextStep(q, o)), x: x, y: y, z: z, color: colorYellow}
+		out["q:"+q.ID] = placeBlip{label: blipLabel(hudText("Mission:") + " " + q.Title + " - " + questTextStep(q, o)), x: x, y: y, z: z, color: colorYellow, style: "mission"}
 	}
 	return out
 }
@@ -89,12 +91,12 @@ func runPlaceBlips() {
 			}
 		}
 		for key, b := range want {
-			sig := fmt.Sprintf("%s|%.0f,%.0f|%x", b.label, b.x, b.y, b.color)
+			sig := fmt.Sprintf("%s|%.0f,%.0f|%x|%s", b.label, b.x, b.y, b.color, b.style)
 			if pbShown[key] == sig {
 				continue
 			}
 			pbShown[key] = sig
-			sendCmd("UI", "blip", b.label, fmt.Sprintf("%s|%.2f,%.2f,%.2f|%d", key, b.x, b.y, b.z, b.color), "0", "", "", "")
+			sendCmd("UI", "blip", b.label, fmt.Sprintf("%s|%.2f,%.2f,%.2f|%d|%s", key, b.x, b.y, b.z, b.color, b.style), "0", "", "", "")
 		}
 		pbMu.Unlock()
 	}

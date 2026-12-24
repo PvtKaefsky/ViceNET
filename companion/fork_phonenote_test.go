@@ -7,100 +7,104 @@ import (
 	"time"
 )
 
-const meetingNote = "Ran into each other in person, Country: United States, state of Leonida; Area: Towns, Port Gellhorn; Street: Lewis Street; Landmark: at Dunk's Trailer; outdoors (Mon 01:54)."
+const (
+	notePlace = "Country: United States, state of Leonida; "
+	noteLong  = "The Very Long Named Shopping Center of Port Gellhorn"
+)
 
-func Test_PHONE_23_MeetingNoteInRussian(t *testing.T) {
-	withLanguage(t, "ru", map[string]string{nameFormKey + "Ana Ruiz": "Ана Руис", nameFormKey + "Lucia Caminos": "Лусия Каминос"})
-	const place, ru = "Country: United States, state of Leonida; ", "Страна: United States, штат Leonida; "
-	for s, want := range map[string]string{
-		meetingNote: "Случайная встреча. " + ru + "Район: Towns, Port Gellhorn; Улица: Lewis Street; Ориентир: Dunk's Trailer; на улице (Пн 01:54).",
-		"Met up in person as agreed, " + place + "Street: 5th Street (near Ocean Drive); Landmark: about 300 m from Ocean Beach; Right here: Deli; indoors (Sun 23:05).": "Встреча, как договаривались. " + ru + "Улица: 5th Street (рядом с Ocean Drive); Ориентир: Ocean Beach, примерно 300 м; Прямо здесь: Deli; в помещении (Вс 23:05).",
-		"Ana Ruiz came over to see Lucia Caminos in person, " + place + "indoors (07:00).":                                                                               "Визит: приходит Ана Руис, принимает Лусия Каминос. " + ru + "в помещении (07:00).",
-		"Ana Ruiz picked Lucia Caminos up, " + place + "outdoors ().":                                                                                                    "Поездка: везёт Ана Руис, едет Лусия Каминос. " + ru + "на улице ().",
-		"Ana Ruiz picked the player up, " + place + "outdoors ().":                                                                                                       "Поездка: везёт Ана Руис, едет игрок. " + ru + "на улице ().",
-		"Ana Ruiz waved.": "Ana Ruiz waved.",
-	} {
-		if got := phoneNoteText(s); got != want {
-			t.Errorf("%q\n got %q\nwant %q", s, got, want)
+var shortNotes = []struct{ stored, en, ru string }{
+	{"Ran into each other in person, " + notePlace + "Area: Towns, Port Gellhorn; Street: Lewis Street; Landmark: at Dunk's Trailer; outdoors (Mon 01:54).",
+		"Ran into each other · Dunk's Trailer · Mon 01:54", "Случайная встреча · Dunk's Trailer · Пн 01:54"},
+	{"Met up in person as agreed, " + notePlace + "Street: 5th Street (near Ocean Drive); Landmark: about 300 m from Ocean Beach; Right here: Deli; indoors (Sun 23:05).",
+		"Met up · near Ocean Beach · Sun 23:05", "Встреча, как договаривались · рядом с Ocean Beach · Вс 23:05"},
+	{"Ana Ruiz came over to see Lucia Caminos in person, " + notePlace + "Street: 5th Street (near Ocean Drive); indoors (07:00).",
+		"Ana Ruiz came over to see Lucia Caminos · 5th Street", "Визит: приходит Ана Руис, принимает Лусия Каминос · 5th Street"},
+	{"Ana Ruiz picked Lucia Caminos up, " + notePlace + "Area: Vice City, Bayside; outdoors ().",
+		"Ana Ruiz picked Lucia Caminos up · Vice City, Bayside", "Поездка: везёт Ана Руис, едет Лусия Каминос · Vice City, Bayside"},
+	{"Ana Ruiz picked the player up, " + notePlace + "Area: Vice City, Bayside; outdoors ().",
+		"Ana Ruiz picked the player up · Vice City, Bayside", "Поездка: везёт Ана Руис, едет игрок · Vice City, Bayside"},
+	{"Ran into each other in person, " + notePlace + "outdoors (Mon 01:54).",
+		"Ran into each other · Mon 01:54", "Случайная встреча · Пн 01:54"},
+	{"Ran into each other in person, " + notePlace + "Landmark: about 300 m from " + noteLong + "; outdoors (Mon 01:54).",
+		"Ran into each other · near The Very Long Named Shopping Cente… · Mon 01:54", "Случайная встреча · рядом с The Very Long Named Shopping Cente… · Пн 01:54"},
+}
+
+// eachShortNote runs f in ru and in en for each note of the spec's table "Short notes", stored as the newest entry of the
+// contact key.
+func eachShortNote(t *testing.T, key string, f func(t *testing.T, stored, want string)) {
+	t.Helper()
+	for lang, names := range map[string]map[string]string{"ru": {nameFormKey + "Ana Ruiz": "Ана Руис", nameFormKey + "Lucia Caminos": "Лусия Каминос"}, "en": nil} {
+		withLanguage(t, lang, names)
+		for _, n := range shortNotes {
+			want := map[string]string{"ru": n.ru, "en": n.en}[lang]
+			phoneNote(key, n.stored)
+			t.Run(want, func(t *testing.T) { f(t, n.stored, want) })
+			if th := thread(key); th[len(th)-1].Text != n.stored {
+				t.Errorf("the stored note became %q", th[len(th)-1].Text)
+			}
 		}
 	}
+}
+
+func phoneNoteShown(screen string) string {
+	var shown []string
+	for _, it := range strings.Split(screen, "\x1D") {
+		if f := strings.Split(it, "\x1F"); f[0] == "e" {
+			shown = append(shown, f[1])
+		}
+	}
+	return strings.Join(shown, " ")
 }
 
 func Test_PHONE_23_PhoneShowsTheNote(t *testing.T) {
-	withLanguage(t, "ru", nil)
-	near := strings.Replace(meetingNote, "Lewis Street; Landmark: at", "Lewis Boulevard North (near Ocean Drive); Landmark: about 300 m from", 1)
-	if p := phoneParts([]PhoneMsg{{Text: near}}); len(p) < 2 || !strings.HasSuffix(p[0].Text, "Landmark:") {
-		t.Fatalf("the English note is not cut inside a label: %q", p[0].Text)
-	}
-	harbor := strings.Replace(meetingNote, "Lewis Street; Landmark: at Dunk's Trailer", "Lewis Boulevard North; Landmark: at Old Lewis Pawn & Gun - Port Gellhorn", 1)
-	if p := phoneParts([]PhoneMsg{{Text: phoneNoteText(harbor)}}); len(p) < 2 || !strings.HasSuffix(p[0].Text, "- Port") {
-		t.Fatalf("the Russian note is not cut inside a place name: %q", p[0].Text)
-	}
-	keys := phoneContacts(t, 3)
-	for i, note := range []string{meetingNote, near, harbor} {
-		key := keys[i]
-		phoneNote(key, note)
-		appendMsg(key, PhoneMsg{From: "npc", Text: "Ran into each other in person, he said", Time: time.Now(), Read: true})
+	key := phoneContacts(t, 1)[0]
+	phoneNote(key, strings.Replace(shortNotes[0].stored, "Dunk's Trailer", "Old Diner", 1))
+	t.Cleanup(func() { uiMu.Lock(); phoneFromTile = false; uiMu.Unlock() })
+	eachShortNote(t, key, func(t *testing.T, _, want string) {
 		for _, version := range []string{"tile", "native", "standalone"} {
-			t.Run(version, func(t *testing.T) {
-				withPhone(t, version != "standalone")
-				openThread(key)
-				uiMu.Lock()
-				phoneFromTile = version == "tile"
-				uiMu.Unlock()
-				t.Cleanup(func() { uiMu.Lock(); phoneFromTile = false; uiMu.Unlock() })
-				screen := phoneScreen(version != "standalone")
-				if version == "standalone" {
-					for _, w := range []string{"Случайная встреча", "Port", "Gellhorn", "Ориентир", "(Пн"} {
-						if !strings.Contains(screen, w) {
-							t.Errorf("no %q", w)
-						}
-					}
-				} else {
-					var shown []string
-					for _, it := range strings.Split(screen, "\x1D") {
-						if f := strings.Split(it, "\x1F"); f[0] == "e" {
-							shown = append(shown, f[1])
-						}
-					}
-					if got := strings.Join(shown, " "); got != phoneNoteText(note) {
-						t.Errorf("the note is shown as %q", got)
-					}
+			withPhone(t, version != "standalone")
+			openThread(key)
+			uiMu.Lock()
+			phoneFromTile = version == "tile"
+			uiMu.Unlock()
+			screen := phoneScreen(version != "standalone")
+			if version != "standalone" {
+				if got := phoneNoteShown(screen); got != strings.ReplaceAll(want, "…", "...") {
+					t.Errorf("%s: the notes show as %q, want %q", version, got, want)
 				}
-				for _, w := range []string{"Country", "Area:", "Landmark", "outdoors", "300 m from", "(Mon"} {
-					if strings.Contains(screen, w) {
-						t.Errorf("%q is left in English", w)
-					}
+				continue
+			}
+			for _, w := range strings.Fields(want) {
+				if !strings.Contains(screen, w) {
+					t.Errorf("%s: no %q", version, w)
 				}
-				if !strings.Contains(screen, "Ran into each other") {
-					t.Error("a contact's own message was changed")
-				}
-				if th := thread(key); th[len(th)-2].Text != note {
-					t.Errorf("the stored note became %q", th[len(th)-2].Text)
-				}
-			})
+			}
+			if strings.Contains(screen, "Old Diner") || strings.Contains(screen, "Country") {
+				t.Errorf("%s: an older note or the long form shows", version)
+			}
 		}
-	}
+	})
 }
 
 func Test_PHONE_24_ListShowsTheNote(t *testing.T) {
-	keys := phoneContacts(t, 1)
-	phoneNote(keys[0], meetingNote)
-	for lang, want := range map[string]string{"ru": "Случайная встреча. Страна", "en": "Ran into each other"} {
-		withLanguage(t, lang, nil)
+	key := phoneContacts(t, 1)[0]
+	eachShortNote(t, key, func(t *testing.T, _, want string) {
 		eachVersion(t, func(t *testing.T, native bool) {
 			rows := phoneList()
 			uiMu.Lock()
 			phoneRows = rows
 			uiMu.Unlock()
-			if screen := phoneScreen(native); !strings.Contains(screen, want) {
-				t.Errorf("%s: the list does not show %q", lang, want)
+			start := string([]rune(want)[:15])
+			if screen := phoneScreen(native); !strings.Contains(screen, start) {
+				t.Errorf("the list does not show %q", start)
 			}
 		})
-	}
-	if th := thread(keys[0]); th[len(th)-1].Text != meetingNote {
-		t.Errorf("the stored note became %q", th[len(th)-1].Text)
-	}
+		for _, c := range phoneList() {
+			if got := phoneSub(c); c.Key == key && got != want {
+				t.Errorf("the row shows %q, want %q", got, want)
+			}
+		}
+	})
 }
 
 func Test_PHONE_25_OtherNotesInRussian(t *testing.T) {
@@ -112,6 +116,7 @@ func Test_PHONE_25_OtherNotesInRussian(t *testing.T) {
 		"In person: Spent about 3 min together in person.":                                "При встрече: вместе около 3 мин.",
 		"In person: Spent about 3 min together in person; last said: Kyle: See you":       "При встрече: вместе около 3 мин; напоследок: Кайл: See you",
 		"In person: Spent about 3 min together in person; last said: the player: Bye":     "При встрече: вместе около 3 мин; напоследок: игрок: Bye",
+		"In person: Kyle asked about Port. Then he left.":                                 "При встрече: Kyle asked about Port.",
 		"Planned: meeting you at where Diana is at 3:04 PM.":                              "План: встреча (рядом с вами), в 15:04.",
 		"Planned: meeting you at here at 3:04 PM.":                                        "План: встреча (рядом с вами), в 15:04.",
 		"The meeting at where Diana is didn't happen: Diana and Kyle never met up there.": "Встреча не состоялась (рядом с вами): Диана и Кайл там не увиделись.",
@@ -127,9 +132,14 @@ func Test_PHONE_25_OtherNotesInRussian(t *testing.T) {
 		"Diana added Kyle":                                                                "Теперь в группе: Кайл",
 		`Diana named the group "Port"`:                                                    "Новое название группы: «Port»",
 	} {
-		appendMsg(keys[0], PhoneMsg{From: "event", Text: s, Time: time.Now(), Read: true})
+		if strings.HasPrefix(s, "Diana ") {
+			appendMsg(keys[0], PhoneMsg{From: "event", Text: s, Time: time.Now(), Read: true})
+		} else {
+			phoneNote(keys[0], s)
+		}
 		th := thread(keys[0])
-		if got := phoneNotes(th)[len(th)-1].Text; got != want {
+		notes := phoneNotes(forPlayer(th))
+		if got := notes[len(notes)-1].Text; got != want {
 			t.Errorf("%q in the conversation\n got %q\nwant %q", s, got, want)
 		}
 		for _, c := range phoneList() {

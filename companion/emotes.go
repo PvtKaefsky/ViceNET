@@ -168,6 +168,7 @@ func searchEmotes(query string, male bool, limit int) []EmoteHit {
 
 // playEmote: search, pick, play, log. dur is how long the NPC keeps it up.
 func playEmote(npcID, who, line, query string, male bool, dur time.Duration) {
+	emotedAt.Store(npcID, time.Now()) // (2.2.15) ViceNet put them in it: TALK still shows on them
 	// (2.0.72) no scenario in a fight: "crouch" mid-shootout picked a squat-rack workout and held a companion there
 	if combatActive(npcID) {
 		docWrite("emote", who+": no emote in a fight ("+query+")")
@@ -329,4 +330,14 @@ func furnitureEmote(npcID string, rec EmoteSearch, ms int64) {
 		}
 	}
 	docWrite("emote", fmt.Sprintf("%s: no spot for %s nearby, and no standing emote fits", npcName(npcID), rec.Chosen.Name))
+}
+
+var emotedAt sync.Map // entity -> when ViceNet last gave them an animation
+
+// emotedRecently (2.2.15): ViceNet gave them an animation in the last 3 minutes.
+func emotedRecently(id string) bool {
+	if v, ok := emotedAt.Load(id); ok {
+		return time.Since(v.(time.Time)) < 3*time.Minute
+	}
+	return false
 }

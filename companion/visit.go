@@ -21,7 +21,17 @@ import (
 //   4. within shouting range: they call out to the target.
 //   5. at talking distance: the visit has arrived; they stand and talk.
 
+// visitOnWay (2.2.21): visitors still walking over to the player (entity -> last seen walking).
+var visitOnWay sync.Map
+
+// visitorWalking: they're a visitor on their way over right now.
+func visitorWalking(id string) bool {
+	t, ok := visitOnWay.Load(id)
+	return ok && time.Since(t.(time.Time)) < 4*time.Second
+}
+
 type Visit struct {
+	sideN                              int // (2.2.21) sidesteps tried
 	Key, Name, Target, TargetName, Ent string
 	Why                                string // 1.21: why they came ("texted": the phone conversation is the reason)
 	Bring                              string // 1.23: a friend they bring along ("one of my girlfriends")
@@ -52,6 +62,9 @@ type Visit struct {
 	attacked                           bool
 	DestX, DestY, DestZ                float64   // 2.0.59: where they drive to: where the target was when the visit was set up
 	Crew                               int       // (2.1.28) a hostile visitor's crew, spawned with them when they go for it
+	crewSent                           bool      // (2.2.18) the crew is on its way (sent off while the leader was still coming)
+	crewAt                             time.Time // when
+	CrewIDs                            []string  // the crew's people, as they're made
 	carTries                           int       // (2.1.28) times they were sent to their car and didn't get in
 	awayAt                             time.Time // (2.2.1) last time they were caught driving away
 	awayN                              int
@@ -99,6 +112,12 @@ func startHostileVisit(n NPC, by, why string) (string, error) {
 func startVisitFull(n NPC, target string, urgent bool, why, bring, by string, hostile bool) (string, error) {
 	if n.Deceased {
 		return "", errors.New(n.Name + " is dead")
+	}
+	// (2.2.11) someone in a running mission stays where the mission has them: Esther, who'd texted she couldn't
+	// leave her post, drove 3 km to come and see Kavya and turned up in front of you as you texted her. Only the
+	// dashboard, or someone coming after you, gets past this.
+	if why != "dashboard" && !hostile && questKeepsThem(n.VNID) {
+		return "", errors.New(n.Name + " is part of a mission you're on and stays where it has them")
 	}
 	s := currentWorld()
 	if s == nil || !isConnected() {
@@ -560,6 +579,7 @@ func runVisit(v *Visit) {
 		if f := npcSnapshot(v.Key); v.Target == "player" && (f.Following || f.Guard || p.Follower || p.Guard) && (p.Inpv || v.companion) {
 			visitMu.Lock()
 			v.State = "arrived"
+			visitOnWay.Delete(v.Ent)
 			visitMu.Unlock()
 			docWrite("visit", v.Name+": with you now as your companion; the visit is done")
 			// (2.1.31) they became your companion on the way (within 100 m): they still walk up and say why they
@@ -679,6 +699,20 @@ func runVisit(v *Visit) {
 		// (2.0.2) a hostile visit: no texts, no friendly call; close enough, they get out and attack
 		if v.Hostile {
 			v.texted, v.called = true, true
+			// (2.2.18) the crew comes WITH the leader: sent off while the leader is still 220 m out, and the leader
+			// holds back (30 m off, saying nothing) until they're all there, up to a minute. One man showed up,
+			// said his line, and the rest arrived 1-2 minutes later.
+			if v.Crew > 0 && !v.crewSent && d <= 220 {
+				v.crewSent, v.crewAt = true, time.Now()
+				go spawnCrew(v, p)
+			}
+			if d <= 30 && !v.attacked && v.Crew > 0 && !crewReady(v, s) && time.Since(v.crewAt) < 60*time.Second {
+				if !p.Veh && time.Since(v.lastCmd) > 4*time.Second {
+					v.lastCmd = time.Now()
+					sendCmd("ACT", "goto", v.Ent, noID, fmt.Sprintf("%.1f,%.1f,%.1f", p.X, p.Y, p.Z)) // stay put
+				}
+				continue
+			}
 			if d <= 30 && !v.attacked {
 				if p.Veh {
 					if !v.outOfCar {
@@ -689,6 +723,7 @@ func runVisit(v *Visit) {
 				}
 				v.attacked = true
 				v.State = "arrived"
+				visitOnWay.Delete(v.Ent)
 				markAggressor(v.Ent, v.Target, v.Why) // (2.1.50) they know THEY came for them
 				if v.Style == "fists" {
 					// (2.2.6) fists first: weapons away, straight into a fist fight
@@ -706,7 +741,8 @@ func runVisit(v *Visit) {
 					aimThenAttack(v.Ent, v.Target)
 				}
 				go pressAttack(v.Ent, v.Target) // (2.2.4) and they keep at it
-				if v.Crew > 0 {
+				if v.Crew > 0 && !v.crewSent {
+					v.crewSent = true
 					go spawnCrew(v, p) // (2.1.28) their crew piles out with them
 				}
 				trig := hostileTrig(v)
@@ -787,6 +823,7 @@ func runVisit(v *Visit) {
 			continue
 		case d <= 6 && v.companion:
 			v.State = "arrived"
+			visitOnWay.Delete(v.Ent)
 			if !v.greeted {
 				v.greeted = true
 				arrivalLine(v)
@@ -798,6 +835,7 @@ func runVisit(v *Visit) {
 			continue // following you: the follow task brings them over
 		case d <= 4:
 			v.State = "arrived"
+			visitOnWay.Delete(v.Ent)
 			// (1.21) they say something about why they came (the texts), then stay with the player
 			if !v.greeted {
 				v.greeted = true
@@ -838,6 +876,16 @@ func runVisit(v *Visit) {
 			}
 		default:
 			v.State = "walking"
+			visitOnWay.Store(v.Ent, time.Now()) // (2.2.21) their lines on the way don't stop and turn them
+			// (2.2.21) stopped on purpose (a conversation package on them, a line being said): not stuck. Vanessa
+			// went back and forth: her call-out line stopped her and turned her to you, the stuck check took that
+			// for being caught on something and sent her 5 m to the side (toward a building), and so on.
+			if inTalk(v.Ent) {
+				dropTalk(v.Ent) // still on their way: they keep walking over
+				v.stuckT, v.walkProg = time.Time{}, time.Now()
+			} else if pedSpeakingNow(v.Ent) {
+				v.stuckT, v.walkProg = time.Time{}, time.Now()
+			}
 			// (2.1.64) close, on foot, no closer for 8 s (walking into a pole, a wall): a step to the side, then on.
 			// Stuck 12 s within 35 m: their first line is said from there, never nothing
 			if d < 60 {
@@ -847,8 +895,15 @@ func runVisit(v *Visit) {
 				moved := math.Hypot(p.X-v.stuckX, p.Y-v.stuckY) > 2.5
 				if v.stuckT.IsZero() || d < v.stuckD-1.5 || moved {
 					v.stuckD, v.stuckT, v.stuckX, v.stuckY = d, time.Now(), p.X, p.Y
-				} else if time.Since(v.stuckT) > 8*time.Second && time.Now().After(v.sideUntil) {
-					a := math.Atan2(ty-p.Y, tx-p.X) + math.Pi/2*float64(1-2*rand.Intn(2))
+				} else if time.Since(v.stuckT) > 12*time.Second && time.Now().After(v.sideUntil) {
+					// (2.2.21) the same side each time (it was a random side every try: back and forth), the other
+					// side only after two tries there got nowhere
+					v.sideN++
+					sgn := 1.0
+					if (v.sideN/2)%2 == 1 {
+						sgn = -1
+					}
+					a := math.Atan2(ty-p.Y, tx-p.X) + math.Pi/2*sgn
 					sendCmd("ACT", "goto", v.Ent, noID, fmt.Sprintf("%.1f,%.1f,%.1f", p.X+5*math.Cos(a), p.Y+5*math.Sin(a), p.Z))
 					v.sideUntil, v.lastCmd = time.Now().Add(3*time.Second), time.Now()
 					v.stuckD, v.stuckT, v.stuckX, v.stuckY = d, time.Now().Add(3*time.Second), p.X, p.Y
@@ -1372,4 +1427,27 @@ func pressAttack(id, target string) {
 		idle = 0
 		time.Sleep(3 * time.Second)
 	}
+}
+
+// crewReady (2.2.18): the leader's crew is there: everyone made who's still standing is within 35 m of who they
+// came for (and at least one was made, or 10 s passed without any: then they come alone).
+func crewReady(v *Visit, s *Snapshot) bool {
+	visitMu.Lock()
+	ids := append([]string(nil), v.CrewIDs...)
+	visitMu.Unlock()
+	if len(ids) == 0 {
+		return time.Since(v.crewAt) > 10*time.Second
+	}
+	tx, ty := s.Player.X, s.Player.Y
+	if v.Target != "player" {
+		if q, ok := s.ped(v.Target); ok {
+			tx, ty = q.X, q.Y
+		}
+	}
+	for _, id := range ids {
+		if p, ok := s.ped(id); ok && !p.Dead && math.Hypot(p.X-tx, p.Y-ty) > 35 {
+			return false
+		}
+	}
+	return true
 }

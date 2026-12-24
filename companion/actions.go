@@ -312,9 +312,18 @@ var actionDefs = []*ActionDef{
 	// --- Items & money
 	{Name: "GiveItemToPlayer", Category: "Items & money", DefaultOn: true, Params: `{"item": "one of your items"}`,
 		Description: "Hand the player one of the things you're carrying.", Effect: "ViceNet inventory: moves the item to the player", When: "you carry something",
-		eligible: func(p Ped, n NPC, s *Snapshot) bool { return len(n.Items) > 0 },
+		eligible: func(p Ped, n NPC, s *Snapshot) bool {
+			// (2.2.11) a mission's hand-over is the real one; anyone else in a running step can't fake one
+			if _, _, ok := questHandover(n.VNID, "AcquireItem"); ok {
+				return true
+			}
+			return len(n.Items) > 0 && !inQuestStep(n.VNID)
+		},
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
-			if prm["item"] == "" {
+			if questGaveToPlayer(n) {
+				return n.Name + " handed it over"
+			}
+			if prm["item"] == "" || sameHandover(n.Key, prm["item"], false, 0) { // the Companion menu has just moved that gun
 				return ""
 			}
 			if isWeaponWord(prm["item"]) || gunTheyHave(n, prm["item"]) != 0 {
@@ -441,7 +450,10 @@ var actionDefs = []*ActionDef{
 		Description: "Take something the player is handing you (\"here, take my sunglasses\", \"take my gun\"). Only when they actually offer it in words: never when they refuse, and never take it yourself.", Effect: "ViceNet inventory: moves it from the player to you (a gun leaves the player's inventory for real and goes into yours: you can draw and use it once the game confirms it)", When: "the player offered it",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return bizVisitorOf(p.ID) == nil }, // (2.2.10) a visitor shaking you down can't take your things
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
-			if prm["item"] == "" {
+			if questPlayerGave(n) { // (2.2.11) the mission's delivery, handed over in person
+				return n.Name + " took it"
+			}
+			if prm["item"] == "" || sameHandover(n.Key, prm["item"], true, gunInHand(s)) { // the Companion menu has just moved that gun
 				return ""
 			}
 			if guns := playerGuns(s, prm["item"]); len(guns) > 0 && gameConnected() { // in hand or put away

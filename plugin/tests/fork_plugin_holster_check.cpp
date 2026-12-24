@@ -15,6 +15,7 @@ uint64_t sim(uint64_t id, const uint64_t* a, uint64_t* r) {
     case N_IN_VEHICLE: return isEnt(a, kyle) && g_inCar;
     case N_DEAD: return isEnt(a, kyle) && g_dead;
     case N_BEST_WEAPON: return GUN;
+    case N_HAS_WEAPON: return isEnt(a, kyle) && uint32_t(a[2]) == GUN;
     }
     return 0;
 }

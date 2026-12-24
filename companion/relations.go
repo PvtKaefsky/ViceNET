@@ -30,6 +30,9 @@ type Relation struct {
 	First        time.Time `json:"first"`
 	Last         time.Time `json:"last"`
 	Notes        []string  `json:"notes,omitempty"`
+	// (2.2.11) who has actually learned whose name (heard it, or was told it): the knower's key -> true. Being
+	// near each other, or talking, doesn't teach a name.
+	KnowsName map[string]bool `json:"knows_name,omitempty"`
 }
 
 var (
@@ -300,4 +303,32 @@ func playerRelationWords(key string) string {
 		return lv + " (" + confidantText() + ")"
 	}
 	return lv
+}
+
+// setNameKnown (2.2.11): knower (a relation key) has learned the name of who (a relation key). Kept.
+func setNameKnown(knower, who string) {
+	if knower == "" || who == "" || knower == who {
+		return
+	}
+	pk, x, y := pairKey(knower, who)
+	relMu.Lock()
+	r := rels[pk]
+	if r == nil {
+		r = &Relation{A: x, B: y, First: time.Now()}
+		rels[pk] = r
+	}
+	if r.KnowsName == nil {
+		r.KnowsName = map[string]bool{}
+	}
+	r.KnowsName[knower] = true
+	relMu.Unlock()
+}
+
+// nameKnownStored (2.2.11): knower learned who's name (kept across sessions).
+func nameKnownStored(knower, who string) bool {
+	pk, _, _ := pairKey(knower, who)
+	relMu.Lock()
+	defer relMu.Unlock()
+	r := rels[pk]
+	return r != nil && r.KnowsName[knower]
 }

@@ -221,8 +221,23 @@ func businessDay(day string) {
 		left := l.Balance
 		saveStaffLocked()
 		staffMu.Unlock()
+		// (2.2.11) everyone who works there knows, as it happens (the ones it hit, the rest of the staff, and the
+		// manager, who answers for the takings)
+		hitK := map[string]bool{}
 		for _, h := range hit {
+			hitK[h.Key] = true
 			addMemory(h.Key, fmt.Sprintf("A bad day at work at %s (%s): %s It cost $%d of the takings.", place, strings.ToLower(sevWord(sev)), reason, loss))
+		}
+		mgr, hasMgr := placeManager(place)
+		for _, e := range activeEmployees() {
+			if !strings.EqualFold(e.WorkName, place) || hitK[e.Key] {
+				continue
+			}
+			if hasMgr && e.Key == mgr.Key {
+				addMemory(e.Key, fmt.Sprintf("As manager of %s: we took a loss today (%s): %s $%d gone from the takings; $%d left. %s will want to know what you're doing about it.", place, strings.ToLower(sevWord(sev)), reason, loss, left, playerName()))
+				continue
+			}
+			addMemory(e.Key, fmt.Sprintf("At work at %s we lost $%d today (%s): %s", place, loss, strings.ToLower(sevWord(sev)), reason))
 		}
 		noticeInfo("", place, fmt.Sprintf("%s: $%d lost from the takings (%s). $%d left with the manager.", sevWord(sev), loss, truncate(reason, 90), left))
 		docWrite("staff", fmt.Sprintf("%s %s: bad day (%s) cost $%d: %s", day, place, sevWord(sev), loss, reason))
