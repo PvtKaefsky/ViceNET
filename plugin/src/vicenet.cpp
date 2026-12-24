@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.2.25"
+#define VN_VERSION "2.2.32"
 
 namespace {
 
@@ -877,6 +877,7 @@ void aimDrop(const Entity& p);
 struct Companion { Entity ped; bool ofCar = false; /* (2.1.85) driving or riding in the other car after you: the companion loop leaves them alone */ uint64_t vzSince = 0; bool guard = false; uint32_t origGroup = 0, origHome = 0; bool waiting = false; uint64_t nextHold = 0; uint64_t freeUntil = 0; uint64_t outUntil = 0; uint64_t busyUntil = 0; float leash = 100.f; int lastGait = 0; int lastForm = -1; uint64_t groupAt = 0; bool inGroup = false; float freeFar = 90.f; bool freeStay = false; bool freeArmed = false; uint64_t fightAt = 0; uint64_t followAt = 0; bool footOk = false, idle = false, hasSlot = false; float sx = 0, sy = 0; uint64_t slotAt = 0, faceAt = 0;
     float px = 0, py = 0; uint64_t movedAt = 0, unstuckUntil = 0; int stuckN = 0;
     bool crouched = false, climbTried = false, navUp = false; uint64_t navAt = 0, coverAt = 0;
+    bool sneakMove = false; uint64_t crouchTryAt = 0;  // (2.2.31) following you crouched while you move
     uint64_t breakUntil = 0, doorAt = 0;
     uint64_t fullAt = 0;  // (2.1.81) the last "car_full" sent for them
     bool navFar = false; float bestD = 0; uint64_t progAt = 0, warpAt = 0;
@@ -888,9 +889,13 @@ struct Companion { Entity ped; bool ofCar = false; /* (2.1.85) driving or riding
     bool relSet = false;  // (2.1.28 experimental) put in the player's relationship group: theirs comes back on release
     Entity boat;  // (2.1.21) standing on your boat (attached to it): there was no free seat for them
     uint64_t inVehAt = 0;  // (2.1.53) last seen in a vehicle
+    uint64_t exitSeen = 0, exitWalkUntil = 0;  // (2.2.26) the inVehAt of the car ride they've walked away from; walking to their spot until
     float goodD = 0; uint64_t goodAt = 0;  // (2.1.10) the closest they've got lately, and when  // (2.1.8) who they were set on, and when (retargeting in a fight)
     bool rt = false; uint32_t rtSeq = 0, rtSent = 0; uint64_t rtSince = 0, rtAt = 0, rtProg = 0; float rtBest = 0; int rtSkips = 0;
-    int obKnee = 0, obChest = 0; uint64_t obAt = 0, obActAt = 0; };  // (2.2.21) what's in front of them on the follow task  // (2.1.7) retracing your path  // (2.0.75) route planner when far; progress; catch-up  // (2.0.72) broke off a fight to stay with you; walking to their car door  // (2.0.69) crouch, cover, vault, levels  // (2.0.68) caught on something: routed around it
+    int obKnee = 0, obChest = 0; uint64_t obAt = 0, obActAt = 0;  // (2.2.21) what's in front of them on the follow task
+    bool liftInv = false; uint64_t liftStillAt = 0;  // (2.2.26) riding a lift with you
+    uint64_t talkUntil = 0; float talkX = 0.f, talkY = 0.f;  // (2.2.26) off talking to someone (the follow waits)
+};  // (2.1.7) retracing your path  // (2.0.75) route planner when far; progress; catch-up  // (2.0.72) broke off a fight to stay with you; walking to their car door  // (2.0.69) crouch, cover, vault, levels  // (2.0.68) caught on something: routed around it
 Companion g_comp[8];
 // (2.2.21) the line-of-sight probe and its result (the same natives as lookProbe's, below)
 constexpr uint64_t N_OB_PROBE = 0xC22B06F181160A27ull, N_OB_RESULT = 0xAEF704E212175383ull;
@@ -1271,11 +1276,17 @@ void releaseComp(const Entity& p) {
             if (c->origHome) PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(p, c->origHome);
         }
         PED::SET_PED_KEEP_TASK(p, FALSE);
-        TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
-        TASK::TASK_WANDER_STANDARD(p, 10.f, 10);
-        if (!PED::IS_PED_DEAD_OR_DYING(p, TRUE)) bagLeave(p);
-        Entity q = p;
-        ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&q));
+        // (2.2.28) riding in your car: they stay in their seat (a wander task pulled Rosario out of the car the
+        // moment she quit, with you at the wheel); ViceNet lets them out once you stop or get out
+        Entity meV = PED::GET_VEHICLE_PED_IS_USING(PLAYER::PLAYER_PED_ID(), FALSE);
+        bool ridingWithMe = meV.valid() && PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) && PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == meV;
+        if (!PED::IS_PED_DEAD_OR_DYING(p, TRUE)) bagLeave(p);  // (PR #103) the bag they carry for you is kept
+        if (!ridingWithMe) {
+            TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+            TASK::TASK_WANDER_STANDARD(p, 10.f, 10);
+            Entity q = p;
+            ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&q));
+        }
     }
     *c = Companion{};
 }
@@ -1293,6 +1304,7 @@ constexpr uint64_t N_IS_CLIMBING = 0xB74019DCAC1734B0ull;    // (ped) -> bool
 constexpr uint64_t N_GOING_COVER = 0xC81A652A609A243Aull;    // (ped) -> int
 constexpr uint64_t N_AIM_COVER = 0x95CCFF1AC6674ED8ull;      // (ped) -> int
 extern bool g_sneaking;
+int g_crouchMoveOK = -1;  // (2.2.31) does a companion keep the crouch while following? -1 not tried yet
 uint64_t g_coverAt; float g_coverX, g_coverY;  // the player went into cover there
 bool g_compFight = true;  // (2.0.72) every companion joins your fights (FORM's 4th field)
 // (2.1.39) combat positioning (FORM fields 10-12): in a fight companions keep to your side: the game's defensive
@@ -1333,7 +1345,15 @@ void driveBy(const Entity& p, const Entity& t) {
     PED::SET_PED_KEEP_TASK(p, TRUE);
 }
 bool g_keepSeat = true;   // (2.0.72) keep you in your passenger seat if you lose the struggle for the wheel (5th field)
+bool locoBusy(const Entity& p);  // (2.2.26) the locomotion controller (below)
 float g_warpDist = 75.f;  // (2.0.75) a companion further than this (m) is brought to you (FORM's 6th field; 0 = never)
+// (2.2.26) you riding a lift: going up or down faster than 0.5 m/s with almost no movement across, on foot, not
+// falling, ragdolling or on a ladder. Companions who got in with you sometimes died on the way: something moved
+// them during the ride (a follow order, a step toward their spot), and they fell down the shaft. While it lasts and
+// for 4 s after, companions within 4 m across of you stand still and can't be hurt; when it stops, anyone of them
+// left more than 3 m above or below you is put beside you.
+float g_liftZ = 0.f, g_liftX = 0.f, g_liftY = 0.f; uint64_t g_liftAt = 0, g_liftUntil = 0; bool g_liftOn = false;
+bool liftRiding(uint64_t now) { return g_liftOn && now < g_liftUntil; }
 // (2.0.75) where you've been: a spot every 2 m you move (on foot or in a car), the last 48. A companion who has
 // fallen too far behind is put on one of these: ground you actually walked or drove over, behind you.
 // (2.1.7) a crumb also when you go up or down 1.5 m without moving across (a ladder, a lift, stairs on the spot),
@@ -1409,6 +1429,25 @@ uint32_t trailRouteStart(const Vector3& p, float d) {
     return best;
 }
 // the newest crumb at least 14 m from you (out of your way, usually out of view behind you), at most 45 m
+// safeBehind (2.2.26): the game's safe spot for a person (GET_SAFE_COORD_FOR_PED, as PEDSAFE uses it) 8 m behind
+// you, on your level. A companion left far behind was only brought to you onto your own path (trailBehind): with
+// no crumbs 14-45 m behind you (you'd come by car, a taxi, a cutscene, or turned back), nobody was brought at all.
+bool safeBehind(const Entity& me, const Vector3& mc, Vector3& out) {
+    if (!nativeOk(0x75BE663549E37178ull)) return false;
+    float hh = ENTITY::GET_ENTITY_HEADING(me);  // radians in this build (as everywhere here)
+    Vector3 b = mc; b.x += fsin(hh) * 8.f; b.y -= fsin(hh + 1.5707963f) * 8.f;
+    const int fls[3] = {4 | 8, 8, 0};
+    for (int fl : fls) {
+        alignas(16) float sp[4] = {0, 0, 0, 0};
+        if (vh::invoke<bool>(0x75BE663549E37178ull, b, TRUE, reinterpret_cast<Any>(sp), fl) && (sp[0] != 0.f || sp[1] != 0.f)) {
+            float dz = sp[2] - mc.z; if (dz < 0) dz = -dz;
+            if (dz > 3.f) continue;
+            out = v3(sp[0], sp[1], sp[2] + 0.1f);
+            return true;
+        }
+    }
+    return false;
+}
 bool trailBehind(const Vector3& me, Vector3& out) {
     for (int k = 1; k <= g_trailN; ++k) {
         const Trail& c = g_trail[(g_trailHead + 48 - k) % 48];
@@ -1629,6 +1668,25 @@ void staffTick() {
             if (f.lastHp > 0 && hp < f.lastHp && nativeOk(N_SET_HEALTH)) { vh::invoke<void>(N_SET_HEALTH, f.ped, f.lastHp, Entity{}, FALSE, FALSE); hp = f.lastHp; }
             if (nativeOk(N_CLEAR_LAST_DMG)) vh::invoke<void>(N_CLEAR_LAST_DMG, f.ped);
         }
+        // (2.2.29) your crew never fights itself: an employee in a fight with another employee or one of your
+        // companions is taken out of it, and a hit from one of them is undone (health back, the game forgets who)
+        {
+            bool fixed = false;
+            auto crewMate = [&](const Entity& o) {
+                if (!o.valid() || o == f.ped || !ENTITY::DOES_ENTITY_EXIST(o)) return;
+                if (nativeOk(N_DAMAGED_BY) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(f.ped, o, TRUE, TRUE)) {
+                    if (f.lastHp > 0 && hp < f.lastHp && nativeOk(N_SET_HEALTH)) { vh::invoke<void>(N_SET_HEALTH, f.ped, f.lastHp, Entity{}, FALSE, FALSE); hp = f.lastHp; }
+                    if (nativeOk(N_CLEAR_LAST_DMG)) vh::invoke<void>(N_CLEAR_LAST_DMG, f.ped);
+                }
+                if (nativeOk(N_DAMAGED_BY) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(o, f.ped, TRUE, TRUE) && nativeOk(N_CLEAR_LAST_DMG))
+                    vh::invoke<void>(N_CLEAR_LAST_DMG, o);
+                if (PED::IS_PED_IN_COMBAT(f.ped, o)) { TASK::CLEAR_PED_TASKS(f.ped, TRUE, FALSE); fixed = true; }
+                if (PED::IS_PED_IN_COMBAT(o, f.ped)) TASK::CLEAR_PED_TASKS(o, TRUE, FALSE);
+            };
+            for (auto& g : g_staff) if (g.ped.valid() && g.ped != f.ped) crewMate(g.ped);
+            for (auto& c : g_comp) if (c.ped.valid()) crewMate(c.ped);
+            if (fixed) { f.lastHp = hp; continue; }
+        }
         f.lastHp = hp;
         Vector3 pc = ENTITY::GET_ENTITY_COORDS(f.ped, FALSE);
         bool inVeh = PED::IS_PED_IN_ANY_VEHICLE(f.ped, FALSE, FALSE, FALSE) != FALSE;
@@ -1696,23 +1754,26 @@ void staffTick() {
             uint32_t di = kissRand(8);
             float rr = 6.f + (float)kissRand(1000) / 1000.f * (far - 6.f);
             Vector3 rp = f.work; rp.x += rr * dirs[di][0]; rp.y += rr * dirs[di][1];
-            switch (f.step++ % 6) {
-            case 0: case 3: case 5:
-                if (nativeOk(N_NEAREST_SCENARIO)) { TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(f.ped, rp, 15.f, -1, FALSE, TRUE, FALSE, FALSE); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
-                f.idleFor = 12000;  // none free there: the next try comes soon
-                break;
-            case 1:
-                if (nativeOk(N_NEAREST_SCENARIO)) { TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(f.ped, f.work, far, -1, FALSE, TRUE, FALSE, FALSE); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
-                f.idleFor = 12000;
-                break;
-            case 2:
-                TASK::TASK_START_SCENARIO_IN_PLACE_HASH(f.ped, 0xA98783F1u, 30000, TRUE, 0, -1.0f, FALSE);  // stand_cellphone
-                f.idleFor = 32000;
-                break;
-            default:  // a walk to another part of the place
+            // (2.2.29) the phone is one step in twenty now (it was one in six, the fallback everyone saw); the
+            // role's own activities come from ViceNet.exe (an occupation scenario in place, a free spot it has seen
+            // used at this workplace), and this loop fills the time between with the game's own spots and walks
+            switch (f.step++ % 20) {
+            case 4: case 14:
                 TASK::TASK_WANDER_IN_AREA(f.ped, rp, 10.f, 4.f, 8.f, FALSE);
                 PED::SET_PED_KEEP_TASK(f.ped, TRUE);
                 f.idleFor = 20000;
+                break;
+            case 9:
+                TASK::TASK_START_SCENARIO_IN_PLACE_HASH(f.ped, 0xA98783F1u, 20000, TRUE, 0, -1.0f, FALSE);  // stand_cellphone
+                f.idleFor = 22000;
+                break;
+            case 1: case 11:
+                if (nativeOk(N_NEAREST_SCENARIO)) { TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(f.ped, f.work, far, -1, FALSE, TRUE, FALSE, FALSE); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
+                f.idleFor = 12000;
+                break;
+            default:
+                if (nativeOk(N_NEAREST_SCENARIO)) { TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(f.ped, rp, 15.f, -1, FALSE, TRUE, FALSE, FALSE); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
+                f.idleFor = 12000;  // none free there: the next try comes soon
             }
         }
     }
@@ -2264,6 +2325,14 @@ void maintainComps() {
             o.ch('{'); o.key("t"); o.str("detour_end"); o.key("id"); o.id(c.ped); o.ch('}');
             sendLine();
         }
+        if (c.talkUntil) {  // (2.2.26) off talking to someone (talkHold)
+            uint64_t now = nowMs();
+            float tdx = mc.x - c.talkX, tdy = mc.y - c.talkY;
+            if (now < c.talkUntil && !inCombat && !veh.valid() && tdx * tdx + tdy * tdy < 50.f * 50.f) { ++slot; continue; }
+            c.talkUntil = 0;
+            if (!veh.valid() && !inCombat) { c.idle = false; followTask(c.ped, me, slot); }
+            logLine("ViceNet: a companion's talk is over (or you moved on): following you again");
+        }
         if (c.busyUntil) {
             // (1.26) ViceNet_BusyPackage: another action has them (a car they got into, a seat, an errand nearby...).
             // They're free within the leash (100 m by default): no pulling them back to your side, no dragging them
@@ -2331,7 +2400,10 @@ void maintainComps() {
             float dzv = cp.z - mc.z; if (dzv < 0) dzv = -dzv;
             if (dzv > 6.f) { if (!c.vzSince) c.vzSince = now; } else c.vzSince = 0;
             bool otherFloor = c.vzSince && now - c.vzSince > 6000;
-            if ((dist3(cp, mc) > g_warpDist || otherFloor) && now >= c.warpAt) {
+            // (2.2.26) how far across (not counting height: a different floor is otherFloor's job)
+            float hd2 = (cp.x - mc.x) * (cp.x - mc.x) + (cp.y - mc.y) * (cp.y - mc.y);
+            if (liftRiding(now)) otherFloor = false;  // riding a lift with you: never pulled out of it mid-ride
+            if ((hd2 > g_warpDist * g_warpDist || otherFloor) && now >= c.warpAt && !c.talkUntil) {
                 c.vzSince = 0;
                 c.warpAt = now + 10000;
                 int wr = veh.valid() ? boardRank(veh, slot) : 0;
@@ -2352,7 +2424,7 @@ void maintainComps() {
                     // (2.0.81) done for this round: the boarding code below still thought they were on foot and
                     // walked them to their door, so they got out (at speed: hurt or killed) to get back in
                     ++slot; continue;
-                } else if (trailBehind(mc, to) || otherFloor) {
+                } else if (trailBehind(mc, to) || otherFloor || safeBehind(me, mc, to)) {
                     // (2.1) brought up from another floor: onto YOUR floor (the path behind you can still be on
                     // the floor below in a garage), 2 m behind you
                     float tz = to.z - mc.z; if (tz < 0) tz = -tz;
@@ -2676,6 +2748,23 @@ void maintainFootFollow(uint64_t now) {
     if (PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE)) { g_meStillSince = 0; return; }
     Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
     float v = ENTITY::GET_ENTITY_SPEED(me);
+    bool liftEnded = false;
+    {  // (2.2.26) a lift
+        if (g_liftAt && now > g_liftAt) {
+            float dt = float(now - g_liftAt) / 1000.f;
+            float vz = (mc.z - g_liftZ) / dt; if (vz < 0) vz = -vz;
+            float hx = mc.x - g_liftX, hy = mc.y - g_liftY, hs = __builtin_sqrtf(hx * hx + hy * hy) / dt;
+            bool ladder = nativeOk(N_IS_CLIMBING) && vh::invoke<bool>(N_IS_CLIMBING, me);
+            if (dt < 2.f && vz > 0.5f && hs < 0.6f && !ladder && !PED::IS_PED_RAGDOLL(me)) {
+                if (!g_liftOn) logLine("ViceNet: you're in a lift: companions with you stand still until it stops");
+                g_liftOn = true; g_liftUntil = now + 4000;
+            }
+        }
+        if (g_liftOn && now >= g_liftUntil) { g_liftOn = false; liftEnded = true; }
+        g_liftZ = mc.z; g_liftX = mc.x; g_liftY = mc.y; g_liftAt = now;
+        if (!g_liftOn && now - g_liftUntil > 5000)  // never left unhurtable (someone not walking with you at the end)
+            for (auto& c : g_comp) if (c.liftInv) { c.liftInv = false; if (c.ped.valid() && ENTITY::DOES_ENTITY_EXIST(c.ped)) ENTITY::SET_ENTITY_INVINCIBLE(c.ped, FALSE); }
+    }
     if (v < 0.5f) { if (!g_meStillSince) g_meStillSince = now; } else g_meStillSince = 0;
     bool still = g_meStillSince && now - g_meStillSince >= 1200;
     bool walking = v > 1.0f;
@@ -2689,13 +2778,14 @@ void maintainFootFollow(uint64_t now) {
     }
     bool inCover = g_coverAt != 0;
     bool crouching = nativeOk(N_DUCKING) && vh::invoke<bool>(N_DUCKING, me);
-    bool lowStill = (crouching || inCover) && v < 0.6f;
     float h = ENTITY::GET_ENTITY_HEADING(me);  // radians
     float fx = -fsin(h), fy = fsin(h + 1.5707963f), rx = fy, ry = -fx;
     // who's walking with you, and how far to your right each of them is
     Companion* list[8]; float lat[8]; int n = 0;
     for (auto& c : g_comp) {
         if (!c.ped.valid() || !c.footOk || n >= 8 || handHeld(c.ped)) continue;  // footOk may be from before the hands joined
+        if (c.talkUntil) continue;  // (2.2.26) off talking to someone: maintainComps ends it when it's over
+        if (locoBusy(c.ped)) continue;  // (2.2.26) the locomotion controller is walking them somewhere: following waits
         if (!ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
         if (PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) || PED::IS_PED_IN_COMBAT(c.ped, Entity{}) || emoting(c.ped)) continue;
         Vector3 pc = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
@@ -2716,9 +2806,46 @@ void maintainFootFollow(uint64_t now) {
         Companion& c = *list[order[i]];
         Vector3 cpos = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
         float d = dist3(cpos, mc);
-        // (2.0.69) you're crouched or in cover and not moving: they come in close (a spot beside you, on the route
-        // planner) and crouch there. In a fight the game's own combat AI takes cover for them.
-        if (lowStill && d <= 25.f && nativeOk(N_TASK_CROUCH)) {
+        {  // (2.2.26) the lift: those riding with you stand still and can't be hurt; at the end, put beside you if
+           // they were left above or below
+            float lx = cpos.x - mc.x, ly = cpos.y - mc.y, lz = cpos.z - mc.z; if (lz < 0) lz = -lz;
+            bool across = lx * lx + ly * ly <= 4.f * 4.f;
+            if (liftRiding(now) && (across || c.liftInv)) {
+                if (!c.liftInv) { c.liftInv = true; ENTITY::SET_ENTITY_INVINCIBLE(c.ped, TRUE); clearFeet(c.ped); }
+                if (now - c.liftStillAt > 3000) { c.liftStillAt = now; TASK::TASK_STAND_STILL(c.ped, 4000); }
+                c.idle = true; c.movedAt = now; c.goodAt = now; c.progAt = now;
+                continue;
+            }
+            if (c.liftInv) {
+                if (lz > 3.f && nativeOk(N_SET_COORDS)) {
+                    Vector3 to;
+                    if (!floorSpot(mc, to)) { to = mc; to.x += rx * (order[i] % 2 ? -0.8f : 0.8f); to.y += ry * (order[i] % 2 ? -0.8f : 0.8f); }
+                    to.z += 0.2f;
+                    markWarped(c.ped);
+                    ENTITY::SET_ENTITY_COORDS(c.ped, to, FALSE, FALSE, FALSE, FALSE, 0.f);
+                    logLine("ViceNet: a companion left above or below you in a lift was put beside you");
+                }
+                if (now - g_liftUntil > 3000 || liftEnded) {  // can be hurt again a moment after the ride
+                    c.liftInv = false; ENTITY::SET_ENTITY_INVINCIBLE(c.ped, FALSE);
+                    c.idle = false; followTask(c.ped, me, int(order[i]));
+                }
+                continue;
+            }
+        }
+        // (2.2.31) crouched is a posture, not standing still. You crouched (or in cover):
+        //  - not moving: they come in close (a spot beside you, on the route planner) and crouch there (2.0.69)
+        //  - moving: they keep following you on the game's navigation, crouched where the game lets a ped keep
+        //    the crouch while walking (tried once a session: TASK_CROUCH, then the follow task, then IS_PED_DUCKING
+        //    on them while they walk; if the crouch doesn't survive the follow they walk upright, and crouch again
+        //    when you stop); never crouch-stand-crouch on every step
+        //  - you stand up: they get up and follow as usual
+        bool sneakNow = (crouching || inCover) && d <= 25.f && nativeOk(N_TASK_CROUCH);
+        if (sneakNow && v < 0.6f) {
+            if (c.sneakMove) {  // were following you crouched, you stopped: they stop and crouch where they are
+                c.sneakMove = false; c.idle = true; c.crouched = true;
+                if (!(nativeOk(N_DUCKING) && vh::invoke<bool>(N_DUCKING, c.ped))) { clearFeet(c.ped); vh::invoke<void>(N_TASK_CROUCH, c.ped, -1); }
+                continue;
+            }
             float side = (order[i] % 2 ? -1.f : 1.f) * (1.1f + 0.7f * float(order[i] / 2));
             Vector3 spot = mc; spot.x += rx * side - fx * 0.6f; spot.y += ry * side - fy * 0.6f;
             float ds = dist3(cpos, spot);
@@ -2737,14 +2864,34 @@ void maintainFootFollow(uint64_t now) {
             }
             continue;
         }
-        if (c.crouched) {  // you stood up or moved on: they get up and follow
-            c.crouched = false; c.idle = false; c.movedAt = now;
+        if (sneakNow) {  // you're moving crouched
+            if (!c.sneakMove) {
+                c.sneakMove = true; c.crouched = true; c.idle = false; c.movedAt = now; c.progAt = now;
+                if (g_crouchMoveOK != 0 && !(nativeOk(N_DUCKING) && vh::invoke<bool>(N_DUCKING, c.ped))) vh::invoke<void>(N_TASK_CROUCH, c.ped, -1);
+                followTask(c.ped, me, int(order[i]));  // the follow on top, no clearing in between
+                c.crouchTryAt = now;
+            } else if (g_crouchMoveOK < 0 && c.crouchTryAt && now - c.crouchTryAt > 1500 && ENTITY::GET_ENTITY_SPEED(c.ped) > 0.5f && nativeOk(N_DUCKING)) {
+                g_crouchMoveOK = vh::invoke<bool>(N_DUCKING, c.ped) ? 1 : 0;
+                c.crouchTryAt = 0;
+                logLine(g_crouchMoveOK ? "ViceNet: a companion keeps the crouch while following you: companions sneak along with you"
+                                       : "ViceNet: in this build the crouch doesn't carry into a companion's walk: they walk upright while you sneak and crouch when you stop");
+            }
+        } else if (c.crouched) {  // you stood up: they get up and follow
+            c.crouched = false; c.sneakMove = false; c.idle = false; c.movedAt = now;
             clearFeet(c.ped);
             followTask(c.ped, me, int(order[i]));
             continue;
         }
+        // (2.2.26) just out of a car: off the road to their spot beside you, even if you're standing right there.
+        // Rosario got out and stood in the middle of the road: you were within 7 m and not walking, which counted
+        // as "standing with you", so nothing moved her.
+        if (c.inVehAt && c.inVehAt != c.exitSeen && now - c.inVehAt < 6000) {
+            c.exitSeen = c.inVehAt; c.exitWalkUntil = now + 5000; c.idle = false; c.movedAt = now; c.progAt = now; c.bestD = d;
+            followTask(c.ped, me, int(order[i]));
+            continue;
+        }
         // standing with you
-        if (still && (d <= 5.5f || (c.idle && d <= 7.f))) {
+        if (still && now >= c.exitWalkUntil && (d <= 5.5f || (c.idle && d <= 7.f))) {
             if (!c.idle) {
                 c.idle = true;
                 c.faceAt = now + 8000;
@@ -2756,7 +2903,7 @@ void maintainFootFollow(uint64_t now) {
             }
             continue;
         }
-        if (c.idle && !walking && d <= 7.f) continue;  // you're only shuffling about: they stay put
+        if (c.idle && !walking && d <= 7.f && now >= c.exitWalkUntil) continue;  // you're only shuffling about: they stay put
         bool wasIdle = c.idle;
         c.idle = false;
         // (2.0.68, 2.0.69) getting to you. The follow task steers toward its spot beside you, so it can stay pressed
@@ -2962,51 +3109,9 @@ void maintainFootFollow(uint64_t now) {
                 continue;
             }
             if (d < 6.f) c.stuckN = 0;
-            // (2.2.21) what's right in front of them while they follow. The follow task steers straight at its spot
-            // beside you, and the stuck checks above only fire once they've stopped getting anywhere, so while you
-            // keep walking they ran into benches, posts, cars and walls again and again. Two short line-of-sight
-            // probes ahead of them (1.6 m, the way they face; world, vehicles and objects, not people): at knee and
-            // at chest height. Only the knee one hit (something low: a bench, a low wall, a railing): if that's
-            // what stops them they vault it (the game's climb task; nothing climbable, nothing happens), otherwise
-            // they walk round it. Both hit (a wall, a car, a post): round it. "Round it" is the game's route planner
-            // to you for 3 s (the same as the step clear above), then the follow task again.
-            if (nativeOk(N_OB_PROBE) && nativeOk(N_OB_RESULT) && !handHeld(c.ped)) {  // hand in hand: the hold walks them
-                float cs = ENTITY::GET_ENTITY_SPEED(c.ped);
-                if (c.obKnee || c.obChest) {
-                    alignas(16) uint64_t hk[2] = {0, 0}, hc[2] = {0, 0}, e1[2], n1[2], e2[2], n2[2];
-                    alignas(16) Entity ek, ec;
-                    int sk = c.obKnee ? vh::invoke<int>(N_OB_RESULT, c.obKnee, reinterpret_cast<Any>(hk), reinterpret_cast<Any>(e1), reinterpret_cast<Any>(n1), reinterpret_cast<Any>(&ek)) : 2;
-                    int sc = c.obChest ? vh::invoke<int>(N_OB_RESULT, c.obChest, reinterpret_cast<Any>(hc), reinterpret_cast<Any>(e2), reinterpret_cast<Any>(n2), reinterpret_cast<Any>(&ec)) : 2;
-                    if (sk != 1) c.obKnee = 0;
-                    if (sc != 1) c.obChest = 0;
-                    bool obWait = (sk == 1 || sc == 1) && now - c.obAt < 1000;
-                    if (!obWait) {
-                        bool knee = sk == 2 && (hk[0] & 0xFF) != 0, chest = sc == 2 && (hc[0] & 0xFF) != 0;
-                        c.obKnee = c.obChest = 0;  // a late one is dropped (the game frees it once read or timed out)
-                        if (knee && d > 3.f && now - c.obActAt > 3000) {
-                            c.obActAt = now;
-                            if (!chest && cs < 1.2f && nativeOk(N_TASK_CLIMB)) {
-                                c.climbTried = true; c.movedAt = now;
-                                vh::invoke<void>(N_TASK_CLIMB, c.ped, FALSE);
-                                c.unstuckUntil = now + 1500;  // a moment to vault, then the follow task (above)
-                            } else if (nativeOk(N_NAV_TO_ENTITY)) {
-                                vh::invoke<void>(N_NAV_TO_ENTITY, c.ped, me, d > 15.f ? 2.0f : 1.4f, 0);
-                                PED::SET_PED_KEEP_TASK(c.ped, TRUE);
-                                c.unstuckUntil = now + 3000;
-                            }
-                            continue;
-                        }
-                    }
-                } else if (d > 3.f && (cs > 0.4f || walking) && now - c.obAt > 300) {
-                    float h = ENTITY::GET_ENTITY_HEADING(c.ped) * 0.0174533f;
-                    float fx2 = -vnSin(h), fy2 = vnCos(h);
-                    Vector3 k0 = cpos, c0 = cpos; k0.z -= 0.5f; c0.z += 0.4f;
-                    Vector3 k1 = k0, c1 = c0; k1.x += fx2 * 1.6f; k1.y += fy2 * 1.6f; c1.x += fx2 * 1.6f; c1.y += fy2 * 1.6f;
-                    c.obKnee = vh::invoke<int>(N_OB_PROBE, k0, k1, 19, c.ped, 7);
-                    c.obChest = vh::invoke<int>(N_OB_PROBE, c0, c1, 19, c.ped, 7);
-                    c.obAt = now;
-                }
-            }
+            // (2.2.26) the 2.2.21 obstacle probes are gone: they replaced the follow task with the route planner or a
+            // vault whenever a ray ahead hit something, even while the game was already steering round it (and they
+            // read the heading as degrees: in this build it's radians, so they mostly looked the wrong way)
         }
         // their spot: kept for at least 3 s
         Vector3 want = spots[i];
@@ -4285,6 +4390,136 @@ constexpr uint32_t kChase = kCalm;
 // 262144 + 524288 as in kCalm; left out from kCalm: 1 stop for vehicles, 2 stop for peds, 128 stop at lights.
 // (2.1.89) no 1024 (reverse) any more: with it they reversed far too much, whole stretches backwards
 constexpr uint32_t kRush = 4u | 8u | 16u | 32u | 262144u | 524288u;
+
+// (2.2.31) Follow-in-car supervisor: one companion driver after you, run here every 200 ms instead of a drive order
+// from ViceNet.exe every 6 s. ViceNet.exe still owns who drives which car (CARFOL <driver> <veh> <max m/s> <rush>
+// <slot> <task> <gen>; "CARFOL <driver> off <gen>"); this keeps the driving task and its speed:
+//  - one driving task, kept: issued again only when the target changes (your car, you on foot, the spot near you),
+//    the mode changes, it has clearly ended (stopped far from you while you move, 6 s), or after parking
+//  - the speed is set on the running task (SET_DRIVE_TASK_CRUISE_SPEED) every tick, never by recreating the task:
+//    up to your speed plus a catch-up that shrinks with the gap, capped by "Companions' car speed"; braking
+//    distance from the closing speed (v^2 / 2a, a 5 m/s^2, plus their following gap) starts slowing them early;
+//    a stopped target gets the approach ceilings (35/25/15/8/4 mph by distance, 100/60/35/20/10 m), then a stop
+//  - more than 8 m up or down from you counts as not close (another road or level), so nobody brakes for a bridge
+//  - you on foot: never your exact spot: the nearest road node to you, offset by their convoy slot
+//  - task kind: "coord" (the drive-to-coordinate task, as before: the default), "follow" (TASK_VEHICLE_FOLLOW on
+//    your car) or "escort" (TASK_VEHICLE_ESCORT): Settings, so the old way stays when the native ones misbehave
+//  - the driver seat is checked (GET_PED_IN_VEHICLE_SEAT): not at the wheel, it says so (need_driver) and does nothing
+//  - a state line goes to ViceNet.exe every second (carfol): mode, speeds, gap, closing speed, braking need,
+//    cruise speed asked, task reissues
+struct CarFol { Entity p, veh, target; int gen = 0, slot = 0, task = 0, reissues = 0, mode = 0; float maxS = 24.f; bool rush = false;
+                uint64_t next = 0, issuedAt = 0, stillSince = 0, moveSince = 0, stuckSince = 0, report = 0; float lastCruise = -1.f; Vector3 dest{}; bool parked = false; };
+CarFol g_carfol[8];
+const char* kCfMode[] = {"idle", "following", "catching_up", "decelerating", "approaching_stationary", "parking", "parked_waiting", "need_driver"};
+CarFol* carfolFind(const Entity& p) { for (auto& f : g_carfol) if (f.p.valid() && f.p == p) return &f; return nullptr; }
+bool carfolActive(const Entity& p) { return carfolFind(p) != nullptr; }
+float cfStationaryCap(float d) {
+    if (d > 100.f) return 15.6f; if (d > 60.f) return 11.2f; if (d > 35.f) return 6.7f; if (d > 20.f) return 3.6f; if (d > 10.f) return 1.8f; return 0.f;
+}
+void carfolTick(uint64_t now) {
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!me.valid()) return;
+    Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+    Entity mv = PED::GET_VEHICLE_PED_IS_USING(me, FALSE);
+    bool meIn = mv.valid() && PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE);
+    float ms = ENTITY::GET_ENTITY_SPEED(meIn ? mv : me);
+    for (auto& f : g_carfol) {
+        if (!f.p.valid() || now < f.next) continue;
+        f.next = now + 200;
+        if (!ENTITY::DOES_ENTITY_EXIST(f.p) || PED::IS_PED_DEAD_OR_DYING(f.p, TRUE) || !ENTITY::DOES_ENTITY_EXIST(f.veh)) { f = CarFol{}; continue; }
+        if (PED::IS_PED_IN_COMBAT(f.p, Entity{})) continue;  // a fight comes first: the game's combat AI has them
+        int mode = f.mode;
+        bool atWheel = nativeOk(N_SEAT_PED) && vh::invoke<Entity>(N_SEAT_PED, f.veh, -1) == f.p;
+        Vector3 vc = ENTITY::GET_ENTITY_COORDS(f.veh, FALSE);
+        float vs = ENTITY::GET_ENTITY_SPEED(f.veh);
+        if (!atWheel) { mode = 7; }
+        else {
+            // the target: you moving in a car (your car), else a road spot near you
+            if (ms < 1.5f) { if (!f.stillSince) f.stillSince = now; f.moveSince = 0; } else { if (!f.moveSince) f.moveSince = now; if (now - f.moveSince > 1000) f.stillSince = 0; }
+            bool stationary = f.stillSince && now - f.stillSince > 1500;
+            Vector3 tp = meIn ? ENTITY::GET_ENTITY_COORDS(mv, FALSE) : mc;
+            float dz = vc.z - tp.z; if (dz < 0) dz = -dz;
+            float dx = vc.x - tp.x, dy = vc.y - tp.y;
+            float d = __builtin_sqrtf(dx * dx + dy * dy);
+            float effD = dz > 8.f ? (d < 150.f ? 150.f : d) : d;  // another road or level: not "close"
+            float gap = 10.f + 9.f * float(f.slot);
+            float closing = vs - ms;  // roughly: how much faster they go than you
+            float brakeNeed = closing > 0.f ? (closing * closing) / 10.f + gap : gap;
+            float want;
+            if (f.parked) {
+                if ((meIn && (effD > 35.f || ms >= 4.f)) || (!meIn && effD > 60.f)) { f.parked = false; f.issuedAt = 0; }
+            }
+            if (f.parked) { mode = 6; want = 0.f; }
+            else if (stationary) {
+                float cap = cfStationaryCap(effD - 10.f * float(f.slot));
+                want = cap;
+                mode = effD > 35.f ? 4 : 3;
+                if (effD <= 25.f + 8.f * float(f.slot) && vs < 3.f) {
+                    f.parked = true; mode = 5;
+                    if (nativeOk(N_TEMP_ACTION)) vh::invoke<void>(N_TEMP_ACTION, f.p, f.veh, 6, 8000);  // brake to a stop
+                    PED::SET_PED_KEEP_TASK(f.p, TRUE);
+                    want = 0.f;
+                }
+            } else {
+                want = ms + 0.25f * (effD - gap);
+                if (effD - gap < brakeNeed) want = ms < want ? ms : want;
+                mode = effD > 120.f ? 2 : 1;
+            }
+            if (want > f.maxS) want = f.maxS;
+            if (want < 0.f) want = 0.f;
+            // the task: issued once, again only when it has to be
+            Entity wantTarget = meIn ? mv : Entity{};
+            bool targetChanged = wantTarget != f.target;
+            bool ended = !f.parked && !stationary && vs < 1.f && effD > 40.f && f.issuedAt && now - f.issuedAt > 6000;
+            if (!f.stuckSince && ended) f.stuckSince = now; if (!ended) f.stuckSince = 0;
+            bool needDest = !meIn && (f.dest.x == 0.f || (f.dest.x - mc.x) * (f.dest.x - mc.x) + (f.dest.y - mc.y) * (f.dest.y - mc.y) > 30.f * 30.f);
+            if (!f.parked && (!f.issuedAt || targetChanged || needDest || (meIn && f.task == 0 && now - f.issuedAt > 6000 && effD > 30.f) || (f.stuckSince && now - f.stuckSince > 6000))) {
+                f.target = wantTarget; f.issuedAt = now; f.stuckSince = 0; ++f.reissues;
+                if (nativeOk(N_DRIVER_ABILITY)) vh::invoke<void>(N_DRIVER_ABILITY, f.p, 1.0f);
+                if (nativeOk(N_DRIVER_AGGR)) vh::invoke<void>(N_DRIVER_AGGR, f.p, f.rush ? 0.3f : 0.1f);
+                PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(f.p, TRUE);
+                uint32_t style = f.rush ? kRush : kCalm;
+                float sp = want > 5.f ? want : 5.f;
+                if (meIn && f.task == 1 && nativeOk(N_VEH_FOLLOW)) {
+                    vh::invoke<void>(N_VEH_FOLLOW, f.p, f.veh, mv, sp, int(style), int(gap), 0);
+                } else if (meIn && f.task == 2 && nativeOk(N_ESCORT)) {
+                    vh::invoke<void>(N_ESCORT, f.p, f.veh, mv, -1, sp, int(style), gap, 0, 20.f);
+                } else if (nativeOk(N_DRIVE_TO_COORD)) {
+                    Vector3 dest = tp;
+                    if (!meIn) {  // you on foot: the road near you, never your exact spot
+                        alignas(16) float np[4] = {0, 0, 0, 0}, hd[4] = {0, 0, 0, 0};
+                        if (nativeOk(N_CLOSEST_NODE) && vh::invoke<bool>(N_CLOSEST_NODE, v3(mc.x, mc.y, mc.z), reinterpret_cast<Any>(np), reinterpret_cast<Any>(hd), 1) && (np[0] != 0 || np[1] != 0)) {
+                            float hr = hd[0] * 0.0174533f;
+                            dest = v3(np[0] - fsin(hr) * 9.f * float(f.slot), np[1] + fsin(hr + 1.5707963f) * 9.f * float(f.slot), np[2]);
+                        }
+                        f.dest = v3(mc.x, mc.y, mc.z);
+                    }
+                    vh::invoke<void>(N_DRIVE_TO_COORD, f.p, f.veh, dest, sp, 1, 0u, int(style), meIn ? gap : 15.f, -1.f);
+                }
+                PED::SET_PED_KEEP_TASK(f.p, TRUE);
+                f.lastCruise = sp;
+            } else if (!f.parked && nativeOk(N_CRUISE_SPEED) && (f.lastCruise < 0.f || want - f.lastCruise > 0.5f || f.lastCruise - want > 0.5f)) {
+                vh::invoke<void>(N_CRUISE_SPEED, f.p, want);  // the speed, on the running task
+                f.lastCruise = want;
+            }
+            if (now >= f.report) {
+                f.report = now + 1000;
+                Out& o = g_out; o.reset();
+                o.ch('{'); o.key("t"); o.str("carfol"); o.key("id"); o.id(f.p); o.ki("gen", f.gen); o.key("mode"); o.str(kCfMode[mode]);
+                o.kf("d", effD); o.kf("dz", dz); o.kf("my", vs); o.kf("you", ms); o.kf("closing", closing); o.kf("brake_m", brakeNeed); o.kf("cruise", f.lastCruise < 0 ? 0 : f.lastCruise);
+                o.kf("max", f.maxS); o.ki("reissues", f.reissues); o.ki("task", f.task); o.ki("style", int(f.rush ? kRush : kCalm)); o.kb("parked", f.parked); o.ch('}');
+                sendLine();
+            }
+        }
+        if (mode == 7 && now >= f.report) {
+            f.report = now + 1000;
+            Out& o = g_out; o.reset();
+            o.ch('{'); o.key("t"); o.str("carfol"); o.key("id"); o.id(f.p); o.ki("gen", f.gen); o.key("mode"); o.str(kCfMode[7]); o.kf("my", vs); o.ch('}');
+            sendLine();
+        }
+        f.mode = mode;
+    }
+}
 void chaseTask(Chaser& c, bool force) {
     Entity p = c.ped;
     Entity me = PLAYER::PLAYER_PED_ID();
@@ -4448,15 +4683,162 @@ void maintainInside(uint64_t now) {
 }
 
 void pkgClear(const Entity& p);
-// (2.0.84) someone walking over to someone: stopped 2 m short and turned to them (the route planner walks right
-// into a person); 6 m out they switch from the route planner to the go-to with its own stop
-struct Appr { Entity p, t; uint64_t until; float sp; bool near; };
-Appr g_appr[16];
-void apprAdd(const Entity& p, const Entity& t, float sp) {
-    int slot = -1;
-    for (int i = 0; i < 16; ++i) if (g_appr[i].p == p || !g_appr[i].p.valid()) { slot = i; if (g_appr[i].p == p) break; }
-    if (slot < 0) slot = 0;
-    g_appr[slot] = Appr{p, t, GetTickCount64() + 60000, sp, false};
+// ---------------------------------------------------------------- locomotion controller (2.2.26, phase 2)
+// One place that walks people somewhere for ViceNet: "approach" (to a person), "goto" (to a spot) and the talk
+// package's follow go through it. ViceNet decides where; the game decides how (its route planner,
+// TASK_NAV_TO_ENTITY / TASK_NAV_TO_COORD, round furniture, cars and walls, through doors).
+//  - one request per person, with an owner and a priority: a lower priority doesn't take over a higher one; the
+//    same request again while they're on their way leaves the route alone (no new order to the game)
+//  - a spot is checked first: the game's safe spot for a person (GET_SAFE_COORD_FOR_PED) within 4 m of it, so
+//    nobody is sent into a table, a wall or a car
+//  - progress is how far they've actually moved, not how much closer they got in a straight line (a route round
+//    a building first goes away from the goal)
+//  - staged recovery: 3 s without progress, nothing (the game may be planning); 6 s, the route asked for again;
+//    12 s, a spot beside the person / spot instead; 20 s, given up and reported. Never a teleport.
+//  - arriving: stopped short of a person (1.6-2.6 m, more when they come fast) and turned to them; at a spot, the
+//    game's own stop
+//  - every start, arrival, failure and takeover is sent to ViceNet.exe ({"t":"loco",...}) for its events
+enum : uint8_t { L_NONE = 0, L_ENTITY = 1, L_COORD = 2 };
+struct Loco {
+    Entity p, t; Vector3 at, lastPos; uint8_t type = L_NONE, prio = 0; char owner[16] = {};
+    uint32_t id = 0; float sp = 1.f, stop = 1.f; uint64_t issued = 0, started = 0, progAt = 0, until = 0; int stage = 0, reassigns = 0;
+};
+Loco g_loco[24];
+uint32_t g_locoSeq = 0;
+Loco* locoFind(const Entity& p) { for (auto& l : g_loco) if (l.p.valid() && l.p == p) return &l; return nullptr; }
+bool locoBusy(const Entity& p) { return locoFind(p) != nullptr; }
+void locoEvent(const Loco& l, const char* ev, const char* why, float d) {
+    Out& o = g_out; o.reset();
+    o.ch('{'); o.key("t"); o.str("loco"); o.key("id"); o.id(l.p); o.ki("req", l.id); o.key("owner"); o.str(l.owner);
+    o.key("ev"); o.str(ev); o.key("why"); o.str(why ? why : ""); o.ki("d", int64_t(d));
+    o.ki("type", l.type); o.ki("prio", l.prio); o.ki("re", l.reassigns);
+    if (l.type == L_ENTITY) { o.key("to"); o.id(l.t); }
+    o.kf("x", l.at.x); o.kf("y", l.at.y); o.kf("z", l.at.z); o.ch('}');
+    sendLine();
+}
+// the game's safe spot for a person within 4 m of (x,y,z), or the spot as it is
+Vector3 locoValid(const Vector3& c) {
+    if (!nativeOk(0x75BE663549E37178ull)) return c;
+    const int fls[2] = {8, 0};
+    for (int fl : fls) {
+        alignas(16) float sp[4] = {0, 0, 0, 0};
+        if (vh::invoke<bool>(0x75BE663549E37178ull, c, TRUE, reinterpret_cast<Any>(sp), fl) && (sp[0] != 0.f || sp[1] != 0.f)) {
+            float dx = sp[0] - c.x, dy = sp[1] - c.y, dz = sp[2] - c.z;
+            if (dx * dx + dy * dy <= 16.f && dz < 3.f && dz > -3.f) return v3(sp[0], sp[1], sp[2]);
+        }
+    }
+    return c;
+}
+void locoIssue(Loco& l, const Vector3* alt) {
+    l.issued = GetTickCount64(); ++l.reassigns;
+    if (PED::IS_PED_IN_ANY_VEHICLE(l.p, FALSE, FALSE, FALSE)) return;
+    if (alt) { if (nativeOk(N_NAV_TO_COORD)) vh::invoke<void>(N_NAV_TO_COORD, l.p, *alt, l.sp); }
+    else if (l.type == L_ENTITY) {
+        if (nativeOk(N_NAV_TO_ENTITY)) vh::invoke<void>(N_NAV_TO_ENTITY, l.p, l.t, l.sp, 0);
+        else if (nativeOk(N_GO_TO_ENTITY)) TASK::TASK_GO_TO_ENTITY(l.p, l.t, -1, l.stop, l.sp);
+    } else {
+        if (nativeOk(N_NAV_TO_COORD)) vh::invoke<void>(N_NAV_TO_COORD, l.p, l.at, l.sp);
+        else if (nativeOk(N_GO_ANY_MEANS)) TASK::TASK_GO_TO_COORD_ANY_MEANS(l.p, l.at, l.sp, Entity{}, FALSE, 786603u, -1.f);
+    }
+    PED::SET_PED_KEEP_TASK(l.p, TRUE);
+}
+// a request: true when it's theirs now (or already was: nothing new given to the game)
+bool locoRequest(const Entity& p, uint8_t type, const Entity& t, Vector3 at, float sp, float stop, const char* owner, uint8_t prio) {
+    if (!p.valid() || !ENTITY::DOES_ENTITY_EXIST(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE)) return false;
+    uint64_t now = GetTickCount64();
+    if (type == L_ENTITY) { if (!t.valid() || !ENTITY::DOES_ENTITY_EXIST(t)) return false; at = ENTITY::GET_ENTITY_COORDS(t, FALSE); }
+    else at = locoValid(at);
+    Loco* ex = locoFind(p);
+    if (ex) {
+        bool same = ex->type == type && (type == L_ENTITY ? ex->t == t : dist3(ex->at, at) < 2.f);
+        if (same && (sp > 1.5f) == (ex->sp > 1.5f)) {  // the same walk: kept, route and all
+            ex->until = now + 90000; ex->stop = stop;
+            if (prio > ex->prio) ex->prio = prio;
+            return true;
+        }
+        if (prio < ex->prio) { locoEvent(*ex, "refused", owner, 0.f); return false; }  // a lower priority doesn't take over
+        locoEvent(*ex, "suspended", owner, 0.f);
+    } else {
+        for (auto& l : g_loco) if (!l.p.valid()) { ex = &l; break; }
+        if (!ex) { ex = &g_loco[0]; for (auto& l : g_loco) if (l.prio <= ex->prio && l.started < ex->started) ex = &l; locoEvent(*ex, "suspended", "no free slot", 0.f); }
+    }
+    Loco& l = *ex;
+    l = Loco{};
+    l.p = p; l.t = t; l.at = at; l.type = type; l.prio = prio; l.sp = sp; l.stop = stop; l.id = ++g_locoSeq;
+    scpy(l.owner, owner, sizeof(l.owner));
+    l.started = now; l.progAt = now; l.until = now + 90000; l.lastPos = ENTITY::GET_ENTITY_COORDS(p, FALSE);
+    float d = dist3(l.lastPos, at);
+    float stopNow = type == L_ENTITY ? stop + 0.3f : stop;
+    if (d <= stopNow) {  // already there
+        if (type == L_ENTITY && nativeOk(N_TURN_TO_FACE)) turnToFace(p, t, 2500);
+        locoEvent(l, "completed", "already there", d);
+        l = Loco{};
+        return true;
+    }
+    locoIssue(l, nullptr);
+    locoEvent(l, "started", "", d);
+    return true;
+}
+void locoCancel(const Entity& p, const char* why) {
+    for (auto& l : g_loco) if (l.p.valid() && (l.p == p || (l.type == L_ENTITY && l.t == p))) { if (why) locoEvent(l, "cancelled", why, 0.f); l = Loco{}; }
+}
+void locoTick(uint64_t now) {
+    for (auto& l : g_loco) {
+        if (!l.p.valid()) continue;
+        if (!ENTITY::DOES_ENTITY_EXIST(l.p) || PED::IS_PED_DEAD_OR_DYING(l.p, TRUE)) { l = Loco{}; continue; }
+        if (PED::IS_PED_IN_ANY_VEHICLE(l.p, FALSE, FALSE, FALSE)) { locoEvent(l, "cancelled", "in a vehicle", 0.f); l = Loco{}; continue; }
+        if (l.type == L_ENTITY && (!ENTITY::DOES_ENTITY_EXIST(l.t) || PED::IS_PED_DEAD_OR_DYING(l.t, TRUE))) { locoEvent(l, "failed", "the one they were going to is gone", 0.f); l = Loco{}; continue; }
+        if (now > l.until) { locoEvent(l, "failed", "timed out", 0.f); l = Loco{}; continue; }
+        Vector3 cur = ENTITY::GET_ENTITY_COORDS(l.p, FALSE);
+        Vector3 goal = l.type == L_ENTITY ? ENTITY::GET_ENTITY_COORDS(l.t, FALSE) : l.at;
+        float d = dist3(cur, goal);
+        float speed = ENTITY::GET_ENTITY_SPEED(l.p);
+        float stopAt = l.stop;
+        if (l.type == L_ENTITY) { stopAt = 1.6f + speed * 0.25f; if (l.stop > stopAt) stopAt = l.stop; if (stopAt > 2.6f && l.stop <= 2.6f) stopAt = 2.6f; }
+        if (d < stopAt) {
+            if (l.type == L_ENTITY) {
+                if (speed > 0.2f) clearFeet(l.p);
+                if (nativeOk(N_TURN_TO_FACE)) turnToFace(l.p, l.t, 2500);
+            }
+            locoEvent(l, "completed", "", d);
+            l = Loco{};
+            continue;
+        }
+        // the one they walk to moved on: asked again toward where they are now (at most every 2.5 s)
+        if (l.type == L_ENTITY && dist3(goal, l.at) > 3.f && now - l.issued > 2500) { l.at = goal; locoIssue(l, nullptr); continue; }
+        // progress: actually moving (1 m since the last mark), not just getting closer in a straight line
+        if (dist3(cur, l.lastPos) > 1.f) { l.lastPos = cur; l.progAt = now; if (l.stage) l.stage = 0; }
+        uint64_t stall = now - l.progAt;
+        if (stall > 20000) { locoEvent(l, "failed", "no progress for 20 s", d); l = Loco{}; continue; }
+        if (stall > 12000 && l.stage < 3) {  // another way in: a spot beside the goal
+            l.stage = 3;
+            Vector3 a = goal, toward = v3(cur.x - goal.x, cur.y - goal.y, 0.f);
+            float tl = __builtin_sqrtf(toward.x * toward.x + toward.y * toward.y); if (tl < 0.1f) tl = 0.1f;
+            float side = (l.reassigns % 2) ? 1.f : -1.f;
+            a.x += (-toward.y / tl) * 1.8f * side + toward.x / tl * 1.2f; a.y += (toward.x / tl) * 1.8f * side + toward.y / tl * 1.2f;
+            a = locoValid(a);
+            locoIssue(l, &a);
+            locoEvent(l, "recovery", "a spot beside it", d);
+            continue;
+        }
+        if (stall > 6000 && l.stage < 2) { l.stage = 2; locoIssue(l, nullptr); locoEvent(l, "recovery", "the route asked for again", d); continue; }
+        if (stall > 3000 && l.stage < 1) l.stage = 1;  // waiting: the game may be planning or stepping round someone
+    }
+}
+// (2.2.26) a companion off talking to someone: their follow waits (no walking back, no "stuck" catch-up onto your
+// path) for ms, renewed by every line they say to that person, until you're 50 m from where you stood when it began
+// (or you get in a car, or a fight starts): then they follow again. They walked over to someone, were put back on
+// your path behind you off screen ("stuck for 20 s") and walked back to you.
+void talkHold(const Entity& p, uint64_t ms) {
+    Companion* c = findComp(p);
+    if (!c) return;
+    uint64_t now = nowMs();
+    if (!ms) { c->talkUntil = 0; return; }
+    if (!c->talkUntil || now >= c->talkUntil) {
+        Vector3 mc = ENTITY::GET_ENTITY_COORDS(PLAYER::PLAYER_PED_ID(), FALSE);
+        c->talkX = mc.x; c->talkY = mc.y;
+    }
+    c->talkUntil = now + ms;
 }
 // (2.2.21) personal space. People ViceNet sent walking (approach, goto, a talk or follow package) kept walking into
 // the player: a go-to aimed 2 m short of where the player WAS (re-aimed only every 2 s), or the route planner, which
@@ -4496,26 +4878,13 @@ void spaceTick(uint64_t now) {
         clearFeet(s.p);
         if (nativeOk(N_TURN_TO_FACE)) turnToFace(s.p, me, 3000);
         s.stopAt = now;
-        for (auto& a2 : g_appr) if (a2.p == s.p) a2 = Appr{};  // their walk over is done
+        if (Loco* l = locoFind(s.p)) { locoEvent(*l, "completed", "stopped short of you", 1.8f); *l = Loco{}; }  // their walk over is done
     }
 }
-void apprTick() {
+void apprTick() {  // (2.2.26) the locomotion controller's tick (every 400 ms), and personal space
     uint64_t now = GetTickCount64();
     spaceTick(now);
-    for (auto& a : g_appr) {
-        if (!a.p.valid()) continue;
-        if (now > a.until || !ENTITY::DOES_ENTITY_EXIST(a.p) || !ENTITY::DOES_ENTITY_EXIST(a.t) || PED::IS_PED_DEAD_OR_DYING(a.p, TRUE) ||
-            PED::IS_PED_IN_ANY_VEHICLE(a.p, FALSE, FALSE, FALSE)) { a = Appr{}; continue; }
-        float d = dist3(ENTITY::GET_ENTITY_COORDS(a.p, FALSE), ENTITY::GET_ENTITY_COORDS(a.t, FALSE));
-        if (d < 2.2f) {
-            clearFeet(a.p);
-            if (nativeOk(N_TURN_TO_FACE)) turnToFace(a.p, a.t, 2500);
-            a = Appr{};
-        } else if (d < 6.f && !a.near && nativeOk(N_GO_TO_ENTITY)) {
-            a.near = true;
-            TASK::TASK_GO_TO_ENTITY(a.p, a.t, -1, 2.0f, a.sp);
-        }
-    }
+    locoTick(now);
 }
 bool standingFree(const Entity& p);
 void headLook(const Entity& p, const Entity& t);
@@ -4729,7 +5098,9 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (g_pendingFollow.ped == p) g_pendingFollow = PendingFollow{};
         PED::REMOVE_PED_FROM_GROUP(p);
         PED::SET_PED_KEEP_TASK(p, FALSE);
-        if (!was) {
+        Entity meV2 = PED::GET_VEHICLE_PED_IS_USING(me, FALSE);
+        bool seatedWithMe = meV2.valid() && PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) && PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == meV2;
+        if (!was && !seatedWithMe) {  // (2.2.28) not out of your car while you're in it
             TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
             Entity v = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
             if (v.valid() && PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) && nativeOk(N_DRIVE_WANDER) && vh::invoke<Entity>(N_SEAT_PED, v, -1) == p)
@@ -4862,11 +5233,20 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // (2.0.84) the route planner doesn't stop short of a person: they walked right into them. Close by (6 m)
         // the plain go-to with its 2 m stop; further, the route planner, and apprTick stops them at 2 m
         float sp = sstarts(arg, "run") ? 2.0f : 1.0f;
-        float d0 = dist3(ENTITY::GET_ENTITY_COORDS(p, FALSE), ENTITY::GET_ENTITY_COORDS(t, FALSE));
-        if (d0 > 6.f && nativeOk(N_NAV_TO_ENTITY)) vh::invoke<void>(N_NAV_TO_ENTITY, p, t, sp, 0);
-        else if (nativeOk(N_GO_TO_ENTITY)) TASK::TASK_GO_TO_ENTITY(p, t, -1, 2.0f, sp);
-        apprAdd(p, t, sp);
+        // (2.2.26) the game's route planner the whole way (round furniture, cars, walls, through doors); apprTick
+        // stops them short of the person. The plain go-to used within 6 m steers straight at the person and walked
+        // them into whatever was in between. And the same order again while they're already on their way (ViceNet
+        // repeats it every 2 s for some walks) leaves the route they're on alone: a new order threw the route away
+        // and made the game plan it again, over and over.
+        // (2.2.26) through the locomotion controller: the route planner the whole way, kept while they're on their
+        // way, stopped short of the person and turned to them (locoTick)
+        if (!locoRequest(p, L_ENTITY, t, v3(0.f, 0.f, 0.f), sp, 1.6f, "approach", 50) && nativeOk(N_TURN_TO_FACE)) turnToFace(p, t, 2500);
         if (t == me) spaceAdd(p);  // (2.2.21)
+        else talkHold(p, 45000);   // (2.2.26) a companion walking over to someone else: the follow waits
+    } else if (sstarts(name, "talk_hold")) {
+        // (2.2.26) talk_hold <companion> <whoever> <seconds>: renews (or with 0 ends) a companion's talk hold
+        int secs = int(parseI(arg));
+        talkHold(p, secs <= 0 ? 0 : uint64_t(secs > 120 ? 120 : secs) * 1000);
     } else if (sstarts(name, "calm_down")) {
         // Talked down: stop fighting, and ignore the fight around them for a while (the companion sends
         // "unblock" later) so they don't jump straight back in.
@@ -4890,7 +5270,9 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             Vector3 mcp = ENTITY::GET_ENTITY_COORDS(me, FALSE);
             if ((d.x - mcp.x) * (d.x - mcp.x) + (d.y - mcp.y) * (d.y - mcp.y) < 6.f * 6.f) spaceAdd(p);
         }
-        if (nativeOk(N_NAV_TO_COORD) && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) { vh::invoke<void>(N_NAV_TO_COORD, p, d, runIt ? 2.0f : 1.2f); PED::SET_PED_KEEP_TASK(p, TRUE); }
+        // (2.2.26) on foot: through the locomotion controller (the spot checked first, the route planner, kept while
+        // they're on their way); in a vehicle: the any-means go-to as before
+        if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) && (nativeOk(N_NAV_TO_COORD) || nativeOk(N_GO_ANY_MEANS))) locoRequest(p, L_COORD, Entity{}, d, runIt ? 2.0f : 1.2f, 1.0f, "goto", 50);
         else if (nativeOk(N_GO_ANY_MEANS)) { TASK::TASK_GO_TO_COORD_ANY_MEANS(p, d, runIt ? 2.0f : 1.2f, Entity{}, FALSE, 786603u, -1.f); PED::SET_PED_KEEP_TASK(p, TRUE); }
     } else if (sstarts(name, "drive_us")) {
         // (1.15) the NPC riding with the player takes the wheel of the player's car and drives them there:
@@ -5464,7 +5846,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
 //   follow - follow the target (another NPC or the player)
 // "PKG <ped> clear" ends it: the ped goes back to its own life. Companions keep following the player.
 struct Pkg { Entity ped, target; char kind = 0; uint64_t nextTask = 0; bool scen = false; bool run = false; bool busy = false; uint64_t freshUntil = 0; bool walked = false;
-             uint64_t faceUntil = 0; bool faced = false; };  // (2.1.74) one long facing task, not a 2 s one every 2.5 s
+             uint64_t faceUntil = 0; bool faced = false; uint64_t navAt = 0; };  // (2.1.74) one long facing task, not a 2 s one every 2.5 s; navAt (2.2.26)
 Pkg g_pkg[16];
 
 Pkg* findPkg(const Entity& p) {
@@ -5618,7 +6000,10 @@ void maintainPkgs(uint64_t now) {
             // (2.0.84) close enough (2.5 m): they stand by them instead of walking into them; within 6 m the go-to
             // with its own stop, further the route planner
             if (d < 2.5f) { TASK::TASK_STAND_STILL(k.ped, 1600); if (nativeOk(N_TURN_TO_FACE)) turnToFace(k.ped, t, 1500); }
-            else if (d > 6.f && nativeOk(N_NAV_TO_ENTITY)) vh::invoke<void>(N_NAV_TO_ENTITY, k.ped, t, d > 12.f || k.run ? 2.0f : 1.0f, 0);  // (2.0.75)
+            // (2.2.26) the route planner at any distance (the plain go-to within 6 m steered straight into furniture);
+            // given again only every 4.5 s while they're moving (a new order makes the game plan the route again),
+            // and the stand-still above stops them short
+            else if (nativeOk(N_NAV_TO_ENTITY)) locoRequest(k.ped, L_ENTITY, t, v3(0.f, 0.f, 0.f), d > 12.f || k.run ? 2.0f : 1.0f, 2.2f, "talk_follow", 40);
             else if (nativeOk(N_GO_TO_ENTITY)) TASK::TASK_GO_TO_ENTITY(k.ped, t, -1, 2.5f, d > 12.f || k.run ? 2.0f : 1.0f);
         } else if (k.kind == 't') {
             if (d < 25.f) headLook(k.ped, t);
@@ -6204,31 +6589,101 @@ void clothStep() {
                 j.stage = 1;
                 continue;
             }
-            uint64_t cur[160];
-            int n = pedOutfitItems(j.p, cur, 160);
+            uint64_t cur[160], curCloth[160]; int nCloth = -1;
+            int n = pedOutfitItems(j.p, cur, 160, curCloth, &nCloth, 160);
             if (n <= 0) { clothReply(j, false, "what they wear couldn't be read"); continue; }
+            int nOldCloth = 0;
+            uint64_t keepBody[160]; int n2keep = 0;  // (2.2.27) their body as it goes into the rebuilt outfit
+            auto isCloth = [&](uint64_t it) { for (int c = 0; c < nCloth; ++c) if (uint32_t(curCloth[c]) == uint32_t(it)) return true; return false; };
+            // (2.2.27) the change made by the game's own copy of what they wear, so nothing of their body is lost.
+            // Some of a person's own items (Kendra's hair) can't be put into an outfit item by item: the game refuses
+            // them. Every change rebuilt the whole outfit item by item, so those were dropped: a fresh copy of her
+            // came out with her hair and lost it 2-3 s later when her clothes went back on. Now: the new pieces go into
+            // the outfit first, then the game copies everything they have on into it (a piece already taken by a new
+            // one stays out). Used only when the result checks out: every new piece in, every piece of their body in,
+            // nothing that was to come off. Otherwise the old way, with a guard (below).
+            if (n > 0 && nCloth >= 0 && nativeOk(N_OC_COPY)) {
+                uint32_t mcol = ocReq();
+                if (ocValid(mcol)) {
+                    bool insOk[48] = {}; int addIn = 0;
+                    uint32_t mBad[16]; int nmBad = 0;
+                    for (int a = 0; a < j.nAdd; ++a) { if (ocIns(mcol, j.add[a])) { insOk[a] = true; ++addIn; } else if (nmBad < 16) mBad[nmBad++] = uint32_t(j.add[a]); }
+                    nativeInit(N_OC_COPY); nativePush64(j.p.a); nativePush64(j.p.b); nativePush64(mcol);
+                    bool cop = (nativeCall()[0] & 0xFF) != 0;
+                    uint64_t L[208]; int nL = cop ? ocList(mcol, L, 208) : -1;
+                    auto inL = [&](uint32_t kit) { for (int i = 0; i < nL; ++i) if (uint32_t(L[i]) == kit) return true; return false; };
+                    bool good = cop && nL > 0 && (addIn > 0 || j.nAdd == 0);
+                    for (int a = 0; a < j.nAdd && good; ++a) if (insOk[a] && !inL(uint32_t(j.add[a]))) good = false;
+                    for (int r = 0; r < j.nRm && good; ++r) if (inL(j.rm[r])) good = false;
+                    for (int i = 0; i < n && good; ++i) {
+                        bool cloth = isCloth(cur[i]), gone = false;
+                        for (int r = 0; r < j.nRm && !gone; ++r) if (uint32_t(cur[i]) == j.rm[r]) gone = true;
+                        if (!cloth && !gone && !inL(uint32_t(cur[i]))) good = false;  // a piece of their body would be lost
+                    }
+                    if (good) {
+                        j.coll = mcol; j.n = nL;
+                        for (int b = 0; b < nmBad && j.nBad < 16; ++b) j.bad[j.nBad++] = mBad[b];
+                        nativeInit(N_OC_FETCH); nativePush64(j.coll); nativePush64(0); nativePush64(token);
+                        if (!clothTask(j, nativeCall()[0])) { clothReply(j, false, "the outfit couldn't be loaded (no task)"); continue; }
+                        j.stage = 1;
+                        continue;
+                    }
+                    ocRel(mcol);
+                }
+            }
             uint64_t fin[208]; int nf = 0;
+            // (2.2.26) a change (not "first"): their body (everything on them that isn't clothing: face, hair, skin,
+            // in the game's own word) goes in first, then the new pieces, then the clothing they had on. The game
+            // refuses an item when something already in the outfit takes its place: the new pieces went in after
+            // the old clothing, so a new top lost to the old top ("the game's outfit wouldn't take 7 items") and
+            // sometimes their hair lost to a new piece. Now an old piece in the way is the one left out (that's the
+            // change), and a new piece that won't sit with their hair is left out instead of the hair.
+            if (!j.first && nCloth >= 0) {
+                uint64_t body[160], oldc[160]; int nb2 = 0, no2 = 0;
+                for (int i = 0; i < n; ++i) {
+                    bool drop = false;
+                    for (int r = 0; r < j.nRm && !drop; ++r) if (uint32_t(cur[i]) == j.rm[r]) drop = true;
+                    for (int a = 0; a < j.nAdd && !drop; ++a) if (uint32_t(cur[i]) == uint32_t(j.add[a])) drop = true;
+                    if (drop) continue;
+                    if (isCloth(cur[i])) oldc[no2++] = cur[i]; else body[nb2++] = cur[i];
+                }
+                for (int i = 0; i < nb2 && nf < 208; ++i) fin[nf++] = body[i];
+                for (int i = 0; i < nb2 && n2keep < 160; ++i) keepBody[n2keep++] = body[i];
+                for (int a = 0; a < j.nAdd && nf < 208; ++a) fin[nf++] = j.add[a];
+                for (int i = 0; i < no2 && nf < 208; ++i) fin[nf++] = oldc[i];
+                nOldCloth = no2;
+                n = 0;  // the list is built: skip the old ordering below
+            }
             // (2.2.4) first: their own body (the add list) goes in before anything they have on. The game refuses an
             // item when something already in the outfit takes its place, and their face went in last, so it lost to
             // whatever clothing sat in its slot every time ("the game's outfit wouldn't take" their own face kits).
             // Now a piece of clothing that clashes is the one left out (reported back as bad).
             if (j.first) for (int a = 0; a < j.nAdd && nf < 208; ++a) fin[nf++] = j.add[a];
-            for (int i = 0; i < n; ++i) {
+            for (int i = 0; i < n; ++i) {  // (n is 0 when the list above was built)
                 bool drop = false;
                 for (int r = 0; r < j.nRm && !drop; ++r) if (uint32_t(cur[i]) == j.rm[r]) drop = true;
                 for (int a = 0; a < j.nAdd && !drop; ++a) if (uint32_t(cur[i]) == uint32_t(j.add[a])) drop = true;  // put on again below
                 if (!drop && nf < 208) fin[nf++] = cur[i];
             }
-            if (!j.first) for (int a = 0; a < j.nAdd && nf < 208; ++a) fin[nf++] = j.add[a];
+            if (!j.first && nOldCloth == 0 && nCloth < 0) for (int a = 0; a < j.nAdd && nf < 208; ++a) fin[nf++] = j.add[a];
             j.coll = ocReq();
             if (!ocValid(j.coll)) { clothReply(j, false, "no outfit collection free"); continue; }
             int ins = 0, ownIn = 0;
             for (int i = 0; i < nf; ++i) {
                 if (ocIns(j.coll, fin[i])) { ++ins; if (j.first && i < j.nAdd) ++ownIn; }
+                else if (i >= nf - nOldCloth) {}  // (2.2.26) an old piece the new one replaced: that's the change
                 else if (j.nBad < 16) j.bad[j.nBad++] = uint32_t(fin[i]);  // (2.1.88) reported back
             }
             j.n = ins;
             if (!ins) { clothReply(j, false, "nothing could be put in the outfit"); continue; }
+            // (2.2.27) never a piece of their body lost: one the game refuses to put back into an outfit (hair, part of
+            // the face) means the change isn't made at all (they keep what they have on, hair and all)
+            if (nCloth >= 0) {
+                bool lose = false;
+                for (int b = 0; b < j.nBad && !lose; ++b)
+                    for (int i = 0; i < n2keep && !lose; ++i) if (uint32_t(keepBody[i]) == j.bad[b]) lose = true;
+                if (lose) { ocRel(j.coll); j.coll = 0xFFFF; clothReply(j, false, "the game won't rebuild their hair or face in a new outfit: nothing was changed"); continue; }
+            }
             // (2.2.4) never made worse: when hardly any of their own body would go in, nothing is changed
             if (j.first && ownIn * 2 < j.nAdd) { clothReply(j, false, "their own body wouldn't go in; nothing was changed"); continue; }
             nativeInit(N_OC_FETCH); nativePush64(j.coll); nativePush64(0); nativePush64(token);
@@ -7877,7 +8332,7 @@ void pairHold(const Entity& p) {
     if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, TRUE);
     if (nativeOk(N_USING_SCENARIO) && PED::IS_PED_USING_ANY_SCENARIO(p, FALSE) && nativeOk(N_SCEN_EXIT_NOW)) vh::invoke<void>(N_SCEN_EXIT_NOW, p);
     TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
-    for (auto& x : g_appr) if (x.p == p) x = Appr{};  // no walking over to anyone meanwhile
+    if (Loco* l = locoFind(p)) *l = Loco{};  // no walking over to anyone meanwhile
 }
 void pairLetGo(const Entity& p, uint32_t d, uint32_t c) {
     emoteHoldClear(p);
@@ -10046,6 +10501,26 @@ void handleLine(char* line) {
                 vh::invoke<void>(N_FACE_MOOD, p, (int)mh, 3);
             }
         }
+    } else if (sstarts(cmd, "CARFOL")) {
+        // CARFOL <driver> <veh|off> <max m/s> <rush 0|1> <slot> <task 0 coord|1 follow|2 escort> <gen>  (2.2.31)
+        Entity p = parseId(nextField(s));
+        char* vs = nextField(s);
+        if (sstarts(vs, "off")) {
+            int gen = int(parseI(nextField(s)));
+            if (CarFol* f = carfolFind(p)) if (gen == 0 || gen == f->gen) *f = CarFol{};
+        } else {
+            Entity v = parseId(vs);
+            float mx = parseF(nextField(s)); bool rush = parseI(nextField(s)) != 0; int slot = int(parseI(nextField(s))); int task = int(parseI(nextField(s))); int gen = int(parseI(nextField(s)));
+            if (p.valid() && v.valid()) {
+                CarFol* f = carfolFind(p);
+                if (!f) for (auto& x : g_carfol) if (!x.p.valid()) { f = &x; break; }
+                if (f) {
+                    bool same = f->p == p && f->veh == v && f->task == task;
+                    if (!same) { *f = CarFol{}; f->p = p; f->veh = v; }
+                    f->maxS = mx < 5.f ? 5.f : (mx > 60.f ? 60.f : mx); f->rush = rush; f->slot = slot < 0 ? 0 : (slot > 6 ? 6 : slot); f->task = task; f->gen = gen;
+                }
+            }
+        }
     } else if (sstarts(cmd, "OFCAR")) {
         // OFCAR <ped> <0|1>: (2.1.85) in the other car after you (1) or back to the companion loop (0)
         Entity p = parseId(nextField(s));
@@ -11015,6 +11490,7 @@ void frameTick() {
         }
         if (now >= nextComps) { nextComps = now + 2000; maintainComps(); compBlips(); }
         if (now >= nextFoot) { nextFoot = now + 400; maintainFootFollow(now); apprTick(); }  // (2.0.59); (2.0.84) apprTick
+        carfolTick(now);  // (2.2.31) every 200 ms per driver (its own timer)
         if (now >= g_nextBlipMove) { g_nextBlipMove = now + 250; compBlipMove(); }
         maintainInside(now);
         if (g_pipe != INVALID_HANDLE_VALUE) { maintainPkgs(now); maintainPendingFollow(now); maintainChasers(now); }
@@ -11080,7 +11556,7 @@ void purgeEnt(const Entity& p) {
     for (auto& x : g_track) if (same(x.ped)) x = SpeechTrack{};
     for (auto& x : g_chase) if (same(x.ped)) x = Chaser{};
     for (auto& x : g_inside) if (same(x.ped)) x = Inside{};
-    for (auto& x : g_appr) if (same(x.p) || same(x.t)) x = Appr{};
+    for (auto& x : g_loco) if (same(x.p) || same(x.t)) x = Loco{};
     for (auto& x : g_pkg) if (same(x.ped) || same(x.target)) x = Pkg{};
     for (auto& x : g_settle) if (same(x.e)) x = Settle{};
 }

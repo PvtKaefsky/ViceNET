@@ -151,6 +151,9 @@ func wakeTurns() {
 
 // requestSpeak queues a request to speak. key merges repeats (P2); text is what it answers.
 func requestSpeak(prio int, key, text string, depth int, run func(t *SpeechTurn)) {
+	if stealthHolds(prio, key) { // (2.2.31) sneaking: background scenes, reactions and chains wait
+		return
+	}
 	ttl := []time.Duration{30 * time.Second, 15 * time.Second, 10 * time.Second, 8 * time.Second, 6 * time.Second}[prio]
 	if prio == P1Directed && key == "gm" {
 		ttl = 0

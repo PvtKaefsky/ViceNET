@@ -50,12 +50,23 @@ func runWeb() {
 	webPocket(mux)        // (2.1.14)
 	webVoiceDelete(mux)   // (2.1.15)
 	webPairedCatalog(mux) // (2.1.16)
-	webLivingWorld(mux)   // (2.1.21)
-	webAPIMods(mux)       // (2.1.22) every mod using the API, on the Plugin Hub
-	webAPIModPage(mux)    // (2.1.28) one page per mod: what it added, with YAML and tests
-	webIntelStories(mux)  // (2.1.31) the IntelEngine page: stories, live state, controls
-	webDebugSpawn(mux)    // (2.1.33) the Debug page: status, spawn peds and vehicles
-	webClothing(mux)      // (2.1.23) Game Assets > Clothing
+	webLocomotion(mux)    // (2.2.26)
+	webSocial(mux)        // (2.2.28)
+	webDialogueTraces(mux)
+	webWorkingMemory(mux)
+	webVehSpawn(mux) // (2.2.29)
+	webRelProgress(mux)
+	webSituations(mux)
+	webOffers(mux)
+	webWorkplace(mux)
+	webStealth(mux) // (2.2.31)
+	webCarFollow(mux)
+	webLivingWorld(mux)  // (2.1.21)
+	webAPIMods(mux)      // (2.1.22) every mod using the API, on the Plugin Hub
+	webAPIModPage(mux)   // (2.1.28) one page per mod: what it added, with YAML and tests
+	webIntelStories(mux) // (2.1.31) the IntelEngine page: stories, live state, controls
+	webDebugSpawn(mux)   // (2.1.33) the Debug page: status, spawn peds and vehicles
+	webClothing(mux)     // (2.1.23) Game Assets > Clothing
 	loadKnownMods()
 	phoneAPI(mux)
 	registerI18n(mux) // (2.0.76) languages

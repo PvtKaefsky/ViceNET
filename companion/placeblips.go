@@ -27,18 +27,30 @@ type placeBlip struct {
 
 var (
 	pbMu    sync.Mutex
-	pbShown = map[string]string{} // key -> signature
+	pbShown = map[string]string{}     // key -> signature
+	pbSpot  = map[string][3]float64{} // (2.2.26) a workplace blip's spot, kept
 )
 
 func wantedPlaceBlips() map[string]placeBlip {
 	out := map[string]placeBlip{}
 	if C().WorkplaceBlips {
-		for i, w := range workplaces() {
+		// (2.2.26) a workplace's blip stays the same blip. Its colour came from the place's position in a list sorted by
+		// how many work there (ties in random order) and its label carried the count, so the colour or label changed
+		// every so often, and each change removed the blip and made a new one: a GPS route to it was dropped. Now the
+		// colour comes from the place's name, the label is the name, and the spot is kept unless it moves 30 m.
+		for _, w := range workplaces() {
 			if w.N < 1 || (w.X == 0 && w.Y == 0) {
 				continue
 			}
-			out["wp:"+strings.ToLower(w.Name)] = placeBlip{label: blipLabel(fmt.Sprintf("%s (%d working)", w.Name, w.N)), x: w.X, y: w.Y, z: w.Z, color: colorBlue,
-				style: fmt.Sprintf("work:%d", workColors[i%len(workColors)])}
+			key := "wp:" + strings.ToLower(w.Name)
+			x, y, z := w.X, w.Y, w.Z
+			if p, ok := pbSpot[key]; ok && math.Hypot(p[0]-x, p[1]-y) < 30 {
+				x, y, z = p[0], p[1], p[2]
+			} else {
+				pbSpot[key] = [3]float64{x, y, z}
+			}
+			out[key] = placeBlip{label: blipLabel(w.Name), x: x, y: y, z: z, color: colorBlue,
+				style: fmt.Sprintf("work:%d", workColorFor(w.Name))}
 		}
 	}
 	s := currentWorld()
@@ -124,4 +136,14 @@ func followWaypoint(qid string, x, y, z float64) {
 	wpLast[qid] = [2]float64{x, y}
 	wpMu.Unlock()
 	go func() { _ = setWaypoint(x, y, z) }()
+}
+
+// workColorFor (2.2.26): a workplace's colour, from its name (the same every time).
+func workColorFor(name string) uint32 {
+	h := uint32(2166136261)
+	for _, c := range []byte(strings.ToLower(strings.TrimSpace(name))) {
+		h ^= uint32(c)
+		h *= 16777619
+	}
+	return workColors[h%uint32(len(workColors))]
 }

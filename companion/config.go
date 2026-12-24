@@ -279,48 +279,62 @@ type Config struct {
 	PlayerName        string            `json:"player_name"`          // empty = Jason/Lucia from the game
 
 	// v1.2 framework
-	ConfigVersion          string          `json:"config_version"`
-	PromptCaching          bool            `json:"prompt_caching"` // SkyrimNet cache layout + cache_control breakpoints
-	TriggersEnabled        bool            `json:"triggers_enabled"`
-	TriggerStates          map[string]bool `json:"trigger_states"`      // trigger name -> enabled (overrides the file)
-	TalkPackage            bool            `json:"talk_package"`        // NPCs stop, face and follow who they talk to
-	TalkPackageIdleS       int             `json:"talk_package_idle_s"` // removed after this many seconds without a line
-	MemoryMaxRecall        int             `json:"memory_max_recall"`
-	MemoryConcurrency      int             `json:"memory_concurrency"`
-	MemMaxGapS             int             `json:"mem_max_gap_s"`     // a segment closes after this quiet time
-	MemMaxSegmentS         int             `json:"mem_max_segment_s"` // ... or when it is this long
-	MemMinSegmentS         int             `json:"mem_min_segment_s"` // shorter segments are dropped
-	MemMaxEvents           int             `json:"mem_max_events"`    // ... or has this many events
-	MemMinEvents           int             `json:"mem_min_events"`    // segments with fewer are dropped
-	MemDecayDays           float64         `json:"mem_decay_days"`
-	MemSimilarityThreshold float64         `json:"mem_similarity_threshold"`
-	MemMinRelevance        float64         `json:"mem_min_relevance"`
-	MemWeights             MemWeights      `json:"mem_weights"`
-	MemorySearchQuery      bool            `json:"memory_search_query"` // the meta role writes the memory search query
-	EmbeddingProvider      string          `json:"embedding_provider"`  // "local" or a provider id with /embeddings
-	EmbeddingModel         string          `json:"embedding_model"`
-	WhisperAutoStart       bool            `json:"whisper_auto_start"` // run the bundled whisper.cpp server with ViceNet
-	WhisperModel           string          `json:"whisper_model"`      // ggml model file name
-	WhisperPort            int             `json:"whisper_port"`
-	WhisperGPU             bool            `json:"whisper_gpu"`     // download the CUDA build
-	VoiceCloning           bool            `json:"voice_cloning"`   // clone NPC voices from their reference WAVs (Inworld/ElevenLabs)
-	HarvestSamples         bool            `json:"harvest_samples"` // record vanilla NPC lines as reference WAVs
-	VoiceSampling          bool            `json:"voice_sampling"`
-	FeedY                  float64         `json:"feed_y"`          // where phone-style notifications start (0..1 of the screen)
-	KeyPhone               int             `json:"key_phone"`       // opens the ViceNet phone (Messages)
-	KeyGameMenu            int             `json:"key_game_menu"`   // 2.0.87: opens ViceNet's settings page in the game (its own key, not the Mods page's F10)
-	GMTexts                bool            `json:"gm_texts"`        // the Game Master has contacts text you
-	GMTextMinutes          int             `json:"gm_text_minutes"` // at most one Game Master text every N minutes
-	GameNotices            bool            `json:"game_notices"`    // game-style help box and phone notifications      // ask NPCs to say a few of their own lines to clone their voice
-	GameVoiceFX            bool            `json:"game_voice_fx"`   // AI voices treated to sound like the game's dialogue
-	InworldModel           string          `json:"inworld_model"`
-	GeminiTTSModel         string          `json:"gemini_tts_model"`     // 2.0.49: Gemini TTS model
-	GeminiTTSLang          string          `json:"gemini_tts_lang"`      // language code ("" = the model works it out)
-	GeminiTTSStyle         string          `json:"gemini_tts_style"`     // base spoken style for every line
-	GeminiMaleVoices       []string        `json:"gemini_male_voices"`   // the voices men are given (empty = all male voices)
-	GeminiFemaleVoices     []string        `json:"gemini_female_voices"` // the voices women are given
-	ElevenLabsModel        string          `json:"elevenlabs_model"`
-	APICallbacksOnly       bool            `json:"api_local_only"` // the ViceNet API only answers this PC (always true)
+	ConfigVersion               string              `json:"config_version"`
+	PromptCaching               bool                `json:"prompt_caching"` // SkyrimNet cache layout + cache_control breakpoints
+	TriggersEnabled             bool                `json:"triggers_enabled"`
+	TriggerStates               map[string]bool     `json:"trigger_states"`      // trigger name -> enabled (overrides the file)
+	TalkPackage                 bool                `json:"talk_package"`        // NPCs stop, face and follow who they talk to
+	TalkPackageIdleS            int                 `json:"talk_package_idle_s"` // removed after this many seconds without a line
+	CausalContext               bool                `json:"causal_context"`      // (2.2.28) a line's prompt has what they saw happen (15 min) and where their things came from
+	GMDevelopments              bool                `json:"gm_developments"`
+	SituationalAwareness        bool                `json:"situational_awareness"`            // (2.2.29) activity recognition, involvement, situation in prompts
+	RelProgression              bool                `json:"relationship_progression"`         // (2.2.29) trust, respect, loyalty and the reward ledger
+	RelRewards                  map[string]RelDelta `json:"relationship_rewards,omitempty"`   // (2.2.29) overrides of the reward table, by kind
+	NPCNeeds                    bool                `json:"npc_needs"`                        // (2.2.29) companions' hunger, boredom, stress... (deterministic)
+	ConversationOffers          bool                `json:"conversation_offers"`              // (2.2.29) invitations and favors asked and answered in conversation
+	ActivitySuggestCooldownMin  int                 `json:"activity_suggest_cooldown_min"`    // (2.2.29) minutes between a companion's suggestions
+	StaffSandbox                bool                `json:"staff_sandbox"`                    // (2.2.29) occupation-based staff activity at work
+	CompanionStealth            bool                `json:"companion_stealth"`                // (2.2.31) party stealth: whispering, fewer lines, crouch-follow
+	CarFollowSupervisor         bool                `json:"car_follow_supervisor"`            // (2.2.31) FollowInCar driven by ViceNet.asi's supervisor (off: the old 6 s orders)
+	CarFollowTask               string              `json:"car_follow_task"`                  // (2.2.31) coord (default) | follow | escort
+	CarFollowSupervisorOverflow bool                `json:"car_follow_supervisor_overflow"`   // (2.2.31) the overflow car on the supervisor too (off until proven)
+	StaffActivityWeights        map[string]float64  `json:"staff_activity_weights,omitempty"` // (2.2.28) GameMaster scenes start from what both people saw lately, not talked about yet
+	MemoryMaxRecall             int                 `json:"memory_max_recall"`
+	MemoryConcurrency           int                 `json:"memory_concurrency"`
+	MemMaxGapS                  int                 `json:"mem_max_gap_s"`     // a segment closes after this quiet time
+	MemMaxSegmentS              int                 `json:"mem_max_segment_s"` // ... or when it is this long
+	MemMinSegmentS              int                 `json:"mem_min_segment_s"` // shorter segments are dropped
+	MemMaxEvents                int                 `json:"mem_max_events"`    // ... or has this many events
+	MemMinEvents                int                 `json:"mem_min_events"`    // segments with fewer are dropped
+	MemDecayDays                float64             `json:"mem_decay_days"`
+	MemSimilarityThreshold      float64             `json:"mem_similarity_threshold"`
+	MemMinRelevance             float64             `json:"mem_min_relevance"`
+	MemWeights                  MemWeights          `json:"mem_weights"`
+	MemorySearchQuery           bool                `json:"memory_search_query"` // the meta role writes the memory search query
+	EmbeddingProvider           string              `json:"embedding_provider"`  // "local" or a provider id with /embeddings
+	EmbeddingModel              string              `json:"embedding_model"`
+	WhisperAutoStart            bool                `json:"whisper_auto_start"` // run the bundled whisper.cpp server with ViceNet
+	WhisperModel                string              `json:"whisper_model"`      // ggml model file name
+	WhisperPort                 int                 `json:"whisper_port"`
+	WhisperGPU                  bool                `json:"whisper_gpu"`     // download the CUDA build
+	VoiceCloning                bool                `json:"voice_cloning"`   // clone NPC voices from their reference WAVs (Inworld/ElevenLabs)
+	HarvestSamples              bool                `json:"harvest_samples"` // record vanilla NPC lines as reference WAVs
+	VoiceSampling               bool                `json:"voice_sampling"`
+	FeedY                       float64             `json:"feed_y"`          // where phone-style notifications start (0..1 of the screen)
+	KeyPhone                    int                 `json:"key_phone"`       // opens the ViceNet phone (Messages)
+	KeyGameMenu                 int                 `json:"key_game_menu"`   // 2.0.87: opens ViceNet's settings page in the game (its own key, not the Mods page's F10)
+	GMTexts                     bool                `json:"gm_texts"`        // the Game Master has contacts text you
+	GMTextMinutes               int                 `json:"gm_text_minutes"` // at most one Game Master text every N minutes
+	GameNotices                 bool                `json:"game_notices"`    // game-style help box and phone notifications      // ask NPCs to say a few of their own lines to clone their voice
+	GameVoiceFX                 bool                `json:"game_voice_fx"`   // AI voices treated to sound like the game's dialogue
+	InworldModel                string              `json:"inworld_model"`
+	GeminiTTSModel              string              `json:"gemini_tts_model"`     // 2.0.49: Gemini TTS model
+	GeminiTTSLang               string              `json:"gemini_tts_lang"`      // language code ("" = the model works it out)
+	GeminiTTSStyle              string              `json:"gemini_tts_style"`     // base spoken style for every line
+	GeminiMaleVoices            []string            `json:"gemini_male_voices"`   // the voices men are given (empty = all male voices)
+	GeminiFemaleVoices          []string            `json:"gemini_female_voices"` // the voices women are given
+	ElevenLabsModel             string              `json:"elevenlabs_model"`
+	APICallbacksOnly            bool                `json:"api_local_only"` // the ViceNet API only answers this PC (always true)
 
 	// v1.3: persistent NPCs, relationships, location, combat
 	SaveChain                string            `json:"save_chain"`                  // persistent NPCs, memories and relationships belong to one save chain
@@ -601,7 +615,7 @@ func defaultConfig() *Config {
 		KeepPassengerSeat:             true,
 		CompanionMenu:                 true,
 		OverflowCars:                  true,
-		CompanionCarMPH:               100,
+		CompanionCarMPH:               55, // (2.2.31) a ceiling now, not the speed they try to hold
 		CompanionCarRush:              true,
 		CrouchSilence:                 true,
 		CrouchHearPct:                 45,
@@ -656,7 +670,18 @@ func defaultConfig() *Config {
 		TriggersEnabled:               true,
 		TriggerStates:                 map[string]bool{},
 		TalkPackage:                   true,
-		TalkPackageIdleS:              10,
+		CausalContext:                 true,
+		SituationalAwareness:          true,
+		RelProgression:                true,
+		NPCNeeds:                      true,
+		ConversationOffers:            true,
+		ActivitySuggestCooldownMin:    25,
+		StaffSandbox:                  true,
+		CompanionStealth:              true,
+		CarFollowSupervisor:           true,
+		CarFollowTask:                 "coord",
+		GMDevelopments:                true,
+		TalkPackageIdleS:              40, // (2.2.26) a 30-45 s grace after each line (was 10)
 		MemoryMaxRecall:               5,
 		MemoryConcurrency:             3,
 		MemMaxGapS:                    240,
@@ -964,7 +989,7 @@ func loadConfig(dir string) {
 		c.KeepAliveMax = 32 // (2.1.74) 32 persistent people alive at once (16 was the old default)
 	}
 	if c.CompanionCarMPH <= 0 { // (2.1.85) companions' car speed (it was a fixed 40)
-		c.CompanionCarMPH = 100
+		c.CompanionCarMPH = 55
 	}
 	if versionLess(c.ConfigVersion, "2.1.88") && c.CompanionCarMPH == 60 { // (2.1.88) the old default 60 -> 100
 		c.CompanionCarMPH = 100
@@ -1334,6 +1359,9 @@ func loadConfig(dir string) {
 	}
 	if versionLess(c.ConfigVersion, "2.1.53") && c.TalkPackageIdleS == 20 {
 		c.TalkPackageIdleS = 10 // (2.1.53) people carry on after 10 s of quiet (the old default only; a value you set stays)
+	}
+	if versionLess(c.ConfigVersion, "2.2.26") && c.TalkPackageIdleS == 10 {
+		c.TalkPackageIdleS = 40 // (2.2.26) people stay with who they talk to for 40 s after each line (the old default only)
 	}
 	if versionLess(c.ConfigVersion, "2.1.29") {
 		c.KeyGameMenu = 0 // (2.1.29) F5 opening the settings page is gone

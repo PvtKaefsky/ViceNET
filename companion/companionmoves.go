@@ -1,11 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
+	"net/http"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -16,8 +19,10 @@ import (
 type carFollowState struct {
 	since, lastBusy, lastCmd, lastCar time.Time
 	lastExit                          time.Time
-	mode                              string // "car" (getting to their car), "after_car", "after_foot", "park"
-	stopped                           bool
+	mode                              string      // "car" (getting to their car), "after_car", "after_foot", "park"
+	stopped                           atomic.Bool // (2.2.31) set by stopCarFollow, read by the session's loop
+	gen                               int64       // (2.2.31) this session; an old session never touches a newer one
+	slot                              int         // (2.2.31) place in the convoy (0: closest behind you)
 	playerInCar                       bool
 	wpX, wpY                          float64
 	wpAt, wpSeen                      time.Time
@@ -30,9 +35,18 @@ type carFollowState struct {
 }
 
 var (
-	carFollowMu sync.Mutex
-	carFollow   = map[string]*carFollowState{} // NPC key -> following in their car
+	carFollowMu  sync.Mutex
+	carFollow    = map[string]*carFollowState{} // NPC key -> following in their car
+	carFollowGen atomic.Int64
 )
+
+// carFollowCurrent (2.2.31): gen is still the running session for key.
+func carFollowCurrent(key string, gen int64) bool {
+	carFollowMu.Lock()
+	defer carFollowMu.Unlock()
+	st := carFollow[key]
+	return st != nil && st.gen == gen && !st.stopped.Load()
+}
 
 func carFollowing(key string) bool {
 	carFollowMu.Lock()
@@ -47,7 +61,7 @@ func startCarFollow(n NPC) {
 		carFollowMu.Unlock()
 		return
 	}
-	st := &carFollowState{since: time.Now(), mode: "car"}
+	st := &carFollowState{since: time.Now(), mode: "car", gen: carFollowGen.Add(1), slot: len(carFollow)}
 	carFollow[n.Key] = st
 	carFollowMu.Unlock()
 	go runCarFollow(n.Key, st)
@@ -59,7 +73,7 @@ func stopCarFollow(key string) {
 	delete(carFollow, key)
 	carFollowMu.Unlock()
 	if st != nil {
-		st.stopped = true
+		st.stopped.Store(true)
 	}
 }
 
@@ -73,8 +87,12 @@ func stopCarFollow(key string) {
 // pin.
 func runCarFollow(key string, st *carFollowState) {
 	var veh, held string
+	supervised := ""
 	defer func() {
-		if held != "" {
+		if supervised != "" { // (2.2.31) the supervisor stops driving them for this session (never a newer one)
+			sendCmd("CARFOL", supervised, "off", fmt.Sprint(st.gen))
+		}
+		if held != "" && !carFollowingOther(key, st.gen) {
 			sendCmd("OFCAR", held, "0")
 			sendCmd("ACT", "unbusy", held, noID, "")
 			unregisterPackage(held, BusyPackage)
@@ -83,13 +101,14 @@ func runCarFollow(key string, st *carFollowState) {
 	var lastCmd, lastHold time.Time
 	missing := 0
 	parked := false
-	for !st.stopped {
+	var lastSup time.Time
+	for !st.stopped.Load() {
 		if lastCmd.IsZero() {
 			time.Sleep(500 * time.Millisecond)
 		} else {
 			time.Sleep(1500 * time.Millisecond)
 		}
-		if st.stopped { // told something else meanwhile (get out, wait in the car): nothing more from here
+		if st.stopped.Load() { // told something else meanwhile (get out, wait in the car): nothing more from here
 			return
 		}
 		n := npcSnapshot(key)
@@ -104,7 +123,14 @@ func runCarFollow(key string, st *carFollowState) {
 		p, ok := s.ped(n.ID)
 		if !ok { // out of the nearby list (far behind): asked directly, as the overflow car does
 			if e, got := entityInfo(n.ID); got && e.Exists {
-				p, ok, missing = Ped{ID: n.ID, X: e.X, Y: e.Y, Z: e.Z, Veh: e.Veh, Drv: e.Veh}, true, 0
+				// (2.2.31) in a car isn't at the wheel: the car's driver seat says who drives
+				drv := false
+				if veh != "" && e.Veh {
+					if ve, ok2 := entityInfo(veh); ok2 && ve.Exists && ve.Drv == n.ID {
+						drv = true
+					}
+				}
+				p, ok, missing = Ped{ID: n.ID, X: e.X, Y: e.Y, Z: e.Z, Veh: e.Veh, Drv: drv}, true, 0
 			} else if missing++; missing >= 3 {
 				docWrite("companion", n.Name+": FollowInCar stopped: they're gone")
 				stopCarFollow(key)
@@ -146,6 +172,15 @@ func runCarFollow(key string, st *carFollowState) {
 			}
 			if time.Since(st.lastExit) > 3*time.Second {
 				st.lastExit = time.Now()
+				// (2.2.31) not put back in: hurt or down, in a fight, told to get out, or their car moving with
+				// someone else at the wheel
+				if p.Combat || p.HP > 0 && p.HP < 110 || carExitOrdered(n.ID) {
+					continue
+				}
+				if e, got := entityInfo(veh); got && e.Exists && e.Drv != "" && e.Drv != n.ID {
+					docWrite("companion", n.Name+": FollowInCar: someone else is at the wheel of their car: not put back in")
+					continue
+				}
 				if e, got := entityInfo(veh); !got || !e.Exists {
 					veh, st.lastCar = "", time.Time{} // their car is gone: another one at once, on foot meanwhile
 					sendCmd("OFCAR", n.ID, "0")
@@ -177,17 +212,51 @@ func runCarFollow(key string, st *carFollowState) {
 		st.playerInCar = s.Player.Veh
 		if st.dismount && math.Hypot(p.X-st.wpX, p.Y-st.wpY) <= 200 {
 			stopCarFollow(key)
+			if supervised != "" {
+				sendCmd("CARFOL", supervised, "off", fmt.Sprint(st.gen))
+				supervised = ""
+			}
 			sendCmd("OFCAR", n.ID, "0")
 			sendCmd("ACT", "unbusy", n.ID, noID, "")
 			unregisterPackage(n.ID, BusyPackage)
 			held = ""
 			sendCmd("ACT", "park", n.ID, noID, "")
-			go func(id string) {
-				time.Sleep(2 * time.Second)
-				sendCmd("ACT", "leave_vehicle", id, noID, "")
-			}(n.ID)
+			go func(id, k string) {
+				// (2.2.31) out only once the car has stopped, and only if no new follow order came meanwhile
+				for i := 0; i < 10; i++ {
+					time.Sleep(time.Second)
+					if carFollowing(k) {
+						return
+					}
+					if w := currentWorld(); w != nil {
+						if pp, ok := w.ped(id); ok && pp.Veh && pedCarSpeed(w, id) < 0.5 {
+							break
+						}
+					}
+				}
+				if !carFollowing(k) {
+					sendCmd("ACT", "leave_vehicle", id, noID, "")
+				}
+			}(n.ID, key)
 			publish("action", n.Name, n.Name+" parks and follows you on foot (you're there)", nil)
 			return
+		}
+		// (2.2.31) the supervisor in ViceNet.asi drives them: one task kept, its speed set every 200 ms, a slow
+		// approach and a stop near you (Settings: "Follow-in-car supervisor"; off: the old 6 s drive orders below)
+		if C().CarFollowSupervisor {
+			if supervised != n.ID || time.Since(lastSup) > 10*time.Second {
+				lastSup = time.Now()
+				if supervised != "" && supervised != n.ID {
+					sendCmd("CARFOL", supervised, "off", fmt.Sprint(st.gen))
+				}
+				supervised = n.ID
+				rush := "0"
+				if C().CompanionCarRush {
+					rush = "1"
+				}
+				sendCmd("CARFOL", n.ID, veh, fmt.Sprintf("%.1f", ofSpeed()), rush, fmt.Sprint(st.slot), fmt.Sprint(carFollowTaskKind()), fmt.Sprint(st.gen))
+			}
+			continue
 		}
 		// the crew's driving: to where you are, every 6 s; you on foot, only once you're 60 m off
 		d := math.Hypot(p.X-s.Player.X, p.Y-s.Player.Y)
@@ -449,6 +518,7 @@ func getOutCommand(target, text string) {
 		if !p.Inpv && s.distToPlayer(p) > 60 {
 			continue
 		}
+		noteExitOrder(n.ID) // (2.2.31) not put back in the car on their own
 		followOnFoot(n, "you told them to get out")
 	}
 }
@@ -486,4 +556,100 @@ func askWhichCar(n NPC) {
 	trig := "(" + playerName() + " wants you to take a car for them, but you can't tell which one. Ask which, naming these (short, by model and where they are): " + strings.Join(opts, "; ") + ".)"
 	id := n.ID
 	requestSpeak(P1Directed, "which-car", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "player", trig, 1, t) })
+}
+
+// carFollowingOther (2.2.31): a newer follow-in-car session for key has started (the old one leaves its car alone).
+func carFollowingOther(key string, gen int64) bool {
+	carFollowMu.Lock()
+	defer carFollowMu.Unlock()
+	st := carFollow[key]
+	return st != nil && st.gen != gen
+}
+
+// carFollowTaskKind: the supervisor's driving task: 0 drive-to-coordinate (default), 1 the game's vehicle-follow
+// task, 2 its escort task.
+func carFollowTaskKind() int {
+	switch C().CarFollowTask {
+	case "follow":
+		return 1
+	case "escort":
+		return 2
+	}
+	return 0
+}
+
+// pedCarSpeed: how fast the car someone sits in goes (from the snapshot's vehicles: the closest one to them).
+func pedCarSpeed(s *Snapshot, id string) float64 {
+	p, ok := s.ped(id)
+	if !ok {
+		return 0
+	}
+	best, bd := 0.0, 6.0
+	for _, v := range s.Vehs {
+		if d := math.Hypot(v.X-p.X, v.Y-p.Y); d < bd {
+			best, bd = v.Speed, d
+		}
+	}
+	return best
+}
+
+var exitOrders sync.Map // (2.2.31) ped -> when you told them to get out
+
+func noteExitOrder(id string) { exitOrders.Store(id, time.Now()) }
+
+// carExitOrdered: you told them to get out in the last 2 minutes (not put back in the car).
+func carExitOrdered(id string) bool {
+	v, ok := exitOrders.Load(id)
+	return ok && time.Since(v.(time.Time)) < 2*time.Minute
+}
+
+type carFolState struct {
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Gen      int64     `json:"gen"`
+	Mode     string    `json:"mode"`
+	D        float64   `json:"d"`
+	DZ       float64   `json:"dz"`
+	My       float64   `json:"my"`
+	You      float64   `json:"you"`
+	Closing  float64   `json:"closing"`
+	BrakeM   float64   `json:"brake_m"`
+	Cruise   float64   `json:"cruise"`
+	Max      float64   `json:"max"`
+	Reissues int       `json:"reissues"`
+	Task     int       `json:"task"`
+	Style    int64     `json:"style"`
+	Parked   bool      `json:"parked"`
+	At       time.Time `json:"at"`
+}
+
+var carFolLast sync.Map // driver -> carFolState
+
+// onCarFol: the supervisor's state line from ViceNet.asi.
+func onCarFol(line []byte) {
+	var st carFolState
+	if json.Unmarshal(line, &st) != nil || st.ID == "" {
+		return
+	}
+	st.Name, st.At = npcName(st.ID), time.Now()
+	carFolLast.Store(st.ID, st)
+}
+
+func webCarFollow(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/carfollow", func(w http.ResponseWriter, r *http.Request) {
+		var out []carFolState
+		carFolLast.Range(func(_, v any) bool {
+			if s := v.(carFolState); time.Since(s.At) < 30*time.Second {
+				out = append(out, s)
+			}
+			return true
+		})
+		carFollowMu.Lock()
+		var sessions []map[string]any
+		for k, st := range carFollow {
+			sessions = append(sessions, map[string]any{"npc": k, "name": socialKeyName(k), "gen": st.gen, "slot": st.slot, "since": st.since})
+		}
+		carFollowMu.Unlock()
+		writeJSON(w, map[string]any{"supervised": out, "sessions": sessions, "supervisor_on": C().CarFollowSupervisor, "task": C().CarFollowTask})
+	})
 }

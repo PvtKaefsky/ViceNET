@@ -22,6 +22,8 @@ import (
 
 var questIntelLast time.Time
 
+var questIntelWhyAt time.Time
+
 func runQuestIntel() {
 	time.Sleep(90 * time.Second) // the world first
 	for {
@@ -32,6 +34,10 @@ func runQuestIntel() {
 		}
 		ip := pluginByID("intel")
 		if ip == nil || !pluginEnabled("intel") {
+			if time.Since(questIntelWhyAt) > 10*time.Minute {
+				questIntelWhyAt = time.Now()
+				docWrite("quests", "IntelEngine job held back: the IntelEngine plugin is off (Plugins page)")
+			}
 			continue
 		}
 		gap := time.Duration(c.QuestIntelMinutes) * time.Minute
@@ -42,14 +48,31 @@ func runQuestIntel() {
 			continue
 		}
 		s := currentWorld()
-		if s == nil || s.Player.Wanted > 0 || s.Player.Combat || realFightRecent() {
+		// (2.2.31) why no job came, written down (once every 10 minutes): four hours went by with none and nothing
+		// in the log said why
+		why := ""
+		switch {
+		case s == nil:
+			why = "the game isn't running"
+		case s.Player.Wanted > 0:
+			why = "you're wanted"
+		case s.Player.Combat || realFightRecent():
+			why = "a fight is going on"
+		case questCount(QPending) >= c.QuestMaxPending:
+			why = fmt.Sprintf("%d offers are already waiting for an answer (the most: %d)", questCount(QPending), c.QuestMaxPending)
+		case questCount(QInProgress, QAccepted) >= c.QuestMaxActive:
+			why = fmt.Sprintf("%d jobs are already running (the most: %d)", questCount(QInProgress, QAccepted), c.QuestMaxActive)
+		}
+		if why != "" {
+			if time.Since(questIntelWhyAt) > 10*time.Minute {
+				questIntelWhyAt = time.Now()
+				docWrite("quests", "IntelEngine job held back: "+why)
+			}
 			continue
 		}
-		if questCount(QPending) >= c.QuestMaxPending || questCount(QInProgress, QAccepted) >= c.QuestMaxActive {
-			continue
-		}
-		if rand.Intn(3) != 0 { // not on the dot: about every 1-3 gaps
-			questIntelLast = time.Now().Add(-gap / 2)
+		// (2.2.31) no more dice on top of the gap (a 1 in 3 roll every try stretched 40 minutes into hours): once
+		// the gap has passed and nothing stands in the way, a job is drafted, at a random minute up to 10 past it
+		if time.Since(questIntelLast) < gap+time.Duration(rand.Intn(10))*time.Minute && !questIntelLast.IsZero() {
 			continue
 		}
 		questIntelLast = time.Now()
@@ -277,8 +300,12 @@ func intelQuestPrompt(g NPC) string {
 		known float64
 	}
 	var people []who
+	ws := currentWorld()
 	for _, n := range personas() {
 		if n.VNID == "" || n.Deceased || n.Key == g.Key || n.Following || n.Guard || isCompanionNPC(n) { // (2.2.15) never your companions
+			continue
+		}
+		if questPersonOK(n, ws) != "" { // (2.2.26) not down or dead, not a gang member, not someone with a grudge
 			continue
 		}
 		people = append(people, who{n, math.Max(familiarity(g.ID, n.ID), familiarityKeys(g.Key, n.Key))})

@@ -243,6 +243,7 @@ func localInteraction(s *Snapshot, n NPC, id, what string) string {
 						publish("action", n.Name, n.Name+" went inside "+place+" and bought "+item, nil)
 					}
 					withNPC(n.Key, func(x *NPC) { x.Items = append(x.Items, item) })
+					go provNote(n.ID, item, place, "bought", place) // (2.2.28) where it came from
 					addMemory(n.Key, "You got "+item+" at "+place+". Done: you have it now, no need to go back.")
 				default:
 					// whatever the game has right there to use (sit, lean, look), for the visit

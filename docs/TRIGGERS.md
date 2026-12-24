@@ -64,6 +64,14 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | Event type | Name | What it is | Extra fields |
 |---|---|---|---|
 | `action` | NPC action | An NPC carried out an action (ViceNet action registry). | `action` (string): action name; `params` (object): action parameters |
+| `activity_abandoned` | Activity abandoned | An activity was dropped. | none |
+| `activity_completed` | Activity completed | An activity ended as it should. | none |
+| `activity_interrupted` | Activity interrupted | An activity paused (left the place, a stop on the way). | none |
+| `activity_participant_added` | Activity participant added | Someone became part of an activity (participant, passenger, witness...). | none |
+| `activity_recognized` | Activity recognized | ViceNet recognised what's going on (dining, shopping, a ride, a suspected robbery...). | none |
+| `activity_resumed` | Activity resumed | An interrupted activity went on. | none |
+| `activity_started` | Activity started | An activity began (an invitation or favor was accepted). | none |
+| `activity_updated` | Activity updated | A recognised activity became more certain. | none |
 | `actor_goto_finished` | goto finished | (2.2.7) A goto sent through the API ended. Data: gotoId, result (arrived \| failed \| timeout), reason, vn_id, entity, x, y, z. | `gotoId` (string): the id the goto call returned; `result` (string): arrived \| failed \| timeout; `reason` (string): ; `vn_id` (string): their ViceNet ID; `entity` (string): their ped id |
 | `area_change` | Entered another town or city | The player left one town or city (Vice City, Vice Beach, Port Gellhorn, the Leonida Keys...) for another (2.1.2). | `from` (string): the place they left; `to` (string): the place they're in now |
 | `assault` | Assault | The player attacked someone. | none |
@@ -82,17 +90,29 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `district_change` | Entered another district | The player moved into another district or neighbourhood (Downtown, Little Cuba, Ocean Beach...) (2.1.2). | `from` (string): the district they left; `to` (string): the district they're in now; `area` (string): the town or city |
 | `entered_vehicle` | Got in a vehicle | Someone nearby got into a vehicle (seat: driver or passenger; player_vehicle: the player's car). | `seat` (string): driver or passenger; `driver` (bool): ; `player_vehicle` (bool): |
 | `explosion` | Explosion | An explosion near the player. | none |
+| `ext_interaction` | Ext interaction | An interaction a mod detected and reported. | none |
 | `fell` | Fell | Someone nearby fell. | none |
 | `fight` | Fight | A ped started fighting. | none |
 | `follower_changed` | Follower changed | An NPC started or stopped following the player. | `following` (bool): ; `bodyguard` (bool): |
+| `gun_given` | Gun given | The player handed a companion a gun (the game's hand-over). | `gun` (string): the gun |
+| `gun_received` | Gun received | A companion handed the player a gun (the game's hand-over). | `gun` (string): the gun |
 | `gunfire` | Gunfire | Someone fired a gun. | none |
 | `gunfire_silenced` | Silenced shots | Someone fired a silenced gun: only companions (and anyone right next to it) heard. | none |
+| `hand_hold` | Holding hands | The player took someone's hand (they walk hand in hand). | `via_menu` (bool): from the companion menu (not chosen in a line) |
+| `hand_hold_end` | Hands let go | The player and someone stopped holding hands. | `why` (string): |
 | `hotkey` | Hotkey | A ViceNet hotkey was pressed (talk, push-to-talk, menu, GM). | `name` (string): hotkey name |
 | `item_given` | Item given | Someone handed an item to someone. | `item` (string): |
+| `item_handed` | Handed over | The player handed a companion something from their hand (the game's hand-over), from the companion menu or said in talk. | `item` (string): ; `via_menu` (bool): from the companion menu (not said in talk) |
 | `knockdown` | Knocked down | A ped got knocked to the ground. | none |
 | `laying_low` | Laying low | The player is still wanted but the police lost sight of them: they're hiding inside the search area (2.1). | `stars` (number): stars now |
 | `left_vehicle` | Got out of a vehicle | Someone nearby got out of a vehicle (seat: driver or passenger; player_vehicle: it was the player's). | `seat` (string): driver or passenger; `driver` (bool): ; `player_vehicle` (bool): |
 | `location_change` | Location change | The player moved to a new district or interior. | `from_location` (string): ; `to_location` (string): |
+| `locomotion_completed` | Walk done | Someone got where ViceNet sent them (stopped short of the person, or at the spot). | `owner` (string): what sent them (approach, goto, talk_follow); `why` (string): ; `distance` (number): metres left |
+| `locomotion_failed` | Walk failed | Someone couldn't get where ViceNet sent them (no progress for 20 s, timed out, or the person was gone). | `owner` (string): what sent them (approach, goto, talk_follow); `why` (string): ; `distance` (number): metres left |
+| `locomotion_recovery_started` | Walk recovery | Someone made no progress: the route was asked for again, or a spot beside the goal was tried. | `owner` (string): what sent them (approach, goto, talk_follow); `why` (string): ; `distance` (number): metres left |
+| `locomotion_started` | Walk started | Someone set off somewhere for ViceNet (to a person or a spot) on the game's route planner. | `owner` (string): what sent them (approach, goto, talk_follow); `why` (string): ; `distance` (number): metres left |
+| `locomotion_suspended` | Walk taken over | Another walk took over someone's walk (a higher or equal priority). | `owner` (string): what sent them (approach, goto, talk_follow); `why` (string): ; `distance` (number): metres left |
+| `locomotion_target_unreachable` | Walk refused | A lower-priority walk wasn't given to someone already walking for something more important. | `owner` (string): what sent them (approach, goto, talk_follow); `why` (string): ; `distance` (number): metres left |
 | `meeting_planned` | Meeting planned | A contact agreed to meet the player somewhere (phone). | `vn_id` (string): ; `place` (string): |
 | `meeting_started` | Meeting | A contact met the player at the agreed place. | `vn_id` (string): ; `place` (string): |
 | `memory_created` | Memory created | An NPC formed a new memory. | `content` (string): |
@@ -108,6 +128,7 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `npc_household_set` | Household | A household was set up or changed. | `id` (string): ; `name` (string): ; `kind` (string): ; `members` (array): |
 | `npc_left_for_work` | Left for work | A person ViceNet keeps set off for work. | `vn_id` (string): ; `key` (string): ; `name` (string): ; `category` (string): work, home, relax, errands; `place` (string): where; `x` (number): ; `y` (number): ; `from` (string): the part of the day before; `from_place` (string): ; `on_hold` (bool): their day is on hold (an override) |
 | `npc_left_home` | Left home | A person ViceNet keeps left home (by their day). | `vn_id` (string): ; `key` (string): ; `name` (string): ; `category` (string): work, home, relax, errands; `place` (string): where; `x` (number): ; `y` (number): ; `from` (string): the part of the day before; `from_place` (string): ; `on_hold` (bool): their day is on hold (an override) |
+| `npc_name_learned` | Name learned | Someone learned another person's name (heard it said, was told it). | `name` (string): whose name; `how` (string): where it came from |
 | `npc_persisted` | NPC persisted | An NPC became a persistent character (contact, friendship). | `vn_id` (string): ViceNet ID; `reason` (string): |
 | `npc_respawned` | NPC respawned | A persistent NPC was brought back after the game despawned them. | `vn_id` (string): |
 | `npc_schedule_changed` | Their day moved on | A person ViceNet keeps moved to the next part of their day (or a day on hold started or ended). | `vn_id` (string): ; `key` (string): ; `name` (string): ; `category` (string): work, home, relax, errands; `place` (string): where; `x` (number): ; `y` (number): ; `from` (string): the part of the day before; `from_place` (string): ; `on_hold` (bool): their day is on hold (an override) |
@@ -118,15 +139,19 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `outfit_changed` | Changed outfit | Someone changed into a different outfit on purpose (ChangeOutfit) (2.1.8). | none |
 | `package_apply` | Package applied | A package (short-term behaviour) was given to an actor. | `actor` (string): ; `package_type` (string): |
 | `package_remove` | Package removed | A package was removed from an actor. | `actor` (string): ; `package_type` (string): |
+| `paired_anim` | Two-person animation | Two people did a two-person animation together (a hug, a kiss, a handshake...). | `anim` (string): which one; `with_player` (bool): one of them is the player; `via_menu` (bool): started from the companion menu (not chosen in a line) |
 | `panic` | Panic | A ped ran off in a panic. | none |
 | `persistent_generic` | Persistent event | A lasting event (trigger response): becomes memories for the audience. | `line` (string): |
 | `phone_message` | Text message | A text between the player and a contact on the ViceNet phone. | `from` (string): player or the NPC's vn_id; `to` (string): |
 | `player_activity` | Player activity | Something the player did: changed clothes, ate or drank, walked into a shop, got into another car, or a labelled activity script. | `activity` (string): ; `detail` (string): |
+| `player_building` | Player building | The player went into a building or outside. | none |
 | `player_entered_vehicle` | Player got in a vehicle | The player got into a vehicle (seat: driver or passenger). | `seat` (string): driver or passenger |
 | `player_hurt` | Player hurt | The player took damage. | none |
 | `player_left_vehicle` | Player got out of a vehicle | The player got out of a vehicle (seat: driver or passenger). | `seat` (string): driver or passenger |
+| `player_movement` | Player movement | The player started running or sprinting, or stopped. | none |
 | `player_thoughts` | Player thought | A thought generated for the player (trigger response). | `dialogue` (string): |
 | `player_vehicle` | Player vehicle | The player got into or out of a vehicle. | none |
+| `player_weapon` | Player weapon | The player drew, put away or switched a weapon. | none |
 | `police_called` | Police called | Someone reported the player to the police (CallPolice), after the call went through. | none |
 | `quest_abandoned` | abandoned | (2.2.5) The player dropped a job. | `questId` (string): the quest; `questType` (string): its template or category; `questTitle` (string): its title; `objectiveId` (string): the step, where it's about one; `previousState` (string): ; `newState` (string): ; `reason` (string): ; `gameMinute` (number): the game clock, in minutes; `saveChain` (string): the save chain |
 | `quest_accepted` | accepted | (2.2.5) The player accepted a job. | `questId` (string): the quest; `questType` (string): its template or category; `questTitle` (string): its title; `objectiveId` (string): the step, where it's about one; `previousState` (string): ; `newState` (string): ; `reason` (string): ; `gameMinute` (number): the game clock, in minutes; `saveChain` (string): the save chain |
@@ -154,7 +179,9 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `quest_withdrawn` | withdrawn | (2.2.5) The giver withdrew an offer. | `questId` (string): the quest; `questType` (string): its template or category; `questTitle` (string): its title; `objectiveId` (string): the step, where it's about one; `previousState` (string): ; `newState` (string): ; `reason` (string): ; `gameMinute` (number): the game clock, in minutes; `saveChain` (string): the save chain |
 | `ran_red_light` | Ran a red light | The player drove through while traffic waited at the lights. | none |
 | `random_event` | Random event | A labelled game script (random event / ambient scene) started nearby. | `label` (string): the script label |
+| `relationship_changed` | Relationship changed | Someone's view of the player changed (a ledger entry). | none |
 | `robbery` | Robbery | A ped is being robbed. | none |
+| `shared_experience_created` | Shared experience created | A shared experience was remembered. | none |
 | `short_lived_event` | Short-lived event | A custom short-lived event (RegisterShortLivedEvent). | none |
 | `siren_passing` | Siren | A vehicle with its siren on is near. | none |
 | `started_running` | Started running | Someone nearby broke into a run. | none |
@@ -177,6 +204,11 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `vicenet_companion_reacts_to_crash` | Followers in the car say something when the player crashes. | `vehicle_crash` | `npc_dialogue` | yes |
 | `vicenet_wanted_player_thought` | The player has a thought when the police chase heats up. | `wanted_level_changed` | `player_thought` | no |
 | `vicenet_gift_diary` | An NPC who receives a gift writes about it in their diary (diaries become memories). | `item_given` | `diary_entry` | yes |
+| `vicenet_hand_hold_reacts` | Someone whose hand the player takes says something about it. | `hand_hold` | `npc_dialogue` | yes |
+| `vicenet_item_given_reacts` | A companion the player hands something to (companion menu) says something about it. | `item_handed` | `npc_dialogue` | yes |
+| `vicenet_gun_given_reacts` | A companion the player hands a gun to says something about it. | `gun_given` | `npc_dialogue` | yes |
+| `vicenet_gun_received_reacts` | A companion who hands the player a gun says something as they do. | `gun_received` | `npc_dialogue` | yes |
+| `vicenet_paired_anim_reacts` | After a two-person animation with the player from the companion menu (a hug, a kiss, a handshake...), the other one says something. | `paired_anim` | `npc_dialogue` | yes |
 | `vicenet_death_thought` | People who see someone die nearby have a dark thought about it (kept as a memory). | `death` | `npc_thought` | yes |
 | `vicenet_mod_event_narration` | Example for mod authors: POST /api/v1/events/mod with event_name "ViceNet_Narrate" and str_arg as the text. | `mod_event` | `direct_narration` | yes |
 | `vicenet_mood_threatened` | (2.2.1) Someone who just became threatened (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |

@@ -53,24 +53,80 @@ func feedGameTime() string {
 }
 
 // feedLLM: the AI call an item points at ("call" in its data), for the feed.
-func feedLLM(kind, who string, data any) *FeedLLM {
+func feedLLM(kind, who string, data any) *FeedLLM { return feedLLMText(kind, who, "", data) }
+
+// feedRoles (2.2.30): which AI roles can be behind a feed line of this kind (a line is only tagged with a call
+// of a role that makes that kind of line).
+var feedRoles = map[string][]string{
+	"speech":    {"default", "dialogue", "combat"},
+	"memory":    {"memory", "default", "meta"},
+	"bio":       {"CharacterProfileGeneration", "meta", "default"},
+	"gm":        {"gamemaster_evaluation", "gamemaster", "default", "meta", "decisions"},
+	"narration": {"narration", "default", "meta"},
+	"diary":     {"DiaryGeneration", "default", "meta"},
+	"phone":     {"default", "meta", "decisions"},
+	"action":    {"action_evaluation", "actions", "decisions", "meta"},
+	"emote":     {"meta"},
+	"looks":     {"vision"},
+	"omnisight": {"vision"},
+	"intel":     {"default", "meta", "gamemaster_evaluation"},
+	"quest":     {"default", "meta"},
+}
+
+// callNames: the people a call was made for ("Leonel Lopez (quick bio)" -> Leonel Lopez; "A & B" -> A, B).
+func callNames(w string) []string {
+	if i := strings.Index(w, " ("); i > 0 {
+		w = w[:i]
+	}
+	var out []string
+	for _, p := range strings.FieldsFunc(w, func(r rune) bool { return r == '&' || r == ',' }) {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// feedLLMText: the AI call behind a feed line: the one it names ("call"), else (2.2.30) the newest call of a
+// role that makes this kind of line, made in the last 20 s for the person the line is from (or, for a Game
+// Master line, a person the line names).
+func feedLLMText(kind, who, text string, data any) *FeedLLM {
 	var id int64
 	if m, ok := data.(map[string]any); ok {
 		id, _ = m["call"].(int64)
 	}
 	callMu.Lock()
 	defer callMu.Unlock()
-	if id <= 0 && who != "" {
-		// (2.1.29) a memory, bio, thought, scene or narration published right after the AI call made for that person:
-		// that call (only within 15 s, and only one made for exactly this name)
-		switch kind {
-		case "memory", "bio", "thought", "gm", "narration", "diary":
-			if cid := lastCallBy[who]; cid > 0 {
-				for i := len(calls) - 1; i >= 0 && i >= len(calls)-60; i-- {
-					if c := calls[i]; c.ID == cid && time.Since(c.Time) < 15*time.Second {
-						id = cid
-					}
+	if roles, ok := feedRoles[kind]; ok && id <= 0 && (who != "" || text != "") {
+		lw, lt := strings.ToLower(who), strings.ToLower(text)
+		for i := len(calls) - 1; i >= 0 && i >= len(calls)-120; i-- {
+			c := calls[i]
+			if time.Since(c.Time) > 20*time.Second {
+				break
+			}
+			roleOK := false
+			for _, r := range roles {
+				if c.Role == r {
+					roleOK = true
 				}
+			}
+			if !roleOK || c.Error != "" {
+				continue
+			}
+			match := false
+			for _, n := range callNames(c.Who) {
+				ln := strings.ToLower(n)
+				first := strings.Fields(ln + " x")[0]
+				if lw != "" && (ln == lw || first == lw || strings.HasPrefix(ln, lw+" ")) {
+					match = true
+				}
+				if (kind == "gm" || lw == "" || lw == "game master") && len(ln) > 3 && strings.Contains(lt, ln) {
+					match = true
+				}
+			}
+			if match {
+				id = c.ID
+				break
 			}
 		}
 	}
@@ -162,7 +218,7 @@ var (
 )
 
 func publish(kind, who, text string, data any) {
-	gt, llm := feedGameTime(), feedLLM(kind, who, data) // outside hubMu (they take other locks)
+	gt, llm := feedGameTime(), feedLLMText(kind, who, text, data) // outside hubMu (they take other locks)
 	hubMu.Lock()
 	feedID++
 	it := FeedItem{ID: feedID, Time: time.Now().Format("15:04:05"), Kind: kind, Who: who, Text: text, Data: data, GT: gt, LLM: llm}

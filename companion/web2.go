@@ -521,6 +521,10 @@ func webV2(mux *http.ServeMux) {
 			fail(w, 404, "no such NPC")
 			return
 		}
+		if in.Params == nil {
+			in.Params = map[string]string{}
+		}
+		in.Params["_byuser"] = "1" // (2.2.28) you ran it from the dashboard: no words needed to quit
 		runAction(s, n, in.Name, in.Params)
 		ok(w, nil)
 	})
