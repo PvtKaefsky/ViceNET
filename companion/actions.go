@@ -326,14 +326,7 @@ var actionDefs = []*ActionDef{
 			if isWeaponWord(prm["item"]) || gunTheyHave(n, prm["item"]) != 0 {
 				// (2.1.3) a holstered gun counts too (ViceNet.asi's drop_weapon)
 				if p, ok := s.ped(n.ID); ok && (p.Armed || hasGameWeapon(n)) {
-					var guns []uint32
-					if h := gunTheyHave(n, prm["item"]); h != 0 {
-						guns = []uint32{h}
-					}
-					talkHandover(s, n, false, "gun", prm["item"], guns, func() {
-						pendingWeapon(n.ID, "player", prm["item"])
-						act("drop_weapon", n, "", gunToHand(n, prm["item"]))
-					})
+					gunToPlayer(s, n, prm["item"])                         // gunmeant.go
 					return n.Name + " is handing you their " + prm["item"] // into the player's inventory (gunTaken)
 				}
 			}
