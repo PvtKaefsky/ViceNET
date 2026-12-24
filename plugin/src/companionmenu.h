@@ -217,7 +217,7 @@ void holdEnd(const char* why) {
         vh::invoke<void>(g_nKeepPartner, p, FALSE);
         vh::invoke<void>(g_nCfgFlag, p, HOLD_THEIR_FLAG, FALSE);
         if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, FALSE);
-        if (!PED::IS_PED_IN_COMBAT(p, Entity{}) && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+        if (!PED::IS_PED_IN_COMBAT(p, Entity{}) && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) clearFeet(p);
     }
     if (Companion* c = findComp(p)) c->busyUntil = nowMs();  // over: the companion loop has them follow again
     holdTell(p, false, why);

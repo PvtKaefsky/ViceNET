@@ -377,6 +377,9 @@ char g_dir[520];  // ...\mods\ (with trailing backslash)
 char g_pend[1 << 20];
 size_t g_pendN;
 uint64_t g_dropped;
+// A ViceNet.exe has just connected: what the plugin says only once is said again (tellAgain). One started anew while the game runs
+// never heard what the game's UI can do, so TALK and the Companion menu stayed away until the next game start.
+bool g_tellAgain;
 
 uint64_t g_discSince;  // when the pipe last went down (0 = never connected yet)
 void closePipe(const char* why = nullptr) {
@@ -471,6 +474,7 @@ void tryConnect() {
     { char ex[520]; DWORD n = GetModuleFileNameA(nullptr, ex, sizeof(ex)); if (n && n < sizeof(ex)) { ex[n] = 0; o.key("exe"); o.str(ex); } }  // (2.0.21) VIper mods keep their files next to it
     o.ch('}');
     sendLine();
+    g_tellAgain = true;
     logLine("ViceNet: connected to ViceNet.exe");
 }
 
@@ -655,6 +659,10 @@ uint32_t partnerRelNow(const Entity& me) {
 }
 constexpr uint64_t N_GROUP_MEMBER = 0xCB98EE6E644FE1C7ull;
 bool g_storyNear;  // a story character (other than the player) is near: probably a mission or story scene
+// CLEAR_PED_TASKS also ends what is in the hand: a coffee just handed over was gone the moment they turned or walked. Someone who
+// still holds what was handed to them only has their main task replaced; the next one follows at once.
+bool givenHeld(const Entity& p);  // handeditems.h
+void clearFeet(const Entity& p) { if (givenHeld(p)) TASK::TASK_STAND_STILL(p, 500); else TASK::CLEAR_PED_TASKS(p, FALSE, FALSE); }
 bool isProtected(const Entity& p) {
     if (!p.valid()) return false;
     if (isOurs(p)) return false;
@@ -2249,7 +2257,7 @@ void maintainComps() {
             c.freeUntil = 0; c.freeFar = 90.f; c.freeStay = false; c.freeArmed = false;
             Entity group = PED::GET_PED_GROUP_INDEX(me);
             if (group.valid()) { joinGroup(c.ped, group); }
-            if (!inCombat && !veh.valid()) { TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE); followTask(c.ped, me, slot); }
+            if (!inCombat && !veh.valid()) { clearFeet(c.ped); followTask(c.ped, me, slot); }
             Out& o = g_out; o.reset();
             o.ch('{'); o.key("t"); o.str("detour_end"); o.key("id"); o.id(c.ped); o.ch('}');
             sendLine();
@@ -2469,7 +2477,7 @@ void maintainComps() {
                 // walking into it): they simply take their seat, no door animation for the game to get wrong
                 float dv = (cp.x - vp.x) * (cp.x - vp.x) + (cp.y - vp.y) * (cp.y - vp.y);
                 if (meSeated && (dd < 2.6f * 2.6f || dv < 3.4f * 3.4f) && nativeOk(N_INTO_VEH)) {
-                    TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+                    clearFeet(c.ped);
                     markWarped(c.ped);
                     vh::invoke<void>(N_INTO_VEH, c.ped, veh, seat);
                     joinGroupNow(c.ped);
@@ -2722,14 +2730,14 @@ void maintainFootFollow(uint64_t now) {
             }
             if (!c.crouched) {
                 c.crouched = true; c.idle = true;
-                TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+                clearFeet(c.ped);
                 vh::invoke<void>(N_TASK_CROUCH, c.ped, -1);
             }
             continue;
         }
         if (c.crouched) {  // you stood up or moved on: they get up and follow
             c.crouched = false; c.idle = false; c.movedAt = now;
-            TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+            clearFeet(c.ped);
             followTask(c.ped, me, int(order[i]));
             continue;
         }
@@ -2738,7 +2746,7 @@ void maintainFootFollow(uint64_t now) {
             if (!c.idle) {
                 c.idle = true;
                 c.faceAt = now + 8000;
-                TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+                clearFeet(c.ped);
                 if (nativeOk(N_TURN_TO_FACE)) turnToFace(c.ped, me, 2000);
             } else if (now >= c.faceAt) {
                 c.faceAt = now + 8000;
@@ -2876,7 +2884,7 @@ void maintainFootFollow(uint64_t now) {
                 if (uint32_t k = trailRouteStart(cpos, d)) {
                     c.rt = true; c.rtSeq = k; c.rtSent = 0; c.rtSince = now; c.rtProg = now; c.rtBest = 1e9f; c.rtSkips = 0;
                     c.navFar = false; c.navUp = false; c.unstuckUntil = 0;
-                    TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+                    clearFeet(c.ped);
                     continue;
                 }
             }
@@ -2926,7 +2934,7 @@ void maintainFootFollow(uint64_t now) {
                 }
                 c.stuckN++;
                 c.movedAt = now;
-                TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+                clearFeet(c.ped);
                 // (2.1.74) every other try they first get clear of what holds them: 3 m to one side of the line to
                 // you (left, then right next time) on the route planner, for 2.5 s, then the planner to you again.
                 // The planner to you alone, again and again, left them pressed against the same car or post.
@@ -3449,12 +3457,16 @@ uint64_t resolveName(const char* name) {
     if (g_host->resolve_native_name(g_host->ctx, vise_str_view_t{name, slen(name)}, &h) != VISE_OK) return 0;
     return h;
 }
+void uiTell();
 void lookNames() {
     if (g_namesLooked) return;
     g_namesLooked = true;
     g_nSetLabel = resolveName("VISE::_SET_TEXT_LABEL");
     g_nClearLabel = resolveName("VISE::_CLEAR_TEXT_LABEL");
     g_nPromptText = resolveName("VISE::_SET_INTERACTION_PROMPT_TEXT");
+    uiTell();
+}
+void uiTell() {
     Out& o = g_out; o.reset();
     o.raw("{\"t\":\"ui\",\"labels\":"); o.raw(g_nSetLabel ? "true" : "false");
     o.raw(",\"prompt_text\":"); o.raw(g_nPromptText ? "true" : "false"); o.raw("}");
@@ -4479,7 +4491,7 @@ void spaceTick(uint64_t now) {
         float hh = ENTITY::GET_ENTITY_HEADING(s.p), fx = -fsin(hh), fy = fsin(hh + 1.5707963f);
         float l = __builtin_sqrtf(d2); if (l < 0.05f) l = 0.05f;
         if ((fx * dx + fy * dy) / l < 0.5f) continue;  // walking past or away: fine
-        TASK::CLEAR_PED_TASKS(s.p, FALSE, FALSE);
+        clearFeet(s.p);
         if (nativeOk(N_TURN_TO_FACE)) turnToFace(s.p, me, 3000);
         s.stopAt = now;
         for (auto& a2 : g_appr) if (a2.p == s.p) a2 = Appr{};  // their walk over is done
@@ -4494,7 +4506,7 @@ void apprTick() {
             PED::IS_PED_IN_ANY_VEHICLE(a.p, FALSE, FALSE, FALSE)) { a = Appr{}; continue; }
         float d = dist3(ENTITY::GET_ENTITY_COORDS(a.p, FALSE), ENTITY::GET_ENTITY_COORDS(a.t, FALSE));
         if (d < 2.2f) {
-            TASK::CLEAR_PED_TASKS(a.p, FALSE, FALSE);
+            clearFeet(a.p);
             if (nativeOk(N_TURN_TO_FACE)) turnToFace(a.p, a.t, 2500);
             a = Appr{};
         } else if (d < 6.f && !a.near && nativeOk(N_GO_TO_ENTITY)) {
@@ -4791,13 +4803,13 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     } else if (sstarts(name, "hold_here")) {
         // (1.19) a follower / bodyguard waits here until told to come along
         if (Companion* c = findComp(p)) { c->waiting = true; c->nextHold = 0; c->freeUntil = 0; }
-        TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+        clearFeet(p);
         TASK::TASK_STAND_STILL(p, 20000);
     } else if (sstarts(name, "tail")) {
         // (1.23) follow another ped (a friend who came along): beside and a little behind them
         if (t.valid() && ENTITY::DOES_ENTITY_EXIST(t) && t != p) {
             ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
-            TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+            clearFeet(p);
             Vector3 off; off.x = 1.1f; off.y = -0.8f; off.z = 0.f;
             TASK::TASK_FOLLOW_TO_OFFSET_OF_ENTITY(p, t, off, 1.6f, -1, 0.75f, TRUE, FALSE, FALSE, FALSE, FALSE);
             PED::SET_PED_KEEP_TASK(p, TRUE);
@@ -4830,7 +4842,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     } else if (sstarts(name, "stand_face")) {
         // (2.0.80) StandUp: they get up (or drop what they're doing), turn to who they're talking to, and from
         // now on the conversation may turn them to face it
-        if (!handHeld(p)) TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+        if (!handHeld(p)) clearFeet(p);
         pkgEngage(p);
         if (nativeOk(N_TURN_TO_FACE)) turnToFace(p, t, 3000);
     } else if (sstarts(name, "face")) {
@@ -5240,7 +5252,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
                 Entity d = vh::invoke<Entity>(N_SEAT_PED, veh, -1);
                 if (!d.valid() || !ENTITY::DOES_ENTITY_EXIST(d)) seat = -1;
             }
-            TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+            clearFeet(p);
             TASK::TASK_ENTER_VEHICLE(p, veh, -1, seat, 1.0f, 1);
         }
         PED::SET_PED_KEEP_TASK(p, TRUE);
@@ -5422,7 +5434,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         bool jack = sstarts(name, "jack_car");
         bool runIt = jack;
         for (const char* q = arg; *q; ++q) if (q[0] == 'r' && q[1] == 'u' && q[2] == 'n') { runIt = true; break; }
-        TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+        clearFeet(p);
         TASK::TASK_ENTER_VEHICLE(p, target, -1, -1, runIt ? 2.0f : 1.0f, jack ? 9 : 1);  // 1 resume if interrupted, 8 jack anyone
         PED::SET_PED_KEEP_TASK(p, TRUE);
     } else if (sstarts(name, "scenario")) {
@@ -5543,10 +5555,10 @@ void pkgClear(const Entity& p) {
         // nearest one within 8 m; nothing there, they walk on. Before, they just stood where they'd talked.
         bool engaged = pkgEngaged(p);
         if (engaged && nativeOk(N_NEAREST_SCENARIO)) {
-            TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+            clearFeet(p);
             TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(p, ENTITY::GET_ENTITY_COORDS(p, FALSE), 8.f, -1, FALSE, TRUE, FALSE, FALSE);
-        } else if (k->walked || engaged) { TASK::CLEAR_PED_TASKS(p, FALSE, FALSE); TASK::TASK_WANDER_STANDARD(p, 10.f, 10); }
-        else if (k->faced) TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);  // (2.1.74) the long facing task ends with the talk: back to what the game had them do
+        } else if (k->walked || engaged) { clearFeet(p); TASK::TASK_WANDER_STANDARD(p, 10.f, 10); }
+        else if (k->faced) clearFeet(p);  // (2.1.74) the long facing task ends with the talk: back to what the game had them do
     }
     for (auto& e : g_engaged) if (e.valid() && e == p) e = Entity{};  // (2.1.53) the next talk starts fresh
     *k = Pkg{};
@@ -5580,7 +5592,7 @@ void maintainPkgs(uint64_t now) {
         // you is what kept people you'd talked to standing still through a shooting. ViceNet.exe drops the
         // package when it sees them fleeing.
         if ((g_shotsAt && now - g_shotsAt < 8000) || PED::IS_PED_FLEEING(k.ped)) {
-            if (k.faced && !k.scen) TASK::CLEAR_PED_TASKS(k.ped, FALSE, FALSE);
+            if (k.faced && !k.scen) clearFeet(k.ped);
             headLookClear(k.ped);
             k.faced = false; k.faceUntil = 0; k.nextTask = now + 8000;
             continue;
@@ -7138,6 +7150,12 @@ const NhSite g_mmSites[] = {
 constexpr uint32_t MM_BLIP_MGR = 0x0999ABD0u;
 bool g_mmChecked, g_mmBlipName, g_mmFace, g_faceBroken;
 uint8_t* g_mmBase;
+char g_mmWhy[64];
+void mmTell() {
+    Out& o = g_out; o.reset();
+    o.raw("{\"t\":\"mmem\""); o.kb("blipnames", g_mmBlipName); o.kb("face", g_mmFace); o.key("why"); o.str(g_mmWhy); o.ch('}');
+    sendLine();
+}
 void mmCheck() {
     if (g_mmChecked) return;
     g_mmChecked = true;
@@ -7155,9 +7173,8 @@ void mmCheck() {
     } else scpy(why, g_mmBase ? "not game build 1.0.2.1" : "game image not found", sizeof why);
     g_mmBlipName = ok[0] && ok[1] && ok[2] && ok[3] && ok[4];
     g_mmFace = ok[5] && ok[6] && ok[7];
-    Out& o = g_out; o.reset();
-    o.raw("{\"t\":\"mmem\""); o.kb("blipnames", g_mmBlipName); o.kb("face", g_mmFace); o.key("why"); o.str(why); o.ch('}');
-    sendLine();
+    scpy(g_mmWhy, why, sizeof g_mmWhy);
+    mmTell();
 }
 bool blipName(int id, const char* text) {
     mmCheck();
@@ -10868,6 +10885,14 @@ void hopInNotJack() {
 }
 
 extern "C" void pausePageTick();  // (2.1.81) the ViceNet Settings row in the pause menu (below)
+// the new ViceNet.exe starts from nothing: no TALK prompt, nobody with the Companion menu, until it says so
+void tellAgain() {
+    g_tellAgain = false;
+    promptClear();
+    g_fmForN = 0;
+    if (g_namesLooked) uiTell();
+    if (g_mmChecked) mmTell();
+}
 void frameTick() {
     if (g_wasReady) { vhsStep(); giveStep(); clothStep(); vhsPollViceHook(); vfitTick(); keepPassengerSeat(); }
     pausePageTick();  // (2.1.81)
@@ -10957,7 +10982,7 @@ void frameTick() {
                 if (!ours) trackSpeech(g_peds[i], false);  // the silent lip-sync lines aren't vanilla lines
             }
         }
-        if (g_pipe != INVALID_HANDLE_VALUE) { lookNames(); promptPoll(); prompt2Poll(); lmenuPoll(); }  // decorTest(): off (1.16.1, too risky for what it gives)
+        if (g_pipe != INVALID_HANDLE_VALUE) { if (g_tellAgain) tellAgain(); lookNames(); promptPoll(); prompt2Poll(); lmenuPoll(); }  // decorTest(): off (1.16.1, too risky for what it gives)
         vbankMatch();              // (2.1.65)
         if (ready) infightTick();  // (2.1.20) every frame
         if (ready) aimTick();      // (2.1.50) AimAt

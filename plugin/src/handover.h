@@ -25,6 +25,7 @@ bool handReady() {
 }
 // What the game would hand over: the thing of its current item interaction, in whichever hand that is (its own scripts ask
 // the same way); with none running, the right hand's, then the left's.
+void givenNote(const Entity& p, uint32_t item);  // handeditems.h
 Entity handThing(const Entity& p) {
     int v = nativeOk(N_II_ACTION) ? vh::invoke<int>(N_II_ACTION, p) : 0;
     Entity r = vh::invoke<Entity>(N_ATT_RHAND, p), l = vh::invoke<Entity>(N_ATT_LHAND, p);
@@ -271,7 +272,7 @@ void handTick(uint64_t now) {
     bool there = j.gun ? handGun(j.recv) == j.gun && handGun(j.giver) != j.gun
                        : handHas(j.recv, j.thing);
     if (there) {
-        if (!j.gun && j.recv == j.npc) eatNote(j.npc, j.thing);
+        if (!j.gun && j.recv == j.npc) { eatNote(j.npc, j.thing); givenNote(j.npc, j.item); }
         if (!j.gun && j.recv == j.npc && j.item == JOINT_ITEM) smokeIndoors(now + 180000);  // they go on smoking it
         if (j.gun) lentNote(j.npc, j.gun, j.recv == j.npc);
         if (j.gun && j.recv == j.npc) rememberGun(j.npc, j.gun);  // the one they draw when the game names none

@@ -16,6 +16,25 @@ void itemDeleteObj(Entity& o) {
     }
     o = Entity{};
 }
+// ---- What was handed to people, known by its item: an opened bag or bottle is another object of the same item. As long as it is in
+// their hand, an order to walk or turn mustn't clear their tasks (clearFeet): that ends the holding, and the thing is gone.
+struct Given { Entity p; uint32_t item; } g_given[8];
+int g_givenNext;
+void givenNote(const Entity& p, uint32_t item) {
+    if (!item) return;
+    for (Given& g : g_given) if (g.p.valid() && g.p == p) { g.item = item; return; }
+    g_given[g_givenNext] = Given{p, item}; g_givenNext = (g_givenNext + 1) % 8;
+}
+bool givenHeld(const Entity& p) {
+    for (Given& g : g_given) {
+        if (!g.p.valid() || !(g.p == p)) continue;
+        Entity t = handReady() && ENTITY::DOES_ENTITY_EXIST(p) ? handThing(p) : Entity{};
+        if (t.valid() && ENTITY::DOES_ENTITY_EXIST(t) && vh::invoke<uint32_t>(g_nItemOf, t) == g.item) return true;
+        g = Given{};
+        return false;
+    }
+    return false;
+}
 // ---- a joint indoors. The game bars everyone but the player from it there: a mark in the flags (+0x3C) of the joint's 23 variants in
 // the item data (their tag at +0x48). A hand-over asks the same question, so it was refused too. The mark is off only while a joint
 // is handed to a companion or smoked by one, and back on after. Data in memory, no code, nothing on disk.
