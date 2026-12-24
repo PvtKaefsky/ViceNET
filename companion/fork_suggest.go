@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -74,14 +75,14 @@ func suggestStart(key string, s *suggestSet, sig string) {
 // suggestAsk writes the suggestions of ask gen and stores them, none where the answer was cut, unless a later ask
 // replaced it.
 func suggestAsk(key string, gen int) {
-	out, err := chatMin("meta", withLang([]Msg{{Role: "user", Content: suggestPrompt(key)}}), "phone suggestions", max(300, rewriteRoom("meta")))
+	out, err := chatMin("meta", withPlaces(withLang([]Msg{{Role: "user", Content: suggestPrompt(key)}})), "phone suggestions", max(300, rewriteRoom("meta")))
 	var list []string
 	if err != nil {
 		logf("phone suggestions: %v", err)
 	} else if answerCut("phone suggestions", out) {
 		logf("phone suggestions: the answer stopped at the token limit")
 	} else {
-		list = suggestParse(out)
+		list = suggestAskPlace(key, suggestParse(out))
 	}
 	suggestMu.Lock()
 	if s := suggests[key]; s != nil && s.gen == gen {
@@ -89,6 +90,28 @@ func suggestAsk(key string, gen int) {
 	}
 	suggestMu.Unlock()
 	uiDirty()
+}
+
+// suggestAskPlace returns the first of the suggestions l and the two questions about a place, where l has any, the
+// language is ru and the contact's last text in a one-person conversation names a place. Else it returns l.
+func suggestAskPlace(key string, l []string) []string {
+	if len(l) == 0 || curLang().Code != "ru" || strings.HasPrefix(key, groupPrefix) {
+		return l
+	}
+	for _, m := range slices.Backward(thread(key)) {
+		if m.From != "npc" {
+			continue
+		}
+		if !namesPlace(m.Text) {
+			break
+		}
+		where := placeAskWhere
+		if p := pendingMeeting(key); p != nil && (p.Kind == "" || p.Kind == "meet") {
+			where = placeAskWhereTo
+		}
+		return []string{l[0], tr(where), tr(placeAskMarker)}
+	}
+	return l
 }
 
 // suggestPrompt is the meta role's prompt: the context the contact's own reply gets, and the ask for three replies.
