@@ -71,7 +71,8 @@ func langNote() string {
 	}
 	return "\n\n(LANGUAGE: write everything that is said, texted, thought or narrated in " + l.English + " (" + l.Native +
 		"). Keep names as they are, and keep any JSON keys, action names, tags and the exact reply format in English. Write the value of an action parameter that names an item or clothes in English. A diary entry is written in " + l.English +
-		", and this overrides any instruction above to write it in English.)"
+		", and this overrides any instruction above to write it in English. An accent, slang, swearing, signature words and work words that a description or an example above gives in English show only the manner: give the same manner, just as strong, in natural spoken " + l.English +
+		", and never write the English words themselves, in any alphabet. Words of another language a character speaks, such as Spanish, may stay.)"
 }
 
 // withLang: msgs with langNote added to the last message (a copy; the prompt before it, and its cache, unchanged).
