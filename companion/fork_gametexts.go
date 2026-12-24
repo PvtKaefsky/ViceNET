@@ -13,10 +13,16 @@ var npcTextsRu = map[string]string{
 	"almost there, walking over":                            "почти на месте, иду к тебе",
 	"nearly there":                                          "ещё чуть-чуть, и на месте",
 	"round the corner, don't go anywhere":                   "за углом, никуда не уходи",
+	"*groans* Nnngh...":                                     "*кряхтит от боли* Ннгх...",
+	"*groans*":                                              "*кряхтит от боли*",
+	"Ugh... hhh...":                                         "Ох... ххх...",
+	"*coughs* Mmmh...":                                      "*кашляет* Ммм...",
+	"Aaah... *wheezes*":                                     "А-а-а... *хрипит*",
+	"Hnnngh...":                                             "Хн-н-нгх...",
 }
 
-// npcTextLocal returns one of ViceNet's fixed phone texts in the interface language: its Russian form here with the
-// language ru, and what tr returns with any other language or for a text it does not know.
+// npcTextLocal returns one of ViceNet's fixed texts or sounds of a person in the interface language: its
+// Russian form here with the language ru, and what tr returns with any other language or for a text it does not know.
 func npcTextLocal(s string) string {
 	if v, ok := npcTextsRu[s]; ok && curLang().Code == "ru" {
 		return v
