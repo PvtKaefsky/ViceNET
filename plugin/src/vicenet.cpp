@@ -9523,7 +9523,7 @@ end
 local HSUB = { ["\u{2026}"] = "...", ["\u{2019}"] = "'", ["\u{2018}"] = "'", ["\u{201C}"] = '"', ["\u{201D}"] = '"',
   ["\u{2013}"] = "-", ["\u{2014}"] = "-", ["\u{2192}"] = "->", ["\u{2190}"] = "<-", ["\u{2022}"] = "\u{00B7}" }
 local function hclean(s)
-  if not string.find(s, "[\128-\255]") then return s end
+  if not string.find(s, "\226", 1, true) then return s end
   for k, v in pairs(HSUB) do s = string.gsub(s, k, v) end
   return s
 end
@@ -11739,9 +11739,10 @@ void pauseEntryRegister(const vise_host_api_v1* host) {
     if (!h->register_pause_entry) return;
     if (g_pauseLabelWant[0]) scpy(g_pauseLabel, g_pauseLabelWant, sizeof(g_pauseLabel));
     vn_pause_entry_desc_v1 d{};
-    d.size = sizeof(d); d.flags = 0; d.label = vise_str_view_t{g_pauseLabel, slen(g_pauseLabel)};
+    d.size = sizeof(d); d.flags = 1; d.label = vise_str_view_t{g_pauseLabel, slen(g_pauseLabel)};
     d.on_select = vnPauseSelect; d.on_command = vnPauseCommand; d.user = nullptr;
     vise_status_t st = h->register_pause_entry(host->ctx, &d, &g_pauseEntry);
+    if (st != VISE_OK) { d.flags = 0; st = h->register_pause_entry(host->ctx, &d, &g_pauseEntry); }
     g_pauseOn = st == VISE_OK;
     hostLog(g_pauseOn ? "ViceNet: ViceNet Settings registered in the pause menu (VISE pause_menu API)" : "ViceNet: the pause menu row couldn't be registered");
 }
