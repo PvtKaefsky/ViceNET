@@ -237,7 +237,7 @@ func menuDo(id, page, pick string) {
 	}
 	switch pick {
 	case menuItem:
-		if err := gameHandover(n, true, "item", nil); err != nil {
+		if err := gameHandover(n, true, "item", nil, ""); err != nil {
 			menuSay(n, err.Error())
 		}
 	case menuHold:

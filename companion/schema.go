@@ -120,7 +120,7 @@ func init() {
 	schema("player_weapon", "Player weapon", "The player drew, put away or switched a weapon.", true, 10*m, "{{ text }}")
 	schema("ext_interaction", "Ext interaction", "An interaction a mod detected and reported.", true, 10*m, "{{ text }}")
 	schema("npc_name_learned", "Name learned", "Someone learned another person's name (heard it said, was told it).", true, 10*m, "{{ text }}", sf("name", "string", "whose name"), sf("how", "string", "where it came from"))
-	schema("item_handed", "Handed over (menu)", "The player handed a companion something from their hand with the companion menu (the game's hand-over).", true, 10*m, "{{ text }}", sf("item", "string", ""))
+	schema("item_handed", "Handed over", "The player handed a companion something from their hand (the game's hand-over), from the companion menu or said in talk.", true, 10*m, "{{ text }}", sf("item", "string", ""), sf("via_menu", "bool", "from the companion menu (not said in talk)"))
 	schema("hand_hold", "Holding hands", "The player took someone's hand (they walk hand in hand).", true, 10*m, "{{ text }}", sf("via_menu", "bool", "from the companion menu (not chosen in a line)"))
 	schema("hand_hold_end", "Hands let go", "The player and someone stopped holding hands.", true, 10*m, "{{ text }}", sf("why", "string", ""))
 	schema("paired_anim", "Two-person animation", "Two people did a two-person animation together (a hug, a kiss, a handshake...).", true, 10*m, "{{ text }}", sf("anim", "string", "which one"), sf("with_player", "bool", "one of them is the player"), sf("via_menu", "bool", "started from the companion menu (not chosen in a line)"))

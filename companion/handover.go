@@ -1,8 +1,8 @@
 package main
 
 // The game's own hand-over between the player and a companion (plugin/src/handover.h): the game moves both, and the very
-// gun, or the very thing in the hand, goes from one to the other. ViceNet's records follow it. It's the Companion menu's
-// (companionmenu.go); what is handed over in talk still goes the older way (AcceptItemFromPlayer, GiveItemToPlayer), and
+// gun, or the very thing in the hand, goes from one to the other. ViceNet's records follow it. The Companion menu uses it
+// (companionmenu.go), and so does what is handed over in talk (AcceptItemFromPlayer, GiveItemToPlayer: handovertalk.go);
 // justHanded keeps the two from moving something twice.
 
 import (
@@ -19,10 +19,12 @@ const (
 	sameGunYouWhy = "you already carry the same gun"
 	onlyPistolWhy = "it is the only pistol" // the game never hands over the only short gun someone has
 	gameSaysNo    = "the game says it can't be done now"
+	handBusyWhy   = "another hand-over is under way"
 )
 
 // gameHandover: give: from the player to them. what: "gun" (which one: drawn first when it is put away) or "item".
-func gameHandover(n NPC, give bool, what string, guns []uint32) error {
+// said: the words for the thing in talk, for one without a known name.
+func gameHandover(n NPC, give bool, what string, guns []uint32, said string) error {
 	dir := "take"
 	if give {
 		dir = "give"
@@ -66,10 +68,16 @@ func gameHandover(n NPC, give bool, what string, guns []uint32) error {
 			emitEvent("gun_received", map[string]any{"gun": gn}, n.ID, "player", EmitOpts{Text: n.Name + " handed " + playerName() + " " + gn, ShortLived: true, Importance: 3})
 		}
 	} else {
-		name = foodName(r.Item)
+		name = handThingName(r.Item)
+		if name == "" && !handAnyRe.MatchString(said) {
+			name = strings.TrimSpace(said)
+		}
 		itemMoved(n, name, give)
-		if give { // (2.2.26) for triggers (the menu only: a hand-over chosen in a line already has its line)
-			emitEvent("item_handed", map[string]any{"item": firstNonEmpty(name, "something")}, "player", n.ID, EmitOpts{Text: playerName() + " handed " + n.Name + " " + firstNonEmpty(name, "something"), ShortLived: true, Importance: 2})
+		if give { // (2.2.26) for triggers; via_menu false: chosen in talk (2.2.31: talk goes the game's way too)
+			emitEvent("item_handed", map[string]any{"item": firstNonEmpty(name, "something"), "via_menu": said == ""}, "player", n.ID, EmitOpts{Text: playerName() + " handed " + n.Name + " " + firstNonEmpty(name, "something"), ShortLived: true, Importance: 2})
+		}
+		if give && foodName(r.Item) != "" {
+			sendCmd("PHEAT", n.ID) // they bite or sip by themselves, but would never finish it: the plugin ends it (handeditems.h)
 		}
 	}
 	docWrite("action", fmt.Sprintf("the game's hand-over with %s: %s %s %s", n.Name, dir, what, name))
@@ -165,6 +173,11 @@ func gunMoved(n NPC, h uint32, give bool, parts string) {
 	transferItem("player", n.ID, name)
 }
 
+// handThings: things for the hand that the game's food list doesn't hold
+var handThings = map[uint32]string{0x3C9C3511: "Cigarette", 0xDBECA8C0: "Vape", 0x2C9435B6: "Cigar", 0xA1DE5A95: "Joint"}
+
+func handThingName(h uint32) string { return firstNonEmpty(foodName(h), handThings[h]) }
+
 // itemMoved: a real thing went from hand to hand: both lists, and the event everyone near who saw it keeps.
 func itemMoved(n NPC, name string, give bool) {
 	from, to := "player", n.ID
@@ -177,7 +190,7 @@ func itemMoved(n NPC, name string, give bool) {
 		return
 	}
 	transferItem(from, to, name)
-	if give { // food or a drink: had on the spot, not carried for good
+	if give && name != "Vape" { // food, a drink or a smoke: had on the spot, not carried for good
 		time.AfterFunc(3*time.Minute, func() {
 			withNPC(n.Key, func(x *NPC) {
 				if i := hasItem(x.Items, name); i >= 0 {
@@ -305,7 +318,7 @@ func menuMoveGun(n NPC, page string, g menuGun) {
 	case g.Only:
 		menuSay(n, onlyPistolWhy+": "+g.Name)
 	default:
-		if err := gameHandover(n, page == menuGive, "gun", []uint32{g.Hash}); err != nil {
+		if err := gameHandover(n, page == menuGive, "gun", []uint32{g.Hash}, ""); err != nil {
 			menuSay(n, err.Error())
 		}
 	}
