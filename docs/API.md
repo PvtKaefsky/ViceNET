@@ -418,6 +418,7 @@ Events: `npc_bond_set`, `npc_household_set`.
 | Companions (how long, what happened) | `GET /companions` (with `since`, `together`, `mood`); `POST /actors/{id}/follow {"on": true, "guard": false}` |
 | Give All Gun (2.1.88) | `POST /companions/give-gun` (a plain copy of the gun in the player's hand, to every companion) |
 | Real gun hand-overs (2.2.3) | the actions `AcceptItemFromPlayer` (the player hands a gun over: "take this Kozlov", in their hands or put away) and `GiveItemToPlayer` / `GiveItemToPerson`, through `POST /actions/{name}/execute`. The gun changes hands in the game with its parts and colours (kept per person in the save chain's `given_parts.json`). An NPC who gives you a gun puts it in your inventory. Results and failures come as `item` notices on `GET /events/stream`. An empty `gunparts_off.txt` beside ViceNet.exe turns parts off (plain guns, dropped at your feet as before). |
+| Companion menu | the setting `companion_menu` (`GET/POST /config`, on by default): "Companion" beside the game's Greet / Taunt when the player focuses on a companion, with Give Item, Give Weapon, Take Weapon, Handhold and Anims. Holding hands and the animations are for adults only. |
 | Long guns on companions' backs (2.2.3) | the setting `back_guns` (`GET/POST /config`, off by default). Strangers near enough to see the gun know that person is armed. |
 | Getting hurt stays with them (2.1.91) | `GET /actors/{id}/ordeal` |
 | Employees (2.1.60-2.1.64) | `GET /employees`; hire, fire, raise, train, collect: the actions `HireNPC`, `FireNPC`, `GiveRaise`, `TrainEmployee`, `CollectEarnings`, `UpdateNPCRole` through `POST /actions/{name}/execute` |
@@ -555,6 +556,126 @@ POST /api/v1/quests
 | `despawn_hard` | ViceNet.asi `game` executors | Deletes a ped the deferred delete left behind (out of its car and tasks, then `DELETE_PED`), or hides it for good. |
 | `standing_close` event | event bus | Short-lived. Data: `distance`, `threat` (1-5, also the importance). Actors: who's standing close, then the person. |
 | `SetPace` action | removed | The pace is set with `/pace` or the menus. |
+
+## What 2.2.25 added
+
+No new endpoints or settings. Merged with PR #100 (the companion menu); see its own section.
+
+- **ViceNet.asi `ACT despawn_hard`:** a ped on the "gone" list (after `despawn`) is still acted on when the game's nearby-ped list has it this tick.
+
+## What 2.2.24 added
+
+No new endpoints or settings.
+
+- **Mission tag-along (`runQuestTagAlong`, every 2 s):** the person in a running `ProtectNPC` step becomes a companion once the player is within 25 m or the hostiles have spawned. The person being brought in an `IntroduceNPCs` step (`actorId`) becomes one when they're within 15 m of the player and the meeting place is elsewhere. They're released (stop following) when no current step needs them, unless they were already a companion.
+- **`travel`:** the employee "due at work" redirect is skipped while `questKeepsThem` is true.
+
+## What 2.2.23 added
+
+- **`GET /api/v1/quests/blocks`** returns `{"blocks":[{"type","label","needs","fight"}], "templates":[{"id","name","blocks","seed","ok"}]}`. These are the mission maker's parts (objective types the game can check now) and the 30 templates.
+- **`POST /api/v1/quests/generate`** takes the new fields `blocks` (2 or 3 objective types, in order), `template` (a template id, `"random"`, or `""` for free) and `hint`. With a shape, the job's objectives must be exactly those types in that order. Otherwise IntelEngine is told why and tries again (up to 3 tries).
+- **Phone threads for the player** (`GET /api/v1/phone/threads/{id}`, the in-game phone, the contact list) show only the newest in-person note, shortened. The stored thread and what the NPC is given are unchanged.
+
+## What 2.2.22 added
+
+No new endpoints or settings.
+
+- **ViceNet.asi personal space (`spaceTick`, every 400 ms):** covers peds given `approach` to the player, `goto` to a spot within 6 m of the player, or a talk or follow package aimed at the player in the last 60 s. Within 1.8 m, still moving (over 0.6 m/s) and heading at the player, they're cleared and turned to face the player. Companions are left alone.
+- **Downed witnesses:** `noteDowns` records who was within 25 m when someone first showed as down. A companion's worried mood says "just went down" only for a witness, within 2 minutes.
+
+## What 2.2.21 added
+
+No new endpoints or settings.
+
+- **Player target choice:** with no target picked, `selectTarget` tries `partnerTarget` first. That is the last 3 people the player talked with in the last 5 minutes who are still within speech range. A name in the line, a question from one of them, or facing one of them decides. Otherwise the Decisions LLM chooses between them only. A greeting to someone new within 4 m falls through to the facing rule.
+- **"Said and done since you last spoke"** now also lists the last 5 minutes of the player's conversation with others, as heard by the speaker.
+- **Game Master scenes:** a pair is skipped when neither is a companion and either is in `inPlayerConvo`. With the player in earshot, the player's lines are left out of the scene's heard lines and events, and a topic matching them (`topicFromPlayerTalk`) is dropped. The Agency conversation lens follows the same rules.
+- **ViceNet.asi:** companions on the follow task probe 1.6 m ahead (LOS probe, flags 19) at knee and chest height, then vault or route round.
+
+## What 2.2.20 added
+
+| What | Where | Notes |
+|---|---|---|
+| `place_info` as an override | customers, `[PLACE]` note, business event planning, IntelEngine employee jobs, staff visit texts, missed-visit outcomes | Framed as what the place really is, over its name and category. |
+
+## What 2.2.19 added
+
+| What | Where | Notes |
+|---|---|---|
+| Name masking | `maskUnknownNames` | Never masks the speaker's own name parts, the player's name, names of anyone the speaker knows, or place-name words. One-word names only for people within 60 m or seen in the last 10 minutes. |
+
+## What 2.2.18 added
+
+| What | Where | Notes |
+|---|---|---|
+| Visit text | business visits | The place's manager (else staff) texts the player when a visit is announced. Source `business_visit`, no extra notice. A second text gives the outcome when the player wasn't there for the end (missed, or more than 150 m away). |
+| Crew timing | hostile visits | The crew spawns when the leader is within 220 m. The leader waits at 30 m until every live crew member is within 35 m of the target (max 60 s). `Visit.CrewIDs`. |
+
+## What 2.2.17 added
+
+| What | Where | Notes |
+|---|---|---|
+| Streaming | `chatStream` (llm.go) | `"stream": true` on OpenAI-style providers, read as SSE. A non-streamed answer is used whole. |
+| Reply order | `dialogue_system` / `submodules/guidelines` and `submodules/rules` prompts | TONE, line, THOUGHT, EMOTE, ACTION, VIBE. `lineReady` speaks the line once the next label begins. |
+| Player replies | dialogue | No claim wait; quick bio wait 0.9 s. |
+
+## What 2.2.16 added
+
+| What | Where | Notes |
+|---|---|---|
+| Quest validation | IntelEngine | Companions (or bodyguards) are refused as any person in a job. The places list is per giver: 30 random real places 0.3-4 km away, excluding the last 8 jobs' places. |
+| Items | quests | Item names match by their words. A completed earlier acquire step counts as having it. |
+| Intros | quests, business visits | Made ahead within 50 m, owed until said. If the player speaks first, the answer carries it. |
+| TALK prompt | native UI | Shown on persistent people and on peds ViceNet put in an animation, even in a scenario. |
+
+## What 2.2.15 added
+
+| What | Where | Notes |
+|---|---|---|
+| Quest greeting | quests | The current step's person speaks first when the player is within 14 m (once per step). |
+| Names | `knowsNameOf` | A job's giver and the people in its steps know each other's names. |
+| Waiting spot | quest presence | Per job and step, 3-15 m around the place, kept. Idle emotes about every 75 s. |
+| Customers | `customers.go` | They walk. The employee approaches. A quiet talk is picked back up after 12 s (up to 5 times). |
+
+## What 2.2.14 added
+
+| What | Where | Notes |
+|---|---|---|
+| `quest_min_trip_m` | config | Default 500: an IntelEngine job's first and last places must be at least this far apart (0: off). |
+| Quest validation | IntelEngine | A step is refused only when it names a different place. A ```json-wrapped answer is read. Employees' `work` is their workplace. |
+
+## What 2.2.13 added
+
+| What | Where | Notes |
+|---|---|---|
+| `quest_place_radius` | config | Default 200 (metres): the least distance that counts as "at the place" for place steps (`GoToLocation`, `VisitLocation`, `RemainInArea`, `TransportNPC`, `EscortNPC`, `AttendEvent`, `DeliverVehicle`, `ProtectVehicle`). A step's own `radius` can only raise it. |
+| `AcquireVehicle` `items` | objectives | What's in the car, `;`-separated: yours once you're in it. IntelEngine folds in-car `AcquireItem` steps right after the car step into this. |
+| `AcquireVehicle` | objectives | Done at the wheel of the owner's own car anywhere. The owner's car already near the place is used instead of a new one. |
+
+## What 2.2.12 added
+
+| What | Where | Notes |
+|---|---|---|
+| `vinfo.id` | game snapshot | The entity of the car the player is in. |
+| Quest validation | IntelEngine | A step's description must name its location (or call it home/work). Business names must be quest locations. Places near both the giver's home and work are refused. |
+| `itemFromCar` | `AcquireItem` | An item "in the trunk / glovebox / car" after a completed `AcquireVehicle` is got on entering the car. |
+| Visits | every source | Refused for the giver of an in-progress quest, or someone in a current step (dashboard visits excepted). |
+| Quest card | phone | No `Why:` line. |
+
+## What 2.2.11 added
+
+| What | Where | Notes |
+|---|---|---|
+| `customer_facing` | `StaffRole` (the `roles` list of `GET /api/fw/employees`), `POST /api/fw/roles {"role", "do": "customer_facing", "on": true}`, and `POST /api/fw/employees/{key}` with `do: "edit"` | The role gets walk-in customers. |
+| Customer settings | config | `customers`, `customer_every_min`, `customer_max_at`, `customer_car_pct`, `customer_outside_pct`. |
+| `ServeCustomer`, `TurnAwayCustomer`, `CustomerDone` actions | actions | Decorators `customer_at_counter` and `is_customer`. |
+| `despawn_car` | ViceNet.asi `ACT` | Removes the target vehicle (never one the player is using). |
+| `POST /api/fw/workplaces {"place", "info"}` | employees | The player's note about a workplace (`""` deletes it). Shown as `info` in `places`, stored as `place_info`. |
+| `new_people` | IntelEngine quest JSON | Up to 3 entries, each `{key, name, gender, role, about}`. Steps use `new:<key>` as an actor ID. The quest records them in `newPeople`. |
+| Quest validation | IntelEngine | Locations must be an exact `place` name or `locationType` home/work. Every place within 150 m of the giver's home and work is refused. Money and item words in talk, visit or report steps are refused. |
+| `knows_name` | relations | The names someone has heard or been told. |
+| `mission_handover` | decorator | `GiveItemToPlayer` is eligible for the person of a live `AcquireItem` step. |
+| Map markers | `UI blip` | The 4th field is `mission` or `work:<rgb>`. Sprites are written to `vicenet_pics/blip_mission.png` and `blip_work.png`. |
 
 ## Game
 

@@ -82,7 +82,7 @@ func (k *plainKind) has(p Place) bool {
 	return (len(k.cats) == 0 || slices.Contains(k.cats, p.Category)) && (k.name == nil || k.name.MatchString(n)) && (k.not == nil || !k.not.MatchString(n))
 }
 
-func placeWords(s string) []string {
+func kindWords(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
 
@@ -90,7 +90,7 @@ func kindFills(w string) bool { return kindFillRe.MatchString(strings.ToLower(w)
 
 // kindOf returns the kind of place that a phrase of general words alone names, such as "the nearest beach", or nil.
 func kindOf(phrase string) *plainKind {
-	words := slices.DeleteFunc(placeWords(strings.ReplaceAll(strings.ToLower(phrase), "ё", "е")), kindFillRe.MatchString)
+	words := slices.DeleteFunc(kindWords(strings.ReplaceAll(strings.ToLower(phrase), "ё", "е")), kindFillRe.MatchString)
 	for i := range placeKinds {
 		if placeKinds[i].words.MatchString(strings.Join(words, " ")) {
 			return &placeKinds[i]
@@ -229,18 +229,18 @@ func saidPlace(place, line string) string {
 	if place == "" {
 		return ""
 	}
-	all := placeWords(line)
+	all := kindWords(line)
 	for i := 1; i < len(all); i++ {
 		if kindToRe.MatchString(strings.ToLower(all[i-1])) && proper(all[i]) {
 			return place
 		}
 	}
-	named := placeWords(strings.ToLower(place))
+	named := kindWords(strings.ToLower(place))
 	inName := kindsIn(named)
 	var one, like *kindPhrase
 	at := 0
 	for _, clause := range strings.FieldsFunc(line, func(r rune) bool { return strings.ContainsRune(".,!?;:…()\n", r) }) {
-		for _, w := range kindsIn(placeWords(clause)) {
+		for _, w := range kindsIn(kindWords(clause)) {
 			for i, n := range inName {
 				if n.plainKind == w.plainKind && i >= at {
 					one, at = &w, i
@@ -289,7 +289,7 @@ func aboutGoing(line string) bool {
 	if rideLineRe.MatchString(low) {
 		return true
 	}
-	return len(kindsIn(placeWords(line))) > 0 && (kindNearRe.MatchString(line) || rideOfferRe.MatchString(low))
+	return len(kindsIn(kindWords(line))) > 0 && (kindNearRe.MatchString(line) || rideOfferRe.MatchString(low))
 }
 
 // lineFor returns who a line of the player is for when no name decides it: the driver of the car the player rides in

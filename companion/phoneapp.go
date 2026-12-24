@@ -177,7 +177,13 @@ func phoneViewLocked(now time.Time) string {
 			items = append(items, pvItem("n", "No contacts yet. Ask someone you get on with for their number. They show up here.", "dim"))
 		}
 		for i, c := range phoneRows {
-			items = append(items, pvItem(pvSel(i == cursor[pgPhone], "c"), phoneRowName(c), phoneSub(c), fmt.Sprint(c.Unread), asciiOnly(c.Role), b01(c.Manager), b01(c.Typing)))
+			// (2.2.11) the list shows who has a mission out with you (the small tag), not their job: their role is
+			// in the open thread's header only
+			tag := ""
+			if questFromKey(c.Key) {
+				tag = hudText("Mission")
+			}
+			items = append(items, pvItem(pvSel(i == cursor[pgPhone], "c"), phoneRowName(c), phoneSub(c), fmt.Sprint(c.Unread), tag, "0", b01(c.Typing)))
 		}
 		hint = "Up/Down choose · Enter open · Del remove · Backspace close"
 	case pgGroup:
@@ -242,7 +248,7 @@ func phoneViewLocked(now time.Time) string {
 		if phoneScroll > 0 {
 			items = append(items, pvItem("n", fmt.Sprintf("(%d newer below)", phoneScroll), "dim"))
 		}
-		msgs := phoneNotes(stamped(thread(phoneKey)))
+		msgs := phoneNotes(stamped(forPlayer(thread(phoneKey)))) // (2.2.23)
 		if phoneFromTile {
 			msgs = phoneParts(msgs)
 		}

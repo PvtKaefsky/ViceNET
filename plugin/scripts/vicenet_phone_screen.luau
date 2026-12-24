@@ -399,22 +399,43 @@ local function layout(v: any, top_row: number): ({ Band }, number)
             elseif m.k == "q" then
                 -- (2.2.5) the job a text offers; (2.2.9) while it waits on you, Accept / Deny / Deny (Silent) side by side
                 -- as words on one line (always whole), the selected one in < > (Accept until you move)
+                -- (2.2.11) up to 7 lines of the job, fewer when the screen has less room: the choices always show
                 local ls = wrap(m.a, 22, W - PAD * 2 - 36)
-                if #ls > 9 then -- long jobs: the first lines (the dashboard and the map have the rest)
-                    local cut = {}
-                    for k = 1, 9 do
-                        cut[k] = ls[k]
-                    end
-                    cut[9] = cut[9] .. " ..."
-                    ls = cut
-                end
                 local live = m.b == "1"
                 local sel = tonumber(m.c) or 0
                 if sel < 0 or sel > 2 then
                     sel = 0
                 end
-                -- (2.2.9) one row, side by side, as plain words so it always fits whole: the selected one in < >
-                local bh = #ls * 29 + 18 + (if live then 34 else 0)
+                local rows = {}
+                local sz = 22
+                if live then
+                    local labels = { "Accept", "Deny", "Deny (Silent)" }
+                    local parts = {}
+                    for i, l in labels do
+                        parts[i] = if i - 1 == sel then "< " .. l .. " >" else l
+                    end
+                    local one = table.concat(parts, "   ")
+                    if width(one, 22, "bold") <= W - PAD * 2 - 36 then
+                        rows = { one }
+                    else -- too wide for one row: two
+                        rows = { parts[1] .. "   " .. parts[2], parts[3] }
+                    end
+                end
+                local btnH = #rows * 32
+                local maxL = 7
+                local room = y - y0 - 8 - 18 - btnH
+                while maxL > 1 and maxL * 29 > room do
+                    maxL -= 1
+                end
+                if #ls > maxL then
+                    local cut = {}
+                    for k = 1, maxL do
+                        cut[k] = ls[k]
+                    end
+                    cut[maxL] = cut[maxL] .. " ..."
+                    ls = cut
+                end
+                local bh = #ls * 29 + 18 + btnH
                 if y - bh < y0 then
                     break
                 end
@@ -424,17 +445,8 @@ local function layout(v: any, top_row: number): ({ Band }, number)
                 for k, l in ls do
                     text(l, PAD + 18, y + 8 + (k - 1) * 29, 22, C.warn)
                 end
-                if live then
-                    local labels = { "Accept", "Deny", "Deny (Silent)" }
-                    local parts = {}
-                    for i, l in labels do
-                        parts[i] = if i - 1 == sel then "< " .. l .. " >" else l
-                    end
-                    local row, sz = table.concat(parts, "   "), 22
-                    while sz > 14 and width(row, sz, "bold") > W - PAD * 2 - 36 do
-                        sz -= 2 -- always whole: smaller before it would run off the card
-                    end
-                    text(row, PAD + 18, y + 10 + #ls * 29, sz, C.white, "bold")
+                for k, r in rows do
+                    text(r, PAD + 18, y + 10 + #ls * 29 + (k - 1) * 32, sz, C.white, "bold")
                 end
                 y -= 8
                 band_done()

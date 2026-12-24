@@ -15,7 +15,7 @@ func questTestWorld(t *testing.T) (*Snapshot, NPC) {
 	cfgMu.Lock()
 	old := cfg
 	c := *cfg
-	c.QuestsEnabled, c.QuestAutoTrack, c.QuestMaxPending, c.QuestMaxActive, c.QuestAllowMultipleActive = true, false, 10, 5, true
+	c.QuestsEnabled, c.QuestAutoTrack, c.QuestMaxPending, c.QuestMaxActive, c.QuestAllowMultipleActive, c.MemorySummaries = true, false, 10, 5, true, false
 	cfg = &c
 	cfgMu.Unlock()
 	t.Cleanup(func() { cfgMu.Lock(); cfg = old; cfgMu.Unlock() })
@@ -286,11 +286,14 @@ func TestQuestPhase3Validation(t *testing.T) {
 // (2.2.6) phase 3: IntelEngine's answer goes through the same checks as any quest.
 func TestQuestIntelParse(t *testing.T) {
 	_, n := questTestWorld(t)
+	savedP := places
+	places = append(append([]Place{}, places...), Place{Name: "Test Pier", X: 300, Y: 300, Category: "Nature & Landmarks"})
+	defer func() { places = savedP }()
 	if p := intelQuestPrompt(n); !strings.Contains(p, "STEPS THE GAME CAN CHECK") || !strings.Contains(p, "PersuadeNPC") || strings.Contains(p, "TakePhoto") {
 		t.Fatal("the prompt lists only the steps the game can check")
 	}
 	out := `{"title":"Ride","why":"My car's in the shop and I start a shift.","offer_text":"Can you get me to work? Car's dead.","reward":0,
-	 "locations":{"pier":{"x":300,"y":300,"label":"the pier"}},
+	 "locations":{"pier":{"place":"Test Pier"}},
 	 "objectives":[{"type":"TransportNPC","params":{"actorId":"` + n.VNID + `","locationKey":"pier"}},{"type":"SpeakToNPC","params":{}}]}`
 	q, offer, err := parseIntelQuest(out, n)
 	if err != nil || offer == "" {
@@ -388,5 +391,79 @@ func TestQuestPhase45(t *testing.T) {
 	}
 	if q, _ := questCopy(c.ID); q.Status != QCompleted {
 		t.Fatal("paid in person: done, got", q.Status)
+	}
+}
+
+// (2.2.11) money and things change hands with their own steps, never in a talk
+func TestIntelThingsInPerson(t *testing.T) {
+	q := &Quest{Objectives: []*QuestObjective{{Type: "ReportBack", Description: "Tell Vanessa the tuition is paid"}}}
+	if intelThingsInPerson(q) == nil {
+		t.Fatal("a ReportBack that pays tuition was allowed")
+	}
+	q = &Quest{Objectives: []*QuestObjective{{Type: "SpeakToNPC", Description: "Talk to Marco about the party"}, {Type: "TransferMoney", Description: "Pay Marco $200"}}}
+	if err := intelThingsInPerson(q); err != nil {
+		t.Fatalf("a proper money step was refused: %v", err)
+	}
+}
+
+// (2.2.11) a step names its real place; no made-up businesses
+func TestIntelTextMatches(t *testing.T) {
+	savedP := places
+	places = append(append([]Place{}, places...), Place{Name: "Spiral Cafe", X: 400, Y: 400, Category: "Food"})
+	defer func() { places = savedP }()
+	mk := func(desc, offer string) *Quest {
+		return &Quest{Title: "x", Locations: map[string]*QuestLocation{"a": {Place: "Spiral Cafe"}},
+			Objectives: []*QuestObjective{{Type: "GoToLocation", Description: desc, Params: map[string]any{"locationKey": "a"}}}}
+	}
+	if intelTextMatches(mk("Drive it to Victor's Autocare", ""), "") == nil {
+		t.Fatal("a step naming another place was allowed")
+	}
+	if err := intelTextMatches(mk("Drive it to Spiral Cafe", "Bring it to Spiral Cafe"), "Bring it to Spiral Cafe"); err != nil {
+		t.Fatalf("a matching step was refused: %v", err)
+	}
+	if intelTextMatches(mk("Drive it to Spiral Cafe", ""), "Take it to Victor's Autocare") == nil {
+		t.Fatal("a made-up business in the offer was allowed")
+	}
+}
+
+// (2.2.13) things in the car come with the car step
+func TestFoldCarItems(t *testing.T) {
+	q := &Quest{Objectives: []*QuestObjective{
+		{Type: "AcquireVehicle", Description: "Take the Intruder", Params: map[string]any{"ownerId": "x"}},
+		{Type: "AcquireItem", Description: "Grab the bag out of the trunk", Params: map[string]any{"item": "the laundry bag from the trunk"}},
+		{Type: "AcquireItem", Description: "Grab the kit", Params: map[string]any{"item": "the first-aid kit from the trunk"}},
+		{Type: "DeliverVehicle", Description: "Bring it over", Params: map[string]any{}},
+	}}
+	foldCarItems(q)
+	if len(q.Objectives) != 2 || q.Objectives[1].Type != "DeliverVehicle" {
+		t.Fatalf("not folded: %d steps", len(q.Objectives))
+	}
+	if !strings.Contains(pStr(q.Objectives[0], "items"), "first-aid kit") {
+		t.Fatal("items not carried over")
+	}
+}
+
+// (2.2.13) no place in a step, or its short name, is fine; another place isn't
+func TestOtherPlaceNamed(t *testing.T) {
+	savedP := places
+	places = append(append([]Place{}, places...), Place{Name: "Loja of Conveniência Rico's", X: 1, Y: 1}, Place{Name: "Cassava Cuban Cuisine", X: 2, Y: 2})
+	defer func() { places = savedP }()
+	if o := otherPlaceNamed("Collect the $500 Derek owes.", "Cassava Cuban Cuisine"); o != "" {
+		t.Fatalf("no place named, but got %q", o)
+	}
+	if o := otherPlaceNamed("Get the cash bag from Lorenzo at Rico's.", "Loja of Conveniência Rico's"); o != "" {
+		t.Fatalf("its own short name, but got %q", o)
+	}
+	if otherPlaceNamed("Pick up the car from the lot behind the Rico's", "Lab in Ocean Beach") == "" {
+		t.Fatal("Rico's for a lab in Ocean Beach was allowed")
+	}
+}
+
+func TestItemMatch(t *testing.T) {
+	if !itemMatch("a Cartier watch in a hotel envelope", "the Cartier watch") {
+		t.Fatal("the watch didn't match")
+	}
+	if itemMatch("the Cartier watch", "a money bag") {
+		t.Fatal("different things matched")
 	}
 }

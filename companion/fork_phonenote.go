@@ -8,23 +8,8 @@ import (
 )
 
 var (
-	phoneNoteRe     = regexp.MustCompile(`^(.+?), (Country: .+) \((?:(Mon|Tue|Wed|Thu|Fri|Sat|Sun) )?(\d\d:\d\d)?\)\.$`)
-	phoneNoteVisit  = regexp.MustCompile(`^(.+?) came over to see (.+) in person$`)
-	phoneNoteRide   = regexp.MustCompile(`^(.+?) picked (.+) up$`)
-	phoneNotePlaces = []struct {
-		re *regexp.Regexp
-		ru string
-	}{
-		{regexp.MustCompile(`^Country: (.+), state of (.+)$`), "Страна: $1, штат $2"},
-		{regexp.MustCompile(`^Area: (.+)$`), "Район: $1"},
-		{regexp.MustCompile(`^Street: (.+) \(near (.+)\)$`), "Улица: $1 (рядом с $2)"},
-		{regexp.MustCompile(`^Street: (.+)$`), "Улица: $1"},
-		{regexp.MustCompile(`^Landmark: at (.+)$`), "Ориентир: $1"},
-		{regexp.MustCompile(`^Landmark: about (\d+) m from (.+)$`), "Ориентир: $2, примерно $1 м"},
-		{regexp.MustCompile(`^Right here: (.+)$`), "Прямо здесь: $1"},
-		{regexp.MustCompile(`^indoors$`), "в помещении"},
-		{regexp.MustCompile(`^outdoors$`), "на улице"},
-	}
+	phoneNoteNear = regexp.MustCompile(`^ · near `)
+	phoneNoteTime = regexp.MustCompile(` · (Mon|Tue|Wed|Thu|Fri|Sat|Sun) (\d{1,2}:\d\d)$`)
 	phoneNoteDays = map[string]string{"Mon": "Пн ", "Tue": "Вт ", "Wed": "Ср ", "Thu": "Чт ", "Fri": "Пт ", "Sat": "Сб ", "Sun": "Вс "}
 )
 
@@ -55,6 +40,16 @@ var phoneNoteForms = []struct {
 	}},
 	{regexp.MustCompile(`^.+? named the group "(.+)"$`), func(m []string) string { return "Новое название группы: «" + m[1] + "»" }},
 	{regexp.MustCompile(`^.+? removed (.+) from the group$`), func(m []string) string { return "Больше не в группе: " + phoneNoteName(m[1]) }},
+	{regexp.MustCompile(`^Ran into each other( · .+)?$`), func(m []string) string { return "Случайная встреча" + phoneNoteWhere(m[1]) }},
+	{regexp.MustCompile(`^Met up( · .+)?$`), func(m []string) string {
+		return "Встреча, как договаривались" + phoneNoteWhere(m[1])
+	}},
+	{regexp.MustCompile(`^(.+?) came over to see (.+?)( · .+)?$`), func(m []string) string {
+		return "Визит: приходит " + phoneNoteName(m[1]) + ", принимает " + phoneNoteName(m[2]) + phoneNoteWhere(m[3])
+	}},
+	{regexp.MustCompile(`^(.+?) picked (.+?) up( · .+)?$`), func(m []string) string {
+		return "Поездка: везёт " + phoneNoteName(m[1]) + ", едет " + phoneNoteName(m[2]) + phoneNoteWhere(m[3])
+	}},
 	{regexp.MustCompile(`^(.+) called off the plan\.$`), func(m []string) string { return phoneNoteName(m[1]) + " отменяет план." }},
 	{regexp.MustCompile(`^(.+) is running late and driving over\.$`), func(m []string) string {
 		return phoneNoteName(m[1]) + " опаздывает и едет на машине."
@@ -79,48 +74,33 @@ func phoneNoteLast(c Contact) bool {
 	phoneMu.Lock()
 	defer phoneMu.Unlock()
 	return slices.ContainsFunc(phoneData.Threads[c.Key], func(m PhoneMsg) bool {
-		return m.From == "event" && m.Text == c.Last && m.Time.Equal(c.LastTime)
+		return m.From == "event" && m.Time.Equal(c.LastTime) && (m.Text == c.Last || inPersonNote(m) && shortInPerson(m.Text) == c.Last)
 	})
 }
 
-// phoneNoteText returns the note s in Russian where the language is ru, and any other text as it is. Place names, group
-// names and what a meeting's summary says stay as they are, and people have their display names. s must be a note: a
-// message someone wrote can have the same form.
+// phoneNoteText returns the note s, in the short form that shortInPerson gives, in Russian where the language is ru, and
+// any other text as it is. Place names, group names and what a meeting's summary says stay as they are, and people have
+// their display names. s must be a note: a message someone wrote can have the same form.
 func phoneNoteText(s string) string {
 	if curLang().Code != "ru" {
 		return s
 	}
-	m := phoneNoteRe.FindStringSubmatch(s)
-	if m == nil {
-		for _, f := range phoneNoteForms {
-			if m := f.re.FindStringSubmatch(s); m != nil {
-				return f.ru(m)
-			}
-		}
-		return s
-	}
-	what := ""
-	if m[1] == "Ran into each other in person" {
-		what = "Случайная встреча"
-	} else if m[1] == "Met up in person as agreed" {
-		what = "Встреча, как договаривались"
-	} else if p := phoneNoteVisit.FindStringSubmatch(m[1]); p != nil {
-		what = "Визит: приходит " + phoneNoteName(p[1]) + ", принимает " + phoneNoteName(p[2])
-	} else if p := phoneNoteRide.FindStringSubmatch(m[1]); p != nil {
-		what = "Поездка: везёт " + phoneNoteName(p[1]) + ", едет " + phoneNoteName(p[2])
-	} else {
-		return s
-	}
-	places := strings.Split(m[2], "; ")
-	for i, p := range places {
-		for _, w := range phoneNotePlaces {
-			if w.re.MatchString(p) {
-				places[i] = w.re.ReplaceAllString(p, w.ru)
-				break
-			}
+	for _, f := range phoneNoteForms {
+		if m := f.re.FindStringSubmatch(s); m != nil {
+			return f.ru(m)
 		}
 	}
-	return what + ". " + strings.Join(places, "; ") + " (" + phoneNoteDays[m[3]] + m[4] + ")."
+	return s
+}
+
+// phoneNoteWhere returns the place and the time that end the note of a meeting, either of which can be missing, with the
+// word for near and the day in Russian.
+func phoneNoteWhere(s string) string {
+	s = phoneNoteNear.ReplaceAllString(s, " · рядом с ")
+	if m := phoneNoteTime.FindStringSubmatch(s); m != nil {
+		s = strings.TrimSuffix(s, m[0]) + " · " + phoneNoteDays[m[1]] + m[2]
+	}
+	return s
 }
 
 // phoneNoteName returns the display name of n, or the Russian word for the "the player" that playerName gives where the

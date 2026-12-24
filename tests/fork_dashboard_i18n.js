@@ -20,11 +20,14 @@ const person = (key, n, name) => ({key, uuid: `00000000-0000-4000-8000-000000000
 const job = (n, status, extra) => ({id: `quest_00000${n}`, title: 'Доставка', summary: WHY, giverId: 'vn-0001', giverKey: RAY, giverName: 'Ray Reyes', status, messageId: `msg_00000${n}`, createdAt: now, rewards: {money: 500},
   locations: {home: {locationType: 'home', actorId: 'vn-0001', x: 10, y: 10, label: "Ray's place"}},
   objectives: [{id: 'objective_1', type: 'TransportNPC', params: {actorId: 'vn-0001', locationKey: 'home'}, status: 'active', progress: 'drive Ray Reyes to Ocean Beach (120 ft away)'}, {id: 'objective_2', type: 'WaitForDuration', params: {minutes: 5}, status: 'inactive'}], ...extra});
+const drive = {type: 'TransportNPC', params: {actorId: 'vn-0001', locationKey: 'home'}};
+const OWN = ['Need help with a package.', 'Can you help me out?'];
+const STEPS = ['completed', 'failed', 'inactive', 'skipped'].map((status, i) => ({...drive, id: `objective_${i + 1}`, status, ...i === 0 && {description: "Drive Ray Reyes to Ray's place"}}));
 const employee = (key, name, extra) => ({key, name, role: 'guard', desc: '', pay: 100, start: 9, end: 17, outfit: 'none', work_name: 'Rusty Anchor', hired_at: now, status: 'active', terms: 'employed', level: 1, ...extra});
 store('npcs.json', {[RAY]: person(RAY, 1, 'Ray Reyes'), 'p:ana': person('p:ana', 2, 'Ana Cruz')});
 store('relationships.json', {[RAY + '|player']: {a: RAY, b: 'player', a_name: 'Ray Reyes', b_name: 'player', contact: true, familiarity: 10, affinity: 10, first: now, last: now}});
 store('phone.json', {threads: {[RAY]: [2, 3, 4].map(n => ({from: 'npc', text: 'Есть работа.', time: now, read: true, source: 'quest', id: `msg_00000${n}`, quest: `quest_00000${n}`}))}});
-store('quests/quests.json', {version: 1, next: 7, msgNext: 7, quests: [job(1, 'in_progress', {deadlineGameMinute: 6664}), ...[2, 3, 4].map(n => job(n, 'pending', {expiresAtGameMinute: 6664, ...n === 4 && {rewards: {}}})), job(5, 'failed', {endReason: 'Ray Reyes died'}), job(6, 'declined', {decisionMode: 'silent'})]});
+store('quests/quests.json', {version: 1, next: 7, msgNext: 7, quests: [job(1, 'in_progress', {deadlineGameMinute: 6664}), ...[2, 3, 4].map(n => job(n, 'pending', {expiresAtGameMinute: 6664, ...n === 4 && {rewards: {}}})), job(5, 'failed', {endReason: 'Ray Reyes died', summary: OWN[0], offerText: OWN[1], current: 1, objectives: STEPS}), job(6, 'declined', {decisionMode: 'silent'})]});
 store('employees.json', {employees: {[RAY]: employee(RAY, 'Ray Reyes', {manager: true}), 'p:ana': employee('p:ana', 'Ana Cruz')}, roles: {guard: {name: 'guard', desc: '', outfit_from: 'Ray Reyes', outfit_key: 'k', pieces: ['1:2']}}, ledgers: {}});
 const saved = () => JSON.parse(fs.readFileSync(path.join(work, 'config.json'), 'utf8'));
 const fails = [], errs = [], sent = [];
@@ -128,7 +131,7 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
       return [...new Set(out)];
     }, [sel, NAMES.source]);
     const open = async (hash, tab) => { await pg.goto(URL + '/#overview'); await pg.evaluate(t => t && sessionStorage.setItem(t[0], t[1]), tab); await pg.goto(URL + '/' + hash); await pg.waitForTimeout(1500); };
-    const russian = async (what, sel = '#main', ok = []) => { const left = (await english(sel)).filter(t => !ok.includes(t)); check(left.length === 0, `DASH-68: ${what} in Russian ${JSON.stringify(left)}`); };
+    const russian = async (what, sel = '#main', ok = [], id = 'DASH-68') => { const left = (await english(sel)).filter(t => !ok.includes(t)); check(left.length === 0, `${id}: ${what} in Russian ${JSON.stringify(left)}`); };
     const BIO = 'Работает в порту и знает там каждого. ' + 'Помогает соседям, когда просят. '.repeat(8) + 'Конец.';
     await fetch(URL + '/api/player/bio', {method: 'POST', body: JSON.stringify({bio: {summary: BIO}})});
     const API = await (await fetch(URL + '/api/v1/quests/objective-types')).json();
@@ -145,9 +148,22 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     const card = await pg.evaluate("document.querySelector('#ph-th .noi18n').closest('div').innerText");
     check(['Задание: Доставка', 'Награда: $500', 'дом (Рэй Рейес)', 'Истекает: Пн 3:04 после полудня'].every(p => card.includes(p)), `DASH-68: the job card's parts ${JSON.stringify(card)}`);
     await open('#plugins'); await pg.evaluate("sessionStorage.setItem('vn-plugin','sever');render()"); await pg.waitForTimeout(1500);
-    for (const tab of ['people', 'roles']) { await pg.evaluate(t => { severGo(t); empLoad(); }, tab); await pg.waitForTimeout(800); if (tab === 'people') { await pg.evaluate("EMP_EDIT='p:ana';empDraw()"); await pg.waitForTimeout(500); } await russian('employees ' + tab, '#emp-box', ['guard']); }
+    for (const tab of ['people', 'places', 'roles']) { await pg.evaluate(t => { severGo(t); empLoad(); }, tab); await pg.waitForTimeout(800); if (tab === 'people') { await pg.evaluate("EMP_EDIT='p:ana';empDraw()"); await pg.waitForTimeout(500); } await russian('employees ' + tab, '#emp-box', ['guard']); }
     await pg.evaluate("sessionStorage.removeItem('vn-plugin')");
     await open('#settings'); await russian('#settings');
+    const DRIVE = 'Отвезти: Рэй Рейес, место: дом (Рэй Рейес)', HOME = 'дом (Рэй Рейес)';
+    for (const [tab, n, steps] of [
+      ['active', 1, [WHY, `1. ▶ ${DRIVE} (сейчас · ${HOME})`, 'отвезите: Рэй Рейес, место: Ocean Beach (ещё 120 фт)', '2. Подождать 5 мин (не начат)']],
+      ['offers', 2, [WHY, `1. ${DRIVE} (текущий · ${HOME})`, '2. Подождать 5 мин (не начат)']],
+      ['history', 5, [...OWN, ...['выполнено', 'провалено', 'не начат', 'пропущено'].map((st, i) => `${i + 1}. ${DRIVE} (${st} · ${HOME})`)]],
+    ]) {
+      await pg.evaluate(q => sessionStorage.setItem('vn-q-open', q), `quest_00000${n}`);
+      await open('#quests', ['vn-q-tab', tab]); await russian(`a job opened on ${tab}`, '#main', [], 'DASH-74');
+      const [shown, kept] = await pg.evaluate(() => { const c = [...document.querySelectorAll('#main .card .kv')].find(e => e.offsetParent && e.children.length === 10); return [c.innerText.replace(/\u00a0/g, ' ').split('\n').map(s => s.trim()), [...c.children].filter((_, i) => i % 2 === 0).map(e => e.innerText)]; });
+      check(steps.every(l => shown.includes(l)) && kept.join('|') === 'Зачем|Задание (текст сообщения)|Этапы|Награда|Источник', `DASH-74: the parts of a job on ${tab} ${JSON.stringify(shown)}`);
+    }
+    await pg.evaluate("sessionStorage.removeItem('vn-q-open')");
+    check(!sent.some(s => OWN.some(t => s.includes(t))), 'DASH-74: the reason and the offer text are not sent');
     await open('#packages'); await russian('#packages');
 
     await open('#quests', ['vn-q-tab', 'active']);
@@ -156,10 +172,10 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
 
     const asked = [], before = sent.length;
     pg.removeAllListeners('dialog'); pg.on('dialog', d => { asked.push(d.message()); d.accept(); });
-    const said = async (what, want, js) => {
+    const said = async (what, want, js, id = 'DASH-69') => {
       await pg.evaluate(js); await pg.waitForTimeout(1200);
       const t = await pg.evaluate("document.querySelector('#toast').textContent");
-      check(want.test(t), `DASH-69: ${what}: ${t}`);
+      check(want.test(t), `${id}: ${what}: ${t}`);
     };
     const press = sel => `document.querySelector(${JSON.stringify(sel)}).click()`;
     await said('abandon', /^Готово$/, press(`[onclick="qAct('quest_000001','abandon')"]`));
@@ -185,7 +201,51 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     check(asked.length === 3 && asked[0] === 'Отказаться от этого задания?' && /^Надеть одежду роли «guard» на всех в этой роли/.test(asked[1]) && asked[2] === 'Убрать одежду роли «guard»?', `DASH-69: the questions ${JSON.stringify(asked)}`);
     const leaked = sent.slice(before).filter(s => /already declined|couldn't offer|can't pay|met you|they need to be in the game/.test(s));
     check(leaked.length === 0, `DASH-29: no message is sent ${JSON.stringify(leaked)}`);
+    await said('a role marked', /^guard: теперь работает с клиентами$/, press(`[onchange^="roleCust('guard'"]`), 'DASH-75');
+    await said('a role no longer marked', /^guard: больше не работает с клиентами$/, press(`[onchange^="roleCust('guard'"]`), 'DASH-75');
+    await pg.evaluate("severGo('places');empLoad()"); await pg.waitForTimeout(800);
+    check(await pg.evaluate("trT('Held by nobody:')") === 'Управляющего нет:', 'DASH-75: a place with no manager');
+    await said('a text about a place', /^Сохранено$/, "document.getElementById('pl-info-0').value='Бар у причала';plInfo(0,false)", 'DASH-75');
+    await said('the text cleared', /^Очищено$/, 'plInfo(0,true)', 'DASH-75');
+    check(asked.length === 4 && asked[3] === 'Удалить то, что вы написали об этом месте: Rusty Anchor?', `DASH-75: the question ${JSON.stringify(asked[3])}`);
     await pg.evaluate("sessionStorage.removeItem('vn-plugin')");
+
+    await open('#quests', ['vn-q-tab', 'maker']); await russian('Mission maker', '#main', [], 'DASH-72');
+    const lists = await pg.evaluate(() => ['#qt-tpl', '[onchange^="qmTemplate"]', '#qm-b1', '#qm-b3'].map(s => [...document.querySelector(s).options].map(o => o.text)));
+    check(lists.map(l => l.length).join() === '32,31,26,27' && lists.flat().every(t => cyr(t) && !/[A-Za-z]/.test(t.replace('IntelEngine', ''))) && lists[2].filter(t => t.endsWith(' (бой)')).length === 3
+      && lists[1].includes('Забрать и доставить: Взять у кого-то вещь → Передать вещь') && lists[0].slice(0, 2).join('|') === 'Случайный шаблон|Без шаблона (решает IntelEngine)', `DASH-72: the templates and the parts ${JSON.stringify(lists.map(l => l.slice(0, 3)))}`);
+    const hints = await pg.evaluate(async () => { const out = []; for (const t of window._qmTpls) { qmTemplate(t.id); await new Promise(r => setTimeout(r, 20)); out.push(document.querySelector('#qm-hint').placeholder); } return out; });
+    check(hints.length === 30 && hints.every(t => cyr(t) && !/[A-Za-z]/.test(t)), `DASH-72: the help of each template ${JSON.stringify(hints.filter(t => !cyr(t)))}`);
+    const parts = async (...p) => { await pg.evaluate(p => { p.forEach((v, i) => { document.querySelector('#qm-b' + (i + 1)).value = v; }); qmCheck(); }, p); await pg.waitForTimeout(100); return pg.evaluate("document.querySelector('#qm-msg').textContent"); };
+    const make = press('[onclick="qMake()"]'), wrong = /^Сначала исправьте части$/;
+    let line = await parts('GoToLocation', '', ''); check(line === 'Выберите хотя бы 2 части.', `DASH-73: one part: ${line}`);
+    await said('one part', wrong, make, 'DASH-73');
+    line = await parts('GoToLocation', 'DeliverItem', ''); check(line === 'Для «Передать вещь» сначала нужно «Взять у кого-то вещь».', `DASH-73: a part without the one before it: ${line}`);
+    await said('a part without the one before it', wrong, make, 'DASH-73');
+    line = await parts('AcquireItem', 'DeliverItem', ''); check(line === '1. Взять у кого-то вещь → 2. Передать вещь', `DASH-73: parts that fit: ${line}`);
+    await pg.evaluate("document.querySelector('#qm-who').insertAdjacentHTML('afterbegin','<option value=\"\"></option>');document.querySelector('#qm-who').value=''");
+    await said('nobody picked', /^Выберите, от кого оно$/, make, 'DASH-73');
+    await pg.evaluate("document.querySelector('#qm-who').value='vn-0001'");
+    const ask = body => `post('/api/v1/quests/generate',${JSON.stringify(body)}).then(()=>toast('?'),e=>toast(e.message,true))`;
+    await said('the server gets one part', /^выберите 2 или 3 части$/, ask({blocks: ['GoToLocation']}), 'DASH-73');
+    await said('the server gets a part without the one before it', /^для «Передать вещь» сначала нужно «Взять у кого-то вещь»$/, ask({blocks: ['GoToLocation', 'DeliverItem']}), 'DASH-73');
+    await said('the server gets an unknown part', /^в конструкторе заданий нет части «Nope»$/, ask({blocks: ['Nope', 'DeliverItem']}), 'DASH-73');
+    await said('the server gets an unknown template', /^нет шаблона nope$/, ask({template: 'nope'}), 'DASH-73');
+    await said('nobody can give a job', /^нет контакта, который мог бы дать задание$/, make, 'DASH-73');
+    let reply, release;
+    await pg.route('**/api/v1/quests/generate', async r => { await new Promise(d => { release = d; }); await r.fulfill(reply); });
+    for (const [what, status, json, want] of [
+      ['this one cannot give a job', 409, {error: "vn-0001 can't give a job now (not a contact, with you, already has one out, or an enemy)"}, /^vn-0001 сейчас не может дать задание/],
+      ['a part the game cannot check', 400, {error: "Pay someone can't be checked in the game yet"}, /^«Заплатить кому-то»: игра пока не может это проверить$/],
+      ['a job written', 200, {title: 'Night run'}, /^Предложено: Night run \(посмотрите телефон\)$/],
+    ]) {
+      reply = {status, json};
+      await said('writing', /^IntelEngine сочиняет задание\.\.\.$/, make, 'DASH-73');
+      release();
+      await said(what, want, '0', 'DASH-73');
+    }
+    const leak = sent.slice(before).filter(s => /Night run|can't give a job|needs |Rusty Anchor/.test(s));
+    check(leak.length === 0, `DASH-73: no message is sent ${JSON.stringify(leak)}`);
 
     const longKey = 'Support for the Crime Syndicate mod';
     await pg.goto(URL + '/#plugins'); await pg.waitForTimeout(2500);

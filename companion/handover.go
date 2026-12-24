@@ -1,0 +1,303 @@
+package main
+
+// The game's own hand-over between the player and a companion (plugin/src/handover.h): the game moves both, and the very
+// gun, or the very thing in the hand, goes from one to the other. ViceNet's records follow it. It's the Companion menu's
+// (companionmenu.go); what is handed over in talk still goes the older way (AcceptItemFromPlayer, GiveItemToPlayer), and
+// justHanded keeps the two from moving something twice.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	sameGunWhy    = "the same gun is carried already"
+	sameGunYouWhy = "you already carry the same gun"
+	onlyPistolWhy = "it is the only pistol" // the game never hands over the only short gun someone has
+	gameSaysNo    = "the game says it can't be done now"
+)
+
+// gameHandover: give: from the player to them. what: "gun" (which one: drawn first when it is put away) or "item".
+func gameHandover(n NPC, give bool, what string, guns []uint32) error {
+	dir := "take"
+	if give {
+		dir = "give"
+	}
+	arg := make([]string, len(guns))
+	for i, h := range guns {
+		arg[i] = strconv.FormatUint(uint64(h), 10)
+	}
+	req, ch := newReq()
+	sendCmd("PHAND", req, n.ID, dir, what, strings.Join(arg, ","))
+	b, err := awaitReply(req, ch, 20*time.Second) // the draw 3 s, the asking 1 s (again for a while), the hand-over 6 s
+	if err != nil {
+		return err
+	}
+	var r struct {
+		OK    bool   `json:"ok"`
+		Why   string `json:"why"`
+		Hash  int64  `json:"hash"`
+		Parts string `json:"parts"`
+		Item  uint32 `json:"item"`
+	}
+	if json.Unmarshal(b, &r) != nil {
+		return errors.New("bad answer from the game")
+	}
+	name := weaponName(uint32(r.Hash))
+	if !r.OK {
+		if r.Why == sameGunWhy && !give {
+			r.Why = sameGunYouWhy
+		}
+		if name != "" && (r.Why == sameGunWhy || r.Why == sameGunYouWhy || r.Why == gameSaysNo || r.Why == onlyPistolWhy) {
+			r.Why += ": " + name
+		}
+		return errors.New(r.Why)
+	}
+	if what == "gun" {
+		gunMoved(n, uint32(r.Hash), give, r.Parts)
+	} else {
+		name = foodName(r.Item)
+		itemMoved(n, name, give)
+	}
+	docWrite("action", fmt.Sprintf("the game's hand-over with %s: %s %s %s", n.Name, dir, what, name))
+	return nil
+}
+
+// ---- not twice: the menu and what is said in talk
+
+type handedGun struct {
+	give bool
+	h    uint32
+	at   time.Time
+}
+
+var handedLast = map[string]handedGun{} // by person, under cmMu
+
+const handedFor = 45 * time.Second
+
+func noteHanded(key string, h uint32, give bool) {
+	cmMu.Lock()
+	handedLast[key] = handedGun{give, h, time.Now()}
+	cmMu.Unlock()
+}
+
+// justHanded: the gun the player gave them (give) or took from them with the menu a moment ago, 0 for none. "Here, take it"
+// said right after it is about that gun, not about another one.
+func justHanded(key string, give bool) uint32 {
+	cmMu.Lock()
+	defer cmMu.Unlock()
+	if l, ok := handedLast[key]; ok && l.give == give && time.Since(l.at) < handedFor {
+		return l.h
+	}
+	return 0
+}
+
+// sameHandover: is what is handed over in talk the gun the menu has just moved? It is when that very gun is named, or no gun
+// is, and (from the player) no other one is held out.
+func sameHandover(key, item string, give bool, inHand uint32) bool {
+	h := justHanded(key, give)
+	if h == 0 {
+		return false
+	}
+	if name := weaponName(h); name != "" && gunNamed(item, name) {
+		return !give || inHand != h
+	}
+	return isWeaponWord(item) && !namesAGun(item) && inHand == 0
+}
+
+func namesAGun(item string) bool {
+	loadRuntimeData()
+	for _, name := range rtWeapons {
+		if gunNamed(item, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// gunMoved: the very gun is already in the other's hand, so nothing is given again here (that would make a second one):
+// only who has it, and its parts, for when they come back into the world.
+func gunMoved(n NPC, h uint32, give bool, parts string) {
+	name := firstNonEmpty(weaponName(h), "gun")
+	noteHanded(n.Key, h, give)
+	if !give {
+		forgetGiven(n.Key, h)
+		gunGone(n.Key, name)
+		addMemory(n.Key, "You handed "+playerName()+" the "+name+": you don't have it on you any more.")
+		transferItem(n.ID, "player", name)
+		return
+	}
+	setParts(n.Key, h, gunParts{Want: parts, Have: parts}) // what was on it is on it
+	if n.Persistent || isCompanionNPC(n) {
+		rememberGiven(n.Key, h)
+	}
+	givenMu.Lock()
+	if len(given[n.Key]) == 1 { // the only one: nothing to give again to this ped (others may still be on their way)
+		armedPed[n.Key] = n.ID
+	}
+	givenMu.Unlock()
+	g, _ := metaGet(n.Key, weaponGameField) // the dashboard's weapon fields: what they have in the game
+	cur, _ := g.(string)
+	if !strings.Contains(strings.ToLower(cur), strings.ToLower(name)) {
+		cur = strings.TrimPrefix(cur+", "+name, ", ")
+	}
+	_, _ = metaSet(n.Key, weaponGameField, cur, true)
+	_, _ = metaSet(n.Key, weaponConfField, "yes", true)
+	m := gunMemory(name)
+	if t := partsText(parts); t != "" {
+		m += " It came with: " + t + "."
+	}
+	addMemory(n.Key, m)
+	updateConfig(func(c *Config) { c.PlayerItems = append(c.PlayerItems, name) }) // so the transfer finds it
+	transferItem("player", n.ID, name)
+}
+
+// itemMoved: a real thing went from hand to hand: both lists, and the event everyone near who saw it keeps.
+func itemMoved(n NPC, name string, give bool) {
+	from, to := "player", n.ID
+	if !give {
+		from, to = to, from
+	}
+	if name == "" {
+		emitEvent("item_given", map[string]any{"item": "something"}, from, to,
+			EmitOpts{Text: npcName(from) + " handed " + npcName(to) + " something from their hand", ShortLived: true, Importance: 3})
+		return
+	}
+	transferItem(from, to, name)
+	if give { // food or a drink: had on the spot, not carried for good
+		time.AfterFunc(3*time.Minute, func() {
+			withNPC(n.Key, func(x *NPC) {
+				if i := hasItem(x.Items, name); i >= 0 {
+					x.Items = append(x.Items[:i:i], x.Items[i+1:]...)
+				}
+			})
+		})
+	}
+}
+
+// ---- Give Weapon, Take Weapon: with two guns or more on the giver, a page to choose from; with one it changes hands at
+// once, and so does the gun in the player's hand. The plugin says what they really have, and which one the game keeps with
+// them: their only pistol.
+
+type menuGun struct {
+	Hash uint32
+	Name string
+	Only bool // their only pistol: the game won't hand it over
+}
+
+var menuGunsShown = map[string][]menuGun{} // under cmMu: what the page showed, per page and person
+
+// parseMenuGuns: "1487329954:1,1574299245:0"; four at most (the fifth button is Back), what can be handed over first
+func parseMenuGuns(l string) []menuGun {
+	var can, keep []menuGun
+	names := map[string]int{}
+	for _, f := range strings.Split(l, ",") {
+		h, only, _ := strings.Cut(f, ":")
+		v, err := strconv.ParseUint(h, 10, 32)
+		if err != nil || v == 0 {
+			continue
+		}
+		g := menuGun{Hash: uint32(v), Name: firstNonEmpty(weaponName(uint32(v)), "Gun"), Only: only == "1"}
+		if names[g.Name]++; names[g.Name] > 1 {
+			g.Name += " " + strconv.Itoa(names[g.Name])
+		}
+		if g.Only {
+			keep = append(keep, g)
+		} else {
+			can = append(can, g)
+		}
+	}
+	if can = append(can, keep...); len(can) > 4 {
+		can = can[:4]
+	}
+	return can
+}
+
+// gunsOn: id "player" = the player's
+func gunsOn(id string) ([]menuGun, error) {
+	req, ch := newReq()
+	sendCmd("PGUNS", req, id)
+	b, err := awaitReply(req, ch, time.Second) // the plugin keeps the menu for 1.5 s
+	if err != nil {
+		return nil, err
+	}
+	var r struct{ Guns string }
+	if json.Unmarshal(b, &r) != nil {
+		return nil, errors.New("bad answer from the game")
+	}
+	return parseMenuGuns(r.Guns), nil
+}
+
+func menuGunsPage(l []menuGun) []string {
+	p := make([]string, 5)
+	for i, g := range l {
+		p[i] = g.Name
+	}
+	p[4] = menuBack
+	return p
+}
+
+func menuGuns(id, page string) {
+	docWrite("ui", "Companion menu on "+shortName(id)+": "+page)
+	who, held := id, uint32(0)
+	if page == menuGive {
+		who, held = "player", gunInHand(currentWorld())
+	}
+	l, err := gunsOn(who)
+	for _, g := range l {
+		if g.Hash == held {
+			l = []menuGun{g} // the one in the player's hand is the one meant
+			break
+		}
+	}
+	if len(l) > 1 {
+		cmMu.Lock()
+		menuGunsShown[page+id] = l
+		cmMu.Unlock()
+		sendCmd("PMPAGE", id, page, companionMenuLabels(page, menuGunsPage(l)))
+		return
+	}
+	sendCmd("PMPAGE", id, "", "")
+	n := npcSnapshot(id)
+	if s := currentWorld(); s == nil || n.Key == "" || !isCompanionNow(s, id) {
+		return
+	}
+	switch {
+	case err != nil:
+		menuSay(n, err.Error())
+	case len(l) == 0:
+		menuMoveGun(n, page, menuGun{})
+	default:
+		menuMoveGun(n, page, l[0])
+	}
+}
+
+func menuGunPicked(id, page, name string) menuGun {
+	cmMu.Lock()
+	defer cmMu.Unlock()
+	for _, g := range menuGunsShown[page+id] {
+		if g.Name == name {
+			return g
+		}
+	}
+	return menuGun{}
+}
+
+func menuMoveGun(n NPC, page string, g menuGun) {
+	switch {
+	case g.Hash == 0 && page == menuGive:
+		menuSay(n, "you have no gun")
+	case g.Hash == 0:
+		menuSay(n, "they have no gun")
+	case g.Only:
+		menuSay(n, onlyPistolWhy+": "+g.Name)
+	default:
+		if err := gameHandover(n, page == menuGive, "gun", []uint32{g.Hash}); err != nil {
+			menuSay(n, err.Error())
+		}
+	}
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -224,4 +225,86 @@ func textsNote(n NPC) []string {
 		out = append(out, "  "+who+" ("+agoText(time.Since(m.Time))+"): "+t)
 	}
 	return []string{strings.Join(out, "\n")}
+}
+
+// (2.2.23) What the player sees of the in-person notes: only the newest one, short. Every meeting added two
+// long notes to the thread ("Ran into each other in person, Country: United States, state of Leonida; Area: ...
+// (Mon 08:29)." and a two-sentence summary), and a thread with someone you see a lot was mostly those. The
+// thread itself is unchanged: what the NPC knows (their prompts, memories) still has all of them.
+func inPersonNote(m PhoneMsg) bool {
+	if m.From != "event" {
+		return false
+	}
+	if m.Source == "in-person" {
+		return true
+	}
+	t := m.Text
+	return strings.HasPrefix(t, "In person: ") || strings.HasPrefix(t, "Ran into each other in person") || strings.HasPrefix(t, "Met up in person as agreed") || strings.Contains(t, " in person, ")
+}
+
+func forPlayer(l []PhoneMsg) []PhoneMsg {
+	last := -1
+	for i, m := range l {
+		if inPersonNote(m) {
+			last = i
+		}
+	}
+	if last < 0 {
+		return l
+	}
+	out := make([]PhoneMsg, 0, len(l))
+	for i, m := range l {
+		if inPersonNote(m) {
+			if i != last {
+				continue
+			}
+			m.Text = shortInPerson(m.Text)
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+var (
+	inPersonTimeRe = regexp.MustCompile(`\(([A-Z][a-z]{2} \d{1,2}:\d{2})\)\.?\s*$`)
+	inPersonPartRe = regexp.MustCompile(`(Landmark|Street|Area|Interior): ([^;()]+)`)
+)
+
+// shortInPerson: "Ran into each other · The Shore Club · Mon 08:29"; a summary: its first sentence, cut short.
+func shortInPerson(t string) string {
+	t = strings.TrimSpace(t)
+	if s, ok := strings.CutPrefix(t, "In person: "); ok {
+		if i := strings.IndexAny(s, ".!?"); i > 0 && i < len(s)-1 {
+			s = s[:i+1]
+		}
+		return "In person: " + truncate(s, 90)
+	}
+	what := t
+	if i := strings.Index(t, ", "); i > 0 {
+		what = t[:i]
+	}
+	what = strings.TrimSuffix(strings.TrimSuffix(what, " in person"), " in person as agreed")
+	what = strings.Replace(what, " in person as agreed", "", 1)
+	if what == "Met up" || strings.HasPrefix(t, "Met up in person as agreed") {
+		what = "Met up"
+	}
+	what = strings.TrimSuffix(what, " in person")
+	parts := map[string]string{}
+	for _, m := range inPersonPartRe.FindAllStringSubmatch(t, -1) {
+		v := strings.TrimSpace(m[2])
+		v = strings.TrimPrefix(v, "at ")
+		if i := strings.Index(v, " from "); i >= 0 && strings.HasPrefix(v, "about ") {
+			v = "near " + v[i+6:]
+		}
+		parts[m[1]] = v
+	}
+	place := firstNonEmpty(parts["Landmark"], parts["Interior"], parts["Street"], parts["Area"])
+	out := what
+	if place != "" {
+		out += " · " + truncate(place, 40)
+	}
+	if m := inPersonTimeRe.FindStringSubmatch(t); m != nil {
+		out += " · " + m[1]
+	}
+	return out
 }

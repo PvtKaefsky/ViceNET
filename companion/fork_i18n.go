@@ -262,7 +262,7 @@ func wordIndex(s, w string) int {
 		}
 		i += from
 		end := i + len(w)
-		if (i == 0 || !isWordByte(s[i-1])) && (end == len(s) || !isWordByte(s[end])) {
+		if (i == 0 || !hudWordByte(s[i-1])) && (end == len(s) || !hudWordByte(s[end])) {
 			return i
 		}
 		from = i + 1
@@ -270,7 +270,7 @@ func wordIndex(s, w string) int {
 	return -1
 }
 
-func isWordByte(b byte) bool {
+func hudWordByte(b byte) bool {
 	return b == '_' || b == '%' || b >= 0x80 || (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
 }
 

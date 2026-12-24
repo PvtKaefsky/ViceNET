@@ -1,0 +1,289 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type companionMenuGame struct {
+	mu   sync.Mutex
+	sent [][]string
+}
+
+var companionMenuReq = regexp.MustCompile(`^r\d+$`)
+
+const companionMenuTheirs, companionMenuYours = "5:0,6:0", "1487329954:0,1574299245:0"
+
+// newCompanionMenuGame has Ray Reyes follow the player and a game that has every animation and does whatever it is told.
+func newCompanionMenuGame(t *testing.T, code string) (*companionMenuGame, NPC) {
+	t.Helper()
+	realNames(t)
+	n := questTextCast(t, code)
+	withNPC(n.Key, func(x *NPC) { x.Following, x.Age = true, 30 })
+	have := paHave
+	paMu.Lock()
+	paHave = map[uint32]bool{}
+	for _, a := range pairedList(defaultPairedAnims) {
+		paHave[animHash(a.DictA)], paHave[animHash(a.DictB)] = true, true
+	}
+	paMu.Unlock()
+	companionMenuReset()
+	g, stop, stopped := &companionMenuGame{}, make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			case c := <-cmdCh:
+				f := strings.Split(c, "\t")
+				g.mu.Lock()
+				g.sent = append(g.sent, f)
+				g.mu.Unlock()
+				if len(f) > 2 && companionMenuReq.MatchString(f[1]) {
+					guns := companionMenuTheirs
+					if f[2] == "player" {
+						guns = companionMenuYours
+					}
+					deliverReply(f[1], []byte(`{"ok":true,"guns":"`+guns+`"}`))
+				}
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		companionMenuDone(t)
+		close(stop)
+		<-stopped
+		companionMenuReset()
+		cmMu.Lock()
+		delete(menuGunsShown, menuGive+n.ID)
+		delete(menuGunsShown, menuTake+n.ID)
+		cmMu.Unlock()
+		forgetGivenAll(n.Key)
+		paMu.Lock()
+		paHave = have
+		paMu.Unlock()
+	})
+	return g, npcSnapshot(n.Key)
+}
+
+func (g *companionMenuGame) wait(t *testing.T, what string, ok func(f []string) bool) []string {
+	t.Helper()
+	var hit []string
+	eventually(t, what, 10*time.Second, func() bool {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		for _, f := range g.sent {
+			if ok(f) {
+				hit = f
+				return true
+			}
+		}
+		return false
+	})
+	return hit
+}
+
+// pick reports the player's pick and returns the page or the command that it leads to.
+func (g *companionMenuGame) pick(t *testing.T, id, page, label string) []string {
+	t.Helper()
+	g.mu.Lock()
+	g.sent = nil
+	g.mu.Unlock()
+	line, _ := json.Marshal(map[string]any{"t": "pmenu", "id": id, "page": page, "pick": label})
+	onCompanionMenu(line)
+	f := g.wait(t, page+" / "+label, func(f []string) bool {
+		return f[0] == "PMPAGE" && f[2] != "" || f[0] == "PHAND" || f[0] == "HHOLD" || f[0] == "PAIR"
+	})
+	companionMenuDone(t)
+	if f = slices.Clone(f); companionMenuReq.MatchString(f[1]) {
+		f[1] = ""
+	}
+	return f
+}
+
+// companionMenuDone waits until the companion is through with the player's last pick.
+func companionMenuDone(t *testing.T) {
+	buf := make([]byte, 1<<20)
+	eventually(t, "the end of the last pick", 30*time.Second, func() bool {
+		return !strings.Contains(string(buf[:runtime.Stack(buf, true)]), "vicenet.menuDo")
+	})
+}
+
+// companionMenuUnqueue empties the AI translator's queue of what the setup put there.
+func companionMenuUnqueue() {
+	i18nMu.Lock()
+	clear(i18nQueue)
+	i18nMu.Unlock()
+}
+
+func companionMenuHold(id string) {
+	cmMu.Lock()
+	cmHand = id
+	cmMu.Unlock()
+}
+
+var companionMenuRu = []struct{ page, en, ru string }{
+	{menuTop, "Give Item|Give Weapon|Take Weapon|Handhold|Anims", "Дать предмет|Дать оружие|Взять оружие|Взять за руку|Анимации"},
+	{menuTop, "Give Item|Give Weapon|Take Weapon|Let Go|Anims", "Дать предмет|Дать оружие|Взять оружие|Отпустить руку|Анимации"},
+	{"Anims", "Hugs|Kisses|Greetings|Fun|Back", "Объятия|Поцелуи|Приветствия|Веселье|Назад"},
+	{"Hugs", "Hug|Supportive Hug|Playful Hug|Holding Hug|Back", "Объятие|Ободряющее объятие|Шутливое объятие|Крепкое объятие|Назад"},
+	{"Kisses", "Kiss|Passionate Kiss|Long Kiss|Cheek Kiss|Back", "Поцелуй|Страстный поцелуй|Долгий поцелуй|Поцелуй в щёку|Назад"},
+	{"Greetings", "Fist Bump|Long Fist Bump|Handshake||Back", "Кулак о кулак|Кулак о кулак долго|Рукопожатие||Назад"},
+	{"Fun", "Celebrate|Play Around|Playful Touch||Back", "Праздновать|Подурачиться|Игривое касание||Назад"},
+	{menuGive, "Klose K17 MCD|Kozlov KZ-59|||Back", "Klose K17 MCD|Kozlov KZ-59|||Назад"},
+	{menuTake, "Gun|Gun 2|||Back", "Gun|Gun 2|||Назад"},
+}
+
+// companionMenuFrom holds, for each page, the page and the English label that open it.
+var companionMenuFrom = map[string][2]string{menuTop: {"", menuTop}, "Anims": {menuTop, "Anims"}, menuGive: {menuTop, menuGive}, menuTake: {menuTop, menuTake},
+	"Hugs": {"Anims", "Hugs"}, "Kisses": {"Anims", "Kisses"}, "Greetings": {"Anims", "Greetings"}, "Fun": {"Anims", "Fun"}}
+
+func Test_MENU_1_PagesInTheLanguage(t *testing.T) {
+	g, n := newCompanionMenuGame(t, "ru")
+	companionMenuUnqueue()
+	for _, code := range []string{"ru", "en"} {
+		updateConfig(func(c *Config) { c.Language = code })
+		for _, p := range companionMenuRu {
+			companionMenuHold(map[bool]string{true: n.ID}[strings.Contains(p.en, menuFree)])
+			from, want := companionMenuFrom[p.page], p.en
+			if code == "ru" {
+				want = p.ru
+			}
+			if f := g.pick(t, n.ID, from[0], from[1]); f[2] != p.page || f[3] != want {
+				t.Errorf("%s: %q, want %q", code, f, want)
+			}
+		}
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}
+
+func Test_MENU_2_RussianPickDoesWhatTheEnglishDoes(t *testing.T) {
+	g, n := newCompanionMenuGame(t, "ru")
+	for _, p := range companionMenuRu {
+		ru := strings.Split(p.ru, "|")
+		for i, en := range strings.Split(p.en, "|") {
+			if en == "" {
+				continue
+			}
+			var did [2][]string
+			for j, label := range []string{en, ru[i]} {
+				updateConfig(func(c *Config) { c.Language = []string{"en", "ru"}[j] })
+				companionMenuHold("")
+				if p.page == menuGive || p.page == menuTake {
+					g.pick(t, n.ID, menuTop, p.page)
+				}
+				if did[j] = g.pick(t, n.ID, p.page, label); did[j][0] == "PMPAGE" {
+					did[j] = did[j][:3]
+				}
+			}
+			if a, b := fmt.Sprint(did[0]), fmt.Sprint(did[1]); a != b {
+				t.Errorf("%s / %s does %s, %s does %s", p.page, en, a, ru[i], b)
+			}
+		}
+	}
+	updateConfig(func(c *Config) { c.Language = "en" })
+	if f := g.pick(t, n.ID, menuTop, "Анимации"); f[2] != menuAnim {
+		t.Errorf("a page still in Russian after the switch to English: %q", f)
+	}
+}
+
+func Test_MENU_3_LabelsFitThePlugin(t *testing.T) {
+	g, n := newCompanionMenuGame(t, "ru")
+	if w := questTextOwn(menuTop); w != "Компаньон" || len(w) > 39 {
+		t.Errorf("first word %q", w)
+	}
+	for _, p := range companionMenuRu {
+		companionMenuHold(map[bool]string{true: n.ID}[strings.Contains(p.en, menuFree)])
+		from, seen := companionMenuFrom[p.page], map[string]bool{}
+		l := strings.Split(g.pick(t, n.ID, from[0], from[1])[3], "|")
+		if len(l) != 5 {
+			t.Errorf("%s: %q", p.page, l)
+		}
+		for _, s := range l {
+			if s != "" && (len(s) > 39 || seen[s]) {
+				t.Errorf("%s: %q has %d bytes, twice: %v", p.page, s, len(s), seen[s])
+			}
+			seen[s] = true
+		}
+	}
+}
+
+func Test_MENU_4_GunPages(t *testing.T) {
+	g, n := newCompanionMenuGame(t, "ru")
+	for _, c := range []struct{ page, ru, gun, dir, hash string }{
+		{menuGive, "Дать оружие", "Kozlov KZ-59", "give", "1574299245"},
+		{menuTake, "Взять оружие", "Gun 2", "take", "6"},
+	} {
+		if f := g.pick(t, n.ID, menuTop, c.ru); f[2] != c.page || !strings.Contains(f[3], c.gun+"|||Назад") {
+			t.Errorf("the page: %q", f)
+		}
+		if f := g.pick(t, n.ID, c.page, c.gun); f[0] != "PHAND" || f[3] != c.dir || f[5] != c.hash {
+			t.Errorf("%s: %q", c.gun, f)
+		}
+		if f := g.pick(t, n.ID, c.page, "Назад"); f[2] != menuTop {
+			t.Errorf("Back: %q", f)
+		}
+	}
+}
+
+func Test_MENU_5_FirstWordSent(t *testing.T) {
+	g, n := newCompanionMenuGame(t, "ru")
+	updateConfig(func(c *Config) { c.CompanionMenu = true })
+	for _, c := range []struct{ code, word string }{{"ru", "Компаньон"}, {"en", "Companion"}} {
+		updateConfig(func(x *Config) { x.Language = c.code })
+		syncCompanionMenu(currentWorld())
+		want := n.ID + "|" + c.word
+		g.wait(t, want, func(f []string) bool { return f[0] == "PMENU" && f[1] == want })
+	}
+	syncCompanionMenu(nil)
+	g.wait(t, "nobody", func(f []string) bool { return f[0] == "PMENU" && f[1] == "" })
+}
+
+func Test_MENU_6_FirstWordPicked(t *testing.T) {
+	g, n := newCompanionMenuGame(t, "ru")
+	if f := g.pick(t, n.ID, "", "Компаньон"); f[2] != menuTop || f[3] != companionMenuRu[0].ru {
+		t.Errorf("%q", f)
+	}
+}
+
+func Test_MENU_7_RefusalsInRussian(t *testing.T) {
+	n := questTextCast(t, "ru")
+	uiConnected(t)
+	updateConfig(func(c *Config) { c.NoticeAction = "card" })
+	companionMenuUnqueue()
+	const gun = "Hawk & Little Morgan"
+	for why, want := range map[string]string{
+		"nothing in the hand":      "У вас в руке нет ничего, что можно отдать",
+		"no gun in the hand":       "У вас нет оружия, чтобы отдать",
+		"they have no gun":         "Рэй Рейес: нет оружия, которое можно отдать вам",
+		sameGunWhy + ": " + gun:    "Рэй Рейес: уже есть " + gun,
+		sameGunWhy:                 "Рэй Рейес: такое оружие уже есть",
+		sameGunYouWhy + ": " + gun: "У вас уже есть " + gun,
+		sameGunYouWhy:              "У вас уже есть такое оружие",
+		onlyPistolWhy + ": " + gun: "Игра не даёт отдать единственный пистолет",
+		gameSaysNo + ": " + gun:    "Игра сейчас не даёт передать " + gun,
+		gameSaysNo + ": ":          "Игра сейчас не даёт передать это оружие",
+		gameSaysNo:                 "Игра сейчас не даёт это передать",
+		"a fight":                  "Не сейчас: Рэй Рейес занимается другим делом, или идёт бой",
+		"in a vehicle":             "В машине нельзя",
+		"too far":                  "Рэй Рейес слишком далеко",
+		"something new":            "Рэй Рейес: сейчас не получилось",
+	} {
+		if got := questTextNotices(t, func() { menuSay(n, why) }); !strings.HasSuffix(got, "| "+want) {
+			t.Errorf("%q shows %q, want %q", why, got, want)
+		}
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}

@@ -195,6 +195,17 @@ func staffApproach(s *Snapshot) bool {
 		if recent || !atWork(p) {
 			continue
 		}
+		if _, af := afraidState(p.ID); af { // (2.2.11)
+			continue
+		}
+		// (2.2.11) a business visitor or a walk-in customer isn't staff here, whatever the place makes them look
+		// like (Natasha, who'd come to inspect the tanks, "at work" greeting the owner like his employee)
+		if bizVisitorOf(p.ID) != nil || customerOf(p.ID) != nil {
+			continue
+		}
+		if _, live := bizLive.Load(p.ID); live {
+			continue
+		}
 		if p.Int != nil && *p.Int >= 0 && *p.Int != s.Player.Interior {
 			continue
 		}
@@ -223,6 +234,9 @@ func selfTalk(s *Snapshot) {
 	tot := 0.0
 	for _, p := range s.Peds {
 		if p.Dead || !p.Human || p.Prot || p.Combat || p.Flee || p.Ragdoll || p.Conv || p.Follower || p.Guard {
+			continue
+		}
+		if _, af := afraidState(p.ID); af { // (2.2.11) scared: no musing about other things
 			continue
 		}
 		d := s.distToPlayer(p)

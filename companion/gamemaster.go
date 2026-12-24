@@ -84,6 +84,9 @@ func runGameMaster() {
 }
 
 func eligibleForGM(p Ped, s *Snapshot) bool {
+	if _, af := afraidState(p.ID); af { // (2.2.11) scared people don't start a chat about something else
+		return false
+	}
 	if (p.Follower || p.Guard) && C().CrouchSilence && s.Player.Stealth {
 		return false // (2.1.90) you're crouched: your companions keep quiet
 	}
@@ -124,6 +127,14 @@ func gmConversation() bool {
 			a, b := cands[i], cands[j]
 			d := dist(a.X, a.Y, a.Z, b.X, b.Y, b.Z)
 			if d > 9 || a.Veh != b.Veh || isolatedFromPed(a, b) {
+				continue
+			}
+			// (2.2.21) someone still in a conversation with the player (one of the last 3 they talked with, still
+			// in earshot) waits for the player: no side scene with another stranger (Amanda and Julie were pulled
+			// into one about the job he was pitching them, right in front of him). One of the player's companions
+			// may still talk with them (joining in), and companions still chat with each other.
+			comp := func(p Ped) bool { return p.Follower || p.Guard }
+			if (!comp(a) && !comp(b)) && (inPlayerConvo(s, a.ID) || inPlayerConvo(s, b.ID)) {
 				continue
 			}
 			// (1.17) chatty people (staff at work, people in social places) first; guards last
@@ -173,6 +184,14 @@ func gmConversation() bool {
 			}
 		}
 	}
+	// (2.2.11) a scared person isn't in the mood for a chat (unless it's about what scared them, which the
+	// reactions cover)
+	if _, af := afraidState(pr.a.ID); af {
+		return false
+	}
+	if _, af := afraidState(pr.b.ID); af {
+		return false
+	}
 	if !claim(pr.a.ID) {
 		return true
 	}
@@ -204,6 +223,13 @@ func gmConversation() bool {
 			maxLines = m
 		}
 	}
+	// (2.2.11) two of your people on shift at the same place mostly talk shop; the manager runs the crew
+	workTopic := false
+	if forcedTopic == "" {
+		if t := workTalkTopic(na, nb, s); t != "" {
+			forcedTopic, workTopic = t, true
+		}
+	}
 	scene, _ := sceneDescription()
 	bioA := bioText(na) + "\nRight now: " + pedState(pr.a)
 	bioB := bioText(nb) + "\nRight now: " + pedState(pr.b)
@@ -226,18 +252,29 @@ func gmConversation() bool {
 	}
 	bioA += extraFor(na, pr.a, pr.b)
 	bioB += extraFor(nb, pr.b, pr.a)
-	heard := dialogueText(heardAround(pr.a.X, pr.a.Y, pr.a.Z, 8, 10*time.Minute))
+	heardLines := heardAround(pr.a.X, pr.a.Y, pr.a.Z, 8, 10*time.Minute)
+	heard := dialogueText(heardLines)
 	// (2.1.74) the player within earshot: the scene isn't about them (the plan gets it too, so no topic like "the
 	// stranger's spending habits" is picked while you stand there)
 	hereNote := playerRightHereNote(s, []string{pr.a.ID, pr.b.ID})
 	if hereNote != "" {
-		scene += "\n(" + hereNote + " Pick a topic that isn't " + playerName() + ".)"
+		scene += "\n(" + hereNote + " Pick a topic that isn't " + playerName() + " or anything " + playerName() + " just said.)"
+		// (2.2.21) and what the player just said isn't in what the scene is made from at all: nobody gossips about a
+		// conversation while the one who had it stands there
+		heard = dialogueText(withoutPlayerTalk(heardLines))
+	} else if len(heardLines) > 0 {
+		// the player has walked off: if they bring it up, who said what stays straight
+		heard = labelledPlayerTalk(heardLines) + "\n(Lines marked [THE PLAYER] were said by " + playerName() + ", not by the person they were said to. Only someone who was there tells it as their own; get who said what right.)"
 	}
 	// SkyrimNet's gamemaster_evaluation role decides whether a scene fits and what it's about.
 	topic := forcedTopic
+	planEvents := heardEvents(recentEvents("", 6), pr.a, pr.b)
+	if hereNote != "" {
+		planEvents = eventsWithoutPlayerTalk(planEvents)
+	}
 	if topic == "" && roleUsable("gamemaster_evaluation") {
 		plan, err := chat("gamemaster_evaluation", []Msg{{Role: "user", Content: renderPrompt("gm_plan.tmpl", map[string]any{
-			"World": worldContext(s), "Scene": scene, "Events": eventLines(heardEvents(recentEvents("", 6), pr.a, pr.b)), "Heard": heard,
+			"World": worldContext(s), "Scene": scene, "Events": eventLines(planEvents), "Heard": heard,
 			"A": describePersona(na) + "; " + pedState(pr.a), "B": describePersona(nb) + "; " + pedState(pr.b),
 		})}}, na.Name+" & "+nb.Name)
 		if err == nil {
@@ -250,6 +287,12 @@ func gmConversation() bool {
 				topic = strings.TrimSpace(plan[i+6:])
 			}
 		}
+	}
+	// (2.2.21) a topic built on what the player just said, while the player is right here ("Julie's robbery
+	// proposal" picked by two strangers standing next to him): not played
+	if hereNote != "" && !workTopic && topicFromPlayerTalk(topic) {
+		publish("gm", "Game Master", "No scene between "+na.Name+" and "+nb.Name+": \""+topic+"\" is about what "+playerName()+" just said, and "+playerName()+" is right here", nil)
+		return true
 	}
 	publish("gm", "Game Master", "Scene: "+na.Name+" and "+nb.Name+map[bool]string{true: " — " + topic, false: ""}[topic != ""], nil)
 	maskID := pr.a.ID // neither of them knows the player's name: the scene doesn't either
@@ -265,7 +308,7 @@ func gmConversation() bool {
 		scene += "\n(Only " + knower + " knows " + playerName() + "'s name; " + other + " doesn't, so " + other + " never says it.)"
 	}
 	// people neither of them knows: by their look, not their name
-	gmEvents := eventLines(heardEvents(recentEvents("", 6), pr.a, pr.b))
+	gmEvents := eventLines(planEvents)
 	if s != nil { // (2.1.32) he or she for both of them, you, and the people around
 		pa := map[bool]string{true: "he/him", false: "she/her"}
 		scene += "\n(" + na.Name + ": " + pa[pr.a.Male] + "; " + nb.Name + ": " + pa[pr.b.Male] + ". " + pronounNote(s, pr.a.ID, []string{pr.b.ID}, nil) + ")"
@@ -296,7 +339,7 @@ func gmConversation() bool {
 	if hereNote != "" { // (2.1.74) lines about the player as if they weren't there aren't said
 		kept := lines[:0]
 		for _, l := range lines {
-			if aboutPlayerThird(l.text) {
+			if aboutPlayerThird(l.text) || retellsPlayerTalk(l.text) {
 				docWrite("guardrail", fmt.Sprintf("scene line about %s in the third person while they're right there, dropped: %s", playerName(), l.text))
 				continue
 			}
