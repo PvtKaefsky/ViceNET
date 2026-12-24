@@ -471,7 +471,7 @@ func evaluateRequest(n NPC, s *Snapshot, line string, askedAgain bool) (string, 
 		return "", ""
 	}
 	v := relView(n.Key)
-	low := strings.ToLower(line)
+	low := strings.ToLower(partyNeedWords(line))
 	ndMu.Lock()
 	nd := ndByKey[n.Key]
 	var c needs
