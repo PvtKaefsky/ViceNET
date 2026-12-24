@@ -21,6 +21,9 @@ var (
 	asideRe      = regexp.MustCompile(`["“«][^"“”«»]*["”»]|\*\pL[^*:]*\*`)
 	noteBeatRe   = regexp.MustCompile(`\*\pL[^*:]*\*`)
 	notePieceRe  = regexp.MustCompile(`[.!?…:]*[^.!?…:]+[.!?…:]*`)
+	quotationRe  = regexp.MustCompile(`«[^»]*»|“[^”]*”|„[^“”]*[“”]|"[^"]*"`)
+	starredRe    = regexp.MustCompile(`\*+[^*]+\*+`)
+	labelOnlyRe  = regexp.MustCompile(`(?i)^[\s*_]*(?:ответ|реплика|речь|вслух)[\s*_]*:[\s*_]*$`)
 	quoteMask    = strings.NewReplacer(".", "_", "!", "_", "?", "_", ":", "_", "…", "‥")
 )
 
@@ -55,6 +58,74 @@ func (st scriptText) noteLine(line string) bool {
 		return false
 	}
 	return len(words) >= noteWords || strings.HasSuffix(strings.TrimSpace(plain), ":")
+}
+
+// quotingNote reports whether a line is a note that goes on in Latin letters after a quotation: outside quotations and
+// beats it holds noteWords Latin words or more and no letter of the script.
+func (st scriptText) quotingNote(line string) bool {
+	plain := quotationRe.ReplaceAllString(noteBeatRe.ReplaceAllString(line, ""), "\x00")
+	_, after, quotes := strings.Cut(plain, "\x00")
+	return quotes && latinWordRe.MatchString(after) && st.letters(plain) == 0 && len(latinWordRe.FindAllString(plain, -1)) >= noteWords
+}
+
+func machineLine(line string) bool {
+	return slices.ContainsFunc(machineLines, func(re *regexp.Regexp) bool { return re.MatchString(line) })
+}
+
+// speakerPlaces returns a pattern for the places where a Russian answer tells what who does: the first name, in Latin
+// letters or in its Russian form, right before a word with a small first letter. It is nil where who has no name.
+func speakerPlaces(who string) *regexp.Regexp {
+	who = strings.TrimSuffix(strings.TrimSuffix(who, " (text)"), " (group text)")
+	var first []string
+	for _, form := range pplForms(who) {
+		if words := strings.Fields(form); len(words) > 0 {
+			first = append(first, regexp.QuoteMeta(strings.ReplaceAll(words[0], "ё", "е")))
+		}
+	}
+	if len(first) == 0 {
+		return nil
+	}
+	return regexp.MustCompile(`(?:^|[^\pL])(?:` + strings.Join(first, "|") + `)\s+\p{Ll}`)
+}
+
+// russianNotes finds the signs of notes in Russian among the lines of who's answer: signs reports a label such as "Ответ:"
+// or a place that names the speaker, and lines[:end] are notes, with the machine lines among them. end is 0 where a
+// single place is the only sign or no line of speech would be left.
+func (st scriptText) russianNotes(lines []string, who string) (end int, signs bool) {
+	if curLang().Code != "ru" {
+		return 0, false
+	}
+	named := speakerPlaces(who)
+	places, lastPlace := 0, 0
+	for i, line := range lines {
+		if machineLine(line) {
+			continue
+		}
+		if labelOnlyRe.MatchString(line) {
+			end = i + 1
+		}
+		if named == nil {
+			continue
+		}
+		plain := starredRe.ReplaceAllString(quotationRe.ReplaceAllString(line, "|"), "|")
+		if n := len(named.FindAllString(strings.ReplaceAll(plain, "ё", "е"), -1)); n > 0 {
+			places, lastPlace = places+n, i+1
+		}
+	}
+	signs = end > 0 || places > 0
+	if places >= 2 {
+		end = max(end, lastPlace)
+	}
+	if !slices.ContainsFunc(lines[end:], st.speech) {
+		end = 0
+	}
+	return end, signs
+}
+
+// speech reports whether a line holds words of the person in the script's letters.
+func (st scriptText) speech(line string) bool {
+	piece := st.spokenPieces(line)
+	return !machineLine(line) && !st.quotingNote(line) && !st.noteLine(piece) && st.letters(piece) > 0
 }
 
 // pieces cuts a line into sentences. A mark inside a quotation or a beat doesn't end one.
@@ -100,9 +171,9 @@ func ownActionLine(reply string) string {
 	return reply[:m[0]] + line + "\n" + reply[m[1]:]
 }
 
-// withoutNotes returns a model's answer without the notes it wrote about its task. The lines the companion parses stay.
+// withoutNotes returns who's answer without the notes the model wrote about its task. The lines the companion parses stay.
 // onlyNotes reports that nothing the person says was left. A game language written in Latin letters changes nothing.
-func withoutNotes(reply string) (kept string, onlyNotes bool) {
+func withoutNotes(reply, who string) (kept string, onlyNotes bool) {
 	st := scriptText(gameScripts[curLang().Code])
 	if st == nil || strings.Contains(strings.ToUpper(reply), "[QUIET]") {
 		return reply, false
@@ -115,7 +186,13 @@ func withoutNotes(reply string) (kept string, onlyNotes bool) {
 	}
 	seen := map[*regexp.Regexp]bool{}
 	dropped, said, over, latin := false, false, false, 0
-	for _, line := range strings.Split(rest, "\n") {
+	lines := strings.Split(rest, "\n")
+	notesEnd, _ := st.russianNotes(lines, who)
+	for at, line := range lines {
+		if at < notesEnd && !machineLine(line) {
+			dropped = true
+			continue
+		}
 		if a := actionByName(line); a != nil && !over {
 			if !said {
 				continue
@@ -131,7 +208,7 @@ func withoutNotes(reply string) (kept string, onlyNotes bool) {
 		}
 		words := len(latinWordRe.FindAllString(noteBeatRe.ReplaceAllString(line, ""), -1))
 		piece := st.spokenPieces(line)
-		note := st.noteLine(piece) || piece == "" && words > 0
+		note := st.quotingNote(line) || st.noteLine(piece) || piece == "" && words > 0
 		if note || over || piece != line {
 			dropped = true
 		}
@@ -168,22 +245,30 @@ func logNotes(who, reply, kept string) {
 	}
 }
 
-// holdsNotes reports whether what has arrived of an answer holds one of the model's notes, or nothing but notes.
-func holdsNotes(early string) bool {
+// holdsNotes reports whether what has arrived of who's answer holds one of the model's notes, or nothing but notes. In a
+// Russian game a single sign of notes in Russian is enough, and so is a TONE after the words.
+func holdsNotes(early, who string) bool {
 	st := scriptText(gameScripts[curLang().Code])
 	if st == nil {
 		return false
 	}
-	if _, only := withoutNotes(early); only {
+	if _, only := withoutNotes(early, who); only {
+		return true
+	}
+	if curLang().Code == "ru" && replyLabelRe.MatchString(early[strings.LastIndex(early, "\n")+1:]) {
 		return true
 	}
 	rest, _ := splitThought(early)
-	return slices.ContainsFunc(strings.Split(rest, "\n"), func(line string) bool {
-		if slices.ContainsFunc(machineLines, func(re *regexp.Regexp) bool { return re.MatchString(line) }) {
+	lines := strings.Split(rest, "\n")
+	if _, signs := st.russianNotes(lines, who); signs {
+		return true
+	}
+	return slices.ContainsFunc(lines, func(line string) bool {
+		if machineLine(line) {
 			return false
 		}
 		piece := st.spokenPieces(line)
-		return piece != line || st.noteLine(piece)
+		return piece != line || st.noteLine(piece) || st.quotingNote(line)
 	})
 }
 
@@ -196,7 +281,7 @@ func chatEarly(role string, msgs []Msg, who string, say func(string)) (reply str
 			return
 		}
 		var early string
-		if early, ready = lineReady(stripThinking(sofar)); ready && !holdsNotes(early) {
+		if early, ready = lineReady(stripThinking(sofar)); ready && !holdsNotes(early, who) {
 			said = true
 			say(early)
 		}
@@ -221,7 +306,7 @@ func chatSpoken(waits bool, role string, msgs []Msg, who string, say func(string
 		if err != nil {
 			return "", err
 		}
-		kept, onlyNotes := withoutNotes(reply)
+		kept, onlyNotes := withoutNotes(reply, who)
 		logNotes(who, reply, kept)
 		if !onlyNotes || !waits || said {
 			return kept, nil
@@ -237,7 +322,7 @@ func chatSpoken(waits bool, role string, msgs []Msg, who string, say func(string
 // chatText is chat for a text message: the answer comes without the model's notes, or whole where it was only notes.
 func chatText(role string, msgs []Msg, who string) (string, error) {
 	reply, err := chat(role, msgs, who)
-	if kept, onlyNotes := withoutNotes(reply); !onlyNotes {
+	if kept, onlyNotes := withoutNotes(reply, who); !onlyNotes {
 		logNotes(who, reply, kept)
 		reply = kept
 	}

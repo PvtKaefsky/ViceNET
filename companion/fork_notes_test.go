@@ -83,7 +83,7 @@ func Test_TALK_23_NotesAfterTheLine(t *testing.T) {
 		t.Errorf("recorded %q", got)
 	}
 	withLanguage(t, "ru", nil)
-	kept, _ := withoutNotes(answer)
+	kept, _ := withoutNotes(answer, "Mia Torres")
 	kept, vibe, ok := splitVibe(kept)
 	kept, _ = splitTone(kept)
 	if speech, action, _ := splitAction(kept); speech != first || action != "WaitHere" || vibe != 1 || !ok {
@@ -99,7 +99,7 @@ func Test_TALK_23_ActionsBesideNotes(t *testing.T) {
 		"ACTION: GiveItemToPlayer PARAMS: {\n\"item\": \"old leather jacket\"\n}",
 	} {
 		for _, answer := range []string{notesLong + "\n\n" + notesLine + "\n" + action, notesLine + "\n" + notesName + "\n" + notesLine + "\n" + action, notesLine + "\n" + notesLong + "\n" + action, notesLong + "\n" + notesLine + " " + action} {
-			kept, _ := withoutNotes(answer)
+			kept, _ := withoutNotes(answer, "Mia Torres")
 			if speech, name, params := splitAction(kept); speech != notesLine || name != "GiveItemToPlayer" || params["item"] != "old leather jacket" {
 				t.Errorf("%q: %q, action %q %v", answer, speech, name, params)
 			}
@@ -109,7 +109,7 @@ func Test_TALK_23_ActionsBesideNotes(t *testing.T) {
 
 func Test_TALK_23_ActionNamedInTheNotes(t *testing.T) {
 	withLanguage(t, "ru", nil)
-	kept, _ := withoutNotes("Не дам.\n" + notesFormat + "\nWaitHere")
+	kept, _ := withoutNotes("Не дам.\n"+notesFormat+"\nWaitHere", "Mia Torres")
 	if speech, action, _ := splitAction(kept); speech != "Не дам." || action != "" {
 		t.Errorf("a name after the notes: %q, action %q", speech, action)
 	}
@@ -117,7 +117,7 @@ func Test_TALK_23_ActionNamedInTheNotes(t *testing.T) {
 		"I could use GiveItemToPlayer PARAMS: {\"item\": \"old leather jacket\"} but nobody asked, so no.",
 		"He could run off, which would look like this:\nFlee\nNo, he is too tired and would rather stay.",
 	} {
-		kept, _ := withoutNotes(notes + "\nНе дам.\nACTION: NONE")
+		kept, _ := withoutNotes(notes+"\nНе дам.\nACTION: NONE", "Mia Torres")
 		if speech, action, _ := splitAction(kept); speech != "Не дам." || action != "NONE" {
 			t.Errorf("%q: %q, action %q", notes, speech, action)
 		}
@@ -135,7 +135,7 @@ func Test_TALK_24_NotesInTheSameParagraph(t *testing.T) {
 		"**Note**, the mutter must be short, quiet and tired today (**Russian**).\n" + notesLine,
 		"I should write something short about the bad weather and the coffee: " + notesLine,
 	} {
-		kept, onlyNotes := withoutNotes(answer)
+		kept, onlyNotes := withoutNotes(answer, "Mia Torres")
 		if speech, _, _ := splitAction(kept); speech != notesLine || onlyNotes {
 			t.Errorf("%q: %q", answer, speech)
 		}
@@ -145,7 +145,7 @@ func Test_TALK_24_NotesInTheSameParagraph(t *testing.T) {
 func Test_TALK_24_RepairsReadTheLineWithoutNotes(t *testing.T) {
 	waitTalk(t, waitCase{ask: "Подожди здесь.", answer: notesLong + "\n\nЛадно, стою.", action: "hold_here"})
 	rewriteServer(t, &rewriteReply{text: "Э, ты чё творишь?! Ствол убери, пока копов", finish: "length"}, 512)
-	kept, _ := withoutNotes(notesLong + "\n\n" + rewriteLine)
+	kept, _ := withoutNotes(notesLong+"\n\n"+rewriteLine, "Mia Torres")
 	if got := dialectPass(rewriteA, "", strings.TrimSpace(kept), ""); got != rewriteLine {
 		t.Errorf("after a cut rewrite: %q", got)
 	}
@@ -211,7 +211,7 @@ func Test_TALK_27_WhatStays(t *testing.T) {
 		"IN PERSON:\nЯ же рядом стою.",
 		"[QUIET]\nThere is nothing for this person to say here right now.",
 	} {
-		if kept, onlyNotes := withoutNotes(answer); kept != answer || onlyNotes {
+		if kept, onlyNotes := withoutNotes(answer, "Mia Torres"); kept != answer || onlyNotes {
 			t.Errorf("%q became %q", answer, kept)
 		}
 	}
@@ -220,7 +220,7 @@ func Test_TALK_27_WhatStays(t *testing.T) {
 func Test_TALK_28_LatinGameLanguages(t *testing.T) {
 	for _, lang := range []string{"en", "es", "tr"} {
 		withLanguage(t, lang, nil)
-		if kept, onlyNotes := withoutNotes(notesLong); kept != notesLong || onlyNotes {
+		if kept, onlyNotes := withoutNotes(notesLong, "Mia Torres"); kept != notesLong || onlyNotes {
 			t.Errorf("%s: %q", lang, kept)
 		}
 	}
@@ -293,8 +293,17 @@ type piecesTalk struct {
 // piecesSay has a companion of the player answer notesAsk in lang, while the model gives answers in turn.
 func piecesSay(t *testing.T, lang, target string, turn *SpeechTurn, answers ...piecesAnswer) *piecesTalk {
 	t.Helper()
-	p := &piecesTalk{id: numPeople(t, "Mia Torres")[0]}
-	withLanguage(t, lang, nil)
+	return piecesSayAs(t, "Mia Torres", "", lang, target, turn, answers...)
+}
+
+func piecesSayAs(t *testing.T, who, form, lang, target string, turn *SpeechTurn, answers ...piecesAnswer) *piecesTalk {
+	t.Helper()
+	p := &piecesTalk{id: numPeople(t, who)[0]}
+	var names map[string]string
+	if form != "" {
+		names = map[string]string{nameFormKey + who: form}
+	}
+	withLanguage(t, lang, names)
 	s := *currentWorld()
 	p.game = withFakeGame(t, &s)
 	worldMu.Lock()
@@ -497,4 +506,158 @@ func Test_TALK_42_AnswerInPiecesBreaksOff(t *testing.T) {
 		defer p.game.mu.Unlock()
 		return strings.Contains(strings.Join(p.game.cmds, "\n"), "overloaded")
 	})
+}
+
+const (
+	kyleName  = "Kyle Wilson"
+	kyleForm  = "Кайл Уилсон"
+	kyleLine  = "Садись уже, поехали отсюда."
+	kyleTells = "Кайл замечает, что игрок не торопится, и злится всё сильнее.\n\nПоэтому Кайл отвечает коротко и грубо, без лишних объяснений."
+	kyleLabel = "Нужна одна короткая фраза, раздражённая, потому что игрок опоздал.\n\nОтвет:"
+	kyleBeats = "*Кайл вздыхает* Ну сколько можно.\n*Кайл смотрит на часы* Мы опаздываем.\nСадись уже."
+)
+
+func kyleNamed(t *testing.T) {
+	t.Helper()
+	withLanguage(t, "ru", map[string]string{nameFormKey + kyleName: kyleForm})
+}
+
+func Test_TALK_31_WholeReply(t *testing.T) {
+	for _, notes := range []string{kyleTells, kyleLabel} {
+		id := talkPeople(t, map[string]string{kyleName: kyleForm}, kyleName)[0]
+		speechQ = make(chan *utterance, 8)
+		talkAI(t, func(string) string { return notes + "\n\n" + kyleLine + "\nTONE: annoyed\nACTION: NONE" })
+		npcRespondT(id, "player", notesAsk, 0, nil)
+		if got := notesSaid(id); got != kyleLine+"|"+kyleLine {
+			t.Errorf("after %q: recorded %q", notes, got)
+		}
+		if u := <-speechQ; u.text != kyleLine {
+			t.Errorf("after %q: voiced %q", notes, u.text)
+		}
+	}
+}
+
+func Test_TALK_31_FightLine(t *testing.T) {
+	for _, notes := range []string{kyleTells, kyleLabel} {
+		id := talkPeople(t, map[string]string{kyleName: kyleForm}, kyleName)[0]
+		var fights atomic.Int32
+		talkAI(t, func(body string) string {
+			if strings.Contains(body, "fight-model") {
+				fights.Add(1)
+			}
+			return notes + "\n\n" + kyleLine
+		})
+		updateConfig(func(c *Config) {
+			c.Roles["combat"] = Role{Provider: "lmstudio", Models: []ModelParam{{"fight-model", 0}}}
+		})
+		s := *currentWorld()
+		s.Player.Shooting = true
+		setWorld(&s)
+		reactAs(&s, s.Peds[0], "Shots were fired nearby.", true)
+		if got := notesSaid(id); got != kyleLine+"|"+kyleLine || fights.Load() != 1 {
+			t.Errorf("after %q: recorded %q, %d fight requests", notes, got, fights.Load())
+		}
+	}
+}
+
+func Test_TALK_31_TextMessages(t *testing.T) {
+	id := talkPeople(t, map[string]string{kyleName: kyleForm}, kyleName)[0]
+	key := npcSnapshot(id).Key
+	s := *currentWorld()
+	s.Peds = nil
+	setWorld(&s)
+	group := &PhoneGroup{ID: "kyle", Name: "Kyle", Members: []string{key}}
+	for notes, line := range map[string]string{kyleTells: kyleLine, kyleLabel: "Позвони мне завтра."} {
+		talkAI(t, func(string) string { return notes + "\n\n" + line })
+		for where, send := range map[string]func(){
+			key:                    func() { npcAnswersText(key) },
+			groupPrefix + group.ID: func() { groupReplyU(group, key, false, false) },
+		} {
+			send()
+			if th := thread(where); len(th) == 0 || th[len(th)-1].Text != line {
+				t.Errorf("%s, after %q: %+v", where, notes, th)
+			}
+		}
+	}
+}
+
+func Test_TALK_31_ReplyInPieces(t *testing.T) {
+	const tone, line, rest = "TONE: annoyed\n", kyleLine + "\n", "THOUGHT: Again"
+	para, label, _ := strings.Cut(kyleLabel, "\n\n")
+	for name, pieces := range map[string][]string{
+		"named, the tone first":              {tone, kyleTells + "\n", line, rest, piecesPause},
+		"named, a thought before the line":   {tone, kyleTells + "\n", rest, piecesPause, " he is late.\n", line, "VIBE: 1"},
+		"named once, a thought between them": {tone, "Кайл злится и отвечает коротко.\n", rest, piecesPause, " he is late.\nКайл всё ещё злится.\n", line, "VIBE: 1"},
+		"named, the tone between":            {kyleTells + "\n", tone, piecesPause, line, rest},
+		"a label, the tone first":            {tone, kyleLabel + "\n", line, rest, piecesPause},
+		"a label after the tone":             {para + "\n", tone, "THOUGHT: Late", piecesPause, " again.\n", label + "\n", line, "VIBE: 1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := piecesSayAs(t, kyleName, kyleForm, "ru", "player", nil, piecesAnswer{quiet: true, pieces: pieces})
+			p.check(t, kyleLine, false, 1)
+		})
+	}
+}
+
+func Test_TALK_31_WhatEndsTheNotes(t *testing.T) {
+	kyleNamed(t)
+	for answer, want := range map[string]string{
+		"Kyle злится. Кайл молчит.\n" + kyleLine:                                           kyleLine,
+		"Нужна злость.\n**Ответ:**\nКайл своих не бросает.\n" + kyleLine:                   "Кайл своих не бросает.\n" + kyleLine,
+		"Речь:\nКайл думает.\nРеплика:\n" + kyleLine:                                       kyleLine,
+		"THOUGHT: Кайл устал.\nTONE: annoyed\n" + kyleTells + "\nEMOTE: sigh\n" + kyleLine: "THOUGHT: Кайл устал.\nTONE: annoyed\nEMOTE: sigh\n" + kyleLine,
+	} {
+		if kept, onlyNotes := withoutNotes(answer, kyleName+" (group text)"); kept != want || onlyNotes {
+			t.Errorf("%q became %q", answer, kept)
+		}
+	}
+	withLanguage(t, "ru", map[string]string{nameFormKey + "Alena Reed": "Алёна Рид"})
+	if kept, _ := withoutNotes("Алена злится, и Алёна молчит.\n"+kyleLine, "Alena Reed"); kept != kyleLine {
+		t.Errorf("a name with ё: %q", kept)
+	}
+}
+
+func Test_TALK_32_SpeechThatNamesTheSpeaker(t *testing.T) {
+	kyleNamed(t)
+	for _, answer := range []string{
+		"Меня зовут Кайл. Кайл Уилсон.\nЗапомни это имя.",
+		"Кайл своих не бросает.\nТак что садись.",
+		"Долго же ты шёл.\n\nЯ уже думал, что ты не придёшь.\n\nЛадно, садись, поехали.",
+		"Знаешь мой ответ? Ответ: нет.",
+		kyleBeats,
+		"Мне так и сказали: «Кайл опоздал».\nА потом ещё: \"Кайл пропал\".\nВрут они всё.",
+		"Кайл злится и Кайл молчит.",
+		kyleTells + "\nTONE: annoyed",
+		"THOUGHT: Кайл устал.\nКайл своих не бросает.\nСадись.",
+	} {
+		if kept, onlyNotes := withoutNotes(answer, kyleName); kept != answer || onlyNotes {
+			t.Errorf("%q became %q", answer, kept)
+		}
+	}
+	withLanguage(t, "zh", map[string]string{})
+	if kept, _ := withoutNotes("Ответ:\n你好", kyleName); kept != "Ответ:\n你好" {
+		t.Errorf("in Chinese: %q", kept)
+	}
+}
+
+func Test_TALK_32_BeatsInPieces(t *testing.T) {
+	p := piecesSayAs(t, kyleName, kyleForm, "ru", "player", nil, piecesAnswer{pieces: []string{"TONE: annoyed\n", kyleBeats + "\n", "THOUGHT: Late", piecesPause, " again."}})
+	p.check(t, strings.ReplaceAll(kyleBeats, "\n", " "), true, 1)
+}
+
+func Test_TALK_34_NotesThatQuoteTheLine(t *testing.T) {
+	kyleNamed(t)
+	for _, notes := range []string{
+		"I had: \"Садись, поехали.\" but that is too close to the last one, so make it ruder.",
+		"First version: «Садись, поехали.» Too soft. He is angry. Make it short and rude.",
+		"The last one was: “Садись, поехали.” Too close. I should write something shorter and a lot ruder this time.",
+	} {
+		kept, onlyNotes := withoutNotes("TONE: annoyed\n"+notes+"\n"+kyleLine, kyleName)
+		if kept != "TONE: annoyed\n"+kyleLine || onlyNotes {
+			t.Errorf("after %q: %q", notes, kept)
+		}
+		if !holdsNotes("TONE: annoyed\n"+notes+"\n"+kyleLine, kyleName) {
+			t.Errorf("%q is spoken early", notes)
+		}
+	}
 }
