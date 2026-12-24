@@ -1956,7 +1956,7 @@ func despawnPed(id string) {
 	if id == "" {
 		return
 	}
-	sendCmd("ACT", "despawn", id, noID, "")
+	sendCmd("ACT", "despawn_hard", id, noID, "")
 	go func() {
 		time.Sleep(4 * time.Second)
 		if w := currentWorld(); w != nil {
