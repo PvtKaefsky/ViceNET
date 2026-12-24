@@ -455,7 +455,7 @@ local function layout(v: any, top_row: number): ({ Band }, number)
                 y -= 8
                 band_done()
             else
-                local mine = m.k == "m>"
+                local mine = m.k ~= "m<"
                 local act = short(m.c, 40)
                 local rows = {}
                 for _, l in wrap(m.a, size, max_w) do
