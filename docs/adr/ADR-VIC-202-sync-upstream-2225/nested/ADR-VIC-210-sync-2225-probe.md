@@ -1,6 +1,6 @@
 # ADR-VIC-210: проверки A/B-пробы для upstream 2.2.25
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-24
 - Pull request: [#210](https://github.com/PvtKaefsky/ViceNET/pull/210)
 - Задачи: #198

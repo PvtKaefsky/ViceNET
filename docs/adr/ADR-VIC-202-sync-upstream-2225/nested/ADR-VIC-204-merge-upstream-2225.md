@@ -1,6 +1,6 @@
 # ADR-VIC-204: слияние upstream 2.2.25 в форк
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-24
 - Pull request: [#204](https://github.com/PvtKaefsky/ViceNET/pull/204)
 - Задачи: #198
