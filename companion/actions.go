@@ -326,12 +326,11 @@ var actionDefs = []*ActionDef{
 			if isWeaponWord(prm["item"]) || gunTheyHave(n, prm["item"]) != 0 {
 				// (2.1.3) a holstered gun counts too (ViceNet.asi's drop_weapon)
 				if p, ok := s.ped(n.ID); ok && (p.Armed || hasGameWeapon(n)) {
-					pendingWeapon(n.ID, "player", prm["item"])
-					act("drop_weapon", n, "", gunToHand(n, prm["item"]))
+					gunToPlayer(s, n, prm["item"])                         // gunmeant.go
 					return n.Name + " is handing you their " + prm["item"] // into the player's inventory (gunTaken)
 				}
 			}
-			transferItem(n.ID, "player", prm["item"])
+			talkHandover(s, n, false, "item", prm["item"], nil, func() { transferItem(n.ID, "player", prm["item"]) })
 			return n.Name + " gave you: " + prm["item"]
 		}},
 	{Name: "ChangeOutfit", Category: "Social", DefaultOn: true,
@@ -455,11 +454,13 @@ var actionDefs = []*ActionDef{
 			}
 			if guns := playerGuns(s, prm["item"]); len(guns) > 0 && gameConnected() { // in hand or put away
 				// the real gun: out of the player's loadout (the game's remove); its name comes back from the game
-				pendingWeapon("player", n.ID, prm["item"])
-				act("drop_weapon", n, "", playerGunArg(guns))
+				talkHandover(s, n, true, "gun", prm["item"], guns, func() {
+					pendingWeapon("player", n.ID, prm["item"])
+					act("drop_weapon", n, "", playerGunArg(guns))
+				})
 				return n.Name + " took your " + prm["item"]
 			}
-			transferItem("player", n.ID, prm["item"])
+			talkHandover(s, n, true, "item", prm["item"], nil, func() { transferItem("player", n.ID, prm["item"]) })
 			return n.Name + " took your " + prm["item"]
 		}},
 	{Name: "Brawl", Category: "Combat", DefaultOn: true, Params: `{"target": "who to fight with your fists: a name or description; empty = the player"}`,
