@@ -2022,7 +2022,7 @@ func placeStaffText(place, task, fallback string) {
 	}
 	prompt := fmt.Sprintf("You are %s, %s at %s, which %s owns.%s\nWho you are: %s\n%s One or two short lines, the way you text. No greeting fluff. Only the text.",
 		n.Name, firstNonEmpty(who.Role, "staff"), place, playerName(), really, truncate(bioText(n), 500), task)
-	if out, err := chat("default", withLang([]Msg{{Role: "user", Content: prompt}}), n.Name); err == nil {
+	if out, err := chatText("default", withLang([]Msg{{Role: "user", Content: prompt}}), n.Name); err == nil {
 		out, _ = splitThought(out)
 		out, _ = splitTone(out)
 		out, _, _ = splitAction(out)
