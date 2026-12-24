@@ -59,6 +59,8 @@ func runWeb() {
 	webSituations(mux)
 	webOffers(mux)
 	webWorkplace(mux)
+	webStealth(mux) // (2.2.31)
+	webCarFollow(mux)
 	webLivingWorld(mux)  // (2.1.21)
 	webAPIMods(mux)      // (2.1.22) every mod using the API, on the Plugin Hub
 	webAPIModPage(mux)   // (2.1.28) one page per mod: what it added, with YAML and tests

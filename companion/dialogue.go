@@ -359,6 +359,7 @@ func playerSays(target, text, source string) {
 	if text == "" {
 		return
 	}
+	stealthOrder(text)               // (2.2.31) "keep quiet" / "talk normally"
 	offersOnPlayerLine(target, text) // (2.2.29) an answer to something asked, or a question that may lead to one
 	if formationCommand(text) {      // (2.0.19) /formation wedge, /pace walk
 		return
@@ -1094,6 +1095,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if onPhone && vol != "shout" {
 		vol = "phone"
 	}
+	if !onPhone && stealthWhisper(speaker) && !(combat || turn.overriding()) { // (2.2.31) sneaking: a whisper, their mood kept
+		vol, tone = "whisper", stealthTone(tone)
+	}
 	if vol == "shout" && !strings.HasSuffix(speech, "!") {
 		speech = strings.TrimRight(speech, ".?, ") + "!"
 	}
@@ -1107,7 +1111,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	} else if !selfTalk {
 		addHistory(target, n.Name, speech)
 	}
-	addDialogue(speaker, tgtID, speech, "ai", false, "")
+	addDialogue(speaker, tgtID, speech, "ai", false, map[bool]string{true: "whisper", false: ""}[vol == "whisper"])
 	if tgtID == "player" {
 		offerVoiced(speaker, speech) // (2.2.29) what they were to ask is said now
 	}
@@ -2049,6 +2053,7 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, situationNote(speaker)...) // (2.2.29) the situation as they know it
 	out = append(out, relAttrNote(n)...)         // (2.2.29) how they see the player, in numbers, and what it means
 	out = append(out, offerNote(speaker)...)     // (2.2.29) something to ask, or that they need nothing
+	out = append(out, stealthNote(n)...)         // (2.2.31) sneaking: short, whispered
 	return append(out, groupChatNote(n.Key, target)...)
 }
 

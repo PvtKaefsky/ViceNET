@@ -102,7 +102,7 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `hand_hold_end` | Hands let go | The player and someone stopped holding hands. | `why` (string): |
 | `hotkey` | Hotkey | A ViceNet hotkey was pressed (talk, push-to-talk, menu, GM). | `name` (string): hotkey name |
 | `item_given` | Item given | Someone handed an item to someone. | `item` (string): |
-| `item_handed` | Handed over (menu) | The player handed a companion something from their hand with the companion menu (the game's hand-over). | `item` (string): |
+| `item_handed` | Handed over | The player handed a companion something from their hand (the game's hand-over), from the companion menu or said in talk. | `item` (string): ; `via_menu` (bool): from the companion menu (not said in talk) |
 | `knockdown` | Knocked down | A ped got knocked to the ground. | none |
 | `laying_low` | Laying low | The player is still wanted but the police lost sight of them: they're hiding inside the search area (2.1). | `stars` (number): stars now |
 | `left_vehicle` | Got out of a vehicle | Someone nearby got out of a vehicle (seat: driver or passenger; player_vehicle: it was the player's). | `seat` (string): driver or passenger; `driver` (bool): ; `player_vehicle` (bool): |

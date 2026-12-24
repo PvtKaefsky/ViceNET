@@ -209,7 +209,7 @@ func ofRush() string {
 func ofSpeed() float64 {
 	mph := C().CompanionCarMPH
 	if mph <= 0 {
-		mph = 100
+		mph = 55
 	}
 	if mph < 12 {
 		mph = 12
@@ -320,6 +320,20 @@ func driveOverflow(r *overflowRun) {
 		// drive order to the spot they're already at, which had them circling round you. On again once you're
 		// 35 m off or moving.
 		dd := math.Hypot(drv.X-s.Player.X, drv.Y-s.Player.Y)
+		// (2.2.31) the follow-in-car supervisor drives the other car too, when that's switched on (off by default
+		// until it has proven itself on FollowInCar)
+		if C().CarFollowSupervisorOverflow && drv.Veh && r.veh != "" {
+			if time.Since(lastCmd) > 10*time.Second {
+				lastCmd = time.Now()
+				rush := "0"
+				if C().CompanionCarRush {
+					rush = "1"
+				}
+				sendCmd("CARFOL", dn.ID, r.veh, fmt.Sprintf("%.1f", ofSpeed()), rush, "1", fmt.Sprint(carFollowTaskKind()), "0")
+			}
+			time.Sleep(1500 * time.Millisecond)
+			continue
+		}
 		if parked && (dd > 35 || s.Player.Speed >= 4) {
 			parked, lastCmd = false, time.Time{}
 		}
@@ -428,6 +442,7 @@ func endRun(r *overflowRun, why string) {
 			continue
 		}
 		ofRelease(n.ID)
+		sendCmd("CARFOL", n.ID, "off", "0") // (2.2.31) the supervisor lets go of the driver
 		sendCmd("ACT", "leave_vehicle", n.ID, noID, "")
 	}
 	if why != "" {

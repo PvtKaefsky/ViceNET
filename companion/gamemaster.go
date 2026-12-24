@@ -106,6 +106,9 @@ func gmConversation() bool {
 	if s == nil {
 		return false
 	}
+	if st := partyStealthState(); st == "Stealth" || st == "Cautious" || st == "Recovering" { // (2.2.31) sneaking: no scenes
+		return false
+	}
 	var cands []Ped
 	for _, p := range s.Peds {
 		if p.PC != 0 && !p.Follower && !p.Guard && s.distToPlayer(p) < 20 {

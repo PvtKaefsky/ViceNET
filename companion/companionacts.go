@@ -64,6 +64,7 @@ type Offer struct {
 	WasComp    bool      `json:"was_companion"`
 	FromAsk    bool      `json:"from_ask"`
 	PlayerLine string    `json:"player_line,omitempty"`
+	LastSeen   time.Time `json:"last_seen,omitempty"` // (2.2.31) last time the game had them around
 }
 
 var (
@@ -171,7 +172,7 @@ func spokeWithPlayerWithin(id string, d time.Duration) bool {
 // maybeSuggest: a high need, the cooldown passed, nothing else going on: they suggest something.
 func maybeSuggest(s *Snapshot, p Ped, n NPC, nd needs) {
 	c := C()
-	if !c.ConversationOffers || p.Combat || s.Player.Combat || s.Player.Wanted > 0 || (s.Player.Veh && s.Player.Speed > 12) || s.Player.Conv {
+	if !c.ConversationOffers || partyStealthState() != "Normal" || p.Combat || s.Player.Combat || s.Player.Wanted > 0 || (s.Player.Veh && s.Player.Speed > 12) || s.Player.Conv {
 		return
 	}
 	cd := float64(c.ActivitySuggestCooldownMin)
@@ -325,7 +326,11 @@ func offerNote(id string) []string {
 	}
 	for _, o := range offers {
 		if o.NPC == id && o.Status == "accepted" {
-			return []string{playerName() + " agreed to your suggestion: " + offerLineLocked(o) + ". You're going together now."}
+			how := " You're going together now."
+			if o.Kind != "time" && o.Kind != "ride" {
+				how = " You're going together now, in " + playerName() + "'s car or on foot with them: not in your own car, not on your own."
+			}
+			return []string{playerName() + " agreed to your suggestion: " + offerLineLocked(o) + "." + how}
 		}
 		if o.NPC == id && o.Status == "open" && time.Since(o.Created) < 5*time.Minute {
 			return []string{"You asked " + playerName() + " about " + offerLineLocked(o) + " and are waiting for their answer."}
@@ -347,6 +352,12 @@ func offerVoiced(id, speech string) {
 		if o.NPC == id && o.Status == "pending" {
 			if o.Kind == "none" {
 				o.Status = "done"
+				return
+			}
+			// (2.2.31) what they actually said decides: "I'm good, papi" isn't asking for anything
+			if offerSaidNo(speech) {
+				o.Status = "done"
+				docWrite("offers", o.Name+" didn't ask after all: "+truncate(speech, 120))
 				return
 			}
 			o.Status, o.Voiced = "open", true
@@ -586,8 +597,21 @@ func offersTick() {
 	offerMu.Unlock()
 	for _, o := range acc {
 		p, here := s.ped(o.NPC)
+		if here && !p.Dead {
+			offerMu.Lock()
+			o.LastSeen = time.Now()
+			offerMu.Unlock()
+		}
 		if !here || p.Dead {
-			if time.Since(o.Decided) > 2*time.Minute {
+			// (2.2.31) gone for good, not missing from one snapshot: Jalen's dinner was dropped while he sat in your
+			// car, 2 minutes after you said yes
+			offerMu.Lock()
+			last := o.LastSeen
+			if last.IsZero() {
+				last = o.Decided
+			}
+			offerMu.Unlock()
+			if p.Dead || time.Since(last) > 90*time.Second {
 				offerEnd(o, "abandoned", "they aren't around any more") // not your doing: no penalty
 			}
 			continue
@@ -777,4 +801,15 @@ func offersLoop() {
 	for range time.Tick(3 * time.Second) {
 		offersTick()
 	}
+}
+
+var (
+	offerNoRe  = regexp.MustCompile(`(?i)\b(i'?m good|i'?m fine|i'?m straight|nah\b|no thanks|nothing,? (really|thanks)|don'?t need (anything|nothin)|all good|i'?m cool)`)
+	offerYesRe = regexp.MustCompile(`(?i)\b(yeah|yes|hell yeah|let'?s|sure|i'?m down|bet\b|wanna|want to|could you|can you|would you|you down|you wanna)`)
+)
+
+// offerSaidNo (2.2.31): their line turns it down instead of asking.
+func offerSaidNo(speech string) bool {
+	sp := spokenPart(speech)
+	return offerNoRe.MatchString(sp) && !offerYesRe.MatchString(sp)
 }

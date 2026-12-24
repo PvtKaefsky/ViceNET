@@ -1,5 +1,16 @@
 # ViceNet changelog
 
+## 2.2.31
+
+- Merged PR #102 (companion menu: hand-overs in talk, held items, guns named) with 2.2.26-2.2.30; ViceNet's new walking code also keeps what's in a companion's hand.
+- Jobs: IntelEngine no longer rolls dice on top of its 40-minute gap (a 1-in-3 roll per try stretched it to hours), and the log now says why a job is held back (a fight, wanted, too many waiting or running, the plugin off).
+- Invitations: an accepted one is no longer dropped because the person was missing from one game update (they must be gone 90 s); a reply that turns it down ("I'm good") doesn't count as asking; someone who agreed to come along rides with you instead of taking their own car.
+- Companions sneak with you: crouching no longer means standing still. They follow you crouched while you move (where the game keeps a ped's crouch while walking: tried once per session and logged; otherwise they walk and crouch when you stop), stop and crouch when you stop, and stand when you do. "Keep quiet" / "sneak with me" works without crouching; "you can talk normally" ends it.
+- Stealth and caution (crouched, told to keep quiet, warned off by the game, gang ground): companions whisper with their mood kept (an annoyed whisper), checked again before the voice is made; only people within 4 m hear the words; background scenes, reactions and chains wait; they don't announce it. Fights come first.
+- Follow in car: a driving supervisor in ViceNet.asi (every 200 ms): one driving task kept instead of a new one every 6 s, speed set from the gap and closing speed with early braking, slow approach and stop at a stopped car or the road near you on foot, convoy gaps per companion, driver seat checked, not put back in a car while hurt, fighting, told to get out or with someone else at the wheel, sessions with ids so an old one can't undo a new one. Companions' car speed is a ceiling (55 by default for new setups). The game's own follow / escort tasks can be picked in Settings (untested in this build).
+- Your crew never fights itself (2.2.29) and the AI-off message (2.2.29) and thoughts removal (2.2.30) are carried over.
+- Debug → Stealth & driving.
+
 ## 2.2.30
 
 - Inner thoughts removed altogether: replies no longer include a THOUGHT line, so the spoken line comes sooner, and no separate AI call is made for thought triggers. Nothing about thoughts is kept, shown or put back into prompts; the setting is gone from the dashboard and the in-game settings page.

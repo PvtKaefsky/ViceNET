@@ -140,7 +140,11 @@ func enqueue(u *utterance) {
 				return
 			}
 		}
-		if pp := takePrepAudio(u.voice, spokenPart(u.text)); pp != nil { // (2.1.53) made ahead (a visitor's first line)
+		// (2.2.31) checked again right before the voice is made: sneaking began while it waited: a whisper now
+		if u.id != "" && !u.narrator && !u.urgent && u.vol == "" && stealthWhisper(u.id) {
+			u.vol, u.tone = "whisper", stealthTone(u.tone)
+		}
+		if pp := takePrepAudio(u.voice, spokenPart(u.text)); pp != nil && u.vol != "whisper" { // (2.1.53) made ahead (a visitor's first line); (2.2.31) never for a whisper
 			u.audio <- pp
 			return
 		}
@@ -211,6 +215,9 @@ func sayToneVU(id, name, text, tone string, n NPC, vol string, urgent bool) *utt
 		text = stripSpeechLabel(strings.TrimSpace(text))
 	}
 	nn := n
+	if id != "" && vol != "whisper" && vol != "phone" && vol != "self" && !urgent && stealthWhisper(id) { // (2.2.31)
+		vol, tone = "whisper", stealthTone(tone)
+	}
 	u := &utterance{id: id, name: name, text: text, voice: voiceFor(n), npc: &nn, tone: tone, vol: vol, urgent: urgent}
 	if dead, out := speakerState(id); dead || out { // (2.1.9) the dead say nothing; the unconscious only groan
 		docWrite("speech", npcName(id)+" can't speak (dead or unconscious): line dropped")

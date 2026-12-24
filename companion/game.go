@@ -748,6 +748,8 @@ func handleGameLine(line []byte) {
 		if json.Unmarshal(line, &m) == nil && C().OverflowCars {
 			go onCarFull(m.ID)
 		}
+	case "carfol": // (2.2.31) the follow-in-car supervisor's state
+		onCarFol(line)
 	case "loco": // (2.2.26) the locomotion controller in ViceNet.asi
 		onLoco(line)
 	case "compstuck": // (2.1.74) a companion stuck on the way to you (ViceNet.asi's follow)

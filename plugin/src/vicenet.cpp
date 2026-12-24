@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.2.30"
+#define VN_VERSION "2.2.31"
 
 namespace {
 
@@ -877,6 +877,7 @@ void aimDrop(const Entity& p);
 struct Companion { Entity ped; bool ofCar = false; /* (2.1.85) driving or riding in the other car after you: the companion loop leaves them alone */ uint64_t vzSince = 0; bool guard = false; uint32_t origGroup = 0, origHome = 0; bool waiting = false; uint64_t nextHold = 0; uint64_t freeUntil = 0; uint64_t outUntil = 0; uint64_t busyUntil = 0; float leash = 100.f; int lastGait = 0; int lastForm = -1; uint64_t groupAt = 0; bool inGroup = false; float freeFar = 90.f; bool freeStay = false; bool freeArmed = false; uint64_t fightAt = 0; uint64_t followAt = 0; bool footOk = false, idle = false, hasSlot = false; float sx = 0, sy = 0; uint64_t slotAt = 0, faceAt = 0;
     float px = 0, py = 0; uint64_t movedAt = 0, unstuckUntil = 0; int stuckN = 0;
     bool crouched = false, climbTried = false, navUp = false; uint64_t navAt = 0, coverAt = 0;
+    bool sneakMove = false; uint64_t crouchTryAt = 0;  // (2.2.31) following you crouched while you move
     uint64_t breakUntil = 0, doorAt = 0;
     uint64_t fullAt = 0;  // (2.1.81) the last "car_full" sent for them
     bool navFar = false; float bestD = 0; uint64_t progAt = 0, warpAt = 0;
@@ -1301,6 +1302,7 @@ constexpr uint64_t N_IS_CLIMBING = 0xB74019DCAC1734B0ull;    // (ped) -> bool
 constexpr uint64_t N_GOING_COVER = 0xC81A652A609A243Aull;    // (ped) -> int
 constexpr uint64_t N_AIM_COVER = 0x95CCFF1AC6674ED8ull;      // (ped) -> int
 extern bool g_sneaking;
+int g_crouchMoveOK = -1;  // (2.2.31) does a companion keep the crouch while following? -1 not tried yet
 uint64_t g_coverAt; float g_coverX, g_coverY;  // the player went into cover there
 bool g_compFight = true;  // (2.0.72) every companion joins your fights (FORM's 4th field)
 // (2.1.39) combat positioning (FORM fields 10-12): in a fight companions keep to your side: the game's defensive
@@ -2774,7 +2776,6 @@ void maintainFootFollow(uint64_t now) {
     }
     bool inCover = g_coverAt != 0;
     bool crouching = nativeOk(N_DUCKING) && vh::invoke<bool>(N_DUCKING, me);
-    bool lowStill = (crouching || inCover) && v < 0.6f;
     float h = ENTITY::GET_ENTITY_HEADING(me);  // radians
     float fx = -fsin(h), fy = fsin(h + 1.5707963f), rx = fy, ry = -fx;
     // who's walking with you, and how far to your right each of them is
@@ -2829,9 +2830,20 @@ void maintainFootFollow(uint64_t now) {
                 continue;
             }
         }
-        // (2.0.69) you're crouched or in cover and not moving: they come in close (a spot beside you, on the route
-        // planner) and crouch there. In a fight the game's own combat AI takes cover for them.
-        if (lowStill && d <= 25.f && nativeOk(N_TASK_CROUCH)) {
+        // (2.2.31) crouched is a posture, not standing still. You crouched (or in cover):
+        //  - not moving: they come in close (a spot beside you, on the route planner) and crouch there (2.0.69)
+        //  - moving: they keep following you on the game's navigation, crouched where the game lets a ped keep
+        //    the crouch while walking (tried once a session: TASK_CROUCH, then the follow task, then IS_PED_DUCKING
+        //    on them while they walk; if the crouch doesn't survive the follow they walk upright, and crouch again
+        //    when you stop); never crouch-stand-crouch on every step
+        //  - you stand up: they get up and follow as usual
+        bool sneakNow = (crouching || inCover) && d <= 25.f && nativeOk(N_TASK_CROUCH);
+        if (sneakNow && v < 0.6f) {
+            if (c.sneakMove) {  // were following you crouched, you stopped: they stop and crouch where they are
+                c.sneakMove = false; c.idle = true; c.crouched = true;
+                if (!(nativeOk(N_DUCKING) && vh::invoke<bool>(N_DUCKING, c.ped))) { clearFeet(c.ped); vh::invoke<void>(N_TASK_CROUCH, c.ped, -1); }
+                continue;
+            }
             float side = (order[i] % 2 ? -1.f : 1.f) * (1.1f + 0.7f * float(order[i] / 2));
             Vector3 spot = mc; spot.x += rx * side - fx * 0.6f; spot.y += ry * side - fy * 0.6f;
             float ds = dist3(cpos, spot);
@@ -2850,8 +2862,20 @@ void maintainFootFollow(uint64_t now) {
             }
             continue;
         }
-        if (c.crouched) {  // you stood up or moved on: they get up and follow
-            c.crouched = false; c.idle = false; c.movedAt = now;
+        if (sneakNow) {  // you're moving crouched
+            if (!c.sneakMove) {
+                c.sneakMove = true; c.crouched = true; c.idle = false; c.movedAt = now; c.progAt = now;
+                if (g_crouchMoveOK != 0 && !(nativeOk(N_DUCKING) && vh::invoke<bool>(N_DUCKING, c.ped))) vh::invoke<void>(N_TASK_CROUCH, c.ped, -1);
+                followTask(c.ped, me, int(order[i]));  // the follow on top, no clearing in between
+                c.crouchTryAt = now;
+            } else if (g_crouchMoveOK < 0 && c.crouchTryAt && now - c.crouchTryAt > 1500 && ENTITY::GET_ENTITY_SPEED(c.ped) > 0.5f && nativeOk(N_DUCKING)) {
+                g_crouchMoveOK = vh::invoke<bool>(N_DUCKING, c.ped) ? 1 : 0;
+                c.crouchTryAt = 0;
+                logLine(g_crouchMoveOK ? "ViceNet: a companion keeps the crouch while following you: companions sneak along with you"
+                                       : "ViceNet: in this build the crouch doesn't carry into a companion's walk: they walk upright while you sneak and crouch when you stop");
+            }
+        } else if (c.crouched) {  // you stood up: they get up and follow
+            c.crouched = false; c.sneakMove = false; c.idle = false; c.movedAt = now;
             clearFeet(c.ped);
             followTask(c.ped, me, int(order[i]));
             continue;
@@ -4364,6 +4388,136 @@ constexpr uint32_t kChase = kCalm;
 // 262144 + 524288 as in kCalm; left out from kCalm: 1 stop for vehicles, 2 stop for peds, 128 stop at lights.
 // (2.1.89) no 1024 (reverse) any more: with it they reversed far too much, whole stretches backwards
 constexpr uint32_t kRush = 4u | 8u | 16u | 32u | 262144u | 524288u;
+
+// (2.2.31) Follow-in-car supervisor: one companion driver after you, run here every 200 ms instead of a drive order
+// from ViceNet.exe every 6 s. ViceNet.exe still owns who drives which car (CARFOL <driver> <veh> <max m/s> <rush>
+// <slot> <task> <gen>; "CARFOL <driver> off <gen>"); this keeps the driving task and its speed:
+//  - one driving task, kept: issued again only when the target changes (your car, you on foot, the spot near you),
+//    the mode changes, it has clearly ended (stopped far from you while you move, 6 s), or after parking
+//  - the speed is set on the running task (SET_DRIVE_TASK_CRUISE_SPEED) every tick, never by recreating the task:
+//    up to your speed plus a catch-up that shrinks with the gap, capped by "Companions' car speed"; braking
+//    distance from the closing speed (v^2 / 2a, a 5 m/s^2, plus their following gap) starts slowing them early;
+//    a stopped target gets the approach ceilings (35/25/15/8/4 mph by distance, 100/60/35/20/10 m), then a stop
+//  - more than 8 m up or down from you counts as not close (another road or level), so nobody brakes for a bridge
+//  - you on foot: never your exact spot: the nearest road node to you, offset by their convoy slot
+//  - task kind: "coord" (the drive-to-coordinate task, as before: the default), "follow" (TASK_VEHICLE_FOLLOW on
+//    your car) or "escort" (TASK_VEHICLE_ESCORT): Settings, so the old way stays when the native ones misbehave
+//  - the driver seat is checked (GET_PED_IN_VEHICLE_SEAT): not at the wheel, it says so (need_driver) and does nothing
+//  - a state line goes to ViceNet.exe every second (carfol): mode, speeds, gap, closing speed, braking need,
+//    cruise speed asked, task reissues
+struct CarFol { Entity p, veh, target; int gen = 0, slot = 0, task = 0, reissues = 0, mode = 0; float maxS = 24.f; bool rush = false;
+                uint64_t next = 0, issuedAt = 0, stillSince = 0, moveSince = 0, stuckSince = 0, report = 0; float lastCruise = -1.f; Vector3 dest{}; bool parked = false; };
+CarFol g_carfol[8];
+const char* kCfMode[] = {"idle", "following", "catching_up", "decelerating", "approaching_stationary", "parking", "parked_waiting", "need_driver"};
+CarFol* carfolFind(const Entity& p) { for (auto& f : g_carfol) if (f.p.valid() && f.p == p) return &f; return nullptr; }
+bool carfolActive(const Entity& p) { return carfolFind(p) != nullptr; }
+float cfStationaryCap(float d) {
+    if (d > 100.f) return 15.6f; if (d > 60.f) return 11.2f; if (d > 35.f) return 6.7f; if (d > 20.f) return 3.6f; if (d > 10.f) return 1.8f; return 0.f;
+}
+void carfolTick(uint64_t now) {
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!me.valid()) return;
+    Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+    Entity mv = PED::GET_VEHICLE_PED_IS_USING(me, FALSE);
+    bool meIn = mv.valid() && PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE);
+    float ms = ENTITY::GET_ENTITY_SPEED(meIn ? mv : me);
+    for (auto& f : g_carfol) {
+        if (!f.p.valid() || now < f.next) continue;
+        f.next = now + 200;
+        if (!ENTITY::DOES_ENTITY_EXIST(f.p) || PED::IS_PED_DEAD_OR_DYING(f.p, TRUE) || !ENTITY::DOES_ENTITY_EXIST(f.veh)) { f = CarFol{}; continue; }
+        if (PED::IS_PED_IN_COMBAT(f.p, Entity{})) continue;  // a fight comes first: the game's combat AI has them
+        int mode = f.mode;
+        bool atWheel = nativeOk(N_SEAT_PED) && vh::invoke<Entity>(N_SEAT_PED, f.veh, -1) == f.p;
+        Vector3 vc = ENTITY::GET_ENTITY_COORDS(f.veh, FALSE);
+        float vs = ENTITY::GET_ENTITY_SPEED(f.veh);
+        if (!atWheel) { mode = 7; }
+        else {
+            // the target: you moving in a car (your car), else a road spot near you
+            if (ms < 1.5f) { if (!f.stillSince) f.stillSince = now; f.moveSince = 0; } else { if (!f.moveSince) f.moveSince = now; if (now - f.moveSince > 1000) f.stillSince = 0; }
+            bool stationary = f.stillSince && now - f.stillSince > 1500;
+            Vector3 tp = meIn ? ENTITY::GET_ENTITY_COORDS(mv, FALSE) : mc;
+            float dz = vc.z - tp.z; if (dz < 0) dz = -dz;
+            float dx = vc.x - tp.x, dy = vc.y - tp.y;
+            float d = __builtin_sqrtf(dx * dx + dy * dy);
+            float effD = dz > 8.f ? (d < 150.f ? 150.f : d) : d;  // another road or level: not "close"
+            float gap = 10.f + 9.f * float(f.slot);
+            float closing = vs - ms;  // roughly: how much faster they go than you
+            float brakeNeed = closing > 0.f ? (closing * closing) / 10.f + gap : gap;
+            float want;
+            if (f.parked) {
+                if ((meIn && (effD > 35.f || ms >= 4.f)) || (!meIn && effD > 60.f)) { f.parked = false; f.issuedAt = 0; }
+            }
+            if (f.parked) { mode = 6; want = 0.f; }
+            else if (stationary) {
+                float cap = cfStationaryCap(effD - 10.f * float(f.slot));
+                want = cap;
+                mode = effD > 35.f ? 4 : 3;
+                if (effD <= 25.f + 8.f * float(f.slot) && vs < 3.f) {
+                    f.parked = true; mode = 5;
+                    if (nativeOk(N_TEMP_ACTION)) vh::invoke<void>(N_TEMP_ACTION, f.p, f.veh, 6, 8000);  // brake to a stop
+                    PED::SET_PED_KEEP_TASK(f.p, TRUE);
+                    want = 0.f;
+                }
+            } else {
+                want = ms + 0.25f * (effD - gap);
+                if (effD - gap < brakeNeed) want = ms < want ? ms : want;
+                mode = effD > 120.f ? 2 : 1;
+            }
+            if (want > f.maxS) want = f.maxS;
+            if (want < 0.f) want = 0.f;
+            // the task: issued once, again only when it has to be
+            Entity wantTarget = meIn ? mv : Entity{};
+            bool targetChanged = wantTarget != f.target;
+            bool ended = !f.parked && !stationary && vs < 1.f && effD > 40.f && f.issuedAt && now - f.issuedAt > 6000;
+            if (!f.stuckSince && ended) f.stuckSince = now; if (!ended) f.stuckSince = 0;
+            bool needDest = !meIn && (f.dest.x == 0.f || (f.dest.x - mc.x) * (f.dest.x - mc.x) + (f.dest.y - mc.y) * (f.dest.y - mc.y) > 30.f * 30.f);
+            if (!f.parked && (!f.issuedAt || targetChanged || needDest || (meIn && f.task == 0 && now - f.issuedAt > 6000 && effD > 30.f) || (f.stuckSince && now - f.stuckSince > 6000))) {
+                f.target = wantTarget; f.issuedAt = now; f.stuckSince = 0; ++f.reissues;
+                if (nativeOk(N_DRIVER_ABILITY)) vh::invoke<void>(N_DRIVER_ABILITY, f.p, 1.0f);
+                if (nativeOk(N_DRIVER_AGGR)) vh::invoke<void>(N_DRIVER_AGGR, f.p, f.rush ? 0.3f : 0.1f);
+                PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(f.p, TRUE);
+                uint32_t style = f.rush ? kRush : kCalm;
+                float sp = want > 5.f ? want : 5.f;
+                if (meIn && f.task == 1 && nativeOk(N_VEH_FOLLOW)) {
+                    vh::invoke<void>(N_VEH_FOLLOW, f.p, f.veh, mv, sp, int(style), int(gap), 0);
+                } else if (meIn && f.task == 2 && nativeOk(N_ESCORT)) {
+                    vh::invoke<void>(N_ESCORT, f.p, f.veh, mv, -1, sp, int(style), gap, 0, 20.f);
+                } else if (nativeOk(N_DRIVE_TO_COORD)) {
+                    Vector3 dest = tp;
+                    if (!meIn) {  // you on foot: the road near you, never your exact spot
+                        alignas(16) float np[4] = {0, 0, 0, 0}, hd[4] = {0, 0, 0, 0};
+                        if (nativeOk(N_CLOSEST_NODE) && vh::invoke<bool>(N_CLOSEST_NODE, v3(mc.x, mc.y, mc.z), reinterpret_cast<Any>(np), reinterpret_cast<Any>(hd), 1) && (np[0] != 0 || np[1] != 0)) {
+                            float hr = hd[0] * 0.0174533f;
+                            dest = v3(np[0] - fsin(hr) * 9.f * float(f.slot), np[1] + fsin(hr + 1.5707963f) * 9.f * float(f.slot), np[2]);
+                        }
+                        f.dest = v3(mc.x, mc.y, mc.z);
+                    }
+                    vh::invoke<void>(N_DRIVE_TO_COORD, f.p, f.veh, dest, sp, 1, 0u, int(style), meIn ? gap : 15.f, -1.f);
+                }
+                PED::SET_PED_KEEP_TASK(f.p, TRUE);
+                f.lastCruise = sp;
+            } else if (!f.parked && nativeOk(N_CRUISE_SPEED) && (f.lastCruise < 0.f || want - f.lastCruise > 0.5f || f.lastCruise - want > 0.5f)) {
+                vh::invoke<void>(N_CRUISE_SPEED, f.p, want);  // the speed, on the running task
+                f.lastCruise = want;
+            }
+            if (now >= f.report) {
+                f.report = now + 1000;
+                Out& o = g_out; o.reset();
+                o.ch('{'); o.key("t"); o.str("carfol"); o.key("id"); o.id(f.p); o.ki("gen", f.gen); o.key("mode"); o.str(kCfMode[mode]);
+                o.kf("d", effD); o.kf("dz", dz); o.kf("my", vs); o.kf("you", ms); o.kf("closing", closing); o.kf("brake_m", brakeNeed); o.kf("cruise", f.lastCruise < 0 ? 0 : f.lastCruise);
+                o.kf("max", f.maxS); o.ki("reissues", f.reissues); o.ki("task", f.task); o.ki("style", int(f.rush ? kRush : kCalm)); o.kb("parked", f.parked); o.ch('}');
+                sendLine();
+            }
+        }
+        if (mode == 7 && now >= f.report) {
+            f.report = now + 1000;
+            Out& o = g_out; o.reset();
+            o.ch('{'); o.key("t"); o.str("carfol"); o.key("id"); o.id(f.p); o.ki("gen", f.gen); o.key("mode"); o.str(kCfMode[7]); o.kf("my", vs); o.ch('}');
+            sendLine();
+        }
+        f.mode = mode;
+    }
+}
 void chaseTask(Chaser& c, bool force) {
     Entity p = c.ped;
     Entity me = PLAYER::PLAYER_PED_ID();
@@ -10339,6 +10493,26 @@ void handleLine(char* line) {
                 vh::invoke<void>(N_FACE_MOOD, p, (int)mh, 3);
             }
         }
+    } else if (sstarts(cmd, "CARFOL")) {
+        // CARFOL <driver> <veh|off> <max m/s> <rush 0|1> <slot> <task 0 coord|1 follow|2 escort> <gen>  (2.2.31)
+        Entity p = parseId(nextField(s));
+        char* vs = nextField(s);
+        if (sstarts(vs, "off")) {
+            int gen = int(parseI(nextField(s)));
+            if (CarFol* f = carfolFind(p)) if (gen == 0 || gen == f->gen) *f = CarFol{};
+        } else {
+            Entity v = parseId(vs);
+            float mx = parseF(nextField(s)); bool rush = parseI(nextField(s)) != 0; int slot = int(parseI(nextField(s))); int task = int(parseI(nextField(s))); int gen = int(parseI(nextField(s)));
+            if (p.valid() && v.valid()) {
+                CarFol* f = carfolFind(p);
+                if (!f) for (auto& x : g_carfol) if (!x.p.valid()) { f = &x; break; }
+                if (f) {
+                    bool same = f->p == p && f->veh == v && f->task == task;
+                    if (!same) { *f = CarFol{}; f->p = p; f->veh = v; }
+                    f->maxS = mx < 5.f ? 5.f : (mx > 60.f ? 60.f : mx); f->rush = rush; f->slot = slot < 0 ? 0 : (slot > 6 ? 6 : slot); f->task = task; f->gen = gen;
+                }
+            }
+        }
     } else if (sstarts(cmd, "OFCAR")) {
         // OFCAR <ped> <0|1>: (2.1.85) in the other car after you (1) or back to the companion loop (0)
         Entity p = parseId(nextField(s));
@@ -11305,6 +11479,7 @@ void frameTick() {
         }
         if (now >= nextComps) { nextComps = now + 2000; maintainComps(); compBlips(); }
         if (now >= nextFoot) { nextFoot = now + 400; maintainFootFollow(now); apprTick(); }  // (2.0.59); (2.0.84) apprTick
+        carfolTick(now);  // (2.2.31) every 200 ms per driver (its own timer)
         if (now >= g_nextBlipMove) { g_nextBlipMove = now + 250; compBlipMove(); }
         maintainInside(now);
         if (g_pipe != INVALID_HANDLE_VALUE) { maintainPkgs(now); maintainPendingFollow(now); maintainChasers(now); }

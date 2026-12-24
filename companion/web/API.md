@@ -557,6 +557,15 @@ POST /api/v1/quests
 | `standing_close` event | event bus | Short-lived. Data: `distance`, `threat` (1-5, also the importance). Actors: who's standing close, then the person. |
 | `SetPace` action | removed | The pace is set with `/pace` or the menus. |
 
+## What 2.2.31 added
+
+- `GET /api/v1/stealth`: the party's stealth state (Normal, Cautious, Stealth, Combat, Recovering), where you are (Authorized, Public, Restricted, Unauthorized, Unknown), whether you're crouched or told them to keep quiet, the whisper radius (4 m), lines held back, and who whispers.
+- `GET /api/v1/carfollow`: Follow-in-car sessions (generation id, convoy slot) and the supervisor's state per driver every second: mode (following, catching_up, decelerating, approaching_stationary, parking, parked_waiting, need_driver), gap, height difference, both speeds, closing speed, braking distance needed, cruise speed asked, the top speed, task reissues, driving style.
+- Plugin command `CARFOL <driver> <veh> <max m/s> <rush 0|1> <slot> <task 0 coord|1 follow|2 escort> <gen>` / `CARFOL <driver> off <gen>`; state lines `{"t":"carfol",...}`.
+- Settings: `companion_stealth`, `car_follow_supervisor` (default on), `car_follow_task` (coord | follow | escort), `car_follow_supervisor_overflow` (default off). `companion_car_mph` is a ceiling now (55 for new configs).
+- Dialogue lines carry `whisper` (heard within 4 m); the dialogue event of a companion's whisper has no words.
+- Event `item_handed` has `via_menu` (false: said in talk, which uses the game's hand-over too since PR #102).
+
 ## What 2.2.30 added
 
 - Inner thoughts are removed: no prompt asks for a THOUGHT line, none are kept, shown or fed back, and the `player_thought` / `npc_thought` trigger responses make no AI call (they do nothing). A THOUGHT line a model writes anyway is still cut from the reply, never spoken. The `thoughts`, `thoughts_kept` and `thought_chance` settings no longer do anything.
