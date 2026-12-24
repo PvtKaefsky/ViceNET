@@ -125,7 +125,7 @@ It worked when the command exits 0 and its last line reads `Built build/ViceNet-
 - Plugin checks: `bash plugin/tests/fork_plugin_check.sh`. They need Python 3 and `clang++` or the compiler `CXX` names.
 - Job checks: the probe's check `job-offer` plays the game's side of the link, offers two jobs over the API and answers them with controller buttons, and its check `quest-words` runs the Go tests of `RUORD-36` to `RUORD-43`. The check `mission-maker` starts the companion in Russian and fails where a part or a template of the dashboard's `Mission maker` has no Russian text.
 - Road checks: the probe's check `off-road` runs the Go tests of `WAIT-10` to `WAIT-13`.
-- Talk checks: the probe's check `check-words` runs the Go tests of `RUORD-45` to `RUORD-60`, and its check `reply-pieces` those of `TALK-37` to `TALK-42`.
+- Talk checks: the probe's check `check-words` runs the Go tests of `RUORD-45` to `RUORD-60`, and its check `reply-pieces` those of `TALK-37` to `TALK-42`. Its check `ru-dialogue` runs those of `TALK-31` and `TALK-33` to `TALK-36`.
 - Game lines: each `game line not written down: <name> [<kind>]: <reason>` line in `ViceNet.log` ends with one of these reasons: `speech-to-text off`, `replaced by a newer line`, `no end within 20 s`, `not written within 20 s`, `too short (<seconds> s)`, `too long (<seconds> s)`, `an AI voice was playing`, `too far`, `three lines already being written down`, `another line already being written down`, `your own words come first`, `no audio captured`, `too quiet (level <level>)`, `speech-to-text error: <error>` or `taken as noise`. The table in [requirements.md](requirements.md), section "Game-line placeholders and why a game line is not written down", gives when each applies.
 
 ## Syncing with upstream
