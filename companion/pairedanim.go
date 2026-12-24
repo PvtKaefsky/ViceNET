@@ -299,6 +299,9 @@ func findPaired(name string) (pairedAnim, bool) {
 	return pairedAnim{}, false
 }
 
+// pairedViaMenu (2.2.26): mover -> when the companion menu started their paired animation.
+var pairedViaMenu sync.Map
+
 // playPaired: mover is lined up in front of anchor; mover plays the A half (they start it), anchor the B half.
 func playPaired(a pairedAnim, anchor, mover string) error {
 	req, ch := newReq()
@@ -331,6 +334,13 @@ func playPaired(a pairedAnim, anchor, mover string) error {
 	if !r.OK {
 		return fmt.Errorf("%s", r.Why)
 	}
+	// (2.2.26) for triggers: mover started it, anchor is the other one
+	via := false
+	if t, ok := pairedViaMenu.LoadAndDelete(mover); ok && time.Since(t.(time.Time)) < 30*time.Second {
+		via = true
+	}
+	emitEvent("paired_anim", map[string]any{"anim": a.Name, "with_player": anchor == "player" || mover == "player", "via_menu": via}, mover, anchor,
+		EmitOpts{Text: npcName(mover) + " and " + npcName(anchor) + ": " + a.Name, ShortLived: true, Importance: 3})
 	return nil
 }
 
@@ -339,10 +349,17 @@ func pairedActions() []*ActionDef {
 		{Name: "PairedAnimWithPlayer", Category: "Gestures", DefaultOn: true, Params: `{"anim": "which one (the list in the description)"}`,
 			Description: "Do a two-person animation with the player, face to face: a hug, a handshake, a high five, a kiss, handing something over, a slap or a headbutt (only the ones this game has). You step up to them and you both do it.",
 			Effect:      "both play the paired animation, lined up face to face", When: "on foot, right next to the player",
-			eligible: func(p Ped, n NPC, s *Snapshot) bool { return !p.Veh && !s.Player.Veh && !p.Combat },
+			// (2.2.26) not a walk-in customer, nor the employee serving one: a customer talking with an employee did
+			// one with the player instead of with the employee (run also refuses anyone not with the player)
+			eligible: func(p Ped, n NPC, s *Snapshot) bool {
+				return !p.Veh && !s.Player.Veh && !p.Combat && customerOf(p.ID) == nil && customerAt(p.ID) == nil
+			},
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
 				a, ok := findPaired(prm["anim"])
 				me, here := s.ped(n.ID)
+				if here && prm["_forced"] == "" && !me.Follower && !me.Guard && !inPlayerConvo(s, n.ID) {
+					return pairedFailed(prm, "they aren't talking with the player (PairedAnimWithPerson is for someone else)")
+				}
 				if !ok {
 					return pairedFailed(prm, "no animation called \""+prm["anim"]+"\" in this game (or the game hasn't listed them yet)")
 				}
@@ -361,7 +378,7 @@ func pairedActions() []*ActionDef {
 				return n.Name + ": " + a.Name
 			}},
 		{Name: "PairedAnimWithPerson", Category: "Gestures", DefaultOn: true, Params: `{"anim": "which one (the list in the description)", "target": "who, someone right next to you (not the player)"}`,
-			Description: "Do a two-person animation with someone else nearby (not the player): a hug, a handshake, a high five, a kiss, handing something over, a slap or a headbutt (only the ones this game has).",
+			Description: "Do a two-person animation with someone else nearby (not the player), for example the person you're talking with: a hug, a handshake, a high five, a kiss, handing something over, a slap or a headbutt (only the ones this game has).",
 			Effect:      "both play the paired animation, lined up face to face", When: "on foot, next to that person",
 			eligible: func(p Ped, n NPC, s *Snapshot) bool { return !p.Veh && !p.Combat },
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {

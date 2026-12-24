@@ -910,6 +910,14 @@ func raiseCutForm(e Employee, said int) {
 
 // ---------------------------------------------------------------- outfits
 
+// applyEmployeeOutfitManual (2.2.28): you asked for this one person to be dressed: it's tried even if dressing
+// them took part of their face or hair off before (if it does again, the repair gives them their own look back
+// and they aren't dressed automatically after).
+func applyEmployeeOutfitManual(key string) string {
+	withNPC(key, func(x *NPC) { x.DressBreaks = false })
+	return applyEmployeeOutfit(key)
+}
+
 // applyEmployeeOutfit: the employee's outfit (the role's, or someone's they were told to look like) when it fits
 // their model; "" or why not.
 func applyEmployeeOutfit(key string) string {
@@ -922,6 +930,9 @@ func applyEmployeeOutfit(key string) string {
 		return err.Error()
 	}
 	n := npcSnapshot(key)
+	if n.DressBreaks { // (2.2.28) dressing them takes part of their face or hair off
+		return "not dressed: putting clothes on " + n.Name + " takes part of their face or hair off (they keep their own look)"
+	}
 	// (2.1.91) by clothing pieces, any build: only the pieces' sex matters (CopyOutfit's matching). The old way
 	// (a copy of them respawned in an outfit key) only worked on the same body model, a limit the game doesn't
 	// have for clothes.
@@ -1569,7 +1580,7 @@ func init() {
 					saveStaffLocked()
 				}
 				staffMu.Unlock()
-				if why := applyEmployeeOutfit(n.Key); why != "" {
+				if why := applyEmployeeOutfitManual(n.Key); why != "" {
 					noticeInfo("", "Role outfit", n.Name+": "+why)
 					return ""
 				}
@@ -1820,7 +1831,7 @@ func staffAPI(mux *http.ServeMux) {
 				staffMu.Unlock()
 				msg = "outfit: " + j.Mode
 				if j.Mode != "none" {
-					msg = firstNonEmpty(applyEmployeeOutfit(key), msg)
+					msg = firstNonEmpty(applyEmployeeOutfitManual(key), msg)
 				}
 			default:
 				fail(w, 400, "mode is role, none, custom or like:<key>")
@@ -1835,7 +1846,7 @@ func staffAPI(mux *http.ServeMux) {
 				saveStaffLocked()
 			}
 			staffMu.Unlock()
-			msg = firstNonEmpty(applyEmployeeOutfit(key), "done")
+			msg = firstNonEmpty(applyEmployeeOutfitManual(key), "done")
 		default:
 			fail(w, 400, "unknown")
 			return

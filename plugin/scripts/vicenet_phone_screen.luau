@@ -132,10 +132,14 @@ local function short(s: string, n: number): string
     local out, left = {}, math.max(1, n - 3)
     for ch in string.gmatch(s, CHAR) do
         if ch ~= " " then
-            if left <= 0 then
+            -- (2.2.33) a letter that counts for more than one (an accent drawn as extra marks) never runs past n:
+            -- the cut used to come out longer than asked, and the shrink loops below never ended (the phone's
+            -- display stopped: "Luau execution budget exceeded" on a name like "Loja of Conveniencia")
+            local w = letters(ch)
+            if left <= 0 or w > left then
                 break
             end
-            left -= letters(ch)
+            left -= w
         end
         table.insert(out, ch)
     end

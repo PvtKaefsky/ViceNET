@@ -100,7 +100,7 @@ func (g *companionMenuGame) pick(t *testing.T, id, page, label string) []string 
 	line, _ := json.Marshal(map[string]any{"t": "pmenu", "id": id, "page": page, "pick": label})
 	onCompanionMenu(line)
 	f := g.wait(t, page+" / "+label, func(f []string) bool {
-		return f[0] == "PMPAGE" && f[2] != "" || f[0] == "PHAND" || f[0] == "HHOLD" || f[0] == "PAIR"
+		return f[0] == "PMPAGE" && f[2] != "" || f[0] == "PHAND" || f[0] == "HHOLD" || f[0] == "PAIR" || f[0] == "ACT" && f[1] == "bag_handover"
 	})
 	companionMenuDone(t)
 	if f = slices.Clone(f); companionMenuReq.MatchString(f[1]) {
@@ -131,8 +131,10 @@ func companionMenuHold(id string) {
 }
 
 var companionMenuRu = []struct{ page, en, ru string }{
-	{menuTop, "Give Item|Give Weapon|Take Weapon|Handhold|Anims", "Дать предмет|Дать оружие|Взять оружие|Взять за руку|Анимации"},
-	{menuTop, "Give Item|Give Weapon|Take Weapon|Let Go|Anims", "Дать предмет|Дать оружие|Взять оружие|Отпустить руку|Анимации"},
+	{menuTop, "Give Item|Give...|Take...|Handhold|Anims", "Дать предмет|Дать...|Взять...|Взять за руку|Анимации"},
+	{menuTop, "Give Item|Give...|Take...|Let Go|Anims", "Дать предмет|Дать...|Взять...|Отпустить руку|Анимации"},
+	{menuGives, "Give Weapon|Give Bag|||Back", "Дать оружие|Дать сумку|||Назад"},
+	{menuTakes, "Take Weapon|Take Bag|||Back", "Взять оружие|Взять сумку|||Назад"},
 	{"Anims", "Hugs|Kisses|Greetings|Fun|Back", "Объятия|Поцелуи|Приветствия|Веселье|Назад"},
 	{"Hugs", "Hug|Supportive Hug|Playful Hug|Holding Hug|Back", "Объятие|Ободряющее объятие|Шутливое объятие|Крепкое объятие|Назад"},
 	{"Kisses", "Kiss|Passionate Kiss|Long Kiss|Cheek Kiss|Back", "Поцелуй|Страстный поцелуй|Долгий поцелуй|Поцелуй в щёку|Назад"},
@@ -143,7 +145,8 @@ var companionMenuRu = []struct{ page, en, ru string }{
 }
 
 // companionMenuFrom holds, for each page, the page and the English label that open it.
-var companionMenuFrom = map[string][2]string{menuTop: {"", menuTop}, "Anims": {menuTop, "Anims"}, menuGive: {menuTop, menuGive}, menuTake: {menuTop, menuTake},
+var companionMenuFrom = map[string][2]string{menuTop: {"", menuTop}, "Anims": {menuTop, "Anims"}, menuGives: {menuTop, menuGives},
+	menuTakes: {menuTop, menuTakes}, menuGive: {menuGives, menuGive}, menuTake: {menuTakes, menuTake},
 	"Hugs": {"Anims", "Hugs"}, "Kisses": {"Anims", "Kisses"}, "Greetings": {"Anims", "Greetings"}, "Fun": {"Anims", "Fun"}}
 
 func Test_MENU_1_PagesInTheLanguage(t *testing.T) {
@@ -180,7 +183,7 @@ func Test_MENU_2_RussianPickDoesWhatTheEnglishDoes(t *testing.T) {
 				updateConfig(func(c *Config) { c.Language = []string{"en", "ru"}[j] })
 				companionMenuHold("")
 				if p.page == menuGive || p.page == menuTake {
-					g.pick(t, n.ID, menuTop, p.page)
+					g.pick(t, n.ID, companionMenuFrom[p.page][0], p.page)
 				}
 				if did[j] = g.pick(t, n.ID, p.page, label); did[j][0] == "PMPAGE" {
 					did[j] = did[j][:3]
@@ -189,6 +192,11 @@ func Test_MENU_2_RussianPickDoesWhatTheEnglishDoes(t *testing.T) {
 			if a, b := fmt.Sprint(did[0]), fmt.Sprint(did[1]); a != b {
 				t.Errorf("%s / %s does %s, %s does %s", p.page, en, a, ru[i], b)
 			}
+		}
+	}
+	for _, page := range []string{menuGives, menuTakes, menuAnim} {
+		if f := g.pick(t, n.ID, page, "Назад"); f[2] != menuTop {
+			t.Errorf("Back of %s: %q", page, f)
 		}
 	}
 	updateConfig(func(c *Config) { c.Language = "en" })
@@ -220,17 +228,17 @@ func Test_MENU_3_LabelsFitThePlugin(t *testing.T) {
 
 func Test_MENU_4_GunPages(t *testing.T) {
 	g, n := newCompanionMenuGame(t, "ru")
-	for _, c := range []struct{ page, ru, gun, dir, hash string }{
-		{menuGive, "Дать оружие", "Kozlov KZ-59", "give", "1574299245"},
-		{menuTake, "Взять оружие", "Gun 2", "take", "6"},
+	for _, c := range []struct{ from, page, ru, gun, dir, hash string }{
+		{menuGives, menuGive, "Дать оружие", "Kozlov KZ-59", "give", "1574299245"},
+		{menuTakes, menuTake, "Взять оружие", "Gun 2", "take", "6"},
 	} {
-		if f := g.pick(t, n.ID, menuTop, c.ru); f[2] != c.page || !strings.Contains(f[3], c.gun+"|||Назад") {
+		if f := g.pick(t, n.ID, c.from, c.ru); f[2] != c.page || !strings.Contains(f[3], c.gun+"|||Назад") {
 			t.Errorf("the page: %q", f)
 		}
 		if f := g.pick(t, n.ID, c.page, c.gun); f[0] != "PHAND" || f[3] != c.dir || f[5] != c.hash {
 			t.Errorf("%s: %q", c.gun, f)
 		}
-		if f := g.pick(t, n.ID, c.page, "Назад"); f[2] != menuTop {
+		if f := g.pick(t, n.ID, c.page, "Назад"); f[2] != c.from {
 			t.Errorf("Back: %q", f)
 		}
 	}

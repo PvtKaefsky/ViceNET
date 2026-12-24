@@ -606,6 +606,10 @@ func npcAnswersText(key string) {
 		}
 		if action != "" {
 			if a := actionByName(action); a != nil {
+				if params == nil {
+					params = map[string]string{}
+				}
+				params["_said"], params["_told"] = say, last // (2.2.28) what quitting is checked against
 				runAction(currentWorld(), n, action, params)
 			}
 		}
@@ -626,8 +630,12 @@ func npcAnswersText(key string) {
 				}
 			}
 			if ok {
-				runAction(currentWorld(), n, a.Name, params) // a game action, done on the text's word
-				actText = withActionDetails(a.Name, params)  // (2.0.64) with its details, in green under the text
+				if params == nil {
+					params = map[string]string{}
+				}
+				params["_said"], params["_told"] = text, last // (2.2.28) what quitting is checked against
+				runAction(currentWorld(), n, a.Name, params)  // a game action, done on the text's word
+				actText = withActionDetails(a.Name, params)   // (2.0.64) with its details, in green under the text
 			} else { // (2.1.56) not one they can do in person right now: as a phone action (it was dropped without a word)
 				if params == nil {
 					params = map[string]string{}

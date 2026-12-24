@@ -69,7 +69,7 @@ void removedPerson() {
                         &g_boardDriver, &g_paxDriver, &g_pendingFollow.ped, &g_promptOn, &g_prompt2On, &g_pair.a, &g_vsPed[1], &g_ours[3],
                         &g_muteIds[2], &g_speaking[1], &g_calmed[1], &g_compBlipOn[1], &g_compNameFor[1], &g_visEnt[1], &g_engaged[1], &g_peds[1],
                         &g_staff[1].ped, &g_warped[1].p, &g_emoteHold[1].ped, &g_eoc[1].e, &g_eoc[0].comp, &g_track[1].ped, &g_chase[1].ped, &g_inside[1].ped,
-                        &g_appr[1].p, &g_appr[0].t, &g_pkg[1].ped, &g_pkg[0].target, &g_settle[1].e, &g_aims[0].aimer, &g_aims[1].target, &g_pendHolster[1].ped,
+                        &g_loco[1].p, &g_loco[0].t, &g_pkg[1].ped, &g_pkg[0].target, &g_settle[1].e, &g_aims[0].aimer, &g_aims[1].target, &g_pendHolster[1].ped,
                         &g_lists[0].anchor[2], &g_lists[1].anchor[3], &g_comp[2].foe, &g_givenGun[4].ped, &g_lstart[5].ped, &g_cov[6].e,
                         &g_vhsJobs[1].before[2], &g_giveJobs[1].p, &g_giveJobs[2].p, &g_cloth[1].p, &g_jaw[1].p,
                         &gunparts::g_take.p, &gunparts::g_jobs[1].p, &backgun::g_people[1].ped};

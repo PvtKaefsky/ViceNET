@@ -345,6 +345,9 @@ func cur() page {
 
 // setStatus (1.22): a tip in the game's own HUD (listening, transcribing); "" takes it down.
 func setStatus(s string, d time.Duration) {
+	if strings.Contains(s, errAIOff.Error()) || strings.Contains(s, errGameIdle.Error()) {
+		return // (2.2.29) nothing on screen about the AI being off
+	}
 	uiTip("status", strings.TrimLeft(s, "● "), d.Seconds())
 }
 

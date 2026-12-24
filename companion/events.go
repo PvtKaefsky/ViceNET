@@ -159,6 +159,7 @@ func addEventData(s *Snapshot, kind, key string, cooldown time.Duration, importa
 	}
 	publish("event", "", text, map[string]any{"kind": kind, "importance": importance, "witnesses": len(e.Witnesses)})
 	go noteTogether(e) // (2.1.90)
+	go wmNote(e)       // (2.2.28) working memory: who saw it, who was in it
 	dispatchEvent(e)
 	if narrate {
 		go onBigEvent(e)
@@ -281,6 +282,9 @@ func detectEvents(prev, cur *Snapshot) {
 		old[p.ID] = p
 	}
 	detectActivities(prev, cur)
+	observePlayer(prev, cur) // (2.2.29)
+	actsTick(prev, cur)
+	wpObserve(cur)
 	detectCarStops(cur)   // (2.0.90) gas, repairs, resprays
 	trackCombat(cur, old) // (2.0.66) fight states: the trigger, the changes, the end
 	noteStealth(cur)

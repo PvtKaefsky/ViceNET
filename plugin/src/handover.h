@@ -8,6 +8,9 @@ void appendHex(char* d, size_t cap, uint32_t v) { char t[9]; for (int i = 0; i <
 constexpr uint32_t HAND_MODE = 0xF1343D89u;
 constexpr uint64_t HAND_ASK_MS = 1000, HAND_WAIT_MS = 3500, HAND_MAX_MS = 6000, HAND_AFTER_MS = 1500, HAND_DRAW_MS = 3000;
 constexpr float HAND_NEAR_M = 3.f;
+constexpr uint32_t JOINT_ITEM = 0xA1DE5A95u;
+void smokeIndoors(uint64_t until);  // handeditems.h
+void eatNote(const Entity& p, const Entity& thing);
 uint64_t g_nMoodOn, g_nMoodOff, g_nHandCan, g_nHandHas, g_nHandDo, g_nItemOf;
 struct HandJob { Entity npc, giver, recv, thing; int way, phase; uint64_t at; uint32_t gun, item; char req[24]; bool drew; int tries; char list[100]; uint32_t no[6]; int noN; uint64_t emptyAt; } g_hand;  // phase: 0 none, 1 asked, 2 under way, 3 over, 4 the gun is being drawn
 bool handReady() {
@@ -22,6 +25,7 @@ bool handReady() {
 }
 // What the game would hand over: the thing of its current item interaction, in whichever hand that is (its own scripts ask
 // the same way); with none running, the right hand's, then the left's.
+void givenNote(const Entity& p, uint32_t item);  // handeditems.h
 Entity handThing(const Entity& p) {
     int v = nativeOk(N_II_ACTION) ? vh::invoke<int>(N_II_ACTION, p) : 0;
     Entity r = vh::invoke<Entity>(N_ATT_RHAND, p), l = vh::invoke<Entity>(N_ATT_LHAND, p);
@@ -37,7 +41,8 @@ uint32_t handGun(const Entity& p) {
     uint32_t h = uint32_t(hb[0]);
     return isGun(h) ? h : 0;
 }
-bool handingOver() { return g_hand.phase != 0; }
+bool bagMoving();  // baghandover.h
+bool handingOver() { return g_hand.phase != 0 || bagMoving(); }
 // The game wants the receiver's hands free. Companions draw when the player does, so the one a gun is drawn FOR has theirs
 // out too: it goes away first. Not in a fight.
 void handFree(uint64_t now) {
@@ -136,6 +141,55 @@ bool gunMoving(const Entity& p) {
     for (auto& g : g_giveJobs) if (g.active && g.p == p) return true;
     return false;
 }
+// ---- a gun he gave them that comes back to him through his car's trunk: they lost it that moment. Then they get
+// their own copy at once; the companion program puts its parts on, from its record. Only when it left them outside any hand-over and
+// he had one more of it within LENT_MS. A gun given back, dropped or lost otherwise stays gone.
+// (That the trunk moves the very gun is what was seen from outside, not read in the game's code.)
+constexpr uint64_t LENT_MS = 3000;
+struct LentGun { Entity p; uint32_t gun; int his; uint64_t next, goneAt, moreAt; } g_lent[16];  // his: how many he had while they had theirs
+int hisGuns(uint32_t h) {  // -1: can't tell
+    gunparts::Guns g{};
+    __try {
+        uint64_t inv = gunparts::g_off ? 0 : gunparts::inventoryOf(PLAYER::PLAYER_PED_ID());
+        if (!inv) return -1;
+        gunparts::allGuns(inv, h, g);
+    } __except (1) { gunparts::g_off = true; return -1; }
+    return g.n;
+}
+void lentNote(const Entity& p, uint32_t gun, bool given) {  // they were given it / it left them by a hand-over
+    LentGun* s = nullptr;
+    for (auto& l : g_lent) if (l.p.valid() && l.p == p && l.gun == gun) s = &l;
+    if (!given) { if (s) *s = LentGun{}; return; }
+    for (auto& l : g_lent) if (!s && !l.p.valid()) s = &l;
+    if (!s) { s = &g_lent[0]; for (auto& l : g_lent) if (l.next < s->next) s = &l; }
+    *s = LentGun{}; s->p = p; s->gun = gun; s->his = -1; s->next = nowMs() + 3000;
+}
+void lentTick(uint64_t now) {
+    if (g_hand.phase || gunparts::g_take.phase) return;
+    for (auto& l : g_lent) {
+        if (!l.p.valid() || now < l.next) continue;
+        l.next = now + 400;
+        if (!ENTITY::DOES_ENTITY_EXIST(l.p) || PED::IS_PED_DEAD_OR_DYING(l.p, TRUE)) { l = LentGun{}; continue; }
+        int his = hisGuns(l.gun);
+        if (his < 0) continue;
+        if (handOwns(l.p, l.gun)) {
+            l.goneAt = 0;
+            if (l.his < 0 || his <= l.his) { l.his = his; l.moreAt = 0; }
+            else if (!l.moreAt) l.moreAt = now;                               // his shows up a moment before theirs goes
+            else if (now - l.moreAt > LENT_MS) { l.his = his; l.moreAt = 0; }  // he simply got another one
+            continue;
+        }
+        if (l.his >= 0 && his > l.his) {
+            char m[160]; scpy(m, "ViceNet: a gun he had given them went back to him outside a hand-over: they get their own, ", sizeof m); appendHex(m, sizeof m, l.gun); logLine(m);
+            Entity p = l.p; uint32_t gun = l.gun;
+            l = LentGun{};
+            giveWeaponCmd(p, gun);  // noted again once they have it
+            continue;
+        }
+        if (!l.goneAt) l.goneAt = now;
+        else if (now - l.goneAt > (l.his < 0 ? 20000 : LENT_MS)) l = LentGun{};  // his < 0: they haven't got it yet
+    }
+}
 // PHAND <req> <npc> <give|take> <gun|item> [<gun>,<gun>]: a gun that is put away is drawn first
 void handStart(const char* req, const Entity& npc, bool give, bool gun, const char* list) {
     if (g_hand.phase) {  // one at a time: the running one keeps its own answer
@@ -150,7 +204,7 @@ void handStart(const char* req, const Entity& npc, bool give, bool gun, const ch
     if (!npc.valid() || npc == me || !ENTITY::DOES_ENTITY_EXIST(npc) || pedProtected(npc) || PED::IS_PED_DEAD_OR_DYING(npc, TRUE) || PED::IS_PED_DEAD_OR_DYING(me, TRUE)) { handReply(false, "they can't"); return; }
     if (PED::GET_VEHICLE_PED_IS_USING(me, FALSE).valid() || PED::GET_VEHICLE_PED_IS_USING(npc, FALSE).valid()) { handReply(false, "not in a vehicle"); return; }
     // in a fight too: the game itself says whether it can be done
-    if (pairing(npc) || gunMoving(npc) || gunMoving(me)) { handReply(false, "they are busy"); return; }
+    if (pairing(npc) || gunMoving(npc) || gunMoving(me) || bagMoving()) { handReply(false, "they are busy"); return; }
     if (dist3(ENTITY::GET_ENTITY_COORDS(me, FALSE), ENTITY::GET_ENTITY_COORDS(npc, FALSE)) > HAND_NEAR_M) { handReply(false, "too far apart"); return; }
     if (gun) scpy(j.list, list ? list : "", sizeof j.list);
     for (auto& g : g_pendHolster) if (g.at && g.ped == npc) g.at = 0;  // ShowWeapon's putting away would undo it
@@ -167,6 +221,7 @@ void handStart(const char* req, const Entity& npc, bool give, bool gun, const ch
         return;
     }
     if (!gun) { j.thing = handThing(j.giver); if (!j.thing.valid()) { handReply(false, "nothing in the hand"); return; } }
+    if (!gun && vh::invoke<uint32_t>(g_nItemOf, j.thing) == JOINT_ITEM) smokeIndoors(nowMs() + HAND_MAX_MS * 2);
     vh::invoke<void>(g_nMoodOn, j.recv, HAND_MODE);
     j.phase = 1; j.at = nowMs();
 }
@@ -218,6 +273,9 @@ void handTick(uint64_t now) {
     bool there = j.gun ? handGun(j.recv) == j.gun && handGun(j.giver) != j.gun
                        : handHas(j.recv, j.thing);
     if (there) {
+        if (!j.gun && j.recv == j.npc) { eatNote(j.npc, j.thing); givenNote(j.npc, j.item); }
+        if (!j.gun && j.recv == j.npc && j.item == JOINT_ITEM) smokeIndoors(now + 180000);  // they go on smoking it
+        if (j.gun) lentNote(j.npc, j.gun, j.recv == j.npc);
         if (j.gun && j.recv == j.npc) rememberGun(j.npc, j.gun);  // the one they draw when the game names none
         handReply(true, ""); j.phase = 3; j.at = now;
     }

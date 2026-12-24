@@ -22,6 +22,7 @@ type DLine struct {
 	Vanilla   bool      `json:"vanilla"`           // the game's own line
 	Context   string    `json:"context,omitempty"` // vanilla: the speech context (hash or name)
 	Source    string    `json:"source"`            // typed, voice, ai, gm, reaction, vanilla
+	Whisper   bool      `json:"whisper,omitempty"` // (2.2.31) heard only within 4 m
 	X, Y, Z   float64   `json:"-"`
 }
 
@@ -37,7 +38,7 @@ var (
 
 func addDialogue(speakerID, targetID, text, source string, vanilla bool, ctx string) DLine {
 	s := currentWorld()
-	d := DLine{Time: time.Now(), SpeakerID: speakerID, Speaker: npcName(speakerID), TargetID: targetID, Text: text, Vanilla: vanilla, Context: ctx, Source: source}
+	d := DLine{Time: time.Now(), SpeakerID: speakerID, Speaker: npcName(speakerID), TargetID: targetID, Text: text, Vanilla: vanilla, Context: ctx, Source: source, Whisper: ctx == "whisper"}
 	if speakerID != "" && speakerID != "player" && strings.TrimSpace(text) != "" {
 		defer noteSpoke(speakerID) // 1.18: the second line shows their full name
 	}
@@ -48,7 +49,9 @@ func addDialogue(speakerID, targetID, text, source string, vanilla bool, ctx str
 		go questHeard(speakerID, targetID, text) // (2.2.6) quest steps that need a conversation
 	}
 	go noteNameHeard(speakerID, text)
-	go noteNPCNamesHeard(speakerID, text) // (2.1.29)
+	if ctx != "whisper" { // (2.2.31) a whisper names nobody to the people around
+		go noteNPCNamesHeard(speakerID, text) // (2.1.29)
+	}
 	if targetID == "phone" {
 		d.Target = "someone on the phone"
 	} else if targetID == "self" {
@@ -110,8 +113,12 @@ func addDialogue(speakerID, targetID, text, source string, vanilla bool, ctx str
 		if listener == "" {
 			listener = "everyone nearby"
 		}
-		emitEvent(typ, map[string]any{"speaker": d.Speaker, "dialogue": text, "listener": listener, "source": source, "context": ctx},
-			speakerID, targetID, EmitOpts{Text: d.Speaker + to + ": " + text, Importance: 1})
+		said, etext := text, d.Speaker+to+": "+text
+		if ctx == "whisper" && speakerID != "player" { // (2.2.31) the words of a whisper don't travel
+			said, etext = "(whispering)", d.Speaker+" whispers"+to
+		}
+		emitEvent(typ, map[string]any{"speaker": d.Speaker, "dialogue": said, "listener": listener, "source": source, "context": ctx},
+			speakerID, targetID, EmitOpts{Text: etext, Importance: 1})
 	}
 	return d
 }
@@ -138,7 +145,11 @@ func heardAround(x, y, z float64, max int, within time.Duration) []DLine {
 		if time.Since(d.Time) > within {
 			break
 		}
-		if dist(d.X, d.Y, d.Z, x, y, z) <= r*1.5 {
+		rr := r * 1.5
+		if d.Whisper {
+			rr = 4 // (2.2.31) a whisper is heard within 4 m
+		}
+		if dist(d.X, d.Y, d.Z, x, y, z) <= rr {
 			out = append(out, d)
 		}
 	}
