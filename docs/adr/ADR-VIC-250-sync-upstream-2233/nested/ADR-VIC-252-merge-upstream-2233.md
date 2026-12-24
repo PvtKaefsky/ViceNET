@@ -1,6 +1,6 @@
 # ADR-VIC-252: слияние upstream 2.2.33 в форк
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-24
 - Pull request: [#252](https://github.com/PvtKaefsky/ViceNET/pull/252)
 - Задачи: #247, #150
