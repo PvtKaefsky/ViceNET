@@ -62,7 +62,7 @@ end
 
 local LATIN_ADVANCE, CAP = { plain = 0.5, bold = 0.6 }, { plain = 0.7, bold = 0.8 }
 local function weight(face) return if face == "bold" then "bold" else "plain" end
-local pieces, count, logged, allowed, held, asked
+local pieces, rounds, count, logged, allowed, held, asked
 local function kit()
   local Kit = { state = { skipped = false, frame = -1 } }
   function Kit.set_screen() end
@@ -70,7 +70,10 @@ local function kit()
   function Kit.backend() return "game" end
   function Kit.begin_frame() count = 0 end
   function Kit.rect() count += 1 end
-  function Kit.round_rect() count += 7 end
+  function Kit.round_rect(x, y, w, h, _, c)
+    count += 7
+    rounds[string.format("%.2f|%.2f", x, y)] = { x = x, y = y, w = w, h = h, right = x + w, c = table.concat(c, ",") }
+  end
   function Kit.shape() count += 1 end
   function Kit.cap_height(size, face) return size * CAP[weight(face)] end
   function Kit.measure(s, size, face)
@@ -139,7 +142,7 @@ local function screen(pictureLoads, inDictionary)
 end
 local peak = 0
 local function show(self, v)
-  pieces = {}
+  pieces, rounds = {}, {}
   for _ = 1, 12 do
     check("the page is drawn on the phone", self.tick(0.001, v), true)
     if count > 335 then error("PLUG-18 " .. count .. " pieces in one frame, more than 335") end
@@ -254,6 +257,64 @@ for dot, loads in { ["●"] = true, ["-"] = false } do
   for _ in marks do rows += 1 end
   check("PLUG-28 rows with the mark", rows, 1)
   check("PLUG-28 the picked suggestion's own text", items[2].a, "Later")
+end
+
+local function bubble(text)
+  local letter = string.match(text, "^[\194-\244][\128-\191]*") or string.gsub(text, "● ", "")
+  local first = start(text, letter)
+  for _, r in rounds do
+    if first.x > r.x and first.x < r.right and first.y > r.y and first.y < r.y + r.h then return r, table.concat(first.color, ",") end
+  end
+  error("PHONE-40 no bubble around " .. text, 2)
+end
+for _, says in { { "Yes", "Later", "Give me ten more minutes, I am|almost there" }, { "Accept", "Deny", "Deny (Silent)" } } do
+  local self = screen(true, true)
+  show(self, page({ title = "Lucia", thread = true, items = { { k = "m>", a = "On my way", b = "10:41" }, { k = "m<", a = "Hurry up", b = "10:42" },
+    { k = "s", a = says[1] }, { k = "S", a = says[2] }, { k = "s", a = string.gsub(says[3], "|", " ") }, { k = "i", b = "Message" } } }))
+  local mine, ink = bubble("On my way")
+  local theirs = bubble("Hurry up")
+  near("PHONE-40 the contact's side", theirs.x, 26)
+  check("PHONE-40 the contact's colour differs", theirs.c ~= mine.c, true)
+  local below = theirs.y + theirs.h
+  for i, text in says do
+    for n, line in string.split(text, "|") do
+      local b, letters = bubble(if i == 2 then "● " .. line else line)
+      check("PHONE-40 colour of " .. line, b.c, mine.c)
+      check("PHONE-40 letters of " .. line, letters, ink)
+      near("PHONE-40 right edge of " .. line, b.right, mine.right)
+      if n == 1 and b.y < below then error("PHONE-43 " .. line .. " stands on what is above it") end
+      below = b.y + b.h
+    end
+  end
+  if below > bubble("Message").y then error("PHONE-43 the message field is covered") end
+  local times, marks, seen = {}, {}, 0
+  for _, p in pieces do
+    if string.find(p.s, ":", 1, true) then times[p.s] = true end
+    if p.s == "●" then marks[p.y] = true end
+  end
+  check("PHONE-40 one mark", next(marks, (next(marks))), nil)
+  for _ in times do seen += 1 end
+  check("PHONE-43 times", seen, 2)
+end
+do
+  local items, shown = {}, {}
+  for i = 1, 30 do table.insert(items, { k = if i % 2 == 0 then "m<" else "m>", a = "text " .. i }) end
+  local two = "Give me ten more minutes, I am almost there "
+  for case = 1, 2 do
+    local self = screen(true, true)
+    show(self, page({ title = "Lucia", thread = true, items = items }))
+    local list = {}
+    for _, r in rounds do table.insert(list, r) end
+    table.sort(list, function(a, b) return a.y < b.y end)
+    for i = 2, #list do
+      if list[i - 1].y + list[i - 1].h > list[i].y then error("PHONE-43 a bubble covers another") end
+    end
+    shown[case] = #list
+    for i = 1, 3 do table.insert(items, { k = if i == 1 then "S" else "s", a = two .. i }) end
+  end
+  bubble("● Give me ten more minutes, I am")
+  for i = 1, 3 do bubble("almost there " .. i) end
+  if shown[2] - 3 >= shown[1] then error("PHONE-43 as many messages with suggestions as without") end
 end
 
 for reason, state in { invalid_arg = { false, false }, ["its texture is not in the dictionary"] = { true, false } } do

@@ -369,6 +369,9 @@ func hasGameWeapon(n NPC) bool {
 	if n.Key != "" && len(givenTo(n.Key)) > 0 {
 		return true
 	}
+	if _, back := gunsSeenOn(n.ID); back != 0 { // a long gun on their back that is on no record
+		return true
+	}
 	g, _ := metaGet(firstNonEmpty(n.Key, n.ID), weaponGameField)
 	s, _ := g.(string)
 	return strings.TrimSpace(s) != ""

@@ -91,6 +91,39 @@ func init() {
 	schema("package_apply", "Package applied", "A package (short-term behaviour) was given to an actor.", false, 0, "{{ data.actor }} got package {{ data.package_type }}", sf("actor", "string", ""), sf("package_type", "string", ""))
 	schema("package_remove", "Package removed", "A package was removed from an actor.", false, 0, "{{ data.actor }} lost package {{ data.package_type }}", sf("actor", "string", ""), sf("package_type", "string", ""))
 	schema("item_given", "Item given", "Someone handed an item to someone.", true, 10*m, "{{ text }}", sf("item", "string", ""))
+	// (2.2.26) the companion menu and the two-person animations, so triggers can react to them
+	schema("gun_given", "Gun given", "The player handed a companion a gun (the game's hand-over).", true, 10*m, "{{ text }}", sf("gun", "string", "the gun"))
+	schema("gun_received", "Gun received", "A companion handed the player a gun (the game's hand-over).", true, 10*m, "{{ text }}", sf("gun", "string", "the gun"))
+	// (2.2.26) the locomotion controller: for triggers and plugins (never NPC memory or prompt context)
+	for _, ev := range []struct{ t, name, desc string }{
+		{"locomotion_started", "Walk started", "Someone set off somewhere for ViceNet (to a person or a spot) on the game's route planner."},
+		{"locomotion_completed", "Walk done", "Someone got where ViceNet sent them (stopped short of the person, or at the spot)."},
+		{"locomotion_failed", "Walk failed", "Someone couldn't get where ViceNet sent them (no progress for 20 s, timed out, or the person was gone)."},
+		{"locomotion_suspended", "Walk taken over", "Another walk took over someone's walk (a higher or equal priority)."},
+		{"locomotion_recovery_started", "Walk recovery", "Someone made no progress: the route was asked for again, or a spot beside the goal was tried."},
+		{"locomotion_target_unreachable", "Walk refused", "A lower-priority walk wasn't given to someone already walking for something more important."},
+	} {
+		schema(ev.t, ev.name, ev.desc, true, 2*m, "{{ text }}", sf("owner", "string", "what sent them (approach, goto, talk_follow)"), sf("why", "string", ""), sf("distance", "number", "metres left"))
+	}
+	schema("activity_started", "Activity started", "An activity began (an invitation or favor was accepted).", true, 10*m, "{{ text }}")
+	schema("activity_recognized", "Activity recognized", "ViceNet recognised what's going on (dining, shopping, a ride, a suspected robbery...).", true, 10*m, "{{ text }}")
+	schema("activity_updated", "Activity updated", "A recognised activity became more certain.", true, 10*m, "{{ text }}")
+	schema("activity_interrupted", "Activity interrupted", "An activity paused (left the place, a stop on the way).", true, 10*m, "{{ text }}")
+	schema("activity_resumed", "Activity resumed", "An interrupted activity went on.", true, 10*m, "{{ text }}")
+	schema("activity_completed", "Activity completed", "An activity ended as it should.", true, 10*m, "{{ text }}")
+	schema("activity_abandoned", "Activity abandoned", "An activity was dropped.", true, 10*m, "{{ text }}")
+	schema("activity_participant_added", "Activity participant added", "Someone became part of an activity (participant, passenger, witness...).", true, 10*m, "{{ text }}")
+	schema("relationship_changed", "Relationship changed", "Someone's view of the player changed (a ledger entry).", true, 10*m, "{{ text }}")
+	schema("shared_experience_created", "Shared experience created", "A shared experience was remembered.", true, 10*m, "{{ text }}")
+	schema("player_movement", "Player movement", "The player started running or sprinting, or stopped.", true, 10*m, "{{ text }}")
+	schema("player_building", "Player building", "The player went into a building or outside.", true, 10*m, "{{ text }}")
+	schema("player_weapon", "Player weapon", "The player drew, put away or switched a weapon.", true, 10*m, "{{ text }}")
+	schema("ext_interaction", "Ext interaction", "An interaction a mod detected and reported.", true, 10*m, "{{ text }}")
+	schema("npc_name_learned", "Name learned", "Someone learned another person's name (heard it said, was told it).", true, 10*m, "{{ text }}", sf("name", "string", "whose name"), sf("how", "string", "where it came from"))
+	schema("item_handed", "Handed over", "The player handed a companion something from their hand (the game's hand-over), from the companion menu or said in talk.", true, 10*m, "{{ text }}", sf("item", "string", ""), sf("via_menu", "bool", "from the companion menu (not said in talk)"))
+	schema("hand_hold", "Holding hands", "The player took someone's hand (they walk hand in hand).", true, 10*m, "{{ text }}", sf("via_menu", "bool", "from the companion menu (not chosen in a line)"))
+	schema("hand_hold_end", "Hands let go", "The player and someone stopped holding hands.", true, 10*m, "{{ text }}", sf("why", "string", ""))
+	schema("paired_anim", "Two-person animation", "Two people did a two-person animation together (a hug, a kiss, a handshake...).", true, 10*m, "{{ text }}", sf("anim", "string", "which one"), sf("with_player", "bool", "one of them is the player"), sf("via_menu", "bool", "started from the companion menu (not chosen in a line)"))
 	schema("money_sent", "Money sent", "Money changed hands on BuckMe.", true, 10*m, "{{ text }}", sf("amount", "number", "dollars"))
 	schema("follower_changed", "Follower changed", "An NPC started or stopped following the player.", true, 10*m, "{{ text }}", sf("following", "bool", ""), sf("bodyguard", "bool", ""))
 	schema("hotkey", "Hotkey", "A ViceNet hotkey was pressed (talk, push-to-talk, menu, GM).", false, 0, "{{ data.name }}", sf("name", "string", "hotkey name"))
@@ -289,6 +322,7 @@ func emitEvent(typ string, data map[string]any, originator, target string, o Emi
 		publish("event", "", e.Text, map[string]any{"kind": typ, "importance": o.Importance, "source": o.Source})
 	}
 	go noteTogether(e) // (2.1.90)
+	go wmNote(e)       // (2.2.28)
 	dispatchEvent(e)
 	return e
 }

@@ -83,12 +83,13 @@ var actionDefs = []*ActionDef{
 				r.State = "failed" // (2.0.4) and no ride keeps them driving after you
 				rideMu.Unlock()
 			}
-			go func(key string) { // (2.0.46) they leave by car, toward where their day has them
+			go func(key, id string) { // (2.0.46) they leave by car, toward where their day has them
 				time.Sleep(6 * time.Second)
+				waitForDropOff(key, id) // (2.2.28) not out of your car while you're driving
 				if f := npcSnapshot(key); !f.Following && !f.Guard && !f.Deceased {
 					leaveByCar(f)
 				}
-			}(n.Key)
+			}(n.Key, n.ID)
 			return n.Name + " is no longer " + was
 		}},
 	{Name: "GetInPlayerVehicle", Category: "Companion", DefaultOn: true, Experimental: true, Description: "Get into the player's vehicle.",
@@ -323,18 +324,21 @@ var actionDefs = []*ActionDef{
 			if questGaveToPlayer(n) {
 				return n.Name + " handed it over"
 			}
+			if isBagWord(prm["item"]) && holdsBag(n) && gameConnected() { // the player's own bag: baghandover.go
+				startBag(n, false)
+				return n.Name + " is giving you your bag back"
+			}
 			if prm["item"] == "" || sameHandover(n.Key, prm["item"], false, 0) { // the Companion menu has just moved that gun
 				return ""
 			}
 			if isWeaponWord(prm["item"]) || gunTheyHave(n, prm["item"]) != 0 {
 				// (2.1.3) a holstered gun counts too (ViceNet.asi's drop_weapon)
 				if p, ok := s.ped(n.ID); ok && (p.Armed || hasGameWeapon(n)) {
-					pendingWeapon(n.ID, "player", prm["item"])
-					act("drop_weapon", n, "", gunToHand(n, prm["item"]))
+					gunToPlayer(s, n, prm["item"])                         // gunmeant.go
 					return n.Name + " is handing you their " + prm["item"] // into the player's inventory (gunTaken)
 				}
 			}
-			transferItem(n.ID, "player", prm["item"])
+			talkHandover(s, n, false, "item", prm["item"], nil, func() { transferItem(n.ID, "player", prm["item"]) })
 			return n.Name + " gave you: " + prm["item"]
 		}},
 	{Name: "ChangeOutfit", Category: "Social", DefaultOn: true,
@@ -453,16 +457,22 @@ var actionDefs = []*ActionDef{
 			if questPlayerGave(n) { // (2.2.11) the mission's delivery, handed over in person
 				return n.Name + " took it"
 			}
+			if isBagWord(prm["item"]) && gameConnected() && canHandOver(s, n.ID) { // the one on the player's back: baghandover.go
+				startBag(n, true)
+				return n.Name + " is taking your " + prm["item"]
+			}
 			if prm["item"] == "" || sameHandover(n.Key, prm["item"], true, gunInHand(s)) { // the Companion menu has just moved that gun
 				return ""
 			}
 			if guns := playerGuns(s, prm["item"]); len(guns) > 0 && gameConnected() { // in hand or put away
 				// the real gun: out of the player's loadout (the game's remove); its name comes back from the game
-				pendingWeapon("player", n.ID, prm["item"])
-				act("drop_weapon", n, "", playerGunArg(guns))
+				talkHandover(s, n, true, "gun", prm["item"], guns, func() {
+					pendingWeapon("player", n.ID, prm["item"])
+					act("drop_weapon", n, "", playerGunArg(guns))
+				})
 				return n.Name + " took your " + prm["item"]
 			}
-			transferItem("player", n.ID, prm["item"])
+			talkHandover(s, n, true, "item", prm["item"], nil, func() { transferItem("player", n.ID, prm["item"]) })
 			return n.Name + " took your " + prm["item"]
 		}},
 	{Name: "Brawl", Category: "Combat", DefaultOn: true, Params: `{"target": "who to fight with your fists: a name or description; empty = the player"}`,
@@ -1089,6 +1099,20 @@ func runAction(s *Snapshot, n NPC, name string, params map[string]string) {
 			return
 		}
 	}
+	// (2.2.28) quitting needs words for it: their line (or the player's last words to them) has to be about going.
+	// Rosario said "The fuck am I sprintin' for? My shoes are gonna be ruined. Where are we goin'?" with StopFollowing
+	// and left: nothing she said was about quitting.
+	if a.Name == "StopFollowing" && params["_forced"] != "1" && params["_byuser"] != "1" && !quitInWords(n) && !quitSelfRe.MatchString(params["_said"]) && !quitToldRe.MatchString(params["_told"]) {
+		publish("action", n.Name, n.Name+" chose StopFollowing, but nothing said was about leaving: kept as a companion", nil)
+		return
+	}
+	// (2.2.29) your crew (your employees and your companions) is never hostile to each other
+	if crewHostileAction(a.Name) && params["_forced"] != "1" && isCrewID(n.ID) {
+		if t, ok := findPedByDescription(s, n.ID, strings.ToLower(strings.TrimSpace(params["target"]))); ok && strings.TrimSpace(params["target"]) != "" && isCrewID(t.ID) {
+			publish("action", n.Name, n.Name+" chose "+a.Name+" against "+npcName(t.ID)+": refused (both are your crew)", nil)
+			return
+		}
+	}
 	// (2.1.74) someone who came to hurt the player (a hostile visitor or their crew, 30 minutes) never joins them:
 	// Wayne, sent with Carlos Delgado for payback, became a companion through FollowPlayer mid-fight
 	if joinsPlayer(a.Name) && params["_forced"] != "1" {
@@ -1118,6 +1142,7 @@ func runAction(s *Snapshot, n NPC, name string, params map[string]string) {
 		return
 	}
 	noteDone(n.Key, a.Name, params)
+	wmChose(n.ID, actionPast(a.Name)) // (2.2.28) what they did, in their working memory
 	vars := map[string]any{"actor": actorInfo(n.ID), "player": playerInfo(), "params": params, "npc": actorInfo(n.ID)}
 	if a.File.Notification != "" {
 		if t, err := renderString(a.Name+".notification", a.File.Notification, vars); err == nil {
@@ -1477,4 +1502,84 @@ func joinsPlayer(name string) bool {
 	}
 	return strings.Contains(l, "follow") || strings.Contains(l, "alongside") || strings.Contains(l, "comealong") ||
 		strings.Contains(l, "bodyguard") || strings.Contains(l, "hire") || strings.Contains(l, "joincrew")
+}
+
+var (
+	quitSelfRe = regexp.MustCompile(`(?i)\b(i'?m (out|done|leaving|gone|off|heading (home|out|off)|going home|outta here|out of here|not (coming|going|following|doing this))|i quit|count me out|find (yourself )?someone else|go (on )?without me|leave me (out|alone|be)|done with (you|this|it)|i'?ll (see|catch) you|see you( later| around)?|catch you later|later,|peace( out)?|bye|goodbye|so long|i'?m going home|take me home|drop me off|i need to go|gotta go|got to go|have to go|on my own|walk(ing)? away|not your (bitch|dog|errand girl|errand boy)|we'?re (done|through)|this is where i get off|get out of here)\b`)
+	quitToldRe = regexp.MustCompile(`(?i)\b(you can (go|leave|head (home|out|off))|(you should|just) go home|go home,? \w+$|head out|you'?re free to go|free to go|i don'?t need you|that'?s all( for today)?|catch you later|see you (later|tomorrow|around)|get lost|leave me alone|beat it|go away|you'?re fired|we'?re done|bye|dismissed|scram|you'?re done)\b`)
+)
+
+// quitInWords (2.2.28): something said in the last moments is about this companion going: their own line (15 s),
+// or the player's last words to them (60 s).
+func quitInWords(n NPC) bool {
+	lines := lastDLines(30)
+	for i := len(lines) - 1; i >= 0; i-- {
+		d := lines[i]
+		age := time.Since(d.Time)
+		if age > 60*time.Second {
+			break
+		}
+		if d.SpeakerID == n.ID && age <= 15*time.Second && quitSelfRe.MatchString(d.Text) {
+			return true
+		}
+		if d.SpeakerID == "player" && d.TargetID == n.ID && quitToldRe.MatchString(d.Text) {
+			return true
+		}
+	}
+	return false
+}
+
+// waitForDropOff (2.2.28): someone who quit while riding in your car stays in their seat until you get out, or
+// the car has stood still for 20 s (not a red light's few seconds), up to 30 minutes.
+func waitForDropOff(key, id string) {
+	still, told := time.Time{}, false
+	for i := 0; i < 1800; i++ {
+		s := currentWorld()
+		if s == nil {
+			return
+		}
+		p, ok := s.ped(id)
+		if !ok || p.Dead || !p.Inpv || !s.Player.Veh {
+			return
+		}
+		if f := npcSnapshot(key); f.Following || f.Guard {
+			return // back with you
+		}
+		if s.Player.Speed < 0.5 {
+			if still.IsZero() {
+				still = time.Now()
+			}
+			if !told {
+				told = true
+				publish("action", npcSnapshot(key).Name, npcSnapshot(key).Name+" waits to get out until you stop or get out", nil)
+			}
+			if time.Since(still) >= 20*time.Second {
+				return
+			}
+		} else {
+			still = time.Time{}
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// crewHostileAction (2.2.29): actions that turn someone on another person.
+func crewHostileAction(name string) bool {
+	switch name {
+	case "AttackPerson", "AimAt", "Brawl", "StartBrawl", "AttackTarget", "FireWarningShots", "Extort", "Rob", "Mug":
+		return true
+	}
+	return false
+}
+
+// isCrewID (2.2.29): one of the player's employees (active) or companions.
+func isCrewID(id string) bool {
+	if id == "" || id == "player" {
+		return false
+	}
+	if isCompanionID(id) {
+		return true
+	}
+	_, ok := employeeOf(id)
+	return ok
 }

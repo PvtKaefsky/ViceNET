@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -344,7 +345,7 @@ func TestLongSuggestionWrapsOnPanel(t *testing.T) {
 	phoneScreen(false)
 	waitSuggest(t, keys[0])
 	screen := phoneScreen(false)
-	for _, s := range []string{"Give me ten more minutes, I am", "almost there"} {
+	for _, s := range []string{"\tGive me ten more\n", "\tminutes, I am almost\n", "\tthere\n"} {
 		if !strings.Contains(screen, s) {
 			t.Fatalf("the panel does not show %q", s)
 		}
@@ -444,5 +445,150 @@ func Test_PHONE_22_SquareDuringAnOlderAsk(t *testing.T) {
 	waitSuggest(t, keys[0])
 	if s := suggestPicked(keys[0]); st.count() != 1 || s == "" {
 		t.Fatalf("Square asked meta %d times and gave %q", st.count(), s)
+	}
+}
+
+type phoneBox struct {
+	x, y, w, h float64
+	color      string
+	border     bool
+	letters    []string
+	lines      []string
+}
+
+func phoneBoxes(screen string) (l []phoneBox, field, borders int) {
+	const player, contact, input, white = "2B7BF0FF", "2C2F37FF", "262A34FF", "FFFFFFFF"
+	var last phoneBox
+	for _, row := range strings.Split(screen, "\n") {
+		var b phoneBox
+		if n, _ := fmt.Sscanf(row, "R\t%f\t%f\t%f\t%f\t%s", &b.x, &b.y, &b.w, &b.h, &b.color); n == 5 {
+			if b.color == white {
+				borders++
+			}
+			if b.color == input {
+				field = int(b.y*10000 + 0.5)
+			}
+			if b.color == player || b.color == contact {
+				b.border = last.color == white && last.x < b.x && last.y < b.y && last.x+last.w > b.x+b.w && last.y+last.h > b.y+b.h
+				l = append(l, b)
+			}
+			last = b
+			continue
+		}
+		var x, y, size float64
+		var color string
+		var align int
+		if n, _ := fmt.Sscanf(row, "T\t%f\t%f\t%f\t%s\t%d", &x, &y, &size, &color, &align); n != 5 {
+			continue
+		}
+		for i := range l {
+			if b := &l[i]; x >= b.x && x < b.x+b.w && y >= b.y && y < b.y+b.h {
+				b.letters = append(b.letters, fmt.Sprintf("%.4f %.4f %.4f %s", x-b.x, y-b.y, size, color))
+				b.lines = append(b.lines, row[strings.LastIndex(row, "\t")+1:])
+			}
+		}
+	}
+	slices.SortFunc(l, func(a, b phoneBox) int { return int((a.y - b.y) * 10000) })
+	return l, field, borders
+}
+
+func suggestionBoxes(t *testing.T, want ...string) []phoneBox {
+	t.Helper()
+	l, field, borders := phoneBoxes(phoneScreen(false))
+	if len(l) < 4 || borders != 1 {
+		t.Fatalf("%d bubbles and %d borders on the panel", len(l), borders)
+	}
+	for i, b := range l {
+		end := field
+		if i+1 < len(l) {
+			end = int(l[i+1].y*10000 + 0.5)
+		}
+		if int((b.y+b.h)*10000+0.5) > end {
+			t.Errorf("PHONE-43: the bubble %q covers what stands below it", b.lines)
+		}
+	}
+	for i, b := range l[len(l)-3:] {
+		if got := strings.Join(b.lines, "|"); got != want[i] {
+			t.Errorf("suggestion %d is %q, want %q", i+1, got, want[i])
+		}
+		if b.border != (i == 1) {
+			t.Errorf("PHONE-42: border around suggestion %d: %v", i+1, b.border)
+		}
+	}
+	return l
+}
+
+func Test_PHONE_42_SuggestionsLookLikeOwnMessages(t *testing.T) {
+	const own = "Give me ten more minutes, I am almost here"
+	check := func(t *testing.T, key string, want ...string) {
+		press(vkDDown)
+		l := suggestionBoxes(t, want...)
+		i := slices.IndexFunc(l, func(b phoneBox) bool { return strings.Join(b.lines, " ") == own })
+		if i < 0 {
+			t.Fatal("the player's message does not show")
+		}
+		mine := l[i]
+		for _, b := range l[len(l)-3:] {
+			if b.color != mine.color || fmt.Sprintf("%.3f", b.x+b.w) != fmt.Sprintf("%.3f", mine.x+mine.w) || !slices.Equal(b.letters, mine.letters[:min(len(b.letters), 3)]) {
+				t.Errorf("PHONE-42: the suggestion %+v does not look like the message %+v", b, mine)
+			}
+			if len(b.lines) == len(mine.lines) && (b.w != mine.w || b.h != mine.h) {
+				t.Errorf("PHONE-42: the suggestion %+v has not the size of the message %+v", b, mine)
+			}
+		}
+	}
+	t.Run("suggestions", func(t *testing.T) {
+		withSuggestAI(t, "Ok\nNot tonight\nGive me ten more minutes, I am almost there")
+		key := phoneContacts(t, 1)[0]
+		withPhone(t, false)
+		openThread(key)
+		appendMsg(key, PhoneMsg{From: "player", Text: own, Time: time.Now(), Read: true})
+		appendMsg(key, PhoneMsg{From: "npc", Text: "Hurry up", Time: time.Now(), Read: true})
+		phoneScreen(false)
+		waitSuggest(t, key)
+		check(t, key, "Ok", "Not tonight", "Give me ten more|minutes, I am almost|there")
+	})
+	t.Run("answers", func(t *testing.T) {
+		n := questTextCast(t, "ru")
+		withSuggestAI(t, threeReplies)
+		withPhone(t, false)
+		questTextJob(t, n, "Pier")
+		openThread(n.Key)
+		appendMsg(n.Key, PhoneMsg{From: "player", Text: own, Time: time.Now(), Read: true})
+		phoneScreen(false)
+		check(t, n.Key, "Принять", "Отклонить", "Отклонить (молча)")
+	})
+}
+
+func Test_PHONE_43_SuggestionsBelowTheMessages(t *testing.T) {
+	withSuggestAI(t, "I will be there in ten minutes\nWait for me at the old pier\nTonight I have no time at all")
+	key := phoneContacts(t, 1)[0]
+	withPhone(t, false)
+	openThread(key)
+	for i := range 20 {
+		appendMsg(key, PhoneMsg{From: []string{"player", "npc"}[i%2], Text: fmt.Sprint("text ", i), Time: time.Now(), Read: true})
+	}
+	phoneScreen(false)
+	waitSuggest(t, key)
+	press(vkDDown)
+	with := suggestionBoxes(t, "I will be there in ten|minutes", "Wait for me at the old|pier", "Tonight I have no time|at all")
+	if got := with[len(with)-4].lines; !slices.Equal(got, []string{"text 19"}) {
+		t.Errorf("PHONE-43: %q stands above the suggestions, want the last message", got)
+	}
+	top, now := with[len(with)-3].y, "\t"+hudText("just now")+"\n"
+	screen := phoneScreen(false)
+	if !strings.Contains(screen, now) {
+		t.Fatal("no message shows its time")
+	}
+	for _, row := range strings.SplitAfter(screen, "\n") {
+		var x, y float64
+		if n, _ := fmt.Sscanf(row, "T\t%f\t%f", &x, &y); n == 2 && strings.HasSuffix(row, now) && y > top {
+			t.Errorf("PHONE-43: a suggestion shows a time: %q", row)
+		}
+	}
+	updateConfig(func(c *Config) { c.Roles["meta"] = Role{Provider: "nosuchprovider", Models: []ModelParam{{"m", 0}}} })
+	without, _, _ := phoneBoxes(phoneScreen(false))
+	if len(with)-3 >= len(without) {
+		t.Errorf("PHONE-43: %d messages show with suggestions, %d without", len(with)-3, len(without))
 	}
 }

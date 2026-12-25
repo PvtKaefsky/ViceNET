@@ -136,7 +136,7 @@ void fmStep(uint64_t now) {
     if (f.on.valid() && (!ENTITY::DOES_ENTITY_EXIST(f.on) || (p.valid() && !(p == f.on)) || now - f.seenAt > FM_LOST_MS)) fmDrop();
     if (f.on.valid() && f.page[0] && f.calm && !f.askedAt && fmFight(f.on)) fmDrop();  // a fight began: back to "Companion"
     if (!f.on.valid()) {
-        if (p.valid() && now >= f.restUntil && !g_pair.active && !g_hand.phase) fmShow(p, "", g_fmWord);
+        if (p.valid() && now >= f.restUntil && !g_pair.active && !handingOver()) fmShow(p, "", g_fmWord);
         return;
     }
     if (f.askedAt) {  // chosen, the program's page hasn't come
@@ -220,7 +220,7 @@ void holdEnd(const char* why) {
         vh::invoke<void>(g_nKeepPartner, p, FALSE);
         vh::invoke<void>(g_nCfgFlag, p, HOLD_THEIR_FLAG, FALSE);
         if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, FALSE);
-        if (!PED::IS_PED_IN_COMBAT(p, Entity{}) && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+        if (!PED::IS_PED_IN_COMBAT(p, Entity{}) && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) clearFeet(p);
     }
     if (Companion* c = findComp(p)) c->busyUntil = nowMs();  // over: the companion loop has them follow again
     holdTell(p, false, why);
@@ -237,7 +237,7 @@ void holdCmd(const Entity& p, bool on) {
     if (!c) { holdTell(p, false, "they aren't with you"); return; }
     if (PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE) || PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) { holdTell(p, false, "not in a vehicle"); return; }
     if (reallyFights(p) || reallyFights(me)) { holdTell(p, false, "a fight"); return; }
-    if (g_pair.active || g_hand.phase) { holdTell(p, false, "they are busy"); return; }
+    if (g_pair.active || handingOver()) { holdTell(p, false, "they are busy"); return; }
     uint64_t now = nowMs();
     g_hold.npc = p; g_hold.at = now;
     c->busyUntil = now + 10000; c->leash = 1000.f;
@@ -269,7 +269,7 @@ void holdTick(uint64_t now) {
     if (!c || c->waiting) { holdEnd("told to do something else"); return; }
     if (PED::IS_PED_DEAD_OR_DYING(me, TRUE) || reallyFights(h.npc) || reallyFights(me)) { holdEnd("a fight"); return; }
     if (PED::GET_VEHICLE_PED_IS_USING(me, FALSE).valid() || PED::GET_VEHICLE_PED_IS_USING(h.npc, FALSE).valid()) { holdEnd("a vehicle"); return; }
-    if (now - h.at > 1000 && (!c->busyUntil || pairing(h.npc) || g_hand.phase)) { holdEnd("something else began"); return; }
+    if (now - h.at > 1000 && (!c->busyUntil || pairing(h.npc) || handingOver())) { holdEnd("something else began"); return; }
     c->busyUntil = now + 10000;
     float d = dist3(ENTITY::GET_ENTITY_COORDS(me, FALSE), ENTITY::GET_ENTITY_COORDS(h.npc, FALSE));
     if (d > HOLD_LOST_M) { holdEnd("too far apart"); return; }

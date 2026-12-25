@@ -356,6 +356,9 @@ scenarios check-words RUORD {45..60}
 scenarios reply-pieces TALK {37..42}
 scenarios ru-dialogue TALK 31 33 34 35 36
 scenarios place-names PHONE 33 34 35 36 37 38
+scenarios companion-words RUORD {61..71}
+scenarios suggestion-bubbles PHONE 42 43
+scenarios old-copy COPY 1
 rm -rf -- "$scratch"
 
 start=$EPOCHREALTIME
@@ -377,12 +380,22 @@ for check in "phone-tile:fork_phone_tile_test.sh fork_phone_letters_test.sh" plu
   record "${check%%:*}" "$status" "$(elapsed "$start")"
 done
 
-start=$EPOCHREALTIME
-status=fail
-script="$WORK/plugin/tests/fork_phone_letters_test.sh"
-if grep -q PLUG-31 "$script" && grep -q PLUG-32 "$script"; then
-  bash "$script" && status=pass
-else
-  echo "phone-steps -> no test for PLUG-31 and PLUG-32"
-fi
-record phone-steps "$status" "$(elapsed "$start")"
+named() {
+  local start=$EPOCHREALTIME status=pass check=$1 script="$WORK/plugin/tests/$2" id
+  shift 2
+  for id in "$@"; do
+    grep -q -- "$id" "$script" && continue
+    echo "$check -> no test for $id"
+    status=fail
+  done
+  if [ "$status" = pass ]; then
+    case $script in
+      *.luau) bash "$WORK/probe/luau_load.sh" "$WORK/plugin/src/vicenet.cpp" "$WORK/plugin/tests" || status=fail ;;
+      *) bash "$script" || status=fail ;;
+    esac
+  fi
+  record "$check" "$status" "$(elapsed "$start")"
+}
+named phone-steps fork_phone_letters_test.sh PLUG-31 PLUG-32
+named display-bubbles fork_phone_letters_test.sh PHONE-40 PHONE-43
+named panel-bubbles fork_vicenet_apps_test.luau PHONE-41 PHONE-43

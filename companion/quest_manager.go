@@ -219,6 +219,19 @@ func validateQuest(q *Quest) error {
 				return fmt.Errorf("objective %s (%s): %v", o.ID, o.Type, err)
 			}
 		}
+		// (2.2.26) nobody down or dead, no gang member and nobody with a grudge as the person a step sends you to
+		// (fighting someone is the exception: DefeatNPC, CompleteBrawl)
+		if o.Type != "DefeatNPC" && o.Type != "CompleteBrawl" {
+			for _, k := range []string{"actorId", "otherId"} {
+				if vn := pStr(o, k); vn != "" {
+					if n, ok := personaByID(vn); ok {
+						if why := questPersonOK(n, currentWorld()); why != "" {
+							return fmt.Errorf("objective %s: %s can't be in this step: %s; pick someone else", o.ID, n.Name, why)
+						}
+					}
+				}
+			}
+		}
 		o.Status = ObjInactive
 	}
 	// (2.2.7) a step about a person gets the place it means ("Meet Brandi at The Vault"); a place named has to exist

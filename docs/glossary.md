@@ -80,3 +80,8 @@
 | Companion menu | game | The option beside the game's `Greet` and `Taunt` on a person who is with the player, with choices for handing over items and guns, holding hands and animations, `Компаньон` in Russian, which is a different thing from the program `ViceNet.exe`. | `onCompanionMenu`, `PMENU`, `PMPAGE` | partner menu |
 | Streamed reply | companion | A reply that the provider sends in pieces while the model writes it. | `chatStream` | |
 | Early line | companion | The spoken line of a streamed reply, taken from the pieces that have arrived and spoken before the reply has ended. | `lineReady`, `chatEarly` | |
+| Invitation | companion | A companion's or another person's proposal to do something together, such as a meal, a drink or a ride, which the player accepts, declines or postpones in words. | `Offer`, `newOffer` | job offer |
+| Situation | companion | What the player and the people nearby are doing now, such as a meal or a robbery, recognised from the game with a confidence and told to the people it concerns. | `ActivitySession`, `situationNote` | |
+| Companion needs | companion | The seven values of a companion from 0 to 100, hunger, thirst, fatigue, boredom, stress, social and fun, that lead to suggested activities. | `needs`, `needsTick` | |
+| Whispering party | companion | The player and the companions while the party's state is `Stealth`, `Cautious` or `Recovering`, when companions whisper. | `partyStealthState`, `stealthWhisper` | |
+| Driving supervisor | game | The part of the plugin that keeps the cars of employees and companions driving behind the player. | `CARFOL`, `carfolTick` | |

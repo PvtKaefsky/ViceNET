@@ -285,6 +285,11 @@ func matchCloth(desc string, male bool, skip map[string]bool) (clothingItem, boo
 // ---- reading and dressing (ViceNet.asi)
 
 func clothPedID(who string) string {
+	// (2.2.26) only "player" is the player. "" was too, so an employee who wasn't in the game (no ped id) was
+	// dressed by dressing the player: "Make outfit the role's" put the role's outfit on Jason.
+	if who == "" {
+		return ""
+	}
 	if who == "player" {
 		if s := currentWorld(); s != nil && s.Player.ID != "" {
 			return s.Player.ID
@@ -725,6 +730,7 @@ func fixFace(pedID string) error {
 		return strings.Join(out, " ")
 	}
 	var miss []string
+	refused := map[string]bool{} // (2.2.26) their own kits the game refused even put in first
 	for try := 0; try < 2; try++ {
 		items, err := listWorn(pedID)
 		if err != nil {
@@ -760,6 +766,8 @@ func fixFace(pedID string) error {
 			k = strings.ToUpper(k)
 			if !ownKit[k] {
 				clash = append(clash, k)
+			} else {
+				refused[k] = true
 			}
 		}
 		if len(clash) > 0 {
@@ -784,6 +792,12 @@ func fixFace(pedID string) error {
 		if len(miss) == 0 {
 			return nil
 		}
+	}
+	// (2.2.27) their own items the game refused although they went in first: the record keeps them (it's what they
+	// had); the game can't rebuild those item by item, but a fresh copy made from their first look has them, and the
+	// outfit change that follows now keeps them (ViceNet.asi builds it from the game's own copy of what they wear)
+	if len(refused) > 0 {
+		docWrite("outfits", fmt.Sprintf("%s: %d of their own items [%s] can't be put back item by item (the game refuses them): a fresh copy from their first look instead", npcName(pedID), len(refused), named(miss)))
 	}
 	// (2.1.94) still not there: a fresh copy of them in the look they were first seen in, right where they stand
 	if rerr := respawnOwnLook(pedID); rerr != nil {
@@ -912,34 +926,22 @@ func respawnOwnLook(pedID string) error {
 	if len(clothes) == 0 {
 		return nil
 	}
-	bodyFixMu.Store(id, true) // no repair runs on this change: it's checked here
-	err = setPieces(id, clothes)
-	time.Sleep(1500 * time.Millisecond)
-	after, lerr := listWorn(id)
-	if lerr == nil {
-		if lost := bodyMissing(bodyMissingBase(own, fresh), after); len(lost) > 0 {
-			// those clothes take part of them off again: back to the clothes of the first look
-			var freshClothes []string
-			for _, it := range fresh {
-				if len(it) == 16 {
-					if cloth, known := gameSaysCloth(strings.ToUpper(it[8:])); known && cloth {
-						freshClothes = append(freshClothes, strings.ToUpper(it))
-					}
+	// (2.2.28) the fresh copy stays exactly as the game made it: hair, face and the clothes of their first look.
+	// Putting the outfit back on took their hair or face off again 2-3 s later (the outfit has to be rebuilt item by
+	// item, and the game refuses some of their own items that way), and going back to the first look's clothes
+	// couldn't bring them back either. Someone this happens to isn't dressed automatically any more (role outfit,
+	// kept outfit); dressing them from the dashboard still tries, and this repair catches it again.
+	{
+		var freshClothes []string
+		for _, it := range fresh {
+			if len(it) == 16 {
+				if cloth, known := gameSaysCloth(strings.ToUpper(it[8:])); known && cloth {
+					freshClothes = append(freshClothes, strings.ToUpper(it))
 				}
 			}
-			docWrite("outfits", fmt.Sprintf("%s: the clothes they had on take %d of their own items off again %v: they stay in the clothes they were first seen in", n.Name, len(lost), lost))
-			setPieces(id, freshClothes)
-			time.Sleep(1200 * time.Millisecond)
-			withNPC(n.Key, func(x *NPC) { x.KeptClothes = append([]string(nil), freshClothes...) })
-			bodyFixMu.Delete(id)
-			return ownLookAgain(n.Key, id, bodyMissingBase(own, fresh))
 		}
-	}
-	bodyFixMu.Delete(id)
-	if err != nil {
-		docWrite("outfits", n.Name+": their clothes couldn't go back on the fresh copy: "+err.Error())
-	} else {
-		docWrite("outfits", n.Name+": their clothes are back on, face and hair as they were first seen")
+		withNPC(n.Key, func(x *NPC) { x.KeptClothes = append([]string(nil), freshClothes...); x.DressBreaks = true })
+		docWrite("outfits", n.Name+": the fresh copy keeps the look the game made (hair, face and their first clothes): the outfit isn't put back on, it took part of their face or hair off")
 	}
 	return nil
 }
@@ -986,7 +988,7 @@ func bodyRepair(pedID string, rm []string, refresh bool) {
 	}
 	if len(miss) > 0 {
 		docWrite("outfits", fmt.Sprintf("%s: %d of their own items (face, hair…) went missing with the change: putting them back", npcName(pedID), len(miss)))
-		defer keptAsWorn(npcSnapshot(pedID).Key)
+		markDressBreaks(pedID)
 	}
 	if err := fixFace(pedID); err != nil {
 		docWrite("outfits", fmt.Sprintf("%s: their face and hair couldn't be put back: %v", npcName(pedID), err))
@@ -1391,7 +1393,7 @@ func companionPeds(s *Snapshot, r float64) []Ped {
 func outfitKeepTick(s *Snapshot) {
 	for _, p := range companionPeds(s, 40) {
 		n := npcSnapshot(p.ID)
-		if n.Key == "" || len(n.KeptClothes) == 0 || keptFails[n.Key] >= 3 || time.Since(keptTry[n.Key]) < 2*time.Minute || changedRecently(p.ID, 90*time.Second) || clothIsBusy(p.ID) {
+		if n.Key == "" || len(n.KeptClothes) == 0 || n.DressBreaks || keptFails[n.Key] >= 3 || time.Since(keptTry[n.Key]) < 2*time.Minute || changedRecently(p.ID, 90*time.Second) || clothIsBusy(p.ID) {
 			continue
 		}
 		envMu.Lock()
@@ -1402,9 +1404,6 @@ func outfitKeepTick(s *Snapshot) {
 		}
 		items, err := listWorn(p.ID)
 		if err != nil {
-			continue
-		}
-		if keptBodyLost(p, n.Key, items) {
 			continue
 		}
 		cur := pieceItems(wornPieces(items))
@@ -1925,7 +1924,7 @@ func webOutfits(mux *http.ServeMux) {
 				err = firstErr(e, errors.New("not a known person"))
 			} else {
 				ids := pieceItems(wornPieces(items))
-				withNPC(n.Key, func(x *NPC) { x.KeptClothes = ids })
+				withNPC(n.Key, func(x *NPC) { x.KeptClothes, x.DressBreaks = ids, false }) // (2.2.28) you asked for it kept
 			}
 		case "forget":
 			if n := npcSnapshot(clothPedID(id)); n.Key != "" {
@@ -1957,7 +1956,7 @@ func despawnPed(id string) {
 	if id == "" {
 		return
 	}
-	sendCmd("ACT", "despawn", id, noID, "")
+	sendCmd("ACT", "despawn_hard", id, noID, "")
 	go func() {
 		time.Sleep(4 * time.Second)
 		if w := currentWorld(); w != nil {
@@ -1967,4 +1966,15 @@ func despawnPed(id string) {
 			}
 		}
 	}()
+}
+
+// markDressBreaks (2.2.28): dressing this person took part of their face or hair off: no automatic dressing for
+// them from now on (role outfit, kept outfit). The dashboard can still dress them by hand.
+func markDressBreaks(pedID string) {
+	n := npcSnapshot(pedID)
+	if n.Key == "" || n.DressBreaks {
+		return
+	}
+	withNPC(n.Key, func(x *NPC) { x.DressBreaks = true })
+	docWrite("outfits", n.Name+": putting clothes on them takes part of their face or hair off: they won't be dressed automatically any more (role or kept outfit)")
 }

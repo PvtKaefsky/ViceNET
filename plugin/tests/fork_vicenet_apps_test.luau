@@ -73,4 +73,76 @@ do
   expect("PLUG-2 a view that is not the tile's", phoneOk(), false)
   hudAt = NOW
   expect("PLUG-2 on_hud alive draws any view", phoneOk(), true)
+
+  local rects, field
+  on(vise.ui.draw_rect, function(x, y, w, h, r, g, b)
+    table.insert(rects, { x = x, y = y, w = w, h = h, c = r .. "," .. g .. "," .. b, light = math.min(r, g, b) > 0.9 })
+  end)
+  local function thread(...)
+    local items = { ... }
+    for _, it in items do it.b, it.c = it.b or "", "" end
+    table.insert(items, { k = "i", a = "", b = "Message" })
+    drawn, rects = {}, {}
+    drawThread(100, 50, 300, 400, items)
+    field = rects[1].y
+  end
+  local function bubble(text)
+    local out = nil
+    for i, r in rects do
+      local said, ink = {}, nil
+      for _, d in drawn do
+        if d.x >= r.x and d.x < r.x + r.w and d.y >= r.y and d.y < r.y + r.h then
+          table.insert(said, d.s)
+          ink = (ink or "") .. d.r .. "," .. d.g .. "," .. d.b .. ";"
+        end
+      end
+      if not r.light and table.concat(said, " ") == text then
+        local e = rects[i - 1]
+        out = { x = r.x, y = r.y, w = r.w, h = r.h, c = r.c, right = r.x + r.w, lines = #said, ink = string.split(ink, ";")[1],
+          border = e ~= nil and e.light and e.x < r.x and e.y < r.y and e.x + e.w > r.x + r.w and e.y + e.h > r.y + r.h }
+      end
+    end
+    if out == nil then error("PHONE-41 no bubble holds the whole text: " .. text, 2) end
+    return out
+  end
+  on(vise.ui.draw_text, function(x, y, s, r, g, b) table.insert(drawn, { x = x, y = y, s = s, r = r, g = g, b = b }) end)
+  local wide = "Give me ten more minutes, I am almost there"
+  for _, says in { { "Yes", "Later", wide }, { "Accept", "Deny", "Deny (Silent)" } } do
+    thread({ k = "m<", a = "Where are you?", b = "10:40" }, { k = "m>", a = "I am on the way to the pier now", b = "10:41" },
+      { k = "s", a = says[1] }, { k = "S", a = says[2] }, { k = "s", a = says[3] })
+    local mine, theirs = bubble("I am on the way to the pier now"), bubble("Where are you?")
+    expect("PHONE-41 the contact's side", theirs.x, 104)
+    expect("PHONE-41 the contact's colour differs", theirs.c ~= mine.c, true)
+    local below, times = mine.y + mine.h, 0
+    for i, text in says do
+      local b = bubble(text)
+      expect("PHONE-41 colour of " .. text, b.c, mine.c)
+      expect("PHONE-41 letters of " .. text, b.ink, mine.ink)
+      expect("PHONE-41 right edge of " .. text, b.right, mine.right)
+      expect("PHONE-41 width of " .. text, b.w <= math.floor(300 * 0.86), true)
+      expect("PHONE-41 lines of " .. text, b.lines, if text == wide then 3 else 1)
+      expect("PHONE-41 border around " .. text, b.border, i == 2)
+      expect("PHONE-43 " .. text .. " below what stands before it", b.y >= below, true)
+      below = b.y + b.h
+    end
+    expect("PHONE-43 above the message field", below <= field, true)
+    for _, d in drawn do if string.find(d.s, ":", 1, true) then times += 1 end end
+    expect("PHONE-43 times", times, 2)
+  end
+  local long, shown, two = {}, {}, "I will be there in ten minutes"
+  for i = 1, 30 do long[i] = { k = if i % 2 == 0 then "m<" else "m>", a = "text " .. i } end
+  for case = 1, 2 do
+    thread(table.unpack(long))
+    shown[case] = #drawn - 1
+    for _, a in { two, two .. " 2", two .. " 3" } do table.insert(long, { k = if a == two then "S" else "s", a = a }) end
+  end
+  expect("PHONE-43 fewer messages", shown[2] - 6 < shown[1] and shown[2] > 6, true)
+  local above = bubble("text 30")
+  for _, a in { two, two .. " 2", two .. " 3" } do
+    local b = bubble(a)
+    expect("PHONE-43 two lines", b.lines, 2)
+    expect("PHONE-43 nothing covered", above.y + above.h <= b.y, true)
+    above = b
+  end
+  expect("PHONE-43 the field uncovered", above.y + above.h <= field, true)
 end

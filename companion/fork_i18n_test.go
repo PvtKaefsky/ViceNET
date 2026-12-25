@@ -925,3 +925,74 @@ func Test_I18N_18_KeysMatchTheirLookup(t *testing.T) {
 		t.Errorf("the new group's row: %q", got)
 	}
 }
+
+func forgetNotices() {
+	dupMu.Lock()
+	dupSeen, recentNotes = map[string]time.Time{}, nil
+	dupMu.Unlock()
+}
+
+func Test_I18N_30_MissingGunInRussian(t *testing.T) {
+	g, n := newCompanionMenuGame(t, "ru")
+	uiConnected(t)
+	companionMenuUnqueue()
+	forgetNotices()
+	gunToPlayer(currentWorld(), n, "Hawk & Little Morgan")
+	f := g.wait(t, "the notice", func(f []string) bool { return f[0] == "UI" && len(f) > 3 })
+	if want := "Рэй Рейес: при себе нет Hawk & Little Morgan"; f[3] != want {
+		t.Errorf("%q, want %q", f[3], want)
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}
+
+func Test_I18N_30_RoleOutfitRefusedInRussian(t *testing.T) {
+	const refused = `{"ok":false,"why":"the game won't rebuild their hair or face in a new outfit: nothing was changed"}`
+	const reason = "игра не может сохранить волосы или лицо в новой одежде, поэтому ничего не изменено"
+	questTextCast(t, "ru")
+	id, g := jobEmployee(t, 30, Employee{Role: "Bouncer", Outfit: "role"}, nil)
+	withNPC(id, func(n *NPC) { n.Name = "Ray Reyes" })
+	shirt := youthPiece(t, "T-shirts & shirts", "T-Shirt")
+	staffMu.Lock()
+	staff.Roles["bouncer"].Pieces = []string{shirt}
+	staffMu.Unlock()
+	uiConnected(t)
+	companionMenuUnqueue()
+	forgetNotices()
+	g.mu.Lock()
+	g.refuse, g.others = refused, nil
+	g.mu.Unlock()
+	actionByName("FixRoleOutfit").run(currentWorld(), npcSnapshot(id), nil)
+	shown := ""
+	eventually(t, "the notice", 5*time.Second, func() bool {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		for _, c := range g.others {
+			if f := strings.Split(c, "\t"); f[0] == "UI" && len(f) > 3 {
+				shown = f[3]
+			}
+		}
+		return shown != ""
+	})
+	if want := "Рэй Рейес: одежду роли не удалось надеть: " + reason; shown != want {
+		t.Errorf("the action: %q, want %q", shown, want)
+	}
+	g.mu.Lock()
+	g.refuse = refused
+	g.mu.Unlock()
+	mux := http.NewServeMux()
+	staffAPI(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/fw/employees/"+id, strings.NewReader(`{"do":"fix_outfit"}`)))
+	var reply struct{ Message string }
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+		t.Fatalf("%v: %s", err, rec.Body)
+	}
+	if got, want := tr(reply.Message), "одежду роли не удалось надеть: "+reason; got != want {
+		t.Errorf("the dashboard: %q as %q, want %q", reply.Message, got, want)
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}

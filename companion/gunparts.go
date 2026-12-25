@@ -314,17 +314,13 @@ func gunTheyHave(n NPC, said string) uint32 {
 			}
 		}
 	}
-	best := uint32(0)
-	for h := range has {
-		name := rtWeapons[h]
-		if strings.EqualFold(strings.TrimSpace(said), name) {
-			return h
-		}
-		if soundsLikeGun(said, name) && (best == 0 || h < best) {
-			best = h
+	hand, back := gunsSeenOn(n.ID) // seen on them, whatever the record says
+	for _, h := range []uint32{hand, back} {
+		if h != 0 {
+			has[h] = true
 		}
 	}
-	return best
+	return gunAmong(has, back, said)
 }
 
 // gunToHand: for ViceNet.asi's drop_weapon: which gun they said ("" leaves it to the one in their hand).

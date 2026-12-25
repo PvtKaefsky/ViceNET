@@ -418,7 +418,7 @@ Events: `npc_bond_set`, `npc_household_set`.
 | Companions (how long, what happened) | `GET /companions` (with `since`, `together`, `mood`); `POST /actors/{id}/follow {"on": true, "guard": false}` |
 | Give All Gun (2.1.88) | `POST /companions/give-gun` (a plain copy of the gun in the player's hand, to every companion) |
 | Real gun hand-overs (2.2.3) | the actions `AcceptItemFromPlayer` (the player hands a gun over: "take this Kozlov", in their hands or put away) and `GiveItemToPlayer` / `GiveItemToPerson`, through `POST /actions/{name}/execute`. The gun changes hands in the game with its parts and colours (kept per person in the save chain's `given_parts.json`). An NPC who gives you a gun puts it in your inventory. Results and failures come as `item` notices on `GET /events/stream`. An empty `gunparts_off.txt` beside ViceNet.exe turns parts off (plain guns, dropped at your feet as before). |
-| Companion menu | the setting `companion_menu` (`GET/POST /config`, on by default): "Companion" beside the game's Greet / Taunt when the player focuses on a companion, with Give Item, Give Weapon, Take Weapon, Handhold and Anims. Holding hands and the animations are for adults only. |
+| Companion menu | the setting `companion_menu` (`GET/POST /config`, on by default): "Companion" beside the game's Greet / Taunt when the player focuses on a companion, with Give Item, Give... (Give Weapon, Give Bag), Take... (Take Weapon, Take Bag), Handhold and Anims. A bag someone holds for the player, and what is in it, is kept per person in the save chain's `held_bags.json`. Holding hands and the animations are for adults only. |
 | Long guns on companions' backs (2.2.3) | the setting `back_guns` (`GET/POST /config`, off by default). Strangers near enough to see the gun know that person is armed. |
 | Getting hurt stays with them (2.1.91) | `GET /actors/{id}/ordeal` |
 | Employees (2.1.60-2.1.64) | `GET /employees`; hire, fire, raise, train, collect: the actions `HireNPC`, `FireNPC`, `GiveRaise`, `TrainEmployee`, `CollectEarnings`, `UpdateNPCRole` through `POST /actions/{name}/execute` |
@@ -556,6 +556,88 @@ POST /api/v1/quests
 | `despawn_hard` | ViceNet.asi `game` executors | Deletes a ped the deferred delete left behind (out of its car and tasks, then `DELETE_PED`), or hides it for good. |
 | `standing_close` event | event bus | Short-lived. Data: `distance`, `threat` (1-5, also the importance). Actors: who's standing close, then the person. |
 | `SetPace` action | removed | The pace is set with `/pace` or the menus. |
+
+## What 2.2.33 added
+
+- Nothing new in the API: a fix to the phone screen script (scripts\lib\vicenet_phone_screen.luau).
+
+## What 2.2.32 added
+
+- Nothing new in the API: PR #103 (bag hand-overs) merged with 2.2.31.
+
+## What 2.2.31 added
+
+- `GET /api/v1/stealth`: the party's stealth state (Normal, Cautious, Stealth, Combat, Recovering), where you are (Authorized, Public, Restricted, Unauthorized, Unknown), whether you're crouched or told them to keep quiet, the whisper radius (4 m), lines held back, and who whispers.
+- `GET /api/v1/carfollow`: Follow-in-car sessions (generation id, convoy slot) and the supervisor's state per driver every second: mode (following, catching_up, decelerating, approaching_stationary, parking, parked_waiting, need_driver), gap, height difference, both speeds, closing speed, braking distance needed, cruise speed asked, the top speed, task reissues, driving style.
+- Plugin command `CARFOL <driver> <veh> <max m/s> <rush 0|1> <slot> <task 0 coord|1 follow|2 escort> <gen>` / `CARFOL <driver> off <gen>`; state lines `{"t":"carfol",...}`.
+- Settings: `companion_stealth`, `car_follow_supervisor` (default on), `car_follow_task` (coord | follow | escort), `car_follow_supervisor_overflow` (default off). `companion_car_mph` is a ceiling now (55 for new configs).
+- Dialogue lines carry `whisper` (heard within 4 m); the dialogue event of a companion's whisper has no words.
+- Event `item_handed` has `via_menu` (false: said in talk, which uses the game's hand-over too since PR #102).
+
+## What 2.2.30 added
+
+- Inner thoughts are removed: no prompt asks for a THOUGHT line, none are kept, shown or fed back, and the `player_thought` / `npc_thought` trigger responses make no AI call (they do nothing). A THOUGHT line a model writes anyway is still cut from the reply, never spoken. The `thoughts`, `thoughts_kept` and `thought_chance` settings no longer do anything.
+- Live Feed items carry their AI call (`llm`) more often: besides an explicit `call` id, the newest call of a role that makes that kind of line, made in the last 20 s for the person the line is from (or a person a Game Master line names).
+
+## What 2.2.29 added
+
+Situational awareness (`situational_awareness`):
+- `GET /api/v1/situation`: activity sessions going on and recently ended (type, status suspected / recognized / active / interrupted / resumed / completed / abandoned, confidence, evidence and contradicting evidence, each person's part: participant, passenger, witness, staff, unaware), the recognition log and the player observer log.
+- `GET /api/v1/situation/npc?id=`: one person's awareness: their activities and role, the evidence they saw, the prompt text, the events they know (working memory), their shared experiences.
+- `POST /api/v1/situation/observe` `{type, text, actor?, target?, confidence?}`: a mod reports an interaction it detected (event `ext_interaction`).
+- Recognised: time_together, dining, drinks, shopping, transport, combat, suspected_robbery, business (your place), medical. Deterministic rules on the snapshot and events; no model calls.
+- Events: `activity_started`, `activity_recognized`, `activity_updated`, `activity_interrupted`, `activity_resumed`, `activity_completed`, `activity_abandoned`, `activity_participant_added`, `shared_experience_created`, `player_movement`, `player_building`, `player_weapon`, `ext_interaction`.
+- Shared experiences are kept in `saves/<profile>/sharedexp.json` (one per kind, person and day; repeats are counted).
+- Native coverage: `docs/NATIVE_EVENT_COVERAGE.md`.
+
+Relationships (`relationship_progression`):
+- `GET /api/v1/relationship?id=`: affinity, trust, respect, loyalty, familiarity (0-100), romantic, level (Hostile … Trusted Companion), loyalty tier for staff and crew.
+- `GET /api/v1/relationship/history?id=`: the ledger (every change, its source, base and applied values, the diminishing factor).
+- `GET /api/v1/relationship/rewards`: the reward kinds and values. Override them with the `relationship_rewards` setting (by kind).
+- `POST /api/v1/relationship/apply` `{id, tx, kind | deltas, reason?, requested?, romantic?}`: a validated change (deltas within ±15 each); the same tx is never applied twice. Event `relationship_changed`.
+- Trust, respect, loyalty and romantic interest are kept in `saves/<profile>/relattrs.json`; affinity and familiarity stay in relationships.json.
+
+Invitations, favors and needs (`conversation_offers`, `npc_needs`, `activity_suggest_cooldown_min`):
+- `GET /api/v1/offers`: invitations and favors and where they are (pending, open, accepted, declined, postponed, done, abandoned, expired, cancelled).
+- `GET /api/v1/needs`: companions' hunger, thirst, fatigue, boredom, stress, social need, fun.
+- `POST /api/v1/offers/generate` `{id, kind?, why?}`: have someone ask (kind: dining, drinks, shopping, beach, park, time, ride; empty: their own pick, which may be nothing).
+
+Staff and vehicles:
+- `GET /api/v1/workplace`: scenario spots seen used at your workplaces (occupied, reserved, failures), boundaries, the activity log, occupation profiles.
+- `POST /api/v1/workplace/boundary` `{place, radius}` (5-120 m); `POST /api/v1/workplace/occupation` `{profile, scenarios: [scenario name prefixes]}`.
+- Settings `staff_sandbox`, `staff_activity_weights` (occupation, environment, coworker, observe, walk, phone).
+- `GET /api/v1/business/visits`: business visits going on with their lifecycle (Traveling, Arrived, Waiting, In Conversation, Awaiting Decision, Resolved, Failed).
+- `GET /api/v1/vehicles/spawn-spot?x=&y=&z=&min=&max=&purpose=`: a safe roadside spot (reserved 3 minutes); `GET /api/v1/vehicles/reservations`.
+
+## What 2.2.28 added
+
+- `GET /api/v1/social/identity?a=&b=`: what person a knows about person b (name or only their look, how they know them, b's role as a sees it, where it came from). a and b: entity id, NPC key or name.
+- `GET /api/v1/social/known?id=`: one person's view of everyone around the player.
+- `GET /api/v1/social/learned`: the names learned this save chain, with how and when (`saves/<profile>/social.json`). Names learned before 2.2.28 still count; their source reads "learned earlier".
+- New knowledge rules: a visitor and the crew they came with know each other's names; a customer and the employee serving them know each other's role, not their name.
+- A line's prompt has the person's job now (their role at your place) before the bio's occupation.
+- Event `npc_name_learned` (`name`, `how`): someone learned another person's name.
+- `GET /api/v1/dialogue/traces`: every NPC line timed by stage (prompt_built, first_words, spoken, voice_requested, total), the last 300, with median / p90 / p95. Shown on Debug → Dialogue timing.
+- `GET /api/v1/memory/working?id=`: what a person saw or did in the last 15 minutes, where their things came from (hand-overs and purchases, `saves/<profile>/provenance.json`) and the text their prompt gets. Shown on Debug → Who knows what.
+- Settings `causal_context` (default on): a line's prompt has that working memory and where their things came from. `gm_developments` (default on): GameMaster scenes start from what both people saw lately and haven't discussed (an hour per pair); what only one saw is marked.
+- StopFollowing chosen by the AI needs words for it: their line (or your last words to them) has to be about leaving; menu, dashboard and the game's own reasons still work as before.
+- Someone who quits while riding in your car stays seated until you get out or the car stands still for 20 s.
+
+## What 2.2.27 added
+
+- **`GET /api/v1/locomotion`** returns `{"walks":[{"id","name","req","owner","state","why","distance_m","to","priority","reassigns","x","y","z","at","started","recoveries"}]}`, newest first.
+- **Events:** `locomotion_started`, `locomotion_completed`, `locomotion_failed`, `locomotion_suspended`, `locomotion_recovery_started`, `locomotion_target_unreachable` (data: `owner`, `why`, `distance`). These aren't kept as NPC context.
+- **ViceNet.asi `{"t":"loco"}` lines:** `id`, `req`, `owner`, `ev` (started, completed, failed, suspended, cancelled, recovery, refused), `why`, `d`, `type`, `prio`, `re`, `to`, `x/y/z`.
+- **Owners and priorities:** `approach` 50, `goto` 50, `talk_follow` 40.
+- **CLOTHSET:** first the new pieces are put in, then the game's copy of what the ped wears (`_COPY_PED_OUTFIT_TO_COLLECTION`) is added into the same outfit. This is used only when every new piece and every body item is in and nothing in the remove list is. Otherwise the outfit is rebuilt item by item, refusing any change that would lose a body item.
+
+## What 2.2.26 added
+
+- **Events:** `hand_hold` (data `via_menu`), `hand_hold_end` (`why`), `item_handed` (`item`), `gun_given` and `gun_received` (`gun`), `paired_anim` (`anim`, `with_player`, `via_menu`). There are five new default triggers that react to them.
+- **ViceNet.asi `ACT talk_hold <companion> <whoever> <seconds>`:** holds a companion's following while they talk to someone (0 ends it). `approach` to anyone but the player sets 45 s by itself.
+- **ViceNet.asi `approach`:** uses the route planner at any distance, ignores a repeat while the ped is already on its way to the same target, and stops at 1.6-2.6 m.
+- **`talk_package_idle_s`:** the default is now 40 (it was 10). It's migrated only from the old default.
+- **Quests:** `questPersonOK` rejects people who are down or dead, gang members (`REL_GANG_*`), and anyone with a grudge (nemesis score 10+) as a step's `actorId`/`otherId`, except in `DefeatNPC` and `CompleteBrawl`. `offLimitsAt` adds gang ground.
 
 ## What 2.2.25 added
 

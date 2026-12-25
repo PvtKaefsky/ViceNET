@@ -28,7 +28,6 @@ var gsRows = []gsRow{
 		Options: []string{"overhead", "bottom", "npc", "off"}, OptLabels: []string{"Overhead", "Bottom", "NPCs Only", "Off"}},
 	{Key: "subs_offscreen_bottom", Tab: "Talk", Kind: "toggle", Label: "Off-Screen Lines At Bottom", Desc: "On: when the person speaking is off screen, their line shows at the bottom. Off: it isn't shown."},
 	{Key: "nearby_radius", Tab: "Talk", Kind: "slider", Label: "Nearby Radius (m)", Desc: "Only NPCs this close talk and hear you.", Min: 6, Max: 40, Step: 1},
-	{Key: "thoughts", Tab: "Talk", Kind: "toggle", Label: "Inner Thoughts", Desc: "Every line comes with what they really think."},
 	{Key: "game_master", Tab: "Talk", Kind: "toggle", Label: "Game Master", Desc: "NPC-to-NPC scenes and follower check-ins."},
 	{Key: "narration_spoken", Tab: "Talk", Kind: "toggle", Label: "Spoken Narration", Desc: "The narrator reads narration aloud."},
 	{Key: "volume", Tab: "Talk", Kind: "slider", Label: "Voice Volume", Desc: "AI voices' loudness.", Min: 0, Max: 2, Step: 0.1},
@@ -164,9 +163,7 @@ func gameSettingChanged(k, val string) {
 	case "ai_on": // (2.0.89)
 		if C().AIOn {
 			uiToast("ViceNet AI on")
-		} else {
-			uiToast("ViceNet AI off: no AI calls until you switch it back on")
-		}
+		} // (2.2.29) switched off: no message in the game (story missions stay clean)
 	}
 	sendGameSettings()
 	gsMu.Lock()

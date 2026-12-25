@@ -18,7 +18,7 @@ var blipMissionPNG []byte
 //go:embed blips/blip_work.png
 var blipWorkPNG []byte
 
-// workColors: one colour per workplace (0xRRGGBB), in the order the places are listed.
+// workColors: the workplace colours (0xRRGGBB); each place gets one from its name (workColorFor).
 var workColors = []uint32{0x2ECC71, 0xE67E22, 0x9B59B6, 0x1ABC9C, 0xE74C3C, 0x3498DB, 0xF1C40F, 0xFF66CC}
 
 func writeBlipIcons() {

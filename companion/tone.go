@@ -74,6 +74,16 @@ func normTone(w string) string {
 }
 
 func toneOf(name string) toneDef {
+	// (2.2.31) "whisper:<mood>": whispered, with their mood in it (an annoyed whisper)
+	if rest, ok := strings.CutPrefix(name, "whisper:"); ok {
+		base := toneOf(rest)
+		w := tones["whispering"]
+		w.Name = base.Name + " whisper"
+		w.Direction = base.Direction + "; whispered, hushed, barely above breath"
+		w.Face = base.Face
+		w.Rate = (base.Rate + w.Rate) / 2 * 0.97
+		return w
+	}
 	if t, ok := tones[normTone(name)]; ok {
 		t.Name = normTone(name)
 		return t

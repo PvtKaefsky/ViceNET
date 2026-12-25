@@ -459,7 +459,7 @@ func Test_I18N_24_MapLabelsInRussian(t *testing.T) {
 	if got := label("Доставка"); got != "Задание: Доставка - Добраться до места: Оушен-Бич" {
 		t.Errorf("job label %q", got)
 	}
-	if got := wantedPlaceBlips()["wp:vice bar"].label; got != "Vice Bar (работают: 3)" {
+	if got := wantedPlaceBlips()["wp:vice bar"].label; got != "Vice Bar" {
 		t.Errorf("workplace label %q", got)
 	}
 	long := label(strings.Repeat("Доставка груза ", 9) + "вовремя")

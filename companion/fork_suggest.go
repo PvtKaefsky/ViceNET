@@ -208,20 +208,26 @@ func suggestItems(key string) []string {
 	return out
 }
 
-// drawSuggestions draws the open conversation's suggestions above the text bar at iy, and returns their top.
-// uiMu is held.
+// drawSuggestions draws the open conversation's suggestions above the text bar at iy, each as phoneui.go draws a message
+// of the player's, with a white border around the picked one. It returns their top. uiMu is held.
 func drawSuggestions(f *frame, sx, sw, iy float64) float64 {
 	l, pick := suggestFor(phoneKey)
-	const lineH = 0.018
+	const lineH, sz = 0.023, 0.016
 	y := iy
 	for i := len(l) - 1; i >= 0; i-- {
-		lines := wrap(l[i], 30)
-		y -= 0.008 + lineH*float64(len(lines))
-		if i == pick {
-			f.rect(sx+0.006, y, sw-0.012, 0.006+lineH*float64(len(lines)), colSel)
+		lines := wrap(l[i], 24)
+		bw, bh := 0.0, lineH*float64(len(lines))+0.014
+		for _, s := range lines {
+			bw = max(bw, textW(s, sz)+0.018)
 		}
+		bx := sx + sw - 0.010 - bw
+		y -= bh + 0.010
+		if i == pick {
+			f.rect(bx-0.0015, y-0.0027, bw+0.003, bh+0.0054, 0xFFFFFFFF)
+		}
+		f.rect(bx, y, bw, bh, 0x2B7BF0FF)
 		for j, s := range lines {
-			f.text(sx+0.014, y+0.004+lineH*float64(j), 0.014, 0xC8CED8FF, 0, s)
+			f.text(bx+0.009, y+0.007+lineH*float64(j), sz, 0xFFFFFFFF, 0, s)
 		}
 	}
 	return y
