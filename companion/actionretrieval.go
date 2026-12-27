@@ -378,6 +378,7 @@ func retrieveActions(n NPC, speaker, target, said string, acts []*ActionDef, you
 		}
 	}
 	stateC := conceptsIn(youNow)
+	danger := sitInDanger(speaker)
 	refs := referencedEntities(n, speaker)
 	rr.References = refs
 	// the open request: a new explicit ask replaces it; a follow-up keeps it
@@ -474,6 +475,12 @@ func retrieveActions(n NPC, speaker, target, said string, acts []*ActionDef, you
 			cm += 3 // a situational one (a business visit's yes / no): eligible means the situation is about it
 		}
 		s := rs.explicit*e + rs.request*r + rs.convo*c + rs.entity*en + rs.commit*cm + rs.state*st + float64(m.priority)*0.01
+		if danger { // (2.2.59) in a live danger: what fits it first, leisure and errands last (a mod's tags count)
+			if adj, why2 := sitActionAdjust(a); adj != 0 {
+				s += adj
+				why = append(why, why2)
+			}
+		}
 		if b, ok := rs.bias[a.Name]; ok && b != 0 { // (2.2.39) the user's own lean for this action
 			s += b
 			why = append(why, fmt.Sprintf("your bias %+.1f", b))
@@ -571,6 +578,11 @@ func retrieveActions(n NPC, speaker, target, said string, acts []*ActionDef, you
 func notPlayerWords(said string) bool {
 	t := strings.TrimSpace(said)
 	if t == "" || strings.HasPrefix(t, "(") || strings.HasPrefix(t, "[") {
+		return true
+	}
+	// (2.2.59) a trigger's cue ("*Jason just handed you X.* React to it") isn't something the player asked: Kim's
+	// prompt said "Jason asked you '*Jason just handed you...*', and it hasn't been done yet"
+	if strings.HasPrefix(t, "*") {
 		return true
 	}
 	for _, q := range allQuests() {

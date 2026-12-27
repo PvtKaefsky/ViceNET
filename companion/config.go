@@ -317,6 +317,10 @@ type Config struct {
 	WorldEventChance            int                 `json:"world_event_chance"`             // (2.2.56) % of IntelEngine jobs that are a political, government, property or gang event
 	QuestFollowUpChance         int                 `json:"quest_followup_chance"`          // (2.2.58) % of meaningful finished jobs that lead to a related opportunity later
 	HangoutNewPeople            bool                `json:"hangout_new_people"`             // (2.2.58) a hangout may bring in someone new when nobody the organizer knows fits
+	HangoutGenContacts          bool                `json:"hangout_gen_contacts"`           // (2.2.59) friends, family, coworkers and business contacts an organizer has none of on record are thought up (first names), made real when a hangout brings them in
+	SituationAwareness          bool                `json:"situation_awareness"`            // (2.2.59) events joined into ongoing situations (ambush, escape, hangout...) for the people there
+	SituationRecentS            int                 `json:"situation_recent_s"`             // (2.2.59) seconds a threat counts as just now
+	SituationAftermathS         int                 `json:"situation_aftermath_s"`          // (2.2.59) seconds of aftermath after the last threat before a danger is over
 	CompanionStealth            bool                `json:"companion_stealth"`              // (2.2.31) party stealth: whispering, fewer lines, crouch-follow
 	CarFollowSupervisor         bool                `json:"car_follow_supervisor"`          // (2.2.31) FollowInCar driven by ViceNet.asi's supervisor (off: the old 6 s orders)
 	CarFollowTask               string              `json:"car_follow_task"`                // (2.2.31) coord (default) | follow | escort
@@ -419,6 +423,7 @@ type Config struct {
 	DynamicBios              bool              `json:"dynamic_bios"`             // 2.0.53: companions' bios rewritten once per in-game day
 	CompKnowMoney            bool              `json:"comp_know_money"`          // 2.0.56: companions know how much money the player has
 	CombatState              bool              `json:"combat_state"`             // 2.0.66: fighters react to their fight instead of chatting
+	CombatTalkNormal         bool              `json:"combat_talk_normal"`       // (2.2.59) the player talking to someone in or just after a fight gets the conversation model, not a combat bark
 	ModelPerSpeaker          bool              `json:"model_per_speaker"`        // 2.0.71: each character keeps one model of a role's list (prompt cache)
 	Qwen3TTSModel            string            `json:"qwen3tts_model"`           // 2.0.71: local Qwen3-TTS: "0.6B" or "1.7B" (Base, clones from references)
 	CompanionsFight          bool              `json:"companions_fight"`         // 2.0.72: every companion (not only bodyguards) joins your fights
@@ -668,6 +673,7 @@ func defaultConfig() *Config {
 		LoreEnabled:                   true,
 		CompKnowMoney:                 true,
 		CombatState:                   true,
+		CombatTalkNormal:              true,
 		ModelPerSpeaker:               true,
 		Qwen3TTSModel:                 "0.6B",
 		CompanionsFight:               true,
@@ -753,6 +759,10 @@ func defaultConfig() *Config {
 		WorldEventChance:              15,
 		QuestFollowUpChance:           25,
 		HangoutNewPeople:              true,
+		HangoutGenContacts:            true,
+		SituationAwareness:            true,
+		SituationRecentS:              30,
+		SituationAftermathS:           180,
 		CompanionStealth:              true,
 		CarFollowSupervisor:           true,
 		CtxOptimize:                   true, CtxBudgetDefault: 2000, CtxBudgetSimple: 800, CtxBudgetAmbient: 1200, CtxBudgetTask: 3000, CtxBudgetComplex: 4500,

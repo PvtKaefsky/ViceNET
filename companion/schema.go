@@ -360,10 +360,12 @@ func dispatchEvent(e Event) {
 	logBus(e)
 	b, _ := json.Marshal(map[string]any{"type": e.Type, "originator": e.Originator, "target": e.Target, "text": e.Text, "source": e.Source})
 	docWrite("event", string(b))
+	sitObserve(e) // (2.2.59) before the memory: a step of a live danger is the situation's, not its own memory
 	go memoryObserve(e)
 	switch e.Type { // (2.2.41) a hangout's refreshments; (2.2.42) a purchase, or food handed over / eaten together
 	case "player_bought", "item_given", "item_handed", "activity_recognized", "player_activity":
 		go notePurchase(e)
+		go giftFromEvent(e) // (2.2.59) who got what from the player, known to the people there
 	case "dialogue", "dialogue_player":
 		bizNoteDialogue(e) // (2.2.44) a business visit's lines, by any of them
 	}

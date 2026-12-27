@@ -53,8 +53,9 @@ type HangoutInfo struct {
 	With         []string          `json:"with,omitempty"`     // keys collected and with the player now
 	Rewarded     map[string]string `json:"rewarded,omitempty"` // key -> what they got (shown after)
 	Ended        string            `json:"ended,omitempty"`
-	Names        map[string]string `json:"names,omitempty"`  // key -> name (the dashboard)
-	Joined       []string          `json:"joined,omitempty"` // (2.2.46) keys who became your companions for it (let go when it ends)
+	Names        map[string]string `json:"names,omitempty"`           // key -> name (the dashboard)
+	Joined       []string          `json:"joined,omitempty"`          // (2.2.46) keys who became your companions for it (let go when it ends)
+	StartGame    int64             `json:"startGameMinute,omitempty"` // (2.2.59) the game minute agreed (0: now)
 }
 
 // HangoutSurprise: an optional development, planned up front, used only when its moment comes.
@@ -88,6 +89,7 @@ type hangoutPlan struct {
 	PreAgreed    bool   // the player said yes before it was written
 	PropertyID   string // (2.2.58) the registered property agreed as the venue
 	HostKey      string // (2.2.58) whose place / gathering it is
+	StartGame    int64  // (2.2.59) the game minute it's for (0: now)
 }
 
 var (
@@ -388,9 +390,21 @@ func parseHangoutQuest(out string, g NPC, p *hangoutPlan) (*Quest, error) {
 		_ = json.Unmarshal([]byte(looseJSON(out[a:b+1])), &hj)
 	}
 	info := &HangoutInfo{PlanID: p.ID, Organizer: g.Key, Initiator: "player", Tier: hj.Hangout.Tier, Activity: firstNonEmpty(hj.Hangout.Activity, p.Activity),
-		Present: map[string]int{}, Rewarded: map[string]string{}, Names: map[string]string{}}
+		Present: map[string]int{}, Rewarded: map[string]string{}, Names: map[string]string{}, StartGame: p.StartGame}
 	if strings.HasPrefix(p.Why, "npc:") {
 		info.Initiator = "npc"
+	}
+	if q.newRefs != nil { // (2.2.59) "new:phil" in the hangout's own list is the person made for it
+		for i, vn := range hj.Hangout.Participants {
+			hj.Hangout.Participants[i], _ = swapNewRefs(q.newRefs, vn).(string)
+		}
+		for _, sp := range hj.Hangout.Surprises {
+			if sp.Objective != nil {
+				for k, v := range sp.Objective.Params {
+					sp.Objective.Params[k] = swapNewRefs(q.newRefs, v)
+				}
+			}
+		}
 	}
 	for _, vn := range append(hj.Hangout.Participants, stepParticipantIDs(q)...) {
 		if n, ok := apiPerson(vn); ok && n.Key != "" && n.Key != g.Key && indexOf(info.Participants, n.Key) < 0 {
@@ -399,6 +413,12 @@ func parseHangoutQuest(out string, g NPC, p *hangoutPlan) (*Quest, error) {
 		}
 	}
 	info.Names[g.Key] = g.Name
+	{ // (2.2.59) new people who are the organiser's thought-up contacts become those contacts (a bond, the record)
+		tmp := &Quest{ID: q.ID, Hangout: info}
+		for _, vn := range q.NewPeople {
+			gcRatify(tmp, vn)
+		}
+	}
 	// the surprises: kinds that fit a hangout, a step that validates, and never more than 5 steps in all
 	for _, sp := range hj.Hangout.Surprises {
 		switch sp.Kind {
@@ -491,6 +511,20 @@ func startHangoutQuest(id string) {
 	q := questByID[id]
 	if q == nil || q.Status != QDraft {
 		questMu.Unlock()
+		return
+	}
+	if gm, ok := gameMinuteNow(); ok && q.Hangout != nil && q.Hangout.StartGame > gm+hgLead {
+		// (2.2.59) for a time agreed: accepted now, started when that time comes (nothing expires it but being late)
+		q.setStatus(QAccepted, "a hangout for "+gameMinuteClock(q.Hangout.StartGame))
+		q.DecidedAt = time.Now()
+		q.OfferExpiresGame = 0
+		saveQuestsLocked()
+		cq := copyQuest(q)
+		questMu.Unlock()
+		questEvent("quest_accepted", cq, string(QDraft), "scheduled")
+		questNotice(cq, "Hangout", fmt.Sprintf("%s: %s. It starts then (be there no more than 2 hours late).", cq.Title, gameMinuteClock(cq.Hangout.StartGame)))
+		go hangoutSayPlan(cq)
+		uiDirty()
 		return
 	}
 	q.setStatus(QInProgress, "a hangout: agreed in person")
@@ -1211,6 +1245,10 @@ func hangoutNote(n NPC) []string {
 		org = socialKeyName(h.Organizer) + " organised it"
 	}
 	note := fmt.Sprintf("[HANGOUT] %s: a day out with %s and %s (%s; just for fun, nobody's paid).", q.Title, playerName(), firstNonEmpty(strings.Join(who, ", "), "nobody else"), org)
+	if q.Status == QAccepted && h.StartGame > 0 { // (2.2.59) agreed for a time: it hasn't started
+		note += fmt.Sprintf(" It's agreed for %s: it hasn't started yet, and you're not there yet; you'll meet then. (More than 2 hours late and it's off.)", gameMinuteClock(h.StartGame))
+		cur = ""
+	}
 	if len(done) > 0 {
 		note += " Done: " + strings.Join(done, "; ") + "."
 	}
@@ -1388,7 +1426,7 @@ func friendInviteWith(g NPC, p *hangoutPlan) {
 	p.Status = "planning" // being written: not a proposal to answer in person
 	hgMu.Unlock()
 	waitPlayerFirst(10 * time.Second)
-	msgs := []Msg{{Role: "user", Content: hangoutPrompt(g, p) + "\nThis one is an INVITATION they text " + playerName() + ": \"offer_text\" is their text, casual and short (\"a few of us are getting drinks tonight, you coming?\")."}}
+	msgs := []Msg{{Role: "user", Content: hangoutPrompt(g, p) + "\nThis one is an INVITATION they text " + playerName() + ": \"offer_text\" is their text, casual and short (\"a few of us are getting drinks tonight, you coming?\"). If the text names a time to meet, also give it as \"start_time\" (a game clock time like \"21:00\"); for right away leave it out."}}
 	for try := 0; try < 2; try++ {
 		out, err := chat(intelRole(), withLang(msgs), "IntelEngine")
 		if err != nil {
@@ -1399,9 +1437,23 @@ func friendInviteWith(g NPC, p *hangoutPlan) {
 			q.Hangout.Initiator = "npc"
 			var j struct {
 				Offer string `json:"offer_text"`
+				Start string `json:"start_time"`
 			}
 			if a, b := strings.Index(out, "{"), strings.LastIndex(out, "}"); a >= 0 && b > a {
 				_ = json.Unmarshal([]byte(looseJSON(out[a:b+1])), &j)
+			}
+			// (2.2.59) Vy's text named a time and the outing started at once: a time in the invitation is its start
+			if q.Hangout.StartGame == 0 {
+				when := j.Start
+				if when == "" {
+					when = hgTimeInText(j.Offer)
+				}
+				if sg := hangoutStartFor(when); sg > 0 {
+					q.Hangout.StartGame = sg
+					hgMu.Lock()
+					p.When, p.StartGame = when, sg
+					hgMu.Unlock()
+				}
 			}
 			c, cerr := createQuest(q, "hangout")
 			if cerr == nil {
@@ -1532,6 +1584,7 @@ func phonePlanHangout(n NPC, prm map[string]string) string {
 	p := newHangoutPlan(n, firstNonEmpty(prm["_reply"], prm["activity"]), prm["activity"], prefs, people)
 	hgMu.Lock()
 	p.Phone, p.When = true, strings.TrimSpace(prm["time"])
+	p.StartGame = hangoutStartFor(p.When) // (2.2.59) a time named: it waits for it
 	hgMu.Unlock()
 	pl := prm["_player"]
 	if hangoutPreAgreed(n.Key) || hangoutYesRe.MatchString(pl) || (hangoutAskRe.MatchString(pl) && hangoutGoRe.MatchString(pl)) {
@@ -1716,6 +1769,7 @@ func hangoutJoinLoop() {
 			continue
 		}
 		hangoutJoinTick(currentWorld())
+		hangoutScheduleTick() // (2.2.59) hangouts for a time
 	}
 }
 

@@ -558,6 +558,49 @@ POST /api/v1/quests
 | `standing_close` event | event bus | Short-lived. Data: `distance`, `threat` (1-5, also the importance). Actors: who's standing close, then the person. |
 | `SetPace` action | removed | The pace is set with `/pace` or the menus. |
 
+## What 2.2.60 added
+
+**Hangouts:** the preview's `notMetYet` now also lists family (with their relation) and coworkers (at the organiser's workplace). The `hangout_gen_contacts` setting covers friends, family, coworkers and business contacts.
+
+## What 2.2.59 added
+
+**Active situations** (`GET /api/v1/situations?npc=<id>`): the situations ViceNet is tracking (ambush, unprovoked attack, fight the player started, business dispute, carjacking, robbery, kidnap, hangout, business visit, romantic moment, and mods' activities). The answer is `{situations, dominant, aftermath_s, recent_s}`. Each situation has:
+- `situationId` (`sit_NNN`), `type`, `phase`, `status` (active | suspended | aftermath | resolved), `location`, `origin`, `threatStatus`, `dominant`;
+- `participants`: `actorId`, `name`, `side` (A: the player's side, B: hostile, N: neither) and `roles`;
+- `observedFacts` and `inferredFacts`, each with `text` and `level` (confirmed | likely | unknown);
+- `recentEventIds`, `knowers`, `suspendedBy`, `interrupted`, `questId`, `encounterId`, `businessId`.
+
+With `npc`, the answer also has `npc` (their name), `knows` (the situations they know of, and their side) and `context`, the exact lines their prompt gets.
+
+**Optional event fields** (in `data`, on `POST /api/v1/events`). An `activity_started`, `activity_interrupted`, `activity_completed`, `mod_event` or `ext_interaction` event whose `data` has `activity` or `activityType` becomes, or joins, a situation. Its `data` can also have:
+- `phase`;
+- `outcome`;
+- `participantIds`;
+- `questId`;
+- `situationId`.
+
+A `phase` of `completed` (or an `activity_completed` event) ends it, and `outcome` is kept as a fact. A `phase` of `interrupted` (or an `activity_interrupted` event) suspends it. Events without these fields work as before.
+
+**Action tags.** While the speaker is in danger, these tags in a mod action's YAML change how it ranks:
+- `danger_ok`, `combat`, `safety`, `escape` and `urgent` move it up;
+- `leisure`, `not_in_danger` and `casual` move it down.
+
+**Food and drink places** (`GET/POST /api/v1/food-places`):
+- `GET` lists each place with the group it sells from: Convenience Stores, Fast Food, Cafes & Takeout, Liquor Stores, Bars or Street Food, or none.
+- `POST {name, category}` overrides one. An empty `category` puts back the automatic one.
+
+Hangout and mission food or drink steps only use places in one of these groups.
+
+**Hangouts:**
+- `POST /api/v1/hangouts` takes `startTime` (for example "9pm", "in 2 hours" or "tomorrow at noon"). The hangout stays Accepted until 20 game minutes before then.
+- An offer's expiry only counts until it's accepted. More than 2 game hours late cancels it (`endReason: "late"`).
+- The hangout preview adds `notMetYet`: people the organiser knows whom you haven't met yet, first names only (see `hangout_gen_contacts`).
+
+**Settings:**
+- `situation_awareness`, `situation_aftermath_s`, `situation_recent_s`;
+- `hangout_gen_contacts`;
+- `combat_talk_normal`.
+
 ## What 2.2.58 added
 
 **World events** (`/api/v1/world/events`):

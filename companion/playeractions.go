@@ -197,7 +197,20 @@ var (
 	closeSince = map[closeKey]time.Time{}
 	closeSaid  = map[closeKey]time.Time{}
 	gameCrowd  = map[string]time.Time{} // ped id -> when the game had them react to the player being too close
+	// (2.2.59) who closed the distance: where everyone was a few seconds ago, and who came up to whom
+	closePosAgo   = map[string][2]float64{}
+	closePosAt    time.Time
+	closePosNow   = map[string][2]float64{}
+	closeApproach = map[closeKey]bool{} // the other one walked up to the player (not the player to them)
 )
+
+// closeMoved: how far someone moved since the positions of a few seconds ago (-1 unknown).
+func closeMoved(id string, x, y float64) float64 {
+	if p, ok := closePosAgo[id]; ok {
+		return math.Hypot(x-p[0], y-p[1])
+	}
+	return -1
+}
 
 // noteGameCrowded: the game had this person react to the player standing too close (from onVanillaSpeech).
 func noteGameCrowded(id string, ctx string) {
@@ -224,7 +237,16 @@ func detectStandingClose(cur *Snapshot) {
 	}
 	var movers []mover
 	pl := cur.Player
-	if !pl.PDead {
+	// (2.2.59) positions of a few seconds ago, to tell who walked up to whom
+	if time.Since(closePosAt) > 4*time.Second {
+		closePosAgo, closePosNow, closePosAt = closePosNow, map[string][2]float64{}, time.Now()
+		closePosNow["player"] = [2]float64{pl.X, pl.Y}
+		for _, p := range cur.Peds {
+			closePosNow[p.ID] = [2]float64{p.X, p.Y}
+		}
+	}
+	// (2.2.59) in a car, the player isn't "standing near" anyone
+	if !pl.PDead && !pl.Veh {
 		movers = append(movers, mover{id: "player", x: pl.X, y: pl.Y, z: pl.Z, armed: pl.Armed, gun: pl.Wpn != 0 && pl.Armed, aimAt: lookAtPed(cur), name: playerName(), isPlayer: true, grp: pl.Grp})
 	}
 	for _, p := range cur.Peds {
@@ -259,11 +281,18 @@ func detectStandingClose(cur *Snapshot) {
 			if d > 10 {
 				continue
 			}
+			if m.isPlayer && p.Veh {
+				continue // someone in a car next to the player isn't someone the player stands near
+			}
 			k := closeKey{m.id, p.ID}
 			seen[k] = true
 			t, ok := closeSince[k]
 			if !ok {
 				closeSince[k] = now
+				if m.isPlayer { // (2.2.59) who came up to whom: the one who moved, the other stood
+					pm, om := closeMoved("player", m.x, m.y), closeMoved(p.ID, p.X, p.Y)
+					closeApproach[k] = om > 2 && om > pm*1.5
+				}
 				continue
 			}
 			if now.Sub(t) < 3*time.Second || now.Sub(closeSaid[k]) < 3*time.Minute {
@@ -302,13 +331,29 @@ func detectStandingClose(cur *Snapshot) {
 				name = npcName(m.id)
 			}
 			text := fmt.Sprintf("%s is %s %s%s", name, how, npcName(p.ID), game)
-			addEventData(cur, "standing_close", "close:"+m.id+p.ID, 3*time.Minute, imp, text, p.X, p.Y, p.Z, []string{m.id, p.ID}, false,
+			actors := []string{m.id, p.ID}
+			if m.isPlayer && closeApproach[k] && m.aimAt != p.ID && !m.gun {
+				// (2.2.59) they walked up to the player: it's them standing near him, not him crowding them (and no
+				// game "staring" reaction counts against him)
+				if p.Mv != "" && p.Mv != "still" {
+					continue // walking past, not standing there
+				}
+				how = "standing near"
+				if d <= 3 {
+					how = "standing right up close to"
+				}
+				text = fmt.Sprintf("%s came up and is %s %s", npcName(p.ID), how, playerName())
+				actors = []string{p.ID, m.id}
+				imp = 1
+			}
+			addEventData(cur, "standing_close", "close:"+m.id+p.ID, 3*time.Minute, imp, text, p.X, p.Y, p.Z, actors, false,
 				map[string]any{"distance": math.Round(d*10) / 10, "threat": imp})
 		}
 	}
 	for k := range closeSince {
 		if !seen[k] {
 			delete(closeSince, k)
+			delete(closeApproach, k)
 		}
 	}
 	if len(closeSaid) > 500 {

@@ -600,18 +600,23 @@ func actsTick(prev, cur *Snapshot) {
 		touched[a] = true // stopped at a light: still the same drive
 	}
 	// combat
+	// (2.2.59) a real fight: someone after the player, or the player or a companion actually fighting (shooting,
+	// a fist fight, on foot in combat). The game's combat flag on a passenger after a crash isn't one: a car
+	// crash made "Jason is in a fight" with Magdalena "part of combat", and the narrator had them throwing fists.
+	attacked := len(playerAttackers(cur)) > 0
+	fighting := func(c Ped) bool { return c.Combat && (c.Shoot || c.Mel || (!c.Veh && attacked)) }
 	compFight := false
 	for _, c := range comps {
-		if c.Combat {
+		if fighting(c) {
 			compFight = true
 		}
 	}
-	if pl.Combat || compFight {
+	if (pl.Combat && (!pl.Veh || pl.Shooting || attacked)) || pl.Shooting || compFight {
 		a := actGetLocked("combat", place, class, pl.X, pl.Y)
 		a.addEv("fight", "a fight broke out", "snapshot", 0.8, nil)
 		for _, c := range comps {
 			switch {
-			case c.Combat:
+			case fighting(c):
 				role(a, c.ID, "participant")
 			case near(c, 60):
 				role(a, c.ID, "witness")

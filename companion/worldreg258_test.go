@@ -532,6 +532,13 @@ func TestHangoutCircle258(t *testing.T) {
 	ps := wr258People(t, 'F', "Fam Ily", "Fri End", "Dead Pal")
 	tpl, _ := hangoutTemplateByID("meet_the_family")
 	c := hangoutCircle(org)
+	cfgMu.Lock() // (2.2.59) family is thought up when there's none on record: off here, the record alone decides
+	oldCfg := cfg
+	cc := *cfg
+	cc.HangoutGenContacts = false
+	cfg = &cc
+	cfgMu.Unlock()
+	t.Cleanup(func() { cfgMu.Lock(); cfg = oldCfg; cfgMu.Unlock() })
 	if why := hangoutTemplateOK(tpl, org, c, "", ""); why == "" {
 		t.Fatal("no family, not close: refused with a reason")
 	}
@@ -589,7 +596,7 @@ func TestHangoutCircle258(t *testing.T) {
 		t.Fatal("a preview plans nothing")
 	}
 	// the dashboard refuses a template whose needs aren't met, with the reason
-	if _, err := planHangoutFromDashboardAt(org.VNID, "after_work_drinks", "", "", "start", nil, "", ""); err == nil || !strings.Contains(err.Error(), "coworkers") {
+	if _, err := planHangoutFromDashboardAt(org.VNID, "after_work_drinks", "", "", "start", nil, "", "", ""); err == nil || !strings.Contains(err.Error(), "coworkers") {
 		t.Fatalf("after-work drinks without coworkers: %v", err)
 	}
 	// the agreed venue must be the one used

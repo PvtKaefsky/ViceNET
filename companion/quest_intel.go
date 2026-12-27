@@ -372,6 +372,13 @@ func parseIntelQuestX(out string, g NPC, casual bool) (*Quest, string, error) {
 		dropMissionPeople(q.NewPeople)
 		return nil, "", err
 	}
+	// (2.2.59) the quest's people before the new and registry people are made, so "new:phil" and "rec:..." in
+	// the list become the people made for them too
+	for _, p := range j.Participant {
+		if p != "" && p != g.VNID {
+			q.Participants = append(q.Participants, QuestParticipant{ActorID: p})
+		}
+	}
 	// (2.2.11) new people for the job's parts ("new:<key>" in the steps)
 	if err := intelMakePeople(q, j.NewPeople); err != nil {
 		return nil, "", err
@@ -385,11 +392,6 @@ func parseIntelQuestX(out string, g NPC, casual bool) (*Quest, string, error) {
 	if err := intelNamesMatch(q, g); err != nil {
 		dropMissionPeople(q.NewPeople)
 		return nil, "", err
-	}
-	for _, p := range j.Participant {
-		if p != "" && p != g.VNID {
-			q.Participants = append(q.Participants, QuestParticipant{ActorID: p})
-		}
 	}
 	return q, strings.TrimSpace(j.Offer), nil
 }
@@ -1043,7 +1045,13 @@ func intelPlacesText(g NPC) string {
 	var b []string
 	for _, x := range l {
 		where := firstNonEmpty(x.p.District, x.p.Area)
-		b = append(b, fmt.Sprintf("%s (%s, %s, %.1f km from %s)", x.p.Name, strings.ToLower(strings.TrimSuffix(firstNonEmpty(x.p.Category, "place"), " & Other")), where, x.d/1000, firstWord(g.Name)))
+		kind := strings.ToLower(strings.TrimSuffix(firstNonEmpty(x.p.Category, "place"), " & Other"))
+		if fc := foodDrinkCat(x.p); fc != "" { // (2.2.59) the game's food and drink groups
+			kind = "sells food/drinks: " + strings.ToLower(fc)
+		} else if x.p.Category == "Food & Drink" {
+			kind = "restaurant (nothing to buy for a step)"
+		}
+		b = append(b, fmt.Sprintf("%s (%s, %s, %.1f km from %s)", x.p.Name, kind, where, x.d/1000, firstWord(g.Name)))
 	}
 	if len(b) == 0 {
 		return ""
@@ -1057,7 +1065,7 @@ func intelPlacesText(g NPC) string {
 		sort.Strings(r)
 		avoid = " Don't reuse the places of the last jobs (" + strings.Join(r, ", ") + ")."
 	}
-	return "Real places for this job (pick from these, by the exact name; the distance helps keep start and end far apart): " + strings.Join(b, "; ") + "." + avoid + " " + mealRule
+	return "Real places for this job (pick from these, by the exact name; the distance helps keep start and end far apart): " + strings.Join(b, "; ") + "." + avoid + " " + mealRule + " A step about buying or picking up food or drinks uses only a place marked \"sells food/drinks\"."
 }
 
 // intelNoCompanions (2.2.15): your companions are with you: they're never a person in a job (Kavya, at your side,

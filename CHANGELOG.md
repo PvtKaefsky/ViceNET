@@ -1,5 +1,68 @@
 # ViceNet changelog
 
+## 2.2.60
+
+**New people in a hangout are made, not refused.** Kiara's networking dinner failed with "new:phil isn't a person ViceNet keeps", even though Phil had just been made. His placeholder sat in a list of people (a step's participants, the outing's people), and only single values were swapped for the person made. Now every list is swapped too, including the hangout's own participants and its surprises. A placeholder the plan used but never described is made up from it instead of failing the outing: the name it gives, plus a last name.
+
+**Everyone has family.** Someone with no family on record now has some thought up: a mother, father, brother, sister, cousin, aunt or uncle. They share the family's last name; a cousin has their own. They're kept with that person, so the same names come back. When a hangout brings one in, they become a real person with an ID and the right bond: parent, sibling or family.
+
+**Coworkers are people at the same workplace.** For after-work drinks, the people ViceNet keeps who work at the same place now count as coworkers, by the work place in their schedule or their ViceNet job. If there are none, coworkers at that workplace are thought up and kept the same way. When one is brought in, they get a coworker bond and work at that place. Someone with no workplace on record still has no coworkers.
+
+**A rare crash risk is gone.** A person's name could be read while it was being written in the background. It's now read safely.
+
+## 2.2.59
+
+**People understand what's going on around them.** Events are now joined into situations, and each person who was there knows that situation from their own side. Situations include an ambush, an escape, a business visit that turned violent, a hangout or a romantic moment.
+- **Sides.** Each person knows who is on their side and who is hostile. A known name doesn't make an attacker a friend. A warning or encouragement meant for an attacker goes to you instead, and an attacker's name is replaced by yours in such a line.
+- **What kind of fight it is.** It comes from who started it: an ambush (several attackers, no cause), an unprovoked attack, a fight you started, or a business dispute.
+- **How sure they are.** Things are confirmed, likely or unknown:
+  - driving off fast with them in the car after an attack is "probably trying to get away";
+  - someone you hit while escaping is an attacker only if ViceNet knows it was one;
+  - the police are "likely" until there's a wanted level.
+- **Danger ends on its own clock.** Getting into a car or a pause in the shooting doesn't end it. It is over after 180 s (configurable) with no real threat. People react to the aftermath once and then move on.
+- **Interruptions are remembered.** A moment an ambush interrupted is paused, and they remember it was interrupted when it's over.
+- **One memory per situation.** Each person gets a single memory of the whole situation, not one for every shot.
+- **Actions fit the danger.** During danger, leisure actions (plans, emotes, hangouts) rank lower, and combat, safety and escape actions rank higher. Mods' actions count by their tags.
+- **Mods can report their own activities** with optional event fields. Events without them work as before.
+- **No extra AI calls.**
+- The Event Bus page has a new **Active situations** section. It shows each situation, its sides and facts, and, for any person, the exact lines their prompt gets.
+
+**Talking to someone in a fight gets a real answer.** What you say to someone in a fight, or just after one, is now answered by the conversation model, from what you said, the situation and who they are. Before, it got the combat model's one-line bark. The combat model still makes the quick shouts of the fight itself. This is a setting.
+
+**Other conversation fixes:**
+- **Repeats.** When a reply to you would repeat an earlier line, it's asked again for new words, never "nothing". Before, Magdalena gave no answer at all.
+- **A car crash is not a fight.** It no longer counts as one: a passenger isn't "part of combat" unless someone is really fighting.
+- **Someone who walks over to talk now talks.** They say what they came to say, even if a more urgent line came in meanwhile.
+
+**Gifts and drinks:**
+- People know what you gave them, and what you gave others.
+- A drink you bought at a bar and handed over is a round.
+- People treat a gift as a courtesy and draw their own conclusions from what happened before. They don't ask why.
+- Someone who got hers first doesn't complain she didn't get one.
+- A gift diary entry is no longer written backwards.
+
+**Standing near you:**
+- It doesn't count while you're in a car.
+- Someone who walks up to you is "standing near you", not the other way round.
+
+**Hangouts:**
+- **A set time.** A hangout can be set for an in-game time: from a text ("tonight at 9"), an invitation or the dashboard. Missions still start right away.
+  - The offer only expires until you accept it.
+  - More than 2 game hours late cancels it, and everyone in it knows.
+- **People they know but you haven't met.** Someone with no friends, or nobody in business, on record still knows people. First names are thought up for what the hangout needs and kept with that person.
+  - Most people near Downtown and Ocean Beach know someone in business.
+  - When a hangout brings one of them in, they become a real person with a last name, a ViceNet ID and a friend bond.
+- **Food and drink places.** Food and drink steps only use places that sell them: Convenience Stores, Fast Food, Cafes & Takeout, Liquor Stores, Bars and Street Food.
+  - Places are sorted into these groups by name and category, because ViceNet can't read the game map's icons safely.
+  - Any place can be corrected on the dashboard (Hangouts tab).
+- **Relationship changes on the HUD.** A notice on the left shows how much more or less someone likes you during a hangout or after it ends.
+
+**Walking and cars:**
+- **Cars in the way.** Someone ViceNet walks (a companion, a walk to someone) who's stuck against a car for more than a second now steps around it to standable ground, then carries on. This doesn't apply to the car you're getting into or the car they're walking to. Nothing else about walking changed, and there are no teleports.
+- **Parked cars face along the road.** ViceNet sent headings in degrees and read road headings as degrees, but the game uses radians. Cars at the kerb faced random directions. Headings are now converted both ways, and each car is turned once it appears.
+
+**Dashboard:** clicking a person opened "nobody with that id". It opens them again.
+
 ## 2.2.58
 
 **The World Registry now drives what happens, not just what people know.** Jobs, hangouts and business visits now use the registry's real owners, officials, organizations and properties.

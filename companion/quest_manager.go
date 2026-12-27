@@ -520,8 +520,18 @@ func decideQuest(id, decision, messageID string) (Quest, error) {
 		}
 		q.setStatus(QAccepted, "you accepted")
 		q.StartedAt = time.Now()
-		if q.CompletionDurationGameMinutes > 0 && okT {
+		if q.CompletionDurationGameMinutes > 0 && okT && q.Hangout == nil { // (2.2.59) a hangout's only clock is being late
 			q.DeadlineGame = gm + int64(q.CompletionDurationGameMinutes)
+		}
+		if q.Hangout != nil && q.Hangout.StartGame > 0 && okT && q.Hangout.StartGame > gm+hgLead {
+			// (2.2.59) an invitation for a time: accepted now, it starts when that time comes
+			saveQuestsLocked()
+			cq := copyQuest(q)
+			questMu.Unlock()
+			replyToOffer(cq, playerYesLines[rand.Intn(len(playerYesLines))])
+			questNotice(cq, "Hangout Accepted", fmt.Sprintf("%s: %s. It starts then (be there no more than 2 hours late).", cq.Title, gameMinuteClock(cq.Hangout.StartGame)))
+			questEvent("quest_accepted", cq, string(QPending), "scheduled")
+			return cq, nil
 		}
 		q.Rewards.TxID = "qtx_" + q.ID // one payment per quest, ever
 		q.setStatus(QInProgress, "started")
