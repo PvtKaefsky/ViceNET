@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 // "Interact": the menu of companionmenu.go on everybody else, with Give Item and Anims. Guns, bags and holding hands stay with
@@ -120,8 +121,6 @@ func interactDo(s *Snapshot, id, page, pick string) {
 	a := menuAskFor(anim)
 	switch {
 	case a == nil:
-	case customerOf(id) != nil || customerAt(id) != nil: // PairedAnimWithPlayer isn't theirs to use now
-		menuSay(n, "busy")
 	case !C().AIOn:
 		menuSay(n, aiOffWhy)
 	default:
@@ -132,6 +131,20 @@ func interactDo(s *Snapshot, id, page, pick string) {
 const aiOffWhy = "the AI is off"
 
 // ---- their answer
+
+const menuAskedFor = 45 * time.Second // from the player's line to the animation: their answer, and a few steps
+
+// menuAskedNow: the last thing the player said to them, just now, was asked for in the menu.
+func menuAskedNow(id string) bool {
+	said, at := lastPlayerLineTo(id)
+	return time.Since(at) < menuAskedFor && askedInMenu(said) != nil
+}
+
+func init() {
+	deco("Actor", "asked_in_menu", "actor", "bool", "The player just asked them for a hug, a kiss or a touch in the Interact menu.", "", func(a []any) (any, error) {
+		return menuAskedNow(actorID(argOr(a, 0))), nil
+	})
+}
 
 // menuAskNote: the end of their prompt when the player just asked for one in the menu and the action is theirs to use. Adults
 // only, as in the action.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Who has "Interact": the calm ones who aren't with the player, the nearest first when there are too many.
@@ -130,5 +131,65 @@ func TestInteractPrompt(t *testing.T) {
 	withNPC(id, func(n *NPC) { n.Age = 17 })
 	if p := menuAskNote(id, trig, acts); p != "" {
 		t.Errorf("under 18: %q", p)
+	}
+}
+
+// Somebody serving a customer, and the customer: a hug or a kiss asked for in the menu is theirs to answer, for a short while and
+// to the player only. Nothing else opens it.
+func TestInteractAtTheCounter(t *testing.T) {
+	const emp, cust, ask = "im-emp", "im-cust", "*I give you a playful hug*"
+	s := snap(Ped{ID: emp, Human: true, HP: 200, X: 1}, Ped{ID: cust, Human: true, HP: 200, X: 2})
+	worldMu.Lock()
+	old := world
+	world = s
+	worldMu.Unlock()
+	custMu.Lock()
+	custLive[cust] = &customer{ID: cust, EmpID: emp, Stage: "talking", Spawned: time.Now()}
+	custMu.Unlock()
+	defer func() {
+		worldMu.Lock()
+		world = old
+		worldMu.Unlock()
+		custMu.Lock()
+		delete(custLive, cust)
+		custMu.Unlock()
+	}()
+	pair := actionByName("PairedAnimWithPlayer")
+	open := func(id string) bool {
+		p, _ := s.ped(id)
+		ok, _ := evalRules(parseRuleDSL(builtinRules[pair.Name]), id)
+		if own := pair.eligible(p, NPC{ID: id, Key: id}, s); own != ok {
+			t.Fatalf("%s: the rules say %v, the action itself %v", id, ok, own)
+		}
+		return ok
+	}
+	for _, id := range []string{emp, cust} {
+		other := map[string]string{emp: cust, cust: emp}[id]
+		if open(id) {
+			t.Error(id, "open with nothing from the player")
+		}
+		notePlayerLineTo(id, "How's the day going?")
+		if open(id) {
+			t.Error(id, "open after small talk")
+		}
+		notePlayerLineTo(id, ask)
+		if !open(id) {
+			t.Error(id, "not open when asked in the menu")
+		}
+		if open(other) && id == emp {
+			t.Error("open for the other one too")
+		}
+		acts := []*ActionDef{pair}
+		if len(actionsForTarget(acts, id, other)) != 0 || len(actionsForTarget(acts, id, "player")) != 1 {
+			t.Error(id, "offered between the two of them, or not in the answer to the player")
+		}
+		lastToMu.Lock()
+		v := lastTo[intentKeyOf(id)]
+		v.at = time.Now().Add(-2 * menuAskedFor)
+		lastTo[intentKeyOf(id)] = v
+		lastToMu.Unlock()
+		if open(id) {
+			t.Error(id, "still open long after")
+		}
 	}
 }

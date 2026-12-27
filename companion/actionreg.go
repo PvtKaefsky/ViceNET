@@ -123,7 +123,7 @@ var builtinRules = map[string]string{
 	"StopFollowing":          "is_follower == true",
 	"SetFormation":           "is_follower == true",
 	"FireWarningShots":       "is_armed == true",
-	"PairedAnimWithPlayer":   "is_in_vehicle == false; player_in_vehicle == false; is_in_combat == false; is_customer == false; customer_at_counter == false",
+	"PairedAnimWithPlayer":   "is_in_vehicle == false; player_in_vehicle == false; is_in_combat == false; is_customer == false | asked_in_menu == true; customer_at_counter == false | asked_in_menu == true",
 	"PairedAnimWithPerson":   "is_in_vehicle == false; is_in_combat == false",
 	"HoldHands":              "is_follower == true; is_in_vehicle == false; player_in_vehicle == false; is_in_combat == false",
 	"DropYourGun":            "is_armed == true",
