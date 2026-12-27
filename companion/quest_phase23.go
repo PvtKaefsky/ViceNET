@@ -858,6 +858,9 @@ func questGiverNotes(n NPC) []string {
 		if q.GiverID != n.VNID {
 			continue
 		}
+		if q.Hangout != nil { // (2.2.70) an outing isn't a job they gave you: its own [HANGOUT] note says what it is
+			continue
+		}
 		var steps []string
 		for i, o := range q.Objectives {
 			mark := ""
@@ -994,6 +997,9 @@ func doneStepNotes(n NPC) []string {
 	pn := playerName()
 	for _, st := range doneStepsFor(n.VNID) {
 		q, o := st.q, st.o
+		if q.Hangout != nil { // (2.2.70) an outing isn't a job: its own note
+			continue
+		}
 		item := firstNonEmpty(pStr(&o, "item"), "it")
 		giver := q.GiverName
 		if g, ok := apiPerson(q.GiverID); ok && !g.Deceased {
@@ -1034,7 +1040,7 @@ func playerJobsNote(n NPC) []string {
 	pn := playerName()
 	var out []string
 	for _, q := range allQuests() {
-		if q.Status != QInProgress || q.GiverID == n.VNID {
+		if q.Status != QInProgress || q.GiverID == n.VNID || q.Hangout != nil { // (2.2.70) an outing isn't a job (its own note)
 			continue
 		}
 		var done []string

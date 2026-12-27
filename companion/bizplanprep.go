@@ -9,6 +9,7 @@ package main
 // (made up for it) gets its drafts when they arrive, as before.
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -178,4 +179,46 @@ func storyQuestViews(uid string) []map[string]any {
 		out = append(out, v)
 	}
 	return out
+}
+
+// removeBizPlan (2.2.70): one visit off the calendar by its ID (or its row among the ones coming up): a planned one
+// is called off with its prepared missions; one going on ends now, the visitors leave and nothing comes of it.
+func removeBizPlan(uid string, idx int) (string, error) {
+	bizMu.Lock()
+	var p *bizPlan
+	i := 0
+	for _, x := range bizPlans {
+		if x.Done {
+			continue
+		}
+		if (uid != "" && (x.UID == uid || (x.Ev != nil && x.Ev.UID == uid))) || (uid == "" && i == idx) {
+			p = x
+			break
+		}
+		i++
+	}
+	if p == nil {
+		bizMu.Unlock()
+		return "", errors.New("that visit isn't coming up any more")
+	}
+	what := p.Pick.Group + " at " + p.Place
+	if p.Spawned && p.Ev != nil {
+		ev := p.Ev
+		bizMu.Unlock()
+		if ev.removed == nil {
+			bizMu.Lock()
+			p.Done = true
+			bizMu.Unlock()
+			bizLeave(ev)
+		} else {
+			ev.removed.Store(true)
+		}
+		docWrite("intel", firstNonEmpty(ev.UID, p.UID)+": removed on the dashboard while it was going on: they leave")
+		return what + ": removed (they're leaving)", nil
+	}
+	p.Done = true
+	bizMu.Unlock()
+	go bizPlanDropPreps(p, "the visit was removed")
+	docWrite("intel", p.UID+": removed on the dashboard before it happened")
+	return what + ": removed", nil
 }

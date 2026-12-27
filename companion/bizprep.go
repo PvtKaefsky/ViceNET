@@ -209,6 +209,7 @@ func makeFollowUp(ev *bizEvent, p *bizPrep) error {
 	}
 	prepSet(p, func() { p.State, p.Error, p.Tries = "preparing", "", p.Tries+1 })
 	lead := ev.leaderNow()
+	waitNPCRecord(lead, 10*time.Second) // (2.2.70) just brought in: once ViceNet has seen them
 	was := npcSnapshot(lead)
 	if _, err := persistNPC(lead, bizFollowReason); err != nil {
 		return fail(fmt.Errorf("%s can't give it (%w)", npcName(lead), err))
@@ -234,9 +235,16 @@ func makeFollowUpFor(cx followCtx, g NPC, p *bizPrep) error {
 	}
 	ended := map[string]string{"accept": "agreed: " + cx.IfYes, "refuse": "refused: " + cx.IfNo, "end": "put them off without an answer"}[p.Outcome]
 	seed := fmt.Sprintf("%s (%s) came to %s at %s about this: %s. %s %s. What comes of it now: %s", capFirst(cx.Group), g.Name, playerName(), cx.Place, cx.Purpose, playerName(), ended, p.Plan)
-	id, err := intelQuestShaped(g.Key, &intelShape{FollowUp: true, Prepare: true, Seed: seed})
-	if err != nil {
-		return fail(err)
+	id, shaped := shapedFollowUp(cx, g, p.Plan) // (2.2.70) the usual ones at once
+	var err error
+	if !shaped {
+		id, err = intelQuestShaped(g.Key, &intelShape{FollowUp: true, Prepare: true, Seed: seed})
+	}
+	if err != nil { // (2.2.70) still made: a meeting with them about it
+		docWrite("intel", fmt.Sprintf("%s: IntelEngine couldn't write the %q follow-up (%v): a meeting with %s about it instead", cx.UID, p.Outcome, err, g.Name))
+		if id, err = fallbackFollowUp(cx, g, p.Plan); err != nil {
+			return fail(err)
+		}
 	}
 	start := followStart(p.Plan)
 	questMu.Lock()

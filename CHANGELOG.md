@@ -1,5 +1,40 @@
 # ViceNet changelog
 
+## 2.2.70
+
+**IntelEngine business visits work with an organization, and are always made.** What went wrong in today's three tries:
+- **The organization was ignored.** For "Invented by IntelEngine" visits the dashboard only sent the place and the kind, never the organization or visitor. So Leonida Municipal Government came out as "a crew of three from Metro Insurance". Now both are sent. The organization's own person leads the visit: the visitor you picked, otherwise its leader, otherwise one of its members (made a real person when they're only on record). The plan is told who they are and what the organization is, and the group is named for it.
+- **The visit's quest and follow-ups failed.** Visitors made up for a visit weren't known to ViceNet yet when these were made, a moment after they spawned ("isn't a person ViceNet keeps", "no such NPC"). Both now wait until ViceNet has seen them.
+- **A gang member couldn't be in their own follow-up.** The one who set it up was refused as "a gang member". They're allowed in it now.
+- **A follow-up IntelEngine can't write is still made.** It becomes a meeting with whoever set it up, at the place the follow-up names (or the visit's place), with the follow-up as its purpose.
+
+**Remove a visit.** Every visit under "Coming up" has a Remove visit button. A planned visit is called off and its prepared missions thrown away. One going on ends: the visitors leave, its quest is cancelled and nothing comes of it. Rows under "How they went" have a Remove button that takes them off the list.
+
+**The usual follow-ups are built in a moment.** A police raid on your place, a crew coming back to hit it, an inspector or official dropping by, or a meeting with someone the visit names: each is now built straight away as a real mission. The quest system checks it like any other. No IntelEngine call and no minutes of waiting.
+- **A raid:** get to the place, hold out against the officers who come (the game's police models), then lose the cops.
+- **A crew coming back:** get there and deal with them.
+- **An inspector or official dropping by:** they're made a person with the role the plan gives them, and come to your place.
+- **A meeting:** whoever the plan names (made for it, with their role), at the place it names.
+
+Anything else is written by IntelEngine as before, and becomes a meeting with whoever set it up if that fails.
+
+**What stopped follow-ups being made:**
+- **"Off limits: gang ground".** A follow-up at your own place on gang ground (Gas Station Xero) was refused as somewhere you'd be trespassing. Your own places are never off limits now.
+- **"1 to 5 objectives".** When IntelEngine wrote more than five steps, the whole mission was thrown away. Now the first five are kept. An empty answer is asked for again, saying what's missing.
+- **"Its place is Vice City Hall, not Health".** "Meet the senior health inspector" was refused because a place is called "Health". A one-word place name now only counts when it's written as a name.
+
+**"Drive my car" means your car.** Tasha was told to drive your car and went for the cars nearby. There was no action for driving your car, so the AI picked the one that takes the nearest empty car (someone else's). Her following also kept pulling her off it. Now:
+- ViceNet remembers the car you were last in.
+- A new action, DrivePlayerCar, walks them to it and puts them at the wheel, with their following paused while they do.
+- The nearest-car action never picks your car. If you just asked them to drive yours and it's close by, that's the car they go to.
+
+**People on an outing know who does what.** On "Drafting Session at Hotel Valetta", the step was "Sit together while Yaneisy drafts memos", and Yaneisy told you to start drafting. Three things fed her the wrong idea:
+- Every outing she organised was also given to her as a job she'd given you: "[YOUR JOB FOR JASON] … The steps are what Jason does, not you."
+- The event said "Job started".
+- Her occupation, Deputy Mayor, matched "deputy", so she was given a police officer's manner: watching hands and exits, questioning people like an interview.
+
+Now an outing is never presented as a job. That applies to its organiser and to companions, and the event says "Hangout started". The outing's own note now says the steps mean exactly what they say: a step naming someone doing something is that person doing it. You only have to be there; they never hand you their part or give you work. Office holders and government officials (mayors, deputy mayors, governors, senators, representatives, council members, commissioners, department directors) now get the manner of someone in public office, ahead of any other match.
+
 ## 2.2.69
 
 **Business visits: click one to see how it can end.** On Missions & Hangouts → Business visits, each visit under "Coming up" and "How they went" opens a detail panel. It shows:

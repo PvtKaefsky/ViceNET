@@ -64,6 +64,9 @@ func createBizQuest(ev *bizEvent, pick bizPick) {
 		return
 	}
 	leader := npcSnapshot(ev.Leader)
+	if leader.Key == "" { // (2.2.70) just brought in: once ViceNet has seen them
+		leader, _ = waitNPCRecord(ev.Leader, 6*time.Second)
+	}
 	// (2.2.41) visitors made for the visit have no ViceNet ID (they aren't persistent): the live person stands in,
 	// so every visit at your place runs as a quest (before: none of those did)
 	actor := firstNonEmpty(leader.VNID, leader.Key, ev.Leader)
