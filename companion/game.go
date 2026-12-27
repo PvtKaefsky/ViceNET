@@ -93,6 +93,8 @@ type Player struct {
 	H        float64  `json:"h"`
 	HP       int      `json:"hp"`
 	MaxHP    int      `json:"maxhp"`
+	Zbx      *int     `json:"zbx"` // how many Zombix and Adrenaline the player carries (aidmenu.go); nil: not known
+	Adr      *int     `json:"adr"`
 	Wanted   int      `json:"wanted"`
 	Veh      bool     `json:"veh"`
 	Speed    float64  `json:"speed"`

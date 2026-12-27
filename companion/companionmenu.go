@@ -2,7 +2,8 @@ package main
 
 // "Companion" beside the game's own Greet / Taunt while the player focuses (right mouse button, LT) on someone who is with
 // them (plugin/src/companionmenu.h draws the pages and says what was chosen). Inside it: Give Item, Give... (Give
-// Weapon, Give Bag), Take... (Take Weapon, Take Bag), Handhold, Anims. The setting is "companion_menu". The hand-overs are in
+// Weapon, Give Bag, Zombix), Take... (Take Weapon, Take Bag), Handhold, Anims. Somebody down or dead has "Revive"
+// (Adrenaline) instead: aidmenu.go. The setting is "companion_menu". The hand-overs are in
 // handover.go and baghandover.go. Everybody else has "Interact" in its place: interactmenu.go.
 
 import (
@@ -82,14 +83,14 @@ func companionMenuPeople(s *Snapshot) []string {
 	}
 	var l []string
 	for _, p := range s.Peds {
-		if !menuReach(s, p) || !isCompanionNow(s, p.ID) {
+		if !menuReach(s, p) || !isCompanionNow(s, p.ID) || aidDownHere(s, p) {
 			continue
 		}
 		if l = append(l, p.ID); len(l) == 8 {
 			break
 		}
 	}
-	return l
+	return append(l, aidDownPeople(s, 8-len(l))...) // down or dead: "Revive" (aidmenu.go)
 }
 
 // menuReach: near, on foot, and nobody the story needs.
@@ -99,6 +100,7 @@ func menuReach(s *Snapshot, p Ped) bool {
 
 // syncCompanionMenu: with every snapshot; said again every 10 s, for a plugin that was loaded anew.
 func syncCompanionMenu(s *Snapshot) {
+	aidTrack(s) // who is with him, and since when anybody is down (aidmenu.go)
 	var l []string
 	if C().CompanionMenu {
 		l = companionMenuPeople(s)
@@ -150,6 +152,8 @@ func menuPage(page string, adult, holding bool, has func(string) bool) []string 
 			return []string{menuItem}
 		}
 		return []string{menuItem, "", "", "", menuAnim}
+	case page == aidPage: // somebody down or dead (aidmenu.go)
+		return []string{aidAdrenaline}
 	case page == menuGives:
 		return pad([]string{menuGive, menuGiveBag})
 	case page == menuTakes:
@@ -173,6 +177,8 @@ func menuNext(page, pick string) string {
 	switch {
 	case page == "" && pick == menuOthers:
 		return menuOthers
+	case page == "" && pick == aidPage:
+		return aidPage
 	case page == "" && pick == menuTop, pick == menuBack && (page == menuAnim || page == menuGives || page == menuTakes):
 		return menuTop
 	case page == menuTop && (pick == menuGives || pick == menuTakes):
@@ -246,7 +252,7 @@ func onCompanionMenu(line []byte) {
 		holding := cmHand == m.ID
 		cmMu.Unlock()
 		has := func(name string) bool { _, ok := menuAnimation(name); return ok }
-		if l := menuPage(next, !m.Fight && pairedAgeOK(m.ID) == "", holding, has); l != nil {
+		if l := aidPageFor(currentWorld(), next, menuPage(next, !m.Fight && pairedAgeOK(m.ID) == "", holding, has)); l != nil {
 			sendCmd("PMPAGE", m.ID, next, strings.Join(l, "|"))
 			if root == menuOthers {
 				sendCmd("ACT", "face", m.ID, noID, "") // a passer-by stops and turns to the player; who sits or leans only looks
@@ -260,6 +266,10 @@ func onCompanionMenu(line []byte) {
 }
 
 func menuDo(id, page, pick string) {
+	if pick == aidZombix || pick == aidAdrenaline { // aidmenu.go
+		aidUse(id, pick)
+		return
+	}
 	s := currentWorld()
 	if s != nil && !isCompanionNow(s, id) {
 		interactDo(s, id, page, pick)

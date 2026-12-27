@@ -18,7 +18,7 @@ struct FocusMenu {
     bool calm;  // the page was opened outside a fight
 } g_fm;
 constexpr int FM_MAX = 16;
-Entity g_fmFor[FM_MAX]; bool g_fmOther[FM_MAX]; int g_fmForN;  // other: not a companion, "Interact"
+Entity g_fmFor[FM_MAX]; bool g_fmOther[FM_MAX], g_fmDown[FM_MAX]; int g_fmForN;  // other: not a companion, "Interact"; down: down or dead, "Revive"
 Entity g_fmTalk; char g_fmTalkText[64]; uint64_t g_fmTalkAt;  // TALK (the same F) steps aside while a page is open
 bool fmReady() {
     static bool looked = false, ok = false;
@@ -103,17 +103,38 @@ bool fmTalkLater(const Entity& p, const char* text) {
 void fmPeople(char* s) {
     g_fmForN = 0;
     while (*s && g_fmForN < FM_MAX) {
-        bool other = *s == '~';
-        if (other) ++s;
+        bool other = *s == '~', down = *s == '!';
+        if (other || down) ++s;
         char one[40]; size_t n = 0;
         for (; *s && *s != ','; ++s) if (n + 1 < sizeof one) one[n++] = *s;
         one[n] = 0;
         if (*s == ',') ++s;
         Entity e = parseId(one);
-        if (e.valid()) { g_fmOther[g_fmForN] = other; g_fmFor[g_fmForN++] = e; }
+        if (e.valid()) { g_fmOther[g_fmForN] = other; g_fmDown[g_fmForN] = down; g_fmFor[g_fmForN++] = e; }
     }
 }
-const char* fmTitle(const Entity& p) { for (int i = 0; i < g_fmForN; ++i) if (g_fmFor[i] == p && g_fmOther[i]) return "Interact"; return "Companion"; }
+const char* fmTitle(const Entity& p) {
+    for (int i = 0; i < g_fmForN; ++i) if (g_fmFor[i] == p && (g_fmOther[i] || g_fmDown[i])) return g_fmDown[i] ? "Revive" : "Interact";
+    return "Companion";
+}
+// somebody down or dead he aims at with the focus button held (3 m, within 25 degrees of the camera's line), for
+// "Revive": with a body on the ground the game shows only its own Pick up / Loot and never focuses on it
+Entity fmDownAimed() {
+    if (!fmButton()) return Entity{};
+    Entity me = PLAYER::PLAYER_PED_ID(), best{};
+    Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE), cc = CAM::GET_FINAL_RENDERED_CAM_COORD(), cr = CAM::GET_FINAL_RENDERED_CAM_ROT(2);  // radians
+    float cp = vnCos(cr.x), fx = -vnSin(cr.z) * cp, fy = vnCos(cr.z) * cp, fz = vnSin(cr.x), bc = 0.906f;  // cos 25
+    for (int i = 0; i < g_fmForN; ++i) {
+        if (!g_fmDown[i] || !ENTITY::DOES_ENTITY_EXIST(g_fmFor[i])) continue;
+        Vector3 b = ENTITY::GET_ENTITY_COORDS(g_fmFor[i], FALSE);
+        if (dist3(mc, b) > 3.0f) continue;
+        float dx = b.x - cc.x, dy = b.y - cc.y, dz = b.z - cc.z, d = dist3(cc, b);
+        if (d < 0.1f) continue;
+        float c = (dx * fx + dy * fy + dz * fz) / d;
+        if (c > bc) { bc = c; best = g_fmFor[i]; }
+    }
+    return best;
+}
 bool fmHas(const Entity& p) { for (int i = 0; i < g_fmForN; ++i) if (g_fmFor[i] == p) return true; return false; }
 // PMPAGE <id> <page> <a|b|...>: the answer to a choice; no page: it is done, the menu closes
 void fmPage(const Entity& p, const char* page, const char* labels) {
@@ -133,6 +154,7 @@ void fmStep(uint64_t now) {
     if (!fmReady()) return;
     Entity p = g_capture || g_phoneOut ? Entity{} : fmFocus();
     if (p.valid() && !fmHas(p)) p = Entity{};
+    if (!p.valid() && !g_capture && !g_phoneOut) p = fmDownAimed();  // a body on the ground: the game's focus doesn't take it
     if (p.valid() || (f.on.valid() && fmButton())) f.seenAt = now;
     if (f.on.valid() && (!ENTITY::DOES_ENTITY_EXIST(f.on) || (p.valid() && !(p == f.on)) || now - f.seenAt > FM_LOST_MS)) fmDrop();
     if (f.on.valid() && f.page[0] && f.calm && !f.askedAt && fmFight(f.on)) fmDrop();  // a fight began: back to the option alone
