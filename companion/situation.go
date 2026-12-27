@@ -37,6 +37,11 @@ type SitFact struct {
 	Level string    `json:"level"` // confirmed | likely | unknown
 	At    time.Time `json:"at"`
 	Key   string    `json:"key,omitempty"` // one fact per key (replaced, not repeated)
+	// (2.2.61) optional: evidence from a picture (OmniSight) and who could see it
+	Source   string   `json:"source,omitempty"` // "" (the game) | vision
+	ObsFrame int      `json:"observationFrame,omitempty"`
+	Scope    []string `json:"witnessScope,omitempty"` // record keys; empty: everyone who knows the situation
+	Quality  string   `json:"evidenceQuality,omitempty"`
 }
 
 // Situation: one ongoing situation.
@@ -872,6 +877,9 @@ func (st *Situation) noteFor(n NPC, dominant bool) string {
 	}
 	var lines []string
 	for _, f := range st.Facts {
+		if len(f.Scope) > 0 && !containsStr(f.Scope, n.Key) { // (2.2.61) seen in a picture: only by who could see it
+			continue
+		}
 		lines = append(lines, f.Text+" ("+ago(f.At)+")")
 	}
 	if st.danger() {

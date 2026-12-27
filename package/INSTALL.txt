@@ -1,4 +1,4 @@
-VICENET 2.2.60 - an AI NPC framework for GTA VI story mode (any VIctory-based build + VISE), built on SkyrimNet's design
+VICENET 2.2.61 - an AI NPC framework for GTA VI story mode (any VIctory-based build + VISE), built on SkyrimNet's design
 =====================================================================================================
 
 NPCs you can talk to (typed or with your microphone): ViceNet works out who you're talking to, they answer
@@ -23,7 +23,7 @@ NEEDS
 - The game in borderless or windowed mode: ViceNet draws its text box, subtitles and name tags in its own
   see-through window over the game.
 - An OpenRouter key (openrouter.ai/keys) for the default LLM roles (or local models: LM Studio, Ollama...).
-- Push-to-talk: nothing extra. install.bat (or the dashboard's Whisper page) installs a local Whisper.
+- Push-to-talk: one click on the dashboard's Whisper page installs a local Whisper.
 
 INSTALL (5 steps)
 -----------------
@@ -51,9 +51,9 @@ has no config.json or saves).
 
 Or copy and paste one line. Put your two folders between the quotes first:
    Command Prompt:
-      xcopy /e /i /y "C:\Downloads\ViceNet-2.2.60-vise\bin\plugins" "C:\Games\MyBuild\plugins"
+      xcopy /e /i /y "C:\Downloads\ViceNet-2.2.61-vise\bin\plugins" "C:\Games\MyBuild\plugins"
    PowerShell:
-      Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.2.60-vise\bin\plugins\*" "C:\Games\MyBuild\plugins\"
+      Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.2.61-vise\bin\plugins\*" "C:\Games\MyBuild\plugins\"
    (first path: the folder from this zip that has install.bat in it, then \bin\plugins. Second path: the
    plugins folder next to your vise_core.dll.)
 
@@ -194,12 +194,11 @@ IF SOMETHING'S WRONG
 
 UNINSTALL
 ---------
-Run uninstall.bat (next to install.bat in this zip). It finds your build like the installer does, waits for the
-game to close, stops ViceNet.exe and removes ViceNet.asi, the plugins\ViceNet folder, the two Luau scripts
-ViceNet.asi wrote (scripts\vicenet_ui.luau, scripts\vicenet_apps.luau and their scripts\.data\*.json) and
-scripts\lib\vicenet_phone_screen.luau.
-K keeps your settings, keys, saves, voices and prompts (moved to ViceNet-backup\ViceNet-removed-<date> in the
-build folder); D deletes them for good (asked twice). VISE and the game aren't touched.
+On the dashboard: Uninstall (under System), with the game closed. It removes ViceNet.asi, the plugins\ViceNet
+folder, the Luau scripts ViceNet.asi wrote (scripts\vicenet_ui.luau, scripts\vicenet_apps.luau, their
+scripts\.data\*.json and scripts\lib\vicenet_phone_screen.luau). Keep moves your settings, keys, saves, voices
+and prompts to ViceNet-backup\ViceNet-removed-<date> in the build folder; delete removes them for good (asked
+twice). VISE and the game aren't touched. The local Whisper is removed on the same page or the Whisper page.
 By hand: delete <build folder>\bin\plugins\ViceNet.asi and the <build folder>\bin\plugins\ViceNet folder.
 
 LICENCES

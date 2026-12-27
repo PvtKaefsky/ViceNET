@@ -199,6 +199,9 @@ func startVisitFull(n NPC, target string, urgent bool, why, bring, by string, ho
 	visitMu.Lock()
 	visits[n.Key] = v
 	visitMu.Unlock()
+	if target == "player" && !hostile { // (2.2.61) they keep why they came
+		go setCameWhy(n.Key, visitWhyWords(v))
+	}
 	if ent != "" {
 		keepAlive(ent)
 	}

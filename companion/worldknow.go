@@ -54,6 +54,7 @@ func worldNotes(n NPC, target string) []string {
 		if gangTopicRe.MatchString(said) {
 			out = append(out, worldGangNote(n)...)
 		}
+		out = append(out, vipNote(n, said)...) // (2.2.61) the people in power they know personally
 	}
 	// (2.2.58) real opportunities they could bring up: when asked, and now and then otherwise (one in eight lines)
 	if target == "player" {

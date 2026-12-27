@@ -1,5 +1,59 @@
 # ViceNet changelog
 
+## 2.2.61
+
+**Includes the merged community changes.** Unicode-safe dialogue capitalization (#135) and the Interact menu (#136) were merged on GitHub after 2.2.60 was built, so this is the first build that has them. It also has the police-companion fix that was merged earlier but missing from the last few builds.
+
+**OmniSight does more with the same pictures.**
+- **One request per screenshot.** It returns the place, the people (what they're doing and wearing, their condition, what they hold), vehicles and their condition, objects and goods with readable prices, signs, hazards and the object at the centre.
+- **No extra requests.** The scene inventory and the object name no longer send the picture again. That was up to three vision requests per screenshot; now it's one, with a shorter prompt and no copy of the previous description.
+- **Identity comes from the game, never from looks.** A person in the picture is tied to a game ped only when the ped's position, projected with the camera as it was when the picture was taken, fits their box, including the size for the distance. If two fit, or none, they stay anonymous.
+- **Game data stays the authority.** Health, combat sides, ownership, money and quests always come from the game. A gun in a picture is not hostility, a chair is not something to sit on until the game has a real spot there, and money in a picture is not a payment.
+- **Each NPC knows only what they could have seen.** That means people within 30 m, in the same building (a car doesn't block the view). Someone in another room or far away doesn't get the camera's view.
+- **In conversation.** A line gets only the visual facts it's about: an outfit, a car, where to sit, prices, "that thing", or the place. A plain "hello" gets none, and the context budgets are unchanged.
+- **Outfit check.** Someone asked to wear a skirt but seen in jeans is noted as a likely mismatch. They won't claim the skirt, and the saved outfit is left alone.
+- **Situations.** During an ambush or another danger, visible damage, hazards and injuries are added to the situation, only for those who could see them. Sides never change because of a picture.
+- **Staff at work.** When seating, a counter or a desk is seen, staff use the place's own spots a little more often. They still only use spots the game really has; with none, they stand as before.
+- **Jobs, events and business visits.** They get one short line about what the surroundings look like.
+- **Change detection.** Clothes changes and vehicle damage are detected locally, without asking again. Duplicates are skipped, and these events are never turned into memories by themselves.
+- **For mods.** New read-only API endpoints and decorators expose the cached results; none of them ever takes a picture or makes a request.
+- **Dashboard.** The OmniSight page shows the structured frame, recent observations, what any NPC could have seen, and usage (requests per screenshot, requests avoided, tokens from the AI call log).
+
+**People in a car talk only with the people in that car.** Alma, riding with you, was chatting with Kevin in his own car next to yours. Now someone in a car talks only with the people in the same car. They still see what happens outside: fights, events and shouting. The game now reports which car each nearby person is in.
+
+**People who come to see you remember why.** Mai came along as Flor's friend, then told you "You texted me". Anyone who comes over (a visit, or a friend brought along) now keeps the reason for six hours, in their prompt and their memory. If you didn't text or call them, they won't say you did.
+
+**Group outings bring a group.** Networking dinners, meeting friends or family, after-work drinks, parties, receptions and beach days now bring 2 to 5 people for you to meet, mostly 2 to 4, instead of one. When the organiser's real contacts run short, their thought-up contacts fill the rest. A hangout can now bring in up to 5 new people.
+
+**People in business know people in power.** People whose work puts them near money personally know a few office holders and property owners from the World Registry. That covers business owners and managers, investors, real estate, finance, law and the wealthy.
+- About 8 in 10 of them do; anyone else rarely (about 1 in 8).
+- The choice is made once per person and kept.
+- They bring it up when the talk turns to politics, property or introductions.
+- They can take you to a political reception, a property owners' gathering or a dinner, where that person is made real.
+
+**An NPC's connections are on their World tab.** It shows:
+- family, friends and coworkers, with the relationship;
+- who else they know;
+- people known only by first name so far;
+- people in power they know.
+
+From the tab you can add or remove connections (search by typing), add a name-only contact, and make any of them a real character.
+
+**The New Organization form picks from lists.** Type, leader, parent organization, jurisdiction, the game's groups and gang models are now searchable dropdowns, in the edit form too. All the other organization settings are unchanged.
+
+**Your employees are in your crew.** They're added automatically when hired, or when found on the payroll, and removed when fired or dead. People you add to the crew by hand are left alone.
+
+**Uninstalling and Whisper are on the dashboard; the zip no longer has uninstall.bat, install-whisper.bat or install-whisper.ps1.**
+- The new Uninstall page (under System) works with the game closed. It removes ViceNet.asi, the Luau scripts ViceNet.asi wrote and the plugins\ViceNet folder.
+- You can keep your settings, keys, saves and voices (moved to ViceNet-backup next to the build) or delete them for good.
+- ViceNet.exe closes and a small script finishes the job. VISE and the game aren't touched.
+- The local Whisper is installed and removed on the same page or the Whisper page.
+- install.bat no longer downloads Whisper.
+
+**Nemesis deaths are marked.** The death notice says "(nemesis eliminated)".
+
+**Crash investigation (no change made).** Both crashes today, and every crash dump since Dec 19, end in the game's own crash handler. The crashing thread is the game's: a breakpoint at the same spot in the game code, called from the game's job threads. Its stack has no ViceNet code on it, nor VISE or any other mod.
+
 ## 2.2.60
 
 **New people in a hangout are made, not refused.** Kiara's networking dinner failed with "new:phil isn't a person ViceNet keeps", even though Phil had just been made. His placeholder sat in a list of people (a step's participants, the outing's people), and only single values were swapped for the person made. Now every list is swapped too, including the hangout's own participants and its surprises. A placeholder the plan used but never described is made up from it instead of failing the outing: the name it gives, plus a last name.

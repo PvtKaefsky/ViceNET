@@ -232,6 +232,12 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `vehicle.official_transport_arrived` | vehicle.official transport arrived | (2.2.56) World Registry: vehicle: official transport arrived. Administrative: no dialogue or memory comes of it by itself. | none |
 | `vehicle.official_transport_spawned` | vehicle.official transport spawned | (2.2.56) World Registry: vehicle: official transport spawned. Administrative: no dialogue or memory comes of it by itself. | none |
 | `vehicle_crash` | Crash | The player crashed their vehicle. | none |
+| `visual_appearance_changed` | Looks different (seen) | Someone reliably matched in a picture looks like they changed clothes. | `frameId` (number): ; `capturedAt` (string): ; `source` (string): vision; `witnessScope` (array): record keys |
+| `visual_environment_changed` | Surroundings changed (seen) | A notable visible change around the player. | `frameId` (number): ; `capturedAt` (string): ; `source` (string): vision; `witnessScope` (array): record keys |
+| `visual_facility_discovered` | Facility seen | Seating, a counter or another facility seen at a place. | `frameId` (number): ; `capturedAt` (string): ; `source` (string): vision; `witnessScope` (array): record keys |
+| `visual_object_identified` | Object identified (seen) | The object the camera was on, named. | `frameId` (number): ; `capturedAt` (string): ; `source` (string): vision; `witnessScope` (array): record keys |
+| `visual_outfit_mismatch` | Outfit mismatch (seen) | Someone asked to wear something looks like they aren't wearing it. | `frameId` (number): ; `capturedAt` (string): ; `source` (string): vision; `witnessScope` (array): record keys |
+| `visual_vehicle_damage_observed` | Vehicle damage (seen) | A damaged vehicle in view. | `frameId` (number): ; `capturedAt` (string): ; `source` (string): vision; `witnessScope` (array): record keys |
 | `walked_inside` | Went inside | The player went into a building. | `place` (string): where |
 | `walked_outside` | Went outside | The player came out of a building. | none |
 | `wanted_level_changed` | Wanted level | The police started or stopped chasing the player. | `stars` (number): wanted stars now |

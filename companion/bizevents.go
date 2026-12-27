@@ -2022,6 +2022,19 @@ Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three people
 "outcomes": 2 to 4 of accept, refuse, negotiate, end, only the ones that mean something for this visit; accept and refuse must match if_yes and if_no.
 Make it more than a yes or a no: at least one of accept or refuse (both when it fits) has a "follow_up" that is a real next job for %s, a few sentences: going somewhere in Vice City, meeting someone (their boss, a buyer, a contact, a witness, a rival), picking something up or dropping it off, being somewhere at a time (e.g. accept: "meet their boss Rafi at the marina tonight to shake on it and hand over the first envelope"; refuse: "they say their boss will want to hear it himself: he's waiting at a bar in Little Haiti"). Real kinds of places, people with a reason to be there; no robberies, shootouts or ambushes as the job itself. follow_up is '' for an outcome that's simply over.`,
 		playerName(), place, holds, strings.Join(staffLines, "\n"), playerName(), histText, tod, lean, nemNote, strings.Join(kinds, ", "), playerName(), playerName(), playerName(), playerName())
+	// (2.2.61) the place as the last picture showed it, when it was taken there: facilities and signs only (what the
+	// business actually does stays what its About the Place says)
+	if f, ok := latestFrame(); ok && len(all) > 0 && math.Hypot(f.Player[0]-all[0].WorkX, f.Player[1]-all[0].WorkY) < 80 && time.Since(f.CapturedAt) < 10*time.Minute {
+		var seen []string
+		for _, o := range f.Objects {
+			if len(seen) < 8 {
+				seen = append(seen, o.Name)
+			}
+		}
+		if len(seen) > 0 || f.Scene.Condition != "" {
+			prompt += "\nWhat the place looks like right now (from a picture; context only): " + strings.Join(seen, ", ") + map[bool]string{true: "; condition: " + f.Scene.Condition, false: ""}[f.Scene.Condition != "" && f.Scene.Condition != "normal"] + ".\n"
+		}
+	}
 	// (2.1.62) the default model: the decisions one is a classifier on some setups ("choice: none") and errored
 	// (2.1.93) a plan of a kind that isn't this time's (trouble when it's good news, the same kind as the last
 	// visit) is asked for again once, saying so; if it still is, a stock one of this time's kinds is used

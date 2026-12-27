@@ -629,6 +629,18 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		docWrite("decision", npcName(speaker)+" would have answered their own line: skipped")
 		return
 	}
+	// (2.2.61) a car shuts people in: someone in a car talks only with the people in the same car (Alma, riding with
+	// you, was chatting with Kevin in his own car next to yours). What happens around them they still see.
+	if target != "" && target != "player" && target != "self" && target != "phone" && target != noID {
+		if w := currentWorld(); w != nil {
+			if a, ok := w.ped(speaker); ok {
+				if b, ok := w.ped(target); ok && (a.Veh || b.Veh) && !sameCar(a, b) {
+					docWrite("decision", fmt.Sprintf("%s's line to %s dropped: %s", npcName(speaker), npcName(target), map[bool]string{true: "they're in a car and the other isn't in it", false: "the other is in a car"}[a.Veh]))
+					return
+				}
+			}
+		}
+	}
 	// (2.0.66) in a fight, no dialogue model: the player's words get a fight reaction (combat model), everything
 	// else (NPC-to-NPC replies, scenes, chatter) is dropped until the fight is over for them
 	// (2.2.59) the player talking to them, in a fight or just after one, gets a real answer from the conversation
@@ -795,6 +807,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	scene, at := sceneDescription()
 	if scene != "" && time.Since(at) > 3*time.Minute {
+		scene = ""
+	}
+	if scene != "" && !sceneSeenBy(speaker) { // (2.2.61) the camera's view isn't theirs if they're elsewhere
 		scene = ""
 	}
 	items := itemsWithParts(n) // a gun with what is on it
@@ -2322,19 +2337,24 @@ func promptExtras(n NPC, speaker, target string) []string {
 	}
 	out = append(out, gameMoodNote(speaker)...) // (2.1.95)
 	out = append(out, aftershockNote(speaker)...)
-	out = append(out, bizVisitorNote(speaker)...) // (2.1.95) a business visitor knows why they're here
-	out = append(out, playerJobsNote(n)...)       // (2.2.54) the jobs the player is on, for the people with them
-	out = append(out, worldNotes(n, target)...)   // (2.2.56) the World Registry: who they are in it, and what they know when it's asked
-	out = append(out, questPersonNote(n)...)      // (2.2.6) a quest they're part of (giver, someone to convince...)
-	out = append(out, hangoutNote(n)...)          // (2.2.41) an outing they're on, or a plan they suggested
-	out = append(out, giftNote(n)...)             // (2.2.59) what the player handed out or paid for, lately
-	out = append(out, sitNote(n)...)              // (2.2.59) the situation they're in (ambush, escape, hangout...), as they know it
-	out = append(out, assistAskNote(n)...)        // (2.2.38) their ask for help, waiting on the answer
-	out = append(out, onDutyNote(n)...)           // (2.2.10) on duty: the job shapes everything; their work outfit
-	out = append(out, placeInfoNote(n)...)        // (2.2.11) what the player wrote about the place they're at
-	out = append(out, customerNote(speaker)...)   // (2.2.11) a walk-in customer and the staff serving them
-	out = append(out, aggressorNote(speaker)...)  // (2.1.96) every one of a crew knows what they came for
-	out = append(out, bondNote(speaker)...)       // (2.2.2) their family, partner, roommates, who they live with
+	out = append(out, bizVisitorNote(speaker)...)        // (2.1.95) a business visitor knows why they're here
+	out = append(out, playerJobsNote(n)...)              // (2.2.54) the jobs the player is on, for the people with them
+	out = append(out, worldNotes(n, target)...)          // (2.2.56) the World Registry: who they are in it, and what they know when it's asked
+	out = append(out, questPersonNote(n)...)             // (2.2.6) a quest they're part of (giver, someone to convince...)
+	out = append(out, hangoutNote(n)...)                 // (2.2.41) an outing they're on, or a plan they suggested
+	out = append(out, giftNote(n)...)                    // (2.2.59) what the player handed out or paid for, lately
+	if vn := visualNote(n, lastSaidTo(n)); len(vn) > 0 { // (2.2.61) what they can see that this line is about
+		out = append(out, vn...)
+		visCount("notes", 1)
+	}
+	out = append(out, cameWhyNote(n)...)         // (2.2.61) why they came to see the player, kept after they said it
+	out = append(out, sitNote(n)...)             // (2.2.59) the situation they're in (ambush, escape, hangout...), as they know it
+	out = append(out, assistAskNote(n)...)       // (2.2.38) their ask for help, waiting on the answer
+	out = append(out, onDutyNote(n)...)          // (2.2.10) on duty: the job shapes everything; their work outfit
+	out = append(out, placeInfoNote(n)...)       // (2.2.11) what the player wrote about the place they're at
+	out = append(out, customerNote(speaker)...)  // (2.2.11) a walk-in customer and the staff serving them
+	out = append(out, aggressorNote(speaker)...) // (2.1.96) every one of a crew knows what they came for
+	out = append(out, bondNote(speaker)...)      // (2.2.2) their family, partner, roommates, who they live with
 	out = append(out, companionCalmNote(n)...)
 	out = append(out, captiveNote(n)...)
 	out = append(out, transportNote(n)...) // (2.0.34)

@@ -285,6 +285,9 @@ func bringFriendAtMode(n NPC, pedID, ask, wantName string, at *[3]float64, byAct
 	togStrong[togKey(id, pedID)] = time.Now().Add(30 * time.Minute)
 	togMu.Unlock()
 	addMemory(pedID, "You brought your friend "+npcName(id)+" along.")
+	if f := npcSnapshot(id); f.Key != "" { // (2.2.61) why the friend is here, kept
+		setCameWhy(f.Key, n.Name+", your friend, asked you to come along with them to meet "+playerName())
+	}
 	publish("action", n.Name, fmt.Sprintf("%s brought a friend: %s (%s)", n.Name, npcName(id), name), nil)
 	return id, nil
 }

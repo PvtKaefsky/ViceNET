@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"math"
@@ -87,19 +88,30 @@ func runOmnisight() {
 	}
 }
 
-func omnisightOnce() error {
+func omnisightOnce() error { return omnisightCapture(false) }
+
+var omniFrameSeq int
+
+// omnisightCapture (2.2.61): one screenshot, one vision request, one structured frame: the scene description (as
+// before, for everything that reads sceneDescription), the scene inventory and the centre object from the same
+// answer, and the frame into the perception cache. Nothing is asked again if the answer is incomplete.
+func omnisightCapture(forced bool) error {
 	img, err := captureGame()
 	if err != nil {
 		return err
 	}
 	img = downscale(img, 1024)
+	b := img.Bounds()
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 80}); err != nil {
 		return err
 	}
 	s := currentWorld()
+	capAt := time.Now()
+	cap := captureState(s, b.Dx(), b.Dy()) // what the game said at the moment of the picture
 	place, indoors, weather, tm := "Vice City", false, "", ""
 	var pos [3]float64
+	lookMK := unknownLook(s)
 	if s != nil {
 		pos = [3]float64{s.Player.X, s.Player.Y, float64(s.Player.Interior)}
 		place = describeLocation(s.Player.X, s.Player.Y, s.Player.Interior)
@@ -107,8 +119,17 @@ func omnisightOnce() error {
 		weather, _ = weatherNow(s) // (2.0.88)
 		tm = clockText(s)
 	}
-	prev, _ := sceneDescription()
-	prompt := renderPrompt("omnisight_scene.tmpl", map[string]any{"Place": place, "Indoors": indoors, "Weather": weather, "Time": tm, "Previous": prev})
+	visCount("captures", 1)
+	visCount("requests", 1)
+	before := 1 // the old way: the scene, then the inventory and the centre object as their own requests
+	if C().OmnisightItems {
+		before++
+	}
+	if lookMK != "" {
+		before++
+	}
+	visCount("avoided", before-1)
+	prompt := omniFramePrompt(place, indoors, tm, weather)
 	out, err := chat("vision", []Msg{{Role: "user", Content: []Part{
 		{Type: "text", Text: prompt},
 		{Type: "image_url", ImageURL: &ImageURL{URL: "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())}},
@@ -116,35 +137,50 @@ func omnisightOnce() error {
 	if err != nil {
 		return err
 	}
-	out = strings.TrimSpace(out)
+	f := parseOmniFrame(out)
+	omniFrameSeq++
+	f.ID, f.CapturedAt, f.AnsweredAt, f.Chain, f.Place, f.LookMK, f.cap = omniFrameSeq, capAt, time.Now(), C().SaveChain, place, lookMK, cap
+	f.Player = [3]float64{cap.Player.X, cap.Player.Y, cap.Player.Z}
+	f.Interior = cap.Interior
+	f.Reason = map[bool]string{true: "forced", false: "scheduled"}[forced]
+	if r, ok := C().Roles["vision"]; ok && len(r.Models) > 0 {
+		f.Model = r.Models[0].Name
+	}
+	bindPeople(&f)
+	desc := strings.TrimSpace(f.Scene.Desc)
+	if desc == "" {
+		desc = strings.TrimSpace(out)
+		if f.Structured {
+			desc = "" // a structured answer without a description: keep the last description rather than JSON
+		}
+	}
 	omniMu.Lock()
-	omniDesc, omniAt, omniJPEG, omniErr, omniPos = out, time.Now(), buf.Bytes(), "", pos
+	if desc != "" {
+		omniDesc, omniAt, omniPos = desc, time.Now(), pos
+	}
+	omniJPEG, omniErr = buf.Bytes(), ""
 	omniMu.Unlock()
 	if docDir != "" {
 		_ = os.WriteFile(filepath.Join(docDir, docSession+"-omnisight-latest.jpg"), buf.Bytes(), 0o644)
 	}
-	publish("omnisight", "Omnisight", out, nil)
+	if desc != "" {
+		publish("omnisight", "Omnisight", desc, nil)
+	}
 	if C().OmnisightItems {
-		go inventoryScene(buf.Bytes(), place, indoors)
+		if n := ingestFrameInventory(f); n > 0 {
+			docWrite("omnisight", fmt.Sprintf("%d things listed around %s (same picture, no extra request)", n, place))
+		}
 	}
-	if mk := unknownLook(s); mk != "" {
-		go nameLookedObject(buf.Bytes(), mk)
-	}
+	frameCenterName(f)
+	absorbFrame(f)
 	return nil
 }
 
-// nameLookedObject (1.16): the player looks closely at an object the game data has no name for; the vision role
-// names what's at the middle of the screenshot, and the name is kept for that model from then on.
-func nameLookedObject(jpg []byte, mk string) {
-	out, err := chat("vision", []Msg{{Role: "user", Content: []Part{
-		{Type: "text", Text: "What object is at the exact center of this Grand Theft Auto VI screenshot (where the camera points)? Answer with its common name only, one to four words, lower case, like \"vending machine\" or \"park bench\". If the center is a person, a vehicle, the ground, a wall or the sky, answer \"unknown\"."},
-		{Type: "image_url", ImageURL: &ImageURL{URL: "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(jpg)}},
-	}}}, "Object name")
-	if err != nil {
-		return
-	}
-	if s := currentWorld(); s != nil && s.Player.Look != nil && s.Player.Look.MK == mk {
-		learnObject(mk, strings.ToLower(out))
+// nameLookedObject (1.16; 2.2.61): no request of its own any more: the centre object comes from OmniSight's one
+// structured answer. Kept for callers.
+func nameLookedObject(_ []byte, mk string) {
+	if f, ok := latestFrame(); ok && f.LookMK == mk {
+		frameCenterName(f)
 	}
 }
 

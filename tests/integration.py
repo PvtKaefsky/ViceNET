@@ -55,6 +55,12 @@ class LLM(BaseHTTPRequestHandler):
         seen["chat"].append((body["model"], t))
         if "dialect translator" in t and "Line: " in t: out = re.search(r"Line: (.*)", t).group(1)
         elif "dialect translator" in t: out = "\n".join(l for l in t.splitlines() if re.match(r"^[AB]: ", l))
+        elif "Analyze this GTA VI frame" in t:
+            seen["frames"] = seen.get("frames", 0) + 1
+            out = json.dumps({"scene": {"type": "parking", "desc": "A strip-mall parking lot outside a laundromat, palm trees along the curb, late sun on cracked asphalt.", "cond": "normal", "light": "bright"},
+                "people": [], "vehicles": [{"box": [0.1, 0.5, 0.4, 0.8], "type": "sedan", "color": "red", "cond": "dented door"}],
+                "objects": [{"name": "vending machine", "use": "buy", "price": "$1.50", "pos": "by the door"}, {"name": "bench", "use": "sit", "pos": "under the awning"}],
+                "signs": ["LAUNDROMAT OPEN 24H"], "hazards": [], "center": ""})
         elif "spot looks like" in t: out = "A strip-mall parking lot outside a laundromat, palm trees along the curb, late sun on cracked asphalt."
         elif "generate a character profile" in t: out = json.dumps({"summary": "A laid-back retiree who knows everyone on the block.", "personality": "Warm, nosy.", "background": "Moved from Ohio.", "appearance": "Tanned.", "skills": ["gossip", "fishing"], "relationships": "Knows the bodega owner.", "aspirations": "Win the lottery.", "occupation": "Retired mailman", "speech_style": "Slow, folksy.", "interject_summary": "Talks about the weather and fishing."})
         elif "play an animation" in t: out = "2"
@@ -265,6 +271,15 @@ print("buck OK")
 api("/api/omnisight/now", {})
 wait_for(lambda: api("/api/omnisight")["description"].startswith("A strip-mall"), "omnisight description")
 assert seen["vision_image"], "vision call carried a JPEG"
+# (2.2.61) one request per screenshot: the inventory and the object name come from the same structured answer
+extra = [c for c in seen["chat"] if "List the things in this" in c[1] or "exact center of this" in c[1]]
+assert seen.get("frames", 0) >= 1 and not extra, "one vision request per screenshot (no inventory or object-name request): %d extra" % len(extra)
+sc = api("/api/v1/vision/scene")
+assert sc["frame"]["structured"] and sc["frame"]["scene"]["type"] == "parking", sc
+assert any(o["name"] == "vending machine" for o in api("/api/v1/vision/objects")["objects"])
+n_before = len(seen["chat"])
+api("/api/v1/vision/observations"); api("/api/v1/vision/stats")
+assert len(seen["chat"]) == n_before, "the vision API never calls the model"
 print("omnisight OK")
 
 # 6. Game Master scene with gamemaster_evaluation planning.

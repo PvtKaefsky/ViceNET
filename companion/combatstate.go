@@ -383,7 +383,7 @@ func threatPerceived(s *Snapshot, p Ped) bool {
 			continue
 		}
 		d := pedDist(p, q)
-		if d > 80 || isolatedFromPed(p, q) {
+		if d > 80 || isolatedFromPedSense(p, q) {
 			continue
 		}
 		switch {

@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.2.60"
+#define VN_VERSION "2.2.61"
 
 namespace {
 
@@ -4536,6 +4536,7 @@ void sendSnapshot() {
                 if (nativeOk(N_ENTITY_MODEL)) { o.key("vmk"); o.ch('"'); o.hex(modelKey(pv), 16); o.ch('"'); }
                 if (nativeOk(N_SEAT_PED) && vh::invoke<Entity>(N_SEAT_PED, pv, -1) == p) o.kb("drv", true);
                 if (pv == PED::GET_VEHICLE_PED_IS_USING(me, FALSE)) o.kb("inpv", true);
+                o.key("vid"); o.id(pv);  // (2.2.61) which car: only people in the same one talk to each other
                 if (nativeOk(N_BURNOUT) && vh::invoke<bool>(N_BURNOUT, pv)) o.kb("bo", true);
                 if (nativeOk(N_HORN) && vh::invoke<bool>(N_HORN, p)) o.kb("hn", true);
                 if (nativeOk(N_VEH_FIRE) && vh::invoke<bool>(N_VEH_FIRE, pv)) o.kb("vf", true);

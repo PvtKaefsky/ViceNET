@@ -119,13 +119,13 @@ func gcCan(g NPC, kind string) int {
 	}
 	switch kind {
 	case "friend":
-		return 3
+		return 6
 	case "business":
 		if gcKnowsBusiness(g) {
-			return 1
+			return 5 // (2.2.61) someone in business knows several: a networking dinner brings a few
 		}
 	case "family": // everyone has family
-		return 3
+		return 5
 	case "coworker": // only people with a workplace: the coworkers are at the same place
 		if p, _, _ := workPlaceOf(g); p != "" {
 			return 2
