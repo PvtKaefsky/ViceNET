@@ -1,5 +1,15 @@
 # ViceNet changelog
 
+## 2.2.60
+
+**New people in a hangout are made, not refused.** Kiara's networking dinner failed with "new:phil isn't a person ViceNet keeps", even though Phil had just been made. His placeholder sat in a list of people (a step's participants, the outing's people), and only single values were swapped for the person made. Now every list is swapped too, including the hangout's own participants and its surprises. A placeholder the plan used but never described is made up from it instead of failing the outing: the name it gives, plus a last name.
+
+**Everyone has family.** Someone with no family on record now has some thought up: a mother, father, brother, sister, cousin, aunt or uncle. They share the family's last name; a cousin has their own. They're kept with that person, so the same names come back. When a hangout brings one in, they become a real person with an ID and the right bond: parent, sibling or family.
+
+**Coworkers are people at the same workplace.** For after-work drinks, the people ViceNet keeps who work at the same place now count as coworkers, by the work place in their schedule or their ViceNet job. If there are none, coworkers at that workplace are thought up and kept the same way. When one is brought in, they get a coworker bond and work at that place. Someone with no workplace on record still has no coworkers.
+
+**A rare crash risk is gone.** A person's name could be read while it was being written in the background. It's now read safely.
+
 ## 2.2.59
 
 **People understand what's going on around them.** Events are now joined into situations, and each person who was there knows that situation from their own side. Situations include an ambush, an escape, a business visit that turned violent, a hangout or a romantic moment.

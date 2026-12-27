@@ -372,6 +372,13 @@ func parseIntelQuestX(out string, g NPC, casual bool) (*Quest, string, error) {
 		dropMissionPeople(q.NewPeople)
 		return nil, "", err
 	}
+	// (2.2.59) the quest's people before the new and registry people are made, so "new:phil" and "rec:..." in
+	// the list become the people made for them too
+	for _, p := range j.Participant {
+		if p != "" && p != g.VNID {
+			q.Participants = append(q.Participants, QuestParticipant{ActorID: p})
+		}
+	}
 	// (2.2.11) new people for the job's parts ("new:<key>" in the steps)
 	if err := intelMakePeople(q, j.NewPeople); err != nil {
 		return nil, "", err
@@ -385,11 +392,6 @@ func parseIntelQuestX(out string, g NPC, casual bool) (*Quest, string, error) {
 	if err := intelNamesMatch(q, g); err != nil {
 		dropMissionPeople(q.NewPeople)
 		return nil, "", err
-	}
-	for _, p := range j.Participant {
-		if p != "" && p != g.VNID {
-			q.Participants = append(q.Participants, QuestParticipant{ActorID: p})
-		}
 	}
 	return q, strings.TrimSpace(j.Offer), nil
 }

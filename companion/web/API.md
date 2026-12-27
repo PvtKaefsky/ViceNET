@@ -557,6 +557,10 @@ POST /api/v1/quests
 | `standing_close` event | event bus | Short-lived. Data: `distance`, `threat` (1-5, also the importance). Actors: who's standing close, then the person. |
 | `SetPace` action | removed | The pace is set with `/pace` or the menus. |
 
+## What 2.2.60 added
+
+**Hangouts:** the preview's `notMetYet` now also lists family (with their relation) and coworkers (at the organiser's workplace). The `hangout_gen_contacts` setting covers friends, family, coworkers and business contacts.
+
 ## What 2.2.59 added
 
 **Active situations** (`GET /api/v1/situations?npc=<id>`): the situations ViceNet is tracking (ambush, unprovoked attack, fight the player started, business dispute, carjacking, robbery, kidnap, hangout, business visit, romantic moment, and mods' activities). The answer is `{situations, dominant, aftermath_s, recent_s}`. Each situation has:

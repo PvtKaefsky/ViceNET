@@ -136,6 +136,7 @@ type Quest struct {
 	WorldCtx     *QuestWorldCtx            `json:"worldContext,omitempty"`    // (2.2.58) the World Registry records it's bound to
 	FollowUpID   string                    `json:"followUpQuestId,omitempty"` // (2.2.58) the job that came of this one
 	Hangout      *HangoutInfo              `json:"hangout,omitempty"`         // (2.2.41) a hangout: no pay; relationship, needs and one shared experience
+	newRefs      map[string]string         // (2.2.59) new:<key> -> the person made for it (while the answer is parsed)
 
 	OfferDurationGameMinutes      int `json:"offerDurationGameMinutes,omitempty"`
 	CompletionDurationGameMinutes int `json:"completionDurationGameMinutes,omitempty"`

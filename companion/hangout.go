@@ -394,6 +394,18 @@ func parseHangoutQuest(out string, g NPC, p *hangoutPlan) (*Quest, error) {
 	if strings.HasPrefix(p.Why, "npc:") {
 		info.Initiator = "npc"
 	}
+	if q.newRefs != nil { // (2.2.59) "new:phil" in the hangout's own list is the person made for it
+		for i, vn := range hj.Hangout.Participants {
+			hj.Hangout.Participants[i], _ = swapNewRefs(q.newRefs, vn).(string)
+		}
+		for _, sp := range hj.Hangout.Surprises {
+			if sp.Objective != nil {
+				for k, v := range sp.Objective.Params {
+					sp.Objective.Params[k] = swapNewRefs(q.newRefs, v)
+				}
+			}
+		}
+	}
 	for _, vn := range append(hj.Hangout.Participants, stepParticipantIDs(q)...) {
 		if n, ok := apiPerson(vn); ok && n.Key != "" && n.Key != g.Key && indexOf(info.Participants, n.Key) < 0 {
 			info.Participants = append(info.Participants, n.Key)

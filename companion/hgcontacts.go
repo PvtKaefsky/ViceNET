@@ -1,12 +1,14 @@
 package main
 
 // (2.2.59) People an organiser knows whom ViceNet hasn't made yet. A hangout that needs friends ("Meet my
-// friends", a beach day) or a business contact (a networking dinner) was never offered to someone with
-// none on record, though everyone has friends and most people around Downtown and Ocean Beach know someone in
-// business. Now the people it needs are thought up as first names (with what they are to the organiser) and kept
-// with the organiser, so the same names come back. One is made a real, persistent person (a last name, a ViceNet
-// ID, a friend bond with the organiser) only when a hangout actually brings them in; if that hangout
-// isn't used after all, they're a first name again.
+// friends", a beach day), a business contact (a networking dinner), family ("Meet the family") or coworkers
+// (after-work drinks) was never offered to someone with none on record, though everyone has friends and family,
+// most people around Downtown and Ocean Beach know someone in business, and anyone with a workplace has
+// coworkers there. Now the people it needs are thought up and kept with the organiser, so the same names come
+// back: first names, a family's shared last name (a cousin's own), coworkers at the organiser's workplace. One
+// is made a real, persistent person (a last name, a ViceNet ID, the bond with the organiser: friend, parent,
+// sibling, family or coworker) only when a hangout actually brings them in; if that hangout isn't used after
+// all, they're only a name again.
 
 import (
 	"encoding/json"
@@ -24,8 +26,11 @@ type genContact struct {
 	Organizer string    `json:"organizer"` // their key
 	First     string    `json:"first"`
 	Male      bool      `json:"male"`
-	Kind      string    `json:"kind"`           // friend | business
-	Role      string    `json:"role,omitempty"` // what they are ("runs a small import business")
+	Kind      string    `json:"kind"`           // friend | business | family | coworker
+	Last      string    `json:"last,omitempty"` // family: the family's last name (a cousin's own)
+	Relation  string    `json:"relation,omitempty"`
+	Place     string    `json:"place,omitempty"` // coworker: where they both work
+	Role      string    `json:"role,omitempty"`  // what they are ("runs a small import business")
 	Made      time.Time `json:"made"`
 	VNID      string    `json:"vnid,omitempty"` // made a real person (vn-…) by a hangout
 	Quest     string    `json:"quest,omitempty"`
@@ -119,9 +124,65 @@ func gcCan(g NPC, kind string) int {
 		if gcKnowsBusiness(g) {
 			return 1
 		}
+	case "family": // everyone has family
+		return 3
+	case "coworker": // only people with a workplace: the coworkers are at the same place
+		if p, _, _ := workPlaceOf(g); p != "" {
+			return 2
+		}
 	}
 	return 0
 }
+
+// workPlaceOf (2.2.59): where someone works: their schedule's work place, else their ViceNet job.
+func workPlaceOf(n NPC) (string, float64, float64) {
+	if n.Bio != nil {
+		for _, it := range n.Bio.Schedule {
+			if strings.EqualFold(it.Category, "work") && strings.TrimSpace(it.LocationName) != "" {
+				return it.LocationName, it.LocationCoords[0], it.LocationCoords[1]
+			}
+		}
+	}
+	if e, ok := employeeByKey(n.Key); ok && e.Status == "active" && e.WorkName != "" {
+		return e.WorkName, e.WorkX, e.WorkY
+	}
+	return "", 0, 0
+}
+
+// sameWorkplace: the people ViceNet keeps who work at the same place (by name, or within 40 m).
+func sameWorkplace(g NPC) []string {
+	wp, wx, wy := workPlaceOf(g)
+	if wp == "" {
+		return nil
+	}
+	var out []string
+	for _, n := range personas() {
+		if n.Key == g.Key || n.Deceased || n.VNID == "" {
+			continue
+		}
+		p, x, y := workPlaceOf(n)
+		if p == "" {
+			continue
+		}
+		if strings.EqualFold(p, wp) || ((wx != 0 || wy != 0) && (x != 0 || y != 0) && math.Hypot(x-wx, y-wy) < 40) {
+			out = append(out, n.Key)
+		}
+	}
+	return out
+}
+
+// gcFamilyLast: the organiser's family name (their last name; one made up and kept if they have none).
+func gcFamilyLast(g NPC) string {
+	if l := strings.TrimSpace(g.Last); l != "" {
+		return l
+	}
+	if f := strings.Fields(g.Name); len(f) > 1 {
+		return f[len(f)-1]
+	}
+	return pickLastName(hashStr("famlast|"+g.Key), 0, 0, "")
+}
+
+var gcFamilyRel = []string{"mother", "father", "brother", "sister", "cousin", "aunt", "uncle"}
 
 var gcBizRoles = []string{"runs a small import business", "owns a couple of rental properties", "has a car detailing shop", "is a real estate agent",
 	"runs a restaurant", "manages a nightclub", "is in commercial insurance", "owns a boutique", "runs a marketing agency", "is a mortgage broker"}
@@ -148,6 +209,12 @@ func gcEnsure(g NPC, kind string, n int) []genContact {
 		return have
 	}
 	taken := takenNames()
+	relUsed := map[string]bool{}
+	for _, c := range gcList {
+		if c.Organizer == g.Key && c.Kind == "family" {
+			relUsed[c.Relation] = true
+		}
+	}
 	var x, y float64
 	if hx, hy, ok := gcHomeXY(g); ok {
 		x, y = hx, hy
@@ -157,12 +224,42 @@ func gcEnsure(g NPC, kind string, n int) []genContact {
 		gcSeq++
 		r := hashStr(fmt.Sprintf("gc|%s|%d", g.Key, gcSeq))
 		male := r&1 == 0
+		rel := ""
+		if kind == "family" {
+			// a mother and a father at most once each; siblings and the rest as they come
+			rel = gcFamilyRel[int(r>>9)%len(gcFamilyRel)]
+			if (rel == "mother" || rel == "father") && relUsed[rel] {
+				continue
+			}
+			switch rel {
+			case "mother", "sister", "aunt":
+				male = false
+			case "father", "brother", "uncle":
+				male = true
+			}
+		}
 		first := pickFirstName(r, male, x, y, "")
 		if first == "" || used[strings.ToLower(first)] || strings.EqualFold(first, g.First) || firstNameTakenAsFull(taken, first) {
 			continue
 		}
-		c := &genContact{ID: fmt.Sprintf("gc_%04d", gcSeq), Organizer: g.Key, First: first, Male: male, Kind: kind, Made: time.Now()}
+		c := &genContact{ID: fmt.Sprintf("gc_%04d", gcSeq), Organizer: g.Key, First: first, Male: male, Kind: kind, Made: time.Now(), Relation: rel}
 		switch kind {
+		case "family":
+			c.Last = gcFamilyLast(g) // the family's name; a cousin has their own
+			if rel == "cousin" {
+				for i := uint32(0); i < 8 && strings.EqualFold(c.Last, gcFamilyLast(g)); i++ {
+					c.Last = pickLastName(r+i*104729, x, y, "")
+				}
+			}
+			if taken[strings.ToLower(first+" "+c.Last)] {
+				continue // that whole name is someone else's: another first name
+			}
+			c.Role = g.Name + "'s " + rel
+			relUsed[rel] = true
+		case "coworker":
+			wp, _, _ := workPlaceOf(g)
+			c.Place = wp
+			c.Role = "works at " + wp + " with " + g.Name
 		case "friend":
 			c.Role = "a friend of " + g.Name + "'s"
 		case "business":
@@ -233,7 +330,36 @@ func gcRatify(q *Quest, vn string) {
 	if !ok {
 		return
 	}
-	_, _ = setBond(g, n, "friend", "", hit.Role, "hangout")
+	switch hit.Kind {
+	case "family":
+		// the family's last name (a cousin's own), whatever the answer called them, unless that name is taken
+		if full := hit.First + " " + hit.Last; hit.Last != "" && !strings.EqualFold(n.Name, full) && !takenNames()[strings.ToLower(full)] {
+			withNPC(n.Key, func(x *NPC) {
+				x.Name = full
+				splitNameParts(x)
+				x.First, x.KeepFirst = hit.First, true
+				x.GameLabel = gameLabel(x)
+			})
+			n, _ = personaByID(vn)
+		}
+		kind := map[string]string{"mother": "parent", "father": "parent", "brother": "sibling", "sister": "sibling"}[hit.Relation]
+		if kind == "" {
+			kind = "family"
+		}
+		_, _ = setBond(g, n, kind, "your "+hit.Relation, "", "hangout")
+	case "coworker":
+		_, _ = setBond(g, n, "coworker", "works with you at "+hit.Place, "", "hangout")
+		if hit.Place != "" {
+			withNPC(n.Key, func(x *NPC) {
+				if !strings.Contains(strings.ToLower(x.Occupation), strings.ToLower(hit.Place)) {
+					x.Occupation = strings.TrimSpace(firstNonEmpty(x.Occupation, "works") + " at " + hit.Place)
+				}
+			})
+			addMemory(n.Key, "You work at "+hit.Place+" with "+g.Name+".")
+		}
+	default:
+		_, _ = setBond(g, n, "friend", "", hit.Role, "hangout")
+	}
 	if hit.Kind == "business" && strings.TrimSpace(n.Occupation) == "" {
 		withNPC(n.Key, func(x *NPC) { x.Occupation = strings.TrimPrefix(hit.Role, "someone "+g.Name+" knows who ") })
 	}
@@ -274,8 +400,12 @@ func gcText(g NPC, l []genContact) string {
 		if c.Male {
 			sex = "man"
 		}
+		if c.Kind == "family" && c.Last != "" {
+			parts = append(parts, fmt.Sprintf("%s %s (%s, %s)", c.First, c.Last, sex, c.Role))
+			continue
+		}
 		parts = append(parts, fmt.Sprintf("%s (%s, %s)", c.First, sex, c.Role))
 	}
 	return "- PEOPLE " + strings.ToUpper(g.Name) + " KNOWS THAT " + strings.ToUpper(playerName()) + " HASN'T MET (first names only so far; use them for the parts nobody above fits): " +
-		strings.Join(parts, "; ") + ". To bring one in, put them in new_people with exactly that first name, a last name you choose, that gender, and that role.\n"
+		strings.Join(parts, "; ") + ". To bring one in, put them in new_people with exactly that first name (family: exactly that full name; anyone else: a last name you choose), that gender, and that role.\n"
 }

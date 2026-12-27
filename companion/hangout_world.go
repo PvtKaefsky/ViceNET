@@ -108,6 +108,9 @@ func hangoutCircle(g NPC) hgCircle {
 			}
 		}
 	}
+	for _, k := range sameWorkplace(g) { // (2.2.59) the people ViceNet keeps who work at the same place
+		add(&c.Coworkers, k)
+	}
 	hrtMu.Lock()
 	hrtLoad()
 	for _, p := range hrtPartners(g.Key) {
@@ -243,10 +246,10 @@ func hangoutTemplateOK(t hangoutTemplate, g NPC, c hgCircle, host, prop string) 
 		}
 	}
 	switch {
-	case r.Family && len(c.Family) == 0:
+	case r.Family && len(c.Family) == 0 && gcCan(g, "family") == 0:
 		return g.Name + " has no family on record"
-	case r.Coworkers && len(c.Coworkers) == 0:
-		return g.Name + " has no coworkers on record"
+	case r.Coworkers && len(c.Coworkers) == 0 && gcCan(g, "coworker") == 0:
+		return g.Name + " has no coworkers on record and no workplace (coworkers are people at the same place)"
 	case r.Org && len(c.OrgPeople) == 0:
 		return g.Name + " isn't in an organization with people the player could meet"
 	case r.Political && !c.Political:
@@ -577,7 +580,14 @@ func hangoutPreview(orgID, tpl, host, prop string) (map[string]any, error) {
 	out["newPeopleAllowed"] = hangoutReqs[t.ID].NewPeople && C().HangoutNewPeople
 	nm := []string{} // (2.2.59) the people they know whom you haven't met, thought up so far (first names)
 	for _, x := range gcFor(g.Key) {
-		nm = append(nm, x.First+" ("+x.Kind+")")
+		switch x.Kind {
+		case "family":
+			nm = append(nm, strings.TrimSpace(x.First+" "+x.Last)+" ("+x.Relation+")")
+		case "coworker":
+			nm = append(nm, x.First+" (coworker at "+x.Place+")")
+		default:
+			nm = append(nm, x.First+" ("+x.Kind+")")
+		}
 	}
 	out["notMetYet"] = nm
 	return out, nil
@@ -636,7 +646,8 @@ func hangoutVenuePlaces(g NPC, p *hangoutPlan) []Place {
 }
 
 // hangoutGenNeeded (2.2.59): the thought-up contacts this template needs because the organiser has too few real
-// ones (friends for "Meet my friends", someone in business for a networking dinner).
+// ones (friends for "Meet my friends", someone in business for a networking dinner, family for "Meet the
+// family", coworkers from the same workplace for after-work drinks).
 func hangoutGenNeeded(t hangoutTemplate, g NPC, c hgCircle) []genContact {
 	r := hangoutReqs[t.ID]
 	var out []genContact
@@ -646,6 +657,12 @@ func hangoutGenNeeded(t hangoutTemplate, g NPC, c hgCircle) []genContact {
 	}
 	if r.Business && len(c.Business) == 0 {
 		out = append(out, gcEnsure(g, "business", 1)...)
+	}
+	if r.Family && len(c.Family) == 0 { // everyone has family
+		out = append(out, gcEnsure(g, "family", 2)...)
+	}
+	if r.Coworkers && len(c.Coworkers) == 0 { // people at the same workplace
+		out = append(out, gcEnsure(g, "coworker", 2)...)
 	}
 	return out
 }

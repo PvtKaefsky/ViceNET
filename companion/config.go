@@ -317,7 +317,7 @@ type Config struct {
 	WorldEventChance            int                 `json:"world_event_chance"`             // (2.2.56) % of IntelEngine jobs that are a political, government, property or gang event
 	QuestFollowUpChance         int                 `json:"quest_followup_chance"`          // (2.2.58) % of meaningful finished jobs that lead to a related opportunity later
 	HangoutNewPeople            bool                `json:"hangout_new_people"`             // (2.2.58) a hangout may bring in someone new when nobody the organizer knows fits
-	HangoutGenContacts          bool                `json:"hangout_gen_contacts"`           // (2.2.59) friends and business contacts an organizer has none of on record are thought up (first names), made real when a hangout brings them in
+	HangoutGenContacts          bool                `json:"hangout_gen_contacts"`           // (2.2.59) friends, family, coworkers and business contacts an organizer has none of on record are thought up (first names), made real when a hangout brings them in
 	SituationAwareness          bool                `json:"situation_awareness"`            // (2.2.59) events joined into ongoing situations (ambush, escape, hangout...) for the people there
 	SituationRecentS            int                 `json:"situation_recent_s"`             // (2.2.59) seconds a threat counts as just now
 	SituationAftermathS         int                 `json:"situation_aftermath_s"`          // (2.2.59) seconds of aftermath after the last threat before a danger is over

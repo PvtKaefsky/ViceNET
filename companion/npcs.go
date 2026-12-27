@@ -324,7 +324,10 @@ func npcName(id string) string {
 		return playerName()
 	}
 	if n := getNPC(id); n != nil {
-		return n.Name
+		npcMu.Lock() // (2.2.59) read under the lock: a persona's name is written in the background (enrichPersona)
+		name := n.Name
+		npcMu.Unlock()
+		return name
 	}
 	return "someone"
 }
