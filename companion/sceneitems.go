@@ -1,8 +1,6 @@
 package main
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -41,77 +39,12 @@ func spotKey(x, y float64, interior int64) string {
 	return fmt.Sprintf("%d:%d", int(math.Floor(x/60)), int(math.Floor(y/60)))
 }
 
-func inventoryScene(jpg []byte, place string, indoors bool) {
-	s := currentWorld()
-	if s == nil {
-		return
+// inventoryScene (2.2.61): no request of its own any more: the inventory comes from OmniSight's one structured
+// answer (ingestFrameInventory). Kept for callers: it takes the newest frame in.
+func inventoryScene(_ []byte, _ string, _ bool) {
+	if f, ok := latestFrame(); ok {
+		ingestFrameInventory(f)
 	}
-	key := spotKey(s.Player.X, s.Player.Y, s.Player.Interior)
-	invMu.Lock()
-	inv := invs[key]
-	if invBusy || (inv != nil && time.Since(inv.At) < 4*time.Minute && len(inv.Items) >= 20) {
-		invMu.Unlock()
-		return
-	}
-	invBusy = true
-	var known []string
-	if inv != nil {
-		for _, it := range inv.Items {
-			known = append(known, it.Name)
-		}
-	}
-	invMu.Unlock()
-	defer func() { invMu.Lock(); invBusy = false; invMu.Unlock() }()
-	prompt := renderPrompt("omnisight_items", map[string]any{"Place": place, "Indoors": indoors, "Known": strings.Join(known, ", ")})
-	out, err := chat("vision", []Msg{{Role: "user", Content: []Part{
-		{Type: "text", Text: prompt},
-		{Type: "image_url", ImageURL: &ImageURL{URL: "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(jpg)}},
-	}}}, "Omnisight items")
-	if err != nil {
-		return
-	}
-	var r struct {
-		Items []SceneItem `json:"items"`
-		Signs []string    `json:"signs"`
-	}
-	m := jsonObjRe.FindString(out)
-	if m == "" || json.Unmarshal([]byte(m), &r) != nil {
-		return
-	}
-	invMu.Lock()
-	if inv == nil {
-		inv = &sceneInv{}
-		invs[key] = inv
-	}
-	have := map[string]int{}
-	for i, it := range inv.Items {
-		have[strings.ToLower(it.Name)] = i
-	}
-	for _, it := range r.Items {
-		it.Name = strings.TrimSpace(it.Name)
-		if it.Name == "" {
-			continue
-		}
-		if i, ok := have[strings.ToLower(it.Name)]; ok {
-			if it.Price != "" {
-				inv.Items[i].Price = it.Price
-			}
-			continue
-		}
-		if len(inv.Items) < 60 {
-			have[strings.ToLower(it.Name)] = len(inv.Items)
-			inv.Items = append(inv.Items, it)
-		}
-	}
-	for _, sg := range r.Signs {
-		if sg = strings.TrimSpace(sg); sg != "" && !containsStr(inv.Signs, sg) && len(inv.Signs) < 20 {
-			inv.Signs = append(inv.Signs, sg)
-		}
-	}
-	inv.At, inv.Place = time.Now(), place
-	n := len(inv.Items)
-	invMu.Unlock()
-	publish("omnisight", "Omnisight", fmt.Sprintf("%d things listed around %s", n, place), nil)
 }
 
 // sceneItemsFor: what an NPC standing here knows is around them (for prompts).

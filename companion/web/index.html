@@ -170,6 +170,7 @@ tr.picked td{background:rgba(80,160,255,.10)} .selbar{margin:8px 0 10px;padding:
   <a href="#settings">Settings</a>
   <a href="#log">Log</a>
   <a href="#setup">Setup Wizard</a>
+  <a href="#uninstall">Uninstall</a>
 </nav>
 <main id="main"></main>
 <div class="toast" id="toast"></div>
@@ -411,11 +412,27 @@ async emotes(){
 },
 async omnisight(){
   const o = await get('/api/omnisight');
-  return `<h1>Omnisight</h1><p class="lead">Every ${o.interval||'–'} s a screenshot of the game window goes to the <b>vision</b> role, which describes the place (not the people). NPCs get it as "what it looks like around here". Needs borderless/windowed mode, like ViceHook's overlay.</p>
+  const sc=await get('/api/v1/vision/scene').catch(()=>({}));const f=sc.frame||{};const u=await get('/api/v1/vision/stats').catch(()=>({}));
+  const obs=await get('/api/v1/vision/observations').catch(()=>[]);
+  const li=(l,fmt)=>(l||[]).length?(l||[]).map(fmt).join(''):'<p class="muted">None.</p>';
+  const ppl=(f.people||[]);
+  return `<h1>Omnisight</h1><p class="lead">Every ${o.interval||'–'} s a screenshot of the game window goes to the <b>vision</b> role: one request per picture returns the place, the people and what they're doing and wearing, vehicles, objects and goods with readable prices, signs, hazards and the object at the centre. Who is who comes from the game, never from the picture; each NPC only gets what they could have seen. Needs borderless/windowed mode, like ViceHook's overlay.</p>
   ${o.usable?'':'<div class="note">The vision role has no API key yet (LLM Roles page).</div>'}${o.error?`<div class="note err">Last error: ${esc(o.error)}</div>`:''}
-  <div class="row"><button class="primary" onclick="post('/api/omnisight/now').then(()=>toast('Capturing…'))">Capture now</button><span class="muted">${o.age_s>=0?'described '+Math.round(o.age_s)+' s ago':'nothing yet'}</span></div>
-  ${o.has_image?`<p><img src="/api/omnisight/latest.jpg?${Date.now()}" style="max-width:100%;border-radius:10px;border:1px solid var(--line)"></p>`:''}
-  <h2>Description</h2><pre>${esc(o.description||'(none yet)')}</pre>`;
+  <div class="row"><button class="primary" onclick="post('/api/omnisight/now').then(()=>toast('Capturing…'))">Capture now</button><span class="muted">${o.age_s>=0?'described '+Math.round(o.age_s)+' s ago':'nothing yet'}${f.frameId?` · frame ${f.frameId}${sc.current?'':' (the player has moved on: not used)'}${(f.invalid||[]).length?' · dropped: '+esc(f.invalid.join(', ')):''}`:''}</span></div>
+  <div style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start">
+  <div>${o.has_image?`<p><img src="/api/omnisight/latest.jpg?${Date.now()}" style="max-width:100%;border-radius:10px;border:1px solid var(--line)"></p>`:''}
+  <h2>Scene</h2><p>${f.scene&&f.scene.type?`<b>${esc(f.scene.type)}</b>${f.scene.cond?' · '+esc(f.scene.cond):''}${f.scene.light?' · '+esc(f.scene.light):''}`:''}</p><pre>${esc(o.description||'(none yet)')}</pre></div>
+  <div><h2>People</h2>${li(ppl,p=>`<div><b>${p.entity?esc(p.entityName||p.entity):'unmatched'}</b> <span class="muted small">(${esc(p.bind||'')})</span> ${esc(p.act||'')}${(p.wear||[]).length?' · wearing '+esc(p.wear.join(', ')):''}${p.cond?' · '+esc(p.cond):''}${(p.hold||[]).length?' · holding '+esc(p.hold.join(', ')):''}</div>`)}
+  <h2>Vehicles</h2>${li(f.vehicles,v=>`<div>${esc((v.color||'')+' '+(v.type||'vehicle'))}${v.cond?' · '+esc(v.cond):''}</div>`)}
+  <h2>Furniture, objects and goods</h2>${li(f.objects,x=>`<div>${esc(x.name)}${x.use?' <span class="muted">['+esc(x.use)+']</span>':''}${x.price?' · '+esc(x.price):''}${x.pos?' <span class="muted">· '+esc(x.pos)+'</span>':''}</div>`)}
+  <h2>Signs and prices</h2>${li(f.signs,x=>`<div>${esc(x)}</div>`)}
+  <h2>Hazards</h2>${li(f.hazards,x=>`<div>${esc(x)}</div>`)}
+  <h2>Centre object</h2><p>${esc(f.center||'—')}</p></div></div>
+  <h2>Recent observations</h2><table class="mini"><tr><th>Age</th><th>Kind</th><th>About</th><th>What</th><th>Evidence</th><th>Who could see it</th></tr>${(obs||[]).slice(0,60).map(x=>`<tr><td>${Math.round((Date.now()-new Date(x.capturedAt))/1000)} s</td><td>${esc(x.kind)}</td><td>${x.entity?esc(x.entity):'<span class="muted">—</span>'}</td><td>${esc(x.text)}</td><td class="muted small">${esc(x.source)} · ${esc(x.quality)}</td><td class="muted small">${(x.scope||[]).length}</td></tr>`).join('')||'<tr><td class="muted">Nothing yet.</td></tr>'}</table>
+  <h2>What an NPC can see</h2><div class="row"><input id="vis-npc" placeholder="vn-0123 or a name's ID" style="width:220px"><button onclick="visNPC()">Show</button></div><div id="vis-out"></div>
+  <h2>Usage</h2><div class="kv"><div>Screenshots</div><div>${u.screenshots??0}</div><div>Vision requests</div><div>${u.visionRequests??0} (${(u.requestsPerScreenshot||0).toFixed(2)} per screenshot; ${u.requestsAvoided??0} avoided by combining)</div>
+   <div>Vision tokens (AI call log)</div><div>${u.visionInputTokens??0} in · ${u.visionOutputTokens??0} out over ${u.logCalls??0} calls</div><div>Observations</div><div>${u.observations??0} (${u.peopleBound??0} people matched, ${u.peopleUnbound??0} not) · invalid sections ${u.invalidSections??0}</div>
+   <div>Used in dialogue</div><div>${u.promptNotesWithVisualFacts??0} lines got visual facts</div><div>Events</div><div>${u.events??0}</div><div>Used by</div><div>${esc((u.consumers||[]).join(', '))}</div></div>`;
 },
 async player(){
   const s = await get('/api/state');
@@ -844,13 +861,24 @@ async whisper(){
    <button onclick="post('/api/fw/whisper/stop').then(()=>{toast('Stopped (auto-start off)');render()})">Stop</button>
    ${w.exe?`<button class="danger" onclick="whUninstall()">Uninstall (delete it)</button>`:''}</div>
   <div class="note">What the button does: downloads the Windows build from the newest whisper.cpp release that has one (falls back to v1.8.2) from github.com/ggml-org/whisper.cpp (about 5 MB, or the CUDA build) and the chosen ggml model from huggingface.co/ggerganov/whisper.cpp, checks it, unpacks both into <code>whisper\\</code>, sets push-to-talk to use it and starts <code>whisper-server.exe --host 127.0.0.1 --port 8178 --inference-path /v1/audio/transcriptions</code>. Nothing else on your PC is changed. ${w.windows?'':'<br><b>This build isn\'t running on Windows: install from the game PC.</b>'}</div>
-  <h2>Manual install (if you prefer)</h2><ol class="muted"><li>Run <code>install-whisper.bat</code> in the ViceNet download (same steps from a console window), or</li><li>Download <code>whisper-bin-x64.zip</code> from <a href="https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.2" target="_blank">github.com/ggml-org/whisper.cpp/releases/tag/v1.8.2</a> (newer releases may not include the Windows zip), unzip it into <code>mods\\ViceNet\\whisper\\bin\\</code>, put <code>ggml-base.en.bin</code> in <code>mods\\ViceNet\\whisper\\models\\</code>, restart the game.</li></ol>${hints}`;
+  <h2>Manual install (if you prefer)</h2><ol class="muted"><li>Download <code>whisper-bin-x64.zip</code> from <a href="https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.2" target="_blank">github.com/ggml-org/whisper.cpp/releases/tag/v1.8.2</a> (newer releases may not include the Windows zip), unzip it into <code>mods\\ViceNet\\whisper\\bin\\</code>, put <code>ggml-base.en.bin</code> in <code>mods\\ViceNet\\whisper\\models\\</code>, restart the game.</li></ol>${hints}`;
 },
 async apidoc(){
   const md = await fetch('/api/fw/apidoc').then(r=>r.text()); const mods=await get('/api/v1/mods');
   return `<div class="row" style="justify-content:space-between"><span></span><span class="muted">Connected mods: ${mods.map(m=>`<span class="pill cy">${esc(m.name)} ${esc(m.version)}</span>`).join(' ')||'none'}</span></div>
   <div class="card"><div class="k">Try it</div><div class="row"><select id="ax-m"><option>GET</option><option>POST</option><option>DELETE</option></select><input id="ax-p" value="/api/v1/actors" style="width:360px"><input id="ax-b" placeholder='{"json": "body"}' style="width:360px"><button onclick="apiTry()">Send</button></div><pre id="ax-o">…</pre></div>
   <div class="md">${mdToHtml(md)}</div>`;
+},
+async uninstall(){
+  const u=await get('/api/uninstall').catch(e=>({error:e.message}));const w=await get('/api/fw/whisper').catch(()=>({}));
+  return `<h1>Uninstall</h1><p class="lead">Everything that used to be uninstall.bat and install-whisper.bat is here.</p>
+  <h2>Local Whisper (speech-to-text)</h2><p class="muted">Now: ${esc(w.state||'unknown')}. Install, start, stop and remove it on the <a href="#whisper">Whisper page</a>.</p>
+  <div class="row"><button onclick="post('/api/fw/whisper/install').then(()=>toast('Installing Whisper… (see the Whisper page)')).catch(e=>toast(e.message,true))">Install Whisper</button><button onclick="if(confirm('Remove the local Whisper (its program and models)?'))post('/api/fw/whisper/uninstall').then(()=>toast('Whisper removed')).catch(e=>toast(e.message,true))">Remove Whisper</button></div>
+  <h2>Uninstall ViceNet</h2>${u.error?`<div class="note err">${esc(u.error)}</div>`:`
+  <p>Removes <code>${esc(u.asi)}</code>, the Luau scripts ViceNet.asi wrote in <code>${esc(u.scripts)}</code>, and <code>${esc(u.folder)}</code>. VISE and the game aren't touched. ViceNet.exe closes, then a small script finishes the job.</p>
+  ${u.gameRunning?'<div class="note warn">Close the game first: ViceNet.asi is loaded while it runs.</div>':''}${u.windows?'':'<div class="note">Uninstalling from here is for the Windows build.</div>'}
+  <div class="kv"><div>Your settings, keys, saves, voices and prompts</div><div><label><input type="radio" name="un-keep" value="1" checked> keep them: moved to <code>${esc(u.backup)}</code></label><br><label><input type="radio" name="un-keep" value="0"> delete them for good</label></div></div>
+  <p><button class="primary" ${u.gameRunning||!u.windows?'disabled':''} onclick="unDo()">Uninstall ViceNet</button></p>`}`;
 },
 async log(){
   const l = await get('/api/log');
@@ -919,8 +947,11 @@ function qmCheck(){const bl=window._qmBlocks||[];const ps=qmParts();const out=$(
  out.innerHTML=err?'<span style="color:var(--bad,#e66)">'+esc(err)+'</span>':'<span class="muted">'+ps.map((t,i)=>(i+1)+'. '+esc(lab(t))).join(' → ')+'</span>';return !err}
 function qmTemplate(id){const t=(window._qmTpls||[]).find(x=>x.id===id);if(!t)return;['#qm-b1','#qm-b2','#qm-b3','#qm-b4','#qm-b5'].forEach((k,i)=>{if($(k))$(k).value=t.blocks[i]||''});$('#qm-hint').placeholder=t.seed;qmCheck()}
 async function hgPlan(mode,tplOverride){const who=$('#hg-who')&&$('#hg-who').value;if(!who){toast('Pick who it\'s with',true);return}
- const fr=[...($('#hg-friends')||{selectedOptions:[]}).selectedOptions].map(o=>o.value).filter(v=>v!==who);
+ const fr=[...document.querySelectorAll('#hg-friends input[type=checkbox]:checked')].map(o=>o.value).filter(v=>v!==who);
  try{const r=await post('/api/v1/hangouts',{organizer:who,mode,template:tplOverride||$('#hg-tpl').value,activity:$('#hg-act').value.trim(),participants:fr,preferences:$('#hg-pref').value.trim(),hostId:($('#hg-host')||{}).value||'',propertyId:($('#hg-prop')||{}).value||'',startTime:($('#hg-time')||{}).value||''});toast(mode==='invite'?'They\'ll text you an invitation in a few seconds':'Hangout being planned: it shows here in a few seconds');setTimeout(render,6000)}catch(e){toast(e.message,true)}}
+// (2.2.62) friends along: ticks, with a search box and a count
+function hgFriendFilter(){const q=($('#hg-fq').value||'').toLowerCase();document.querySelectorAll('#hg-friends .hgf').forEach(l=>{l.style.display=!q||l.dataset.n.includes(q)?'block':'none'})}
+function hgFriendCount(){const n=document.querySelectorAll('#hg-friends input[type=checkbox]:checked').length;const el=$('#hg-fn');if(el)el.textContent=n?n+' ticked':'none ticked'}
 // (2.2.58) the hangout's preview (no IntelEngine, nobody spawned) and the templates that fit the person picked
 async function hgPreview(){const who=$('#hg-who').value;const el=$('#hg-prev');el.innerHTML='<span class="muted">…</span>';
  try{const p=await post('/api/v1/hangouts/preview',{organizer:who,template:$('#hg-tpl').value||'random',hostId:$('#hg-host').value,propertyId:$('#hg-prop').value});
@@ -997,7 +1028,7 @@ pages.quests = async function(){
   <div>Start time${I('(2.2.59) Optional: a game time (21:00, 9 PM, in 2 hours). Accepted now, it starts then; only being more than 2 hours late calls it off. Empty: now.')}</div><div><input id="hg-time" placeholder="now" style="width:140px"></div>
   <div>Venue${I('(2.2.58) Optional: a registered property as the venue. A private one only when the host or the organiser owns, manages or lives there; the outing then uses exactly that place.')}</div><div>${propSel('hg-prop')}</div>
   <div>Activity</div><div><input id="hg-act" placeholder="beach, food, drinks, a drive... (empty: the template's, or their choice)" style="width:100%"></div>
-  <div>Friends along${I('People you or they know who come too. Ctrl/Shift-click for more than one.')}</div><div><select id="hg-friends" multiple size="4" style="min-width:240px">${cs.map(c=>`<option value="${esc(c.vn_id)}">${esc(c.name)}</option>`).join('')}</select></div>
+  <div>Friends along${I('People you or they know who come too. Tick everyone who comes.')}</div><div><input id="hg-fq" placeholder="search…" oninput="hgFriendFilter()" style="min-width:200px;margin-bottom:4px"> <span class="muted small" id="hg-fn">none ticked</span><div id="hg-friends" style="max-height:180px;overflow:auto;border:1px solid var(--line,#333);border-radius:6px;padding:4px 8px;min-width:240px">${cs.map(c=>`<label class="hgf" data-n="${esc((c.name||'').toLowerCase())}" style="display:block;cursor:pointer"><input type="checkbox" value="${esc(c.vn_id)}" onchange="hgFriendCount()"> ${esc(c.name)}</label>`).join('')||'<span class="muted">nobody</span>'}</div></div>
   <div>Anything else</div><div><input id="hg-pref" placeholder="somewhere quiet, cheap, tonight, Ocean Beach..." style="width:100%"></div></div>
   <div class="row" style="margin-top:10px"><button class="primary" onclick="hgPlan('start')">Start it now${I('It\'s on right away. If they aren\'t with you, the first step is meeting up or picking them up.')}</button> <button onclick="hgPlan('invite')">They text me an invitation${I('They text you the plan with Accept / Deny / Deny (Silent).')}</button> <button onclick="hgPlan('start','random')">Random eligible hangout</button> <button onclick="hgPreview()">Preview people and venue${I('Who it would be with and where, from their real circle: no IntelEngine, nobody spawned.')}</button></div><div id="hg-prev" style="margin-top:8px"></div></div><div class="card"><b>Food &amp; drink places</b>${I('(2.2.59) Steps about eating or drinking (hangouts and jobs) only use places in one of the game map\'s six food & drink groups. ViceNet sorts each place by its name and category; sit-down restaurants have no icon in that menu and aren\'t used for it. Set a place\'s group yourself to match the map in your game; your choice always wins.')} <button onclick="fpLoad()">Show</button> <input id="fp-q" placeholder="Filter" oninput="fpDraw()" style="width:180px"><div id="fp-list" style="margin-top:8px"></div></div>
   ${(hg.plans||[]).length?`<div class="card"><b>Plans</b>${I('Every outing idea, newest first: proposed (waiting on your yes), planning (IntelEngine is writing it), active, or why it failed.')}<table><tr><th>With</th><th>Idea</th><th>How</th><th>Status</th></tr>${hg.plans.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.text)}${p.when?' <span class="muted">('+esc(p.when)+')</span>':''}${p.template?' <span class="pill">'+esc(p.template)+'</span>':''}</td><td class="muted">${p.by_text?'apart / by text':'in person'}</td><td><span class="pill ${p.status==='active'||p.status==='completed'?'good':p.status==='failed'?'warn':''}">${esc(p.status)}</span>${p.why&&!p.why.startsWith('npc:')&&p.why!=='dashboard'?'<br><span class="muted">'+esc(p.why)+'</span>':''}</td></tr>`).join('')}</table></div>`:''}`+tbl(qs.filter(q=>q.hangout).sort((a,b)=>(a.status==='in_progress'?0:1)-(b.status==='in_progress'?0:1))))}
@@ -1197,7 +1228,9 @@ async npcs(){
   <label class="muted">At every game start, wipe <select onchange="post('/api/settings',{startup_npc_wipe:this.value}).then(()=>toast('Saved'))">${[['off','none'],['half','half'],['75','75%'],['all','all']].map(([v,l])=>`<option value="${v}" ${(st.startup_npc_wipe||'half')===v?'selected':''}>${l}</option>`).join('')}</select> of the non-persistent people${I('Least recently seen first. Keeps ViceNet light. Persistent people and your companions are never wiped.')}</label></div>
  <div id="npclist">${npcRowsHTML(window.NPCLIST)}</div>`;},
 async npc(){
- const id=NPCROUTE.id;const n=await get('/api/fw/npc?id='+encodeURIComponent(id));window.NPCDYN=!!n.dynamic_bio_on;const i=n.info,r=n.record||{};const tab=NPCROUTE.tab||'identity';
+ const id=NPCROUTE.id;const n=await get('/api/fw/npc?id='+encodeURIComponent(id));
+ // (2.2.61) a ViceNet ID (vn-0123) link: the page works on the record's own id from here on
+ {const rr=n.record||{};const own=rr.uuid||rr.key;if(/^vn[-:]/i.test(id)&&own&&own!==id){NPCROUTE.id=own;try{history.replaceState(null,'',location.href.replace(encodeURIComponent(id),encodeURIComponent(own)).replace(id,own))}catch(e){}return pages.npc()}}window.NPCDYN=!!n.dynamic_bio_on;const i=n.info,r=n.record||{};const tab=NPCROUTE.tab||'identity';
  const tabs=`<div class="tabs">${NPC_TABS.map(([k,l])=>`<button class="${k===tab?'on':''}" onclick="navTo('#npc/${encodeURIComponent(id)}/${k}')">${l}</button>`).join('')}</div>`;
  const head=`<div class="row" style="justify-content:space-between"><h1 style="margin:0">${esc(i.name)} ${tags2(i)}</h1><div class="row"><span class="muted" style="font-size:12px">UUID <code>${esc(r.uuid||'')}</code></span><button onclick="navigator.clipboard&&navigator.clipboard.writeText(location.href);toast('Link copied')">Copy link</button>${r.vn_id?'':`<button onclick="post('/api/fw/persistent/persist',{id:'${esc(r.id||id)}'}).then(x=>{toast('Persistent: '+x.vn_id);render()}).catch(e=>toast(e.message,true))">Make persistent</button>`}</div></div>`;
  let body='';const iid=esc(id);
@@ -2589,11 +2622,23 @@ const W_EDIT={property:['name','propertyType','ownerType','ownerId','managedBy',
  vehicle_profile:['name','models','colors','condition','officialDriver','securityPersonnel','emergencyLights']};
 const W_ID={property:'propertyId',organization:'organizationId',government_office:'officeId',territory:'territoryId',actor:'actorId',vehicle_profile:'profileId'};
 const W_URL={property:'/api/v1/properties/',organization:'/api/v1/organizations/',government_office:'/api/v1/government/offices/',territory:'/api/v1/territories/',actor:'/api/v1/world/actors/',vehicle_profile:'/api/v1/vehicle-profiles/'};
-function wField(k,v){if(Array.isArray(v)||['occupantIds','influencingOrganizationIds','nativeGroupIds','nativeModels','associatedPropertyIds','models','colors'].includes(k))return `<input data-wk="${k}" data-wt="list" value="${esc((v||[]).join(', '))}" style="width:100%">`;
+// (2.2.61) the organization form's fields pick from lists, searchable by typing (type, leader, parent, jurisdiction,
+// the game's groups and gang models)
+let WCH=null;const WCH_F={type:'types',leaderId:'people',parentOrganizationId:'organizations',jurisdiction:'jurisdictions',nativeGroupIds:'nativeGroups',nativeModels:'nativeModels'};
+async function unDo(){const keep=(document.querySelector('input[name=un-keep]:checked')||{}).value!=='0';
+ if(!confirm(keep?'Uninstall ViceNet? Your settings and saves are kept in ViceNet-backup.':'Uninstall ViceNet and DELETE all settings, keys, saves and voices for good?'))return;
+ if(!keep&&prompt('Type DELETE to delete everything for good')!=='DELETE')return;
+ try{await post('/api/uninstall',{keep,confirm:'UNINSTALL'});document.getElementById('main').innerHTML='<h1>Uninstalling</h1><p class="lead">ViceNet.exe has closed and the uninstall is finishing. You can close this page.</p>'}catch(e){toast(e.message,true)}}
+async function visNPC(){const id=$('#vis-npc').value.trim();if(!id)return;try{const r=await get('/api/v1/vision/actors/'+encodeURIComponent(id));
+ $('#vis-out').innerHTML=`<p><b>${esc(r.person&&r.person.name||id)}</b>${r.appearance?' · seen wearing '+esc((r.appearance.Clothing||[]).join(', ')):''}${r.outfit?' · outfit: '+esc(r.outfit.state)+(r.outfit.requested?' (asked: '+esc(r.outfit.requested)+'; seen: '+esc(r.outfit.seen)+')':''):''}</p><h4>What they could have seen</h4>${(r.knows||[]).map(x=>`<div>${esc(x.kind)}: ${esc(x.text)} <span class="muted small">(${esc(x.quality)})</span></div>`).join('')||'<p class="muted">Nothing.</p>'}`}catch(e){toast(e.message,true)}}
+function wChoiceList(k){const l=(WCH||{})[WCH_F[k]]||[];return `<datalist id="wch-${k}">${l.map(x=>typeof x==='string'?`<option value="${esc(x)}"></option>`:`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</datalist>`}
+function wChoiceField(k,v){if(Array.isArray(v)||k==='nativeGroupIds'||k==='nativeModels'){const id='wl-'+k;return `<input id="${id}" data-wk="${k}" data-wt="list" value="${esc((v||[]).join(', '))}" style="width:100%"><input list="wch-${k}" placeholder="type to search and add…" style="width:100%;margin-top:3px" onchange="if(this.value){const t=$('#${id}');const a=t.value.split(',').map(s=>s.trim()).filter(Boolean);if(!a.includes(this.value))a.push(this.value);t.value=a.join(', ');this.value=''}">${wChoiceList(k)}`}
+ return `<input data-wk="${k}" list="wch-${k}" value="${esc(v??'')}" placeholder="type to search" style="width:100%">${wChoiceList(k)}`}
+function wField(k,v,typ){if(typ==='organization'&&WCH&&WCH_F[k])return wChoiceField(k,v);if(Array.isArray(v)||['occupantIds','influencingOrganizationIds','nativeGroupIds','nativeModels','associatedPropertyIds','models','colors'].includes(k))return `<input data-wk="${k}" data-wt="list" value="${esc((v||[]).join(', '))}" style="width:100%">`;
  if(typeof v==='boolean')return `<input type="checkbox" data-wk="${k}" data-wt="bool" ${v?'checked':''}>`;if(typeof v==='number')return `<input type="number" data-wk="${k}" data-wt="num" value="${v}" style="width:120px">`;return `<input data-wk="${k}" value="${esc(v??'')}" style="width:100%">`}
-function wEdit(typ,i){const r=WREC[typ][i];const own=(r._overrides||[]).find(o=>o.modId==='dashboard');
+async function wEdit(typ,i){if(typ==='organization')WCH=await get('/api/v1/world/choices').catch(()=>null);const r=WREC[typ][i];const own=(r._overrides||[]).find(o=>o.modId==='dashboard');
  modal(`<h2 style="margin-top:0">Edit ${esc(r.name||r.title||r.district||r[W_ID[typ]])}</h2><p class="muted small">${esc(r[W_ID[typ]])} · from ${wsrc(r.source||'')}. Your change is kept on top of the record (the original stays underneath: Restore puts it back). IDs: people are vn-… or wa_…, "player" for you; organizations and properties by their ID.</p>
- <div class="kv">${W_EDIT[typ].map(k=>`<div class="muted">${esc(k)}</div><div>${wField(k,r[k])}</div>`).join('')}</div>
+ <div class="kv">${W_EDIT[typ].map(k=>`<div class="muted">${esc(k)}</div><div>${wField(k,r[k],typ)}</div>`).join('')}</div>
  <div class="row" style="margin-top:10px"><button class="primary" onclick="wSave('${typ}','${esc(r[W_ID[typ]])}',${i})">Save</button>${own?`<button onclick="wRestore('dashboard','${typ}','${esc(r[W_ID[typ]])}')">Restore (undo my changes)</button>`:''}</div>`)}
 function wRead(){const f={};document.querySelectorAll('#modal [data-wk]').forEach(x=>{const k=x.dataset.wk,t=x.dataset.wt;f[k]=t==='list'?x.value.split(',').map(s=>s.trim()).filter(Boolean):t==='bool'?x.checked:t==='num'?+x.value:x.value.trim()});return f}
 async function wSave(typ,id,i){const r=WREC[typ][i];const f=wRead();const ch={};for(const k in f){if(JSON.stringify(f[k])!==JSON.stringify(r[k]??(Array.isArray(f[k])?[]:typeof f[k]==='boolean'?false:typeof f[k]==='number'?0:'')))ch[k]=f[k]}
@@ -2603,9 +2648,9 @@ async function wSave(typ,id,i){const r=WREC[typ][i];const f=wRead();const ch={};
   if(Object.keys(ch).length)await wapi('PATCH',W_URL[typ]+encodeURIComponent(id),ch);closeModal();toast('Saved');render()}catch(e){toast(e.message,true)}}
 async function wRestore(mod,typ,id){try{await wapi('DELETE','/api/v1/world/overrides?modId='+encodeURIComponent(mod)+'&recordType='+encodeURIComponent(typ)+'&recordId='+encodeURIComponent(id));closeModal();toast('Restored');render()}catch(e){toast(e.message,true)}}
 async function wDel(kind,id){if(!confirm('Delete '+id+'?'))return;try{await wapi('DELETE','/api/v1/'+kind+'/'+encodeURIComponent(id));toast('Deleted');render()}catch(e){toast(e.message,true)}}
-function wNew(typ,deflt){const tpl={property:{name:'',propertyType:'commercial',ownerType:'individual',ownerId:'',managedBy:'',access:'public',x:0,y:0},organization:{name:'',type:deflt||'corporation',leaderId:'',parentOrganizationId:'',jurisdiction:'',nativeGroupIds:[],nativeModels:[]},territory:{organizationId:'',district:'',kind:'primary',influenceLevel:50,radius:200,x:0,y:0},vehicle_profile:{name:'',models:[],colors:['black'],condition:'clean'}}[typ];
+async function wNew(typ,deflt){if(typ==='organization')WCH=await get('/api/v1/world/choices').catch(()=>null);const tpl={property:{name:'',propertyType:'commercial',ownerType:'individual',ownerId:'',managedBy:'',access:'public',x:0,y:0},organization:{name:'',type:deflt||'corporation',leaderId:'',parentOrganizationId:'',jurisdiction:'',nativeGroupIds:[],nativeModels:[]},territory:{organizationId:'',district:'',kind:'primary',influenceLevel:50,radius:200,x:0,y:0},vehicle_profile:{name:'',models:[],colors:['black'],condition:'clean'}}[typ];
  modal(`<h2 style="margin-top:0">New ${esc(typ.replace('_',' '))}</h2>${typ==='property'||typ==='territory'?'<p class="muted small">x, y: leave 0 to use where you are now in the game.</p>':''}${typ==='organization'?'<p class="muted small">Types: corporation, private_organization, community_organization, advocacy_group, public_institution, government, government_department, political_party, political_campaign, political_committee, street_gang, criminal_organization, motorcycle_club, criminal_syndicate, organized_crime_family, cartel, independent_crew, prison_gang.</p>':''}
- <div class="kv">${Object.keys(tpl).map(k=>`<div class="muted">${esc(k)}</div><div>${wField(k,tpl[k])}</div>`).join('')}</div><p><button class="primary" onclick="wCreate('${typ}')">Create</button></p>`)}
+ <div class="kv">${Object.keys(tpl).map(k=>`<div class="muted">${esc(k)}</div><div>${wField(k,tpl[k],typ)}</div>`).join('')}</div><p><button class="primary" onclick="wCreate('${typ}')">Create</button></p>`)}
 async function wCreate(typ){const f=wRead();
  try{const r=await post(W_URL[typ].replace(/\/$/,''),f);closeModal();toast('Created '+r.id);render()}catch(e){toast(e.message,true)}}
 async function wOrg(id){const o=await get('/api/v1/organizations/'+encodeURIComponent(id)+'/hierarchy');const ps=await get('/api/v1/organizations/'+encodeURIComponent(id)+'/properties');const rs=await get('/api/v1/organizations/'+encodeURIComponent(id)+'/relationships');const ts=await get('/api/v1/organizations/'+encodeURIComponent(id)+'/territories');
@@ -2633,14 +2678,40 @@ async function wevPreview(){const el=$('#wev-prev');try{const r=await post('/api
 async function wEvent(id,b){b.disabled=true;toast('IntelEngine is writing it…');try{const r=await post('/api/v1/world/events',{template:id},240000);toast('Made: '+r.questId+' (Missions & Hangouts)')}catch(e){toast(e.message,true)}b.disabled=false}
 async function wNearby(){const el=$('#w-near');try{const l=await get('/api/v1/properties/nearby?r=250');el.innerHTML=`<div class="card"><b>Around you</b>${l.map(p=>`<div>${esc(p.name)} (${p.distance} m): ${esc(p.ownerName)}${p.managedByName?' · managed by '+esc(p.managedByName):''}</div>`).join('')||'<p class="muted">Nothing registered within 250 m.</p>'}</div>`}catch(e){el.textContent=e.message}}
 // an NPC's World tab
-async function npcWorldTab(r){const id=r.vn_id||r.uuid||r.key;let d;try{d=await get('/api/v1/actors/'+encodeURIComponent(id)+'/world')}catch(e){return '<p class="muted">'+esc(e.message)+'</p>'}
+// (2.2.61) who they know: family, friends, coworkers, the people they're bonded to, the ones only named so far, and
+// people in power they know. Editable (bonds), and a named-only contact can be made a real person.
+const CONN_KINDS=['friend','family','parent','child','sibling','spouse','partner','coworker','roommate','ex','other'];
+async function npcConnections(r){const id=r.vn_id||r.uuid||r.key;let c;try{c=await get('/api/v1/actors/'+encodeURIComponent(id)+'/connections')}catch(e){return '<h3>Connections</h3><p class="muted">'+esc(e.message)+'</p>'}
+ const people=await get('/api/fw/npclist').catch(()=>[]);const per=(people||[]).filter(x=>x.persistent&&x.vn_id!==r.vn_id);
+ const eid=encodeURIComponent(id);
+ const link=(vn,name,dead,key)=>(key||vn)?`<a href="javascript:void 0" onclick="openNPC('${esc(key||vn)}')">${esc(name)}</a>${dead?' <span class="muted">(dead)</span>':''}`:esc(name);
+ const rmB=b=>`<a href="javascript:void 0" onclick="wapi('DELETE','/api/v1/bonds?a=${eid}&b=${encodeURIComponent(b.vnId||b.key)}&kind=${encodeURIComponent(b.kind)}').then(()=>{toast('Removed');render()}).catch(e=>toast(e.message,true))">remove</a>`;
+ const bonds=(c.bonds||[]).map(b=>`<div>${link(b.vnId,b.name,b.dead,b.key)} <span class="muted">· ${esc(b.kind)}${b.label?' ("'+esc(b.label)+'")':''}${b.note?' · '+esc(b.note):''}</span> ${rmB(b)}</div>`).join('')||'<p class="muted">No family, friends or coworkers on record.</p>';
+ const bondKeys=new Set((c.bonds||[]).map(b=>b.key));
+ const rels=(c.relations||[]).filter(x=>!bondKeys.has(x.key)).map(x=>`<div>${link(x.vnId,x.name,x.dead,x.key)} <span class="muted">· ${esc(x.level||'')}${typeof x.affinity==='number'?' · affinity '+x.affinity.toFixed(2):''}</span></div>`).join('');
+ const nm=(c.notMetYet||[]).map(x=>`<div>${esc(x.first)}${x.last?' '+esc(x.last):''} <span class="muted">· ${esc(x.relation||x.kind)}${x.place?' at '+esc(x.place):''} · not made yet (first name only)</span> <a href="javascript:void 0" onclick="wapi('POST','/api/v1/actors/${eid}/contacts/${esc(x.id)}/make').then(j=>{toast('Made: '+j.vnId);render()}).catch(e=>toast(e.message,true))">make the character</a> · <a href="javascript:void 0" onclick="wapi('DELETE','/api/v1/actors/${eid}/contacts/${esc(x.id)}').then(()=>{toast('Removed');render()})">remove</a></div>`).join('');
+ const vip=(c.peopleInPower||[]).map(x=>`<div>${esc(x.name)} <span class="muted">· ${esc(x.what)} (World Registry)</span></div>`).join('');
+ return `<h3>Connections</h3>${bonds}
+  <div class="row" style="margin-top:6px;flex-wrap:wrap"><input id="cn-p" list="cn-pl" placeholder="person (type to search)" style="width:230px"><datalist id="cn-pl">${per.map(x=>`<option value="${esc(x.name)} · ${esc(x.vn_id)}"></option>`).join('')}</datalist>
+   <select id="cn-k">${CONN_KINDS.map(k=>`<option>${k}</option>`).join('')}</select><input id="cn-l" placeholder="in words: her younger brother" style="width:200px">
+   <button onclick="connAdd('${esc(id)}')">Add connection</button></div>
+  ${rels?`<h4>Also knows</h4>${rels}`:''}
+  <h4>Known, not made yet</h4>${nm||'<p class="muted">None.</p>'}
+  <div class="row" style="margin-top:6px;flex-wrap:wrap"><input id="cn-f" placeholder="first name" style="width:130px"><select id="cn-gk"><option value="friend">friend</option><option value="family">family</option><option value="coworker">coworker</option><option value="business">business contact</option></select>
+   <select id="cn-rel"><option value="">(family: relation)</option>${['mother','father','brother','sister','cousin','aunt','uncle'].map(x=>`<option>${x}</option>`).join('')}</select><select id="cn-sex"><option value="0">woman</option><option value="1">man</option></select>
+   <button onclick="connContact('${esc(id)}',false)">Add (name only)</button> <button onclick="connContact('${esc(id)}',true)">Add and make the character</button></div>
+  ${vip?`<h4>People in power they know personally</h4>${vip}`:''}`}
+function connAdd(id){const v=$('#cn-p').value;const m=v.match(/(vn-\d+)\s*$/);if(!m){toast('Pick a person from the list',true);return}
+ wapi('POST','/api/v1/bonds',{a:id,b:m[1],kind:$('#cn-k').value,label:$('#cn-l').value.trim()}).then(()=>{toast('Added');render()}).catch(e=>toast(e.message,true))}
+function connContact(id,make){wapi('POST','/api/v1/actors/'+encodeURIComponent(id)+'/contacts',{first:$('#cn-f').value.trim(),kind:$('#cn-gk').value,relation:$('#cn-rel').value,male:$('#cn-sex').value==='1',make}).then(j=>{toast(j.vnId?'Made: '+j.vnId:'Added');render()}).catch(e=>toast(e.message,true))}
+async function npcWorldTab(r){const id=r.vn_id||r.uuid||r.key;const conn=await npcConnections(r);let d;try{d=await get('/api/v1/actors/'+encodeURIComponent(id)+'/world')}catch(e){return '<div style="max-width:820px">'+conn+'<p class="muted">World Registry: '+esc(e.message)+'</p></div>'}
  const orgs=await get('/api/v1/organizations').catch(()=>[]);const p=d.properties||{};
  const sec=(t,h)=>h?`<h3>${t}</h3>${h}`:'';
- return `<div style="max-width:820px">${sec('Government',d.offices.map(o=>`<div><b>${esc(o.title)}</b> <span class="muted">${esc(o.jurisdiction||'')}${o.officialVehicleProfile?' · vehicle: '+esc(o.officialVehicleProfile):''}</span></div>`).join(''))}
+ return `<div style="max-width:820px">${conn}${sec('Government',d.offices.map(o=>`<div><b>${esc(o.title)}</b> <span class="muted">${esc(o.jurisdiction||'')}${o.officialVehicleProfile?' · vehicle: '+esc(o.officialVehicleProfile):''}</span></div>`).join(''))}
   ${sec('Politics',d.party?`<div>Party: <b>${esc(d.party)}</b></div>`:'')}
   <h3>Organizations</h3>${(d.affiliations||[]).map(a=>{const o=orgs.find(x=>x.organizationId===a.organizationId)||{};return `<div>${esc(o.name||a.organizationId)} <span class="muted">(${esc(a.kind)}${a.role&&a.role!=='member'?', '+esc(a.role):''} · ${wsrc(a.source)})</span>${String(a.affiliationId).startsWith('native:')?'':` <a href="javascript:void 0" onclick="wapi('DELETE','/api/v1/actors/${encodeURIComponent(id)}/affiliations/${encodeURIComponent(a.affiliationId)}').then(()=>{toast('Ended');render()})">end</a>`}</div>`}).join('')||'<p class="muted">None.</p>'}
   <div class="row" style="margin-top:6px"><select id="nw-o">${orgs.map(o=>`<option value="${esc(o.organizationId)}">${esc(o.name)} (${esc(o.type)})</option>`).join('')}</select><input id="nw-r" placeholder="role" style="width:150px"><button onclick="wapi('POST','/api/v1/actors/${encodeURIComponent(id)}/affiliations',{organizationId:$('#nw-o').value,role:$('#nw-r').value.trim()}).then(()=>{toast('Added');render()}).catch(e=>toast(e.message,true))">Add membership</button></div>
-  <p class="muted small">Companions and employees join your crew only when you add them here.</p>
+  <p class="muted small">Your employees are in your crew automatically (they leave it when fired or dead); anyone else joins when you add them here.</p>
   ${sec('Property portfolio',(p.total||(p.managed||[]).length||(p.occupies||[]).length)?`<div>${p.total} owned (${p.commercial} commercial)</div>${(p.owned||[]).map(x=>`<div>owns ${esc(x.name)}</div>`).join('')}${(p.managed||[]).map(x=>`<div>manages / responsible for ${esc(x.name)}</div>`).join('')}${(p.occupies||[]).map(x=>`<div>lives / works at ${esc(x.name)}</div>`).join('')}`:'')}</div>`}
 </script>
 </body>

@@ -199,6 +199,9 @@ func startVisitFull(n NPC, target string, urgent bool, why, bring, by string, ho
 	visitMu.Lock()
 	visits[n.Key] = v
 	visitMu.Unlock()
+	if target == "player" && !hostile { // (2.2.61) they keep why they came
+		go setCameWhy(n.Key, visitWhyWords(v))
+	}
 	if ent != "" {
 		keepAlive(ent)
 	}
@@ -856,7 +859,9 @@ func runVisit(v *Visit) {
 			return
 		case v.companion && !p.Veh:
 			continue // following you: the follow task brings them over
-		case d <= 4 || (v.Target == "player" && d <= approachArriveM()): // (2.2.51) they stop further off from you
+		case !p.Veh && (d <= 4 || (v.Target == "player" && d <= approachArriveM())): // (2.2.51) they stop further off from you
+			// (2.2.62) on foot: pulling up beside you isn't arriving. Priya said her piece from the driver's seat as
+			// she pulled up; now they get out first (the cases below), walk up, then talk
 			v.State = "arrived"
 			visitOnWay.Delete(v.Ent)
 			// (1.21) they say something about why they came (the texts), then stay with the player
@@ -1339,7 +1344,12 @@ func briefStay(v *Visit) {
 		if combatActive(p.ID) {
 			continue
 		}
-		quiet := time.Since(n.LastTalk) > 35*time.Second
+		// (2.2.62) quiet: 35 s since the last line either way (theirs, or yours to them), and none of theirs still
+		// being written or played. Priya went while her answer to you was still coming.
+		spokeToMu.Lock()
+		youSpoke := spokeToAt[v.Key]
+		spokeToMu.Unlock()
+		quiet := time.Since(n.LastTalk) > 35*time.Second && time.Since(youSpoke) > 35*time.Second && !respPending(pkgActor(v.Ent)) && !pedSpeakingNow(v.Ent)
 		briefMu.Lock()
 		now := briefLeave[v.Key]
 		delete(briefLeave, v.Key)
@@ -1350,6 +1360,14 @@ func briefStay(v *Visit) {
 		// (2.1.64) they don't head off before you've talked to them (Vy Wu said her goodbye as her first real line
 		// and left): until you do, they stay around up to 3 minutes; after, when it's gone quiet for 35 s
 		talked := talkedSinceArrival(v.Key)
+		if busy := respPending(pkgActor(v.Ent)) || pedSpeakingNow(v.Ent); busy {
+			if now {
+				briefMu.Lock()
+				briefLeave[v.Key] = true // asked to go: once the line in hand is out
+				briefMu.Unlock()
+			}
+			continue
+		}
 		if (now && talked) || (talked && time.Since(arrived) > 45*time.Second && quiet) || (!talked && time.Since(arrived) > 3*time.Minute) || time.Since(arrived) > 6*time.Minute {
 			if now {
 				time.Sleep(4 * time.Second) // their goodbye line (with the EndVisit action) is said first

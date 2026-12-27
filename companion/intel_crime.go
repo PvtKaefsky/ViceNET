@@ -1216,3 +1216,12 @@ func atPlace(where string) string {
 	}
 	return "at " + w
 }
+
+// isNemesis (2.2.61): someone who holds enough against the player to come after them (the same bar as the stories).
+func isNemesis(key string) bool {
+	nemMu.Lock()
+	defer nemMu.Unlock()
+	nemLoadLocked()
+	nm, ok := nemData.Nemeses[key]
+	return ok && nm.Score >= 12
+}

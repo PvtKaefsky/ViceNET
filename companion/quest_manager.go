@@ -363,6 +363,9 @@ func createQuest(q *Quest, source string) (Quest, error) {
 	if !C().QuestsEnabled {
 		return Quest{}, errors.New("Missions & Hangouts are turned off (Missions & Hangouts > Settings)")
 	}
+	for _, ch := range repairIntroductions(q) { // (2.2.62) never introduces people who already know each other
+		docWrite("quests", "introduction fixed in "+q.Title+": "+ch)
+	}
 	if err := validateQuest(q); err != nil {
 		return Quest{}, err
 	}

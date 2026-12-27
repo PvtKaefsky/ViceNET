@@ -602,6 +602,7 @@ func hireDone(btn int, f *formDef) {
 		}
 		saveStaffLocked()
 		staffMu.Unlock()
+		go syncPlayerCrew() // (2.2.61) on the payroll: in your crew
 		setJob(n.Key, fmt.Sprintf("%s for %s (at %s)", role, playerName(), wn))
 		weapon := "You don't carry a gun on the job."
 		if armed {
@@ -686,7 +687,8 @@ func fireEmployee(key, why string) bool {
 	name, role := e.Name, e.Role
 	cp := *e
 	staffMu.Unlock()
-	go afterJob(cp) // (2.1.60) their own clothes, their old job (and home) back
+	go afterJob(cp)     // (2.1.60) their own clothes, their old job (and home) back
+	go syncPlayerCrew() // (2.2.61) off the crew
 	m := playerName() + " fired you from your job as their " + role + "."
 	if strings.TrimSpace(why) != "" {
 		m += " Why: " + strings.TrimSpace(why) + "."
@@ -1451,6 +1453,7 @@ func employeeDied(e Employee, how string) {
 	employmentMeta(e.Key)
 	noticeInfo("", "Payroll", fmt.Sprintf("%s (%s) was %s: off the payroll.", e.Name, e.Role, how))
 	docWrite("staff", e.Name+" died: off the payroll")
+	go syncPlayerCrew() // (2.2.61)
 }
 
 // ---------------------------------------------------------------- what people know

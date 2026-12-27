@@ -129,7 +129,7 @@ func gmConversation() bool {
 		for j := i + 1; j < len(cands); j++ {
 			a, b := cands[i], cands[j]
 			d := dist(a.X, a.Y, a.Z, b.X, b.Y, b.Z)
-			if d > 9 || a.Veh != b.Veh || isolatedFromPed(a, b) {
+			if d > 9 || isolatedFromPed(a, b) { // (2.2.61) in a car: only with someone in the same car
 				continue
 			}
 			// (2.2.21) someone still in a conversation with the player (one of the last 3 they talked with, still
@@ -234,6 +234,9 @@ func gmConversation() bool {
 		}
 	}
 	scene, _ := sceneDescription()
+	if vl := visCategoriesLine(); vl != "" && scene != "" { // (2.2.61)
+		scene += "\n" + strings.TrimSpace(vl)
+	}
 	bioA := bioText(na) + "\nRight now: " + pedState(pr.a)
 	bioB := bioText(nb) + "\nRight now: " + pedState(pr.b)
 	// (1.18) what each can tell about the other, their usual day, and whether they're out of their area
@@ -574,7 +577,7 @@ func runGMReactions() {
 			if !eligibleForGM(p, s) || p.ID == e.Originator || p.ID == e.Target {
 				continue
 			}
-			if !bigEvent && (isolated(p, x, y, z, evIn) || (origOK && isolatedFromPed(p, orig))) {
+			if !bigEvent && (isolated(p, x, y, z, evIn) || (origOK && isolatedFromPedSense(p, orig))) {
 				continue
 			}
 			d := dist(p.X, p.Y, p.Z, x, y, z)

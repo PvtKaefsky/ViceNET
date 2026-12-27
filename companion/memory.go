@@ -158,6 +158,9 @@ func memoryObserve(e Event) {
 	case "memory_created", "package_apply", "package_remove", "hotkey", "omnisight", "npc_thoughts", "player_thoughts", "diary_entry_created":
 		return
 	}
+	if strings.HasPrefix(e.Type, "visual_") { // (2.2.61) a picture is evidence, not a memory
+		return
+	}
 	text := e.Text
 	if text == "" {
 		return

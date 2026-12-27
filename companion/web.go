@@ -88,6 +88,7 @@ func runWeb() {
 	voiceAccountAPI(mux)
 	voiceCatalogAPI(mux) // (2.0.15)
 	callStatsAPI(mux)    // (2.0.17)
+	apiUninstall(mux)    // (2.2.61) uninstall from the dashboard
 	playerBioAPI(mux)
 	npcClearAPI(mux) // (2.1.12)
 	translatorAPI(mux)

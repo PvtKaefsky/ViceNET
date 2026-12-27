@@ -207,15 +207,6 @@ What a contact can do in a text reply (one per reply). Group-only ones work in g
 
 Only offered while their plugin is on (Plugin Hub). Their rules are checked in code.
 
-### Drunkness
-
-| Action | What it does | Parameters | When |
-|---|---|---|---|
-| `IncreaseDrunkness` | You actually drank alcohol just now (a beer, a shot, a cocktail, a swig from a bottle): you get drunker. | {"amount": "optional: how much (a beer or a glass of wine 8-12, a shot or a strong cocktail 15-20, chugging/several 25-40)"} | has said a line |
-| `DecreaseDrunkness` | You sobered up a bit: water, food, coffee, fresh air, throwing up, or a good while without drinking. | {"amount": "optional: how much (water or food 8-15, coffee or fresh air 10, throwing up 20-30)"} | has said a line and is not sober |
-| `ClearDrunkness` | You're completely sober again (slept it off, a real shock, hours later). | none | has said a line and is not sober |
-| `SetDrunkness` | Set how drunk you are, when it's clearly not what it is now (you came here already wasted, you've been drinking all night). | {"level": "0 sober, 20 tipsy, 45 drunk, 70 very drunk, 90+ wasted"} | has said a line |
-
 ### Vice Hearts
 
 | Action | What it does | Parameters | When |

@@ -424,6 +424,10 @@ type Config struct {
 	CompKnowMoney            bool              `json:"comp_know_money"`          // 2.0.56: companions know how much money the player has
 	CombatState              bool              `json:"combat_state"`             // 2.0.66: fighters react to their fight instead of chatting
 	CombatTalkNormal         bool              `json:"combat_talk_normal"`       // (2.2.59) the player talking to someone in or just after a fight gets the conversation model, not a combat bark
+	VisionFacts              bool              `json:"vision_facts"`             // (2.2.61) OmniSight's structured facts in dialogue (only what's relevant and what that NPC could see)
+	VisionLiveS              int               `json:"vision_live_s"`            // (2.2.61) how long an activity or a passer-by seen in a picture stays usable
+	VisionHazardS            int               `json:"vision_hazard_s"`          // (2.2.61) a hazard seen
+	VisionAppearanceS        int               `json:"vision_appearance_s"`      // (2.2.61) what someone was seen wearing, a vehicle's damage
 	ModelPerSpeaker          bool              `json:"model_per_speaker"`        // 2.0.71: each character keeps one model of a role's list (prompt cache)
 	Qwen3TTSModel            string            `json:"qwen3tts_model"`           // 2.0.71: local Qwen3-TTS: "0.6B" or "1.7B" (Base, clones from references)
 	CompanionsFight          bool              `json:"companions_fight"`         // 2.0.72: every companion (not only bodyguards) joins your fights
@@ -674,6 +678,10 @@ func defaultConfig() *Config {
 		CompKnowMoney:                 true,
 		CombatState:                   true,
 		CombatTalkNormal:              true,
+		VisionFacts:                   true,
+		VisionLiveS:                   20,
+		VisionHazardS:                 30,
+		VisionAppearanceS:             900,
 		ModelPerSpeaker:               true,
 		Qwen3TTSModel:                 "0.6B",
 		CompanionsFight:               true,

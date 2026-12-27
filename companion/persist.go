@@ -118,6 +118,7 @@ func switchChain(name string) error {
 	npcs = map[string]*NPC{}
 	byEntity = map[string]string{}
 	npcMu.Unlock()
+	visReset() // (2.2.61) nothing seen in the old chain carries over
 	memMu.Lock()
 	memories = map[string][]*Memory{}
 	pending = map[string][]Observation{}

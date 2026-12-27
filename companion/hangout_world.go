@@ -42,6 +42,41 @@ var hangoutReqs = map[string]hangoutReq{
 	"social_circle_intro":        {MinFriends: 2, NewPeople: true, MinLevel: "friend"},
 }
 
+// hangoutGroup (2.2.61): outings about meeting people (friends, connections, family, coworkers) bring several,
+// not one: how many people besides the organiser, at least and at most. Kiara's networking dinner had one guest.
+var hangoutGroup = map[string][2]int{
+	"meet_the_family": {2, 4}, "house_party": {3, 5}, "business_networking_dinner": {2, 5}, "after_work_drinks": {2, 4},
+	"meet_my_friends": {2, 5}, "property_owner_gathering": {2, 5}, "political_reception": {2, 5}, "clubhouse_hangout": {2, 5},
+	"birthday_party": {2, 5}, "beach_with_friends": {2, 4}, "social_circle_intro": {2, 5}, "poolside_afternoon": {2, 4},
+}
+
+// hangoutGroupKind: what kind of people fill an outing's group when the organiser's real ones run short.
+func hangoutGroupKind(id string) string {
+	r := hangoutReqs[id]
+	switch {
+	case r.Family:
+		return "family"
+	case r.Coworkers:
+		return "coworker"
+	case r.Business, r.Political, id == "property_owner_gathering":
+		return "business"
+	}
+	return "friend"
+}
+
+// hangoutGroupSize: how many to bring this time (mostly 2 to 4, sometimes the top of the range).
+func hangoutGroupSize(id string) int {
+	g, ok := hangoutGroup[id]
+	if !ok {
+		return 0
+	}
+	n := g[0] + rand.Intn(g[1]-g[0]+1)
+	if n > 4 && rand.Intn(3) > 0 {
+		n = 4
+	}
+	return n
+}
+
 // hgCircle: the organiser's real people and places.
 type hgCircle struct {
 	Friends, Family, Coworkers, OrgPeople, Previous []string // keys
@@ -192,6 +227,11 @@ func hangoutCircle(g NPC) hgCircle {
 	}
 	if g.Bio != nil && g.Bio.Address != nil && g.Bio.Address.Wealth == "high" {
 		c.Wealthy = true
+	}
+	for _, v := range vipContactsOf(g) { // (2.2.61) someone who knows an official can bring the player to a reception
+		if v.Kind == "official" {
+			c.Political = true
+		}
 	}
 	oc := strings.ToLower(g.Occupation)
 	if strings.Contains(oc, "owner") || strings.Contains(oc, "business") || strings.Contains(oc, "investor") || strings.Contains(oc, "executive") || strings.Contains(oc, "entrepreneur") {
@@ -446,8 +486,44 @@ func hangoutWorldText(g NPC, p *hangoutPlan) string {
 		if len(names) > 0 {
 			b.WriteString("- PEOPLE FOR THIS OUTING (people " + g.Name + " really knows, best first: use these before anyone new): " + strings.Join(names, "; ") + ".\n")
 		}
+		{ // (2.2.62) who already knows whom among them (never introduced to each other)
+			ids := []string{g.VNID}
+			for _, k := range people {
+				if n, ok := personaByKey(k); ok && n.VNID != "" {
+					ids = append(ids, n.VNID)
+				}
+			}
+			ids = append(ids, p.Participants...)
+			b.WriteString(knownPairsText(uniqStrings(ids)))
+		}
 		gcl := hangoutGenNeeded(t, g, c)
+		size := hangoutGroupSize(t.ID)
+		if size > 0 && C().HangoutGenContacts { // (2.2.61) enough people for the group: the organiser's contacts fill the rest
+			if short := size - len(names) - len(gcl); short > 0 {
+				have := map[string]bool{}
+				for _, x := range gcl {
+					have[x.ID] = true
+				}
+				for _, x := range gcEnsure(g, hangoutGroupKind(t.ID), len(gcFor(g.Key))+short) {
+					if !have[x.ID] && short > 0 && x.Kind == hangoutGroupKind(t.ID) {
+						gcl = append(gcl, x)
+						have[x.ID] = true
+						short--
+					}
+				}
+			}
+		}
 		b.WriteString(gcText(g, gcl))
+		if kind := hangoutVIPKind(t.ID); kind != "" && len(hangoutVIPs(g, kind)) > 0 {
+			// (2.2.62) a political reception / owners' gathering is WITH the people in power they know: required
+			l := hangoutVIPs(g, kind)
+			b.WriteString("- REQUIRED: this is a " + strings.ToLower(t.Name) + " with the people in power " + g.Name + " knows personally: " + vipText(l, true) + ". At least one of them (two if you can), by their rec: id, in the MeetGroup and SpendTimeTogether participantIds; anyone else only fills out the group. " + map[bool]string{true: "The IntroduceNPCs step introduces one of them to someone in the group who has never met them. ", false: ""}[t.ID == "political_reception"] + "The title and offer_text say what it is (a reception, a gathering), not just drinks.\n")
+		} else if t.ID == "political_reception" || t.ID == "property_owner_gathering" || t.ID == "business_networking_dinner" || t.ID == "upscale_dinner" {
+			b.WriteString(vipHangoutText(g)) // (2.2.61) people in power they know
+		}
+		if size > 0 {
+			b.WriteString(fmt.Sprintf("- THE GROUP: %s brings %d people for %s to meet (not one): put all %d in the steps' participants, the people above first, then the ones not met yet, then new_people.\n", g.Name, size, playerName(), size))
+		}
 		if hangoutReqs[t.ID].NewPeople && C().HangoutNewPeople {
 			b.WriteString("- Someone new in new_people only if nobody above fits a part; " + playerName() + " learns their name when they're introduced.\n")
 		} else if len(gcl) > 0 {

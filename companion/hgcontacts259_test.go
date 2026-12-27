@@ -44,9 +44,13 @@ func TestHangoutGenContacts259(t *testing.T) {
 	}
 	// the same names next time
 	txt2 := hangoutWorldText(org, &hangoutPlan{Organizer: org.Key, Template: "meet_my_friends"})
-	if len(gcFor(org.Key)) != len(l) || !strings.Contains(txt2, l[0].First) {
+	if !strings.Contains(txt2, l[0].First) || len(gcFor(org.Key)) > 5 { // (2.2.61) the group (2-5) may add some, never new names for the same people
 		t.Fatal("kept, not thought up again")
 	}
+	if !strings.Contains(txt2, "THE GROUP") {
+		t.Fatal("a group outing: several people")
+	}
+	l = gcFor(org.Key)
 	// a hangout brings one in: a real person with that first name, a bond
 	sex := "woman"
 	if l[0].Male {

@@ -436,7 +436,13 @@ func staffSandboxTick() {
 			continue
 		}
 		prof := occupationOf(e.Role)
-		cat := pickWeighted(staffWeights(prof), map[bool]string{true: st.lastCat, false: ""}[st.lastCat == "coworker" || st.lastCat == "phone"])
+		wts := staffWeights(prof)
+		if len(visKnownTo(n.Key, "facility")) > 0 {
+			// (2.2.61) seating, a counter or a desk seen here in a picture: using the place's own spots a bit more
+			// often. Still only the game's real points (wpFreePoint): with none learned here, they stand as before.
+			wts["environment"] += 12
+		}
+		cat := pickWeighted(wts, map[bool]string{true: st.lastCat, false: ""}[st.lastCat == "coworker" || st.lastCat == "phone"])
 		dur := 25 + rand.Intn(35)
 		did := ""
 		switch cat {

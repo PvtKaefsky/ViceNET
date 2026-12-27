@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "2.2.60"
+const version = "2.2.63"
 
 var (
 	baseDir string // ...\mods\ViceNet
@@ -95,9 +95,10 @@ func main() {
 	go offersLoop()
 	go staffSandboxLoop()
 	go sxLoadLoop()
-	go runProtection()  // (2.2.39) friendly contact protection, fear and fight state
-	go runHangouts()    // (2.2.41) hangout surprises and friends' invitations
-	go runSituations()  // (2.2.59) ongoing situations from the game's state and the events
+	go runProtection() // (2.2.39) friendly contact protection, fear and fight state
+	go runHangouts()   // (2.2.41) hangout surprises and friends' invitations
+	go runSituations()
+	go crewSyncLoop()   // (2.2.61) employees are in the player's crew  // (2.2.59) ongoing situations from the game's state and the events
 	go runTimeline()    // (2.2.51) the save chain's timeline: an earlier save loaded is noticed
 	go runThreatReact() // (2.2.50) ViceNet's people who aren't with you: the game's reactions when you're attacked, friends fight for you
 	go runWorldUpkeep() // (2.2.56) the World Registry: the player's places, the game's gangs' members and territory

@@ -323,8 +323,17 @@ func runPackages() {
 		pkgMu.Lock()
 		for a, l := range pkgs {
 			for _, p := range l {
-				if p.Name == TalkToPlayerPackage && pedSpeakingNow(a) {
+				if p.Name == TalkToPlayerPackage && (pedSpeakingNow(a) || respPending(a)) {
 					p.RemoveAt = time.Now().Add(talkToPlayerHold) // (2.2.4) 30 s from their last word
+					// (2.2.62) and while their line is still being written: the countdown starts once it's out
+				} else if p.Name == TalkPackage && !p.RemoveAt.IsZero() && (pedSpeakingNow(a) || respPending(a)) {
+					idle := time.Duration(C().TalkPackageIdleS) * time.Second
+					if idle <= 0 {
+						idle = 20 * time.Second
+					}
+					if r := time.Now().Add(idle); r.After(p.RemoveAt) {
+						p.RemoveAt = r
+					}
 				}
 				if !p.RemoveAt.IsZero() && time.Now().After(p.RemoveAt) {
 					drop = append(drop, an{a, p.Name})

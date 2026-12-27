@@ -54,6 +54,7 @@ type Ped struct {
 	Scnt     int64    `json:"scnt"`           // the scenario type they're using (hash), 0 = none
 	Vs       float64  `json:"vs"`             // their vehicle's speed (m/s), close vehicles only
 	Inpv     bool     `json:"inpv"`           // riding in the player's vehicle
+	Vid      string   `json:"vid,omitempty"`  // (2.2.61) the vehicle they're in (within 80 m of the player)
 	Bo       bool     `json:"bo"`             // their vehicle is doing a burnout
 	Hn       bool     `json:"hn"`             // pressing the horn
 	Vf       bool     `json:"vf"`             // their vehicle is on fire

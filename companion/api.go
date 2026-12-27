@@ -81,19 +81,21 @@ func apiV1(mux *http.ServeMux) {
 			"docs": "the dashboard's API page, or API.md next to ViceNet.exe"})
 	})
 
-	apiPaired(h)     // (pairedapi.go) two-person animations for mods
-	apiWorn(h)       // (2.1.28 outfitwear.go) a mod's list of the clothing pieces someone has on
-	apiActorMeta(h)  // (2.1.28 apimeta.go) a mod's own fields on a person, shown with where they came from
-	apiStatusTags(h) // (statustags.go) a mod's few words on a person, shown with them in prompts
-	apiLife(h)       // (2.2.2 apilife.go) schedules, homes, work, tourists, households, and 2.1.47-2.2.1's features
-	apiQuests(h)     // (2.2.5 quest_api.go) quests
-	apiHangouts(h)   // (2.2.41 hangouttpl.go) hangouts from the dashboard
-	apiBizVisits(h)  // (2.2.51 bizconseq.go) business visits, how they went, what they set in motion
-	apiOpenFolder(h) // (2.2.51 openfolder.go) the YAML folders in File Explorer
-	apiRollback(h)   // (2.2.51 rollback.go) an earlier save loaded: wipe what hasn't happened yet?
-	apiGoto(h)       // (2.2.6 actor_goto.go) send someone somewhere, hear back how it went
-	apiSituations(h) // (2.2.59 situation.go) the ongoing situations, and one person's view of them
-	apiWorld(h)      // (2.2.56 worldapi.go) the World Registry: properties, organizations, offices, parties, gangs, territories
+	apiPaired(h)      // (pairedapi.go) two-person animations for mods
+	apiWorn(h)        // (2.1.28 outfitwear.go) a mod's list of the clothing pieces someone has on
+	apiActorMeta(h)   // (2.1.28 apimeta.go) a mod's own fields on a person, shown with where they came from
+	apiStatusTags(h)  // (statustags.go) a mod's few words on a person, shown with them in prompts
+	apiVision(h)      // (2.2.61) OmniSight's cached perception (never a picture or a request)
+	apiConnections(h) // (2.2.61) an NPC's connections, thought-up contacts
+	apiLife(h)        // (2.2.2 apilife.go) schedules, homes, work, tourists, households, and 2.1.47-2.2.1's features
+	apiQuests(h)      // (2.2.5 quest_api.go) quests
+	apiHangouts(h)    // (2.2.41 hangouttpl.go) hangouts from the dashboard
+	apiBizVisits(h)   // (2.2.51 bizconseq.go) business visits, how they went, what they set in motion
+	apiOpenFolder(h)  // (2.2.51 openfolder.go) the YAML folders in File Explorer
+	apiRollback(h)    // (2.2.51 rollback.go) an earlier save loaded: wipe what hasn't happened yet?
+	apiGoto(h)        // (2.2.6 actor_goto.go) send someone somewhere, hear back how it went
+	apiSituations(h)  // (2.2.59 situation.go) the ongoing situations, and one person's view of them
+	apiWorld(h)       // (2.2.56 worldapi.go) the World Registry: properties, organizations, offices, parties, gangs, territories
 
 	// ---- mods
 	h("POST /api/v1/mods/register", func(w http.ResponseWriter, r *http.Request) {

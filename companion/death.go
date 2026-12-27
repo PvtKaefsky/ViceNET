@@ -68,7 +68,11 @@ func onPedDied(id string, byPlayer bool, x, y, z float64) {
 		witnessesReact(x, y, z, id, text)
 	}()
 	phoneNote(n.Key, n.Name+" died.")
-	uiToast(n.Name + " is dead")
+	if isNemesis(n.Key) { // (2.2.61)
+		uiToast(n.Name + " is dead (nemesis eliminated)")
+	} else {
+		uiToast(n.Name + " is dead")
+	}
 	publish("event", n.Name, text+" (persist after death: they stay dead)", nil)
 	docWrite("death", text)
 	if wasWith { // (2.2.35) what we know about how a companion died: for the log

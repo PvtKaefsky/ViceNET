@@ -48,7 +48,7 @@ func reactorsAround(s *Snapshot, from Ped, r float64, except ...string) []Ped {
 		if pedDist(p, from) > r || s.distToPlayer(p) > nearbyR()+5 {
 			continue
 		}
-		if isolatedFromPed(p, from) && pedDist(p, from) > 8 {
+		if isolatedFromPedSense(p, from) && pedDist(p, from) > 8 {
 			continue
 		}
 		out = append(out, p)

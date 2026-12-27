@@ -194,6 +194,11 @@ func intelQuestShaped(giverKey string, sh *intelShape) (string, error) {
 		var offer string
 		if err == nil {
 			q, offer, err = parseIntelQuestX(out, g, casual)
+			if err == nil && try < 2 { // (2.2.62) asked again; the last try is fixed in createQuest instead
+				if err = introAcquaintedErr(q); err != nil {
+					dropMissionPeople(q.NewPeople)
+				}
+			}
 		}
 		if err == nil {
 			if err = sh.checkBound(q); err != nil { // (2.2.58) the records it was given are the ones it uses
@@ -472,6 +477,7 @@ func intelQuestPromptCtx(g NPC, wc *worldCtx) string {
 		fmt.Fprintf(&b, "- %s: %s (%s%s)\n", p.n.VNID, p.n.Name, rel, extra)
 	}
 	b.WriteString(intelWorldSection(g, wc)) // (2.2.56) the World Registry's real officials and organizations; (2.2.58) by what it's about
+	b.WriteString(visCategoriesLine())      // (2.2.61) what the player's surroundings look like (one line, from the last picture)
 	if spots := intelPlacesText(g); spots != "" {
 		b.WriteString("\nPLACES: " + spots + "\n")
 	} else if spots := meetSpotsText(); spots != "" {
@@ -509,7 +515,7 @@ RULES:
 - Where the job starts and where it ends are a real trip apart: at least %.0f m (pick places across town from each other, not neighbours).
 - Something kept in a car (a wallet in the trunk, a bag on the back seat): an AcquireVehicle step for that car, then an AcquireItem whose item says where it is ("Joel's wallet from the trunk"). Getting in the car gets it; nobody hands it over, and the car doesn't need driving anywhere unless the story needs the car itself moved.
 - Every step's description names its real place exactly as in "locations" (or for someone's home or work, calls it their place / their work), and offer_text and why only name those places: no other business, street or landmark, real or made up.
-- New people: when a part needs someone who isn't in the list (a bursar, a landlord, a buyer, a clerk), make them in "new_people": [{"key":"bursar","name":"First Last","gender":"man|woman","role":"the bursar at the college","about":"one line"}] and use "new:bursar" as their actorId. They have no home or work: their step needs a "locationKey" to a place from PLACES. Prefer a new person over reusing someone from the list who'd have no reason to be there. At most 3.
+- New people: when a part needs someone who isn't in the list (a bursar, a landlord, a buyer, a clerk), make them in "new_people": [{"key":"bursar","name":"First Last","gender":"man|woman","role":"the bursar at the college","about":"one line"}] and use "new:bursar" as their actorId. They have no home or work: their step needs a "locationKey" to a place from PLACES. Prefer a new person over reusing someone from the list who'd have no reason to be there. At most 3 (a hangout's group: up to 5).
 - Someone's car in the story (taking it, moving it, bringing it back): an AcquireVehicle step (ownerId: whose car; the game parks it at the place) and then DeliverVehicle / ProtectVehicle. Never a GoToLocation that just says "drive the car": nothing would give you the car.
 - A step about a person (meet, talk, convince, find out, introduce, report in person) gets a "locationKey": where that person is for it (their home, their work, or the place of the step before). The game brings them there.
 - Only public places a person can walk into or stand outside without trespassing. Never a police station, prison, military or radar base, airport airside (runway, hangar, tower), power plant, substation, industrial yard, gated or secured site, or gang ground: ViceNet refuses those.

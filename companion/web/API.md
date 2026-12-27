@@ -558,6 +558,42 @@ POST /api/v1/quests
 | `standing_close` event | event bus | Short-lived. Data: `distance`, `threat` (1-5, also the importance). Actors: who's standing close, then the person. |
 | `SetPace` action | removed | The pace is set with `/pace` or the menus. |
 
+## What 2.2.61 added
+
+**OmniSight perception.** These are read-only and cached: none of them ever takes a picture or calls the model.
+- `GET /api/v1/vision/scene`: the latest structured frame. Includes `scene`, `people` (with `entity` only when reliably matched), `vehicles`, `objects`, `signs`, `hazards`, `center` and the capture metadata, plus `current` and `ageSeconds`.
+- `GET /api/v1/vision/actors/{id}`: what someone was seen wearing, the observations about them, their outfit check state, and `knows` (what they could have seen).
+- `GET /api/v1/vision/objects`, `GET /api/v1/vision/vehicles`, `GET /api/v1/vision/observations`, `GET /api/v1/vision/stats`.
+
+The outfit check state is one of `verified_by_native`, `visually_consistent`, `visually_inconsistent`, `partially_visible` or `unverified`.
+
+Decorators:
+- `get_visual_scene()`, `get_visual_observations(actor)`, `get_visual_appearance(actor)`, `get_visible_objects(actor)`, `get_visible_facilities(actor)`;
+- `get_visual_vehicle_condition()`, `get_center_object()`, `get_visual_observation_age()`.
+
+Events are deduplicated, and none of them becomes a memory by itself:
+- `visual_appearance_changed`, `visual_outfit_mismatch`, `visual_vehicle_damage_observed`;
+- `visual_environment_changed`, `visual_facility_discovered` and `visual_object_identified` (schemas only, reserved for later).
+
+Their data includes `frameId`, `capturedAt`, `source` and `witnessScope`.
+
+Situation facts can carry `source` (`vision`), `observationFrame`, `witnessScope` and `evidenceQuality`.
+
+Settings: `vision_facts`, `vision_live_s`, `vision_hazard_s`, `vision_appearance_s`.
+
+**Connections:**
+- `GET /api/v1/actors/{id}/connections` returns `bonds`, `relations`, `notMetYet` and `peopleInPower`.
+- `POST /api/v1/actors/{id}/contacts` with `{first, kind: friend|family|coworker|business, relation, male, make}` adds a contact.
+- `POST /api/v1/actors/{id}/contacts/{cid}/make` makes a contact a real person, and `DELETE /api/v1/actors/{id}/contacts/{cid}` removes one.
+
+Edit bonds with `POST`/`DELETE /api/v1/bonds`.
+
+**World Registry form values:** `GET /api/v1/world/choices` returns organization types, people, organizations, jurisdictions, the game's relationship groups and gang models.
+
+**Snapshot:** a nearby ped in a vehicle now has `vid`, the vehicle handle.
+
+**Hangouts:** a hangout's quest can have up to 5 `new_people`.
+
 ## What 2.2.60 added
 
 **Hangouts:** the preview's `notMetYet` now also lists family (with their relation) and coworkers (at the organiser's workplace). The `hangout_gen_contacts` setting covers friends, family, coworkers and business contacts.

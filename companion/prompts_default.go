@@ -608,6 +608,13 @@ Around here: {{ scene }}
 {{ events }}
 
 Write ONE line of narration (at most 22 words), present tense, about what just happened. No quotation marks, no headers.`,
+	"omnisight_frame": `Analyze this GTA VI frame ({{ where }}). Reply with compact JSON only, no other text:
+{"scene":{"type":"restaurant|bar|nightclub|cafe|beach|pool|office|retail|garage|street|residential|park|gas_station|hotel|gym|parking|marina|other","desc":"40-70 words: the place and its state right now","cond":"normal|damaged|crowded|chaotic|empty","light":"bright|dim|dark"},
+"people":[{"box":[x1,y1,x2,y2],"act":"what they're doing","wear":["visible clothing, with colours"],"cond":"visible condition","hold":["what they hold"]}],
+"vehicles":[{"box":[x1,y1,x2,y2],"type":"","color":"","cond":"condition, damage"}],
+"objects":[{"name":"","use":"buy|rent|use|sit|drive|open|read|none","price":"only a price you can read","pos":"where"}],
+"signs":["readable text"],"hazards":["visible danger"],"center":"the object at the exact centre, or \"\""}
+Boxes: fractions 0-1 of width and height. Up to 8 people, 6 vehicles, 30 objects (furniture, counters, seating, machines, goods). Describe only what's visible: never names, relationships, ownership, intentions or crimes. Ignore the HUD, minimap, subtitles and menus. Leave out what you're unsure of.`,
 	"omnisight_items": `List the things in this Grand Theft Auto VI screenshot that the people standing here could point at, use, buy or talk about. Characters in Vice City read the list to know the objects around them.
 
 **Place:** {{ place }} ({% if indoors %}interior{% else %}exterior{% endif %})

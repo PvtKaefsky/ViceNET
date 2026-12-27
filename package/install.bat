@@ -1,6 +1,6 @@
 @echo off
 rem =================================================================================================
-rem  ViceNet 2.2.60 - installer for any VIctory-based build (larp, Ignition, ...) with VISE
+rem  ViceNet 2.2.63 - installer for any VIctory-based build (larp, Ignition, ...) with VISE
 rem
 rem  ViceNet goes into the "plugins" folder next to VISE (vise_core.dll; VISE loads every plugins\*.asi).
 rem  (2.1) Wherever your build keeps VISE: a "bin" folder (larp, Ignition: bin\plugins), the build folder itself
@@ -10,7 +10,7 @@ rem    plugins\ViceNet\ViceNet.exe  the companion: AI, voices, dashboard, the in
 rem    plugins\ViceNet\gamedata     streets, vehicles, shops and places read from the game
 rem  Needs VISE installed first (Install-VISE.cmd from the VISE Runner bundle).
 rem  Keeps your settings, keys, saves, voices and prompts (and brings them over from an old mods\ViceNet).
-rem  No admin rights. Internet only if you say yes to the local Whisper download at the end.
+rem  No admin rights, no internet.
 rem
 rem  Options:  install.bat "D:\Games\Ignition"   use this build folder (or its bin folder)
 rem            /nopause                          don't wait for a key at the end
@@ -34,7 +34,7 @@ goto args
 :args_done
 
 echo.
-echo  ViceNet 2.2.60 installer (any VIctory-based build with VISE: larp, Ignition, Vodka, ...)
+echo  ViceNet 2.2.63 installer (any VIctory-based build with VISE: larp, Ignition, Vodka, ...)
 echo  ==============================
 echo.
 
@@ -148,22 +148,12 @@ echo.
 echo  Done: ViceNet is installed in
 echo    "%T%"
 echo.
-if not exist "%T%\ViceNet\whisper\models\*.bin" goto whisper_ask
-dir /s /b "%T%\ViceNet\whisper\bin\whisper-server.exe" >nul 2>&1 && goto whisper_done
-:whisper_ask
-echo  Local speech-to-text: ViceNet can download whisper.cpp + the base.en model (about 150 MB)
-echo  into plugins\ViceNet\whisper so push-to-talk works offline and free. (Also one click on the
-echo  dashboard's Whisper page later.)
-choice /c YN /n /m " Install the local Whisper now? (Y/N) "
-if errorlevel 2 goto whisper_done
-powershell -NoProfile -ExecutionPolicy Bypass -File "%SRC%\install-whisper.ps1" -ViceNetDir "%T%\ViceNet" || (echo  Whisper download failed. Try the dashboard's Whisper page, or by hand: get whisper-bin-x64.zip from
-echo  github.com/ggml-org/whisper.cpp/releases/tag/v1.8.2 and unzip it into "%T%\ViceNet\whisper\bin")
-:whisper_done
+echo  Local speech-to-text (push-to-talk, offline and free): one click on the dashboard's Whisper page.
 echo.
 echo  Start the game as usual (borderless or windowed, so ViceNet's overlay shows over it).
 echo  Then open http://localhost:8080 in your browser and add your OpenRouter key
 echo  (Dashboard ^> API Keys). F3 in game shows the dashboard address and the keys.
-echo  To uninstall: run uninstall.bat from this zip (it keeps your settings unless you say otherwise).
+echo  To uninstall: Dashboard ^> Uninstall (it keeps your settings unless you say otherwise).
 goto end
 
 :no_files

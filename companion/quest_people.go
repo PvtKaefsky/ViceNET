@@ -140,8 +140,8 @@ func intelMakePeople(q *Quest, people []intelNewPerson) error {
 	if len(people) == 0 {
 		return nil
 	}
-	if len(people) > 3 {
-		return fmt.Errorf("at most 3 new_people")
+	if len(people) > 5 { // (2.2.61) a hangout's group can be up to 5
+		return fmt.Errorf("at most 5 new_people")
 	}
 	ids := map[string]string{}
 	for _, p := range people {

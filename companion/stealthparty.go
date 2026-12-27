@@ -130,11 +130,19 @@ func stealthWhisper(id string) bool {
 	if id == "" || id == "player" || !isCompanionID(id) || speakerInVehicle(id) { // (2.2.42) never in a car
 		return false
 	}
-	switch partyStealthState() {
-	case "Stealth", "Cautious", "Recovering":
-		return true
+	// (2.2.62) only while you're crouched: everyone crouches with you, so everyone whispers. Being somewhere
+	// you were warned off ("Cautious") or having said "keep quiet" doesn't make them whisper on its own: they
+	// whispered all through the beach because of where you were standing.
+	return playerCrouched()
+}
+
+// playerCrouched (2.2.62): you're crouched (the game's ducking state) right now.
+func playerCrouched() bool {
+	if !C().CompanionStealth {
+		return false
 	}
-	return false
+	s := currentWorld()
+	return s != nil && s.Player.Stealth
 }
 
 // stealthHolds: a line of this priority waits out the stealth (background scenes, reactions, chains).
@@ -167,11 +175,14 @@ func stealthNote(n NPC) []string {
 	if !isCompanionNPC(n) || speakerInVehicle(n.ID) { // (2.2.42) in a car they talk normally
 		return nil
 	}
-	switch partyStealthState() {
-	case "Stealth", "Recovering":
+	if playerCrouched() { // (2.2.62) whispering only while you're crouched
 		return []string{"You're sneaking with " + playerName() + ": everything you say is whispered. Keep it short and to the point, nothing loud, no laughing, no small talk. Don't say that you're whispering or sneaking."}
+	}
+	switch partyStealthState() {
+	case "Stealth":
+		return []string{playerName() + " asked you to keep it down: keep it short and quiet, no loud talk or laughing (not a whisper)."}
 	case "Cautious":
-		return []string{"You and " + playerName() + " are somewhere you shouldn't be: keep your voice down (you whisper), keep it short, stay alert."}
+		return []string{"You and " + playerName() + " are somewhere you shouldn't be: keep it short, stay alert."}
 	}
 	return nil
 }
