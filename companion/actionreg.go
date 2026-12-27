@@ -85,6 +85,7 @@ var builtinRules = map[string]string{
 	"MeetPlayer":             "is_police == false; is_follower == false",
 	"PlanMeetup":             "is_police == false; is_follower == false",
 	"GoToNearestCar":         "is_in_vehicle == false; is_in_combat == false; empty_car_nearby == true",
+	"DrivePlayerCar":         "is_in_vehicle == false; is_in_combat == false; player_car_nearby == true",
 	"HijackNearestCar":       "is_in_vehicle == false; driven_car_nearby == true",
 	"WaitHere":               "is_follower == true; is_waiting == false",
 	"ComeAlong":              "is_waiting == true",

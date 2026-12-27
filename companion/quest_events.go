@@ -172,6 +172,9 @@ func questEventText(kind string, q Quest, reason string) string {
 	case "quest_declined":
 		return p + " turned down " + g + "'s job: " + t
 	case "quest_started":
+		if q.Hangout != nil { // (2.2.70) an outing isn't a job
+			return "Hangout started: " + t
+		}
 		return "Job started: " + t
 	case "quest_completed":
 		return p + " finished " + g + "'s job: " + t

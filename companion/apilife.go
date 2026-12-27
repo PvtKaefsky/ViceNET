@@ -1233,7 +1233,11 @@ func apiLife(h func(string, func(http.ResponseWriter, *http.Request))) {
 		ok2(w, map[string]any{"history": bizRecent(30)})
 	})
 	h("POST /api/v1/business-visits", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Place, Kind string }
+		var in struct {
+			Place, Kind    string
+			OrganizationID string `json:"organizationId"` // (2.2.70) from an organization
+			VisitorID      string `json:"visitorId"`      // (2.2.70) led by someone in particular
+		}
 		if readJSON(r, &in) != nil || in.Place == "" {
 			fail(w, 400, `{"place": "one of your workplaces", "kind": "optional: `+strings.Join(bizKinds, ", ")+`"}`)
 			return
@@ -1243,7 +1247,7 @@ func apiLife(h func(string, func(http.ResponseWriter, *http.Request))) {
 			fail(w, 404, "nobody works for you at "+in.Place)
 			return
 		}
-		msg, err := startBizEvent(in.Place, all[0].WorkX, all[0].WorkY, all[0].WorkZ, in.Kind)
+		msg, err := startBizEventOrg(in.Place, all[0].WorkX, all[0].WorkY, all[0].WorkZ, in.Kind, in.OrganizationID, in.VisitorID)
 		if err != nil {
 			fail(w, 400, err.Error())
 			return

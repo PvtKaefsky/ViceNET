@@ -448,8 +448,11 @@ func placeChatterAround(s *Snapshot) float64 {
 // empty one (not the player's, not moving).
 func nearestCar(s *Snapshot, p Ped, occupied bool, r float64) (VehInfo, bool) {
 	best, bd := VehInfo{}, r
+	carViewMu.Lock()
+	pcar := lastCarID // (2.2.70) never the player's own car either (that's DrivePlayerCar)
+	carViewMu.Unlock()
 	for _, v := range s.Vehs {
-		if v.ID == "" || v.Mine {
+		if v.ID == "" || v.Mine || (pcar != "" && v.ID == pcar) {
 			continue
 		}
 		if occupied {

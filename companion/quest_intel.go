@@ -319,8 +319,12 @@ func parseIntelQuestX(out string, g NPC, casual bool) (*Quest, string, error) {
 	if strings.TrimSpace(j.Offer) == "" {
 		return nil, "", fmt.Errorf("\"offer_text\" is empty")
 	}
-	if len(j.Objectives) == 0 || len(j.Objectives) > 5 { // (2.2.41) five at most, everywhere
-		return nil, "", fmt.Errorf("1 to 5 objectives")
+	if len(j.Objectives) == 0 { // (2.2.70) said plainly, so the retry can fix it
+		return nil, "", fmt.Errorf("\"objectives\" is empty: the job needs 1 to 5 steps from the list")
+	}
+	if len(j.Objectives) > 5 { // (2.2.41) five at most, everywhere: (2.2.70) the first five are kept, not the job thrown away
+		docWrite("quests", fmt.Sprintf("%s: IntelEngine wrote %d steps; the first 5 are kept", j.Title, len(j.Objectives)))
+		j.Objectives = j.Objectives[:5]
 	}
 	cash := pocketCash(g.Key)
 	if j.Reward < 0 {
@@ -899,6 +903,28 @@ func placeKeyWords(name string) []string {
 
 // otherPlaceNamed: a place other than lab that the text names (a game place's full name, a word that picks one
 // out like "Rico's", or a made-up business like "Victor's Autocare"); "" when none.
+// caseWord (2.2.70): w appears in text as a whole word, written exactly so (capitals and all).
+func caseWord(text, w string) bool {
+	for i := strings.Index(text, w); i >= 0; {
+		before, after := byte(' '), byte(' ')
+		if i > 0 {
+			before = text[i-1]
+		}
+		if i+len(w) < len(text) {
+			after = text[i+len(w)]
+		}
+		if !isWordByte(before) && !isWordByte(after) {
+			return true
+		}
+		j := strings.Index(text[i+1:], w)
+		if j < 0 {
+			break
+		}
+		i += j + 1
+	}
+	return false
+}
+
 func otherPlaceNamed(text, lab string) string {
 	lt := " " + strings.ToLower(text) + " "
 	ll := strings.ToLower(lab)
@@ -930,7 +956,11 @@ func otherPlaceNamed(text, lab string) string {
 			continue
 		}
 		if len(n) >= 6 && hasWord(n) {
-			return p.Name
+			// (2.2.70) a one-word name counts only written as a name: "senior health inspector" isn't the place
+			// called "Health"
+			if strings.Contains(strings.TrimSpace(n), " ") || caseWord(text, strings.TrimSpace(p.Name)) {
+				return p.Name
+			}
 		}
 		for _, w := range placeKeyWords(p.Name) {
 			if !mine[w] && strings.Contains(w, "'") && hasWord(w) { // a possessive that names a place: "Rico's"

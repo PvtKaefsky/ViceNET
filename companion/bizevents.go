@@ -62,6 +62,7 @@ type bizEvent struct {
 	UID                 string              // (2.2.67) its own ID, everywhere it's mentioned
 	preps               map[string]*bizPrep // (2.2.67) each ending's follow-up mission, ready (bizprep.go; bizPrepMu)
 	kept                []string            // (2.2.67) who was only kept to give one
+	removed             *atomic.Bool        // (2.2.70) removed on the dashboard: they leave, nothing comes of it
 }
 
 // bizCasualties (2.2.38): the group knows when one of them goes down: who, when, and who leads now.
@@ -1000,7 +1001,7 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 	}
 	life.mark("Spawn positions resolved")
 	bizOutcomes(&pick)
-	ev := &bizEvent{Place: place, X: x, Y: y, Z: z, Kind: pick.Kind, Group: pick.Group, Purpose: pick.Purpose, Deal: pick.Deal, Stage: stage, CarX: cx, CarY: cy, CarZ: cz, At: time.Now(), ToYou: new(atomic.Bool),
+	ev := &bizEvent{removed: new(atomic.Bool), Place: place, X: x, Y: y, Z: z, Kind: pick.Kind, Group: pick.Group, Purpose: pick.Purpose, Deal: pick.Deal, Stage: stage, CarX: cx, CarY: cy, CarZ: cz, At: time.Now(), ToYou: new(atomic.Bool),
 		IfYes: pick.IfYes, IfNo: pick.IfNo, IfNoDo: pick.IfNoDo, Amount: pick.Amount, Payer: pick.Payer, Result: new(atomic.Int32), Life: life}
 	ev.Outcomes = bizOutcomesOf(pick)
 	life.Required = pick.Count
@@ -1558,10 +1559,26 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 			go bizOutcomeText(p, outcome, 0) // (2.2.18) you'd left before it ended: someone there texts how it went
 		}
 		docWrite("intel", ev.UID+": business event at "+p.Place+" over: "+outcome)
+		if ev.removed != nil && ev.removed.Load() { // (2.2.70) nothing comes of a removed visit: its missions go
+			for _, id := range bizEndings {
+				if pp := ev.prep(id); pp != nil {
+					go func() { <-pp.done; dropFollowUp(pp, "the visit was removed") }()
+				}
+			}
+			go bizLetGo(ev)
+			return
+		}
 		bizOver(ev) // (2.2.67)
 	}
 	for {
 		time.Sleep(2 * time.Second)
+		if ev.removed != nil && ev.removed.Load() { // (2.2.70)
+			if ev.QuestID != "" {
+				_, _ = cancelQuest(ev.QuestID, "the visit was removed")
+			}
+			end("Removed from the dashboard: they left.", true)
+			return
+		}
 		s := currentWorld()
 		if s == nil {
 			continue

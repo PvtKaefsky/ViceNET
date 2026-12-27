@@ -325,6 +325,46 @@ func apiBizVisits(h func(string, func(http.ResponseWriter, *http.Request))) {
 		}
 		ok(w, map[string]any{"result": msg})
 	})
+	// (2.2.70) one visit removed: a planned one is called off, one going on ends (they leave), one in the history
+	// is taken off the list. By its ID, or for the history its row.
+	h("POST /api/v1/business/visits/remove", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			UID     string `json:"uid"`
+			History bool   `json:"history"`
+			Index   int    `json:"index"`
+		}
+		_ = readJSON(r, &in)
+		if in.History {
+			loadStaff()
+			staffMu.Lock()
+			n := len(staff.BizHistory)
+			pos := -1
+			for i, h := range staff.BizHistory {
+				if in.UID != "" && h.UID == in.UID {
+					pos = i
+				}
+			}
+			if pos < 0 && in.UID == "" && in.Index >= 0 && in.Index < n {
+				pos = n - 1 - in.Index // the page shows the newest first
+			}
+			if pos < 0 {
+				staffMu.Unlock()
+				fail(w, 404, "that visit isn't in the history")
+				return
+			}
+			staff.BizHistory = append(staff.BizHistory[:pos], staff.BizHistory[pos+1:]...)
+			saveStaffLocked()
+			staffMu.Unlock()
+			ok(w, map[string]any{"result": "Removed from the history"})
+			return
+		}
+		msg, err := removeBizPlan(in.UID, in.Index)
+		if err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+		ok(w, map[string]any{"result": msg})
+	})
 	h("POST /api/v1/business/visits/cancel", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Place string }
 		_ = readJSON(r, &in)

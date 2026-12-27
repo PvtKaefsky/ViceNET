@@ -244,7 +244,7 @@ func validateQuest(q *Quest) error {
 			return err
 		} // (2.2.9) no job sends you somewhere you'd be trespassing or in hostile ground (all steps so far are
 		// non-violent): police stations, prisons, bases, airside, plants and yards, or where someone warned you off
-		if why := offLimitsAt(l.X, l.Y, l.Place); why != "" {
+		if why := offLimitsAt(l.X, l.Y, l.Place); why != "" && !playerOwnPlace(l.X, l.Y, l.Place) { // (2.2.70) never one of your own places
 			return fmt.Errorf("location %q (%s) is off limits for this kind of job: %s; pick a public place", k, firstNonEmpty(l.Label, l.Place), why)
 		}
 
@@ -289,6 +289,9 @@ func validateQuest(q *Quest) error {
 		if o.Type != "DefeatNPC" && o.Type != "CompleteBrawl" && !encounterQuest(*q) && !strings.HasPrefix(q.Source, "world:gang") {
 			for _, k := range []string{"actorId", "otherId"} {
 				if vn := pStr(o, k); vn != "" {
+					if vn == q.GiverID && q.Source == "business:followup" { // (2.2.70) the visitor who set it up, gang member or not
+						continue
+					}
 					if n, ok := personaByID(vn); ok {
 						if why := questPersonOK(n, currentWorld()); why != "" {
 							return fmt.Errorf("objective %s: %s can't be in this step: %s; pick someone else", o.ID, n.Name, why)

@@ -809,8 +809,30 @@ var actionDefs = []*ActionDef{
 			go useOwnCar(n)
 			return ""
 		}},
+	// (2.2.70) "drive my car": the player's own car, not the nearest one (Tasha kept going for strangers' cars)
+	{Name: "DrivePlayerCar", Category: "Movement", DefaultOn: true, Params: `{"pace": "walk or run"}`,
+		Description: "{{ player.name }} asked you to drive THEIR car (\"drive my car\", \"you drive\", \"take the wheel\"): walk to their car and get in at the wheel, so you drive them. Never a different car.",
+		Effect:      "TASK_ENTER_VEHICLE on the car the player was last in (within 60 m, nobody at its wheel), driver's seat", When: "on foot, the player's car close by and empty",
+		eligible: func(p Ped, n NPC, s *Snapshot) bool {
+			_, ok := playerCarNear(s, p, 60)
+			return !p.Veh && !p.Combat && ok
+		},
+		run: func(s *Snapshot, n NPC, prm map[string]string) string {
+			p, ok := s.ped(n.ID)
+			if !ok {
+				return ""
+			}
+			v, ok := playerCarNear(s, p, 60)
+			if !ok {
+				return ""
+			}
+			releaseForAction(n.ID, 90*time.Second) // a companion's following doesn't pull them off it
+			act("take_car", n, v.ID, prm["pace"])
+			publish("action", n.Name, n.Name+" goes to "+playerName()+"'s car to drive", nil)
+			return ""
+		}},
 	{Name: "GoToNearestCar", Category: "Movement", DefaultOn: true, Experimental: true, Params: `{"pace": "walk or run"}`,
-		Description: "Walk to the nearest empty car that ISN'T yours and get in the driver's seat (taking it). For your own car use UseOwnCar.",
+		Description: "Walk to the nearest empty car that ISN'T yours and ISN'T {{ player.name }}'s, and get in the driver's seat (taking a stranger's car). For your own car use UseOwnCar; asked to drive {{ player.name }}'s car, use DrivePlayerCar.",
 		Effect:      "TASK_ENTER_VEHICLE on the closest empty vehicle within 40 m", When: "on foot, an empty car close by",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool {
 			_, ok := nearestCar(s, p, false, 40)
@@ -820,6 +842,15 @@ var actionDefs = []*ActionDef{
 			p, ok := s.ped(n.ID)
 			if !ok {
 				return ""
+			}
+			// (2.2.70) asked to drive the player's car, and it's here: that car, not a stranger's
+			if said, at := lastPlayerLineTo(n.ID); time.Since(at) < 2*time.Minute && yourCarRe.MatchString(said) {
+				if pv, ok := playerCarNear(s, p, 60); ok {
+					releaseForAction(n.ID, 90*time.Second)
+					act("take_car", n, pv.ID, prm["pace"])
+					publish("action", n.Name, n.Name+" goes to "+playerName()+"'s car to drive (asked to drive it, not the nearest car)", nil)
+					return ""
+				}
 			}
 			v, ok := nearestCar(s, p, false, 40)
 			if !ok {
@@ -1396,6 +1427,9 @@ func onCompanionLost(id string) {
 		publish("action", n.Name, n.Name+" is gone (dead or despawned)", nil)
 	}
 }
+
+// yourCarRe (2.2.70): the player asking someone to drive the player's own car.
+var yourCarRe = regexp.MustCompile(`(?i)\b((drive|take|use|grab) (my|our) (car|ride|whip|wheels|truck|suv)|my (car|ride|whip)|you drive|take the wheel)\b`)
 
 // useOwnCar (1.31): their own car near them, or a line saying why not (never a random car or a bike).
 func useOwnCar(n NPC) {

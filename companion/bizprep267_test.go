@@ -160,8 +160,11 @@ func TestBizFollowUpRetry(t *testing.T) {
 	ev.Outcomes = ev.Outcomes[:1]
 	ev.Outcomes[0].FollowUp = "Their boss wants to meet you at the club."
 	prepareBizFollowUps(ev)
-	if p := waitState(t, ev, "accept", "failed"); p.Error == "" {
-		t.Fatal("why it failed must be there")
+	// (2.2.70) IntelEngine failing still gives a mission: a meeting with the one who set it up
+	if p := waitState(t, ev, "accept", "ready"); p.QuestID == "" {
+		t.Fatal("a mission is always made")
+	} else if q, _ := questCopy(p.QuestID); len(q.Objectives) != 1 || q.Objectives[0].Type != "MeetNPC" {
+		t.Fatalf("the meeting it falls back to: %+v", q.Objectives)
 	}
 	ev.Result.Store(1)
 	bad.Store(false)

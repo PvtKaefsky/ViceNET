@@ -1271,6 +1271,9 @@ func hangoutNote(n NPC) []string {
 		note += " Still planned: " + strings.Join(left, "; ") + "."
 	}
 	note += " These are the places of the plan: talk about them, not somewhere else."
+	// (2.2.70) who does what: the steps are what you're all doing together, each part done by whoever it names.
+	// "Sit together while Yaneisy drafts memos" had Yaneisy telling Jason to start drafting.
+	note += fmt.Sprintf(" The steps say who does what, exactly as written: a step that names someone doing something (\"while %s drafts memos\") is THAT person doing it; anything else is just being there together. %s only has to be there with you: never tell %s to do your part, never give them work or chores.", firstNonEmpty(n.First, n.Name), playerName(), playerName())
 	// (2.2.46) agreed means glad to be here: Debbie greeted you at the bar with "you just standin' around lookin'
 	// for a handout?", and Tanya, brought along to meet you, acted like she didn't want to be there
 	if h.Organizer == n.Key {
