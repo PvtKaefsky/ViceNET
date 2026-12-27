@@ -224,7 +224,11 @@ func intelQuestShaped(giverKey string, sh *intelShape) (string, error) {
 			}
 			if sh != nil && sh.FollowUp { // (2.2.48) agreed already, in person: taken on at once
 				q.Source = "business:followup"
+				q.OfferText = strings.TrimSpace(firstNonEmpty(offer, q.Summary))
 				c, err = createQuest(q, q.Source)
+				if err == nil && sh.Prepare { // (2.2.67)
+					return c.ID, nil
+				}
 				if err == nil {
 					questMu.Lock()
 					if x := questByID[c.ID]; x != nil {

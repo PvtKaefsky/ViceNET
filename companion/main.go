@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "2.2.64"
+const version = "2.2.67"
 
 var (
 	baseDir string // ...\mods\ViceNet
@@ -98,12 +98,15 @@ func main() {
 	go runProtection() // (2.2.39) friendly contact protection, fear and fight state
 	go runHangouts()   // (2.2.41) hangout surprises and friends' invitations
 	go runSituations()
-	go worldPersonaFixLoop() // (2.2.64) registry people made into characters are who the records say
-	go crewSyncLoop()        // (2.2.61) employees are in the player's crew  // (2.2.59) ongoing situations from the game's state and the events
-	go runTimeline()         // (2.2.51) the save chain's timeline: an earlier save loaded is noticed
-	go runThreatReact()      // (2.2.50) ViceNet's people who aren't with you: the game's reactions when you're attacked, friends fight for you
-	go runWorldUpkeep()      // (2.2.56) the World Registry: the player's places, the game's gangs' members and territory
-	go func() {              // (2.2.39) memories written with their events, checked against them once loaded
+	go worldPersonaFixLoop()                                                              // (2.2.64) registry people made into characters are who the records say
+	go func() { time.Sleep(12 * time.Second); hrtMu.Lock(); hrtLoad(); hrtMu.Unlock() }() // (2.2.67) an older Vice Hearts moved into the bonds, once
+	go storySaveLoop()                                                                    // (2.2.67)
+	go familyLoop()                                                                       // (2.2.67) at least three relatives each
+	go crewSyncLoop()                                                                     // (2.2.61) employees are in the player's crew  // (2.2.59) ongoing situations from the game's state and the events
+	go runTimeline()                                                                      // (2.2.51) the save chain's timeline: an earlier save loaded is noticed
+	go runThreatReact()                                                                   // (2.2.50) ViceNet's people who aren't with you: the game's reactions when you're attacked, friends fight for you
+	go runWorldUpkeep()                                                                   // (2.2.56) the World Registry: the player's places, the game's gangs' members and territory
+	go func() {                                                                           // (2.2.39) memories written with their events, checked against them once loaded
 		time.Sleep(20 * time.Second)
 		if n := recheckMemories(); n > 0 {
 			logf("memory attribution: %d memories contradicted their events and were set aside", n)

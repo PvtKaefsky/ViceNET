@@ -6,7 +6,9 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -25,12 +27,19 @@ type StoryRec struct {
 	Expect  string    `json:"expect"`
 	Hostile bool      `json:"hostile"`
 	Started time.Time `json:"started"`
+	// (2.2.67) its own ID (BV-1227-1044-K7Q2), the same in the log, on its missions and after a restart; and a business
+	// visit as it was at the end
+	UID   string         `json:"uid"`
+	Final map[string]any `json:"final,omitempty"`
 }
 
 var (
 	storyMu  sync.Mutex
 	storyLog []*StoryRec
 	storySeq int
+
+	storyChain string // the save chain they were read for
+	storyDirty atomic.Bool
 )
 
 var storyKindLabel = map[string]string{
@@ -41,12 +50,16 @@ var storyKindLabel = map[string]string{
 // storyStart: records a story and puts a full Director note in the log.
 func storyStart(kind, who, whoKey, target, reason, expect string, hostile bool) {
 	storyMu.Lock()
+	storyLoadLocked()
 	storySeq++
-	storyLog = append(storyLog, &StoryRec{ID: storySeq, Kind: kind, Who: who, WhoKey: whoKey, Target: target, Reason: reason, Expect: expect, Hostile: hostile, Started: time.Now()})
-	if len(storyLog) > 60 {
-		storyLog = storyLog[len(storyLog)-60:]
+	now := time.Now()
+	uid := storyUID(kind, storySeq, now)
+	storyLog = append(storyLog, &StoryRec{ID: storySeq, Kind: kind, Who: who, WhoKey: whoKey, Target: target, Reason: reason, Expect: expect, Hostile: hostile, Started: now, UID: uid})
+	if len(storyLog) > storyKeep {
+		storyLog = storyLog[len(storyLog)-storyKeep:]
 	}
 	storyMu.Unlock()
+	storyDirty.Store(true)
 	verb := " is coming to see "
 	if hostile {
 		verb = " is coming after "
@@ -55,7 +68,7 @@ func storyStart(kind, who, whoKey, target, reason, expect string, hostile bool) 
 	if tn == playerName() {
 		tn = "you"
 	}
-	note := who + verb + tn
+	note := uid + ": " + who + verb + tn
 	if reason != "" {
 		note += ": " + reason
 	}
@@ -66,7 +79,7 @@ func storyStart(kind, who, whoKey, target, reason, expect string, hostile bool) 
 }
 
 func storyView(r *StoryRec, s *Snapshot) map[string]any {
-	m := map[string]any{"id": r.ID, "kind": r.Kind, "label": firstNonEmpty(storyKindLabel[r.Kind], r.Kind), "who": r.Who, "target": r.Target,
+	m := map[string]any{"id": r.ID, "uid": r.UID, "kind": r.Kind, "label": firstNonEmpty(storyKindLabel[r.Kind], r.Kind), "who": r.Who, "target": r.Target,
 		"reason": r.Reason, "expect": r.Expect, "hostile": r.Hostile, "started": r.Started, "age": humanAgo(r.Started)}
 	state, live := "started", false
 	if v := visitOf(r.WhoKey); v != nil && v.Started.After(r.Started.Add(-time.Minute)) {
@@ -99,10 +112,41 @@ func storyView(r *StoryRec, s *Snapshot) map[string]any {
 		m["business"] = bv
 		state = fmt.Sprint(bv["stage"])
 		live = ev.Result == nil || ev.Result.Load() == 0 || !(ev.Life != nil && ev.Life.has("Resolved"))
+		m["result"] = bizResultWords(ev.decided(), ev.Outcomes, !live || (ev.Life != nil && ev.Life.has("Over")))
+		if ev.Life != nil && ev.Life.has("Over") {
+			live = false
+		}
+	} else if r.Final != nil { // (2.2.67) from an earlier session, as it ended
+		m["business"], m["earlier"] = r.Final, true
+		state = "from an earlier session"
+		var ol []bizOutcome
+		if b, err := json.Marshal(r.Final["outcomes"]); err == nil {
+			_ = json.Unmarshal(b, &ol)
+		}
+		sel, _ := r.Final["selected_outcome"].(string)
+		m["result"] = bizResultWords(sel, ol, true)
+	}
+	if m["result"] == nil {
+		m["result"] = map[string]string{"arrived": "They got to " + map[bool]string{true: "you", false: r.Target}[r.Target == playerName()] + ".", "failed": "It didn't happen."}[state]
 	}
 	m["state"] = state
 	m["live"] = live
 	return m
+}
+
+// bizResultWords (2.2.67): how a visit went, in a sentence.
+func bizResultWords(sel string, outs []bizOutcome, over bool) string {
+	for _, o := range outs {
+		if o.ID != sel || sel == "" {
+			continue
+		}
+		w := map[string]string{"accept": "You agreed", "refuse": "You refused"}[sel]
+		return w + ": " + strings.TrimSuffix(o.Description, ".") + "."
+	}
+	if over {
+		return "They left without an answer."
+	}
+	return "Waiting for your answer."
 }
 
 func storyByID(id int) *StoryRec {
@@ -120,6 +164,7 @@ func webIntelStories(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/fw/intel/stories", func(w http.ResponseWriter, r *http.Request) {
 		s := currentWorld()
 		storyMu.Lock()
+		storyLoadLocked()
 		list := append([]*StoryRec(nil), storyLog...)
 		storyMu.Unlock()
 		out := []map[string]any{}
@@ -133,8 +178,22 @@ func webIntelStories(mux *http.ServeMux) {
 			next = time.Until(inNextDir).Round(time.Second).String()
 		}
 		inMu.Unlock()
-		ok(w, map[string]any{"stories": out, "log": logc, "director_next": next, "nemeses": nemStatus()})
+		ok(w, map[string]any{"stories": out, "log": logc, "director_next": next, "nemeses": nemStatus(), "nemesis_counts": nemCounts()})
 	})
+	mux.HandleFunc("POST /api/fw/nemeses/remove", func(w http.ResponseWriter, r *http.Request) { // (2.2.65)
+		var in struct {
+			Mode string   `json:"mode"` // keys | dead | all
+			Keys []string `json:"keys"`
+			Keep bool     `json:"keep_enemies"`
+		}
+		_ = readBody(r, &in)
+		if in.Mode != "keys" && in.Mode != "dead" && in.Mode != "all" {
+			fail(w, 400, "mode: keys, dead or all")
+			return
+		}
+		ok(w, map[string]any{"removed": nemRemove(in.Mode, in.Keys, !in.Keep), "counts": nemCounts()})
+	})
+	webStoryFollowUp(mux)
 	// what=cancel|bring|say
 	mux.HandleFunc("POST /api/fw/intel/stories/{id}/{what}", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.Atoi(r.PathValue("id"))

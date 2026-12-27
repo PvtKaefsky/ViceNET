@@ -222,12 +222,12 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `ran_red_light` | Ran a red light | The player drove through while traffic waited at the lights. | none |
 | `random_event` | Random event | A labelled game script (random event / ambient scene) started nearby. | `label` (string): the script label |
 | `relationship_changed` | Relationship changed | Someone's view of the player changed (a ledger entry). | none |
+| `relationship_confirmed` | Relationship confirmed | (2.2.66) For mods: two people really agreed to something: data {"stage": "casual\|dating\|committed\|engaged\|married\|separated\|former", "participantIds": [a, b], "eventId": "..."}. Checked by Vice Hearts and applied once per eventId. | none |
 | `robbery` | Robbery | A ped is being robbed. | none |
 | `shared_experience_created` | Shared experience created | A shared experience was remembered. | none |
 | `short_lived_event` | Short-lived event | A custom short-lived event (RegisterShortLivedEvent). | none |
 | `siren_passing` | Siren | A vehicle with its siren on is near. | none |
 | `started_running` | Started running | Someone nearby broke into a run. | none |
-| `syndicate` | Crime syndicate news | News from the Crime Syndicate mod (recruits, arrests, releases, losses, jobs back, morale, Rep, the Ops Log) (2.0.21; kind 2.1.58). | `news` (string): the news; `kind` (string): recruit, arrest, released, job_back, loss, morale, rep, ops_log, other |
 | `vehicle.official_profile_assigned` | vehicle.official profile assigned | (2.2.56) World Registry: vehicle: official profile assigned. Administrative: no dialogue or memory comes of it by itself. | none |
 | `vehicle.official_transport_arrived` | vehicle.official transport arrived | (2.2.56) World Registry: vehicle: official transport arrived. Administrative: no dialogue or memory comes of it by itself. | none |
 | `vehicle.official_transport_spawned` | vehicle.official transport spawned | (2.2.56) World Registry: vehicle: official transport spawned. Administrative: no dialogue or memory comes of it by itself. | none |
@@ -296,7 +296,6 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `vicenet_mood_wary` | (2.2.1) Someone who just became wary (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
 | `vicenet_mood_friendly` | (2.2.1) Someone who just became friendly (from what the game shows is happening to them) reacts out loud. | `mood_change` | `npc_dialogue` | yes |
 | `vicenet_flee_stopped` | (2.2.4) Someone who was running away in fear stopped (the game's flee flag): they react out loud. | `npc_flee_changed` | `npc_dialogue` | yes |
-| `vicenet_syndicate_loss_thought` | Your companions take it hard when the crime syndicate loses someone (Crime Syndicate mod). | `syndicate` | `npc_thought` | yes |
 | `vicenet_armed_nearby_nervous` | People near someone who pulls a weapon get nervous and say so. | `weapon_drawn` | `npc_dialogue` | yes |
 | `vicenet_aimed_at_reacts` | Someone the player points a gun at reacts before the player says anything. | `weapon_threat` | `npc_dialogue` | yes |
 | `vicenet_passenger_red_light` | A passenger comments when the player runs a red light. | `ran_red_light` | `npc_dialogue` | yes |

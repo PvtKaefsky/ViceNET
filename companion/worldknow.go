@@ -44,6 +44,9 @@ func worldNotes(n NPC, target string) []string {
 	}
 	var out []string
 	out = append(out, worldSelfNotes(n)...)
+	if c := colleagueNote(n, said); c != "" { // (2.2.65) who they know in it, when it comes up
+		out = append(out, c)
+	}
 	if said != "" {
 		if ownTopicRe.MatchString(said) {
 			out = append(out, worldPropertyNote(n)...)
@@ -348,6 +351,12 @@ func ownerWordsLocked(p WRProperty) string {
 
 // worldPoliticsNote: the public offices (who holds them, their party), and the rule that nobody else does.
 func worldPoliticsNote(n NPC) []string {
+	colleague := map[string]bool{} // (2.2.65) those are in [PEOPLE YOU KNOW IN IT] already
+	for i, c := range colleaguesOf(n.VNID) {
+		if i < colleaguesShown {
+			colleague[c.ID] = true
+		}
+	}
 	wrMu.Lock()
 	defer wrMu.Unlock()
 	var lines []string
@@ -377,7 +386,7 @@ func worldPoliticsNote(n NPC) []string {
 		who := "vacant right now"
 		if e.HolderID != "" {
 			v, ok := actorViewLocked(e.HolderID)
-			if !ok || v.Dead {
+			if !ok || v.Dead || colleague[firstNonEmpty(v.VN, v.ID)] {
 				continue
 			}
 			who = v.Name
@@ -397,6 +406,10 @@ func worldPoliticsNote(n NPC) []string {
 	}
 	if len(lines) == 0 {
 		return nil
+	}
+	if len(colleague) > 0 {
+		return []string{"[OTHER PUBLIC OFFICES, as anyone who follows the news knows them] " + strings.Join(lines, "; ") +
+			". Never name anyone else as holding an office, apart from the people you know in it; an office not listed you don't know about. You've never met these ones unless you have."}
 	}
 	return []string{"[PUBLIC OFFICES, as anyone who follows the news knows them] " + strings.Join(lines, "; ") +
 		". Parties: the Republican Party and the Democratic Party. These are the only office holders: never name anyone else as holding one, and an office not listed here you don't know about. Knowing who they are isn't knowing them: you've never met them unless you have."}

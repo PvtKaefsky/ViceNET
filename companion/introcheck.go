@@ -35,6 +35,9 @@ func knowEachOther(a, b string) (bool, string) {
 	if coworkers(ka, kb) {
 		return true, "they work together"
 	}
+	if knowThroughOrg(ka, kb) { // (2.2.65)
+		return true, "they know each other through their organization"
+	}
 	switch lv := relationLevel(getRelation(ka, kb)); lv {
 	case "", "stranger", "met once":
 	default:

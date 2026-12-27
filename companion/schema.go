@@ -380,5 +380,6 @@ func dispatchEvent(e Event) {
 		bizNoteDialogue(e) // (2.2.44) a business visit's lines, by any of them
 	}
 	go relationsFromEvent(e)
+	go romObserve(e) // (2.2.66) Vice Hearts: a romantic moment, who saw it
 	go fireTriggers(e)
 }

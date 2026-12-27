@@ -42,6 +42,7 @@ func actorConnections(n NPC) map[string]any {
 		rels = append(rels, map[string]any{"key": o.Key, "vnId": o.VNID, "name": o.Name, "level": r["level"], "affinity": r["affinity"], "familiarity": r["familiarity"], "dead": o.Deceased})
 	}
 	var notMet []map[string]any
+	ensureFamily([]NPC{n}) // (2.2.67) everyone has one
 	for _, c := range gcFor(n.Key) {
 		notMet = append(notMet, map[string]any{"id": c.ID, "first": c.First, "last": c.Last, "kind": c.Kind, "relation": c.Relation, "role": c.Role, "male": c.Male, "place": c.Place})
 	}
@@ -148,7 +149,7 @@ func gcMake(g NPC, id string) (string, error) {
 
 func apiConnections(h func(string, func(http.ResponseWriter, *http.Request))) {
 	person := func(w http.ResponseWriter, id string) (NPC, bool) {
-		n, ok := apiPerson(id)
+		n, ok := wrPerson(id) // (2.2.65) the dead too
 		if !ok {
 			fail(w, 404, "no such person: "+id)
 		}

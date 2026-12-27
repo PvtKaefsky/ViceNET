@@ -341,6 +341,7 @@ var hangoutKindWords = []struct {
 		regexp.MustCompile(`(?i)\b(beach|pier|boardwalk|praia)\b`), []string{"Nature & Landmarks"}},
 	{"scenic", regexp.MustCompile(`(?i)\b(view|scenic|sunset|drive|park|walk|chill|relax)\b`),
 		regexp.MustCompile(`(?i)\b(park|view|point|pier|lookout|garden|marina)\b`), []string{"Nature & Landmarks", "Entertainment & Leisure"}},
+	{"theater", regexp.MustCompile(`(?i)\b(movie|movies|cinema|theat(er|re)|drive-in)\b`), cinemaRe, nil}, // (2.2.66)
 	{"shopping", regexp.MustCompile(`(?i)\b(shop|shopping|mall|clothes|store)\b`),
 		regexp.MustCompile(`(?i)\b(mall|shop|store|boutique|outlet)\b`), []string{"Shops"}},
 }
@@ -379,6 +380,9 @@ func hangoutPlaces(g NPC, p *hangoutPlan) (area string, list []Place, kinds []st
 
 func hangoutPlacesIn(places []Place, g NPC, p *hangoutPlan) (area string, list []Place, kinds []string) {
 	said := p.Text + " " + p.Activity + " " + p.Prefs
+	if t, ok := hangoutTemplateByID(p.Template); ok && romTemplateFor[t.ID] != "" { // (2.2.66) a date's own kind of place
+		said += " " + t.Name + " " + t.Activity
+	}
 	area = hangoutAreaNamedIn(places, said)
 	var nameRes []*regexp.Regexp
 	cats := map[string]bool{}

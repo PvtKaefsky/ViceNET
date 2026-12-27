@@ -180,7 +180,11 @@ func vipNote(n NPC, said string) []string {
 	if len(l) == 0 {
 		return nil
 	}
-	return []string{fmt.Sprintf("[PEOPLE IN POWER YOU KNOW PERSONALLY] %s. You know them through your work; you can say so, offer to introduce %s (an outing: a political reception, a property owners' gathering, a dinner), or keep it to yourself. Only these: nobody else in power knows you.", vipText(l, false), playerName())}
+	only := "Only these: nobody else in power knows you."
+	if len(colleaguesOf(n.VNID)) > 0 { // (2.2.65)
+		only = "Apart from the people you know in your own organization, only these."
+	}
+	return []string{fmt.Sprintf("[PEOPLE IN POWER YOU KNOW PERSONALLY] %s. You know them through your work; you can say so, offer to introduce %s (an outing: a political reception, a property owners' gathering, a dinner), or keep it to yourself. %s", vipText(l, false), playerName(), only)}
 }
 
 // vipHangoutText: for a hangout's prompt: the people in power the organiser can bring (as rec: references).

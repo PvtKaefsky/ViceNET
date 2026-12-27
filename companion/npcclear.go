@@ -23,6 +23,7 @@ func clearNPCKeys(keys []string) int {
 		want[k] = true
 	}
 	var release []string
+	vns := map[string]bool{}
 	removed := map[string]bool{}
 	onPayroll := map[string]bool{} // (read before npcMu: employeeOf takes it)
 	for _, e := range activeEmployees() {
@@ -46,6 +47,9 @@ func clearNPCKeys(keys []string) int {
 			if byEntity[n.ID] == k {
 				delete(byEntity, n.ID)
 			}
+		}
+		if n.VNID != "" {
+			vns[n.VNID] = true
 		}
 		delete(npcs, k)
 		removed[k] = true
@@ -72,8 +76,15 @@ func clearNPCKeys(keys []string) int {
 		}
 	}
 	relMu.Unlock()
+	keysGone := make([]string, 0, len(removed))
+	for k := range removed {
+		keysGone = append(keysGone, k)
+	}
+	nemRemove("keys", keysGone, false) // (2.2.65)
+	worldLeft(vns, true)               // (2.2.65) out of their organizations too
 	saveNPCStore()
 	saveRelations()
+	saveMemories()
 	return len(removed)
 }
 
@@ -139,6 +150,7 @@ func npcClearAPI(mux *http.ServeMux) {
 			fail(w, 400, "mode: all, persistent, nonpersistent or keys")
 			return
 		}
-		ok(w, map[string]int{"cleared": clearNPCKeys(keys)})
+		b := backupBeforeClear() // (2.2.65)
+		ok(w, map[string]any{"cleared": clearNPCKeys(keys), "backup": b})
 	})
 }

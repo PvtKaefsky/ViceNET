@@ -525,8 +525,8 @@ func defaultConfig() *Config {
 		Providers:                     defaultProviders(),
 		Roles:                         defaultRoles(),
 		Actions:                       map[string]ActionSetting{},
-		Plugins:                       map[string]PluginState{"kidnap": {Enabled: true}, "syndicate": {Enabled: true}}, // 2.0.21: idle unless their VIper mod runs
-		KeyMenu:                       0x72,                                                                            // F3
+		Plugins:                       map[string]PluginState{},
+		KeyMenu:                       0x72, // F3
 		KeyNPCTalk:                    0x46,
 		NoticeAction:                  "tip",
 		NoticePicture:                 "card",
@@ -1140,12 +1140,7 @@ func loadConfig(dir string) {
 		if c.Plugins == nil {
 			c.Plugins = map[string]PluginState{}
 		}
-		for _, id := range []string{"kidnap", "syndicate"} { // they only do anything while their VIper mod runs
-			if st, ok := c.Plugins[id]; !ok || !st.Enabled {
-				st.Enabled = true
-				c.Plugins[id] = st
-			}
-		}
+
 	}
 	if versionLess(c.ConfigVersion, "2.2.7") {
 		c.QuestIntel, c.QuestIntelMinutes = true, 40 // (2.2.7) new

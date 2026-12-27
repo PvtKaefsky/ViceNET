@@ -211,22 +211,30 @@ Only offered while their plugin is on (Plugin Hub). Their rules are checked in c
 
 | Action | What it does | Parameters | When |
 |---|---|---|---|
-| `AgreeToHookUp` | Agree to (or suggest) a casual, no-strings thing with the player: lovers, not a couple. | none | you're into the player |
-| `AgreeToDate` | Say yes when the player asks you out / to be exclusive (or when you two decide to go steady). | none | single or casual with the player |
-| `AskPlayerOut` | Ask the player to go steady with you (they answer Yes or No). | none | you've been seeing them or you really like them |
-| `AcceptProposal` | Say yes when the player proposes marriage. | none | dating the player |
-| `ProposeToPlayer` | Propose marriage to the player (they answer). | none | dating a while and happy |
-| `Marry` | Get married to the player, here and now (you've been engaged at least a game day and you both want it). | none | engaged a game day or more |
-| `BreakUp` | End it with the player (dating or casual). | none | dating or hooking up with the player |
+| `ExpressRomanticInterest` | Flirt back or let the player know you're into them, and mean it (nothing is agreed by it). | none | they flirt with you or you really like them |
+| `AskForDate` | Ask the player out on a date, or say yes and pick what you'll do when they ask you out: a real outing, just the two of you. | {"activity": "coffee, dinner, the beach at sunset, a movie, shopping, a night out...", "time": "a game time, or empty for now"} | you're together, or you're into each other |
+| `AgreeToHookUp` | Agree to (or suggest) a casual, no-strings thing with the player: lovers, not a couple. | none | you're into the player and neither wants more |
+| `AgreeToDate` | Say yes to seeing each other: from now on you two are dating (not yet a couple, nothing exclusive). | none | they ask you out and you want to |
+| `AskPlayerOut` | Ask the player to be your boyfriend or girlfriend: a real relationship (they answer yes or no). | none | you're dating or lovers and you want more |
+| `AgreeToRelationship` | Say yes when the player asks you to be together for real (their girlfriend or boyfriend). | none | they ask you for a relationship and you want it |
+| `AgreeToExclusivity` | You and the player just agreed to see only each other. | none | you've both said it |
+| `OpenRelationship` | You and the player just agreed to an open relationship: you can both see other people. | none | you've both said it |
+| `DiscussRelationship` | You and the player have talked about what's between you (a missed date, a fight, trust): it's been said, you don't need to bring it up again. | {"settled": "yes if it's really cleared up between you, no if you only talked about it"} | something is between you and you've just talked about it |
+| `ProposeToPlayer` | Propose marriage to the player (they answer). | none | you're a couple and you want to marry them |
+| `AcceptProposal` | Say yes when the player proposes marriage. | none | they propose and you want to |
+| `DeclineProposal` | Say no when the player proposes marriage (you stay as you are). | none | they propose and you don't want to |
+| `Marry` | Get married to the player, here and now (you're engaged, and you both want it). | none | engaged for a game day or more |
+| `SuggestMovingIn` | Ask the player to live with you, or say yes when they ask you: from now on you share a home. | {"where": "mine (your place) or player's (theirs)"} | you're a couple and you want to live together |
+| `BreakUp` | End it with the player: you two are not together any more. | none | you want out |
 | `CallOffEngagement` | Call off your engagement to the player. | none | engaged to the player |
+| `TakeABreak` | Separate from the player for now: not together, not over either. | none | you're together and need distance |
+| `GetBackTogether` | Make up with the player after a separation or a breakup: you're together again, as you were. | none | you were together, you've talked, and you both want it |
 | `Divorce` | Divorce the player. | none | married to the player |
-| `OpenRelationship` | Agree to (or ask for) an open relationship: you can both see other people. | none | in an exclusive relationship with the player |
-| `CloseRelationship` | Make it exclusive again: no more seeing other people. | none | in an open relationship with the player |
-| `ConfessAffair` | Confess that you've been seeing someone behind your partner's back. | {"partner": "who you're confessing to (the player, or a name)"} | you're having a secret affair |
-| `ExposeAffair` | Tell the player (or someone) that their partner is cheating, if you know it. | {"cheater": "who is cheating"} | you know about someone's affair |
-| `ForgiveAffair` | Forgive your partner (the player) for cheating, and stay together. | none | you found out the player cheated on you |
+| `ConfessAffair` | Confess to your partner that you've been seeing someone behind their back. | none | you're having a secret affair |
+| `ExposeAffair` | Tell someone that their partner is cheating on them, when you know it for a fact. | none | you know about someone's affair |
+| `ForgiveAffair` | Forgive your partner (the player) for seeing someone else, and stay together. | none | you found out the player cheated on you |
 
-### Intel
+### Intel Engine
 
 | Action | What it does | Parameters | When |
 |---|---|---|---|
@@ -235,7 +243,7 @@ Only offered while their plugin is on (Plugin Hub). Their rules are checked in c
 | `EndVisit` | You came to see them on your own for a short visit and you're here now: use it when you're heading off (what you came for is said, or they tell you to go, or you've had enough). Say a quick goodbye with it. | none | here on a short visit you made on your own |
 | `CancelErrand` | Drop the errand you're on (fetching, delivering, going to meet). | none | on an errand |
 
-### Sever
+### Enterprises, Debts, Extortion
 
 | Action | What it does | Parameters | When |
 |---|---|---|---|
@@ -249,13 +257,4 @@ Only offered while their plugin is on (Plugin Hub). Their rules are checked in c
 | `StartBrawl` | Start a fist fight (no weapons). Only when it's that kind of moment: an insult, a bet, a grudge. | {"target": "who to fight; empty = the player"} | fists on, on foot |
 | `SetCombatStyle` | Change how you fight from now on: aggressive (never back down), cautious (get out when it goes bad) or normal. | {"style": "aggressive \| cautious \| normal"} | fists on |
 | `Rest` | Take a breather: sit down somewhere nearby when you're worn out. | none | fatigue on, on foot, tired |
-
-### Crime Syndicate (VIper mod)
-
-| Action | What it does | Parameters | When |
-|---|---|---|---|
-| `SyndicateCallBackup` | Call in backup from the boss's syndicate (up to 3 armed soldiers come and follow the boss). Use when the boss asks you to get the crew / backup / the boys, or trouble's coming. | none | you're in the player's crime syndicate, or with the player (2.1.58) |
-| `SyndicateSendBackupHome` | Send the syndicate's backup soldiers home (all of them at once; the mod can't send just one). Use when the boss tells the crew to go home, stand down or that they're done. | none | you're in the player's crime syndicate, or with the player (2.1.58) |
-| `SyndicateSendMeHome` | As one of the boss's backup soldiers with them: go home yourself (only you), when the boss tells YOU to go home or that they don't need you any more. | none | you're one of the syndicate's backup soldiers with the player (2.1.59) |
-| `JoinSyndicate` | Join the player's crime syndicate as a soldier: only when they ask you to join their crew (or you ask them) and you say yes. | none | the player runs a crime syndicate, you're close and not a cop |
 

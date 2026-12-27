@@ -13,6 +13,7 @@ import (
 // The Game Master picks two people standing near each other and has them talk.
 
 var (
+	gmPairMu      sync.Mutex
 	gmPairHistory = map[string][]string{} // pair key -> earlier lines
 	gmNext        time.Time
 	gmForce       = make(chan struct{}, 1)
@@ -358,7 +359,7 @@ func gmConversation() bool {
 		"Setting": renderPrompt("setting.tmpl", nil), "Player": playerName(), "World": worldContext(s), "Scene": scene,
 		"Events": gmEvents, "Heard": heard, "A": bioA, "B": bioB, "Topic": topic,
 		"MannerA": mannerFor(na, pr.a.ID), "MannerB": mannerFor(nb, pr.b.ID),
-		"History": strings.Join(gmPairHistory[key], "\n"), "MinLines": 2, "MaxLines": maxLines,
+		"History": strings.Join(gmPairLines(key), "\n"), "MinLines": 2, "MaxLines": maxLines,
 		"ThoughtsOn": thoughtRoll(), "Familiarity": familiarityText(pr.a.ID, pr.b.ID), "Place": placeMood(pr.a),
 	})}}), na.Name+" & "+nb.Name)
 	if err != nil {
@@ -473,16 +474,20 @@ func gmConversation() bool {
 		addHistory(other, n.Name, l.text)
 		addDialogue(id, other, l.text, "gm", false, "")
 		keepThought(id, l.thought, l.text, other)
+		gmPairMu.Lock()
 		gmPairHistory[key] = append(gmPairHistory[key], map[bool]string{false: "A", true: "B"}[l.b]+": "+l.text)
+		gmPairMu.Unlock()
 		publish("speech", n.Name, l.text, map[string]any{"gm": true, "call": gmCall})
 		if volumeOf(l.tone, false) == "shout" {
 			go shoutHeard(id, other, l.text)
 		}
 		sayToneAndWait(id, n.Name, l.text, l.tone, n)
 	}
+	gmPairMu.Lock()
 	if len(gmPairHistory[key]) > 16 {
 		gmPairHistory[key] = gmPairHistory[key][len(gmPairHistory[key])-16:]
 	}
+	gmPairMu.Unlock()
 	addMemory(pr.a.ID, "chatted with "+nb.Name)
 	addMemory(pr.b.ID, "chatted with "+na.Name)
 	return true
@@ -841,4 +846,11 @@ func somethingHappened(d time.Duration) bool {
 		}
 	}
 	return false
+}
+
+// gmPairLines: what a pair said to each other earlier.
+func gmPairLines(key string) []string {
+	gmPairMu.Lock()
+	defer gmPairMu.Unlock()
+	return append([]string(nil), gmPairHistory[key]...)
 }

@@ -161,6 +161,9 @@ func memoryObserve(e Event) {
 	if strings.HasPrefix(e.Type, "visual_") { // (2.2.61) a picture is evidence, not a memory
 		return
 	}
+	if r, _ := e.Data["remembered"].(bool); r { // (2.2.66) whoever sent it wrote the memory already: not twice
+		return
+	}
 	text := e.Text
 	if text == "" {
 		return

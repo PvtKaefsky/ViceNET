@@ -23,6 +23,10 @@ func questPublic(q Quest) map[string]any {
 		"expiresAtGameMinute": q.OfferExpiresGame, "expiresAt": gameMinuteClock(q.OfferExpiresGame),
 		"deadlineGameMinute": q.DeadlineGame, "deadline": gameMinuteClock(q.DeadlineGame), "tracked": q.Tracked, "endReason": q.EndReason,
 		"offerDurationGameMinutes": q.OfferDurationGameMinutes, "completionDurationGameMinutes": q.CompletionDurationGameMinutes}
+	if at := questStartsAt(&q); at > 0 { // (2.2.67)
+		out["startsAtGameMinute"], out["startsAt"] = at, gameMinuteClock(at)
+	}
+	out["storyId"] = q.StoryID
 	if q.Status == QPending {
 		out["availableDecisions"] = []string{"accept", "deny", "deny_silent"}
 	}
@@ -74,6 +78,9 @@ func apiQuests(h func(string, func(http.ResponseWriter, *http.Request))) {
 		}
 		out := []map[string]any{}
 		for _, q := range allQuests() {
+			if st == "" && q.Status == QDraft && q.StoryID != "" {
+				continue // (2.2.67) an ending that may never happen: on the Intel Engine page
+			}
 			if st != "" && !strings.EqualFold(string(q.Status), st) {
 				continue
 			}

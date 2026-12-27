@@ -54,6 +54,17 @@ var (
 
 func registerPlugin(p *Plugin) { plugins = append(plugins, p) }
 
+// pluginsListed (2.2.65): the order on the Plugin Hub: these first, then the rest as registered.
+func pluginsListed() []*Plugin {
+	first := map[string]int{"intel": 1, "sever": 2}
+	out := append([]*Plugin(nil), plugins...)
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := first[out[i].ID], first[out[j].ID]
+		return a != 0 && (b == 0 || a < b)
+	})
+	return out
+}
+
 func pluginByID(id string) *Plugin {
 	for _, p := range plugins {
 		if p.ID == id {
@@ -182,7 +193,7 @@ func pluginAPI(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/fw/plugins", func(w http.ResponseWriter, r *http.Request) {
 		var out []map[string]any
-		for _, p := range plugins {
+		for _, p := range pluginsListed() {
 			cfgMu.RLock()
 			st := cfg.Plugins[p.ID]
 			cfgMu.RUnlock()

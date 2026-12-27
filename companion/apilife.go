@@ -332,6 +332,7 @@ type Bond struct {
 	Note  string    `json:"note,omitempty"`
 	By    string    `json:"by,omitempty"`
 	Since time.Time `json:"since"`
+	Rom   *Romance  `json:"romance,omitempty"` // (2.2.66) a couple's: what the kind can't say (hearts_romance.go), on one side
 }
 
 // Household: people who live together, at one home.
@@ -487,6 +488,56 @@ func householdOf(key string) *Household {
 	return nil
 }
 
+// setHousehold (2.2.66: from the API's own code, shared): these people live together from now on, at one home. One
+// household each: they leave the one they were in. id "" makes a new one.
+func setHousehold(id, name, kind, by string, members []string, home *Address) Household {
+	bondMu.Lock()
+	bondLoadLocked()
+	var hh *Household
+	for _, x := range bondData.Households {
+		if id != "" && x.ID == id {
+			hh = x
+		}
+	}
+	if hh == nil {
+		bondData.Next++
+		hh = &Household{ID: fmt.Sprintf("hh-%d", bondData.Next), Created: time.Now(), By: by}
+		bondData.Households = append(bondData.Households, hh)
+	}
+	hh.Name, hh.Kind = firstNonEmpty(name, hh.Name), kind
+	if home != nil {
+		c := *home
+		hh.Home = &c
+	}
+	for _, key := range members {
+		for _, o := range bondData.Households {
+			if o == hh {
+				continue
+			}
+			var keep []string
+			for _, k := range o.Members {
+				if k != key {
+					keep = append(keep, k)
+				}
+			}
+			o.Members = keep
+		}
+		if indexOf(hh.Members, key) < 0 {
+			hh.Members = append(hh.Members, key)
+		}
+	}
+	res := *hh
+	bondSaveLocked()
+	bondMu.Unlock()
+	for _, k := range res.Members {
+		if k != "player" {
+			moveIn(k, res.Home)
+		}
+	}
+	saveNPCStore()
+	return res
+}
+
 // moveIn: their home becomes the household's (the one they had is kept, as when the player sets a home).
 func moveIn(key string, home *Address) {
 	if home == nil {
@@ -526,6 +577,11 @@ func bondNote(id string) []string {
 	var out []string
 	if len(parts) > 0 {
 		out = append(out, "Your people: "+strings.Join(parts, ", ")+". You know them well.")
+	}
+	if n, ok := recordOf(k); ok { // (2.2.67)
+		if t := familyNote(n); t != "" {
+			out = append(out, t)
+		}
 	}
 	if h := householdOf(k); h != nil && len(h.Members) > 1 {
 		var others []string
@@ -1013,49 +1069,11 @@ func apiLife(h func(string, func(http.ResponseWriter, *http.Request))) {
 		if home == nil && len(ms) > 0 {
 			home = homeOf(ms[0])
 		}
-		bondMu.Lock()
-		bondLoadLocked()
-		var hh *Household
-		for _, x := range bondData.Households {
-			if in.ID != "" && x.ID == in.ID {
-				hh = x
-			}
-		}
-		if hh == nil {
-			bondData.Next++
-			hh = &Household{ID: fmt.Sprintf("hh-%d", bondData.Next), Created: time.Now(), By: modOf(r, in.Mod)}
-			bondData.Households = append(bondData.Households, hh)
-		}
-		hh.Name, hh.Kind = firstNonEmpty(in.Name, hh.Name), kind
-		if home != nil {
-			c := *home
-			hh.Home = &c
-		}
+		var mk []string
 		for _, n := range ms {
-			// one household each: they leave the one they were in
-			for _, o := range bondData.Households {
-				if o == hh {
-					continue
-				}
-				var keep []string
-				for _, k := range o.Members {
-					if k != n.Key {
-						keep = append(keep, k)
-					}
-				}
-				o.Members = keep
-			}
-			if indexOf(hh.Members, n.Key) < 0 {
-				hh.Members = append(hh.Members, n.Key)
-			}
+			mk = append(mk, n.Key)
 		}
-		res := *hh
-		bondSaveLocked()
-		bondMu.Unlock()
-		for _, k := range res.Members {
-			moveIn(k, res.Home)
-		}
-		saveNPCStore()
+		res := setHousehold(in.ID, in.Name, kind, modOf(r, in.Mod), mk, home)
 		// everyone in it is bonded to everyone else (roommates; family; a couple are partners), unless "bonds": false
 		if in.Bonds == nil || *in.Bonds {
 			bk := map[string]string{"family": "family", "couple": "partner", "roommates": "roommate"}[kind]

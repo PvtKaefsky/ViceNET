@@ -70,6 +70,8 @@ func crewSyncLoop() {
 	time.Sleep(20 * time.Second)
 	for {
 		syncPlayerCrew()
+		syncNativeMembers("") // (2.2.65) the game's gangs' members and the police, in Organizations
+		colleagueIndex()      // (2.2.65) who knows whom there
 		time.Sleep(time.Minute)
 	}
 }

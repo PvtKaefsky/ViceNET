@@ -54,11 +54,14 @@ type bizEvent struct {
 	IfYes, IfNo, IfNoDo string
 	Amount              int
 	Payer               string
-	Result              *atomic.Int32  // 0 open, 1 the player agreed, 2 the player refused
-	QuestID             string         // (2.2.36) the quest that runs this visit (quest_bizvisit.go)
-	cas                 *bizCasualties // (2.2.38) who of them went down, and the leader taking over
-	Life                *bizLife       // (2.2.41) the real lifecycle and timeline (bizlife.go)
-	Outcomes            []bizOutcome   // (2.2.41) the ways it can end, from the plan
+	Result              *atomic.Int32       // 0 open, 1 the player agreed, 2 the player refused
+	QuestID             string              // (2.2.36) the quest that runs this visit (quest_bizvisit.go)
+	cas                 *bizCasualties      // (2.2.38) who of them went down, and the leader taking over
+	Life                *bizLife            // (2.2.41) the real lifecycle and timeline (bizlife.go)
+	Outcomes            []bizOutcome        // (2.2.41) the ways it can end, from the plan
+	UID                 string              // (2.2.67) its own ID, everywhere it's mentioned
+	preps               map[string]*bizPrep // (2.2.67) each ending's follow-up mission, ready (bizprep.go; bizPrepMu)
+	kept                []string            // (2.2.67) who was only kept to give one
 }
 
 // bizCasualties (2.2.38): the group knows when one of them goes down: who, when, and who leads now.
@@ -1200,7 +1203,8 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 	if stage == "arrived" {
 		sceneWord = "they walk up to you"
 	}
-	docWrite("intel", fmt.Sprintf("business event at %s: %s (%s), %d people, scene: %s, with %s (lifecycle stage: approaching)", place, pick.Group, pick.Kind, len(ev.IDs), sceneWord, tname))
+	prepareBizFollowUps(ev) // (2.2.67) what comes of each ending, ready before it's decided
+	docWrite("intel", fmt.Sprintf("%s: business event at %s: %s (%s), %d people, scene: %s, with %s (lifecycle stage: approaching)", ev.UID, place, pick.Group, pick.Kind, len(ev.IDs), sceneWord, tname))
 	life.stage("Visitors Approaching")
 	go bizWalkUp(ev, ptrig)
 	go bizWatchdog(ev)
@@ -1540,7 +1544,8 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 		if w := currentWorld(); w != nil && math.Hypot(w.Player.X-p.X, w.Player.Y-p.Y) > 150 {
 			go bizOutcomeText(p, outcome, 0) // (2.2.18) you'd left before it ended: someone there texts how it went
 		}
-		docWrite("intel", "business event at "+p.Place+" over: "+outcome)
+		docWrite("intel", ev.UID+": business event at "+p.Place+" over: "+outcome)
+		bizOver(ev) // (2.2.67)
 	}
 	for {
 		time.Sleep(2 * time.Second)

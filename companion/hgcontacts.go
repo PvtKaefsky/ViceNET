@@ -34,6 +34,7 @@ type genContact struct {
 	Made      time.Time `json:"made"`
 	VNID      string    `json:"vnid,omitempty"` // made a real person (vn-…) by a hangout
 	Quest     string    `json:"quest,omitempty"`
+	Same      string    `json:"same,omitempty"` // (2.2.67) the same relative as this one, on someone else's record
 }
 
 var (
@@ -65,7 +66,7 @@ func gcLoadLocked() {
 }
 
 func gcSaveLocked() {
-	b, _ := json.MarshalIndent(map[string]any{"seq": gcSeq, "contacts": gcList}, "", "  ")
+	b, _ := json.Marshal(map[string]any{"seq": gcSeq, "contacts": gcList}) // (2.2.67) thousands of relatives: compact
 	_ = os.MkdirAll(filepath.Dir(gcPath()), 0o755)
 	_ = os.WriteFile(gcPath(), b, 0o644)
 }
@@ -342,11 +343,25 @@ func gcRatify(q *Quest, vn string) {
 			})
 			n, _ = personaByID(vn)
 		}
-		kind := map[string]string{"mother": "parent", "father": "parent", "brother": "sibling", "sister": "sibling"}[hit.Relation]
-		if kind == "" {
-			kind = "family"
+		bondRelative(g, n, hit.Relation)
+		// (2.2.67) their other relatives' record of the same person is this person too
+		same := map[string]string{}
+		gcMu.Lock()
+		for _, c := range gcList {
+			if c.VNID == "" && c.ID != hit.ID && (c.ID == hit.Same || c.Same != "" && c.Same == firstNonEmpty(hit.Same, hit.ID)) {
+				c.VNID, c.Quest = vn, q.ID
+				same[c.Organizer] = c.Relation
+			}
 		}
-		_, _ = setBond(g, n, kind, "your "+hit.Relation, "", "hangout")
+		if len(same) > 0 {
+			gcSaveLocked()
+		}
+		gcMu.Unlock()
+		for k, rel := range same {
+			if o, ok := personaByKey(k); ok {
+				bondRelative(o, n, rel)
+			}
+		}
 	case "coworker":
 		_, _ = setBond(g, n, "coworker", "works with you at "+hit.Place, "", "hangout")
 		if hit.Place != "" {
