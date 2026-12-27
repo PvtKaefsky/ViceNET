@@ -350,9 +350,10 @@ func pairedActions() []*ActionDef {
 			Description: "Do a two-person animation with the player, face to face: a hug, a handshake, a high five, a kiss, handing something over, a slap or a headbutt (only the ones this game has). You step up to them and you both do it.",
 			Effect:      "both play the paired animation, lined up face to face", When: "on foot, right next to the player",
 			// (2.2.26) not a walk-in customer, nor the employee serving one: a customer talking with an employee did
-			// one with the player instead of with the employee (run also refuses anyone not with the player)
+			// one with the player instead of with the employee (run also refuses anyone not with the player). Unless the
+			// player just asked for one in the menu: then it is theirs to answer (interactmenu.go)
 			eligible: func(p Ped, n NPC, s *Snapshot) bool {
-				return !p.Veh && !s.Player.Veh && !p.Combat && customerOf(p.ID) == nil && customerAt(p.ID) == nil
+				return !p.Veh && !s.Player.Veh && !p.Combat && (customerOf(p.ID) == nil && customerAt(p.ID) == nil || menuAskedNow(p.ID))
 			},
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
 				a, ok := findPaired(prm["anim"])

@@ -1070,7 +1070,7 @@ func compactDialogueMessages(n NPC, data map[string]any) []Msg {
 		msgs = append(msgs, Msg{Role: "user", Content: "## Your recent conversation (oldest first)\n" + h, Cache: true})
 		msgs = append(msgs, Msg{Role: "assistant", Content: "(I remember.)"})
 	}
-	msgs = append(msgs, Msg{Role: "user", Content: renderPrompt("dialogue_user_compact", data)})
+	msgs = append(msgs, Msg{Role: "user", Content: withMenuAsk(data, renderPrompt("dialogue_user_compact", data))})
 	if !C().PromptCaching {
 		for i := range msgs {
 			msgs[i].Cache = false

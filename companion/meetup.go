@@ -61,6 +61,9 @@ func actionsForTarget(acts []*ActionDef, speaker, target string) []*ActionDef {
 		if toNPC && playerOnlyActions[a.Name] {
 			continue
 		}
+		if toNPC && a.Name == "PairedAnimWithPlayer" && (customerAt(speaker) != nil || customerOf(speaker) != nil) { // open for the player's own request (interactmenu.go), not while the two of them talk
+			continue
+		}
 		if !toNPC && a.Name == "PlanMeetup" {
 			continue
 		}

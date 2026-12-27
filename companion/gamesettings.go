@@ -38,6 +38,7 @@ var gsRows = []gsRow{
 	{Key: "companion_pace", Tab: "Companions", Kind: "choice", Label: "Pace", Desc: "Your pace, or always walk / run / sprint.",
 		Options: []string{"auto", "walk", "run", "sprint"}, OptLabels: []string{"Your Pace", "Walk", "Run", "Sprint"}},
 	{Key: "companion_menu", Tab: "Companions", Kind: "toggle", Label: "Companion menu", Desc: "Companion beside the game's Greet and Taunt when you focus on a companion: give an item, give or take a weapon, hold hands, two-person animations."},
+	{Key: "interact_menu", Tab: "Companions", Kind: "toggle", Label: "Interact menu", Desc: "Interact in the same place on everybody else: give an item, and two-person animations. A hug, a kiss or a touch is asked for, and they answer."},
 	{Key: "npc_manage", Tab: "Companions", Kind: "toggle", Label: "Manage companions", Desc: "Manage in the corner menu when you stand right next to a companion: fix follow, fix combat, wait, follow in car or on foot, give gun, remove."},
 	{Key: "companion_icon", Tab: "Companions", Kind: "choice", Label: "Companion Map Icon", Desc: "The icon companions get on the map.",
 		Options: []string{"location", "objective", "dot"}, OptLabels: []string{"Location", "Objective", "Small Dot"}},

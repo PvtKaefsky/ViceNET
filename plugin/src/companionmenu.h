@@ -17,7 +17,8 @@ struct FocusMenu {
     uint64_t at, seenAt, askedAt, restUntil;
     bool calm;  // the page was opened outside a fight
 } g_fm;
-Entity g_fmFor[8]; int g_fmForN;
+constexpr int FM_MAX = 16;
+Entity g_fmFor[FM_MAX]; bool g_fmOther[FM_MAX]; int g_fmForN;  // other: not a companion, "Interact"
 Entity g_fmTalk; char g_fmTalkText[64]; uint64_t g_fmTalkAt;  // TALK (the same F) steps aside while a page is open
 bool fmReady() {
     static bool looked = false, ok = false;
@@ -98,18 +99,21 @@ bool fmTalkLater(const Entity& p, const char* text) {
     g_fmTalk = p; scpy(g_fmTalkText, text, sizeof g_fmTalkText);
     return true;
 }
-// PMENU <id,id,...>: who gets the option
+// PMENU <id,~id,...>: who gets the option; ~: somebody who isn't a companion
 void fmPeople(char* s) {
     g_fmForN = 0;
-    while (*s && g_fmForN < 8) {
+    while (*s && g_fmForN < FM_MAX) {
+        bool other = *s == '~';
+        if (other) ++s;
         char one[40]; size_t n = 0;
         for (; *s && *s != ','; ++s) if (n + 1 < sizeof one) one[n++] = *s;
         one[n] = 0;
         if (*s == ',') ++s;
         Entity e = parseId(one);
-        if (e.valid()) g_fmFor[g_fmForN++] = e;
+        if (e.valid()) { g_fmOther[g_fmForN] = other; g_fmFor[g_fmForN++] = e; }
     }
 }
+const char* fmTitle(const Entity& p) { for (int i = 0; i < g_fmForN; ++i) if (g_fmFor[i] == p && g_fmOther[i]) return "Interact"; return "Companion"; }
 bool fmHas(const Entity& p) { for (int i = 0; i < g_fmForN; ++i) if (g_fmFor[i] == p) return true; return false; }
 // PMPAGE <id> <page> <a|b|...>: the answer to a choice; no page: it is done, the menu closes
 void fmPage(const Entity& p, const char* page, const char* labels) {
@@ -131,9 +135,9 @@ void fmStep(uint64_t now) {
     if (p.valid() && !fmHas(p)) p = Entity{};
     if (p.valid() || (f.on.valid() && fmButton())) f.seenAt = now;
     if (f.on.valid() && (!ENTITY::DOES_ENTITY_EXIST(f.on) || (p.valid() && !(p == f.on)) || now - f.seenAt > FM_LOST_MS)) fmDrop();
-    if (f.on.valid() && f.page[0] && f.calm && !f.askedAt && fmFight(f.on)) fmDrop();  // a fight began: back to "Companion"
+    if (f.on.valid() && f.page[0] && f.calm && !f.askedAt && fmFight(f.on)) fmDrop();  // a fight began: back to the option alone
     if (!f.on.valid()) {
-        if (p.valid() && now >= f.restUntil && !g_pair.active && !handingOver()) fmShow(p, "", "Companion");
+        if (p.valid() && now >= f.restUntil && !g_pair.active && !handingOver()) fmShow(p, "", fmTitle(p));
         return;
     }
     if (f.askedAt) {  // chosen, the program's page hasn't come
