@@ -1,5 +1,16 @@
 # ViceNet changelog
 
+## 2.2.64
+
+**People from the World Registry know who they are.** Hana Tanaka (State Representative) came out as a real estate broker who "shares a surname with the senator". Yaneisy Soto (Deputy Mayor) came out in private equity. Their ped model's job ("corporate professional") overwrote the office, and the profile writer was never told it.
+
+What happens now when someone from the registry is made into a character:
+- Their office, organization and party go into the profile as fixed facts, and their occupation is their office's title.
+- Their model's job never replaces it.
+- Others in the records with the same last name are named as other people, and not family unless that's on record.
+
+Characters already made wrong are put right about 45 seconds after ViceNet starts. Their occupation is corrected at once, and their profile is rewritten in the background if it doesn't say who they are. They're also given a memory of who they really are.
+
 ## 2.2.63
 
 **No more introductions between people who already know each other.** Thaddeus's outing had you introduce Odalys to Alma, who are cousins on record. Every introduction step, in a mission or a hangout, is now checked against what ViceNet keeps:
