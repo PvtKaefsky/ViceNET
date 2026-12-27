@@ -88,11 +88,16 @@ type NPC struct {
 	Waiting         bool              `json:"waiting,omitempty"`           // 1.19: a follower/bodyguard told to wait here
 	Diary           []DiaryEntry      `json:"diary,omitempty"`             // 1.23: their own diary (diaries.go)
 	DiaryUpTo       int64             `json:"diary_upto,omitempty"`        // (2.2.38) the last memory id a diary entry has covered
-	Phone           string            `json:"phone,omitempty"`             // 1.23: their phone number, "(305) 555-0134"
-	Numbers         []string          `json:"numbers,omitempty"`           // 1.23: keys of people whose number they have
-	TraitVals       map[string]int    `json:"trait_values,omitempty"`      // 1.25: -100..100 per trait (traits.go)
-	Nicknames       map[string]Nick   `json:"nicknames,omitempty"`         // 1.25: what they call people (key or "player")
-	DetourUntil     time.Time         `json:"-"`                           // 1.22: off doing a LocalInteraction until then
+	// (2.3.0) what their diary said changed: one current goal and one lasting opinion, replaced (never appended),
+	// instead of a new memory each time
+	CurrentGoal string          `json:"current_goal,omitempty"`
+	Opinion     string          `json:"opinion,omitempty"`
+	StateAt     time.Time       `json:"state_at,omitempty"`
+	Phone       string          `json:"phone,omitempty"`        // 1.23: their phone number, "(305) 555-0134"
+	Numbers     []string        `json:"numbers,omitempty"`      // 1.23: keys of people whose number they have
+	TraitVals   map[string]int  `json:"trait_values,omitempty"` // 1.25: -100..100 per trait (traits.go)
+	Nicknames   map[string]Nick `json:"nicknames,omitempty"`    // 1.25: what they call people (key or "player")
+	DetourUntil time.Time       `json:"-"`                      // 1.22: off doing a LocalInteraction until then
 	// v1.3 persistent NPCs (persist.go)
 	VNID          string     `json:"vn_id,omitempty"`     // ViceNet ID in this save chain
 	WasVN         string     `json:"was_vn_id,omitempty"` // (2.2.65) the one they had before the player stopped keeping them

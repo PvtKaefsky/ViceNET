@@ -82,6 +82,10 @@ type MemoryOpts struct {
 	Tags       []string
 	Source     string
 	Actors     []string
+	// (2.3.0) set in the same step the memory is stored (never attached after it's visible)
+	Events      []int64
+	Facts       []EventFact
+	SegmentSize int
 }
 
 var (
@@ -343,20 +347,17 @@ func closeSegments(force bool) {
 }
 
 func runMemory() {
-	conc := C().MemoryConcurrency
-	if conc <= 0 {
-		conc = 3
-	}
-	for i := 0; i < conc; i++ {
-		go func() {
-			for sg := range segQueue {
-				generateMemory(sg)
-				memMu.Lock()
-				segStats.Queued--
-				memMu.Unlock()
-			}
-		}()
-	}
+	// (2.3.0) closed stretches are batched per person and written up by one dispatcher (memconsolidate.go): one call
+	// per person at a time, memory_concurrency overall, after a quiet spell and their cooldown
+	go func() {
+		for sg := range segQueue {
+			memBatchAdd(sg)
+			memMu.Lock()
+			segStats.Queued--
+			memMu.Unlock()
+		}
+	}()
+	go runMemBatches()
 	t := time.NewTicker(10 * time.Second)
 	n := 0
 	for range t.C {
@@ -389,6 +390,14 @@ func generateMemory(sg Segment) {
 		memMu.Unlock()
 		return
 	}
+	// (2.3.0) only structured facts (a payment, a hire, a job done): the record of them is the memory, no AI call
+	if deterministicOnly(sg.Obs) {
+		mcMu.Lock()
+		mbStats.Deterministic++
+		mcMu.Unlock()
+		keepPlainRecord(sg)
+		return
+	}
 	waitPlayerFirst(30 * time.Second)
 	mfUpdate(segmentEvents(sg.Obs), func(d *memDecision) { d.Decision, d.LLMCall = "memory", true })
 	n := npcSnapshot(sg.Actor)
@@ -414,7 +423,7 @@ func generateMemory(sg Segment) {
 	if s != nil {
 		gt = clockText(s)
 	}
-	related := recallMemories(sg.Actor, b.String(), 3)
+	related := recallLocal(sg.Actor, b.String(), 3)
 	out, err := chat("memory", []Msg{{Role: "user", Content: renderPrompt("memory_segment", map[string]any{
 		"name": n.Name, "persona": describePersona(n), "location": where, "game_time": gt, "events": strings.TrimSpace(b.String()), "related": related,
 	})}}, n.Name)
@@ -463,13 +472,17 @@ func generateMemory(sg Segment) {
 		r.Content = plainRecord(sg.Obs)
 		r.Emotion = ""
 	}
-	m := storeMemory(sg.Actor, r.Content, MemoryOpts{Importance: r.Importance, Emotion: r.Emotion, Tags: r.Tags, Source: "segment", Actors: actors})
-	if m != nil {
-		m.SegmentSize = len(sg.Obs)
-		memMu.Lock()
-		m.Events, m.Facts = evIDs, facts
-		memMu.Unlock()
+	// (2.3.0) the written importance can't make an insignificant stretch significant: it's capped by what the events
+	// themselves weighed (0-10 -> 0-1, plus a little for the write-up)
+	if cap := math.Min(1, float64(topImportance(sg.Obs))/10+0.15); r.Importance > 1 {
+		r.Importance = math.Min(1, r.Importance/10)
+		r.Importance = math.Min(r.Importance, cap)
+	} else {
+		r.Importance = math.Min(r.Importance, cap)
 	}
+	// (2.3.0) stored with its events and facts in one step: nothing sees it before its attribution is on it
+	m := storeMemory(sg.Actor, r.Content, MemoryOpts{Importance: r.Importance, Emotion: r.Emotion, Tags: r.Tags, Source: "segment", Actors: actors,
+		Events: evIDs, Facts: facts, SegmentSize: len(sg.Obs)})
 	memMu.Lock()
 	segStats.Generated++
 	memMu.Unlock()
@@ -510,13 +523,8 @@ func keepPlainRecord(sg Segment) {
 	}
 	sort.Strings(actors)
 	ids := segmentEvents(keep)
-	m := storeMemory(sg.Actor, plainRecord(keep), MemoryOpts{Importance: float64(top) / 10, Source: "witnessed", Tags: []string{"witnessed"}, Actors: actors})
-	if m != nil {
-		m.SegmentSize = len(keep)
-		memMu.Lock()
-		m.Events, m.Facts = ids, facts
-		memMu.Unlock()
-	}
+	m := storeMemory(sg.Actor, plainRecord(keep), MemoryOpts{Importance: float64(top) / 10, Source: "witnessed", Tags: []string{"witnessed"}, Actors: actors,
+		Events: ids, Facts: facts, SegmentSize: len(keep)})
 	mfCount(func(s *memFilterStats) { s.PlainRecords++; s.CallsAvoided++ })
 	mfUpdate(ids, func(d *memDecision) {
 		if d.Decision != "memory" {
@@ -568,12 +576,20 @@ func storeMemory(id, content string, o MemoryOpts) *Memory {
 	n := npcSnapshot(key)
 	s := currentWorld()
 	m := &Memory{Actor: key, ActorName: n.Name, Content: strings.TrimSpace(content), Importance: o.Importance, Emotion: strings.ToLower(o.Emotion),
-		Tags: o.Tags, Actors: o.Actors, Time: time.Now(), Source: o.Source}
+		Tags: o.Tags, Actors: o.Actors, Time: time.Now(), Source: o.Source, Events: o.Events, Facts: o.Facts, SegmentSize: o.SegmentSize}
 	if s != nil {
 		m.Location = describeLocation(s.Player.X, s.Player.Y, s.Player.Interior)
 		m.GameTime = clockText(s)
 	}
-	m.Embedding, m.EmbedModel = embedText(m.Content)
+	// (2.3.0) a duplicate is caught before anything is embedded: the same words already kept for this person (or a
+	// memory of exactly the same events with nothing more to it) isn't stored again
+	if dup := duplicateMemory(key, m); dup != nil {
+		mfCount(func(s *memFilterStats) { s.Duplicates++; s.EmbedsAvoided++ })
+		docWrite("memory", n.Name+": not stored again (same as memory #"+fmt.Sprint(dup.ID)+"): "+truncate(m.Content, 100))
+		return dup
+	}
+	var later bool
+	m.Embedding, m.EmbedModel, later = embedFor(m)
 	memMu.Lock()
 	memID++
 	m.ID = memID
@@ -584,7 +600,11 @@ func storeMemory(id, content string, o MemoryOpts) *Memory {
 		memories[key] = l[:300]
 	}
 	memDirty = true
+	mid := m.ID
 	memMu.Unlock()
+	if later {
+		go reembedLater(key, mid, m.Content)
+	}
 	publish("memory", n.Name, "New memory: "+m.Content, nil)
 	docWrite("memory", fmt.Sprintf("%s [%s %.2f %s] %s", n.Name, m.Source, m.Importance, m.Emotion, m.Content))
 	emitEvent("memory_created", map[string]any{"content": m.Content, "importance": m.Importance}, n.ID, "", EmitOpts{Text: n.Name + " remembers: " + m.Content})
@@ -836,10 +856,20 @@ func humanAgo(t time.Time) string {
 
 // recallMemories: the best memories for an NPC right now (SkyrimNet weighted retrieval).
 func recallMemories(id, query string, max int) []Recalled {
-	return recallExplain(id, query, max, false)
+	return recallExplainOpt(id, query, max, false, true)
+}
+
+// recallLocal (2.3.0): recall with no AI call at all (no search-query rewrite): the dialogue path, and the
+// memory and diary writers. The line said, recent talk and the people named are already in the query.
+func recallLocal(id, query string, max int) []Recalled {
+	return recallExplainOpt(id, query, max, false, C().MemorySearchQueryDialogue)
 }
 
 func recallExplain(id, query string, max int, all bool) []Recalled {
+	return recallExplainOpt(id, query, max, all, true)
+}
+
+func recallExplainOpt(id, query string, max int, all, rewrite bool) []Recalled {
 	key := memKey(id)
 	if key == "" {
 		key = id
@@ -859,7 +889,7 @@ func recallExplain(id, query string, max int, all bool) []Recalled {
 	if len(list) == 0 {
 		return nil
 	}
-	if c.MemorySearchQuery && roleUsable("meta") && query != "" && !all {
+	if c.MemorySearchQuery && rewrite && roleUsable("meta") && query != "" && !all {
 		if q, err := chat("meta", []Msg{{Role: "user", Content: renderPrompt("memory_query", map[string]any{"name": npcName(id), "trigger": query, "recent": heardBy(id, 4)})}}, npcName(id)); err == nil && strings.TrimSpace(q) != "" {
 			query = strings.TrimSpace(q) + " " + query
 		}

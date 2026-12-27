@@ -766,13 +766,14 @@ func writeDiary(id, situation string) (string, error) {
 		// (2.2.38) only what the entry needs: the relevant part of who they are, a one-line where/when, and a few
 		// older memories related to what's new (not the full persona, world report and history)
 		"name": n.Name, "persona": truncate(bioTextFor(n, situation), 1200), "situation": situation, "world": compactWhere(),
-		"memories": jValue(recallMemories(id, situation, 3))})}}, n.Name)
+		"memories": jValue(recallLocal(id, situation, 3))})}}, n.Name)
 	if err != nil {
 		return "", err
 	}
 	entry, mood, opinion, goal := splitDiaryReply(stripThinking(out)) // (2.2.38) one call: the entry and what changed
 	out = plainThought(strings.TrimSpace(entry))                      // (1.26) standard English, whatever slipped in
-	storeMemory(id, out, MemoryOpts{Importance: 0.7, Emotion: "reflective", Tags: []string{"diary"}, Source: "diary"})
+	// (2.3.0) the entry lives in their diary only (it's what their latest-entry context reads): it isn't copied into
+	// their memories as well, and it never becomes a reason for another entry or memory
 	addDiary(id, out)
 	applyDiaryChanges(id, mood, opinion, goal)
 	emitEvent("diary_entry_created", map[string]any{"actor": n.Name, "entry_contents": out, "emotion": "reflective", "importance_score": 0.7}, id, "", EmitOpts{})

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -85,11 +86,13 @@ func prepArrival(id, eventText string, fight bool) {
 	// visitor said it with a voice made again on the spot while this one was still being made
 	c := C()
 	spoken := spokenPart(line)
-	if c.TTSEngine != "off" && c.TTSEngine != "" && spoken != "" {
+	// (2.3.0) the voice is made ahead only for someone whose identity and sex are established, keyed by everything
+	// it depends on (engine, person, sex, voice, tone, text): never by the text alone
+	if _, _, sexOK := verifiedSex(n); c.TTSEngine != "off" && c.TTSEngine != "" && spoken != "" && sexOK {
 		voice := voiceFor(n)
 		if pcm, err := synthesizeNPC(spoken, n, voice, tone); err == nil && pcm != nil {
 			prepMu.Lock()
-			prepAudio[voice+"\x00"+spoken] = pcm
+			prepAudio[prepKey(&n, voice, tone, spoken)] = pcm
 			if len(prepAudio) > 24 {
 				for k := range prepAudio {
 					delete(prepAudio, k)
@@ -121,11 +124,31 @@ func prepArrival(id, eventText string, fight bool) {
 	docWrite("prep", n.Name+": first line ready ahead ("+time.Since(t0).Round(100*time.Millisecond).String()+"): "+truncate(line, 80))
 }
 
-// takePrepAudio: a voice made ahead for this line (once).
-func takePrepAudio(voice, spoken string) *PCM {
+// prepKey (2.3.0): what a voice made ahead depends on.
+func prepKey(n *NPC, voice, tone, spoken string) string {
+	key, male, model := "", false, int64(0)
+	if n != nil {
+		key, male, model = n.Key, n.Male, n.Model
+	}
+	return strings.Join([]string{C().TTSEngine, key, fmt.Sprint(male), fmt.Sprint(model), voice, strings.ToLower(tone), spoken}, "\x00")
+}
+
+// takePrepAudioFor: a voice made ahead for this person's line (once), if it was made for them as they are now.
+func takePrepAudioFor(n *NPC, voice, tone, spoken string) *PCM {
+	if n == nil {
+		return nil
+	}
+	if male, _, ok := verifiedSex(*n); !ok || male != n.Male {
+		return nil
+	}
+	return takePrepAudio(prepKey(n, voice, tone, spoken), "")
+}
+
+// takePrepAudio: a voice made ahead for this line (once), by its key.
+func takePrepAudio(key, _ string) *PCM {
 	prepMu.Lock()
 	defer prepMu.Unlock()
-	k := voice + "\x00" + spoken
+	k := key
 	p := prepAudio[k]
 	if p != nil {
 		delete(prepAudio, k)

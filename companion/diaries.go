@@ -3,6 +3,7 @@ package main
 import (
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -90,7 +91,10 @@ func runDiaries() {
 			}
 			wait := every
 			if urgent {
-				wait = max(every/3, 10*time.Minute)
+				wait = max(time.Duration(max(c.DiaryUrgentMin, 5))*time.Minute, min(every, 15*time.Minute))
+			}
+			if diaryBusy(n.Key) {
+				continue // (2.3.0) theirs is still being written: never a second one at the same time
 			}
 			if time.Since(last) < wait || w < 1.2 {
 				continue
@@ -105,8 +109,51 @@ func runDiaries() {
 		if best == nil {
 			continue
 		}
-		go diaryFor(best.n)
+		if !diaryReserve(best.n.Key) {
+			continue
+		}
+		go func(n NPC) {
+			defer diaryRelease(n.Key)
+			diaryFor(npcSnapshot(n.Key)) // re-read: what's new is checked again right before the call
+		}(best.n)
 	}
+}
+
+// (2.3.0) diary writing: diary_concurrency entries at once overall, one per person.
+var (
+	dyMu     sync.Mutex
+	dyBusy   = map[string]bool{}
+	dyActive int
+)
+
+func diaryBusy(key string) bool {
+	dyMu.Lock()
+	defer dyMu.Unlock()
+	return dyBusy[key]
+}
+
+func diaryReserve(key string) bool {
+	lim := C().DiaryConcurrency
+	if lim <= 0 {
+		lim = 1
+	}
+	dyMu.Lock()
+	defer dyMu.Unlock()
+	if dyBusy[key] || dyActive >= lim {
+		return false
+	}
+	dyBusy[key] = true
+	dyActive++
+	return true
+}
+
+func diaryRelease(key string) {
+	dyMu.Lock()
+	if dyBusy[key] {
+		delete(dyBusy, key)
+		dyActive--
+	}
+	dyMu.Unlock()
 }
 
 // diaryMeaningful: memory tags / sources / words that make a day worth writing about.
@@ -161,8 +208,15 @@ func diaryFor(n NPC) {
 		prev = truncate(n.Diary[len(n.Diary)-1].Text, 500)
 	}
 	situation := "What happened since their last entry (their own memories):\n" + strings.Join(lines, "\n")
-	// (2.2.40) the smaller things kept since (diary notes, no memory of their own): background for the entry
-	notes := diaryNotesOf(n.Key)
+	// (2.2.40) the smaller things kept since (diary notes, no memory of their own): background for the entry.
+	// (2.3.0) only the notes read here are cleared afterwards: one that arrives while the entry is written waits
+	notesUpTo := time.Now()
+	var notes []diaryNote
+	for _, x := range diaryNotesOf(n.Key) {
+		if !x.Time.After(notesUpTo) {
+			notes = append(notes, x)
+		}
+	}
 	if len(notes) > 0 {
 		var nl []string
 		for _, x := range notes {
@@ -170,7 +224,6 @@ func diaryFor(n NPC) {
 		}
 		situation += "\n\nSmaller things since then (only if they fit; don't make more of them than they were):\n" + strings.Join(nl, "\n")
 	}
-	notesUpTo := time.Now()
 	waitPlayerFirst(30 * time.Second) // (2.2.40) never alongside a reply to the player
 	if prev != "" {
 		situation += "\n\nTheir last entry (don't repeat it; carry on from it):\n" + prev
@@ -233,11 +286,18 @@ func applyDiaryChanges(id, mood, opinion, goal string) {
 			}
 		})
 	}
-	if opinion != "" && len(opinion) <= 200 {
-		storeMemory(id, opinion, MemoryOpts{Importance: 0.65, Emotion: "reflective", Tags: []string{"diary", "opinion"}, Source: "diary"})
-	}
-	if goal != "" && len(goal) <= 200 {
-		storeMemory(id, "What I want now: "+goal, MemoryOpts{Importance: 0.65, Emotion: "determined", Tags: []string{"diary", "goal"}, Source: "diary"})
+	// (2.3.0) a changed opinion or goal replaces the one on their record (bounded, no embedding, no memory)
+	opinion, goal = strings.TrimSpace(opinion), strings.TrimSpace(goal)
+	if (opinion != "" && len(opinion) <= 200) || (goal != "" && len(goal) <= 200) {
+		withNPC(n.Key, func(x *NPC) {
+			if opinion != "" && len(opinion) <= 200 {
+				x.Opinion = opinion
+			}
+			if goal != "" && len(goal) <= 200 {
+				x.CurrentGoal = goal
+			}
+			x.StateAt = time.Now()
+		})
 	}
 }
 
