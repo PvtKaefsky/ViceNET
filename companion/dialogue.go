@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -844,7 +845,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	var recalled []Recalled
 	if !combat || fightTalk {
-		recalled = recallMemories(speaker, trigger, c.MemoryMaxRecall) // (1.16.2) skipped in a fight: quick lines
+		recalled = recallLocal(speaker, trigger, c.MemoryMaxRecall) // (1.16.2) skipped in a fight: quick lines
 	}
 	lately := latelyFor(speaker, recalled, 2) // (2.1.12) also in a fight; (2.1.24) 2, as background
 	data := map[string]any{
@@ -974,16 +975,28 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		err  error
 	}
 	earlyCh, fullCh := make(chan string, 1), make(chan streamRes, 1)
+	// (2.3.0) one turn: one id, one cancellation, one deadline and one attempt budget for everything that asks the
+	// model for this line (the request, a failover, a guardrail asking again). Never two requests at once.
+	prio := PrioNormal
+	answeringPlayer := chain == 0 && target == "player" && !notPlayerWords(trigger)
+	switch {
+	case answeringPlayer:
+		prio = PrioPlayer
+	case cameOver || (chain == 0 && target == "player") || turn.Mode == "directed" || (isCompanionID(speaker) && turn.Mode == "urgent"):
+		prio = PrioImportant
+	}
+	tctx, tcancel := turnContextFor(turn, speaker, cameOver, answeringPlayer)
+	defer tcancel()
+	dturn := newDlgTurn(tctx, prio <= PrioImportant)
+	defer dturn.cancel()
+	tr.setTurn(dturn.ID)
 	go func() {
 		sent := false
-		hedge := time.Duration(0) // (2.2.71) an answer to the player that's slow to start is asked for twice (hedge.go)
-		if chain == 0 && target == "player" && !notPlayerWords(trigger) && C().DialogueHedgeS > 0 {
-			hedge = time.Duration(C().DialogueHedgeS * float64(time.Second))
-		}
-		t, e := chatStreamHedged(role, withLang(maskPlayerName(speaker, dialogueMessages(n, data))), n.Name, hedge, func(sofar string) {
+		t, e := dialogueInfer(dturn, prio, role, withLang(maskPlayerName(speaker, dialogueMessages(n, data))), n.Name, func(sofar string) {
 			if !sent {
 				if early, ok := lineReady(sofar); ok {
 					sent = true
+					dturn.spoken.Store(true) // from here the line is committed: never started over
 					earlyCh <- early
 				}
 			}
@@ -999,6 +1012,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	thinking(speaker, false)
 	tr.mark("first_words")
+	if soft := C().InferSoftFirstSentenceS; prio == PrioPlayer && soft > 0 && time.Since(tr.Start) > time.Duration(soft*float64(time.Second)) {
+		docWrite("turn", fmt.Sprintf("%s: first sentence took %.1fs (target %.1fs), turn %s", n.Name, time.Since(tr.Start).Seconds(), soft, dturn.ID))
+	}
 	waitFull := func() streamRes {
 		if fullRes == nil {
 			r := <-fullCh
@@ -1012,20 +1028,25 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 				notify("ViceNet AI error: " + truncate(fullRes.err.Error(), 160))
 			}
 			publish("system", "", "AI error: "+fullRes.err.Error(), nil)
-			whyNoLine(speaker, target, chain, "an AI error")
+			if dturn.left() <= 0 || time.Now().After(dturn.Deadline) || errors.Is(fullRes.err, context.Canceled) {
+				// (2.3.0) the turn's attempts or time are used up (or it was superseded): not started again
+				whyNoLine(speaker, target, chain, "no answer within the turn (its attempts were used)")
+			} else {
+				whyNoLine(speaker, target, chain, "an AI error")
+			}
 			return
 		}
 		reply = fullRes.text
 	}
 	streamedEarly := fullRes == nil
 	reasked := false
-	// (2.2.71) a guardrail asking again while answering you is hedged the same way: no 15 s second wait
+	// (2.3.0) a guardrail asking again uses the same turn: its budget and deadline (no retry cycle of its own)
 	reask := func(msgs []Msg) (string, error) {
-		h := time.Duration(0)
-		if chain == 0 && target == "player" && !notPlayerWords(trigger) && C().DialogueHedgeS > 0 {
-			h = time.Duration(C().DialogueHedgeS * float64(time.Second))
-		}
-		return chatStreamHedged(role, withLang(maskPlayerName(speaker, msgs)), n.Name, h, func(string) {})
+		rt := &dlgTurn{ID: dturn.ID, Deadline: dturn.Deadline, Budget: dturn.Budget, ctx: dturn.ctx, cancel: func() {}}
+		rt.used.Store(dturn.used.Load())
+		out, err := dialogueInfer(rt, prio, role, withLang(maskPlayerName(speaker, msgs)), n.Name, nil)
+		dturn.used.Store(rt.used.Load())
+		return out, err
 	}
 	if turn.Cancelled() && cameOver && !holdingForReply() {
 		// (2.2.59) Sara ran 16 m over to you and then stood there saying nothing: her line was dropped for a
@@ -1034,6 +1055,12 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	} else if turn.Cancelled() {
 		docWrite("turn", n.Name+"'s line was replaced by a more urgent one before it was spoken")
 		whyNoLine(speaker, target, chain, "replaced by a more urgent line")
+		return
+	} else if tctx.Err() != nil && !cameOver {
+		// (2.3.0) the turn was called off while its words came (you said something newer to them, they died or
+		// left, the session changed): nothing of it is said, done or remembered
+		docWrite("turn", n.Name+"'s line for turn "+dturn.ID+" came after the turn was called off: dropped")
+		whyNoLine(speaker, target, chain, "superseded")
 		return
 	}
 	reply, toRef := splitTo(reply) // (2.2.39) who an unsolicited line is for, when the model chose
@@ -1162,7 +1189,18 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			runActionLLM(s, n, action, params)
 		}
 		return
+	} else if prev != "" && !(chain == 0 && target == "player" && !notPlayerWords(trigger)) {
+		// (2.3.0) a soft guardrail: no new AI call for it. Going over the same ground between NPCs: not said.
+		docWrite("guardrail", n.Name+" would have repeated: "+speech)
+		whyNoLine(speaker, target, chain, "a guardrail dropped it")
+		finishRest()
+		keepThought(speaker, thought, "", target)
+		return
+	} else if prev != "" && !sameLine(speech, prev) {
+		// (2.3.0) answering you and going over similar ground: said (you asked), no second AI call
+		docWrite("guardrail", n.Name+"'s answer to you goes over an earlier line; said anyway (you asked): "+truncate(speech, 100))
 	} else if prev != "" {
+		// word for word a line already said, answering you: asked once more, within this turn's budget
 		msgs := dialogueMessages(n, data)
 		ask := "That repeats \"" + truncate(prev, 120) + "\", which was already said. Say something new instead (same format), or answer NOTHING if there's nothing new to say."
 		if chain == 0 && target == "player" && !notPlayerWords(trigger) {
@@ -1208,99 +1246,22 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	// (2.1.74) guardrail: a line to someone else that talks about the player as if they weren't there, while
 	// they stand right there. Asked once more (say it to them, or something else); still the same: not said.
 	if target != "player" && target != "" && !combat && aboutPlayerThird(speech) && playerRightHereNote(s, []string{speaker}) != "" {
-		msgs := dialogueMessages(n, data)
-		msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: playerRightHereNote(s, []string{speaker}) + " That line talks about " + playerName() + " as if they weren't there. Say something else to " + npcName(target) + " (same format), or say it to " + playerName() + " directly, or answer NOTHING."})
-		if again, err := reask(msgs); err == nil {
-			again, _ = splitThought(again)
-			again, _, _ = splitVibe(again)
-			again, t2 := splitTone(again)
-			again, _ = splitEmote(again)
-			s2, a2, p2 := splitAction(again)
-			if strings.EqualFold(strings.TrimSpace(s2), "nothing") || s2 == "" || aboutPlayerThird(s2) {
-				docWrite("guardrail", n.Name+" would have talked about "+playerName()+" in the third person right in front of them: "+speech)
-				whyNoLine(speaker, target, chain, "a guardrail dropped it")
-				finishRest()
-				keepThought(speaker, thought, "", target)
-				return
-			}
-			speech, tone, reasked = s2, firstNonEmpty(t2, tone), true
-			if embedded && a2 != "" {
-				action, params = a2, p2
-			}
-		} else {
-			return
-		}
+		// (2.3.0) a soft guardrail: mentioning someone who's present is normal speech. Noted, said, no AI call.
+		docWrite("guardrail", n.Name+" talks about "+playerName()+" in the third person while they're here (said; not an error): "+truncate(speech, 100))
 	}
-	// (2.1.85) the same for anyone else standing right there (one companion to another about a third who's right
-	// beside them): asked once more, then not said
-	if !combat && s != nil && !(chain == 0 && target == "player" && !notPlayerWords(trigger)) { // (2.2.71) not while answering you: no seconds lost on it
-		present := presentNames(s, append([]string{speaker, target}, crewmatesOf(speaker)...))
-		if who := aboutPresentThird(speech, present); who != "" {
-			msgs := dialogueMessages(n, data)
-			msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: who + " is RIGHT HERE and hears every word. That line talks about " + who + " as if they weren't there. Say it TO " + who + " (\"you\"), or say something else (same format), or answer NOTHING."})
-			if again, err := reask(msgs); err == nil {
-				again, _ = splitThought(again)
-				again, _, _ = splitVibe(again)
-				again, t2 := splitTone(again)
-				again, _ = splitEmote(again)
-				s2, a2, p2 := splitAction(again)
-				if strings.EqualFold(strings.TrimSpace(s2), "nothing") || s2 == "" || aboutPresentThird(s2, present) != "" {
-					docWrite("guardrail", n.Name+" would have talked about "+who+" in the third person right in front of them: "+speech)
-					whyNoLine(speaker, target, chain, "a guardrail dropped it")
-					finishRest()
-					keepThought(speaker, thought, "", target)
-					return
-				}
-				speech, tone, reasked = s2, firstNonEmpty(t2, tone), true
-				if embedded && a2 != "" {
-					action, params = a2, p2
-				}
-			} else {
-				return
-			}
-		}
-	}
+	// (2.3.0) mentioning another person who's right here ("Yaneisy's lease papers are ready") is normal: never asked
+	// again. (2.1.85's re-ask is gone.)
 	// (2.1.75) guardrail: a made-up shared past ("you remember that clown from the Robinson file?") with someone
-	// who never heard of it. Asked once more; still made up: those sentences aren't said.
+	// who never heard of it: knowledge they don't have. (2.3.0) Deterministic: those sentences are left out, the rest
+	// is said; nothing is asked again.
 	if bad := inventedSharedPast(speaker, target, speech); len(bad) > 0 && !combat {
-		listener := playerName()
-		if target != "player" && target != "" {
-			listener = npcName(target)
-		}
-		msgs := dialogueMessages(n, data)
-		msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: "\"" + truncate(bad[0], 140) + "\" talks about something as if you and " + listener + " shared it or talked about it before, but that never happened: it's not in your memories or your conversations. Say it again (same format) without pretending they know it: tell a story from your own life as new (\"I had this client once…\"), or say something else, or answer NOTHING."})
-		if again, err := reask(msgs); err == nil {
-			again, _ = splitThought(again)
-			again, _, _ = splitVibe(again)
-			again, t2 := splitTone(again)
-			again, _ = splitEmote(again)
-			s2, a2, p2 := splitAction(again)
-			if strings.EqualFold(strings.TrimSpace(s2), "nothing") || strings.TrimSpace(s2) == "" {
-				docWrite("guardrail", n.Name+" would have made up a shared past: "+speech)
-				whyNoLine(speaker, target, chain, "a guardrail dropped it")
-				finishRest()
-				keepThought(speaker, thought, "", target)
-				return
-			}
-			if b2 := inventedSharedPast(speaker, target, s2); len(b2) > 0 {
-				s2 = dropSentences(s2, b2)
-				docWrite("guardrail", n.Name+" made up a shared past twice; left out: "+strings.Join(b2, " "))
-				whyNoLine(speaker, target, chain, "a guardrail dropped it")
-				if strings.TrimSpace(s2) == "" {
-					finishRest()
-					keepThought(speaker, thought, "", target)
-					return
-				}
-			}
-			speech, tone, reasked = s2, firstNonEmpty(t2, tone), true
-			if embedded && a2 != "" {
-				action, params = a2, p2
-			}
-		} else {
-			speech = dropSentences(speech, bad)
-			if speech == "" {
-				return
-			}
+		speech = dropSentences(speech, bad)
+		docWrite("guardrail", n.Name+" made up a shared past; left out: "+strings.Join(bad, " "))
+		if strings.TrimSpace(speech) == "" {
+			whyNoLine(speaker, target, chain, "a guardrail dropped it")
+			finishRest()
+			keepThought(speaker, thought, "", target)
+			return
 		}
 	}
 	if !combat && c.DialectPass {
@@ -1345,6 +1306,10 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		keepThought(speaker, thought, "", target)
 		return
 	}
+	if tctx.Err() != nil && !cameOver { // (2.3.0) called off while the line was checked: not said
+		whyNoLine(speaker, target, chain, "superseded")
+		return
+	}
 	lineSaid = true // (2.2.61)
 	addHistory(speaker, n.Name, speech)
 	noteWordsUsed(speaker, speech) // (2.0.6) words everyone's using
@@ -1370,6 +1335,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		return
 	}
 	tr.mark("voice_requested")
+	if tgtID == "player" {
+		noteDelivered(speaker, dturn.ID) // (2.3.0) this turn's answer is out (subtitle shown, voice under way)
+	}
 	u := sayToneVU(speaker, n.Name, speech, tone, n, vol, combat || turn.overriding()) // (2.2.6) a combat / fear line cuts a normal one off
 	go intentWatch(speaker, target, speech, u)                                         // (2.2.36) what they came to say counts as said only once it's played and carries the reason
 	finishRest()                                                                       // (2.2.17) the rest of the reply, now the line is under way

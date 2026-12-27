@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -104,6 +105,16 @@ type AICall struct {
 	Cost      float64      `json:"cost,omitempty"`
 	Who       string       `json:"who,omitempty"`     // the NPC(s) it was for
 	Context   *ctxCallInfo `json:"context,omitempty"` // (2.2.37) how the dialogue context was compiled
+	// (2.3.0) how the call was scheduled and routed
+	Prio      int            `json:"priority"`
+	TurnID    string         `json:"turn_id,omitempty"`
+	Attempt   int            `json:"attempt,omitempty"`
+	Failover  string         `json:"failover_reason,omitempty"`
+	Upstream  string         `json:"upstream,omitempty"` // the OpenRouter provider that served it (when OpenRouter says)
+	QueueMS   int64          `json:"queue_ms,omitempty"`
+	TTFTMS    int64          `json:"ttft_ms,omitempty"`
+	Cancelled string         `json:"cancelled,omitempty"`
+	Routing   map[string]any `json:"routing,omitempty"`
 }
 
 var (
@@ -243,6 +254,11 @@ func chat(role string, msgs []Msg, who string) (string, error) { return chatMin(
 // (SkyrimNet's value for its one-word picks), but quick bios, traits, schedules and names are JSON that needs
 // far more: cut off at 100 tokens they came back as nothing, and were asked for again and again.
 func chatMin(role string, msgs []Msg, who string, minTokens int) (string, error) {
+	return chatMinCtx(context.Background(), role, msgs, who, minTokens)
+}
+
+// chatMinCtx (2.3.0): chatMin with a context (its priority and cancellation; see inference_router.go).
+func chatMinCtx(ctx context.Context, role string, msgs []Msg, who string, minTokens int) (string, error) {
 	r, ok := C().Roles[role]
 	if !ok {
 		r = C().Roles["default"]
@@ -253,7 +269,7 @@ func chatMin(role string, msgs []Msg, who string, minTokens int) (string, error)
 	}
 	m := modelFor(role, r, who) // (2.0.71) one model per character: their prompt stays cached
 	if r.Retries <= 0 && !r.JSONOutput {
-		return chatWith(role, r.Provider, m, mt, r.TimeoutS, msgs, who)
+		return chatWithSCtx(ctx, role, r.Provider, m, mt, r.TimeoutS, msgs, who, nil)
 	}
 	// (2.2.38) a role with retries / structured output (IntelEngine): a failed call is tried again (not a
 	// rejected key or a dead speaker), and a reply that should be JSON but isn't is asked for once more, saying
@@ -262,7 +278,7 @@ func chatMin(role string, msgs []Msg, who string, minTokens int) (string, error)
 	var out string
 	var err error
 	for try := 0; try <= max(r.Retries, 0); try++ {
-		out, err = chatWith(role, r.Provider, m, mt, r.TimeoutS, msgs, who)
+		out, err = chatWithSCtx(ctx, role, r.Provider, m, mt, r.TimeoutS, msgs, who, nil)
 		if err != nil {
 			noteRoleFailure(role, r.Provider, m.Name, who, err.Error())
 			if strings.Contains(err.Error(), "API key") || strings.Contains(err.Error(), "no AI call") || strings.Contains(err.Error(), "AI is off") {
@@ -343,6 +359,19 @@ func chatStream(role string, msgs []Msg, who string, onDelta func(sofar string))
 }
 
 func chatWithS(role, provider string, m ModelParam, maxTokens, timeoutS int, msgs []Msg, who string, onDelta func(string)) (string, error) {
+	return chatWithSCtx(context.Background(), role, provider, m, maxTokens, timeoutS, msgs, who, onDelta)
+}
+
+// noReasoningOff (2.3.0): OpenRouter models that refused reasoning effort "none" (reasoning is mandatory there):
+// they get "minimal" instead.
+var noReasoningOff sync.Map
+
+// chatWithSCtx (2.3.0): chatWithS with a context: cancelling it stops the request (and closes its stream). The
+// context's inferInfo (if any) says the call's priority, turn and attempt; without one the role decides.
+func chatWithSCtx(ctx context.Context, role, provider string, m ModelParam, maxTokens, timeoutS int, msgs []Msg, who string, onDelta func(string)) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := aiGate(who); err != nil {
 		return "", err
 	}
@@ -358,6 +387,23 @@ func chatWithS(role, provider string, m ModelParam, maxTokens, timeoutS int, msg
 	}
 	p, ok := providerByID(provider)
 	rec := &AICall{Time: time.Now(), Kind: "chat", Role: role, Provider: provider, Model: m.Name, Request: forLog(msgs), Who: who}
+	in := inferOf(ctx)
+	prio := rolePrio(role)
+	if in != nil {
+		prio = in.Prio
+		rec.TurnID, rec.Attempt, rec.Failover = in.TurnID, in.Attempt, in.Reason
+	}
+	rec.Prio = prio
+	// (2.3.0) admission by priority: background work never starts while the player waits on a reply
+	release, waited, aerr := admit(ctx, prio, provider)
+	defer release()
+	rec.QueueMS = waited.Milliseconds()
+	if aerr != nil {
+		rec.Cancelled = "before it started: " + aerr.Error()
+		rec.Error = "cancelled while waiting its turn"
+		recordCall(rec)
+		return "", aerr
+	}
 	if !ok {
 		rec.Error = "unknown provider " + provider
 		recordCall(rec)
@@ -426,44 +472,114 @@ func chatWithS(role, provider string, m ModelParam, maxTokens, timeoutS int, msg
 		// (2.0.51) DeepSeek's models think first by default (slow, and the thinking eats max_tokens): off
 		body["thinking"] = map[string]any{"type": "disabled"}
 	}
+	isOR := strings.HasPrefix(p.ID, "openrouter")
+	foreground := in != nil && in.Foreground
+	if isOR && foreground {
+		// (2.3.0) a line someone's waiting to hear: no thinking first (unless the role asks for it), and the
+		// fastest healthy upstream for this same model
+		if rc, ok := C().Roles[role]; (!ok || rc.ReasoningEffort == "") && C().DialogueReasoningOff {
+			eff := "none"
+			if _, mand := noReasoningOff.Load(m.Name); mand {
+				eff = "minimal"
+			}
+			body["reasoning"] = map[string]any{"effort": eff, "exclude": true}
+		}
+		if pr := openRouterPrefs(in); len(pr) > 0 {
+			body["provider"] = pr
+			rec.Routing = pr
+		}
+	}
 	url := strings.TrimRight(p.BaseURL, "/") + "/chat/completions"
 	rec.URL = url
 	bb, _ := json.Marshal(body)
 	if timeoutS <= 0 {
 		timeoutS = 75
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutS)*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeoutS)*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(bb))
 	req.Header.Set("Content-Type", "application/json")
 	if key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
-	if strings.HasPrefix(p.ID, "openrouter") {
+	if isOR {
 		req.Header.Set("HTTP-Referer", "https://github.com/trevaun23/vicenet")
 		req.Header.Set("X-Title", "ViceNet (GTA VI)")
+		req.Header.Set("X-OpenRouter-Metadata", "enabled") // (2.3.0) which upstream served it, for route health
 	}
 	t0 := time.Now()
+	var firstAt time.Time
+	// (2.3.0) every call's outcome goes into its route's numbers (time to first words, speed, failures)
+	outcome := func(err error, status int, retryAfter time.Duration) {
+		o := routeOutcome{Provider: provider, Model: m.Name, Upstream: rec.Upstream, Err: err, Status: status, RetryAfter: retryAfter}
+		if !firstAt.IsZero() {
+			o.TTFT = firstAt.Sub(t0)
+			rec.TTFTMS = o.TTFT.Milliseconds()
+			if gen := time.Since(firstAt).Seconds(); rec.OutTok > 0 && gen > 0.2 {
+				o.TPS = float64(rec.OutTok) / gen
+			}
+		} // (a call that wasn't streamed has no first-words time: its length says nothing about the route's start)
+		if ctx.Err() != nil {
+			why := ""
+			if in != nil {
+				why, _ = in.cancelWhy.Load().(string)
+			}
+			if why != "" {
+				o.Stalled = true
+				rec.Cancelled = why
+			} else {
+				o.Cancelled = true
+				rec.Cancelled = "superseded or no longer needed"
+				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+					o.Cancelled, o.Stalled = false, false
+					rec.Cancelled = "timed out"
+				}
+			}
+		}
+		noteRoute(o)
+	}
 	resp, err := httpClient.Do(req)
 	rec.LatencyMS = time.Since(t0).Milliseconds()
 	if err != nil {
 		rec.Error = err.Error()
+		outcome(err, 0, 0)
 		recordCall(rec)
 		return "", err
 	}
 	defer resp.Body.Close()
 	rec.Status = resp.StatusCode
 	if onDelta != nil && resp.StatusCode/100 == 2 && strings.Contains(resp.Header.Get("Content-Type"), "event-stream") {
-		text, pt, ot, ct, cost, serr := readSSE(resp.Body, onDelta)
+		res := readSSEx(resp.Body, func(sofar string) {
+			if firstAt.IsZero() && strings.TrimSpace(sofar) != "" {
+				firstAt = time.Now()
+			}
+			onDelta(sofar)
+		})
+		text, serr := res.text, res.err
 		rec.LatencyMS = time.Since(t0).Milliseconds()
-		rec.PromptTok, rec.OutTok, rec.CachedTok, rec.Cost = pt, ot, ct, cost
+		rec.PromptTok, rec.OutTok, rec.CachedTok, rec.Cost = res.promptTok, res.outTok, res.cachedTok, res.cost
+		rec.Upstream = res.upstream
+		if in != nil && res.upstream != "" {
+			in.upstream.Store(res.upstream)
+		}
+		if serr == nil && ctx.Err() != nil {
+			serr = ctx.Err()
+		}
 		if serr != nil && strings.TrimSpace(text) == "" {
 			rec.Error = "stream: " + serr.Error()
+			outcome(errors.New(rec.Error), resp.StatusCode, 0)
 			recordCall(rec)
 			return "", errors.New(rec.Error)
 		}
 		text = stripThinking(text)
 		rec.Response = text
+		if serr != nil { // cut off part way: what came is kept, and it counts against the route
+			rec.Error = "stream cut off: " + serr.Error()
+			outcome(errors.New(rec.Error), resp.StatusCode, 0)
+			recordCall(rec)
+			return text, serr
+		}
+		outcome(nil, resp.StatusCode, 0)
 		recordCall(rec)
 		return text, nil
 	}
@@ -485,6 +601,7 @@ func chatWithS(role, provider string, m ModelParam, maxTokens, timeoutS int, msg
 		} `json:"usage"`
 	}
 	_ = json.Unmarshal(raw, &out)
+	rec.Upstream = upstreamFromJSON(raw)
 	rec.PromptTok, rec.OutTok = out.Usage.PromptTokens, out.Usage.CompletionTokens
 	rec.CachedTok = max(out.Usage.Details.CachedTokens, out.Usage.CacheHit)
 	rec.Cost = out.Usage.Cost
@@ -499,11 +616,24 @@ func chatWithS(role, provider string, m ModelParam, maxTokens, timeoutS int, msg
 	}
 	if resp.StatusCode/100 != 2 || len(out.Choices) == 0 {
 		rec.Error = fmt.Sprintf("HTTP %d: %s", resp.StatusCode, truncate(string(raw), 600))
+		if isOR && body["reasoning"] != nil && resp.StatusCode == 400 && reasoningRefused(string(raw)) {
+			// (2.3.0) this model can't think less than "minimal": remembered, and asked again once that way
+			if _, had := noReasoningOff.LoadOrStore(m.Name, true); !had {
+				rec.Error += " (reasoning can't be switched off for this model: asking again with minimal reasoning)"
+				recordCall(rec)
+				return chatWithSCtx(ctx, role, provider, m, maxTokens, timeoutS, msgs, who, onDelta)
+			}
+		}
+		outcome(errors.New(rec.Error), resp.StatusCode, retryAfter(resp.Header.Get("Retry-After")))
 		recordCall(rec)
 		return "", errors.New(rec.Error)
 	}
 	text := stripThinking(out.Choices[0].Message.Content)
 	rec.Response = text
+	if onDelta != nil && strings.TrimSpace(text) != "" && firstAt.IsZero() {
+		firstAt = time.Now()
+	}
+	outcome(nil, resp.StatusCode, 0)
 	recordCall(rec)
 	if onDelta != nil {
 		onDelta(text) // didn't stream: the whole reply at once
@@ -513,7 +643,29 @@ func chatWithS(role, provider string, m ModelParam, maxTokens, timeoutS int, msg
 
 // readSSE (2.2.17): an OpenAI-style streamed reply ("data: {...}" lines, "data: [DONE]" at the end).
 func readSSE(r io.Reader, onDelta func(string)) (text string, promptTok, outTok, cachedTok int, cost float64, err error) {
+	x := readSSEx(r, onDelta)
+	return x.text, x.promptTok, x.outTok, x.cachedTok, x.cost, x.err
+}
+
+type sseResult struct {
+	text                         string
+	promptTok, outTok, cachedTok int
+	cost                         float64
+	upstream                     string
+	err                          error
+}
+
+// readSSEx (2.3.0): readSSE, also noting which upstream served it (OpenRouter's router metadata on the last chunk,
+// or a provider field when one is sent).
+func readSSEx(r io.Reader, onDelta func(string)) (res sseResult) {
+	var promptTok, outTok, cachedTok int
+	var cost float64
+	var err error
+	defer func() {
+		res.promptTok, res.outTok, res.cachedTok, res.cost, res.err = promptTok, outTok, cachedTok, cost, err
+	}()
 	var b strings.Builder
+	defer func() { res.text = b.String() }()
 	sc := bufio.NewScanner(io.LimitReader(r, 4<<20))
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
 	for sc.Scan() {
@@ -547,6 +699,9 @@ func readSSE(r io.Reader, onDelta func(string)) (text string, promptTok, outTok,
 		if json.Unmarshal([]byte(data), &ch) != nil {
 			continue
 		}
+		if up := upstreamFromJSON([]byte(data)); up != "" {
+			res.upstream = up
+		}
 		if ch.Error != nil && ch.Error.Message != "" {
 			err = errors.New(ch.Error.Message)
 			break
@@ -563,7 +718,62 @@ func readSSE(r io.Reader, onDelta func(string)) (text string, promptTok, outTok,
 	if e := sc.Err(); e != nil && err == nil {
 		err = e
 	}
-	return b.String(), promptTok, outTok, cachedTok, cost, err
+	return res
+}
+
+// upstreamFromJSON (2.3.0): the upstream provider that served an OpenRouter reply, only from what the reply says:
+// openrouter_metadata.endpoints.available[selected] (sent when asked for with X-OpenRouter-Metadata), or a top-level
+// "provider" string. Nothing is guessed.
+func upstreamFromJSON(raw []byte) string {
+	if !bytes.Contains(raw, []byte("provider")) {
+		return ""
+	}
+	var v struct {
+		Provider any `json:"provider"`
+		Meta     *struct {
+			Endpoints struct {
+				Available []struct {
+					Provider string `json:"provider"`
+					Selected bool   `json:"selected"`
+				} `json:"available"`
+			} `json:"endpoints"`
+		} `json:"openrouter_metadata"`
+	}
+	if json.Unmarshal(raw, &v) != nil {
+		return ""
+	}
+	if v.Meta != nil {
+		for _, e := range v.Meta.Endpoints.Available {
+			if e.Selected && e.Provider != "" {
+				return e.Provider
+			}
+		}
+	}
+	if s, ok := v.Provider.(string); ok {
+		return s
+	}
+	return ""
+}
+
+// reasoningRefused: an error saying the model needs its reasoning (effort "none" rejected).
+func reasoningRefused(body string) bool {
+	b := strings.ToLower(body)
+	return strings.Contains(b, "reasoning") && (strings.Contains(b, "mandatory") || strings.Contains(b, "cannot be disabled") || strings.Contains(b, "effort") || strings.Contains(b, "not supported"))
+}
+
+// retryAfter: a Retry-After header (seconds, or an HTTP date), capped at 10 minutes.
+func retryAfter(h string) time.Duration {
+	h = strings.TrimSpace(h)
+	if h == "" {
+		return 0
+	}
+	if n, err := strconv.Atoi(h); err == nil {
+		return min(time.Duration(n)*time.Second, 10*time.Minute)
+	}
+	if t, err := http.ParseTime(h); err == nil {
+		return min(max(time.Until(t), 0), 10*time.Minute)
+	}
+	return 0
 }
 
 // ---------------------------------------------------------------- Decisions API (SkyrimNet's "decisions" role)

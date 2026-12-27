@@ -1306,5 +1306,10 @@ func diaryForLine(n NPC, said string, mems []string) string {
 	if !rel {
 		return ""
 	}
-	return truncate(e.Text, 360)
+	out := truncate(e.Text, 360)
+	// (2.3.0) what they want now and their lasting opinion (kept on their record, not as memories): only with the entry
+	if g := strings.TrimSpace(n.CurrentGoal); g != "" {
+		out += " (What I want now: " + truncate(g, 120) + ")"
+	}
+	return out
 }

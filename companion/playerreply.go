@@ -48,14 +48,16 @@ func prRetryable(why string) bool {
 	return false
 }
 
-// repliedSince: they said something (to the player or out loud) since t.
+// (2.3.0) a reply counts as delivered only when the line answering the player in that turn was handed to the voice
+// (the subtitle is up): someone else's chatter, or a line of theirs to another NPC, is not an answer.
+var prDelivered sync.Map // ped id -> time.Time their last answer to the player went out
+
+func noteDelivered(id, turnID string) { prDelivered.Store(id, time.Now()) }
+
+// repliedSince: their answer to the player went out since t.
 func repliedSince(id string, t time.Time) bool {
-	for _, d := range lastDLines(40) {
-		if d.SpeakerID == id && !d.Time.Before(t) && !d.Vanilla {
-			return true
-		}
-	}
-	return false
+	v, ok := prDelivered.Load(id)
+	return ok && !v.(time.Time).Before(t)
 }
 
 // runPlayerReply: their answer to the player's line, tracked (see the top of this file).

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -169,7 +170,11 @@ func ensureQuickBio(id string, wait time.Duration) {
 			if wait == 0 && replyTo() != id && replyTo() != n.Key {
 				waitPlayerFirst(20 * time.Second) // (2.2.40) a bio nobody waits for doesn't go alongside your reply
 			}
-			if err := writeQuickBio(id); err != nil {
+			prio := PrioBackground
+			if wait > 0 || replyTo() == id || replyTo() == n.Key {
+				prio = PrioImportant // a line is waiting for it
+			}
+			if err := writeQuickBioP(id, prio); err != nil {
 				logf("quick bio for %s: %v", n.Name, err)
 				qbMu.Lock()
 				f := qbFailed[n.Key]
@@ -189,7 +194,11 @@ func ensureQuickBio(id string, wait time.Duration) {
 	}
 }
 
-func writeQuickBio(id string) error {
+func writeQuickBio(id string) error { return writeQuickBioP(id, PrioBackground) }
+
+// writeQuickBioP (2.3.0): with a priority: a bio a line is waiting for goes before background work (it's part of
+// that line's turn), one nobody's waiting for is background.
+func writeQuickBioP(id string, prio int) error {
 	s := currentWorld()
 	n := npcSnapshot(id)
 	p, _ := s.ped(id)
@@ -197,7 +206,7 @@ func writeQuickBio(id string) error {
 	so := scheduleOptions(n, p.X, p.Y, p.Cash, true)
 	prompt := renderPrompt("quick_bio", map[string]any{"Setting": renderPrompt("setting", nil), "Name": firstNonEmpty(n.First, n.Name), "Facts": facts, "MiddleRule": middleNameRule(),
 		"ScheduleOptions": so.Text, "TraitKeys": traitKeysText(), "TraitGuidance": traitGuidance})
-	out, err := chatMin(charRole(), []Msg{{Role: "user", Content: prompt}}, n.Name+" (quick bio)", 3000)
+	out, err := chatMinCtx(withInfer(context.Background(), &inferInfo{Prio: prio}), charRole(), []Msg{{Role: "user", Content: prompt}}, n.Name+" (quick bio)", 3000)
 	if err != nil {
 		return err
 	}

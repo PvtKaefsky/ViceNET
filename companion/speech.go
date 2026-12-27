@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -84,6 +85,17 @@ type utterance struct {
 	started        chan struct{}
 	done           chan struct{}
 	dropped        atomic.Bool // (2.2.36) never played: dropped before it started (its channels close anyway)
+	player         bool        // (2.3.0) the answer to the player: its own synthesis slot, never behind anyone's
+	cut            chan struct{}
+	cutOnce        sync.Once
+}
+
+// cutWait (2.3.0): stop waiting for this line's voice (the player spoke): it's dropped.
+func (u *utterance) cutWait() {
+	u.dropped.Store(true)
+	if u.cut != nil {
+		u.cutOnce.Do(func() { close(u.cut) })
+	}
 }
 
 var (
@@ -101,6 +113,9 @@ func lineEndsAt(id string) time.Time {
 var (
 	speechQ     = make(chan *utterance, 64)
 	synthSem    = make(chan struct{}, 2)
+	synthP0Sem  = make(chan struct{}, 1) // (2.3.0) reserved for the answer to the player
+	headMu      sync.Mutex
+	speechHead  *utterance // the line runSpeech is waiting on (its voice being made)
 	speakingMu  sync.Mutex
 	speakingNow int
 )
@@ -115,6 +130,7 @@ func enqueue(u *utterance) {
 	u.audio = make(chan *PCM, 1)
 	u.done = make(chan struct{})
 	u.started = make(chan struct{})
+	u.cut = make(chan struct{})
 	// (2.1.35) waiting for the reply to the player: only the one they spoke to talks (no TTS spent on anyone else)
 	if holdingForReply() && (u.narrator || u.id == "" || u.id != replyTo()) {
 		u.dropped.Store(true)
@@ -122,13 +138,29 @@ func enqueue(u *utterance) {
 		close(u.done)
 		return
 	}
+	u.player = u.id != "" && !u.narrator && holdingForReply() && u.id == replyTo()
 	speakingMu.Lock()
 	speakingNow++
 	speakingMu.Unlock()
 	// Start making the audio right away, so the next line is ready when the current one ends.
 	go func() {
-		synthSem <- struct{}{}
-		defer func() { <-synthSem }()
+		// (2.3.0) the answer to the player has a slot of its own: a slow voice for someone else never holds it up
+		sem := synthSem
+		if u.player {
+			sem = synthP0Sem
+		}
+		sem <- struct{}{}
+		defer func() { <-sem }()
+		if u.dropped.Load() { // dropped while it waited: no voice is made for a line that won't be said
+			u.audio <- nil
+			return
+		}
+		if voiceStale(u) { // (2.3.0) someone else is on that entity now: their voice isn't made for this line
+			docWrite("voice", u.name+": the entity is someone else now: the line isn't voiced")
+			u.cutWait()
+			u.audio <- nil
+			return
+		}
 		c := C()
 		if c.TTSEngine == "off" || c.TTSEngine == "" || u.gameCtx != "" || spokenPart(u.text) == "" {
 			u.audio <- nil // (a game line: the NPC says it in game)
@@ -146,7 +178,7 @@ func enqueue(u *utterance) {
 		if u.id != "" && !u.narrator && !u.urgent && u.vol == "" && stealthWhisper(u.id) {
 			u.vol, u.tone = "whisper", stealthTone(u.tone)
 		}
-		if pp := takePrepAudio(u.voice, spokenPart(u.text)); pp != nil && u.vol != "whisper" { // (2.1.53) made ahead (a visitor's first line); (2.2.31) never for a whisper
+		if pp := takePrepAudioFor(u.npc, u.voice, u.tone, spokenPart(u.text)); pp != nil && u.vol != "whisper" { // (2.1.53) made ahead (a visitor's first line); (2.2.31) never for a whisper
 			u.audio <- pp
 			return
 		}
@@ -154,6 +186,10 @@ func enqueue(u *utterance) {
 			pcm, err = synthesizeNPCOpt(spokenPart(u.text), *u.npc, u.voice, u.tone, !u.groan) // (1.30) *roleplay* isn't said; (2.1.65) streamed when it can be
 		} else {
 			pcm, err = synthesize(spokenPart(u.text), u.voice)
+		}
+		if errors.Is(err, errNoVerifiedVoice) {
+			docWrite("voice", u.name+": no voice could be verified for them: the line is shown, not voiced")
+			pcm, err = nil, nil
 		}
 		if err != nil {
 			logf("TTS: %v", err)
@@ -268,7 +304,27 @@ func sayNarrator(text string) {
 
 func runSpeech() {
 	for u := range speechQ {
-		pcm := <-u.audio
+		headMu.Lock()
+		speechHead = u
+		headMu.Unlock()
+		var pcm *PCM
+		select {
+		case pcm = <-u.audio:
+		case <-u.cut: // (2.3.0) the player spoke while this line's voice was still being made: not waited for
+			go func(q *utterance) { <-q.audio }(u)
+			pcm = nil
+		}
+		headMu.Lock()
+		speechHead = nil
+		headMu.Unlock()
+		if u.dropped.Load() {
+			speakingMu.Lock()
+			speakingNow--
+			speakingMu.Unlock()
+			close(u.started)
+			close(u.done)
+			continue
+		}
 		// Don't start a line while the game is paused or in the background (give up after 10 minutes).
 		// ... nor over a story conversation (up to 20 s)
 		for t0 := time.Now(); storyTalking() && time.Since(t0) < 20*time.Second && manualAI.Load() == 0; {
@@ -291,6 +347,16 @@ func runSpeech() {
 					continue
 				}
 			}
+		}
+		// (2.3.0) the entity was reused by someone else while the line was made: it isn't said through them
+		if voiceStale(u) {
+			speakingMu.Lock()
+			speakingNow--
+			speakingMu.Unlock()
+			u.dropped.Store(true)
+			close(u.started)
+			close(u.done)
+			continue
 		}
 		// (2.1.9) died or was knocked out while the line was being made: not said (an unconscious person's groan is)
 		if u.id != "" && !u.narrator {
@@ -540,16 +606,26 @@ func clip16(v float64) int16 {
 
 // interruptSpeech drops queued lines (a trigger with interrupt: true); the line playing now finishes.
 func interruptSpeech() {
+	// (2.3.0) the line whose voice is still being made isn't waited for either, unless it's the answer to the player
+	headMu.Lock()
+	if speechHead != nil && !speechHead.player {
+		speechHead.cutWait()
+	}
+	headMu.Unlock()
 	for {
 		select {
 		case u := <-speechQ:
-			<-u.audio
-			speakingMu.Lock()
-			speakingNow--
-			speakingMu.Unlock()
+			// dropped first (a voice not started yet is never made), and never waited on here: the player's own
+			// line mustn't wait for someone else's voice to finish being made
 			u.dropped.Store(true)
-			close(u.started)
-			close(u.done)
+			go func(q *utterance) {
+				<-q.audio
+				speakingMu.Lock()
+				speakingNow--
+				speakingMu.Unlock()
+				close(q.started)
+				close(q.done)
+			}(u)
 		default:
 			return
 		}
@@ -622,6 +698,7 @@ func dropQueuedNormal() {
 				keep = append(keep, q)
 				continue
 			}
+			q.dropped.Store(true)   // (2.3.0) a voice not started yet is never made
 			go func(q *utterance) { // dropped: its synth finishes into the channel, then it's closed out
 				<-q.audio
 				speakingMu.Lock()

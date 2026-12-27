@@ -372,108 +372,133 @@ type Config struct {
 	MemMinRelevance        float64            `json:"mem_min_relevance"`
 	MemWeights             MemWeights         `json:"mem_weights"`
 	MemorySearchQuery      bool               `json:"memory_search_query"` // the meta role writes the memory search query
-	EmbeddingProvider      string             `json:"embedding_provider"`  // "local" or a provider id with /embeddings
-	EmbeddingModel         string             `json:"embedding_model"`
-	WhisperAutoStart       bool               `json:"whisper_auto_start"` // run the bundled whisper.cpp server with ViceNet
-	WhisperModel           string             `json:"whisper_model"`      // ggml model file name
-	WhisperPort            int                `json:"whisper_port"`
-	WhisperGPU             bool               `json:"whisper_gpu"`     // download the CUDA build
-	VoiceCloning           bool               `json:"voice_cloning"`   // clone NPC voices from their reference WAVs (Inworld/ElevenLabs)
-	HarvestSamples         bool               `json:"harvest_samples"` // record vanilla NPC lines as reference WAVs
-	VoiceSampling          bool               `json:"voice_sampling"`
-	FeedY                  float64            `json:"feed_y"`          // where phone-style notifications start (0..1 of the screen)
-	KeyPhone               int                `json:"key_phone"`       // opens the ViceNet phone (Messages)
-	KeyGameMenu            int                `json:"key_game_menu"`   // 2.0.87: opens ViceNet's settings page in the game (its own key, not the Mods page's F10)
-	GMTexts                bool               `json:"gm_texts"`        // the Game Master has contacts text you
-	GMTextMinutes          int                `json:"gm_text_minutes"` // at most one Game Master text every N minutes
-	GameNotices            bool               `json:"game_notices"`    // game-style help box and phone notifications      // ask NPCs to say a few of their own lines to clone their voice
-	GameVoiceFX            bool               `json:"game_voice_fx"`   // AI voices treated to sound like the game's dialogue
-	InworldModel           string             `json:"inworld_model"`
-	GeminiTTSModel         string             `json:"gemini_tts_model"`     // 2.0.49: Gemini TTS model
-	GeminiTTSLang          string             `json:"gemini_tts_lang"`      // language code ("" = the model works it out)
-	GeminiTTSStyle         string             `json:"gemini_tts_style"`     // base spoken style for every line
-	GeminiMaleVoices       []string           `json:"gemini_male_voices"`   // the voices men are given (empty = all male voices)
-	GeminiFemaleVoices     []string           `json:"gemini_female_voices"` // the voices women are given
-	ElevenLabsModel        string             `json:"elevenlabs_model"`
-	APICallbacksOnly       bool               `json:"api_local_only"` // the ViceNet API only answers this PC (always true)
+	// (2.3.0) memory and diary pacing
+	MemorySearchQueryDialogue bool     `json:"memory_search_query_dialogue"` // also before NPC lines (an extra AI call each: off by default)
+	MemCooldownMin            int      `json:"mem_cooldown_min"`             // a person's next memory call waits this long (their new events are batched, not lost)
+	MemConsolidateS           int      `json:"mem_consolidate_s"`            // quiet time before one person's batched events are written up
+	MemImportantMin           int      `json:"mem_important_min"`            // an event this important (0-10) skips the cooldown
+	DiaryConcurrency          int      `json:"diary_concurrency"`            // diary entries written at once
+	DiaryUrgentMin            int      `json:"diary_urgent_min"`             // after a death, fight or injury: an entry no sooner than this
+	EmbeddingProvider         string   `json:"embedding_provider"`           // "local" or a provider id with /embeddings
+	EmbeddingModel            string   `json:"embedding_model"`
+	WhisperAutoStart          bool     `json:"whisper_auto_start"` // run the bundled whisper.cpp server with ViceNet
+	WhisperModel              string   `json:"whisper_model"`      // ggml model file name
+	WhisperPort               int      `json:"whisper_port"`
+	WhisperGPU                bool     `json:"whisper_gpu"`     // download the CUDA build
+	VoiceCloning              bool     `json:"voice_cloning"`   // clone NPC voices from their reference WAVs (Inworld/ElevenLabs)
+	HarvestSamples            bool     `json:"harvest_samples"` // record vanilla NPC lines as reference WAVs
+	VoiceSampling             bool     `json:"voice_sampling"`
+	FeedY                     float64  `json:"feed_y"`          // where phone-style notifications start (0..1 of the screen)
+	KeyPhone                  int      `json:"key_phone"`       // opens the ViceNet phone (Messages)
+	KeyGameMenu               int      `json:"key_game_menu"`   // 2.0.87: opens ViceNet's settings page in the game (its own key, not the Mods page's F10)
+	GMTexts                   bool     `json:"gm_texts"`        // the Game Master has contacts text you
+	GMTextMinutes             int      `json:"gm_text_minutes"` // at most one Game Master text every N minutes
+	GameNotices               bool     `json:"game_notices"`    // game-style help box and phone notifications      // ask NPCs to say a few of their own lines to clone their voice
+	GameVoiceFX               bool     `json:"game_voice_fx"`   // AI voices treated to sound like the game's dialogue
+	InworldModel              string   `json:"inworld_model"`
+	GeminiTTSModel            string   `json:"gemini_tts_model"`     // 2.0.49: Gemini TTS model
+	GeminiTTSLang             string   `json:"gemini_tts_lang"`      // language code ("" = the model works it out)
+	GeminiTTSStyle            string   `json:"gemini_tts_style"`     // base spoken style for every line
+	GeminiMaleVoices          []string `json:"gemini_male_voices"`   // the voices men are given (empty = all male voices)
+	GeminiFemaleVoices        []string `json:"gemini_female_voices"` // the voices women are given
+	ElevenLabsModel           string   `json:"elevenlabs_model"`
+	APICallbacksOnly          bool     `json:"api_local_only"` // the ViceNet API only answers this PC (always true)
 
 	// v1.3: persistent NPCs, relationships, location, combat
-	SaveChain                string            `json:"save_chain"`                  // persistent NPCs, memories and relationships belong to one save chain
-	PersistFriends           bool              `json:"persist_friends"`             // friends of the player become persistent
-	PersistFriendsOfContacts bool              `json:"persist_friends_of_contacts"` // acquaintances of persistent NPCs do too
-	AcquaintanceAt           float64           `json:"acquaintance_at"`             // familiarity for "acquaintance"
-	FriendAt                 float64           `json:"friend_at"`                   // familiarity for "friend" (with liking > 0)
-	ConfidantFam             int               `json:"confidant_familiarity"`       // 2.0.64: familiarity for "confidant" (the player only)
-	ConfidantAff             int               `json:"confidant_affinity"`          // 2.0.64: liking for "confidant"
-	KeepAliveMax             int               `json:"keep_alive_max"`              // persistent NPCs kept from despawning at once
-	NameTag                  bool              `json:"name_tag"`                    // "Name, Local" over the game's interaction prompt
-	NameTagX                 float64           `json:"name_tag_x"`
-	NameTagY                 float64           `json:"name_tag_y"`
-	CombatChatter            bool              `json:"combat_chatter"` // NPCs keep talking during fights
-	CombatChatterS           int               `json:"combat_chatter_s"`
-	DevBridge                bool              `json:"dev_bridge"`       // (2.1.51) use VISE DevBridge to check ViceNet's work
-	DevBridgeURL             string            `json:"dev_bridge_url"`   // default http://127.0.0.1:19660
-	DevBridgeToken           string            `json:"dev_bridge_token"` // vise.ini's [dev_bridge] token, when set
-	PhoneGlassFoot           string            `json:"phone_glass_foot"` // (2.1.51) "x y w h", 0..1 of the window; empty: measured
-	PhoneGlassCar            string            `json:"phone_glass_car"`
-	PhoneGlassFP             string            `json:"phone_glass_fp"`
-	NameGen                  bool              `json:"name_gen"`                 // (2.1.50) the AI adds new names while you play
-	NameGenEveryMin          int               `json:"name_gen_every_min"`       // minutes of play between batches
-	NameGenCount             int               `json:"name_gen_count"`           // names per batch
-	DynamicBios              bool              `json:"dynamic_bios"`             // 2.0.53: companions' bios rewritten once per in-game day
-	CompKnowMoney            bool              `json:"comp_know_money"`          // 2.0.56: companions know how much money the player has
-	CombatState              bool              `json:"combat_state"`             // 2.0.66: fighters react to their fight instead of chatting
-	CombatTalkNormal         bool              `json:"combat_talk_normal"`       // (2.2.59) the player talking to someone in or just after a fight gets the conversation model, not a combat bark
-	VisionFacts              bool              `json:"vision_facts"`             // (2.2.61) OmniSight's structured facts in dialogue (only what's relevant and what that NPC could see)
-	DialogueHedgeS           float64           `json:"dialogue_hedge_s"`         // (2.2.71) an answer to you with no words after this long is asked for again in parallel (0 = off)
-	VisionLiveS              int               `json:"vision_live_s"`            // (2.2.61) how long an activity or a passer-by seen in a picture stays usable
-	VisionHazardS            int               `json:"vision_hazard_s"`          // (2.2.61) a hazard seen
-	VisionAppearanceS        int               `json:"vision_appearance_s"`      // (2.2.61) what someone was seen wearing, a vehicle's damage
-	ModelPerSpeaker          bool              `json:"model_per_speaker"`        // 2.0.71: each character keeps one model of a role's list (prompt cache)
-	Qwen3TTSModel            string            `json:"qwen3tts_model"`           // 2.0.71: local Qwen3-TTS: "0.6B" or "1.7B" (Base, clones from references)
-	CompanionsFight          bool              `json:"companions_fight"`         // 2.0.72: every companion (not only bodyguards) joins your fights
-	KeepPassengerSeat        bool              `json:"keep_passenger_seat"`      // 2.0.72: lose the struggle for the wheel as their passenger: kept in your seat
-	OverflowCars             bool              `json:"overflow_cars"`            // 2.1.81: your car is full: the rest follow in one of their cars
-	OutsideSeats             bool              `json:"outside_seats"`            // 2.1.81: companions may ride on a car's outside seats (hood, back)
-	CompanionMenu            bool              `json:"companion_menu"`           // "Companion" beside the game's Greet / Taunt on your companions
-	InteractMenu             bool              `json:"interact_menu"`            // "Interact" in the same place on everybody else
-	AidReviveLimitS          int               `json:"aid_revive_limit_s"`       // Adrenaline gets someone up only this long (s) after they went down; 0: any time
-	BackGuns                 bool              `json:"back_guns"`                // companions' put-away long guns shown on their backs, on the game's strap (on by default since 2.2.4)
-	CompanionCarMPH          int               `json:"companion_car_mph"`        // 2.1.85: how fast companions drive after you in their own car (mph)
-	CompanionCarRush         bool              `json:"companion_car_rush"`       // 2.1.88: through lights and round traffic instead of stopping
-	CrouchSilence            bool              `json:"crouch_silence"`           // 2.1.90: companions keep quiet while you crouch
-	CrouchHearPct            int               `json:"crouch_hear_pct"`          // 2.1.90: crouched, your voice carries this % of the usual distance
-	HostilesInvestigate      bool              `json:"hostiles_investigate"`     // 2.1.90: hostiles come to look when they hear voices
-	CompanionCatchUpM        int               `json:"companion_catch_up_m"`     // 2.0.75: a companion further than this is brought to you (0 = never)
-	KeepFirstVoice           bool              `json:"keep_first_voice"`         // 2.0.76: an NPC keeps the voice they were first heard in
-	NewVoiceOnPersist        bool              `json:"new_voice_on_persist"`     // 2.0.76: except: a new voice when they become persistent
-	Language                 string            `json:"language"`                 // 2.0.76: what NPCs speak and the interface is shown in (code: en, es...)
-	VISESpatialVoices        bool              `json:"vise_spatial_voices"`      // 2.0.86: NPC voices through VISE 0.5's spatial audio when it's there
-	MeetBlips                bool              `json:"meet_blips"`               // 2.0.86: meet-ups get a temporary map blip (not the waypoint)
-	Qwen3TTSPort             int               `json:"qwen3tts_port"`            // its local server's port (127.0.0.1)
-	Qwen3TTSLanguage         string            `json:"qwen3tts_language"`        // English, Spanish... or Auto
-	Qwen3TTSStream           bool              `json:"qwen3tts_stream"`          // 2.1.65: lines start playing as Qwen3-TTS makes them (faster-qwen3-tts)
-	Qwen3TTSPocketFallback   bool              `json:"qwen3tts_pocket_fallback"` // 2.1.65: Pocket-TTS speaks when Qwen3-TTS can't
-	LearnVoiceBanks          bool              `json:"learn_voice_banks"`        // 2.1.65: tie each ped to the game voice bank it speaks with (speech line hook)
-	VoiceBankURL             string            `json:"voice_bank_url"`           // 2.1.67: where the voice-bank recordings are downloaded from
-	VoiceBankAuto            bool              `json:"voice_bank_auto"`          // 2.1.67: downloaded and installed by itself when they're missing
-	VoiceBankRefs            string            `json:"voice_bank_refs"`          // 2.1.65: folder (or .rar) of the voice-bank reference WAVs; "" = ViceNet\voices\bank
-	PocketTTSPort            int               `json:"pockettts_port"`           // 2.1.14: the local Pocket-TTS server's port (127.0.0.1)
-	PocketTTSClone           bool              `json:"pockettts_clone"`          // clone people from their recordings (off: stock voices only)
-	PocketTTSThreads         int               `json:"pockettts_threads"`        // CPU threads it may use
-	LivingWorld              bool              `json:"living_world"`             // 2.1.21: run RageMC's Leonida Living World script (off by default)
-	HFToken                  string            `json:"hf_token"`                 // a Hugging Face read token (Pocket-TTS's voice-cloning weights are gated)
-	CompanionScript          string            `json:"companion_script"`         // 2.0.57: "bodyguard" (default) or "follow": the in-game script a companion runs
-	CompKnowCar              bool              `json:"comp_know_car"`            // 2.0.56: companions know whether the player's car is stolen
-	FollowerIdleS            int               `json:"follower_idle_s"`          // 2.0.53: at most one unprompted companion line every N s when nothing is happening
-	CarFollowNearS           int               `json:"car_follow_near_s"`        // 2.0.50: companions following in their car get a new destination every N s within 100 m
-	CarFollowMidS            int               `json:"car_follow_mid_s"`         // ... within 300 m
-	CarFollowFarS            int               `json:"car_follow_far_s"`         // ... further off
-	GoOverRangeM             int               `json:"go_over_range_m"`          // 2.0.50: GoOver reaches people and things within this many metres
-	GoOverReturnM            int               `json:"go_over_return_m"`         // a companion who went over follows again once you're this far from them
-	StreetLabels             map[string]string `json:"street_labels"`            // street hash -> name
-	PlayerActivities         bool              `json:"player_activities"`        // short-lived events for what the player does
-	DisabledNatives          []string          `json:"disabled_natives"`         // natives that faulted in this game build: never called again
+	SaveChain                string  `json:"save_chain"`                  // persistent NPCs, memories and relationships belong to one save chain
+	PersistFriends           bool    `json:"persist_friends"`             // friends of the player become persistent
+	PersistFriendsOfContacts bool    `json:"persist_friends_of_contacts"` // acquaintances of persistent NPCs do too
+	AcquaintanceAt           float64 `json:"acquaintance_at"`             // familiarity for "acquaintance"
+	FriendAt                 float64 `json:"friend_at"`                   // familiarity for "friend" (with liking > 0)
+	ConfidantFam             int     `json:"confidant_familiarity"`       // 2.0.64: familiarity for "confidant" (the player only)
+	ConfidantAff             int     `json:"confidant_affinity"`          // 2.0.64: liking for "confidant"
+	KeepAliveMax             int     `json:"keep_alive_max"`              // persistent NPCs kept from despawning at once
+	NameTag                  bool    `json:"name_tag"`                    // "Name, Local" over the game's interaction prompt
+	NameTagX                 float64 `json:"name_tag_x"`
+	NameTagY                 float64 `json:"name_tag_y"`
+	CombatChatter            bool    `json:"combat_chatter"` // NPCs keep talking during fights
+	CombatChatterS           int     `json:"combat_chatter_s"`
+	DevBridge                bool    `json:"dev_bridge"`       // (2.1.51) use VISE DevBridge to check ViceNet's work
+	DevBridgeURL             string  `json:"dev_bridge_url"`   // default http://127.0.0.1:19660
+	DevBridgeToken           string  `json:"dev_bridge_token"` // vise.ini's [dev_bridge] token, when set
+	PhoneGlassFoot           string  `json:"phone_glass_foot"` // (2.1.51) "x y w h", 0..1 of the window; empty: measured
+	PhoneGlassCar            string  `json:"phone_glass_car"`
+	PhoneGlassFP             string  `json:"phone_glass_fp"`
+	NameGen                  bool    `json:"name_gen"`                   // (2.1.50) the AI adds new names while you play
+	NameGenEveryMin          int     `json:"name_gen_every_min"`         // minutes of play between batches
+	NameGenCount             int     `json:"name_gen_count"`             // names per batch
+	DynamicBios              bool    `json:"dynamic_bios"`               // 2.0.53: companions' bios rewritten once per in-game day
+	CompKnowMoney            bool    `json:"comp_know_money"`            // 2.0.56: companions know how much money the player has
+	CombatState              bool    `json:"combat_state"`               // 2.0.66: fighters react to their fight instead of chatting
+	CombatTalkNormal         bool    `json:"combat_talk_normal"`         // (2.2.59) the player talking to someone in or just after a fight gets the conversation model, not a combat bark
+	VisionFacts              bool    `json:"vision_facts"`               // (2.2.61) OmniSight's structured facts in dialogue (only what's relevant and what that NPC could see)
+	DialogueHedgeS           float64 `json:"dialogue_hedge_s,omitempty"` // (2.2.71, retired in 2.3.0: carried into infer_first_content_s once)
+	// (2.3.0) inference routing and scheduling
+	InferFirstContentS      float64           `json:"infer_first_content_s"`       // a reply to you with no words after this long is cancelled and asked once more
+	InferStallS             float64           `json:"infer_stall_s"`               // a reply that stops coming mid-stream (before anything is spoken) for this long
+	InferSoftFirstSentenceS float64           `json:"infer_soft_first_sentence_s"` // reported when the first sentence takes longer (no action)
+	InferTotalS             float64           `json:"infer_total_s"`               // a whole reply to you, every attempt included
+	InferMaxAttempts        int               `json:"infer_max_attempts"`          // requests one reply may use (sequential, never at once)
+	InferFallbackProvider   string            `json:"infer_fallback_provider"`     // a second route for a slow or failing first one ("" = none: the same model again)
+	InferFallbackModel      string            `json:"infer_fallback_model"`
+	InferFallbackSameModel  bool              `json:"infer_fallback_same_model"` // with no fallback model: the same model on the fallback provider
+	DialogueReasoningOff    bool              `json:"dialogue_reasoning_off"`    // OpenRouter: no thinking before ordinary lines (a role's own reasoning setting wins)
+	ORRouting               bool              `json:"or_routing"`                // OpenRouter: ask for a fast upstream for the same model
+	ORSort                  string            `json:"or_sort"`                   // latency | throughput | price | "" (OpenRouter's default)
+	ORAllowFallbacks        bool              `json:"or_allow_fallbacks"`
+	ORMaxLatencyP90         float64           `json:"or_max_latency_p90"`        // seconds (0 = not sent)
+	ORMinThroughputP90      float64           `json:"or_min_throughput_p90"`     // tokens/s (0 = not sent)
+	ORMaxPricePrompt        float64           `json:"or_max_price_prompt"`       // $ per million tokens (0 = no limit)
+	ORMaxPriceCompletion    float64           `json:"or_max_price_completion"`   // $ per million tokens (0 = no limit)
+	BackgroundAIConcurrency int               `json:"background_ai_concurrency"` // background AI calls (memories, diaries, bios...) at once
+	VisionLiveS             int               `json:"vision_live_s"`             // (2.2.61) how long an activity or a passer-by seen in a picture stays usable
+	VisionHazardS           int               `json:"vision_hazard_s"`           // (2.2.61) a hazard seen
+	VisionAppearanceS       int               `json:"vision_appearance_s"`       // (2.2.61) what someone was seen wearing, a vehicle's damage
+	ModelPerSpeaker         bool              `json:"model_per_speaker"`         // 2.0.71: each character keeps one model of a role's list (prompt cache)
+	Qwen3TTSModel           string            `json:"qwen3tts_model"`            // 2.0.71: local Qwen3-TTS: "0.6B" or "1.7B" (Base, clones from references)
+	CompanionsFight         bool              `json:"companions_fight"`          // 2.0.72: every companion (not only bodyguards) joins your fights
+	KeepPassengerSeat       bool              `json:"keep_passenger_seat"`       // 2.0.72: lose the struggle for the wheel as their passenger: kept in your seat
+	OverflowCars            bool              `json:"overflow_cars"`             // 2.1.81: your car is full: the rest follow in one of their cars
+	OutsideSeats            bool              `json:"outside_seats"`             // 2.1.81: companions may ride on a car's outside seats (hood, back)
+	CompanionMenu           bool              `json:"companion_menu"`            // "Companion" beside the game's Greet / Taunt on your companions
+	InteractMenu            bool              `json:"interact_menu"`             // "Interact" in the same place on everybody else
+	AidReviveLimitS         int               `json:"aid_revive_limit_s"`        // Adrenaline gets someone up only this long (s) after they went down; 0: any time
+	BackGuns                bool              `json:"back_guns"`                 // companions' put-away long guns shown on their backs, on the game's strap (on by default since 2.2.4)
+	CompanionCarMPH         int               `json:"companion_car_mph"`         // 2.1.85: how fast companions drive after you in their own car (mph)
+	CompanionCarRush        bool              `json:"companion_car_rush"`        // 2.1.88: through lights and round traffic instead of stopping
+	CrouchSilence           bool              `json:"crouch_silence"`            // 2.1.90: companions keep quiet while you crouch
+	CrouchHearPct           int               `json:"crouch_hear_pct"`           // 2.1.90: crouched, your voice carries this % of the usual distance
+	HostilesInvestigate     bool              `json:"hostiles_investigate"`      // 2.1.90: hostiles come to look when they hear voices
+	CompanionCatchUpM       int               `json:"companion_catch_up_m"`      // 2.0.75: a companion further than this is brought to you (0 = never)
+	KeepFirstVoice          bool              `json:"keep_first_voice"`          // 2.0.76: an NPC keeps the voice they were first heard in
+	NewVoiceOnPersist       bool              `json:"new_voice_on_persist"`      // 2.0.76: except: a new voice when they become persistent
+	Language                string            `json:"language"`                  // 2.0.76: what NPCs speak and the interface is shown in (code: en, es...)
+	VISESpatialVoices       bool              `json:"vise_spatial_voices"`       // 2.0.86: NPC voices through VISE 0.5's spatial audio when it's there
+	MeetBlips               bool              `json:"meet_blips"`                // 2.0.86: meet-ups get a temporary map blip (not the waypoint)
+	Qwen3TTSPort            int               `json:"qwen3tts_port"`             // its local server's port (127.0.0.1)
+	Qwen3TTSLanguage        string            `json:"qwen3tts_language"`         // English, Spanish... or Auto
+	Qwen3TTSStream          bool              `json:"qwen3tts_stream"`           // 2.1.65: lines start playing as Qwen3-TTS makes them (faster-qwen3-tts)
+	Qwen3TTSPocketFallback  bool              `json:"qwen3tts_pocket_fallback"`  // 2.1.65: Pocket-TTS speaks when Qwen3-TTS can't
+	LearnVoiceBanks         bool              `json:"learn_voice_banks"`         // 2.1.65: tie each ped to the game voice bank it speaks with (speech line hook)
+	VoiceBankURL            string            `json:"voice_bank_url"`            // 2.1.67: where the voice-bank recordings are downloaded from
+	VoiceBankAuto           bool              `json:"voice_bank_auto"`           // 2.1.67: downloaded and installed by itself when they're missing
+	VoiceBankRefs           string            `json:"voice_bank_refs"`           // 2.1.65: folder (or .rar) of the voice-bank reference WAVs; "" = ViceNet\voices\bank
+	PocketTTSPort           int               `json:"pockettts_port"`            // 2.1.14: the local Pocket-TTS server's port (127.0.0.1)
+	PocketTTSClone          bool              `json:"pockettts_clone"`           // clone people from their recordings (off: stock voices only)
+	PocketTTSThreads        int               `json:"pockettts_threads"`         // CPU threads it may use
+	LivingWorld             bool              `json:"living_world"`              // 2.1.21: run RageMC's Leonida Living World script (off by default)
+	HFToken                 string            `json:"hf_token"`                  // a Hugging Face read token (Pocket-TTS's voice-cloning weights are gated)
+	CompanionScript         string            `json:"companion_script"`          // 2.0.57: "bodyguard" (default) or "follow": the in-game script a companion runs
+	CompKnowCar             bool              `json:"comp_know_car"`             // 2.0.56: companions know whether the player's car is stolen
+	FollowerIdleS           int               `json:"follower_idle_s"`           // 2.0.53: at most one unprompted companion line every N s when nothing is happening
+	CarFollowNearS          int               `json:"car_follow_near_s"`         // 2.0.50: companions following in their car get a new destination every N s within 100 m
+	CarFollowMidS           int               `json:"car_follow_mid_s"`          // ... within 300 m
+	CarFollowFarS           int               `json:"car_follow_far_s"`          // ... further off
+	GoOverRangeM            int               `json:"go_over_range_m"`           // 2.0.50: GoOver reaches people and things within this many metres
+	GoOverReturnM           int               `json:"go_over_return_m"`          // a companion who went over follows again once you're this far from them
+	StreetLabels            map[string]string `json:"street_labels"`             // street hash -> name
+	PlayerActivities        bool              `json:"player_activities"`         // short-lived events for what the player does
+	DisabledNatives         []string          `json:"disabled_natives"`          // natives that faulted in this game build: never called again
 
 	// Script labels: game script hash -> what it is (labelled ones are narrated as events)
 	ScriptLabels map[string]string `json:"script_labels"`
@@ -582,7 +607,7 @@ func defaultConfig() *Config {
 		HeadLook:                      true,
 		FollowerDetourS:               120,
 		Diaries:                       true,
-		DiaryMinutes:                  30,
+		DiaryMinutes:                  60,
 		Thoughts:                      true,
 		OverheadVanilla:               true,
 		ThoughtsKept:                  15,
@@ -682,7 +707,18 @@ func defaultConfig() *Config {
 		CombatTalkNormal:              true,
 		VisionFacts:                   true,
 		VisionLiveS:                   20,
-		DialogueHedgeS:                5,
+		InferFirstContentS:            5,
+		InferStallS:                   3,
+		InferSoftFirstSentenceS:       6,
+		InferTotalS:                   12,
+		InferMaxAttempts:              2,
+		DialogueReasoningOff:          true,
+		ORRouting:                     true,
+		ORSort:                        "latency",
+		ORAllowFallbacks:              true,
+		ORMaxLatencyP90:               3,
+		ORMinThroughputP90:            40,
+		BackgroundAIConcurrency:       1,
 		VisionHazardS:                 30,
 		VisionAppearanceS:             900,
 		ModelPerSpeaker:               true,
@@ -785,7 +821,12 @@ func defaultConfig() *Config {
 		GMDevelopments:           true,
 		TalkPackageIdleS:         40, // (2.2.26) a 30-45 s grace after each line (was 10)
 		MemoryMaxRecall:          5,
-		MemoryConcurrency:        3,
+		MemoryConcurrency:        1,
+		MemCooldownMin:           5,
+		MemConsolidateS:          60,
+		MemImportantMin:          8,
+		DiaryConcurrency:         1,
+		DiaryUrgentMin:           15,
 		MemMaxGapS:               240,
 		MemMaxSegmentS:           1200,
 		MemMinSegmentS:           0,
@@ -1144,6 +1185,11 @@ func loadConfig(dir string) {
 		}
 
 	}
+	if versionLess(c.ConfigVersion, "2.3.0") && c.DialogueHedgeS > 0 {
+		// (2.3.0) the parallel re-ask is gone: its wait becomes the first-words timeout of the one request
+		c.InferFirstContentS = min(max(c.DialogueHedgeS, 2), 20)
+	}
+	c.DialogueHedgeS = 0
 	if versionLess(c.ConfigVersion, "2.2.7") {
 		c.QuestIntel, c.QuestIntelMinutes = true, 40 // (2.2.7) new
 	}

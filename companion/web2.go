@@ -728,7 +728,7 @@ func webV2(mux *http.ServeMux) {
 		_ = readBody(r, &in)
 		ok(w, map[string]bool{"deleted": deleteMemory(in.ID)})
 	})
-	mux.HandleFunc("POST /api/fw/memory/flush", func(w http.ResponseWriter, r *http.Request) { closeSegments(true); ok(w, nil) })
+	mux.HandleFunc("POST /api/fw/memory/flush", func(w http.ResponseWriter, r *http.Request) { closeSegments(true); flushMemBatches(); ok(w, nil) })
 	mux.HandleFunc("GET /api/fw/scene/items", func(w http.ResponseWriter, r *http.Request) { ok(w, sceneInventoryStatus()) })
 	mux.HandleFunc("POST /api/fw/knowledge/restore", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {

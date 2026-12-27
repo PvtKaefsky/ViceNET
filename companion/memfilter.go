@@ -17,6 +17,7 @@ package main
 
 import (
 	"net/http"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -231,6 +232,7 @@ type memFilterStats struct {
 	Purged          int            `json:"queued_jobs_purged"`
 	DiaryNotes      int            `json:"diary_notes"`
 	BackgroundWaits int            `json:"background_waits_for_player"`
+	EmbedsAvoided   int            `json:"embedding_calls_avoided"` // (2.3.0)
 	RejectedByType  map[string]int `json:"rejected_by_type"`
 }
 
@@ -412,39 +414,111 @@ func worthKeeping(key string, obs []Observation) []Observation {
 // playerReplyPending: someone is answering the player right now (or about to).
 func playerReplyPending() bool { return p0Active.Load() > 0 || holdingForReply() }
 
-// waitPlayerFirst: background AI work (memories, diaries, bios of people nobody's talking to) waits while a reply
-// to the player is being made, up to max; it never starts a call alongside one.
-func waitPlayerFirst(max time.Duration) {
-	if !playerReplyPending() {
+// waitPlayerFirst: background AI work (memories, diaries, bios of people nobody's talking to) waits while the
+// player is waiting on a reply. (2.3.0) The time given is no longer a way past it: a background job that's waited
+// long still waits (the reply's AI call ends, or the hold for it does, within 45 s). The AI call itself is admitted
+// by priority too (inference_router.go), so this only saves building a prompt that would have to wait.
+func waitPlayerFirst(_ time.Duration) {
+	if !playerWaiting() {
 		return
 	}
 	mfCount(func(s *memFilterStats) { s.BackgroundWaits++ })
-	for t0 := time.Now(); playerReplyPending() && time.Since(t0) < max; {
-		time.Sleep(150 * time.Millisecond)
-	}
+	waitForegroundIdle()
 }
 
 // ---------------------------------------------------------------- cleanup of old memories (opt-in, dry run first)
 
 var memCleanupRe = regexp.MustCompile(`(?i)\b(said|says|saying|told me|went) ['"“]?(hey|hi|hello|yo|sup|what'?s up|good (morning|evening|night)|thanks|thank you|bye)\b|\bgreeted me\b|\bsaid hello\b|\bsaid hi\b|\bjust stood there\b|\bnothing came of it\b|\bdidn'?t follow up\b`)
 
-// cleanupCandidates: old segment memories that only record a greeting or nothing happening (low importance, no
-// significant word). Never diary entries, manual or API memories.
-func cleanupCandidates() []Memory {
+// cleanupCand (2.3.0): a memory the cleanup would set aside, and why.
+type cleanupCand struct {
+	Memory
+	Why    string `json:"why"`
+	KeepID int64  `json:"kept_instead,omitempty"` // the memory that already holds it
+}
+
+// cleanupCandidates: memories that add nothing, each with the reason: a greeting or nothing happening; the same
+// words twice for one person; a second summary of exactly the same events; a diary entry, goal or opinion that was
+// copied into memories (the diary and their record hold those now). Never manual or API memories, never a diary
+// copy whose entry isn't in their diary any more, never another person's memory (perspectives are kept apart),
+// never anything important (0.8 or more).
+func cleanupCandidates() []cleanupCand {
+	diaryText := map[string]map[string]bool{}
+	hasGoal := map[string]bool{}
+	for _, n := range allNPCs() {
+		hasGoal[n.Key] = strings.TrimSpace(n.CurrentGoal) != ""
+		if len(n.Diary) == 0 {
+			continue
+		}
+		set := map[string]bool{}
+		for _, d := range n.Diary {
+			set[normMem(d.Text)] = true
+		}
+		diaryText[n.Key] = set
+	}
 	memMu.Lock()
 	defer memMu.Unlock()
-	var out []Memory
-	for _, l := range memories {
-		for _, m := range l {
-			if m.Source != "segment" || m.Invalid != "" || m.Importance > 0.5 {
+	var out []cleanupCand
+	for key, l := range memories {
+		seenText := map[string]*Memory{}
+		var withEvents []*Memory
+		goals, opinions := 0, 0
+		// newest first: the latest goal / opinion is the one kept
+		ord := append([]*Memory(nil), l...)
+		sort.Slice(ord, func(i, j int) bool { return ord[i].Time.After(ord[j].Time) })
+		for _, m := range ord {
+			if m.Invalid != "" || m.Source == "manual" || m.Source == "api" {
 				continue
 			}
-			if diaryTagRe.MatchString(m.Content+" "+strings.Join(m.Tags, " ")) || !memCleanupRe.MatchString(m.Content) {
+			add := func(why string, keep int64) {
+				c := *m
+				c.Embedding = nil
+				out = append(out, cleanupCand{c, why, keep})
+			}
+			tags := " " + strings.Join(m.Tags, " ") + " "
+			switch {
+			case m.Source == "diary" && strings.Contains(tags, " goal "):
+				goals++
+				if goals > 1 || hasGoal[key] {
+					add("a diary goal copied into memories (their current goal is on their record)", 0)
+				}
+				continue
+			case m.Source == "diary" && strings.Contains(tags, " opinion "):
+				opinions++
+				if opinions > 1 {
+					add("an older diary opinion (the latest is kept)", 0)
+				}
+				continue
+			case m.Source == "diary" && diaryText[key][normMem(m.Content)]:
+				add("a diary entry copied into memories (it's in their diary)", 0)
 				continue
 			}
-			c := *m
-			c.Embedding = nil
-			out = append(out, c)
+			if m.Importance >= 0.8 {
+				continue
+			}
+			nc := normMem(m.Content)
+			if prev := seenText[nc]; prev != nil {
+				add("the same words as a newer memory", prev.ID)
+				continue
+			}
+			seenText[nc] = m
+			dupOf := int64(0)
+			for _, x := range withEvents {
+				if sameEvents(x.Events, m.Events) {
+					dupOf = x.ID
+					break
+				}
+			}
+			if dupOf != 0 {
+				add("another summary of exactly the same events", dupOf)
+				continue
+			}
+			if len(m.Events) > 0 {
+				withEvents = append(withEvents, m)
+			}
+			if m.Source == "segment" && m.Importance <= 0.5 && !diaryTagRe.MatchString(m.Content+tags) && memCleanupRe.MatchString(m.Content) {
+				add("only a greeting or nothing happening", 0)
+			}
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Time.After(out[j].Time) })
@@ -453,23 +527,30 @@ func cleanupCandidates() []Memory {
 
 const memCleanupMark = "cleanup: only a greeting or nothing happening"
 
-// applyCleanup: marks them unused (kept on file, restorable), or restores the ones it marked.
+// applyCleanup: marks them unused (kept on file, restorable), or restores the ones it marked. (2.3.0) The memory
+// file is copied first; running it twice changes nothing more.
 func applyCleanup(restore bool) int {
-	ids := map[int64]bool{}
+	why := map[int64]string{}
 	if !restore {
 		for _, m := range cleanupCandidates() {
-			ids[m.ID] = true
+			why[m.ID] = m.Why
+		}
+		if len(why) > 0 {
+			saveMemories()
+			if b, err := os.ReadFile(memFile()); err == nil {
+				_ = os.WriteFile(memFile()+".before-cleanup-"+time.Now().Format("20060102-150405")+".bak", b, 0o644)
+			}
 		}
 	}
 	n := 0
 	memMu.Lock()
 	for _, l := range memories {
 		for _, m := range l {
-			if restore && m.Invalid == memCleanupMark {
+			if restore && strings.HasPrefix(m.Invalid, "cleanup:") {
 				m.Invalid = ""
 				n++
-			} else if !restore && ids[m.ID] {
-				m.Invalid = memCleanupMark
+			} else if w, ok := why[m.ID]; !restore && ok && m.Invalid == "" {
+				m.Invalid = "cleanup: " + w
 				n++
 			}
 		}
@@ -511,7 +592,7 @@ func webMemFilter(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]any{"stats": st, "segments": seg, "pending_observations": pend, "diary_notes_waiting": notes,
 			"thresholds": map[string]int{"memory": memPersistMin(), "diary_note": memDiaryMin()}, "recent": log,
-			"player_reply_pending": playerReplyPending()})
+			"player_reply_pending": playerReplyPending(), "consolidation": memBatchStatus(), "scheduler": schedStats()})
 	})
 	// GET: the dry run (what would be set aside); POST {"apply":true} marks them unused, {"restore":true} undoes it
 	mux.HandleFunc("/api/v1/memory/cleanup", func(w http.ResponseWriter, r *http.Request) {
@@ -537,11 +618,15 @@ func webMemFilter(mux *http.ServeMux) {
 			Who     string    `json:"who"`
 			Time    time.Time `json:"time"`
 			Content string    `json:"content"`
+			Why     string    `json:"why"`
+			Keep    int64     `json:"kept_instead,omitempty"`
 		}
 		var rows []row
+		byWhy := map[string]int{}
 		for _, m := range c {
-			rows = append(rows, row{m.ID, m.ActorName, m.Time, truncate(m.Content, 200)})
+			rows = append(rows, row{m.ID, m.ActorName, m.Time, truncate(m.Content, 200), m.Why, m.KeepID})
+			byWhy[m.Why]++
 		}
-		writeJSON(w, map[string]any{"dry_run": true, "count": len(rows), "memories": rows})
+		writeJSON(w, map[string]any{"dry_run": true, "count": len(rows), "memories": rows, "by_reason": byWhy})
 	})
 }

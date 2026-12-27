@@ -21,6 +21,7 @@ type turnTrace struct {
 	order   []string
 	Outcome string  `json:"outcome"` // spoken | dropped
 	TotalMs float64 `json:"total_ms"`
+	TurnID  string  `json:"turn_id,omitempty"` // (2.3.0) the inference turn (AI calls carry the same id)
 	mu      sync.Mutex
 }
 
@@ -37,6 +38,16 @@ func beginTrace(speaker, target, trigger string) *turnTrace {
 	id := traceID
 	traceMu.Unlock()
 	return &turnTrace{ID: id, Speaker: npcName(speaker), Target: target, Trigger: truncate(trigger, 120), Start: time.Now(), Stages: map[string]float64{}}
+}
+
+// setTurn (2.3.0): the inference turn this line belongs to.
+func (t *turnTrace) setTurn(id string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.TurnID = id
+	t.mu.Unlock()
 }
 
 // mark: a stage was reached (the first time counts).

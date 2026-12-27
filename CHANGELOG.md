@@ -1,5 +1,60 @@
 # ViceNet changelog
 
+## 2.3.0
+
+**Faster, steadier answers, and less wasted AI work.** This release rebuilds how ViceNet asks the AI for things. The goals: replies to you come first, slow providers are worked around, fewer background calls, and every NPC gets a voice of the right sex from their first line.
+
+**Replies to you**
+- **No more parallel re-asks.** 2.2.71's "ask again after 5 s" sent a second copy of the request and let the first keep running. Now each reply is one request. If it gives no words in time (5 s by default, longer for a route that's always slower to start), or stops part way before anything is said, it's cancelled and its connection closed, and then one replacement goes out. That replacement uses your fallback route if you set one; otherwise it's the same model with the slow upstream skipped. Never two at once. Your old "ask again after" value becomes the new first-words timeout.
+- **One budget per reply.** Each reply has one turn id, one deadline (12 s), and at most 2 requests in total. That covers everything that asks the model for it, including guardrails, so retry chains can't stack up into 15-30 s waits. A reply that used its budget isn't started over by the reply tracker.
+- **Called off means called off.** Some replies are no longer needed: you said something newer to the same person, the speaker died or left, or the save changed. That reply's request is cancelled. Nothing of it is said, done or remembered.
+- **Delivered means delivered.** A reply counts as answered only when that person's answer to you goes out. Other chatter from them no longer counts.
+- **Less thinking before ordinary lines (OpenRouter).** Models that think first are asked not to for NPC lines, or to think as little as they allow. A role's own reasoning setting still wins.
+
+**Routing around slow providers**
+- **Real speed numbers.** Every call records which route it took (provider, model, and the OpenRouter upstream when OpenRouter reports it), plus time to first words, speed, failures, rate limits and stalls.
+- **Health states.** Each route is healthy, degraded, cooling down (2 minutes, growing to at most 15) or recovering. Retry-After is respected.
+- **Skipping slow upstreams.** OpenRouter replies ask for a fast upstream of the same model and skip upstreams that are cooling down. The request uses OpenRouter's sort, fallbacks, preferred latency/throughput and an optional price ceiling.
+- **No test calls.** Nothing is sent just to test a provider; the numbers come from real calls.
+
+**Background work waits for you**
+- **Every AI call has a priority:** replies to you; then important lines (a visitor's purpose, quest and business talk, companions); then NPC chatter; then background work (memories, diaries, bios, IntelEngine planning).
+- **Background calls never start while you're waiting on a reply.** The old time limit that let them go ahead anyway is gone.
+- **Local servers.** On a one-slot local server (LM Studio, Ollama, llama.cpp, KoboldCpp), background work runs only when the server is idle.
+- **Voices.** A reply to you has its own voice slot, so a slow voice for someone else can't hold it up. When you speak, lines waiting for a voice are dropped without being made.
+
+**Guardrails no longer cost extra calls**
+- **No second request** for repeated phrasing between NPCs, talking about someone who's present ("Yaneisy's lease papers are ready"), or similar wording in an answer to you. These are handled locally.
+- **Made-up shared past:** just those sentences are left out.
+- **Still asked again** (within the reply's budget): an empty answer to your question, and a word-for-word repeat to you.
+
+**Memories and diaries**
+- **One memory per incident.** A person's events are batched and written up together once things go quiet (60 s), with at least 5 minutes between one person's memory calls. A gun drawn, a fight, an escape and the talk after it become one memory, not five. Important events (a death, a betrayal) skip the wait. The wait only batches; it never throws anything away.
+- **One call per person.** Only one memory call per person at a time. A new install writes one memory at a time overall.
+- **Complete before anyone sees it.** A memory is stored together with its events and facts, so nothing sees it half-finished.
+- **No AI call for plain facts.** A batch that's only structured facts (a payment, a hire, a job done) is stored as the record of those facts.
+- **Importance is capped.** A memory's importance can't be raised above what its events weighed.
+- **No duplicates.** A duplicate is caught before it's embedded. The same words are embedded once and reused. Thoughts, moods, goals and minor records use the offline embedder. While you wait on a reply, remote embeddings are put off until it's done.
+- **No hidden call before NPC lines.** Recalling memories for an NPC line no longer makes an extra AI call to rewrite the search. It's a setting, off by default.
+- **Diaries aren't copied into memories.** Entries stay in the diary. A diary's new goal and opinion replace the ones on the person's record instead of becoming new memories each time. The diary's own context uses them.
+- **One diary entry at a time.** Diaries are written one per person at a time, and one at a time overall by default. Notes that arrive while an entry is being written wait for the next one.
+- **Hourly diaries on new installs.** New installs write a diary entry at most hourly (15 minutes after a death, fight or injury). Your existing interval is kept.
+- **Memory cleanup preview.** It now also finds the same words twice, a second summary of the same events, diary goals and opinions copied into memories, and diary entries copied into memories. Each comes with its reason. The memory file is backed up before anything is set aside, and setting aside can be undone. Manual and API memories, other people's perspectives and important memories are never touched.
+
+**Voices always match who's speaking**
+- **Sex from the game, never guessed.** Someone's sex comes from the game's ped or their record. A person who can't be resolved gets no automatic voice: their line is shown as a subtitle. They never fall back to a woman's voice.
+- **Every voice is checked.** The checks use what's known about each voice: the engines' voice lists, the voice catalogue, Windows' own voice attributes, Piper's speaker lists, Pocket-TTS's voice names, and clones of the person's own game recording. If a voice doesn't fit, a verified voice of the right sex is used instead, and the reason is kept.
+- **No wrong-sex defaults.** No more defaults to a man's ElevenLabs voice or to OpenAI's "alloy". When Pocket-TTS or Qwen3-TTS fall back to a Windows voice, it's one of the same sex.
+- **First lines don't wait.** A first line never waits for a voice being designed; the designed voice is used from a later line on.
+- **Reused entities are checked.** GTA reuses entity ids; a line made for whoever was there before isn't said by the new person.
+- **Lines made ahead.** These are tied to the person, their sex, the voice, the tone and the text.
+
+**Dashboard**
+- **Settings → Inference routing:** the routing preference, OpenRouter routing on or off, latency and speed preferences, price ceilings, no thinking before lines, the timeouts, the deadline, attempts, a fallback provider and model, and background calls at once. Provider health has a button to clear penalties.
+- **Settings → Memory:** the memory cooldown, the consolidation wait, the importance that skips the wait, diary concurrency and the urgent diary interval.
+- **AI call details:** priority, turn and attempt, the upstream that served it, the wait for its turn, time to first words, failover and cancellation reasons, and the routing asked for. Cost is marked as reported by the provider or not reported.
+- **Diagnostics:** memory stats (consolidations, fact-only records, embeddings avoided, deferred background calls) and a Voices table showing each person's sex and its source, their voice and what it is, where it came from, and any rejected voice. There's a test that resolves someone's voice without speaking.
+
 ## 2.2.71
 
 **Answers to you come much faster.** Hana's answer to "hana, hello?" took 24 seconds, for two reasons:

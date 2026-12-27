@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -204,26 +205,20 @@ func TestOverheardTiers(t *testing.T) {
 	}
 }
 
-// 7 + 8: background calls wait while a reply to the player is being made (bounded), and go at once otherwise
+// 7 + 8: background calls wait while a reply to the player is being made, and go at once otherwise. (2.3.0) The
+// wait has no timeout that lets them go alongside it: it lasts as long as the reply's AI call.
 func TestBackgroundWaitsForPlayerReply(t *testing.T) {
 	t0 := time.Now()
 	waitPlayerFirst(2 * time.Second)
 	if time.Since(t0) > 100*time.Millisecond {
 		t.Fatal("waited with no reply pending")
 	}
-	p0Active.Add(1)
-	go func() { time.Sleep(400 * time.Millisecond); p0Active.Add(-1) }()
+	rel, _, _ := admit(context.Background(), PrioPlayer, "openrouter")
+	go func() { time.Sleep(600 * time.Millisecond); rel() }()
 	t0 = time.Now()
-	waitPlayerFirst(5 * time.Second)
-	if d := time.Since(t0); d < 350*time.Millisecond || d > 2*time.Second {
-		t.Fatalf("waited %v (the reply took 400 ms)", d)
-	}
-	p0Active.Add(1)
-	t0 = time.Now()
-	waitPlayerFirst(300 * time.Millisecond)
-	p0Active.Add(-1)
-	if d := time.Since(t0); d > time.Second {
-		t.Fatalf("the wait isn't bounded: %v", d)
+	waitPlayerFirst(100 * time.Millisecond) // the time given doesn't let it go early
+	if d := time.Since(t0); d < 550*time.Millisecond || d > 2*time.Second {
+		t.Fatalf("waited %v (the reply took 600 ms)", d)
 	}
 }
 
