@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Guardrails (1.23):
@@ -128,7 +130,7 @@ func varyOpener(n NPC, line string) string {
 			if rest == "" {
 				return line
 			}
-			return line[m[2]:m[3]] + strings.ToUpper(rest[:1]) + rest[1:]
+			return line[m[2]:m[3]] + capitalizeOpening(rest)
 		}
 	}
 	return line
@@ -221,7 +223,7 @@ func tameFillers(n NPC, line string) string {
 	line = regexp.MustCompile(`^[,\s]+`).ReplaceAllString(line, "")
 	line = regexp.MustCompile(`,\s*,`).ReplaceAllString(line, ",")
 	if line != "" {
-		line = strings.ToUpper(line[:1]) + line[1:]
+		line = capitalizeOpening(line)
 	}
 	return strings.TrimSpace(line)
 }
@@ -230,6 +232,21 @@ func tameFillers(n NPC, line string) string {
 // interjections from someone's speech style. Their traits shape what they think, not how it's worded.
 var plainDrop = regexp.MustCompile(`(?i)(,\s*)?\b(literally|high[- ]?key|low[- ]?key|no cap|deadass|on god|bro|bruh|babe|bestie|fam|brah|dawg|sweetheart|sweetie|honey|darling|coño|oye|asere|sak pase|wah gwan|like,)\b(\s*[,!]+)?`)
 
+// capitalizeOpening uppercases the first letter after optional opening punctuation.
+func capitalizeOpening(s string) string {
+	i := strings.IndexFunc(s, func(r rune) bool {
+		return !strings.ContainsRune(`¿¡"“«' `, r)
+	})
+	if i < 0 {
+		return s
+	}
+	r, size := utf8.DecodeRuneInString(s[i:])
+	if !unicode.IsLetter(r) {
+		return s
+	}
+	return s[:i] + string(unicode.ToUpper(r)) + s[i+size:]
+}
+
 func plainThought(t string) string {
 	t = plainDrop.ReplaceAllString(t, " ")
 	t = regexp.MustCompile(`\s{2,}`).ReplaceAllString(t, " ")
@@ -237,7 +254,7 @@ func plainThought(t string) string {
 	t = regexp.MustCompile(`^[,\s]+`).ReplaceAllString(t, "")
 	t = strings.TrimSpace(t)
 	if t != "" {
-		t = strings.ToUpper(t[:1]) + t[1:]
+		t = capitalizeOpening(t)
 	}
 	return t
 }
