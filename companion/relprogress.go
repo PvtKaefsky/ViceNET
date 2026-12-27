@@ -334,6 +334,7 @@ func applyRel(npcKey, txID, kind, source, reason string, base *RelDelta, ctx Rew
 	if ap.Affinity != 0 || ap.Familiarity != 0 {
 		bumpRelation(npcKey, "player", ap.Familiarity, ap.Affinity, reason)
 	}
+	go relHudNote(npcKey, ap.Affinity+ap.Trust*0.5, map[bool]string{true: "the hangout", false: strings.ReplaceAll(kind, "_", " ")}[source == "hangout"], source == "hangout") // (2.2.59)
 	emitEvent("relationship_changed", map[string]any{"kind": kind, "source": source, "affinity": ap.Affinity, "trust": ap.Trust, "respect": ap.Respect, "loyalty": ap.Loyalty, "tx": txID},
 		entOf(npcKey), "player", EmitOpts{Text: fmt.Sprintf("%s's view of %s changed (%s)", firstNonEmpty(name, "someone"), playerName(), strings.ReplaceAll(kind, "_", " ")), ShortLived: true, Importance: 1})
 	return ap, true

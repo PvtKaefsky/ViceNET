@@ -92,6 +92,7 @@ func apiV1(mux *http.ServeMux) {
 	apiOpenFolder(h) // (2.2.51 openfolder.go) the YAML folders in File Explorer
 	apiRollback(h)   // (2.2.51 rollback.go) an earlier save loaded: wipe what hasn't happened yet?
 	apiGoto(h)       // (2.2.6 actor_goto.go) send someone somewhere, hear back how it went
+	apiSituations(h) // (2.2.59 situation.go) the ongoing situations, and one person's view of them
 	apiWorld(h)      // (2.2.56 worldapi.go) the World Registry: properties, organizations, offices, parties, gangs, territories
 
 	// ---- mods

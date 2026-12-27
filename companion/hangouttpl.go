@@ -97,12 +97,12 @@ func checkHangoutTemplates() error {
 
 // planHangoutFromDashboard: mode "start" (it's on now) or "invite" (they text you an invitation).
 func planHangoutFromDashboard(orgID, tpl, activity, prefs, mode string, friends []string) (*hangoutPlan, error) {
-	return planHangoutFromDashboardAt(orgID, tpl, activity, prefs, mode, friends, "", "")
+	return planHangoutFromDashboardAt(orgID, tpl, activity, prefs, mode, friends, "", "", "")
 }
 
 // planHangoutFromDashboardAt (2.2.58): with a registered property as the venue and a host (both optional),
 // checked against the template's needs before anything is written.
-func planHangoutFromDashboardAt(orgID, tpl, activity, prefs, mode string, friends []string, hostID, propID string) (*hangoutPlan, error) {
+func planHangoutFromDashboardAt(orgID, tpl, activity, prefs, mode string, friends []string, hostID, propID, startTime string) (*hangoutPlan, error) {
 	g, ok := apiPerson(orgID)
 	if !ok || g.Key == "" {
 		return nil, errors.New("no such person")
@@ -165,6 +165,9 @@ func planHangoutFromDashboardAt(orgID, tpl, activity, prefs, mode string, friend
 	hgMu.Lock()
 	p.Template = tpl
 	p.PropertyID, p.HostKey = propID, hostKey
+	if startTime = strings.TrimSpace(startTime); startTime != "" { // (2.2.59) for a time
+		p.When, p.StartGame = startTime, hangoutStartFor(startTime)
+	}
 	p.Phone = !organiserNearPlayer(g)
 	if mode == "invite" {
 		p.Why, p.Phone = "npc:dashboard", true
@@ -241,6 +244,29 @@ func apiHangouts(h func(string, func(http.ResponseWriter, *http.Request))) {
 		}
 		ok(w, map[string]any{"templates": ts, "plans": hangoutPlansView(), "templates_ok": checkHangoutTemplates() == nil})
 	})
+	// (2.2.59) the places that sell food and drinks, by the game's map groups (and the dashboard's own choices)
+	h("GET /api/v1/food-places", func(w http.ResponseWriter, r *http.Request) {
+		ok(w, map[string]any{"groups": foodCats, "places": foodPlacesView()})
+	})
+	h("POST /api/v1/food-places", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Name, Group string }
+		if readJSON(r, &in) != nil || strings.TrimSpace(in.Name) == "" {
+			fail(w, 400, `{"name": "a place", "group": "one of the groups, none, or auto"}`)
+			return
+		}
+		valid := in.Group == "" || in.Group == "auto" || in.Group == "none"
+		for _, c := range foodCats {
+			if in.Group == c {
+				valid = true
+			}
+		}
+		if !valid {
+			fail(w, 400, "group: one of "+strings.Join(foodCats, ", ")+", none or auto")
+			return
+		}
+		setFoodOverride(in.Name, in.Group)
+		ok(w, map[string]any{"ok": true})
+	})
 	h("POST /api/v1/hangouts/preview", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Organizer  string `json:"organizer"`
@@ -266,6 +292,7 @@ func apiHangouts(h func(string, func(http.ResponseWriter, *http.Request))) {
 			Mode         string   `json:"mode"`       // start | invite
 			PropertyID   string   `json:"propertyId"` // (2.2.58) a registered property as the venue
 			HostID       string   `json:"hostId"`     // (2.2.58) whose gathering it is
+			StartTime    string   `json:"startTime"`  // (2.2.59) a game time ("21:00", "9 PM", "in 2 hours"); empty: now
 		}
 		if readJSON(r, &in) != nil || strings.TrimSpace(in.Organizer) == "" {
 			fail(w, 400, `{"organizer": "a person", "mode": "start" | "invite", "template": "id" | "random" | "", "activity", "participants": [...], "preferences"}`)
@@ -278,7 +305,13 @@ func apiHangouts(h func(string, func(http.ResponseWriter, *http.Request))) {
 			fail(w, 409, "Missions & Hangouts are turned off")
 			return
 		}
-		p, err := planHangoutFromDashboardAt(in.Organizer, in.Template, strings.TrimSpace(in.Activity), strings.TrimSpace(in.Preferences), in.Mode, in.Participants, in.HostID, in.PropertyID)
+		if t := strings.TrimSpace(in.StartTime); t != "" {
+			if _, okT := hangoutMinutesUntil(t, 12, 0); !okT {
+				fail(w, 400, "startTime: a game time like 21:00, 9 PM or in 2 hours")
+				return
+			}
+		}
+		p, err := planHangoutFromDashboardAt(in.Organizer, in.Template, strings.TrimSpace(in.Activity), strings.TrimSpace(in.Preferences), in.Mode, in.Participants, in.HostID, in.PropertyID, in.StartTime)
 		if err != nil {
 			fail(w, 409, err.Error())
 			return
@@ -358,9 +391,24 @@ func hangoutPlacesIn(places []Place, g NPC, p *hangoutPlan) (area string, list [
 			}
 		}
 	}
+	// (2.2.59) eating and drinking only where the game sells food and drinks (its map's six food & drink groups)
+	foodGroups := map[string][]string{"food": {"Fast Food", "Cafes & Takeout", "Street Food"}, "drinks": {"Bars", "Liquor Stores"}, "coffee": {"Cafes & Takeout"}}
 	fits := func(pl Place) bool {
 		if len(kinds) == 0 {
 			return true
+		}
+		fc := foodDrinkCat(pl)
+		for _, k := range kinds {
+			for _, g := range foodGroups[k] {
+				if fc == g {
+					return true
+				}
+			}
+		}
+		if pl.Category == "Food & Drink" || pl.Category == "Nightlife" {
+			// a food or drinks place not in the needed group (a sit-down restaurant, a bar for coffee) never fits
+			// a food, drinks or coffee step; other kinds (a scenic walk, the beach) don't use these
+			return false
 		}
 		if cats[pl.Category] {
 			return true

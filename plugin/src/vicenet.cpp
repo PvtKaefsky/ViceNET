@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.2.58"
+#define VN_VERSION "2.2.59"
 
 namespace {
 
@@ -5038,6 +5038,7 @@ struct Loco {
     // (2.2.40) independent walks only
     bool indep = false, useSpot = false, backing = false, spotRoute = false; float arrive = 0.f; Vector3 spot{}, tAt{}; int slot = 0;
     uint64_t stillSince = 0; char restart[24] = {};
+    uint64_t carSideUntil = 0;  // (2.2.59) stepping round a car in the way: the walk is asked for again after
 };
 Loco g_loco[24];
 constexpr float kLocoSpotNear = 8.f;  // (2.2.42) the standing spot is aimed at only within this of the person
@@ -5401,9 +5402,114 @@ void spaceTick(uint64_t now) {
         }
     }
 }
+// (2.2.59) A car in the way. People ViceNet walks (a companion following you, a walk over to someone or a spot)
+// kept pressing into the side of a parked car, legs going, going nowhere: a slide along it still counted as moving,
+// and the recovery waited 6-20 s. Now someone barely moving with a car right in front of them (within 2.5 m,
+// ahead of them) for 1.2 s steps round it at once: a companion gets their side step (the existing one, without
+// the climb try first), a walk a standable spot past the car's nearer end, then the walk is asked for again.
+// Nothing else about the walking changes, and never a teleport.
+struct CarBlock { Entity p; uint64_t since = 0, doneAt = 0; };
+CarBlock g_carBlock[32];
+Entity g_carBlockSkip, g_carBlockSkip2;  // the player's own car (being got into, or just left): never "in the way"
+bool carAhead(const Entity& p, Vector3& vpos) {
+    if (!nativeOk(N_CLOSEST_VEH)) return false;
+    Vector3 a = ENTITY::GET_ENTITY_COORDS(p, FALSE);
+    Entity v = VEHICLE::GET_CLOSEST_VEHICLE(a, 2.5f, 0, 70);
+    if (!v.valid() || !ENTITY::DOES_ENTITY_EXIST(v) || (g_carBlockSkip.valid() && v == g_carBlockSkip) || (g_carBlockSkip2.valid() && v == g_carBlockSkip2)) return false;
+    vpos = ENTITY::GET_ENTITY_COORDS(v, FALSE);
+    float dx = vpos.x - a.x, dy = vpos.y - a.y, l = __builtin_sqrtf(dx * dx + dy * dy);
+    if (l > 3.2f || l < 0.05f) return false;
+    float hh = ENTITY::GET_ENTITY_HEADING(p), fx = -fsin(hh), fy = fsin(hh + 1.5707963f);
+    return (fx * dx + fy * dy) / l > 0.2f;
+}
+CarBlock* carBlockSlot(const Entity& p) {
+    CarBlock* free_ = nullptr;
+    for (auto& b : g_carBlock) {
+        if (b.p.valid() && b.p == p) return &b;
+        if (!free_ && !b.p.valid()) free_ = &b;
+    }
+    if (free_) { *free_ = CarBlock{}; free_->p = p; }
+    return free_;
+}
+void carBlockTick(uint64_t now) {
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!me.valid()) return;
+    Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+    bool meCar = PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE) || (nativeOk(N_GETTING_IN) && vh::invoke<bool>(N_GETTING_IN, me));
+    g_carBlockSkip = PED::GET_VEHICLE_PED_IS_USING(me, TRUE);  // the car you're in or last used
+    auto check = [&](const Entity& p, bool wantsToMove) -> bool {  // true: blocked long enough, act now
+        CarBlock* b = carBlockSlot(p);
+        if (!b) return false;
+        Vector3 vp;
+        if (!wantsToMove || PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) || (nativeOk(N_GETTING_IN) && vh::invoke<bool>(N_GETTING_IN, p)) || ENTITY::GET_ENTITY_SPEED(p) > 0.6f || !carAhead(p, vp)) { b->since = 0; return false; }
+        if (now - b->doneAt < 4000) return false;  // just stepped round: give it time
+        if (!b->since) { b->since = now; return false; }
+        if (now - b->since < 1200) return false;
+        b->since = 0; b->doneAt = now;
+        return true;
+    };
+    for (auto& c : g_comp) {
+        if (meCar) break;  // you in or getting into a car: they're coming to it (the boarding code's own walk)
+        if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE) || c.ofCar || c.waiting) continue;
+        Vector3 cp = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
+        float d = dist3(cp, mc);
+        if (check(c.ped, d > 2.5f && !c.unstuckUntil && !c.rt && !c.idle && !c.talkUntil) && nativeOk(N_NAV_TO_COORD)) {
+            Vector3 vp;
+            if (!carAhead(c.ped, vp)) continue;
+            float dx = vp.x - cp.x, dy = vp.y - cp.y, ln = __builtin_sqrtf(dx * dx + dy * dy); if (ln < 0.1f) ln = 0.1f;
+            Vector3 sd[2];
+            for (int t = 0; t < 2; ++t) {
+                float sg = t ? -1.f : 1.f;
+                sd[t] = cp; sd[t].x += (-dy / ln) * 3.f * sg + dx / ln * 1.2f; sd[t].y += (dx / ln) * 3.f * sg + dy / ln * 1.2f;
+            }
+            if (dist3(sd[1], mc) < dist3(sd[0], mc)) { Vector3 t = sd[0]; sd[0] = sd[1]; sd[1] = t; }  // your side of the car first
+            for (int t = 0; t < 2; ++t) {
+                if (!landSafe(cp, sd[t])) continue;
+                clearFeet(c.ped);
+                vh::invoke<void>(N_NAV_TO_COORD, c.ped, sd[t], 1.4f);
+                PED::SET_PED_KEEP_TASK(c.ped, TRUE);
+                c.navFar = false; c.navUp = false; c.unstuckUntil = now + 2500;  // then the follow again (the loop's own step)
+                c.movedAt = now; c.px = cp.x; c.py = cp.y;
+                logLine("ViceNet: a companion walking into a car steps round it");
+                break;
+            }
+        }
+    }
+    for (auto& l : g_loco) {
+        if (!l.p.valid()) continue;
+        if (l.carSideUntil) {
+            if (now >= l.carSideUntil) { l.carSideUntil = 0; locoIssue(l, nullptr); }
+            continue;
+        }
+        if (findComp(l.p)) continue;  // companions: above
+        {  // only on the way, not where the walk ends (beside a car they're walking to, at the person they're meeting)
+            Vector3 goal = l.t.valid() && ENTITY::DOES_ENTITY_EXIST(l.t) ? ENTITY::GET_ENTITY_COORDS(l.t, FALSE) : l.at;
+            Vector3 lp = ENTITY::GET_ENTITY_COORDS(l.p, FALSE);
+            g_carBlockSkip2 = l.t;  // a car they're walking to isn't in their way
+            bool act = check(l.p, hdist(lp, goal) >= 5.f);
+            if (!act) { g_carBlockSkip2 = Entity{}; continue; }
+        }
+        Vector3 cur = ENTITY::GET_ENTITY_COORDS(l.p, FALSE), vp;
+        bool ahead = carAhead(l.p, vp);
+        g_carBlockSkip2 = Entity{};
+        if (!ahead) continue;
+        // past the car's nearer end: perpendicular to the line to the car, 3 m out, a little forward
+        float dx = vp.x - cur.x, dy = vp.y - cur.y, ln = __builtin_sqrtf(dx * dx + dy * dy); if (ln < 0.1f) ln = 0.1f;
+        bool went = false;
+        for (int t = 0; t < 2 && !went; ++t) {
+            float sg = ((l.reassigns + t) % 2) ? 1.f : -1.f;
+            Vector3 a = cur; a.x += (-dy / ln) * 3.f * sg + dx / ln * 1.2f; a.y += (dx / ln) * 3.f * sg + dy / ln * 1.2f;
+            if (!landSafe(cur, a)) continue;
+            locoIssue(l, &a);
+            went = true;
+        }
+        if (went) { l.carSideUntil = now + 2500; l.progAt = now; locoEvent(l, "recovery", "stepping round a car in the way", 0.f); }
+    }
+}
 void apprTick() {  // (2.2.26) the locomotion controller's tick (every 400 ms), and personal space
     uint64_t now = GetTickCount64();
     spaceTick(now);
+    carBlockTick(now);  // (2.2.59)
     locoTick(now);
 }
 bool standingFree(const Entity& p);
@@ -6727,6 +6833,9 @@ struct VhsJob { char req[40]; bool veh, active, pinned, viaVH; uint64_t holder[4
 VhsJob g_vhsJobs[6];
 
 void vhsReply(VhsJob& j, bool ok, const Entity& out, const char* why) {
+    // (2.2.59) a vehicle is turned to the heading asked for (radians) once it's there, whichever create path made it
+    if (ok && j.veh && out.valid() && ENTITY::DOES_ENTITY_EXIST(out) && nativeOk(0xBA3B9AE430D463F9ull))
+        vh::invoke<void>(0xBA3B9AE430D463F9ull, out, j.h);
     Out& o = g_out; o.reset();
     o.ch('{'); o.key("t"); o.str(j.veh ? "spawnedveh" : "spawned"); o.key("req"); o.str(j.req); o.kb("ok", ok);
     o.key("id"); if (ok) o.id(out); else o.str("");
@@ -11492,7 +11601,11 @@ void handleLine(char* line) {
         bool ok = nativeOk(N_CLOSEST_NODE) && vh::invoke<bool>(N_CLOSEST_NODE, v3(c.x, c.y, c.z), reinterpret_cast<Any>(np), reinterpret_cast<Any>(hd), 1);
         Out& o = g_out; o.reset();
         o.ch('{'); o.key("t"); o.str("node"); o.key("req"); o.str(req); o.kb("ok", ok && (np[0] != 0 || np[1] != 0));
-        o.kf("x", np[0]); o.kf("y", np[1]); o.kf("z", np[2]); o.kf("h", hd[0]); o.ch('}');
+        // (2.2.59) the node's heading comes out in radians (VISE RE: PATH headings are radians); ViceNet.exe works in
+        // degrees, so it's turned into degrees here (it read 1.57 as 1.57 degrees: the kerb side and the way a
+        // parked car faces came out wrong). A value past a full turn is degrees already and is left alone.
+        float hdeg = (hd[0] > 6.4f || hd[0] < -6.4f) ? hd[0] : hd[0] * RAD2DEG;
+        o.kf("x", np[0]); o.kf("y", np[1]); o.kf("z", np[2]); o.kf("h", hdeg); o.ch('}');
         sendLine();
     } else if (sstarts(cmd, "ROADSIDE")) {
         // (2.2.48) ROADSIDE <req> <x,y,z>: the game's own point at the side of the road nearest there
@@ -11527,6 +11640,9 @@ void handleLine(char* line) {
         uint64_t key = parseHex(nextField(s), 16);
         Vector3 at = parseXYZ(nextField(s));
         float h = parseF(nextField(s));
+        // (2.2.59) ViceNet.exe gives headings in degrees; the game takes radians (VISE RE). Passed straight on, a
+        // parked car's 90 became 90 radians: cars at the kerb faced any which way, not along the traffic.
+        h = h / RAD2DEG;
         vhsQueue(req, true, key, at, h);
     } else if (sstarts(cmd, "JAW")) {
         // JAW <ped> <ms per step> <levels 0-f> (step 0: stop)

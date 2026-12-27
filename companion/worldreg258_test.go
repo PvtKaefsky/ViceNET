@@ -589,7 +589,7 @@ func TestHangoutCircle258(t *testing.T) {
 		t.Fatal("a preview plans nothing")
 	}
 	// the dashboard refuses a template whose needs aren't met, with the reason
-	if _, err := planHangoutFromDashboardAt(org.VNID, "after_work_drinks", "", "", "start", nil, "", ""); err == nil || !strings.Contains(err.Error(), "coworkers") {
+	if _, err := planHangoutFromDashboardAt(org.VNID, "after_work_drinks", "", "", "start", nil, "", "", ""); err == nil || !strings.Contains(err.Error(), "coworkers") {
 		t.Fatalf("after-work drinks without coworkers: %v", err)
 	}
 	// the agreed venue must be the one used

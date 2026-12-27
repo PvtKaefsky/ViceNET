@@ -174,6 +174,11 @@ func memoryObserve(e Event) {
 		mfCount(func(st *memFilterStats) { st.Rejected++; st.CallsAvoided++; st.byType(e.Type) })
 		return
 	}
+	if sitAbsorbs(e) { // (2.2.59) one memory for the whole situation when it's over, not one per shot
+		dec.Decision, dec.Reason = "rejected", "part of an ongoing situation: remembered as one when it ends"
+		mfRecord(dec)
+		return
+	}
 	s := currentWorld()
 	if s == nil {
 		return

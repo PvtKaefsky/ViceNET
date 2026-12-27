@@ -111,6 +111,7 @@ func dropMissionPeople(vns []string) {
 	}
 	npcMu.Unlock()
 	go saveNPCStore()
+	gcUnratify(vns) // (2.2.59)
 }
 
 // intelMakePeople: creates the quest's new people and puts their IDs where the steps said new:<key>.

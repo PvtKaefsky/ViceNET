@@ -255,11 +255,11 @@ func hangoutTemplateOK(t hangoutTemplate, g NPC, c hgCircle, host, prop string) 
 		return g.Name + " isn't seeing " + playerName() + " (a double date needs a real couple)"
 	case r.Birthday && c.Birthday == "":
 		return "it's nobody's birthday today (" + g.Name + " or their friends)"
-	case r.Business && len(c.Business) == 0:
+	case r.Business && len(c.Business) == 0 && gcCan(g, "business") == 0:
 		return g.Name + " knows nobody in business"
 	case r.Wealth && !c.Wealthy && len(c.Business) == 0:
 		return g.Name + "'s circle isn't the upscale kind"
-	case friends < r.MinFriends:
+	case friends+gcCan(g, "friend") < r.MinFriends: // (2.2.59) friends they have none of on record are thought up
 		return fmt.Sprintf("%s needs %d friend(s) on record (has %d)", g.Name, r.MinFriends, friends)
 	}
 	if r.Host {
@@ -406,6 +406,12 @@ func hangoutVenues(t hangoutTemplate, g NPC, c hgCircle, host, prop string) []st
 func hangoutWorldText(g NPC, p *hangoutPlan) string {
 	t, ok := hangoutTemplateByID(p.Template)
 	if !ok && p.PropertyID == "" && p.HostKey == "" {
+		// (2.2.59) no template: someone with no friends on record still has some (a new friend in new_people is one
+		// of these first names, kept for next time)
+		c := hangoutCircle(g)
+		if len(c.Friends)+len(c.Previous) == 0 {
+			return gcText(g, gcEnsure(g, "friend", 2))
+		}
 		return ""
 	}
 	c := hangoutCircle(g)
@@ -437,8 +443,12 @@ func hangoutWorldText(g NPC, p *hangoutPlan) string {
 		if len(names) > 0 {
 			b.WriteString("- PEOPLE FOR THIS OUTING (people " + g.Name + " really knows, best first: use these before anyone new): " + strings.Join(names, "; ") + ".\n")
 		}
+		gcl := hangoutGenNeeded(t, g, c)
+		b.WriteString(gcText(g, gcl))
 		if hangoutReqs[t.ID].NewPeople && C().HangoutNewPeople {
 			b.WriteString("- Someone new in new_people only if nobody above fits a part; " + playerName() + " learns their name when they're introduced.\n")
+		} else if len(gcl) > 0 {
+			b.WriteString("- No other new people: only the people above and the ones not met yet.\n")
 		} else {
 			b.WriteString("- No new people for this one: only the people above.\n")
 		}
@@ -565,6 +575,11 @@ func hangoutPreview(orgID, tpl, host, prop string) (map[string]any, error) {
 	out["circle"] = map[string]any{"friends": names(c.Friends), "family": names(c.Family), "coworkers": names(c.Coworkers), "organization": names(c.OrgPeople),
 		"previous": names(c.Previous), "business": names(c.Business), "partner": c.Partner, "birthday": names([]string{c.Birthday}), "political": c.Political}
 	out["newPeopleAllowed"] = hangoutReqs[t.ID].NewPeople && C().HangoutNewPeople
+	nm := []string{} // (2.2.59) the people they know whom you haven't met, thought up so far (first names)
+	for _, x := range gcFor(g.Key) {
+		nm = append(nm, x.First+" ("+x.Kind+")")
+	}
+	out["notMetYet"] = nm
 	return out, nil
 }
 
@@ -616,6 +631,21 @@ func hangoutVenuePlaces(g NPC, p *hangoutPlan) []Place {
 				break
 			}
 		}
+	}
+	return out
+}
+
+// hangoutGenNeeded (2.2.59): the thought-up contacts this template needs because the organiser has too few real
+// ones (friends for "Meet my friends", someone in business for a networking dinner).
+func hangoutGenNeeded(t hangoutTemplate, g NPC, c hgCircle) []genContact {
+	r := hangoutReqs[t.ID]
+	var out []genContact
+	friends := len(uniqStrings(append(append([]string{}, c.Friends...), c.Previous...)))
+	if r.MinFriends > friends {
+		out = append(out, gcEnsure(g, "friend", r.MinFriends-friends)...)
+	}
+	if r.Business && len(c.Business) == 0 {
+		out = append(out, gcEnsure(g, "business", 1)...)
 	}
 	return out
 }

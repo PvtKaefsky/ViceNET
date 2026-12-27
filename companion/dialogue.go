@@ -631,7 +631,14 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	// (2.0.66) in a fight, no dialogue model: the player's words get a fight reaction (combat model), everything
 	// else (NPC-to-NPC replies, scenes, chatter) is dropped until the fight is over for them
-	if combatSkipsDialogue(speaker) {
+	// (2.2.59) the player talking to them, in a fight or just after one, gets a real answer from the conversation
+	// model (what they said, the situation, who they are), not the combat model's one-line bark: the combat model
+	// is for the quick shouts of the fight itself. Magdalena: "come with me" mid-fight went to the combat bark path.
+	fightTalk := chain == 0 && target == "player" && !notPlayerWords(trigger) && C().CombatTalkNormal && combatSkipsDialogue(speaker)
+	if fightTalk {
+		docWrite("combat", npcName(speaker)+" is in a fight, but "+playerName()+" is talking to them: a real answer (conversation model)")
+	}
+	if !fightTalk && combatSkipsDialogue(speaker) {
 		whyNoLine(speaker, target, chain, "in a fight")
 		if chain == 0 && target == "player" {
 			if w := currentWorld(); w != nil {
@@ -731,6 +738,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	// SkyrimNet's conversation package: out of combat, the speaker stops, faces and briefly follows who
 	// they talk to (and an NPC listener does the same); removed after enough idle time.
+	cameOver := false // (2.2.59) they walked over to say this: it's said, even if a more urgent line came meanwhile
 	if selfTalk || inRide(speaker) || inRide(target) || (target == "player" && visitorWalking(speaker)) {
 		// (2.2.21) a visitor still walking over calls out on the way: no stop, no turn (Vanessa went back and
 		// forth between facing you and walking on)
@@ -749,7 +757,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		}
 		// (2.1.78) over to them first, then the line; (2.2.36) a walk that failed isn't being there: a line meant face
 		// to face isn't said from across the street (one they came to say stays owed and is tried again)
-		if r := walkOverToTalk(speaker, target); r != apInRange && r != apArrived && r != apNA {
+		r := walkOverToTalk(speaker, target)
+		cameOver = r == apArrived
+		if r != apInRange && r != apArrived && r != apNA {
 			if w := currentWorld(); w != nil {
 				if q, ok := w.ped(speaker); ok {
 					far := 0.0
@@ -792,7 +802,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		items = "nothing much"
 	}
 	var recalled []Recalled
-	if !combat {
+	if !combat || fightTalk {
 		recalled = recallMemories(speaker, trigger, c.MemoryMaxRecall) // (1.16.2) skipped in a fight: quick lines
 	}
 	lately := latelyFor(speaker, recalled, 2) // (2.1.12) also in a fight; (2.1.24) 2, as background
@@ -908,7 +918,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		data["ActionNames"] = actionNames(acts)
 	}
 	role := "default"
-	if combat && !(n.Following || n.Guard || p.Follower || p.Guard) {
+	if combat && !fightTalk && !(n.Following || n.Guard || p.Follower || p.Guard) {
 		role = "combat" // (2.0.34) companions keep their usual model in a fight: they know you, and say new things
 	}
 	// (2.2.17) streamed: the line is spoken the moment it's written (the reply puts TONE and the line first);
@@ -961,7 +971,11 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	streamedEarly := fullRes == nil
 	reasked := false
-	if turn.Cancelled() {
+	if turn.Cancelled() && cameOver && !holdingForReply() {
+		// (2.2.59) Sara ran 16 m over to you and then stood there saying nothing: her line was dropped for a
+		// "more urgent" one that never came to her. Someone who came over to talk says what they came to say.
+		docWrite("turn", n.Name+" came over to talk: the line is said, though a more urgent one came meanwhile")
+	} else if turn.Cancelled() {
 		docWrite("turn", n.Name+"'s line was replaced by a more urgent one before it was spoken")
 		whyNoLine(speaker, target, chain, "replaced by a more urgent line")
 		return
@@ -998,6 +1012,15 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			}
 		} else if !ok {
 			docWrite("decision", fmt.Sprintf("%s's line named %s, who isn't there: kept for %s", n.Name, toRef, npcNameOrPlayer(target)))
+		}
+	}
+	// (2.2.59) "Watch out Glen" to the man she was shooting: a supportive line never goes to the other side
+	if t2, r2, changed := sitFixRecipient(speaker, target, reply); changed {
+		target, reply = t2, r2
+		targetName, targetNameKnown = playerName(), true
+		if route != nil {
+			route.Final, route.FinalName, route.NameKnown = "player", playerName(), true
+			route.Reason = "a supportive line meant for an attacker went to " + playerName()
 		}
 	}
 	if route != nil {
@@ -1085,7 +1108,13 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		return
 	} else if prev != "" {
 		msgs := dialogueMessages(n, data)
-		msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: "That repeats \"" + truncate(prev, 120) + "\", which was already said. Say something new instead (same format), or answer NOTHING if there's nothing new to say."})
+		ask := "That repeats \"" + truncate(prev, 120) + "\", which was already said. Say something new instead (same format), or answer NOTHING if there's nothing new to say."
+		if chain == 0 && target == "player" && !notPlayerWords(trigger) {
+			// (2.2.59) the player spoke to them: they answer it, in new words (Magdalena, asked "you really feel like
+			// that?", said nothing: her first answer repeated an earlier line and the second try was NOTHING)
+			ask = "That repeats \"" + truncate(prev, 120) + "\", which was already said. " + playerName() + " just spoke to you: answer what they said, in new words, without going over the same thing again (same format). Never NOTHING."
+		}
+		msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: ask})
 		if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
 			again, _ = splitThought(again)
 			again, _, _ = splitVibe(again)
@@ -2287,6 +2316,8 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, worldNotes(n, target)...)   // (2.2.56) the World Registry: who they are in it, and what they know when it's asked
 	out = append(out, questPersonNote(n)...)      // (2.2.6) a quest they're part of (giver, someone to convince...)
 	out = append(out, hangoutNote(n)...)          // (2.2.41) an outing they're on, or a plan they suggested
+	out = append(out, giftNote(n)...)             // (2.2.59) what the player handed out or paid for, lately
+	out = append(out, sitNote(n)...)              // (2.2.59) the situation they're in (ambush, escape, hangout...), as they know it
 	out = append(out, assistAskNote(n)...)        // (2.2.38) their ask for help, waiting on the answer
 	out = append(out, onDutyNote(n)...)           // (2.2.10) on duty: the job shapes everything; their work outfit
 	out = append(out, placeInfoNote(n)...)        // (2.2.11) what the player wrote about the place they're at
