@@ -90,6 +90,8 @@ type NPC struct {
 	DiaryUpTo       int64             `json:"diary_upto,omitempty"`        // (2.2.38) the last memory id a diary entry has covered
 	// (2.3.0) what their diary said changed: one current goal and one lasting opinion, replaced (never appended),
 	// instead of a new memory each time
+	ObsFollow   bool            `json:"-"` // (2.3.1) the plugin's companion flags as last seen (Following/Guard: with you)
+	ObsGuard    bool            `json:"-"`
 	CurrentGoal string          `json:"current_goal,omitempty"`
 	Opinion     string          `json:"opinion,omitempty"`
 	StateAt     time.Time       `json:"state_at,omitempty"`
@@ -244,8 +246,13 @@ func observeNPCs(s *Snapshot) {
 		checkGameName(n)
 		noteFirstSeen(n, p)
 		fitToModel(n) // (2.0.13) after the group: OLDER_POP etc. set the age band when the model doesn't
-		n.Following = p.Follower
-		n.Guard = p.Guard
+		// (2.3.1) what the plugin shows now (its companion list) vs. whether they're with you: while their body is
+		// being brought in, swapped or re-found after a restart, a moment without the follow flag doesn't end it
+		n.ObsFollow, n.ObsGuard = p.Follower, p.Guard
+		if !(n.VNID != "" && (n.Following || n.Guard) && !p.Follower && !p.Guard && !p.Dead && lifeTransient(n.Key)) {
+			n.Following = p.Follower
+			n.Guard = p.Guard
+		}
 		if n.Following || n.Guard {
 			noteCompanion(n) // (2.1.90) with the player since
 		}
@@ -665,7 +672,9 @@ func loadNPCStore() {
 					n.Key = k
 				}
 				if n.VNID != "" {
-					// a new game session: last session's entity references mean nothing now
+					// (2.3.1) not yet known whether the game restarted too: their entity is kept aside until the game
+					// says which session it is (onGameSession). ViceNet.exe restarting while the game runs keeps it.
+					stashSavedEntity(n.Key, n.ID)
 					n.ID, n.Despawned = "", true
 				}
 				ensureIdentity(n)

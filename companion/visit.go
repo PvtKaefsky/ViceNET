@@ -428,8 +428,10 @@ func runVisit(v *Visit) {
 							// range, a second failure: they're taken away there and put at the wheel of their car on a
 							// road out of sight 120-320 m from you, and drive the rest (in range from the start)
 							if id, how, err := spawnInCarMin(pn, s, false, 120); err == nil {
-								despawnPed(v.Ent) // (2.2.10) checked: never two of them
-								linkEntity(v.Key, id)
+								if id != v.Ent { // (2.3.1) their own body put in the car: nothing to remove
+									despawnPed(v.Ent) // (2.2.10) checked: never two of them
+								}
+								linkReplace(v.Key, id)
 								keepAlive(id)
 								visitMu.Lock()
 								v.Ent, v.By, v.parkSet, v.outOfCar, v.carTries = id, "car", false, false, 0
@@ -1172,7 +1174,14 @@ func moveUniqueHere(n NPC, s *Snapshot, hostile bool) (string, string, bool, err
 
 // spawnPersonAt (2.0.13): spawns this person at a spot, unless they're a unique character who's already somewhere
 // in the loaded world: then that one copy is moved there (no duplicate Jada Watts).
+//
+// (2.3.1) every persistent person's spawn goes through their one lifecycle (lifecycle.go): a body that still exists
+// is theirs and is used; a companion with you is never given a second one.
 func spawnPersonAt(n NPC, x, y, z, h float64) (string, error) {
+	return spawnPersonGuarded(n, x, y, z, h, callerOf(2), false)
+}
+
+func spawnPersonRaw(n NPC, x, y, z, h float64) (string, error) {
 	if uniqueCharacter(n) {
 		if s := currentWorld(); s != nil {
 			for _, p := range s.Peds {

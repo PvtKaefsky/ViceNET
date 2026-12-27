@@ -1135,47 +1135,27 @@ func stepMeeting(s *Snapshot, m *Meeting) {
 		return
 	}
 	m.lastCmd = time.Now()
-	// Still in the game somewhere (far away)? Then move them there; else respawn them there.
-	if n.ID != "" {
-		req, ch := newReq()
-		sendCmd("EXISTS", req, n.ID)
-		if b, err := awaitReply(req, ch, 3*time.Second); err == nil {
-			var ex struct {
-				Exists bool `json:"exists"`
-			}
-			_ = json.Unmarshal(b, &ex)
-			if ex.Exists {
-				placePed(n.ID, fmt.Sprintf("%.2f,%.2f,%.2f", m.X, m.Y, z))
-				keepAlive(n.ID)
-				setMeeting(m, "waiting", "moved to the meeting point")
-				return
-			}
-		}
-	}
+	// Still in the game somewhere (far away)? Then move them there; else respawn them there. (2.3.1) Through their
+	// one lifecycle: their own body if the game still has it, a spawn only when it's confirmed gone.
 	if n.ModelKey == "" || strings.Trim(n.ModelKey, "0") == "" {
 		setMeeting(m, "expired", "can't respawn: model not recorded")
 		return
 	}
-	req, ch := newReq()
-	sendCmd("SPAWN", req, n.ModelKey, fmt.Sprintf("%.2f,%.2f,%.2f", m.X, m.Y, z), "0", outfitFor(n)) // (2.0.67) their own outfit
-	b, err := awaitReply(req, ch, 8*time.Second)
+	prevID := n.ID
+	id, err := spawnPersonAt(n, m.X, m.Y, z, 0)
 	if err != nil {
-		return
-	}
-	var sp struct {
-		OK  bool   `json:"ok"`
-		ID  string `json:"id"`
-		Why string `json:"why"`
-	}
-	_ = json.Unmarshal(b, &sp)
-	if !sp.OK {
 		phoneMu.Lock()
-		m.Note = "spawn failed: " + sp.Why
+		m.Note = "spawn failed: " + err.Error()
 		phoneMu.Unlock()
 		return
 	}
-	linkEntity(n.Key, sp.ID)
-	keepAlive(sp.ID)
+	keepAlive(id)
+	if id == prevID {
+		setMeeting(m, "waiting", "moved to the meeting point")
+		return
+	}
+	var sp struct{ ID string }
+	sp.ID = id
 	withNPC(n.Key, func(x *NPC) { x.Respawns++; x.Despawned = false })
 	phoneMu.Lock()
 	m.Entity = sp.ID
