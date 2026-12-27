@@ -436,6 +436,7 @@ type Config struct {
 	OutsideSeats             bool              `json:"outside_seats"`            // 2.1.81: companions may ride on a car's outside seats (hood, back)
 	CompanionMenu            bool              `json:"companion_menu"`           // "Companion" beside the game's Greet / Taunt on your companions
 	InteractMenu             bool              `json:"interact_menu"`            // "Interact" in the same place on everybody else
+	AidReviveLimitS          int               `json:"aid_revive_limit_s"`       // Adrenaline gets someone up only this long (s) after they went down; 0: any time
 	BackGuns                 bool              `json:"back_guns"`                // companions' put-away long guns shown on their backs, on the game's strap (on by default since 2.2.4)
 	CompanionCarMPH          int               `json:"companion_car_mph"`        // 2.1.85: how fast companions drive after you in their own car (mph)
 	CompanionCarRush         bool              `json:"companion_car_rush"`       // 2.1.88: through lights and round traffic instead of stopping

@@ -57,6 +57,9 @@ func menuAskFor(anim string) *menuAsk {
 
 // menuRoot: the first page on this person.
 func menuRoot(s *Snapshot, id string) string {
+	if aidIsDown(s, id) { // aidmenu.go
+		return aidPage
+	}
 	if isCompanionNow(s, id) {
 		return menuTop
 	}

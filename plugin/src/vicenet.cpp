@@ -4358,6 +4358,7 @@ void compBlips() {
 }
 
 #include "carhit.h"  // what the player's car hit
+void aidSnapKeys(Out& o);  // aidmenu.h
 void sendSnapshot() {
     Entity me = PLAYER::PLAYER_PED_ID();
     if (!me.valid() || !ENTITY::DOES_ENTITY_EXIST(me)) return;
@@ -4384,6 +4385,7 @@ void sendSnapshot() {
     o.kf("h", ENTITY::GET_ENTITY_HEADING(me) * RAD2DEG);  // the game gives radians (VISE RE); ViceNet uses degrees
     o.ki("hp", ENTITY::GET_ENTITY_HEALTH(me));
     o.ki("maxhp", ENTITY::GET_ENTITY_MAX_HEALTH(me, FALSE));
+    aidSnapKeys(o);  // how many Zombix and Adrenaline he carries (aidmenu.h)
     o.ki("wanted", PLAYER::GET_PLAYER_WANTED_LEVEL(me));
     o.kb("veh", veh.valid());
     o.kf("speed", ENTITY::GET_ENTITY_SPEED(veh.valid() ? veh : me));
@@ -9537,6 +9539,7 @@ void pairTick(uint64_t now) {
 #include "baghandover.h"
 #include "handeditems.h"
 #include "companionmenu.h"
+#include "aidmenu.h"  // Zombix and Adrenaline from the menu, after it
 #include "backside.h"
 #include "stow.h"
 
@@ -11594,6 +11597,10 @@ void handleLine(char* line) {
         // PROMPT <ped id> <text>: the game's world prompt on that ped ("" or no id: none)
         Entity p = parseId(nextField(s));
         if (!fmTalkLater(p, s)) promptSet(p, s);  // companionmenu.h: a page of the Companion menu is open
+    } else if (sstarts(cmd, "AID")) {
+        // AID <req> <ped> <zombix|adrenaline>: one of the player's own used on somebody (aidmenu.h)
+        char* req = nextField(s); Entity p = parseId(nextField(s));
+        aidStart(req, p, nextField(s));
     } else if (sstarts(cmd, "PMENU")) {
         // PMENU <id,~id,...>: who has "Companion" ("~": "Interact") in the game's focus menu (companionmenu.h)
         fmPeople(nextField(s));
@@ -12351,7 +12358,7 @@ void frameTick() {
             }
             if (ready && !g_nhChecked) nhCheck();
             if (ready && !g_mmChecked) mmCheck();
-            if (ready) { busPoll(now); vkTick(now); pairTick(now); jawTick(now); handTick(now); bagTick(now); bagStashTick(now); bagMakeTick(now); bagItemMakeTick(now); lentTick(now); eatTick(now); smokeIndoorsTick(now); holdTick(now); focusMenuTick(now); }
+            if (ready) { busPoll(now); vkTick(now); pairTick(now); jawTick(now); handTick(now); bagTick(now); bagStashTick(now); bagMakeTick(now); bagItemMakeTick(now); lentTick(now); eatTick(now); smokeIndoorsTick(now); holdTick(now); focusMenuTick(now); aidTick(now); }
             if (ready && g_pendDrop.at && now >= g_pendDrop.at) {  // (2.1.3) the drawn gun goes down at the player's feet
                 if (g_pendDrop.ped.valid() && ENTITY::DOES_ENTITY_EXIST(g_pendDrop.ped) && !PED::IS_PED_DEAD_OR_DYING(g_pendDrop.ped, TRUE))
                     vh::invoke<void>(N_DROP_WEAPON, g_pendDrop.ped, FALSE, FALSE);
