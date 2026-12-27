@@ -997,20 +997,27 @@ func trackQuest(id string, on bool) (Quest, error) {
 	c := copyQuest(q)
 	questMu.Unlock()
 	if on {
-		questWaypoint(c)
+		questWaypointX(c, true) // you asked to track it
 	}
 	uiDirty()
 	return c, nil
 }
 
-// questWaypoint: your map's waypoint to the current step's place or person.
-func questWaypoint(q Quest) {
+// questWaypoint: your map's waypoint to the current step's place or person, unless you've set your own (2.2.69).
+func questWaypoint(q Quest) { questWaypointX(q, false) }
+
+// questWaypointX: force: you asked for it (tracking the mission): it replaces your own.
+func questWaypointX(q Quest, force bool) {
 	o := q.cur()
 	if o == nil {
 		return
 	}
 	if x, y, z, ok := stepSpot(q, o, currentWorld()); ok { // (2.2.6) the person first where the step is about one
-		_ = setWaypoint(x, y, z)
+		if force {
+			_ = setWaypoint(x, y, z)
+		} else {
+			_ = setWaypointSoft(x, y, z)
+		}
 	}
 }
 

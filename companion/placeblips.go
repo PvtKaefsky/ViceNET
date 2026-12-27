@@ -135,7 +135,7 @@ func followWaypoint(qid string, x, y, z float64) {
 	}
 	wpLast[qid] = [2]float64{x, y}
 	wpMu.Unlock()
-	go func() { _ = setWaypoint(x, y, z) }()
+	go func() { _ = setWaypointSoft(x, y, z) }() // (2.2.69) not over your own destination
 }
 
 // workColorFor (2.2.26): a workplace's colour, from its name (the same every time).

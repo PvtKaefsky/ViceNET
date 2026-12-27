@@ -581,8 +581,10 @@ func actsTick(prev, cur *Snapshot) {
 			touched[a] = true
 		}
 	}
-	// transport: people riding with you while you drive
-	if pl.Veh && pl.Speed > 3 {
+	// transport: people riding with you while you drive. (2.2.69) Only when YOU are at the wheel: with a companion
+	// driving you, Tasha was told "Jason is driving with you somewhere, you're riding along" and joked about his
+	// driving while she drove.
+	if pl.Veh && pl.Drv && pl.Speed > 3 {
 		for _, p := range cur.Peds {
 			if p.Inpv && !p.Dead && p.Human {
 				a := actGetLocked("transport", "", "", 0, 0)
@@ -596,7 +598,7 @@ func actsTick(prev, cur *Snapshot) {
 				touched[a] = true
 			}
 		}
-	} else if a := actsLive[actKey("transport", "")]; a != nil && pl.Veh && pl.Speed <= 3 {
+	} else if a := actsLive[actKey("transport", "")]; a != nil && pl.Veh && pl.Drv && pl.Speed <= 3 {
 		touched[a] = true // stopped at a light: still the same drive
 	}
 	// combat

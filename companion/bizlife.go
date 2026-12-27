@@ -446,9 +446,18 @@ var (
 )
 
 func storyBizLink(ev *bizEvent) {
+	planUID := ""
+	if pl := bizPlanOf(ev); pl != nil { // (2.2.69) the ID it had on the calendar stays its ID
+		bizMu.Lock()
+		planUID = pl.UID
+		bizMu.Unlock()
+	}
 	storyMu.Lock()
 	id := storySeq
 	if n := len(storyLog); n > 0 {
+		if planUID != "" {
+			storyLog[n-1].UID = planUID
+		}
 		ev.UID = storyLog[n-1].UID // (2.2.67)
 	}
 	storyMu.Unlock()

@@ -507,6 +507,7 @@ func startBizScenario(place, scen, visitor, org string) (string, error) {
 	p := &bizPlan{Place: place, X: x, Y: y, Z: z, Day: day, Hour: h, Min: m, Pick: pick}
 	bizMu.Lock()
 	bizPlans = append(bizPlans, p)
+	go bizPlanAdded(p) // (2.2.69)
 	bizMu.Unlock()
 	bizCheck = time.Time{}
 	staffNudge()
@@ -541,6 +542,7 @@ func cancelBizPlan(place string) (string, error) {
 			return "", fmt.Errorf("the visit at %s is already going on: send them off in the game", place)
 		}
 		p.Done = true
+		go bizPlanDropPreps(p, "the visit was called off") // (2.2.69)
 		return p.Pick.Group + " (" + p.Pick.Purpose + ") called off", nil
 	}
 	return "", fmt.Errorf("nothing planned at %s", place)

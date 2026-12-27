@@ -148,7 +148,9 @@ func bizConsequencePlan(day string, now int) {
 			}
 		}
 		bizMu.Lock()
-		bizPlans = append(bizPlans, &bizPlan{Place: cp.Place, X: x, Y: y, Z: z, Day: pday, Hour: at / 60, Min: at % 60, Pick: pick, Conseq: cp.Kind})
+		np := &bizPlan{Place: cp.Place, X: x, Y: y, Z: z, Day: pday, Hour: at / 60, Min: at % 60, Pick: pick, Conseq: cp.Kind}
+		bizPlans = append(bizPlans, np)
+		go bizPlanAdded(np) // (2.2.69)
 		bizMu.Unlock()
 		docWrite("intel", fmt.Sprintf("business visit planned at %s for %s %02d:%02d because of what happened before (%s): %s", cp.Place, pday, at/60, at%60, cp.Why, pick.Group))
 	}()
@@ -208,6 +210,16 @@ func apiBizVisits(h func(string, func(http.ResponseWriter, *http.Request))) {
 			Organization string         `json:"Organization,omitempty"`
 			Property     string         `json:"Property,omitempty"`
 			Live         map[string]any `json:"Live,omitempty"`
+			// (2.2.69) the detail view: its ID, the deal, each way it can end and the mission each ending leads to
+			UID       string           `json:"UID,omitempty"`
+			Deal      string           `json:"Deal,omitempty"`
+			IfYes     string           `json:"IfYes,omitempty"`
+			IfNo      string           `json:"IfNo,omitempty"`
+			IfNoDo    string           `json:"IfNoDo,omitempty"`
+			Outcomes  []bizOutcome     `json:"Outcomes,omitempty"`
+			Followups []map[string]any `json:"Followups"`
+			Pending   string           `json:"Pending,omitempty"`
+			plan      *bizPlan
 		}
 		var plans []planView
 		var evs []*bizEvent
@@ -222,7 +234,8 @@ func apiBizVisits(h func(string, func(http.ResponseWriter, *http.Request))) {
 			case !p.Announced.IsZero():
 				st = "called"
 			}
-			v := planView{Place: p.Place, Day: p.Day, Time: fmt.Sprintf("%02d:%02d", p.Hour, p.Min), Group: p.Pick.Group, Purpose: p.Pick.Purpose, Kind: p.Pick.Kind, Conseq: p.Conseq, State: st, Scenario: p.Pick.Scenario}
+			v := planView{Place: p.Place, Day: p.Day, Time: fmt.Sprintf("%02d:%02d", p.Hour, p.Min), Group: p.Pick.Group, Purpose: p.Pick.Purpose, Kind: p.Pick.Kind, Conseq: p.Conseq, State: st, Scenario: p.Pick.Scenario,
+				UID: p.UID, Deal: p.Pick.Deal, IfYes: p.Pick.IfYes, IfNo: p.Pick.IfNo, IfNoDo: p.Pick.IfNoDo, Outcomes: p.Pick.Outcomes, plan: p}
 			evs = append(evs, p.Ev)
 			v.Property, v.Organization = p.Pick.PropertyID, p.Pick.OrgID
 			for _, k := range p.Pick.VisitorKeys {
@@ -234,6 +247,15 @@ func apiBizVisits(h func(string, func(http.ResponseWriter, *http.Request))) {
 		for i := range plans { // names and jobs, outside the lock
 			if evs[i] != nil {
 				plans[i].Live = bizView(evs[i], currentWorld())
+				plans[i].Followups = prepViews(evs[i])
+				if evs[i].UID != "" {
+					plans[i].UID = evs[i].UID
+				}
+			} else {
+				plans[i].Followups = planPrepViews(plans[i].plan)
+			}
+			if len(plans[i].Followups) == 0 && len(planFollowable(plans[i].plan.Pick)) > 0 {
+				plans[i].Pending = "Its follow-up missions are written when the visitors arrive (they aren't people ViceNet keeps yet), or the setting to prepare them is off."
 			}
 			for j, k := range plans[i].Visitors {
 				if n, ok := personaByKey(k); ok {
@@ -263,6 +285,14 @@ func apiBizVisits(h func(string, func(http.ResponseWriter, *http.Request))) {
 		for i, j := 0, len(hist)-1; i < j; i, j = i+1, j-1 {
 			hist[i], hist[j] = hist[j], hist[i]
 		}
+		type histView struct {
+			BizVisit
+			Followups []map[string]any `json:"followups"`
+		}
+		var hv []histView
+		for _, h := range hist { // (2.2.69) the missions each visit set off, by its ID
+			hv = append(hv, histView{BizVisit: h, Followups: storyQuestViews(h.UID)})
+		}
 		for i, j := 0, len(cons)-1; i < j; i, j = i+1, j-1 {
 			cons[i], cons[j] = cons[j], cons[i]
 		}
@@ -274,7 +304,7 @@ func apiBizVisits(h func(string, func(http.ResponseWriter, *http.Request))) {
 		for _, sc := range bizScenarios {
 			scs = append(scs, map[string]any{"id": sc.ID, "name": sc.Name, "kind": sc.Kind})
 		}
-		ok(w, map[string]any{"plans": plans, "history": hist, "consequences": cons, "places": orEmptyStrs(places), "scenarios": scs, "kinds": bizKinds})
+		ok(w, map[string]any{"plans": plans, "history": hv, "consequences": cons, "places": orEmptyStrs(places), "scenarios": scs, "kinds": bizKinds})
 	})
 	// (2.2.58) the dashboard's business visit tests: a scenario with real people, previewed or run; a visit called off
 	h("POST /api/v1/business/scenarios/preview", func(w http.ResponseWriter, r *http.Request) {

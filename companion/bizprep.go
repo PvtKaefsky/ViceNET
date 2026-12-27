@@ -48,6 +48,9 @@ var (
 	prepSweep sync.Once
 )
 
+// bizEndings (2.2.69): the endings a follow-up mission can come of: agreed, refused, put off without an answer.
+var bizEndings = []string{"accept", "refuse", "end"}
+
 // followStart: the time a follow-up names, as the game minute it falls on (0: now, or no time named).
 var (
 	followClockRe = regexp.MustCompile(`(?i)\b(?:at|by|around|about|for) (\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)|\d{1,2}:\d{2}|noon|midnight)`)
@@ -136,7 +139,7 @@ func prepFollowUpsOn() bool {
 // bizFollowable: the endings of this visit that lead to a mission.
 func bizFollowable(ev *bizEvent) []string {
 	var out []string
-	for _, id := range []string{"accept", "refuse"} {
+	for _, id := range bizEndings {
 		if bizFollowFor(ev, id) != "" && !(id == "refuse" && ev.IfNoDo == "attack") {
 			out = append(out, id)
 		}
@@ -154,14 +157,24 @@ func prepareBizFollowUps(ev *bizEvent) {
 	if len(l) == 0 {
 		return
 	}
+	adopted := bizAdoptPlanPreps(ev) // (2.2.69) made when the visit was planned
 	bizPrepMu.Lock()
-	ev.preps = map[string]*bizPrep{}
+	if ev.preps == nil {
+		ev.preps = map[string]*bizPrep{}
+	}
+	var todo []string
 	for _, id := range l {
-		ev.preps[id] = &bizPrep{Outcome: id, Plan: bizFollowFor(ev, id), State: "preparing", done: make(chan struct{})}
+		if ev.preps[id] == nil {
+			ev.preps[id] = &bizPrep{Outcome: id, Plan: bizFollowFor(ev, id), State: "preparing", done: make(chan struct{})}
+			todo = append(todo, id)
+		}
 	}
 	bizPrepMu.Unlock()
+	if adopted > 0 {
+		docWrite("intel", fmt.Sprintf("%s: %d follow-up mission(s) made when the visit was planned are this visit's", ev.UID, adopted))
+	}
 	go func() {
-		for _, id := range l {
+		for _, id := range todo {
 			p := ev.prep(id)
 			if ev.Result == nil || ev.Result.Load() == 0 || ev.decided() == id { // decided meanwhile: only what's needed
 				waitPlayerFirst(15 * time.Second)
@@ -182,9 +195,13 @@ func (ev *bizEvent) decided() string {
 	return map[int32]string{1: "accept", 2: "refuse"}[ev.Result.Load()]
 }
 
+// followCtx (2.2.69): what a follow-up is written from (a visit going on, or one only planned so far).
+type followCtx struct {
+	UID, Group, Place, Purpose, IfYes, IfNo string
+}
+
 // makeFollowUp: one ending's mission as a checked draft.
 func makeFollowUp(ev *bizEvent, p *bizPrep) error {
-	yes := p.Outcome == "accept"
 	fail := func(err error) error {
 		prepSet(p, func() { p.State, p.Error = "failed", err.Error() })
 		docWrite("intel", fmt.Sprintf("%s: the follow-up for %q couldn't be made: %v", ev.UID, p.Outcome, err))
@@ -205,8 +222,18 @@ func makeFollowUp(ev *bizEvent, p *bizPrep) error {
 		ev.kept = append(ev.kept, g.Key)
 		bizPrepMu.Unlock()
 	}
-	ended := map[bool]string{true: "agreed: " + ev.IfYes, false: "refused: " + ev.IfNo}[yes]
-	seed := fmt.Sprintf("%s (%s) came to %s at %s about this: %s. %s %s. What comes of it now: %s", capFirst(ev.Group), g.Name, playerName(), ev.Place, ev.Purpose, playerName(), ended, p.Plan)
+	return makeFollowUpFor(followCtx{UID: ev.UID, Group: ev.Group, Place: ev.Place, Purpose: ev.Purpose, IfYes: ev.IfYes, IfNo: ev.IfNo}, g, p)
+}
+
+// makeFollowUpFor: the mission written from the visit, given by g, kept as a checked draft.
+func makeFollowUpFor(cx followCtx, g NPC, p *bizPrep) error {
+	fail := func(err error) error {
+		prepSet(p, func() { p.State, p.Error = "failed", err.Error() })
+		docWrite("intel", fmt.Sprintf("%s: the follow-up for %q couldn't be made: %v", cx.UID, p.Outcome, err))
+		return err
+	}
+	ended := map[string]string{"accept": "agreed: " + cx.IfYes, "refuse": "refused: " + cx.IfNo, "end": "put them off without an answer"}[p.Outcome]
+	seed := fmt.Sprintf("%s (%s) came to %s at %s about this: %s. %s %s. What comes of it now: %s", capFirst(cx.Group), g.Name, playerName(), cx.Place, cx.Purpose, playerName(), ended, p.Plan)
 	id, err := intelQuestShaped(g.Key, &intelShape{FollowUp: true, Prepare: true, Seed: seed})
 	if err != nil {
 		return fail(err)
@@ -218,7 +245,7 @@ func makeFollowUp(ev *bizEvent, p *bizPrep) error {
 		questMu.Unlock()
 		return fail(errors.New("the mission is gone"))
 	}
-	q.StoryID, q.StartGame = ev.UID, start
+	q.StoryID, q.StartGame = cx.UID, start
 	saveQuestsLocked()
 	c := copyQuest(q)
 	questMu.Unlock()
@@ -232,7 +259,7 @@ func makeFollowUp(ev *bizEvent, p *bizPrep) error {
 		p.Checked = fmt.Sprintf("all %d steps can be tracked in the game, and its people and places exist", len(c.Objectives))
 		p.Payload = questPayload(c)
 	})
-	docWrite("intel", fmt.Sprintf("%s: if you %s, the mission %q (%s, %d steps%s) is ready", ev.UID, p.Outcome, c.Title, id, len(c.Objectives), map[bool]string{true: ", for " + gameMinuteClock(start), false: ""}[start > 0]))
+	docWrite("intel", fmt.Sprintf("%s: if you %s, the mission %q (%s, %d steps%s) is ready", cx.UID, p.Outcome, c.Title, id, len(c.Objectives), map[bool]string{true: ", for " + gameMinuteClock(start), false: ""}[start > 0]))
 	return nil
 }
 
@@ -385,7 +412,7 @@ func bizFollowUp(ev *bizEvent, yes bool) {
 	}
 	outcome := map[bool]string{true: "accept", false: "refuse"}[yes]
 	go func() {
-		for _, id := range []string{"accept", "refuse"} {
+		for _, id := range bizEndings {
 			if p := ev.prep(id); p != nil && id != outcome {
 				go func() { <-p.done; dropFollowUp(p, "the visit ended another way") }()
 			}
@@ -465,11 +492,25 @@ func bizOver(ev *bizEvent) {
 	}
 	go func() {
 		how := ev.decided()
-		for _, id := range []string{"accept", "refuse"} {
+		if how == "" && ev.prep("end") != nil && C().QuestsEnabled { // (2.2.69) put off without an answer: what comes of that
+			how = "end"
+		}
+		for _, id := range bizEndings {
 			if p := ev.prep(id); p != nil && id != how {
 				<-p.done
 				dropFollowUp(p, map[bool]string{true: "they left without an answer", false: "it went the other way"}[how == ""])
 			}
+		}
+		if how == "end" {
+			p := ev.prep("end")
+			select {
+			case <-p.done:
+			case <-time.After(10 * time.Minute):
+			}
+			if runFollowUp(ev, p) != nil {
+				bizLetGo(ev)
+			}
+			return
 		}
 		if how == "" || ev.prep(how) == nil {
 			bizLetGo(ev)
@@ -482,11 +523,11 @@ func bizOver(ev *bizEvent) {
 
 var storyPrefix = map[string]string{"business": "BV", "grudge": "GR", "ambush": "AM", "police_hit": "PH", "companion_hit": "CH", "friend_visit": "FV", "companion_visit": "CV", "visit": "VS"}
 
-// storyUID: "BV-1227-1044-K7Q2": what it is, the day and time, and a tail no other has.
+// storyUID: "BV-1227-1044-K7Q2XZ": what it is, the day and time, and a tail no other has.
 func storyUID(kind string, seq int, t time.Time) string {
 	const abc = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
 	h := hashStr(fmt.Sprintf("%s|%d|%d", kind, seq, t.UnixNano()))
-	tail := make([]byte, 4)
+	tail := make([]byte, 6) // (2.2.69) six: four could repeat within a few hundred
 	for i := range tail {
 		tail[i] = abc[h%uint32(len(abc))]
 		h /= uint32(len(abc))
@@ -564,7 +605,7 @@ func storySave() {
 func prepViews(ev *bizEvent) []map[string]any {
 	bizPrepMu.Lock()
 	var l []bizPrep
-	for _, id := range []string{"accept", "refuse"} {
+	for _, id := range bizEndings {
 		if p := ev.preps[id]; p != nil {
 			l = append(l, *p)
 		}
