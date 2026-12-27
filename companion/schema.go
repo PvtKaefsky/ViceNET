@@ -374,7 +374,8 @@ func dispatchEvent(e Event) {
 	switch e.Type { // (2.2.41) a hangout's refreshments; (2.2.42) a purchase, or food handed over / eaten together
 	case "player_bought", "item_given", "item_handed", "activity_recognized", "player_activity":
 		go notePurchase(e)
-		go giftFromEvent(e) // (2.2.59) who got what from the player, known to the people there
+		go giftFromEvent(e)  // (2.2.59) who got what from the player, known to the people there
+		go drunkFromEvent(e) // (2.2.62) a drink handed over: they drink it
 	case "dialogue", "dialogue_player":
 		bizNoteDialogue(e) // (2.2.44) a business visit's lines, by any of them
 	}

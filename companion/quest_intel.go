@@ -194,6 +194,11 @@ func intelQuestShaped(giverKey string, sh *intelShape) (string, error) {
 		var offer string
 		if err == nil {
 			q, offer, err = parseIntelQuestX(out, g, casual)
+			if err == nil && try < 2 { // (2.2.62) asked again; the last try is fixed in createQuest instead
+				if err = introAcquaintedErr(q); err != nil {
+					dropMissionPeople(q.NewPeople)
+				}
+			}
 		}
 		if err == nil {
 			if err = sh.checkBound(q); err != nil { // (2.2.58) the records it was given are the ones it uses

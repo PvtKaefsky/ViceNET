@@ -333,6 +333,13 @@ func buildHangoutQuest(planID string, startNow bool) (string, error) {
 			return fail(err)
 		}
 		q, err := parseHangoutQuest(out, g, &pc)
+		if err == nil && try == 0 { // (2.2.62) asked again once; the last try is fixed instead
+			if err = hangoutPeopleCheck(q, g, &pc); err != nil {
+				dropMissionPeople(q.NewPeople)
+			}
+		} else if err == nil {
+			hangoutPeopleFix(q, g, &pc)
+		}
 		if err == nil {
 			c, cerr := createQuest(q, "hangout")
 			if cerr == nil {

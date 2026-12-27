@@ -1,5 +1,26 @@
 # ViceNet changelog
 
+## 2.2.63
+
+**No more introductions between people who already know each other.** Thaddeus's outing had you introduce Odalys to Alma, who are cousins on record. Every introduction step, in a mission or a hangout, is now checked against what ViceNet keeps:
+- family and other bonds (from either side)
+- living together or working together
+- an acquaintance or more between them
+- a thought-up contact who became the other person
+
+IntelEngine is told who already knows whom and is asked again if it gets it wrong. Anything that still gets through is fixed before the quest is made: two of its people who really are strangers are introduced instead, or it becomes a talk with the second person.
+
+**A political reception is with his people in power.** Thaddeus's "political reception" came out as drinks with his family. The model had been given his list of officials and left them all out. For a political reception (officials) or a property owner's gathering (owners), at least one of the organiser's own people in power is now required in the meeting and the time together. The title and offer have to say what it is. If IntelEngine leaves them out it's asked again. If it still does, up to two are added, and the introduction is one of them meeting someone new.
+
+**Friends along are tick boxes.** In the hangout maker, "Friends along" is a list of tick boxes with a search box and a count, instead of a Ctrl-click list.
+
+**Drunkness comes only from drinking in the game.** The LLM actions that changed it (IncreaseDrunkness, DecreaseDrunkness, ClearDrunkness, SetDrunkness) are gone, and nobody starts out drunk at random. It goes up only from:
+- an alcoholic drink you hand them with the game's hand-over (they drink it)
+- an alcoholic drink in their hand (sipped over about two minutes, counted once)
+- the game's own drinking scenarios, per minute while they're at it
+
+A shot or neat spirit counts more than a cocktail, and a cocktail more than a beer or wine. Root beer, coffee and soft drinks never count. They sober up only after a while with nothing to drink (10 real minutes by default), then at the set rate. All of these amounts are settings on the plugin's page.
+
 ## 2.2.62
 
 **Calm Down works on companions again.** The general "calm down" (for anyone talked down) sat ahead of the companion's own Calm Down and always ran instead of it. A companion was only cleared for a moment, then their own fight logic put them straight back on whoever it was. Now a companion's fight state is reset too: no foe, no fighting for 20 s, and following you.

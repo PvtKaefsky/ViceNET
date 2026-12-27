@@ -486,6 +486,16 @@ func hangoutWorldText(g NPC, p *hangoutPlan) string {
 		if len(names) > 0 {
 			b.WriteString("- PEOPLE FOR THIS OUTING (people " + g.Name + " really knows, best first: use these before anyone new): " + strings.Join(names, "; ") + ".\n")
 		}
+		{ // (2.2.62) who already knows whom among them (never introduced to each other)
+			ids := []string{g.VNID}
+			for _, k := range people {
+				if n, ok := personaByKey(k); ok && n.VNID != "" {
+					ids = append(ids, n.VNID)
+				}
+			}
+			ids = append(ids, p.Participants...)
+			b.WriteString(knownPairsText(uniqStrings(ids)))
+		}
 		gcl := hangoutGenNeeded(t, g, c)
 		size := hangoutGroupSize(t.ID)
 		if size > 0 && C().HangoutGenContacts { // (2.2.61) enough people for the group: the organiser's contacts fill the rest
@@ -504,7 +514,11 @@ func hangoutWorldText(g NPC, p *hangoutPlan) string {
 			}
 		}
 		b.WriteString(gcText(g, gcl))
-		if t.ID == "political_reception" || t.ID == "property_owner_gathering" || t.ID == "business_networking_dinner" || t.ID == "upscale_dinner" {
+		if kind := hangoutVIPKind(t.ID); kind != "" && len(hangoutVIPs(g, kind)) > 0 {
+			// (2.2.62) a political reception / owners' gathering is WITH the people in power they know: required
+			l := hangoutVIPs(g, kind)
+			b.WriteString("- REQUIRED: this is a " + strings.ToLower(t.Name) + " with the people in power " + g.Name + " knows personally: " + vipText(l, true) + ". At least one of them (two if you can), by their rec: id, in the MeetGroup and SpendTimeTogether participantIds; anyone else only fills out the group. " + map[bool]string{true: "The IntroduceNPCs step introduces one of them to someone in the group who has never met them. ", false: ""}[t.ID == "political_reception"] + "The title and offer_text say what it is (a reception, a gathering), not just drinks.\n")
+		} else if t.ID == "political_reception" || t.ID == "property_owner_gathering" || t.ID == "business_networking_dinner" || t.ID == "upscale_dinner" {
 			b.WriteString(vipHangoutText(g)) // (2.2.61) people in power they know
 		}
 		if size > 0 {
