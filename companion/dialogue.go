@@ -883,6 +883,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			}
 		}
 	}
+	if target == "player" && !selfTalk {
+		data["MenuAsk"] = menuAskNote(speaker, trigger, acts) // interactmenu.go
+	}
 	// (2.2.37) the context compiler: the compact, budgeted dynamic part and the relevant actions only
 	var ctxRep *ctxReport
 	if c.CtxOptimize && !legacyDialogueCustomized() {
@@ -1414,7 +1417,15 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		action, params = "FollowPlayer", map[string]string{} // (1.27) "okay, lead the way" is a yes to following
 	}
 	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && !selfTalk && !combat {
-		if an := pairedFromLine(trigger, written); an != "" { // you kissed them and they kissed back, in words only
+		an := pairedFromLine(trigger, written)
+		if a := askedInMenu(playerWordsIn(trigger)); a != nil { // chosen in the menu: that very one, by their own verdict on it
+			if an != "" {
+				an = a.anim
+			} else if hasVibe {
+				an = menuAskTaken(a.says, written, vibe)
+			}
+		}
+		if an != "" { // you kissed them and they kissed back, in words only
 			for _, x := range acts {
 				if x.Name == "PairedAnimWithPlayer" {
 					docWrite("paired", n.Name+" does it in their line without an ACTION: "+an)
@@ -2016,7 +2027,7 @@ func dialogueMessages(n NPC, data map[string]any) []Msg {
 		msgs = append(msgs, Msg{Role: "user", Content: renderPrompt("dialogue_history", d2), Cache: true})
 		msgs = append(msgs, Msg{Role: "assistant", Content: "(I remember all of that.)"})
 	}
-	msgs = append(msgs, Msg{Role: "user", Content: renderPrompt("dialogue_user", data)})
+	msgs = append(msgs, Msg{Role: "user", Content: withMenuAsk(data, renderPrompt("dialogue_user", data))})
 	if !C().PromptCaching {
 		for i := range msgs {
 			msgs[i].Cache = false

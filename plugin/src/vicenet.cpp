@@ -11426,7 +11426,7 @@ void handleLine(char* line) {
         Entity p = parseId(nextField(s));
         if (!fmTalkLater(p, s)) promptSet(p, s);  // companionmenu.h: a page of the Companion menu is open
     } else if (sstarts(cmd, "PMENU")) {
-        // PMENU <id,id,...>: who has "Companion" in the game's focus menu (companionmenu.h)
+        // PMENU <id,~id,...>: who has "Companion" ("~": "Interact") in the game's focus menu (companionmenu.h)
         fmPeople(nextField(s));
     } else if (sstarts(cmd, "PMPAGE")) {
         // PMPAGE <id> <page> <a|b|...>: what the choice opens; empty: nothing, the menu closes

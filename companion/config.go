@@ -426,6 +426,7 @@ type Config struct {
 	OverflowCars             bool              `json:"overflow_cars"`            // 2.1.81: your car is full: the rest follow in one of their cars
 	OutsideSeats             bool              `json:"outside_seats"`            // 2.1.81: companions may ride on a car's outside seats (hood, back)
 	CompanionMenu            bool              `json:"companion_menu"`           // "Companion" beside the game's Greet / Taunt on your companions
+	InteractMenu             bool              `json:"interact_menu"`            // "Interact" in the same place on everybody else
 	BackGuns                 bool              `json:"back_guns"`                // companions' put-away long guns shown on their backs, on the game's strap (on by default since 2.2.4)
 	CompanionCarMPH          int               `json:"companion_car_mph"`        // 2.1.85: how fast companions drive after you in their own car (mph)
 	CompanionCarRush         bool              `json:"companion_car_rush"`       // 2.1.88: through lights and round traffic instead of stopping
@@ -681,6 +682,7 @@ func defaultConfig() *Config {
 		CopsTargetComps:               true,
 		KeepPassengerSeat:             true,
 		CompanionMenu:                 true,
+		InteractMenu:                  true,
 		OverflowCars:                  true,
 		CompanionCarMPH:               55, // (2.2.31) a ceiling now, not the speed they try to hold
 		CompanionCarRush:              true,
