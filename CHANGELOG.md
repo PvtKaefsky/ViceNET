@@ -1,5 +1,11 @@
 # ViceNet changelog
 
+## 2.2.68
+
+**Agreeing to meet by text sets the meet-up up.** You texted Yaneisy to hang out. She said she was at a restaurant and told you to pull up, then that she was outside, by the valet, then "I said I'm here". None of her texts came with the action that sends someone, so nothing was set up and she wasn't anywhere. Your "tonight at 7PM?" was never acted on either. Two changes:
+- When nothing is set up between you, their texting prompt now says so plainly: they aren't waiting anywhere and haven't gone anywhere unless their text sets it up.
+- A reply with no action gets one short follow-up check when your text was about meeting, coming over, hanging out or a time, or when the reply itself talks like a meet-up ("I'm at…", "pull up", "see you at 7"). The check picks what the texts agreed to (meet, visit, pick-up or hangout, with the time and place you settled on) or nothing, and that action runs.
+
 ## 2.2.67
 
 **A deal you agree to is followed up.** Jason agreed with the crew at Gas Station Xero, was told their marketing director would meet him that night, and nothing came of it. Two causes. The follow-up mission was only made when the visitors had come for *you* (they'd come for Brandi, though Jason made the deal). And the quest system refused a giver whose number you don't have, which is nearly always the case with visitors. Now it counts whoever they came for, as long as you decided, and a deal made face to face needs no number.
