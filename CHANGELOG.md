@@ -1,5 +1,14 @@
 # ViceNet changelog
 
+## 2.3.2
+
+**Phone**
+- **Time in person doesn't bump chats.** Running into someone or spending time with them in person no longer moves their chat to the top of Messages. Only actual messages do. The grey "In person" note is still added to the thread.
+- **No count from in-person time.** In-person notes never add to a chat's unread number; they were already saved as read, and now they're excluded from the count as well. Only unread texts from the person show a number.
+
+**Zombix and Adrenaline (from #143)**
+- **Visible in the logs.** The plugin log now says how many Zombix and Adrenaline the game reports you carrying, every time that changes. If the game's carried-item count isn't available, it says so and why. The session log has the same line under [aid]. The options themselves are unchanged: Zombix shows on Give... (companions) or Interact (anyone else) while you carry one, and Revive replaces Companion / Interact on somebody down while you carry an Adrenaline.
+
 ## 2.3.1
 
 **Hotfix: companions no longer duplicate themselves under new names.**
