@@ -880,6 +880,7 @@ func respawnOwnLook(pedID string) error {
 	}
 	respawnLast.Store(n.Key, time.Now())
 	comp := isCompanionNPC(n)
+	defer lifeLock(n)() // (2.3.1) their one lifecycle: no other spawn of them while they're swapped
 	id, err := spawnAt("SPAWN", n.ModelKey, p.X, p.Y, p.Z, p.H, look)
 	if err != nil {
 		return errors.New("the game didn't make them (" + err.Error() + ")")
@@ -891,7 +892,7 @@ func respawnOwnLook(pedID string) error {
 			}
 		}
 	}
-	linkEntity(n.Key, id)
+	linkReplace(n.Key, id) // (2.3.1) a replacement: the old body is removed right below
 	keepAlive(id)
 	withNPC(n.Key, func(x *NPC) { x.Despawned, x.Waiting = false, false })
 	// (2.2.4) the old one has to be gone for real: never two of them. Removed, then checked in the game's ped list

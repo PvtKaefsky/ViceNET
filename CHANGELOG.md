@@ -1,5 +1,29 @@
 # ViceNet changelog
 
+## 2.3.1
+
+**Hotfix: companions no longer duplicate themselves under new names.**
+
+**What was happening.** Whenever ViceNet.exe was started again while the game kept running, it treated that as a new game. It forgot which body in the game belonged to each persistent person. Your companion's body, still standing next to you, then looked like a stranger. It got a random name and its own record, and since it was following you it was kept as persistent. Meanwhile ViceNet spawned a fresh copy of your companion. Five restarts in one evening made five of Tasha Thomas: Mariela, Monica, Quiana, Lucia, and Tasha herself.
+
+**Fixed**
+- **Game session.** ViceNet.asi now sends a session id that only changes when the game itself restarts. When only ViceNet.exe restarts (or the connection drops and comes back), everyone keeps the body they had.
+- **One body per person.** Every system that brings a persistent person into the world goes through one per-person lifecycle: the dashboard, the API, the after-load restore, regrouping after you're busted or wasted, quests, visits, meet-ups, jobs and business events. If their body still exists, it's used. A companion who's with you is never spawned somewhere else (at work, at home, for a quest).
+- **No respawn because they're out of sight.** A body that's slow to show up, or is outside the area ViceNet watches, is no longer a reason to spawn another.
+- **No answer isn't "gone".** A spawn that timed out stays pending until the game says what happened. The game answers the same spawn request twice with the same ped, and rejects requests from an earlier game session. A spawn that turns out to have worked after all is used if they still have no body, and removed if they do.
+- **Strict identity.** A person is no longer recognised by first name and model. A body belongs to one persistent person, and a second live body is only linked during an outfit swap or Fix face.
+- **Restores re-check.** Restores re-read the person's record first. Someone dismissed, or who died, while being brought back isn't made a companion again.
+- **Short follow drops.** While a companion's body is being brought in, swapped, or found again after a reconnect, a short gap in their follow flag no longer ends their time with you.
+
+**Existing duplicates are cleaned up.** On the next start, ViceNet reads back from its session logs which bodies it spawned for whom. A persistent record sitting on a body that ViceNet spawned for someone else, with the same model, is a duplicate. It's let go: no longer with you, no longer persistent, no death and no relationship change. Its body is removed if it's still in the game. Your saves are backed up first. The real person keeps their memories, outfit, weapons, relationships and voice.
+
+**Diagnostics.** Every persistent spawn is logged under [lifecycle] with:
+- who it was for and which system asked
+- the previous entity and what the game said about it
+- the operation id, the new entity and its generation
+- the reason for the spawn, and for any retry
+- "DUPLICATE SPAWN PREVENTED" when one was stopped
+
 ## 2.3.0
 
 **Faster, steadier answers, and less wasted AI work.** This release rebuilds how ViceNet asks the AI for things. The goals: replies to you come first, slow providers are worked around, fewer background calls, and every NPC gets a voice of the right sex from their first line.

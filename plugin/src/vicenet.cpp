@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.3.0"
+#define VN_VERSION "2.3.1"
 
 namespace {
 
@@ -39,6 +39,18 @@ volatile bool g_running;
 size_t slen(const char* s) { size_t n = 0; while (s[n]) ++n; return n; }
 void scpy(char* d, const char* s, size_t cap) { size_t i = 0; for (; s[i] && i + 1 < cap; ++i) d[i] = s[i]; d[i] = 0; }
 bool sstarts(const char* s, const char* p) { while (*p) if (*s++ != *p++) return false; return true; }
+// (2.3.1) this game process's session id: made once (process id and the tick it was first asked for)
+void appendU(char* d, size_t cap, uint64_t v);
+char g_gameSess[40];
+const char* gameSess() {
+    if (!g_gameSess[0]) {
+        appendU(g_gameSess, sizeof(g_gameSess), uint64_t(GetCurrentProcessId()));
+        size_t n = slen(g_gameSess);
+        if (n + 1 < sizeof(g_gameSess)) { g_gameSess[n] = '-'; g_gameSess[n + 1] = 0; }
+        appendU(g_gameSess, sizeof(g_gameSess), GetTickCount64());
+    }
+    return g_gameSess;
+}
 bool seq(const char* a, const char* b) { while (*a && *a == *b) { ++a; ++b; } return *a == *b; }
 float fabsf_(float v) { return v < 0 ? -v : v; }
 float dist3(const Vector3& a, const Vector3& b) {
@@ -471,6 +483,7 @@ void tryConnect() {
     Out& o = g_out; o.reset();
     o.ch('{'); o.key("t"); o.str("hello"); o.key("v"); o.str(VN_VERSION);
     o.ki("pid", GetCurrentProcessId()); o.ki("game", getGameVersion()); o.ki("hook", getHookVersion());
+    o.key("gs"); o.str(gameSess());  // (2.3.1) the game process this is: ViceNet.exe restarting doesn't change it
     { char ex[520]; DWORD n = GetModuleFileNameA(nullptr, ex, sizeof(ex)); if (n && n < sizeof(ex)) { ex[n] = 0; o.key("exe"); o.str(ex); } }  // (2.0.21) VIper mods keep their files next to it
     o.ch('}');
     sendLine();
@@ -6891,8 +6904,54 @@ uint64_t vhsResolve(uint32_t handle) {
 
 struct VhsJob { char req[40]; bool veh, active, pinned, viaVH; uint64_t holder[4]; int frames; uint64_t key; float x, y, z, h; char why[96];
     bool vise; int vstage; Entity before[8]; int nBefore; uint64_t vUntil;
-    uint8_t outfit[12]; bool hasOutfit; };  // (2.0.67) the ped's own outfit key: the same person, not a random look  // vise: VISE::_CREATE_PED/_VEHICLE (2.0.28)
+    uint8_t outfit[12]; bool hasOutfit;  // (2.0.67) the ped's own outfit key: the same person, not a random look  // vise: VISE::_CREATE_PED/_VEHICLE (2.0.28)
+    char op[40]; };  // (2.3.1) the spawn operation this job is for ("" = none)
 VhsJob g_vhsJobs[6];
+
+// (2.3.1) Spawn operations. ViceNet.exe gives each spawn of a persistent person an operation id; the same operation
+// asked again (a retry after a timeout, a reconnect) gets the first one's answer, never a second ped. Results are
+// kept for 10 minutes, so an answer that came too late for the first ask is still there to be asked for (SPAWNOP).
+// The game session id is made once per game process: a request from an earlier session is refused.
+struct SpawnOp { char op[40]; uint64_t at; uint8_t state; bool ok; Entity e; char why[96]; char wait[3][40]; int nWait; };
+SpawnOp g_spawnOps[48];
+
+SpawnOp* spawnOpFind(const char* op) {
+    if (!op || !op[0]) return nullptr;
+    for (auto& o : g_spawnOps) if (o.state && scmp(o.op, op) == 0) return &o;
+    return nullptr;
+}
+
+SpawnOp* spawnOpNew(const char* op) {
+    SpawnOp* best = nullptr;
+    uint64_t now = GetTickCount64();
+    for (auto& o : g_spawnOps) {
+        if (!o.state || (o.state == 2 && now - o.at > 600000)) { best = &o; break; }
+        if (o.state == 2 && (!best || o.at < best->at)) best = &o;  // the oldest finished one goes first
+    }
+    if (!best) return nullptr;
+    *best = SpawnOp{};
+    scpy(best->op, op, sizeof(best->op));
+    best->at = now; best->state = 1;
+    return best;
+}
+
+void spawnOpSend(const char* t, const char* req, bool ok, const Entity& e, const char* why) {
+    Out& o = g_out; o.reset();
+    o.ch('{'); o.key("t"); o.str(t); o.key("req"); o.str(req); o.kb("ok", ok);
+    o.key("id"); if (ok) o.id(e); else o.str("");
+    o.key("why"); o.str(why); o.ch('}');
+    sendLine();
+}
+
+// spawnOpDone: the operation's result, kept; anyone else who asked for the same operation meanwhile gets it too.
+void spawnOpDone(const char* op, bool ok, const Entity& e, const char* why) {
+    SpawnOp* so = spawnOpFind(op);
+    if (!so) return;
+    so->state = 2; so->ok = ok; so->e = e; so->at = GetTickCount64();
+    scpy(so->why, why ? why : "", sizeof(so->why));
+    for (int i = 0; i < so->nWait; ++i) spawnOpSend("spawned", so->wait[i], ok, e, so->why);
+    so->nWait = 0;
+}
 
 void vhsReply(VhsJob& j, bool ok, const Entity& out, const char* why) {
     // (2.2.59) a vehicle is turned to the heading asked for (radians) once it's there, whichever create path made it
@@ -6904,6 +6963,7 @@ void vhsReply(VhsJob& j, bool ok, const Entity& out, const char* why) {
     o.key("why"); o.str(why); o.ch('}');
     sendLine();
     j.active = false;
+    if (j.op[0]) spawnOpDone(j.op, ok, out, why);  // (2.3.1)
 }
 
 // (2.0.28) VISE's own create natives, VISE::_CREATE_PED and VISE::_CREATE_VEHICLE (registered on 1.0.2.1 only;
@@ -7704,11 +7764,12 @@ bool vhsUseViceHook() {
 }
 
 bool g_ownOutfitSaid;
-void vhsQueue(const char* req, bool veh, uint64_t key, Vector3 at, float h, const uint8_t* outfit = nullptr) {
+void vhsQueue(const char* req, bool veh, uint64_t key, Vector3 at, float h, const uint8_t* outfit = nullptr, const char* op = nullptr) {
     for (auto& j : g_vhsJobs) {
         if (j.active) continue;
         j = VhsJob{};
         scpy(j.req, req, sizeof(j.req));
+        if (op) scpy(j.op, op, sizeof(j.op));
         j.veh = veh; j.key = key; j.x = at.x; j.y = at.y; j.z = at.z; j.h = h; j.active = true;
         if (outfit && !veh) { __builtin_memcpy(j.outfit, outfit, 12); j.hasOutfit = true; }
         // (2.1.5) a person with their own outfit key: ViceNet's own create path, which passes the key (cells 8-9).
@@ -7734,6 +7795,7 @@ void vhsQueue(const char* req, bool veh, uint64_t key, Vector3 at, float h, cons
     o.ch('{'); o.key("t"); o.str(veh ? "spawnedveh" : "spawned"); o.key("req"); o.str(req); o.kb("ok", false);
     o.key("id"); o.str(""); o.key("why"); o.str("spawn: too many at once"); o.ch('}');
     sendLine();
+    if (op && op[0]) spawnOpDone(op, false, Entity{}, "spawn: too many at once");  // (2.3.1) nothing was made
 }
 void vhsPollViceHook() {
     if (g_vhJob != -2) return;
@@ -11817,6 +11879,19 @@ void handleLine(char* line) {
             markWarped(p);
             vh::invoke<void>(N_INTO_VEH, p, v, seat);
         }
+    } else if (sstarts(cmd, "SPAWNOP")) {
+        // (2.3.1) SPAWNOP <req> <operation>: what became of a spawn operation (pending, done, or unknown: never asked)
+        char* req = nextField(s);
+        char* op = nextField(s);
+        SpawnOp* so = spawnOpFind(op);
+        Out& o = g_out; o.reset();
+        o.ch('{'); o.key("t"); o.str("spawnop"); o.key("req"); o.str(req);
+        o.key("state"); o.str(!so ? "unknown" : (so->state == 2 ? "done" : "pending"));
+        o.kb("ok", so && so->state == 2 && so->ok);
+        o.key("id"); if (so && so->state == 2 && so->ok) o.id(so->e); else o.str("");
+        o.key("why"); o.str(so ? so->why : "");
+        o.ch('}');
+        sendLine();
     } else if (sstarts(cmd, "SPAWN")) {
         // SPAWN <req> <model key hex> <x,y,z> <heading> [outfit key, 24 hex]: a persistent NPC back in the world (1.19:
         // ViceHook's spawner); (2.0.67) with their outfit key, the same look as before
@@ -11825,6 +11900,15 @@ void handleLine(char* line) {
         Vector3 at = parseXYZ(nextField(s));
         float h = parseF(nextField(s));
         char* of = nextField(s);
+        // (2.3.1) [op=<operation>@<game session>]: the same operation twice gets the first one's result
+        char* opf = nextField(s);
+        char op[40] = {0}; char sess[40] = {0};
+        if (sstarts(opf, "op=")) {
+            const char* q = opf + 3; size_t i = 0;
+            while (*q && *q != '@' && i + 1 < sizeof(op)) op[i++] = *q++;
+            op[i] = 0;
+            if (*q == '@') scpy(sess, q + 1, sizeof(sess));
+        }
         uint8_t outfit[12]; bool hasOf = false;
         if (slen(of) == 24) {
             hasOf = true;
@@ -11832,12 +11916,21 @@ void handleLine(char* line) {
             uint32_t tk = uint32_t(outfit[4]) | (uint32_t(outfit[5]) << 8) | (uint32_t(outfit[6]) << 16) | (uint32_t(outfit[7]) << 24);
             if (!tk) hasOf = false;
         }
-        if (!key) {
+        SpawnOp* so = op[0] ? spawnOpFind(op) : nullptr;
+        if (op[0] && sess[0] && scmp(sess, gameSess()) != 0) {
+            spawnOpSend("spawned", req, false, Entity{}, "obsolete: asked in an earlier game session");
+        } else if (so && so->state == 2) {
+            spawnOpSend("spawned", req, so->ok, so->e, so->why);  // asked again: the first answer, no second ped
+        } else if (so) {
+            if (so->nWait < 3) scpy(so->wait[so->nWait++], req, sizeof(so->wait[0]));  // still being made: answered with it
+            else spawnOpSend("spawned", req, false, Entity{}, "pending: still being made");
+        } else if (!key) {
             Out& o = g_out; o.reset();
             o.raw("{\"t\":\"spawned\",\"req\":\""); o.raw(req); o.raw("\",\"ok\":false,\"id\":\"\",\"why\":\"no model key\"}");
             sendLine();
         } else {
-            vhsQueue(req, false, key, at, h, hasOf ? outfit : nullptr);
+            if (op[0] && !spawnOpNew(op)) op[0] = 0;  // no room to keep it: spawned without one
+            vhsQueue(req, false, key, at, h, hasOf ? outfit : nullptr, op);
         }
     } else if (sstarts(cmd, "HASWPN")) {
         // (2.0.53) HASWPN <req> <ped> <hash,hash,...>: which of these weapons the ped really has in their game

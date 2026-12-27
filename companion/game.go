@@ -510,6 +510,7 @@ func handleGameLine(line []byte) {
 			Hook int64  `json:"hook"`
 			Pid  uint32 `json:"pid"`
 			Exe  string `json:"exe"`
+			GS   string `json:"gs"` // (2.3.1) the game process's session id
 		}
 		_ = json.Unmarshal(line, &h)
 		if h.Exe != "" {
@@ -543,7 +544,13 @@ func handleGameLine(line []byte) {
 		sendFaceHook()  // (2.1.71)
 		sendFormation() // (2.0.19)
 		uiResend()
-		go restoreCompanions() // (1.29) followers and bodyguards from before come back
+		// (2.3.1) the game session first: ViceNet.exe restarted while the game ran keeps everyone's body; then any
+		// duplicate from before is let go, and only then are companions brought back
+		onGameSession(h.GS)
+		go func() {
+			lifecycleStartup()
+			restoreCompanions() // (1.29) followers and bodyguards from before come back
+		}()
 	case "radiomenu":
 		// (2.0.8) the real radio-wheel hotkey, pressed as a passenger: open ViceNet's own car-control menu
 		// (carmenu.go) instead of the game's (which only opens for the driver).
@@ -732,7 +739,7 @@ func handleGameLine(line []byte) {
 				go weaponHanded(w.From, uint32(w.Hash), w.OK, w.Parts)
 			}
 		}
-	case "spawned", "spawnedveh", "node", "roadside", "pedsafe", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay", "clothls", "clothset", "metause": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
+	case "spawned", "spawnedveh", "spawnop", "node", "roadside", "pedsafe", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay", "clothls", "clothset", "metause": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
 		var v struct {
 			Req string `json:"req"`
 		}

@@ -1041,6 +1041,7 @@ func wearOutfit(key, okey, omk string) string {
 	lk.Lock()
 	defer lk.Unlock()
 	old := n.ID
+	defer lifeLock(n)() // (2.3.1) their one lifecycle: no other spawn of them while they're swapped
 	id, err := spawnAt("SPAWN", n.ModelKey, p.X, p.Y, p.Z, p.H, okey)
 	if err != nil {
 		return "the outfit couldn't be put on (" + err.Error() + ")"
@@ -1053,8 +1054,8 @@ func wearOutfit(key, okey, omk string) string {
 		}
 	}
 	comp := isCompanionNPC(n)
-	despawnPed(old) // (2.2.10) checked: never two of them
-	linkEntity(n.Key, id)
+	despawnPed(old)        // (2.2.10) checked: never two of them
+	linkReplace(n.Key, id) // (2.3.1) a replacement: the old body is being removed
 	keepAlive(id)
 	if comp {
 		sendCmd("ACT", companionCmd(), id, noID, "")
