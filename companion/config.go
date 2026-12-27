@@ -425,6 +425,7 @@ type Config struct {
 	CombatState              bool              `json:"combat_state"`             // 2.0.66: fighters react to their fight instead of chatting
 	CombatTalkNormal         bool              `json:"combat_talk_normal"`       // (2.2.59) the player talking to someone in or just after a fight gets the conversation model, not a combat bark
 	VisionFacts              bool              `json:"vision_facts"`             // (2.2.61) OmniSight's structured facts in dialogue (only what's relevant and what that NPC could see)
+	DialogueHedgeS           float64           `json:"dialogue_hedge_s"`         // (2.2.71) an answer to you with no words after this long is asked for again in parallel (0 = off)
 	VisionLiveS              int               `json:"vision_live_s"`            // (2.2.61) how long an activity or a passer-by seen in a picture stays usable
 	VisionHazardS            int               `json:"vision_hazard_s"`          // (2.2.61) a hazard seen
 	VisionAppearanceS        int               `json:"vision_appearance_s"`      // (2.2.61) what someone was seen wearing, a vehicle's damage
@@ -681,6 +682,7 @@ func defaultConfig() *Config {
 		CombatTalkNormal:              true,
 		VisionFacts:                   true,
 		VisionLiveS:                   20,
+		DialogueHedgeS:                5,
 		VisionHazardS:                 30,
 		VisionAppearanceS:             900,
 		ModelPerSpeaker:               true,
