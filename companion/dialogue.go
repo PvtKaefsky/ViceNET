@@ -976,7 +976,11 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	earlyCh, fullCh := make(chan string, 1), make(chan streamRes, 1)
 	go func() {
 		sent := false
-		t, e := chatStream(role, withLang(maskPlayerName(speaker, dialogueMessages(n, data))), n.Name, func(sofar string) {
+		hedge := time.Duration(0) // (2.2.71) an answer to the player that's slow to start is asked for twice (hedge.go)
+		if chain == 0 && target == "player" && !notPlayerWords(trigger) && C().DialogueHedgeS > 0 {
+			hedge = time.Duration(C().DialogueHedgeS * float64(time.Second))
+		}
+		t, e := chatStreamHedged(role, withLang(maskPlayerName(speaker, dialogueMessages(n, data))), n.Name, hedge, func(sofar string) {
 			if !sent {
 				if early, ok := lineReady(sofar); ok {
 					sent = true
@@ -1015,6 +1019,14 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	streamedEarly := fullRes == nil
 	reasked := false
+	// (2.2.71) a guardrail asking again while answering you is hedged the same way: no 15 s second wait
+	reask := func(msgs []Msg) (string, error) {
+		h := time.Duration(0)
+		if chain == 0 && target == "player" && !notPlayerWords(trigger) && C().DialogueHedgeS > 0 {
+			h = time.Duration(C().DialogueHedgeS * float64(time.Second))
+		}
+		return chatStreamHedged(role, withLang(maskPlayerName(speaker, msgs)), n.Name, h, func(string) {})
+	}
 	if turn.Cancelled() && cameOver && !holdingForReply() {
 		// (2.2.59) Sara ran 16 m over to you and then stood there saying nothing: her line was dropped for a
 		// "more urgent" one that never came to her. Someone who came over to talk says what they came to say.
@@ -1120,7 +1132,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		// (2.2.6) asked a question: silence isn't an answer. Once more, told so.
 		msgs := dialogueMessages(n, data)
 		msgs = append(msgs, Msg{Role: "assistant", Content: firstNonEmpty(reply, "NOTHING")}, Msg{Role: "user", Content: "They asked you a question. Answer it, in character and in a few words (same format). \"I don't know\", a dodge or a refusal is an answer too; saying nothing is not."})
-		if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
+		if again, err := reask(msgs); err == nil {
 			again, _ = splitThought(again)
 			again, _, _ = splitVibe(again)
 			again, t2 := splitTone(again)
@@ -1159,7 +1171,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			ask = "That repeats \"" + truncate(prev, 120) + "\", which was already said. " + playerName() + " just spoke to you: answer what they said, in new words, without going over the same thing again (same format). Never NOTHING."
 		}
 		msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: ask})
-		if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
+		if again, err := reask(msgs); err == nil {
 			again, _ = splitThought(again)
 			again, _, _ = splitVibe(again)
 			again, t2 := splitTone(again)
@@ -1198,7 +1210,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if target != "player" && target != "" && !combat && aboutPlayerThird(speech) && playerRightHereNote(s, []string{speaker}) != "" {
 		msgs := dialogueMessages(n, data)
 		msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: playerRightHereNote(s, []string{speaker}) + " That line talks about " + playerName() + " as if they weren't there. Say something else to " + npcName(target) + " (same format), or say it to " + playerName() + " directly, or answer NOTHING."})
-		if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
+		if again, err := reask(msgs); err == nil {
 			again, _ = splitThought(again)
 			again, _, _ = splitVibe(again)
 			again, t2 := splitTone(again)
@@ -1221,12 +1233,12 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	// (2.1.85) the same for anyone else standing right there (one companion to another about a third who's right
 	// beside them): asked once more, then not said
-	if !combat && s != nil {
+	if !combat && s != nil && !(chain == 0 && target == "player" && !notPlayerWords(trigger)) { // (2.2.71) not while answering you: no seconds lost on it
 		present := presentNames(s, append([]string{speaker, target}, crewmatesOf(speaker)...))
 		if who := aboutPresentThird(speech, present); who != "" {
 			msgs := dialogueMessages(n, data)
 			msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: who + " is RIGHT HERE and hears every word. That line talks about " + who + " as if they weren't there. Say it TO " + who + " (\"you\"), or say something else (same format), or answer NOTHING."})
-			if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
+			if again, err := reask(msgs); err == nil {
 				again, _ = splitThought(again)
 				again, _, _ = splitVibe(again)
 				again, t2 := splitTone(again)
@@ -1257,7 +1269,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		}
 		msgs := dialogueMessages(n, data)
 		msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: "\"" + truncate(bad[0], 140) + "\" talks about something as if you and " + listener + " shared it or talked about it before, but that never happened: it's not in your memories or your conversations. Say it again (same format) without pretending they know it: tell a story from your own life as new (\"I had this client once…\"), or say something else, or answer NOTHING."})
-		if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
+		if again, err := reask(msgs); err == nil {
 			again, _ = splitThought(again)
 			again, _, _ = splitVibe(again)
 			again, t2 := splitTone(again)

@@ -1,5 +1,16 @@
 # ViceNet changelog
 
+## 2.2.71
+
+**Answers to you come much faster.** Hana's answer to "hana, hello?" took 24 seconds, for two reasons:
+- **A stuck call.** The call writing her line sat for 15.8 s, at 5 tokens a second. It's the same model that usually answers in 3-5 s; now and then a call just gets stuck.
+- **A rewrite.** A guardrail then threw the answer away and asked again (another 5.5 s), because it named Yaneisy in the third person ("Yaneisy's lease papers") while Yaneisy was nearby.
+
+What changed:
+- **Slow answers are asked for twice.** When someone answering you hasn't started their line after 5 s, the same request goes out again in parallel, and whichever starts first is spoken. The other is ignored. In Hana's case the line would have come about 8-9 s after you spoke instead of 24. It costs a second call only in those slow cases. The time is a setting: Settings → Dialogue → "Slow answer: ask again after (seconds)". 0 turns it off.
+- **No third-person rewrite while answering you.** That guardrail no longer asks again while someone is answering you; it still does for lines between NPCs. Saying whose something is ("Yaneisy's paperwork") never counts as talking about someone behind their back.
+- **Other rewrites are hedged too.** Any guardrail that still asks again while someone answers you gets the same parallel request, so it can't add another long wait.
+
 ## 2.2.70
 
 **IntelEngine business visits work with an organization, and are always made.** What went wrong in today's three tries:
