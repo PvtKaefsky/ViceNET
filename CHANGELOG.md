@@ -1,5 +1,33 @@
 # ViceNet changelog
 
+## 2.2.69
+
+**Business visits: click one to see how it can end.** On Missions & Hangouts → Business visits, each visit under "Coming up" and "How they went" opens a detail panel. It shows:
+- the visit's ID and the deal
+- each way it can end (agree, refuse, haggle, put them off), with what happens, the money, the relationship and the business consequence, and what comes next
+- the mission each ending leads to: title, who gives it, when it starts, the people, the pay, each step and its place, and whether the quest system checked it
+- the quest system's full payload for that mission, under "Quest payload", so you can verify it
+
+Endings that lead nowhere say so. A refusal that turns into a fight says the fight is what comes of it.
+
+**Follow-up missions are made when the visit is planned.** In 2.2.67 a visit's follow-up missions were written once the visitors walked up. Now a visit led by someone ViceNet keeps gets them written as checked drafts as soon as it's on the calendar, so you can look at them before anyone arrives. When the visitors come, the drafts become that visit's and it keeps the same ID. Once it's decided, that ending's mission starts, or waits for the time it names, and the others are thrown away. A visit that's called off or happens without you throws them all away. Visits by people made up for the occasion still get theirs when they arrive.
+
+**Putting them off can lead somewhere too.** An ending of "put them off without an answer" that has a follow-up ("they'll come back tomorrow for an answer") now gets its mission prepared and started like agreeing or refusing.
+
+The marketing director meeting that never happened was agreed at 10:46, before 2.2.67. Back then follow-ups were only made when the visitors had come for you, and only after you decided. 2.2.67 changed that, and this version makes the follow-ups earlier and lets you check them.
+
+**Visitors say what they're coming about.** The heads-up text a visitor sends when they're close used to be a canned "almost there". It's now written by them: what they want to talk about, in their own words. If it's touchy, private or something they'd rather say face to face, they can keep it discreet ("tell you when I see you").
+
+**Your own destination stays on the map.** Every quest step, hangout, meet-up and moving pin used to put its place back on the GPS, over a destination you'd set yourself. ViceNet now remembers where it last put the waypoint. While there's a waypoint somewhere else (yours), automatic updates leave it alone until it's reached or cleared. Their blips still show, so several quest markers can be on the map at once. Asking someone for directions or tracking a mission still sets the waypoint.
+
+**When your companion drives, it's their driving.** Tasha was at the wheel taking you somewhere, and said "You drive like you're trying to lose a tail". Her situation line told her "Jason is driving with you somewhere. You're riding along", because ViceNet counted any drive with you in the car as you driving. That line now only applies when you're at the wheel. When they drive, they're told plainly that the driving, the speed, the bumps and the route are theirs, and never to talk about yours.
+
+## 2.2.68
+
+**Agreeing to meet by text sets the meet-up up.** You texted Yaneisy to hang out. She said she was at a restaurant and told you to pull up, then that she was outside, by the valet, then "I said I'm here". None of her texts came with the action that sends someone, so nothing was set up and she wasn't anywhere. Your "tonight at 7PM?" was never acted on either. Two changes:
+- When nothing is set up between you, their texting prompt now says so plainly: they aren't waiting anywhere and haven't gone anywhere unless their text sets it up.
+- A reply with no action gets one short follow-up check when your text was about meeting, coming over, hanging out or a time, or when the reply itself talks like a meet-up ("I'm at…", "pull up", "see you at 7"). The check picks what the texts agreed to (meet, visit, pick-up or hangout, with the time and place you settled on) or nothing, and that action runs.
+
 ## 2.2.67
 
 **A deal you agree to is followed up.** Jason agreed with the crew at Gas Station Xero, was told their marketing director would meet him that night, and nothing came of it. Two causes. The follow-up mission was only made when the visitors had come for *you* (they'd come for Brandi, though Jason made the deal). And the quest system refused a giver whose number you don't have, which is nearly always the case with visitors. Now it counts whoever they came for, as long as you decided, and a deal made face to face needs no number.

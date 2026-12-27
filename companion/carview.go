@@ -196,10 +196,11 @@ func driveNagNote(n NPC) []string {
 				drv = npcName(q.ID)
 			}
 		}
-		if drv == npcName(n.ID) {
-			drv = "you"
+		if drv == npcName(n.ID) { // (2.2.69) said plainly: it's YOUR driving
+			out = append(out, "YOU are driving: you're at the wheel and "+playerName()+" is your passenger. The driving, the speed, the bumps and the route are yours; never talk about "+playerName()+"'s driving or say they drive badly.")
+		} else {
+			out = append(out, playerName()+" is riding as a passenger, not driving: "+drv+" is at the wheel. Don't blame "+playerName()+" for the driving, the speed, the lights or anything the car does.")
 		}
-		out = append(out, playerName()+" is riding as a passenger, not driving: "+drv+" is at the wheel. Don't blame "+playerName()+" for the driving, the speed, the lights or anything the car does.")
 	}
 	switch {
 	case driveNagged():

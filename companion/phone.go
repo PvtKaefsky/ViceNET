@@ -595,6 +595,9 @@ func npcAnswersText(key string) {
 	if hn := hangoutNote(n); len(hn) > 0 { // (2.2.41) a plan waiting on a yes, or the outing under way
 		meet = strings.TrimSpace(meet + "\n" + strings.Join(hn, " "))
 	}
+	if !here {
+		meet = strings.TrimSpace(meet + "\n" + phoneNothingSetNote(key)) // (2.2.68) the truth: nothing set up
+	}
 	prompt := renderPrompt("phone_text", map[string]any{
 		"setting": renderPrompt("setting", nil), "name": n.Name, "player": playerName(), "bio": bioText(n),
 		"relationship": playerRelationWords(key), "relations": relationText(key), "memories": mems,
@@ -610,6 +613,14 @@ func npcAnswersText(key string) {
 	}
 	text, action, params := splitAction(stripThinking(out))
 	text = strings.Trim(strings.TrimSpace(text), `"`)
+	if action == "" && !here { // (2.2.68) a text about meeting with no action: what did it agree to?
+		if t := strings.ToUpper(strings.Trim(text, " .!*()[]")); t != "NO REPLY" && t != "NO_REPLY" && t != "" {
+			if a, p := inferPhoneAction(n, last, text, actLines); a != "" {
+				action, params = a, p
+				publish("action", n.Name, "the text agreed to "+a+" without saying so: set up", nil)
+			}
+		}
+	}
 	// (2.2.41) asked to hang out / plan something, and they answered with a meet-up: it's a hangout plan
 	if a := strings.ToLower(action); (a == "meetplayer" || a == "visitplayer" || a == "pickupplayer") && hangoutAskedByText(key) {
 		if _, busy := activeHangoutOf(key); !busy && hangoutOK(n) {

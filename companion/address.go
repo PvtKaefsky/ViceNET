@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -323,7 +324,8 @@ func dobFor(n NPC, fromBio string) string {
 	return time.Date(year-age, time.Month(1+r%12), 1+int((r>>4)%28), 0, 0, 0, 0, time.UTC).Format("2006-01-02")
 }
 
-// setWaypoint: the in-game map waypoint (the player's GPS route) to a point.
+// setWaypoint: the in-game map waypoint (the player's GPS route) to a point. For something the player asked for
+// (directions, tracking a mission, a shared location): it replaces whatever is there.
 func setWaypoint(x, y, z float64) error {
 	req, ch := newReq()
 	sendCmd("WAYPOINT", req, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z))
@@ -334,5 +336,40 @@ func setWaypoint(x, y, z float64) error {
 	if !strings.Contains(string(b), `"ok":true`) {
 		return fmt.Errorf("the game didn't take the waypoint (this native isn't available)")
 	}
+	gpsMu.Lock()
+	gpsLast, gpsHave = [3]float64{x, y, z}, true
+	gpsMu.Unlock()
 	return nil
+}
+
+// (2.2.69) The player's own destination is kept. Every quest step, hangout and meet-up used to put its place on the
+// GPS again, over a destination the player had set themselves. Now ViceNet remembers where it last put the waypoint;
+// an automatic update (a new step, a person who moved) leaves the map alone while there's a waypoint somewhere else
+// (the player's own), until it's gone (reached or cleared). Asking for directions or tracking a mission still sets it.
+var (
+	gpsMu       sync.Mutex
+	gpsLast     [3]float64
+	gpsHave     bool
+	gpsToldAt   time.Time
+	gpsToldSpot [2]float64
+)
+
+// setWaypointSoft: the waypoint for an automatic update, unless the player has put their own there.
+func setWaypointSoft(x, y, z float64) error {
+	if wx, wy, _, active := waypointNow(); active {
+		gpsMu.Lock()
+		mine := gpsHave && math.Hypot(wx-gpsLast[0], wy-gpsLast[1]) < 25
+		tell := !mine && (time.Since(gpsToldAt) > 10*time.Minute || math.Hypot(wx-gpsToldSpot[0], wy-gpsToldSpot[1]) > 25)
+		if tell {
+			gpsToldAt, gpsToldSpot = time.Now(), [2]float64{wx, wy}
+		}
+		gpsMu.Unlock()
+		if !mine {
+			if tell {
+				docWrite("map", "your own destination is on the map: the quest's place isn't put over it (its blip still shows)")
+			}
+			return nil
+		}
+	}
+	return setWaypoint(x, y, z)
 }

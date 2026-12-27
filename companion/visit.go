@@ -783,7 +783,7 @@ func runVisit(v *Visit) {
 		}
 		if !v.texted && v.Target == "player" && d > 35 && hasContact(v.Key) {
 			v.texted = true
-			npcTexts(v.Key, visitText(n, p.Veh), "", "visit")
+			go visitHeadsUp(v, n, p.Veh, d) // (2.2.69) what they're coming about (or a discreet word), not just "almost there"
 		}
 		v.texted = true
 		// (1.29) the player is driving (faster than 10 mph): the visitor drives after them and shouts out of the
@@ -968,6 +968,33 @@ func runVisit(v *Visit) {
 
 func visitFailText() string {
 	return []string{"ugh can't make it after all, something came up. sorry", "change of plans, can't come by rn. my bad", "not gonna make it, sorry. another time?"}[rand.Intn(3)]
+}
+
+// visitHeadsUp (2.2.69): the text a visitor sends as they get close: what they want to talk about, in a sentence, or
+// a discreet "tell you when I see you" when that's how they'd play it (something touchy, something they'd rather say
+// face to face, someone who's guarded by nature). The canned line only when the AI can't be reached.
+func visitHeadsUp(v *Visit, n NPC, driving bool, dist float64) {
+	why := strings.TrimSpace(visitWhyWords(v))
+	thread := ""
+	if v.Why == "texted" || v.Why == "invited" || why == "" {
+		thread = phoneThreadText(v.Key, 6)
+	}
+	how := map[bool]string{true: "driving", false: "walking"}[driving]
+	prompt := renderPrompt("setting", nil) + "\n\n" + fmt.Sprintf(`You are %s.
+%s
+How you stand with %s: %s.
+
+You're on your way to see %s, %s, about %s away. Text them a heads-up that you're close.
+Why you're coming: %s
+%s
+In the same text, say what you want to talk about or why you're coming, in your own words and specifics (one short sentence), OR, if it's touchy, private, or the kind of thing you'd rather say face to face (or you're just guarded like that), keep it discreet: a hint or a "tell you when I see you". You decide, as yourself. 1-2 short sentences, how you really text. Only the text, nothing else.`,
+		n.Name, truncate(bioText(n), 700), playerName(), playerRelationWords(n.Key), playerName(), how, distWords(dist), firstNonEmpty(why, "the texts below"), map[bool]string{true: "The texts so far (newest last):\n" + thread, false: ""}[thread != ""])
+	out, err := chat("default", withLang([]Msg{{Role: "user", Content: prompt}}), n.Name+" (visit heads-up)")
+	text := strings.Trim(strings.TrimSpace(stripThinking(out)), `"`)
+	if err != nil || text == "" || len(text) > 400 {
+		text = visitText(n, driving)
+	}
+	npcTexts(v.Key, text, "", "visit")
 }
 
 func visitText(n NPC, driving bool) string {

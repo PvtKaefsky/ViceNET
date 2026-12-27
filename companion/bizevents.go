@@ -189,7 +189,9 @@ type bizPlan struct {
 	Spawned   bool
 	Done      bool
 	Ev        *bizEvent
-	Conseq    string // (2.2.51) the consequence it comes from (police | payback | return), "" = the day's roll
+	Conseq    string              // (2.2.51) the consequence it comes from (police | payback | return), "" = the day's roll
+	preps     map[string]*bizPrep // (2.2.69) each ending's mission, made when the visit is planned (bizplanprep.go; bizPrepMu)
+	UID       string              // (2.2.69) the visit's ID from when it's planned
 }
 
 type bizPick struct {
@@ -240,11 +242,19 @@ type BizVisit struct {
 	Purpose string `json:"purpose"`
 	Good    bool   `json:"good"`
 	Outcome string `json:"outcome"`
+	// (2.2.69) the details behind a row: its ID, the deal, and the ways it could end
+	UID      string       `json:"uid,omitempty"`
+	Deal     string       `json:"deal,omitempty"`
+	Outcomes []bizOutcome `json:"outcomes,omitempty"`
 }
 
 // bizRecordLocked (staffMu held): a visit that's over goes into the history (the last 30 kept).
 func bizRecordLocked(p *bizPlan, day, outcome string) {
-	staff.BizHistory = append(staff.BizHistory, BizVisit{Day: day, Place: p.Place, Kind: p.Pick.Kind, Group: p.Pick.Group, Purpose: p.Pick.Purpose, Good: indexOf(bizGoodKinds, p.Pick.Kind) >= 0, Outcome: outcome})
+	uid := p.UID
+	if p.Ev != nil && p.Ev.UID != "" {
+		uid = p.Ev.UID
+	}
+	staff.BizHistory = append(staff.BizHistory, BizVisit{Day: day, Place: p.Place, Kind: p.Pick.Kind, Group: p.Pick.Group, Purpose: p.Pick.Purpose, Good: indexOf(bizGoodKinds, p.Pick.Kind) >= 0, Outcome: outcome, UID: uid, Deal: p.Pick.Deal, Outcomes: p.Pick.Outcomes})
 	if n := len(staff.BizHistory); n > 30 {
 		staff.BizHistory = staff.BizHistory[n-30:]
 	}
@@ -573,7 +583,9 @@ func bizTick(s *Snapshot) {
 					return
 				}
 				bizMu.Lock()
-				bizPlans = append(bizPlans, &bizPlan{Place: name, X: x, Y: y, Z: z, Day: pday, Hour: at / 60, Min: at % 60, Pick: pick})
+				np := &bizPlan{Place: name, X: x, Y: y, Z: z, Day: pday, Hour: at / 60, Min: at % 60, Pick: pick}
+				bizPlans = append(bizPlans, np)
+				go bizPlanAdded(np) // (2.2.69)
 				bizMu.Unlock()
 				docWrite("intel", fmt.Sprintf("business event planned at %s for %s %02d:%02d: %s (%s)", name, pday, at/60, at%60, pick.Group, pick.Purpose))
 			}(w.Name, w.X, w.Y, w.Z, at, pday)
@@ -672,7 +684,8 @@ func bizLossCap(kind string) float64 {
 // missedBiz: you didn't come (or they couldn't be brought in): how it ended without you, written by the AI to fit,
 // and what it cost (if anything) out of the manager's holdings.
 func missedBiz(p *bizPlan, day, stage string) {
-	if p.Conseq != "" { // (2.2.51) it came while you weren't there: it still happened
+	go bizPlanDropPreps(p, "the visit happened without you") // (2.2.69)
+	if p.Conseq != "" {                                      // (2.2.51) it came while you weren't there: it still happened
 		defer bizConsequenceDone(p.Place, p.Conseq, "came while "+playerName()+" wasn't there")
 	}
 	all, _ := staffAt(p.Place)
@@ -2389,6 +2402,7 @@ func inBusinessNow(s *Snapshot) bool {
 	p := &bizPlan{Place: w.Name, X: w.X, Y: w.Y, Z: w.Z, Day: gameDayKey(s), Hour: s.Clock.H, Min: s.Clock.M, Pick: pick}
 	bizMu.Lock()
 	bizPlans = append(bizPlans, p)
+	go bizPlanAdded(p) // (2.2.69)
 	bizMu.Unlock()
 	bizCheck = time.Time{}
 	staffNudge()
