@@ -85,7 +85,13 @@ func generateBio(id, extra string) (*Bio, error) { return generateBioOpts(id, ex
 // generateBioOpts: newHome = pick a new address too (else a known home is kept).
 func generateBioOpts(id, extra string, newHome bool) (*Bio, error) {
 	n := npcSnapshot(id)
-	if strings.HasPrefix(n.PersistReason, "made for a mission") && n.Occupation != "" {
+	wf := wrPersonaFacts{}
+	if isWorldPersona(&n) {
+		wf = worldPersonaFacts(n.VNID)
+	}
+	if wf.Title != "" { // (2.2.64) the records say who they are
+		extra = strings.TrimSpace(wf.Text + " " + extra)
+	} else if strings.HasPrefix(n.PersistReason, "made for a mission") && n.Occupation != "" {
 		extra = strings.TrimSpace("They were made for a job and this is fixed: they are " + n.Occupation + ". Their whole profile fits that (job, background, why they'd be where they are). " + extra) // (2.2.14)
 	}
 	s := currentWorld()
@@ -175,7 +181,9 @@ func generateBioOpts(id, extra string, newHome bool) (*Bio, error) {
 	if n.Occupation != "" || b.Occupation != "" {
 		n.Occupation = firstNonEmpty(b.Occupation, n.Occupation)
 	}
-	if j := modelJob(n.ModelName); j != "" { // (2.0.25) the model's job wins over what the writer put
+	if wf.Title != "" { // (2.2.64) their office, whatever the writer put
+		b.Occupation, n.Occupation = wf.Title, wf.Title
+	} else if j := modelJob(n.ModelName); j != "" { // (2.0.25) the model's job wins over what the writer put
 		b.Occupation, n.Occupation = j, j
 	}
 	b.DateOfBirth = dobFor(n, firstNonEmpty(extraOut.DOB, b.DateOfBirth))
@@ -206,7 +214,9 @@ func generateBioOpts(id, extra string, newHome bool) (*Bio, error) {
 		if x.Car == nil && x.ModelName != "" {
 			x.Car = assignCar(*x)
 		}
-		if b.Occupation != "" && !strings.HasPrefix(x.PersistReason, "made for a mission") {
+		if wf.Title != "" {
+			x.Occupation, x.Bio.Occupation = wf.Title, wf.Title
+		} else if b.Occupation != "" && !strings.HasPrefix(x.PersistReason, "made for a mission") {
 			x.Occupation = b.Occupation
 		} else if strings.HasPrefix(x.PersistReason, "made for a mission") {
 			// (2.2.14) someone made for a job stays what the job made them (the debt collector came out a

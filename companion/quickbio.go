@@ -51,7 +51,9 @@ func gameFacts(n NPC, p Ped, s *Snapshot) string {
 	if n.ModelName != "" {
 		f = append(f, "Game model: "+n.ModelName)
 	}
-	if j := modelJob(n.ModelName); j != "" { // (2.0.25)
+	if wf := worldPersonaFacts(n.VNID); isWorldPersona(&n) && wf.Title != "" { // (2.2.64) the records, not the model, say who they are
+		f = append(f, wf.Text)
+	} else if j := modelJob(n.ModelName); j != "" { // (2.0.25)
 		f = append(f, "Their job, fixed by the game's model: "+j+". Write exactly this as their occupation.")
 	}
 	g := "male"
