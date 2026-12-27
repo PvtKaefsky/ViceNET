@@ -130,7 +130,10 @@ func webV2(mux *http.ServeMux) {
 			}
 		}
 		logMu.Unlock()
-		scene, at := sceneDescription()
+		scene, at, here := sceneDescriptionRaw() // (2.2.61) the last one even after you've moved on (marked)
+		if scene != "" && !here {
+			scene += " (where you were: you've moved on since)"
+		}
 		var evs []map[string]any
 		for _, e := range recentEvents("", 12) {
 			evs = append(evs, e.public())
@@ -302,6 +305,12 @@ func webV2(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/fw/npc", func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("id")
 		n := npcSnapshot(id)
+		if n.Key == "" { // (2.2.61) a ViceNet ID (vn-0123: links from the World tab, the World Registry)
+			if p, ok := personaByID(strings.TrimPrefix(id, "vn:")); ok {
+				id = firstNonEmpty(p.UUID, p.Key)
+				n = npcSnapshot(id)
+			}
+		}
 		if n.Key == "" {
 			// (1.23) by name (links from the Live Feed)
 			for _, x := range allNPCs() {

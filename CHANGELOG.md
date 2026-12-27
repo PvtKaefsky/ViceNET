@@ -1,5 +1,29 @@
 # ViceNet changelog
 
+## 2.2.62
+
+**Calm Down works on companions again.** The general "calm down" (for anyone talked down) sat ahead of the companion's own Calm Down and always ran instead of it. A companion was only cleared for a moment, then their own fight logic put them straight back on whoever it was. Now a companion's fight state is reset too: no foe, no fighting for 20 s, and following you.
+
+**Companions no longer stand aiming at walls.** A companion in fight stance with nothing to fight now lowers their gun and follows you after 4 s. That means nobody is fighting you, and the hostile the game still counted is out of sight, isn't shooting and isn't within 15 m. They don't react for 3 s, then get their own reactions back. A real attack, or you fighting, starts it again.
+
+**Someone who walks over to talk doesn't arrive in silence.** Patrice ran over to say something, the line was dropped on the way (the fight around her), and her walk kept going. She ended up standing next to you with nothing to say. Now, if the line isn't said, the walk over stops too. If they do arrive, they say it (2.2.59).
+
+**A visitor who drives over gets out before talking.** Priya counted as arrived as soon as she pulled up within talking distance, so she said her piece from the driver's seat. Now a visitor in a car is never "arrived": they park, get out, walk up, then talk.
+
+**Answers to you aren't dropped for repeating.** You asked Priya about the cash three times. Each answer was about the cash, so the repeat check threw it away, asked again, threw that away too, and she said nothing. When you've spoken to someone, the second try is now said, even if it goes over the same ground. Only an empty answer, or one word for word the same as before, is dropped. If the second try fails, the first answer is said.
+
+**Talk packages wait for the line.** The countdown before a conversation package is removed now pauses while that person's line is still being written or played. It starts again from the full time once the line is out. A short visit doesn't end while their answer is on its way, or for 35 s after you last spoke to them.
+
+**No more walking into walls.** A walk ViceNet sent someone on is given up if they get no closer (2 m) in 40 s, even if they keep moving. They stop where they are. Before, sliding along a wall counted as progress, so the route was asked for again and again for minutes. A visitor heading back to a car they can't reach tries its other side once, then waits where they are. They're seated in it once you're 60 m off, as before.
+
+**Companions whisper only while you're crouched.** They also whispered when you were somewhere the game had warned you off, or on gang ground, or after you'd said "keep quiet", and whenever the model wrote a whispering tone. Now a companion's line is whispered only while you're crouched (they crouch with you). Somewhere you shouldn't be, they keep it short and stay alert, but in their normal voice. In a car they never whisper, as before.
+
+**End a hangout by saying so.** Telling whoever planned it, in person or by text, ends the outing at once. For example: "I enjoyed this but I think it's time we end the hangout", "let's call it a night", "I have to cancel tonight". This works for one under way or one scheduled for later. They remember you ended it. Before, it depended on their LLM picking the CancelHangout action.
+
+**NPC links with a ViceNet ID open the NPC.** Links from the World tab's connections and the World Registry's members used vn- IDs, which the NPC page didn't accept. It does now, and the connections link to the person's own record.
+
+**The dashboard shows the last scene description after you move.** It showed "No scene description yet" as soon as you'd moved 60 m from where the last picture was taken. Now it shows that description, marked as where you were. NPCs still only get it while it's about where they are.
+
 ## 2.2.61
 
 **Includes the merged community changes.** Unicode-safe dialogue capitalization (#135) and the Interact menu (#136) were merged on GitHub after 2.2.60 was built, so this is the first build that has them. It also has the police-companion fix that was merged earlier but missing from the last few builds.

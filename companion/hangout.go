@@ -1506,6 +1506,9 @@ func hangoutHeard(targetID, said string) {
 // hangoutHeardKey: in person or by text. "You pick, I'll say yes" agrees in advance to the plan they come up with
 // next (not to one already on the table: they were asked for something better); a plain yes agrees to the plan.
 func hangoutHeardKey(key, said string) {
+	if hangoutCallOff(key, said) {
+		return
+	}
 	hangoutAnswer(key, said)
 	if hangoutPreYesRe.MatchString(said) {
 		hgMu.Lock()
@@ -1536,6 +1539,31 @@ var (
 // hangoutSaysNo: a no, or putting it off ("nah", "not today", "maybe later").
 // hangoutPlayerEnds (2.2.46): the player calls the outing off ("let's call it", "I gotta go", "another time").
 var hangoutEndRe = regexp.MustCompile(`(?i)\b(cancel|call (it|this|the \w+) off|call it( a night| a day)?\b|forget (it|the \w+)|never ?mind|not today|another (time|day)|rain ?check|postpone|reschedule|some other time|maybe later|can'?t make it|i (gotta|got to|have to|need to|must) (go|leave|bounce|head out|run|split)|i'?m (out|done|leaving|heading (out|home)|going home|off)|let'?s (stop|end|wrap|call)|(end|stop) (the|this) (hangout|outing|night|thing)|it'?s off|we'?re done)\b`)
+
+// hangoutOffRe (2.2.62): the player plainly ending or calling off the outing, in person or by text, to whoever
+// planned it: "I enjoyed this but I think it's time we end the hangout", "let's call it a night", "I have to
+// cancel tonight". Stricter than hangoutEndRe (which the CancelHangout action checks): a "never mind" or a
+// "forget it" about something else doesn't end anything on its own.
+var hangoutOffRe = regexp.MustCompile(`(?i)\b((end|stop|cancel|abandon|finish|wrap( up)?|call off|bail on|skip|scrap)( up)? (the|this|our|today'?s|tonight'?s|that) (hangout|hang ?out|outing|plans?|night|day|meet ?up|date|get[- ]together|trip|evening)|call (it|this|the \w+) off|call(ing)? it (a night|a day|quits)|cancel(l?ing)? (on you|tonight|today|it|for (tonight|today))|time (we|to|for us to|i) (end|wrap|call|head (out|off|home)|go home|split)|let'?s (call it|wrap (it|this) up|end (it|this)|head (home|out))|i (have|need|gotta|got) to (cancel|bail)|can'?t make it|rain ?check|(we|i) gotta cancel|that'?s (it|enough) for (today|tonight))\b`)
+
+// hangoutCallOff (2.2.62): the player ending the outing with the one who planned it: it's abandoned now, not when
+// (or whether) the LLM picks the CancelHangout action. True when it ended one.
+func hangoutCallOff(key, said string) bool {
+	if key == "" || !hangoutOffRe.MatchString(said) {
+		return false
+	}
+	q, ok := activeHangoutOf(key)
+	if !ok || q.Hangout == nil || q.Hangout.Organizer != key {
+		return false
+	}
+	if _, err := cancelQuest(q.ID, "you ended it: "+truncate(said, 80)); err != nil {
+		return false
+	}
+	name := npcName(key)
+	addMemory(key, playerName()+" ended the outing you planned: \""+truncate(said, 100)+"\"")
+	docWrite("hangout", name+": "+playerName()+" ended the outing ("+truncate(said, 60)+"): abandoned")
+	return true
+}
 
 func hangoutPlayerEnds(said string) bool { return said != "" && hangoutEndRe.MatchString(said) }
 

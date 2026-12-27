@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.2.61"
+#define VN_VERSION "2.2.62"
 
 namespace {
 
@@ -882,6 +882,7 @@ struct Companion { Entity ped; bool ofCar = false; /* (2.1.85) driving or riding
     // standable ground (a car, a wall, a doorframe), and the side steps already tried (not the same one twice)
     uint8_t navMode = 0; bool single = false; uint64_t singleAt = 0, spotChkAt = 0, sepAt = 0; int sideTried = 0; uint64_t sideAt = 0;
     uint64_t breakUntil = 0, doorAt = 0;
+    uint64_t noThreatSince = 0;  // (2.2.62) in combat stance with nothing to fight: since when
     uint64_t fullAt = 0;  // (2.1.81) the last "car_full" sent for them
     bool navFar = false; float bestD = 0; uint64_t progAt = 0, warpAt = 0;
     Entity foe; uint64_t foeAt = 0;
@@ -2398,6 +2399,38 @@ void maintainComps() {
                     if (cur < 0.f || nw + 3.f < cur) retarget = true;
                 }
             }
+            // (2.2.62) standing in a fight with nothing to fight: guns up at a wall, at someone the game still counts as
+            // an enemy but nobody can see and who isn't attacking (a hostile around the corner, minding his own
+            // business). With nobody fighting you, nobody fighting a companion of yours who can be seen or is
+            // shooting, nobody in it within 15 m, for 4 s: they lower their guns and follow you again (3 s of not reacting,
+            // then their own reactions back). A real attack, or you fighting, starts it all again.
+            if (inCombat && !c.waiting && !pedInVeh && !veh.valid() && !PED::IS_PED_IN_COMBAT(me, Entity{})) {
+                bool threat = false;
+                for (int i = 0; i < g_pedCount && !threat; ++i) {
+                    Entity x = g_peds[i];
+                    if (!x.valid() || x == c.ped || x == me || findComp(x) || !ENTITY::DOES_ENTITY_EXIST(x) || foeDown(x)) continue;
+                    float xd = dist3(ENTITY::GET_ENTITY_COORDS(x, FALSE), cp);
+                    if (xd > 60.f) continue;
+                    bool onUs = PED::IS_PED_IN_COMBAT(x, me) || PED::IS_PED_IN_COMBAT(x, c.ped);
+                    for (int k = 0; k < 8 && !onUs; ++k) if (g_comp[k].ped.valid() && g_comp[k].ped != c.ped && PED::IS_PED_IN_COMBAT(x, g_comp[k].ped)) onUs = true;
+                    if (!onUs) continue;
+                    bool seen = xd < 15.f || PED::IS_PED_SHOOTING(x) || (nativeOk(N_LOS_ENTITY) && ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(c.ped, x, 17, FALSE));  // close by counts unseen
+                    if (seen) threat = true;
+                }
+                if (foeOfPlayer(me, mc, cp, c.ped).valid() && c.foe.valid() && nativeOk(N_LOS_ENTITY) && ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(c.ped, c.foe, 17, FALSE)) threat = true;
+                if (threat) c.noThreatSince = 0;
+                else if (!c.noThreatSince) c.noThreatSince = now;
+                else if (now - c.noThreatSince > 4000) {
+                    c.noThreatSince = 0;
+                    TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+                    c.foe = Entity{};
+                    if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(c.ped, TRUE);
+                    c.breakUntil = now + 3000; c.fightAt = c.breakUntil;
+                    followTask(c.ped, me, slot);
+                    logLine("ViceNet: a companion in a fight with nobody they can see or who's attacking: guns down, following you");
+                    ++slot; continue;
+                }
+            } else c.noThreatSince = 0;
             if (inCombat && now >= c.fightAt && !retarget) c.fightAt = now + 1000;
             if (g_compFight && !c.waiting && !c.breakUntil && (!inCombat || retarget) && !pedInVeh && !veh.valid() && dme < 60.f && now >= c.fightAt) {
                 Entity foe = foeOfPlayer(me, mc, cp, c.ped);
@@ -5039,6 +5072,7 @@ struct Loco {
     // (2.2.40) independent walks only
     bool indep = false, useSpot = false, backing = false, spotRoute = false; float arrive = 0.f; Vector3 spot{}, tAt{}; int slot = 0;
     uint64_t stillSince = 0; char restart[24] = {};
+    float bestH = 1e9f; uint64_t bestAt = 0; Vector3 bestG{};  // (2.2.62) the closest they've got, when, and to where
     uint64_t carSideUntil = 0;  // (2.2.59) stepping round a car in the way: the walk is asked for again after
 };
 Loco g_loco[24];
@@ -5270,6 +5304,14 @@ void locoTickIndep(Loco& l, uint64_t now, const Vector3& cur, const Vector3& goa
     if (dist3(cur, l.lastPos) > 1.f) { l.lastPos = cur; l.progAt = now; if (l.stage) l.stage = 0; l.until = now + 90000; }
     uint64_t stall = now - l.progAt;
     if (stall > 20000) { locoEvent(l, "failed", sameFloor ? "unreachable: no progress for 20 s" : "unreachable: another floor", h); l = Loco{}; return; }
+    // (2.2.62) moving, but getting no closer: sliding along a wall, back and forth by a fence. Moving reset the
+    // stall clock, so Priya walked into a wall for minutes, the route asked for again every 10-20 s. 2 m closer
+    // in 40 s or the walk is given up (they stop where they are) and reported.
+    if (!l.bestAt || h < l.bestH - 2.f || hdist(goal, l.bestG) > 3.f) { l.bestH = h; l.bestAt = now; l.bestG = goal; }  // a goal that moved starts it again
+    else if (now - l.bestAt > 40000) {
+        if (!PED::IS_PED_IN_COMBAT(l.p, Entity{})) clearFeet(l.p);
+        locoEvent(l, "failed", "unreachable: no closer for 40 s", h); l = Loco{}; return;
+    }
     if (stall > 12000 && l.stage < 3) {  // another way in: another standing spot (a person) or a spot beside it
         l.stage = 3;
         if (l.type == L_ENTITY) {
@@ -5603,6 +5645,31 @@ void purgeEnt(const Entity& p);
 bool pairing(const Entity& p);  // defined with the paired animations (PR #6)
 void pairStop();
 void bagStart(const Entity& p, const char* arg);  // baghandover.h
+// (2.1.32; 2.2.61) "Relax, we're good" / Calm Down: a companion stops fighting. Their fight is dropped, they don't
+// react to threats or join fights for 20 s (arg: seconds), and they follow you again. (It sat behind the general
+// "calm_down" in the action chain and never ran: a companion was only cleared for a moment and their own fight
+// logic took them straight back to aiming at whoever it was.)
+void compCalm(const Entity& p, const char* arg, const Entity& me) {
+        // (2.1.32) "Relax, we're good": a companion stops fighting. Their fight is dropped, they don't react to
+        // threats or join fights for 20 s (arg: seconds), and they follow you again
+        Companion* c = findComp(p);
+        if (!c || !ENTITY::DOES_ENTITY_EXIST(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE)) return;
+        uint64_t now = nowMs();
+        int secs = 20;
+        if (arg[0] >= '0' && arg[0] <= '9') { secs = 0; for (const char* q = arg; *q >= '0' && *q <= '9'; ++q) secs = secs * 10 + (*q - '0'); }
+        if (secs < 5) secs = 5;
+        if (secs > 120) secs = 120;
+        c->foe = Entity{};
+        c->breakUntil = now + (uint64_t)secs * 1000; c->fightAt = c->breakUntil; c->dbUntil = 0; c->dbAt = c->breakUntil;
+        if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, TRUE);
+        if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) {
+            TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+            followTask(p, me, 0);
+        } else {
+            TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);  // in a car: they stop shooting and sit
+        }
+        logLine("ViceNet: Calm Down: a companion stops fighting");
+}
 void runAction(const char* name, const Entity& p, const Entity& target, const char* arg) {
     Entity me = PLAYER::PLAYER_PED_ID();
     if (handHeld(p) && !holdMakesWay(name, p)) return;  // the hand is let go for another task, before that task begins
@@ -5881,6 +5948,17 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) && (PED::IS_PED_IN_COMBAT(p, Entity{}) || standingFree(p)) && nativeOk(N_TURN_TO_FACE)) turnToFace(p, t, 3000);
         // (2.2.35) seated, leaning or working (in a scenario) stays so whoever they are (a companion at the bar, someone
         // who stood up earlier and sat back down): a line never turns them out of it; only StandUp gets them up
+    } else if (sstarts(name, "approach_cancel")) {
+        // (2.2.61) the line they were walking over to say was dropped: the walk over stops (only that walk), so they
+        // don't arrive and stand there with nothing to say (Patrice)
+        if (Loco* l = locoFind(p)) {
+            if (scmp(l->owner, "approach") == 0) {
+                locoEvent(*l, "cancelled", "the line they were coming to say was dropped", 0.f);
+                *l = Loco{};
+                // the route task itself ends too (a companion's follow takes over by itself, so not for them)
+                if (!findComp(p) && !PED::IS_PED_IN_COMBAT(p, Entity{}) && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+            }
+        }
     } else if (sstarts(name, "approach")) {
         // walk over; run only when asked (arg "run")
         // (2.0.75) the game's route planner (around obstacles) when there is one; the plain go-to otherwise
@@ -5903,6 +5981,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         int secs = int(parseI(arg));
         talkHold(p, secs <= 0 ? 0 : uint64_t(secs > 120 ? 120 : secs) * 1000);
     } else if (sstarts(name, "calm_down")) {
+        if (findComp(p)) { compCalm(p, arg, me); return; }  // (2.2.61) a companion: their own fight state too
         // Talked down: stop fighting, and ignore the fight around them for a while (the companion sends
         // "unblock" later) so they don't jump straight back in.
         TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
@@ -6083,26 +6162,6 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (veh.valid() && PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) && nativeOk(N_TEMP_ACTION))
             vh::invoke<void>(N_TEMP_ACTION, p, veh, 3, ms);
         for (auto& c : g_chase) if (c.ped == p) { c.next = nowMs() + uint64_t(ms); c.mode = 0; }  // back up first, then a fresh drive task
-    } else if (sstarts(name, "calm_down")) {
-        // (2.1.32) "Relax, we're good": a companion stops fighting. Their fight is dropped, they don't react to
-        // threats or join fights for 20 s (arg: seconds), and they follow you again
-        Companion* c = findComp(p);
-        if (!c || !ENTITY::DOES_ENTITY_EXIST(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE)) return;
-        uint64_t now = nowMs();
-        int secs = 20;
-        if (arg[0] >= '0' && arg[0] <= '9') { secs = 0; for (const char* q = arg; *q >= '0' && *q <= '9'; ++q) secs = secs * 10 + (*q - '0'); }
-        if (secs < 5) secs = 5;
-        if (secs > 120) secs = 120;
-        c->foe = Entity{};
-        c->breakUntil = now + (uint64_t)secs * 1000; c->fightAt = c->breakUntil; c->dbUntil = 0; c->dbAt = c->breakUntil;
-        if (nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, TRUE);
-        if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) {
-            TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
-            followTask(p, me, 0);
-        } else {
-            TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);  // in a car: they stop shooting and sit
-        }
-        logLine("ViceNet: Calm Down: a companion stops fighting");
     } else if (sstarts(name, "comp_fix")) {
         // (2.0.88) the companion menu's Fix Combat / Fix Follow: a companion stuck in a task (fighting nobody,
         // standing around, lost the group) gets a clean start. arg "combat": their fight state is reset and they

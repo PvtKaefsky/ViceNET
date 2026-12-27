@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 var (
@@ -587,6 +588,22 @@ func npcRespond(speaker, target, trigger string, chain int) {
 	npcRespondT(speaker, target, trigger, chain, nil)
 }
 
+// sameLine (2.2.62): two lines that say the same words (case, punctuation and stage directions aside).
+func sameLine(a, b string) bool {
+	norm := func(x string) string {
+		x = strings.ToLower(spokenPart(x))
+		var sb strings.Builder
+		for _, r := range x {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				sb.WriteRune(r)
+			}
+		}
+		return sb.String()
+	}
+	na, nb := norm(a), norm(b)
+	return na != "" && na == nb
+}
+
 // npcRespondT: the same within a speech turn (turns.go): the line is dropped if a higher priority replaced it.
 func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	// (2.2.39) an unsolicited line: who it's said to is chosen (recipient.go), never the player by default
@@ -605,6 +622,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	tr := beginTrace(speaker, target, trigger) // (2.2.28) timed stage by stage
 	defer tr.finish()
+	defer respBegin(speaker)()            // (2.2.62) their talk package waits while this line is being made
 	noteTalkRequest(speaker)              // (2.1.95) one line per thing that happens: the mood reaction waits for this
 	if visitorHolding(speaker, trigger) { // (2.1.50) their first words to you are why they came
 		docWrite("visit", npcName(speaker)+": held back a line before their arrival line")
@@ -750,6 +768,13 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	// SkyrimNet's conversation package: out of combat, the speaker stops, faces and briefly follows who
 	// they talk to (and an NPC listener does the same); removed after enough idle time.
+	walkedOff, lineSaid := false, false // (2.2.61) a walk over started and didn't get there: stopped if the line isn't said
+	defer func() {
+		if walkedOff && !lineSaid {
+			sendCmd("ACT", "approach_cancel", speaker, noID, "")
+			docWrite("turn", n.Name+": the walk over is called off (the line isn't being said)")
+		}
+	}()
 	cameOver := false // (2.2.59) they walked over to say this: it's said, even if a more urgent line came meanwhile
 	if selfTalk || inRide(speaker) || inRide(target) || (target == "player" && visitorWalking(speaker)) {
 		// (2.2.21) a visitor still walking over calls out on the way: no stop, no turn (Vanessa went back and
@@ -771,6 +796,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		// to face isn't said from across the street (one they came to say stays owed and is tried again)
 		r := walkOverToTalk(speaker, target)
 		cameOver = r == apArrived
+		walkedOff = r != apInRange && r != apArrived && r != apNA
 		if r != apInRange && r != apArrived && r != apNA {
 			if w := currentWorld(); w != nil {
 				if q, ok := w.ped(speaker); ok {
@@ -1139,7 +1165,20 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			again, t2 := splitTone(again)
 			again, _ = splitEmote(again)
 			s2, a2, p2 := splitAction(again)
-			if strings.EqualFold(strings.TrimSpace(s2), "nothing") || s2 == "" || repeatOf(n, speaker, s2) != "" {
+			// (2.2.62) an answer to the player is never dropped for going over the same ground: the second try is
+			// said unless it's empty or word for word a line already said. Priya was asked about the cash three
+			// times and every answer (about the cash) was dropped as a repeat: she just stood there.
+			answering := chain == 0 && target == "player" && !notPlayerWords(trigger)
+			usable := func(x string) bool {
+				return strings.TrimSpace(x) != "" && !strings.EqualFold(strings.Trim(x, " .!*"), "nothing") && !sameLine(x, prev)
+			}
+			if answering && repeatOf(n, speaker, s2) != "" && usable(s2) {
+				docWrite("guardrail", n.Name+"'s answer to you still went over an earlier line; said anyway (you asked): "+truncate(s2, 100))
+			} else if answering && !usable(s2) && usable(speech) {
+				docWrite("guardrail", n.Name+"'s second try at answering you was empty or word for word; the first answer is said (you asked): "+truncate(speech, 100))
+				s2, a2, p2 = speech, action, params
+			}
+			if !(answering && usable(s2)) && (strings.EqualFold(strings.TrimSpace(s2), "nothing") || s2 == "" || repeatOf(n, speaker, s2) != "") {
 				docWrite("guardrail", n.Name+" would have repeated: "+speech)
 				whyNoLine(speaker, target, chain, "a guardrail dropped it")
 				finishRest()
@@ -1150,9 +1189,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			if embedded && a2 != "" {
 				action, params = a2, p2
 			}
-		} else {
+		} else if !(chain == 0 && target == "player" && !notPlayerWords(trigger) && !sameLine(speech, prev)) {
 			return
-		}
+		} // (2.2.62) the second try failed (an error) while answering the player: the first answer is said
 	}
 	// (2.1.74) guardrail: a line to someone else that talks about the player as if they weren't there, while
 	// they stand right there. Asked once more (say it to them, or something else); still the same: not said.
@@ -1294,6 +1333,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		keepThought(speaker, thought, "", target)
 		return
 	}
+	lineSaid = true // (2.2.61)
 	addHistory(speaker, n.Name, speech)
 	noteWordsUsed(speaker, speech) // (2.0.6) words everyone's using
 	go seedHotWordMemories()

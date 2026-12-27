@@ -1225,7 +1225,9 @@ async npcs(){
   <label class="muted">At every game start, wipe <select onchange="post('/api/settings',{startup_npc_wipe:this.value}).then(()=>toast('Saved'))">${[['off','none'],['half','half'],['75','75%'],['all','all']].map(([v,l])=>`<option value="${v}" ${(st.startup_npc_wipe||'half')===v?'selected':''}>${l}</option>`).join('')}</select> of the non-persistent people${I('Least recently seen first. Keeps ViceNet light. Persistent people and your companions are never wiped.')}</label></div>
  <div id="npclist">${npcRowsHTML(window.NPCLIST)}</div>`;},
 async npc(){
- const id=NPCROUTE.id;const n=await get('/api/fw/npc?id='+encodeURIComponent(id));window.NPCDYN=!!n.dynamic_bio_on;const i=n.info,r=n.record||{};const tab=NPCROUTE.tab||'identity';
+ const id=NPCROUTE.id;const n=await get('/api/fw/npc?id='+encodeURIComponent(id));
+ // (2.2.61) a ViceNet ID (vn-0123) link: the page works on the record's own id from here on
+ {const rr=n.record||{};const own=rr.uuid||rr.key;if(/^vn[-:]/i.test(id)&&own&&own!==id){NPCROUTE.id=own;try{history.replaceState(null,'',location.href.replace(encodeURIComponent(id),encodeURIComponent(own)).replace(id,own))}catch(e){}return pages.npc()}}window.NPCDYN=!!n.dynamic_bio_on;const i=n.info,r=n.record||{};const tab=NPCROUTE.tab||'identity';
  const tabs=`<div class="tabs">${NPC_TABS.map(([k,l])=>`<button class="${k===tab?'on':''}" onclick="navTo('#npc/${encodeURIComponent(id)}/${k}')">${l}</button>`).join('')}</div>`;
  const head=`<div class="row" style="justify-content:space-between"><h1 style="margin:0">${esc(i.name)} ${tags2(i)}</h1><div class="row"><span class="muted" style="font-size:12px">UUID <code>${esc(r.uuid||'')}</code></span><button onclick="navigator.clipboard&&navigator.clipboard.writeText(location.href);toast('Link copied')">Copy link</button>${r.vn_id?'':`<button onclick="post('/api/fw/persistent/persist',{id:'${esc(r.id||id)}'}).then(x=>{toast('Persistent: '+x.vn_id);render()}).catch(e=>toast(e.message,true))">Make persistent</button>`}</div></div>`;
  let body='';const iid=esc(id);
@@ -2679,11 +2681,11 @@ const CONN_KINDS=['friend','family','parent','child','sibling','spouse','partner
 async function npcConnections(r){const id=r.vn_id||r.uuid||r.key;let c;try{c=await get('/api/v1/actors/'+encodeURIComponent(id)+'/connections')}catch(e){return '<h3>Connections</h3><p class="muted">'+esc(e.message)+'</p>'}
  const people=await get('/api/fw/npclist').catch(()=>[]);const per=(people||[]).filter(x=>x.persistent&&x.vn_id!==r.vn_id);
  const eid=encodeURIComponent(id);
- const link=(vn,name,dead)=>vn?`<a href="javascript:void 0" onclick="openNPC('${esc(vn)}')">${esc(name)}</a>${dead?' <span class="muted">(dead)</span>':''}`:esc(name);
+ const link=(vn,name,dead,key)=>(key||vn)?`<a href="javascript:void 0" onclick="openNPC('${esc(key||vn)}')">${esc(name)}</a>${dead?' <span class="muted">(dead)</span>':''}`:esc(name);
  const rmB=b=>`<a href="javascript:void 0" onclick="wapi('DELETE','/api/v1/bonds?a=${eid}&b=${encodeURIComponent(b.vnId||b.key)}&kind=${encodeURIComponent(b.kind)}').then(()=>{toast('Removed');render()}).catch(e=>toast(e.message,true))">remove</a>`;
- const bonds=(c.bonds||[]).map(b=>`<div>${link(b.vnId,b.name,b.dead)} <span class="muted">· ${esc(b.kind)}${b.label?' ("'+esc(b.label)+'")':''}${b.note?' · '+esc(b.note):''}</span> ${rmB(b)}</div>`).join('')||'<p class="muted">No family, friends or coworkers on record.</p>';
+ const bonds=(c.bonds||[]).map(b=>`<div>${link(b.vnId,b.name,b.dead,b.key)} <span class="muted">· ${esc(b.kind)}${b.label?' ("'+esc(b.label)+'")':''}${b.note?' · '+esc(b.note):''}</span> ${rmB(b)}</div>`).join('')||'<p class="muted">No family, friends or coworkers on record.</p>';
  const bondKeys=new Set((c.bonds||[]).map(b=>b.key));
- const rels=(c.relations||[]).filter(x=>!bondKeys.has(x.key)).map(x=>`<div>${link(x.vnId,x.name,x.dead)} <span class="muted">· ${esc(x.level||'')}${typeof x.affinity==='number'?' · affinity '+x.affinity.toFixed(2):''}</span></div>`).join('');
+ const rels=(c.relations||[]).filter(x=>!bondKeys.has(x.key)).map(x=>`<div>${link(x.vnId,x.name,x.dead,x.key)} <span class="muted">· ${esc(x.level||'')}${typeof x.affinity==='number'?' · affinity '+x.affinity.toFixed(2):''}</span></div>`).join('');
  const nm=(c.notMetYet||[]).map(x=>`<div>${esc(x.first)}${x.last?' '+esc(x.last):''} <span class="muted">· ${esc(x.relation||x.kind)}${x.place?' at '+esc(x.place):''} · not made yet (first name only)</span> <a href="javascript:void 0" onclick="wapi('POST','/api/v1/actors/${eid}/contacts/${esc(x.id)}/make').then(j=>{toast('Made: '+j.vnId);render()}).catch(e=>toast(e.message,true))">make the character</a> · <a href="javascript:void 0" onclick="wapi('DELETE','/api/v1/actors/${eid}/contacts/${esc(x.id)}').then(()=>{toast('Removed');render()})">remove</a></div>`).join('');
  const vip=(c.peopleInPower||[]).map(x=>`<div>${esc(x.name)} <span class="muted">· ${esc(x.what)} (World Registry)</span></div>`).join('');
  return `<h3>Connections</h3>${bonds}

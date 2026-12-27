@@ -48,6 +48,19 @@ func sceneDescription() (string, time.Time) {
 	return omniDesc, omniAt
 }
 
+// sceneDescriptionRaw (2.2.61): the last description whatever the player has done since, and whether it's still
+// about where they are (the dashboard shows it either way; NPCs only get it while it is).
+func sceneDescriptionRaw() (string, time.Time, bool) {
+	omniMu.Lock()
+	d, at, pos := omniDesc, omniAt, omniPos
+	omniMu.Unlock()
+	here := true
+	if s := currentWorld(); s != nil && d != "" {
+		here = math.Hypot(s.Player.X-pos[0], s.Player.Y-pos[1]) <= 60 && float64(s.Player.Interior) == pos[2]
+	}
+	return d, at, here
+}
+
 func runOmnisight() {
 	t := time.NewTicker(5 * time.Second)
 	last := time.Time{}
