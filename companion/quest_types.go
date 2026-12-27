@@ -129,13 +129,15 @@ type Quest struct {
 	Objectives   []*QuestObjective         `json:"objectives"`
 	Current      int                       `json:"currentObjective"`
 	Rewards      QuestReward               `json:"rewards"`
-	Source       string                    `json:"source,omitempty"`          // api | dashboard | intelengine | mod:<name>
-	NewPeople    []string                  `json:"newPeople,omitempty"`       // (2.2.11) people made for this job (ViceNet IDs)
-	Transactions []QuestTransaction        `json:"transactions,omitempty"`    // (2.2.36) money and items that changed hands for it (quest_txn.go)
-	FollowUpOf   string                    `json:"followUpOf,omitempty"`      // (2.2.36) the quest this one follows from (a refusal's consequence)
-	WorldCtx     *QuestWorldCtx            `json:"worldContext,omitempty"`    // (2.2.58) the World Registry records it's bound to
-	FollowUpID   string                    `json:"followUpQuestId,omitempty"` // (2.2.58) the job that came of this one
-	Hangout      *HangoutInfo              `json:"hangout,omitempty"`         // (2.2.41) a hangout: no pay; relationship, needs and one shared experience
+	Source       string                    `json:"source,omitempty"`             // api | dashboard | intelengine | mod:<name>
+	NewPeople    []string                  `json:"newPeople,omitempty"`          // (2.2.11) people made for this job (ViceNet IDs)
+	Transactions []QuestTransaction        `json:"transactions,omitempty"`       // (2.2.36) money and items that changed hands for it (quest_txn.go)
+	FollowUpOf   string                    `json:"followUpOf,omitempty"`         // (2.2.36) the quest this one follows from (a refusal's consequence)
+	WorldCtx     *QuestWorldCtx            `json:"worldContext,omitempty"`       // (2.2.58) the World Registry records it's bound to
+	StoryID      string                    `json:"storyId,omitempty"`            // (2.2.67) the story it comes of (BV-1227-1044-K7Q2)
+	StartGame    int64                     `json:"startsAtGameMinute,omitempty"` // (2.2.67) a mission for a time: taken on, it starts then
+	FollowUpID   string                    `json:"followUpQuestId,omitempty"`    // (2.2.58) the job that came of this one
+	Hangout      *HangoutInfo              `json:"hangout,omitempty"`            // (2.2.41) a hangout: no pay; relationship, needs and one shared experience
 	newRefs      map[string]string         // (2.2.59) new:<key> -> the person made for it (while the answer is parsed)
 
 	OfferDurationGameMinutes      int `json:"offerDurationGameMinutes,omitempty"`

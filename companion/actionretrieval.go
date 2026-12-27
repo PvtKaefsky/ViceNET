@@ -109,6 +109,7 @@ var conceptGroups = map[string][]string{
 	"go":        {"go over", "go see", "go talk", "go to", "head to", "walk over"},
 	"standup":   {"stand up", "get up", "on your feet"},
 	"surrender": {"hands up", "surrender", "don't shoot", "freeze", "get down"},
+	"romance":   {"date", "dating", "go out with", "girlfriend", "boyfriend", "love you", "marry", "marriage", "wedding", "propose", "engaged", "exclusive", "break up", "breaking up", "divorce", "move in", "live together", "flirt", "into you", "relationship", "back together", "forgive", "cheat", "affair", "kiss me"}, // (2.2.66)
 	"police":    {"cop", "police", "officer", "arrest", "ticket", "bribe", "let me go", "wanted"},
 }
 

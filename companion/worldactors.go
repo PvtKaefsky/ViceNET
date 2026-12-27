@@ -188,9 +188,9 @@ func affiliationsOfLocked(ids map[string]bool, n *NPC) []WRAffiliation {
 	}
 	if n != nil {
 		if g := npcGang(*n); g != "" {
-			dup := false
-			for _, a := range out {
-				if a.OrgID == g {
+			dup := n.Deceased             // (2.2.65) the dead: what they were in is history (formerAffiliationsLocked)
+			for _, a := range wr.Affils { // (2.2.65) in it already, or taken out of it by hand
+				if a.OrgID == g && ids[a.ActorID] && (a.Ended == "" || a.EndedWhy == "") {
 					dup = true
 				}
 			}
@@ -635,9 +635,11 @@ func worldOnDeath(vn, how string) {
 			vacated = append(vacated, of.ID)
 		}
 	}
+	left := false // (2.2.65) saved too: an ordinary member's death wasn't
 	for _, af := range wr.Affils {
 		if ids[af.ActorID] && af.Ended == "" {
-			af.Ended = wrNow()
+			af.Ended, af.EndedWhy = wrNow(), "died"
+			left = true
 			go worldEvent("organization.member_died", map[string]any{"organizationId": af.OrgID, "actorId": af.ActorID}, "")
 		}
 	}
@@ -655,7 +657,7 @@ func worldOnDeath(vn, how string) {
 		bumpRevisionLocked("organization", o.ID)
 		changes = append(changes, change{o.ID, v.Name, next})
 	}
-	if len(vacated) > 0 || len(changes) > 0 {
+	if len(vacated) > 0 || len(changes) > 0 || left {
 		saveWorldLocked()
 	}
 	wrMu.Unlock()

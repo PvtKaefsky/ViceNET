@@ -140,6 +140,8 @@ type WRAffiliation struct {
 	Since   string `json:"since"`
 	Ended   string `json:"ended,omitempty"` // kept as history
 	Source  string `json:"source"`
+	// (2.2.65) why it ended: "died" (being revived opens it again), "moved" (another gang or department), "" by hand
+	EndedWhy string `json:"endedWhy,omitempty"`
 }
 
 // WRTerritory: where an organization has influence (never legal ownership, never the game's hostility).
@@ -328,6 +330,7 @@ func worldEnsure() {
 
 func saveWorldLocked() {
 	wrDirty = false
+	colDirty.Store(true) // (2.2.65) who knows whom through their organizations
 	wrCache = map[string]any{}
 	rebuildGangCacheLocked()
 	b, err := json.MarshalIndent(wr, "", " ")

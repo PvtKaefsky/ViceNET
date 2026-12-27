@@ -55,8 +55,8 @@ func inNote(s string) {
 
 func init() {
 	registerPlugin(&Plugin{
-		ID: "intel", Name: "Intel", Inspired: "IntelEngine",
-		Description: "NPCs actually go and do things: fetch someone, deliver a message. An optional Director starts small stories: a friend comes looking for you, gossip spreads, people around you interact, an ambush.",
+		ID: "intel", Name: "Intel Engine", Inspired: "IntelEngine",
+		Description: "What makes the people around you act on their own. Its Director starts stories from what's on record: friends who come to see you with a reason, texts and group chats, people you've met turning up in their part of town, gossip, arguments and phone calls, visitors at your businesses (partners, inspectors, protection rackets, rival crews), and people who come after you: nemeses with a crew, grudges, off-duty cops, hits on your companions, drive-bys, carjackings. Here you choose which stories happen, who gets picked and where, how often, and you see the log and your nemeses. NPCs also run errands for you: fetch someone, deliver a message.",
 		Settings: []PluginSetting{
 			{Key: "errand_range", Label: "Errand range (m)", Help: "How far a target may be. The game only keeps people loaded a few hundred metres around you.", Type: "number", Default: 150.0, Min: 30, Max: 400, Step: 10},
 			{Key: "errand_timeout_min", Label: "Give up an errand after (real minutes)", Type: "number", Default: 5.0, Min: 1, Max: 30, Step: 1},
@@ -84,6 +84,7 @@ func init() {
 			{Key: "story_police_hit", Label: "Story: cops come after you for killing one of theirs", Help: "You killed a police officer: some time later, off-duty cops come for you, saying why.", Type: "bool", Default: true},
 			{Key: "story_companion_hit", Label: "Story: a hit on one of your companions", Help: "Someone who's an enemy of a companion of yours sends a hitman after them, for a reason in their own memories (no reason on record: no hit).", Type: "bool", Default: true},
 			{Key: "story_business", Label: "Story: someone turns up at your business (your employees' workplace)", Help: "Once a game day at most (the chance below), at one of your places, wherever you are: businessmen, the police, a gang after protection money, a rival crew, insurance, a delivery... picked to fit what goes on there. You get a notice and a pin; get within 200 m in the next 8 to 11 minutes and they're there at whatever stage it's reached (just pulled up, waiting, arguing with your people, a fist fight, or a shootout for a racket or rival crew); it plays out and they leave or they're down. Miss it: a notice says how it ended and what it cost, if anything. Your people there know as it happens. (2.1.64)", Type: "bool", Default: true},
+			{Key: "prepare_followups", Label: "Business: get what comes next ready before you decide", Help: "Each ending of a visit that leads to a mission has it written and checked while they walk up (one AI call per ending), so it starts the moment it's decided. Off: only the ending you choose is written, after you've decided (it takes a few seconds).", Type: "bool", Default: true},
 			{Key: "story_business_max", Label: "Business: at most this many in a gang or rival crew that turns up", Help: "Protection rackets and rival crews: between 3 and this many. Everyone else (business people, the police, deliveries, inspectors) comes in 2s to 4s. (2.1.92)", Type: "number", Default: 10.0, Min: 2, Max: 20, Step: 1},
 			{Key: "story_business_daily_pct", Label: "Chance per game day that someone turns up at one of your places (%)", Help: "Rolled once a game day for ALL your places together: at most one visit a day, at one place, and never a second while one is going on. (2.1.64)", Type: "number", Default: 40.0, Min: 0, Max: 100, Step: 5},
 			{Key: "story_friend_visit", Label: "Story: a friend comes to see you, or one of your companions", Help: "A persistent friend of yours walks or drives over to you; or a friend of one of your companions comes to see them.", Type: "bool", Default: true},
@@ -91,8 +92,8 @@ func init() {
 			{Key: "pick_close", Label: "Close friends picked for stories", Help: "Anywhere: wherever you are. Prefer near home/work: four times likelier when you're within 300 m of their home or work, still anywhere otherwise (no fewer stories). Only near home/work: never elsewhere.", Type: "select", Default: "Prefer near home/work", Options: []string{"Anywhere", "Prefer near home/work", "Only near home/work"}},
 			{Key: "pick_friends", Label: "Friends picked for stories", Type: "select", Default: "Prefer near home/work", Options: []string{"Anywhere", "Prefer near home/work", "Only near home/work"}},
 			{Key: "pick_acq", Label: "Acquaintances picked for stories", Help: "Acquaintances can drop by too (less often than friends).", Type: "select", Default: "Prefer near home/work", Options: []string{"Anywhere", "Prefer near home/work", "Only near home/work"}},
-			{Key: "pick_enemies", Label: "Enemies and nemeses picked for stories", Type: "select", Default: "Anywhere", Options: []string{"Anywhere", "Prefer near home/work", "Only near home/work"}},
-			{Key: "pick_gang", Label: "Gang members picked for stories", Help: "Persistent people in a gang (their relationship group or model).", Type: "select", Default: "Anywhere", Options: []string{"Anywhere", "Prefer near home/work", "Only near home/work"}},
+			{Key: "pick_enemies", Label: "Enemies and nemeses picked for stories", Type: "select", Default: "Only near home/work", Options: []string{"Anywhere", "Prefer near home/work", "Only near home/work"}},
+			{Key: "pick_gang", Label: "Gang members picked for stories", Help: "Persistent people in a gang (their relationship group or model).", Type: "select", Default: "Only near home/work", Options: []string{"Anywhere", "Prefer near home/work", "Only near home/work"}},
 			{Key: "story_texts", Label: "Story: texts and group chats", Help: "Someone texts you, or one of your group chats comes alive among its members.", Type: "bool", Default: true},
 			{Key: "hostile_car_pct", Label: "People coming after you arrive by car (%)", Help: "Nemeses, grudges, off-duty cops and hitmen: this share drive up (out of sight, then pull up and get out); the rest come on foot.", Type: "number", Default: 80.0, Min: 0, Max: 100, Step: 5},
 			{Key: "visit_reason_ai", Label: "Give each friendly visit a concrete reason (AI)", Help: "Before a friend sets off, the AI picks one ordinary reason from what's on record for them (returning something, a drink after their shift, a favor, news...) and what you can expect. They say it when they walk up. Off: a plain reason from your relationship.", Type: "bool", Default: true},
@@ -727,7 +728,7 @@ func inStatus(p *Plugin) map[string]any {
 	if !inNextDir.IsZero() && p.on("director") {
 		next = time.Until(inNextDir).Round(time.Second).String()
 	}
-	return map[string]any{"errands": act, "finished": done, "director_next": next, "nemeses": nemStatus(), "log": append([]string{}, inLog...)}
+	return map[string]any{"errands": act, "finished": done, "director_next": next, "nemeses": nemTop(), "log": append([]string{}, inLog...)}
 }
 
 // inGrudge (2.0.2): a persistent enemy who isn't around comes after the player (a hostile visit).

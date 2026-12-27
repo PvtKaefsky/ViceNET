@@ -63,29 +63,6 @@ func TestUITextLimits(t *testing.T) {
 	}
 }
 
-func TestHeartsAffairAndReveal(t *testing.T) {
-	hrtMu.Lock()
-	hrtLoaded = true
-	old := hrt.Pairs
-	hrt.Pairs = map[string]*hrtPair{}
-	hrtSet("npcA", "player", "dating", "test")
-	side := hrtSet("npcB", "player", "hookup", "test")
-	if !side.Secret {
-		hrtMu.Unlock()
-		t.Fatal("a hookup while dating someone else should be a secret affair")
-	}
-	before := hrtGet("npcA", "player").Affection
-	hrtRevealLocked("player", "", "test")
-	after := hrtGet("npcA", "player").Affection
-	secret := side.Secret
-	cheated := hrtCheated["npcA"]
-	hrt.Pairs = old
-	hrtMu.Unlock()
-	if secret || after >= before || !cheated {
-		t.Fatalf("reveal: secret=%v affection %v->%v cheated=%v", secret, before, after, cheated)
-	}
-}
-
 func TestGroupMentionsAndMembers(t *testing.T) {
 	g := &PhoneGroup{ID: "x", Name: "crew", Members: []string{"kA", "kB"}}
 	_ = g

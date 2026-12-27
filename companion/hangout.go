@@ -1096,7 +1096,8 @@ func hangoutEnded(q Quest, completed bool) {
 		return
 	}
 	h := q.Hangout
-	go hangoutLetGo(h.Joined) // (2.2.52) goodbyes take a few seconds: not held up here
+	defer func() { go romHangoutDone(q, completed) }() // (2.2.66) after the rewards
+	go hangoutLetGo(h.Joined)                          // (2.2.52) goodbyes take a few seconds: not held up here
 	people := append([]string{h.Organizer}, h.Participants...)
 	activities := map[string]bool{}
 	var places []string
@@ -1124,6 +1125,9 @@ func hangoutEnded(q Quest, completed bool) {
 			kind = "hangout_partial"
 		}
 		romantic := relView(k).Romantic >= 50
+		if rk, date := romRewardKind(q, k, kind); date { // (2.2.66) a date, for the one it was with: this entry, not another
+			kind, romantic = rk, true
+		}
 		ap, fresh := applyRel(k, "hangout:"+q.ID+":"+k, kind, "hangout", "spent time together: "+q.Title, nil, RewardCtx{Initiated: h.Initiator == "player", Romantic: romantic})
 		if fresh {
 			rewarded[k] = fmt.Sprintf("affinity %+.1f, trust %+.1f, familiarity %+.1f", ap.Affinity, ap.Trust, ap.Familiarity*2.5)
@@ -1189,6 +1193,7 @@ func hangoutEnded(q Quest, completed bool) {
 		n := len(recent)
 		hgMu.Unlock()
 		if n >= 2 {
+			romStoodUp(q) // (2.2.66)
 			applyRel(h.Organizer, fmt.Sprintf("hangout-bail:%s", q.ID), "wasted_time", "penalty", "you keep agreeing to plans with them and walking out", nil, RewardCtx{})
 		}
 	}
@@ -1387,7 +1392,7 @@ func hangoutInviteTick() {
 			continue
 		}
 		v := relView(n.Key)
-		if w := hangoutInviteChance(v.Level, v.Romantic >= 50); w > 0 {
+		if w := hangoutInviteChance(v.Level, v.Romantic >= 50 || romRank[romWith(n.Key, "player")] >= romRank["dating"]); w > 0 {
 			cs = append(cs, cand{n, w})
 		}
 	}
@@ -1420,7 +1425,9 @@ func friendInvite(g NPC) {
 	p := newHangoutPlan(g, "(you're inviting "+playerName()+" by text: "+idea+")", "", "", nil)
 	hgMu.Lock()
 	p.Why, p.Phone = "npc:invite", true
-	if t, ok := randomHangoutTemplateFor(g); ok && rand.Intn(2) == 0 { // half the time a ready shape, for variety; (2.2.58) one that fits them
+	if dt := romInviteTemplate(g); dt != "" { // (2.2.66) a date, when they're together or into the player
+		p.Template, p.Activity = dt, "a date"
+	} else if t, ok := randomHangoutTemplateFor(g); ok && rand.Intn(2) == 0 { // half the time a ready shape, for variety; (2.2.58) one that fits them
 		p.Template = t.ID
 	}
 	hgMu.Unlock()

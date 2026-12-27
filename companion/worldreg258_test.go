@@ -207,8 +207,8 @@ func TestTemplatesValid258(t *testing.T) {
 		}
 		hids[x.ID] = true
 	}
-	if len(hangoutTemplates) != 24 {
-		t.Fatalf("9 + 15 hangouts: %d", len(hangoutTemplates))
+	if len(hangoutTemplates) != 24+14 { // (2.2.66) and 14 romantic ones
+		t.Fatalf("9 + 15 + 14 hangouts: %d", len(hangoutTemplates))
 	}
 	for id := range hangoutReqs {
 		if !hids[id] {

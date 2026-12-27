@@ -943,6 +943,13 @@ func apiWorld(h func(string, func(http.ResponseWriter, *http.Request))) {
 	h("GET /api/v1/actors/{actorId}/organizations", func(w http.ResponseWriter, r *http.Request) {
 		ok(w, actorAffiliations(r.PathValue("actorId")))
 	})
+	h("GET /api/v1/actors/{actorId}/colleagues", func(w http.ResponseWriter, r *http.Request) { // (2.2.65)
+		l := colleaguesOf(wrActorRef(r.PathValue("actorId")))
+		if l == nil {
+			l = []colPerson{}
+		}
+		ok(w, l)
+	})
 	h("GET /api/v1/actors/{actorId}/organization-role", func(w http.ResponseWriter, r *http.Request) {
 		var out []map[string]any
 		for _, a := range actorAffiliations(r.PathValue("actorId")) {
@@ -1312,7 +1319,7 @@ func wrActorRef(id string) string {
 	if strings.HasPrefix(id, "wa_") || id == "player" {
 		return id
 	}
-	if n, ok := apiPerson(id); ok && n.VNID != "" {
+	if n, ok := wrPerson(id); ok && n.VNID != "" {
 		return n.VNID
 	}
 	return id
@@ -1322,7 +1329,7 @@ func actorAffiliations(id string) []WRAffiliation {
 	worldEnsure()
 	ref := wrActorRef(id)
 	var np *NPC
-	if n, ok := apiPerson(id); ok {
+	if n, ok := wrPerson(id); ok {
 		np = &n
 	}
 	wrMu.Lock()
@@ -1383,6 +1390,10 @@ func actorProperties(id string) map[string]any {
 func actorWorld(id string) map[string]any {
 	worldEnsure()
 	ref := wrActorRef(id)
+	var np *NPC
+	if n, ok := wrPerson(id); ok {
+		np = &n
+	}
 	wrMu.Lock()
 	ids := map[string]bool{ref: true}
 	if strings.HasPrefix(ref, "vn-") {
@@ -1391,6 +1402,7 @@ func actorWorld(id string) map[string]any {
 		}
 	}
 	offs := officesOfLocked(ids)
+	former := formerAffiliationsLocked(ids, np) // (2.2.65) what they were in until they died or left
 	party := ""
 	for x := range ids {
 		if p := partyOfLocked(x); p != "" {
@@ -1401,7 +1413,11 @@ func actorWorld(id string) map[string]any {
 	if offs == nil {
 		offs = []WROffice{}
 	}
-	return map[string]any{"actorRef": ref, "affiliations": actorAffiliations(id), "offices": offs, "party": party, "properties": actorProperties(id)}
+	know := colleaguesOf(ref) // (2.2.65) who they know through their organizations
+	if know == nil {
+		know = []colPerson{}
+	}
+	return map[string]any{"actorRef": ref, "affiliations": actorAffiliations(id), "formerAffiliations": former, "colleagues": know, "offices": offs, "party": party, "properties": actorProperties(id)}
 }
 
 // orgHierarchy: an organization, its members by role, and the organizations under it.

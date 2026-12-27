@@ -94,7 +94,10 @@ type NPC struct {
 	Nicknames       map[string]Nick   `json:"nicknames,omitempty"`         // 1.25: what they call people (key or "player")
 	DetourUntil     time.Time         `json:"-"`                           // 1.22: off doing a LocalInteraction until then
 	// v1.3 persistent NPCs (persist.go)
-	VNID          string     `json:"vn_id,omitempty"` // ViceNet ID in this save chain
+	VNID          string     `json:"vn_id,omitempty"`     // ViceNet ID in this save chain
+	WasVN         string     `json:"was_vn_id,omitempty"` // (2.2.65) the one they had before the player stopped keeping them
+	KeptOff       bool       `json:"kept_off,omitempty"`  // (2.2.65) the player stopped keeping them: getting closer doesn't bring it back
+	KeptOffAt     time.Time  `json:"kept_off_at,omitempty"`
 	PersistedAt   time.Time  `json:"persisted_at,omitempty"`
 	PersistReason string     `json:"persist_reason,omitempty"`
 	PrevName      string     `json:"prev_name,omitempty"`
@@ -694,7 +697,7 @@ func saveNPCStore() {
 	// Persistent characters are kept for good; ambient ones while seen in the last 2 hours.
 	keep := map[string]*NPC{}
 	for k, n := range npcs {
-		if n.Persistent || time.Since(n.LastSeen) < 2*time.Hour {
+		if n.Persistent || time.Since(n.LastSeen) < 2*time.Hour || time.Since(n.KeptOffAt) < 2*time.Hour {
 			keep[k] = n
 		} else {
 			delete(byEntity, n.ID)

@@ -391,7 +391,7 @@ name, and the search box filters across all of them. Sections:
   brawls.
 - **Framework, Game safety, Dashboard:** natives that faulted, ports, and the rest.
 
-Plugins (Vice Hearts, Sever...) have their own options on the Plugins page.
+Plugins (Intel Engine, Vice Hearts...) have their own options on the Plugins page.
 
 Settings live in `bin\plugins\ViceNet\config.json` and are kept across updates.
 
@@ -441,7 +441,7 @@ A local HTTP API at `http://localhost:8080/api/v1`, modelled on SkyrimNet's Papy
 - list persistent NPCs by place (`/persistent-places`, `/persistent-near`), and read rides and hotkeys.
 
 The full reference is [docs/API.md](docs/API.md), also on the dashboard's *ViceNet API* page
-with a request tester. ViceNet's own plugins (Vice Hearts, Sever...) use the same framework.
+with a request tester. ViceNet's own plugins (Intel Engine, Vice Hearts...) use the same framework.
 
 ## Files and folders
 

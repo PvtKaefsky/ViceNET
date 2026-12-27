@@ -94,6 +94,9 @@ func generateBioOpts(id, extra string, newHome bool) (*Bio, error) {
 	} else if strings.HasPrefix(n.PersistReason, "made for a mission") && n.Occupation != "" {
 		extra = strings.TrimSpace("They were made for a job and this is fixed: they are " + n.Occupation + ". Their whole profile fits that (job, background, why they'd be where they are). " + extra) // (2.2.14)
 	}
+	if f := familyNote(n); f != "" { // (2.2.67) the bio names the same people
+		extra = strings.TrimSpace(extra + " Their family on record (use these names if the profile mentions family): " + strings.TrimPrefix(f, "Your family, when it comes up: "))
+	}
 	s := currentWorld()
 	g := "male"
 	if !n.Male {

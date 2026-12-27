@@ -217,7 +217,7 @@ func validateQuest(q *Quest) error {
 	q.GiverID, q.GiverKey, q.GiverName = g.VNID, g.Key, g.Name
 	// (2.2.42) a visit (they come to you) and a hangout (agreed in person) need no number: nothing is texted. An
 	// offer by text still does (offerQuest checks).
-	if _, err := contactKey(g.Key); err != nil && !encounterQuest(*q) && q.Hangout == nil {
+	if _, err := contactKey(g.Key); err != nil && !encounterQuest(*q) && q.Hangout == nil && q.Source != "business:followup" { // (2.2.67) agreed face to face: no text, no number
 		return fmt.Errorf("giver: %s can't text you (you don't have their number)", g.Name)
 	}
 	if len(q.Objectives) == 0 {
@@ -524,14 +524,19 @@ func decideQuest(id, decision, messageID string) (Quest, error) {
 		q.setStatus(QAccepted, "you accepted")
 		q.StartedAt = time.Now()
 		if q.CompletionDurationGameMinutes > 0 && okT && q.Hangout == nil { // (2.2.59) a hangout's only clock is being late
-			q.DeadlineGame = gm + int64(q.CompletionDurationGameMinutes)
+			q.DeadlineGame = max(gm, q.StartGame) + int64(q.CompletionDurationGameMinutes) // (2.2.67) from when it starts
 		}
-		if q.Hangout != nil && q.Hangout.StartGame > 0 && okT && q.Hangout.StartGame > gm+hgLead {
+		if at := questStartsAt(q); at > 0 && okT && at > gm+hgLead {
 			// (2.2.59) an invitation for a time: accepted now, it starts when that time comes
 			saveQuestsLocked()
 			cq := copyQuest(q)
 			questMu.Unlock()
 			replyToOffer(cq, playerYesLines[rand.Intn(len(playerYesLines))])
+			if cq.Hangout == nil { // (2.2.67) a mission for a time
+				questNotice(cq, "Mission scheduled", fmt.Sprintf("%s: %s. It starts then.", cq.Title, gameMinuteClock(at)))
+				questEvent("quest_accepted", cq, string(QPending), "scheduled")
+				return cq, nil
+			}
 			questNotice(cq, "Hangout Accepted", fmt.Sprintf("%s: %s. It starts then (be there no more than 2 hours late).", cq.Title, gameMinuteClock(cq.Hangout.StartGame)))
 			questEvent("quest_accepted", cq, string(QPending), "scheduled")
 			return cq, nil

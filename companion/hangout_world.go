@@ -22,6 +22,7 @@ type hangoutReq struct {
 	Wealth                                                               bool   // a wealthier circle (upscale places)
 	NewPeople                                                            bool   // may bring in someone new if nobody fits
 	MinLevel                                                             string // how well the organiser must know the player (relationLevel)
+	Romance                                                              string // (2.2.66) what they and the player have to be to each other (hearts_dates.go)
 }
 
 var hangoutReqs = map[string]hangoutReq{
@@ -146,20 +147,14 @@ func hangoutCircle(g NPC) hgCircle {
 	for _, k := range sameWorkplace(g) { // (2.2.59) the people ViceNet keeps who work at the same place
 		add(&c.Coworkers, k)
 	}
-	hrtMu.Lock()
-	hrtLoad()
-	for _, p := range hrtPartners(g.Key) {
-		if o := hrtOther(p, g.Key); o != "player" && c.Partner == "" {
+	playerPartner := false
+	for _, p := range romPartners(g.Key) { // (2.2.66) from the bonds
+		if o := p.Other(g.Key); o == "player" {
+			playerPartner = true
+		} else if c.Partner == "" {
 			c.Partner = o
 		}
 	}
-	playerPartner := false
-	for _, p := range hrtPartners("player") {
-		if hrtOther(p, "player") == g.Key {
-			playerPartner = true
-		}
-	}
-	hrtMu.Unlock()
 	if playerPartner {
 		c.Partner = "player"
 	}
@@ -186,15 +181,8 @@ func hangoutCircle(g NPC) hgCircle {
 			if o == nil {
 				continue
 			}
-			if o.Type == "political_party" || o.Type == "political_campaign" || strings.HasPrefix(o.Type, "government") {
+			if o.Type == "political_party" || o.Type == "political_campaign" || (strings.HasPrefix(o.Type, "government") && !isPoliceOrg(o.ID)) {
 				c.Political = true
-			}
-			for _, m := range orgMembersLocked(a.OrgID, 8) {
-				if m.VN != "" && !m.Dead {
-					if n, ok := personaByID(m.VN); ok && n.Key != g.Key {
-						add(&c.OrgPeople, n.Key)
-					}
-				}
 			}
 		}
 		for _, id := range wrSortedPropIDsLocked() { // places the organiser or their friends really have
@@ -209,6 +197,14 @@ func hangoutCircle(g NPC) hgCircle {
 			}
 		}
 		wrMu.Unlock()
+		for i, m := range colleaguesOf(g.VNID) { // (2.2.65) the ones they know, not whichever eight came first
+			if i >= 24 || len(c.OrgPeople) >= 8 {
+				break
+			}
+			if m.VN != "" {
+				add(&c.OrgPeople, "vn:"+m.VN)
+			}
+		}
 	}
 	for _, k := range append(append([]string{}, c.Friends...), c.Family...) {
 		n, ok := personaByKey(k)
@@ -279,6 +275,9 @@ func hostPropsOf(n NPC) []string {
 // hangoutTemplateOK: the organiser has what the template needs ("" = yes), with the reason when not.
 func hangoutTemplateOK(t hangoutTemplate, g NPC, c hgCircle, host, prop string) string {
 	r := hangoutReqs[t.ID]
+	if why := romTemplateOK(t.ID, g, prop); why != "" { // (2.2.66)
+		return why
+	}
 	friends := len(uniqStrings(append(append([]string{}, c.Friends...), c.Previous...)))
 	if r.MinLevel != "" {
 		if lv := relationLevel(getRelation(g.Key, "player")); relLevelRank(lv) < relLevelRank(r.MinLevel) {
@@ -386,8 +385,12 @@ func hangoutPeople(t hangoutTemplate, c hgCircle, host string) []string {
 		l = append(l, host)
 	}
 	switch t.ID {
-	case "meet_the_family":
+	case "meet_the_family", "meet_partners_family":
 		l = append(l, c.Family...)
+	case "engagement_celebration", "wedding_celebration":
+		l = append(append(l, c.Family...), c.Friends...)
+	case "romantic_coffee_date", "romantic_dinner_date", "sunset_beach_date", "movie_date", "romantic_shopping_date", "romantic_anniversary", "romantic_night_out", "romantic_reconciliation", "romantic_household_viewing":
+		return nil // just the two of them
 	case "after_work_drinks":
 		l = append(l, c.Coworkers...)
 	case "clubhouse_hangout":
@@ -400,16 +403,13 @@ func hangoutPeople(t hangoutTemplate, c hgCircle, host string) []string {
 		if c.Birthday != "" {
 			l = append(l, c.Birthday)
 		}
-	case "double_date": // another real couple from their friends (Vice Hearts)
+	case "double_date", "romantic_double_date": // another real couple from their friends (Vice Hearts)
 		for _, k := range c.Friends {
-			hrtMu.Lock()
-			hrtLoad()
-			for _, p := range hrtPartners(k) {
-				if o := hrtOther(p, k); o != "player" && !containsStr(l, k) {
+			for _, p := range romPartners(k) {
+				if o := p.Other(k); o != "player" && !containsStr(l, k) {
 					l = append(l, k, o)
 				}
 			}
-			hrtMu.Unlock()
 			if len(l) >= 2 {
 				break
 			}
@@ -426,6 +426,9 @@ func hangoutVenues(t hangoutTemplate, g NPC, c hgCircle, host, prop string) []st
 	var out []string
 	if prop != "" {
 		return []string{prop}
+	}
+	if t.ID == "romantic_household_viewing" { // (2.2.66)
+		return romHomes(g)
 	}
 	for _, k := range []string{host, g.Key} {
 		if k != "" {
@@ -671,6 +674,9 @@ func hangoutPreview(orgID, tpl, host, prop string) (map[string]any, error) {
 
 // hangoutCategory: the dashboard's filter for a template.
 func hangoutCategory(t hangoutTemplate) string {
+	if romTemplateFor[t.ID] != "" { // (2.2.66)
+		return "Romantic activities"
+	}
 	switch t.Activity {
 	case "family":
 		return "Family activities"

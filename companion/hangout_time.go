@@ -2,7 +2,8 @@ package main
 
 // (2.2.59) A hangout at a time: when the organiser names a time ("tonight at 9", "around 5:30", "in an hour") or the
 // dashboard sets one, the outing waits for it: accepted now, it starts 20 game minutes before that time (the
-// meeting step, its marker and route). Missions are never scheduled: they go as soon as they're taken on. Once a
+// meeting step, its marker and route). Missions go as soon as they're taken on, but for what comes
+// of a business visit at a time (2.2.67: Quest.StartGame). Once a
 // hangout is accepted nothing expires it but being late: if the player hasn't made the first meeting more than 2
 // hours (game time) after the time agreed, it's called off, and the people on it know: they remember it, and the
 // organiser texts about it.
@@ -118,7 +119,15 @@ func hangoutStartFor(when string) int64 {
 
 // hangoutScheduled: a hangout accepted for later (not started yet).
 func hangoutScheduled(q *Quest) bool {
-	return q != nil && q.Hangout != nil && q.Hangout.StartGame > 0 && q.Status == QAccepted
+	return q != nil && questStartsAt(q) > 0 && q.Status == QAccepted
+}
+
+// questStartsAt (2.2.67): the game minute a hangout, or a mission that came with a time, starts (0: when it's taken on).
+func questStartsAt(q *Quest) int64 {
+	if q.Hangout != nil {
+		return q.Hangout.StartGame
+	}
+	return q.StartGame
 }
 
 // hangoutScheduleTick: a scheduled hangout starts when its time comes; one whose first meeting the player is more
@@ -131,13 +140,14 @@ func hangoutScheduleTick() {
 	var start, late []string
 	questMu.Lock()
 	for id, q := range questByID {
-		if q.Hangout == nil || q.Hangout.StartGame <= 0 {
+		at := questStartsAt(q)
+		if at <= 0 {
 			continue
 		}
 		switch {
-		case q.Status == QAccepted && gm >= q.Hangout.StartGame-hgLead:
+		case q.Status == QAccepted && gm >= at-hgLead:
 			start = append(start, id)
-		case q.Status == QInProgress && gm > q.Hangout.StartGame+hgLateMins && len(q.Objectives) > 0 && q.Objectives[0].Status != ObjCompleted:
+		case q.Hangout != nil && q.Status == QInProgress && gm > at+hgLateMins && len(q.Objectives) > 0 && q.Objectives[0].Status != ObjCompleted:
 			late = append(late, id)
 		}
 	}
@@ -158,6 +168,9 @@ func beginScheduledHangout(id string) {
 		return
 	}
 	q.setStatus(QInProgress, "its time came")
+	if q.Hangout == nil {
+		q.Rewards.TxID = "qtx_" + q.ID // one payment per quest, ever
+	}
 	q.StartedAt = time.Now()
 	startObjectiveLocked(q, 0)
 	for _, x := range questByID {
@@ -175,7 +188,7 @@ func beginScheduledHangout(id string) {
 			where = " " + firstNonEmpty(o.Description, l.Label) + " (marked on your map)."
 		}
 	}
-	questNotice(cq, "Hangout", fmt.Sprintf("Time for %s (%s).%s", cq.Title, gameMinuteClock(cq.Hangout.StartGame), where))
+	questNotice(cq, map[bool]string{true: "Hangout", false: "Mission"}[cq.Hangout != nil], fmt.Sprintf("Time for %s (%s).%s", cq.Title, gameMinuteClock(questStartsAt(&cq)), where))
 	uiDirty()
 }
 
@@ -199,6 +212,7 @@ func hangoutTooLate(id string) {
 	for _, k := range append([]string{h.Organizer}, h.Participants...) {
 		addMemory(entOf(k), fmt.Sprintf("%s never showed up for %q (we said %s); after more than two hours it was called off.", playerName(), cq.Title, at))
 	}
+	romStoodUp(cq) // (2.2.66)
 	applyRel(h.Organizer, "hangout-late:"+cq.ID, "wasted_time", "penalty", "you agreed to meet and never showed", nil, RewardCtx{})
 	questNotice(cq, "Hangout", fmt.Sprintf("%s: called off. You were more than 2 hours late (it was for %s).", cq.Title, at))
 	go hangoutLateText(cq)

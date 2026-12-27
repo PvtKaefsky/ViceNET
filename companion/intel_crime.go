@@ -283,17 +283,94 @@ func markNemesisUsed(key string) {
 
 func nemStatus() []map[string]any {
 	nemMu.Lock()
-	defer nemMu.Unlock()
 	nemLoadLocked()
-	var out []map[string]any
+	out := []map[string]any{}
 	for _, nm := range nemData.Nemeses {
-		out = append(out, map[string]any{"name": nm.Name, "score": nm.Score, "why": nemesisReason(nm)})
+		out = append(out, map[string]any{"key": nm.Key, "name": nm.Name, "score": nm.Score, "why": nemesisReason(nm)})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i]["score"].(int) > out[j]["score"].(int) })
-	if len(out) > 10 {
-		out = out[:10]
+	nemMu.Unlock()
+	npcMu.Lock()
+	for _, m := range out {
+		n := npcs[m["key"].(string)]
+		m["dead"], m["known"] = n != nil && n.Deceased, n != nil
 	}
+	npcMu.Unlock()
+	sort.Slice(out, func(i, j int) bool {
+		if out[i]["score"].(int) != out[j]["score"].(int) {
+			return out[i]["score"].(int) > out[j]["score"].(int)
+		}
+		return out[i]["name"].(string)+out[i]["key"].(string) < out[j]["name"].(string)+out[j]["key"].(string)
+	})
 	return out
+}
+
+// nemTop: the strongest ten, for the plugin's own summary.
+func nemTop() []map[string]any {
+	l := nemStatus()
+	if len(l) > 10 {
+		l = l[:10]
+	}
+	return l
+}
+
+// nemCounts (2.2.65): how many hold something against the player, and how many of them are alive.
+func nemCounts() map[string]int {
+	c := map[string]int{"total": 0, "alive": 0, "dead": 0}
+	for _, m := range nemStatus() {
+		c["total"]++
+		if m["dead"].(bool) {
+			c["dead"]++
+		} else {
+			c["alive"]++
+		}
+	}
+	return c
+}
+
+// nemRemove (2.2.65): off the nemesis record (mode keys, dead or all). peace: whoever still disliked the player
+// is neutral to them again (otherwise the grudge stories would bring them back as an enemy). What they remember
+// stays; doing something to them again puts them back on the record.
+func nemRemove(mode string, keys []string, peace bool) int {
+	want := map[string]bool{}
+	for _, k := range keys {
+		want[k] = true
+	}
+	dead := map[string]bool{}
+	if mode == "dead" {
+		for _, m := range nemStatus() {
+			if m["dead"].(bool) {
+				dead[m["key"].(string)] = true
+			}
+		}
+	}
+	var gone []string
+	nemMu.Lock()
+	nemLoadLocked()
+	for k := range nemData.Nemeses {
+		if mode == "all" || (mode == "dead" && dead[k]) || (mode == "keys" && want[k]) {
+			delete(nemData.Nemeses, k)
+			gone = append(gone, k)
+		}
+	}
+	if len(gone) > 0 {
+		nemSaveLocked()
+	}
+	nemMu.Unlock()
+	if peace && len(gone) > 0 {
+		relMu.Lock()
+		for _, k := range gone {
+			pk, _, _ := pairKey(k, "player")
+			if r := rels[pk]; r != nil && r.Affinity < 0 {
+				r.Affinity = 0
+			}
+		}
+		relMu.Unlock()
+		saveRelations()
+	}
+	if len(gone) > 0 {
+		docWrite("nemesis", fmt.Sprintf("%d taken off the nemesis record on the dashboard", len(gone)))
+	}
+	return len(gone)
 }
 
 // ---- the stories

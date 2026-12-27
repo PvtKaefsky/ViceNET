@@ -185,7 +185,7 @@ func considerPersistence(a, b string, r Relation) {
 	c := C()
 	for _, pair := range [][2]string{{a, b}, {b, a}} {
 		me, other := pair[0], pair[1]
-		if me == "player" || isPersisted(me) {
+		if me == "player" || isPersisted(me) || npcSnapshot(me).KeptOff {
 			continue
 		}
 		lvl := relationLevel(r)
@@ -278,14 +278,21 @@ func persistNPC(id, reason string) (string, error) {
 		chainState.Next = 1
 	}
 	vn := fmt.Sprintf("vn-%04d", chainState.Next)
-	chainState.Next++
+	if n.WasVN != "" && npcs["vn:"+n.WasVN] == nil {
+		vn = n.WasVN // (2.2.65) kept again: the same person, the same ID
+	} else {
+		chainState.Next++
+	}
 	chainMu.Unlock()
+	n.WasVN, n.KeptOff, n.KeptOffAt = "", false, time.Time{}
 	oldKey := n.Key
 	newKey := "vn:" + vn
 	n.VNID = vn
 	n.Persistent = true
 	n.PersistedAt = time.Now()
-	n.PersistReason = reason
+	if !isWorldPersona(n) || n.PersistReason == "" { // (2.2.65) an office holder kept again is still that
+		n.PersistReason = reason
+	}
 	if n.Car == nil && n.ModelName != "" {
 		n.Car = assignCar(*n) // (1.16.2) everyone persistent has their own car
 	}
@@ -324,6 +331,7 @@ func persistNPC(id, reason string) (string, error) {
 	docWrite("persist", vn+" "+reason)
 	go func() {
 		enrichPersona(key)
+		syncNativeMembers(vn) // (2.2.65) their gang or police department, in Organizations
 		emitEvent("npc_persisted", map[string]any{"vn_id": vn, "reason": reason}, ent, "player", EmitOpts{ShortLived: false, Text: npcName(key) + " is now a persistent character (" + reason + ")"})
 		saveNPCStore()
 		saveRelations()
@@ -837,9 +845,17 @@ func entityGenOf(key string) int {
 }
 
 func personaByID(vn string) (NPC, bool) {
-	for _, n := range allNPCs() {
+	if vn == "" {
+		return NPC{}, false
+	}
+	npcMu.Lock() // (2.2.65) not a sorted copy of every record for each look-up (an organization's page did 80)
+	defer npcMu.Unlock()
+	if n := npcs["vn:"+vn]; n != nil && n.VNID == vn {
+		return *n, true
+	}
+	for _, n := range npcs {
 		if n.VNID == vn {
-			return n, true
+			return *n, true
 		}
 	}
 	return NPC{}, false

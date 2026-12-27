@@ -90,7 +90,8 @@ func runWeb() {
 	callStatsAPI(mux)    // (2.0.17)
 	apiUninstall(mux)    // (2.2.61) uninstall from the dashboard
 	playerBioAPI(mux)
-	npcClearAPI(mux) // (2.1.12)
+	npcClearAPI(mux)  // (2.1.12)
+	npcForgetAPI(mux) // (2.2.65)
 	translatorAPI(mux)
 	traitsAPI(mux)
 	homeWorkAPI(mux) // (2.1.59)

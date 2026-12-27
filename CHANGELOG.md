@@ -1,5 +1,93 @@
 # ViceNet changelog
 
+## 2.2.67
+
+**A deal you agree to is followed up.** Jason agreed with the crew at Gas Station Xero, was told their marketing director would meet him that night, and nothing came of it. Two causes. The follow-up mission was only made when the visitors had come for *you* (they'd come for Brandi, though Jason made the deal). And the quest system refused a giver whose number you don't have, which is nearly always the case with visitors. Now it counts whoever they came for, as long as you decided, and a deal made face to face needs no number.
+
+**What comes next is ready before you decide.** While the visitors walk up, every ending that leads somewhere (yes, and no) has its mission written and checked by the quest system: its steps, places and people.
+- When you decide, that ending's mission starts at once, or is scheduled for the time it names ("later that night": 9 PM, "tomorrow morning", "in two hours", "at 11 pm"). Scheduled missions wait in Missions & Hangouts and start by themselves.
+- The missions of the endings that didn't happen are thrown away, with the people made for them. If they leave without an answer, all of them are.
+- If one can't be written it's tried again when you decide. If that fails too you're told, and there's a *Try again* on the Intel Engine page.
+- One AI call per ending, made in the background. Off: *Business: get what comes next ready before you decide* (Intel Engine page).
+
+**Every visit, grudge and ambush has its own ID**, like `BV-1227-1044-K7Q2` (what it is, the day, the time, and four characters of its own): BV business visit, GR grudge, AM ambush, PH police hit, CH companion hit, FV friend's visit, CV companion's visit. The log and the missions that come of it carry the same ID. The last 100 are kept with your save, with how they ended.
+
+**"Now" is a list.** One line per story: ID, what, who, for whom, why, how it went, when. Click one for the rest: every way it can go in plain words (your money, you and them, your business, what comes next), which one happened, and for the endings that lead to a mission, that mission: its steps, places, people, whether it passed the checks, and the exact payload the quest system has, with a Copy button. ("started 5 min ago ago" is gone too.)
+
+**Everyone has a family from the start.** Tasha Thomas had none. Since 2.2.60 a family was only thought up when a hangout needed one, so most people had nobody on record and made something up when asked. Now everyone ViceNet keeps has at least three relatives: at the first start for those you have, and as they're made for new ones. Anyone else gets theirs the first time they talk or you open their page.
+- They fit the age (children rather than parents for the old) and the bio (someone orphaned has no living parents; a relative the bio names is that person). Real sisters have the same mother.
+- They know them by name when it comes up, and new bios use the same names. No AI calls.
+- They're on the World tab, where *make the character* makes one a real person.
+
+## 2.2.66
+
+**Vice Hearts, rebuilt on ViceNet's own systems.** It kept its own list of couples, its own affection score, its own date detector and its own gift and text counters, next to the ones ViceNet has. Now:
+- Who's with whom is their **bond**. A small record on it holds the stage, what you agreed, the dates and what's between you.
+- How they feel is the **relationship** ViceNet keeps anyway (affinity, trust, familiarity, romantic interest). There's no second score.
+- Living together is a **shared home**, a date is a **hangout**, a present is a **gift**, and memories are ViceNet's memories.
+
+**Stages.** Casual, dating, a couple, engaged, married, separated, over. Nothing advances by itself, however much someone likes you: it takes both of you agreeing. How they feel decides how they answer.
+
+**Exclusive only when you agree to it.** Dating or being a couple isn't exclusive until you've both said so. Seeing someone else is only cheating after that.
+
+**Jealousy needs something real.** Your partner has to have seen it, or been told by someone who knows. Talking, a hug, a dinner or standing next to someone is never proof. A witness who isn't your partner knows a secret now, and can tell.
+
+**Everyone has their own preferences:** who they're into, casual or serious, exclusive or open, how fast. They're assigned once and never guessed from looks (a bio that says so counts). You can change them on the World tab, or switch orientation off in the settings. Only adults, never family.
+
+**14 romantic hangouts** in the Hangouts tab under *Romantic activities*: coffee, dinner, sunset at the beach, a movie date, shopping, a double date, meeting their family, meeting their friends, an anniversary, a special night out, talking it out, looking at a home together, an engagement celebration and a wedding.
+- Each is offered only when it fits: a wedding needs an engagement, an anniversary needs the day.
+- A partner invites you on one about half the time, using the invitations there already are.
+- A date gives one reward, not a hangout's and a date's.
+- Missing a date is something between you until you talk about it. Talking it out doesn't promise they'll make up.
+
+**New things they can do:** flirt back, ask you on a date, agree to a relationship, agree to be exclusive, talk about what's wrong, turn a proposal down, ask you to move in, take a break, and get back together.
+
+**When a partner dies,** the one left behind keeps them as their late husband or wife, with their memories, and nobody takes their place. Reviving them with Adrenaline puts it back as it was.
+
+**Lighter.** It looked at everyone around you every 3 seconds. Now it looks at the few couples on record once a minute, and reacts to what happens. It never asks an AI model or takes a picture. A prompt gets one short fact ("Jason: your boyfriend; exclusive.") or nothing at all.
+
+**Your old Vice Hearts data is moved over once.** A bond that's already on record wins, conflicts are listed in the plugin's log, and the files are copied to `before_vicehearts_2.2.66` first. The old "dating" becomes "a couple", exclusive unless it was open.
+
+**For mods:** `GET /api/v1/romances`, `GET|POST /api/v1/actors/{id}/romance`, six decorators, and the `relationship_confirmed` event. OStimViceNet's scenes and witnesses count, once each.
+
+Not done or limited:
+- A movie date is the evening at a real theater: the game doesn't show a film. A wedding is a hangout with the guests, without a ceremony animation.
+- Moving in at *your* place needs a residence that's yours in the World Registry.
+- Dates start and end by ViceNet's hangouts; whether a given place works in game is up to the game's map, as for any hangout.
+- Not tested in game yet.
+
+## 2.2.65
+
+**Includes the merge of #143** (Zombix to heal and Adrenaline to revive, from your own inventory). It was merged next to 2.2.64, so 2.2.64's files didn't have it. It needs this version's `ViceNet.asi` as well as `ViceNet.exe`.
+
+**People know the people they work with.** Anyone in an organization knows at least 10 others in it by name and by what they do, or everyone when there are fewer:
+- government and politics: people across the government, their own office first
+- party members: people in their party
+- police officers: their department, then other departments
+- gang members: each other, and always their leader
+- companies and your crew: each other
+
+It's mutual, it stays the same between sessions (`colleagues.json`), and it isn't friendship: no affinity, familiarity or memories come of it, and no AI call. The names are only in someone's prompt when what you say is about it. Nobody introduces two people who know each other this way.
+
+**Gang members and police officers are in Organizations.** Whoever the game puts in a gang or a police department becomes a member when ViceNet keeps them, and the ones you already have are added on the first start. Officers go to the department of their area: VCPD, Vice Beach, Hamlet, Vice-Dale County and so on. Paramedics aren't police. A membership you end stays ended.
+- A dead person's World tab was empty: it only looked among the living. It now shows what they were in, "until their death".
+- The World tab lists the people someone knows through their organizations.
+
+**NPCs page: remove persistent, erase memories.** For one person (their page), the ones you select, or every persistent person:
+- *Remove persistent* makes someone ordinary again. Make them persistent again within about two hours and they get their old ID back. People with you, on your payroll or in a running mission are left as they are.
+- *Erase memories* keeps who they are and removes what they remember, with their relationships and your texts if ticked.
+- One person can be cleared from their page.
+- Before clearing or erasing, the save chain's files are copied to `before_clear` (the last five).
+
+**IntelEngine, Log & nemeses.** The number of nemeses, alive and dead, a search, and *Remove* for one, the selected, the dead or all. The page only showed the top 10. "Make peace" (on) also stops them disliking you, so they don't come back as an ordinary enemy.
+
+**Plugin Hub.**
+- *Intel* is now *Intel Engine* and *Sever* is *Enterprises, Debts, Extortion*, with descriptions of what they do today. They're the first two.
+- Every plugin has its own address (`/plugins/intel`), so you can link to it, reload it and go back.
+- *Kidnap & Ransom* and *Crime Syndicate* are removed.
+
+**Changed defaults:** enemies, nemeses and gang members are picked for stories only near their home or work. A choice you've already saved is kept.
+
 ## 2.2.64
 
 **People from the World Registry know who they are.** Hana Tanaka (State Representative) came out as a real estate broker who "shares a surname with the senator". Yaneisy Soto (Deputy Mayor) came out in private equity. Their ped model's job ("corporate professional") overwrote the office, and the profile writer was never told it.

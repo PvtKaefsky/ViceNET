@@ -296,6 +296,7 @@ func aidReact(id, how string) {
 // aidNotDead: their death leaves their record and the records of those who knew of it.
 func aidNotDead(key, name string) {
 	withNPC(key, func(m *NPC) { m.Deceased, m.DiedAt, m.DiedHow, m.Despawned = false, time.Time{}, "", false })
+	romRevived(key) // (2.2.66)
 	if name == "" {
 		saveNPCStore()
 		return

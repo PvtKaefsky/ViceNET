@@ -40,6 +40,9 @@ func knowsNameOf(a, b string) bool {
 	if coworkers(a, b) { // people who work together at the same place know each other
 		return true
 	}
+	if knowThroughOrg(relKey(a), relKey(b)) { // (2.2.65) the same gang, party, department or government
+		return true
+	}
 	if questLinked(a, b) { // (2.2.14) the giver and the people their job sends you to know each other
 		return true
 	}

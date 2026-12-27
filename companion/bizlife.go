@@ -403,6 +403,8 @@ func bizView(ev *bizEvent, s *Snapshot) map[string]any {
 	}
 	m["participants"] = people
 	m["outcomes"] = ev.Outcomes
+	m["uid"], m["followups"] = ev.UID, prepViews(ev) // (2.2.67)
+	m["refuse_means"] = ev.IfNoDo
 	if q, ok := bizQuestOf(ev); ok {
 		var st []map[string]any
 		for _, o := range q.Objectives {
@@ -446,6 +448,9 @@ var (
 func storyBizLink(ev *bizEvent) {
 	storyMu.Lock()
 	id := storySeq
+	if n := len(storyLog); n > 0 {
+		ev.UID = storyLog[n-1].UID // (2.2.67)
+	}
 	storyMu.Unlock()
 	storyBizMu.Lock()
 	storyBiz[id] = ev
