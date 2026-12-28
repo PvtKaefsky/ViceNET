@@ -9665,6 +9665,7 @@ bool reallyFights(const Entity& e) {
     }
     return fights;
 }
+#include "dance.h"  // the couple dances of the Companion menu: they go on until the player moves
 void pairTick(uint64_t now) {
     if (!g_pair.active) return;
     PairJob& g = g_pair;
@@ -9701,6 +9702,7 @@ void pairTick(uint64_t now) {
         if (fit) { g_kiss = KissFit{}; g_kiss.gap = float(g.gapMm) / 1000.f; g_kiss.side = float(g.sideMm) / 1000.f; kissStart(); }
         else { pairPlay(false, 0.f); pairPlay(true, 0.f); }
         g.started = true; g.startAt = now; g.stopAt = now + len; g.checkAt = now + 400; g.retries = 0; g.keyAt = 0;
+        if (dancing()) danceLoad();  // dance.h
         g.la = g.pa; g.lha = g.ha; g.lb = g.pb; g.lhb = g.hb; g.minGap = 1e9f; g.minAt = 0.f;
         g.mouth = 0; g.near = 9.f; g.headAt = now + 300; g.mouthN = 0; g.jawLo[0] = g.jawLo[1] = 9.f; g.jawHi[0] = g.jawHi[1] = 0.f;
         return;
@@ -9712,18 +9714,23 @@ void pairTick(uint64_t now) {
         DWORD fpid = 0; void* fw = GetForegroundWindow(); if (fw) GetWindowThreadProcessId(fw, &fpid);
         bool move = !g_capture && fpid == GetCurrentProcessId() &&
                     (((GetAsyncKeyState('W') | GetAsyncKeyState('A') | GetAsyncKeyState('S') | GetAsyncKeyState('D')) & 0x8000) != 0 || padMoves());
-        if (!move) g.keyAt = 0;
+        if (dancing()) { if (danceKeys(move, now)) { pairLog("the player moves", ""); pairStop(); return; } }  // dance.h
+        else if (!move) g.keyAt = 0;
         else if (!g.keyAt) g.keyAt = now;
         else if (now - g.keyAt > (g.holding ? 150u : 500u)) { if (g.holding) pairLog("the player moves", ""); pairStop(); return; }
     }
     { float d = pairGap(); if (d < g.minGap) { g.minGap = d; g.minAt = float(now - g.startAt); } }
     pairFaceTick(now);
     if (kissTick(now)) { g.startAt = now; g.checkAt = now + 400; g.seen = 0.f; }  // from the first frame again
+    if (g.sure && dancing()) danceTick(now);
     if (now < g.checkAt) return;
     g.checkAt = now + 400;
     int sa = pairStatus(g.a), sb = pairStatus(g.b);
     float fa = pairPhase(g.a, g.da, g.ca), fb = pairPhase(g.b, g.db, g.cb);
-    if (g.sure && g.ca2 && g.cb2) {
+    if (g.sure && dancing() && !g.loop) {  // the dance's next part
+        if (fa > 0.97f || fb > 0.97f) { if (!danceNext(now)) pairStop(); return; }
+        if (fa > 0.8f) g.checkAt = now + 30;
+    } else if (g.sure && g.ca2 && g.cb2) {
         if (fa > 0.97f || fb > 0.97f) { pairGoOn(now); return; }
         if (fa > 0.8f) g.checkAt = now + 30;  // not to miss the end
     } else if (g.sure && !g.loop && g.ms <= 0 && (fa > 0.96f || fb > 0.96f)) { pairStop(); return; }
@@ -9736,7 +9743,8 @@ void pairTick(uint64_t now) {
     if ((!onA || !onB) && g.sure && !g.loop && g.seen > 0.6f) {
         char m[80]; scpy(m, "the game ended it at ", sizeof m); appendU(m, sizeof m, uint64_t(g.seen * 100.f)); appendS(m, sizeof m, "% of the clip");
         pairLog(m, "");
-        if (g.ca2 && g.cb2) pairGoOn(now); else pairStop();
+        if (dancing()) { if (!danceNext(now)) pairStop(); }
+        else if (g.ca2 && g.cb2) pairGoOn(now); else pairStop();
         return;
     }
     if (onA && onB) {
@@ -11999,7 +12007,7 @@ void handleLine(char* line) {
         const char* who = nextField(s);
         handGunList(req, sstarts(who, "player") ? PLAYER::PLAYER_PED_ID() : parseId(who));
     } else if (sstarts(cmd, "PAIR")) {
-        // PAIR <req> <a|player> <b|player> <dictA> <clipA> <dictB> <clipB> <fwd*100> <side*100> <heading deg> <loop> <ms> [<then clipA> <then clipB> <fwd*100> <side*100> <heading> <kissing faces 0-2> <fit the heights 0|1> <gap mm> <side mm>] | PAIR stop
+        // PAIR <req> <a|player> <b|player> <dictA> <clipA> <dictB> <clipB> <fwd*100> <side*100> <heading deg> <loop> <ms> [<then clipA> <then clipB> <fwd*100> <side*100> <heading> <kissing faces 0-2> <fit the heights 0|1> <gap mm> <side mm> <dance 0-8>] | PAIR stop
         char* req = nextField(s);
         if (sstarts(req, "stop")) { pairStop(); }
         else if (!nativeOk(N_SCRIPTED_ANIM) || !nativeOk(N_REQ_DICT) || !nativeOk(N_DICT_LOADED)) { scpy(g_pair.req, req, sizeof(g_pair.req)); pairReply(false, "this game build has no scripted-animation command"); }
@@ -12018,6 +12026,7 @@ void handleLine(char* line) {
             g_pair.ca2 = uint32_t(parseI(nextField(s))); g_pair.cb2 = uint32_t(parseI(nextField(s)));
             g_pair.fwd2 = float(parseI(nextField(s))) / 100.f; g_pair.side2 = float(parseI(nextField(s))) / 100.f; g_pair.hdg2 = float(parseI(nextField(s))); g_pair.face = int(parseI(nextField(s)));
             g_pair.fit = int(parseI(nextField(s))); g_pair.gapMm = int(parseI(nextField(s))); g_pair.sideMm = int(parseI(nextField(s)));
+            danceSet(int(parseI(nextField(s))));  // which dance goes on (dance.h), 0 or nothing: none
             bool okA = a.valid() && ENTITY::DOES_ENTITY_EXIST(a) && (a == me || !pedProtected(a));
             bool okB = b.valid() && ENTITY::DOES_ENTITY_EXIST(b) && (b == me || !pedProtected(b));
             if (!okA || !okB || a == b || !g_pair.da || !g_pair.ca) pairReply(false, "bad partners or animation");

@@ -35,8 +35,11 @@ var menuAnims = map[string][][2]string{
 	"Hugs":      {{"Hug", "hug"}, {"Supportive Hug", "supportive hug"}, {"Playful Hug", "playful hug"}, {"Holding Hug", "holding hug"}},
 	"Kisses":    {{"Kiss", "kiss"}, {"Passionate Kiss", "passionate kiss"}, {"Long Kiss", "long kiss"}, {"Cheek Kiss", "kiss on the cheek"}},
 	"Greetings": {{"Fist Bump", "fist bump"}, {"Long Fist Bump", "long fist bump"}, {"Dap Up", "dap up"}},
-	"Fun":       {{"Celebrate", "celebrate"}, {"Play Around", "play around"}, {"Playful Touch", "playful touch"}},
+	"Fun":       {{"Celebrate", "celebrate"}, {"Play Around", "play around"}, {"Playful Touch", "playful touch"}, {menuDance, ""}},
+	menuDance:   {{"Twirl and Drop", "dance twirl"}, {"Show Off", "dance show off"}, {"Sway and Embrace", "dance embrace"}, {"Slow Dance", "dance slow"}},
 }
+
+const menuDance = "Dance" // a page of Fun (dance.go)
 
 var (
 	cmMu     sync.Mutex
@@ -123,9 +126,10 @@ func syncCompanionMenu(s *Snapshot) {
 // menuPage: what a page holds, top to bottom, "" = that button stays empty. adult: may take part in the two-person
 // animations and hold hands; never in a fight. has: does this game have the animation.
 func menuPage(page string, adult, holding bool, has func(string) bool) []string {
-	anims := func(p string) (l []string) {
+	var anims func(p string) []string // Fun has the page of dances in it
+	anims = func(p string) (l []string) {
 		for _, x := range menuAnims[p] {
-			if has(x[1]) {
+			if x[1] != "" && has(x[1]) || x[1] == "" && x[0] == menuDance && p != menuDance && len(anims(menuDance)) > 0 {
 				l = append(l, x[0])
 			}
 		}
@@ -187,6 +191,10 @@ func menuNext(page, pick string) string {
 		return menuGives
 	case pick == menuBack && page == menuTake:
 		return menuTakes
+	case page == "Fun" && pick == menuDance:
+		return menuDance
+	case page == menuDance && pick == menuBack:
+		return "Fun"
 	case pick == menuAnim && (page == menuTop || page == menuOthers), pick == menuBack && menuAnims[page] != nil:
 		return menuAnim
 	case page == menuAnim && menuAnims[pick] != nil:
@@ -213,7 +221,13 @@ func menuAnimation(name string) (pairedAnim, bool) {
 			known = known || x[1] == name
 		}
 	}
-	if !known {
+	if !known || name == "" {
+		return pairedAnim{}, false
+	}
+	if danceKey(name) != "" { // dance.go: the next of them is taken when it plays
+		if danceHave(danceKey(name)) {
+			return pairedAnim{Name: name}, true
+		}
 		return pairedAnim{}, false
 	}
 	for _, a := range append(pairedAnims(), pairedList(defaultPairedAnims)...) {

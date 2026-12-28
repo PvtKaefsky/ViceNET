@@ -13,6 +13,9 @@ func TestCompanionMenuPages(t *testing.T) {
 	for _, a := range pairedList(defaultPairedAnims) {
 		have[a.Name] = true
 	}
+	for k := range coupleDances { // dance.go: a table of their own
+		have[k] = true
+	}
 	all := func(string) bool { return true }
 	seen, played := map[string]bool{}, 0
 	var walk func(page string)
@@ -41,7 +44,7 @@ func TestCompanionMenuPages(t *testing.T) {
 	}
 	walk(menuNext("", "Companion"))
 	walk(menuNext("", menuOthers))
-	if len(seen) != 9 || played != 14 {
+	if len(seen) != 10 || played != 18 { // with the page of dances
 		t.Errorf("%d pages, %d animations", len(seen), played)
 	}
 	if got := strings.Join(menuPage("Companion", true, false, all), ","); got != "Give Item,Give...,Take...,Handhold,Anims" {

@@ -12,7 +12,7 @@ func pairedOffer(names string) string {
 	for _, w := range [][2]string{
 		{"kiss", "short and tender"}, {"passionate kiss", "deep, some seconds"}, {"long kiss", "a deep one that goes on until the player moves away"},
 		{"playful hug", "a cheerful one"}, {"holding hug", "holding each other until the player moves away"},
-		{"long fist bump", "a routine for good friends"}, {"dap up", "two slaps of the hands and a fist bump, a greeting among friends"}, {"celebrate", "you both cheer about good news"},
+		{"long fist bump", "a routine for good friends"}, {"dap up", "two slaps of the hands and a fist bump, a greeting among friends"}, {"celebrate", "you both cheer about good news"}, {"dance", "a few seconds of it"},
 		{"play around", "teasing pokes, only for a couple"}, {"playful touch", "a hand on the cheek, close, only for a couple"},
 	} {
 		if have[w[0]] {

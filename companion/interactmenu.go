@@ -33,6 +33,10 @@ var menuAsks = []menuAsk{
 	{"kiss on the cheek", "*I kiss you on the cheek*", "kissed you"},
 	{"play around", "*I start playing around with you*", "started playing around with you"},
 	{"playful touch", "*I give you a playful touch*", "touched you playfully"},
+	{"dance twirl", "*I ask you for a dance, a lively one with twirls*", "asked you to dance, a lively one with twirls"},
+	{"dance show off", "*I ask you for a dance, to show off our moves*", "asked you to dance, a loose one to show off your moves"},
+	{"dance embrace", "*I ask you for a dance, swaying close together*", "asked you to dance, swaying close together"},
+	{"dance slow", "*I ask you for a slow dance*", "asked you for a slow dance"},
 }
 
 // askedInMenu: the player's line is one the menu says.

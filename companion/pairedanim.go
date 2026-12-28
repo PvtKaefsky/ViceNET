@@ -135,6 +135,7 @@ type pairedAnim struct {
 	ThenA, ThenB   string // 11th and 12th field: the clips that go on in a loop after these, until the player moves
 	// where A stands from B in them: 13th to 15th field (forward, side, heading)
 	ThenFwd, ThenSide, ThenHdg float64
+	Dance                      int // a couple dance that goes on: its number in the plugin (dance.go), 0 = none
 }
 
 var (
@@ -278,6 +279,14 @@ func pairedNames() string {
 }
 
 func findPaired(name string) (pairedAnim, bool) {
+	if a, ok := nextDance(name); ok { // the menu's couple dances (dance.go); the plugin says so if the game lacks one
+		return a, true
+	}
+	return findListed(name)
+}
+
+// findListed: the same without the dances, for two people who aren't the player: a dance ends when the player moves.
+func findListed(name string) (pairedAnim, bool) {
 	name = strings.ToLower(strings.TrimSpace(name))
 	av := pairedAvailable()
 	for i := 0; i < 25 && len(av) == 0 && gameActive(); i++ { // the game hasn't said yet which it has: up to 5 s
@@ -338,7 +347,7 @@ func playPaired(a pairedAnim, anchor, mover string) error {
 		strconv.FormatUint(uint64(animHash(a.DictA)), 10), strconv.FormatUint(uint64(animHash(a.ClipA)), 10),
 		strconv.Itoa(int(math.Round(a.Fwd*100))), strconv.Itoa(int(math.Round(a.Side*100))), strconv.Itoa(int(a.Hdg)), loop, strconv.Itoa(a.Ms), then(a.ThenB), then(a.ThenA),
 		strconv.Itoa(int(math.Round(a.ThenFwd*100))), strconv.Itoa(int(math.Round(a.ThenSide*100))), strconv.Itoa(int(a.ThenHdg)), strconv.Itoa(kissFaces(a.Name)),
-		strconv.Itoa(fit), strconv.Itoa(gap), strconv.Itoa(side))
+		strconv.Itoa(fit), strconv.Itoa(gap), strconv.Itoa(side), strconv.Itoa(a.Dance)) // dance.go
 	b, err := awaitReply(req, ch, 8*time.Second) // the plugin answers once it has seen both playing it
 	if err != nil {
 		return err
@@ -400,7 +409,7 @@ func pairedActions() []*ActionDef {
 			Effect:      "both play the paired animation, lined up face to face", When: "on foot, next to that person",
 			eligible: func(p Ped, n NPC, s *Snapshot) bool { return !p.Veh && !p.Combat },
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
-				a, ok := findPaired(prm["anim"])
+				a, ok := findListed(prm["anim"])
 				if !ok {
 					return ""
 				}
@@ -547,7 +556,7 @@ func offerPaired(names string) {
 	}
 	one := pairedOffer(names)
 	params := map[string]string{
-		"PairedAnimWithPlayer": fmt.Sprintf(`{"anim": %q}`, one),
+		"PairedAnimWithPlayer": fmt.Sprintf(`{"anim": %q}`, one+danceOffer()),
 		"PairedAnimWithPerson": fmt.Sprintf(`{"anim": %q, "target": "who, someone right next to you (not the player)"}`, one),
 	}
 	regMu.Lock()
