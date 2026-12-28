@@ -3850,7 +3850,7 @@ uint32_t pedWeapon(const Entity& p) {
 
 uint32_t g_rota;  // which quarter of the peds gets the slow reads (footing) this snapshot
 
-namespace backgun { uint32_t seenOn(const Entity& p); uint32_t seenOnPlayer(const Entity& me); }  // backgun.h
+namespace backgun { uint32_t seenOn(const Entity& p); uint32_t seenOnPlayer(const Entity& me); void prefer(const Entity& p, const char* list); }  // backgun.h
 // The extra fields for one ped (inside its JSON object).
 void pedSenses(Out& o, const Entity& p, const Vector3& c, float d, bool inVeh, bool armed, int i) {
     if (d > 60.f) return;
@@ -6388,6 +6388,9 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         const char* bar = arg;
         while (bar && *bar && *bar != '|') ++bar;
         if (bar && *bar == '|') gunPartsCmd(p, uint32_t(parseI(arg)), bar + 1);
+    } else if (sstarts(name, "backpref")) {
+        // backpref <hash,hash,...>: the guns they were given, oldest first: of their long guns, the newest still on them shows
+        if (ENTITY::DOES_ENTITY_EXIST(p)) backgun::prefer(p, arg);
     } else if (sstarts(name, "wpnammo")) {
         // (2.1.3) wpnammo <weapon hash>: ammo for a gun they were just given (GET_PED_AMMO_TYPE_FROM_WEAPON,
         // SET_PED_AMMO_BY_TYPE: 120 rounds, as vise-menu's Weapons page gives)

@@ -11,6 +11,7 @@ func TestMoreWeaponNames(t *testing.T) {
 	baseDir, _ = filepath.Abs("..")
 	loadRuntimeData()
 	baseDir = old // only the names come from there: nothing of the test is written there
+	addMoreGuns() // another test may have loaded the data first, from a folder without it
 	for h, n := range moreGuns {
 		if weaponName(h) == "" || !isGunHash(h) {
 			t.Errorf("%08X %s: name %q, a gun %v", h, n, weaponName(h), isGunHash(h))

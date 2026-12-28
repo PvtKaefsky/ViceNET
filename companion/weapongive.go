@@ -86,12 +86,19 @@ func givenSaveLocked() {
 	}
 }
 
-func rememberGiven(key string, h uint32) {
+// rememberGiven: newest (a hand-over the player made) puts a gun they had already at the end again: the list is
+// oldest first, and the newest one is the one shown on their back (backpref).
+func rememberGiven(key string, h uint32, newest ...bool) {
 	givenMu.Lock()
 	defer givenMu.Unlock()
 	givenLoadLocked()
-	for _, x := range given[key] {
+	for i, x := range given[key] {
 		if x == h {
+			if len(newest) > 0 && newest[0] && i != len(given[key])-1 {
+				l := append(append([]uint32(nil), given[key][:i]...), given[key][i+1:]...)
+				given[key] = append(l, h)
+				givenSaveLocked()
+			}
 			return
 		}
 	}
@@ -115,6 +122,23 @@ func forgetGiven(key string, h uint32) {
 			return
 		}
 	}
+}
+
+// sendBackPref: which of their long guns shows on their back. The plugin is told every gun they were given, oldest
+// first, and shows the newest one still on them: one taken away, the one before it.
+func sendBackPref(key, ent string) {
+	l := givenTo(key)
+	if len(l) < 2 || ent == "" {
+		return
+	}
+	if len(l) > 16 {
+		l = l[len(l)-16:]
+	}
+	parts := make([]string, len(l))
+	for i, x := range l {
+		parts[i] = strconv.FormatUint(uint64(x), 10)
+	}
+	sendCmd("ACT", "backpref", ent, noID, strings.Join(parts, ","))
 }
 
 func givenTo(key string) []uint32 {
@@ -324,7 +348,7 @@ func confirmGiven(ent string, h uint32, w giveWaiting) {
 	}
 	if key != "" {
 		if n := npcSnapshot(key); n.Persistent || isCompanionNPC(n) {
-			rememberGiven(key, h)
+			rememberGiven(key, h, w.announce)
 		}
 		withNPC(key, func(x *NPC) {
 			for i, it := range x.Items {
@@ -363,6 +387,9 @@ func confirmGiven(ent string, h uint32, w giveWaiting) {
 	}
 	givenMu.Unlock()
 	logf("givewpn: %s has the %s (confirmed)", who, name)
+	if key != "" {
+		sendBackPref(key, ent)
+	}
 	if w.announce && !w.group {
 		uiNote("people", "ViceNet", who+" has your "+name+" now")
 	}

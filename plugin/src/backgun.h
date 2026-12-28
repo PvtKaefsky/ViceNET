@@ -210,8 +210,29 @@ struct Person { Entity ped; uint32_t last = 0;  // last: the long gun they had i
     uint64_t leftAt = 0;  // since when their gun is only on the left, off the strap
     uint64_t since = 0, at = 0, actAt = 0; int shown = 0; bool on = false; int said = 0; uint64_t backAt = 0; int lost = 0; uint32_t seen = 0; uint32_t back[2] = {}, guns[4] = {}, pick = 0; uint64_t pickAt = 0; uint32_t atStrap = 0, next = 0; uint64_t nextAt = 0; };
 Person g_people[8];
-// The newest gun ViceNet gave them (or the one they drew last): what the game puts in the strap's place after a load is the oldest.
+// The guns ViceNet gave them, newest first (backpref, sent with every confirmed hand-over when they have more than one).
+struct Pref { Entity ped; uint32_t w[4] = {}; };
+Pref g_pref[8];
+void prefer(const Entity& p, const char* list) {
+    Pref* d = nullptr;
+    for (auto& x : g_pref) if (x.ped.valid() && x.ped == p) d = &x;
+    if (!d) for (auto& x : g_pref) if (!x.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(x.ped)) { d = &x; break; }
+    if (!d) d = &g_pref[0];
+    *d = Pref{}; d->ped = p;
+    uint32_t got[16] = {}; int n = 0;
+    for (const char* s = list; s && *s && n < 16;) {
+        while (*s == ' ' || *s == ',') ++s;
+        if (!*s) break;
+        got[n++] = uint32_t(parseI(s));
+        while (*s && *s != ',') ++s;
+    }
+    for (int i = 0; i < 4 && i < n; ++i) d->w[i] = got[n - 1 - i];  // newest first
+}
+// The newest gun ViceNet gave them that is still on their back: what the game puts in the strap's place after a load is
+// the oldest. The newest one taken away, the one given before it.
 uint32_t preferred(const Entity& p, const uint32_t (&back)[2]) {
+    for (auto& x : g_pref) if (x.ped.valid() && x.ped == p)
+        for (uint32_t w : x.w) if (w && (w == back[0] || w == back[1])) return w;
     for (auto& k : g_givenGun) if (k.ped.valid() && k.ped == p && k.hash && (k.hash == back[0] || k.hash == back[1])) return k.hash;
     return 0;
 }
