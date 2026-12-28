@@ -167,21 +167,20 @@ func searchEmotes(query string, male bool, limit int) []EmoteHit {
 }
 
 // playEmote: search, pick, play, log. dur is how long the NPC keeps it up.
-func playEmote(npcID, who, line, query string, male bool, dur time.Duration) {
-	emotedAt.Store(npcID, time.Now()) // (2.2.15) ViceNet put them in it: TALK still shows on them
+func playEmote(npcID, who, line, query string, male bool, dur time.Duration) bool {
 	// (2.0.72) no scenario in a fight: "crouch" mid-shootout picked a squat-rack workout and held a companion there
 	if combatActive(npcID) {
 		docWrite("emote", who+": no emote in a fight ("+query+")")
-		return
+		return false
 	}
 	if s := currentWorld(); s != nil {
 		if p, ok := s.ped(npcID); ok && (p.Combat || p.Shoot || p.Flee) {
 			docWrite("emote", who+": no emote in a fight ("+query+")")
-			return
+			return false
 		}
 		if s.Player.Shooting || s.Player.Wanted > 0 && s.Player.Speed > 3 {
 			docWrite("emote", who+": no emote while you're shooting or on the run ("+query+")")
-			return
+			return false
 		}
 	}
 	t0 := time.Now()
@@ -231,27 +230,31 @@ func playEmote(npcID, who, line, query string, male bool, dur time.Duration) {
 	}
 	emoteMu.Unlock()
 	chosen := "nothing"
+	started := false
 	if rec.Chosen != nil {
 		chosen = rec.Chosen.Name + " " + rec.Chosen.Hash
 		ms := dur.Milliseconds()
 		if ms < 6000 {
 			ms = 6000
 		}
-		if ms > 20000 {
-			ms = 20000
+		if limit := int64(20000); line == "" && ms <= 60000 { // explicit PerformActivity
+			// keep its requested duration
+		} else if ms > limit {
+			ms = limit
 		}
 		if needsFurniture(strings.ToLower(rec.Chosen.Name)) {
 			// (2.0.54) a lean / sit / bar emote needs the wall or seat it's made for: played in place it doesn't
 			// start at all. The nearest real spot for it (6 m); none there: a standing emote instead
-			go furnitureEmote(npcID, rec, ms)
+			started = furnitureEmote(npcID, rec, ms)
 		} else {
-			sendCmd("ACT", "scenario", npcID, noID, fmt.Sprintf("%s:%d", rec.Chosen.Hash, ms))
-			go verifyEmote(npcID, rec.Chosen.Hash, rec.Chosen.Name)
+			started = executeNPCActivity(npcID, rec.Chosen.Hash, "", ms)
+			if started { go verifyEmote(npcID, rec.Chosen.Hash, rec.Chosen.Name) }
 		}
 	}
 	docWrite("emote", fmt.Sprintf("%s searched %q -> %s (%s, %d candidates, %d ms)", who, query, chosen, rec.Method, len(rec.Candidates), rec.MS))
 	broadcast("emote", rec)
-	publish("emote", who, fmt.Sprintf("emote %q → %s", query, chosen), nil)
+	publish("emote", who, fmt.Sprintf("emote %q → %s (started: %t)", query, chosen, started), nil)
+	return started
 }
 
 func emoteSearches() []EmoteSearch {
@@ -304,32 +307,56 @@ func wantsFurniture(words []string) bool {
 
 // furnitureEmote (2.0.54): the nearest wall / seat / bar spot the game has within 6 m; if they aren't using one
 // 2.5 s later, the best standing emote of the same search is played in place instead.
-func furnitureEmote(npcID string, rec EmoteSearch, ms int64) {
+func furnitureEmote(npcID string, rec EmoteSearch, ms int64) bool {
 	w := currentWorld()
-	if w == nil {
-		return
-	}
+	if w == nil { return false }
 	p, ok := w.ped(npcID)
-	if !ok {
-		return
+	if !ok { return false }
+	if executeNPCActivity(npcID, rec.Chosen.Hash, fmt.Sprintf("%.1f,%.1f,%.1f", p.X, p.Y, p.Z), ms) { return true }
+	// Do not substitute an unrelated animation for a furniture-dependent request.
+	docWrite("emote", npcName(npcID)+": no matching scenario point started for "+rec.Chosen.Name)
+	return false
+}
+
+// One activity start per live entity. The existing snapshots acknowledge the
+// actual scenario instead of treating a command dispatch as execution.
+var activityStarts sync.Map
+
+func executeNPCActivity(id, hash, coords string, ms int64) bool {
+	value, err := strconv.ParseUint(hash, 0, 32)
+	if (hash != "" && (err != nil || value == 0)) || (hash == "" && coords == "") || ms <= 0 { return false }
+	if _, loaded := activityStarts.LoadOrStore(id, true); loaded { return false }
+	defer activityStarts.Delete(id)
+	w := currentWorld()
+	if w == nil { return false }
+	p, ok := w.ped(id)
+	if !ok || p.Dead || p.Combat || p.Flee || p.Veh || combatActive(id) { return false }
+	// Do not replace a running activity selected by another caller.
+	if p.Scen && uint32(p.Scnt) == uint32(value) {
+		emotedAt.Store(id, time.Now())
+		return true
 	}
-	sendCmd("ACT", "use_near", npcID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,%d", p.X, p.Y, p.Z, ms))
-	time.Sleep(2500 * time.Millisecond)
-	if w := currentWorld(); w != nil {
-		if q, ok := w.ped(npcID); ok && q.Scen {
-			docWrite("emote", fmt.Sprintf("%s: %s at the nearest spot for it", npcName(npcID), rec.Chosen.Name))
-			return
+	releaseForAction(id, time.Duration(ms)*time.Millisecond+8*time.Second)
+	if coords == "" {
+		sendCmd("ACT", "scenario", id, noID, fmt.Sprintf("%s:%d", hash, ms))
+	} else {
+		sendCmd("ACT", "use_near", id, noID, fmt.Sprintf("%s,%d", coords, ms))
+	}
+	deadline := time.Now().Add(8*time.Second)
+	for time.Now().Before(deadline) {
+		time.Sleep(250*time.Millisecond)
+		w := currentWorld()
+		if w == nil { continue }
+		p, ok := w.ped(id)
+		if !ok || p.Dead || p.Combat || p.Flee || p.Veh { break }
+		if p.Scen && (value != 0 && uint32(p.Scnt) == uint32(value) || value == 0 && wantsFurniture(wordRe.FindAllString(strings.ToLower(scenarioName(p.Scnt)), -1))) {
+			emotedAt.Store(id, time.Now())
+			docWrite("emote", npcName(id)+": activity_started "+hash)
+			return true
 		}
 	}
-	for _, h := range rec.Candidates {
-		if !needsFurniture(strings.ToLower(h.Name)) {
-			sendCmd("ACT", "scenario", npcID, noID, fmt.Sprintf("%s:%d", h.Hash, ms))
-			docWrite("emote", fmt.Sprintf("%s: no spot for %s nearby: %s instead", npcName(npcID), rec.Chosen.Name, h.Name))
-			go verifyEmote(npcID, h.Hash, h.Name)
-			return
-		}
-	}
-	docWrite("emote", fmt.Sprintf("%s: no spot for %s nearby, and no standing emote fits", npcName(npcID), rec.Chosen.Name))
+	docWrite("emote", npcName(id)+": activity_failed "+hash+" (no matching native scenario)")
+	return false
 }
 
 var emotedAt sync.Map // entity -> when ViceNet last gave them an animation
