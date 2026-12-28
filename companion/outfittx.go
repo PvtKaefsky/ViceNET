@@ -198,6 +198,10 @@ func outfitTx(who, pid, requested, mode string, add, rm []string, names map[stri
 	lk := outfitLock(pid)
 	lk.Lock()
 	defer lk.Unlock()
+	if (strings.HasPrefix(requested, "dressed for ") || requested == "environment restore") && (npcSnapshot(pid).ManualOutfitLock || changedRecently(pid, 15*time.Second)) {
+		res.Status, res.Note = "rejected", "manual outfit override or recent change prevents environmental dressing"
+		return res
+	}
 	tx := txBegin(key, pid, requested, add, rm)
 	defer func() { txEnd(tx, &res) }()
 	before, err := readWornSettled(pid, 0)

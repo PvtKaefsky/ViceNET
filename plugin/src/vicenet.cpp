@@ -3264,10 +3264,11 @@ void maintainFootFollow(uint64_t now) {
                     vh::invoke<void>(N_NAV_TO_ENTITY, c.ped, me, d > 25.f ? 2.0f : mbr, 0);
                     PED::SET_PED_KEEP_TASK(c.ped, TRUE);
                 }
-                if (!atSpot && d > 1.8f && now - c.movedAt > 2000 && !c.climbTried && nativeOk(N_TASK_CLIMB)) {
-                    c.climbTried = true; c.movedAt = now;
-                    vh::invoke<void>(N_TASK_CLIMB, c.ped, FALSE);
-                    c.navAt = now - 3500;  // the route planner again in a moment
+                if (!atSpot && d > 1.8f && now - c.movedAt > 2000 && !c.climbTried) {
+                    // Stalling is not evidence of a climbable obstacle or a safe landing.
+                    // Advance recovery to the existing breadcrumb/native route planner.
+                    c.climbTried = true;
+                    c.navAt = now - 3500;
                 }
                 continue;
             }
@@ -3307,11 +3308,9 @@ void maintainFootFollow(uint64_t now) {
                         continue;
                     }
                 }
-                if (!c.climbTried && nativeOk(N_TASK_CLIMB)) {
-                    c.climbTried = true; c.movedAt = now - 800;  // a second and a bit to climb, then the route planner
-                    vh::invoke<void>(N_TASK_CLIMB, c.ped, FALSE);
-                    continue;
-                }
+                // Never force a vault during automatic recovery (including same-floor stalls).
+                // Use the existing side-step, planner and breadcrumb recovery below.
+                c.climbTried = true;
                 c.stuckN++;
                 c.movedAt = now;
                 clearFeet(c.ped);
@@ -5754,7 +5753,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     if (pedProtected(p)) return;  // story characters and mission peds: no tasks from ViceNet
     Entity t = target.valid() ? target : me;
     if (pairing(p)) {  // mid two-person animation: turning, waiting and emotes don't break it up, the rest ends it
-        static const char* const kSoft[] = {"face", "approach", "wait", "stand", "scenario", "use_near", "sit", "come_along", "unblock"};
+        static const char* const kSoft[] = {"face", "headlook", "activity_cancel", "approach", "wait", "stand", "scenario", "use_near", "sit", "come_along", "unblock"};
         static const char* const kBeside[] = {"keep", "busy", "unbusy", "add_money"};  // bookkeeping, no task
         for (const char* k : kSoft) if (sstarts(name, k)) return;
         bool beside = false;
@@ -5953,6 +5952,8 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (!handHeld(p)) clearFeet(p);
         pkgEngage(p);
         if (nativeOk(N_TURN_TO_FACE)) turnToFace(p, t, 3000);
+    } else if (sstarts(name, "headlook")) {
+        headLook(p, t);
     } else if (sstarts(name, "face")) {
         // (2.0.80) only someone walking (or fighting, or one of yours) turns round to face who they talk to;
         // anyone standing still, sitting or busy turns their head and carries on (StandUp gets them up first)
@@ -5960,7 +5961,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // sitting, lying, in a scenario or a car: the head turns and they keep what they're doing
         headLook(p, t);
         // (2.1.85) never someone in a car: the turn task replaced a companion's driving task for 3 s at every line
-        if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) && (PED::IS_PED_IN_COMBAT(p, Entity{}) || standingFree(p)) && nativeOk(N_TURN_TO_FACE)) turnToFace(p, t, 3000);
+        if (!emoting(p) && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) && (PED::IS_PED_IN_COMBAT(p, Entity{}) || standingFree(p)) && nativeOk(N_TURN_TO_FACE)) turnToFace(p, t, 3000);
         // (2.2.35) seated, leaning or working (in a scenario) stays so whoever they are (a companion at the bar, someone
         // who stood up earlier and sat back down): a line never turns them out of it; only StandUp gets them up
     } else if (sstarts(name, "approach_cancel")) {
@@ -6488,10 +6489,13 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     } else if (sstarts(name, "use_near")) {
         // (1.19) "x,y,z": the game's nearest free activity point there (the bench/wall/bar someone else is using)
         Vector3 c = parseXYZ(arg);
-        if (nativeOk(N_NEAREST_SCENARIO)) { TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(p, c, 6.f, -1, FALSE, TRUE, FALSE, FALSE); PED::SET_PED_KEEP_TASK(p, TRUE); }
-        // (2.0.54) ",<ms>" after the coordinates: an emote that needs a wall / seat - held like one played in place
-        int commas = 0;
-        for (const char* q = arg; *q; ++q) if (*q == ',' && ++commas == 3) { int ms = int(parseI(q + 1)); if (ms > 0) emoteHoldSet(p, uint64_t(ms)); break; }
+        int ms = -1, commas = 0;
+        for (const char* q = arg; *q; ++q) if (*q == ',' && ++commas == 3) { ms = int(parseI(q + 1)); break; }
+        if (nativeOk(N_NEAREST_SCENARIO)) {
+            TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(p, c, 6.f, ms, FALSE, TRUE, FALSE, FALSE);
+            if (ms > 0) emoteHoldSet(p, uint64_t(ms));
+            else PED::SET_PED_KEEP_TASK(p, TRUE);
+        }
     } else if (sstarts(name, "seat_near")) {
         // (1.17) FindSeat: the nearest seat-like scenario point within 30 m (the game picks the closest point it
         // has: a chair, a bench, a stool; where there's none, maybe a wall to lean on)
@@ -6561,6 +6565,13 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         clearFeet(p);
         TASK::TASK_ENTER_VEHICLE(p, target, -1, -1, runIt ? 2.0f : 1.0f, jack ? 9 : 1);  // 1 resume if interrupted, 8 jack anyone
         PED::SET_PED_KEEP_TASK(p, TRUE);
+    } else if (sstarts(name, "activity_cancel")) {
+        // A command that failed native scenario verification must not leave the actor held.
+        emoteHoldClear(p);
+        if (!findComp(p) && !findStaff(p) && !locoFind(p) && standingFree(p) &&
+            !PED::IS_PED_IN_COMBAT(p, Entity{}) && !PED::IS_PED_FLEEING(p)) {
+            PED::SET_PED_KEEP_TASK(p, FALSE);
+        }
     } else if (sstarts(name, "scenario")) {
         // arg: "<hash>:<ms>"
         uint32_t h = uint32_t(parseI(arg));
@@ -6643,7 +6654,7 @@ void pkgApply(const Entity& p, const char* kind, const Entity& target, bool run)
         // (2.0.93) like someone you point a gun at: anyone on their feet (walking or standing) turns round to
         // face who talks to them and looks at them, right away; sitting, lying, in a scenario or a car: only the
         // head turns (k->busy). When the talk is over (pkgClear) a walker sets off again.
-        if (!findComp(p) && !k->busy) {
+        if (!findComp(p) && !k->busy && !emoting(p) && !PED::IS_PED_FLEEING(p)) {
             headLook(p, target.valid() ? target : PLAYER::PLAYER_PED_ID());
             // (2.1.74) they stand and keep facing who talks to them for as long as the package lasts: a 30 s facing
             // task, given again before it ends or as soon as they move off. The 2-2.5 s task given every 2.5 s ran
@@ -6668,12 +6679,28 @@ bool pkgEngaged(const Entity& p) {
     for (int i = 0; i < g_engagedN; ++i) if (g_engaged[i].valid() && g_engaged[i] == p) return true;
     return false;
 }
+struct AmbientResume { Entity ped; uint64_t model = 0, after = 0, until = 0; };
+AmbientResume g_ambientResume[16];
+
+bool canRestoreAmbient(const Entity& p) {
+    return p.valid() && ENTITY::DOES_ENTITY_EXIST(p) && !PED::IS_PED_DEAD_OR_DYING(p, TRUE) &&
+        !pedProtected(p) && !findComp(p) && !findStaff(p) && !locoFind(p) &&
+        !PED::IS_PED_IN_COMBAT(p, Entity{}) && !PED::IS_PED_FLEEING(p) && !pairing(p) &&
+        !emoting(p) && standingFree(p);
+}
+
+void restoreAmbientBehaviour(const Entity& p) {
+    if (!canRestoreAmbient(p)) return;
+    clearFeet(p);
+    PED::SET_PED_KEEP_TASK(p, FALSE);
+    TASK::TASK_WANDER_STANDARD(p, 10.f, 10);
+}
+
 void pkgClear(const Entity& p) {
     Pkg* k = findPkg(p);
     if (!k) return;
     headLookClear(p);
-    if (ENTITY::DOES_ENTITY_EXIST(p) && !PED::IS_PED_DEAD_OR_DYING(p, TRUE) && !findComp(p) &&
-        !PED::IS_PED_IN_COMBAT(p, Entity{}) && !k->scen && !emoting(p) && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) {
+    if (canRestoreAmbient(p) && !k->scen) {
         // (2.0.93) a walker walks on; someone who was standing about just stays as they are (their turn task ends)
         // (2.1.53) StandUp took them out of what they were doing (a bench, a lean, a scenario): they go back to the
         // nearest one within 8 m; nothing there, they walk on. Before, they just stood where they'd talked.
@@ -6681,14 +6708,29 @@ void pkgClear(const Entity& p) {
         if (engaged && nativeOk(N_NEAREST_SCENARIO)) {
             clearFeet(p);
             TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(p, ENTITY::GET_ENTITY_COORDS(p, FALSE), 8.f, -1, FALSE, TRUE, FALSE, FALSE);
-        } else if (k->walked || engaged) { clearFeet(p); TASK::TASK_WANDER_STANDARD(p, 10.f, 10); }
-        else if (k->faced) clearFeet(p);  // (2.1.74) the long facing task ends with the talk: back to what the game had them do
+        } else if (k->walked || engaged) { restoreAmbientBehaviour(p); }
+        else if (k->faced || k->kind == 'h' || k->kind == 'f') {
+            // A task installed by ViceNet must not leave an ambient mission-owned ped idle.
+            restoreAmbientBehaviour(p);
+        }
+    } else if (ENTITY::DOES_ENTITY_EXIST(p) && !k->scen && (k->faced || k->walked) && !findComp(p) && !findStaff(p) && emoting(p)) {
+        // A conversation ending during an activity releases its own task only once that activity is over.
+        for (auto& a : g_ambientResume) if (!a.ped.valid() || a.ped == p) {
+            a.ped = p; a.model = modelKey(p); a.after = nowMs() + 10000; a.until = nowMs() + 120000; break;
+        }
     }
     for (auto& e : g_engaged) if (e.valid() && e == p) e = Entity{};  // (2.1.53) the next talk starts fresh
     *k = Pkg{};
 }
 
 void maintainPkgs(uint64_t now) {
+    for (auto& a : g_ambientResume) {
+        if (!a.ped.valid()) continue;
+        if (now > a.until || !ENTITY::DOES_ENTITY_EXIST(a.ped) || modelKey(a.ped) != a.model || findPkg(a.ped) || findComp(a.ped) || findStaff(a.ped) || locoFind(a.ped)) { a = AmbientResume{}; continue; }
+        if (now < a.after || !canRestoreAmbient(a.ped)) continue;
+        if (ENTITY::GET_ENTITY_SPEED(a.ped) < 0.2f) restoreAmbientBehaviour(a.ped);
+        a = AmbientResume{};
+    }
     Entity me = PLAYER::PLAYER_PED_ID();
     for (auto& k : g_pkg) {
         if (!k.ped.valid()) continue;

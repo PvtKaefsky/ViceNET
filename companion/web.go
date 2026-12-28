@@ -726,14 +726,36 @@ func api(mux *http.ServeMux) {
 		writeJSON(w, out)
 	})
 	mux.HandleFunc("POST /api/emotes/play", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ ID, Query string }
+		var in struct{ ID, Query, Hash string; Seconds int }
 		if readJSON(r, &in) != nil || in.ID == "" {
 			fail(w, 400, "bad request")
 			return
 		}
-		n := npcSnapshot(in.ID)
-		go playEmote(in.ID, n.Name, "(dashboard test)", in.Query, n.Male, 10*time.Second)
-		writeJSON(w, map[string]bool{"ok": true})
+		pid := clothPedID(in.ID)
+		n := npcSnapshot(pid)
+		if pid == "" { fail(w,404,"NPC is not present"); return }
+		if in.Seconds < 5 || in.Seconds > 60 { in.Seconds = 10 }
+		started := false
+		if in.Hash == "" {
+			started = playEmote(pid,n.Name,"",in.Query,pedIsMale(pid),time.Duration(in.Seconds)*time.Second)
+		} else {
+			for _, e := range emoteRows {
+				if !strings.EqualFold(in.Hash,fmt.Sprintf("0x%08X",e.Hash)) || emoteSkipGroups[e.Group] { continue }
+				name, wrong := emoteLabel(e)
+				name = strings.ToLower(name)
+				male := pedIsMale(pid)
+				if wrong || male && strings.Contains(name,"(female)") || !male && strings.Contains(name,"(male)") { break }
+				coords := ""
+				if needsFurniture(name) {
+					if w := currentWorld(); w != nil { if p, ok := w.ped(pid); ok { coords = fmt.Sprintf("%.1f,%.1f,%.1f",p.X,p.Y,p.Z) } }
+					if coords == "" { break }
+				}
+				started = executeNPCActivity(pid,fmt.Sprintf("0x%08X",e.Hash),coords,int64(in.Seconds)*1000)
+				break
+			}
+		}
+		if !started { fail(w,409,"native scenario did not start"); return }
+		writeJSON(w,map[string]bool{"ok":true})
 	})
 
 	// Conversations (AI + vanilla lines)

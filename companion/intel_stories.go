@@ -239,14 +239,10 @@ func inErrand(s *Snapshot) bool {
 		localThings[n.Key] = l
 		localMu.Unlock()
 		item := []string{"a coffee", "smokes", "a soda", "gum", "a lottery ticket", "a snack", "a beer", "water", "a phone charger"}[rand.Intn(9)]
-		if localInteraction(s, n, sh.ID, item) == "" {
-			continue
-		}
-		place := strings.SplitN(sh.Label, " (", 2)[0]
-		inDirNote(n.Name + " goes to " + place + " for " + item)
-		id := p.ID
-		trig := fmt.Sprintf("(You're heading into %s to grab %s. Mutter something about it to yourself.)", place, item)
-		requestSpeak(P4Continuation, "", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "self", trig, 1, t) })
+		go func() {
+			if _, err := localInteraction(s, n, sh.ID, item); err != nil { return }
+			inDirNote(n.Name + " requested service at " + strings.SplitN(sh.Label, " (", 2)[0] + " for " + item)
+		}()
 		return true
 	}
 	return false
@@ -305,8 +301,9 @@ func inJoinIn(s *Snapshot) bool {
 		localMu.Lock()
 		localThings[n.Key] = []LocalThing{t}
 		localMu.Unlock()
-		localInteraction(s, n, t.ID, "")
-		inDirNote(n.Name + ": " + t.Label)
+		go func() {
+			if _, err := localInteraction(s, n, t.ID, ""); err == nil { inDirNote(n.Name + ": " + t.Label) }
+		}()
 		return true
 	}
 	return false

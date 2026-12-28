@@ -1551,6 +1551,7 @@ var (
 	envMu     sync.Mutex
 	envOn     = map[string]string{}   // companion key -> the rule they're dressed for
 	envPrev   = map[string][]string{} // companion key -> what they had on before it
+	envActual = map[string][]string{} // verified environmental outfit
 	envSeen   = map[string]time.Time{}
 	envRule   string
 )
@@ -1612,7 +1613,7 @@ func outfitKeepTick(s *Snapshot) {
 			continue
 		}
 		cur := pieceItems(wornPieces(items))
-		if sameSet(cur, n.KeptClothes) {
+		if sameFullSet(cur, n.KeptClothes) {
 			continue
 		}
 		keptTry[n.Key] = time.Now()
@@ -1675,6 +1676,39 @@ func placeRule(s *Snapshot, c Config) *OutfitRule {
 	return nil
 }
 
+// Caller may use the stable key or live ped. Lock only after a verified manual change.
+func setManualOutfitLock(id string, on bool) {
+	n := npcSnapshot(id)
+	if n.Key == "" { return }
+	lk := outfitLock(n.ID)
+	lk.Lock()
+	defer lk.Unlock()
+	withNPC(n.Key, func(x *NPC) { x.ManualOutfitLock = on })
+	envMu.Lock()
+	delete(envOn, n.Key)
+	delete(envPrev, n.Key)
+	delete(envActual, n.Key)
+	delete(envSeen, n.Key)
+	envMu.Unlock()
+}
+
+func manualOutfitRequested(prm map[string]string) bool {
+	return prm["_byuser"] == "1" || prm["_forced"] == "1" || prm["_manual_outfit"] == "1"
+}
+
+func manualOutfitApplied(pid string, permanent bool) {
+	n := npcSnapshot(pid)
+	if !isCompanionNPC(n) || n.Key == "" { return }
+	setManualOutfitLock(n.Key, true)
+	if !permanent { return }
+	if items, err := listWorn(pid); err == nil {
+		pcs := pieceItems(wornPieces(items))
+		if len(pcs) > 0 && len(bodyMissing(ownBody(pid), items)) == 0 {
+			withNPC(n.Key, func(x *NPC) { x.PersonalClothes, x.KeptClothes = pcs, pcs })
+		}
+	}
+}
+
 func outfitEnvTick(s *Snapshot, c Config) {
 	if s.Player.Veh {
 		return
@@ -1701,7 +1735,7 @@ func outfitEnvTick(s *Snapshot, c Config) {
 			continue
 		}
 		n := npcSnapshot(p.ID)
-		if n.Key == "" {
+		if n.Key == "" || n.ManualOutfitLock || outfitBusy(p.ID) {
 			continue
 		}
 		envMu.Lock()
@@ -1719,9 +1753,10 @@ func outfitEnvTick(s *Snapshot, c Config) {
 			prev := envPrev[n.Key]
 			delete(envOn, n.Key)
 			delete(envPrev, n.Key)
+			delete(envActual, n.Key)
 			envMu.Unlock()
 			if len(prev) > 0 {
-				if err := setPieces(p.ID, prev); err == nil {
+				if err := outfitErr(setPiecesR(p.ID, prev, "environment restore")); err == nil {
 					docWrite("outfits", n.Name+": back in their own clothes (left "+on+")")
 				}
 			}
@@ -1732,6 +1767,7 @@ func outfitEnvTick(s *Snapshot, c Config) {
 }
 
 func dressForPlace(p Ped, n NPC, r OutfitRule, say bool) {
+	if npcSnapshot(n.Key).ManualOutfitLock { return }
 	items, err := listWorn(p.ID)
 	if err != nil {
 		return
@@ -1781,7 +1817,10 @@ func dressForPlace(p Ped, n NPC, r OutfitRule, say bool) {
 	}
 	if len(add) == 0 && len(rm) == 0 {
 		envMu.Lock()
-		envOn[n.Key] = r.Name
+		if !npcSnapshot(n.Key).ManualOutfitLock {
+			envOn[n.Key] = r.Name
+			envActual[n.Key] = pieceItems(cur)
+		}
 		envMu.Unlock()
 		return
 	}
@@ -1807,8 +1846,11 @@ func dressForPlace(p Ped, n NPC, r OutfitRule, say bool) {
 		return
 	}
 	envMu.Lock()
-	envOn[n.Key] = r.Name
-	envPrev[n.Key] = pieceItems(cur)
+	if !npcSnapshot(n.Key).ManualOutfitLock {
+		envOn[n.Key] = r.Name
+		envPrev[n.Key] = pieceItems(cur)
+		envActual[n.Key] = pieceItems(res.Actual)
+	}
 	envMu.Unlock()
 	docWrite("outfits", fmt.Sprintf("%s dressed for %s: on %s; off %d piece(s)", n.Name, r.Name, firstNonEmpty(strings.Join(names, ", "), "nothing new"), len(rm)))
 }
@@ -1844,9 +1886,11 @@ func outfitActions() []*ActionDef {
 					prm["_failed"] = "nobody like that around"
 					return ""
 				}
+				manual := manualOutfitRequested(prm)
 				go func() {
 					time.Sleep(1200 * time.Millisecond)
 					r := wearDescribedR(pid, strings.Split(prm["what"], ","))
+					if r.ok() && manual { manualOutfitApplied(pid,true) }
 					outfitReport(n, pid, name, prm["what"], r, "put on") // (2.2.36) verified: what's really on
 				}()
 				return ""
@@ -1875,12 +1919,14 @@ func outfitActions() []*ActionDef {
 					prm["_failed"] = "nothing to change"
 					return ""
 				}
+				manual := manualOutfitRequested(prm)
 				go func() {
 					time.Sleep(1200 * time.Millisecond)
 					if err := changeOutfitItem(pid, prm["wear"], prm["off"]); err != nil {
 						publish("action", n.Name, "ChangeOutfitItem: "+err.Error(), nil)
 						return
 					}
+					if manual { manualOutfitApplied(pid,true) }
 					emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: fmt.Sprintf("%s changed clothes%s", name, map[bool]string{true: " (" + n.Name + " changed them)"}[pid != n.ID]), ShortLived: true, Importance: 2})
 				}()
 				return ""
@@ -1895,12 +1941,14 @@ func outfitActions() []*ActionDef {
 					prm["_failed"] = "nobody like that around"
 					return ""
 				}
+				manual := manualOutfitRequested(prm)
 				go func() {
 					time.Sleep(1200 * time.Millisecond)
 					if _, err := takeOff(pid, "everything"); err != nil {
 						publish("action", n.Name, "RemoveOutfit: "+err.Error(), nil)
 						return
 					}
+					if manual { manualOutfitApplied(pid,false) }
 					emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: name + " took all their clothes off", ShortLived: true, Importance: 2})
 				}()
 				return ""
@@ -1915,6 +1963,7 @@ func outfitActions() []*ActionDef {
 					prm["_failed"] = "nobody like that around"
 					return ""
 				}
+				manual := manualOutfitRequested(prm)
 				go func() {
 					time.Sleep(1200 * time.Millisecond)
 					got, err := takeOff(pid, firstNonEmpty(prm["what"], "outfit"))
@@ -1922,6 +1971,7 @@ func outfitActions() []*ActionDef {
 						publish("action", n.Name, "TakeOffClothes: "+err.Error(), nil)
 						return
 					}
+					if manual { manualOutfitApplied(pid,true) }
 					emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: fmt.Sprintf("%s took off %s", name, got), ShortLived: true, Importance: 2})
 				}()
 				return ""
@@ -1932,11 +1982,12 @@ func outfitActions() []*ActionDef {
 			eligible: elig,
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
 				pid, _ := outfitTarget(n, prm["who"])
+				manual := manualOutfitRequested(prm)
 				go func() {
 					time.Sleep(1200 * time.Millisecond)
 					if err := putOriginalBack(pid); err != nil {
 						publish("action", n.Name, "PutOwnClothesBack: "+err.Error(), nil)
-					}
+					} else if manual { manualOutfitApplied(pid,true) }
 				}()
 				return ""
 			}},
@@ -1951,11 +2002,12 @@ func outfitActions() []*ActionDef {
 					prm["_failed"] = "nobody like that around"
 					return ""
 				}
+				manual := manualOutfitRequested(prm)
 				go func() {
 					time.Sleep(1200 * time.Millisecond)
 					if err := copyOutfit(pid, src); err != nil {
 						publish("action", n.Name, "CopyOutfit: "+err.Error(), nil)
-					}
+					} else if manual { manualOutfitApplied(pid,true) }
 				}()
 				return ""
 			}},
@@ -2040,7 +2092,7 @@ func webOutfits(mux *http.ServeMux) {
 		pid := clothPedID(id)
 		items, err := listWorn(pid)
 		n := npcSnapshot(pid)
-		out := map[string]any{"ok": err == nil, "kept": n.KeptClothes, "orig": n.OrigClothes, "male": pedIsMale(pid)}
+		out := map[string]any{"ok": err == nil, "kept": n.KeptClothes, "orig": n.OrigClothes, "male": pedIsMale(pid), "manual_outfit_lock": n.ManualOutfitLock}
 		if err != nil {
 			out["error"] = err.Error()
 		} else {
@@ -2074,6 +2126,10 @@ func webOutfits(mux *http.ServeMux) {
 		var got string
 		var outRes *outfitResult // (2.2.38) the full verified result goes back to the dashboard
 		switch in.Op {
+		case "automatic_on", "automatic_off":
+			if n := npcSnapshot(clothPedID(id)); n.Key != "" {
+				setManualOutfitLock(n.Key, in.Op == "automatic_off")
+			} else { fail(w, 404, "unknown person"); return }
 		case "wear":
 			res := wearDescribedR(id, in.Items)
 			outRes = &res
@@ -2166,8 +2222,10 @@ func webOutfits(mux *http.ServeMux) {
 					act = outRes.Actual
 				}
 				persistMsg = persistDashboardOutfit(id, mode, in.Op, prevKept, act)
+				if mode == "permanent" || mode == "temporary" { manualOutfitApplied(clothPedID(id), mode == "permanent") }
 			}
 		}
+		if in.Op == "keep" || in.Op == "original" || in.Op == "restore" && in.What == "personal" { manualOutfitApplied(clothPedID(id), true) }
 		if outRes != nil {
 			ok(w, map[string]any{"done": got, "result": outRes, "persist": persistMsg})
 			return
@@ -2382,9 +2440,14 @@ var fixFaceActive sync.Map // lock key -> true while Fix Face rebuilds them (aut
 func desiredOutfit(n NPC) ([]string, string) {
 	envMu.Lock()
 	tmp := envOn[n.Key]
+	actual := append([]string(nil), envActual[n.Key]...)
 	envMu.Unlock()
-	if tmp != "" {
-		return nil, "temporary (dressed for " + tmp + ")"
+	if n.ManualOutfitLock {
+		if len(n.KeptClothes) > 0 { return n.KeptClothes, "manual" }
+		if len(n.PersonalClothes) > 0 { return n.PersonalClothes, "manual" }
+	}
+	if tmp != "" && !n.ManualOutfitLock && len(actual) > 0 {
+		return actual, "temporary (dressed for " + tmp + ")"
 	}
 	if e, ok := employeeByKey(n.Key); ok && inWorkOutfit(e, currentWorld()) {
 		switch {

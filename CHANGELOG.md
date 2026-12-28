@@ -1,5 +1,13 @@
 # ViceNet changelog
 
+## 2.3.3
+
+- Remove forced climb recovery; retain native following and route recovery.
+- Restore interrupted ambient NPC behaviour and reconcile native task release.
+- Verify native scenario starts, add exact emote playback and improve local interaction arrival and completion checks.
+- Add manual outfit overrides and a dashboard toggle for environmental outfits.
+- Add targeted regression checks. Build and game validation pending.
+
 ## 2.3.2
 
 **Phone**
