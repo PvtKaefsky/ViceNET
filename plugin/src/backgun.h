@@ -5,7 +5,7 @@
 // The strap: the game has its own routine that hangs one on a person without touching their clothes, picks the fit for
 // what they're wearing and turns on the body's strap adjustment, but runs it for Jason and Lucia only (a check of the
 // model, RVA 0x1786370). Here the same three calls are made for a companion: on while the gun shows, off when it's
-// drawn, in a vehicle, with no long gun and when they stop being a companion. Companions only, never anyone else.
+// drawn, in a vehicle (not on a bike), with no long gun and when they stop being a companion. Companions only, never anyone else.
 bool handShort(uint32_t h);  // handover.h
 namespace backgun {
 constexpr uint32_t kPool = 0x0ABBE2E8u, kPoints = 0x0670EC90u;  // weapon objects by id; attach point -> place in the list
@@ -194,6 +194,16 @@ bool setStrap(const Entity& ped, bool on, uint64_t gun, bool& changed) {
     } __except (1) { g_strapOff = true; logLine("ViceNet: the gun strap failed: off until the next game start"); }
     return false;
 }
+// On a motorbike or a bicycle there is nothing to sit back against, so the gun stays on the back. IS_PED_ON_ANY_BIKE said
+// no on a motorbike in game (the gun stayed hidden), so the vehicle's class counts too (8 motorcycles, 13 cycles).
+bool onBike(const Entity& p) {
+    if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) return false;
+    if (nativeOk(N_ON_BIKE) && PED::IS_PED_ON_ANY_BIKE(p)) return true;
+    Entity v = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
+    if (!v.valid() || !nativeOk(N_VEH_CLASS_E)) return false;
+    int c = vh::invoke<int>(N_VEH_CLASS_E, v);
+    return c == 8 || c == 13;
+}
 struct Person { Entity ped; uint32_t last = 0;  // last: the long gun they had in the hands last (backside.h)
     uint32_t recent[4] = {};  // the long guns they had in the hands, last one first
     uint32_t worn = 0;  // the one last seen on the strap with no long gun in the hands
@@ -286,7 +296,7 @@ void tick() {
         for (auto& x : g_people) if (x.ped.valid() && x.ped == p) s = &x;
         if (!s) for (auto& x : g_people) if (!x.ped.valid()) { s = &x; *s = Person{}; s->ped = p; break; }
         if (!s) continue;
-        bool foot = !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE);
+        bool foot = !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) || onBike(p);  // a car seat hides it, a bike does not
         if (uint32_t id = foot && kept < 8 ? wearerId(p) : 0) keep[kept++] = id;
         uint32_t only = pickGun(*s, s->back, s->atStrap, now);
         uint32_t hand = WEAPON::IS_PED_ARMED(p, 4) != FALSE ? pedWeapon(p) : 0;
