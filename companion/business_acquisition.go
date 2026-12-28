@@ -241,20 +241,42 @@ func bizOfferHeard(target, heard string) bool {
 		wrMu.Unlock()
 		worldEvent("business.sale_declined", map[string]any{"businessId": b.ID, "acquisitionId": id, "by": "player"}, playerName()+" turned down "+b.Name)
 		return true
-	case bizAcceptRe.MatchString(h):
-		if amt := amountSaid(h); amt > 0 && amt != a.AgreedPrice { // a counter-offer, not a yes
+	case bizAcceptRe.MatchString(h) || bizPayRe.MatchString(h):
+		if amt := amountSaid(h); amt > 0 && amt < a.AgreedPrice { // less than asked: a counter-offer, not a yes
 			wrMu.Unlock()
 			return false
 		}
 		a.PlayerAccepted, a.Status = true, "accepted"
 		saveWorldLocked()
+		price, name := a.AgreedPrice, b.Name
 		wrMu.Unlock()
-		docWrite("world", fmt.Sprintf("%s accepted %s's offer: %s for $%s", playerName(), n.Name, b.Name, commas(a.AgreedPrice)))
+		docWrite("world", fmt.Sprintf("%s accepted %s's offer: %s for $%s", playerName(), n.Name, name, commas(price)))
+		// accepting with the money ("deal, here's the cash", "we have the 4 million right here"): the sale closes
+		// now, at the agreed price (paying it doesn't wait on them choosing SellBusiness)
+		if bizPayRe.MatchString(h) {
+			if err := sellBusiness(n); err != nil {
+				uiToast("Business purchase: " + err.Error())
+			}
+		} else {
+			uiToast(fmt.Sprintf("Deal: %s for $%s. Hand %s the money to close it.", name, commas(price), firstNonEmpty(n.First, n.Name)))
+		}
+		return true
+	}
+	// already accepted: handing over the money closes it
+	if a.PlayerAccepted && a.Status == "accepted" && bizPayRe.MatchString(h) {
+		wrMu.Unlock()
+		if err := sellBusiness(n); err != nil {
+			uiToast("Business purchase: " + err.Error())
+		}
 		return true
 	}
 	wrMu.Unlock()
 	return false
 }
+
+// bizPayRe: the player paying ("here's the money", "take the cash", "I have the money right here", "hand over the
+// ownership", "*gives him the bag*").
+var bizPayRe = regexp.MustCompile(`(?i)\b(here('s| is)? (the|your) (money|cash|payment)|here you go|take (the|this|your) (money|cash|bag)|(i|we) (have|got) (the|your)? ?(money|cash|\$?[\d.,]+ ?(k|m|million|grand)?)( in cash)? (right )?here|in cash right here|pay(ing)? you( now)?|hand(s|ing)? (it|the (bag|money|cash)) (over|to)|gives? (him|her|them) the (money|cash|bag)|wire (it|the money)|send(ing)? (you )?the money)\b`)
 
 // ---------------------------------------------------------------- the sale
 
@@ -309,6 +331,7 @@ func payForBusiness(a WRAcquisition) {
 	seller, ok := apiPerson(vn)
 	if err != nil || !ok {
 		acqFail(a.ID, "the seller couldn't be reached")
+		uiToast("Business purchase: the seller couldn't be reached (nothing was paid)")
 		return
 	}
 	q := Quest{ID: a.ID, Title: "buying " + a.BusinessName}
@@ -321,14 +344,13 @@ func payForBusiness(a WRAcquisition) {
 			saveWorldLocked()
 		}
 		wrMu.Unlock()
-		if msg != "" {
-			uiToast(msg)
-		}
+		uiToast("Business purchase: " + firstNonEmpty(msg, "the game didn't take the payment (nothing changed hands; the offer is still open)"))
 		docWrite("world", fmt.Sprintf("%s: no payment for %s (%s): nothing changed hands", a.ID, a.BusinessName, firstNonEmpty(msg, "the game didn't take it")))
 		return
 	}
 	if _, err := finalizeBusinessAcquisition(a.ID); err != nil {
 		docWrite("world", a.ID+": "+err.Error())
+		uiToast("Business purchase: paid, but not finished yet (" + err.Error() + "): it finishes on its own, without paying again")
 	}
 }
 
@@ -586,6 +608,16 @@ func questBusinessPurchase(q Quest, t QuestTransaction) error {
 	return err
 }
 
+// parsePrice (2.3.6): the price the model gave: a number in any JSON form (2400000, 2.4e+06, "2,400,000"), or
+// words ("$2.4 million", "85k"). A JSON number arrived as "2.4e+06" and was read as $2.
+func parsePrice(s string) int {
+	t := strings.TrimSpace(strings.TrimLeft(strings.ReplaceAll(strings.ReplaceAll(s, ",", ""), "_", ""), "$ "))
+	if v, err := strconv.ParseFloat(t, 64); err == nil && v > 0 && v < 1e10 {
+		return int(v + 0.5)
+	}
+	return amountSaid("$" + t)
+}
+
 // parseBool: "true", "yes", "1".
 func parseBoolWord(s string) bool {
 	s = strings.ToLower(strings.TrimSpace(s))
@@ -608,6 +640,7 @@ func businessActions() []*ActionDef {
 				msg, err := inviteWorkplaceLeader(s, n, "manager")
 				if err != nil {
 					prm["_failed"] = err.Error()
+					uiToast("Calling the manager: " + err.Error())
 					return ""
 				}
 				return msg
@@ -621,6 +654,7 @@ func businessActions() []*ActionDef {
 				msg, err := inviteWorkplaceLeader(s, n, "owner")
 				if err != nil {
 					prm["_failed"] = err.Error()
+					uiToast("Calling the owner: " + err.Error())
 					return ""
 				}
 				return msg
@@ -631,13 +665,15 @@ func businessActions() []*ActionDef {
 			Effect:      "the offer is recorded (nothing is paid yet); the player answers it", When: "you own or manage a business, not fighting",
 			eligible: func(p Ped, n NPC, s *Snapshot) bool { return !p.Combat && businessSaleOpen(n) },
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
-				price := amountSaid("$" + strings.TrimLeft(strings.ReplaceAll(prm["price"], ",", ""), "$ "))
-				if price == 0 {
-					price, _ = strconv.Atoi(strings.TrimSpace(strings.ReplaceAll(prm["price"], ",", "")))
-				}
-				if _, err := offerBusinessForSale(n, price, parseBoolWord(prm["includesProperty"])); err != nil {
+				price := parsePrice(prm["price"])
+				a, err := offerBusinessForSale(n, price, parseBoolWord(prm["includesProperty"]))
+				if err != nil {
 					prm["_failed"] = err.Error()
+					uiToast("Business purchase: " + err.Error())
+					return ""
 				}
+				uiToast(fmt.Sprintf("Offer: %s for $%s (%s). Say yes to %s to accept.", a.BusinessName, commas(a.AgreedPrice),
+					map[bool]string{true: "business and building", false: "business only"}[a.IncludesProperty], firstNonEmpty(n.First, n.Name)))
 				return ""
 			}},
 		{Name: "SellBusiness", Category: "Work", DefaultOn: true,
@@ -647,6 +683,7 @@ func businessActions() []*ActionDef {
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
 				if err := sellBusiness(n); err != nil {
 					prm["_failed"] = err.Error()
+					uiToast("Business purchase: " + err.Error())
 				}
 				return ""
 			}},
@@ -657,7 +694,10 @@ func businessActions() []*ActionDef {
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
 				if err := declineBusinessOffer(n, "withdrawn by "+n.Name); err != nil {
 					prm["_failed"] = err.Error()
+					uiToast("Business purchase: " + err.Error())
+					return ""
 				}
+				uiToast(n.Name + " called off the sale")
 				return ""
 			}},
 	}

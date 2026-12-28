@@ -196,6 +196,10 @@ func npcNameMaskerX(s *Snapshot, speaker string, skip map[string]bool, actors ..
 	}
 	type who struct{ id, full, first string }
 	var unknown []who
+	known := worldListNames(speaker, true) // (2.3.6) the people on their World list: names they know
+	for f := range worldListFirsts(known) {
+		keep[f] = true
+	}
 	for id := range ids {
 		if skip[id] {
 			continue
@@ -204,7 +208,7 @@ func npcNameMaskerX(s *Snapshot, speaker string, skip map[string]bool, actors ..
 		if full == "" {
 			continue
 		}
-		if knowsNameOf(speaker, id) {
+		if knowsNameOf(speaker, id) || onWorldList(known, full) {
 			keep[first] = true
 			continue
 		}
@@ -510,6 +514,10 @@ func naturalizeRefs(speaker, recipient, text string, quiet bool) string {
 	addParts(self.Name)
 	addParts(self.First + " " + self.Last + " " + self.Nickname)
 	addParts(playerName())
+	known := worldListNames(speaker, !quiet) // (2.3.6) the people on their World list: they know their names
+	for _, k := range known {
+		addParts(k)
+	}
 	// (2.2.44) the names in what they came to do: a business visitor knows who they're there for ("Jin Cruz's crew"
 	// became "that guy's crew" in every line of Silvia's), a quest's giver the people their own job names
 	brief := ""
@@ -559,7 +567,7 @@ func naturalizeRefs(speaker, recipient, text string, quiet bool) string {
 			continue
 		}
 		id := firstNonEmpty(n.ID, n.Key)
-		if knowsNameOf(speaker, id) || knowsNameOf(speaker, n.Key) {
+		if knowsNameOf(speaker, id) || knowsNameOf(speaker, n.Key) || onWorldList(known, name) {
 			continue
 		}
 		who := strangerWords(n)

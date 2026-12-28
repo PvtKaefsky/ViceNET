@@ -1,5 +1,12 @@
 # ViceNet changelog
 
+## 2.3.7
+
+- **Workers at cafés, bakeries and restaurants are recognised.** Someone working behind the counter of a "Food & Drink" place (The Baker's Rack), a gas station, a service business or a venue wasn't recognised as working there, so they had no workplace facts and made up a manager's name. They now know their business's owner and manager by name from the first line. "Baker", "shop assistant", "counter staff" and similar roles count as work.
+- **People know the full names of everyone on their World list.** The people on an NPC's World list (their bonds, the people they know, their thought-up contacts, and the people in power they know, including their workplace's owner and manager) are never masked as "that woman" in their prompt or in what they say, whether or not that person is a full character yet. A manager now names the owner by first and last name.
+- **Buying a business works.** The seller's price was read wrong when the model sent it as a number (2,400,000 arrived as "2.4e+06" and was read as $2, so the offer was refused). Accepting with more money than asked ("deal, we have the 4 million in cash right here") now counts as a yes at the agreed price, and accepting with the money there, or handing it over after saying yes, closes the sale at once (it no longer waits on the seller choosing to).
+- **Purchase notices.** One left-side notice for each step: the offer (business, price, business only or with the building), the deal accepted, why a step failed (price, authority, the building not being the seller's, a payment the game didn't take, not enough cash), the sale called off, and "Business Acquired" when it's done. Calling a manager or an owner that fails says why too.
+
 ## 2.3.6
 
 - **Full-screen HUD removed.** The game's banner, big message and choice panel are never shown, and nothing replaces them: "UNDER ATTACK", "MARRIED", "BUSTED", "IT'S OVER", "SEPARATED", "DIVORCED", "TROUBLE AT HOME", "… IS HERE" and the full-screen romance question ("… wants to be together for real") are gone. A romance question is now answered by voice: your next line to that person (yes or no, within 2 minutes). The Banner and Big message notice styles are removed; a saved one falls back to the card.
