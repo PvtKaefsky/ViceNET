@@ -68,7 +68,7 @@ func followMinutes(text string, h, m int) int {
 		}
 		return d
 	}
-	low := strings.ToLower(text)
+	low := strings.ToLower(answTime(text))
 	tomorrow := regexp.MustCompile(`\b(tomorrow|the next (day|morning|night|evening)|next (morning|day))\b`).MatchString(low)
 	if mm := followClockRe.FindStringSubmatch(low); mm != nil {
 		w := mm[1]

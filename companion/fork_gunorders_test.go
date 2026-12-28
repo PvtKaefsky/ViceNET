@@ -268,3 +268,18 @@ func Test_AIM_5_TriggerAnswersWhereNoLineIsAsked(t *testing.T) {
 		t.Error("the trigger is free although the person is about to be asked")
 	}
 }
+
+func Test_RUORD_91_AttackOrderAndADroppedGun(t *testing.T) {
+	p, _ := gunScene(t, "3", true)
+	for line, want := range map[string]bool{
+		"Кайл, стреляй в него! А ты брось пушку": true, "Стреляйте в него, а ты положи оружие!": true, "Убей его! А вы бросайте стволы": true, "Стреляй в него! А ты положи свой пистолет.": true,
+		"Убей его! Ты, пушку опусти!": true, "Shoot him! And you, drop your gun!": true,
+		"Стреляй в него, не бросай пушку!": false, "Стреляй в него! Он бросил пистолет": false, "Стреляй в него и брось машину": false, "Стреляй в него! Пушку не бросай!": false,
+		"Стреляй в него! Не опускай пушку!": false, "Убей его, пока он не поднял ствол!": false, "Убей его, брось гранату!": false,
+	} {
+		notePlayerOrder(line)
+		if got := dropOffered(p.ID); got != want {
+			t.Errorf("%q: the companion may drop their gun: %v, want %v", line, got, want)
+		}
+	}
+}

@@ -2621,7 +2621,7 @@ var (
 )
 
 func wearAsked(said string) string {
-	m := wearAskRe.FindStringSubmatch(said)
+	m := wearAskRe.FindStringSubmatch(answWear(said))
 	if m == nil {
 		return ""
 	}

@@ -30,7 +30,7 @@ var (
 // hangoutMinutesUntil: game minutes from now (h:m on the game's clock) to the time named, false when no time is
 // named. A time already past today is tomorrow's; "9" with no am/pm is whichever 9 comes next.
 func hangoutMinutesUntil(when string, h, m int) (int, bool) {
-	w := strings.ToLower(strings.TrimSpace(when))
+	w := strings.ToLower(strings.TrimSpace(answTime(when)))
 	if w == "" {
 		return 0, false
 	}
@@ -241,6 +241,7 @@ var hgTextTimeRe = regexp.MustCompile(`(?i)\b(?:at|around|by|for|about)\s+(\d{1,
 
 // hgTimeInText: a time named in a text ("drinks at 9?", "meet around 7:30 pm", "in an hour"), "" if none.
 func hgTimeInText(t string) string {
+	t = answTime(t)
 	m := hgTextTimeRe.FindStringSubmatch(t)
 	if m == nil {
 		return ""

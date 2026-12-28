@@ -6,11 +6,15 @@ import (
 	"time"
 )
 
-const aimGap = time.Second
+const (
+	aimGap     = time.Second
+	dropFiller = `(?:(?:сво\pL+|тво\pL+|ваш\pL*|эт\pL+|на землю|на пол|тоже|сейчас|быстро) ){0,2}`
+)
 
 var (
 	aimSeen   = map[string]time.Time{}
-	dropGunRe = regexp.MustCompile(`(?i)\b(?:drop|put down) (?:it|(?:the|your|that) (?:gun|weapon|pistol|rifle|shotgun|piece)s?)\b`)
+	dropGunRe = regexp.MustCompile(`(?i)\b(?:drop|put down) (?:it|(?:the|your|that) (?:gun|weapon|pistol|rifle|shotgun|piece)s?)\b|` +
+		answWill + `(?:(?:брос(?:ь|ай)|кинь|положи|опус(?:ти|кай))(?:те)? ` + dropFiller + `(?:` + ruGuns + `)|(?:` + ruGuns + `) ` + dropFiller + `(?:брос(?:ь|ай)|кинь|положи|опус(?:ти|кай))(?:те)?)(?:\PL|$)`)
 )
 
 func init() {

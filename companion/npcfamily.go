@@ -42,7 +42,7 @@ func bioWords(n NPC) string {
 	if n.Quick != nil {
 		t += " " + n.Quick.Background
 	}
-	return t
+	return answFamily(t)
 }
 
 // familyOrder: which relatives, in what order, for someone of that age and with that bio.
