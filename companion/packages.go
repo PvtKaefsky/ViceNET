@@ -279,7 +279,7 @@ func packageText(actor string) string {
 func applyTalkPackage(actor, partner string) {
 	if hasPackage(actor, InteractionPackage) { return }
 	if !C().TalkPackage {
-		sendCmd("ACT", "face", actor, map[bool]string{true: noID, false: partner}[partner == "player"], "")
+		sendCmd("ACT", "headlook", actor, map[bool]string{true: noID, false: partner}[partner == "player"], "")
 		return
 	}
 	idle := time.Duration(C().TalkPackageIdleS) * time.Second
