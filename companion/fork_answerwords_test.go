@@ -3,8 +3,10 @@ package main
 import (
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -450,4 +452,29 @@ func Test_I18N_39_MissedOutingText(t *testing.T) {
 	if len(th) == 0 || th[len(th)-1].Text != "Ну и где ты был?" {
 		t.Errorf("the text that arrived: %+v", th)
 	}
+}
+
+func Test_I18N_32_FollowUpNoticeNamesThePlace(t *testing.T) {
+	n := questTextCast(t, "ru")
+	g := withFakeGame(t, currentWorld())
+	cfgMu.Lock()
+	old := cfg.QuestsEnabled
+	cfg.QuestsEnabled = false
+	cfgMu.Unlock()
+	t.Cleanup(func() { cfgMu.Lock(); cfg.QuestsEnabled = old; cfgMu.Unlock() })
+	dupMu.Lock()
+	dupSeen, recentNotes = map[string]time.Time{}, nil
+	dupMu.Unlock()
+	errMuteMu.Lock()
+	clear(errMuted)
+	errMuteMu.Unlock()
+	ev := &bizEvent{UID: "BE-1", Place: "Vice Bar", Group: "Cuban crew", IDs: []string{n.ID}, Leader: n.ID, IfYes: "he pays", Result: &atomic.Int32{}}
+	if err := runFollowUp(ev, &bizPrep{Outcome: "accept", Plan: "they call", State: "ready", leader: "nobody"}); err == nil {
+		t.Fatal("the mission was set up")
+	}
+	eventually(t, "the notice names the place in Russian", 3*time.Second, func() bool {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		return slices.ContainsFunc(g.cmds, func(c string) bool { return strings.Contains(c, "Место: Vice Bar") })
+	})
 }

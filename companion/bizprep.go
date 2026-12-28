@@ -469,7 +469,7 @@ func runFollowUp(ev *bizEvent, p *bizPrep) error {
 		}
 		prepSet(p, func() { p.State, p.Error, p.QuestID = "failed", err.Error(), "" })
 	}
-	noticeInfo("", "At "+ev.Place, "What you agreed on couldn't be set up ("+truncate(err.Error(), 90)+"). Try again: dashboard, Intel Engine, "+ev.UID+".")
+	questTextVisit(ev.Place, "What you agreed on couldn't be set up ("+truncate(err.Error(), 90)+"). Try again: dashboard, Intel Engine, "+ev.UID+".")
 	return err
 }
 
