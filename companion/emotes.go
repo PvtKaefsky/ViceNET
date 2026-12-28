@@ -360,6 +360,8 @@ func executeNPCActivity(id, hash, coords string, ms int64) bool {
 			return true
 		}
 	}
+	sendCmd("ACT","activity_cancel",id,noID,"")
+	unregisterPackage(id,InteractionPackage)
 	docWrite("emote", npcName(id)+": activity_failed "+hash+" (no matching native scenario)")
 	return false
 }
