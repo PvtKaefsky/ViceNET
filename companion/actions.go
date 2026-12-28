@@ -381,6 +381,7 @@ var actionDefs = []*ActionDef{
 				prm["_failed"] = "no outfit or pieces named"
 				return ""
 			}
+			manual := manualOutfitRequested(prm)
 			go func() {
 				time.Sleep(1200 * time.Millisecond)
 				r, missing, err := dressOutfitR(pid, outfit, pieces)
@@ -395,7 +396,7 @@ var actionDefs = []*ActionDef{
 				}
 				docWrite("outfits", fmt.Sprintf("%s: %q → %s%s", name, outfit, outfitResultLine(r), note))
 				// (2.2.36) the event and what they know come from what's really on them, after it was checked
-				if r.ok() && manualOutfitRequested(prm) { manualOutfitApplied(pid,true) }
+				if r.ok() && manual { manualOutfitApplied(pid,true) }
 				outfitReport(n, pid, name, firstNonEmpty(outfit, pieces), r, "changed into")
 			}()
 			return ""
@@ -1307,7 +1308,7 @@ func runAction(s *Snapshot, n NPC, name string, params map[string]string) {
 		publish("action", n.Name, n.Name+": "+a.Name+" didn't happen: "+why, nil)
 		return
 	}
-	noteDone(n.Key, a.Name, params)
+	if a.Name != "LocalInteraction" { noteDone(n.Key, a.Name, params) }
 	wmChose(n.ID, actionPast(a.Name)) // (2.2.28) what they did, in their working memory
 	vars := map[string]any{"actor": actorInfo(n.ID), "player": playerInfo(), "params": params, "npc": actorInfo(n.ID)}
 	if a.File.Notification != "" {
@@ -1318,7 +1319,9 @@ func runAction(s *Snapshot, n NPC, name string, params map[string]string) {
 	if msg != "" && !noticeShownSince(t0) { // (2.0.89) the action already put up its own notice: not a second one
 		notifyAction(msg) // (2.1.37) the action style (Settings > Notices)
 	}
-	addMemory(n.ID, "you decided to: "+strings.ToLower(strings.TrimSuffix(renderDescription(a, n.ID), ".")))
+	if a.Name != "LocalInteraction" && a.Name != "PerformActivity" {
+		addMemory(n.ID, "you decided to: "+strings.ToLower(strings.TrimSuffix(renderDescription(a, n.ID), ".")))
+	}
 	pj, _ := json.Marshal(params)
 	publish("action", n.Name, n.Name+" → "+a.Name+" "+string(pj), nil)
 	docDialogue(fmt.Sprintf("[action] %s → %s %s", n.Name, a.Name, pj))
