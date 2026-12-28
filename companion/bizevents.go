@@ -1213,7 +1213,7 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 		Topic: pick.Purpose, Required: true, WantReply: pick.Deal != "", Fallback: pick.Opener, QuestID: ev.QuestID})
 	createBizQuest(ev, pick)                                           // (2.2.36) the stages and the decision run as a quest (quest_bizvisit.go)
 	if target == "player" && stage != "shootout" && ev.QuestID != "" { // (2.2.44) what you're meant to do, said once
-		noticeInfo("", "At "+place, fmt.Sprintf("%s came to see you. Hear them out (talk to any of them), then agree, refuse or send them off.", capFirst(pick.Group)))
+		questTextVisit(place, fmt.Sprintf("%s came to see you. Hear them out (talk to any of them), then agree, refuse or send them off.", capFirst(pick.Group)))
 	}
 	go prepArrival(ev.Leader, ptrig, stage == "shootout")
 	go bizStaffWatch(ev) // (2.1.93) your people never keep shooting someone who's down or not fighting

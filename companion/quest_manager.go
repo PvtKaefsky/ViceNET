@@ -1071,6 +1071,7 @@ func questNotice(q Quest, title, text string) {
 	if !C().QuestNotifications || encounterQuest(q) { // (2.2.36) an encounter's own notice is the one notice
 		return
 	}
+	text = questTextSaid(q, text)
 	if C().GameNotices {
 		feedNotice(q.GiverKey, title, questTextNotice(text), "quest")
 	} else {

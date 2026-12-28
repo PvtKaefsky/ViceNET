@@ -52,7 +52,7 @@ func groundPhoneReply(text string, presence textPresence) string {
 	raw := text
 	text = strings.TrimSpace(textStageDirections.ReplaceAllString(strings.ReplaceAll(text, "’", "'"), ""))
 	if !presence.near && strings.HasPrefix(strings.ToUpper(text), "IN PERSON:") {
-		return "I'm not with you yet."
+		return questTextOwn("I'm not with you yet.")
 	}
 	var out strings.Builder
 	start := 0
@@ -74,7 +74,7 @@ func groundPhoneReply(text string, presence textPresence) string {
 		out.WriteString(part + text[mark[0]:mark[1]])
 	}
 	if out.Len() == 0 && (blocked || !presence.near && hadStageDirection) {
-		return "I'm not with you yet."
+		return questTextOwn("I'm not with you yet.")
 	}
 	if !blocked {
 		return text

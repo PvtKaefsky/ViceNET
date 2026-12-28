@@ -332,3 +332,146 @@ func Test_MENU_9_BagNoticesInRussian(t *testing.T) {
 		t.Errorf("queued for the AI translator: %q", q)
 	}
 }
+
+// menuStrangers adds an adult who is up and one who is down to the world, with the player carrying Zombix and Adrenaline.
+func menuStrangers(t *testing.T) (up, down NPC) {
+	t.Helper()
+	a, b := pplPed("5", 2, true), pplPed("6", 3, true)
+	w := *currentWorld()
+	one := 1
+	w.Player.Zbx, w.Player.Adr = &one, &one
+	w.Peds = append(slices.Clone(w.Peds), a, b)
+	setWorld(&w)
+	observeNPCs(&w)
+	for _, id := range []string{a.ID, b.ID} {
+		getNPC(id)
+		withNPC(id, func(n *NPC) { n.Name, n.Age, n.Following, n.Guard = "Ray Reyes", 30, false, false })
+	}
+	fallen := w
+	fallen.Peds = slices.Clone(w.Peds)
+	fallen.Peds[len(fallen.Peds)-1].Down = true
+	setWorld(&fallen)
+	aidTrack(&fallen)
+	t.Cleanup(func() {
+		aidMu.Lock()
+		clear(aidWith)
+		aidMu.Unlock()
+	})
+	return npcSnapshot(a.ID), npcSnapshot(b.ID)
+}
+
+// menuPickDoes reports the pick and returns what the player is shown, or the command the game gets.
+func menuPickDoes(t *testing.T, g *companionMenuGame, id, page, label string) []string {
+	t.Helper()
+	dupMu.Lock()
+	dupSeen, recentNotes = map[string]time.Time{}, nil
+	dupMu.Unlock()
+	g.mu.Lock()
+	g.sent = nil
+	g.mu.Unlock()
+	line, _ := json.Marshal(map[string]any{"t": "pmenu", "id": id, "page": page, "pick": label})
+	onCompanionMenu(line)
+	f := slices.Clone(g.wait(t, page+" / "+label, func(f []string) bool {
+		return f[0] == "PMPAGE" && f[2] != "" || slices.Contains([]string{"PHAND", "PAIR", "AID", "UI"}, f[0])
+	}))
+	companionMenuDone(t)
+	return f
+}
+
+func Test_MENU_10_StrangersAndAidInRussian(t *testing.T) {
+	g, n := newCompanionMenuGame(t, "ru")
+	uiConnected(t)
+	updateConfig(func(c *Config) { c.CompanionMenu, c.InteractMenu, c.AIOn, c.NoticeAction = true, true, false, "card" })
+	up, down := menuStrangers(t)
+	companionMenuUnqueue()
+	for _, c := range []struct{ id, from, pick, page, en, ru string }{
+		{up.ID, "", "Interact", menuOthers, "Give Item|Zombix|||Anims", "Дать предмет|Зомбикс|||Анимации"},
+		{n.ID, menuTop, "Give...", menuGives, "Give Weapon|Give Bag|Zombix||Back", "Дать оружие|Дать сумку|Зомбикс||Назад"},
+		{down.ID, "", "Revive", aidPage, "Adrenaline", "Адреналин"},
+		{up.ID, menuOthers, "Anims", menuAnim, "Hugs|Kisses|Greetings|Fun|Back", "Объятия|Поцелуи|Приветствия|Веселье|Назад"},
+		{up.ID, menuAnim, "Hugs", "Hugs", "Hug|Supportive Hug|Playful Hug|Holding Hug|Back", "Объятие|Ободряющее объятие|Шутливое объятие|Крепкое объятие|Назад"},
+		{up.ID, menuAnim, "Kisses", "Kisses", "Kiss|Passionate Kiss|Long Kiss|Cheek Kiss|Back", "Поцелуй|Страстный поцелуй|Долгий поцелуй|Поцелуй в щёку|Назад"},
+		{up.ID, menuAnim, "Greetings", "Greetings", "Fist Bump|Long Fist Bump|Handshake||Back", "Кулак о кулак|Кулак о кулак долго|Рукопожатие||Назад"},
+		{up.ID, menuAnim, "Fun", "Fun", "Celebrate|Play Around|Playful Touch||Back", "Праздновать|Подурачиться|Игривое касание||Назад"},
+	} {
+		for code, want := range map[string]string{"en": c.en, "ru": c.ru} {
+			updateConfig(func(x *Config) { x.Language = code })
+			if f := menuPickDoes(t, g, c.id, c.from, questTextOwn(c.pick)); f[0] != "PMPAGE" || f[2] != c.page || f[3] != want {
+				t.Errorf("%s: %s / %s opens %q, want %q", code, c.from, c.pick, f, want)
+			}
+		}
+		ru := strings.Split(c.ru, "|")
+		for i, en := range strings.Split(c.en, "|") {
+			if en == "" || c.id == n.ID && en != aidZombix {
+				continue
+			}
+			var did [2]string
+			for j, label := range []string{en, ru[i]} {
+				updateConfig(func(x *Config) { x.Language = []string{"en", "ru"}[j] })
+				f := menuPickDoes(t, g, c.id, c.page, label)
+				if f[0] == "UI" {
+					if j == 1 && f[3] != "Рэй Рейес не сможет ответить: ИИ ViceNet выключен" {
+						t.Errorf("%s shows %q", label, f[3])
+					}
+					f = f[:1]
+				} else if companionMenuReq.MatchString(f[1]) {
+					f[1] = ""
+				}
+				did[j] = strings.Join(f[:min(len(f), 3)], " ")
+				if f[0] == "AID" {
+					did[j] = strings.Join(f, " ")
+					aidMu.Lock()
+					if w := aidWith[c.id]; w != nil {
+						w.downAt = time.Now()
+					}
+					aidMu.Unlock()
+				}
+			}
+			if did[0] != did[1] {
+				t.Errorf("%s / %s does %q, %s does %q", c.page, en, did[0], ru[i], did[1])
+			}
+		}
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}
+
+func Test_MENU_11_GestureInRussian(t *testing.T) {
+	g, _ := newCompanionMenuGame(t, "ru")
+	up, _ := menuStrangers(t)
+	talkAI(t, func(string) string { return "Не здесь.\n\nVIBE: 1" })
+	updateConfig(func(c *Config) { c.InteractMenu, c.AIOn, c.SubtitleMode, c.Subtitles = true, true, "all", true })
+	t.Cleanup(func() { talkClear(t) })
+	uiMu.Lock()
+	subs = nil
+	uiMu.Unlock()
+	line, _ := json.Marshal(map[string]any{"t": "pmenu", "id": up.ID, "page": "Hugs", "pick": "Объятие"})
+	onCompanionMenu(line)
+	eventually(t, "the player's line", 10*time.Second, func() bool {
+		uiMu.Lock()
+		defer uiMu.Unlock()
+		return slices.ContainsFunc(subs, func(s subtitle) bool { return s.text == "Я тебя обнимаю" })
+	})
+	eventually(t, "the gesture asked for", 10*time.Second, func() bool { return menuAskedNow(up.ID) })
+	if said, _ := lastPlayerLineTo(up.ID); said != "*I hug you*" {
+		t.Errorf("compared: %q", said)
+	}
+	eventually(t, "the answer", 20*time.Second, func() bool {
+		l := lastDLines(1)
+		return len(l) == 1 && l[0].SpeakerID == up.ID
+	})
+	g.mu.Lock()
+	if slices.ContainsFunc(g.sent, func(f []string) bool { return f[0] == "PAIR" }) {
+		t.Error("the refused hug plays")
+	}
+	g.mu.Unlock()
+	for reply, want := range map[string]string{
+		"Не здесь.": "", "Отстань.": "", "Убери руки.": "", "Руки прочь!": "", "Я на работе.": "", "*отталкивает тебя* Эй.": "", "*качает головой* Нет уж.": "", "Не надо.": "", "Не надо так.": "", "Не надо этого.": "", "Не надо меня целовать.": "", "Не так быстро!": "", "Не так!": "", "Что ты делаешь?": "", "*дернулась* Эй.": "", "*морщится* Эй.": "", "*поморщившись* Фу.": "", "*отвернувшись* Фу.": "", "*дёрнувшись* Фу.": "",
+		"Иди сюда.": "hug", "*обнимает* Не надо слов.": "hug", "Ммм, не так уж и плохо.": "hug", "*обнимает* А что ты делаешь сегодня вечером?": "hug", "*улыбается, вокруг глаз морщинки*": "hug", "*обнимает в ответ* Я скучаю по тебе.": "hug", "Здесь так хорошо.": "hug", "Всё не так, как я думала, а даже лучше.": "hug", "Не надо меня отпускать.": "hug", "Хорошо, что ты здесь, а не там.": "hug",
+	} {
+		if got := menuAskTaken("*I hug you*", reply, 1); got != want {
+			t.Errorf("%q takes %q, want %q", reply, got, want)
+		}
+	}
+}

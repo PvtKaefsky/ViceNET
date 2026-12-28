@@ -65,7 +65,7 @@ func showStyled(style, title, body, pic string, secs float64) {
 		}
 		if text {
 			lastNoticeNs.Store(time.Now().UnixNano())
-			sendCmd("NHUD", "help", strconv.Itoa(int(secs)), uiText(tr(uiText(t))))
+			sendCmd("NHUD", "help", strconv.Itoa(int(secs)), uiText(tr(uiText(noticeJoined(title, t)))))
 			return
 		}
 		gameUIx(UICard, title, body, secs, nil, "", nil, true) // the game's help text isn't there: a card without a picture

@@ -409,7 +409,7 @@ func playerSays(target, text, source string) {
 			}
 			heard = cmd
 		} else {
-			showSubtitle(playerName(), text, 0)
+			showSubtitle(playerName(), questTextGesture(text), 0)
 		}
 		heard, whisper := splitWhisper(heard)
 		trigger := fmt.Sprintf("%s says to you: \"%s\"", playerName(), heard)

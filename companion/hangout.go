@@ -330,7 +330,7 @@ func buildHangoutQuest(planID string, startNow bool) (string, error) {
 		hgMu.Unlock()
 		docWrite("quests", fmt.Sprintf("hangout %s (%s): couldn't be planned: %v", pc.ID, pc.Name, err))
 		publish("quest", pc.Name, "Hangout couldn't be planned: "+err.Error(), nil)
-		noticeInfo("", "Hangout", pc.Name+": the outing couldn't be put together ("+truncate(err.Error(), 90)+"). Ask again, or plan it from the dashboard.")
+		questTextInfo(hudText("Hangout"), pc.Name+": the outing couldn't be put together ("+truncate(err.Error(), 90)+"). Ask again, or plan it from the dashboard.")
 		return "", err
 	}
 	g, ok := personaByKey(pc.Organizer)
