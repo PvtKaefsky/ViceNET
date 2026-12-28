@@ -89,7 +89,9 @@ func TestRideHappened(t *testing.T) {
 // Whoever has the wheel is the one who drives too fast.
 func TestRideDriver(t *testing.T) {
 	s := &Snapshot{Peds: []Ped{{ID: "zz-drv", Human: true, Inpv: true, Veh: true, Drv: true, Vs: 40}, {ID: "zz-ride", Human: true, Inpv: true, Veh: true, Vs: 40}}}
-	s.Player.Veh, s.Player.Speed = true, 40
+	// Keep this focused on driver attribution. Ordinary speeding can leave
+	// a neutral passenger quiet, which is covered separately.
+	s.Player.Veh, s.Player.Speed = true, 54
 	mood := func(i int) (string, string) { return readGameMood(s, s.Peds[i], &gameMoodState{}, nil, nil) }
 	if m, why := mood(0); m != "reckless" || !strings.Contains(why, "you're driving") {
 		t.Errorf("at the wheel: %s, %s", m, why)
