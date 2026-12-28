@@ -1521,6 +1521,14 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			case <-u.started:
 			case <-time.After(20 * time.Second):
 			}
+			if answeringPlayer {
+				if params == nil { params = map[string]string{} }
+				words := strings.ToLower(playerWordsIn(trigger))
+				// Only player clothing requests, not autonomous outfit suggestions.
+				for _, word := range []string{"wear", "outfit", "clothes", "dress", "put on", "take off", "change into", "skirt", "shirt", "pants", "shoes", "copy"} {
+					if strings.Contains(words,word) { params["_manual_outfit"] = "1"; break }
+				}
+			}
 			runActionLLM(currentWorld(), npcSnapshot(speaker), action, params)
 			// (2.1.37) Action scaffolding (off by default): one line can run more than one action. The extra
 			// ones come from a second action_evaluation call after the line, never embedded in the reply.
