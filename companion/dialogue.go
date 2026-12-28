@@ -1006,14 +1006,14 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		sent := false
 		t, e := dialogueInfer(dturn, prio, role, withLang(maskPlayerName(speaker, dialogueMessages(n, data))), n.Name, func(sofar string) {
 			if !sent {
-				if early, ok := lineReady(sofar); ok {
+				if early, ok := lineReady(noLabelEcho(sofar)); ok {
 					sent = true
 					dturn.spoken.Store(true) // from here the line is committed: never started over
 					earlyCh <- early
 				}
 			}
 		})
-		fullCh <- streamRes{t, e}
+		fullCh <- streamRes{noLabelEcho(t), e}
 	}()
 	var reply string
 	var fullRes *streamRes
