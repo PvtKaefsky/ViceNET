@@ -974,7 +974,7 @@ These requirements cover `config.go`, `pluginhub.go`, `formation.go`, `doclog.go
 
 ## Saved people, relations and memories
 
-These requirements cover the save files of people and their stores, and `memory.go`, in `companion/`. They belong to part F, issue #64. `STORE-23` to `STORE-27` and `STORE-29` also cover `bios.go`, `persist.go`, `npcs.go`, `web2.go`, `web3.go`, `relations.go`, `awareness.go`, `bizevents.go`, `ordeal.go`, `plugin_intel.go` and `plugin_fightsum.go`, and belong to issue #83. `STORE-30` and `STORE-31` cover `quest_store.go`. `STORE-32` covers `quest_intel.go`, `quest_phase23.go` and `quest_manager.go`. `STORE-33` to `STORE-35` cover `memconsolidate.go` and `fork_memory.go`, and belong to issue #264. A store is one of `memories.json`, `npcs.json`, `relationships.json`, `knowledge.json`, `chain.json`, `quests/quests.json` of `quest_store.go`, and the files of `phone.go`, `employees.go`, `intel_crime.go`, `plugin_sever.go`, `meetup.go`, `plugin_agency.go` and `weapongive.go`. A chain is one save with its own stores. Romances and couples are in `romance.json` and `bonds.json`, which each chain has of its own and which upstream's code alone reads and writes. They are no store here. `knowledge.json` is the one store all chains share. The configured embedding model is the provider's, or the offline embedder `local-hash-384` where no provider is configured.
+These requirements cover the save files of people and their stores, and `memory.go`, in `companion/`. They belong to part F, issue #64. `STORE-24`, `STORE-25` and `STORE-29` also cover `web2.go`, `relations.go`, `awareness.go`, `bizevents.go`, `ordeal.go`, `plugin_intel.go` and `plugin_fightsum.go`, and belong to issue #83. `STORE-34` and `STORE-35` cover `memconsolidate.go` and `fork_memory.go`, and belong to issue #264. A store is one of `memories.json`, `npcs.json`, `relationships.json`, `knowledge.json`, `chain.json`, `quests/quests.json` of `quest_store.go`, and the files of `phone.go`, `employees.go`, `intel_crime.go`, `plugin_sever.go`, `meetup.go`, `plugin_agency.go` and `weapongive.go`. A chain is one save with its own stores. `knowledge.json` is the one store all chains share. Romances and couples are in `romance.json` and `bonds.json`, which are no stores here. The configured embedding model is the provider's, or the offline embedder `local-hash-384` where no provider is configured.
 
 ## Scenarios
 
@@ -989,8 +989,6 @@ These requirements cover the save files of people and their stores, and `memory.
 | STORE-7 | The one when the disk is full | a store with a good file, and a write that fails | the companion saves the store | the good file is unchanged, and the log names the error |
 | STORE-8 | The one when several savers write at once | four goroutines that call `saveNPCStore` 300 times | they run together | `npcs.json` is valid JSON after each round |
 | STORE-9 | The one when a store file holds `null` | `relationships.json` with the content `null` | the companion loads it and calls `bumpRelation` | the relation is stored, and no panic |
-| STORE-10 | The one when the player switches chains | chain one and chain two, each with its own employees, romances and couples, debts, meet-ups and agency data, with changes in chain one not saved yet | the player switches to chain two, and each store is saved | each chain's files hold that chain's own data, chain one's last changes included, and `knowledge.json` is unchanged |
-| STORE-11 | The one when the new chain has no files | STORE-10, and a chain three with no files | the player switches to chain three | its own stores are empty, it has no romance and no couple, and `knowledge.json` and the loaded knowledge entries are unchanged |
 | STORE-12 | The one when the persistent counter restarts | an `npcs.json` that holds `vn-0001` and `vn-0002`, and a lost `chain.json` | a new person is made persistent | they get `vn-0003`, and the two others are unchanged |
 | STORE-13 | The one when a person changes while a prompt reads them | one goroutine that sets a person's metadata, traits and nicknames, and one that reads them through `npcSnapshot` and `allNPCs` | both run under the race detector | no race and no crash |
 | STORE-14 | The one when the player asks about lore in Russian | the language `ru` | the player says `что там с копами, деньгами и ураганом?` | the prompt has the lore and knowledge entries that `what about the cops, money and the hurricane?` brings |
@@ -1002,16 +1000,9 @@ These requirements cover the save files of people and their stores, and `memory.
 | STORE-20 | The one when a story must wait | a revenge story that is due while the player drives, or is indoors | the companion checks the story, and again once the player is on foot outside | the story is not used up by the first check, and starts at the second |
 | STORE-21 | The one when a crime's age is told | a crime of three hours ago | the companion builds the prompt text | `3 hours ago`, with one `ago` |
 | STORE-22 | The one when a suggestion arrives during a check | an open agency suggestion, and an AI check of the open ones that takes a while | the player adds a suggestion before the check ends | both the kept ones and the new one are open |
-| STORE-23 | The one when a reply comes after the chain was switched | a request for a bio, for a persona and for an agency suggestion about a person of one chain | the player switches to a chain with another person under the same key before each reply | that person, and the new chain's agency suggestions, stay as they were |
 | STORE-24 | The one when other ages are told | a sighting, a business event, a last meeting, a fight and an ordeal, each some minutes old, and then each just made | the companion builds each text | each older one has one `ago`, and each new one says `just now` without it |
 | STORE-25 | The one when a line is said to oneself or into a phone | none | an NPC's line has the target `self`, then `phone` | no relation is made for either |
-| STORE-26 | The one when a look is described while the chain is switched | a request to describe a person of one chain | the player switches to a chain with another person under the same key before the description comes | the request fails with HTTP 409, and that person stays as they were |
-| STORE-27 | The one when a request starts during the switch | two chains, each with its own person, memory and relation under the same key | requests read the chain's name and then the person, their memories and their relations while the player switches back and forth | each request sees only what belongs to the chain it read |
 | STORE-29 | The one when a save has nothing to remember | a chain with no memory and no knowledge entry | the dashboard reads `GET /api/fw/memory` | `npcs` and `knowledge` are each `[]` |
-| STORE-30 | The one when jobs change during a switch of chains | chain one with three jobs, whose last answer is not saved yet, and chain two with one job of its own | the player switches to chain two while jobs of chain one are changed and saved, and is then offered a job | the `quests.json` of each chain holds only that chain's jobs, chain one's last answer included. The new job's ID and message ID follow the last ones of chain two |
-| STORE-31 | The one when the new chain has no jobs | STORE-30, and chain three with no `quests.json` | the player switches to chain three, and is then offered a job | no job of another chain is listed or shown on the phone, and the new job is `quest_000001` |
-| STORE-32 | The one when a job's AI reply comes after the chain was switched | in turn: a small paid job the AI is writing for a stranger of chain one, a step of chain one's job `quest_000001` that waits for the AI's yes or no, and a text a person writes after a silent no, which the AI is still writing | the player switches to a chain with another person under the same key and its own `quest_000001` before each reply | no job is created in the new chain, its `quest_000001` keeps its step as it was, and no text is sent or stored in the new chain |
-| STORE-33 | The one when a memory waits during a switch of chains | two chains with a person under the same key in each, and memories of the person of chain one that wait to be written in a batch | the player switches to chain two, and the batch is written | its memories are in chain one's `memories.json` and in no store of chain two, and those that wait for the person of chain two are written apart from them |
 | STORE-34 | The one when a memory changes while its vector is computed | a memory whose new vector `reembedLater` waits for | the memory's text is changed before the vector comes | the late vector is dropped, and the memory's vector is that of its present text |
 | STORE-35 | The one when a memory is meant for the offline embedder | an embedding provider, a memory that `embedFor` keeps on `local-hash-384`, such as one of importance below 0.4, and a memory of importance 0.8 saved by `local-hash-384` | the companion loads the memories | only the second is sent to the provider |
 
@@ -1021,9 +1012,6 @@ These requirements cover the save files of people and their stores, and `memory.
 - Memories count as saved only after the file was written. Check: the tests named for `STORE-4`.
 - The offline embedder leaves out common Russian words and matches a Russian noun's forms, as it does for English. `tokens()` still returns Russian words whole. Check: the tests named for `STORE-5` and `MEM-1`.
 - No load or save of a store replaces the only good or the only damaged copy of its file. A store is written to a file of its own first, under a lock, and takes the store's name only after a complete write. Check: the tests named for `STORE-6`, `STORE-7`, `STORE-8` and `STORE-9`.
-- A switch of chains saves the old chain's stores into its own files and loads or empties each of them for the new one, and does the same with `romance.json` and `bonds.json`. The shared `knowledge.json` is left as it is. Check: the tests named for `STORE-10` and `STORE-11`.
-- Jobs belong to one chain, with the numbers their IDs are made from. They take part in a switch of chains, and are written and read, as the other stores are. Check: the tests named for `STORE-6`, `STORE-7`, `STORE-10`, `STORE-30` and `STORE-31`.
-- A job the AI writes, the AI's answer about a job's step, and a text the AI writes after a silent no are dropped where the chain was switched before the reply came. Check: the tests named for `STORE-32`.
 - A new persistent person never takes a key in use. Check: the tests named for `STORE-12`.
 - A copy of a person shares no map with the stored one. Check: the tests named for `STORE-13`, run with `go test -race`.
 - Russian words for the topics of the lore and knowledge keywords find the same entries as the English ones. Check: the tests named for `STORE-14`.
@@ -1033,11 +1021,7 @@ These requirements cover the save files of people and their stores, and `memory.
 - A sum with a currency word or decimals is read as its number. Check: the tests named for `STORE-19`.
 - A story is used up when it starts. Check: the tests named for `STORE-20`.
 - Crime ages and agency suggestions are kept as they are meant. Check: the tests named for `STORE-21` and `STORE-22`.
-- A reply is stored only in the chain it was asked for. Check: the tests named for `STORE-23`.
-- A memory that waits to be written belongs to the chain it was made in, also after a switch. Check: the tests named for `STORE-33`.
 - A vector is stored only with the text it was computed from. Check: the tests named for `STORE-34`.
-- An appearance is a reply too. Check: the tests named for `STORE-26`.
-- The chain's name and its people change in one step, and the old chain's memories and relations are removed in the same step, so no request pairs one chain's name with another chain's data. Check: the tests named for `STORE-27`.
 - Every age is told with at most one `ago`. Check: the tests named for `STORE-24`.
 - A relation is made only between people. Check: the tests named for `STORE-25`.
 - `GET /api/fw/memory` gives an empty list of people or of knowledge as `[]`. Check: the tests named for `STORE-29`.
@@ -1365,8 +1349,6 @@ These requirements cover who hears, answers and repeats what, in `companion/`: `
 | TALK-7 | The one when an NPC circles one topic in Russian | an NPC whose last three lines each hold `ураган`, then one whose last three each hold `что` | the companion calls `repeatedTopicNote` | a note that names `ураган`, then none |
 | TALK-8 | The one when a text limit meets Russian | none | the companion checks the repeat of `Да ты что, не на работе?` by `Ты не на пляже, да?`, the nickname `Солнышко моё ясное`, `length_greater: 10` on `Привет`, and an emote on a line of 100 Russian letters | no repeat, the nickname is accepted, no match, and an emote of 9.5 seconds |
 | TALK-9 | The one when a talk grows past 60 lines | an NPC with 60 lines of history | 80 more lines are added one at a time | the first line of the history block changes only when that line has left the history or the block would pass 40 lines |
-| TALK-10 | The one when an NPC echoes the last speaker | NPC A said `He's right.`, and NPC B's answer is `Yeah, he's right.` | the companion handles B's answer | it is not spoken, and it is in no history, event or log of spoken lines |
-| TALK-11 | The one when a companion may chime in | two companions, one of whom just said a line, in turn to the player and to somebody else, and random numbers below, then above, the chance | the companion picks who speaks next in the first round, then in a later round | after the line to the player nobody goes on with it, whatever the number. After the other line, the second companion speaks in the first round below the chance of 50 percent and not above it, and in a later round never |
 | TALK-12 | The one when one of three people stays quiet | three people addressed, of whom the first answers and the second answers `[QUIET]` | the third waits for their turn | their turn starts within one second of the second's answer |
 | TALK-13 | The one when the player looks at the in-game voice row | the engine `qwen3tts`, then `pockettts` | the player opens the row and goes through its choices | the row names the engine in use, and both engines are among the choices |
 | TALK-14 | The one when a phone call or a mutter opens like an agreement | an NPC who said `Smells like rain again.` less than 30 seconds ago, and another NPC who answers a line after someone said `I'm good, man, thanks.` | the other NPC says `Yeah, see you on Tuesday.` and `I'm good, man, call me tomorrow.` on the phone, then `Yeah, smells like trouble.` to themselves | all three lines are spoken and recorded |
@@ -1413,9 +1395,7 @@ These requirements cover who hears, answers and repeats what, in `companion/`: `
 - `repeatedTopicNote` finds words of any script and passes over common Russian words. Check: the tests named for `TALK-7`.
 - Limits on the length of a word, a nickname, a trigger's text and an emote count characters, spaces and punctuation included. Check: the tests named for `TALK-8`.
 - The start of the history block stays the same between lines as long as it can. Check: the tests named for `TALK-9`.
-- An answer held back as an echo leaves no trace as a spoken line. Check: the tests named for `TALK-10`.
 - A phone call or a mutter answers nobody, so it is never held back as an agreement with someone nearby or as an answer already given. The check against repeated lines still applies to it. Check: the tests named for `TALK-14`.
-- Nobody goes on with an NPC's line to the player unless the line names them. After an NPC's line to someone else, another companion joins in with a chance of 50 percent, once per chain. Check: the tests named for `TALK-11`.
 - A person who chose to stay quiet delays nobody. Check: the tests named for `TALK-12`.
 - The voice row lists every engine ViceNet has. Check: the tests named for `TALK-13`.
 - A stored `player_name` of `Jason` or `Lucia`, in English or as `Джейсон`, `Лючия`, `Лусия`, `Люсия` or `Лучия`, is no choice of the player: the name is that of the character they play, and the stored one only while the game names neither. Check: the tests named for `TALK-15`.
@@ -1454,11 +1434,9 @@ These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `o
 | --- | --- | --- | --- | --- |
 | EVT-1 | The one when an NPC texts from a visit or an errand | the language `ru`, then `en` | an NPC on a visit and one on an errand send each of their fixed texts | the stored and shown texts are Russian, then the English ones as before |
 | EVT-2 | The one when Living World texts the player | the language `ru` | the script's spark event sends its text | the text is Russian |
-| EVT-3 | The one when the player drives away from a business visit | a crew of three alive visitors | the player drives 400 m away | the visit ends as left, and no notice, memory or work log says that anyone is down |
 | EVT-4 | The one when a visit's crew is really down | a crew of three who all die near the player | the visit is checked | the visit ends as down, as before |
 | EVT-5 | The one when a ride starts with an old map marker | a marker at the airport, and a ride asked for to the beach | the ride starts, and the player then moves the marker | the ride goes to the beach, and changes only after the marker moved |
 | EVT-6 | The one when a driver waits at a distance | a driver parked 90 m from the NPC they pick up | the companion checks the ride 20 times | the driver stays in the waiting state and says one line |
-| EVT-7 | The one when a visited person is gone | a visit to an NPC the game removed | five minutes pass | the visit is over, and the visitor accepts a new one |
 | EVT-8 | The one when nobody finds a seat | a companion without a seat, and no second car | the search for a car ends | the companion is no longer busy, in the companion program and in the plugin |
 | EVT-9 | The one when an errand takes minutes | none | the model writes the errand time `20 minutes`, then `9 pm` | 20 minutes from now, then 21:00 |
 | EVT-10 | The one when an NPC talks on the phone or mutters | the game master picks a phone call, then a mutter | the NPC speaks | neither line is recorded as said to the player |
@@ -1481,8 +1459,8 @@ These requirements cover `ride.go`, `visit.go`, `errands.go`, `bizevents.go`, `o
 ## Requirements
 
 - A text an NPC sends is in the chosen language before it is stored, so the thread the model reads later is in it too. Check: the tests named for `EVT-1` and `EVT-2`.
-- A visitor out of the plugin's sight does not count as down. Check: the tests named for `EVT-3` and `EVT-4`.
-- A ride goes where it was asked to go until the player moves the marker, a waiting driver keeps waiting while they are within 120 m, and a visit ends five minutes after its target is gone. Check: the tests named for `EVT-5`, `EVT-6` and `EVT-7`.
+- A visit whose crew all died near the player ends as down. Check: the tests named for `EVT-4`.
+- A ride goes where it was asked to go until the player moves the marker, and a waiting driver keeps waiting while they are within 120 m. Check: the tests named for `EVT-5` and `EVT-6`.
 - A companion who gets no seat is released. Check: the tests named for `EVT-8`.
 - A length of time in an errand is not read as a time of day. Check: the tests named for `EVT-9`.
 - A phone call and a mutter are recorded as such. Check: the tests named for `EVT-10`.
@@ -1806,7 +1784,6 @@ These requirements cover a new fork script, `web/index.html`, `web/fork_dashboar
 | DASH-51 | The one when the provider tables are read on a common screen | the language `ru`, and a browser window 1,366 pixels wide | the player opens the providers table and the keys table | every column, those of upstream 2.3.6 included, is visible without scrolling sideways |
 | DASH-52 | The one when a mod author reads the API page | none | the test compares `companion/web/API.md` with the program | the page names `confidant` as a level with the player only, 4,000 kept AI calls and the meeting state `scheduled`. It says that a visitor within 120 metres comes as they are, and so does one within 250 metres who is in a car or while the player is indoors. It says that `POST /events/mod` takes the sender from `sender_name` or the header, and that `DELETE /actions/{name}` removes only actions a mod registered through the API |
 | DASH-53 | The one when a mod deletes an action that is not its kind | ViceNet's own action `FollowPlayer`, and an action registered through the API | a client sends `DELETE /api/v1/actions/{name}` for each | HTTP 404 and the first still works, then HTTP 200 and the second is gone |
-| DASH-55 | The one when a story of the Living World is listed | a visit that started 5 minutes ago | the player opens the page with the stories | the story's row in the table says `5 minutes ago`, with one `ago` |
 | DASH-56 | The one when a voice server is reinstalled | Qwen3-TTS installed, and in another run Pocket-TTS | the player presses `Reinstall` and accepts the question | ViceNet is asked to reinstall that server |
 | DASH-57 | The one when Whisper installs in a hidden tab | an install of Whisper is running, and the browser tab is hidden | ten seconds pass, then the player returns to the tab | the page asks for no state while hidden, and shows the current progress after the return |
 | DASH-58 | The one when an item arrives while the player's bio is open | the player's items `phone, map`, and the bio open for editing on the page `#player` | an NPC gives the player `lighter`, the player gives `map` away, and then adds `gum` on the page and saves | the stored items are `phone`, `lighter` and `gum` |
@@ -1837,7 +1814,7 @@ These requirements cover a new fork script, `web/index.html`, `web/fork_dashboar
 - The providers table and the keys table fit a window 1,366 pixels wide in Russian. Check: the tests named for `DASH-51`.
 - The API page states what the program does, and the API removes only the actions it registered. Check: the tests named for `DASH-52` and `DASH-53`.
 - The wizard opens with the provider most roles use, and a step without a change stores nothing over the roles, the voices or the speech language. Check: the tests named for `DASH-66`.
-- A time that passed is written with one `ago`, and in Russian a date has its Russian month and is never sent for translation. Check: the tests named for `DASH-55` and `DASH-64`.
+- In Russian a date has its Russian month and is never sent for translation. Check: the tests named for `DASH-64`.
 - `Reinstall` works for both local voice servers, and the Whisper page asks for no state in a hidden tab. Check: the tests named for `DASH-56` and `DASH-57`.
 - Items the player gained or gave away while the bio was open stay so after a save. Check: the tests named for `DASH-58`.
 - `POST /api/settings` ignores the providers, roles, keys, plugins and maps it never changes, whatever the case of their name, and stores nothing where one value has a wrong type. Check: the tests named for `DASH-59`.
