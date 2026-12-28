@@ -218,11 +218,11 @@ func bagSays(l []bagThing) string {
 	return fmt.Sprintf("%d things in it", n)
 }
 
-// bagNames: what is commonly found in a bag, by the game's item hash (build 1.0.2.1). The shipped item table has these names
-// only in Portuguese (label_tables/inventory_items.tsv), so they are written here in English.
+// bagNames: what is commonly found in a bag, by the game's item hash (build 1.0.2.1), with the game's own English text of
+// its label. The shipped item table has them only in Portuguese (label_tables/inventory_items.tsv).
 var bagNames = map[string]string{
-	"961ede90": "jewel", "f0c21b48": "precious jewel", "8f07f1c7": "fake jewel", "c7e59bac": "jewelry box",
-	"c4068de5": "half brick of cocaine", "befb879f": "weed", "446b2ffd": "meth", "2344ad8c": "purple drank",
+	"961ede90": "Jewelry", "f0c21b48": "Precious Jewelry", "8f07f1c7": "Imitation Jewelry", "c7e59bac": "Jewelry",
+	"c4068de5": "Half Brick Cocaine", "befb879f": "Weed", "446b2ffd": "Crystal", "2344ad8c": "Purple Drank",
 }
 
 // bagThingName: the name of a thing in the bag, "" when it isn't one of those.

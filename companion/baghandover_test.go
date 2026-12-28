@@ -91,8 +91,8 @@ func TestBagSays(t *testing.T) {
 		t.Error(a, b, c)
 	}
 	// with names: what is in it; one thing without a name and it's the count again
-	bagNames = map[string]string{"961ede90": "jewel", "c4068de5": "half brick of cocaine"}
-	if a, b := bagSays([]bagThing{{"961ede90", 2}, {"C4068DE5", 3}}), bagSays([]bagThing{{"961ede90", 2}, {"0badf00d", 1}}); a != "2 jewel, 3 half brick of cocaine" || b != "3 things in it" {
+	bagNames = map[string]string{"961ede90": "Jewelry", "c4068de5": "Half Brick Cocaine"}
+	if a, b := bagSays([]bagThing{{"961ede90", 2}, {"C4068DE5", 3}}), bagSays([]bagThing{{"961ede90", 2}, {"0badf00d", 1}}); a != "2 Jewelry, 3 Half Brick Cocaine" || b != "3 things in it" {
 		t.Error(a, "|", b)
 	}
 	for why, want := range map[string]string{"the player carries no bag": "You carry no bag to give", "they carry no bag": "Dana carries no bag",
@@ -104,14 +104,14 @@ func TestBagSays(t *testing.T) {
 	}
 }
 
-// The names of the things in a bag are English words, one for each hash.
+// The names of the things in a bag are the game's English text, one for each hash.
 func TestBagThingNames(t *testing.T) {
 	for h, n := range bagNames {
-		if len(h) != 8 || n == "" || strings.ToLower(n) != n || strings.IndexFunc(n, func(r rune) bool { return r > 127 }) >= 0 {
+		if len(h) != 8 || n == "" || strings.IndexFunc(n, func(r rune) bool { return r > 127 }) >= 0 {
 			t.Errorf("%s: %q", h, n)
 		}
 	}
-	if got := bagSays([]bagThing{{"BEFB879F", 2}, {"2344ad8c", 1}}); got != "2 weed, 1 purple drank" {
+	if got := bagSays([]bagThing{{"BEFB879F", 2}, {"2344ad8c", 1}}); got != "2 Weed, 1 Purple Drank" {
 		t.Error(got)
 	}
 }
