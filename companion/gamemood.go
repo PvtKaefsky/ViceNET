@@ -44,6 +44,7 @@ type gameMoodState struct {
 	frightAt             time.Time // the last moment they were frightened, and of what: aftershock.go
 	fright, frightWhy    string
 	frightRide           bool
+	fastRide             bool
 }
 
 var lastPlayerShot, lastAnyShot time.Time // (2.1.96) when the player / anyone near last fired
@@ -148,6 +149,8 @@ func readStateMood(s *Snapshot, p Ped, st *gameMoodState) (string, string) {
 		st.watAt = now
 	}
 	st.prevWat = p.Wat
+	// Hysteresis keeps small speed changes from starting a fresh reaction.
+	st.fastRide = p.Inpv && !p.Drv && (s.Player.Speed > 38 || st.fastRide && s.Player.Speed > 34)
 	switch {
 	case p.Cow:
 		return "terrified", "you're cowering, scared out of your mind"
@@ -157,10 +160,18 @@ func readStateMood(s *Snapshot, p Ped, st *gameMoodState) (string, string) {
 		return "terrified", rideDriver(s) + " just rolled the car with you in it"
 	case p.Inpv && !carHitsKnown(s) && s.Player.Vcol && s.Player.Speed > 8: // known: told above, with what it was
 		return "shaken", pn + " just crashed the car with you in it"
-	case p.Inpv && !p.Drv && s.Player.Speed > 38 && likesSpeed(npcSnapshot(p.ID), s.Player.Speed): // ridetraits.go
-		return "excited", fmt.Sprintf("%s is driving really fast (%.0f mph) with you in the car", rideDriver(s), s.Player.Speed*2.237)
-	case p.Inpv && !p.Drv && s.Player.Speed > 38: // not the one at the wheel: "reckless" below
-		return "scared", fmt.Sprintf("%s is driving way too fast (%.0f mph) with you in the car", rideDriver(s), s.Player.Speed*2.237)
+	case st.fastRide:
+		switch passengerAppraisal(npcSnapshot(p.ID), "speed", s.Player.Speed) {
+		case "excited":
+			return "excited", fmt.Sprintf("%s is driving really fast (%.0f mph) with you in the car", rideDriver(s), s.Player.Speed*2.237)
+		case "scared":
+			return "scared", fmt.Sprintf("%s is driving way too fast (%.0f mph) with you in the car", rideDriver(s), s.Player.Speed*2.237)
+		}
+		// A neutral passenger can still be concerned about an active pursuit.
+		if (p.Follower || p.Guard) && s.Player.Wanted > 0 {
+			return "nervous", fmt.Sprintf("the cops are after %s (%d stars) and you're with him", pn, s.Player.Wanted)
+		}
+		return "", ""
 	case p.Mv == "underwater":
 		return "panicked", "you're underwater"
 	case p.Mv == "fall":
@@ -426,7 +437,12 @@ func gameMoodTick() {
 				continue
 			}
 		}
-		react := changed && now.Sub(st.lastReact) > 25*time.Second && st.lastEmit != mood
+		rideEscalated := p.Inpv && (mood == "shaken" || mood == "shocked" || mood == "panicked") &&
+			(st.lastEmit == "excited" || st.lastEmit == "scared" || st.lastEmit == "jolted")
+		react := changed && (now.Sub(st.lastReact) > 25*time.Second || rideEscalated) && st.lastEmit != mood
+		if react && mood == "jolted" && p.Inpv && !p.Drv && passengerAppraisal(npcSnapshot(p.ID), "small", 0) == "" {
+			react = false
+		}
 		if freshHurt { // this one says it now, on the combat model; the slower mood reaction stands aside
 			react = false
 			st.lastReact, st.lastEmit = now, st.mood

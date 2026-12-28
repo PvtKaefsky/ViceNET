@@ -113,6 +113,9 @@ func passengersReact(what string, importance int) {
 		}
 	}
 	trig += crashSeenNote(s, what)
+	if kind, _ := rideHappened(trig); kind == "small" && passengerAppraisal(npcSnapshot(r.ID), kind, 0) == "" {
+		return
+	}
 	requestSpeak(P2Urgent, "passenger", trig, 0, func(t *SpeechTurn) { npcRespondT(r.ID, "player", trig, 0, t) })
 }
 

@@ -162,6 +162,9 @@ func questHeard(speaker, target, text string) {
 				continue
 			}
 			if speaker == "player" && target == n.ID {
+				if o.Type == "ReportBack" && !reportMentionsSubject(&o, text) {
+					continue
+				}
 				qSigMu.Lock()
 				sigOfLocked(k).PlayerLines++
 				qSigMu.Unlock()
@@ -230,7 +233,7 @@ func questTexted(key, text string, fromPlayer bool) {
 		k := q.ID + "/" + o.ID
 		switch o.Type {
 		case "ReportBack":
-			if fromPlayer && pStr(&o, "how") != "person" {
+			if fromPlayer && pStr(&o, "how") != "person" && reportMentionsSubject(&o, text) {
 				qSigMu.Lock()
 				sigOfLocked(k).Texted = true
 				qSigMu.Unlock()
@@ -448,7 +451,8 @@ func init() {
 			return objResult{Progress: fmt.Sprintf("%s: %s away", n.Name, distWords(d))}
 		}})
 	regObj(&objHandler{Name: "ReportBack", Phase: 2, Desc: "Tell someone (default: the giver) how it went: a text, or in person (they answer you).",
-		Params:   []objParam{{"actorId", "string", "their ViceNet ID (default: the giver)", false}, {"how", "string", "text | person | either (default either)", false}},
+		Params: []objParam{{"actorId", "string", "their ViceNet ID (default: the giver)", false}, {"how", "string", "text | person | either (default either)", false},
+			{"aboutObjectiveId", "string", "ID of the completed step this report is about", false}, {"reportSubject", "string", "new information the recipient needs", false}},
 		Validate: defaultGiver,
 		Start:    func(q *Quest, o *QuestObjective, s *Snapshot) { sigReset(q, o) },
 		Tick: func(q *Quest, o *QuestObjective, s *Snapshot, gm int64) objResult {
@@ -901,6 +905,12 @@ func moneyWords(v float64) string {
 // giverSideNote (2.2.52): the giver's own side, said plainly. Dariela, who'd asked for filters, said "I got 'em.
 // Was just dropping 'em off at your place... saved you a trip" to the man bringing them.
 func giverSideNote(q Quest) string {
+	for i := len(q.Transactions) - 1; i >= 0; i-- {
+		tx := q.Transactions[i]
+		if tx.Kind == "item" && txnDone(tx.Status) && tx.SenderID == "player" && tx.RecipientID == q.GiverID {
+			return fmt.Sprintf(" You already received %s from %s. Acknowledge the handover. Only discuss further work if the quest has a separate active step for it.", tx.Item, playerName())
+		}
+	}
 	var bring []string
 	for _, o := range q.Objectives {
 		if (o.Type == "DeliverItem" || o.Type == "ReportBack") && stepActor(&q, o) == q.GiverID {
@@ -917,7 +927,7 @@ func giverSideNote(q Quest) string {
 	if len(bring) == 0 {
 		return " You don't do the steps yourself: you wait for them."
 	}
-	return fmt.Sprintf(" You don't have %s: %s is getting it and bringing it to you. When they hand it over, you take it and thank them; never say you got it or brought it.", bring[0], playerName())
+	return fmt.Sprintf(" You don't have %s yet: %s is getting it and bringing it to you for this job. When they hand it over, take it and acknowledge it. Don't assign extra work or invent an ongoing role.", bring[0], playerName())
 }
 
 // stepForPerson (2.2.52): a step in the words of someone in it, so they know which part is theirs. The steps are

@@ -110,6 +110,7 @@ for _ in range(80):
     try: s = socket.create_connection(("127.0.0.1", 18095)); break
     except OSError: time.sleep(0.1)
 rx = []
+active_scenarios = {}
 def reader():
     buf = b""
     while True:
@@ -119,7 +120,10 @@ def reader():
         while b"\n" in buf:
             line, buf = buf.split(b"\n", 1); l = line.decode(); rx.append(l)
             f = l.split("\t")
-            if f[0] == "EXISTS":   # the fake game: the persistent NPC's old entity is gone
+            if f[:2] == ["ACT", "scenario"]:
+                scenario, duration = f[4].split(":")
+                active_scenarios[f[2]] = (int(scenario, 0), time.monotonic() + int(duration) / 1000)
+            elif f[0] == "EXISTS":   # the fake game: the persistent NPC's old entity is gone
                 send({"t": "exists", "req": f[1], "exists": False})
             elif f[0] == "SPAWN":
                 send({"t": "spawned", "req": f[1], "ok": True, "id": "9" * 32, "why": ""})
@@ -138,6 +142,12 @@ def heartbeat():
         time.sleep(0.25)
         if last_snap[0] is not None:
             o = dict(last_snap[0]); o["ms"] = int(time.time() * 1000)
+            scenarios = active_scenarios.copy()
+            o["peds"] = [
+                dict(p, scen=True, scnt=scenarios[p["id"]][0])
+                if p["id"] in scenarios and scenarios[p["id"]][1] > time.monotonic()
+                else p for p in o["peds"]
+            ]
             if game_paused[0]: o["gt"] = 12345          # the game timer stops in the pause menu
             elif "gt" in o: o["gt"] = o["ms"]
             try:
@@ -209,8 +219,10 @@ key(0x0D)
 wait_for(lambda: has("ACT\tbodyguard\t" + A), "embedded action FollowPlayer -> ACT bodyguard")
 wait_for(lambda: noticed("is with you (companion)"), "notification: companion")
 wait_for(lambda: has("PKG\t" + A + "\ttalk"), "conversation package: stop, face, follow")
-wait_for(lambda: any(p["name"] == "ViceNet_TalkToPlayerPackage" and p["actor"] == A for p in api("/api/fw/packages")), "package listed")
+wait_for(lambda: any(e["type"] == "package_apply" and e["originator"] == A and
+                     e["data"]["package"] == "ViceNet_TalkToPlayerPackage" for e in api("/api/fw/bus")), "talk package applied")
 wait_for(lambda: has("ACT\tscenario\t" + A), "emote played")
+wait_for(lambda: api("/api/emotes/log"), "verified emote logged")
 el = api("/api/emotes/log")
 assert el and el[0]["query"] == "dance" and el[0]["method"] == "meta LLM" and el[0]["chosen"], el[:1]
 print("emote:", el[0]["chosen"]["name"], "via", el[0]["method"])

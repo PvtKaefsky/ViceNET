@@ -438,6 +438,19 @@ func hangoutPlacesIn(places []Place, g NPC, p *hangoutPlan) (area string, list [
 		d float64
 	}
 	var inArea, near []pd
+	budget := playerOutingBudget(currentWorld())
+	venueDistance := func(pl Place, x, y float64) float64 {
+		d := math.Hypot(pl.X-x, pl.Y-y)
+		if !budget.known || budget.funds < 100 {
+			switch pl.Category {
+			case "Nightlife", "Shopping", "Hotels & Resorts":
+				d += 1200
+			case "Food & Drink":
+				d += 350
+			}
+		}
+		return d
+	}
 	seen := map[string]bool{}
 	ax, ay, an := 0.0, 0.0, 0.0
 	for _, pl := range places {
@@ -449,21 +462,20 @@ func hangoutPlacesIn(places []Place, g NPC, p *hangoutPlan) (area string, list [
 			ax, ay, an = ax+pl.X, ay+pl.Y, an+1
 			if fits(pl) {
 				seen[ln] = true
-				inArea = append(inArea, pd{pl, math.Hypot(pl.X-bx, pl.Y-by)})
+				inArea = append(inArea, pd{pl, venueDistance(pl, bx, by)})
 			}
 			continue
 		}
 		if fits(pl) {
-			d := math.Hypot(pl.X-bx, pl.Y-by)
-			if d < 5000 {
-				near = append(near, pd{pl, d})
+			if math.Hypot(pl.X-bx, pl.Y-by) < 5000 {
+				near = append(near, pd{pl, venueDistance(pl, bx, by)})
 			}
 		}
 	}
 	if area != "" && len(inArea) == 0 && an > 0 { // the area has none of that kind: the right kind nearest to it
 		cx, cy := ax/an, ay/an
 		for i := range near {
-			near[i].d = math.Hypot(near[i].p.X-cx, near[i].p.Y-cy)
+			near[i].d = venueDistance(near[i].p, cx, cy)
 		}
 	}
 	sort.Slice(inArea, func(i, j int) bool { return inArea[i].d < inArea[j].d })

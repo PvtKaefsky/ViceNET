@@ -113,32 +113,33 @@ type QuestHistoryEntry struct {
 
 // Quest: one quest (definition and its state, in one record).
 type Quest struct {
-	ID           string                    `json:"id"`
-	Casual       bool                      `json:"casual,omitempty"` // (2.2.39) a companion's small thing, asked in person
-	TemplateID   string                    `json:"templateId,omitempty"`
-	Title        string                    `json:"title"`
-	Category     string                    `json:"category,omitempty"`
-	Summary      string                    `json:"summary,omitempty"` // what the giver says the job is
-	GiverID      string                    `json:"giverId"`           // ViceNet ID
-	GiverKey     string                    `json:"giverKey,omitempty"`
-	GiverName    string                    `json:"giverName,omitempty"`
-	Status       QuestStatus               `json:"status"`
-	DecisionMode string                    `json:"decisionMode,omitempty"` // explicit | silent (when declined)
-	Participants []QuestParticipant        `json:"participants,omitempty"`
-	Locations    map[string]*QuestLocation `json:"locations,omitempty"`
-	Objectives   []*QuestObjective         `json:"objectives"`
-	Current      int                       `json:"currentObjective"`
-	Rewards      QuestReward               `json:"rewards"`
-	Source       string                    `json:"source,omitempty"`             // api | dashboard | intelengine | mod:<name>
-	NewPeople    []string                  `json:"newPeople,omitempty"`          // (2.2.11) people made for this job (ViceNet IDs)
-	Transactions []QuestTransaction        `json:"transactions,omitempty"`       // (2.2.36) money and items that changed hands for it (quest_txn.go)
-	FollowUpOf   string                    `json:"followUpOf,omitempty"`         // (2.2.36) the quest this one follows from (a refusal's consequence)
-	WorldCtx     *QuestWorldCtx            `json:"worldContext,omitempty"`       // (2.2.58) the World Registry records it's bound to
-	StoryID      string                    `json:"storyId,omitempty"`            // (2.2.67) the story it comes of (BV-1227-1044-K7Q2)
-	StartGame    int64                     `json:"startsAtGameMinute,omitempty"` // (2.2.67) a mission for a time: taken on, it starts then
-	FollowUpID   string                    `json:"followUpQuestId,omitempty"`    // (2.2.58) the job that came of this one
-	Hangout      *HangoutInfo              `json:"hangout,omitempty"`            // (2.2.41) a hangout: no pay; relationship, needs and one shared experience
-	newRefs      map[string]string         // (2.2.59) new:<key> -> the person made for it (while the answer is parsed)
+	ID            string                    `json:"id"`
+	Casual        bool                      `json:"casual,omitempty"`        // (2.2.39) a companion's small thing, asked in person
+	AssessedOffer bool                      `json:"assessedOffer,omitempty"` // unsolicited IntelEngine offer; rechecked before sending
+	TemplateID    string                    `json:"templateId,omitempty"`
+	Title         string                    `json:"title"`
+	Category      string                    `json:"category,omitempty"`
+	Summary       string                    `json:"summary,omitempty"` // what the giver says the job is
+	GiverID       string                    `json:"giverId"`           // ViceNet ID
+	GiverKey      string                    `json:"giverKey,omitempty"`
+	GiverName     string                    `json:"giverName,omitempty"`
+	Status        QuestStatus               `json:"status"`
+	DecisionMode  string                    `json:"decisionMode,omitempty"` // explicit | silent (when declined)
+	Participants  []QuestParticipant        `json:"participants,omitempty"`
+	Locations     map[string]*QuestLocation `json:"locations,omitempty"`
+	Objectives    []*QuestObjective         `json:"objectives"`
+	Current       int                       `json:"currentObjective"`
+	Rewards       QuestReward               `json:"rewards"`
+	Source        string                    `json:"source,omitempty"`             // api | dashboard | intelengine | mod:<name>
+	NewPeople     []string                  `json:"newPeople,omitempty"`          // (2.2.11) people made for this job (ViceNet IDs)
+	Transactions  []QuestTransaction        `json:"transactions,omitempty"`       // (2.2.36) money and items that changed hands for it (quest_txn.go)
+	FollowUpOf    string                    `json:"followUpOf,omitempty"`         // (2.2.36) the quest this one follows from (a refusal's consequence)
+	WorldCtx      *QuestWorldCtx            `json:"worldContext,omitempty"`       // (2.2.58) the World Registry records it's bound to
+	StoryID       string                    `json:"storyId,omitempty"`            // (2.2.67) the story it comes of (BV-1227-1044-K7Q2)
+	StartGame     int64                     `json:"startsAtGameMinute,omitempty"` // (2.2.67) a mission for a time: taken on, it starts then
+	FollowUpID    string                    `json:"followUpQuestId,omitempty"`    // (2.2.58) the job that came of this one
+	Hangout       *HangoutInfo              `json:"hangout,omitempty"`            // (2.2.41) a hangout: no pay; relationship, needs and one shared experience
+	newRefs       map[string]string         // (2.2.59) new:<key> -> the person made for it (while the answer is parsed)
 
 	OfferDurationGameMinutes      int `json:"offerDurationGameMinutes,omitempty"`
 	CompletionDurationGameMinutes int `json:"completionDurationGameMinutes,omitempty"`

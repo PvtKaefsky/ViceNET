@@ -350,7 +350,7 @@ func validateQuest(q *Quest) error {
 			}
 		}
 	}
-	return nil
+	return validateQuestContinuity(q)
 }
 
 func mapVals(m map[string]string) []string {
@@ -392,6 +392,11 @@ func createQuest(q *Quest, source string) (Quest, error) {
 
 // offerQuest: the giver texts you the offer; it waits for your answer (Pending). Nothing is spawned or set up.
 func offerQuest(id, text string) (Quest, error) {
+	if q, ok := questCopy(id); ok {
+		if err := checkGeneratedOffer(q, text); err != nil {
+			return Quest{}, err
+		}
+	}
 	// (2.2.10) a companion (with you right now) never gives you a job
 	questMu.Lock()
 	gk := ""
@@ -709,9 +714,12 @@ func questTick() {
 			if h == nil || h.Tick == nil {
 				continue
 			}
-			inferStepLocation(q, q.Current)    // (2.2.7) a step started before 2.2.7 gets its place too (no-op once set)
+			inferStepLocation(q, q.Current) // (2.2.7) a step started before 2.2.7 gets its place too (no-op once set)
+			reportSkip := redundantDeliveryReport(q, o, completedQuestObjectives(q), true)
 			r, caught := bizQuestCatchUp(q, o) // (2.2.44) a visit already decided: its quest catches up
-			if !caught {
+			if reportSkip != "" {
+				r = objResult{Done: true}
+			} else if !caught {
 				r = h.Tick(q, o, s, gm)
 			}
 			if r.Progress != o.Progress && !r.Done && !r.Failed {
@@ -719,13 +727,20 @@ func questTick() {
 			}
 			switch {
 			case r.Done:
-				dones = append(dones, stepDone{copyQuest(q), *o, sigRead(q, o).Following}) // (2.2.7) what follows in the world
-				o.Status, o.DoneAt, o.Progress = ObjCompleted, time.Now(), ""
-				q.hist("objective_completed", string(ObjActive), string(ObjCompleted), o.ID, "")
+				event := "quest_objective_completed"
+				if reportSkip != "" {
+					o.Status, o.Reason, o.Progress = ObjSkipped, reportSkip, ""
+					q.hist("objective_skipped", string(ObjActive), string(ObjSkipped), o.ID, reportSkip)
+					event = "quest_objective_skipped"
+				} else {
+					dones = append(dones, stepDone{copyQuest(q), *o, sigRead(q, o).Following})
+					o.Status, o.DoneAt, o.Progress = ObjCompleted, time.Now(), ""
+					q.hist("objective_completed", string(ObjActive), string(ObjCompleted), o.ID, "")
+				}
 				dirty = true
 				oc := *o
-				out = append(out, questAnnounce{kind: "quest_objective_completed", q: copyQuest(q), obj: &oc})
-				if next := nextObjectiveIndex(q, o, true); next >= 0 {
+				out = append(out, questAnnounce{kind: event, q: copyQuest(q), obj: &oc, quiet: reportSkip != ""})
+				if next := nextMeaningfulObjectiveLocked(q, o); next >= 0 {
 					skipBetweenLocked(q, next)
 					startObjectiveLocked(q, next)
 					n := *q.cur()
@@ -1012,7 +1027,7 @@ func questWaypoint(q Quest) { questWaypointX(q, false) }
 // questWaypointX: force: you asked for it (tracking the mission): it replaces your own.
 func questWaypointX(q Quest, force bool) {
 	o := q.cur()
-	if o == nil {
+	if o == nil || o.Type == "ReportBack" && pStr(o, "how") == "text" {
 		return
 	}
 	if x, y, z, ok := stepSpot(q, o, currentWorld()); ok { // (2.2.6) the person first where the step is about one

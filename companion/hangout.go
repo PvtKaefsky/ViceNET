@@ -35,6 +35,7 @@ import (
 	"math/rand"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -42,20 +43,21 @@ import (
 
 // HangoutInfo: what makes a quest a hangout (saved with it).
 type HangoutInfo struct {
-	PlanID       string            `json:"planId,omitempty"`
-	Organizer    string            `json:"organizer"` // key
-	Initiator    string            `json:"initiator"` // player | npc
-	Participants []string          `json:"participants"`
-	Tier         string            `json:"tier"` // short | outing | extended | celebration
-	Activity     string            `json:"activity,omitempty"`
-	Surprises    []HangoutSurprise `json:"surprises,omitempty"`
-	Present      map[string]int    `json:"present,omitempty"`  // key -> game minutes really spent with the player
-	With         []string          `json:"with,omitempty"`     // keys collected and with the player now
-	Rewarded     map[string]string `json:"rewarded,omitempty"` // key -> what they got (shown after)
-	Ended        string            `json:"ended,omitempty"`
-	Names        map[string]string `json:"names,omitempty"`           // key -> name (the dashboard)
-	Joined       []string          `json:"joined,omitempty"`          // (2.2.46) keys who became your companions for it (let go when it ends)
-	StartGame    int64             `json:"startGameMinute,omitempty"` // (2.2.59) the game minute agreed (0: now)
+	PlanID            string            `json:"planId,omitempty"`
+	Organizer         string            `json:"organizer"` // key
+	Initiator         string            `json:"initiator"` // player | npc
+	Participants      []string          `json:"participants"`
+	Tier              string            `json:"tier"` // short | outing | extended | celebration
+	Activity          string            `json:"activity,omitempty"`
+	Surprises         []HangoutSurprise `json:"surprises,omitempty"`
+	Present           map[string]int    `json:"present,omitempty"`  // key -> game minutes really spent with the player
+	With              []string          `json:"with,omitempty"`     // keys collected and with the player now
+	Rewarded          map[string]string `json:"rewarded,omitempty"` // key -> what they got (shown after)
+	Ended             string            `json:"ended,omitempty"`
+	Names             map[string]string `json:"names,omitempty"`           // key -> name (the dashboard)
+	Joined            []string          `json:"joined,omitempty"`          // (2.2.46) keys who became your companions for it (let go when it ends)
+	StartGame         int64             `json:"startGameMinute,omitempty"` // (2.2.59) the game minute agreed (0: now)
+	GroupIntroduction bool              `json:"groupIntroduction,omitempty"`
 }
 
 // HangoutSurprise: an optional development, planned up front, used only when its moment comes.
@@ -90,6 +92,9 @@ type hangoutPlan struct {
 	PropertyID   string // (2.2.58) the registered property agreed as the venue
 	HostKey      string // (2.2.58) whose place / gathering it is
 	StartGame    int64  // (2.2.59) the game minute it's for (0: now)
+	GuestCount   int
+	GuestRequest string
+	MeetingPlace string
 }
 
 var (
@@ -112,12 +117,20 @@ var (
 
 // ---------------------------------------------------------------- plans
 
-func newHangoutPlan(org NPC, text, activity, prefs string, people []string) *hangoutPlan {
+func newHangoutPlan(org NPC, text, activity, prefs string, people []string, options ...map[string]string) *hangoutPlan {
 	hgMu.Lock()
 	defer hgMu.Unlock()
 	hgSeq++
 	p := &hangoutPlan{ID: fmt.Sprintf("hg-%d-%d", time.Now().Unix()%100000, hgSeq), Organizer: org.Key, Name: org.Name, Text: text,
 		Activity: activity, Prefs: prefs, Participants: people, Created: time.Now(), Status: "proposed"}
+	if len(options) > 0 {
+		params := options[0]
+		p.GuestCount, _ = strconv.Atoi(params["_guest_count"])
+		p.GuestCount = max(0, min(5, p.GuestCount))
+		p.GuestRequest, p.MeetingPlace = params["_guest_request"], params["place"]
+		p.When = params["time"]
+		p.StartGame = hangoutStartFor(p.When)
+	}
 	// one proposal at a time per organiser: a new one replaces the last one still only proposed
 	for _, x := range hgPlans {
 		if x.Organizer == org.Key && x.Status == "proposed" {
@@ -198,6 +211,10 @@ const hangoutObjTypes = "CollectParticipants, MeetGroup, GoToLocation, VisitLoca
 // hangoutExtra (2.2.41): planned apart (by text or from the dashboard), and a template's shape.
 func hangoutExtra(g NPC, p *hangoutPlan) string {
 	var b strings.Builder
+	fmt.Fprintf(&b, "- Budget guidance for choosing activities (private, never quoted to the player): %s\n- Organiser preferences: %s\n", playerOutingBudget(currentWorld()).note(), socialStyle(g))
+	if p.GuestCount > 1 {
+		fmt.Fprintf(&b, "- This is a group introduction for at least %d distinct guests, apart from the organiser. Honor the preference %q. The first objective is a required MeetGroup at exactly %q. Put all those guests in its participantIds. Include the organiser when planned by text.\n", p.GuestCount, p.GuestRequest, p.MeetingPlace)
+	}
 	b.WriteString(hangoutPlacesText(g, p)) // (2.2.42) the places that fit what they said, where they said
 	if p.Phone {
 		fmt.Fprintf(&b, "- %s and %s are NOT together now (it was planned by text). The FIRST step brings them together: either MeetGroup at the meeting place with %s's own id (%s) in participantIds (plus anyone coming), or CollectParticipants where %s is (their id in participantIds) when %s is picking them up. Every later step that needs them lists them too.\n", g.Name, playerName(), g.Name, g.VNID, g.Name, playerName())
@@ -361,11 +378,16 @@ func buildHangoutQuest(planID string, startNow bool) (string, error) {
 
 // parseHangoutQuest: the job parser (real places, real people, the steps the game can check), plus the hangout's
 // own rules: up to five steps of the hangout kinds, no money, the surprises checked like steps.
-func parseHangoutQuest(out string, g NPC, p *hangoutPlan) (*Quest, error) {
+func parseHangoutQuest(out string, g NPC, p *hangoutPlan) (_ *Quest, resultErr error) {
 	q, _, err := parseIntelQuestX(out, g, true)
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if resultErr != nil {
+			dropMissionPeople(q.NewPeople)
+		}
+	}()
 	if len(q.Objectives) > 5 {
 		return nil, fmt.Errorf("%d steps: a hangout has 1 to 5", len(q.Objectives))
 	}
@@ -418,6 +440,12 @@ func parseHangoutQuest(out string, g NPC, p *hangoutPlan) (*Quest, error) {
 			info.Participants = append(info.Participants, n.Key)
 			info.Names[n.Key] = n.Name
 		}
+	}
+	if p.GuestCount > 1 {
+		if err := validateGroupMeetup(q, g, p); err != nil {
+			return nil, err
+		}
+		info.GroupIntroduction = true
 	}
 	info.Names[g.Key] = g.Name
 	{ // (2.2.59) new people who are the organiser's thought-up contacts become those contacts (a bond, the record)
@@ -703,7 +731,7 @@ func init() {
 			// else, it's done.
 			keys, need := objPeopleKeys(q, o), []string(nil)
 			for _, k := range keys {
-				if !hangoutWithYou(s, k) {
+				if q.Hangout != nil && q.Hangout.GroupIntroduction || !hangoutWithYou(s, k) {
 					need = append(need, k)
 				}
 			}
@@ -718,6 +746,14 @@ func init() {
 				return objResult{Progress: fmt.Sprintf("meet %s at %s (%s away)", strings.Join(names, ", "), l.Label, distWords(d))}
 			}
 			here := hangoutPeopleAt(s, need, s.Player.X, s.Player.Y, r)
+			if q.Hangout != nil && q.Hangout.GroupIntroduction {
+				here = here[:0]
+				for _, k := range need {
+					if p, ok := s.ped(entOf(k)); ok && !p.Dead && !p.Veh && !p.Flee && s.distToPlayer(p) < 10 {
+						here = append(here, k)
+					}
+				}
+			}
 			if len(here) >= len(need) {
 				return objResult{Done: true}
 			}
@@ -1542,7 +1578,7 @@ func hangoutHeardKey(key, said string) {
 		hgMu.Lock()
 		p.Status, p.Why = "cancelled", "you said not now"
 		hgMu.Unlock()
-	case hangoutYesRe.MatchString(said):
+	case hangoutYesRe.MatchString(said) || p.GuestCount > 1 && agreedToGroup(said):
 		go buildHangoutQuest(p.ID, true)
 	}
 }
@@ -1626,13 +1662,13 @@ func phonePlanHangout(n NPC, prm map[string]string) string {
 		}
 	}
 	prefs := strings.TrimSpace(strings.Join(nonEmpty(prm["place"], prm["preferences"]), "; "))
-	p := newHangoutPlan(n, firstNonEmpty(prm["_reply"], prm["activity"]), prm["activity"], prefs, people)
+	p := newHangoutPlan(n, firstNonEmpty(prm["_reply"], prm["activity"]), prm["activity"], prefs, people, prm)
 	hgMu.Lock()
 	p.Phone, p.When = true, strings.TrimSpace(prm["time"])
 	p.StartGame = hangoutStartFor(p.When) // (2.2.59) a time named: it waits for it
 	hgMu.Unlock()
 	pl := prm["_player"]
-	if hangoutPreAgreed(n.Key) || hangoutYesRe.MatchString(pl) || (hangoutAskRe.MatchString(pl) && hangoutGoRe.MatchString(pl)) {
+	if p.GuestCount < 2 && (hangoutPreAgreed(n.Key) || hangoutYesRe.MatchString(pl) || (hangoutAskRe.MatchString(pl) && hangoutGoRe.MatchString(pl))) {
 		go buildHangoutQuest(p.ID, true)
 		return "Hangout: planning " + firstNonEmpty(prm["activity"], "the outing")
 	}
@@ -1655,13 +1691,15 @@ func hangoutOK(n NPC) bool {
 	if n.Key == "" || n.Police {
 		return false
 	}
-	if isCompanionNPC(n) {
-		return true
-	}
 	v := relView(n.Key)
 	switch v.Level {
-	case "Stranger", "Hostile", "Disliked":
+	case "Hostile", "Disliked":
 		return false
+	case "Stranger":
+		return isCompanionNPC(n)
+	}
+	if isCompanionNPC(n) {
+		return true
 	}
 	_, emp := employeeByKey(n.Key)
 	return !emp || v.Affinity >= 25 // an employee only with a real personal relationship
@@ -1670,8 +1708,8 @@ func hangoutOK(n NPC) bool {
 func hangoutActions() []*ActionDef {
 	return []*ActionDef{
 		{Name: "PlanHangout", Category: "Social", DefaultOn: true,
-			Params:      `{"activity": "what you'd do (beach, food, drinks, a drive...)", "participants": "friends of yours to bring, by name, or empty", "preferences": "anything that shapes it (somewhere quiet, cheap, tonight...)"}`,
-			Description: "{{ player.name }} wants to do something fun or relaxing with you (\"let's plan something\", \"what do you want to do today?\", \"I'm bored\", \"night out?\"). Propose a CONCRETE plan in your line (where, what, maybe a friend of yours: \"let's pick up Vanessa, hit the beach a couple hours, then smoothies\"), never a vague \"sure, whatever you want\". Say it like you're up for it (friendly, not suspicious of why they asked). It's a plan until they agree.",
+			Params:      `{"activity": "what you'd do together or why you're meeting", "place": "exact place you propose in your line", "time": "now or a game time you propose in your line", "participants": "friends of yours to bring, by name, or empty", "preferences": "anything that shapes it (somewhere quiet, cheap, tonight...)"}`,
+			Description: "{{ player.name }} wants to do something together or meet several of your friends. Propose a concrete plan in your line: what, where, when, and who or what group. A single immediate introduction uses BringFriend. A group plan waits for their agreement.",
 			Effect:      "your plan is kept; when they agree it becomes a Hangout (no money: a good time together)", When: "they ask you to plan or do something together (2.2.41)",
 			eligible: func(p Ped, n NPC, s *Snapshot) bool { // = can_plan_hangout; is_in_combat == false
 				_, busy := activeHangoutOf(n.Key)
@@ -1688,9 +1726,9 @@ func hangoutActions() []*ActionDef {
 					}
 				}
 				said := firstNonEmpty(prm["_line"], prm["activity"])
-				p := newHangoutPlan(n, said, prm["activity"], prm["preferences"], people)
+				p := newHangoutPlan(n, said, prm["activity"], strings.Join(nonEmpty(prm["place"], prm["preferences"]), "; "), people, prm)
 				// the ask already said go: started now (written in the background)
-				if pl, at := lastPlayerLineTo(n.ID); hangoutPreAgreed(n.Key) || (time.Since(at) < 2*time.Minute && hangoutAskRe.MatchString(pl) && hangoutGoRe.MatchString(pl)) {
+				if pl, at := lastPlayerLineTo(n.ID); p.GuestCount < 2 && (hangoutPreAgreed(n.Key) || (time.Since(at) < 2*time.Minute && hangoutAskRe.MatchString(pl) && hangoutGoRe.MatchString(pl))) {
 					go buildHangoutQuest(p.ID, true)
 					return n.Name + " is planning the outing"
 				}
@@ -1703,6 +1741,10 @@ func hangoutActions() []*ActionDef {
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
 				p := latestPlan(n.Key)
 				if p == nil {
+					return ""
+				}
+				if pl, at := lastPlayerLineTo(n.ID); p.GuestCount > 1 && (at.Before(p.Created) || !agreedToGroup(pl)) {
+					prm["_failed"] = playerName() + " hasn't agreed to this group meetup"
 					return ""
 				}
 				if pl, at := lastPlayerLineTo(n.ID); !hangoutPreAgreed(n.Key) && (time.Since(at) > 3*time.Minute || hangoutSaysNo(pl)) {

@@ -108,7 +108,7 @@ func intelGivers() []NPC {
 		if n.Following || n.Guard || busy[n.Key] {
 			continue // one job at a time from the same person
 		}
-		if r := getRelation(n.Key, "player"); !r.Contact || !giverLevelOK(relationLevel(r)) {
+		if r := getRelation(n.Key, "player"); !r.Contact || r.Familiarity <= 0 || r.Affinity <= -25 || n.Deceased {
 			continue
 		}
 		out = append(out, n)
@@ -137,7 +137,7 @@ func isIntelGiver(n NPC) bool {
 	if n.Key == "" || n.VNID == "" || n.Deceased || n.Following || n.Guard {
 		return false
 	}
-	if r := getRelation(n.Key, "player"); !r.Contact || !giverLevelOK(relationLevel(r)) {
+	if r := getRelation(n.Key, "player"); !r.Contact || r.Familiarity <= 0 || r.Affinity <= -25 {
 		return false
 	}
 	return !giversWithOpenJob()[n.Key]
@@ -182,6 +182,19 @@ func intelQuestShaped(giverKey string, sh *intelShape) (string, error) {
 		wc = sh.WorldContext
 	}
 	prompt := intelQuestPromptCtx(g, wc) + sh.promptText()
+	assess := sh == nil || !sh.Encounter && !sh.FollowUp && !sh.World && !sh.Prepare
+	context := assessOffer(g)
+	history := allQuests()
+	for i := len(history) - 1; i >= 0 && len(context.completedJobs) < 3; i-- {
+		previous := history[i]
+		if previous.GiverKey == g.Key && previous.Status == QCompleted && previous.Hangout == nil {
+			context.completedJobs = append(context.completedJobs, truncate(previous.Title, 80))
+		}
+	}
+	if assess {
+		prompt += "\n" + context.note()
+		docWrite("quests", g.Name+": "+context.note())
+	}
 	msgs := []Msg{{Role: "user", Content: prompt}}
 	var lastErr error
 	for try := 0; try < 3; try++ {
@@ -194,6 +207,12 @@ func intelQuestShaped(giverKey string, sh *intelShape) (string, error) {
 		var offer string
 		if err == nil {
 			q, offer, err = parseIntelQuestX(out, g, casual)
+			if err == nil && assess {
+				q.AssessedOffer = true
+				if err = context.check(q, offer); err != nil {
+					dropMissionPeople(q.NewPeople)
+				}
+			}
 			if err == nil && try < 2 { // (2.2.62) asked again; the last try is fixed in createQuest instead
 				if err = introAcquaintedErr(q); err != nil {
 					dropMissionPeople(q.NewPeople)
@@ -418,6 +437,7 @@ func intelQuestPromptCtx(g NPC, wc *worldCtx) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "You write ONE job (a favour or paid work) that %s (ViceNet ID %s) texts %s, in Vice City (GTA VI). It has to be something that person would really need, and something %s can actually do with the steps below, nothing else.\n\n", g.Name, g.VNID, playerName(), playerName())
 	fmt.Fprintf(&b, "WHO %s IS:\n%s\nHow they stand with %s: %s.\nCash they have for a reward: $%d.\n", strings.ToUpper(g.Name), truncate(bioText(g), 1400), playerName(), relationLevel(r), pocketCash(g.Key))
+	b.WriteString("End the job as soon as the promised outcome is achieved. Each new step must follow the completed steps on its own path and produce a new result. For ReportBack provide aboutObjectiveId and reportSubject; never ask a recipient to confirm a handover they received themselves. Text reports have no location.\n")
 	if a := homeOf(g); a != nil && !a.Homeless && (a.X != 0 || a.Y != 0) {
 		fmt.Fprintf(&b, "Their home is known (locationType \"home\", actorId %s).\n", g.VNID)
 	}
