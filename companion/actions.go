@@ -395,6 +395,7 @@ var actionDefs = []*ActionDef{
 				}
 				docWrite("outfits", fmt.Sprintf("%s: %q → %s%s", name, outfit, outfitResultLine(r), note))
 				// (2.2.36) the event and what they know come from what's really on them, after it was checked
+				if r.ok() && manualOutfitRequested(prm) { manualOutfitApplied(pid,true) }
 				outfitReport(n, pid, name, firstNonEmpty(outfit, pieces), r, "changed into")
 			}()
 			return ""
@@ -558,7 +559,7 @@ var actionDefs = []*ActionDef{
 			if secs > 60 {
 				secs = 60
 			}
-			go playEmote(n.ID, n.Name, "", what, n.Male, time.Duration(secs)*time.Second)
+			if !playEmote(n.ID, n.Name, "", what, n.Male, time.Duration(secs)*time.Second) { prm["_failed"] = "native activity did not start" }
 			return ""
 		}},
 	{Name: "BringFriend", Category: "Social", DefaultOn: true, Params: `{"name": "who you call: someone you already know (one of your contacts or friends, by name) - they come over; or the name you give a new friend (e.g. \"Jen\"): if you say a name for them in your line, put that same first name here - they'll be called that", "who": "for a new friend, what kind, from the conversation: e.g. 'one of my girlfriends', 'an older guy I know', 'my gym buddy'; empty = a friend like you"}`,
@@ -643,7 +644,8 @@ var actionDefs = []*ActionDef{
 		Effect:      "the game's scenario at that spot, or walking there (a buy goes into your inventory)", When: "on foot, not fighting",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return onFoot(p) && !p.Combat && !carFollowing(n.Key) },
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
-			r := localInteraction(s, n, prm["id"], prm["what"])
+			r, err := localInteraction(s, n, prm["id"], prm["what"])
+			if err != nil { prm["_failed"] = err.Error(); return "" }
 			if et := strings.TrimSpace(prm["endTime"]); et != "" && (n.Following || n.Guard) {
 				localUntil(n, et)
 			}
