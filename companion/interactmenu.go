@@ -17,7 +17,7 @@ const (
 )
 
 // greetAnims: the ones nobody has to be asked for
-var greetAnims = map[string]bool{"fist bump": true, "long fist bump": true, "handshake": true, "celebrate": true}
+var greetAnims = map[string]bool{"fist bump": true, "long fist bump": true, "handshake": true, "dap up": true, "celebrate": true}
 
 // menuAsk: what choosing it on somebody who isn't a companion says in talk. did: what their prompt says the player just did.
 type menuAsk struct{ anim, says, did string }

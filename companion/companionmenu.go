@@ -34,7 +34,7 @@ const (
 var menuAnims = map[string][][2]string{
 	"Hugs":      {{"Hug", "hug"}, {"Supportive Hug", "supportive hug"}, {"Playful Hug", "playful hug"}, {"Holding Hug", "holding hug"}},
 	"Kisses":    {{"Kiss", "kiss"}, {"Passionate Kiss", "passionate kiss"}, {"Long Kiss", "long kiss"}, {"Cheek Kiss", "kiss on the cheek"}},
-	"Greetings": {{"Fist Bump", "fist bump"}, {"Long Fist Bump", "long fist bump"}, {"Handshake", "handshake"}},
+	"Greetings": {{"Fist Bump", "fist bump"}, {"Long Fist Bump", "long fist bump"}, {"Dap Up", "dap up"}},
 	"Fun":       {{"Celebrate", "celebrate"}, {"Play Around", "play around"}, {"Playful Touch", "playful touch"}},
 }
 

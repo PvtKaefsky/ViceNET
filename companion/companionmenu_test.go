@@ -287,7 +287,7 @@ func TestKissFit(t *testing.T) {
 
 func TestPairedAlias(t *testing.T) {
 	for say, want := range map[string]string{"cheek kiss": "kiss on the cheek", "a long hug": "holding hug", "warm embrace": "hug",
-		"embrace": "hug", "cheers": "celebrate", "shake hands": "handshake", "make out": "long kiss", "deep kiss": "passionate kiss", "fist bump": "", "kiss": ""} {
+		"embrace": "hug", "cheers": "celebrate", "shake hands": "dap up", "make out": "long kiss", "deep kiss": "passionate kiss", "fist bump": "", "kiss": ""} {
 		got := ""
 		if l, _ := pairedAlias(say); len(l) > 0 {
 			got = l[0]

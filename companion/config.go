@@ -1489,6 +1489,8 @@ func loadConfig(dir string) {
 	if versionLess(c.ConfigVersion, "2.1.58") { // (2.1.58: PR #6 lands here; it only changes lines still as they came)
 		c.PairedAnims = fixPairedList(c.PairedAnims) // the game's own hug, kiss and handshake
 	}
+	// the gang greeting is a dap (pairedanim.go)
+	c.PairedAnims = dapUpName(c.PairedAnims)
 	if c.PocketTTSPort == 0 { // (2.1.14) Pocket-TTS's settings
 		c.PocketTTSPort, c.PocketTTSClone, c.PocketTTSThreads = 8891, true, 2
 	}

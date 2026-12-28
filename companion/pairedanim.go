@@ -49,7 +49,7 @@ flex | 0x51cce27b | 0x008efd09 | 0x51cce27b | 0x4f479051 | 1.20 | 0 | 180 | 0 | 
 pose | 0x65d46c10 | 0x32a9e14b | 0x65d46c10 | 0xd593a781 | 1.00 | 0 | 0 | 0 | 3400
 staredown | 0x2534f4cb | 0x1007524d | 0x2534f4cb | 0x6b8f2977 | 1.00 | 0 | 180 | 0 | 4500
 flip off | 0x65d46c10 | 0xaaa8d181 | 0x65d46c10 | 0xd174fc16 | 1.40 | 0 | 180 | 0 | 3400
-handshake | scripted@non_interactive_events@gang@greet_handshake@elaborate@stand@2_male | action_2_male_ped_01 | scripted@non_interactive_events@gang@greet_handshake@elaborate@stand@2_male | action_2_male_ped_00 | 0.46 | -1.41 | -88 | 0 | 0
+dap up | scripted@non_interactive_events@gang@greet_handshake@elaborate@stand@2_male | action_2_male_ped_01 | scripted@non_interactive_events@gang@greet_handshake@elaborate@stand@2_male | action_2_male_ped_00 | 0.46 | -1.41 | -88 | 0 | 0
 thumbs up | 0x2534f4cb | 0x8c471d5b | 0x2534f4cb | 0x8c471d5b | 1.40 | 0 | 180 | 0 | 1700
 peace sign | 0x2534f4cb | 0x6cf52f91 | 0x2534f4cb | 0x6cf52f91 | 1.40 | 0 | 180 | 0 | 1700
 heart hands | 0x2534f4cb | 0xc19a24e5 | 0x2534f4cb | 0xc19a24e5 | 1.40 | 0 | 180 | 0 | 1700
@@ -81,6 +81,20 @@ var stalePaired = map[string]string{
 	"handshake": "handshake | 0x0121b1a3 | 0x2446f1b3 | 0x0121b1a3 | 0x2446f1b3 | 1.10 | 0 | 180 | 0 | 3000",
 }
 
+// The gang greeting (greet_handshake@elaborate) is two slaps of the hands and a fist bump: a dap, not a handshake. Its
+// line, where it is still as it came, is called "dap up" (dapUpName, at every load); a line someone changed stays.
+const handshakeDap = "handshake | scripted@non_interactive_events@gang@greet_handshake@elaborate@stand@2_male | action_2_male_ped_01 | scripted@non_interactive_events@gang@greet_handshake@elaborate@stand@2_male | action_2_male_ped_00 | 0.46 | -1.41 | -88 | 0 | 0"
+
+func dapUpName(cur string) string {
+	lines := strings.Split(cur, "\n")
+	for i, l := range lines {
+		if strings.TrimSpace(l) == handshakeDap {
+			lines[i] = "dap up" + strings.TrimPrefix(handshakeDap, "handshake")
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // fixPairedList: those three lines, where they're still as they came, become the game's own hug, kiss and handshake, and
 // the other real pairs are added after them. Lines you changed stay as they are.
 func fixPairedList(cur string) string {
@@ -93,6 +107,9 @@ func fixPairedList(cur string) string {
 		n := strings.TrimSpace(strings.Split(l, "|")[0])
 		have[strings.ToLower(n)] = true
 		if s := stalePaired[n]; s != "" && strings.TrimSpace(l) == s {
+			if n == "handshake" {
+				n = "dap up" // the game's own two-man greeting, called what it is
+			}
 			lines[i], last = def[n], i
 		}
 	}
@@ -347,7 +364,7 @@ func playPaired(a pairedAnim, anchor, mover string) error {
 func pairedActions() []*ActionDef {
 	return []*ActionDef{
 		{Name: "PairedAnimWithPlayer", Category: "Gestures", DefaultOn: true, Params: `{"anim": "which one (the list in the description)"}`,
-			Description: "Do a two-person animation with the player, face to face: a hug, a handshake, a high five, a kiss, handing something over, a slap or a headbutt (only the ones this game has). You step up to them and you both do it.",
+			Description: "Do a two-person animation with the player, face to face: a hug, a dap (hand slaps and a fist bump), a high five, a kiss, handing something over, a slap or a headbutt (only the ones this game has). You step up to them and you both do it.",
 			Effect:      "both play the paired animation, lined up face to face", When: "on foot, right next to the player",
 			// (2.2.26) not a walk-in customer, nor the employee serving one: a customer talking with an employee did
 			// one with the player instead of with the employee (run also refuses anyone not with the player). Unless the
@@ -379,7 +396,7 @@ func pairedActions() []*ActionDef {
 				return n.Name + ": " + a.Name
 			}},
 		{Name: "PairedAnimWithPerson", Category: "Gestures", DefaultOn: true, Params: `{"anim": "which one (the list in the description)", "target": "who, someone right next to you (not the player)"}`,
-			Description: "Do a two-person animation with someone else nearby (not the player), for example the person you're talking with: a hug, a handshake, a high five, a kiss, handing something over, a slap or a headbutt (only the ones this game has).",
+			Description: "Do a two-person animation with someone else nearby (not the player), for example the person you're talking with: a hug, a dap (hand slaps and a fist bump), a high five, a kiss, handing something over, a slap or a headbutt (only the ones this game has).",
 			Effect:      "both play the paired animation, lined up face to face", When: "on foot, next to that person",
 			eligible: func(p Ped, n NPC, s *Snapshot) bool { return !p.Veh && !p.Combat },
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
