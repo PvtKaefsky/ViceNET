@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"runtime"
 	"strings"
@@ -289,4 +290,9 @@ func Test_LEAD_6_OtherRecordsStay(t *testing.T) {
 	if got := personJSON(t, namedKey); got != named {
 		t.Errorf("the other person changed:\n%s\n%s", named, got)
 	}
+}
+
+func answerWith(w http.ResponseWriter, content string) {
+	w.Header().Set("Content-Type", "application/json")
+	fmt.Fprintf(w, `{"choices":[{"message":{"content":%s}}]}`, jsonQuote(content))
 }

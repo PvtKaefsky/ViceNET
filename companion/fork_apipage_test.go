@@ -17,11 +17,8 @@ func apiDelete(name string) int {
 }
 
 func Test_DASH_53_only_actions_registered_through_the_api_are_deleted(t *testing.T) {
-	p := pluginByID("syndicate")
-	pluginActions(p, true)
-	t.Cleanup(func() { pluginActions(p, false) })
-	if code := apiDelete("JoinSyndicate"); code != 404 || actionByName("JoinSyndicate") == nil {
-		t.Errorf("DASH-53: deleting JoinSyndicate answers HTTP %d", code)
+	if code := apiDelete("FollowPlayer"); code != 404 || actionByName("FollowPlayer") == nil {
+		t.Errorf("DASH-53: deleting FollowPlayer answers HTTP %d", code)
 	}
 	if code := engPost(t, "/api/v1/actions", map[string]any{"name": "ApiPageAct", "description": "test", "mod": "A Mod"}); code != 200 {
 		t.Fatalf("DASH-53: registering an action answers HTTP %d", code)

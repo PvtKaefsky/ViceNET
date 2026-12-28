@@ -99,7 +99,7 @@ func numTalk(t *testing.T, id, ask, answer string) string {
 	updateConfig(func(c *Config) { c.ActionsEnabled, c.EmbeddedActions = true, true })
 	notePlayerOrder(ask)
 	addHistory(id, playerName(), ask)
-	npcRespondT(id, "player", playerName()+` says to you: "`+ask+`"`, 0, nil)
+	npcRespondT(id, "player", playerName()+` says to you: "`+ask+`"`, 0, &SpeechTurn{})
 	if l := lastDLines(1); len(l) == 1 {
 		return l[0].Text
 	}
@@ -281,8 +281,8 @@ func Test_PHONE_18_StoryCharacterIsAContact(t *testing.T) {
 	saveRelations()
 	npcMu.Lock()
 	npcs, byEntity = map[string]*NPC{}, map[string]string{}
-	loadNPCStoreLocked()
 	npcMu.Unlock()
+	loadNPCStore()
 	loadRelations()
 	setWorld(snap(Ped{ID: strings.Repeat("d", 31) + "1", Human: true, HP: 200, X: 2, MK: "ab02"}))
 	observeNPCs(currentWorld())

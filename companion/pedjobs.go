@@ -42,6 +42,9 @@ func modelJob(model string) string {
 // enforceModelJob: the model's job wins over every other occupation the NPC has (the record, its bio, its quick
 // bio). Caller holds whatever lock protects n. True when something was corrected.
 func enforceModelJob(n *NPC) bool {
+	if isWorldPersona(n) { // (2.2.64) someone from the world registry is what the records say (an office), not their model's job
+		return false
+	}
 	j := modelJob(n.ModelName)
 	if j == "" {
 		return false

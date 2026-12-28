@@ -195,7 +195,7 @@ func promptGroup(name string) string {
 		return "Memory & bios"
 	case name == "thought", name == "player_dialogue":
 		return "Triggers"
-	case name == "omnisight_scene", name == "describe_person":
+	case name == "omnisight_scene", name == "omnisight_frame", name == "omnisight_items", name == "describe_person":
 		return "Vision"
 	case name == "persona_name":
 		return "Memory & bios"

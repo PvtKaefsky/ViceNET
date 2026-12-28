@@ -36,7 +36,7 @@ func rideRefused(n NPC, prm map[string]string) bool {
 
 // ridePlace returns the place a ride goes to for the words name. Where there is no such place, n says so.
 func ridePlace(n NPC, name string, prm map[string]string) (Place, bool) {
-	said := saidPlace(strings.TrimSpace(name), lastSaidTo(n.ID))
+	said := saidPlace(strings.TrimSpace(name), saidLastMinute(n.ID))
 	if said == "" {
 		prm["_failed"] = "no place was named"
 		return Place{}, false

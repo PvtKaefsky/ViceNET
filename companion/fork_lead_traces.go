@@ -243,19 +243,11 @@ func retraceHearts(traces []*leadTrace) error {
 	defer hrtMu.Unlock()
 	hrtLoad()
 	for _, t := range traces {
-		fix := func(s *string) {
-			if out := t.full(*s); out != *s {
-				*s = out
+		for i, l := range hrt.Log {
+			if out := t.full(l); out != l {
+				hrt.Log[i] = out
 				t.etc++
 			}
-		}
-		for _, p := range hrt.Pairs {
-			fix(&p.AName)
-			fix(&p.BName)
-			fix(&p.HowMet)
-		}
-		for i := range hrt.Log {
-			fix(&hrt.Log[i])
 		}
 	}
 	b, err := json.MarshalIndent(hrt, "", " ")

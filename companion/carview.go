@@ -26,6 +26,7 @@ var (
 	lastCarX    float64
 	lastCarY    float64
 	wasInCar    bool
+	lastCarID   string // (2.2.70) the entity of the car you were last in
 	driveNags   int
 	redNags     int       // (2.1.26) lines about a red light this ride
 	redRanRide  bool      // (2.1.26) a red light was already reported this ride
@@ -42,6 +43,11 @@ func notePlayerCar(s *Snapshot) {
 		}
 		wasInCar = true
 		lastCarMK, lastCarTier, lastCarAt, lastCarX, lastCarY = s.Player.Vmk, playerCarTier(s), time.Now(), s.Player.X, s.Player.Y
+		for _, v := range s.Vehs { // (2.2.70) which car it is, for "drive my car"
+			if v.Mine && v.ID != "" {
+				lastCarID = v.ID
+			}
+		}
 		return
 	}
 	wasInCar = false
@@ -196,10 +202,11 @@ func driveNagNote(n NPC) []string {
 				drv = npcName(q.ID)
 			}
 		}
-		if drv == npcName(n.ID) {
-			drv = "you"
+		if drv == npcName(n.ID) { // (2.2.69) said plainly: it's YOUR driving
+			out = append(out, "YOU are driving: you're at the wheel and "+playerName()+" is your passenger. The driving, the speed, the bumps and the route are yours; never talk about "+playerName()+"'s driving or say they drive badly.")
+		} else {
+			out = append(out, playerName()+" is riding as a passenger, not driving: "+drv+" is at the wheel. Don't blame "+playerName()+" for the driving, the speed, the lights or anything the car does.")
 		}
-		out = append(out, playerName()+" is riding as a passenger, not driving: "+drv+" is at the wheel. Don't blame "+playerName()+" for the driving, the speed, the lights or anything the car does.")
 	}
 	switch {
 	case driveNagged():
@@ -208,4 +215,20 @@ func driveNagNote(n NPC) []string {
 		out = append(out, "The red light's already been mentioned this ride: don't bring up red lights again.")
 	}
 	return out
+}
+
+// playerCarNear (2.2.70): the car you were last in, if it's around (within r of p) with nobody at its wheel.
+func playerCarNear(s *Snapshot, p Ped, r float64) (VehInfo, bool) {
+	carViewMu.Lock()
+	id := lastCarID
+	carViewMu.Unlock()
+	if id == "" || s == nil {
+		return VehInfo{}, false
+	}
+	for _, v := range s.Vehs {
+		if v.ID == id && v.Driver == "" && math.Hypot(v.X-p.X, v.Y-p.Y) <= r {
+			return v, true
+		}
+	}
+	return VehInfo{}, false
 }

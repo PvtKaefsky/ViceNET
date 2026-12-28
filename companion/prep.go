@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,8 @@ import (
 type preppedLine struct {
 	line, tone string
 	at         time.Time
+	intent     string // (2.2.36) the conversation intent it was made for ("" = none open then)
+	target     string // who it was made to be said to
 }
 
 var (
@@ -38,6 +41,10 @@ func prepArrival(id, eventText string, fight bool) {
 	}
 	prepBusy[id] = true
 	prepMu.Unlock()
+	intentAt0 := ""
+	if ci, ok := openIntent(id); ok {
+		intentAt0 = ci.ID
+	}
 	defer func() { prepMu.Lock(); delete(prepBusy, id); prepMu.Unlock() }()
 	s := currentWorld()
 	if s == nil {
@@ -63,7 +70,7 @@ func prepArrival(id, eventText string, fight bool) {
 		"SpeechStyle": speechStyleFor(n, id), "Manner": mannerFor(n, id), "Actions": "", "ActionNames": "",
 	}
 	t0 := time.Now()
-	line, err := chatSpoken(false, role, withLang(maskPlayerName(id, []Msg{{Role: "user", Content: renderPrompt("reaction.tmpl", rd)}})), n.Name, nil)
+	line, err := chatSpoken(role, withLang(maskPlayerName(id, []Msg{{Role: "user", Content: renderPrompt("reaction.tmpl", rd)}})), n.Name)
 	if err != nil {
 		docWrite("prep", n.Name+": the line couldn't be made ahead ("+truncate(err.Error(), 80)+"); it's made when they get there")
 		return
@@ -79,11 +86,13 @@ func prepArrival(id, eventText string, fight bool) {
 	// visitor said it with a voice made again on the spot while this one was still being made
 	c := C()
 	spoken := spokenPart(line)
-	if c.TTSEngine != "off" && c.TTSEngine != "" && spoken != "" {
+	// (2.3.0) the voice is made ahead only for someone whose identity and sex are established, keyed by everything
+	// it depends on (engine, person, sex, voice, tone, text): never by the text alone
+	if _, _, sexOK := verifiedSex(n); c.TTSEngine != "off" && c.TTSEngine != "" && spoken != "" && sexOK {
 		voice := voiceFor(n)
 		if pcm, err := synthesizeNPC(spoken, n, voice, tone); err == nil && pcm != nil {
 			prepMu.Lock()
-			prepAudio[voice+"\x00"+spoken] = pcm
+			prepAudio[prepKey(&n, voice, tone, spoken)] = pcm
 			if len(prepAudio) > 24 {
 				for k := range prepAudio {
 					delete(prepAudio, k)
@@ -101,16 +110,45 @@ func prepArrival(id, eventText string, fight bool) {
 		docWrite("prep", n.Name+": line made ahead came too late; dropped (they already spoke)")
 		return
 	}
-	prepLines[id] = preppedLine{line, tone, time.Now()}
+	ciID, ciTarget := "", ""
+	if ci, ok := openIntent(id); ok {
+		ciID, ciTarget = ci.ID, ci.Target
+	}
+	if ciID != intentAt0 { // (2.2.36) a different encounter began while it was being made: never said in it
+		prepMu.Unlock()
+		docWrite("prep", n.Name+": line made ahead belongs to an encounter that's over; dropped")
+		return
+	}
+	prepLines[id] = preppedLine{line, tone, time.Now(), ciID, ciTarget}
 	prepMu.Unlock()
 	docWrite("prep", n.Name+": first line ready ahead ("+time.Since(t0).Round(100*time.Millisecond).String()+"): "+truncate(line, 80))
 }
 
-// takePrepAudio: a voice made ahead for this line (once).
-func takePrepAudio(voice, spoken string) *PCM {
+// prepKey (2.3.0): what a voice made ahead depends on.
+func prepKey(n *NPC, voice, tone, spoken string) string {
+	key, male, model := "", false, int64(0)
+	if n != nil {
+		key, male, model = n.Key, n.Male, n.Model
+	}
+	return strings.Join([]string{C().TTSEngine, key, fmt.Sprint(male), fmt.Sprint(model), voice, strings.ToLower(tone), spoken}, "\x00")
+}
+
+// takePrepAudioFor: a voice made ahead for this person's line (once), if it was made for them as they are now.
+func takePrepAudioFor(n *NPC, voice, tone, spoken string) *PCM {
+	if n == nil {
+		return nil
+	}
+	if male, _, ok := verifiedSex(*n); !ok || male != n.Male {
+		return nil
+	}
+	return takePrepAudio(prepKey(n, voice, tone, spoken), "")
+}
+
+// takePrepAudio: a voice made ahead for this line (once), by its key.
+func takePrepAudio(key, _ string) *PCM {
 	prepMu.Lock()
 	defer prepMu.Unlock()
-	k := voice + "\x00" + spoken
+	k := key
 	p := prepAudio[k]
 	if p != nil {
 		delete(prepAudio, k)
@@ -122,6 +160,22 @@ func takePrepAudio(voice, spoken string) *PCM {
 func speakPrepped(id, target string) bool {
 	prepMu.Lock()
 	pl, ok := prepLines[id]
+	// (2.2.36) made for another encounter (another intent, or another person to say it to): not this one
+	if ok {
+		cur := ""
+		if ci, ok2 := openIntent(id); ok2 {
+			cur = ci.ID
+		}
+		tg := target
+		if tg == "" || tg == noID {
+			tg = "player"
+		}
+		if pl.intent != cur || (pl.target != "" && pl.target != tg) {
+			delete(prepLines, id)
+			ok = false
+			docWrite("prep", npcName(id)+": the line made ahead was for another encounter; a fresh one is made")
+		}
+	}
 	if ok {
 		delete(prepLines, id)
 	} else {
@@ -144,14 +198,12 @@ func speakPrepped(id, target string) bool {
 	}
 	addHistory(id, n.Name, pl.line)
 	addDialogue(id, target, pl.line, "visit", false, "")
-	publish("speech", n.Name, pl.line, map[string]any{"prepared": true, "call": lastCallFor(n.Name)})
-	sayTone(id, n.Name, pl.line, pl.tone, n)
+	publish("speech", n.Name, pl.line, map[string]any{"prepared": true, "call": lastDialogueCallFor(n.Name)})
+	u := sayTone(id, n.Name, pl.line, pl.tone, n)
 	if volumeOf(pl.tone, false) == "shout" {
 		go shoutHeard(id, target, pl.line)
 	}
-	if target == "player" {
-		clearIntroOwed(id) // (2.2.15)
-	}
+	go intentWatch(id, target, pl.line, u) // (2.2.36) the same delivery check as any line: played, and carries the reason
 	docWrite("prep", n.Name+": said the line made ahead")
 	return true
 }

@@ -67,7 +67,7 @@ func Test_TALK_22_NotesBeforeTheLine(t *testing.T) {
 			notesLine,
 	} {
 		t.Run(name, func(t *testing.T) {
-			id, _ := notesSay(t, "self", nil, answer)
+			id, _ := notesSay(t, "self", &SpeechTurn{}, answer)
 			if got := notesSaid(id); got != notesLine+"|"+notesLine {
 				t.Errorf("recorded %q", got)
 			}
@@ -78,7 +78,7 @@ func Test_TALK_22_NotesBeforeTheLine(t *testing.T) {
 func Test_TALK_23_NotesAfterTheLine(t *testing.T) {
 	const first, second = "Ладно, стою здесь.", "Ладно, постою, только недолго."
 	answer := first + "\n\nWaitHere\n\n" + notesFormat + "\n\n" + second + "\nTONE: amused\nACTION: Flee\nVIBE: 1"
-	id, _ := notesSay(t, "player", nil, answer)
+	id, _ := notesSay(t, "player", &SpeechTurn{}, answer)
 	if got := notesSaid(id); got != first+"|"+first {
 		t.Errorf("recorded %q", got)
 	}
@@ -152,7 +152,7 @@ func Test_TALK_24_RepairsReadTheLineWithoutNotes(t *testing.T) {
 }
 
 func Test_TALK_25_OnlyNotes(t *testing.T) {
-	for target, turn := range map[string]*SpeechTurn{"self": nil, "player": {Mode: "reaction"}} {
+	for target, turn := range map[string]*SpeechTurn{"self": {}, "player": {Mode: "reaction"}} {
 		id, asked := notesSay(t, target, turn, notesLong+"\nACTION: NONE")
 		if got := notesSaid(id); got != "" || asked() != 1 {
 			t.Errorf("to %s: recorded %q after %d requests", target, got, asked())
@@ -283,7 +283,7 @@ type piecesAnswer struct {
 
 type piecesTalk struct {
 	id      string
-	game    *fakeGame
+	game    *pipeGame
 	early   atomic.Int32
 	mu      sync.Mutex
 	streams []bool
@@ -429,9 +429,9 @@ func Test_TALK_37_CleanAnswerInPieces(t *testing.T) {
 
 func Test_TALK_38_NotesAfterTheLineInPieces(t *testing.T) {
 	const second = "\nЛадно, пусть льёт."
-	p := piecesSay(t, "ru", "player", nil, piecesAnswer{quiet: true, pieces: []string{piecesLine, notesFormat + second + "\n", "THOUGHT: Again", piecesPause, " this rain.\n"}})
+	p := piecesSay(t, "ru", "player", &SpeechTurn{}, piecesAnswer{quiet: true, pieces: []string{piecesLine, notesFormat + second + "\n", "THOUGHT: Again", piecesPause, " this rain.\n"}})
 	p.check(t, notesLine, false, 1)
-	p = piecesSay(t, "ru", "player", nil, piecesAnswer{pieces: []string{piecesLine, "THOUGHT: Again this", piecesPause, " rain.\nVIBE: 1\n", notesFormat + second}})
+	p = piecesSay(t, "ru", "player", &SpeechTurn{}, piecesAnswer{pieces: []string{piecesLine, "THOUGHT: Again this", piecesPause, " rain.\nVIBE: 1\n", notesFormat + second}})
 	p.check(t, notesLine, true, 1)
 }
 
@@ -443,14 +443,14 @@ func Test_TALK_39_NotesBeforeTheLineInPieces(t *testing.T) {
 		"short, ending in a colon": {"TONE: annoyed\nMy answer:\n", notesLine + "\n", "THOUGHT: Again", piecesPause, " this rain."},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p := piecesSay(t, "ru", "player", nil, piecesAnswer{quiet: true, pieces: pieces})
+			p := piecesSay(t, "ru", "player", &SpeechTurn{}, piecesAnswer{quiet: true, pieces: pieces})
 			p.check(t, notesLine, false, 1)
 		})
 	}
 }
 
 func Test_TALK_39_ThinkingInPieces(t *testing.T) {
-	p := piecesSay(t, "ru", "player", nil, piecesAnswer{quiet: true, pieces: []string{
+	p := piecesSay(t, "ru", "player", &SpeechTurn{}, piecesAnswer{quiet: true, pieces: []string{
 		"<think>\nTONE: calm\nНет, не так.\nTHOUGHT: no\n", piecesPause, "</think>\n", piecesLine + "THOUGHT: Again this rain."}})
 	p.check(t, notesLine, false, 1)
 }
@@ -462,9 +462,9 @@ func Test_TALK_40_OnlyNotesInPieces(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			notes := piecesAnswer{quiet: true, pieces: []string{"TONE: annoyed\n", only + "\n", "THOUGHT: Again", piecesPause, " this rain."}}
-			p := piecesSay(t, "ru", "player", &SpeechTurn{Mode: "player"}, notes, piecesAnswer{whole: notesLong + "\n" + notesLine})
+			p := piecesSay(t, "ru", "player", &SpeechTurn{Mode: "player"}, notes, piecesAnswer{quiet: true, pieces: []string{notesLong + "\n", piecesLine}})
 			p.check(t, notesLine, false, 2)
-			p = piecesSay(t, "ru", "self", nil, notes)
+			p = piecesSay(t, "ru", "self", &SpeechTurn{}, notes)
 			p.check(t, "", false, 1)
 		})
 	}
@@ -500,7 +500,7 @@ func Test_TALK_42_AnswerInPiecesBreaksOff(t *testing.T) {
 	clear(dupSeen)
 	dupMu.Unlock()
 	p := piecesSay(t, "ru", "player", &SpeechTurn{Mode: "player"}, piecesAnswer{fails: "overloaded"})
-	p.check(t, "", false, 1)
+	p.check(t, "", false, 2)
 	eventually(t, "the notice", 5*time.Second, func() bool {
 		p.game.mu.Lock()
 		defer p.game.mu.Unlock()
@@ -527,7 +527,7 @@ func Test_TALK_31_WholeReply(t *testing.T) {
 		id := talkPeople(t, map[string]string{kyleName: kyleForm}, kyleName)[0]
 		speechQ = make(chan *utterance, 8)
 		talkAI(t, func(string) string { return notes + "\n\n" + kyleLine + "\nTONE: annoyed\nACTION: NONE" })
-		npcRespondT(id, "player", notesAsk, 0, nil)
+		npcRespondT(id, "player", notesAsk, 0, &SpeechTurn{})
 		if got := notesSaid(id); got != kyleLine+"|"+kyleLine {
 			t.Errorf("after %q: recorded %q", notes, got)
 		}

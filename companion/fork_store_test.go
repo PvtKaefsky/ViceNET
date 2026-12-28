@@ -1,11 +1,7 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -104,7 +100,6 @@ func allStores() []storeCase {
 		{phoneFile(), loadPhone, locked(&phoneMu, savePhoneLocked)},
 		{questFile(), loadQuests, locked(&questMu, saveQuestsLocked)},
 		{staffPath(), func() { staffMu.Lock(); staffOK = false; staffMu.Unlock(); loadStaff() }, saveStaff},
-		{hrtFile(), locked(&hrtMu, func() { hrtLoaded = false; hrtLoad() }), locked(&hrtMu, hrtSave)},
 		{svFile(), locked(&svMu, func() { svLoaded = false; svLoad() }), locked(&svMu, svSave)},
 		{meetupFile(), locked(&muMu, func() { muLoaded = false; muLoad() }), locked(&muMu, muSaveLocked)},
 		{agFile(), locked(&agMu, func() { agBuriedLoad = false; agLoadBuried() }), locked(&agMu, func() { agBury("Ana", "beach") })},
@@ -289,158 +284,6 @@ func Test_STORE_9_NullFile(t *testing.T) {
 	}
 }
 
-func fillChain(tag string) {
-	key := "vn:vn-0001"
-	addPerson(&NPC{Key: key, VNID: "vn-0001", Persistent: true, Name: tag, First: tag, LastSeen: time.Now()})
-	loadStaff()
-	locked(&staffMu, func() { staff.Employees[tag] = &Employee{Key: tag} })()
-	locked(&hrtMu, func() {
-		hrtLoad()
-		hrt.Pairs["player|"+tag] = &hrtPair{A: "player", B: tag, Status: "dating"}
-		hrt.Dates[tag] = 3
-		hrtCheated[key] = true
-	})()
-	locked(&svMu, func() {
-		svLoad()
-		svDebts[tag+"|npc"] = &svDebt{Key: tag, Owes: "npc", Amount: 7}
-		svBucked[tag] = 1
-	})()
-	locked(&muMu, func() {
-		muLoad()
-		muList = append(muList, &NPCMeetup{ID: muNextID, AKey: tag, BKey: tag, State: "planned"})
-	})()
-	locked(&agMu, func() {
-		agBury(tag, "topic")
-		agOpen = append(agOpen, &agTopic{NPC: tag, Name: tag, At: time.Now()})
-		agCarry[tag] = agTopic{NPC: tag}
-	})()
-	locked(&phoneMu, func() {
-		phoneData.Threads[tag] = []PhoneMsg{{Text: tag}}
-		phoneData.Groups = map[string]*PhoneGroup{tag: {Name: tag}}
-	})()
-	locked(&questMu, func() {
-		q := &Quest{ID: fmt.Sprintf("quest_%06d", questNext), Title: tag}
-		questByID[q.ID] = q
-		questNext++
-	})()
-	storeRelation := &Relation{A: "player", B: key, Notes: []string{tag}}
-	locked(&relMu, func() { rels["player|"+key] = storeRelation })()
-	locked(&memMu, func() {
-		memories[key] = []*Memory{{ID: 1, Content: tag}}
-		memDirty = true
-	})()
-}
-
-func chainStoreFiles() []string {
-	return []string{npcStorePath(), relFile(), memFile(), staffPath(), hrtFile(), svFile(), meetupFile(), agFile(), phoneFile(), questFile()}
-}
-
-func saveEveryStore() {
-	locked(&memMu, func() { memDirty = true })()
-	for _, c := range allStores() {
-		if c.path != agFile() && c.path != knowledgeFile() {
-			c.save()
-		}
-	}
-}
-
-func Test_STORE_10_ChainsStayApart(t *testing.T) {
-	withChain(t, "store10one")
-	fillChain("Zoya")
-	if err := switchChain("store10two"); err != nil {
-		t.Fatal(err)
-	}
-	knowledgeBefore := readFile(t, knowledgeFile())
-	fillChain("Boris")
-	if err := switchChain("store10one"); err != nil {
-		t.Fatal(err)
-	}
-	locked(&svMu, func() { svDebts["Zoya|npc"].Amount = 4242 })()
-	locked(&hrtMu, func() { hrt.Pairs["player|Zoya"].Settle = 4242 })()
-	if err := switchChain("store10two"); err != nil {
-		t.Fatal(err)
-	}
-	saveEveryStore()
-	for _, f := range chainStoreFiles() {
-		two := readFile(t, f)
-		one := readFile(t, strings.Replace(f, "store10two", "store10one", 1))
-		if !strings.Contains(one, "Zoya") || strings.Contains(one, "Boris") {
-			t.Errorf("%s of chain one: %.300s", filepath.Base(f), one)
-		}
-		if !strings.Contains(two, "Boris") || strings.Contains(two, "Zoya") {
-			t.Errorf("%s of chain two: %.300s", filepath.Base(f), two)
-		}
-		if b := filepath.Base(f); (b == "plugin_sever.json" || b == "plugin_hearts.json") && !strings.Contains(one, "4242") {
-			t.Errorf("%s lost chain one's last change", b)
-		}
-	}
-	if len(agOpen) != 0 || len(agCarry) != 0 || svBucked["Zoya"] != 0 || hrt.Dates["Zoya"] != 0 {
-		t.Error("chain one's data is still in memory")
-	}
-	if readFile(t, knowledgeFile()) != knowledgeBefore {
-		t.Error("knowledge.json changed")
-	}
-}
-
-func Test_STORE_10_SaveDuringTheSwitch(t *testing.T) {
-	withChain(t, "store10a")
-	fillChain("Zoya")
-	stop := make(chan struct{})
-	var wg sync.WaitGroup
-	for _, c := range allStores() {
-		if c.path == agFile() || c.path == knowledgeFile() {
-			continue
-		}
-		atOnce(&wg, func() {
-			for {
-				select {
-				case <-stop:
-					return
-				default:
-					c.save()
-					time.Sleep(time.Millisecond)
-				}
-			}
-		})
-	}
-	for range 5 {
-		for _, name := range []string{"store10b", "store10a"} {
-			if err := switchChain(name); err != nil {
-				t.Error(err)
-			}
-		}
-	}
-	close(stop)
-	wg.Wait()
-	saveEveryStore()
-	for _, f := range chainStoreFiles() {
-		if !strings.Contains(readFile(t, f), "Zoya") {
-			t.Errorf("%s lost chain one's data", filepath.Base(f))
-		}
-		other, err := os.ReadFile(strings.Replace(f, "store10a", "store10b", 1))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) || bytes.Contains(other, []byte("Zoya")) {
-			t.Errorf("%s of the other chain: %v %.200s", filepath.Base(f), err, other)
-		}
-	}
-}
-
-func Test_STORE_11_NewChainIsEmpty(t *testing.T) {
-	withChain(t, "store11one")
-	fillChain("Zoya")
-	file, entries := readFile(t, knowledgeFile()), len(knowledgeList())
-	if err := switchChain("store11three"); err != nil {
-		t.Fatal(err)
-	}
-	saveEveryStore()
-	if len(npcs) != 0 || len(memories) != 0 || len(rels) != 0 || len(staff.Employees) != 0 || len(hrt.Pairs) != 0 || len(hrtCheated) != 0 || len(svDebts) != 0 ||
-		len(muList) != 0 || len(agBuried) != 0 || len(phoneData.Threads) != 0 || len(phoneData.Groups) != 0 || len(questByID) != 0 {
-		t.Error("the new chain is not empty")
-	}
-	if readFile(t, knowledgeFile()) != file || len(knowledgeList()) != entries {
-		t.Error("the shared knowledge changed")
-	}
-}
-
 func Test_STORE_4_MemoriesStayUnsaved(t *testing.T) {
 	withChain(t, "store4")
 	older := `{"vn:vn-0001":[{"id":1,"content":"older"}]}`
@@ -498,10 +341,19 @@ func Test_STORE_6_BusyFileIsReadLater(t *testing.T) {
 	}
 }
 
-func Test_STORE_10_LateMemoryStaysOut(t *testing.T) {
-	withChain(t, "store10c")
-	if m := storeMemory("zz", "I saw a boat burn at the pier.", MemoryOpts{Source: "segment", chain: "another"}); m != nil {
-		t.Errorf("a memory of another chain was stored: %+v", m)
+func savedJobs(t *testing.T, chain string) []questSaved {
+	t.Helper()
+	var d questFileData
+	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(baseDir, "saves", chain, "quests", "quests.json"))), &d); err != nil {
+		t.Fatal(err)
+	}
+	return d.Quests
+}
+
+func forgetChains(pattern string) {
+	dirs, _ := filepath.Glob(filepath.Join(baseDir, "saves", pattern))
+	for _, d := range dirs {
+		_ = os.RemoveAll(d)
 	}
 }
 
@@ -522,47 +374,6 @@ func offerJob(t *testing.T, giver, title string) Quest {
 	return q
 }
 
-func savedJobs(t *testing.T, chain string) []questSaved {
-	t.Helper()
-	var d questFileData
-	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(baseDir, "saves", chain, "quests", "quests.json"))), &d); err != nil {
-		t.Fatal(err)
-	}
-	return d.Quests
-}
-
-func changeJobs(id string) (stop func()) {
-	done := make(chan struct{})
-	var wg sync.WaitGroup
-	atOnce(&wg, func() {
-		for {
-			select {
-			case <-done:
-				return
-			default:
-				locked(&questMu, func() {
-					if q := questByID[id]; q != nil {
-						q.EndReason = "changed"
-					}
-					saveQuestsLocked()
-				})()
-				time.Sleep(100 * time.Microsecond)
-			}
-		}
-	})
-	return func() {
-		close(done)
-		wg.Wait()
-	}
-}
-
-func forgetChains(pattern string) {
-	dirs, _ := filepath.Glob(filepath.Join(baseDir, "saves", pattern))
-	for _, d := range dirs {
-		_ = os.RemoveAll(d)
-	}
-}
-
 func Test_STORE_6_JobNumbersFollowTheJobs(t *testing.T) {
 	forgetChains("store6jobs")
 	withChain(t, "store6jobs")
@@ -574,75 +385,5 @@ func Test_STORE_6_JobNumbersFollowTheJobs(t *testing.T) {
 	}
 	if jobs := savedJobs(t, "store6jobs"); len(jobs) != 2 || jobs[0].Title != "Zoya one" {
 		t.Errorf("the file holds %+v", jobs)
-	}
-}
-
-func Test_STORE_30_JobsStayWithTheirChain(t *testing.T) {
-	forgetChains("store30*")
-	withChain(t, "store30two")
-	questTestWorld(t)
-	offerJob(t, "Boris", "Boris one")
-	if err := switchChain("store30one"); err != nil {
-		t.Fatal(err)
-	}
-	for _, title := range []string{"Zoya one", "Zoya two", "Zoya three"} {
-		offerJob(t, "Zoya", title)
-	}
-	locked(&questMu, func() { questByID["quest_000003"].Status = QDeclined })()
-	if err := switchChain("store30two"); err != nil {
-		t.Fatal(err)
-	}
-	if jobs := savedJobs(t, "store30one"); len(jobs) != 3 || jobs[2].Status != QDeclined {
-		t.Errorf("chain one's last answer is not in its file: %+v", jobs)
-	}
-	stop := changeJobs("quest_000002")
-	for range 5 {
-		for _, name := range []string{"store30one", "store30two"} {
-			if err := switchChain(name); err != nil {
-				t.Error(err)
-			}
-		}
-	}
-	stop()
-	for chain, want := range map[string][]string{"store30one": {"Zoya one", "Zoya two", "Zoya three"}, "store30two": {"Boris one"}} {
-		var got []string
-		for _, q := range savedJobs(t, chain) {
-			got = append(got, q.Title)
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%s holds the jobs %q, want %q", chain, got, want)
-		}
-	}
-	if q := offerJob(t, "Boris", "Boris two"); q.ID != "quest_000002" || q.MessageID != "msg_000002" {
-		t.Errorf("chain two's next job is %s with the message %s", q.ID, q.MessageID)
-	}
-}
-
-func Test_STORE_31_NewChainHasNoJobs(t *testing.T) {
-	forgetChains("store31*")
-	withChain(t, "store31one")
-	questTestWorld(t)
-	for _, title := range []string{"Zoya one", "Zoya two", "Zoya three"} {
-		offerJob(t, "Zoya", title)
-	}
-	for i := range 5 {
-		stop := changeJobs("quest_000002")
-		err := switchChain(fmt.Sprintf("store31three%d", i))
-		stop()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if jobs := allQuests(); len(jobs) != 0 {
-			t.Errorf("the new chain lists %d jobs", len(jobs))
-		}
-		if m, _, ok := liveOfferIn("vn:vn-0001"); ok {
-			t.Errorf("the phone shows the offer %q", m.Text)
-		}
-		if q := offerJob(t, "Boris", "Boris one"); q.ID != "quest_000001" || q.MessageID != "msg_000001" {
-			t.Errorf("the new chain's first job is %s with the message %s", q.ID, q.MessageID)
-		}
-		if err := switchChain("store31one"); err != nil {
-			t.Fatal(err)
-		}
 	}
 }

@@ -22,7 +22,7 @@ var (
 	winSpeak = sapiSpeak
 	winPool  = sapiVoicePool
 
-	errNoWindowsVoice = errors.New("no installed Windows voice speaks")
+	errNoWindowsVoice = errors.New("no installed Windows voice of the speaker's sex")
 	noVoiceTold       sync.Map
 )
 
@@ -55,16 +55,11 @@ func otherLangVoice(engine, spec string) bool {
 		!slices.ContainsFunc(append(winPool(true), winPool(false)...), is)
 }
 
-// windowsSay speaks text with the Windows voice of spec. Where spec names none, it takes the first voice of the
-// language, a man's where male, and returns errNoWindowsVoice where there is none to use.
-func windowsSay(text, spec string, male bool) (*PCM, error) {
+// windowsSay speaks text with the Windows voice of spec, and returns errNoWindowsVoice where spec names none.
+func windowsSay(text, spec string) (*PCM, error) {
 	if name, _, _ := parseVoiceSpecAny(spec); name == "" {
-		pool := winPool(male)
-		if len(pool) == 0 {
-			l := curLang()
-			return nil, fmt.Errorf("%w %s: the line has no sound (add a %s voice in Windows Settings > Time & language > Speech)", errNoWindowsVoice, l.English, sapiLocales[l.Code])
-		}
-		spec = pool[0] + spec
+		l := curLang()
+		return nil, fmt.Errorf("%w speaks %s: the line has no sound (add a %s voice in Windows Settings > Time & language > Speech)", errNoWindowsVoice, l.English, sapiLocales[l.Code])
 	}
 	return winSpeak(text, spec)
 }
@@ -84,29 +79,6 @@ func pocketSay(text, voice string) (*PCM, error) {
 		return nil, fmt.Errorf("%w: it does not speak Russian", errPocketNotUp)
 	}
 	return pocketSpeech(text, voice)
-}
-
-// voiceWithSex returns voice with the person's sex in its Pocket-TTS part with the language ru, where Pocket-TTS never
-// speaks and that part only picks a man's or a woman's Windows voice.
-func voiceWithSex(voice string, male bool) string {
-	if curLang().Code != "ru" {
-		return voice
-	}
-	sex := "pref:f:"
-	if male {
-		sex = "pref:m:"
-	}
-	if rest, ok := strings.CutPrefix(voice, "qref:"); ok {
-		sk, _, _ := strings.Cut(rest, "|")
-		return "qref:" + sk + "|" + sex
-	}
-	if strings.HasPrefix(voice, "qpocket:") {
-		return "qpocket:" + sex
-	}
-	if C().TTSEngine == "pockettts" {
-		return sex
-	}
-	return voice
 }
 
 // designPreview returns the text a designed voice says first and its language code.

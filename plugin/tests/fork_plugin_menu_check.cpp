@@ -24,9 +24,9 @@ uint64_t sim(uint64_t id, const uint64_t* a, uint64_t*) {
     if (id == g_nPromptText) scpy(g_shown, reinterpret_cast<const char*>(a[1]), sizeof g_shown);
     return 0;
 }
-void people(const Entity* who, int n, const char* word) {
+void people(const Entity* who, int n, const char* word, const char* kind = "") {
     Out& o = g_out; o.reset(); o.raw("PMENU\t");
-    for (int i = 0; i < n; ++i) { if (i) o.ch(','); o.hex(who[i].a, 16); o.hex(who[i].b, 16); }
+    for (int i = 0; i < n; ++i) { if (i) o.ch(','); o.raw(kind); o.hex(who[i].a, 16); o.hex(who[i].b, 16); }
     o.raw(word); o.ch(0);
     char buf[600]; scpy(buf, o.buf, sizeof buf); line(buf);
 }
@@ -58,5 +58,15 @@ extern "C" int main() {
     people(&ray, 1, "|Напарник");
     CHECK("MENU-8", offered(ray, "Напарник"));
     CHECK("MENU-8", nothing(kyle));
+    people(&ray, 1, "|Напарник", "~");
+    CHECK("MENU-8", offered(ray, "Interact"));
+    people(&ray, 1, "|Компаньон|Взаимодействие|Реанимировать", "~");
+    CHECK("MENU-8", offered(ray, "Взаимодействие"));
+    people(&ray, 1, "|Компаньон|Взаимодействие|Реанимировать", "!");
+    CHECK("MENU-8", offered(ray, "Реанимировать"));
+    people(&ray, 1, "|Компаньон|Взаимодействие|Реанимировать");
+    CHECK("MENU-8", offered(ray, "Компаньон"));
+    people(&ray, 1, "", "!");
+    CHECK("MENU-8", offered(ray, "Revive"));
     return g_failures != 0;
 }

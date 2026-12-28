@@ -47,7 +47,7 @@ func defaultVoicePool(male bool) []string {
 	case "pockettts":
 		return pocketPool(male)
 	default:
-		return sapiVoicePool(male)
+		return winPool(male)
 	}
 }
 
@@ -56,14 +56,44 @@ func synthesize(text, voice string) (*PCM, error) { return synthesizeTone(text, 
 
 // synthesizeToneS (2.1.65): with stream, a Qwen3-TTS line may come back still being made.
 func synthesizeToneS(text, voice, tone string, stream bool) (*PCM, error) {
-	if !stream || C().TTSEngine != "qwen3tts" {
-		return synthesizeTone(text, voice, tone)
-	}
-	pcm, err := synthesizeT(text, voice, tone, true, true)
+	return synthesizeToneSX(text, voice, tone, stream, 0)
+}
+
+// synthesizeToneSG (2.3.0): the same for a person whose sex is known: any engine fallback (Pocket-TTS or Qwen3-TTS
+// not ready, so a Windows voice) keeps it.
+func synthesizeToneSG(text, voice, tone string, stream, male bool) (*PCM, error) {
+	return synthesizeToneSX(text, voice, tone, stream, map[bool]int{true: 1, false: 2}[male])
+}
+
+func synthesizeToneSX(text, voice, tone string, stream bool, sex int) (*PCM, error) {
+	st := stream && C().TTSEngine == "qwen3tts"
+	pcm, err := synthesizeTS(text, voice, tone, true, st, sex)
 	if err != nil && C().ToneVoices && strings.Contains(err.Error(), "HTTP 4") {
-		pcm, err = synthesizeT(text, voice, tone, false, true)
+		pcm, err = synthesizeTS(text, voice, tone, false, st, sex)
 	}
 	return pcm, err
+}
+
+// sapiFallback (2.3.0): a Windows voice of this sex (1 male, 2 female) verified by Windows' own attribute; with
+// the sex unknown, the one the voice's own class says; "" when none fits (no voice of the other sex is used).
+func sapiFallback(sex int, voice string) string {
+	if sex == 0 {
+		switch pocketClass(strings.TrimPrefix(voice, "qpocket:")) {
+		case "male":
+			sex = 1
+		case "female":
+			sex = 2
+		default:
+			return ""
+		}
+	}
+	want := map[int]string{1: "male", 2: "female"}[sex]
+	for _, v := range winPool(sex == 1) {
+		if sapiClass(v) == want {
+			return v
+		}
+	}
+	return ""
 }
 
 // synthesizeTone: synthesize with a tone of voice (see tone.go). If the engine rejects the tone settings the
@@ -77,6 +107,10 @@ func synthesizeTone(text, voice, tone string) (*PCM, error) {
 }
 
 func synthesizeT(text, voice, tone string, useTone, stream bool) (*PCM, error) {
+	return synthesizeTS(text, voice, tone, useTone, stream, 0)
+}
+
+func synthesizeTS(text, voice, tone string, useTone, stream bool, sex int) (*PCM, error) {
 	if err := aiGate(""); err != nil {
 		return nil, err
 	}
@@ -99,7 +133,7 @@ func synthesizeT(text, voice, tone string, useTone, stream bool) (*PCM, error) {
 		if t != nil {
 			voice = sapiToneSpec(voice, *t)
 		}
-		pcm, err = windowsSay(text, voice, true)
+		pcm, err = windowsSay(text, voice)
 	case "openai":
 		rec.Provider = c.TTSProvider
 		rec.Model = c.TTSModel + " / " + voice
@@ -149,28 +183,31 @@ func synthesizeT(text, voice, tone string, useTone, stream bool) (*PCM, error) {
 			}
 			if err != nil && curLang().Code == "ru" {
 				logf("Qwen3-TTS: %v; trying a Windows voice", err)
-				rec.Provider, rec.Model = "windows", "(Qwen3-TTS fallback)"
-				pcm, err = windowsSay(text, "", pocketMale(pv))
+				wv := sapiFallback(sex, pv)
+				rec.Provider, rec.Model = "windows", wv+" (Qwen3-TTS fallback)"
+				pcm, err = windowsSay(text, wv)
 			}
 		} else if pv, ok := strings.CutPrefix(voice, "qpocket:"); ok {
 			rec.Provider, rec.Model = "pockettts", pv+" (Qwen3-TTS: no reference recording yet)"
 			pcm, err = pocketSay(text, pv)
 			if err != nil {
-				rec.Provider, rec.Model = "windows", "(no reference recording yet; Pocket-TTS isn't ready)"
-				pcm, err = windowsSay(text, "", pocketMale(pv))
+				wv := sapiFallback(sex, pv)
+				rec.Provider, rec.Model = "windows", wv+" (no reference recording yet; Pocket-TTS isn't ready)"
+				pcm, err = windowsSay(text, wv)
 			}
 		} else {
 			rec.Provider, rec.Model = "windows", voice+" (no reference recording yet)"
-			pcm, err = windowsSay(text, voice, true)
+			pcm, err = windowsSay(text, voice)
 		}
 	case "pockettts":
 		// (2.1.14) local, on the CPU: a clone of their recording, or one of Pocket TTS's own voices
 		rec.Provider, rec.Model = "pockettts", voice
 		pcm, err = pocketSay(text, voice)
 		if err != nil && errors.Is(err, errPocketNotUp) {
-			// still setting up or loading: a Windows voice for now, so nobody goes silent
-			rec.Provider, rec.Model = "windows", "(Pocket-TTS isn't ready yet)"
-			pcm, err = windowsSay(text, "", pocketMale(voice))
+			// still setting up or loading: a Windows voice of the same sex for now (none fits: the subtitle only)
+			wv := sapiFallback(sex, voice)
+			rec.Provider, rec.Model = "windows", wv+" (Pocket-TTS isn't ready yet)"
+			pcm, err = windowsSay(text, wv)
 		}
 	case "piper":
 		rec.Provider = "piper"
@@ -201,8 +238,8 @@ func openAISpeech(c Config, text, voice string, t *toneDef) (*PCM, error) {
 	if p.NeedKey && p.APIKey == "" {
 		return nil, errors.New("no API key for " + p.Name)
 	}
-	if voice == "" {
-		voice = "alloy"
+	if voice == "" { // (2.3.0) no unverified default voice
+		return nil, errors.New("no voice chosen for this line")
 	}
 	in := map[string]any{"model": c.TTSModel, "input": text, "voice": voice, "response_format": "wav"}
 	if t != nil && strings.Contains(strings.ToLower(c.TTSModel), "gpt-4o") {
@@ -234,8 +271,8 @@ func elevenLabsSpeech(c Config, text, voice string, t *toneDef) (*PCM, error) {
 	if key == "" {
 		return nil, errors.New("no ElevenLabs API key (API Keys page)")
 	}
-	if voice == "" {
-		voice = elevenMale[0]
+	if voice == "" { // (2.3.0) no default man's voice for anyone without one
+		return nil, errors.New("no voice chosen for this line")
 	}
 	model := c.ElevenLabsModel
 	if model == "" {

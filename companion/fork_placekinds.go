@@ -272,8 +272,8 @@ func saidPlace(place, line string) string {
 	return strings.Join(one.words[one.from:one.to], " ")
 }
 
-// lastSaidTo returns the player's last line to a person within the last minute, or "".
-func lastSaidTo(id string) string {
+// saidLastMinute returns the player's last line to a person within the last minute, or "".
+func saidLastMinute(id string) string {
 	l := lastDLines(80)
 	for i := len(l) - 1; i >= 0 && time.Since(l[i].Time) < saidPlaceIn; i-- {
 		if l[i].SpeakerID == "player" && l[i].TargetID == id {

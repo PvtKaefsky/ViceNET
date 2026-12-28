@@ -125,9 +125,11 @@ func unregisterPackage(actor, name string) bool {
 	pkgMu.Lock()
 	list := pkgs[actor]
 	var removed *Package
+	wasTop := false
 	for i, x := range list {
 		if x.Name == name {
 			removed = x
+			wasTop = i == 0
 			list = append(list[:i], list[i+1:]...)
 			break
 		}
@@ -145,10 +147,14 @@ func unregisterPackage(actor, name string) bool {
 	if removed == nil {
 		return false
 	}
-	if next != nil {
-		applyBehaviour(next)
-	} else if removed.Behaviour != "" && removed.Behaviour != "none" {
-		sendCmd("PKG", actor, "clear", noID)
+	if wasTop {
+		if next != nil && next.Behaviour != "" && next.Behaviour != "none" {
+			applyBehaviour(next)
+		} else if next == nil || removed.Behaviour != "" && removed.Behaviour != "none" {
+			// Also reconcile the final bookkeeping-only package. Native pkgClear
+			// is a no-op when it owns no task.
+			sendCmd("PKG", actor, "clear", noID)
+		}
 	}
 	onPackageRemoved(actor, name)
 	emitEvent("package_remove", map[string]any{"actor": removed.ActorName, "package_type": name, "package": name}, actor, removed.Target, EmitOpts{})
@@ -271,8 +277,9 @@ func packageText(actor string) string {
 
 // applyTalkPackage: the conversation package for one line of dialogue.
 func applyTalkPackage(actor, partner string) {
+	if hasPackage(actor, InteractionPackage) { return }
 	if !C().TalkPackage {
-		sendCmd("ACT", "face", actor, map[bool]string{true: noID, false: partner}[partner == "player"], "")
+		sendCmd("ACT", "headlook", actor, map[bool]string{true: noID, false: partner}[partner == "player"], "")
 		return
 	}
 	idle := time.Duration(C().TalkPackageIdleS) * time.Second
@@ -323,8 +330,17 @@ func runPackages() {
 		pkgMu.Lock()
 		for a, l := range pkgs {
 			for _, p := range l {
-				if p.Name == TalkToPlayerPackage && pedSpeakingNow(a) {
+				if p.Name == TalkToPlayerPackage && (pedSpeakingNow(a) || respPending(a)) {
 					p.RemoveAt = time.Now().Add(talkToPlayerHold) // (2.2.4) 30 s from their last word
+					// (2.2.62) and while their line is still being written: the countdown starts once it's out
+				} else if p.Name == TalkPackage && !p.RemoveAt.IsZero() && (pedSpeakingNow(a) || respPending(a)) {
+					idle := time.Duration(C().TalkPackageIdleS) * time.Second
+					if idle <= 0 {
+						idle = 20 * time.Second
+					}
+					if r := time.Now().Add(idle); r.After(p.RemoveAt) {
+						p.RemoveAt = r
+					}
 				}
 				if !p.RemoveAt.IsZero() && time.Now().After(p.RemoveAt) {
 					drop = append(drop, an{a, p.Name})
@@ -379,12 +395,11 @@ func releaseForAction(actor string, d time.Duration) {
 		pkgMu.Lock()
 		a := pkgActor(actor)
 		list := pkgs[a]
-		for i, x := range list {
-			if isTalkPkg(x.Name) {
-				pkgs[a] = append(list[:i], list[i+1:]...)
-				break
-			}
+		keep := list[:0]
+		for _, x := range list {
+			if !isTalkPkg(x.Name) { keep = append(keep, x) }
 		}
+		pkgs[a] = keep
 		if len(pkgs[a]) == 0 {
 			delete(pkgs, a)
 		}

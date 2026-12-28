@@ -78,8 +78,8 @@ func Test_TALK_35_EnglishSlangShowsOnlyTheManner(t *testing.T) {
 			mark  string
 			ask   func()
 		}{
-			{"a reply", near, "local-model", func() { npcRespondT(ids[0], "player", "(Say something.)", 0, nil) }},
-			{"a fight line", &fight, "fight-model", func() { npcRespondT(ids[0], "player", "(Say something.)", 0, nil) }},
+			{"a reply", near, "local-model", func() { npcRespondT(ids[0], "player", "(Say something.)", 0, &SpeechTurn{}) }},
+			{"a fight line", &fight, "fight-model", func() { npcRespondT(ids[0], "player", "(Say something.)", 0, &SpeechTurn{}) }},
 			{"a text", &away, "local-model", func() { npcAnswersText(n.Key) }},
 			{"a group text", &away, "local-model", func() {
 				groupReplyU(&PhoneGroup{ID: "slang", Name: "Slang", Members: []string{n.Key}}, n.Key, false, false)
@@ -154,7 +154,7 @@ func Test_TALK_36_SoundsOfTheWounded(t *testing.T) {
 					want = en
 				}
 				groans = []string{en}
-				npcRespondT(id, "player", "(Say something.)", 0, nil)
+				npcRespondT(id, "player", "(Say something.)", 0, &SpeechTurn{})
 				h := npcSnapshot(id).History
 				var shown FeedItem
 				hubMu.Lock()

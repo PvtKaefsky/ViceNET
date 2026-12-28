@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 )
@@ -44,6 +45,8 @@ func onPedDied(id string, byPlayer bool, x, y, z float64) {
 		setFollowing(id, false, false)
 	}
 	saveNPCStore()
+	romDeath(n.Key)              // (2.2.66) their partner's
+	go worldOnDeath(n.VNID, how) // (2.2.56) offices fall vacant, a leader's organization gets a successor
 	text := n.Name + " " + how
 	// the event, on ViceNet's bus
 	emitEvent("npc_death", map[string]any{"vn_id": n.VNID, "name": n.Name, "cause": how, "by_player": byPlayer, "place": place},
@@ -59,16 +62,33 @@ func onPedDied(id string, byPlayer bool, x, y, z float64) {
 		rememberDeath(other, n.Name, strings.TrimPrefix(how, "was ")) // (2.1.40) on their record for good
 	}
 	// direct narration, always
-	go narrate(Event{Text: text, Kind: "npc_death", Time: time.Now(), Importance: 5})
+	go narrate(Event{Text: text, Kind: "npc_death", Time: time.Now(), Importance: 5}, "")
 	// the people around react
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
 		witnessesReact(x, y, z, id, text)
 	}()
 	phoneNote(n.Key, n.Name+" died.")
-	uiToast(n.Name + " is dead")
+	if isNemesis(n.Key) { // (2.2.61)
+		uiToast(n.Name + " is dead (nemesis eliminated)")
+	} else {
+		uiToast(n.Name + " is dead")
+	}
 	publish("event", n.Name, text+" (persist after death: they stay dead)", nil)
 	docWrite("death", text)
+	if wasWith { // (2.2.35) what we know about how a companion died: for the log
+		why := "no gunfire or fight noted"
+		if w := currentWorld(); w != nil {
+			if p, ok := w.ped(id); ok && p.Wrp {
+				why = "moved by ViceNet in the last 8 s (a catch-up or lift placement)"
+			}
+			if realFightRecent() {
+				why = "during a fight"
+			}
+			why += fmt.Sprintf("; they were %.0f m above or below you", math.Abs(z-w.Player.Z))
+		}
+		docWrite("death", n.Name+" (your companion): "+why)
+	}
 }
 
 // archivedContacts (2.0.5): contacts who died: their chats, read-only, in the phone's Archived list.

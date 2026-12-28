@@ -49,6 +49,10 @@ type Memory struct {
 	Recalled    int       `json:"recalled"`
 	LastRecall  time.Time `json:"last_recall,omitempty"`
 	SegmentSize int       `json:"segment_size,omitempty"`
+	// (2.2.39) the events it was written from (their IDs), with who did what in each: the facts it must keep
+	Events  []int64     `json:"events,omitempty"`
+	Facts   []EventFact `json:"facts,omitempty"`
+	Invalid string      `json:"invalid,omitempty"` // a summary that contradicted its events: why it's no longer used
 }
 
 type Observation struct {
@@ -57,13 +61,18 @@ type Observation struct {
 	Type   string    `json:"type"`
 	Actors []string  `json:"actors"`
 	Where  string    `json:"where"`
+	// (2.2.39) the event it came from and who's who in it
+	EventID int64      `json:"event_id,omitempty"`
+	Fact    *EventFact `json:"fact,omitempty"`
+	// (2.2.40) how much it mattered to this person (0-10) and how they were there (participant, witness, overheard)
+	Importance int    `json:"importance,omitempty"`
+	Role       string `json:"role,omitempty"`
 }
 
 type Segment struct {
 	Actor string        `json:"actor"`
 	Name  string        `json:"name"`
 	Obs   []Observation `json:"observations"`
-	chain string
 }
 
 type MemoryOpts struct {
@@ -72,7 +81,10 @@ type MemoryOpts struct {
 	Tags       []string
 	Source     string
 	Actors     []string
-	chain      string
+	// (2.3.0) set in the same step the memory is stored (never attached after it's visible)
+	Events      []int64
+	Facts       []EventFact
+	SegmentSize int
 }
 
 var (
@@ -158,15 +170,38 @@ func memoryObserve(e Event) {
 	case "memory_created", "package_apply", "package_remove", "hotkey", "omnisight", "npc_thoughts", "player_thoughts", "diary_entry_created":
 		return
 	}
+	if strings.HasPrefix(e.Type, "visual_") { // (2.2.61) a picture is evidence, not a memory
+		return
+	}
+	if r, _ := e.Data["remembered"].(bool); r { // (2.2.66) whoever sent it wrote the memory already: not twice
+		return
+	}
+	text := e.Text
+	if text == "" {
+		return
+	}
+	// (2.2.40) the eligibility filter first (memfilter.go): an event nobody there could remember (a greeting, a
+	// schedule, an arrival, standing near someone) goes no further: no rendering, no name checks, nothing queued
+	base, why := eventImportance(e)
+	dec := memDecision{Time: time.Now(), EventID: e.ID, Type: e.Type, Text: truncate(text, 140), Importance: base, Reason: why}
+	if base < memDiaryMin() {
+		dec.Decision = "rejected"
+		if base > 0 || memDialogueTypes[e.Type] { // routine kinds (schedules, arrivals) are only counted
+			mfRecord(dec)
+		}
+		mfCount(func(st *memFilterStats) { st.Rejected++; st.CallsAvoided++; st.byType(e.Type) })
+		return
+	}
+	if sitAbsorbs(e) { // (2.2.59) one memory for the whole situation when it's over, not one per shot
+		dec.Decision, dec.Reason = "rejected", "part of an ongoing situation: remembered as one when it ends"
+		mfRecord(dec)
+		return
+	}
 	s := currentWorld()
 	if s == nil {
 		return
 	}
 	where := describeLocation(s.Player.X, s.Player.Y, s.Player.Interior)
-	text := e.Text
-	if text == "" {
-		return
-	}
 	r := C().HearingRadius
 	seen := map[string]bool{}
 	var who []string
@@ -186,6 +221,8 @@ func memoryObserve(e Event) {
 			actors = append(actors, npcName(a))
 		}
 	}
+	f := eventFact(e) // (2.2.40) once per event, not once per person
+	top, cut := 0, 0
 	for _, id := range who {
 		key := memKey(id)
 		if key == "" || seen[key] {
@@ -201,10 +238,40 @@ func memoryObserve(e Event) {
 		if fsCovers(e, id) { // (2.1.35) Fight Summaries: the fight is one entry for them, written when it's over
 			continue
 		}
+		imp, role := observerImportance(e, id, base)
+		if role != "participant" {
+			dec.Witnesses++
+		}
+		if imp < memDiaryMin() {
+			cut++ // (2.2.40) overheard small talk, a routine thing seen: nothing for them
+			continue
+		}
+		// (2.2.39) the line written for this person: who did what to whom stays as it happened, from where they
+		// stood (did it, had it done to them, or saw / overheard it), with only the names they know
+		obsText := text
+		if f != nil {
+			obsText = renderFact(*f, id)
+		}
 		memMu.Lock()
-		pending[key] = append(pending[key], Observation{Time: e.Time, Text: text, Type: e.Type, Actors: actors, Where: where})
+		pending[key] = append(pending[key], Observation{Time: e.Time, Text: obsText, Type: e.Type, Actors: actors, Where: where, EventID: e.ID, Fact: f, Importance: imp, Role: role})
 		memMu.Unlock()
+		dec.Accepted++
+		top = max(top, imp)
 	}
+	dec.Importance = max(top, base)
+	switch {
+	case dec.Accepted == 0:
+		dec.Decision = "rejected"
+		dec.Reason += ": nobody there for whom it matters"
+		mfCount(func(st *memFilterStats) { st.Rejected++; st.CallsAvoided++; st.ObserversCut += cut })
+	case top >= memPersistMin():
+		dec.Decision = "queued"
+		mfCount(func(st *memFilterStats) { st.ObserversCut += cut })
+	default:
+		dec.Decision = "diary"
+		mfCount(func(st *memFilterStats) { st.ObserversCut += cut })
+	}
+	mfRecord(dec)
 }
 
 // addThoughtObservation (2.1.28): a private thought joins the person's open stretch of observations, so the memory
@@ -234,7 +301,7 @@ func closeSegments(force bool) {
 	maxDur := time.Duration(c.MemMaxSegmentS) * time.Second
 	minDur := time.Duration(c.MemMinSegmentS) * time.Second
 	memMu.Lock()
-	var out []Segment
+	var out, diaryOut, plainOut []Segment
 	for key, obs := range pending {
 		if len(obs) == 0 {
 			continue
@@ -245,13 +312,34 @@ func closeSegments(force bool) {
 			continue
 		}
 		delete(pending, key)
-		if len(obs) < c.MemMinEvents || last.Sub(first) < minDur {
+		// (2.2.40) what it becomes is decided by what mattered in it (memfilter.go); a stretch with something
+		// significant isn't dropped for being short (one gift is enough)
+		verdict, top := segmentVerdict(obs)
+		if verdict != "memory" && verdict != "plain" {
+			if verdict == "diary" {
+				diaryOut = append(diaryOut, Segment{Actor: key, Obs: obs})
+			} else {
+				segStats.Dropped++
+			}
+			continue
+		}
+		if top < memPersistMin() && (len(obs) < c.MemMinEvents || last.Sub(first) < minDur) {
 			segStats.Dropped++
 			continue
 		}
-		out = append(out, Segment{Actor: key, Obs: obs, chain: chainDir()})
+		if verdict == "plain" {
+			plainOut = append(plainOut, Segment{Actor: key, Obs: obs})
+			continue
+		}
+		out = append(out, Segment{Actor: key, Obs: obs})
 	}
 	memMu.Unlock()
+	for _, sg := range diaryOut {
+		keepAsDiaryNotes(sg)
+	}
+	for _, sg := range plainOut {
+		keepPlainRecord(sg)
+	}
 	for _, sg := range out {
 		select {
 		case segQueue <- sg:
@@ -267,20 +355,17 @@ func closeSegments(force bool) {
 }
 
 func runMemory() {
-	conc := C().MemoryConcurrency
-	if conc <= 0 {
-		conc = 3
-	}
-	for i := 0; i < conc; i++ {
-		go func() {
-			for sg := range segQueue {
-				generateMemory(sg)
-				memMu.Lock()
-				segStats.Queued--
-				memMu.Unlock()
-			}
-		}()
-	}
+	// (2.3.0) closed stretches are batched per person and written up by one dispatcher (memconsolidate.go): one call
+	// per person at a time, memory_concurrency overall, after a quiet spell and their cooldown
+	go func() {
+		for sg := range segQueue {
+			memBatchAdd(sg)
+			memMu.Lock()
+			segStats.Queued--
+			memMu.Unlock()
+		}
+	}()
+	go runMemBatches()
 	go runReembed()
 	t := time.NewTicker(10 * time.Second)
 	n := 0
@@ -297,6 +382,33 @@ func runMemory() {
 
 // step 3: one segment -> one narrative memory
 func generateMemory(sg Segment) {
+	// (2.2.40) checked again when its turn comes (a stretch queued before this build, or an event already
+	// remembered meanwhile), and never alongside a reply to the player
+	sg.Obs = worthKeeping(sg.Actor, sg.Obs)
+	switch v, _ := segmentVerdict(sg.Obs); v {
+	case "plain":
+		keepPlainRecord(sg)
+		return
+	case "diary":
+		keepAsDiaryNotes(sg)
+		return
+	case "drop":
+		mfCount(func(s *memFilterStats) { s.Purged++; s.CallsAvoided++ })
+		memMu.Lock()
+		segStats.Skipped++
+		memMu.Unlock()
+		return
+	}
+	// (2.3.0) only structured facts (a payment, a hire, a job done): the record of them is the memory, no AI call
+	if deterministicOnly(sg.Obs) {
+		mcMu.Lock()
+		mbStats.Deterministic++
+		mcMu.Unlock()
+		keepPlainRecord(sg)
+		return
+	}
+	waitPlayerFirst(30 * time.Second)
+	mfUpdate(segmentEvents(sg.Obs), func(d *memDecision) { d.Decision, d.LLMCall = "memory", true })
 	n := npcSnapshot(sg.Actor)
 	var b strings.Builder
 	where := ""
@@ -320,7 +432,7 @@ func generateMemory(sg Segment) {
 	if s != nil {
 		gt = clockText(s)
 	}
-	related := recallMemories(sg.Actor, b.String(), 3)
+	related := recallLocal(sg.Actor, b.String(), 3)
 	out, err := chat("memory", []Msg{{Role: "user", Content: renderPrompt("memory_segment", map[string]any{
 		"name": n.Name, "persona": describePersona(n), "location": where, "game_time": gt, "events": strings.TrimSpace(b.String()), "related": related,
 	})}}, n.Name)
@@ -351,14 +463,102 @@ func generateMemory(sg Segment) {
 		memMu.Unlock()
 		return
 	}
-	m := storeMemory(sg.Actor, r.Content, MemoryOpts{Importance: r.Importance, Emotion: r.Emotion, Tags: r.Tags, Source: "segment", Actors: actors, chain: sg.chain})
-	if m == nil {
-		return
+	// (2.2.39) the events are the facts: a summary that swapped who did what to whom (or claimed something they
+	// were told to do as done) isn't kept; the plain record of what happened is kept instead (no second AI call)
+	var facts []EventFact
+	var evIDs []int64
+	for _, o := range sg.Obs {
+		if o.Fact != nil {
+			facts = append(facts, *o.Fact)
+		}
+		if o.EventID != 0 {
+			evIDs = append(evIDs, o.EventID)
+		}
 	}
+	if bad := factConflict(r.Content, facts, sg.Actor); bad != "" {
+		docWrite("memory", n.Name+": the written memory contradicted what happened ("+bad+"): kept the plain record instead: "+truncate(r.Content, 160))
+		noteAttrFix(n.Name, r.Content, bad)
+		r.Content = plainRecord(sg.Obs)
+		r.Emotion = ""
+	}
+	// (2.3.0) the written importance can't make an insignificant stretch significant: it's capped by what the events
+	// themselves weighed (0-10 -> 0-1, plus a little for the write-up)
+	if cap := math.Min(1, float64(topImportance(sg.Obs))/10+0.15); r.Importance > 1 {
+		r.Importance = math.Min(1, r.Importance/10)
+		r.Importance = math.Min(r.Importance, cap)
+	} else {
+		r.Importance = math.Min(r.Importance, cap)
+	}
+	// (2.3.0) stored with its events and facts in one step: nothing sees it before its attribution is on it
+	m := storeMemory(sg.Actor, r.Content, MemoryOpts{Importance: r.Importance, Emotion: r.Emotion, Tags: r.Tags, Source: "segment", Actors: actors,
+		Events: evIDs, Facts: facts, SegmentSize: len(sg.Obs)})
 	memMu.Lock()
-	m.SegmentSize = len(sg.Obs)
 	segStats.Generated++
 	memMu.Unlock()
+	mfCount(func(s *memFilterStats) { s.Generated++ })
+	if m != nil {
+		mfUpdate(evIDs, func(d *memDecision) { d.Memories++ })
+	}
+}
+
+// keepPlainRecord (2.2.40): someone who only saw or overheard something significant: the plain record of it, as
+// the attribution system rendered it for them, is their memory (no memory call).
+func keepPlainRecord(sg Segment) {
+	obs := worthKeeping(sg.Actor, sg.Obs)
+	var keep []Observation
+	top := 0
+	for _, o := range obs {
+		if o.Importance >= memDiaryMin() && o.Type != "thought" {
+			keep = append(keep, o)
+			top = max(top, o.Importance)
+		}
+	}
+	if len(keep) == 0 || top < memPersistMin() {
+		return
+	}
+	var facts []EventFact
+	actorSet := map[string]bool{}
+	for _, o := range keep {
+		if o.Fact != nil {
+			facts = append(facts, *o.Fact)
+		}
+		for _, a := range o.Actors {
+			actorSet[a] = true
+		}
+	}
+	var actors []string
+	for a := range actorSet {
+		actors = append(actors, a)
+	}
+	sort.Strings(actors)
+	ids := segmentEvents(keep)
+	m := storeMemory(sg.Actor, plainRecord(keep), MemoryOpts{Importance: float64(top) / 10, Source: "witnessed", Tags: []string{"witnessed"}, Actors: actors,
+		Events: ids, Facts: facts, SegmentSize: len(keep)})
+	mfCount(func(s *memFilterStats) { s.PlainRecords++; s.CallsAvoided++ })
+	mfUpdate(ids, func(d *memDecision) {
+		if d.Decision != "memory" {
+			d.Decision = "plain_record"
+		}
+		if m != nil {
+			d.Memories++
+		}
+	})
+}
+
+// keepAsDiaryNotes (2.2.40): a stretch with nothing memory-worthy: its 3-4 things wait for the next diary entry.
+func keepAsDiaryNotes(sg Segment) {
+	ids := segmentEvents(sg.Obs)
+	for _, o := range sg.Obs {
+		if o.Importance >= memDiaryMin() && o.Type != "thought" {
+			addDiaryNote(sg.Actor, strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(o.Text, "[you overheard] "), "[you saw] ")), o.Importance)
+		}
+	}
+	mfCount(func(s *memFilterStats) { s.Deferred++; s.CallsAvoided++ })
+	mfUpdate(ids, func(d *memDecision) {
+		if d.Decision == "diary" || d.Decision == "queued" {
+			d.Decision, d.Diary = "diary", true
+		}
+	})
 }
 
 // storeMemory adds a memory (with its embedding) to an NPC's index.
@@ -382,24 +582,24 @@ func storeMemory(id, content string, o MemoryOpts) *Memory {
 	if o.Source == "" {
 		o.Source = "event"
 	}
-	if o.chain == "" {
-		o.chain = chainDir()
-	}
 	n := npcSnapshot(key)
 	s := currentWorld()
 	m := &Memory{Actor: key, ActorName: n.Name, Content: strings.TrimSpace(content), Importance: o.Importance, Emotion: strings.ToLower(o.Emotion),
-		Tags: o.Tags, Actors: o.Actors, Time: time.Now(), Source: o.Source}
+		Tags: o.Tags, Actors: o.Actors, Time: time.Now(), Source: o.Source, Events: o.Events, Facts: o.Facts, SegmentSize: o.SegmentSize}
 	if s != nil {
 		m.Location = describeLocation(s.Player.X, s.Player.Y, s.Player.Interior)
 		m.GameTime = clockText(s)
 	}
-	m.Embedding, m.EmbedModel = embedText(m.Content)
-	memMu.Lock()
-	if o.chain != chainDir() {
-		memMu.Unlock()
-		logf("memory of %s dropped: the save chain changed meanwhile", n.Name)
-		return nil
+	// (2.3.0) a duplicate is caught before anything is embedded: the same words already kept for this person (or a
+	// memory of exactly the same events with nothing more to it) isn't stored again
+	if dup := duplicateMemory(key, m); dup != nil {
+		mfCount(func(s *memFilterStats) { s.Duplicates++; s.EmbedsAvoided++ })
+		docWrite("memory", n.Name+": not stored again (same as memory #"+fmt.Sprint(dup.ID)+"): "+truncate(m.Content, 100))
+		return dup
 	}
+	var later bool
+	m.Embedding, m.EmbedModel, later = embedFor(m)
+	memMu.Lock()
 	memID++
 	m.ID = memID
 	memories[key] = append(memories[key], m)
@@ -409,7 +609,11 @@ func storeMemory(id, content string, o MemoryOpts) *Memory {
 		memories[key] = l[:300]
 	}
 	memDirty = true
+	mid := m.ID
 	memMu.Unlock()
+	if later {
+		go reembedLater(key, mid, m.Content)
+	}
 	publish("memory", n.Name, "New memory: "+m.Content, nil)
 	docWrite("memory", fmt.Sprintf("%s [%s %.2f %s] %s", n.Name, m.Source, m.Importance, m.Emotion, m.Content))
 	emitEvent("memory_created", map[string]any{"content": m.Content, "importance": m.Importance}, n.ID, "", EmitOpts{Text: n.Name + " remembers: " + m.Content})
@@ -432,6 +636,9 @@ func memoriesOf(id string) []Memory {
 	defer memMu.Unlock()
 	var out []Memory
 	for _, m := range memories[key] {
+		if m.Invalid != "" {
+			continue // (2.2.39) never copied into a diary or a prompt
+		}
 		c := *m
 		c.Embedding = nil
 		out = append(out, c)
@@ -663,10 +870,20 @@ func humanAgo(t time.Time) string {
 
 // recallMemories: the best memories for an NPC right now (SkyrimNet weighted retrieval).
 func recallMemories(id, query string, max int) []Recalled {
-	return recallExplain(id, query, max, false)
+	return recallExplainOpt(id, query, max, false, true)
+}
+
+// recallLocal (2.3.0): recall with no AI call at all (no search-query rewrite): the dialogue path, and the
+// memory and diary writers. The line said, recent talk and the people named are already in the query.
+func recallLocal(id, query string, max int) []Recalled {
+	return recallExplainOpt(id, query, max, false, C().MemorySearchQueryDialogue)
 }
 
 func recallExplain(id, query string, max int, all bool) []Recalled {
+	return recallExplainOpt(id, query, max, all, true)
+}
+
+func recallExplainOpt(id, query string, max int, all, rewrite bool) []Recalled {
 	key := memKey(id)
 	if key == "" {
 		key = id
@@ -676,16 +893,18 @@ func recallExplain(id, query string, max int, all bool) []Recalled {
 		max = 5
 	}
 	memMu.Lock()
-	var list []*Memory
+	list := make([]*Memory, 0, len(memories[key]))
 	for _, m := range memories[key] {
-		c := *m
-		list = append(list, &c)
+		if m.Invalid == "" { // (2.2.39) a summary that contradicted its events is never recalled (nor reinforced)
+			c := *m
+			list = append(list, &c)
+		}
 	}
 	memMu.Unlock()
 	if len(list) == 0 {
 		return nil
 	}
-	if c.MemorySearchQuery && roleUsable("meta") && query != "" && !all {
+	if c.MemorySearchQuery && rewrite && roleUsable("meta") && query != "" && !all {
 		if q, err := searchQuery([]Msg{{Role: "user", Content: renderPrompt("memory_query", map[string]any{"name": npcName(id), "trigger": query, "recent": heardBy(id, 4)})}}, npcName(id)); err == nil && strings.TrimSpace(q) != "" {
 			query = strings.TrimSpace(q) + " " + query
 		}

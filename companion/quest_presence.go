@@ -38,10 +38,14 @@ func inferStepLocation(q *Quest, i int) {
 		return
 	}
 	o := q.Objectives[i]
-	if o == nil || personSteps[o.Type] == nil || pStr(o, "locationKey") != "" {
+	if o == nil || personSteps[o.Type] == nil {
 		return
 	}
 	if o.Type == "ReportBack" && pStr(o, "how") == "text" {
+		delete(o.Params, "locationKey")
+		return
+	}
+	if pStr(o, "locationKey") != "" {
 		return
 	}
 	if o.Type == "MakeDecision" && pStr(o, "how") == "text" {
@@ -122,6 +126,9 @@ func inferStepLocation(q *Quest, i int) {
 
 // stepPeople: the people a step needs there in person (for presence).
 func stepPeople(q Quest, o *QuestObjective) []string {
+	if l := pStrs(o, "participantIds"); len(l) > 0 && pStr(o, "locationKey") != "" { // (2.2.41) several people in one step
+		return l
+	}
 	if ps := personSteps[o.Type]; ps != nil {
 		var out []string
 		for _, k := range ps {
@@ -147,8 +154,9 @@ func init() {
 }
 
 var (
-	presMu   sync.Mutex
-	presLast = map[string]time.Time{} // step + person -> last time they were sent or brought
+	presMu    sync.Mutex
+	presLast  = map[string]time.Time{} // step + person -> last time they were sent or brought
+	presFirst = map[string]time.Time{} // first placement attempt for this active encounter
 )
 
 func runQuestPresence() {
@@ -168,8 +176,17 @@ func questPresenceTick() {
 	}
 	for _, st := range presenceSteps() {
 		q, o := st.q, st.o
+		if o.Type == "DropOffParticipants" { // they ride with you to it: never sent or made there
+			continue
+		}
 		l := q.Locations[pStr(&o, "locationKey")]
-		if l == nil || !l.Resolved || personSteps[o.Type] == nil {
+		people := stepPeople(q, &o)
+		if hangoutBrings(q, &o) && len(people) == 0 { // (2.2.44) a hangout step: everyone on the outing
+			people = objPeopleKeys(&q, &o)
+		}
+		// (2.2.44) a step with its people listed (a hangout's MeetGroup, SpendTimeTogether...) brings them too:
+		// only the old person steps did, so nobody came to the Hookah Lounge ("0 of 2 here")
+		if l == nil || !l.Resolved || (personSteps[o.Type] == nil && len(people) == 0) {
 			continue
 		}
 		// (2.2.10) from 250 m: they're there before you are (at 180 m, with you already standing there, a spot out
@@ -177,7 +194,7 @@ func questPresenceTick() {
 		if math.Hypot(s.Player.X-l.X, s.Player.Y-l.Y) > 250 {
 			continue
 		}
-		for _, who := range stepPeople(q, &o) {
+		for _, who := range people {
 			bringToStep(s, q, &o, l, who)
 		}
 	}
@@ -190,18 +207,22 @@ func presenceSteps() []liveStep {
 	defer questMu.Unlock()
 	var out []liveStep
 	for _, q := range questsSortedLocked() {
-		if q.Status != QInProgress {
+		if q.Status != QInProgress || bizVisitQuest(*q) { // (2.2.45) a visit's people are moved by the visit only
 			continue
 		}
 		o := q.cur()
-		if o == nil || o.Status != ObjActive {
+		if o == nil || o.Status != ObjActive || o.Type == "ReportBack" && pStr(o, "how") == "text" {
 			continue
 		}
-		out = append(out, liveStep{copyQuest(q), *o})
+		cq := copyQuest(q) // (2.2.43) the step from the copy: its own params, not the live step's map
+		out = append(out, liveStep{cq, *cq.Objectives[q.Current]})
 		if (endsAt[o.Type] || o.Type == "AcquireVehicle" || o.Type == "DeliverVehicle" || o.Type == "ProtectVehicle") && q.Current+1 < len(q.Objectives) {
 			for i := q.Current + 1; i < len(q.Objectives) && i <= q.Current+3; i++ {
 				nx := q.Objectives[i]
 				if nx == nil {
+					break
+				}
+				if nx.Type == "ReportBack" && pStr(nx, "how") == "text" {
 					break
 				}
 				fromCar := nx.Type == "AcquireItem" && inCarRe.MatchString(pStr(nx, "item")+" "+nx.Description)
@@ -236,64 +257,134 @@ func presLog(k, msg string) {
 
 // bringToStep: who is at l (within 25 m), or on the way there. Never silent: what it couldn't do is logged.
 func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who string) {
+	bringToStepMode(s, q, o, l, who, false)
+}
+
+// bringToStepMode (2.3.6): asked (recovery: someone called them again, you're at the place) skips the waits and
+// uses the strict off-screen spot; returns false when nothing could be done yet (no safe spot: try again).
+func bringToStepMode(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who string, asked bool) bool {
 	n, ok := apiPerson(who)
 	k := q.ID + "/" + o.ID + "/" + who
 	if !ok {
 		presLog(k, fmt.Sprintf("%s: %s isn't someone ViceNet keeps: can't be brought to %s", q.Title, who, l.Label))
-		return
+		return true
+	}
+	if threatHolds(n.ID) { // (2.2.50) trouble near you: not walked anywhere now
+		return !asked
 	}
 	if n.Deceased || n.Following || n.Guard {
-		return // dead, or a companion of yours (comes with you: never moved by a quest)
+		return true // dead (never brought back), or a companion of yours (comes with you: never moved by a quest)
 	}
 	presMu.Lock()
 	last := presLast[k]
+	first := presFirst[k]
 	presMu.Unlock()
 	mark := func() {
 		presMu.Lock()
-		presLast[k] = time.Now()
+		now := time.Now()
+		presLast[k] = now
+		if presFirst[k].IsZero() {
+			presFirst[k] = now
+		}
 		presMu.Unlock()
 	}
+	recovery := (asked || (!first.IsZero() && time.Since(first) >= 24*time.Second)) && questArrivalPlayerReadyLoose(s, o, l)
 	if id, here := inWorld(s, n); here {
 		p, _ := s.ped(id)
 		d := math.Hypot(p.X-l.X, p.Y-l.Y)
-		if d <= 25 {
+		waiting := questArrivalPlayerReady(s, o, l)
+		if d <= 25 && (!waiting || (s.distToPlayer(p) <= questArrivalRadius(o) && math.Abs(p.Z-s.Player.Z) <= 2.5 && (p.Int == nil || *p.Int < 0 || *p.Int == s.Player.Interior))) {
+			if hangoutWithHost(s, q, n, p, k) { // (2.2.46) on an outing: with the friend who brought them
+				return true
+			}
 			questIdle(&q, o, n, p) // (2.2.14) waiting there doing something, not standing like a post
-			return
+			return true            // already there: left alone
 		}
-		if time.Since(last) < 20*time.Second {
-			return
+		if p.Combat || p.Flee { // (2.3.6) their own fight or flight comes first: never pulled out of it
+			return !asked
+		}
+		if !asked && time.Since(last) < 20*time.Second {
+			return true
 		}
 		mark()
+		if recovery && !p.Veh {
+			// (2.3.6) a person is only ever moved while nobody can see them, to a spot nobody can see
+			if !onScreen(s, p.X, p.Y) {
+				if x, y, z, ok, _ := strictQuestArrivalSpot(s, o, l); ok && placePed(id, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z)) {
+					tx, ty, tz := stepPost(&q, o, l)
+					go func() {
+						time.Sleep(1200 * time.Millisecond)
+						sendCmd("ACT", "goto", id, noID, fmt.Sprintf("%.2f,%.2f,%.2f", tx, ty, tz))
+					}()
+					presLog(k, n.Name+" was moved out of sight near "+l.Label+" and walks over")
+					return true
+				}
+			}
+			if x, y, z, ok := playerArrivalSpot(s, questArrivalRadius(o), pedSafeSpot); ok {
+				sendCmd("ACT", "goto", id, noID, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z)) // in view: they walk (fresh route)
+				presLog(k, n.Name+" is approaching the player's side of "+l.Label)
+				return true
+			}
+		}
 		if d > 150 && !onScreen(s, p.X, p.Y) {
 			if x, y, z, ok := safeNear(s, l.X, l.Y, l.Z); ok { // on the navmesh, never inside a solid building
 				placePed(id, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z))
 				docWrite("quests", fmt.Sprintf("%s: %s placed at %s (out of sight) for %q", q.Title, n.Name, l.Label, objWords(q, o)))
-				return
+				return true
 			}
 		}
 		tx, ty, tz := stepPost(&q, o, l)
-		travel(n, tx, ty, tz, false)
+		travel(n, tx, ty, tz, false) // (a fresh route: someone stuck on the way is set going again)
 		docWrite("quests", fmt.Sprintf("%s: %s heads to %s for %q (%.0f m off)", q.Title, n.Name, l.Label, objWords(q, o), d))
-		return
+		return true
 	}
 	// not in the world: made again there
-	if time.Since(last) < 8*time.Second {
-		return
+	if l2, busy := spawnBlocked(n.Key); busy { // (2.3.6) a spawn of theirs is still being resolved: waited on
+		presLog(k, fmt.Sprintf("%s: %s is still being brought in (op %s)", q.Title, n.Name, l2.Op))
+		return true
+	}
+	if !asked && time.Since(last) < 8*time.Second {
+		return true
 	}
 	if n.ModelKey == "" {
 		presLog(k, fmt.Sprintf("%s: %s has no known look (model) to bring back with", q.Title, n.Name))
-		return
+		return true
 	}
 	mark()
-	x, y, z, walk, ok := spawnSpotFor(s, l)
+	var x, y, z float64
+	var walk bool
+	if recovery {
+		// (2.3.6) strict: out of view and (where the game can tell) behind something; none: try again shortly
+		var why string
+		x, y, z, ok, why = strictQuestArrivalSpot(s, o, l)
+		walk = true
+		if !ok {
+			presLog(k, fmt.Sprintf("%s: no spot out of sight for %s near %s right now (%s): trying again", q.Title, n.Name, l.Label, why))
+			return false
+		}
+	} else {
+		x, y, z, walk, ok = spawnSpotFor(s, l)
+	}
 	if !ok {
 		presLog(k, fmt.Sprintf("%s: no safe spot for %s near %s right now (trying again)", q.Title, n.Name, l.Label))
-		return
+		if !first.IsZero() && time.Since(first) >= time.Minute {
+			presMu.Lock()
+			noticeKey := q.ID + "/" + o.ID + "/arrival"
+			show := time.Since(presSaid[noticeKey]) >= time.Minute
+			if show {
+				presSaid[noticeKey] = time.Now()
+			}
+			presMu.Unlock()
+			if show {
+				noticeInfo("", q.Title, "Waiting for a safe arrival. Stand on nearby pavement at "+l.Label+" so the guests can reach you.")
+			}
+		}
+		return false
 	}
 	nid, err := spawnPersonAt(n, x, y, z+0.3, 0)
 	if err != nil {
 		presLog(k, fmt.Sprintf("%s: %s couldn't be brought to %s (%v)", q.Title, n.Name, l.Label, err))
-		return
+		return !asked
 	}
 	linkEntity(n.Key, nid)
 	keepAlive(nid)
@@ -307,6 +398,57 @@ func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who 
 		}(nid)
 	}
 	docWrite("quests", fmt.Sprintf("%s: %s is at %s for %q", q.Title, n.Name, l.Label, objWords(q, o)))
+	return true
+}
+
+func questArrivalRadius(o *QuestObjective) float64 {
+	switch o.Type {
+	case "MeetNPC", "ReturnToNPC":
+		return max(3, pNum(o, "radius", 6))
+	case "MeetGroup":
+		return min(10, placeR(o, 25))
+	default:
+		return 12
+	}
+}
+
+func questArrivalPlayerReady(s *Snapshot, o *QuestObjective, l *QuestLocation) bool {
+	p := s.Player
+	if o.Status != ObjActive || p.PDead || p.Arr || p.Veh || p.Combat || p.Speed > 2 ||
+		math.Hypot(p.X-l.X, p.Y-l.Y) > min(25, placeR(o, 25)) {
+		return false
+	}
+	switch p.Mv {
+	case "underwater", "swim", "swimming", "fall", "climb", "ragdoll":
+		return false
+	}
+	return true
+}
+
+// When the map marker is inside bad geometry, search the player's actual
+// floor instead. The game's navmesh, not the camera, is the final requirement.
+func playerArrivalSpot(s *Snapshot, r float64, safe func(float64, float64, float64) (float64, float64, float64, int, bool)) (float64, float64, float64, bool) {
+	p := s.Player
+	heading := p.H * math.Pi / 180
+	for _, turn := range []float64{math.Pi, math.Pi / 2, -math.Pi / 2, 0} {
+		a := heading + turn
+		x, y, z, interior, ok := safe(p.X+r*.65*math.Cos(a), p.Y+r*.65*math.Sin(a), p.Z)
+		d := math.Hypot(x-p.X, y-p.Y)
+		if !ok || d < 1.5 || d >= r || math.Abs(z-p.Z) > 2.5 || int64(interior) != p.Interior {
+			continue
+		}
+		occupied := false
+		for _, ped := range s.Peds {
+			if !ped.Dead && dist(x, y, z, ped.X, ped.Y, ped.Z) < 1.25 {
+				occupied = true
+				break
+			}
+		}
+		if !occupied {
+			return x, y, z, true
+		}
+	}
+	return 0, 0, 0, false
 }
 
 // spawnSpotFor (2.2.10): where to make someone again for a step at l. In order: right at the place out of your
@@ -360,6 +502,13 @@ func offScreenNear(s *Snapshot, x, y, min, max float64) (float64, float64, bool)
 
 // questStepDone: what happens in the world when a step is done (outside the quest lock).
 func questStepDone(q Quest, o QuestObjective, escorted bool) {
+	if o.Type == "MeetGroup" && q.Hangout != nil && q.Hangout.GroupIntroduction {
+		for _, guest := range objPeopleKeys(&q, &o) {
+			if guest != q.Hangout.Organizer {
+				go watchFriendArrival(guest, q.Hangout.Organizer, false)
+			}
+		}
+	}
 	switch o.Type {
 	case "TransportNPC":
 		n, ok := apiPerson(pStr(&o, "actorId"))
@@ -400,15 +549,26 @@ func questStepDone(q Quest, o QuestObjective, escorted bool) {
 // floor in a real interior), never inside a solid building that has no interior, and not in water. inter is the
 // interior it's in (0: outside).
 func pedSafeSpot(x, y, z float64) (float64, float64, float64, int, bool) {
+	return pedSafeSpotBefore(x, y, z, time.Time{})
+}
+
+func pedSafeSpotBefore(x, y, z float64, deadline time.Time) (float64, float64, float64, int, bool) {
 	if !gameActive() {
 		return 0, 0, 0, 0, false
 	}
 	// (2.2.10) outside first (not in an interior): a spot inside could be behind a locked door, and they walked into
 	// it; then not isolated, not water; then anything on the navmesh
 	for _, fl := range []int{2 | 4 | 8, 4 | 8, 2 | 8, 8} {
+		wait := 3 * time.Second
+		if !deadline.IsZero() {
+			wait = min(wait, time.Until(deadline))
+			if wait <= 0 {
+				break
+			}
+		}
 		req, ch := newReq()
 		sendCmd("PEDSAFE", req, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z), fmt.Sprint(fl))
-		b, err := awaitReply(req, ch, 3*time.Second)
+		b, err := awaitReply(req, ch, wait)
 		if err != nil {
 			return 0, 0, 0, 0, false
 		}
@@ -558,33 +718,15 @@ var (
 	greetMu   sync.Mutex
 	greeted   = map[string]bool{} // quest+step -> the person in it has called out to you
 	greetPrep = map[string]bool{} // quest+step -> their first line is being made ahead
-	introMu   sync.Mutex
-	introDue  = map[string]string{} // entity -> the intro they owe you (said first, or at the start of their answer)
 )
 
-func setIntroOwed(id, trig string) { introMu.Lock(); introDue[id] = trig; introMu.Unlock() }
-func clearIntroOwed(id string)     { introMu.Lock(); delete(introDue, id); introMu.Unlock() }
-func introOwed(id string) bool {
-	introMu.Lock()
-	defer introMu.Unlock()
-	_, ok := introDue[id]
-	return ok
-}
-
-// introNote (2.2.15): someone who still owes you their intro (you spoke first): their answer starts with it.
-func introNote(id string) []string {
-	introMu.Lock()
-	t, ok := introDue[id]
-	introMu.Unlock()
-	if !ok {
-		return nil
-	}
-	return []string{"[FIRST LINE] You haven't introduced yourself to " + playerName() + " yet, and they've just spoken to you. Answer them AND do your intro in the same line, intro first: " + strings.Trim(t, "()")}
-}
+// (2.2.36) setIntroOwed / clearIntroOwed / introOwed / introNote: convintent.go (structured intents)
 
 // runQuestGreet (2.2.14): the person a job sends you to speaks first when you walk up (within 14 m, on foot or
 // slow), once per step: who they are, that they're the one, what it's about, in their own voice. You walked up to
 // the envelope man and he had nothing to say until you asked "are you the guy?"; Rosario stood there silent too.
+var greetedPerson = map[string]time.Time{} // (greetMu) quest/person -> when they called out
+
 func runQuestGreet() {
 	for {
 		time.Sleep(time.Second)
@@ -597,6 +739,9 @@ func runQuestGreet() {
 		}
 		for _, st := range liveSteps() {
 			q, o := st.q, st.o
+			if bizVisitQuest(q) { // (2.2.45) the visit has its own opening: no second "calls out to you"
+				continue
+			}
 			who := stepPerson(q, &o)
 			if who == "" || (o.Type == "ReportBack" && pStr(&o, "how") == "text") {
 				continue
@@ -613,17 +758,26 @@ func runQuestGreet() {
 				continue
 			}
 			k := q.ID + "/" + o.ID
-			what := objWords(q, &o)
+			what := stepForPerson(q, &o, n.VNID) // (2.2.52) their part, in their words
 			var trig string
 			if q.GiverID == n.VNID {
-				trig = fmt.Sprintf("(%s is walking up to you right now: you sent them on your job (%s) and this step is: %s. You see them coming: call out first, a short line that greets them like you were waiting for them and goes straight to it.)", playerName(), q.Title, what)
+				trig = fmt.Sprintf("(%s is walking up to you right now: you sent them on your job (%s): %s. You were waiting for them: call out first, a short line that greets them like you were expecting them and goes straight to it. Never act surprised to see them or ask what brings them here.)", playerName(), q.Title, what)
 			} else {
-				trig = fmt.Sprintf("(%s is walking up to you right now: %s sent them to you for this: %s. You spot them first: call out, one short line, so they know you're the one they're looking for: you're expecting someone from %s, and what it's about. In your own voice.)", playerName(), q.GiverName, what, firstWord(q.GiverName))
+				trig = fmt.Sprintf("(%s is walking up to you right now: %s sent them to you. Your part: %s. You spot them first: call out, one short line, so they know you're the one they're looking for: you're expecting someone from %s, and what it's about. In your own voice.)", playerName(), q.GiverName, what, firstWord(q.GiverName))
 			}
 			// (2.2.15) the line is made ahead while you're still coming (within 50 m), so it's ready the moment you're
 			// close (it took 22 s and your "hey" came first); it's owed until said: if you speak first, their answer
 			// starts with it
 			greetMu.Lock()
+			// (2.2.54) one call-out per person per job: Jessica called out for "meet her", then again a few seconds
+			// later for "she hands over the drive"
+			pk := q.ID + "/person/" + n.VNID
+			if t, ok := greetedPerson[pk]; ok && time.Since(t) < 10*time.Minute && !greeted[k] {
+				greeted[k], greetPrep[k] = true, true
+			}
+			if d <= 14 {
+				greetedPerson[pk] = time.Now()
+			}
 			prepped, done := greetPrep[k], greeted[k]
 			greetPrep[k] = true
 			if d <= 14 {
@@ -635,7 +789,8 @@ func runQuestGreet() {
 			}
 			id := p.ID
 			if !prepped {
-				setIntroOwed(id, trig)
+				registerIntent(convIntent{Live: id, Target: "player", Opening: trig, Source: "quest", Reason: what, Topic: what,
+					Required: true, QuestID: q.ID, ObjectiveID: o.ID})
 				go prepArrival(id, trig, false)
 			}
 			if d > 14 {
@@ -646,12 +801,58 @@ func runQuestGreet() {
 				dropPrepped(id)
 				continue // already said (you spoke first and their answer had it)
 			}
-			if speakPrepped(id, "player") {
-				clearIntroOwed(id)
-			} else {
+			noteIntentTry(id)
+			if !speakPrepped(id, "player") {
 				requestSpeak(P1Directed, "quest-greet", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "player", trig, 1, t) })
 			}
 			docWrite("quests", fmt.Sprintf("%s: %s calls out to you (%s)", q.Title, n.Name, what))
 		}
 	}
+}
+
+// hangoutWithHost (2.2.46): a friend on an outing waits next to the one who organised it, not on their own across
+// the place: Tanya stood far off from Debbie at the bar and seemed not to want to be there. Walked over (stopping
+// at 2 m) when more than 5 m apart, then they turn to each other. true = handled.
+var (
+	hostWalkAt = map[string]time.Time{} // (presMu)
+	hostFaced  = map[string]bool{}      // (presMu)
+)
+
+func hangoutWithHost(s *Snapshot, q Quest, n NPC, p Ped, k string) bool {
+	if q.Hangout == nil || n.Key == q.Hangout.Organizer || p.Conv || pedSpeakingNow(p.ID) {
+		return false
+	}
+	host := npcSnapshot(entOf(q.Hangout.Organizer))
+	hp, ok := s.ped(host.ID)
+	if host.ID == "" || !ok || hp.Dead || hp.Veh || host.Following {
+		return false
+	}
+	d := math.Hypot(p.X-hp.X, p.Y-hp.Y)
+	if d > 40 {
+		return false
+	}
+	presMu.Lock()
+	last := hostWalkAt[k]
+	due := time.Since(last) > 12*time.Second
+	if due {
+		hostWalkAt[k] = time.Now()
+	}
+	presMu.Unlock()
+	if !due {
+		return true
+	}
+	presMu.Lock()
+	faced := hostFaced[k]
+	hostFaced[k] = d <= 5
+	presMu.Unlock()
+	if d > 5 {
+		sendCmd("ACT", "approach", p.ID, hp.ID, "")
+		docWrite("quests", fmt.Sprintf("%s: %s walks over to %s (%.0f m) to wait together", q.Title, n.Name, host.Name, d))
+		return true
+	}
+	if !faced {
+		sendCmd("ACT", "face", p.ID, hp.ID, "")
+		sendCmd("ACT", "face", hp.ID, p.ID, "")
+	}
+	return true
 }

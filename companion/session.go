@@ -152,6 +152,17 @@ func restoreOne(n NPC) bool {
 	if s == nil {
 		return false
 	}
+	// (2.3.1) never from a stale copy: their record as it is now. Dismissed or dead meanwhile: not brought back.
+	// A spawn of theirs still being resolved: not asked for again (the recall waits on their lifecycle anyway).
+	cur, ok := personaByKey(n.Key)
+	if !ok || cur.VNID == "" || cur.Deceased || !(cur.Following || cur.Guard) {
+		return false
+	}
+	if l, busy := spawnBlocked(cur.Key); busy {
+		docWrite("lifecycle", fmt.Sprintf("restore %s: a spawn of theirs is still being resolved (op %s): not spawned again", cur.Name, l.Op))
+		return false
+	}
+	n = cur
 	id := ""
 	if e, ok := inWorld(s, n); ok {
 		id = e
@@ -174,6 +185,10 @@ func restoreOne(n NPC) bool {
 		return false
 	}
 	time.Sleep(1500 * time.Millisecond)
+	// (2.3.1) dismissed (or killed) while they were being brought in: not made a companion again
+	if again, ok := personaByKey(n.Key); !ok || again.Deceased || !(again.Following || again.Guard) {
+		return false
+	}
 	x := npcSnapshot(id)
 	if n.Captive {
 		sendCmd("ACT", "follow", x.ID, noID, "") // (2.0.31) still held at gunpoint: the plain follower package

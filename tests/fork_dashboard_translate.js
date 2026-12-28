@@ -218,12 +218,11 @@ async function windows(b) {
   await pg.route('**/api/fw/employees', r => r.fulfill({json: EMPLOYEES}));
   await pg.route('**/api/voices/account?*', r => r.fulfill({json: VOICES}));
   await pg.route('**/api/voices/account/describe?*', r => r.fulfill({json: {}}));
-  await go('plugins', 1000);
-  await pg.evaluate("sessionStorage.setItem('vn-plugin','sever');sessionStorage.setItem('vn-emp-tab','people');render()");
+  await go('plugins/sever', 1000);
   await pg.waitForTimeout(3500);
   const cells = ['Maria Lopez', 'Cashier girl', 'Runs the front', 'Pier Market', 'Little Cuba', 'behind the counter', 'manager', 'Employed', 'on duty', 'off duty'];
   const emp = await texts('#emp-box td');
-  check(emp.length === 9 && !sent.some(s => cells.some(c => s.startsWith(c))) && (await texts('#emp-box th,#emp-box button')).filter(Boolean).every(cyr), `DASH-29: no cell of the employee table is sent ${JSON.stringify(sentWith(cells))}`);
+  check(emp.length === 10 && !sent.some(s => cells.some(c => s.startsWith(c))) && (await texts('#emp-box th,#emp-box button')).filter(Boolean).every(cyr), `DASH-29: no cell of the employee table is sent ${JSON.stringify(sentWith(cells))}`);
 
   sent.length = 0;
   await pg.evaluate("feed=[{id:7,kind:'speech',who:'Maria Lopez',text:'I will pay you on Friday',time:'12:00:00',gt:'Fri 21:10'}];feedModal(7)");
@@ -253,12 +252,11 @@ async function names(b) {
   }
   check(shown.length === 3 && !sentWith(PEOPLE).length, `DASH-29: the lists of people on ${shown} send no name ${JSON.stringify(sentWith(PEOPLE))}`);
   await pg.route('**/api/fw/actions', async r => { const q = await r.fetch(), d = await q.json(); d.actions[0].eligible_npcs = nearby; await r.fulfill({json: d}); });
-  await pg.route('**/api/fw/intel/stories', r => r.fulfill({json: {stories: [], log: [], nemeses: [{who: PEOPLE[0], target: PEOPLE[1]}]}}));
+  await pg.route('**/api/fw/intel/stories', r => r.fulfill({json: {stories: [], log: [], nemeses: [0, 1].map(i => ({key: 'k' + i, name: PEOPLE[i], score: 40, why: ''}))}}));
   await pg.route('**/api/fw/plugins', async r => { const q = await r.fetch(), d = await q.json(); d.find(x => x.id === 'intel').status = {errands: [{npc: PEOPLE[2], kind: 'visit', target: PEOPLE[3], stage: 'walking', note: '', age: '5s'}]}; await r.fulfill({json: d}); });
   await go('actions', 2000);
   const chips = (await texts('#main td>.chip')).filter(s => PEOPLE.includes(s));
-  await go('plugins', 1000);
-  await pg.evaluate("sessionStorage.setItem('vn-plugin','intel');render()");
+  await go('plugins/intel', 1000);
   await pg.waitForTimeout(1500);
   const cells = (await texts('.in-pane td')).filter(s => PEOPLE.includes(s));
   check(chips.length === 4 && cells.length === 4 && !sentWith(PEOPLE).length, `DASH-29: the tables of actions, errands and nemeses send no name ${JSON.stringify([chips, cells, sentWith(PEOPLE)])}`);

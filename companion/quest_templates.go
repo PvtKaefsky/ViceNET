@@ -4,7 +4,7 @@ package main
 //
 // The mission maker (dashboard, Quests > Mission maker) puts 2 or 3 of the steps the game can check (the "blocks")
 // in an order; IntelEngine then writes the story around exactly those steps, for the person picked: who needs it
-// and why, the people, the real places, their text. The templates are 30 ready shapes with a story seed each, for
+// and why, the people, the real places, their text. The templates are 32 ready shapes with a story seed each, for
 // "IntelEngine: a job from the person above" (a random one unless one is picked). Everything else about the job
 // (real places only, no companions, the trip length, the checks on the words) is the same as any IntelEngine job.
 
@@ -30,6 +30,8 @@ var questBlocks = []questBlock{
 	{Type: "RemainInArea", Label: "Stay somewhere a while"},
 	{Type: "AttendEvent", Label: "Be somewhere at a set time"},
 	{Type: "MeetNPC", Label: "Meet someone"},
+	{Type: "VisitPlayer", Label: "Someone comes to you"}, // (2.2.36) they come to you (MeetNPC: you go to them)
+	{Type: "EndVisit", Label: "Their visit ends"},
 	{Type: "SpeakToNPC", Label: "Talk with someone"},
 	{Type: "PersuadeNPC", Label: "Talk someone into something"},
 	{Type: "ObtainInformation", Label: "Find something out"},
@@ -62,11 +64,23 @@ func blockByType(t string) (questBlock, bool) {
 	return questBlock{}, false
 }
 
-// checkBlocks: 2 or 3 known steps the game can check, each with what it needs before it.
+// checkBlocks: 1 to 5 known steps the game can check (2.2.41: was 2 or 3), each with what it needs before it.
 func checkBlocks(blocks []string) error {
-	if len(blocks) < 2 || len(blocks) > 3 {
-		return fmt.Errorf("pick 2 or 3 parts")
+	if len(blocks) < 1 || len(blocks) > 5 {
+		return fmt.Errorf("pick 1 to 5 parts")
 	}
+	return checkBlockOrder(blocks)
+}
+
+// checkTemplateBlocks (2.2.36): a template's steps: 1 to 5 (2.2.41; the visit templates have five).
+func checkTemplateBlocks(blocks []string) error {
+	if len(blocks) < 1 || len(blocks) > 5 {
+		return fmt.Errorf("a template has 1 to 5 parts")
+	}
+	return checkBlockOrder(blocks)
+}
+
+func checkBlockOrder(blocks []string) error {
 	for i, t := range blocks {
 		b, ok := blockByType(t)
 		if !ok {
@@ -93,43 +107,70 @@ func checkBlocks(blocks []string) error {
 
 // questTemplate: a ready shape with a story seed.
 type questTemplate struct {
-	ID     string   `json:"id"`
-	Name   string   `json:"name"`
-	Blocks []string `json:"blocks"`
-	Seed   string   `json:"seed"`
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Blocks    []string `json:"blocks"`
+	Seed      string   `json:"seed"`
+	Encounter bool     `json:"encounter,omitempty"` // (2.2.36) not texted: the giver comes to you and it starts there
 }
 
 var questTemplates = []questTemplate{
-	{"pickup_drop", "Pickup and drop", []string{"AcquireItem", "DeliverItem"}, "Something has to go from one person to another across town, and the giver can't take it themselves."},
-	{"debt_collector", "Debt collector", []string{"CollectMoney", "ReportBack"}, "Someone owes the giver money and keeps dodging them; the player collects it and tells them how it went."},
-	{"paid_tip", "Paid tip", []string{"TransferMoney", "ObtainInformation"}, "Someone knows something the giver needs, and they want paying before they talk."},
-	{"the_ride", "The ride", []string{"TransportNPC", "ReportBack"}, "Someone the giver cares about needs a ride somewhere, and the giver wants to know they got there."},
-	{"walk_them_in", "Walk them in", []string{"EscortNPC", "RemainInArea"}, "Someone has a meeting they're nervous about; the player walks them there and hangs around while it happens."},
-	{"peace_talk", "Peace talk", []string{"PersuadeNPC", "ReportBack"}, "Two people fell out; the player talks one of them round on the giver's behalf."},
-	{"matchmaker", "Matchmaker", []string{"IntroduceNPCs", "ReportBack"}, "Two people should know each other (business, romance, a favour) and the giver wants the player to bring them together."},
-	{"word_on_the_street", "Word on the street", []string{"ObtainInformation", "ReportBack"}, "The giver heard a rumour and needs to know if it's true, from someone who'd know."},
-	{"car_return", "Car return", []string{"AcquireVehicle", "DeliverVehicle"}, "A car got left somewhere (a night out, a breakdown, an argument) and needs bringing back."},
-	{"handle_with_care", "Handle with care", []string{"AcquireVehicle", "ProtectVehicle"}, "A car that matters to its owner has to get somewhere without a scratch."},
-	{"test_drive", "Test drive", []string{"AcquireVehicle", "KeepVehicleIntact", "DeliverVehicle"}, "Someone wants an honest opinion of a car before buying or selling it: drive it gently, then drop it off."},
-	{"left_in_the_trunk", "Left in the trunk", []string{"AcquireVehicle", "AcquireItem", "DeliverItem"}, "Something important was left in someone's car; get the car, the thing in it, and hand it to whoever needs it."},
-	{"stakeout", "Stakeout", []string{"GoToLocation", "RemainInArea", "ReportBack"}, "The giver wants eyes on a place for a while and to hear what the player saw."},
-	{"stand_in", "Stand-in", []string{"AttendEvent", "ReportBack"}, "The giver can't make something they promised to be at; the player goes in their place."},
-	{"new_blood", "New blood", []string{"SpeakToNPC", "RecruitNPC"}, "Someone could be useful; the player sizes them up in person and gets them to come along."},
-	{"middleman", "Middleman", []string{"CollectMoney", "TransferMoney"}, "Money has to pass from one person to another without the two of them meeting."},
-	{"cash_on_delivery", "Cash on delivery", []string{"AcquireItem", "DeliverItem", "CollectMoney"}, "A sale: pick the goods up, hand them to the buyer, collect the money."},
-	{"shopping_run", "Shopping run", []string{"TransferMoney", "AcquireItem", "DeliverItem"}, "The giver wants something bought from a particular person and brought to someone."},
-	{"gone_quiet", "Gone quiet", []string{"MeetNPC", "SpeakToNPC", "ReportBack"}, "Someone the giver knows has gone quiet; check on them in person and tell the giver."},
-	{"pick_a_side", "Pick a side", []string{"ObtainInformation", "MakeDecision"}, "There's a dispute; the player hears one side out, then makes the call and tells the giver."},
-	{"clear_them_out", "Clear them out", []string{"GoToLocation", "DefeatHostiles"}, "People are making trouble somewhere the giver cares about; the player goes and deals with them."},
-	{"get_them_out", "Get them out", []string{"MeetNPC", "ProtectNPC", "EscortNPC"}, "Someone is in danger: reach them, keep them alive when trouble comes, and get them somewhere safe."},
-	{"hot_package", "Hot package", []string{"AcquireItem", "SurviveEncounter", "DeliverItem"}, "Someone wants what the player is carrying; get it, live through it, and hand it over."},
-	{"bring_them_in", "Bring them in", []string{"RecruitNPC", "ReturnToNPC"}, "The giver wants to see someone who won't come on their own; the player brings them along."},
-	{"errand", "Errand", []string{"VisitLocation", "AcquireItem", "DeliverItem"}, "A plain errand: go to a business, get something from someone there, bring it where it's needed."},
-	{"peace_offering", "Peace offering", []string{"AcquireItem", "DeliverItem", "PersuadeNPC"}, "The giver wronged someone; the player brings a peace offering and talks them round."},
-	{"night_out", "Night out", []string{"TransportNPC", "RemainInArea"}, "Someone needs a ride to a night out and a bit of company once they're there."},
-	{"the_witness", "The witness", []string{"ObtainInformation", "TransportNPC"}, "Someone saw something; find out what, then drive them where they need to be."},
-	{"car_sale", "Car sale", []string{"AcquireVehicle", "DeliverVehicle", "CollectMoney"}, "A car is sold: get it, bring it to the buyer, collect the money."},
-	{"rent_day", "Rent day", []string{"CollectMoney", "CollectMoney", "ReportBack"}, "Two people owe the giver this month; collect from both and report back."},
+	{"pickup_drop", "Pickup and drop", []string{"AcquireItem", "DeliverItem"}, "Something has to go from one person to another across town, and the giver can't take it themselves.", false},
+	// (2.2.36) find them, have it out about the debt (a greeting doesn't count), then the money (only once they agree)
+	{"debt_collector", "Debt collector", []string{"MeetNPC", "SpeakToNPC", "CollectMoney", "ReportBack"}, "Someone owes the giver money and keeps dodging them; the player finds them, confronts them about the debt (the SpeakToNPC step's topic is that debt), collects it once they agree to pay, and tells the giver how it went.", false},
+	{"paid_tip", "Paid tip", []string{"TransferMoney", "ObtainInformation"}, "Someone knows something the giver needs, and they want paying before they talk.", false},
+	{"the_ride", "The ride", []string{"TransportNPC", "ReportBack"}, "Someone the giver cares about needs a ride somewhere, and the giver wants to know they got there.", false},
+	{"walk_them_in", "Walk them in", []string{"EscortNPC", "RemainInArea"}, "Someone has a meeting they're nervous about; the player walks them there and hangs around while it happens.", false},
+	{"peace_talk", "Peace talk", []string{"PersuadeNPC", "ReportBack"}, "Two people fell out; the player talks one of them round on the giver's behalf.", false},
+	{"matchmaker", "Matchmaker", []string{"IntroduceNPCs", "ReportBack"}, "Two people should know each other (business, romance, a favour) and the giver wants the player to bring them together.", false},
+	{"word_on_the_street", "Word on the street", []string{"ObtainInformation", "ReportBack"}, "The giver heard a rumour and needs to know if it's true, from someone who'd know.", false},
+	{"car_return", "Car return", []string{"AcquireVehicle", "DeliverVehicle"}, "A car got left somewhere (a night out, a breakdown, an argument) and needs bringing back.", false},
+	{"handle_with_care", "Handle with care", []string{"AcquireVehicle", "ProtectVehicle"}, "A car that matters to its owner has to get somewhere without a scratch.", false},
+	{"test_drive", "Test drive", []string{"AcquireVehicle", "KeepVehicleIntact", "DeliverVehicle"}, "Someone wants an honest opinion of a car before buying or selling it: drive it gently, then drop it off.", false},
+	{"left_in_the_trunk", "Left in the trunk", []string{"AcquireVehicle", "AcquireItem", "DeliverItem"}, "Something important was left in someone's car; get the car, the thing in it, and hand it to whoever needs it.", false},
+	{"stakeout", "Stakeout", []string{"GoToLocation", "RemainInArea", "ReportBack"}, "The giver wants eyes on a place for a while and to hear what the player saw.", false},
+	{"stand_in", "Stand-in", []string{"AttendEvent", "ReportBack"}, "The giver can't make something they promised to be at; the player goes in their place.", false},
+	{"new_blood", "New blood", []string{"SpeakToNPC", "RecruitNPC"}, "Someone could be useful; the player sizes them up in person and gets them to come along.", false},
+	{"middleman", "Middleman", []string{"CollectMoney", "TransferMoney"}, "Money has to pass from one person to another without the two of them meeting.", false},
+	{"cash_on_delivery", "Cash on delivery", []string{"AcquireItem", "DeliverItem", "CollectMoney"}, "A sale: pick the goods up, hand them to the buyer, collect the money.", false},
+	{"shopping_run", "Shopping run", []string{"TransferMoney", "AcquireItem", "DeliverItem"}, "The giver wants something bought from a particular person and brought to someone.", false},
+	{"gone_quiet", "Gone quiet", []string{"MeetNPC", "SpeakToNPC", "ReportBack"}, "Someone the giver knows has gone quiet; check on them in person and tell the giver.", false},
+	{"pick_a_side", "Pick a side", []string{"ObtainInformation", "MakeDecision"}, "There's a dispute; the player hears one side out, then makes the call and tells the giver.", false},
+	{"clear_them_out", "Clear them out", []string{"GoToLocation", "DefeatHostiles"}, "People are making trouble somewhere the giver cares about; the player goes and deals with them.", false},
+	{"get_them_out", "Get them out", []string{"MeetNPC", "ProtectNPC", "EscortNPC"}, "Someone is in danger: reach them, keep them alive when trouble comes, and get them somewhere safe.", false},
+	{"hot_package", "Hot package", []string{"AcquireItem", "SurviveEncounter", "DeliverItem"}, "Someone wants what the player is carrying; get it, live through it, and hand it over.", false},
+	{"bring_them_in", "Bring them in", []string{"RecruitNPC", "ReturnToNPC"}, "The giver wants to see someone who won't come on their own; the player brings them along.", false},
+	{"errand", "Errand", []string{"VisitLocation", "AcquireItem", "DeliverItem"}, "A plain errand: go to a business, get something from someone there, bring it where it's needed.", false},
+	{"peace_offering", "Peace offering", []string{"AcquireItem", "DeliverItem", "PersuadeNPC"}, "The giver wronged someone; the player brings a peace offering and talks them round.", false},
+	{"night_out", "Night out", []string{"TransportNPC", "RemainInArea"}, "Someone needs a ride to a night out and a bit of company once they're there.", false},
+	{"the_witness", "The witness", []string{"ObtainInformation", "TransportNPC"}, "Someone saw something; find out what, then drive them where they need to be.", false},
+	{"car_sale", "Car sale", []string{"AcquireVehicle", "DeliverVehicle", "CollectMoney"}, "A car is sold: get it, bring it to the buyer, collect the money.", false},
+	{"rent_day", "Rent day", []string{"CollectMoney", "CollectMoney", "ReportBack"}, "Two people owe the giver this month; collect from both and report back.", false},
+	// (2.2.36) the two visit templates: the giver comes to you in person (no text first) and says why
+	{"business_protection_visit", "Protection visit", []string{"VisitPlayer", "SpeakToNPC", "MakeDecision", "EndVisit"}, "Someone speaking for a crew or faction comes to the player's business about a protection arrangement: the VisitPlayer purpose is the actual arrangement (what they'd do, what it costs). The player hears them out and decides (options: accept, refuse); then they leave.", true},
+	{"personal_assistance_visit", "A favour in person", []string{"VisitPlayer", "SpeakToNPC", "MakeDecision", "TransportNPC", "EndVisit"}, "Someone the player already knows comes to them because they need help (a ride somewhere, someone to come with them, a hand with a problem): the VisitPlayer purpose says exactly what. The player decides (options: help, can't now); if they help, they drive them there; then the visit ends.", true},
+	// (2.2.58) general jobs that bring in the people the giver really knows
+	{"personal_assistant", "Personal assistant", []string{"MeetNPC", "SpeakToNPC", "AcquireItem", "DeliverItem", "ReportBack"}, "The giver is busy and needs one errand run for them: meet them, hear exactly what's needed, pick the thing up from the person who has it, hand it to whoever it's for, and tell the giver it's done.", false},
+	{"afternoon_driver", "Afternoon driver", []string{"TransportNPC", "RemainInArea", "TransportNPC"}, "Someone needs a driver for the afternoon: take them to where they're going, wait while they're there, and take them on to the next place.", false},
+	{"event_preparation", "Event preparation", []string{"AcquireItem", "DeliverItem", "GoToLocation", "ReportBack"}, "Someone the giver knows is putting on an event: pick up the supplies (one thing a person can hand over) from the person who has them, deliver them to the organizer, go to the venue, and report back.", false},
+	{"friends_contact", "Meet a friend's contact", []string{"MeetNPC", "IntroduceNPCs", "SpeakToNPC"}, "The giver wants the player to meet someone they know (a real person from the list), introduce them to another person the player knows, and talk.", false},
+	{"business_referral", "Business referral", []string{"MeetNPC", "SpeakToNPC", "IntroduceNPCs", "ReportBack"}, "The giver is passing on a business contact: meet them, talk about what they need, introduce them to someone who can help (from the list), and tell the giver.", false},
+	{"help_with_move", "Help with a move", []string{"MeetNPC", "AcquireItem", "DeliverItem", "TransportNPC"}, "Someone the giver knows is moving: meet them, pick up the one box or bag they need carried (from the person who has it), drop it at the new place, and drive them there.", false},
+	{"receive_important_guest", "Receive an important guest", []string{"MeetNPC", "TransportNPC", "SpeakToNPC", "ReportBack"}, "An important guest of the giver's (an official, an executive, a property owner or a business associate from the list or WORLD RECORDS) is in town: meet them, drive them where they're going, talk with them, and report back.", false},
+	{"check_business_location", "Check a business location", []string{"GoToLocation", "RemainInArea", "ReportBack"}, "The giver has a stake in a business or property (one they're really connected to): go there, spend a while looking around the part open to the public, and tell them what you saw.", false},
+}
+
+// templateCategory (2.2.58): the Mission Maker's groups.
+var templateCategory = map[string]string{
+	"pickup_drop": "errands", "debt_collector": "money", "paid_tip": "information", "the_ride": "driving", "walk_them_in": "escort",
+	"peace_talk": "social", "matchmaker": "social", "word_on_the_street": "information", "car_return": "vehicles", "handle_with_care": "vehicles",
+	"test_drive": "vehicles", "left_in_the_trunk": "vehicles", "stakeout": "information", "stand_in": "social", "new_blood": "crew",
+	"middleman": "money", "cash_on_delivery": "money", "shopping_run": "errands", "gone_quiet": "social", "pick_a_side": "social",
+	"clear_them_out": "danger", "get_them_out": "danger", "hot_package": "danger", "bring_them_in": "crew", "errand": "errands",
+	"peace_offering": "social", "night_out": "driving", "the_witness": "information", "car_sale": "vehicles", "rent_day": "money",
+	"business_protection_visit": "visits", "personal_assistance_visit": "visits",
+	"personal_assistant": "professional", "afternoon_driver": "driving", "event_preparation": "errands", "friends_contact": "social",
+	"business_referral": "business", "help_with_move": "errands", "receive_important_guest": "professional", "check_business_location": "business",
 }
 
 func templateByID(id string) (questTemplate, bool) {
@@ -152,7 +193,7 @@ func randomTemplate() (questTemplate, bool) {
 	defer tplMu.Unlock()
 	var ok []questTemplate
 	for _, t := range questTemplates {
-		if checkBlocks(t.Blocks) != nil {
+		if checkTemplateBlocks(t.Blocks) != nil || t.Encounter { // (2.2.36) a random job is texted: no visit templates
 			continue
 		}
 		recent := false
@@ -178,13 +219,35 @@ func randomTemplate() (questTemplate, bool) {
 
 // intelShape: the steps a job must have, in order, and what it's about.
 type intelShape struct {
-	Name   string
-	Blocks []string
-	Seed   string
-	Hint   string
+	Name      string
+	Blocks    []string
+	Seed      string
+	Hint      string
+	Encounter bool   // (2.2.36) the giver comes to the player: started on arrival, no text offer
+	InPerson  bool   // (2.2.38) asked face to face: offered without a text, answered in conversation
+	Casual    bool   // (2.2.39) a companion's small thing: no travel minimum, short; they never receive anything in it
+	FollowUp  bool   // (2.2.48) what comes of a business visit's decision: from the visitor (not a contact), taken on at once
+	Prepare   bool   // (2.2.67) only written and checked: a draft, started when the visit ends that way
+	World     bool   // (2.2.56) a World Registry event: the giver can be an official (not a contact)
+	Source    string // (2.2.56) the quest's source ("world:gang" lets a gang's own people be in its steps)
+	// (2.2.58) continuity: the template it's from, the World Registry records it must use (registry actor IDs or
+	// ViceNet IDs, property and organization IDs), the job it follows from, and the records given to IntelEngine
+	TemplateID           string
+	WorldContext         *worldCtx
+	BoundActorIDs        []string
+	BoundPropertyIDs     []string
+	BoundOrganizationIDs []string
+	ParentQuestID        string
+	AgreedPrice          int // a purchase: its TransferMoney is exactly this
 }
 
 func (sh *intelShape) promptText() string {
+	if sh != nil && sh.Casual && len(sh.Blocks) == 0 {
+		return "\n" + casualQuestRule
+	}
+	if sh != nil && sh.FollowUp && len(sh.Blocks) == 0 {
+		return "\nTHIS JOB FOLLOWS A BUSINESS VISIT. What it's about (the next part of what was just agreed, in person): " + sh.Seed + "\nThe player has already agreed to it face to face: offer_text is what the giver says to them now, in a sentence or two (where to go, who to meet). 2 to 4 steps that send the player somewhere real and/or to meet someone (a new person in new_people is fine: the giver's boss, a buyer, a contact). No robbery, shootout or ambush as the job itself.\n"
+	}
 	if sh == nil || len(sh.Blocks) == 0 {
 		return ""
 	}
@@ -201,6 +264,15 @@ func (sh *intelShape) promptText() string {
 		fmt.Fprintf(&b, "%s's idea for it (follow it where the steps and the rules allow): %s\n", playerName(), sh.Hint)
 	}
 	b.WriteString("Write the story (title, why, their text, each step's description) so these steps, in this order, are the whole job and make sense one after the other.\n")
+	if sh.Casual {
+		b.WriteString(casualQuestRule)
+	}
+	if sh.FollowUp {
+		b.WriteString("This job FOLLOWS a business visit the player just had in person, and they've already agreed to what comes next: offer_text is what the giver says to them now, face to face, in a sentence or two (where to go, who to meet). The steps send the player somewhere real and/or to meet someone (a new person is fine: the giver's boss, a buyer, a contact). No robbery, shootout or ambush as the job itself.\n")
+	}
+	if sh.Encounter {
+		b.WriteString("This one isn't texted: the giver COMES TO the player in person (the VisitPlayer step, actorId = the giver, purpose = exactly why, in a sentence they could say). offer_text is still needed but is never sent. The SpeakToNPC step's topic is that same purpose. EndVisit's actorId is the giver too.\n")
+	}
 	return b.String()
 }
 
@@ -229,3 +301,6 @@ func (sh *intelShape) check(out string) error {
 	}
 	return nil
 }
+
+// casualQuestRule (2.2.39): what a companion's small thing is.
+const casualQuestRule = "THIS ONE IS SMALL AND CASUAL: the giver is the player's companion, with him right now, asking for something small they can do together today (help with something nearby, go somewhere with them, talk to someone, settle something). No long trip is needed (places can be close), 1 to 5 steps (only what it needs, never padded), a few game hours. The giver may be in the steps, but NEVER on the receiving end: no step hands them a thing (DeliverItem), money (TransferMoney) or a car (DeliverVehicle), and none takes them away from the player (EscortNPC, TransportNPC, RecruitNPC). reward_usd can be 0 (a companion asking a favour).\n"

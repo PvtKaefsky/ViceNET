@@ -6,8 +6,8 @@ import (
 )
 
 func TestQuestTemplates(t *testing.T) {
-	if len(questTemplates) != 30 {
-		t.Fatalf("%d templates, want 30", len(questTemplates))
+	if len(questTemplates) != 40 { // (2.2.58) 32 + 8
+		t.Fatalf("%d templates, want 40", len(questTemplates))
 	}
 	seen := map[string]bool{}
 	for _, q := range questTemplates {
@@ -15,7 +15,7 @@ func TestQuestTemplates(t *testing.T) {
 			t.Errorf("template id %s twice", q.ID)
 		}
 		seen[q.ID] = true
-		if err := checkBlocks(q.Blocks); err != nil {
+		if err := checkTemplateBlocks(q.Blocks); err != nil {
 			t.Errorf("template %s: %v", q.ID, err)
 		}
 		if strings.TrimSpace(q.Seed) == "" || strings.TrimSpace(q.Name) == "" {
@@ -30,8 +30,11 @@ func TestQuestTemplates(t *testing.T) {
 	if checkBlocks([]string{"DeliverItem", "AcquireItem"}) == nil {
 		t.Error("DeliverItem before AcquireItem allowed")
 	}
-	if checkBlocks([]string{"GoToLocation"}) == nil {
-		t.Error("one part allowed")
+	if err := checkBlocks([]string{"GoToLocation"}); err != nil { // (2.2.41) 1 to 5 parts
+		t.Errorf("one part refused: %v", err)
+	}
+	if checkBlocks([]string{"GoToLocation", "GoToLocation", "GoToLocation", "GoToLocation", "GoToLocation", "GoToLocation"}) == nil {
+		t.Error("six parts allowed")
 	}
 	sh := &intelShape{Blocks: []string{"AcquireItem", "DeliverItem"}}
 	if err := sh.check("```json\n{\"objectives\":[{\"type\":\"AcquireItem\"},{\"type\":\"DeliverItem\"}]}\n```"); err != nil {

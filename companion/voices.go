@@ -687,19 +687,36 @@ func synthesizeNPCOpt(text string, n NPC, fallback, tone string, stream bool) (*
 		return nil, err
 	}
 	c := C()
+	// (2.3.0) who's speaking must be known before any voice is picked: never a guessed sex
+	male, _, sexOK := verifiedSex(n)
+	if !sexOK {
+		ResolveNPCVoice(n, "", "none", false)
+		return nil, errNoVerifiedVoice
+	}
+	override := hasVoiceOverride(n)
 	bankSK := bankRefFor(n) // (2.1.71) their game voice bank's recording: its clone comes first (Inworld, ElevenLabs)
 	// (2.0.76) the voice they were first heard in stays theirs: being made persistent re-keyed their record, which
 	// dropped their voice match and design, and their new bio got them a different voice. Unless the setting says a
 	// new voice on becoming persistent (then the lock is cleared there), or you set a voice for them yourself.
 	if c.KeepFirstVoice && !hasVoiceOverride(n) && bankSK == "" {
 		if eng, v, ok := strings.Cut(n.FirstVoice, "|"); ok && eng == c.TTSEngine && v != "" && !otherLangVoice(eng, v) {
+			// (2.3.0) a saved voice is checked against who they are now; one that doesn't fit is let go (the voice
+			// itself is kept for whoever it fits)
+			if fits, why := voiceFits(eng, v, male); !fits {
+				docWrite("voice", n.Name+": their saved voice doesn't fit ("+why+"): a verified voice is picked")
+				withNPC(n.Key, func(x *NPC) { x.FirstVoice = "" })
+				ResolveNPCVoice(n, v, "saved", false)
+				goto pick
+			}
 			if eng == "pockettts" { // (2.1.19) a better voice for them now (their recording, or a bundled one): it's theirs
 				if best := pocketVoiceFor(n); pocketVoiceRank(best) > pocketVoiceRank(v) {
 					v = best
 					withNPC(n.Key, func(x *NPC) { x.FirstVoice = eng + "|" + best })
 				}
 			}
-			pcm, err := synthesizeToneS(text, voiceWithSex(v, n.Male), tone, stream)
+			keepVoiceRes(voiceRes{Time: time.Now(), Key: n.Key, Name: n.Name, Entity: n.ID, Model: n.Model, Gender: map[bool]string{true: "male", false: "female"}[male],
+				GenderBy: "record", Engine: eng, Voice: v, Class: voiceClass(eng, v), Source: "saved"})
+			pcm, err := synthesizeToneSG(text, v, tone, stream, male)
 			if err == nil || errors.Is(err, errNoWindowsVoice) {
 				return pcm, err
 			}
@@ -707,7 +724,9 @@ func synthesizeNPCOpt(text string, n NPC, fallback, tone string, stream bool) (*
 			withNPC(n.Key, func(x *NPC) { x.FirstVoice = "" })
 		}
 	}
+pick:
 	voice := fallback
+	src := "stock"
 	if needsSample(n) {
 		// (1.8) never wait for a sample: the line goes out now with a stock voice, the sample is asked for in
 		// the background and the cloned voice is used from a later line on
@@ -721,20 +740,21 @@ func synthesizeNPCOpt(text string, n NPC, fallback, tone string, stream bool) (*
 			pv = pocketVoiceFor(n) // (2.1.65) Pocket-TTS speaks when Qwen3-TTS can't
 		}
 		if sk, _ := referenceFor(n); sk != "" {
-			voice = "qref:" + sk // (2.0.71) their own voice, cloned locally from their reference
+			voice, src = "qref:"+sk, "clone" // (2.0.71) their own voice, cloned locally from their reference
 			if pv != "" {
 				voice += "|" + pv
 			}
 		} else if pv != "" {
-			voice = "qpocket:" + pv // no reference yet: Pocket-TTS's voice for them, not a Windows one
+			voice, src = "qpocket:"+pv, "engine" // no reference yet: Pocket-TTS's voice for them, not a Windows one
 		}
 	}
 	if c.TTSEngine == "pockettts" && (!hasVoiceOverride(n) || !pocketUsable(voice)) {
-		voice = pocketVoiceFor(n) // (2.1.14); (2.1.17) also when their override is another engine's voice
+		voice, src = pocketVoiceFor(n), "engine" // (2.1.14); (2.1.17) also when their override is another engine's voice
+		override = false
 	}
 	if c.TTSEngine == "piper" && !hasVoiceOverride(n) {
 		if v := piperAccentVoice(n); v != "" {
-			voice = v
+			voice, src = v, "engine"
 		}
 	}
 	bankVoice := ""
@@ -742,31 +762,44 @@ func synthesizeNPCOpt(text string, n NPC, fallback, tone string, stream bool) (*
 		bankVoice = bankClone(c.TTSEngine, n, bankSK)
 	}
 	if bankVoice != "" {
-		voice = bankVoice
+		voice, src = bankVoice, "bank"
 	} else if (c.TTSEngine == "inworld" || c.TTSEngine == "elevenlabs") && !hasVoiceOverride(n) {
 		// 1.15.1: a voice designed from their speech style, or a clone of their game voice (whichever comes first
 		// in the settings and is ready; the other is the fallback)
+		// (2.3.0) never waited for: a voice still being designed is used from a later line on (the first line goes
+		// out now in a verified voice of their sex)
 		designed := designedVoiceReady(c.TTSEngine, n)
-		if designed == "" && c.VoiceDesignFirst && designBusy(c.TTSEngine, n) && !talkUrgent(npcPedID(n)) {
-			designed = waitDesigned(c.TTSEngine, n, 7*time.Second) // (1.18) their own voice, not a stock one
-		}
 		cloned := ""
 		if c.VoiceCloning && (designed == "" || !c.VoiceDesignFirst) {
 			cloned = clonedVoiceReady(c.TTSEngine, n)
 		}
-		if c.VoiceDesignFirst {
-			voice = firstNonEmpty(designed, cloned, voice)
-		} else {
-			voice = firstNonEmpty(cloned, designed, voice)
+		first, second, fs, ss := designed, cloned, "designed", "clone"
+		if !c.VoiceDesignFirst {
+			first, second, fs, ss = cloned, designed, "clone", "designed"
+		}
+		switch {
+		case first != "":
+			voice, src = first, fs
+		case second != "":
+			voice, src = second, ss
 		}
 		if designed == "" && cloned == "" {
 			// (1.21.1) their own voice isn't ready yet: the closest voice in the library, not a stock one
 			if v := interimVoice(c.TTSEngine, n); v != "" {
-				voice = v
+				voice, src = v, "library"
 			}
 		}
 	}
-	pcm, err := synthesizeToneS(text, voiceWithSex(voice, n.Male), tone, stream)
+	if override && voice == fallback {
+		src = "override"
+	}
+	// (2.3.0) the one check every voice goes through: it must fit who they are
+	resolved, _ := ResolveNPCVoice(n, voice, src, override && src == "override")
+	if resolved == "" {
+		return nil, errNoVerifiedVoice
+	}
+	voice = resolved
+	pcm, err := synthesizeToneSG(text, voice, tone, stream, male)
 	if err != nil && c.TTSEngine == "inworld" && isLibraryVoice(voice) && voiceRefused(err) {
 		// (1.23) a library voice this Inworld account can't use (a bundled voice made on another account):
 		// cloned here from its sample, or dropped so a new one is designed
@@ -775,7 +808,12 @@ func synthesizeNPCOpt(text string, n NPC, fallback, tone string, stream bool) (*
 		} else {
 			voice = fallback
 		}
-		pcm, err = synthesizeTone(text, voice, tone)
+		if v2, _ := ResolveNPCVoice(n, voice, "library", false); v2 != "" {
+			voice = v2
+			pcm, err = synthesizeToneSG(text, voice, tone, false, male)
+		} else {
+			return nil, errNoVerifiedVoice
+		}
 	}
 	if err == nil && voice != "" && c.KeepFirstVoice && !hasVoiceOverride(n) && n.Key != "" && (n.FirstVoice == "" || bankVoice != "") {
 		lock := c.TTSEngine + "|" + voice

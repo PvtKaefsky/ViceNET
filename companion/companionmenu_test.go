@@ -40,7 +40,8 @@ func TestCompanionMenuPages(t *testing.T) {
 		}
 	}
 	walk(menuNext("", "Companion"))
-	if len(seen) != 8 || played != 14 {
+	walk(menuNext("", menuOthers))
+	if len(seen) != 9 || played != 14 {
 		t.Errorf("%d pages, %d animations", len(seen), played)
 	}
 	if got := strings.Join(menuPage("Companion", true, false, all), ","); got != "Give Item,Give...,Take...,Handhold,Anims" {

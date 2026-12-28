@@ -1,9 +1,7 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -78,24 +76,23 @@ func youthAgeKnown(n NPC) bool {
 
 // youthClothesOK returns errYouthClothes where the change adds underwear, swimwear, a towel, a bra or a bikini top to a person
 // youthRefused refuses, takes off a piece that covers the upper or lower body and leaves that part uncovered, or names a piece
-// other than by 8 or 16 hex digits. For such a person it also returns the pieces they wear before the change.
-func youthClothesOK(pedID string, add, rm []string) (before []clothPiece, err error) {
+// other than by 8 or 16 hex digits.
+func youthClothesOK(pedID string, add, rm []string) error {
 	if youthRefused(pedID) == "" {
-		return nil, nil
+		return nil
 	}
 	if slices.ContainsFunc(slices.Concat(add, rm), func(x string) bool { return !youthItemRe.MatchString(x) }) {
-		return nil, errYouthClothes
+		return errYouthClothes
 	}
 	items, err := listWorn(pedID)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	before = wornPieces(items)
 	worn := map[string]string{}
-	for _, p := range before {
+	for _, p := range wornPieces(items) {
 		worn[p.ID] = p.Category
 	}
-	need, have := 0, 0
+	need := 0
 	for _, r := range rm {
 		id := youthKit(r)
 		if c, on := worn[id]; on {
@@ -110,10 +107,19 @@ func youthClothesOK(pedID string, add, rm []string) (before []clothPiece, err er
 			continue
 		}
 		if youthBare(it) {
-			return nil, errYouthClothes
+			return errYouthClothes
 		}
 		worn[id] = it.Category
 	}
+	if need&^youthCover(worn) != 0 {
+		return errYouthClothes
+	}
+	return nil
+}
+
+// youthCover returns the body parts that the worn pieces, kit to category, cover without counting underwear and the like.
+func youthCover(worn map[string]string) int {
+	have := 0
 	for id, c := range worn {
 		if it, known := clothItemByID(id); known && !youthBare(it) {
 			have |= youthBody[c]
@@ -122,10 +128,44 @@ func youthClothesOK(pedID string, add, rm []string) (before []clothPiece, err er
 	if have&youthUpper != 0 {
 		have |= youthOuter
 	}
-	if need&^have != 0 {
-		return nil, errYouthClothes
+	return have
+}
+
+// youthGone returns the clothes in before that are no longer in now where a person youthRefused refuses lost a covered
+// body part with them, and nothing otherwise.
+func youthGone(pedID string, before, now []string) []string {
+	if youthRefused(pedID) == "" {
+		return nil
 	}
-	return before, nil
+	worn := map[string]string{}
+	for _, p := range wornPieces(now) {
+		worn[p.ID] = p.Category
+	}
+	need, gone := 0, []clothPiece{}
+	for _, p := range wornPieces(before) {
+		if _, on := worn[p.ID]; !on {
+			need |= youthParts(p.Category)
+			gone = append(gone, p)
+		}
+	}
+	if need&^youthCover(worn) == 0 {
+		return nil
+	}
+	return pieceItems(gone)
+}
+
+// youthKeepCover reads what the person wears and, through restoreMissing, puts back what youthGone finds missing from tx.Before,
+// or all of tx.Before where they can't be read.
+func youthKeepCover(pedID string, tx *outfitTxRec) {
+	if youthRefused(pedID) == "" {
+		return
+	}
+	now, err := readWornSettled(pedID, 0)
+	back := youthGone(pedID, tx.Before, now)
+	if err != nil {
+		back = tx.Before
+	}
+	restoreMissing(pedID, tx, now, back, nil)
 }
 
 // youthStyle returns errYouthClothes where a clothing request for a person under 18 names the sexy style or one of its words.
@@ -137,48 +177,6 @@ func youthStyle(pedID string, asked ...string) error {
 	return nil
 }
 
-// youthPutBack puts back on the pieces a person wore before a change, among those in lost, by 8 or 16 hex digits.
-// It reports whether the game took them all.
-func youthPutBack(pedID string, before []clothPiece, lost []string) bool {
-	var back []string
-	for _, p := range before {
-		if slices.ContainsFunc(lost, func(x string) bool { return youthKit(x) == p.ID }) {
-			back = append(back, p.Item)
-		}
-	}
-	if len(back) == 0 {
-		return true
-	}
-	req, ch := newReq()
-	sendCmd("CLOTHSET", req, pedID, strings.Join(back, ","), "-")
-	b, err := awaitReply(req, ch, 25*time.Second)
-	var r struct {
-		Ok  bool     `json:"ok"`
-		Why string   `json:"why"`
-		Bad []string `json:"bad"`
-	}
-	if err == nil {
-		err = json.Unmarshal(b, &r)
-	}
-	if err != nil || !r.Ok || len(r.Bad) > 0 {
-		docWrite("outfits", fmt.Sprintf("%s: the pieces %v weren't all put back: %v %s %v", npcName(pedID), back, err, r.Why, r.Bad))
-		return false
-	}
-	return true
-}
-
-// youthLost returns the pieces a change the game answered may have cost the person: those it refused, and those taken off
-// where it refused the change or a new piece.
-func youthLost(ok bool, bad, add, rm []string) []string {
-	refused := func(a string) bool {
-		return slices.ContainsFunc(bad, func(b string) bool { return youthKit(a) == youthKit(b) })
-	}
-	if !ok || slices.ContainsFunc(add, refused) {
-		return slices.Concat(bad, rm)
-	}
-	return bad
-}
-
 // youthInWorkOutfit reports whether an employee may be said to be in their work outfit: true for everyone youthRefused
 // accepts, and for the others only where the last reading of what they wear holds every piece the outfit names.
 func youthInWorkOutfit(e Employee) bool {
@@ -186,10 +184,10 @@ func youthInWorkOutfit(e Employee) bool {
 		return true
 	}
 	wornMu.Lock()
-	on := worn[wornKey(e.Key)].Names
+	on := ", " + strings.Join(worn[wornKey(e.Key)].Names, ", ") + ", "
 	wornMu.Unlock()
 	names := workOutfitPieces(e)
-	return len(names) > 0 && !slices.ContainsFunc(names, func(name string) bool { return !slices.Contains(on, name) })
+	return len(names) > 0 && !slices.ContainsFunc(names, func(name string) bool { return !strings.Contains(on, ", "+name+", ") })
 }
 
 func youthKit(item string) string {

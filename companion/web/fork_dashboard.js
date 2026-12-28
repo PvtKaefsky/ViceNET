@@ -28,25 +28,26 @@ const quoteNames=h=>String(h??'').replace(/ on\w+="[^"]*"/g,a=>a.replace(/&#92;/
 const inner=Object.getOwnPropertyDescriptor(Element.prototype,'innerHTML'),insert=Element.prototype.insertAdjacentHTML;
 Object.defineProperty(Element.prototype,'innerHTML',{...inner,set(h){
  if(this!==main){inner.set.call(this,quoteNames(h));return}
+ if(h.startsWith('<div class="loading-page">')&&(keep||!loading||late!==curHash()))return;
  held=keep?holding():[];
  inner.set.call(this,quoteNames(h));
  for(const x of this.querySelectorAll(FIELD))x._was=valueOf(x);
  restore(held)}});
 Element.prototype.insertAdjacentHTML=function(where,h){insert.call(this,where,quoteNames(h))};
 
-window.setTimeout=(f,ms,...args)=>{const at=location.hash;
+window.setTimeout=(f,ms,...args)=>{const at=curHash();
  return startTimer(typeof f!=='function'?f:(...a)=>{late=at;try{f(...a)}finally{late=null}},ms,...args)};
 const soon=ms=>{clearTimeout(timer);timer=startTimer(tick,ms)};
-function tick(){if(mouseDown||String(getSelection())||$('#modal.show'))soon(1000);else if(full){full=false;late=location.hash;try{render()}finally{late=null}}else softRender()}
+function tick(){if(mouseDown||String(getSelection())||$('#modal.show'))soon(1000);else if(full){full=false;late=curHash();try{render()}finally{late=null}}else softRender()}
 async function run(load){const n=loading=++turn;again=full=false;clearTimeout(timer);
  try{await load()}finally{if(loading===n){loading=0;if(again)soon(1000)}}}
 
 const baseRender=render,baseSoftRender=softRender;
 render=async()=>{const delayed=late!==null;
- if(delayed){if(late!==location.hash)return;if(document.hidden||loading){again=full=true;return}}
+ if(delayed){if(late!==curHash())return;if(document.hidden||loading){again=full=true;return}}
  keep=delayed;await run(baseRender);if(delayed)restore(held)};
 softRender=async()=>{
- if(late!==null&&late!==location.hash)return;
+ if(late!==null&&late!==curHash())return;
  if(document.hidden||loading){again=true;return}
  if(page==='calls'){const wait=callsShown>1000||document.querySelector('[id^=call-][style=""]')?5000:callsAt+5000-Date.now();if(wait>0){soon(wait);return}}
  keep=true;await run(baseSoftRender)};

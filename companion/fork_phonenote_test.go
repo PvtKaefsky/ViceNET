@@ -327,3 +327,31 @@ func Test_PHONE_33_LongConversation(t *testing.T) {
 		}
 	})
 }
+
+func Test_PHONE_44_MeetingAfterTheLastMessage(t *testing.T) {
+	keys := phoneContacts(t, 3)
+	withLanguage(t, "ru", nil)
+	phoneNote(keys[1], shortNotes[0].stored)
+	want := shortNotes[0].ru
+	eachVersion(t, func(t *testing.T, native bool) {
+		rows := phoneList()
+		uiMu.Lock()
+		phoneRows = rows
+		uiMu.Unlock()
+		var order []string
+		for _, c := range rows {
+			if slices.Contains(keys, c.Key) {
+				order = append(order, c.Key)
+			}
+			if got := phoneSub(c); c.Key == keys[1] && got != want {
+				t.Errorf("the row shows %q, want %q", got, want)
+			}
+		}
+		if !slices.Equal(order, keys) {
+			t.Errorf("the list's order is %v, want %v", order, keys)
+		}
+		if start := string([]rune(want)[:15]); !strings.Contains(phoneScreen(native), start) {
+			t.Errorf("the list does not show %q", start)
+		}
+	})
+}

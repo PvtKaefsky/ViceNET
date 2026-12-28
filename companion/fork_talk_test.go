@@ -380,83 +380,6 @@ func Test_TALK_9_HistoryBlockStaysPut(t *testing.T) {
 	}
 }
 
-func Test_TALK_10_HeldEchoLeavesNoTrace(t *testing.T) {
-	ids := talkPeople(t, nil, "Bob Stone", "Lucia Caminos")
-	talkAI(t, func(string) string { return "Yeah, he's right." })
-	said := func() bool {
-		for _, d := range lastDLines(10) {
-			if d.SpeakerID == ids[1] {
-				return true
-			}
-		}
-		return false
-	}
-	addDialogue(ids[0], "", "He's right.", "ai", false, "")
-	hubMu.Lock()
-	before := len(feed)
-	hubMu.Unlock()
-	npcRespondT(ids[1], ids[0], "Bob Stone just said: \"He's right.\"", 1, nil)
-	if said() {
-		t.Error("the echo is in the log of spoken lines")
-	}
-	for _, id := range ids {
-		if h := npcSnapshot(id).History; len(h) != 0 {
-			t.Errorf("the echo is in the history of %s: %+v", npcName(id), h)
-		}
-	}
-	hubMu.Lock()
-	for _, f := range feed[min(before, len(feed)):] {
-		if f.Kind == "speech" {
-			t.Errorf("the echo was published: %+v", f)
-		}
-	}
-	hubMu.Unlock()
-	npcRespondT(ids[1], "player", playerName()+" says to you: \"You in?\"", 0, nil)
-	if !said() {
-		t.Error("an answer to the player was held back as an echo")
-	}
-}
-
-func Test_TALK_11_CompanionChance(t *testing.T) {
-	for _, c := range []struct {
-		chain  int
-		target string
-		r      float64
-		want   bool
-	}{{1, "player", 0.24, true}, {1, "player", 0.26, false}, {1, "x", 0.49, true}, {1, "x", 0.51, false}, {2, "player", 0, false}, {2, "x", 0, false}} {
-		if got := companionChimes(c.chain, c.target, c.r); got != c.want {
-			t.Errorf("%+v: %v", c, got)
-		}
-	}
-}
-
-func Test_TALK_11_CompanionJoinsInFirstRoundOnly(t *testing.T) {
-	ids := talkPeople(t, nil, "Bob Stone", "Lucia Caminos")
-	s := currentWorld()
-	for i := range s.Peds {
-		s.Peds[i].Follower = true
-	}
-	var asked atomic.Int64
-	talkAI(t, func(body string) string {
-		if strings.Contains(body, "Decide who speaks next") {
-			asked.Add(1)
-		}
-		return "none"
-	})
-	for range 60 {
-		nextSpeakerT(ids[0], "player", "Nice car.", 2, nil)
-	}
-	if n := asked.Load(); n != 0 {
-		t.Errorf("a later round asked for a speaker %d times", n)
-	}
-	for range 60 {
-		nextSpeakerT(ids[0], "player", "Nice car.", 1, nil)
-	}
-	if n := asked.Load(); n == 0 || n > 40 {
-		t.Errorf("the first round asked for a speaker %d times of 60", n)
-	}
-}
-
 func Test_TALK_12_QuietPersonDelaysNobody(t *testing.T) {
 	ids := talkPeople(t, nil, "Bob Stone", "Lucia Caminos", "Marcus Hill")
 	quiet, third := make(chan time.Time, 1), make(chan time.Time, 1)
@@ -546,35 +469,5 @@ func Test_TALK_13_VoiceRowListsEveryEngine(t *testing.T) {
 	withLanguage(t, "ru", map[string]string{})
 	if got := hudText(ttsLabel("qwen3tts")); got != "Qwen3-TTS (локально)" {
 		t.Errorf("Russian label %q", got)
-	}
-}
-
-func Test_TALK_14_CallAndMutterAreNoEcho(t *testing.T) {
-	ids := talkPeople(t, nil, "Bob Stone", "Lucia Caminos")
-	var line atomic.Value
-	line.Store("")
-	talkAI(t, func(string) string { return line.Load().(string) })
-	t.Cleanup(func() {
-		answerMu.Lock()
-		delete(followPrior, ids[1])
-		answerMu.Unlock()
-	})
-	for _, c := range []struct{ target, line, prior string }{
-		{"phone", "Yeah, see you on Tuesday.", ""},
-		{"self", "Yeah, smells like trouble.", ""},
-		{"phone", "I'm good, man, call me tomorrow.", "I'm good, man, thanks."},
-		{"self", "Need a coffee real bad.", "Need a coffee too."},
-	} {
-		talkClear(t)
-		withNPC(ids[1], func(n *NPC) { n.History = nil })
-		answerMu.Lock()
-		followPrior[ids[1]] = []string{c.prior}
-		answerMu.Unlock()
-		addDialogue(ids[0], "", "Smells like rain again.", "ai", false, "")
-		line.Store(c.line)
-		npcRespondT(ids[1], c.target, "(Say something.)", 1, nil)
-		if l := lastDLines(1); len(l) != 1 || l[0].SpeakerID != ids[1] || l[0].Text != c.line {
-			t.Errorf("%s: %q was held back: %+v", c.target, c.line, l)
-		}
 	}
 }

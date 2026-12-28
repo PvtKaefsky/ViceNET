@@ -236,6 +236,7 @@ func applyVibe(speaker string, n NPC, vibe int) {
 		aff *= math.Max(0.35, 1-r.Affinity/120)
 	}
 	bumpRelation(speaker, "player", 0, aff, fmt.Sprintf("the player's line landed %+d", vibe))
+	go relHudNote(n.Key, aff, "the conversation", false) // (2.2.59) on a hangout: shown on the HUD
 }
 
 // rapportAngle (2.0.90): one way to keep a first conversation going, at random, so strangers don't all open the

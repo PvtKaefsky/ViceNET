@@ -144,7 +144,7 @@ func placeMeetBlip(sp *meetSpot) {
 		mbFailed[sp.key] = true
 		mbMu.Unlock()
 		if sp.now && C().MeetingWaypoint {
-			_ = setWaypoint(sp.x, sp.y, sp.z)
+			_ = setWaypointSoft(sp.x, sp.y, sp.z) // (2.2.69) not over your own destination
 		}
 	}
 	guiMu.Unlock()

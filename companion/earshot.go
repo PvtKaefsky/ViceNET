@@ -150,6 +150,9 @@ func aboutPresentThird(text string, names []string) string {
 	return ""
 }
 
+// contractionAfterRe (2.2.71): "'s" meaning is/has, not whose: what follows is a verb or a word a verb comes before.
+var contractionAfterRe = regexp.MustCompile(`(?i)^['’]s\s+(been|got|gotten|gonna|going|not|always|never|like|so|really|just|still|on|in|at|here|there|out|over|back|coming|getting|doing|acting|being|had|gone|done|said|told|the|a|an|my|your|his|her|their|our|probably|definitely|totally|pretty|too|very|all|up|down|off|fine|good|okay|ok|right|wrong|dead|gone|mad|pissed|scared|nice|cool|crazy|busy|late|lying|talking|telling|saying|making|trying|looking|working|watching|waiting|sleeping|asking)\b`)
+
 // aboutNameThird (2.1.85): the line mentions that first name without saying it to them.
 func aboutNameThird(text, first string) bool {
 	sp := spokenPart(text)
@@ -161,10 +164,15 @@ func aboutNameThird(text, first string) bool {
 		before := strings.Trim(sp[:m[0]], " \t\"“”'")
 		after := strings.Trim(sp[m[1]:], " \t\"“”")
 		// "Jason, ..." / "..., Jason." / "Hey Jason": said to them, not about them
-		vocative := before == "" && strings.HasPrefix(after, ",") ||
+		// (2.2.52) also after the end of a sentence: "Smart call. Tyrone, hand him the cash." is said TO Tyrone
+		startsSentence := before == "" || strings.HasSuffix(before, ".") || strings.HasSuffix(before, "!") || strings.HasSuffix(before, "?") || strings.HasSuffix(before, ":") || strings.HasSuffix(before, "*")
+		vocative := startsSentence && strings.HasPrefix(after, ",") ||
 			strings.HasSuffix(before, ",") && (after == "" || strings.HasPrefix(after, ".") || strings.HasPrefix(after, "!") || strings.HasPrefix(after, "?")) ||
 			regexp.MustCompile(`(?i)\b(hey|yo|oi|man|bro)$`).MatchString(before)
-		if !vocative {
+		// (2.2.71) "Yaneisy's paperwork": naming whose it is, not talking about them behind their back
+		// ("Natasha's been acting shady" is "Natasha has": that one still counts)
+		possessive := (strings.HasPrefix(sp[m[1]:], "'s ") || strings.HasPrefix(sp[m[1]:], "’s ")) && !contractionAfterRe.MatchString(sp[m[1]:])
+		if !vocative && !possessive {
 			return true
 		}
 	}

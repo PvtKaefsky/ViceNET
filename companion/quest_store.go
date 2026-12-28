@@ -35,10 +35,6 @@ type questFileData struct {
 func loadQuests() {
 	questMu.Lock()
 	defer questMu.Unlock()
-	loadQuestsLocked()
-}
-
-func loadQuestsLocked() {
 	questByID, questNext, msgNext = map[string]*Quest{}, 1, 1
 	var d questFileData
 	if !storeLoad(questFile(), &d) {
@@ -61,6 +57,7 @@ func loadQuestsLocked() {
 	if d.MsgNext > msgNext {
 		msgNext = d.MsgNext
 	}
+	reconcileTxnsLocked() // (2.2.36) a payment left half-way is never made again on its own
 }
 
 // saveQuestsLocked: written whole, atomically (caller holds questMu).

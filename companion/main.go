@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "2.2.33"
+const version = "2.3.6"
 
 var (
 	baseDir string // ...\mods\ViceNet
@@ -95,7 +95,24 @@ func main() {
 	go offersLoop()
 	go staffSandboxLoop()
 	go sxLoadLoop()
-	go runDynamicBios()
+	go runProtection() // (2.2.39) friendly contact protection, fear and fight state
+	go runHangouts()   // (2.2.41) hangout surprises and friends' invitations
+	go runSituations()
+	go worldPersonaFixLoop()                                                              // (2.2.64) registry people made into characters are who the records say
+	go func() { time.Sleep(12 * time.Second); hrtMu.Lock(); hrtLoad(); hrtMu.Unlock() }() // (2.2.67) an older Vice Hearts moved into the bonds, once
+	go storySaveLoop()                                                                    // (2.2.67)
+	go familyLoop()                                                                       // (2.2.67) at least three relatives each
+	go crewSyncLoop()                                                                     // (2.2.61) employees are in the player's crew  // (2.2.59) ongoing situations from the game's state and the events
+	go runTimeline()                                                                      // (2.2.51) the save chain's timeline: an earlier save loaded is noticed
+	go runThreatReact()                                                                   // (2.2.50) ViceNet's people who aren't with you: the game's reactions when you're attacked, friends fight for you
+	go runWorldUpkeep()                                                                   // (2.2.56) the World Registry: the player's places, the game's gangs' members and territory
+	go func() {                                                                           // (2.2.39) memories written with their events, checked against them once loaded
+		time.Sleep(20 * time.Second)
+		if n := recheckMemories(); n > 0 {
+			logf("memory attribution: %d memories contradicted their events and were set aside", n)
+		}
+	}()
+	// (2.2.38) dynamic bios retired: a bio is written once (or when you ask); diaries carry how people change
 	go runEncounters()
 	go runDiaries()
 	go runVoiceSamples()
@@ -129,12 +146,13 @@ func main() {
 	go routineLoop()  // (2.2.2) getting home, leaving for work (events for mods)
 	writeBlipIcons()  // (2.2.11) the custom map markers' pictures
 	go runPlaceBlips()
-	go runCustomers()     // (2.2.11) walk-in customers for customer-facing roles    // (2.2.6) workplaces and missions on the map
-	go questLoop()        // (2.2.5) quests: offers running out, steps checked against the game
-	go runQuestIntel()    // (2.2.7) IntelEngine writes jobs your contacts offer you
-	go runQuestPresence() // (2.2.7) the people in a quest step are where the step says
-	go runQuestTagAlong() // (2.2.24) mission people who come with you (someone you protect, someone you bring)
-	go runQuestGreet()    // (2.2.14) the person a job sends you to speaks first when you walk up
+	go runCustomers()      // (2.2.11) walk-in customers for customer-facing roles    // (2.2.6) workplaces and missions on the map
+	go questLoop()         // (2.2.5) quests: offers running out, steps checked against the game
+	go runQuestIntel()     // (2.2.7) IntelEngine writes jobs your contacts offer you
+	go runQuestPresence()  // (2.2.7) the people in a quest step are where the step says
+	go runQuestTagAlong()  // (2.2.24) mission people who come with you (someone you protect, someone you bring)
+	go runQuestGreet()     // (2.2.14) the person a job sends you to speaks first when you walk up
+	go runIntentRecovery() // (2.2.36) an opening that never came across is tried again
 	go runGMTexts()
 	go runGroupChatter() // 1.27
 	go runCombatChatter()

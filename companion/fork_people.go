@@ -5,7 +5,6 @@ import (
 	"maps"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 )
@@ -59,7 +58,7 @@ func nextFreeVN() int {
 }
 
 // rekeyMap moves what m holds under from, alone or as one half of "a|b", to the same key with to.
-func rekeyMap[V any](m map[string]V, from, to string, sorted bool) {
+func rekeyMap[V any](m map[string]V, from, to string) {
 	for k, v := range maps.Clone(m) {
 		a, b, pair := strings.Cut(k, "|")
 		if a != from && b != from {
@@ -75,9 +74,6 @@ func rekeyMap[V any](m map[string]V, from, to string, sorted bool) {
 		if pair {
 			nk = a + "|" + b
 		}
-		if pair && sorted {
-			nk, _, _ = hrtKey(a, b)
-		}
 		delete(m, k)
 		m[nk] = v
 	}
@@ -85,40 +81,45 @@ func rekeyMap[V any](m map[string]V, from, to string, sorted bool) {
 
 func rekeyHearts(from, to string) {
 	hrtMu.Lock()
-	defer hrtMu.Unlock()
 	hrtLoad()
-	rekeyMap(hrt.Pairs, from, to, true)
-	rekeyMap(hrt.Checked, from, to, true)
-	rekeyMap(hrt.Desire, from, to, false)
-	rekeyMap(hrt.Seen, from, to, false)
-	rekeyMap(hrt.Items, from, to, false)
-	rekeyMap(hrt.Dates, from, to, false)
-	rekeyMap(hrt.DateDay, from, to, false)
-	rekeyMap(hrtCheated, from, to, false)
-	for _, p := range hrt.Pairs {
-		if i := slices.Index(p.KnownBy, from); i >= 0 {
-			p.KnownBy[i] = to
-		}
-		if p.A == from {
-			p.A = to
-		}
-		if p.B == from {
-			p.B = to
-		}
-		if p.B < p.A {
-			p.A, p.B, p.AName, p.BName = p.B, p.A, p.BName, p.AName
+	rekeyMap(hrt.Desire, from, to)
+	rekeyMap(hrt.Prefs, from, to)
+	hrtSave()
+	hrtMu.Unlock()
+	bondMu.Lock()
+	defer bondMu.Unlock()
+	bondLoadLocked()
+	moved := false
+	move := func(key *string) {
+		if *key == from {
+			*key, moved = to, true
 		}
 	}
-	hrtSave()
+	for _, b := range bondData.Bonds {
+		if !isRomBond(b) {
+			continue
+		}
+		move(&b.A)
+		move(&b.B)
+		if b.Rom != nil {
+			move(&b.Rom.ConcernOf)
+			for i := range b.Rom.KnownBy {
+				move(&b.Rom.KnownBy[i])
+			}
+		}
+	}
+	if moved {
+		bondSaveLocked()
+	}
 }
 
 func rekeySever(from, to string) {
 	svMu.Lock()
 	defer svMu.Unlock()
 	svLoad()
-	rekeyMap(svDebts, from, to, false)
-	rekeyMap(svBonds, from, to, false)
-	rekeyMap(svBucked, from, to, false)
+	rekeyMap(svDebts, from, to)
+	rekeyMap(svBonds, from, to)
+	rekeyMap(svBucked, from, to)
 	for _, d := range svDebts {
 		if d.Key == from {
 			d.Key = to

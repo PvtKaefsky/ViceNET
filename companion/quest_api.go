@@ -24,10 +24,43 @@ func questPublic(q Quest) map[string]any {
 		"expiresAtGameMinute": q.OfferExpiresGame, "expiresAt": gameMinuteClock(q.OfferExpiresGame),
 		"deadlineGameMinute": q.DeadlineGame, "deadline": gameMinuteClock(q.DeadlineGame), "tracked": q.Tracked, "endReason": q.EndReason,
 		"offerDurationGameMinutes": q.OfferDurationGameMinutes, "completionDurationGameMinutes": q.CompletionDurationGameMinutes}
+	if at := questStartsAt(&q); at > 0 { // (2.2.67)
+		out["startsAtGameMinute"], out["startsAt"] = at, gameMinuteClock(at)
+	}
+	out["storyId"] = q.StoryID
 	if q.Status == QPending {
 		out["availableDecisions"] = []string{"accept", "deny", "deny_silent"}
 	}
+	// (2.2.58) continuity: the template's name, the job it follows from and the one that came of it, the World
+	// Registry records it's about, its outcome, and its money as recorded
+	out["parentQuestId"], out["followUpQuestId"] = q.FollowUpOf, q.FollowUpID
+	if q.WorldCtx != nil {
+		out["worldContext"] = q.WorldCtx
+	}
+	if n := questTemplateName(q.TemplateID); n != "" {
+		out["templateName"] = n
+	}
+	if len(q.Transactions) > 0 {
+		out["transactions"] = q.Transactions
+	}
 	return out
+}
+
+// questTemplateName (2.2.58): a template's name, from whichever catalogue has it.
+func questTemplateName(id string) string {
+	if id == "" {
+		return ""
+	}
+	if t, ok := templateByID(id); ok {
+		return t.Name
+	}
+	if t, ok := worldEventByID(id); ok {
+		return t.Name
+	}
+	if t, ok := hangoutTemplateByID(id); ok {
+		return t.Name
+	}
+	return ""
 }
 
 func apiQuests(h func(string, func(http.ResponseWriter, *http.Request))) {
@@ -46,6 +79,9 @@ func apiQuests(h func(string, func(http.ResponseWriter, *http.Request))) {
 		}
 		out := []map[string]any{}
 		for _, q := range allQuests() {
+			if st == "" && q.Status == QDraft && q.StoryID != "" {
+				continue // (2.2.67) an ending that may never happen: on the Intel Engine page
+			}
 			if st != "" && !strings.EqualFold(string(q.Status), st) {
 				continue
 			}
@@ -70,8 +106,12 @@ func apiQuests(h func(string, func(http.ResponseWriter, *http.Request))) {
 		var in struct {
 			GiverID  string   `json:"giverId"`
 			Template string   `json:"template"` // (2.2.23) a template's id, "random", or "" (free)
-			Blocks   []string `json:"blocks"`   // (2.2.23) the mission maker: 2-3 steps, in order
+			Blocks   []string `json:"blocks"`   // (2.2.23) the mission maker: 1-5 steps (2.2.41), in order
 			Hint     string   `json:"hint"`
+			// (2.2.58) optional World Registry records the job must use
+			TargetActorID  string `json:"targetActorId"`
+			PropertyID     string `json:"propertyId"`
+			OrganizationID string `json:"organizationId"`
 		}
 		_ = readJSON(r, &in)
 		var sh *intelShape
@@ -92,11 +132,28 @@ func apiQuests(h func(string, func(http.ResponseWriter, *http.Request))) {
 				fail(w, 400, "no template "+in.Template)
 				return
 			}
-			if err := checkBlocks(t.Blocks); err != nil {
+			if err := checkTemplateBlocks(t.Blocks); err != nil {
 				fail(w, 400, err.Error())
 				return
 			}
-			sh = &intelShape{Name: t.Name, Blocks: t.Blocks, Seed: t.Seed, Hint: strings.TrimSpace(in.Hint)}
+			sh = &intelShape{Name: t.Name, Blocks: t.Blocks, Seed: t.Seed, Hint: strings.TrimSpace(in.Hint), Encounter: t.Encounter, TemplateID: t.ID}
+		}
+		if sh != nil && sh.TemplateID == "" && in.Template == "random" {
+			for _, t := range questTemplates {
+				if t.Name == sh.Name {
+					sh.TemplateID = t.ID
+				}
+			}
+		}
+		if in.TargetActorID != "" || in.PropertyID != "" || in.OrganizationID != "" { // (2.2.58)
+			if sh == nil {
+				fail(w, 400, "world records go with a template or the mission maker's steps")
+				return
+			}
+			if err := bindRecords(sh, in.TargetActorID, in.PropertyID, in.OrganizationID); err != nil {
+				fail(w, 400, err.Error())
+				return
+			}
 		}
 		id, err := intelQuestShaped(in.GiverID, sh)
 		if err != nil {
@@ -239,7 +296,7 @@ func apiQuests(h func(string, func(http.ResponseWriter, *http.Request))) {
 		}
 		var ts []map[string]any
 		for _, t := range questTemplates {
-			ts = append(ts, map[string]any{"id": t.ID, "name": t.Name, "blocks": t.Blocks, "seed": t.Seed, "ok": checkBlocks(t.Blocks) == nil})
+			ts = append(ts, map[string]any{"id": t.ID, "name": t.Name, "blocks": t.Blocks, "seed": t.Seed, "ok": checkBlocks(t.Blocks) == nil, "category": firstNonEmpty(templateCategory[t.ID], "other"), "visit": t.Encounter})
 		}
 		ok(w, map[string]any{"blocks": bl, "templates": ts})
 	})

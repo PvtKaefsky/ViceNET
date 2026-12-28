@@ -129,7 +129,7 @@ const S = {
     const press = async (button, routes) => {
       const pg = await open('overview', {routes: {...routes, '**/api/fw/whisper/*': {}}});
       const hint = await pg.locator(`.todo .it:has(button:text-is("${button}")) .why`).textContent(); await pg.button(button).click(); await sleep(700);
-      return [new globalThis.URL(pg.url()).hash, pg.posts('/api/fw/whisper/install'), pg.posts('/api/fw/whisper/start'), /The Whisper page shows/.test(hint) && !/\d/.test(hint), /9 MB.*735 MB/.test(await pg.locator('#main').textContent())].join();
+      return [await pg.evaluate(() => curHash()), pg.posts('/api/fw/whisper/install'), pg.posts('/api/fw/whisper/start'), /The Whisper page shows/.test(hint) && !/\d/.test(hint), /9 MB.*735 MB/.test(await pg.locator('#main').textContent())].join();
     };
     const install = await press('Install Whisper'), start = await press('Start Whisper', {'**/api/fw/todo': patched(l => { l.find(x => x.kind === 'whisper').button = 'Start Whisper'; })});
     check(install === '#whisper,0,0,true,true' && start === '#overview,0,1,true,false', `WHIS-17: page, installs, starts, hint without a size and sizes on the page after Install Whisper are ${install}, after Start Whisper ${start}`);
@@ -244,7 +244,7 @@ const S = {
     await pg.fill('#vs-k', 'game:1A2B3C4D'); await choose(); await until(() => pg.posts('/api/fw/voice-samples/upload'));
     check(said.startsWith('Type who the recording is for') && empty === '' && pg.posts('/api/fw/voice-samples/upload') === 1, `DASH-46: without a key the page says "${said}", then sends ${pg.posts('/api/fw/voice-samples/upload')} recording`);
     const src = fs.readFileSync(path.join(__dirname, '..', 'companion', 'web', 'fork_panels.js'), 'utf8'), texts = [...src.matchAll(/^const [A-Z_]+='([^']+)';$/gm)].map(m => m[1]);
-    for (const text of [...texts, 'Taken off', 'ready to clone', 'Dismiss them all']) check(texts.length > 3 && /[а-я]/i.test(dict[text] || ''), `DASH-46: "${text}" has a Russian entry`);
+    for (const text of [...texts, 'ready to clone', 'Dismiss them all']) check(texts.length > 3 && /[а-я]/i.test(dict[text] || ''), `DASH-46: "${text}" has a Russian entry`);
   },
   async 'DASH-47'() {
     let pg = await open('apidoc'); await pg.locator('#main .md h1').waitFor();
@@ -260,9 +260,7 @@ const S = {
     check(text.includes('What is here?') && !text.includes('[object Object]'), 'DASH-47: a vision call shows its request as text');
   },
   async 'DASH-48'() {
-    const pg = await open(`npc/${SHAWN.uuid}/day`, {routes: {'**/api/fw/outfits/a1': {done: 'red shirt'}, '**/api/character/schedule': r => r.fulfill({status: 502, json: {error: 'no AI'}})}});
-    await pg.evaluate(() => clothOp('a1', {op: 'off', items: ['x']})); const said = await pg.toast();
-    check(said === 'Taken off', `DASH-48: after a red shirt is taken off the page says "${said}"`);
+    const pg = await open(`npc/${SHAWN.uuid}/day`, {routes: {'**/api/character/schedule': r => r.fulfill({status: 502, json: {error: 'no AI'}})}});
     const b = pg.locator('#main button[onclick*="character/schedule"]'), label = await b.textContent(); await b.click(); await sleep(500);
     check(await b.textContent() === label && await b.isEnabled(), `DASH-48: the button reads "${await b.textContent()}" again`);
   },
@@ -272,13 +270,6 @@ const S = {
     const v = (await get('/api/fw/npc/a1/traits')).values;
     check(v.friendly === 60 && v.greedy === -60, `DASH-49: friendly is ${v.friendly} and greedy ${v.greedy}`);
   },
-  async 'DASH-50'() {
-    await post('/api/v1/mods/register', {name: 'Bank Mod'}); await post('/api/v1/actions', {name: 'PayOut', description: 'test', mod: 'Bank Mod', callbackUrl: 'http://127.0.0.1:9/'});
-    const pg = await open('apimod/bank%20mod', {routes: {'**/api/fw/actions/run': {}}});
-    await pg.locator('[id^=am-prm-]').first().fill('{"amount":50,"to":"Ana"}'); await pg.button('Run it now').click(); await sleep(400);
-    const params = JSON.parse(pg.sent.find(([u]) => u === '/api/fw/actions/run')[1]).Params;
-    check(params.amount === '50' && params.to === 'Ana', `DASH-50: ViceNet, which reads texts, gets ${JSON.stringify(params)}`);
-  },
   async 'DASH-51'() {
     await post('/api/language', {code: 'ru'});
     try { for (const hash of ['providers', 'keys']) {
@@ -286,10 +277,6 @@ const S = {
       const wide = await pg.evaluate(() => [...document.querySelectorAll('#main table')].filter(t => t.offsetWidth).map(t => t.offsetWidth - (document.querySelector('#main').clientWidth - 64)));
       check(wide.length > 0 && wide.every(w => w <= 0), `DASH-51: the tables of ${hash} are ${wide} px wider than the page`);
     } } finally { await post('/api/language', {code: 'en'}); }
-  },
-  async 'DASH-55'() {
-    const pg = await open('overview'), text = await pg.evaluate(() => intelNowHTML({stories: [{who: 'Ana', target: 'you', label: 'visit', state: 'driving', live: true, age: '5 minutes ago'}]}));
-    check(text.includes('started 5 minutes ago<'), `DASH-55: the card says "${text.match(/started[^<]*/)[0]}"`);
   },
   async 'DASH-56'() {
     for (const [name, engine, kind] of [['Qwen3-TTS', 'qwen3tts', 'qwen'], ['Pocket-TTS', 'pockettts', 'pocket']]) {

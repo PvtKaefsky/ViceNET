@@ -54,7 +54,112 @@ type bizEvent struct {
 	IfYes, IfNo, IfNoDo string
 	Amount              int
 	Payer               string
-	Result              *atomic.Int32 // 0 open, 1 the player agreed, 2 the player refused
+	Result              *atomic.Int32       // 0 open, 1 the player agreed, 2 the player refused
+	QuestID             string              // (2.2.36) the quest that runs this visit (quest_bizvisit.go)
+	cas                 *bizCasualties      // (2.2.38) who of them went down, and the leader taking over
+	Life                *bizLife            // (2.2.41) the real lifecycle and timeline (bizlife.go)
+	Outcomes            []bizOutcome        // (2.2.41) the ways it can end, from the plan
+	UID                 string              // (2.2.67) its own ID, everywhere it's mentioned
+	preps               map[string]*bizPrep // (2.2.67) each ending's follow-up mission, ready (bizprep.go; bizPrepMu)
+	kept                []string            // (2.2.67) who was only kept to give one
+	removed             *atomic.Bool        // (2.2.70) removed on the dashboard: they leave, nothing comes of it
+}
+
+// bizCasualties (2.2.38): the group knows when one of them goes down: who, when, and who leads now.
+type bizCasualties struct {
+	mu     sync.Mutex
+	down   map[string]time.Time
+	leader string // the one talking for them now (the first one down: the next alive takes over)
+}
+
+func (ev *bizEvent) casualties() *bizCasualties {
+	if ev.cas == nil {
+		ev.cas = &bizCasualties{down: map[string]time.Time{}}
+	}
+	return ev.cas
+}
+
+// leaderNow: who talks for them now (the original leader unless they went down).
+func (ev *bizEvent) leaderNow() string {
+	if ev.cas == nil {
+		return ev.Leader
+	}
+	ev.cas.mu.Lock()
+	defer ev.cas.mu.Unlock()
+	return firstNonEmpty(ev.cas.leader, ev.Leader)
+}
+
+// downList: names of the ones down.
+func (ev *bizEvent) downList() []string {
+	if ev.cas == nil {
+		return nil
+	}
+	ev.cas.mu.Lock()
+	defer ev.cas.mu.Unlock()
+	var out []string
+	for _, id := range ev.IDs {
+		if _, d := ev.cas.down[id]; d {
+			out = append(out, npcName(id))
+		}
+	}
+	return out
+}
+
+// bizCasualtyCheck (2.2.38): someone of the group newly down: everyone there remembers it; the leader down → the
+// next one standing speaks for them; with them not fighting and half or more of them down, the visit is
+// interrupted (the rest leave). Returns an outcome when it ends the visit.
+func bizCasualtyCheck(ev *bizEvent, s *Snapshot) string {
+	c := ev.casualties()
+	var fresh []string
+	alive := []string{}
+	for _, id := range ev.IDs {
+		q, ok := s.ped(id)
+		if !ok {
+			continue
+		}
+		c.mu.Lock()
+		_, known := c.down[id]
+		if (q.Dead || q.Down) && !known {
+			c.down[id] = time.Now()
+			fresh = append(fresh, id)
+		}
+		c.mu.Unlock()
+		if !q.Dead && !q.Down {
+			alive = append(alive, id)
+		}
+	}
+	if len(fresh) == 0 {
+		return ""
+	}
+	var names []string
+	for _, id := range fresh {
+		names = append(names, npcName(id))
+	}
+	what := strings.Join(names, " and ") + " went down"
+	for _, id := range alive {
+		addMemory(id, fmt.Sprintf("At %s, %s (one of us, %s) right in front of me.", ev.Place, what, ev.Group))
+	}
+	for _, e := range func() []Employee { a, _ := staffAt(ev.Place); return a }() {
+		addMemory(e.Key, fmt.Sprintf("At work at %s: %s (with %s, who'd come by).", ev.Place, what, ev.Group))
+	}
+	c.mu.Lock()
+	cur := firstNonEmpty(c.leader, ev.Leader)
+	_, leadDown := c.down[cur]
+	if leadDown && len(alive) > 0 {
+		c.leader = alive[0]
+	}
+	nl := c.leader
+	c.mu.Unlock()
+	if leadDown && len(alive) > 0 {
+		retagIntent(cur, func(ci *convIntent) { ci.Live = nl })
+		addMemory(nl, fmt.Sprintf("%s went down at %s: I'm the one speaking for us now.", npcName(cur), ev.Place))
+		docWrite("intel", fmt.Sprintf("business visit at %s: %s (the leader) went down; %s speaks for them now", ev.Place, npcName(cur), npcName(nl)))
+	}
+	docWrite("intel", fmt.Sprintf("business visit at %s: %s", ev.Place, what))
+	if !ev.Hostile && len(alive) > 0 && len(alive)*2 <= len(ev.IDs) && (ev.Result == nil || ev.Result.Load() == 0) {
+		return fmt.Sprintf("%s: %s, and the rest of them left without finishing what they came for.", capFirst(ev.Group), what)
+	}
+	return ""
 }
 
 // bizNear (2.2.6): you're close enough that the leader is about to talk to you (or already is).
@@ -85,6 +190,9 @@ type bizPlan struct {
 	Spawned   bool
 	Done      bool
 	Ev        *bizEvent
+	Conseq    string              // (2.2.51) the consequence it comes from (police | payback | return), "" = the day's roll
+	preps     map[string]*bizPrep // (2.2.69) each ending's mission, made when the visit is planned (bizplanprep.go; bizPrepMu)
+	UID       string              // (2.2.69) the visit's ID from when it's planned
 }
 
 type bizPick struct {
@@ -101,6 +209,15 @@ type bizPick struct {
 	IfNoDo  string `json:"if_no_do,omitempty"` // (2.2.10) attack | leave_angry | leave
 	Amount  int    `json:"amount,omitempty"`   // (2.2.10) the money in the deal
 	Payer   string `json:"payer,omitempty"`    // (2.2.10) player | them | none
+	// (2.2.41) the ways it can end, in the same plan (one IntelEngine call): accept, refuse, negotiate, end
+	Outcomes []bizOutcome `json:"outcomes,omitempty"`
+	// (2.2.58) a scenario with real people: the scenario, the ViceNet people who come (the leader first), the
+	// building and organization it's about, and the leader's own car
+	Scenario    string   `json:"scenario,omitempty"`
+	VisitorKeys []string `json:"visitorKeys,omitempty"`
+	PropertyID  string   `json:"propertyId,omitempty"`
+	OrgID       string   `json:"organizationId,omitempty"`
+	CarMK       string   `json:"carMk,omitempty"`
 }
 
 var (
@@ -126,11 +243,19 @@ type BizVisit struct {
 	Purpose string `json:"purpose"`
 	Good    bool   `json:"good"`
 	Outcome string `json:"outcome"`
+	// (2.2.69) the details behind a row: its ID, the deal, and the ways it could end
+	UID      string       `json:"uid,omitempty"`
+	Deal     string       `json:"deal,omitempty"`
+	Outcomes []bizOutcome `json:"outcomes,omitempty"`
 }
 
 // bizRecordLocked (staffMu held): a visit that's over goes into the history (the last 30 kept).
 func bizRecordLocked(p *bizPlan, day, outcome string) {
-	staff.BizHistory = append(staff.BizHistory, BizVisit{Day: day, Place: p.Place, Kind: p.Pick.Kind, Group: p.Pick.Group, Purpose: p.Pick.Purpose, Good: indexOf(bizGoodKinds, p.Pick.Kind) >= 0, Outcome: outcome})
+	uid := p.UID
+	if p.Ev != nil && p.Ev.UID != "" {
+		uid = p.Ev.UID
+	}
+	staff.BizHistory = append(staff.BizHistory, BizVisit{Day: day, Place: p.Place, Kind: p.Pick.Kind, Group: p.Pick.Group, Purpose: p.Pick.Purpose, Good: indexOf(bizGoodKinds, p.Pick.Kind) >= 0, Outcome: outcome, UID: uid, Deal: p.Pick.Deal, Outcomes: p.Pick.Outcomes})
 	if n := len(staff.BizHistory); n > 30 {
 		staff.BizHistory = staff.BizHistory[n-30:]
 	}
@@ -355,7 +480,7 @@ func bizNote(n NPC) []string {
 
 func bizTick(s *Snapshot) {
 	ip := pluginByID("intel")
-	if ip == nil || !pluginEnabled("intel") || !ip.on("story_business") || s == nil || time.Since(bizCheck) < 15*time.Second {
+	if ip == nil || !pluginEnabled("intel") || !ip.on("story_business") || s == nil || time.Since(bizCheck) < 5*time.Second { // (2.2.41) every 5 s (was 15)
 		return
 	}
 	bizCheck = time.Now()
@@ -421,6 +546,9 @@ func bizTick(s *Snapshot) {
 		bizDayRolled = day
 		bizMu.Unlock()
 	}
+	if !pending {
+		bizConsequencePlan(day, now) // (2.2.51) what an earlier visit set in motion comes first
+	}
 	if roll {
 		ws := workplaces()
 		pct := ip.num("story_business_daily_pct")
@@ -445,13 +573,20 @@ func bizTick(s *Snapshot) {
 			}
 			at := lo + rand.Intn(hi-lo)
 			go func(name string, x, y, z float64, at int, pday string) {
-				pick, err := planBiz(name, "", fmt.Sprintf("%02d:%02d", at/60, at%60))
+				tod := fmt.Sprintf("%02d:%02d", at/60, at%60)
+				pick, ok := bizRandomScenario(name, tod) // (2.2.58) sometimes a scenario with real people
+				var err error
+				if !ok {
+					pick, err = planBiz(name, "", tod)
+				}
 				if err != nil {
 					docWrite("intel", "business event at "+name+" not planned: "+err.Error())
 					return
 				}
 				bizMu.Lock()
-				bizPlans = append(bizPlans, &bizPlan{Place: name, X: x, Y: y, Z: z, Day: pday, Hour: at / 60, Min: at % 60, Pick: pick})
+				np := &bizPlan{Place: name, X: x, Y: y, Z: z, Day: pday, Hour: at / 60, Min: at % 60, Pick: pick}
+				bizPlans = append(bizPlans, np)
+				go bizPlanAdded(np) // (2.2.69)
 				bizMu.Unlock()
 				docWrite("intel", fmt.Sprintf("business event planned at %s for %s %02d:%02d: %s (%s)", name, pday, at/60, at%60, pick.Group, pick.Purpose))
 			}(w.Name, w.X, w.Y, w.Z, at, pday)
@@ -469,6 +604,11 @@ func bizTick(s *Snapshot) {
 			p.Announced = time.Now()
 			p.Expire = time.Now().Add(time.Duration(8*60+rand.Intn(181)) * time.Second) // 8 to 11 minutes
 			what = "announce"
+			// (2.2.41) the player-present fast path: you're already there: they're brought in now, not on a later tick
+			if math.Hypot(s.Player.X-p.X, s.Player.Y-p.Y) < 200 && s.Player.Wanted == 0 {
+				p.Spawned = true
+				what = "announce+spawn"
+			}
 		case !p.Spawned && math.Hypot(s.Player.X-p.X, s.Player.Y-p.Y) < 200 && s.Player.Wanted == 0:
 			p.Spawned = true
 			what = "spawn"
@@ -482,17 +622,13 @@ func bizTick(s *Snapshot) {
 		cp = *p
 	}
 	bizMu.Unlock()
+	if what == "announce+spawn" {
+		bizAnnounce(cp)
+		what = "spawn"
+	}
 	switch what {
 	case "announce":
-		questTextVisit(cp.Place, fmt.Sprintf("%s turned up: %s Get over there; it's on your map.", capFirst(cp.Pick.Group), cp.Pick.Purpose))
-		emitEvent("business_event_called", map[string]any{"kind": cp.Pick.Kind, "place": cp.Place, "group": cp.Pick.Group, "purpose": cp.Pick.Purpose}, "", "player",
-			EmitOpts{Text: fmt.Sprintf("At %s (%s's place), %s turned up: %s. %s is being told to come.", cp.Place, playerName(), cp.Pick.Group, cp.Pick.Purpose, playerName()), Importance: 4, TTL: 15 * time.Minute})
-		all, _ := staffAt(cp.Place)
-		for _, e := range all {
-			addMemory(e.Key, fmt.Sprintf("At work at %s, %s turned up: %s. %s was told.", cp.Place, cp.Pick.Group, cp.Pick.Purpose, playerName()))
-		}
-		docWrite("intel", fmt.Sprintf("business event called: %s: %s (ends without you in %s)", cp.Place, cp.Pick.Group, time.Until(cp.Expire).Round(time.Second)))
-		go bizStaffText(cp) // (2.2.18) the manager texts you about it too: something to look back on, with its time
+		bizAnnounce(cp)
 	case "spawn":
 		go func(p *bizPlan) {
 			ev, err := spawnBizStage(p.Place, p.X, p.Y, p.Z, p.Pick, "")
@@ -506,11 +642,29 @@ func bizTick(s *Snapshot) {
 			}
 			bizMu.Lock()
 			p.Ev = ev
+			if p.Done && ev.removed != nil {
+				ev.removed.Store(true)
+			}
 			bizMu.Unlock()
 			bizRun(p, ev, day)
 		}(p)
 	case "missed":
 		go missedBiz(p, day, "")
+	}
+}
+
+// bizAnnounce: the visit is called (the notice, the event, the staff told, the manager's text).
+func bizAnnounce(cp bizPlan) {
+	{
+		questTextVisit(cp.Place, fmt.Sprintf("%s turned up: %s Get over there; it's on your map.", capFirst(cp.Pick.Group), cp.Pick.Purpose))
+		emitEvent("business_event_called", map[string]any{"kind": cp.Pick.Kind, "place": cp.Place, "group": cp.Pick.Group, "purpose": cp.Pick.Purpose}, "", "player",
+			EmitOpts{Text: fmt.Sprintf("At %s (%s's place), %s turned up: %s. %s is being told to come.", cp.Place, playerName(), cp.Pick.Group, cp.Pick.Purpose, playerName()), Importance: 4, TTL: 15 * time.Minute})
+		all, _ := staffAt(cp.Place)
+		for _, e := range all {
+			addMemory(e.Key, fmt.Sprintf("At work at %s, %s turned up: %s. %s was told.", cp.Place, cp.Pick.Group, cp.Pick.Purpose, playerName()))
+		}
+		docWrite("intel", fmt.Sprintf("business event called: %s: %s (ends without you in %s)", cp.Place, cp.Pick.Group, time.Until(cp.Expire).Round(time.Second)))
+		go bizStaffText(cp) // (2.2.18) the manager texts you about it too: something to look back on, with its time
 	}
 }
 
@@ -534,6 +688,10 @@ func bizLossCap(kind string) float64 {
 // missedBiz: you didn't come (or they couldn't be brought in): how it ended without you, written by the AI to fit,
 // and what it cost (if anything) out of the manager's holdings.
 func missedBiz(p *bizPlan, day, stage string) {
+	go bizPlanDropPreps(p, "the visit happened without you") // (2.2.69)
+	if p.Conseq != "" {                                      // (2.2.51) it came while you weren't there: it still happened
+		defer bizConsequenceDone(p.Place, p.Conseq, "came while "+playerName()+" wasn't there")
+	}
 	all, _ := staffAt(p.Place)
 	who := "your people there"
 	mgr, hasMgr := placeManager(p.Place)
@@ -557,7 +715,7 @@ func missedBiz(p *bizPlan, day, stage string) {
 	prompt := fmt.Sprintf(`At %s, %s's place of business in Vice City (GTA VI), staffed by %s: %s turned up (%s). %s never showed up, so %s dealt with it. Say how it ended, believable for who they were and the people there, in one or two plain sentences, and what it cost in money: 0 if nothing was lost, at most $%d. Answer only JSON: {"outcome":"...","loss":0}`,
 		p.Place, playerName(), strings.Join(names, ", "), p.Pick.Group, p.Pick.Purpose, playerName(), who, capAmt)
 	outcome, loss := "", 0
-	if out, err := chat("default", withLang([]Msg{{Role: "user", Content: prompt}}), "IntelEngine"); err == nil {
+	if out, err := chat(intelRole(), withLang([]Msg{{Role: "user", Content: prompt}}), "IntelEngine"); err == nil {
 		var r struct {
 			Outcome string `json:"outcome"`
 			Loss    int    `json:"loss"`
@@ -580,6 +738,10 @@ func missedBiz(p *bizPlan, day, stage string) {
 		loss = capAmt
 	}
 	staffMu.Lock()
+	if severClosedLocked(p.Place) {
+		staffMu.Unlock()
+		return
+	}
 	l := ledgerLocked(p.Place)
 	if loss > l.Balance {
 		loss = l.Balance
@@ -669,8 +831,10 @@ func kerbSpot(x, y, z float64) (float64, float64, float64, float64) {
 	if sp, ok := vehParkSpot(x, y, z, 25, 70, "business visitor", nil); ok {
 		return sp.X, sp.Y, sp.Z, sp.H
 	}
-	return x + 18, y + 18, z, 0
+	return x + 18, y + 18, z, noKerb // (2.2.48) nowhere safe: no car (it was put down here, often in the road)
 }
+
+const noKerb = -999 // kerbSpot's heading when no safe spot was found
 
 // onScreen (2.2.6): (x,y) is in front of the game camera, within its view and 250 m (walls aren't checked:
 // in front counts as seen).
@@ -691,6 +855,59 @@ func onScreen(s *Snapshot, x, y float64) bool {
 	return (dx*fx+dy*fy)/l > math.Cos(70*math.Pi/180) // a 140-degree cone: the screen plus a margin
 }
 
+// bizSpotRightHere (2.2.45): where visitors stand when they arrive with you there: on the game's navmesh, 5-12 m
+// from you, at your level, behind the camera if there's such a spot, else anywhere that close.
+func bizSpotRightHere() (float64, float64, float64, bool) {
+	s := currentWorld()
+	if s == nil {
+		return 0, 0, 0, false
+	}
+	P := s.Player
+	h := s.Cam.RZ * math.Pi / 180
+	back := math.Atan2(math.Cos(h), -math.Sin(h)) + math.Pi // behind the camera
+	var fx, fy, fz float64
+	found := false
+	tries := 0
+	for _, r := range []float64{7, 9, 6} {
+		for k := 0; k < 8 && tries < 14; k++ {
+			a := back + float64((k+1)/2)*math.Pi/4*float64(1-2*(k%2))
+			cx, cy := P.X+r*math.Cos(a), P.Y+r*math.Sin(a)
+			tries++
+			sx, sy, sz, _, ok := pedSafeSpot(cx, cy, P.Z)
+			if !ok || math.Hypot(sx-cx, sy-cy) > 3.5 || math.Abs(sz-P.Z) > 2.5 {
+				continue
+			}
+			d := math.Hypot(sx-P.X, sy-P.Y)
+			if d < 5 || d > 12 {
+				continue
+			}
+			if !onScreen(s, sx, sy) {
+				return sx, sy, sz, true
+			}
+			if !found {
+				fx, fy, fz, found = sx, sy, sz, true
+			}
+		}
+	}
+	if !found { // (2.2.52) a little further and looser before giving up: "no spot near you was free" had them
+		// pull up 53 m off and take three minutes to start talking
+		for _, r := range []float64{14, 18, 11} {
+			for k := 0; k < 8; k++ {
+				a := back + float64((k+1)/2)*math.Pi/4*float64(1-2*(k%2))
+				cx, cy := P.X+r*math.Cos(a), P.Y+r*math.Sin(a)
+				sx, sy, sz, _, ok := pedSafeSpot(cx, cy, P.Z)
+				if !ok || math.Hypot(sx-cx, sy-cy) > 6 || math.Abs(sz-P.Z) > 3 {
+					continue
+				}
+				if d := math.Hypot(sx-P.X, sy-P.Y); d >= 5 && d <= 22 {
+					return sx, sy, sz, true
+				}
+			}
+		}
+	}
+	return fx, fy, fz, found
+}
+
 // offScreenKerb (2.2.6): a kerb spot near the place, at least 40 m from the player and out of the camera's view,
 // for people who pull up while the player is there (they used to appear right in front of you).
 func offScreenKerb(x, y, z float64) (float64, float64, float64, float64, bool) {
@@ -699,7 +916,7 @@ func offScreenKerb(x, y, z float64) (float64, float64, float64, float64, bool) {
 		return 0, 0, 0, 0, false
 	}
 	// (2.2.29) through the spawn placement service
-	sp, ok := vehParkSpot(x, y, z, 45, 100, "business visitor (out of sight)", func(px, py float64) bool {
+	sp, ok := vehParkSpot(x, y, z, 40, 70, "business visitor (out of sight)", func(px, py float64) bool { // (2.2.42) was 45-100 m
 		return math.Hypot(px-s.Player.X, py-s.Player.Y) >= 40 && !onScreen(s, px, py)
 	})
 	return sp.X, sp.Y, sp.Z, sp.H, ok
@@ -707,6 +924,12 @@ func offScreenKerb(x, y, z float64) (float64, float64, float64, float64, bool) {
 
 // spawnBizStage: the group brought in at the place, at the stage it's reached ("" = a random one that fits).
 func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*bizEvent, error) {
+	staffMu.Lock()
+	closed := severClosedLocked(place)
+	staffMu.Unlock()
+	if closed {
+		return nil, fmt.Errorf("the business at %s closed", place)
+	}
 	// (2.1.93) word gets around: now and then the visitors have heard about the last visit or two (ones that are
 	// over), and can bring it up
 	heard := ""
@@ -724,9 +947,16 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 			heard = "Word gets around: you heard what happened when other people went to " + playerName() + "'s places lately. " + strings.Join(bits, " ") + " Each place is its own business: something that happened at another place isn't about this one. You can bring it up if it fits, saying where it happened."
 		}
 	}
-	// your people there get a moment to be brought into the world first (they are, within 200 m)
+	life := newBizLife() // (2.2.41)
+	life.stage("Resolving Participants")
+	// your people there get a moment to be brought into the world first (they are, within 200 m); (2.2.41) not
+	// when you're there: the visit doesn't wait for them
 	_, here := staffAt(place)
-	for w := 0; w < 8 && len(here) == 0; w++ {
+	if w := currentWorld(); w != nil && math.Hypot(w.Player.X-x, w.Player.Y-y) < 90 {
+		life.FastPath = true
+		life.mark("Player presence confirmed")
+	}
+	for w := 0; w < 8 && len(here) == 0 && !life.FastPath; w++ {
 		time.Sleep(time.Second)
 		_, here = staffAt(place)
 	}
@@ -739,27 +969,62 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 	}
 	if stage == "" {
 		st := bizStages(pick.Kind, len(here) > 0)
-		stage = st[rand.Intn(len(st))]
+		// (2.2.45) you're not there yet: they're already there when you get there (waiting, or in it with your
+		// people), never still to pull up and walk over: that wasted minutes
+		var already []string
+		for _, x := range st {
+			if x != "arrived" {
+				already = append(already, x)
+			}
+		}
+		if len(already) == 0 {
+			already = []string{"waiting"}
+		}
+		stage = already[rand.Intn(len(already))]
 		if youHere {
 			stage = "arrived"
 		}
 	}
 	models := bizModels(pick.Kind)
-	if len(models) == 0 {
+	if len(models) == 0 && pick.Count > len(pick.VisitorKeys) {
 		return nil, fmt.Errorf("no people models known yet for that")
 	}
 	cx, cy, cz, ch := kerbSpot(x, y, z)
+	// (2.2.45) you're there: they're put right there, a few metres from you, with their car parked by them, and the
+	// one doing the talking starts at once. (2.2.42-2.2.44 had them pull up 40-100 m off and walk over: walks that
+	// kept failing, three minutes before a word.)
+	rightHere := false
+	var hx, hy, hz float64
 	if youHere && stage == "arrived" {
-		if ox, oy, oz, oh, ok := offScreenKerb(x, y, z); ok {
+		if px, py, pz, ok := bizSpotRightHere(); ok {
+			rightHere, hx, hy, hz = true, px, py, pz
+			w := currentWorld()
+			if sp, ok := vehParkSpot(hx, hy, hz, 5, 30, "business visitor (right here)", func(vx, vy float64) bool {
+				return w == nil || math.Hypot(vx-w.Player.X, vy-w.Player.Y) >= 8
+			}); ok {
+				cx, cy, cz, ch = sp.X, sp.Y, sp.Z, sp.H
+			}
+			if w != nil {
+				docWrite("intel", fmt.Sprintf("business event at %s: you're there: they're right here, %.0f m from you, their car %.0f m off", place, math.Hypot(hx-w.Player.X, hy-w.Player.Y), math.Hypot(cx-w.Player.X, cy-w.Player.Y)))
+			}
+		} else if ox, oy, oz, oh, ok := offScreenKerb(x, y, z); ok {
 			cx, cy, cz, ch = ox, oy, oz, oh
-			docWrite("intel", fmt.Sprintf("business event at %s: you're there, so they pull up out of sight and walk over", place))
+			docWrite("intel", fmt.Sprintf("business event at %s: you're there, but no spot near you was free: they pull up and walk over", place))
 		}
 	}
+	life.mark("Spawn positions resolved")
 	bizOutcomes(&pick)
-	ev := &bizEvent{Place: place, X: x, Y: y, Z: z, Kind: pick.Kind, Group: pick.Group, Purpose: pick.Purpose, Deal: pick.Deal, Stage: stage, CarX: cx, CarY: cy, CarZ: cz, At: time.Now(), ToYou: new(atomic.Bool),
-		IfYes: pick.IfYes, IfNo: pick.IfNo, IfNoDo: pick.IfNoDo, Amount: pick.Amount, Payer: pick.Payer, Result: new(atomic.Int32)}
+	ev := &bizEvent{removed: new(atomic.Bool), Place: place, X: x, Y: y, Z: z, Kind: pick.Kind, Group: pick.Group, Purpose: pick.Purpose, Deal: pick.Deal, Stage: stage, CarX: cx, CarY: cy, CarZ: cz, At: time.Now(), ToYou: new(atomic.Bool),
+		IfYes: pick.IfYes, IfNo: pick.IfNo, IfNoDo: pick.IfNoDo, Amount: pick.Amount, Payer: pick.Payer, Result: new(atomic.Int32), Life: life}
+	ev.Outcomes = bizOutcomesOf(pick)
+	life.Required = pick.Count
+	life.stage("Spawning Vehicles")
+	life.CarsWanted = 1
 	// their car: a patrol car for the police (the game's police build on a road car), else one that fits them
-	if pick.Kind == "police_inquiry" {
+	if ch == noKerb {
+		docWrite("intel", "business event: no safe roadside spot for their car: they come on foot")
+	}
+	if pick.Kind == "police_inquiry" && ch != noKerb {
 		b := policeBuilds[rand.Intn(len(policeBuilds))]
 		if mk := modelKeyOf(b.model); mk != "" && (len(rtVehicles) == 0 || rtHas(mk)) {
 			if veh, err := spawnVehAt(mk, cx, cy, cz+0.3, ch); err == nil {
@@ -772,15 +1037,28 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 			}
 		}
 	}
-	if ev.Car == "" {
+	if ev.Car == "" && ch != noKerb && pick.CarMK != "" { // (2.2.58) the visitor's own car
+		if veh, err := spawnVehAt(pick.CarMK, cx, cy, cz+0.3, ch); err == nil {
+			ev.Car = veh
+		}
+	}
+	if ev.Car == "" && ch != noKerb {
 		if mk := bizCarModel(pick.Kind); mk != "" {
 			if veh, err := spawnVehAt(mk, cx, cy, cz+0.3, ch); err == nil {
 				ev.Car = veh
 			} else {
-				docWrite("intel", "business event: no car ("+err.Error()+")")
+				// (2.2.41) a car isn't needed for the visit: they come on foot
+				docWrite("intel", "business event: no car ("+err.Error()+"): they come on foot")
 			}
 		}
 	}
+	if ev.Car != "" {
+		life.CarsMade = 1
+		life.mark("Vehicle initialized")
+	} else {
+		life.mark("No vehicle (on foot)")
+	}
+	life.stage("Spawning Visitors")
 	// where they stand: by their car (just pulled up), around the place (waiting), or on one of your people
 	target := "player"
 	if len(here) > 0 && (stage == "talking" || stage == "fight" || stage == "shootout" || pick.TalkTo == "employee") {
@@ -788,6 +1066,19 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 	}
 	ev.Target = target
 	ax, ay, az := cx+2.5, cy+1.5, cz
+	if rightHere {
+		ax, ay, az = hx, hy, hz
+	} else if ch == noKerb { // (2.2.48) no car: on foot, on the game's pavement near the place
+		if sx, sy, sz, _, ok := pedSafeSpot(x+6, y+6, z); ok {
+			ax, ay, az = sx, sy, sz
+		} else {
+			ax, ay, az = x+6, y+6, z
+		}
+	}
+	pedH := ch
+	if ch == noKerb {
+		pedH = 0
+	}
 	switch stage {
 	case "waiting":
 		a := rand.Float64() * 2 * math.Pi
@@ -801,7 +1092,25 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 		}
 	}
 	for i := 0; i < pick.Count; i++ {
-		id, err := spawnPedAt(models[rand.Intn(len(models))], ax+float64(i)*0.9, ay+float64(i%2)*0.8, az+0.5, ch)
+		var id string
+		var err error
+		if i < len(pick.VisitorKeys) { // (2.2.58) a real person comes as themselves
+			n, ok := personaByKey(pick.VisitorKeys[i])
+			if !ok || n.Deceased {
+				life.mark("Visitor missing: " + pick.VisitorKeys[i])
+				continue
+			}
+			id, err = spawnPersonAt(n, ax+float64(i)*0.9, ay+float64(i%2)*0.8, az+0.5, pedH)
+			if err == nil {
+				linkEntity(n.Key, id)
+				withNPC(n.Key, func(x *NPC) { x.Despawned = false })
+			}
+		} else {
+			if len(models) == 0 {
+				continue
+			}
+			id, err = spawnPedAt(models[rand.Intn(len(models))], ax+float64(i)*0.9, ay+float64(i%2)*0.8, az+0.5, pedH)
+		}
 		if err != nil {
 			continue
 		}
@@ -823,8 +1132,11 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 		}
 	}
 	if len(ev.IDs) == 0 {
+		life.stage("Failed")
 		return nil, fmt.Errorf("nobody could be spawned")
 	}
+	life.Spawned = len(ev.IDs)
+	life.mark(fmt.Sprintf("Crew initialized (%d of %d)", len(ev.IDs), pick.Count))
 	ev.Leader = ev.IDs[0]
 	for _, id := range ev.IDs { // (2.1.95) every line they say knows why they're here
 		bizLive.Store(id, ev)
@@ -886,6 +1198,7 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 	// the line for you, made now: said the moment you're close
 	// (2.1.95) names first: they introduce themselves (Shane Paul went straight into the deal), and the money
 	// stated the right way round (he sounded like he wanted paying, when they'd come to pay)
+	bizFixNames(ev, &pick) // (2.2.51) the plan's made-up names become the real ones of the people who came
 	deal := ""
 	if pick.Deal != "" {
 		deal = " The money: " + pick.Deal + "."
@@ -894,20 +1207,67 @@ func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*
 	if stage == "fight" || stage == "shootout" {
 		ptrig = fmt.Sprintf("(You speak for %s, at %s. It came to a fight with the staff; %s (whose place it is) just showed up. Shout at him what this is about: %s.)", pick.Group, place, playerName(), pick.Purpose)
 	}
-	setIntroOwed(ev.Leader, ptrig) // (2.2.15) said first, or at the start of the answer if you speak first
+	// (2.2.15) said first, or at the start of the answer if you speak first; (2.2.36) a structured intent: owed until
+	// a line that carries the purpose is actually played to you
+	registerIntent(convIntent{Live: ev.Leader, Target: "player", Opening: ptrig, Source: "business", Reason: pick.Purpose,
+		Topic: pick.Purpose, Required: true, WantReply: pick.Deal != "", Fallback: pick.Opener, QuestID: ev.QuestID})
+	createBizQuest(ev, pick)                                           // (2.2.36) the stages and the decision run as a quest (quest_bizvisit.go)
+	if target == "player" && stage != "shootout" && ev.QuestID != "" { // (2.2.44) what you're meant to do, said once
+		noticeInfo("", "At "+place, fmt.Sprintf("%s came to see you. Hear them out (talk to any of them), then agree, refuse or send them off.", capFirst(pick.Group)))
+	}
 	go prepArrival(ev.Leader, ptrig, stage == "shootout")
 	go bizStaffWatch(ev) // (2.1.93) your people never keep shooting someone who's down or not fighting
 	emitEvent("business_event", map[string]any{"kind": pick.Kind, "place": place, "group": pick.Group, "purpose": pick.Purpose, "stage": stage}, ev.Leader, target,
 		EmitOpts{Text: fmt.Sprintf("At %s (%s's place), %s turned up: %s", place, playerName(), pick.Group, pick.Purpose), Importance: 4, TTL: 30 * time.Minute})
-	storyStart("business", pick.Group, "", tname, pick.Purpose, "stage: "+stage, false)
-	docWrite("intel", fmt.Sprintf("business event at %s: %s (%s), %d people, stage %s, with %s", place, pick.Group, pick.Kind, len(ev.IDs), stage, tname))
+	// (2.2.41) what to expect: the possible outcomes from the plan (the Director page shows the live stage itself)
+	var exp []string
+	for _, o := range ev.Outcomes {
+		exp = append(exp, o.Label+": "+o.Description)
+	}
+	storyStart("business", pick.Group, "", tname, pick.Purpose, strings.Join(exp, " · "), false)
+	storyBizLink(ev)
+	sceneWord := stage // (2.2.42) the scene they start in, not the lifecycle stage ("arrived" read as if they were already there)
+	if stage == "arrived" {
+		sceneWord = "they walk up to you"
+	}
+	prepareBizFollowUps(ev) // (2.2.67) what comes of each ending, ready before it's decided
+	docWrite("intel", fmt.Sprintf("%s: business event at %s: %s (%s), %d people, scene: %s, with %s (lifecycle stage: approaching)", ev.UID, place, pick.Group, pick.Kind, len(ev.IDs), sceneWord, tname))
+	life.stage("Visitors Approaching")
 	go bizWalkUp(ev, ptrig)
+	go bizWatchdog(ev)
 	return ev, nil
 }
 
 // bizWalkUp: as you get close, the leader comes to you and says why they're here (a fight first runs its course).
 func bizWalkUp(ev *bizEvent, trig string) {
-	time.Sleep(2 * time.Second)
+	time.Sleep(500 * time.Millisecond) // (2.2.41) was 2 s
+	// (2.2.41) their walk to someone: one approach (it follows them and stops beside them, each visitor at their
+	// own spot), asked again only when it stopped without getting there; never a new walk every 3 s
+	walkAt := map[string]time.Time{}
+	approached := false
+	targetGiveUp, fails := false, 0 // (2.2.57)
+	var lastFail time.Time
+	walkTo := func(id, to string) {
+		st := locoNow(id)
+		if (st.State == "started" || st.State == "recovery") && st.Owner == "approach" && time.Since(walkAt[id]) < 30*time.Second {
+			return
+		}
+		if time.Since(walkAt[id]) < 6*time.Second {
+			return
+		}
+		walkAt[id] = time.Now()
+		t := noID
+		if to != "" && to != "player" {
+			t = to
+		}
+		how := ""
+		if w := currentWorld(); w != nil { // (2.2.42) still far off: a brisk walk (a 70 m walk took over a minute)
+			if p, ok := w.ped(id); ok && w.distToPlayer(p) > 25 {
+				how = "brisk"
+			}
+		}
+		sendCmd("ACT", "approach", id, t, how)
+	}
 	for i := 0; i < 600; i++ {
 		time.Sleep(time.Second)
 		s := currentWorld()
@@ -918,6 +1278,7 @@ func bizWalkUp(ev *bizEvent, trig string) {
 		if !ok || lp.Dead {
 			return
 		}
+		bizConversationCheck(ev)
 		if ev.Hostile {
 			return // (2.1.78) they've turned on you: no more walking up or talking
 		}
@@ -937,9 +1298,24 @@ func bizWalkUp(ev *bizEvent, trig string) {
 			docWrite("intel", fmt.Sprintf("business event at %s: the game had them in a fight with nobody; back to why they came", ev.Place))
 		}
 		d := math.Hypot(lp.X-s.Player.X, lp.Y-s.Player.Y)
+		bizKeepTogether(ev, s) // (2.2.45) the others stay with the one doing the talking
+		if ev.Target == "player" || ev.Target == "" {
+			bizArrivedCheck(ev, s)
+		}
 		if d <= 12 {
-			for _, id := range ev.IDs {
-				sendCmd("ACT", "face", id, noID, "")
+			// (2.2.45) within 12 m they're here: the leader steps up while they start talking, no waiting for the
+			// walk to finish (it could take a minute, or fail)
+			if d > approachArriveM() { // (2.2.51) they stop further off from you
+				walkTo(ev.Leader, "player")
+			}
+			if ev.Life != nil && !ev.Life.has("Arrived") {
+				ev.Life.stage("Arrived")
+				ev.Life.mark(fmt.Sprintf("Visitors arrived (%.1f m)", d))
+				ev.Life.wait("")
+			}
+			ev.Life.stage("Initiating Conversation")
+			if d <= approachArriveM() {
+				sendCmd("ACT", "face", ev.Leader, noID, "")
 			}
 			for w := 0; w < 25 && !prepReady(ev.Leader) && prepBusyNow(ev.Leader); w++ {
 				time.Sleep(400 * time.Millisecond)
@@ -951,6 +1327,7 @@ func bizWalkUp(ev *bizEvent, trig string) {
 				dropPrepped(ev.Leader)
 				return
 			}
+			noteIntentTry(ev.Leader)
 			if !speakPrepped(ev.Leader, "player") {
 				requestSpeak(P1Directed, "biz-arrive", trig, 0, func(t *SpeechTurn) { npcRespondT(ev.Leader, "player", trig, 0, t) })
 			}
@@ -958,12 +1335,22 @@ func bizWalkUp(ev *bizEvent, trig string) {
 		}
 		// (2.1.75) came for one of your people: they walk over to them and have it out with them (it used to wait
 		// by the car for you, 47 m off, saying nothing)
-		if !ev.Met && ev.Target != "" && ev.Target != "player" && (ev.Stage == "arrived" || ev.Stage == "waiting") && i%3 == 0 {
+		// (2.2.57) the one they came for can't be reached (inside, behind a counter: "unreachable" four times over two
+		// minutes while you stood 25 m off and never saw them): they come to you instead when you're there
+		if !ev.Met && ev.Target != "" && ev.Target != "player" && !targetGiveUp {
+			if st := locoNow(ev.Leader); st.Owner == "approach" && st.State == "failed" && st.At.After(lastFail) {
+				lastFail = st.At
+				fails++
+			}
+			if fails >= 2 && d <= 40 {
+				targetGiveUp = true
+				docWrite("intel", fmt.Sprintf("business event at %s: %s can't be reached; they come to %s instead", ev.Place, npcName(ev.Target), playerName()))
+			}
+		}
+		if !ev.Met && !targetGiveUp && ev.Target != "" && ev.Target != "player" && (ev.Stage == "arrived" || ev.Stage == "waiting") && i%3 == 0 {
 			if t, ok := s.ped(ev.Target); ok && !t.Dead {
 				if math.Hypot(lp.X-t.X, lp.Y-t.Y) > 3.5 {
-					for k, id := range ev.IDs {
-						sendCmd("ACT", "goto", id, noID, fmt.Sprintf("%.1f,%.1f,%.1f", t.X+1.8+float64(k)*0.9, t.Y+1.2, t.Z))
-					}
+					walkTo(ev.Leader, ev.Target) // (2.2.45) the leader; the others follow them
 				} else {
 					ev.Met = true
 					bizTalkStaff(ev)
@@ -972,14 +1359,53 @@ func bizWalkUp(ev *bizEvent, trig string) {
 			}
 		}
 		// you're coming: the ones just pulling up or waiting walk up to you; an argument carries on until you're close
-		dp := math.Hypot(ev.X-s.Player.X, ev.Y-s.Player.Y)
-		if (d <= 80 || dp <= 45 || (ev.Stage == "arrived" && d <= 140)) && (ev.Stage == "arrived" || ev.Stage == "waiting" || d <= 25) && i%3 == 0 && (!ev.Met || time.Since(ev.MetAt) > 25*time.Second) {
-			for k, id := range ev.IDs {
-				sendCmd("ACT", "goto", id, noID, fmt.Sprintf("%.1f,%.1f,%.1f", s.Player.X+float64(k)*0.8, s.Player.Y+1, s.Player.Z))
+		// (2.2.45) they're already at the place: the leader walks up once you're at the place too (within 35 m of
+		// them); the others follow the leader. Never a long walk out to meet you.
+		if d <= 35 && (ev.Stage == "arrived" || ev.Stage == "waiting" || d <= 25) && (!ev.Met || time.Since(ev.MetAt) > 25*time.Second) {
+			if !approached {
+				approached = true
+				ev.Life.mark("Approach initiated")
 			}
+			walkTo(ev.Leader, "player")
 		}
 	}
 }
+
+// bizKeepTogether (2.2.45): everyone but the leader keeps with the leader (beside and a little behind them, the
+// game's follow-at-an-offset), sent again when one is more than 5 m off; never while there's a fight, they're
+// leaving, or someone's in a car. Before, they walked their own way and stood around, or wandered off while the
+// leader was still talking to you.
+func bizKeepTogether(ev *bizEvent, s *Snapshot) {
+	if ev == nil || s == nil || ev.Hostile || (ev.Result != nil && ev.Result.Load() != 0) {
+		return
+	}
+	lp, ok := s.ped(ev.Leader)
+	if !ok || lp.Dead || lp.Veh || lp.Combat {
+		return
+	}
+	bizTogetherMu.Lock()
+	defer bizTogetherMu.Unlock()
+	for _, id := range ev.IDs {
+		if id == ev.Leader {
+			continue
+		}
+		p, ok := s.ped(id)
+		if !ok || p.Dead || p.Down || p.Veh || p.Combat {
+			continue
+		}
+		last := bizTailAt[id]
+		if !last.IsZero() && (math.Hypot(p.X-lp.X, p.Y-lp.Y) <= 5 || time.Since(last) < 8*time.Second) {
+			continue
+		}
+		bizTailAt[id] = time.Now()
+		sendCmd("ACT", "tail", id, ev.Leader, "")
+	}
+}
+
+var (
+	bizTogetherMu sync.Mutex
+	bizTailAt     = map[string]time.Time{}
+)
 
 // bizTalkStaff (2.1.75): they've reached the one of your people they came for: the leader says why they came,
 // the employee answers.
@@ -1103,10 +1529,15 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 	start := time.Now()
 	var farSince time.Time
 	came := false
-	down := map[string]bool{}
+	killedNoted, aimHits := false, 0
+	fledSeen, fightSeen := false, false // (2.2.57) the visit broke up in a fight: said so, not "said their piece"
 	end := func(outcome string, leave bool) {
 		if leave {
 			bizLeave(ev)
+		}
+		if ev.Life != nil { // (2.2.52) over: nothing left to wait for
+			ev.Life.stage("Over")
+			ev.Life.wait("")
 		}
 		bizMu.Lock()
 		p.Done = true
@@ -1116,36 +1547,75 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 			addMemory(e.Key, fmt.Sprintf("At work at %s, %s came (%s). %s", p.Place, p.Pick.Group, p.Pick.Purpose, outcome))
 		}
 		staffMu.Lock()
+		if severClosedLocked(p.Place) {
+			staffMu.Unlock()
+			for _, id := range bizEndings {
+				if pp := ev.prep(id); pp != nil {
+					go func() { <-pp.done; dropFollowUp(pp, "the business closed") }()
+				}
+			}
+			go bizLetGo(ev)
+			return
+		}
 		for _, e := range all {
 			if m, ok := staff.Employees[e.Key]; ok && m.Manager || len(all) == 1 {
 				staff.WorkLog = append(staff.WorkLog, WorkEntry{Day: day, Key: e.Key, Name: e.Name, Place: p.Place, Text: capFirst(p.Pick.Group) + " came by (" + p.Pick.Purpose + "): " + outcome})
 			}
 		}
-		bizRecordLocked(p, day, outcome+" ("+playerName()+" was there)")
+		// (2.2.57) "Jason was there" only when they really dealt with him: two inspectors who never got near him
+		// were written down as having said their piece with him there
+		where := ""
+		switch {
+		case ev.ToYou != nil && ev.ToYou.Load():
+			where = " (" + playerName() + " was there)"
+		case came:
+			where = " (" + playerName() + " was nearby, but they never dealt with him)"
+		}
+		bizRecordLocked(p, day, outcome+where)
 		saveStaffLocked()
 		staffMu.Unlock()
 		questTextVisit(p.Place, outcome)
+		if p.Conseq != "" { // (2.2.51) the consequence it came from has happened
+			bizConsequenceDone(p.Place, p.Conseq, outcome)
+		}
 		if w := currentWorld(); w != nil && math.Hypot(w.Player.X-p.X, w.Player.Y-p.Y) > 150 {
 			go bizOutcomeText(p, outcome, 0) // (2.2.18) you'd left before it ended: someone there texts how it went
 		}
-		docWrite("intel", "business event at "+p.Place+" over: "+outcome)
+		docWrite("intel", ev.UID+": business event at "+p.Place+" over: "+outcome)
+		if ev.removed != nil && ev.removed.Load() { // (2.2.70) nothing comes of a removed visit: its missions go
+			for _, id := range bizEndings {
+				if pp := ev.prep(id); pp != nil {
+					go func() { <-pp.done; dropFollowUp(pp, "the visit was removed") }()
+				}
+			}
+			go bizLetGo(ev)
+			return
+		}
+		bizOver(ev) // (2.2.67)
 	}
 	for {
 		time.Sleep(2 * time.Second)
+		if ev.removed != nil && ev.removed.Load() { // (2.2.70)
+			if ev.QuestID != "" {
+				_, _ = cancelQuest(ev.QuestID, "the visit was removed")
+			}
+			end("Removed from the dashboard: they left.", true)
+			return
+		}
 		s := currentWorld()
 		if s == nil {
 			continue
 		}
-		alive, fighting := len(ev.IDs), false
+		alive, fighting := 0, false
 		var lastTalk time.Time
 		for _, id := range ev.IDs {
 			q, ok := s.ped(id)
-			if ok {
-				down[id] = q.Dead || q.Down
-				fighting = fighting || q.Combat && !down[id]
-			}
-			if down[id] {
-				alive--
+			if ok && !q.Dead && !q.Down {
+				alive++
+				fighting = fighting || q.Combat
+				if q.Flee {
+					fledSeen = true
+				}
 			}
 			n := npcSnapshot(id)
 			if n.LastTalk.After(lastTalk) {
@@ -1161,6 +1631,52 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 		if d < 40 {
 			came = true
 		}
+		if realFightRecent() && d < 120 {
+			fightSeen = true
+		}
+		// (2.2.51) one of them killed: payback or the police, whatever else happens
+		if !killedNoted {
+			for _, id := range ev.IDs {
+				if q, ok := s.ped(id); ok && q.Dead {
+					killedNoted = true
+					bizAfterEnding(ev, "killed")
+					break
+				}
+			}
+		}
+		// (2.2.51) a gun pointed at one of them before it turned into a fight: a crew fights, anyone else backs off
+		if !ev.Hostile && s.Player.Armed && s.Player.Aim != "" && s.Player.Aim != noID && indexOf(ev.IDs, s.Player.Aim) >= 0 && (ev.Result == nil || ev.Result.Load() == 0) {
+			aimHits++
+		} else {
+			aimHits = 0
+		}
+		if aimHits >= 2 { // ~2-4 s on them
+			aimHits = 0
+			if bizCrewKinds[ev.Kind] {
+				bizTurnHostile(ev, s, "a gun pulled on "+npcName(s.Player.Aim))
+			} else {
+				ev.Life.stage("Resolved")
+				for _, id := range ev.IDs {
+					addMemory(id, fmt.Sprintf("At %s, %s pulled a gun on us. We got out of there and called the VCPD.", ev.Place, playerName()))
+				}
+				if ev.Result != nil {
+					ev.Result.Store(4)
+				}
+				bizAfterEnding(ev, "threatened")
+				bizLeave(ev)
+				bizLeaving(ev, 25*time.Second)
+				end(capFirst(ev.Group)+": "+playerName()+" pulled a gun on them; they backed off, left and called the VCPD.", false)
+				return
+			}
+		}
+		if alive > 0 {
+			if out := bizCasualtyCheck(ev, s); out != "" { // (2.2.38) interrupted
+				bizLeave(ev)
+				bizLeaving(ev, 25*time.Second)
+				end(out, false)
+				return
+			}
+		}
 		switch {
 		case alive == 0:
 			end(fmt.Sprintf("%s won't be back: all %d of them are down.", capFirst(ev.Group), len(ev.IDs)), false)
@@ -1168,17 +1684,21 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 		case d > 300:
 			if farSince.IsZero() {
 				farSince = time.Now()
-			} else if time.Since(farSince) > bizFarFor {
-				if came {
-					end(fmt.Sprintf("You left; %s went off after a while.", ev.Group), true)
+			} else if time.Since(farSince) > time.Minute {
+				if ev.Result != nil && ev.Result.Load() != 0 {
+					// (2.2.51) decided already (agreed, and sent somewhere for it): not "left early"; it ends as decided below
+				} else if came {
+					bizAfterEnding(ev, "left") // (2.2.51) they'll be back about it
+					end(fmt.Sprintf("You left before it was settled; %s went off after a while and will come back about it.", ev.Group), true)
+					return
 				} else {
 					bizLeave(ev)
 					bizMu.Lock()
 					p.Done = true
 					bizMu.Unlock()
 					missedBiz(p, day, ev.Stage)
+					return
 				}
-				return
 			}
 		default:
 			farSince = time.Time{}
@@ -1196,14 +1716,25 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 		// (2.2.10) decided: the ending that was set out for it
 		if ev.Result != nil && !ev.Hostile {
 			switch ev.Result.Load() {
-			case 1:
+			case 3: // (2.2.41) sent off without an answer
+				ev.Life.stage("Resolved")
+				bizAfterEnding(ev, "end") // (2.2.51)
 				bizLeave(ev)
 				bizLeaving(ev, 25*time.Second)
+				end(capFirst(ev.Group)+": "+playerName()+" sent them off without an answer.", false)
+				return
+			case 1:
+				bizLeave(ev)
+				bizAfterEnding(ev, "yes") // (2.2.51)
+				bizLeaving(ev, 25*time.Second)
+				ev.Life.stage("Resolved")
 				end(capFirst(ev.Group)+": "+playerName()+" agreed. "+capFirst(ev.IfYes)+".", false)
 				return
 			case 2:
 				bizLeave(ev)
+				bizAfterEnding(ev, "no") // (2.2.51)
 				bizLeaving(ev, 25*time.Second)
+				ev.Life.stage("Resolved")
 				end(capFirst(ev.Group)+": "+playerName()+" refused. "+capFirst(ev.IfNo)+".", false)
 				return
 			}
@@ -1220,6 +1751,16 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 			out := fmt.Sprintf("%s said their piece and headed off.", capFirst(ev.Group))
 			if !talked {
 				out = fmt.Sprintf("%s gave up waiting and headed off.", capFirst(ev.Group))
+			}
+			if ev.ToYou == nil || !ev.ToYou.Load() {
+				if ev.Met {
+					out = fmt.Sprintf("%s dealt with the staff and headed off without seeing %s.", capFirst(ev.Group), playerName())
+				} else {
+					out = fmt.Sprintf("%s never got to talk to anyone and headed off.", capFirst(ev.Group))
+				}
+			}
+			if fledSeen || fightSeen {
+				out = fmt.Sprintf("%s got caught up in a fight outside and left before anything was settled.", capFirst(ev.Group))
 			}
 			if alive < len(ev.IDs) {
 				out = fmt.Sprintf("%s headed off, %d of them fewer than they came with.", capFirst(ev.Group), len(ev.IDs)-alive)
@@ -1251,24 +1792,56 @@ func bizLeave(ev *bizEvent) {
 				}
 				if j == 0 && ev.Car != "" {
 					sendCmd("ACT", "take_car", id, ev.Car, "")
+				} else if ev.Car != "" {
+					sendCmd("ACT", "ride_in", id, ev.Car, "") // (2.2.45) a passenger
 				} else {
 					sendCmd("ACT", "goto", id, noID, fmt.Sprintf("%.1f,%.1f,%.1f", ev.CarX+float64(j)*1.5, ev.CarY, ev.CarZ))
 				}
 			}
 		}
 	}()
-	for i, id := range ev.IDs {
-		if i == 0 && ev.Car != "" {
-			sendCmd("ACT", "take_car", id, ev.Car, "")
-			go func(id string) {
-				time.Sleep(20 * time.Second)
-				a := rand.Float64() * 2 * math.Pi
-				sendCmd("ACT", "drive_car", id, noID, fmt.Sprintf("%.1f,%.1f,%.1f,10", ev.X+600*math.Cos(a), ev.Y+600*math.Sin(a), ev.Z))
-				time.Sleep(60 * time.Second)
-				sendCmd("ACT", "release", id, noID, "")
-			}(id)
-			continue
+	// (2.2.45) they leave by car, all of them: the one at the wheel and the rest as passengers, and it drives off
+	// once they're all in (at most 40 s). Before, only the first got in; the rest walked to it and wandered off.
+	if ev.Car != "" {
+		driver := ev.IDs[0]
+		if w := currentWorld(); w != nil {
+			if p, ok := w.ped(ev.Leader); ok && !p.Dead && !p.Down {
+				driver = ev.Leader
+			}
 		}
+		sendCmd("ACT", "take_car", driver, ev.Car, "")
+		for _, id := range ev.IDs {
+			if id != driver {
+				sendCmd("ACT", "ride_in", id, ev.Car, "")
+			}
+		}
+		go func() {
+			for t := 0; t < 40; t++ {
+				time.Sleep(time.Second)
+				w := currentWorld()
+				if w == nil {
+					continue
+				}
+				in := true
+				for _, id := range ev.IDs {
+					if p, ok := w.ped(id); ok && !p.Dead && !p.Down && !p.Veh {
+						in = false
+					}
+				}
+				if in && t >= 3 {
+					break
+				}
+			}
+			a := rand.Float64() * 2 * math.Pi
+			sendCmd("ACT", "drive_car", driver, noID, fmt.Sprintf("%.1f,%.1f,%.1f,10", ev.X+600*math.Cos(a), ev.Y+600*math.Sin(a), ev.Z))
+			time.Sleep(60 * time.Second)
+			for _, id := range ev.IDs {
+				sendCmd("ACT", "release", id, noID, "")
+			}
+		}()
+		return
+	}
+	for i, id := range ev.IDs {
 		sendCmd("ACT", "goto", id, noID, fmt.Sprintf("%.1f,%.1f,%.1f", ev.CarX+float64(i)*1.5, ev.CarY, ev.CarZ))
 		go func(id string) {
 			time.Sleep(30 * time.Second)
@@ -1388,7 +1961,10 @@ func startBizEvent(place string, x, y, z float64, kind string) (string, error) {
 }
 
 // planBiz: who turns up and why (the AI, fitted to the place).
-func planBiz(place, kind, tod string) (bizPick, error) {
+func planBiz(place, kind, tod string) (bizPick, error) { return planBizSeeded(place, kind, tod, "") }
+
+// planBizSeeded (2.2.51): seed = why this visit happens (a consequence of an earlier one), "" = a new idea.
+func planBizSeeded(place, kind, tod, seed string) (bizPick, error) {
 	all, _ := staffAt(place)
 	if len(all) == 0 {
 		return bizPick{}, fmt.Errorf("nobody works at %s", place)
@@ -1446,11 +2022,20 @@ func planBiz(place, kind, tod string) (bizPick, error) {
 	} else {
 		histText += "(none yet)"
 	}
+	if cl := bizConsequenceLines(place); len(cl) > 0 { // (2.2.51) what earlier visits here set in motion
+		histText += "\n\nWhat earlier visits at " + place + " set in motion:\n" + strings.Join(cl, "\n")
+	}
+	if al := bizAreaLines(place); len(al) > 0 { // (2.2.51) what's been happening around the place
+		histText += "\n\nAround " + place + " lately (within a few blocks):\n" + strings.Join(al, "\n")
+	}
+	if seed != "" {
+		histText += "\n\nTHIS VISIT HAPPENS BECAUSE OF THAT: " + seed + ". The group, the purpose and the opener follow from it plainly (they say why they're here)."
+	}
 	if len(elseLines) > 0 {
 		histText += "\n\nAt " + playerName() + "'s OTHER places (different businesses at different addresses; none of this happened at " + place + "):\n" + strings.Join(elseLines, "\n")
 	}
 	good := bizLean(hist)
-	kinds := bizKindsFor(good, hist)
+	kinds := bizKindsFit(place, bizKindsFor(good, hist)) // (2.2.38) only visits this kind of place gets
 	lean := `This time it's TROUBLE for the business, a different kind than the last visits: the police with questions, a gang wanting protection money, a rival crew sizing it up, someone furious about something that happened, an inspector or an insurance man looking for a problem (or a bribe). They come to TALK first, not to attack.`
 	if good {
 		lean = `This time it's GOOD NEWS for the business: a real chance to make money or friends. For example an investor or a buyer with an actual offer (give the number), someone big wanting to book or rent the place, a supplier with a sweet deal, a big order, a celebrity or influencer who wants in, a skilled person after a job, a grateful regular with a tip-off, a reporter doing a story that's good publicity. Friendly or businesslike; they want something too, but it's worth hearing.`
@@ -1490,15 +2075,31 @@ Time: %s. Pick ONE believable thing that happens now: a small group turns up the
 Fit it to what the place really is and to the people there: their roles, what they're paid (underpaid staff, a manager on big money, a partner's cut, how long they've been there), how much money the place has. Someone who heard what one of them gets paid, a worker's angry relative, a recruiter poaching the best one, someone who wants that job: all fair, when it fits.
 It must be a COMPLETELY different idea from every visit above: different people, a different reason, a different opener. Never the same kind of group with the same kind of ask again. It can follow from what happened before AT THIS PLACE (a consequence of a fight, a deal or a no; someone sent by people from an earlier visit here; the inspector who got paid off back for more), or be something new. Every place is a separate business at its own address: a deal, a permit, a fight or a problem at one of his other places belongs to THAT place, never to this one. Only link this visit to something at another place when these visitors would really know about it AND have a good reason to come HERE, to a different address, about it (e.g. the same gang wants payback from the owner wherever they can find him); then the purpose and the opener must say plainly that it happened at that other place, by name. When in doubt, keep it about this place only. Only things that really happened above; don't make up earlier visits.
 Kinds (use one of these): %s.
-Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three men from a rival crew')","count":2-4,"purpose":"why they came, specific, one sentence","talk_to":"player or employee","mood":"friendly | businesslike | tense | threatening","opener":"the first thing their leader says when they walk up, in their own voice, one or two sentences: they introduce themselves first (who they are, who they're with), then get to it","deal":"the money, if there is any, said plainly from %s's side: who pays whom, how much, for what (e.g. 'they pay %s $4,000 to film there' or '%s pays them $500 a week'), or 'none'","if_yes":"what happens if he agrees, plainly (e.g. 'he pays $500 and they leave the place alone this week')","if_no":"what they do right then if he refuses or tells them off (e.g. 'they beat him down and smash the front window', 'they leave and file the violation')","if_no_do":"attack | leave_angry | leave (a crew shaking him down attacks; officials and business people leave)","amount":0,"payer":"player | them | none"}`,
-		playerName(), place, holds, strings.Join(staffLines, "\n"), playerName(), histText, tod, lean, nemNote, strings.Join(kinds, ", "), playerName(), playerName(), playerName())
+Never give the visitors names or say whether they're men or women anywhere in your answer ("two adjusters", "a crew of three", "their leader"): the people who come are made after this, with their own names. Other people they mention (a boss, a contact) may have names.
+Answer only JSON: {"kind":"...","group":"who they are, short (e.g. 'three people from a rival crew')","count":2-4,"purpose":"why they came, specific, one sentence","talk_to":"player or employee","mood":"friendly | businesslike | tense | threatening","opener":"the first thing their leader says when they walk up, in their own voice, one or two sentences: they introduce themselves first (who they're with: NO personal names, ViceNet names the people who come; say 'I'm with Metro Insurance', never 'I'm Carla'), then get to it","deal":"the money, if there is any, said plainly from %s's side: who pays whom, how much, for what (e.g. 'they pay %s $4,000 to film there' or '%s pays them $500 a week'), or 'none'","if_yes":"what happens if he agrees, plainly (e.g. 'he pays $500 and they leave the place alone this week')","if_no":"what they do right then if he refuses or tells them off (e.g. 'they beat him down and smash the front window', 'they leave and file the violation')","if_no_do":"attack | leave_angry | leave (a crew shaking him down attacks; officials and business people leave)","amount":0,"payer":"player | them | none","outcomes":[{"id":"accept","label":"what he does, short","description":"what happens then, plainly","money":"the money that moves, or ''","relationship":"how they see him after","business":"what it means for the place","follow_up":"what comes of it later, or ''"},{"id":"refuse",...},{"id":"negotiate",...only if haggling makes sense},{"id":"end","description":"what they do if he sends them off without an answer"}]}
+"outcomes": 2 to 4 of accept, refuse, negotiate, end, only the ones that mean something for this visit; accept and refuse must match if_yes and if_no.
+Make it more than a yes or a no: at least one of accept or refuse (both when it fits) has a "follow_up" that is a real next job for %s, a few sentences: going somewhere in Vice City, meeting someone (their boss, a buyer, a contact, a witness, a rival), picking something up or dropping it off, being somewhere at a time (e.g. accept: "meet their boss Rafi at the marina tonight to shake on it and hand over the first envelope"; refuse: "they say their boss will want to hear it himself: he's waiting at a bar in Little Haiti"). Real kinds of places, people with a reason to be there; no robberies, shootouts or ambushes as the job itself. follow_up is '' for an outcome that's simply over.`,
+		playerName(), place, holds, strings.Join(staffLines, "\n"), playerName(), histText, tod, lean, nemNote, strings.Join(kinds, ", "), playerName(), playerName(), playerName(), playerName())
+	// (2.2.61) the place as the last picture showed it, when it was taken there: facilities and signs only (what the
+	// business actually does stays what its About the Place says)
+	if f, ok := latestFrame(); ok && len(all) > 0 && math.Hypot(f.Player[0]-all[0].WorkX, f.Player[1]-all[0].WorkY) < 80 && time.Since(f.CapturedAt) < 10*time.Minute {
+		var seen []string
+		for _, o := range f.Objects {
+			if len(seen) < 8 {
+				seen = append(seen, o.Name)
+			}
+		}
+		if len(seen) > 0 || f.Scene.Condition != "" {
+			prompt += "\nWhat the place looks like right now (from a picture; context only): " + strings.Join(seen, ", ") + map[bool]string{true: "; condition: " + f.Scene.Condition, false: ""}[f.Scene.Condition != "" && f.Scene.Condition != "normal"] + ".\n"
+		}
+	}
 	// (2.1.62) the default model: the decisions one is a classifier on some setups ("choice: none") and errored
 	// (2.1.93) a plan of a kind that isn't this time's (trouble when it's good news, the same kind as the last
 	// visit) is asked for again once, saying so; if it still is, a stock one of this time's kinds is used
 	var pick bizPick
 	msgs := []Msg{{Role: "user", Content: prompt}}
 	for try := 0; try < 2; try++ {
-		out, err := chat("default", withLang(msgs), "IntelEngine")
+		out, err := chat(intelRole(), withLang(msgs), "IntelEngine")
 		if err != nil {
 			docWrite("intel", "business event at "+place+": the AI didn't answer ("+err.Error()+"); a stock one is used")
 			break
@@ -1588,7 +2189,7 @@ func bizVisitorNote(id string) []string {
 		return nil
 	}
 	lead := "one of"
-	if ev.Leader == id {
+	if ev.leaderNow() == id {
 		lead = "the one doing the talking for"
 	}
 	note := fmt.Sprintf("Right now you're %s %s, at %s (%s's place). That's who you are here, whatever else your life is. Why you came: %s.", lead, ev.Group, ev.Place, playerName(), ev.Purpose)
@@ -1597,7 +2198,7 @@ func bizVisitorNote(id string) []string {
 	for _, o := range ev.IDs {
 		if o != id {
 			nm := npcName(o)
-			if o == ev.Leader {
+			if o == ev.leaderNow() {
 				nm += " (doing the talking)"
 			}
 			mates = append(mates, nm)
@@ -1627,12 +2228,39 @@ func bizVisitorNote(id string) []string {
 		}
 	}
 	note += fmt.Sprintf(" You're not %s's friend and not on his side: you came for your own reasons, and you talk to him like the outsider you are.", playerName())
+	// (2.2.41) the ways it can go, from the plan: what you do for each (a greeting or a question decides nothing)
+	if len(ev.Outcomes) > 0 && ev.Result != nil && ev.Result.Load() == 0 {
+		var ol []string
+		for _, o := range ev.Outcomes {
+			ol = append(ol, o.Label+" → "+o.Description)
+		}
+		note += " How it can go: " + strings.Join(ol, "; ") + ". Only what " + playerName() + " actually says decides it; until then you keep at it."
+		if ev.Life != nil && ev.Life.Negotiating {
+			note += " He's haggling: you can move on the terms (within reason) or hold firm."
+		}
+	}
+	if dn := ev.downList(); len(dn) > 0 { // (2.2.38) they saw it
+		note += fmt.Sprintf(" %s of your group went down here, in front of you: you know it, it shakes you, and it changes how you deal with this.", strings.Join(dn, " and "))
+		if ev.leaderNow() == id && ev.leaderNow() != ev.Leader {
+			note += " With " + npcName(ev.Leader) + " down, you're the one speaking for your group now."
+		}
+	}
+	if ev.Result != nil && ev.Result.Load() == 0 && bizSaidAt(ev).IsZero() { // (2.2.44) hear us out first
+		note += fmt.Sprintf(" Nobody in your group has told %s what you want yet: say it plainly now (what you want, the terms). Nothing he says counts as a yes or a no until he's heard it.", playerName())
+	}
 	if ev.Result != nil && ev.Result.Load() != 0 {
 		note += " It's been settled: you're done here and leaving now. You don't hang around, start new business, or go anywhere with him."
 	}
 	// (2.2.10) both ways it can end, and what to do the moment it's decided
 	if ev.IfYes != "" || ev.IfNo != "" {
 		note += fmt.Sprintf(" How this ends, one of two ways: if %s agrees, %s (then use BizAgreed). If he refuses, stalls you off or tells you where to go, %s (then use BizRefused, right then: you don't keep asking, and you never just walk off like nothing happened).", playerName(), firstNonEmpty(ev.IfYes, "you get what you came for and go"), firstNonEmpty(ev.IfNo, "you leave unhappy"))
+		// (2.2.48) what each ending leads to: they say it, so the mission that follows is no surprise
+		if f := bizFollowFor(ev, "accept"); f != "" {
+			note += " If he agrees, it doesn't end here: " + f + " Tell him so when he agrees."
+		}
+		if f := bizFollowFor(ev, "refuse"); f != "" && ev.IfNoDo != "attack" {
+			note += " If he refuses, that isn't the end of it: " + f + " Tell him so."
+		}
 	}
 	if ev.Deal != "" && !strings.EqualFold(ev.Deal, "none") {
 		note += " The money, exactly: " + ev.Deal + ". Keep who pays whom straight in everything you say, and say it so it can't be heard the wrong way round."
@@ -1761,7 +2389,8 @@ func stockBiz(place, kind string) bizPick {
 		"customer_trouble":  {Group: "two unhappy customers", Purpose: "they say they got ripped off at " + place + " and want it made right", TalkTo: "employee", Mood: "tense", Opener: "Hey! We need to talk about what happened last time."},
 	}
 	if kind == "" || stock[kind].Group == "" {
-		kind = bizKinds[rand.Intn(len(bizKinds))]
+		ks := bizKindsFit(place, bizKinds) // (2.2.38) one that fits the place
+		kind = ks[rand.Intn(len(ks))]
 	}
 	p := stock[kind]
 	p.Kind, p.Count = kind, bizCrewSize(kind, 2+rand.Intn(2))
@@ -1813,6 +2442,7 @@ func inBusinessNow(s *Snapshot) bool {
 	p := &bizPlan{Place: w.Name, X: w.X, Y: w.Y, Z: w.Z, Day: gameDayKey(s), Hour: s.Clock.H, Min: s.Clock.M, Pick: pick}
 	bizMu.Lock()
 	bizPlans = append(bizPlans, p)
+	go bizPlanAdded(p) // (2.2.69)
 	bizMu.Unlock()
 	bizCheck = time.Time{}
 	staffNudge()
@@ -1897,17 +2527,27 @@ func bizResolve(ev *bizEvent, yes bool, why string) string {
 		return ""
 	}
 	s := currentWorld()
+	if ev.Life != nil { // (2.2.41)
+		ev.Life.mu.Lock()
+		ev.Life.Selected = map[bool]string{true: "accept", false: "refuse"}[yes]
+		ev.Life.mu.Unlock()
+		ev.Life.stage("Executing Outcome")
+	}
+	bizDecided(ev, yes) // (2.2.36) the visit's quest takes the same branch
 	if yes {
 		switch ev.Payer {
 		case "player":
-			if r := takeFromPlayer(ev.Amount); r == payShort {
+			r := takeFromPlayer(ev.Amount)
+			if r == payShort {
 				ev.Result.Store(2)
 				docWrite("intel", fmt.Sprintf("business event at %s: you agreed but didn't have $%d", ev.Place, ev.Amount))
 				return bizResolveNo(ev, s, "he agreed but didn't have the money")
 			}
+			recordBizPayment(ev, false, map[int]string{payDone: "completed", payLedger: "ledger", payFailed: "failed"}[r])
 			questTextVisit(ev.Place, fmt.Sprintf("You paid %s $%s.", ev.Group, commas(ev.Amount)))
 		case "them":
-			giveToPlayer(ev.Amount)
+			r := giveToPlayer(ev.Amount)
+			recordBizPayment(ev, true, map[int]string{payDone: "completed", payLedger: "ledger", payFailed: "failed", payShort: "failed"}[r])
 			questTextVisit(ev.Place, fmt.Sprintf("%s paid you $%s.", capFirst(ev.Group), commas(ev.Amount)))
 		}
 		for _, id := range ev.IDs {
@@ -1916,6 +2556,7 @@ func bizResolve(ev *bizEvent, yes bool, why string) string {
 		emitEvent("business_event", map[string]any{"place": ev.Place, "group": ev.Group, "stage": "agreed"}, ev.Leader, "player",
 			EmitOpts{Text: fmt.Sprintf("At %s, %s agreed with %s: %s", ev.Place, playerName(), ev.Group, ev.IfYes), Importance: 3, TTL: 20 * time.Minute})
 		docWrite("intel", fmt.Sprintf("business event at %s: you agreed (%s): %s", ev.Place, why, ev.IfYes))
+		bizFollowUp(ev, true) // (2.2.48) what comes of it: a mission
 		return ev.Group + ": " + ev.IfYes
 	}
 	return bizResolveNo(ev, s, why)
@@ -1926,6 +2567,9 @@ func bizResolveNo(ev *bizEvent, s *Snapshot, why string) string {
 		addMemory(id, fmt.Sprintf("At %s, %s refused you (%s): %s.", ev.Place, playerName(), why, ev.IfNo))
 	}
 	docWrite("intel", fmt.Sprintf("business event at %s: you refused (%s): %s (%s)", ev.Place, why, ev.IfNo, ev.IfNoDo))
+	if ev.IfNoDo != "attack" {
+		bizFollowUp(ev, false) // (2.2.48) what comes of it: a mission (never after a beating)
+	}
 	if ev.IfNoDo == "attack" && s != nil {
 		ev.Hostile = true
 		style := "fists"
@@ -2009,4 +2653,55 @@ func placeStaffText(place, task, fallback string) {
 		text = fallback
 	}
 	npcTextsN(who.Key, truncate(text, 400), "", "business_visit", true)
+}
+
+// (2.2.38) visits that make sense for the place (what the player wrote about it, its name, its staff): customers
+// complaining only where customers come; a private event booked only at a venue; a delivery never to someone's home.
+var (
+	bizPublicRe = regexp.MustCompile(`(?i)\b(shop|store|bar|club|nightclub|strip|lounge|restaurant|diner|cafe|café|coffee|bakery|salon|barber|tattoo|dealership|motel|hotel|gas|station|market|liquor|pawn|gym|arcade|bowling|cinema|theater|theatre|casino|boutique|spa|car ?wash|garage|mechanic|body ?shop|food|taco|pizza|burger)\b`)
+	bizVenueRe  = regexp.MustCompile(`(?i)\b(bar|club|nightclub|lounge|restaurant|hotel|venue|beach|rooftop|casino|strip|ballroom|hall|yacht|pool)\b`)
+	bizHomeRe   = regexp.MustCompile(`(?i)\b(home|house|apartment|condo|residence|safehouse|safe house|stash|trailer)\b`)
+)
+
+func bizKindFits(kind, place string) bool {
+	desc := place + " " + placeInfo(place)
+	public := bizPublicRe.MatchString(desc)
+	if !public {
+		all, _ := staffAt(place)
+		for _, e := range all {
+			if roleCustomerFacing(e.Role) {
+				public = true
+				break
+			}
+		}
+	}
+	switch kind {
+	case "customer_trouble":
+		return public
+	case "opportunity":
+		return bizVenueRe.MatchString(desc)
+	case "delivery", "inspector":
+		return !bizHomeRe.MatchString(desc) || public
+	}
+	return true
+}
+
+func bizKindsFit(place string, kinds []string) []string {
+	var out []string
+	for _, k := range kinds {
+		if bizKindFits(k, place) {
+			out = append(out, k)
+		}
+	}
+	if len(out) == 0 { // nothing in this time's pool fits: the visits any place can get
+		for _, k := range []string{"business_visit", "insurance", "police_inquiry", "rival_crew"} {
+			if indexOf(kinds, k) >= 0 {
+				out = append(out, k)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return kinds
+	}
+	return out
 }
