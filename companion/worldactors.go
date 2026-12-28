@@ -469,7 +469,7 @@ func vehicleFor(profile, seed string) *Car {
 		}
 		name := m
 		if v, ok := rtVehicles[mk]; ok {
-			name = strings.TrimSpace(enName(v.Make + " " + firstNonEmpty(v.Label, m)))
+			name = strings.TrimSpace(gameName(v.Make + " " + firstNonEmpty(v.Label, m)))
 		}
 		color := "black"
 		if len(vp.Colors) > 0 {

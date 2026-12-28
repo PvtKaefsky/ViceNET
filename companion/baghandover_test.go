@@ -2,7 +2,9 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -84,6 +86,7 @@ func TestBagInWordsOnly(t *testing.T) {
 }
 
 func TestBagSays(t *testing.T) {
+	bagThingName("") // the table is read once; the test sets its own
 	old := bagNames
 	defer func() { bagNames = old }()
 	bagNames = map[string]string{}
@@ -104,11 +107,16 @@ func TestBagSays(t *testing.T) {
 	}
 }
 
-// The names of the things in a bag are the game's English text, one for each hash.
-func TestBagThingNames(t *testing.T) {
-	for h, n := range bagNames {
-		if len(h) != 8 || n == "" || strings.IndexFunc(n, func(r rune) bool { return r > 127 }) >= 0 {
-			t.Errorf("%s: %q", h, n)
+// The shipped item table names, in the game's English, what is commonly found in a bag.
+func TestBagThingNamesFromTable(t *testing.T) {
+	old, oldNames := baseDir, bagNames
+	defer func() { baseDir = old; bagNames = oldNames; bagNamesOnce = sync.Once{} }()
+	baseDir, _ = filepath.Abs("..")
+	bagNamesOnce = sync.Once{}
+	for h, want := range map[string]string{"961ede90": "Jewelry", "f0c21b48": "Precious Jewelry", "8f07f1c7": "Imitation Jewelry",
+		"c4068de5": "Half Brick Cocaine", "befb879f": "Weed", "446b2ffd": "Crystal", "2344ad8c": "Purple Drank"} {
+		if got := bagThingName(h); got != want {
+			t.Errorf("%s: %q, want %q", h, got, want)
 		}
 	}
 	if got := bagSays([]bagThing{{"BEFB879F", 2}, {"2344ad8c", 1}}); got != "2 Weed, 1 Purple Drank" {
