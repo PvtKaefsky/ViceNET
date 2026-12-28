@@ -32,6 +32,7 @@ type EmoteSearch struct {
 	Method     string     `json:"method"` // name match, meta LLM, none
 	MS         int64      `json:"ms"`
 	Note       string     `json:"note,omitempty"`
+	Started bool `json:"started"`
 }
 
 var (
@@ -224,24 +225,16 @@ func playEmote(npcID, who, line, query string, male bool, dur time.Duration) boo
 	emoteMu.Lock()
 	emoteID++
 	rec.ID = emoteID
-	emoteLog = append(emoteLog, rec)
-	if len(emoteLog) > 500 {
-		emoteLog = emoteLog[len(emoteLog)-500:]
-	}
 	emoteMu.Unlock()
 	chosen := "nothing"
 	started := false
 	if rec.Chosen != nil {
 		chosen = rec.Chosen.Name + " " + rec.Chosen.Hash
 		ms := dur.Milliseconds()
-		if ms < 6000 {
-			ms = 6000
-		}
-		if limit := int64(20000); line == "" && ms <= 60000 { // explicit PerformActivity
-			// keep its requested duration
-		} else if ms > limit {
-			ms = limit
-		}
+		minMS, maxMS := int64(6000), int64(20000)
+		if line == "" { minMS, maxMS = 5000, 60000 }
+		if ms < minMS { ms = minMS }
+		if ms > maxMS { ms = maxMS }
 		if needsFurniture(strings.ToLower(rec.Chosen.Name)) {
 			// (2.0.54) a lean / sit / bar emote needs the wall or seat it's made for: played in place it doesn't
 			// start at all. The nearest real spot for it (6 m); none there: a standing emote instead
@@ -251,6 +244,12 @@ func playEmote(npcID, who, line, query string, male bool, dur time.Duration) boo
 			if started { go verifyEmote(npcID, rec.Chosen.Hash, rec.Chosen.Name) }
 		}
 	}
+	rec.Started = started
+	if rec.Chosen != nil && !started { rec.Note = "native activity did not start" }
+	emoteMu.Lock()
+	emoteLog = append(emoteLog,rec)
+	if len(emoteLog) > 500 { emoteLog = emoteLog[len(emoteLog)-500:] }
+	emoteMu.Unlock()
 	docWrite("emote", fmt.Sprintf("%s searched %q -> %s (%s, %d candidates, %d ms)", who, query, chosen, rec.Method, len(rec.Candidates), rec.MS))
 	broadcast("emote", rec)
 	publish("emote", who, fmt.Sprintf("emote %q → %s (started: %t)", query, chosen, started), nil)
@@ -318,6 +317,12 @@ func furnitureEmote(npcID string, rec EmoteSearch, ms int64) bool {
 	return false
 }
 
+func activityScenarioMatches(want uint64, actual int64) bool {
+	if actual == 0 { return false }
+	if want != 0 { return uint32(actual) == uint32(want) }
+	return wantsFurniture(wordRe.FindAllString(strings.ToLower(scenarioName(actual)), -1))
+}
+
 // One activity start per live entity. The existing snapshots acknowledge the
 // actual scenario instead of treating a command dispatch as execution.
 var activityStarts sync.Map
@@ -349,7 +354,7 @@ func executeNPCActivity(id, hash, coords string, ms int64) bool {
 		if w == nil { continue }
 		p, ok := w.ped(id)
 		if !ok || p.Dead || p.Combat || p.Flee || p.Veh { break }
-		if p.Scen && (value != 0 && uint32(p.Scnt) == uint32(value) || value == 0 && wantsFurniture(wordRe.FindAllString(strings.ToLower(scenarioName(p.Scnt)), -1))) {
+		if p.Scen && activityScenarioMatches(value,p.Scnt) {
 			emotedAt.Store(id, time.Now())
 			docWrite("emote", npcName(id)+": activity_started "+hash)
 			return true
