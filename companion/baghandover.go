@@ -218,26 +218,15 @@ func bagSays(l []bagThing) string {
 	return fmt.Sprintf("%d things in it", n)
 }
 
-var (
-	bagNamesOnce sync.Once
-	bagNames     map[string]string
-)
+// bagNames: what is commonly found in a bag, by the game's item hash (build 1.0.2.1). The shipped item table has these names
+// only in Portuguese (label_tables/inventory_items.tsv), so they are written here in English.
+var bagNames = map[string]string{
+	"961ede90": "jewel", "f0c21b48": "precious jewel", "8f07f1c7": "fake jewel", "c7e59bac": "jewelry box",
+	"c4068de5": "half brick of cocaine", "befb879f": "weed", "446b2ffd": "meth", "2344ad8c": "purple drank",
+}
 
-// bagThingName: the game's own name of a thing in the bag (gamedata\runtime\label_tables\inventory_items.tsv, the
-// label column is the item hash), "" when it isn't in the table.
+// bagThingName: the name of a thing in the bag, "" when it isn't one of those.
 func bagThingName(h string) string {
-	bagNamesOnce.Do(func() {
-		bagNames = map[string]string{}
-		if dir := runtimeDataDir(); dir != "" {
-			readTSV(filepath.Join(dir, "label_tables", "inventory_items.tsv"), func(c []string) {
-				if len(c) >= 4 {
-					if k := strings.ToLower(strings.TrimSpace(c[2])); k != "" && strings.TrimSpace(c[3]) != "" && bagNames[k] == "" {
-						bagNames[k] = strings.TrimSpace(c[3])
-					}
-				}
-			})
-		}
-	})
 	return bagNames[strings.ToLower(strings.TrimSpace(h))]
 }
 
