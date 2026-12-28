@@ -111,8 +111,14 @@ func observedWorkMarker(s *Snapshot, n NPC) (Place, string, bool) {
 	kind := lobbyBusinessKind(firstNonEmpty(role, sc))
 	var best Place
 	score := 65.0
+	// (2.3.8) the place they're standing in wins: a bartender in the bar of a hotel works at the bar, not at the
+	// hotel tower down the street (the hotel bonus picked Aida Towers for Champanhe Hotel Bello's bartender)
+	here, hd := nearestPlace(ped.X, ped.Y)
 	for _, p := range nearestPlaces(ped.X, ped.Y, 30, nil) {
 		d := math.Hypot(p.X-ped.X, p.Y-ped.Y)
+		if p.Name == here.Name && hd <= 25 {
+			d -= 40
+		}
 		if p.Z != 0 && math.Abs(p.Z-ped.Z) > 12 {
 			continue
 		}

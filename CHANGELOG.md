@@ -1,5 +1,16 @@
 # ViceNet changelog
 
+## 2.3.8
+
+- **Visits never give up.** A visit (an owner called over, a friend invited) was ended after three minutes with "no arrival could be confirmed", even while the person was still on the way; now only arriving, dying, or calling it off from the dashboard ends it. No more "couldn't reach the meeting" for a friend on the way either.
+- **They drive over.** A visitor now starts at the wheel of their own car out of sight and drives straight over (before, they walked a few hundred metres to their car first, which took minutes). On foot by their car only when a car can't be spawned; on foot out of view when you're indoors.
+- **Brought the rest of the way, fast.** Someone on the way who stops getting closer for 15 seconds (parked short, a walk the game refuses, stuck in traffic or behind a wall) is placed at a checked spot on the navmesh next to you, out of the camera's view and on your floor, and walks up. Visits check after 45 s (was 75 s); a friend brought along is checked throughout. A host whose interior wasn't known blocked this for good (the owner called to the hotel bar never came); fixed.
+- **Hangouts set up when you agree.** A plan for a group ("Marlene and Rosalind") wasn't started when you had already said yes before the plan was written down, and "Marlene and Rosalind" was looked up as one name. Agreeing ("sounds perfect, let's do that", "set it up", "go ahead", "we're going together") now starts it, with a notice.
+- **Names they're told stay names.** Names an NPC's own prompt gives them as facts (who owns the place they're at, their workplace's owner, manager and landlord) are never masked as "that woman" in what they say. A place's name is never masked as a person's ("The Baker's Rack" became "The a young man's Rack" because someone nearby was called Baker).
+- **The right workplace.** A bartender in a hotel's bar works at that bar, not at the hotel tower down the street (the bartender at Champanhe Hotel Bello was given Aida Towers' owner, so he named two different owners).
+- **Dashboard: no reloading on tabs.** Switching a tab (an NPC's tabs, Quests, Actions, Voices, World) redraws from what's already loaded: no loading screen, no fetching everything again.
+- **Dashboard: prompts.** Every prompt file has its own address (`/prompts/<name>`), opens at once without reloading the page, and asks before leaving unsaved changes.
+
 ## 2.3.7
 
 - **Workers at cafés, bakeries and restaurants are recognised.** Someone working behind the counter of a "Food & Drink" place (The Baker's Rack), a gas station, a service business or a venue wasn't recognised as working there, so they had no workplace facts and made up a manager's name. They now know their business's owner and manager by name from the first line. "Baker", "shop assistant", "counter staff" and similar roles count as work.

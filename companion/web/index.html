@@ -177,7 +177,12 @@ tr.picked td{background:rgba(80,160,255,.10)} .selbar{margin:8px 0 10px;padding:
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function get(u){const r=await fetch(u);const j=await r.json();if(!r.ok)throw new Error(j.error||r.statusText);return j}
+// (2.3.8) switching a tab redraws from what was just loaded (no loading screen, no fetching it all again):
+// while TABMODE is on, a GET answered in the last 30 s is answered from memory
+let TABMODE=0;const GETCACHE=new Map();
+async function get(u){if(TABMODE){const c=GETCACHE.get(u);if(c&&Date.now()-c.at<30000)return JSON.parse(c.t)}const r=await fetch(u);const t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw new Error(r.statusText||'bad answer')}if(!r.ok)throw new Error(j.error||r.statusText);if(GETCACHE.size>300)GETCACHE.clear();GETCACHE.set(u,{at:Date.now(),t});return j}
+async function tabRender(){TABMODE++;try{await render({quick:true})}finally{TABMODE--}}
+function tabNav(h){const path='/'+String(h||'').replace(/^#/,'');if(location.pathname+location.search!==path)history.pushState(null,'',path);tabRender()}
 async function empBulk(d,q){const keys=[...document.querySelectorAll('.emp-sel:checked')].map(c=>c.value);if(!keys.length){toast('Tick some employees first',true);return}if(q&&!confirm(q))return;try{const r=await post('/api/v1/employees/bulk',{keys,do:d});toast(r.message+((r.failed||[]).length?' · failed: '+r.failed.join(', '):''));empLoad()}catch(e){toast(e.message,true)}}
 async function wpSpot(id,d){try{await post('/api/v1/workplace/spot',{id,do:d});toast('Spot: '+d);render()}catch(e){toast(e.message,true)}}
 async function memElig(){const o=$('#memelig-out');try{const r=await get('/api/v1/memory/eligibility');const st=r.stats||{};const rows=[['Memories written (memory model)',st.memories_generated],['Plain records (witnesses, no call)',st.plain_records],['Insignificant events rejected',st.insignificant_rejected],['Witness / listener entries rejected',st.observer_entries_rejected],['Duplicates prevented',st.duplicates_prevented],['Kept as diary notes',st.deferred_to_diary],['Memory calls avoided',st.memory_calls_avoided],['Queued jobs dropped (no longer eligible)',st.queued_jobs_purged],['Background calls that waited for your reply',st.background_waits_for_player],['Embedding calls avoided',st.embedding_calls_avoided],['Stretches consolidated into one memory call',(r.consolidation||{}).consolidated],['Fact-only records (no call)',(r.consolidation||{}).deterministic_records],['People waiting on their memory cooldown',(r.consolidation||{}).waiting_on_cooldown],['Background AI calls deferred for you',(r.scheduler||{}).deferred]];const bt=Object.entries(st.rejected_by_type||{}).sort((a,b)=>b[1]-a[1]).slice(0,12);o.innerHTML=`<p class="muted small">Thresholds: memory ${r.thresholds.memory}, diary note ${r.thresholds.diary_note} · open observations ${r.pending_observations} · diary notes waiting ${r.diary_notes_waiting}${r.player_reply_pending?' · <span class="pill">a reply to you is being made</span>':''}</p><table class="mini">${rows.map(x=>`<tr><td>${x[0]}</td><td>${x[1]||0}</td></tr>`).join('')}</table>${bt.length?`<p class="muted small">Rejected by kind: ${bt.map(x=>esc(x[0])+' '+x[1]).join(' · ')}</p>`:''}<table class="tbl"><tr><th>When</th><th>Event</th><th>Importance</th><th>Decision</th><th>Why</th><th>Witnesses</th><th>Kept for</th><th>Call</th><th>Memories</th></tr>${(r.recent||[]).map(d=>`<tr><td>${esc(new Date(d.time).toLocaleTimeString())}</td><td>${esc(d.type)}<br><span class="muted small">${esc(d.text)}</span></td><td>${d.importance}</td><td>${esc(d.decision)}${d.consolidated_into_diary?' <span class="pill">diary</span>':''}</td><td class="muted small">${esc(d.reason)}</td><td>${d.witnesses}</td><td>${d.accepted}</td><td>${d.memory_call?'yes':'no'}</td><td>${d.memories}</td></tr>`).join('')}</table>`}catch(e){o.innerHTML='<p class="err">'+esc(e.message)+'</p>'}}
@@ -481,7 +486,7 @@ async voices(){
   const tab=sessionStorage.getItem('vn-vt')||'game';
   const tabs=[['game','Game voices'],['designed','Designed voices'],['elevenlabs','ElevenLabs'],['inworld','Inworld'],['gemini','Gemini']];
   const head=`<h1>Voices &amp; Cloning</h1><p class="lead">How each in-game voice becomes a TTS voice. Every NPC's game voice (<code>GET_AMBIENT_VOICE_NAME_HASH</code>) maps to one TTS voice: all NPCs with the same game voice sound the same. With ElevenLabs or Inworld, each game voice is cloned once from recordings of the real NPC.</p>
-  <div class="tabs" style="margin-bottom:14px">${tabs.map(([k,l])=>`<a class="${k===tab?'on':''}" onclick="sessionStorage.setItem('vn-vt','${k}');render()">${l}</a>`).join('')}</div>`;
+  <div class="tabs" style="margin-bottom:14px">${tabs.map(([k,l])=>`<a class="${k===tab?'on':''}" onclick="sessionStorage.setItem('vn-vt','${k}');tabRender()">${l}</a>`).join('')}</div>`;
   if(tab==='game') return head+await voicesGameTab();
   if(tab==='designed') return head+await voicesDesignedTab();
   if(tab==='gemini') return head+await voicesGeminiTab();
@@ -689,16 +694,13 @@ async triggers(){
 },
 async prompts(){
   const list = await get('/api/fw/prompts'); const n=await get('/api/fw/npcs').catch(()=>({nearby:[]}));
-  let cur = sessionStorage.getItem('vn-prompt')||'dialogue_system'; if(!list.find(p=>p.name===cur)) cur=list[0].name;
+  let cur = PROMPTSEL||sessionStorage.getItem('vn-prompt')||'dialogue_system'; if(!list.find(p=>p.name===cur)) cur=list[0].name;
+  window._prList=list; window._prNear=n.nearby||[];
   const p = list.find(x=>x.name===cur); const groups=[...new Set(list.map(x=>x.group))];
   return `<h1>Prompts</h1><p class="lead">Every system prompt ViceNet sends, as SkyrimNet-style Jinja templates in <code>mods\\ViceNet\\prompts\\</code> (submodules are included with <code>{% include "submodules/…" %}</code>). Any decorator works inside: <code>{{ decnpc(npc.UUID).name }}</code>, <code>{{ currentWeather().name }}</code>. The dialogue prompt is split SkyrimNet's way for prompt caching: <b>dialogue_system</b> (stable, cached) → <b>dialogue_history</b> (append-only, cached) → <b>dialogue_user</b> (what changes every line).</p>
-  <div class="pedit"><div class="plist">${groups.map(g=>`<div class="pg">${esc(g)}</div>${list.filter(x=>x.group===g).map(x=>`<a class="${x.name===cur?'on':''}" onclick="sessionStorage.setItem('vn-prompt','${x.name}');render()">${esc(x.name)}${x.modified?' <span class="pill warn">edited</span>':''}${!x.has_default?' <span class="pill cy">custom</span>':''}</a>`).join('')}`).join('')}
+  <div class="pedit"><div class="plist">${groups.map(g=>`<div class="pg">${esc(g)}</div>${list.filter(x=>x.group===g).map(x=>`<a class="${x.name===cur?'on':''}" data-pn="${esc(x.name)}" href="#prompts/${encodeURIComponent(x.name)}" onclick="event.preventDefault();promptPick('${x.name}')">${esc(x.name)}${x.modified?' <span class="pill warn">edited</span>':''}${!x.has_default?' <span class="pill cy">custom</span>':''}</a>`).join('')}`).join('')}
    <div style="margin-top:10px"><button onclick="newPrompt()">New prompt…</button></div></div>
-  <div class="pbody"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(cur)}.prompt</h2><div class="row">
-   <button class="primary" onclick="savePrompt2('${cur}')">Save</button><button onclick="resetPrompt2('${cur}')">${p.has_default?'Reset to default':'Delete'}</button>
-   <select id="pv-npc"><option value="">preview for: nearest NPC</option>${n.nearby.map(x=>`<option value="${x.UUID}">${esc(x.name)}</option>`).join('')}</select><button onclick="previewPrompt('${cur}')">Preview</button></div></div>
-   <textarea id="pe" class="code" rows="30" spellcheck="false">${esc(p.text)}</textarea>
-   <div id="pv"></div></div></div>`;
+  <div class="pbody" id="pbody">${promptBody(p,n.nearby||[])}</div></div>`;
 },
 async memory(){
   const d = await get('/api/fw/memory'); const st=d.status; const sel=sessionStorage.getItem('vn-mem');
@@ -853,7 +855,7 @@ async assets(){
     ${rows.length>lim?`<button onclick="sessionStorage.setItem('vn-alim',${lim+1000});render()">Show 1,000 more (${rows.length-lim} left)</button>`:''}`:'<p class="muted">No clothing list: gamedata\\runtime\\items\\clothing.tsv is missing (reinstall ViceNet).</p>';}
   if(tab==='packages') body=`<table><tr><th>Behaviour</th><th>What the NPC does</th></tr>${d.package_behaviours.map(b=>`<tr><td><code>${b.name}</code></td><td>${esc(b.meaning)}</td></tr>`).join('')}</table>`;
   return `<h1>Game Assets</h1><p class="lead">The game content ViceNet knows about, for prompts, actions, triggers and mods: event types, decorators, weather, scenario emotes, relationship groups, speech contexts, places, voices and scripts.</p>
-  <div class="tabs">${tabs.map(([k,l,c])=>`<a class="${k===tab?'on':''}" onclick="sessionStorage.setItem('vn-at','${k}');render()">${l} <span class="badge">${c}</span></a>`).join('')}</div>
+  <div class="tabs">${tabs.map(([k,l,c])=>`<a class="${k===tab?'on':''}" onclick="sessionStorage.setItem('vn-at','${k}');tabRender()">${l} <span class="badge">${c}</span></a>`).join('')}</div>
   <div class="row" style="margin:10px 0"><input placeholder="filter…" value="${esc(f)}" oninput="sessionStorage.setItem('vn-aq',this.value);clearTimeout(window._aq);window._aq=setTimeout(softRender,300)" style="width:260px"></div>${body}`;
 },
 async whisper(){
@@ -1060,7 +1062,7 @@ pages.quests = async function(){
  let bv={plans:[],history:[],consequences:[]}; if(tab==='business'){try{bv=await get('/api/v1/business/visit-log')}catch(e){}} window.BVDATA=bv;
  let dbg=''; if(tab==='debug'){try{dbg=JSON.stringify(await get('/api/v1/quests/debug'),null,1)}catch(e){dbg=e.message}}
  return `<h1>Missions &amp; Hangouts</h1><p class="lead">Missions are jobs the people you know text you; hangouts are outings with friends (no pay), planned in person, by text, or here. Each offer comes with <b>Accept</b>, <b>Deny</b> and <b>Deny (Silent)</b> under the text, here and on the in-game phone (with the text box empty: Left/Right to pick, Enter). Deny sends a short no; Deny (Silent) sends nothing, and they only notice you never answered. Steps are checked against the game itself. <b>Phase 1:</b> the steps are going somewhere, meeting someone, staying somewhere and waiting. Nobody offers a job by themselves yet (IntelEngine writing them is phase 3): offers come from the API, mods, or the test tab here.</p>
- <div class="tabs" style="margin:14px 0">${T.map(([k,l])=>`<a class="${k===tab?'on':''}" onclick="sessionStorage.setItem('vn-q-tab','${k}');render()">${l}${k==='offers'?` <span class="badge">${qs.filter(q=>q.status==='pending').length}</span>`:''}${k==='active'?` <span class="badge">${qs.filter(q=>q.status==='in_progress').length}</span>`:''}</a>`).join('')}</div>
+ <div class="tabs" style="margin:14px 0">${T.map(([k,l])=>`<a class="${k===tab?'on':''}" onclick="sessionStorage.setItem('vn-q-tab','${k}');tabRender()">${l}${k==='offers'?` <span class="badge">${qs.filter(q=>q.status==='pending').length}</span>`:''}${k==='active'?` <span class="badge">${qs.filter(q=>q.status==='in_progress').length}</span>`:''}</a>`).join('')}</div>
  ${pane('active',tbl(qs.filter(q=>q.status==='in_progress'||q.status==='accepted'||q.status==='suspended')))}
  ${pane('offers',tbl(qs.filter(q=>q.status==='pending')))}
  ${pane('hangouts',`<p class="muted">Outings with friends: no pay. Rewards are the relationship, their mood and needs, and one shared memory, once, for the people really there. Five steps at most. Start one in person ("let's do something"), by text ("make a plan for us to hang out"), or here.</p>
@@ -1319,7 +1321,7 @@ async npc(){
  const id=NPCROUTE.id;const n=await get('/api/fw/npc?id='+encodeURIComponent(id));
  // (2.2.61) a ViceNet ID (vn-0123) link: the page works on the record's own id from here on
  {const rr=n.record||{};const own=rr.uuid||rr.key;if(/^vn[-:]/i.test(id)&&own&&own!==id){NPCROUTE.id=own;try{history.replaceState(null,'',location.href.replace(encodeURIComponent(id),encodeURIComponent(own)).replace(id,own))}catch(e){}return pages.npc()}}window.NPCDYN=!!n.dynamic_bio_on;const i=n.info,r=n.record||{};const tab=NPCROUTE.tab||'identity';
- const tabs=`<div class="tabs">${NPC_TABS.map(([k,l])=>`<button class="${k===tab?'on':''}" onclick="navTo('#npc/${encodeURIComponent(id)}/${k}')">${l}</button>`).join('')}</div>`;
+ const tabs=`<div class="tabs">${NPC_TABS.map(([k,l])=>`<button class="${k===tab?'on':''}" onclick="tabNav('#npc/${encodeURIComponent(id)}/${k}')">${l}</button>`).join('')}</div>`;
  const head=`<div class="row" style="justify-content:space-between"><h1 style="margin:0">${esc(i.name)} ${tags2(i)}</h1><div class="row"><span class="muted" style="font-size:12px">UUID <code>${esc(r.uuid||'')}</code></span><button onclick="navigator.clipboard&&navigator.clipboard.writeText(location.href);toast('Link copied')">Copy link</button>${r.vn_id?'':`<button onclick="post('/api/fw/persistent/persist',{id:'${esc(r.id||id)}'}).then(x=>{toast('Persistent: '+x.vn_id);render()}).catch(e=>toast(e.message,true))">Make persistent</button>`}${r.key?`${r.vn_id?`<button onclick="npcUnpersist(['${esc(r.uuid||r.key)}'],'${esc((r.name||'them').replace(/['\\]/g,' '))}')">Remove persistent</button>`:''}<button class="danger" onclick="npcForget('keys',['${esc(r.uuid||r.key)}'],'${esc((r.name||'them').replace(/['\\]/g,' '))}')">Erase memories…</button><button class="danger" onclick="npcDeleteOne('${esc(r.uuid||r.key)}','${esc((r.name||'them').replace(/['\\]/g,' '))}')">Clear</button>`:''}</div></div>`;
  let body='';const iid=esc(id);
  if(tab==='meta'){const kv=Object.entries(i).filter(([k,v])=>typeof v!=='object'||v===null).map(([k,v])=>k==='with'&&(i.with_ids||[]).length?`<div class="muted">with</div><div>${i.with_ids.map(w=>`<a href="#npc/${encodeURIComponent(w.uuid||w.id)}">${esc(w.name)}</a> <code class="muted" style="font-size:11px">${esc(w.id)}</code>`).join(', ')}</div>`:`<div class="muted">${esc(k)}</div><div>${esc(v)}</div>`).join('');
@@ -1576,9 +1578,11 @@ if(location.hash&&location.hash.length>1)history.replaceState(null,'','/'+locati
 window.addEventListener('popstate',()=>render());
 document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href^="#"]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey)return;const h=a.getAttribute('href');if(h.length<2)return;e.preventDefault();navTo(h)});
 function pageTitle(p){const a=document.querySelector('nav a[href="#'+p+'"]');return a?a.textContent.trim():(p==='npc'?'NPC':p==='apimod'?'API mod':p.charAt(0).toUpperCase()+p.slice(1))}
-async function render(){
+async function render(opt){
+  const quick=!!(opt&&opt.quick);
   page = (curHash()||'#overview').slice(1);
   if(page.startsWith('npc/')){ const parts=page.slice(4).split('/'); NPCROUTE={id:decodeURIComponent(parts[0]),tab:(parts[1]==='clothes'?'outfit':parts[1])||'identity'}; page='npc'; }
+  PROMPTSEL=''; if(page.startsWith('prompts/')){ PROMPTSEL=decodeURIComponent(page.slice(8)); page='prompts'; }
   PLUGINSEL=''; if(page.startsWith('plugins/')){ PLUGINSEL=decodeURIComponent(page.slice(8).split('/')[0]); page='plugins'; }
   if(page.startsWith('apimod/')){ APIMOD=decodeURIComponent(page.slice(7)); page='apimod'; }
   if(!pages[page]) page='overview';
@@ -1586,7 +1590,7 @@ async function render(){
   const navPage=page==='npc'||page==='player'?'npcs':page;
   document.title=pageTitle(page==='npc'?'npc':navPage)+' · ViceNet';
   // (2.2.51) a heavy page says it's loading instead of showing the last one for seconds
-  const ldT=setTimeout(()=>{$('#main').innerHTML=`<div class="loading-page"><div class="spin"></div><h1>${esc(pageTitle(navPage))}</h1><p class="muted">Loading…</p></div>`},150);
+  const ldT=quick?0:setTimeout(()=>{$('#main').innerHTML=`<div class="loading-page"><div class="spin"></div><h1>${esc(pageTitle(navPage))}</h1><p class="muted">Loading…</p></div>`},150);
   try{ const h=await pages[page](); clearTimeout(ldT); window._lastHTML=h; $('#main').innerHTML = h; }catch(e){ clearTimeout(ldT); $('#main').innerHTML=`<h1>${esc(page)}</h1><p class="err">${esc(e.message)}</p>`; }
   decorate(); autoTabs();
   if(page==='feed') drawFeed(true);
@@ -1906,6 +1910,18 @@ async function saveOverride(h){const o={};o[h]=document.getElementById('ov-'+h).
 async function testVoice(){try{const r=await post('/api/voices/test',{voice:$('#tv').value.trim(),text:$('#tt').value});toast('Playing '+r.seconds.toFixed(1)+' s')}catch(e){toast(e.message,true)}}
 async function saveActions(){const a={};document.querySelectorAll('[data-a]').forEach(x=>a[x.dataset.a]=x.checked);await post('/api/actions',{actions:a,embedded:$('#a-emb').checked,enabled:$('#a-en').checked});toast('Saved')}
 async function labelScript(h){await post('/api/scripts/label',{hash:h,label:document.getElementById('sl-'+h).value});toast('Saved')}
+// (2.3.8) a prompt file: its own address (/prompts/<name>), shown at once from what's loaded (no page reload)
+let PROMPTSEL='';
+function promptBody(p,near){const cur=p.name;return `<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(cur)}.prompt</h2><div class="row">
+   <button class="primary" onclick="savePrompt2('${cur}')">Save</button><button onclick="resetPrompt2('${cur}')">${p.has_default?'Reset to default':'Delete'}</button>
+   <select id="pv-npc"><option value="">preview for: nearest NPC</option>${near.map(x=>`<option value="${x.UUID}">${esc(x.name)}</option>`).join('')}</select><button onclick="previewPrompt('${cur}')">Preview</button></div></div>
+   <textarea id="pe" class="code" rows="30" spellcheck="false">${esc(p.text)}</textarea>
+   <div id="pv"></div>`}
+function promptPick(name){const l=window._prList||[];const p=l.find(x=>x.name===name);if(!p||!$('#pbody')){navTo('#prompts/'+encodeURIComponent(name));return}
+ const ed=$('#pe');if(ed&&ed.dataset.dirty==='1'&&!confirm('Leave without saving the changes?'))return;
+ sessionStorage.setItem('vn-prompt',name);PROMPTSEL=name;const path='/prompts/'+encodeURIComponent(name);if(location.pathname!==path)history.pushState(null,'',path);
+ $('#pbody').innerHTML=promptBody(p,window._prNear||[]);document.querySelectorAll('.plist a[data-pn]').forEach(a=>a.classList.toggle('on',a.dataset.pn===name));
+ const e2=$('#pe');if(e2)e2.addEventListener('input',()=>{e2.dataset.dirty='1'},{once:true});document.title=name+' · Prompts · ViceNet'}
 async function savePrompt(n){try{await post('/api/prompts/'+n,{body:document.getElementById('p-'+n).value});toast('Saved '+n)}catch(e){toast(e.message,true)}}
 async function resetPrompt(n){if(!confirm('Reset '+n+' to the default?'))return;const r=await post('/api/prompts/'+n+'/reset');document.getElementById('p-'+n).value=r.body;toast('Reset')}
 // Everything you change is saved as you go (also without pressing Save): settings, keys, models, voices.
@@ -2784,7 +2800,7 @@ pages.world=async function(){
   <h2>Follow-ups</h2><p class="muted">What finished jobs made eligible (one per job, offered at IntelEngine's next turn when the giver has nothing going with you).</p><table class="mini"><tr><th>From job</th><th>Next</th><th>State</th><th>Why</th></tr>${wfu.slice().reverse().slice(0,100).map(f=>`<tr><td><code>${esc(f.parentQuestId)}</code></td><td>${esc(f.templateId||'-')}</td><td>${esc(f.status)}${f.questId?' → <code>'+esc(f.questId)+'</code>':''}</td><td class="small muted">${esc(f.why||'')}</td></tr>`).join('')||'<tr><td colspan=4 class="muted">None yet.</td></tr>'}</table>
   <h2>History</h2><table class="mini">${hs.slice().reverse().slice(0,200).map(h=>`<tr><td class="muted small">${esc(h.at)}</td><td>${esc(h.kind)}</td><td>${esc(h.text)}</td></tr>`).join('')||'<tr><td class="muted">Nothing yet.</td></tr>'}</table>`}
  return `<h1>World Registry</h1><p class="lead">Who owns what, which organizations exist and who leads them, who holds which office, the parties, the game's gangs and your crew, where they have influence, and what mods changed. ${sum.properties??0} properties · ${sum.organizations??0} organizations · ${sum.offices??0} offices · ${sum.actors??0} people · ${sum.overrides??0} changes. Where each record comes from is shown: the game, ViceNet, made up by ViceNet (and kept), you, or a mod.</p>
-  <div class="tabs" style="margin:14px 0">${W_TABS.map(([k,l])=>`<a class="${k===tab?'on':''}" onclick="sessionStorage.setItem('vn-wtab','${k}');render()">${l}</a>`).join('')}</div>${body}`};
+  <div class="tabs" style="margin:14px 0">${W_TABS.map(([k,l])=>`<a class="${k===tab?'on':''}" onclick="sessionStorage.setItem('vn-wtab','${k}');tabRender()">${l}</a>`).join('')}</div>${body}`};
 function wGang(t){return ['street_gang','criminal_organization','motorcycle_club','criminal_syndicate','organized_crime_family','cartel','independent_crew','prison_gang'].includes(t)}
 const W_EDIT={property:['name','propertyType','ownerType','ownerId','managedBy','responsibleActorId','propertyManagerId','occupantIds','occupyingOrganizationId','influencingOrganizationIds','associatedBusinessId','access','district'],
  organization:['name','type','leaderId','parentOrganizationId','jurisdiction','wealthTier','vehicleProfileId','nativeGroupIds','nativeModels','publiclyKnown','description'],

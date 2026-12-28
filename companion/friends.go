@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"math/rand"
 	"regexp"
 	"sort"
@@ -340,7 +341,11 @@ func watchFriendArrival(id, host string, reroute bool) {
 	destination := [3]float64{}
 	haveDestination := false
 	why := "couldn't reach the meeting"
-	for i := 0; i < 300; i++ {
+	// (2.3.8) no time limit and no "couldn't reach the meeting": they keep coming until they're there (or dead,
+	// or the one they're meeting is gone); stopped getting closer: brought the rest of the way out of view
+	lastNudge, fBestAt := time.Time{}, time.Now()
+	fBest := math.MaxFloat64
+	for i := 0; i < 1800; i++ {
 		time.Sleep(time.Second)
 		w := currentWorld()
 		if w == nil {
@@ -398,6 +403,15 @@ func watchFriendArrival(id, host string, reroute bool) {
 		if !haveDestination {
 			destination, haveDestination = [3]float64{h.X, h.Y, h.Z}, true
 		}
+		if d := pedDist(f, h); d < fBest-3 {
+			fBest, fBestAt = d, time.Now()
+		} else if time.Since(fBestAt) >= 20*time.Second && time.Since(lastNudge) >= 10*time.Second { // (2.3.8)
+			lastNudge = time.Now()
+			if arrivalNudge(w, id, npcSnapshot(id), host) {
+				fBest, fBestAt, retryAt, started = math.MaxFloat64, time.Now(), time.Time{}, time.Now()
+				continue
+			}
+		}
 		walk := locoNow(id)
 		stalled := walk.At.After(started) && (walk.State == "failed" || walk.State == "refused")
 		if retryAt.IsZero() {
@@ -411,8 +425,12 @@ func watchFriendArrival(id, host string, reroute bool) {
 				act("goto", npcSnapshot(id), "", fmt.Sprintf("%.1f,%.1f,%.1f", x, y, z))
 				docWrite("friend", npcName(id)+": rerouting the invitation towards "+npcName(host))
 			}
-		} else if stalled && walk.At.After(retryAt) || time.Since(retryAt) > 80*time.Second {
-			break
+		} else if (stalled && walk.At.After(retryAt) || time.Since(retryAt) > 20*time.Second) && time.Since(lastNudge) >= 10*time.Second {
+			lastNudge = time.Now()
+			if arrivalNudge(w, id, npcSnapshot(id), host) {
+				retryAt = time.Time{}
+				started = time.Now()
+			}
 		}
 	}
 	name := npcName(key[0])
@@ -575,7 +593,10 @@ func friendDrivesOver(id, host string) {
 		return
 	}
 	fetchOwnCarAndDrive(f, h.X, h.Y, h.Z) // their car, in, drive over, park in front, walk up
-	// out of the car and close to the one who called them (or 4 minutes): from then on they follow them
+	// out of the car and close to the one who called them: from then on they follow them. (2.3.8) Someone who
+	// stops getting closer for 15 s (parked short, a walk the game refuses, stuck in traffic) is brought the
+	// rest of the way out of view (arrivalNudge); before, they could stand 60 m off for minutes.
+	best, bestAt, lastNudge := math.MaxFloat64, time.Now(), time.Time{}
 	for t0 := time.Now(); time.Since(t0) < 4*time.Minute; time.Sleep(time.Second) {
 		w := currentWorld()
 		if w == nil {
@@ -590,6 +611,17 @@ func friendDrivesOver(id, host string) {
 		if ok1 && ok2 && !fp.Veh && pedDist(fp, hp) < 12 {
 			friendFollowsHost(fid, host)
 			return
+		}
+		if !ok1 || !ok2 {
+			continue
+		}
+		if d := pedDist(fp, hp); d < best-4 {
+			best, bestAt = d, time.Now()
+		} else if time.Since(bestAt) >= 15*time.Second && time.Since(lastNudge) >= 10*time.Second {
+			lastNudge = time.Now()
+			if arrivalNudge(w, fid, npcSnapshot(fid), host) {
+				best, bestAt = math.MaxFloat64, time.Now()
+			}
 		}
 	}
 	friendFollowsHost(firstNonEmpty(npcSnapshot(f.Key).ID, id), host)

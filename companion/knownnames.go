@@ -23,8 +23,39 @@ var (
 	worldNamesBy = map[string]worldNames{}
 )
 
-// worldListNames: the full names on this person's World list (cached for 20 s). compute=false: only what's
-// cached (for callers that may hold other locks).
+// toldNames (2.3.8): names their own prompt gives them as facts ("You know who owns it: Kelsey Harris", "The owner
+// is Hayes Greene"): known to them too, for 15 minutes after it was last given.
+var toldNames = map[string]map[string]time.Time{}
+
+func toldName(key, name string) {
+	name = strings.TrimSpace(name)
+	if key == "" || name == "" || !strings.Contains(name, " ") || strings.EqualFold(name, playerName()) {
+		return
+	}
+	worldNamesMu.Lock()
+	if toldNames[key] == nil {
+		toldNames[key] = map[string]time.Time{}
+	}
+	toldNames[key][name] = time.Now()
+	worldNamesMu.Unlock()
+}
+
+func withTold(key string, names []string) []string {
+	worldNamesMu.Lock()
+	defer worldNamesMu.Unlock()
+	out := append([]string(nil), names...)
+	for k, at := range toldNames[key] {
+		if time.Since(at) < 15*time.Minute {
+			out = append(out, k)
+		} else {
+			delete(toldNames[key], k)
+		}
+	}
+	return out
+}
+
+// worldListNames: the full names on this person's World list (cached for 20 s), and the names their prompt gave
+// them as facts. compute=false: only what's cached (for callers that may hold other locks).
 func worldListNames(id string, compute bool) []string {
 	n := npcSnapshot(id)
 	if n.Key == "" {
@@ -34,7 +65,7 @@ func worldListNames(id string, compute bool) []string {
 	c, ok := worldNamesBy[n.Key]
 	worldNamesMu.Unlock()
 	if ok && time.Since(c.at) < 20*time.Second || !compute {
-		return c.names
+		return withTold(n.Key, c.names)
 	}
 	var out []string
 	seen := map[string]bool{}
@@ -73,7 +104,7 @@ func worldListNames(id string, compute bool) []string {
 	worldNamesMu.Lock()
 	worldNamesBy[n.Key] = worldNames{time.Now(), out}
 	worldNamesMu.Unlock()
-	return out
+	return withTold(n.Key, out)
 }
 
 // onWorldList: name (a full name, or the first name of one) is someone on the speaker's World list.

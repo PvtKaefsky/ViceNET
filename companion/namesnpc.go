@@ -227,8 +227,11 @@ func npcNameMaskerX(s *Snapshot, speaker string, skip map[string]bool, actors ..
 		if used[look] > 1 {
 			look += " (another one)"
 		}
+		if !strings.Contains(u.full, " ") && placeWord(u.full) {
+			continue // (2.3.8) a one-word name that's a word of a place's name ("Baker": The Baker's Rack)
+		}
 		pat := `\b` + regexp.QuoteMeta(u.full) + `\b`
-		if u.first != "" && !keep[u.first] {
+		if u.first != "" && !keep[u.first] && !placeWord(u.first) {
 			pat += `|\b` + regexp.QuoteMeta(u.first) + `\b`
 		}
 		reps = append(reps, rep{regexp.MustCompile(pat), look})
