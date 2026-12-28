@@ -33,7 +33,7 @@ func TestReadGameMood(t *testing.T) {
 
 func TestReadStateMood(t *testing.T) {
 	s := &Snapshot{}
-	s.Player.Speed = 45
+	s.Player.Speed = 54 // unsafe even for a passenger who enjoys a fast ride
 	st := &gameMoodState{}
 	if m, _ := readGameMood(s, Ped{ID: "a", Human: true, Inpv: true}, st, nil, nil); m != "scared" {
 		t.Fatal(m)

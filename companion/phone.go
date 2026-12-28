@@ -523,6 +523,7 @@ func npcAnswersText(key string) {
 		mems = append(mems, strings.Split(k, "\n")...) // (2.0.16) what they already know / asked
 	}
 	acts := eligiblePhoneActions(n)
+	introduction := socialRequestFor(key, last)
 	var actLines []string
 	for _, a := range acts {
 		l := "- " + a.Name + ": " + a.Description
@@ -533,6 +534,9 @@ func npcAnswersText(key string) {
 			l += " PARAMS: " + a.Params
 		}
 		actLines = append(actLines, l)
+	}
+	if note := introduction.prompt(n); note != "" {
+		actLines = append(actLines, note+" "+playerOutingBudget(currentWorld()).note()+" Never reveal the balance.")
 	}
 	// (1.13) spawned and near: what they can do in the game right now, on a text's word (follow, wait, attack
 	// someone, get in the car...): a quiet text to a follower is enough
@@ -633,6 +637,13 @@ func npcAnswersText(key string) {
 		if _, busy := activeHangoutOf(key); !busy && hangoutOK(n) {
 			publish("action", n.Name, action+" -> PlanHangout (you asked to hang out)", nil)
 			action = "PlanHangout"
+		}
+	}
+	if introduction.guests > 0 && text != "" && !strings.EqualFold(text, "NO REPLY") && !strings.EqualFold(text, "NO_REPLY") {
+		text, action, params = routeSocialReply(currentWorld(), n, introduction, text, action, params)
+		if action == "PlanHangout" && introduction.guests > 1 {
+			params["_guest_count"] = fmt.Sprint(introduction.guests)
+			params["_guest_request"] = introduction.detail
 		}
 	}
 	// (2.0.16) sometimes a text gets no answer

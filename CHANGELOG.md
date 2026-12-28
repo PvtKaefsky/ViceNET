@@ -1,5 +1,12 @@
 # ViceNet changelog
 
+## 2.3.4
+
+- Check quest steps against their branch and completed transactions. A direct delivery no longer needs a second confirmation to the recipient.
+- Match unsolicited offers to the relationship, the scope of prior work and the player's budget.
+- Give passengers different responses to the same drive based on their traits and the severity of what happened.
+- Plan group introductions through hangouts and keep one-friend invitations separate. Confirm arrival in the world and retry stalled invitations once.
+
 ## 2.3.3
 
 - Remove forced climb recovery; retain native following and route recovery.

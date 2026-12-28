@@ -138,6 +138,11 @@ func askInPerson(n NPC) {
 
 // offerQuestInPerson: offerQuest, said face to face: no text, the offer waits on the answer in conversation.
 func offerQuestInPerson(id, text string) (Quest, error) {
+	if q, ok := questCopy(id); ok {
+		if err := checkGeneratedOffer(q, text); err != nil {
+			return Quest{}, err
+		}
+	}
 	questMu.Lock()
 	q, ok := questByID[id]
 	if !ok {

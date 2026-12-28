@@ -156,6 +156,31 @@ func likesSpeed(n NPC, speed float64) bool {
 	return n.Key != "" && (v >= 45 || v >= 20 && speed < 50) // 112 mph is too much for most of those too
 }
 
+// Ride personality changes the appraisal before a speech request is made.
+// Only a serious event should make a neutral passenger react by default.
+func passengerAppraisal(n NPC, kind string, speed float64) string {
+	t := traitsOf(n)
+	tolerance := (2*t["reckless_driver"] + t["thrill_seeker"]) / 3
+	switch kind {
+	case "speed":
+		switch {
+		case speed >= 53:
+			return "scared"
+		case tolerance >= 25 && speed < 49:
+			return "excited"
+		case tolerance <= -25 || speed >= 49:
+			return "scared"
+		}
+	case "small":
+		if tolerance <= -25 || t["hot_tempered"] > 45 {
+			return "jolted"
+		}
+	case "big":
+		return "shaken"
+	}
+	return ""
+}
+
 // traitRideNote: the last thing in their prompt after a crash, a bump or a wild ride: how somebody like them takes it.
 func traitRideNote(n NPC, trigger string) string {
 	kind, driven := rideHappened(trigger)

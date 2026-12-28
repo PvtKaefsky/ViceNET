@@ -38,10 +38,14 @@ func inferStepLocation(q *Quest, i int) {
 		return
 	}
 	o := q.Objectives[i]
-	if o == nil || personSteps[o.Type] == nil || pStr(o, "locationKey") != "" {
+	if o == nil || personSteps[o.Type] == nil {
 		return
 	}
 	if o.Type == "ReportBack" && pStr(o, "how") == "text" {
+		delete(o.Params, "locationKey")
+		return
+	}
+	if pStr(o, "locationKey") != "" {
 		return
 	}
 	if o.Type == "MakeDecision" && pStr(o, "how") == "text" {
@@ -206,7 +210,7 @@ func presenceSteps() []liveStep {
 			continue
 		}
 		o := q.cur()
-		if o == nil || o.Status != ObjActive {
+		if o == nil || o.Status != ObjActive || o.Type == "ReportBack" && pStr(o, "how") == "text" {
 			continue
 		}
 		cq := copyQuest(q) // (2.2.43) the step from the copy: its own params, not the live step's map
@@ -215,6 +219,9 @@ func presenceSteps() []liveStep {
 			for i := q.Current + 1; i < len(q.Objectives) && i <= q.Current+3; i++ {
 				nx := q.Objectives[i]
 				if nx == nil {
+					break
+				}
+				if nx.Type == "ReportBack" && pStr(nx, "how") == "text" {
 					break
 				}
 				fromCar := nx.Type == "AcquireItem" && inCarRe.MatchString(pStr(nx, "item")+" "+nx.Description)
@@ -379,6 +386,13 @@ func offScreenNear(s *Snapshot, x, y, min, max float64) (float64, float64, bool)
 
 // questStepDone: what happens in the world when a step is done (outside the quest lock).
 func questStepDone(q Quest, o QuestObjective, escorted bool) {
+	if o.Type == "MeetGroup" && q.Hangout != nil && q.Hangout.GroupIntroduction {
+		for _, guest := range objPeopleKeys(&q, &o) {
+			if guest != q.Hangout.Organizer {
+				go watchFriendArrival(guest, q.Hangout.Organizer, false)
+			}
+		}
+	}
 	switch o.Type {
 	case "TransportNPC":
 		n, ok := apiPerson(pStr(&o, "actorId"))

@@ -266,29 +266,30 @@ func bringFriendAtMode(n NPC, pedID, ask, wantName string, at *[3]float64, byAct
 			x.Memories = append(x.Memories, time.Now().Format("Jan 2 15:04")+": You came along with your friend "+n.Name+".")
 		})
 	}
-	if at == nil && byCar {
-		go friendDrivesOver(id, pedID) // (2.0.96) by car, then follows
-		go friendArrives(id, pedID)
-	} else if at == nil {
-		friendFollowsHost(id, pedID) // (2.0.94) follows who brought them (a companion's friend: a companion)
-		go friendArrives(id, pedID)
-	}
 	if _, err := persistNPC(id, "came along as "+n.Name+"'s friend"); err != nil {
 		logf("BringFriend: making %s persistent: %v", npcName(id), err)
 		keepAlive(id)
 	}
-	learnNumbers(id, pedID)     // friends have each other's numbers (after persisting: the record's key changes)
+	learnNumbers(id, pedID) // friends have each other's numbers (after persisting: the record's key changes)
+	setNameKnown(pedID, id)
+	setNameKnown(id, pedID)
 	if knowsPlayerName(pedID) { // (2.1.5) heard of the player from whoever brought them
 		learnPlayerName(id, "heard about them from "+n.Name)
 	}
 	togMu.Lock()
 	togStrong[togKey(id, pedID)] = time.Now().Add(30 * time.Minute)
 	togMu.Unlock()
-	addMemory(pedID, "You brought your friend "+npcName(id)+" along.")
+	if at == nil && byCar {
+		go friendDrivesOver(id, pedID)
+		go friendArrives(id, pedID)
+	} else if at == nil {
+		friendFollowsHost(id, pedID)
+		go friendArrives(id, pedID)
+	}
 	if f := npcSnapshot(id); f.Key != "" { // (2.2.61) why the friend is here, kept
 		setCameWhy(f.Key, n.Name+", your friend, asked you to come along with them to meet "+playerName())
 	}
-	publish("action", n.Name, fmt.Sprintf("%s brought a friend: %s (%s)", n.Name, npcName(id), name), nil)
+	publish("action", n.Name, fmt.Sprintf("%s invited %s (%s); arrival unconfirmed", n.Name, npcName(id), name), nil)
 	return id, nil
 }
 
@@ -311,12 +312,34 @@ func firstNamesAround(s *Snapshot, except string) map[string]bool {
 
 // friendArrives: once the friend who walked in reaches who brought them, they turn to the player and join the
 // conversation (the talk package).
-func friendArrives(id, host string) {
+var friendArrivalWatch sync.Map // host and guest identity -> an active arrival watcher
+
+func friendArrivedAt(w *Snapshot, friend, host Ped) bool {
+	return !friend.Veh && !friend.Dead && !host.Dead && !friend.Flee &&
+		pedDist(friend, host) < 7 && w.distToPlayer(friend) < 10 && w.distToPlayer(host) < 12
+}
+
+func friendArrives(id, host string) { watchFriendArrival(id, host, true) }
+
+func watchFriendArrival(id, host string, reroute bool) {
 	// (2.0.9) followed by record, not by a ped id that was right at the start: someone coming from elsewhere
 	// is out of the game's snapshot for a while (and their entity can change when they're spawned for the
 	// trip), so not seeing them isn't "gone". Up to 5 minutes; only a dead friend or a host gone 30 s ends it.
-	fKey, hKey := memKey(id), memKey(host)
+	fKey, hKey := firstNonEmpty(memKey(id), id), firstNonEmpty(memKey(host), host)
+	key := [2]string{firstNonEmpty(fKey, id), firstNonEmpty(hKey, host)}
+	if key[0] == "" || key[1] == "" || key[0] == key[1] {
+		return
+	}
+	if _, duplicate := friendArrivalWatch.LoadOrStore(key, struct{}{}); duplicate {
+		return
+	}
+	defer friendArrivalWatch.Delete(key)
+	started := time.Now()
 	var hostMissing time.Time
+	var retryAt time.Time
+	destination := [3]float64{}
+	haveDestination := false
+	why := "couldn't reach the meeting"
 	for i := 0; i < 300; i++ {
 		time.Sleep(time.Second)
 		w := currentWorld()
@@ -336,13 +359,15 @@ func friendArrives(id, host string) {
 		f, ok1 := w.ped(id)
 		h, ok2 := w.ped(host)
 		if ok1 && f.Dead {
-			return
+			why = "can no longer make it"
+			break
 		}
 		if !ok2 {
 			if hostMissing.IsZero() {
 				hostMissing = time.Now()
 			} else if time.Since(hostMissing) > 30*time.Second {
-				return
+				why = "the host left the meeting"
+				break
 			}
 			continue
 		}
@@ -350,7 +375,7 @@ func friendArrives(id, host string) {
 		if !ok1 {
 			continue
 		}
-		if pedDist(f, h) < 4 || w.distToPlayer(f) < 5 {
+		if friendArrivedAt(w, f, h) {
 			applyTalkPackage(id, "player")
 			// (2.0.9) the arrival is said, not silent: the one who asked introduces them, then they say hi -
 			// so nobody keeps "waiting for" a friend who's already standing there
@@ -367,7 +392,33 @@ func friendArrives(id, host string) {
 			}()
 			return
 		}
+		if !reroute || f.Veh || h.Veh || h.Combat || f.Combat || f.Flee {
+			continue
+		}
+		if !haveDestination {
+			destination, haveDestination = [3]float64{h.X, h.Y, h.Z}, true
+		}
+		walk := locoNow(id)
+		stalled := walk.At.After(started) && (walk.State == "failed" || walk.State == "refused")
+		if retryAt.IsZero() {
+			hostMoved := dist(h.X, h.Y, h.Z, destination[0], destination[1], destination[2]) > 30
+			if stalled || hostMoved && time.Since(started) > 75*time.Second {
+				retryAt = time.Now()
+				x, y, z := h.X, h.Y, h.Z
+				if sx, sy, sz, _, ok := pedSafeSpot(x+2, y, z); ok && dist(x, y, z, sx, sy, sz) < 15 {
+					x, y, z = sx, sy, sz
+				}
+				act("goto", npcSnapshot(id), "", fmt.Sprintf("%.1f,%.1f,%.1f", x, y, z))
+				docWrite("friend", npcName(id)+": rerouting the invitation towards "+npcName(host))
+			}
+		} else if stalled && walk.At.After(retryAt) || time.Since(retryAt) > 80*time.Second {
+			break
+		}
 	}
+	name := npcName(key[0])
+	line := name + " " + why + ". You can try arranging another meetup."
+	docWrite("friend", line)
+	noticeInfo("", "Introduction", line)
 }
 
 // fetchNamedFriend (1.28): "bring Jen over": Jen is here (someone they know by that name, or anyone with that

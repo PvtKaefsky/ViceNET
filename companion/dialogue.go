@@ -866,6 +866,18 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if !c.Thoughts {
 		data["RecentThoughts"] = []string{}
 	}
+	if note := traitRideNote(n, trigger); note != "" {
+		pc, _ := data["PluginContext"].([]string)
+		data["PluginContext"] = append(pc, note)
+	}
+	var introduction socialRequest
+	if chain == 0 && target == "player" && !combat && !notPlayerWords(trigger) {
+		introduction = socialRequestFor(n.Key, playerWordsIn(trigger))
+		if note := introduction.prompt(n); note != "" {
+			pc, _ := data["PluginContext"].([]string)
+			data["PluginContext"] = append(pc, note+" "+playerOutingBudget(s).note()+" Never reveal the balance.")
+		}
+	}
 	{ // (2.1.29) names of people they don't know become their look; where the people in what just happened are now
 		evs := recentEvents(speaker, 6)
 		var actors []string
@@ -1310,6 +1322,13 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		whyNoLine(speaker, target, chain, "superseded")
 		return
 	}
+	if C().ActionsEnabled && introduction.guests > 0 {
+		speech, action, params = routeSocialReply(s, n, introduction, speech, action, params)
+		if action == "PlanHangout" && introduction.guests > 1 {
+			params["_guest_count"] = fmt.Sprint(introduction.guests)
+			params["_guest_request"] = introduction.detail
+		}
+	}
 	lineSaid = true // (2.2.61)
 	addHistory(speaker, n.Name, speech)
 	noteWordsUsed(speaker, speech) // (2.0.6) words everyone's using
@@ -1532,7 +1551,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			runActionLLM(currentWorld(), npcSnapshot(speaker), action, params)
 			// (2.1.37) Action scaffolding (off by default): one line can run more than one action. The extra
 			// ones come from a second action_evaluation call after the line, never embedded in the reply.
-			if cc := C(); cc.ActionScaffold && cc.ActionsEnabled && cc.ActionScaffoldMax > 1 && len(acts) > 1 {
+			if cc := C(); introduction.guests == 0 && cc.ActionScaffold && cc.ActionsEnabled && cc.ActionScaffoldMax > 1 && len(acts) > 1 {
 				more := scaffoldActions(npcSnapshot(speaker), trigger, speech, action, acts, cc.ActionScaffoldMax-1)
 				for _, m := range more {
 					time.Sleep(1200 * time.Millisecond) // one after the other, in the order they happen
