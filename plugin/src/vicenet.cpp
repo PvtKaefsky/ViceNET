@@ -5753,7 +5753,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     if (pedProtected(p)) return;  // story characters and mission peds: no tasks from ViceNet
     Entity t = target.valid() ? target : me;
     if (pairing(p)) {  // mid two-person animation: turning, waiting and emotes don't break it up, the rest ends it
-        static const char* const kSoft[] = {"face", "approach", "wait", "stand", "scenario", "use_near", "sit", "come_along", "unblock"};
+        static const char* const kSoft[] = {"face", "headlook", "activity_cancel", "approach", "wait", "stand", "scenario", "use_near", "sit", "come_along", "unblock"};
         static const char* const kBeside[] = {"keep", "busy", "unbusy", "add_money"};  // bookkeeping, no task
         for (const char* k : kSoft) if (sstarts(name, k)) return;
         bool beside = false;
@@ -5952,6 +5952,8 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         if (!handHeld(p)) clearFeet(p);
         pkgEngage(p);
         if (nativeOk(N_TURN_TO_FACE)) turnToFace(p, t, 3000);
+    } else if (sstarts(name, "headlook")) {
+        headLook(p, t);
     } else if (sstarts(name, "face")) {
         // (2.0.80) only someone walking (or fighting, or one of yours) turns round to face who they talk to;
         // anyone standing still, sitting or busy turns their head and carries on (StandUp gets them up first)
@@ -6563,6 +6565,13 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         clearFeet(p);
         TASK::TASK_ENTER_VEHICLE(p, target, -1, -1, runIt ? 2.0f : 1.0f, jack ? 9 : 1);  // 1 resume if interrupted, 8 jack anyone
         PED::SET_PED_KEEP_TASK(p, TRUE);
+    } else if (sstarts(name, "activity_cancel")) {
+        // A command that failed native scenario verification must not leave the actor held.
+        emoteHoldClear(p);
+        if (!findComp(p) && !findStaff(p) && !locoFind(p) && standingFree(p) &&
+            !PED::IS_PED_IN_COMBAT(p, Entity{}) && !PED::IS_PED_FLEEING(p)) {
+            PED::SET_PED_KEEP_TASK(p, FALSE);
+        }
     } else if (sstarts(name, "scenario")) {
         // arg: "<hash>:<ms>"
         uint32_t h = uint32_t(parseI(arg));
@@ -6670,12 +6679,28 @@ bool pkgEngaged(const Entity& p) {
     for (int i = 0; i < g_engagedN; ++i) if (g_engaged[i].valid() && g_engaged[i] == p) return true;
     return false;
 }
+struct AmbientResume { Entity ped; uint64_t model = 0, after = 0, until = 0; };
+AmbientResume g_ambientResume[16];
+
+bool canRestoreAmbient(const Entity& p) {
+    return p.valid() && ENTITY::DOES_ENTITY_EXIST(p) && !PED::IS_PED_DEAD_OR_DYING(p, TRUE) &&
+        !pedProtected(p) && !findComp(p) && !findStaff(p) && !locoFind(p) &&
+        !PED::IS_PED_IN_COMBAT(p, Entity{}) && !PED::IS_PED_FLEEING(p) && !pairing(p) &&
+        !emoting(p) && standingFree(p);
+}
+
+void restoreAmbientBehaviour(const Entity& p) {
+    if (!canRestoreAmbient(p)) return;
+    clearFeet(p);
+    PED::SET_PED_KEEP_TASK(p, FALSE);
+    TASK::TASK_WANDER_STANDARD(p, 10.f, 10);
+}
+
 void pkgClear(const Entity& p) {
     Pkg* k = findPkg(p);
     if (!k) return;
     headLookClear(p);
-    if (ENTITY::DOES_ENTITY_EXIST(p) && !PED::IS_PED_DEAD_OR_DYING(p, TRUE) && !findComp(p) &&
-        !PED::IS_PED_IN_COMBAT(p, Entity{}) && !PED::IS_PED_FLEEING(p) && !k->scen && !emoting(p) && standingFree(p) && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) {
+    if (canRestoreAmbient(p) && !k->scen) {
         // (2.0.93) a walker walks on; someone who was standing about just stays as they are (their turn task ends)
         // (2.1.53) StandUp took them out of what they were doing (a bench, a lean, a scenario): they go back to the
         // nearest one within 8 m; nothing there, they walk on. Before, they just stood where they'd talked.
@@ -6683,16 +6708,15 @@ void pkgClear(const Entity& p) {
         if (engaged && nativeOk(N_NEAREST_SCENARIO)) {
             clearFeet(p);
             TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(p, ENTITY::GET_ENTITY_COORDS(p, FALSE), 8.f, -1, FALSE, TRUE, FALSE, FALSE);
-        } else if (k->walked || engaged) { clearFeet(p); PED::SET_PED_KEEP_TASK(p, FALSE); TASK::TASK_WANDER_STANDARD(p, 10.f, 10); }
+        } else if (k->walked || engaged) { restoreAmbientBehaviour(p); }
         else if (k->faced || k->kind == 'h' || k->kind == 'f') {
             // A task installed by ViceNet must not leave an ambient mission-owned ped idle.
-            clearFeet(p);
-            PED::SET_PED_KEEP_TASK(p, FALSE);
-            if (nativeOk(N_NEAREST_SCENARIO)) {
-                TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(p, ENTITY::GET_ENTITY_COORDS(p, FALSE), 4.f, 8000, FALSE, TRUE, FALSE, FALSE);
-            } else {
-                TASK::TASK_WANDER_STANDARD(p, 10.f, 10);
-            }
+            restoreAmbientBehaviour(p);
+        }
+    } else if (ENTITY::DOES_ENTITY_EXIST(p) && !k->scen && (k->faced || k->walked) && !findComp(p) && !findStaff(p) && emoting(p)) {
+        // A conversation ending during an activity releases its own task only once that activity is over.
+        for (auto& a : g_ambientResume) if (!a.ped.valid() || a.ped == p) {
+            a.ped = p; a.model = modelKey(p); a.after = nowMs() + 10000; a.until = nowMs() + 120000; break;
         }
     }
     for (auto& e : g_engaged) if (e.valid() && e == p) e = Entity{};  // (2.1.53) the next talk starts fresh
@@ -6700,6 +6724,13 @@ void pkgClear(const Entity& p) {
 }
 
 void maintainPkgs(uint64_t now) {
+    for (auto& a : g_ambientResume) {
+        if (!a.ped.valid()) continue;
+        if (now > a.until || !ENTITY::DOES_ENTITY_EXIST(a.ped) || modelKey(a.ped) != a.model || findPkg(a.ped) || findComp(a.ped) || findStaff(a.ped) || locoFind(a.ped)) { a = AmbientResume{}; continue; }
+        if (now < a.after || !canRestoreAmbient(a.ped)) continue;
+        if (ENTITY::GET_ENTITY_SPEED(a.ped) < 0.2f) restoreAmbientBehaviour(a.ped);
+        a = AmbientResume{};
+    }
     Entity me = PLAYER::PLAYER_PED_ID();
     for (auto& k : g_pkg) {
         if (!k.ped.valid()) continue;
