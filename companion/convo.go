@@ -46,6 +46,15 @@ func addDialogue(speakerID, targetID, text, source string, vanilla bool, ctx str
 		go hrtDesireFromLine(speakerID, targetID, text) // (2.1.28) flirting raises attraction
 	}
 	if !vanilla {
+		if speakerID == "player" || targetID == "player" {
+			peer := speakerID
+			if peer == "player" {
+				peer = targetID
+			}
+			if n := npcSnapshot(peer); n.Persistent && observedTextPresence(s, n).near && !playerHidden() {
+				recordPlayerSeen(n.Key, d.Time)
+			}
+		}
 		go questHeard(speakerID, targetID, text) // (2.2.6) quest steps that need a conversation
 	}
 	if speakerID == "player" && targetID != "" {

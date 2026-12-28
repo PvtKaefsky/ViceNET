@@ -1135,3 +1135,12 @@ No new endpoints or settings.
 
 ---
 ViceNet is not affiliated with SkyrimNet; the API mirrors its design so its ideas (and modders) carry over.
+
+
+## ViceNet 2.3.5
+
+- `GET /api/v1/navigation/trace` returns up to 4,096 recent ViceNet movement records, newest first. Use `?npc=NAME_OR_ID` to filter and `download=1` to export JSON. Each record includes the task owner, movement native, coordinates, separation, speed and raw navmesh result. Trace issue records also appear under `[path]` in the session log.
+- `GET /api/v1/phone/threads/{id}` includes independent `last_in_person` and `last_text` timestamps. A zero timestamp indicates no recorded event.
+- `GET /api/fw/employees` includes `coords` as `[x,y,z]` for workplaces with known coordinates.
+- `POST /api/fw/workplaces` accepts `{"place":"...","do":"delete"}`. It closes the player's business, removes the staff records and ledger, and clears its unfinished business visits. Active staff remember why they were fired. Property ownership, other operators in the building, and completed visit history remain recorded.
+- `POST /api/fw/roles` accepts `{"role":"old name","do":"edit","name":"new name","description":"..." }` or `{"role":"...","do":"delete"}`. A rename updates the active assignments. Deletion removes the role and all its staff records and fires active employees in the role.

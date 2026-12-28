@@ -154,8 +154,9 @@ func init() {
 }
 
 var (
-	presMu   sync.Mutex
-	presLast = map[string]time.Time{} // step + person -> last time they were sent or brought
+	presMu    sync.Mutex
+	presLast  = map[string]time.Time{} // step + person -> last time they were sent or brought
+	presFirst = map[string]time.Time{} // first placement attempt for this active encounter
 )
 
 func runQuestPresence() {
@@ -270,16 +271,23 @@ func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who 
 	}
 	presMu.Lock()
 	last := presLast[k]
+	first := presFirst[k]
 	presMu.Unlock()
 	mark := func() {
 		presMu.Lock()
-		presLast[k] = time.Now()
+		now := time.Now()
+		presLast[k] = now
+		if presFirst[k].IsZero() {
+			presFirst[k] = now
+		}
 		presMu.Unlock()
 	}
+	recovery := !first.IsZero() && time.Since(first) >= 24*time.Second && questArrivalPlayerReady(s, o, l)
 	if id, here := inWorld(s, n); here {
 		p, _ := s.ped(id)
 		d := math.Hypot(p.X-l.X, p.Y-l.Y)
-		if d <= 25 {
+		waiting := questArrivalPlayerReady(s, o, l)
+		if d <= 25 && (!waiting || (s.distToPlayer(p) <= questArrivalRadius(o) && math.Abs(p.Z-s.Player.Z) <= 2.5 && (p.Int == nil || *p.Int < 0 || *p.Int == s.Player.Interior))) {
 			if hangoutWithHost(s, q, n, p, k) { // (2.2.46) on an outing: with the friend who brought them
 				return
 			}
@@ -290,6 +298,17 @@ func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who 
 			return
 		}
 		mark()
+		if recovery && !p.Veh && !p.Combat && !p.Flee {
+			if x, y, z, ok := playerArrivalSpot(s, questArrivalRadius(o), pedSafeSpot); ok {
+				if (time.Since(first) >= visitRecoveryDelay || !onScreen(s, p.X, p.Y)) && placePed(id, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z)) {
+					presLog(k, n.Name+" was placed at a validated fallback point near "+l.Label)
+					return
+				}
+				sendCmd("ACT", "goto", id, noID, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z))
+				presLog(k, n.Name+" is approaching the player's side of "+l.Label)
+				return
+			}
+		}
 		if d > 150 && !onScreen(s, p.X, p.Y) {
 			if x, y, z, ok := safeNear(s, l.X, l.Y, l.Z); ok { // on the navmesh, never inside a solid building
 				placePed(id, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z))
@@ -311,9 +330,28 @@ func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who 
 		return
 	}
 	mark()
-	x, y, z, walk, ok := spawnSpotFor(s, l)
+	var x, y, z float64
+	var walk bool
+	if recovery {
+		x, y, z, ok = playerArrivalSpot(s, questArrivalRadius(o), pedSafeSpot)
+	}
+	if !recovery || !ok {
+		x, y, z, walk, ok = spawnSpotFor(s, l)
+	}
 	if !ok {
 		presLog(k, fmt.Sprintf("%s: no safe spot for %s near %s right now (trying again)", q.Title, n.Name, l.Label))
+		if !first.IsZero() && time.Since(first) >= time.Minute {
+			presMu.Lock()
+			noticeKey := q.ID + "/" + o.ID + "/arrival"
+			show := time.Since(presSaid[noticeKey]) >= time.Minute
+			if show {
+				presSaid[noticeKey] = time.Now()
+			}
+			presMu.Unlock()
+			if show {
+				noticeInfo("", q.Title, "Waiting for a safe arrival. Stand on nearby pavement at "+l.Label+" so the guests can reach you.")
+			}
+		}
 		return
 	}
 	nid, err := spawnPersonAt(n, x, y, z+0.3, 0)
@@ -333,6 +371,56 @@ func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who 
 		}(nid)
 	}
 	docWrite("quests", fmt.Sprintf("%s: %s is at %s for %q", q.Title, n.Name, l.Label, objWords(q, o)))
+}
+
+func questArrivalRadius(o *QuestObjective) float64 {
+	switch o.Type {
+	case "MeetNPC", "ReturnToNPC":
+		return max(3, pNum(o, "radius", 6))
+	case "MeetGroup":
+		return min(10, placeR(o, 25))
+	default:
+		return 12
+	}
+}
+
+func questArrivalPlayerReady(s *Snapshot, o *QuestObjective, l *QuestLocation) bool {
+	p := s.Player
+	if o.Status != ObjActive || p.PDead || p.Arr || p.Veh || p.Combat || p.Speed > 2 ||
+		math.Hypot(p.X-l.X, p.Y-l.Y) > min(25, placeR(o, 25)) {
+		return false
+	}
+	switch p.Mv {
+	case "underwater", "swim", "swimming", "fall", "climb", "ragdoll":
+		return false
+	}
+	return true
+}
+
+// When the map marker is inside bad geometry, search the player's actual
+// floor instead. The game's navmesh, not the camera, is the final requirement.
+func playerArrivalSpot(s *Snapshot, r float64, safe func(float64, float64, float64) (float64, float64, float64, int, bool)) (float64, float64, float64, bool) {
+	p := s.Player
+	heading := p.H * math.Pi / 180
+	for _, turn := range []float64{math.Pi, math.Pi / 2, -math.Pi / 2, 0} {
+		a := heading + turn
+		x, y, z, interior, ok := safe(p.X+r*.65*math.Cos(a), p.Y+r*.65*math.Sin(a), p.Z)
+		d := math.Hypot(x-p.X, y-p.Y)
+		if !ok || d < 1.5 || d >= r || math.Abs(z-p.Z) > 2.5 || int64(interior) != p.Interior {
+			continue
+		}
+		occupied := false
+		for _, ped := range s.Peds {
+			if !ped.Dead && dist(x, y, z, ped.X, ped.Y, ped.Z) < 1.25 {
+				occupied = true
+				break
+			}
+		}
+		if !occupied {
+			return x, y, z, true
+		}
+	}
+	return 0, 0, 0, false
 }
 
 // spawnSpotFor (2.2.10): where to make someone again for a step at l. In order: right at the place out of your
@@ -433,15 +521,26 @@ func questStepDone(q Quest, o QuestObjective, escorted bool) {
 // floor in a real interior), never inside a solid building that has no interior, and not in water. inter is the
 // interior it's in (0: outside).
 func pedSafeSpot(x, y, z float64) (float64, float64, float64, int, bool) {
+	return pedSafeSpotBefore(x, y, z, time.Time{})
+}
+
+func pedSafeSpotBefore(x, y, z float64, deadline time.Time) (float64, float64, float64, int, bool) {
 	if !gameActive() {
 		return 0, 0, 0, 0, false
 	}
 	// (2.2.10) outside first (not in an interior): a spot inside could be behind a locked door, and they walked into
 	// it; then not isolated, not water; then anything on the navmesh
 	for _, fl := range []int{2 | 4 | 8, 4 | 8, 2 | 8, 8} {
+		wait := 3 * time.Second
+		if !deadline.IsZero() {
+			wait = min(wait, time.Until(deadline))
+			if wait <= 0 {
+				break
+			}
+		}
 		req, ch := newReq()
 		sendCmd("PEDSAFE", req, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z), fmt.Sprint(fl))
-		b, err := awaitReply(req, ch, 3*time.Second)
+		b, err := awaitReply(req, ch, wait)
 		if err != nil {
 			return 0, 0, 0, 0, false
 		}

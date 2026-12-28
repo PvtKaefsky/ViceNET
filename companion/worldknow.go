@@ -44,6 +44,9 @@ func worldNotes(n NPC, target string) []string {
 	}
 	var out []string
 	out = append(out, worldSelfNotes(n)...)
+	if work, ok := npcWorkplaceOwner(n, currentWorld()); ok {
+		out = append(out, work.statement)
+	}
 	if c := colleagueNote(n, said); c != "" { // (2.2.65) who they know in it, when it comes up
 		out = append(out, c)
 	}
@@ -260,6 +263,10 @@ func worldPropertyNote(n NPC) []string {
 		return nil
 	}
 	p, ok := propertyAt(pl.X, pl.Y, pl.Name, 40)
+	work, employedThere := npcWorkplaceOwner(n, s)
+	if employedThere && (math.Hypot(s.Player.X-work.property.X, s.Player.Y-work.property.Y) <= 70 || work.property.ID == p.ID) {
+		return []string{work.statement}
+	}
 	if !ok {
 		return nil
 	}

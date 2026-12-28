@@ -161,6 +161,10 @@ func businessDay(day string) {
 			amt int
 		}
 		staffMu.Lock()
+		if severClosedLocked(place) {
+			staffMu.Unlock()
+			continue
+		}
 		l := ledgerLocked(place)
 		l.add(day, "made", made, fmt.Sprintf("%d working", len(es)))
 		net := made

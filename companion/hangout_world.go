@@ -450,6 +450,22 @@ func hangoutVenues(t hangoutTemplate, g NPC, c hgCircle, host, prop string) []st
 
 // hangoutWorldText: the prompt's part about the organiser's people and venues for this template.
 func hangoutWorldText(g NPC, p *hangoutPlan) string {
+	if p.GuestCount > 1 {
+		c := hangoutCircle(g)
+		guests := uniqStrings(append(append([]string{}, c.Friends...), c.Previous...))
+		var eligible []string
+		for _, key := range guests {
+			if n, ok := personaByKey(key); ok && n.VNID != "" && !n.Deceased && !playerHasMet(n) {
+				eligible = append(eligible, fmt.Sprintf("%s (%s)", n.Name, n.VNID))
+			}
+		}
+		out := "- Eligible friends the player has never met: " + firstNonEmpty(strings.Join(eligible, "; "), "none on record") + ". Only use these IDs as existing guests. Exclude everyone either side knows, except the organiser.\n"
+		if missing := p.GuestCount - len(eligible); missing > 0 {
+			out += gcText(g, gcEnsure(g, "friend", missing))
+			out += "- Fill remaining guest slots with distinct new_people as new friends of the organiser, even when they already have a social circle.\n"
+		}
+		return out
+	}
 	t, ok := hangoutTemplateByID(p.Template)
 	if !ok && p.PropertyID == "" && p.HostKey == "" {
 		// (2.2.59) no template: someone with no friends on record still has some (a new friend in new_people is one

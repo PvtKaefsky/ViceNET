@@ -520,6 +520,9 @@ func enrichPersona(key string) {
 	if a := clampAge(n, age); a > 0 {
 		age = a // the model's age band wins over a guess from a close-up
 	}
+	if n.FamilyAgeLocked {
+		age = n.Age
+	}
 	name := n.Name
 	var no nameOut
 	if roleUsable("meta") && (n.GameName == "" || n.KeepFirst) { // (2.0.13) the game named them: no new name; (2.1.6) unless they were given a first name
@@ -548,6 +551,11 @@ func enrichPersona(key string) {
 		}
 	}
 	dob := time.Date(year-age, time.Month(1+rand.Intn(12)), 1+rand.Intn(28), 0, 0, 0, 0, time.UTC)
+	if n.FamilyAgeLocked {
+		if saved, err := time.Parse("2006-01-02", n.DOB); err == nil {
+			dob = saved
+		}
+	}
 	withNPC(key, func(x *NPC) {
 		x.Name, x.Nickname, x.Age, x.DOB, x.Appearance = name, no.Nickname, age, dob.Format("2006-01-02"), ap
 		if x.GameName != "" && !x.KeepFirst {

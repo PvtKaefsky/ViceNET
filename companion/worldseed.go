@@ -648,7 +648,10 @@ func syncPlayerProperties() {
 	defer wrMu.Unlock()
 	changed := false
 	for _, w := range wps {
-		if w.Name == "" {
+		staffMu.Lock()
+		closed := severClosedLocked(w.Name)
+		staffMu.Unlock()
+		if w.Name == "" || closed {
 			continue
 		}
 		var found *WRProperty

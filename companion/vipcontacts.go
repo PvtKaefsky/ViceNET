@@ -82,10 +82,17 @@ func vipContactsOf(n NPC) []vipContact {
 		vipMu.Unlock()
 	}
 	worldEnsure()
+	var out []vipContact
+	work, employee := workplaceOwnerContact(n)
+	if employee {
+		out = append(out, work)
+	}
 	wrMu.Lock()
 	defer wrMu.Unlock()
-	var out []vipContact
 	for _, c := range l {
+		if employee && c.ActorID == work.ActorID {
+			continue
+		}
 		var a WRActor
 		if !effectiveLocked("actor", c.ActorID, &a) || a.Status == "dead" || a.Status == "left" {
 			continue

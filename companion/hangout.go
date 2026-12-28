@@ -360,6 +360,13 @@ func buildHangoutQuest(planID string, startNow bool) (string, error) {
 		if err == nil {
 			c, cerr := createQuest(q, "hangout")
 			if cerr == nil {
+				for _, vn := range c.NewPeople {
+					if !gcRatify(&c, vn) && c.Hangout.GroupIntroduction {
+						if guest, ok := personaByID(vn); ok && indexOf(c.Hangout.Participants, guest.Key) >= 0 {
+							_, _ = setBond(g, guest, "friend", "", "invited to a first introduction", "hangout")
+						}
+					}
+				}
 				hgMu.Lock()
 				p.Status, p.QuestID = "active", c.ID
 				hgMu.Unlock()
@@ -446,14 +453,13 @@ func parseHangoutQuest(out string, g NPC, p *hangoutPlan) (_ *Quest, resultErr e
 			return nil, err
 		}
 		info.GroupIntroduction = true
-	}
-	info.Names[g.Key] = g.Name
-	{ // (2.2.59) new people who are the organiser's thought-up contacts become those contacts (a bond, the record)
-		tmp := &Quest{ID: q.ID, Hangout: info}
-		for _, vn := range q.NewPeople {
-			gcRatify(tmp, vn)
+		for _, key := range info.Participants {
+			if guest, ok := personaByKey(key); ok && playerHasMet(guest) {
+				return nil, fmt.Errorf("%s is already known to the player and cannot be in this introduction's guest list", guest.Name)
+			}
 		}
 	}
+	info.Names[g.Key] = g.Name
 	// the surprises: kinds that fit a hangout, a step that validates, and never more than 5 steps in all
 	for _, sp := range hj.Hangout.Surprises {
 		switch sp.Kind {
@@ -749,7 +755,7 @@ func init() {
 			if q.Hangout != nil && q.Hangout.GroupIntroduction {
 				here = here[:0]
 				for _, k := range need {
-					if p, ok := s.ped(entOf(k)); ok && !p.Dead && !p.Veh && !p.Flee && s.distToPlayer(p) < 10 {
+					if p, ok := s.ped(entOf(k)); ok && !p.Dead && !p.Veh && !p.Flee && s.distToPlayer(p) < 10 && math.Abs(p.Z-s.Player.Z) <= 2.5 && (p.Int == nil || *p.Int < 0 || *p.Int == s.Player.Interior) {
 						here = append(here, k)
 					}
 				}
@@ -1338,27 +1344,27 @@ func hangoutWhereEveryone(q Quest, self NPC) string {
 		}
 	}
 	state := func(key string) string {
-		n := npcSnapshot(entOf(key))
-		if n.ID == "" {
-			return "isn't there yet"
+		n, _ := personaByKey(key)
+		p, visible := observedHangoutGuest(s, self, n)
+		if !visible && key != self.Key {
+			return "has no confirmed arrival you can observe; do not describe their clothes, looks, actions, parking or messages"
 		}
-		p, ok := s.ped(n.ID)
-		if !ok || p.Dead {
-			return "isn't there yet"
+		if key == self.Key {
+			return "is here"
 		}
 		if p.Veh && s.distToPlayer(p) < 15 {
 			return "is in the car with " + playerName()
 		}
-		if place != nil && math.Hypot(p.X-place.X, p.Y-place.Y) < 75 {
+		if place != nil && math.Hypot(p.X-place.X, p.Y-place.Y) < 25 && math.Abs(p.Z-s.Player.Z) < 3 {
 			return "is at " + place.Label + " now"
 		}
 		if s.distToPlayer(p) < 15 {
 			return "is with " + playerName()
 		}
 		if place != nil {
-			return "is on the way, not at " + place.Label + " yet"
+			return "is visible nearby but has not reached " + place.Label
 		}
-		return "is on the way"
+		return "is visible nearby"
 	}
 	var parts []string
 	for _, k := range append([]string{h.Organizer}, h.Participants...) {
@@ -1572,6 +1578,9 @@ func hangoutHeardKey(key, said string) {
 	p := latestPlan(key)
 	if p == nil || time.Since(p.Created) < 300*time.Millisecond {
 		return
+	}
+	if classifySocialRequest(said) > 1 && p.GuestCount < 2 {
+		return // a request for introductions cannot accept an unrelated existing proposal
 	}
 	switch {
 	case hangoutNoRe.MatchString(said):

@@ -32,6 +32,10 @@ func bizPlanAdded(p *bizPlan) {
 		return
 	}
 	bizMu.Lock()
+	if p.Done {
+		bizMu.Unlock()
+		return
+	}
 	if p.UID == "" {
 		p.UID = storyUID("business", int(time.Now().UnixNano()%100000), time.Now())
 	}

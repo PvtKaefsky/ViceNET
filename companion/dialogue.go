@@ -1036,7 +1036,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	if fullRes != nil {
 		if fullRes.err != nil {
-			if !errors.Is(fullRes.err, errAIOff) && !errors.Is(fullRes.err, errGameIdle) {
+			if !errors.Is(fullRes.err, errAIOff) && !errors.Is(fullRes.err, errGameIdle) && !errors.Is(fullRes.err, context.Canceled) {
 				notify("ViceNet AI error: " + truncate(fullRes.err.Error(), 160))
 			}
 			publish("system", "", "AI error: "+fullRes.err.Error(), nil)
@@ -1281,6 +1281,12 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	speech = varyOpener(n, tameSpanish(n, tameFillers(n, speech)))
 	speech = stripSpokenNumber(n, speech, action) // (2.0.61) numbers only through the contact actions
+	speech = activeGuestSpeech(n, speech)
+	if target == "player" {
+		if said, at := lastPlayerLineTo(firstNonEmpty(n.ID, n.Key)); time.Since(at) <= time.Minute {
+			action, params = routeWorkOwnerReply(s, n, said, speech, action, params)
+		}
+	}
 	// (2.2.49) the name they give a friend they're calling (BringFriend / InviteFriendToHangout) is theirs to say:
 	// Debbie's "I'll call Tasha" came out as "I'll call that woman" (someone else in the game is called Tasha)
 	keepName := ""
@@ -1541,11 +1547,16 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			case <-time.After(20 * time.Second):
 			}
 			if answeringPlayer {
-				if params == nil { params = map[string]string{} }
+				if params == nil {
+					params = map[string]string{}
+				}
 				words := strings.ToLower(playerWordsIn(trigger))
 				// Only player clothing requests, not autonomous outfit suggestions.
 				for _, word := range []string{"wear", "outfit", "clothes", "dress", "put on", "take off", "change into", "skirt", "shirt", "pants", "shoes", "copy"} {
-					if strings.Contains(words,word) { params["_manual_outfit"] = "1"; break }
+					if strings.Contains(words, word) {
+						params["_manual_outfit"] = "1"
+						break
+					}
 				}
 			}
 			runActionLLM(currentWorld(), npcSnapshot(speaker), action, params)
@@ -2384,9 +2395,11 @@ func promptExtras(n NPC, speaker, target string) []string {
 	}
 	out = append(out, gameMoodNote(speaker)...) // (2.1.95)
 	out = append(out, aftershockNote(speaker)...)
-	out = append(out, bizVisitorNote(speaker)...)        // (2.1.95) a business visitor knows why they're here
-	out = append(out, playerJobsNote(n)...)              // (2.2.54) the jobs the player is on, for the people with them
-	out = append(out, worldNotes(n, target)...)          // (2.2.56) the World Registry: who they are in it, and what they know when it's asked
+	out = append(out, bizVisitorNote(speaker)...) // (2.1.95) a business visitor knows why they're here
+	out = append(out, playerJobsNote(n)...)       // (2.2.54) the jobs the player is on, for the people with them
+	out = append(out, worldNotes(n, target)...)   // (2.2.56) the World Registry: who they are in it, and what they know when it's asked
+	out = append(out, contactRecency(n))
+	out = append(out, missionAssignments(n)...)
 	out = append(out, questPersonNote(n)...)             // (2.2.6) a quest they're part of (giver, someone to convince...)
 	out = append(out, hangoutNote(n)...)                 // (2.2.41) an outing they're on, or a plan they suggested
 	out = append(out, giftNote(n)...)                    // (2.2.59) what the player handed out or paid for, lately

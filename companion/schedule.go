@@ -415,6 +415,16 @@ func targetPublicText(speaker, target string) string {
 	if !ok {
 		return ""
 	}
+	s := currentWorld()
+	if s == nil {
+		return ""
+	}
+	if speaker != "player" {
+		viewer, ok := s.ped(speaker)
+		if !ok || !canObservePerson(s, viewer, p) {
+			return "You cannot see this person right now. Do not guess their current appearance."
+		}
+	}
 	t := publicLine(p)
 	if k := knownAbout(speaker, target); k != "" {
 		t = k + ". " + t

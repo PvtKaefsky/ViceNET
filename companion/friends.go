@@ -426,6 +426,16 @@ func watchFriendArrival(id, host string, reroute bool) {
 // here -> she comes (recalled out of sight); Jen is a friend nobody has met -> a friend by that name walks in
 // from out of sight.
 func fetchNamedFriend(s *Snapshot, n NPC, name, ask string) string {
+	if C().WorldRegistry {
+		if c, ok := workplaceOwnerContact(n); ok && (workOwnerNameMatches(name, c.Name) || (ownerMeetingAsk.MatchString(ask) && (name == "" || ownTopicRe.MatchString(name)))) {
+			msg, err := inviteWorkplaceOwner(s, n, c)
+			if err != nil {
+				publish("action", n.Name, "BringFriend: "+err.Error(), nil)
+				return ""
+			}
+			return msg
+		}
+	}
 	name = strings.TrimSpace(name)
 	// (2.2.49) "who" copied from the description ("for a new friend") is no description: the player's own words are
 	if a := strings.ToLower(strings.TrimSpace(ask)); a == "" || strings.Contains(a, "new friend") || a == "a friend of yours" || a == "friend" || a == "a friend" {
@@ -734,5 +744,5 @@ func playerHasMet(o NPC) bool {
 		return true
 	}
 	r := getRelation(o.Key, "player")
-	return r.Contact || r.Interactions > 0 || r.KnowsName["player"] || knowsNameOf("player", firstNonEmpty(o.ID, o.Key))
+	return r.Contact || r.Interactions > 0 || r.Familiarity > 0 || r.KnowsName["player"] || r.KnowsName[relKey(o.Key)]
 }
