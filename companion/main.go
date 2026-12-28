@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "2.3.9"
+const version = "2.4.0"
 
 var (
 	baseDir string // ...\mods\ViceNet
@@ -94,6 +94,7 @@ func main() {
 	go needsLoop() // (2.2.29)
 	go offersLoop()
 	go staffSandboxLoop()
+	go ownedStaffLoop() // (2.4.0) no game staff left to warn the player off in their own place
 	go sxLoadLoop()
 	go runProtection() // (2.2.39) friendly contact protection, fear and fight state
 	go runHangouts()   // (2.2.41) hangout surprises and friends' invitations

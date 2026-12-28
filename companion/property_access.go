@@ -7,7 +7,8 @@ package main
 // interior ID when it's known (learned the first time the owner stands inside), else its spot, within a tight
 // radius and on the same level (never a broad area). Selling the building or the business takes it away at once
 // (it's read from the records every time). The game's own trespass reactions (its scripted guards, the police)
-// are not changed: no property-scoped native for that has been verified, so none is used.
+// are not changed by a native (none property-scoped has been verified); instead (2.4.0, ownedstaff.go) the game's
+// own staff there are taken out of the world while the player is in, so nobody the game runs is left to warn them off.
 
 import (
 	"math"
@@ -88,6 +89,15 @@ func resolvePropertyAuthorization(x, y, z float64, interior int64) (string, stri
 	worldEnsure()
 	wrMu.Lock()
 	defer wrMu.Unlock()
+	best, ok := accessSpotAtLocked(x, y, z, interior)
+	if !ok {
+		return "", "", ""
+	}
+	return best.level, best.propID, best.name
+}
+
+// accessSpotAtLocked: the player's place covering (x, y, z, interior), learning its interior the first time.
+func accessSpotAtLocked(x, y, z float64, interior int64) (accessSpot, bool) {
 	best, bestD := accessSpot{}, math.Inf(1)
 	for _, a := range accessIndexLocked() {
 		if !a.covers(x, y, z, interior) {
@@ -102,7 +112,7 @@ func resolvePropertyAuthorization(x, y, z float64, interior int64) (string, stri
 		}
 	}
 	if best.level == "" {
-		return "", "", ""
+		return accessSpot{}, false
 	}
 	// the first time the owner stands inside right by it: its interior from then on
 	if best.interior == 0 && interior != 0 && math.Hypot(best.x-x, best.y-y) <= 10 && (z == 0 || best.z == 0 || math.Abs(best.z-z) <= 4) {
@@ -110,9 +120,15 @@ func resolvePropertyAuthorization(x, y, z float64, interior int64) (string, stri
 			p.InteriorID = interior
 			p.Revision++
 			saveWorldLocked()
+			accessIdx = nil
+			for _, a := range accessIndexLocked() {
+				if a.propID == best.propID && a.level == best.level {
+					best = a
+				}
+			}
 		}
 	}
-	return best.level, best.propID, best.name
+	return best, true
 }
 
 // playerOwnsPropertyAt: a building the player owns covers (x, y, z, interior).

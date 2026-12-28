@@ -1,5 +1,10 @@
 # ViceNet changelog
 
+## 2.4.0
+
+- **Nobody warns you off in a place you own.** In your business's premises or your building, the people the game itself put there to work (the clerk at the register, shop assistants, bouncers, guards) are taken out of the world while you're there, checked again every 2 seconds so one the game puts back goes too. Nobody the game runs is left to tell you that you can't go in the back or to set off the trespass warning. Your companions, the staff you hired, anyone ViceNet brought (the owner or manager who came over, visitors), story and mission characters, the police and customers stay. ViceNet keeps its record of the staff it knew (their name, memories, phone number); only the game's body goes. One notice per visit. Settings → World Registry: "Send the game's own staff home in places you own" (on).
+- **The landlord is known.** The owner and the manager of a business in a building someone else owns now know that person personally, by full name: they're on their World list (never masked as "that woman"), and their prompt says the building is theirs and that they rent from or deal with them. Staff still know the name only. Buying a business without its building now says whose building it is in the purchase notice.
+
 ## 2.3.9
 
 - **Group conversations are heard by everyone in them.** A line said in person went into the history of the speaker and the one it was said to only; the others standing there (companions, persistent people, anyone talking lately, within 12 m) never had it, so their replies, memories and diary missed it, and a text afterwards found them not remembering being with the others. Now everyone close enough to hear it gets it in their history, marked with who it was said to: your lines, NPC lines, and Game Master scenes.
