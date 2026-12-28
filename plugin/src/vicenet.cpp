@@ -1278,6 +1278,7 @@ void compWarpReset(const Entity& p) {
 }
 
 void bagLeave(const Entity& p);  // baghandover.h: the player's bag on their back is kept
+#include "explosion.h"  // which explosion types are one
 // (2.2.45) someone just let go: for 3 minutes they never fight you. Priya, Kristen and Natasha were dismissed with
 // guns in hand right after a shoot-out (you still armed): back in their own relationship group, with the bodyguard's
 // "never flee" and "fight armed or unarmed" still set, the game had all three in a fight within half a second, and
@@ -4653,7 +4654,12 @@ void sendSnapshot() {
         if (wm[0] == wm[0] && wm[0] >= 0.f && wm[0] <= 1.f) o.kf("mix", wm[0]);
     }
     o.ch('}');
-    o.kb("explosion", nativeOk(N_EXPLOSION) && FIRE::IS_EXPLOSION_IN_SPHERE(-1, pc, 80.f));
+    bool blast = nativeOk(N_EXPLOSION) && FIRE::IS_EXPLOSION_IN_SPHERE(-1, pc, 80.f);
+    if (blast) {  // explosion.h: only a kind that is one (a hydrant's jet, steam or smoke is not)
+        blast = false;
+        for (int t = 0; t <= BLAST_LAST && !blast; ++t) blast = blastTag(t) && FIRE::IS_EXPLOSION_IN_SPHERE(t, pc, 80.f);
+    }
+    o.kb("explosion", blast);
 
     o.key("peds"); o.ch('[');
     // 1.16.1: GET_AMBIENT_VOICE_NAME_HASH crashed the game under VISE (it reads a ped's audio entity without a
