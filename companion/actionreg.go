@@ -156,6 +156,7 @@ var builtinRules = map[string]string{
 	"FightAlongsidePlayer":  "player_in_combat() == true | player_is_shooting() == true | player_is_aiming() == true | nearby_npc_count > 0; is_hostile_to_player == false; is_in_vehicle == false; is_follower == false",
 	"CalmDown":              "is_in_combat == true | is_fleeing == true | is_knocked_down == true",
 	"ClearWantedLevel":      "is_police == true; get_wanted_level() > 0",
+	"CallOffPolice":         "is_in_combat == false; get_wanted_level() > 0; has_police_sway == true",
 	"RaiseWantedLevel":      "is_police == true; is_follower == false",
 	"CallPolice":            "is_police == false; is_follower == false; get_wanted_level() == 0",
 	"GiveItemToPlayer":      "get_inventory is_not_empty | mission_handover == true | holds_player_bag == true",

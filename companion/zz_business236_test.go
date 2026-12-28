@@ -553,3 +553,56 @@ func TestWorldListNamesKept236(t *testing.T) {
 		t.Fatalf("the owner's name stays: %q", got)
 	}
 }
+
+func TestPriceWords239(t *testing.T) {
+	for in, want := range map[string]int{"The asking price is four million. Cash.": 4000000, "two point four million, lock, stock": 2400000,
+		"eighty-five thousand and it's yours": 85000, "half a million": 500000, "$4 million": 4000000, "no number here": 0} {
+		if got := priceSaid(in); got != want {
+			t.Fatalf("%q: %d", in, got)
+		}
+	}
+}
+
+// a price said for the business (no action) is the offer, and "I have the cash" closes it
+func TestSpokenOffer239(t *testing.T) {
+	worldTestReset(t)
+	loadStaff()
+	p, b := biz236Setup(t, "Spoken Test Cafe", 5800, 5800)
+	ps := biz236People(t, '@', "Randy Seller")
+	biz236Bind(t, b.OwnerID, ps[0])
+	seller := npcSnapshot(ps[0].Key)
+	v := businessValue(b, p, false) * 12 // well over its value: theirs to ask
+	noteSaleOffer(seller, "im ready to purchase", "Fine. The asking price is "+commas(v)+" dollars, cash.")
+	noteSaleOffer(seller, "im ready to purchase", "The asking price is $"+commas(v)+". Cash. No contingencies.")
+	if !businessOfferOpen(seller) {
+		t.Fatal("the spoken price is an offer")
+	}
+	pm := biz236Money(t, payDone)
+	if !bizOfferHeard(seller.Key, "i have the full cash. $"+commas(v)) {
+		t.Fatal("yes with the money")
+	}
+	wrMu.Lock()
+	var id string
+	for k, a := range wr.Acquisitions {
+		if a.BusinessID == b.ID {
+			id = k
+		}
+	}
+	wrMu.Unlock()
+	biz236Wait(t, id, func(x WRAcquisition) bool { return x.Status == "completed" })
+	if pm.calls.Load() != 1 {
+		t.Fatal("paid once")
+	}
+}
+
+func TestTopicPlayerRaisedLater239(t *testing.T) {
+	o := &QuestObjective{Type: "SpeakToNPC", Params: map[string]any{"topic": "the zoning request", "requirePlayerInitiation": true, "requiredIntent": "request_payment"}}
+	sg := qSig{Outcomes: map[string]bool{"TopicIntroduced": true, "TopicAcknowledged": true}, RaisedBy: "npc"}
+	if ok, _ := topicStepDone(o, sg); ok {
+		t.Fatal("they raised it, you never did")
+	}
+	sg.PlayerRaised = true
+	if ok, why := topicStepDone(o, sg); !ok {
+		t.Fatal("you asked about it later: done", why)
+	}
+}

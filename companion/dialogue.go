@@ -454,6 +454,17 @@ func playerSays(target, text, source string) {
 			histLine = "(whispering, too quiet to make out)"
 		}
 		addHistory(target, speakerLabel, histLine)
+		if histLine == heard { // (2.3.9) the others in the conversation hear it too
+			others0 := map[string]bool{}
+			for _, o := range extraAddressees(text, target) {
+				others0[o] = true
+			}
+			for _, o := range overhearers(currentWorld(), "player", target) {
+				if !others0[o] {
+					addHistory(o, speakerLabel, heard+" (to "+npcName(target)+")")
+				}
+			}
+		}
 		if histLine == heard {
 			notePlayerSaid(target, heard) // (2.0.16) what the player tells them about themselves
 		}
@@ -1291,6 +1302,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if target == "player" {
 		if said, at := lastPlayerLineTo(firstNonEmpty(n.ID, n.Key)); time.Since(at) <= time.Minute {
 			action, params = routeWorkOwnerReply(s, n, said, speech, action, params)
+			if !strings.EqualFold(action, "OfferBusinessForSale") {
+				go noteSaleOffer(n, said, speech) // (2.3.9) a price said for the business is the offer
+			}
 		}
 	}
 	// (2.2.49) the name they give a friend they're calling (BringFriend / InviteFriendToHangout) is theirs to say:
@@ -1351,6 +1365,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		noteAskedPlayer(speaker, speech) // (2.0.16)
 	} else if !selfTalk {
 		addHistory(target, n.Name, speech)
+	}
+	if !selfTalk && vol != "whisper" { // (2.3.9) everyone else in the conversation hears it
+		shareLine(speaker, tgtID, n.Name, targetName, speech)
 	}
 	addDialogue(speaker, tgtID, speech, "ai", false, map[bool]string{true: "whisper", false: ""}[vol == "whisper"])
 	if tgtID == "player" {

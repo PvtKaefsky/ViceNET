@@ -591,6 +591,7 @@ func bizStatementLocked(b WRBusinessRef, p WRProperty, role string, n NPC) strin
 			} else {
 				s.WriteString(" They haven't said yes yet.")
 			}
+			s.WriteString(" The money is real: when they hand it over, the game takes it from them (never call it fake or a prop).")
 		} else if role == "owner" || b.ManagerCanSell {
 			fmt.Fprintf(&s, " If %s wants to buy it: name a price with OfferBusinessForSale, or turn it down.", pl)
 		}

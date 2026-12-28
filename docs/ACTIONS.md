@@ -126,6 +126,7 @@ on or off and its YAML edited on the dashboard's **Actions** page (`actions\*.ya
 
 | Action | What it does | Parameters | Rules | On by default |
 |---|---|---|---|---|
+| `CallOffPolice` | You have pull with the police (an official: mayor, deputy mayor, commissioner, judge, police chief...): make a call and get them to drop the chase after the player. *In game:* a phone call, then the player's wanted level is cleared. | none | `is_in_combat == false; get_wanted_level() > 0; has_police_sway == true` | yes |
 | `CallPolice` (experimental) | As a civilian: call the cops on the player. Only for real crimes. *In game:* VI_RAISE_PLAYER_WANTED_LEVEL to 1. | none | `is_police == false; is_follower == false; get_wanted_level() == 0` | yes |
 | `ClearWantedLevel` | As a cop: let the player go and call off the chase, because they talked you out of it, bribed you or convinced you it was a misunderstanding. *In game:* CLEAR_PLAYER_WANTED_LEVEL. | none | `is_police == true; get_wanted_level() > 0` | yes |
 | `RaiseWantedLevel` | As a cop: the player is irritating you, resisting, lying or committed a crime: call it in and make them wanted (or more wanted). *In game:* VI_RAISE_PLAYER_WANTED_LEVEL. | {"stars": "1-5 (optional)"} | `is_police == true; is_follower == false` | yes |

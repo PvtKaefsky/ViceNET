@@ -42,6 +42,7 @@ type qSig struct {
 	Epoch        int             // bumped by sigReset: a judgement that finishes after the step moved on is dropped
 	Outcomes     map[string]bool // TopicIntroduced, TopicAcknowledged, QuestionAsked, InformationProvided, OfferMade, AgreementReached, OfferRejected, PaymentRequested, PaymentAgreed, PaymentRefused, MessageDelivered
 	RaisedBy     string          // who brought the topic up first: "player" or "npc"
+	PlayerRaised bool            // (2.3.9) the player brought it up at some point (they may not have been first)
 	Evidence     []string        // the lines that counted, with who said them
 	topicJudging bool
 }
@@ -426,7 +427,14 @@ func init() {
 				if ok, why := topicStepDone(o, sg); ok && sg.Replies >= 1 {
 					return objResult{Done: true}
 				} else {
-					return objResult{Progress: fmt.Sprintf("talk to %s about %s (%s)", n.Name, topic, why)}
+					// (2.3.9) in plain words: the step's own description, then what's left to do
+					hint := map[string]string{
+						"not brought up yet":               "bring it up with " + n.Name,
+						"you have to bring it up":          "ask " + n.Name + " about it yourself",
+						"they haven't answered to it yet":  "wait for " + n.Name + "'s answer",
+						"the money hasn't been brought up": "bring up the money with " + n.Name,
+					}[why]
+					return objResult{Progress: fmt.Sprintf("%s: %s", firstNonEmpty(o.Description, "Talk to "+n.Name+" about "+topic), firstNonEmpty(hint, why))}
 				}
 			}
 			if sg.Replies >= need {
