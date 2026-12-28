@@ -84,8 +84,17 @@ func TestBagInWordsOnly(t *testing.T) {
 }
 
 func TestBagSays(t *testing.T) {
+	bagThingName("") // the table is read once; the test sets its own
+	old := bagNames
+	defer func() { bagNames = old }()
+	bagNames = map[string]string{}
 	if a, b, c := bagSays(nil), bagSays([]bagThing{{"961ede90", 1}}), bagSays([]bagThing{{"961ede90", 2}, {"c4068de5", 3}}); a != "it is empty" || b != "1 thing in it" || c != "5 things in it" {
 		t.Error(a, b, c)
+	}
+	// with the game's names: what is in it; one thing without a name and it's the count again
+	bagNames = map[string]string{"961ede90": "Jewel", "c4068de5": "Half a brick of cocaine"}
+	if a, b := bagSays([]bagThing{{"961ede90", 2}, {"C4068DE5", 3}}), bagSays([]bagThing{{"961ede90", 2}, {"0badf00d", 1}}); a != "2 Jewel, 3 Half a brick of cocaine" || b != "3 things in it" {
+		t.Error(a, "|", b)
 	}
 	for why, want := range map[string]string{"the player carries no bag": "You carry no bag to give", "they carry no bag": "Dana carries no bag",
 		"the player already carries something": "You already carry something", "they already carry something": "Dana already carries something",
