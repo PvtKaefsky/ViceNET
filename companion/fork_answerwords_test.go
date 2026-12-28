@@ -174,7 +174,7 @@ func Test_RUORD_73_HelpAnswered(t *testing.T) {
 }
 
 func Test_RUORD_74_OutingAnswered(t *testing.T) {
-	for line, want := range map[string]string{"Да, поехали.": "yes", "Нет проблем, поехали.": "yes", "Yeah, let's go.": "yes", "Может, в другой раз.": "no", "Not tonight.": "no", "Подожди.": ""} {
+	for line, want := range map[string]string{"Да, поехали.": "yes", "Нет проблем, поехали.": "yes", "Нет проблем.": "yes", "Нет проблем, но не сегодня.": "no", "Нет проблем, я пас.": "no", "Нет проблем, но что там?": "", "Yeah, let's go.": "yes", "Может, в другой раз.": "no", "Not tonight.": "no", "Подожди.": ""} {
 		got := ""
 		if hangoutNoRe.MatchString(line) {
 			got = "no"
