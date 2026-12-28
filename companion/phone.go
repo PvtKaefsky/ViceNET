@@ -126,13 +126,20 @@ func contacts() []Contact {
 		c.Role, c.Manager = staffTag(n.Key)
 		th := phoneData.Threads[n.Key]
 		for _, m := range th {
-			if m.From == "npc" && !m.Read {
+			if m.From == "npc" && !m.Read && m.Source != "in-person" {
 				c.Unread++
 			}
 		}
 		if len(th) > 0 {
 			l := th[len(th)-1]
-			c.Last, c.LastTime = l.Text, l.Time
+			c.Last = l.Text
+			// (2.3.2) only actual messages move a chat up the list: time spent in person (its grey note) doesn't
+			for i := len(th) - 1; i >= 0; i-- {
+				if !inPersonNote(th[i]) {
+					c.LastTime = th[i].Time
+					break
+				}
+			}
 			if inPersonNote(l) { // (2.2.23) the short form in the list too
 				c.Last = shortInPerson(l.Text)
 			}

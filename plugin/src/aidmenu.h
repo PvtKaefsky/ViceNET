@@ -154,6 +154,22 @@ void aidHaveNow(uint64_t now, bool force) {
     if (!aidBase()) { g_aidHave[0] = g_aidHave[1] = -1; return; }
     g_aidHave[0] = aidCarried(AID_ZOMBIX); g_aidHave[1] = aidCarried(AID_ADRENALINE);
     if (g_aidHave[0] < 0 || g_aidHave[1] < 0) g_aidHave[0] = g_aidHave[1] = -1;
+    // (2.3.2) what the menu goes by, in the log whenever it changes: the options show only with one carried
+    static int64_t said[2] = {-2, -2};
+    if (said[0] != g_aidHave[0] || said[1] != g_aidHave[1]) {
+        said[0] = g_aidHave[0]; said[1] = g_aidHave[1];
+        char m[200];
+        if (g_aidHave[0] < 0) {
+            scpy(m, "ViceNet: aid: the game's carried-item count isn't available here (", sizeof m);
+            appendS(m, sizeof m, !nativeOk(AID_N_INV_ID) ? "inventory id native missing" : (!nativeOk(AID_N_QTY) ? "item count native missing" : "no inventory for the player yet"));
+            appendS(m, sizeof m, "): Zombix and Adrenaline aren't offered");
+        } else {
+            scpy(m, "ViceNet: aid: you carry ", sizeof m); appendU(m, sizeof m, uint64_t(g_aidHave[0]));
+            appendS(m, sizeof m, " Zombix and "); appendU(m, sizeof m, uint64_t(g_aidHave[1]));
+            appendS(m, sizeof m, " Adrenaline");
+        }
+        logLine(m);
+    }
 }
 void aidSnapKeys(Out& o) {
     aidHaveNow(nowMs(), false);

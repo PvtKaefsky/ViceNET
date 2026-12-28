@@ -39,6 +39,7 @@ func aidTrack(s *Snapshot) {
 	if s == nil {
 		return
 	}
+	aidSayCarried(s)
 	now := time.Now()
 	type one struct {
 		id                string
@@ -342,4 +343,19 @@ func aidWhy(name, pick, why string) string {
 		return "You moved away from " + name
 	}
 	return menuWhy(name, why)
+}
+
+var aidSaid string
+
+// aidSayCarried (2.3.2): what the menu goes by, in the session log whenever it changes (Zombix and Revive only show
+// with one carried, and nothing said why when they didn't).
+func aidSayCarried(s *Snapshot) {
+	t := "the game doesn't report the carried count (old ViceNet.asi, or the count isn't available): Zombix and Revive aren't offered"
+	if s.Player.Zbx != nil && s.Player.Adr != nil {
+		t = fmt.Sprintf("you carry %d Zombix and %d Adrenaline (Zombix shows on Give... / Interact with one or more; Revive on somebody down with an Adrenaline)", *s.Player.Zbx, *s.Player.Adr)
+	}
+	if t != aidSaid {
+		aidSaid = t
+		docWrite("aid", t)
+	}
 }
