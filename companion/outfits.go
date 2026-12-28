@@ -1886,10 +1886,11 @@ func outfitActions() []*ActionDef {
 					prm["_failed"] = "nobody like that around"
 					return ""
 				}
+				manual := manualOutfitRequested(prm)
 				go func() {
 					time.Sleep(1200 * time.Millisecond)
 					r := wearDescribedR(pid, strings.Split(prm["what"], ","))
-					if r.ok() && manualOutfitRequested(prm) { manualOutfitApplied(pid,true) }
+					if r.ok() && manual { manualOutfitApplied(pid,true) }
 					outfitReport(n, pid, name, prm["what"], r, "put on") // (2.2.36) verified: what's really on
 				}()
 				return ""
@@ -1918,13 +1919,14 @@ func outfitActions() []*ActionDef {
 					prm["_failed"] = "nothing to change"
 					return ""
 				}
+				manual := manualOutfitRequested(prm)
 				go func() {
 					time.Sleep(1200 * time.Millisecond)
 					if err := changeOutfitItem(pid, prm["wear"], prm["off"]); err != nil {
 						publish("action", n.Name, "ChangeOutfitItem: "+err.Error(), nil)
 						return
 					}
-					if manualOutfitRequested(prm) { manualOutfitApplied(pid,true) }
+					if manual { manualOutfitApplied(pid,true) }
 					emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: fmt.Sprintf("%s changed clothes%s", name, map[bool]string{true: " (" + n.Name + " changed them)"}[pid != n.ID]), ShortLived: true, Importance: 2})
 				}()
 				return ""
@@ -1939,13 +1941,14 @@ func outfitActions() []*ActionDef {
 					prm["_failed"] = "nobody like that around"
 					return ""
 				}
+				manual := manualOutfitRequested(prm)
 				go func() {
 					time.Sleep(1200 * time.Millisecond)
 					if _, err := takeOff(pid, "everything"); err != nil {
 						publish("action", n.Name, "RemoveOutfit: "+err.Error(), nil)
 						return
 					}
-					if manualOutfitRequested(prm) { manualOutfitApplied(pid,false) }
+					if manual { manualOutfitApplied(pid,false) }
 					emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: name + " took all their clothes off", ShortLived: true, Importance: 2})
 				}()
 				return ""
@@ -1960,6 +1963,7 @@ func outfitActions() []*ActionDef {
 					prm["_failed"] = "nobody like that around"
 					return ""
 				}
+				manual := manualOutfitRequested(prm)
 				go func() {
 					time.Sleep(1200 * time.Millisecond)
 					got, err := takeOff(pid, firstNonEmpty(prm["what"], "outfit"))
@@ -1967,7 +1971,7 @@ func outfitActions() []*ActionDef {
 						publish("action", n.Name, "TakeOffClothes: "+err.Error(), nil)
 						return
 					}
-					if manualOutfitRequested(prm) { manualOutfitApplied(pid,true) }
+					if manual { manualOutfitApplied(pid,true) }
 					emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: fmt.Sprintf("%s took off %s", name, got), ShortLived: true, Importance: 2})
 				}()
 				return ""
@@ -1978,11 +1982,12 @@ func outfitActions() []*ActionDef {
 			eligible: elig,
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
 				pid, _ := outfitTarget(n, prm["who"])
+				manual := manualOutfitRequested(prm)
 				go func() {
 					time.Sleep(1200 * time.Millisecond)
 					if err := putOriginalBack(pid); err != nil {
 						publish("action", n.Name, "PutOwnClothesBack: "+err.Error(), nil)
-					} else if manualOutfitRequested(prm) { manualOutfitApplied(pid,true) }
+					} else if manual { manualOutfitApplied(pid,true) }
 				}()
 				return ""
 			}},
@@ -1997,11 +2002,12 @@ func outfitActions() []*ActionDef {
 					prm["_failed"] = "nobody like that around"
 					return ""
 				}
+				manual := manualOutfitRequested(prm)
 				go func() {
 					time.Sleep(1200 * time.Millisecond)
 					if err := copyOutfit(pid, src); err != nil {
 						publish("action", n.Name, "CopyOutfit: "+err.Error(), nil)
-					} else if manualOutfitRequested(prm) { manualOutfitApplied(pid,true) }
+					} else if manual { manualOutfitApplied(pid,true) }
 				}()
 				return ""
 			}},
