@@ -116,6 +116,7 @@ type NPC struct {
 	Outfit        string     `json:"outfit,omitempty"`       // (2.0.67) the 12-byte outfit key (hex) they were seen in: the same look when respawned
 	OutfitMK      string     `json:"outfit_mk,omitempty"`    // the model it was read on
 	DynamicBio    *bool      `json:"dynamic_bio,omitempty"`  // (2.1.74) their bio rewritten once per in-game day (nil: the old all-companions switch)
+	ManualOutfitLock bool `json:"manual_outfit_lock,omitempty"` // player-directed outfit disables location automation
 	KeptClothes   []string   `json:"kept_clothes,omitempty"` // (2.1.74) the pieces a companion keeps on (16 hex each)
 	// (2.2.38) the outfit set for them on the dashboard ("permanent"): put back on them after a respawn or a
 	// restart, companion or not; the last few changes (revisions) and the last outfit verified with their whole
