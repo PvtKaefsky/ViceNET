@@ -59,6 +59,8 @@ type WRProperty struct {
 	OwnershipSource string `json:"ownershipSource,omitempty"`
 	// (2.2.58) the businesses in the building (one building can have several; the player's business can rent)
 	Businesses []WRBusinessRef `json:"businesses,omitempty"`
+	// (2.3.6) the game's interior ID for it, learned when the player stood inside it as its owner (0: not known)
+	InteriorID int64 `json:"interiorId,omitempty"`
 }
 
 // WRBusinessRef (2.2.58): a business operating in a property: who runs it (not the same as who owns the building).
@@ -67,6 +69,22 @@ type WRBusinessRef struct {
 	Name      string `json:"name"`
 	Operator  string `json:"operatorId"` // "player" for the player's business
 	ManagerID string `json:"managerId,omitempty"`
+	// (2.3.6) the business's own leadership, kept apart from the building's owner (WRProperty.OwnerID): who owns
+	// the business, who manages it now (one manager), whether the manager may sell it, and who held either before
+	OwnerID        string   `json:"ownerId,omitempty"` // an actor, a ViceNet person or "player"
+	Category       string   `json:"category,omitempty"`
+	PropertyID     string   `json:"propertyId,omitempty"`
+	ManagerCanSell bool     `json:"managerCanSell,omitempty"`
+	ManagerSource  string   `json:"managerSource,omitempty"` // procedural, owner, sever, succession, acquisition, dashboard, mod:<name>
+	PrevOwnerID    string   `json:"previousOwnerId,omitempty"`
+	PrevManagerIDs []string `json:"previousManagerIds,omitempty"`
+	CreatedAt      string   `json:"createdAt,omitempty"`
+	// (2.3.6) bought by the player: the finalized acquisition (its record is in the registry's acquisitions)
+	AcquisitionID    string `json:"acquisitionId,omitempty"`
+	AcquiredGameDate string `json:"acquiredGameDate,omitempty"` // the in-game date ("December 28")
+	AcquiredTxID     string `json:"acquisitionTransactionId,omitempty"`
+	PurchasePrice    int    `json:"purchasePrice,omitempty"`
+	IncludesProperty bool   `json:"includesProperty,omitempty"`
 }
 
 // WROrg: any organization: government, department, party, campaign, corporation, gang, crew, institution.
@@ -234,6 +252,10 @@ type worldStore struct {
 	Identified  map[string]string         `json:"identified"`  // ViceNet person -> the gang the game put them in (noted once)
 	EventQuests map[string]string         `json:"eventQuests"` // quest id -> the world event it is (political, government, property, gang)
 	FollowUps   map[string]*WRFollowUp    `json:"followUps"`   // (2.2.58) parent quest id -> the opportunity that came of it
+	// (2.3.6) business sales to the player: offers, accepted deals, payments and finalized acquisitions
+	Acquisitions map[string]*WRAcquisition `json:"acquisitions"`
+	// (2.3.6) one-time facts already given to someone (business-acquisition:<businessId>:<transactionId>:<npcId>)
+	MemoryKeys map[string]string `json:"memoryKeys"`
 }
 
 var (
@@ -267,10 +289,15 @@ func loadWorld() {
 		}
 	}
 	fixMaps(st)
-	wr, wrPath, wrCache = st, p, map[string]any{}
+	reconcileAcqs(st) // (2.3.6) a purchase payment cut off by a crash: uncertain, never paid twice
+	resume := acqUnfinished(st)
+	wr, wrPath, wrCache, bizIdx, accessIdx = st, p, map[string]any{}, nil, nil
 	rebuildGangCacheLocked()
 	wrMu.Unlock()
 	seedWorld()
+	if resume {
+		go resumeAcquisitions() // (2.3.6) paid and not finished (a crash between): finished now, no new payment
+	}
 }
 
 func fixMaps(st *worldStore) {
@@ -316,6 +343,12 @@ func fixMaps(st *worldStore) {
 	if st.FollowUps == nil {
 		st.FollowUps = map[string]*WRFollowUp{}
 	}
+	if st.Acquisitions == nil {
+		st.Acquisitions = map[string]*WRAcquisition{}
+	}
+	if st.MemoryKeys == nil {
+		st.MemoryKeys = map[string]string{}
+	}
 }
 
 // worldLocked: the store, loaded (caller holds wrMu after this returns).
@@ -332,6 +365,7 @@ func saveWorldLocked() {
 	wrDirty = false
 	colDirty.Store(true) // (2.2.65) who knows whom through their organizations
 	wrCache = map[string]any{}
+	bizIdx, accessIdx = nil, nil // (2.3.6) who leads which business: rebuilt on the next look
 	rebuildGangCacheLocked()
 	b, err := json.MarshalIndent(wr, "", " ")
 	if err != nil {
@@ -749,7 +783,7 @@ func removeProvider(modID string, purge bool) bool {
 			pr.ProviderRemovedBy = modID
 		}
 	}
-	wrCache = map[string]any{}
+	wrCache, bizIdx, accessIdx = map[string]any{}, nil, nil
 	saveWorldLocked()
 	wrMu.Unlock()
 	if found {

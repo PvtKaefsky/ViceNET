@@ -1036,10 +1036,16 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	if fullRes != nil {
 		if fullRes.err != nil {
-			if !errors.Is(fullRes.err, errAIOff) && !errors.Is(fullRes.err, errGameIdle) && !errors.Is(fullRes.err, context.Canceled) {
-				notify("ViceNet AI error: " + truncate(fullRes.err.Error(), 160))
+			if cancelledErr(fullRes.err) {
+				// (2.3.6) a turn that was called off (you said something newer, they left, it stalled and was asked
+				// again): not an error, never on the HUD
+				docWrite("turn", n.Name+": request called off ("+fullRes.err.Error()+")")
+			} else {
+				if !errors.Is(fullRes.err, errAIOff) && !errors.Is(fullRes.err, errGameIdle) {
+					notify("ViceNet AI error: " + truncate(fullRes.err.Error(), 160))
+				}
+				publish("system", "", "AI error: "+fullRes.err.Error(), nil)
 			}
-			publish("system", "", "AI error: "+fullRes.err.Error(), nil)
 			if dturn.left() <= 0 || time.Now().After(dturn.Deadline) || errors.Is(fullRes.err, context.Canceled) {
 				// (2.3.0) the turn's attempts or time are used up (or it was superseded): not started again
 				whyNoLine(speaker, target, chain, "no answer within the turn (its attempts were used)")
@@ -1351,7 +1357,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		offerVoiced(speaker, speech) // (2.2.29) what they were to ask is said now
 	}
 	tr.mark("spoken")
-	publish("speech", n.Name+" → "+targetName, speech, map[string]any{"tone": toneOf(tone).Name, "volume": vol, "call": lastCallFor(n.Name)})
+	publish("speech", n.Name+" → "+targetName, speech, map[string]any{"tone": toneOf(tone).Name, "volume": vol, "call": lastDialogueCallFor(n.Name)})
 	if prev := echoesOther(speaker, speech); prev != "" { // (2.1.53) only backing up what someone else said
 		docWrite("guardrail", n.Name+" would only have agreed with \""+truncate(prev, 60)+"\" ("+truncate(speech, 60)+"): not said")
 		whyNoLine(speaker, target, chain, "a guardrail dropped it")
@@ -2070,7 +2076,7 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 	keepThought(best.ID, thought, line, "")
 	addHistory(best.ID, n.Name, line)
 	addDialogue(best.ID, "", line, "reaction", false, "")
-	publish("speech", n.Name, line, map[string]any{"reaction_to": eventText, "call": lastCallFor(n.Name)})
+	publish("speech", n.Name, line, map[string]any{"reaction_to": eventText, "call": lastDialogueCallFor(n.Name)})
 	u := sayToneVU(best.ID, n.Name, line, tone, n, "", true) // (2.2.6) the combat model's line: it cuts a normal one off
 	if volumeOf(tone, false) == "shout" {
 		go shoutHeard(best.ID, "", line)

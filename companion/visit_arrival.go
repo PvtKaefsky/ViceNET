@@ -31,12 +31,19 @@ func recoverVisitArrival(v *Visit, n NPC, s *Snapshot) bool {
 		if (v.Target == "player" && live.Inpv) || (!live.Veh && math.Hypot(live.X-p.X, live.Y-p.Y) <= 5 && math.Abs(live.Z-p.Z) <= 2.5 && (live.Int == nil || *live.Int < 0 || *live.Int == p.Interior)) {
 			return false
 		}
+		if onScreen(s, live.X, live.Y) { // (2.3.6) in view: never teleported (they keep walking)
+			return false
+		}
 	}
 	probe := *s
 	probe.Player = p
 	deadline := time.Now().Add(5 * time.Second)
 	x, y, z, ok := playerArrivalSpot(&probe, 5, func(x, y, z float64) (float64, float64, float64, int, bool) {
-		return pedSafeSpotBefore(x, y, z, deadline)
+		sx, sy, sz, in, ok := pedSafeSpotBefore(x, y, z, deadline)
+		if ok && onScreen(s, sx, sy) { // (2.3.6) a spot in view is never used
+			return 0, 0, 0, 0, false
+		}
+		return sx, sy, sz, in, ok
 	})
 	if !ok {
 		return false

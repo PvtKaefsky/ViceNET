@@ -11,11 +11,18 @@ import (
 var workRoleEvidence = regexp.MustCompile("(?i)\\b(bartender|barista|bellhop|concierge|receptionist|cashier|shopkeeper|clerk|server|waiter|waitress|cook|chef|bouncer|security guard|doorman|front desk|housekeep\\w*|deli worker|store manager|works? at|on (?:the )?shift|on duty)\\b")
 var ownerMeetingAsk = regexp.MustCompile("(?i)\\b(?:introduce|meet|see|speak (?:to|with)|talk (?:to|with)|bring|call|set up|arrange|connect)\\b.{0,65}\\b(?:owner|landlord|boss|proprietor)\\b")
 
+// (2.3.6) asking for the manager / the owner of the business ("can I speak to your manager?", "who's in charge
+// here?", "I want to make the owner an offer")
+var managerAsk = regexp.MustCompile(`(?i)\b(?:your|the) (?:manager|supervisor|shift lead)\b|\bwho(?:'s| is) (?:in charge|running (?:this|the) place|the manager)\b|\bwhoever (?:runs|is in charge of) (?:this|the) place\b`)
+var ownerAsk = regexp.MustCompile(`(?i)\b(?:call|get|speak (?:to|with)|talk (?:to|with)|meet|see|arrange|set up|bring|tell|ask)\b.{0,60}\b(?:the|your) (?:owner|boss|proprietor)\b|\b(?:person|guy|lady|woman|man) who owns (?:this|the) (?:place|business|restaurant|bar|shop|store|club|hotel)\b|\bmake the owner an offer\b|\bbuy this (?:place|business|restaurant|bar|shop|store|club|hotel)\b`)
+
 type workplaceOwner struct {
 	property  WRProperty
 	site      string
-	owner     ActorView
+	owner     ActorView // (2.3.6) the business's owner (not the building's)
 	statement string
+	business  WRBusinessRef // (2.3.6)
+	role      string        // worker | manager | owner
 }
 
 func workplaceName(s string) string {
@@ -134,6 +141,9 @@ func npcWorkplaceOwner(n NPC, s *Snapshot) (workplaceOwner, bool) {
 	if n.Key == "" || n.Deceased || !C().WorldRegistry {
 		return workplaceOwner{}, false
 	}
+	if b, p, role, ok := bizRoleOf(n); ok { // (2.3.6) the owner or the manager of a business: theirs first
+		return describeWorkOwner(p, b.Name, n, role), true
+	}
 	var name, kind string
 	var x, y, z float64
 	if e, ok := employeeByKey(n.Key); ok && e.Status == "active" {
@@ -145,7 +155,7 @@ func npcWorkplaceOwner(n NPC, s *Snapshot) (workplaceOwner, bool) {
 	}
 	if name == "" && n.ObservedWorkProperty != "" {
 		if p, ok := propertyByID(n.ObservedWorkProperty); ok {
-			return describeWorkOwner(p, n.ObservedWorkSite), true
+			return describeWorkOwner(p, n.ObservedWorkSite, n, "worker"), true
 		}
 	}
 	observed := false
@@ -164,6 +174,9 @@ func npcWorkplaceOwner(n NPC, s *Snapshot) (workplaceOwner, bool) {
 		}
 	}
 	site := p.Name
+	if !strings.EqualFold(workplaceName(name), workplaceName(p.Name)) && !strings.EqualFold(workplaceName(name), workplaceName(p.Place)) {
+		site = name // (2.3.6) a business by its own name inside a building called something else
+	}
 	if kind != "" {
 		site = workBusinessInside(p, kind)
 	}
@@ -173,7 +186,7 @@ func npcWorkplaceOwner(n NPC, s *Snapshot) (workplaceOwner, bool) {
 		})
 		saveNPCStore()
 	}
-	return describeWorkOwner(p, site), true
+	return describeWorkOwner(p, site, n, "worker"), true
 }
 
 func workBusinessInside(p WRProperty, kind string) string {
@@ -202,24 +215,40 @@ func workBusinessInside(p WRProperty, kind string) string {
 	return name
 }
 
-func describeWorkOwner(p WRProperty, site string) workplaceOwner {
-	wrMu.Lock()
-	defer wrMu.Unlock()
-	person, _ := actorViewLocked(p.OwnerID)
-	owner := ownerWordsLocked(p)
-	line := fmt.Sprintf("[YOUR WORKPLACE] You work at %s. The owner of %s is %s.", firstNonEmpty(site, p.Name), p.Name, owner)
-	if person.ID != "" && !person.Dead && p.OwnerID != "player" {
-		line += " You know " + person.Name + " through your job. If asked to invite them now, use BringFriend with that person's exact name. Say the invitation is for later if you have only offered to make the call."
+// describeWorkOwner: what someone at a business knows of it (2.3.6: the business's own owner and manager from its
+// World Registry record, the building's owner kept apart). role: worker, manager or owner.
+func describeWorkOwner(p WRProperty, site string, n NPC, role string) workplaceOwner {
+	b, ok := ensureBusinessLeadership(p.ID, firstNonEmpty(site, p.Name))
+	if q, ok2 := propertyByID(p.ID); ok2 {
+		p = q
 	}
-	return workplaceOwner{property: p, site: site, owner: person, statement: line}
+	wrMu.Lock()
+	if !ok { // no business record (another mod keeps this building's businesses): the building's owner, as before
+		person, _ := actorViewLocked(p.OwnerID)
+		line := fmt.Sprintf("[YOUR WORKPLACE] You work at %s. The owner of %s is %s.", firstNonEmpty(site, p.Name), p.Name, ownerWordsLocked(p))
+		wrMu.Unlock()
+		return workplaceOwner{property: p, site: site, owner: person, statement: line, role: role}
+	}
+	person, _ := actorViewLocked(b.OwnerID)
+	line := bizStatementLocked(b, p, role, n)
+	wrMu.Unlock()
+	if role != "owner" && b.AcquisitionID != "" { // found after the purchase: the same one fact the others got
+		giveAcquisitionMemory(n, b)
+	}
+	return workplaceOwner{property: p, site: firstNonEmpty(site, b.Name), owner: person, statement: line, business: b, role: role}
 }
 
+// workplaceOwnerContact: the owner of the business they work at (2.3.6: the business's owner, not the building's).
 func workplaceOwnerContact(n NPC) (vipContact, bool) {
 	work, ok := npcWorkplaceOwner(n, currentWorld())
-	if !ok || work.owner.ID == "" || work.owner.Dead || work.owner.ID == "player" || work.owner.VN == n.VNID && n.VNID != "" {
+	if !ok || work.role == "owner" || work.owner.ID == "" || work.owner.Dead || work.owner.ID == "player" || work.owner.VN == n.VNID && n.VNID != "" {
 		return vipContact{}, false
 	}
-	return vipContact{ActorID: work.owner.ID, Name: work.owner.Name, What: "owns " + work.property.Name + ", the building where you work", Kind: "owner"}, true
+	what := "owns " + firstNonEmpty(work.business.Name, work.property.Name) + ", where you work"
+	if work.business.ID == "" {
+		what = "owns " + work.property.Name + ", the building where you work"
+	}
+	return vipContact{ActorID: work.owner.ID, Name: work.owner.Name, What: what, Kind: "owner"}, true
 }
 
 func workOwnerNameMatches(input, name string) bool {
@@ -232,47 +261,54 @@ var ownerInviteWords = regexp.MustCompile(`(?i)\b(ill|i'll|i will|let me|i can) 
 var ownerInviteLater = regexp.MustCompile(`(?i)\b(tomorrow|next (?:week|month)|in \d+ hours?|at \d{1,2}(?::\d\d)?|later today|after (?:work|breakfast|lunch|dinner))\b`)
 var namedOwnerInviteAsk = regexp.MustCompile(`(?i)\b(ask|bring|call|get|introduce|meeting|meet|connect|speak|talk|set up)\b`)
 
+// routeWorkOwnerReply (2.3.6): asked for the manager or the owner of the business they work at, with a reply that
+// agrees and no action chosen (or the generic BringFriend / MeetPlayer): the dedicated action, so the call really
+// happens (its own checks: a dead or missing leader isn't "called"). Never when they refuse or put it off.
 func routeWorkOwnerReply(s *Snapshot, speaker NPC, request, speech, action string, params map[string]string) (string, map[string]string) {
-	if s == nil || !C().ActionsEnabled || !actionEnabled("BringFriend") || npcRefuses(speech) ||
-		ownerInviteLater.MatchString(request+" "+speech) || !namedOwnerInviteAsk.MatchString(request) {
+	if s == nil || !C().ActionsEnabled || npcRefuses(speech) || ownerInviteLater.MatchString(request+" "+speech) {
 		return action, params
 	}
-	a := actionByName("BringFriend")
+	if action != "" && !strings.EqualFold(action, "MeetPlayer") && !strings.EqualFold(action, "BringFriend") {
+		return action, params
+	}
+	agreed := action != "" || ownerInviteWords.MatchString(strings.ReplaceAll(speech, "’", "'"))
+	if !agreed {
+		return action, params
+	}
 	ped, here := s.ped(speaker.ID)
-	if a == nil || !here || !a.eligible(ped, speaker, s) {
+	if !here {
 		return action, params
 	}
-	c, ok := workplaceOwnerContact(speaker)
-	if !ok {
-		return action, params
+	try := func(name string) bool {
+		a := actionByName(name)
+		return a != nil && actionEnabled(name) && a.eligible(ped, speaker, s)
 	}
-	words := strings.Fields(c.Name)
-	named := nameInFold(request, c.Name) || len(words) > 1 && nameInFold(request, words[len(words)-1])
-	if !named && !ownerMeetingAsk.MatchString(request) {
-		return action, params
-	}
-	if strings.EqualFold(action, "MeetPlayer") || strings.EqualFold(action, "BringFriend") ||
-		(action == "" && ownerInviteWords.MatchString(strings.ReplaceAll(speech, "’", "'"))) {
-		return "BringFriend", map[string]string{"name": c.Name, "who": "the owner of your workplace"}
+	switch {
+	case managerAsk.MatchString(request) && try("CallWorkplaceManager"):
+		return "CallWorkplaceManager", map[string]string{}
+	case (ownerAsk.MatchString(request) || ownerMeetingAsk.MatchString(request) || ownerNamed(speaker, request)) && try("CallWorkplaceOwner"):
+		return "CallWorkplaceOwner", map[string]string{}
 	}
 	return action, params
 }
 
+// ownerNamed: the request names the owner of their workplace ("can you call Michelle?").
+func ownerNamed(speaker NPC, request string) bool {
+	if !namedOwnerInviteAsk.MatchString(request) {
+		return false
+	}
+	c, ok := workplaceOwnerContact(speaker)
+	if !ok {
+		return false
+	}
+	words := strings.Fields(c.Name)
+	return nameInFold(request, c.Name) || len(words) > 1 && nameInFold(request, words[len(words)-1])
+}
+
+// inviteWorkplaceOwner: the owner of their workplace comes (2.3.6: the shared leadership call).
 func inviteWorkplaceOwner(s *Snapshot, speaker NPC, contact vipContact) (string, error) {
-	vn, err := wrResolveActor(contact.ActorID, "employee asked to introduce the building owner")
-	if err != nil {
-		return "", err
+	if contact.ActorID == "" {
+		return "", errors.New("nobody to call")
 	}
-	owner, ok := apiPerson(vn)
-	if !ok || owner.Deceased {
-		return "", errors.New(contact.Name + " is unavailable")
-	}
-	if id, here := inWorld(s, owner); here {
-		p, _ := s.ped(id)
-		if s.distToPlayer(p) <= 12 {
-			return owner.Name + " is already nearby", nil
-		}
-	}
-	reason := speaker.Name + " asked you to meet " + playerName() + " at their workplace"
-	return startVisit(owner, speaker.ID, false, reason)
+	return inviteWorkplaceLeader(s, speaker, "owner")
 }

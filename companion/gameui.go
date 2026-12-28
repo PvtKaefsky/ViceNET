@@ -71,6 +71,14 @@ func gameUI(kind, title, body string, secs float64, answers []string, pic string
 
 // gameUIx: raw keeps the kind as it is (a style picked in Settings > Notices: tip, toast, hudN...).
 func gameUIx(kind, title, body string, secs float64, answers []string, pic string, onAnswer func(int), raw bool) {
+	// (2.3.6) no full-screen notices at all: the game's banner, big message and choice panel are never shown
+	// (nothing else is shown in their place)
+	if kind == UIBanner || kind == UIBig || kind == UIChoice {
+		if onAnswer != nil {
+			go onAnswer(-1)
+		}
+		return
+	}
 	title, body = tr(uiText(title)), tr(uiText(body)) // (2.0.76) tr: the chosen language
 	if body == "" && title == "" {
 		return
@@ -281,12 +289,6 @@ func uiTip(tag, text string, secs float64) {
 	}
 	gameUIReq(UITip, "", text, secs, nil, "", "tag:"+tag)
 }
-
-// uiBig: something big just happened (attacked, someone lost).
-func uiBig(head, text string) { gameUI(UIBig, head, text, 5, nil, "", nil) }
-
-// uiBanner: a banner headline (a meeting, an arrival).
-func uiBanner(head string, pic string) { gameUI(UIBanner, head, "", 4, nil, pic, nil) }
 
 // uiCard: a person's message or payment, with their picture.
 func uiCard(npc, title, text string) { noticePicture(npc, title, text) } // (2.1.37) the picture style

@@ -162,6 +162,9 @@ func fallbackFollowUp(cx followCtx, g NPC, plan string) (string, error) {
 // playerOwnPlace (2.2.70): one of the player's own places (a workplace of theirs, by name or within 60 m): never
 // off limits for a job (Gas Station Xero on gang ground was refused for the visit's own follow-up there).
 func playerOwnPlace(x, y float64, name string) bool {
+	if playerPlaceNamed(name) || ((x != 0 || y != 0) && playerHasPropertyAccess(x, y, 0, 0)) { // (2.3.6) bought or confirmed
+		return true
+	}
 	for _, wp := range workplaces() {
 		if (name != "" && strings.EqualFold(strings.TrimSpace(wp.Name), strings.TrimSpace(name))) || ((x != 0 || y != 0) && math.Hypot(wp.X-x, wp.Y-y) < 60) {
 			return true

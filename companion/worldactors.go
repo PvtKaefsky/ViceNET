@@ -657,10 +657,12 @@ func worldOnDeath(vn, how string) {
 		bumpRevisionLocked("organization", o.ID)
 		changes = append(changes, change{o.ID, v.Name, next})
 	}
-	if len(vacated) > 0 || len(changes) > 0 || left {
+	bizChanges := businessOnDeathLocked(ids, how) // (2.3.6) a business owner or manager who died: replaced (never revived)
+	if len(vacated) > 0 || len(changes) > 0 || left || len(bizChanges) > 0 {
 		saveWorldLocked()
 	}
 	wrMu.Unlock()
+	bizSuccessionEvents(bizChanges)
 	for _, id := range vacated {
 		worldEvent("government.official_removed", map[string]any{"officeId": id, "actorId": vn, "reason": "died"}, "")
 	}

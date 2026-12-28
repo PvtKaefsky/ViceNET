@@ -172,13 +172,44 @@ func lastCallFor(who string) int64 {
 	return lastCallBy[who]
 }
 
+// (2.3.6) a dialogue line is shown the moment its first sentence is ready, while its call is still streaming: the
+// call gets its number when it starts, so the line links to IT (not to whatever else that person's AI did last,
+// such as picking an animation)
+var lastDialogueCallBy = map[string]int64{}
+
+func dialogueRole(role string) bool {
+	return role == "default" || role == "dialogue" || role == "combat"
+}
+
+// reserveCallID: a number for a call that's starting (recordCall keeps it).
+func reserveCallID(role, who string) int64 {
+	callMu.Lock()
+	defer callMu.Unlock()
+	callID++
+	if who != "" && dialogueRole(role) {
+		lastDialogueCallBy[who] = callID
+	}
+	return callID
+}
+
+// lastDialogueCallFor: the dialogue call that wrote this person's latest line (0: none yet).
+func lastDialogueCallFor(who string) int64 {
+	callMu.Lock()
+	defer callMu.Unlock()
+	return lastDialogueCallBy[who]
+}
+
 func recordCall(c *AICall) {
 	callMu.Lock()
-	callID++
-	c.ID = callID
+	if c.ID == 0 {
+		callID++
+		c.ID = callID
+	}
 	if c.Who != "" {
 		lastCallBy[c.Who] = c.ID
-		if v, ok := pendingCtx.LoadAndDelete(c.Who); ok && c.Kind == "chat" { // (2.2.37) the breakdown, with the real usage
+		// (2.2.37) the breakdown, with the real usage; (2.3.6) only on the dialogue call it was made for
+		if v, ok := pendingCtx.Load(c.Who); ok && c.Kind == "chat" && dialogueRole(c.Role) {
+			pendingCtx.Delete(c.Who)
 			r := v.(*ctxReport)
 			r.ActualTokens, r.CachedTokens, r.TotalMS = c.PromptTok, c.CachedTok, c.LatencyMS
 			c.Context = &ctxCallInfo{Profile: string(r.Profile), Budget: r.Budget, Estimated: r.Estimated, Sections: r.Sections,
@@ -387,6 +418,9 @@ func chatWithSCtx(ctx context.Context, role, provider string, m ModelParam, maxT
 	}
 	p, ok := providerByID(provider)
 	rec := &AICall{Time: time.Now(), Kind: "chat", Role: role, Provider: provider, Model: m.Name, Request: forLog(msgs), Who: who}
+	if dialogueRole(role) {
+		rec.ID = reserveCallID(role, who) // (2.3.6) its number now: the line shown mid-stream links to it
+	}
 	in := inferOf(ctx)
 	prio := rolePrio(role)
 	if in != nil {
@@ -450,13 +484,29 @@ func chatWithSCtx(ctx context.Context, role, provider string, m ModelParam, maxT
 			body["stream_options"] = map[string]any{"include_usage": true}
 		}
 	}
-	// (2.2.38) per-role options (IntelEngine): reasoning effort, and JSON output where the provider takes it
+	// (2.2.38) per-role options (IntelEngine): reasoning effort, and JSON output where the provider takes it.
+	// (2.3.6) The reasoning setting reaches every provider: OpenRouter's reasoning object; DeepSeek's thinking
+	// switch; reasoning_effort for OpenAI and every other OpenAI-compatible API (NanoGPT, Groq, NVIDIA, custom...).
+	// Before, only OpenRouter and OpenAI's own reasoning models got it: on any other provider it did nothing.
+	isDeepSeek := p.ID == "deepseek" || strings.Contains(strings.ToLower(p.BaseURL), "api.deepseek.com")
 	if rc, ok := C().Roles[role]; ok {
-		if rc.ReasoningEffort != "" {
-			if strings.HasPrefix(p.ID, "openrouter") {
-				body["reasoning"] = map[string]any{"effort": rc.ReasoningEffort}
-			} else if isOpenAI && reasoning {
-				body["reasoning_effort"] = rc.ReasoningEffort
+		if eff := rc.ReasoningEffort; eff != "" {
+			switch {
+			case strings.HasPrefix(p.ID, "openrouter"):
+				if eff == "none" {
+					body["reasoning"] = map[string]any{"effort": "none", "exclude": true}
+				} else {
+					body["reasoning"] = map[string]any{"effort": eff, "exclude": true} // thought, never said
+				}
+			case isDeepSeek:
+				// handled below (its thinking switch)
+			case isOpenAI && !reasoning:
+				// a model without reasoning: the field would be refused
+			default:
+				body["reasoning_effort"] = eff
+				if isOpenAI && maxTokens > 0 && eff != "none" && eff != "minimal" {
+					body["max_completion_tokens"] = maxTokens + 1024
+				}
 			}
 		}
 		if rc.JSONOutput && onDelta == nil && (strings.HasPrefix(p.ID, "openrouter") || isOpenAI) && msgsAskJSON(msgs) {
@@ -468,9 +518,14 @@ func chatWithSCtx(ctx context.Context, role, provider string, m ModelParam, maxT
 			}
 		}
 	}
-	if p.ID == "deepseek" || strings.Contains(strings.ToLower(p.BaseURL), "api.deepseek.com") {
-		// (2.0.51) DeepSeek's models think first by default (slow, and the thinking eats max_tokens): off
-		body["thinking"] = map[string]any{"type": "disabled"}
+	if isDeepSeek {
+		// (2.0.51) DeepSeek's models think first by default (slow, and the thinking eats max_tokens): off, unless
+		// (2.3.6) the role asks for reasoning
+		if rc, ok := C().Roles[role]; ok && rc.ReasoningEffort != "" && rc.ReasoningEffort != "none" {
+			body["thinking"] = map[string]any{"type": "enabled"}
+		} else {
+			body["thinking"] = map[string]any{"type": "disabled"}
+		}
 	}
 	isOR := strings.HasPrefix(p.ID, "openrouter")
 	foreground := in != nil && in.Foreground
@@ -488,6 +543,9 @@ func chatWithSCtx(ctx context.Context, role, provider string, m ModelParam, maxT
 			body["provider"] = pr
 			rec.Routing = pr
 		}
+	}
+	if rc, ok := C().Roles[role]; ok && len(rc.Params) > 0 {
+		applyRoleParams(body, rc.Params, isOpenAI) // (2.3.6) the role's own parameters, last: they win
 	}
 	url := strings.TrimRight(p.BaseURL, "/") + "/chat/completions"
 	rec.URL = url
@@ -616,7 +674,7 @@ func chatWithSCtx(ctx context.Context, role, provider string, m ModelParam, maxT
 	}
 	if resp.StatusCode/100 != 2 || len(out.Choices) == 0 {
 		rec.Error = fmt.Sprintf("HTTP %d: %s", resp.StatusCode, truncate(string(raw), 600))
-		if isOR && body["reasoning"] != nil && resp.StatusCode == 400 && reasoningRefused(string(raw)) {
+		if (isOR && body["reasoning"] != nil || body["reasoning_effort"] == "none") && resp.StatusCode == 400 && reasoningRefused(string(raw)) {
 			// (2.3.0) this model can't think less than "minimal": remembered, and asked again once that way
 			if _, had := noReasoningOff.LoadOrStore(m.Name, true); !had {
 				rec.Error += " (reasoning can't be switched off for this model: asking again with minimal reasoning)"
@@ -915,4 +973,40 @@ func listModels(pid string) ([]string, error) {
 		ids = append(ids, d.ID)
 	}
 	return ids, nil
+}
+
+// applyRoleParams (2.3.6): a role's own request parameters put into the request body (they win over the role's
+// other settings). "extra_body" (as the OpenAI SDKs call extra fields) is unpacked into the body too. model,
+// messages and stream stay ViceNet's; on OpenAI's own API max_tokens is sent as max_completion_tokens.
+func applyRoleParams(body map[string]any, params map[string]any, isOpenAI bool) {
+	put := func(k string, v any) {
+		switch k {
+		case "model", "messages", "stream", "stream_options", "extra_body":
+			return
+		case "max_tokens":
+			if isOpenAI {
+				delete(body, "max_tokens")
+				k = "max_completion_tokens"
+			} else {
+				delete(body, "max_completion_tokens")
+			}
+		case "reasoning":
+			delete(body, "reasoning_effort") // one reasoning setting: the one given here
+		case "reasoning_effort":
+			delete(body, "reasoning")
+		}
+		if v == nil {
+			delete(body, k)
+			return
+		}
+		body[k] = v
+	}
+	for k, v := range params {
+		put(k, v)
+	}
+	if eb, ok := params["extra_body"].(map[string]any); ok {
+		for k, v := range eb {
+			put(k, v)
+		}
+	}
 }

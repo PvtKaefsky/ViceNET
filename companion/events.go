@@ -492,7 +492,6 @@ func detectEvents(prev, cur *Snapshot) {
 		}
 		if p.Combat && p.Rel == 5 && !p.Follower && !p.Guard && s2d(cur, p) < 45 && time.Since(attackNoticeAt[p.ID]) > 2*time.Minute {
 			attackNoticeAt[p.ID] = time.Now()
-			uiBig("UNDER ATTACK", npcName(p.ID)+" is attacking you.")
 		}
 		if p.Combat && !o.Combat {
 			addEvent(cur, "fight", "combat-"+p.ID, time.Minute, 3, who+" started a fight", p.X, p.Y, p.Z, []string{p.ID}, false)

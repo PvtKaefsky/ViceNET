@@ -49,6 +49,9 @@ func txnKey(qid, oid string) string { return qid + "/" + oid }
 
 // questTxn: the recorded transaction for a step, if any.
 func questTxn(qid, oid string) (QuestTransaction, bool) {
+	if isAcqID(qid) { // (2.3.6) a business purchase keeps its one transaction in the World Registry
+		return acqTxn(qid)
+	}
 	questMu.Lock()
 	defer questMu.Unlock()
 	q := questByID[qid]
@@ -75,6 +78,10 @@ func questTxnOn(q *Quest, oid string) (QuestTransaction, bool) {
 
 // putTxn: record (or update) a step's transaction on the live quest, and save.
 func putTxn(t QuestTransaction) {
+	if isAcqID(t.QuestID) { // (2.3.6) see questTxn
+		putAcqTxn(t)
+		return
+	}
 	questMu.Lock()
 	defer questMu.Unlock()
 	q := questByID[t.QuestID]

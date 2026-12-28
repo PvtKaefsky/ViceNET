@@ -88,6 +88,10 @@ func noteTrespass(id string) {
 		return
 	}
 	x, y := s.Player.X, s.Player.Y
+	if playerHasPropertyAccess(s.Player.X, s.Player.Y, s.Player.Z, s.Player.Interior) { // (2.3.6) their own place
+		docWrite("stealth", npcName(id)+"'s warning (the game's trespass line) ignored: "+playerName()+" is in their own place")
+		return
+	}
 	if p, ok := s.ped(id); ok {
 		x, y = p.X, p.Y
 	}
@@ -107,13 +111,15 @@ func noteTrespass(id string) {
 // trespassAt: the player is somewhere they've been warned off, near (x, y).
 func trespassAt(x, y float64) bool {
 	tzMu.Lock()
-	defer tzMu.Unlock()
+	hit := false
 	for _, z := range tzone {
 		if time.Now().Before(z.until) && math.Hypot(z.x-x, z.y-y) <= 60 {
-			return true
+			hit = true
+			break
 		}
 	}
-	return false
+	tzMu.Unlock()
+	return hit && !accessAtXY(x, y) // (2.3.6) never in the player's own building or business
 }
 
 // trespassNote: for anyone (not a companion) where the player has been warned off.

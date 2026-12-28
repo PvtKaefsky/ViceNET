@@ -28,7 +28,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.3.5"
+#define VN_VERSION "2.3.6"
 
 namespace {
 
@@ -891,6 +891,11 @@ struct Companion { Entity ped; bool ofCar = false; /* (2.1.85) driving or riding
     float px = 0, py = 0; uint64_t movedAt = 0, unstuckUntil = 0; int stuckN = 0;
     bool crouched = false, climbTried = false, navUp = false; uint64_t navAt = 0, coverAt = 0;
     uint64_t vaultTried = 0, vaultFaced = 0, vaultApproach = 0, vaultUntil = 0, traceAt = 0;
+    // (2.3.6) guarded obstacle vault: continuous progress (not reset by recovery tries), the geometry probes and
+    // the last attempt (never the same failed vault again right away)
+    uint64_t progSince = 0; float progBest = 0;
+    uint8_t obsStage = 0; int obsProbe = 0; uint64_t obsAt = 0, obsCool = 0, obsVaultAt = 0, obsFailAt = 0;
+    Vector3 obsPos{}, obsDir{}, obsLand{}, obsFailPos{}; float obsHitD = 0;
     bool sneakMove = false; uint64_t crouchTryAt = 0;  // (2.2.31) following you crouched while you move
     // (2.2.35) locomotion phase 3: nav mode (for the debug report), single file while their formation spot isn't
     // standable ground (a car, a wall, a doorframe), and the side steps already tried (not the same one twice)
@@ -3020,6 +3025,165 @@ bool tryObservedVault(Companion& c, const Entity& me, const Vector3& here, const
     return true;
 }
 
+// ---------------------------------------------------------------- (2.3.6) guarded obstacle vaulting
+// A companion who's been getting nowhere for ~7 s, after at least two of the normal recovery steps (side step,
+// route planner, your path) have failed, may vault what's in their way - only when the game's geometry shows all of:
+//   1. something solid at knee height right in front of them, in the direction they need to go (a fence, a low
+//      wall, a barrier: map geometry or a static object; never a car or a person);
+//   2. nothing at head height over it (a plausible vault height, not a wall);
+//   3. open space beyond it at head height;
+//   4. ground right beyond it at their own level (within 0.6 m down / 1.0 m up: never a drop to another floor,
+//      never off a roof, a balcony or a railing with a fall behind it), on the game's navmesh, closer to you;
+//   5. them facing it (turned first if not).
+// Any check fails: nothing happens and the normal recovery goes on. A vault that didn't get them across isn't tried
+// again at that spot for a minute, and no vault at all for 15 s. The player's own observed vaults are untouched.
+constexpr int OBS_FLAGS = 1 | 16;  // map geometry and objects (cars and people are the normal avoidance's)
+int obsProbeStart(const Vector3& a, const Vector3& b, const Entity& ignore) {
+    if (!nativeOk(N_OB_PROBE) || !nativeOk(N_OB_RESULT)) return 0;
+    return vh::invoke<int>(N_OB_PROBE, v3(a.x, a.y, a.z), v3(b.x, b.y, b.z), OBS_FLAGS, ignore, 7);
+}
+// -1 still running, 0 the probe failed, 1 done (hit, where)
+int obsProbeRead(int h, bool& hit, Vector3& at) {
+    alignas(16) uint64_t hb[2] = {0, 0}, endc[2] = {0, 0}, norm[2] = {0, 0};
+    alignas(16) Entity ent;
+    int st = vh::invoke<int>(N_OB_RESULT, h, reinterpret_cast<Any>(hb), reinterpret_cast<Any>(endc), reinterpret_cast<Any>(norm), reinterpret_cast<Any>(&ent));
+    if (st == 1) return -1;
+    if (st != 2) return 0;
+    hit = (hb[0] & 0xFF) != 0;
+    memcpy(&at, endc, 12);
+    return 1;
+}
+bool shouldAttemptObstacleVault(Companion& c, const Vector3& here, const Vector3& dest, bool atSpot, uint64_t now) {
+    if (atSpot || now < c.obsCool || !nativeOk(N_TASK_CLIMB) || !nativeOk(N_OB_PROBE) || !nativeOk(N_OB_RESULT)) return false;
+    if (c.stuckN < 2 || !c.progSince || now - c.progSince < 7000) return false;  // normal recovery first, and really stuck
+    float dx = dest.x - here.x, dy = dest.y - here.y, dz = dest.z - here.z;
+    if (dx * dx + dy * dy < 2.5f * 2.5f || dz > 1.2f || dz < -1.2f) return false;  // same level only: never toward another floor
+    if (PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) || PED::IS_PED_FLEEING(c.ped) || PED::IS_PED_RAGDOLL(c.ped) ||
+        PED::IS_PED_IN_COMBAT(c.ped, Entity{}) || (nativeOk(N_IS_CLIMBING) && vh::invoke<bool>(N_IS_CLIMBING, c.ped))) return false;
+    if (c.obsFailAt && now - c.obsFailAt < 60000 && dist3(here, c.obsFailPos) < 1.5f) return false;  // that one failed
+    return true;
+}
+// detectVaultableObstacle / validateVaultLanding: the four probes, one per tick; obsStage 1..4 running, 0 idle
+bool detectVaultableObstacle(Companion& c, uint64_t now) {
+    if (!c.obsProbe) return false;
+    bool hit = false; Vector3 at{};
+    int r = obsProbeRead(c.obsProbe, hit, at);
+    if (r < 0) return now - c.obsAt < 1000;  // still running (given up after 1 s)
+    c.obsProbe = 0;
+    auto fail = [&](const char*) { c.obsStage = 0; c.obsCool = now + 15000; c.obsFailAt = now; c.obsFailPos = c.obsPos; return false; };
+    if (r == 0) return fail("probe");
+    Vector3 p = c.obsPos, f = c.obsDir;
+    switch (c.obsStage) {
+    case 1: {  // knee height: something solid within 1 m ahead
+        if (!hit) return fail("nothing in the way");
+        float hd = __builtin_sqrtf((at.x - p.x) * (at.x - p.x) + (at.y - p.y) * (at.y - p.y));
+        if (hd > 1.0f) return fail("too far");
+        c.obsHitD = hd;
+        c.obsStage = 2;
+        c.obsProbe = obsProbeStart(v3(p.x, p.y, p.z + 1.55f), v3(p.x + f.x * 1.3f, p.y + f.y * 1.3f, p.z + 1.55f), c.ped);
+        break;
+    }
+    case 2:  // head height over it: clear (a vault height, not a wall)
+        if (hit) return fail("too high");
+        c.obsStage = 3;
+        c.obsProbe = obsProbeStart(v3(p.x + f.x * (c.obsHitD + 0.2f), p.y + f.y * (c.obsHitD + 0.2f), p.z + 1.6f),
+                                   v3(p.x + f.x * (c.obsHitD + 1.8f), p.y + f.y * (c.obsHitD + 1.8f), p.z + 1.6f), c.ped);
+        break;
+    case 3: {  // open space beyond it
+        if (hit) return fail("no room beyond");
+        Vector3 l = v3(p.x + f.x * (c.obsHitD + 1.2f), p.y + f.y * (c.obsHitD + 1.2f), p.z);
+        c.obsLand = l;
+        c.obsStage = 4;
+        c.obsProbe = obsProbeStart(v3(l.x, l.y, p.z + 1.4f), v3(l.x, l.y, p.z - 1.4f), c.ped);
+        break;
+    }
+    case 4:  // ground right beyond it at their level
+        if (!hit) return fail("no ground beyond (a drop)");
+        if (at.z < p.z - 0.6f || at.z > p.z + 1.0f) return fail("another level");
+        c.obsLand = at;
+        c.obsStage = 5;  // geometry done: the landing is checked (validateVaultLanding)
+        return false;
+    default:
+        return fail("state");
+    }
+    if (!c.obsProbe) return fail("probe");
+    c.obsAt = now;
+    return false;
+}
+bool validateVaultLanding(Companion& c, const Vector3& dest) {
+    if (!nativeOk(0x75BE663549E37178ull)) return false;
+    alignas(16) float sp[4] = {0, 0, 0, 0};
+    if (!vh::invoke<bool>(0x75BE663549E37178ull, c.obsLand, TRUE, reinterpret_cast<Any>(sp), 8) || (sp[0] == 0.f && sp[1] == 0.f)) return false;
+    float h2 = (sp[0] - c.obsLand.x) * (sp[0] - c.obsLand.x) + (sp[1] - c.obsLand.y) * (sp[1] - c.obsLand.y);
+    float vz = sp[2] - c.obsLand.z; if (vz < 0) vz = -vz;
+    if (h2 > 0.8f * 0.8f || vz > 0.6f) return false;  // stricter than landSafe: the navmesh right where they land
+    float before = dist3(c.obsPos, dest), after = dist3(c.obsLand, dest);
+    return after < before - 0.8f;  // and it gets them closer to you
+}
+bool validateVaultAlignment(Companion& c) {
+    float heading = ENTITY::GET_ENTITY_HEADING(c.ped);  // radians in this build
+    float fx = -fsin(heading), fy = fsin(heading + 1.5707963f);
+    return fx * c.obsDir.x + fy * c.obsDir.y >= 0.9f;  // within ~25 degrees
+}
+// tryObstacleVault: true when it issued something this tick (a turn or the vault): the caller leaves them be.
+bool tryObstacleVault(Companion& c, const Entity& me, const Vector3& here, const Vector3& dest, bool atSpot, bool separated, int slot, uint64_t now) {
+    // continuous progress toward you: reset only by real progress (1 m closer), never by a recovery try
+    float d = dist3(here, dest);
+    if (atSpot || d < 2.f) { c.progSince = now; c.progBest = d; c.obsStage = 0; return false; }
+    if (!c.progSince || d < c.progBest - 1.0f) { c.progSince = now; c.progBest = d; }
+    if (c.obsVaultAt) {  // a vault was issued: did it get them across?
+        if (now - c.obsVaultAt < 2600) return false;
+        float gone = (here.x - c.obsPos.x) * c.obsDir.x + (here.y - c.obsPos.y) * c.obsDir.y;
+        c.obsVaultAt = 0;
+        if (gone >= 1.0f && here.z > c.obsPos.z - 0.8f) {  // across, and not down a level
+            c.stuckN = 0; c.climbTried = false; c.movedAt = now; c.progSince = now; c.progBest = d; c.unstuckUntil = 0;
+            c.navFar = false; c.navUp = false;
+            followTask(c.ped, me, slot);  // following as before
+            pathTrace(c.ped, me, here, "companion_follow", "result", "obstacle_vault_crossed", 0, separated);
+        } else {
+            c.obsFailAt = now; c.obsFailPos = c.obsPos;
+            pathTrace(c.ped, me, here, "companion_follow", "result", "obstacle_vault_failed", 0, separated);
+        }
+        c.obsCool = now + 15000;
+        return false;
+    }
+    if (c.obsStage == 0) {
+        if (!shouldAttemptObstacleVault(c, here, dest, atSpot, now)) return false;
+        float dx = dest.x - here.x, dy = dest.y - here.y, l = __builtin_sqrtf(dx * dx + dy * dy);
+        c.obsPos = here; c.obsDir = v3(dx / l, dy / l, 0.f);
+        c.obsStage = 1;
+        c.obsProbe = obsProbeStart(v3(here.x, here.y, here.z + 0.45f), v3(here.x + c.obsDir.x * 1.2f, here.y + c.obsDir.y * 1.2f, here.z + 0.45f), c.ped);
+        c.obsAt = now;
+        if (!c.obsProbe) { c.obsStage = 0; c.obsCool = now + 15000; }
+        return false;
+    }
+    if (c.obsStage <= 4) {
+        if (dist3(here, c.obsPos) > 0.7f) { c.obsStage = 0; c.obsProbe = 0; return false; }  // they moved: not that one
+        detectVaultableObstacle(c, now);
+        return false;
+    }
+    // stage 5: the geometry is a vault; the landing and the facing decide
+    if (dist3(here, c.obsPos) > 0.7f || !validateVaultLanding(c, dest)) {
+        c.obsStage = 0; c.obsCool = now + 15000; c.obsFailAt = now; c.obsFailPos = c.obsPos;
+        return false;
+    }
+    if (!validateVaultAlignment(c)) {
+        constexpr uint64_t turnToCoord = 0xF53C7A8EE2256CF5ull;
+        if (!nativeOk(turnToCoord) || c.obsStage >= 6) { c.obsStage = 0; c.obsCool = now + 15000; return false; }
+        c.obsStage = 6;  // turned once; not aligned after that: not this time
+        c.vaultUntil = now + 650;
+        TASK::TASK_TURN_PED_TO_FACE_COORD(c.ped, c.obsLand, 550);
+        pathTrace(c.ped, me, c.obsLand, "companion_follow", "issue", "turn_to_obstacle_vault", 0, separated);
+        return true;
+    }
+    c.obsStage = 0;
+    c.obsVaultAt = now;
+    c.vaultUntil = now + 2400;  // nothing else takes their feet while the vault plays
+    TASK::TASK_CLIMB(c.ped, FALSE);
+    pathTrace(c.ped, me, c.obsLand, "companion_follow", "issue", "obstacle_vault", 0, separated);
+    return true;
+}
+
 // (2.2.35) the locomotion debug line: a companion's nav mode, distance to you and to their spot, whether something
 // is between you, the recovery step, single file; sent when the mode changes and every 3 s otherwise (Debug →
 // Locomotion on the dashboard). Only for modes reached at the end of the loop (the ones that "continue" early
@@ -3264,6 +3428,8 @@ void maintainFootFollow(uint64_t now) {
             bool atSpot = toSpot < 1.6f && !sep;
             if (!c.progAt || d < c.bestD - 1.f || atSpot) { c.bestD = d; c.progAt = now; }
             if (!atSpot && d > 1.8f && now - c.progAt > 3000 && v < 2.5f) { c.movedAt = now - 2500; c.progAt = now; c.bestD = d; }
+            // (2.3.6) after the normal recovery failed: a vault only over a real obstacle onto safe ground (all checked)
+            if (tryObstacleVault(c, me, cpos, mc, atSpot, sep, int(order[i]), now)) continue;
             // (2.0.75) more than 12 m from you: the game's route planner the whole way (around buildings, fences, cars,
             // up and down stairs), not the follow task steering straight at its spot; the follow task again within 8 m
             // (2.0.80) doors and interiors: you on the other side of a wall or a door from them (no line of sight),
@@ -3961,6 +4127,57 @@ void lookProbe(const Entity& me) {
     g_probe = vh::invoke<int>(N_LOS_PROBE, v3(cc.x, cc.y, cc.z), v3(to.x, to.y, to.z), 31, me, 7);
     g_probeAt = now;
 }
+// (2.3.6) CAMLOS: is a point hidden from the camera? A line-of-sight probe from the rendered camera to the point
+// (a person's head height above it), world, vehicles, objects and foliage, read a tick later. Occluded: the probe
+// hit something clearly before the point. One at a time; a request while one runs waits its turn (4 queued).
+struct CamLosReq { char req[24]; Vector3 at; };
+CamLosReq g_clQ[4]; int g_clN;
+int g_clProbe; uint64_t g_clAt; CamLosReq g_clCur;
+void camLosTick(const Entity& me) {
+    if (!nativeOk(N_LOS_PROBE) || !nativeOk(N_SHAPE_RESULT)) {
+        for (int i = 0; i < g_clN; ++i) {  // can't be checked here: said so (never "hidden")
+            Out& o = g_out; o.reset();
+            o.ch('{'); o.key("t"); o.str("camlos"); o.key("req"); o.str(g_clQ[i].req); o.kb("ok", false); o.ch('}');
+            sendLine();
+        }
+        g_clN = 0;
+        return;
+    }
+    uint64_t now = nowMs();
+    if (g_clProbe) {
+        alignas(16) uint64_t hit[2] = {0, 0}, endc[2] = {0, 0}, norm[2] = {0, 0};
+        alignas(16) Entity ent;
+        int st = vh::invoke<int>(N_SHAPE_RESULT, g_clProbe, reinterpret_cast<Any>(hit), reinterpret_cast<Any>(endc), reinterpret_cast<Any>(norm), reinterpret_cast<Any>(&ent));
+        if (st == 1 && now - g_clAt < 1000) return;  // not ready yet
+        g_clProbe = 0;
+        Vector3 cc = CAM::GET_FINAL_RENDERED_CAM_COORD();
+        Vector3 hp; memcpy(&hp, endc, 12);
+        bool didHit = st == 2 && (hit[0] & 0xFF) != 0;
+        float toPoint = dist3(cc, g_clCur.at);
+        bool occluded = didHit && dist3(cc, hp) < toPoint - 1.0f;
+        Out& o = g_out; o.reset();
+        o.ch('{'); o.key("t"); o.str("camlos"); o.key("req"); o.str(g_clCur.req);
+        o.kb("ok", st == 2); o.kb("occluded", occluded); o.kf("d", toPoint);
+        o.ch('}');
+        sendLine();
+        return;
+    }
+    if (!g_clN) return;
+    g_clCur = g_clQ[0];
+    for (int i = 1; i < g_clN; ++i) g_clQ[i - 1] = g_clQ[i];
+    --g_clN;
+    Vector3 cc = CAM::GET_FINAL_RENDERED_CAM_COORD();
+    Vector3 to = g_clCur.at; to.z += 1.6f;  // where a person's head would be
+    g_clCur.at = to;
+    g_clProbe = vh::invoke<int>(N_LOS_PROBE, v3(cc.x, cc.y, cc.z), v3(to.x, to.y, to.z), 1 | 2 | 16 | 256, me, 7);
+    g_clAt = now;
+    if (!g_clProbe) {
+        Out& o = g_out; o.reset();
+        o.ch('{'); o.key("t"); o.str("camlos"); o.key("req"); o.str(g_clCur.req); o.kb("ok", false); o.ch('}');
+        sendLine();
+    }
+}
+
 void lookOut(Out& o, const Vector3& pc) {
     if (!g_lookHit) return;
     o.key("look"); o.ch('{');
@@ -4619,6 +4836,7 @@ void sendSnapshot() {
         walletOut(o);  // (2.0.56) your money, as the game counts it
         lookProbe(me);
         lookOut(o, pc);
+        camLosTick(me);  // (2.3.6)
         covWant(me); covTick();  // (2.1.57)
         { int cv = covOf(me); if (cv >= 0) o.ki("cov", cv); }
     }
@@ -11428,6 +11646,12 @@ void handleLine(char* line) {
         g_ohNear = parseF(nextField(s)); g_ohFar = parseF(nextField(s)); g_ohMinA = parseF(nextField(s));
     } else if (sstarts(cmd, "THREATEV")) {
         g_threatEv = parseI(nextField(s)) != 0;
+    } else if (sstarts(cmd, "CAMLOS")) {
+        // (2.3.6) CAMLOS <req> x,y,z: answered with {"t":"camlos","req","ok","occluded"} (camLosTick)
+        char* req = nextField(s);
+        Vector3 at = parseXYZ(nextField(s));
+        if (g_clN < 4) { scpy(g_clQ[g_clN].req, req, sizeof(g_clQ[0].req)); g_clQ[g_clN].at = at; ++g_clN; }
+        else { Out& o = g_out; o.reset(); o.ch('{'); o.key("t"); o.str("camlos"); o.key("req"); o.str(req); o.kb("ok", false); o.ch('}'); sendLine(); }
     } else if (sstarts(cmd, "VOICELOS")) {
         g_voiceLos = parseI(nextField(s)) != 0;
     } else if (sstarts(cmd, "HEADLOOK")) {

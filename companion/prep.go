@@ -198,7 +198,7 @@ func speakPrepped(id, target string) bool {
 	}
 	addHistory(id, n.Name, pl.line)
 	addDialogue(id, target, pl.line, "visit", false, "")
-	publish("speech", n.Name, pl.line, map[string]any{"prepared": true, "call": lastCallFor(n.Name)})
+	publish("speech", n.Name, pl.line, map[string]any{"prepared": true, "call": lastDialogueCallFor(n.Name)})
 	u := sayTone(id, n.Name, pl.line, pl.tone, n)
 	if volumeOf(pl.tone, false) == "shout" {
 		go shoutHeard(id, target, pl.line)

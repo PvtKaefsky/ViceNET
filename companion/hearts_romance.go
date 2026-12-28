@@ -684,7 +684,6 @@ func romCaught(victim, cheater, other, how string) bool {
 		}
 	}
 	if victim == "player" || cheater == "player" {
-		go uiBig("BUSTED", text)
 	}
 	go emitEvent("affair_revealed", map[string]any{"cheater": hrtName(cheater), "with": hrtName(other), "partner": hrtName(victim), "how": how, "remembered": true}, entOf(cheater), entOf(victim), EmitOpts{Text: text, Importance: 5})
 	return true

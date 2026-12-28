@@ -39,6 +39,9 @@ func offLimitsPlace(p Place) string {
 
 // offLimitsAt: why (x, y) (or the place by that name) is off limits for a non-violent job ("" = fine).
 func offLimitsAt(x, y float64, name string) string {
+	if playerPlaceNamed(name) || ((x != 0 || y != 0) && playerHasPropertyAccess(x, y, 0, 0)) { // (2.3.6) the player's own
+		return ""
+	}
 	if name != "" {
 		for _, p := range places {
 			if strings.EqualFold(p.Name, name) {

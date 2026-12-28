@@ -806,3 +806,16 @@ func webInference(mux *http.ServeMux) {
 		writeJSON(w, map[string]any{"routes": routeList(), "scheduler": schedStats()})
 	})
 }
+
+// cancelledErr (2.3.6): a request that was called off, not failed. The chat layer passes errors on as text, so a
+// cancelled context is recognised by its words as well.
+func cancelledErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errStalled) {
+		return true
+	}
+	m := err.Error()
+	return strings.Contains(m, "context canceled") || strings.Contains(m, "context deadline exceeded") || strings.Contains(m, "the route stalled")
+}

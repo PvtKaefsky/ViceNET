@@ -342,9 +342,10 @@ func questPersonNote(n NPC) []string {
 		return nil
 	}
 	var out []string
-	out = append(out, questGiverNotes(n)...) // (2.2.10) the jobs they gave, in full
-	out = append(out, lapsedQuestNote(n)...) // (2.2.47) an offer of theirs that ran out: they know, and it can come back
-	out = append(out, doneStepNotes(n)...)   // (2.2.54) their part that's already done
+	out = append(out, questGiverNotes(n)...)   // (2.2.10) the jobs they gave, in full
+	out = append(out, questRecoveryNote(n)...) // (2.3.6) who the step needs, who's here and who isn't
+	out = append(out, lapsedQuestNote(n)...)   // (2.2.47) an offer of theirs that ran out: they know, and it can come back
+	out = append(out, doneStepNotes(n)...)     // (2.2.54) their part that's already done
 	for _, st := range liveSteps() {
 		q, o := st.q, st.o
 		if q.GiverID == n.VNID {
