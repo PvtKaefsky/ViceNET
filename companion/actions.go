@@ -1207,7 +1207,7 @@ func stripSpeechLabel(l string) string {
 
 // cleanSpeech: one spoken line without quotes, name prefixes or stage directions.
 func cleanSpeech(s string) string {
-	s = strings.TrimSpace(s)
+	s = strings.TrimSpace(noLabelEcho(s))
 	s = stageRe.ReplaceAllString(s, "")
 	lines := strings.Split(s, "\n")
 	var keep []string

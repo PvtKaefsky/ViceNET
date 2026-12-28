@@ -219,6 +219,10 @@ func relationText(id string) string {
 		name := jString(r["with_name"])
 		if jString(r["with"]) == "player" {
 			name = playerName() + " (the player)"
+			if t := playerRelation(id); t != "" { // aftershock.go: known for long, sore or cool, not an enemy
+				b.WriteString("- " + name + ": " + t + "\n")
+				continue
+			}
 		}
 		fmt.Fprintf(&b, "- %s: %s", name, lvl)
 		if lvl == "confidant" { // (2.0.64)
@@ -297,6 +301,9 @@ func confidantText() string {
 
 // playerRelationWords (2.0.64): the level with the player, and what "confidant" means when it is.
 func playerRelationWords(key string) string {
+	if t := playerRelation(key); t != "" { // aftershock.go
+		return t
+	}
 	lv := relationLevel(getRelation(key, "player"))
 	if lv == "confidant" {
 		return lv + " (" + confidantText() + ")"

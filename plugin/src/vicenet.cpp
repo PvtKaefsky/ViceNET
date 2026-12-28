@@ -1283,6 +1283,39 @@ void compWarpReset(const Entity& p) {
 }
 
 void bagLeave(const Entity& p);  // baghandover.h: the player's bag on their back is kept
+#include "explosion.h"  // which explosion types are one
+#include "bodykeep.h"   // a dead companion's body stays
+struct KeptBody { Entity ped; uint64_t at; };
+KeptBody g_bodies[8];
+bool keptBody(const Entity& p) { for (auto& b : g_bodies) if (b.ped.valid() && b.ped == p) return true; return false; }
+void keepBody(const Entity& p) {
+    int slot = 0;
+    for (int i = 0; i < 8; ++i) {
+        if (!g_bodies[i].ped.valid() || g_bodies[i].ped == p) { slot = i; break; }
+        if (g_bodies[i].at < g_bodies[slot].at) slot = i;
+    }
+    if (g_bodies[slot].ped.valid() && !(g_bodies[slot].ped == p) && ENTITY::DOES_ENTITY_EXIST(g_bodies[slot].ped)) {
+        bagLeave(g_bodies[slot].ped);
+        Entity q = g_bodies[slot].ped; ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&q));  // the oldest goes
+    }
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
+    g_bodies[slot] = KeptBody{p, nowMs()};
+    logLine("ViceNet: a companion died: the body stays until you are far away or 10 minutes pass");
+}
+// every tick: a kept body goes back to the game once you're far from it or its time is up
+void bodyTick(const Vector3& pc) {
+    for (auto& b : g_bodies) {
+        if (!b.ped.valid()) continue;
+        if (!ENTITY::DOES_ENTITY_EXIST(b.ped)) { b = KeptBody{}; continue; }
+        if (!PED::IS_PED_DEAD_OR_DYING(b.ped, TRUE)) { b = KeptBody{}; continue; }  // got up again: not a body
+        Vector3 c = ENTITY::GET_ENTITY_COORDS(b.ped, FALSE);
+        if (bodyLetGo(b.at, nowMs(), c.x - pc.x, c.y - pc.y, c.z - pc.z)) {
+            bagLeave(b.ped);
+            Entity q = b.ped; ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&q));
+            b = KeptBody{};
+        }
+    }
+}
 // (2.2.45) someone just let go: for 3 minutes they never fight you. Priya, Kristen and Natasha were dismissed with
 // guns in hand right after a shoot-out (you still armed): back in their own relationship group, with the bodyguard's
 // "never flee" and "fight armed or unarmed" still set, the game had all three in a fight within half a second, and
@@ -1331,8 +1364,10 @@ void releaseComp(const Entity& p) {
         // moment she quit, with you at the wheel); ViceNet lets them out once you stop or get out
         Entity meV = PED::GET_VEHICLE_PED_IS_USING(PLAYER::PLAYER_PED_ID(), FALSE);
         bool ridingWithMe = meV.valid() && PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) && PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == meV;
-        if (!PED::IS_PED_DEAD_OR_DYING(p, TRUE)) bagLeave(p);  // (PR #103) the bag they carry for you is kept
-        if (!ridingWithMe) {
+        const bool gone = PED::IS_PED_DEAD_OR_DYING(p, TRUE);
+        if (!gone) bagLeave(p);  // (PR #103) the bag they carry for you is kept
+        if (gone) keepBody(p);   // bodykeep.h: the body stays a while
+        else if (!ridingWithMe) {
             TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
             TASK::TASK_WANDER_STANDARD(p, 10.f, 10);
             Entity q = p;
@@ -4016,7 +4051,7 @@ uint32_t pedWeapon(const Entity& p) {
 
 uint32_t g_rota;  // which quarter of the peds gets the slow reads (footing) this snapshot
 
-namespace backgun { uint32_t seenOn(const Entity& p); uint32_t seenOnPlayer(const Entity& me); }  // backgun.h
+namespace backgun { uint32_t seenOn(const Entity& p); uint32_t seenOnPlayer(const Entity& me); void prefer(const Entity& p, const char* list); }  // backgun.h
 // The extra fields for one ped (inside its JSON object).
 void pedSenses(Out& o, const Entity& p, const Vector3& c, float d, bool inVeh, bool armed, int i) {
     if (d > 60.f) return;
@@ -4704,6 +4739,7 @@ void sendSnapshot() {
     Vector3 pc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
     scanPeds(me, pc);
     calmNear(me, pc);
+    bodyTick(pc);
     evBlockTick();      // (2.2.39)
     protTick(me, pc);   // (2.2.39)
     if (g_muteSpeech) applyMute(true);
@@ -4871,7 +4907,12 @@ void sendSnapshot() {
         if (wm[0] == wm[0] && wm[0] >= 0.f && wm[0] <= 1.f) o.kf("mix", wm[0]);
     }
     o.ch('}');
-    o.kb("explosion", nativeOk(N_EXPLOSION) && FIRE::IS_EXPLOSION_IN_SPHERE(-1, pc, 80.f));
+    bool blast = nativeOk(N_EXPLOSION) && FIRE::IS_EXPLOSION_IN_SPHERE(-1, pc, 80.f);
+    if (blast) {  // explosion.h: only a kind that is one (a hydrant's jet, steam or smoke is not)
+        blast = false;
+        for (int t = 0; t <= BLAST_LAST && !blast; ++t) blast = blastTag(t) && FIRE::IS_EXPLOSION_IN_SPHERE(t, pc, 80.f);
+    }
+    o.kb("explosion", blast);
 
     o.key("peds"); o.ch('[');
     // 1.16.1: GET_AMBIENT_VOICE_NAME_HASH crashed the game under VISE (it reads a ped's audio entity without a
@@ -6606,6 +6647,9 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         const char* bar = arg;
         while (bar && *bar && *bar != '|') ++bar;
         if (bar && *bar == '|') gunPartsCmd(p, uint32_t(parseI(arg)), bar + 1);
+    } else if (sstarts(name, "backpref")) {
+        // backpref <hash,hash,...>: the guns they were given, oldest first: of their long guns, the newest still on them shows
+        if (ENTITY::DOES_ENTITY_EXIST(p)) backgun::prefer(p, arg);
     } else if (sstarts(name, "wpnammo")) {
         // (2.1.3) wpnammo <weapon hash>: ammo for a gun they were just given (GET_PED_AMMO_TYPE_FROM_WEAPON,
         // SET_PED_AMMO_BY_TYPE: 120 rounds, as vise-menu's Weapons page gives)
@@ -6830,7 +6874,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         markOurs(p);
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
     } else if (sstarts(name, "release")) {
-        if (!findComp(p)) { bagLeave(p); Entity q = p; ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&q)); }
+        if (!findComp(p) && !keptBody(p)) { bagLeave(p); Entity q = p; ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&q)); }  // a kept body waits for bodyTick
     } else if (sstarts(name, "use_near")) {
         // (1.19) "x,y,z": the game's nearest free activity point there (the bench/wall/bar someone else is using)
         Vector3 c = parseXYZ(arg);
@@ -9880,6 +9924,7 @@ bool reallyFights(const Entity& e) {
     }
     return fights;
 }
+#include "dance.h"  // the couple dances of the Companion menu: they go on until the player moves
 void pairTick(uint64_t now) {
     if (!g_pair.active) return;
     PairJob& g = g_pair;
@@ -9916,6 +9961,7 @@ void pairTick(uint64_t now) {
         if (fit) { g_kiss = KissFit{}; g_kiss.gap = float(g.gapMm) / 1000.f; g_kiss.side = float(g.sideMm) / 1000.f; kissStart(); }
         else { pairPlay(false, 0.f); pairPlay(true, 0.f); }
         g.started = true; g.startAt = now; g.stopAt = now + len; g.checkAt = now + 400; g.retries = 0; g.keyAt = 0;
+        if (dancing()) danceLoad();  // dance.h
         g.la = g.pa; g.lha = g.ha; g.lb = g.pb; g.lhb = g.hb; g.minGap = 1e9f; g.minAt = 0.f;
         g.mouth = 0; g.near = 9.f; g.headAt = now + 300; g.mouthN = 0; g.jawLo[0] = g.jawLo[1] = 9.f; g.jawHi[0] = g.jawHi[1] = 0.f;
         return;
@@ -9927,18 +9973,23 @@ void pairTick(uint64_t now) {
         DWORD fpid = 0; void* fw = GetForegroundWindow(); if (fw) GetWindowThreadProcessId(fw, &fpid);
         bool move = !g_capture && fpid == GetCurrentProcessId() &&
                     (((GetAsyncKeyState('W') | GetAsyncKeyState('A') | GetAsyncKeyState('S') | GetAsyncKeyState('D')) & 0x8000) != 0 || padMoves());
-        if (!move) g.keyAt = 0;
+        if (dancing()) { if (danceKeys(move, now)) { pairLog("the player moves", ""); pairStop(); return; } }  // dance.h
+        else if (!move) g.keyAt = 0;
         else if (!g.keyAt) g.keyAt = now;
         else if (now - g.keyAt > (g.holding ? 150u : 500u)) { if (g.holding) pairLog("the player moves", ""); pairStop(); return; }
     }
     { float d = pairGap(); if (d < g.minGap) { g.minGap = d; g.minAt = float(now - g.startAt); } }
     pairFaceTick(now);
     if (kissTick(now)) { g.startAt = now; g.checkAt = now + 400; g.seen = 0.f; }  // from the first frame again
+    if (g.sure && dancing()) danceTick(now);
     if (now < g.checkAt) return;
     g.checkAt = now + 400;
     int sa = pairStatus(g.a), sb = pairStatus(g.b);
     float fa = pairPhase(g.a, g.da, g.ca), fb = pairPhase(g.b, g.db, g.cb);
-    if (g.sure && g.ca2 && g.cb2) {
+    if (g.sure && dancing() && !g.loop) {  // the dance's next part
+        if (fa > 0.97f || fb > 0.97f) { if (!danceNext(now)) pairStop(); return; }
+        if (fa > 0.8f) g.checkAt = now + 30;
+    } else if (g.sure && g.ca2 && g.cb2) {
         if (fa > 0.97f || fb > 0.97f) { pairGoOn(now); return; }
         if (fa > 0.8f) g.checkAt = now + 30;  // not to miss the end
     } else if (g.sure && !g.loop && g.ms <= 0 && (fa > 0.96f || fb > 0.96f)) { pairStop(); return; }
@@ -9951,7 +10002,8 @@ void pairTick(uint64_t now) {
     if ((!onA || !onB) && g.sure && !g.loop && g.seen > 0.6f) {
         char m[80]; scpy(m, "the game ended it at ", sizeof m); appendU(m, sizeof m, uint64_t(g.seen * 100.f)); appendS(m, sizeof m, "% of the clip");
         pairLog(m, "");
-        if (g.ca2 && g.cb2) pairGoOn(now); else pairStop();
+        if (dancing()) { if (!danceNext(now)) pairStop(); }
+        else if (g.ca2 && g.cb2) pairGoOn(now); else pairStop();
         return;
     }
     if (onA && onB) {
@@ -12220,7 +12272,7 @@ void handleLine(char* line) {
         const char* who = nextField(s);
         handGunList(req, sstarts(who, "player") ? PLAYER::PLAYER_PED_ID() : parseId(who));
     } else if (sstarts(cmd, "PAIR")) {
-        // PAIR <req> <a|player> <b|player> <dictA> <clipA> <dictB> <clipB> <fwd*100> <side*100> <heading deg> <loop> <ms> [<then clipA> <then clipB> <fwd*100> <side*100> <heading> <kissing faces 0-2> <fit the heights 0|1> <gap mm> <side mm>] | PAIR stop
+        // PAIR <req> <a|player> <b|player> <dictA> <clipA> <dictB> <clipB> <fwd*100> <side*100> <heading deg> <loop> <ms> [<then clipA> <then clipB> <fwd*100> <side*100> <heading> <kissing faces 0-2> <fit the heights 0|1> <gap mm> <side mm> <dance 0-8>] | PAIR stop
         char* req = nextField(s);
         if (sstarts(req, "stop")) { pairStop(); }
         else if (!nativeOk(N_SCRIPTED_ANIM) || !nativeOk(N_REQ_DICT) || !nativeOk(N_DICT_LOADED)) { scpy(g_pair.req, req, sizeof(g_pair.req)); pairReply(false, "this game build has no scripted-animation command"); }
@@ -12239,6 +12291,7 @@ void handleLine(char* line) {
             g_pair.ca2 = uint32_t(parseI(nextField(s))); g_pair.cb2 = uint32_t(parseI(nextField(s)));
             g_pair.fwd2 = float(parseI(nextField(s))) / 100.f; g_pair.side2 = float(parseI(nextField(s))) / 100.f; g_pair.hdg2 = float(parseI(nextField(s))); g_pair.face = int(parseI(nextField(s)));
             g_pair.fit = int(parseI(nextField(s))); g_pair.gapMm = int(parseI(nextField(s))); g_pair.sideMm = int(parseI(nextField(s)));
+            danceSet(int(parseI(nextField(s))));  // which dance goes on (dance.h), 0 or nothing: none
             bool okA = a.valid() && ENTITY::DOES_ENTITY_EXIST(a) && (a == me || !pedProtected(a));
             bool okB = b.valid() && ENTITY::DOES_ENTITY_EXIST(b) && (b == me || !pedProtected(b));
             if (!okA || !okB || a == b || !g_pair.da || !g_pair.ca) pairReply(false, "bad partners or animation");

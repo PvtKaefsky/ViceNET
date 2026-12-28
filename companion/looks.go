@@ -206,9 +206,9 @@ func carFromLook(n NPC, v VehInfo, lk carLook) *Car {
 	if model == "" {
 		model = mk
 	}
-	name := strings.TrimSpace(enName(rv.Make + " " + firstNonEmpty(rv.Label, model)))
+	name := strings.TrimSpace(gameName(rv.Make + " " + firstNonEmpty(rv.Label, model)))
 	police := v.Cls != nil && *v.Cls == 18
-	kind := vehKindPT(rv.Class)
+	kind := vehKind(rv.Class)
 	if police {
 		kind = "police car"
 	}
@@ -235,25 +235,25 @@ func carFromLook(n NPC, v VehInfo, lk carLook) *Car {
 	return c
 }
 
-func vehKindPT(class string) string {
+func vehKind(class string) string {
 	switch strings.ToLower(class) {
-	case "carro":
+	case "car":
 		return "car"
-	case "picape":
+	case "pickup":
 		return "pickup"
 	case "van":
 		return "van"
-	case "moto":
+	case "motorcycle":
 		return "motorbike"
 	case "scooter":
 		return "scooter"
-	case "caminhão":
+	case "truck":
 		return "truck"
-	case "veículo off-road":
+	case "off-road vehicle":
 		return "off-roader"
 	case "motorhome":
 		return "motorhome"
-	case "quadriciclo":
+	case "quad bike":
 		return "quad bike"
 	}
 	return "car"

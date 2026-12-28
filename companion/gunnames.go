@@ -45,10 +45,38 @@ var moreGuns = map[uint32]string{
 	0xF6F083A9: "Fairview FF-50",          // sniper_heavy_default
 }
 
+// Weapons that aren't firearms and that gamedata\runtime\items has no line for either: melee, thrown and special ones.
+// Without a name a hand-over wrote "gun 027df103" in the receiver's memory. Marked melee so isGunHash never takes one
+// for a gun (the stun gun and the flare gun shoot, but aren't guns to anybody here).
+var moreArms = map[uint32]string{
+	0x027DF103: "Sledgehammer",   // melee_sledgehammer_01a
+	0x1F1A340C: "Fillet Knife",   // melee_knife_fillet
+	0x25DCBACC: "Pool Cue",       // melee_poolcue_default
+	0x25EAE03C: "Sticky Bomb",    // thrown_bomb_default
+	0x29E48687: "Baseball Bat",   // melee_bat_default
+	0x2ADA4BA0: "Pipe Wrench",    // melee_wrench_01b
+	0x2EDAFB4B: "Pipe",           // melee_pipe_01a
+	0x304358ED: "Baton",          // melee_baton_default
+	0x3BB4EDF6: "Claw Hammer",    // melee_hammerlady_01
+	0x3DEF9F33: "Switchblade",    // melee_knife_switchblade
+	0x517AB3F0: "Molotov",        // thrown_molotov_default
+	0x82ACE2D4: "Flash Grenade",  // thrown_flashbang_default
+	0x9C7767FE: "Arras Bullhead", // launched_speargun_default
+	0xC24E18BF: "Frag Grenade",   // thrown_grenade_default
+	0xCECD88AB: "Arras Flasher",  // special_flaregun_default
+	0xF591E1D5: "Coil Shocker",   // special_stungun_default
+	0xFB1F3128: "Shovel",         // melee_shovel_01a
+}
+
 func addMoreGuns() {
 	for h, n := range moreGuns {
 		if rtWeapons[h] == "" {
 			rtWeapons[h] = n
+		}
+	}
+	for h, n := range moreArms {
+		if rtWeapons[h] == "" {
+			rtWeapons[h], rtMelee[h] = n, true
 		}
 	}
 }

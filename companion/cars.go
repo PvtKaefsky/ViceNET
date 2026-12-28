@@ -146,7 +146,7 @@ func assignCar(n NPC) *Car {
 	}
 	name := pick.model
 	if v, ok := rtVehicles[mk]; ok {
-		name = strings.TrimSpace(enName(v.Make + " " + firstNonEmpty(v.Label, pick.model)))
+		name = strings.TrimSpace(gameName(v.Make + " " + firstNonEmpty(v.Label, pick.model)))
 	}
 	colors := colorsPlain
 	cond := []string{"clean", "a little dusty", "worn", "well kept"}[(r>>3)%4]
@@ -293,7 +293,7 @@ func vehicleAssets() []map[string]any {
 	}
 	var out []map[string]any
 	for k, v := range rtVehicles {
-		out = append(out, map[string]any{"key": k, "model": v.Name, "name": strings.TrimSpace(enName(v.Make + " " + v.Label)), "class": v.Class, "tier": tier[k], "owners": owners[k]})
+		out = append(out, map[string]any{"key": k, "model": v.Name, "name": strings.TrimSpace(gameName(v.Make + " " + v.Label)), "class": v.Class, "tier": tier[k], "owners": owners[k]})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i]["model"].(string) < out[j]["model"].(string) })
 	return out

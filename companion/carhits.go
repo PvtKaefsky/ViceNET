@@ -267,11 +267,20 @@ func playerRide(s *Snapshot) string {
 
 // crashSeenNote: they were told what was hit, and still said "What the hell was that?!" (a car at
 // 49 mph): shock is fine, asking what it was isn't. Only when what they're told says it.
+// Another one was told "another vehicle" and said "that's the third wall today!": his own "second wall today" of twelve
+// minutes earlier was still in the talk, and he counted on. So for what has a name here (a vehicle, a known object) they
+// are also told this crash is its own; "something solid" may well be a wall.
 func crashSeenNote(s *Snapshot, told string) string {
-	if h, _, ok := carHitNow(s, 0); ok && strings.Contains(told, h.what(s)) {
-		return " You saw what it was (" + h.what(s) + "): be as shocked as you like, but don't ask what that was or what you hit."
+	h, _, ok := carHitNow(s, 0)
+	if !ok || !strings.Contains(told, h.what(s)) {
+		return ""
 	}
-	return ""
+	note := " You saw what it was (" + h.what(s) + "): be as shocked as you like, but don't ask what that was or what you hit."
+	if h.K == "v" || h.K == "o" && h.unnamed() == "" {
+		note += " You don't have to name it; if you do, say it your own way, but it has to be that. Whatever was hit before, even if you" +
+			" talked about it, was another crash and may have been another thing: don't call this one by that name or count it as one more of those."
+	}
+	return note
 }
 
 // carHitInside: what someone in the player's car knows of it.

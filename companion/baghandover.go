@@ -200,16 +200,45 @@ func onBagFill(line []byte) {
 
 func bagSays(l []bagThing) string {
 	n := 0
+	var named []string
 	for _, t := range l {
 		n += t.Q
+		if name := bagThingName(t.H); name != "" && t.Q > 0 {
+			named = append(named, fmt.Sprintf("%d %s", t.Q, name))
+		}
 	}
-	switch n {
-	case 0:
+	switch {
+	case n == 0:
 		return "it is empty"
-	case 1:
+	case len(named) == len(l): // every thing has a name: say what they are
+		return strings.Join(named, ", ")
+	case n == 1:
 		return "1 thing in it"
 	}
 	return fmt.Sprintf("%d things in it", n)
+}
+
+var (
+	bagNamesOnce sync.Once
+	bagNames     map[string]string
+)
+
+// bagThingName: the game's own name of a thing in the bag (gamedata\runtime\label_tables\inventory_items.tsv, the
+// label column is the item hash), "" when it isn't in the table.
+func bagThingName(h string) string {
+	bagNamesOnce.Do(func() {
+		bagNames = map[string]string{}
+		if dir := runtimeDataDir(); dir != "" {
+			readTSV(filepath.Join(dir, "label_tables", "inventory_items.tsv"), func(c []string) {
+				if len(c) >= 4 {
+					if k := strings.ToLower(strings.TrimSpace(c[2])); k != "" && strings.TrimSpace(c[3]) != "" && bagNames[k] == "" {
+						bagNames[k] = strings.TrimSpace(c[3])
+					}
+				}
+			})
+		}
+	})
+	return bagNames[strings.ToLower(strings.TrimSpace(h))]
 }
 
 // isBagWord: the thing named is a carried bag ("my bag", "the duffel with the cash"), not a bag OF something (a bag of weed).

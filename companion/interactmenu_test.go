@@ -61,6 +61,9 @@ func TestInteractAsk(t *testing.T) {
 	says := map[string]bool{}
 	for page, l := range menuAnims {
 		for _, x := range l {
+			if x[1] == "" { // a page of its own (Dance)
+				continue
+			}
 			a := menuAskFor(x[1])
 			if (a != nil) == greetAnims[x[1]] {
 				t.Errorf("%s / %s: asked %v, at once %v", page, x[0], a != nil, greetAnims[x[1]])

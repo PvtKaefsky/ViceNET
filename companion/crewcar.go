@@ -69,7 +69,7 @@ func carSeatsFour(mk string) bool {
 		return true
 	}
 	c := strings.ToLower(v.Class)
-	for _, no := range []string{"motorcycle", "bike", "boat", "heli", "plane", "cycle", "trailer", "industrial"} {
+	for _, no := range []string{"motorcycle", "bike", "boat", "heli", "plane", "craft", "scooter", "quad", "cycle", "trailer", "industrial"} {
 		if strings.Contains(c, no) {
 			return false
 		}

@@ -206,7 +206,7 @@ LICENCES
 locations.txt: GTA VI Landmarks Data (CC BY 4.0) by gtadb.org and contributors (map.gtadb.org), as reformatted
 by Kerosene (MIT): place, district, street and landmark names for NPCs' sense of where they are.
 gamedata\runtime: streets, vehicles, districts, shops and places from the gta6-runtime-hashes dump (read
-from the running game, build 1.0.2.1; its texts are Brazilian Portuguese, NPCs say them in English).
+from the running game, build 1.0.2.1), with the names in the game's own English text.
 licenses folder: VISE (MIT, letilav0: the plugin host and its native calls), ViceHook SDK (MIT; natives.h CC BY 4.0), Kerosene (MIT: the ped model name list, weather names, emote list,
 nearby-ped scan, bodyguard setup, combat flag ids). Role names and defaults, prompt structure and the
 decisions/speaker/target design, the action, trigger, decorator, package, memory and API designs follow
