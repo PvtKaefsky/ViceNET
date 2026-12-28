@@ -24,8 +24,8 @@ var familyRels = map[string]struct {
 	Male bool
 	Max  int
 }{"mother": {"parent", false, 1}, "father": {"parent", true, 1}, "brother": {"sibling", true, 3}, "sister": {"sibling", false, 3},
-	"son": {"child", true, 2}, "daughter": {"child", false, 2}, "aunt": {"family", false, 2}, "uncle": {"family", true, 2},
-	"grandmother": {"family", false, 2}, "grandfather": {"family", true, 2}, "cousin": {"family", false, 4}, "niece": {"family", false, 2}, "nephew": {"family", true, 2}}
+	"son": {"child", true, 2}, "daughter": {"child", false, 2}, "aunt": {"family", false, 10}, "uncle": {"family", true, 10},
+	"grandmother": {"family", false, 2}, "grandfather": {"family", true, 2}, "cousin": {"family", false, 20}, "niece": {"family", false, 2}, "nephew": {"family", true, 2}}
 
 var (
 	famNamedRe    = regexp.MustCompile(`\b(?i:(mother|mom|father|dad|brother|sister|son|daughter|aunt|uncle|cousin|grandmother|grandma|grandfather|grandpa))(?i:,? (?:named|called))?,? ([A-Z][a-zñáéíóú]{2,14})\b`)
@@ -125,6 +125,7 @@ func ensureFamily(l []NPC) int {
 	type todo struct {
 		n     NPC
 		bonds map[string]string
+		roles []*Bond
 		x, y  float64
 	}
 	var work []todo
@@ -133,7 +134,7 @@ func ensureFamily(l []NPC) int {
 		if n.Key == "" || strings.TrimSpace(n.Name) == "" || !short[n.Key] {
 			continue
 		}
-		t := todo{n: n, bonds: familyBonds(n.Key)}
+		t := todo{n: n, bonds: familyBonds(n.Key), roles: bondsOf(n.Key)}
 		if len(t.bonds) >= familyMin {
 			continue
 		}
@@ -154,11 +155,11 @@ func ensureFamily(l []NPC) int {
 	}
 	for _, t := range work {
 		n := t.n
-		have, used, relN := len(t.bonds), map[string]bool{strings.ToLower(n.First): true}, map[string]int{}
+		have, used := len(t.bonds), map[string]bool{strings.ToLower(n.First): true}
+		relN := familyRoleCounts(n.Key, t.roles, by[n.Key], "")
 		for _, c := range by[n.Key] {
 			used[strings.ToLower(c.First)] = true
 			if c.Kind == "family" {
-				relN[c.Relation]++
 				if c.VNID == "" {
 					have++
 				}
@@ -166,14 +167,26 @@ func ensureFamily(l []NPC) int {
 		}
 		add := func(first, last, rel string, male bool, same string) bool {
 			f := familyRels[rel]
-			if have >= familyMin || f.Kind == "" || relN[rel] >= f.Max || first == "" || used[strings.ToLower(first)] {
+			if have >= familyMin || f.Kind == "" || !familyRoleAvailable(relN, rel) || first == "" || used[strings.ToLower(first)] {
 				return false
 			}
 			if same == "" && taken[strings.ToLower(first+" "+last)] {
 				return false
 			}
+			age := familyContactAge(n, rel, hashStr(n.Key+first+rel))
+			if same != "" {
+				for _, shared := range gcList {
+					if shared.ID == same && shared.Age > 0 {
+						age = shared.Age
+						break
+					}
+				}
+			}
+			if !familyAgeFits(n, age, rel) {
+				return false
+			}
 			gcSeq++
-			c := &genContact{ID: fmt.Sprintf("gc_%04d", gcSeq), Organizer: n.Key, First: first, Last: last, Male: male, Kind: "family", Relation: rel, Role: n.Name + "'s " + rel, Same: same, Made: time.Now()}
+			c := &genContact{ID: fmt.Sprintf("gc_%04d", gcSeq), Organizer: n.Key, First: first, Last: last, Male: male, Kind: "family", Relation: rel, Role: n.Name + "'s " + rel, Same: same, Age: age, Made: time.Now()}
 			gcList = append(gcList, c)
 			by[n.Key] = append(by[n.Key], c)
 			used[strings.ToLower(first)] = true
@@ -181,14 +194,6 @@ func ensureFamily(l []NPC) int {
 			have++
 			made++
 			return true
-		}
-		// a parent on record already (a real person): no second one of theirs
-		for k, kind := range t.bonds {
-			if kind == "parent" {
-				if o, ok := personaByKey(k); ok {
-					relN[map[bool]string{true: "father", false: "mother"}[o.Male]]++
-				}
-			}
 		}
 		last := gcFamilyLast(n)
 		for k, kind := range t.bonds { // the relatives they share with a real one
@@ -303,12 +308,13 @@ func familyNote(n NPC) string {
 }
 
 // bondRelative: a relative who became a real person: the bond, both sides.
-func bondRelative(g, n NPC, rel string) {
+func bondRelative(g, n NPC, rel string) error {
 	kind := familyRels[rel].Kind
 	if kind == "" {
 		kind = "family"
 	}
-	_, _ = setBond(g, n, kind, "your "+rel, "", "family")
+	_, err := setBond(g, n, kind, "your "+rel, "", "family")
+	return err
 }
 
 // familyLoop: everyone kept gets theirs, at the start and as they're made.

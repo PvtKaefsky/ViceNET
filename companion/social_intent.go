@@ -23,8 +23,8 @@ var socialRequests = struct {
 var friendRequest = regexp.MustCompile(`(?i)\b(introduce|meet|invite|bring|get|call|text|round up|hang (out )?with)\b`)
 var groupFriends = regexp.MustCompile(`(?i)\b(friends|people|coworkers|workmates|crew|group|everyone|girls|guys|buddies|mates)\b`)
 var oneFriend = regexp.MustCompile(`(?i)\b(friend|buddy|coworker|one of|someone|somebody|anyone)\b`)
-var groupFollowup = regexp.MustCompile(`(?i)\b(ones|girls|guys|friends|people|crew|coworkers|any (of them|are fine)|whichever)\b`)
-var groupCount = regexp.MustCompile(`(?i)\b(two|three|four|five|[2-5])\s+(of |more )?(your |the )?(friends|people|coworkers|girls|guys|buddies|mates|of them)\b`)
+var groupFollowup = regexp.MustCompile(`(?i)\b(ones|girls|guys|friends|people|crew|coworkers|any (of them|are fine)|whichever|drinks?|coffee|dinner|lunch|bar|somewhere|where|when)\b`)
+var groupCount = regexp.MustCompile(`(?i)\b(two|three|four|five|[2-5]|a couple)\s+(of |more )?(your |the )?(friends|people|coworkers|girls|guys|buddies|mates|of them)\b`)
 var singleCount = regexp.MustCompile(`(?i)\b(just one|only one|one of|a single)\b`)
 var singleJoin = regexp.MustCompile(`(?i)\b(call|invite|bring|ask) (?:[[:alpha:]][[:alpha:]'-]* ){1,3}(?:over|to join us|to come over)\b`)
 var plainGroupYes = regexp.MustCompile(`(?i)^\s*(yes|yeah|sure|okay|ok|absolutely)[.! ]*\s*$`)
@@ -34,7 +34,7 @@ func classifySocialRequest(line string) int {
 		return 0
 	}
 	if count := groupCount.FindStringSubmatch(strings.ToLower(line)); len(count) > 0 {
-		return map[string]int{"two": 2, "three": 3, "four": 4, "five": 5, "2": 2, "3": 3, "4": 4, "5": 5}[count[1]]
+		return map[string]int{"two": 2, "three": 3, "four": 4, "five": 5, "2": 2, "3": 3, "4": 4, "5": 5, "a couple": 2}[count[1]]
 	}
 	if groupFriends.MatchString(line) && !singleCount.MatchString(line) {
 		return 2
@@ -84,7 +84,7 @@ func (r socialRequest) prompt(n NPC) string {
 		return "This is an immediate introduction to one friend. Use BringFriend if willing; no event or hangout is requested."
 	}
 	if r.guests > 1 {
-		return fmt.Sprintf("The player asked to meet %d of your friends (%q). Ask a short clarifying question, or propose a group meetup: who, where and when, then use PlanHangout with activity, place and time. Wait for agreement. Don't call a single friend or claim anyone is coming yet. %s",
+		return fmt.Sprintf("The player asked to meet %d of your friends (%q). Pick only people unfamiliar to the player, even if the player hasn't learned the name of someone who already knows them. Ask a short clarifying question, or propose a group meetup: who, where and when, then use PlanHangout with activity, place and time. Wait for agreement. Don't call a single friend or claim anyone is coming yet. %s",
 			r.guests, r.detail, socialStyle(n))
 	}
 	return ""
@@ -125,13 +125,21 @@ func introduceVenue(s *Snapshot) (Place, bool) {
 }
 
 func validateGroupMeetup(q *Quest, organizer NPC, plan *hangoutPlan) error {
-	if len(q.Objectives) > 0 && q.Objectives[0].Type == "MeetGroup" && !q.Objectives[0].Optional {
-		o := q.Objectives[0]
+	for _, o := range q.Objectives {
+		if o.Type == "GoToLocation" || o.Type == "VisitLocation" {
+			continue
+		}
+		if o.Type != "MeetGroup" || o.Optional {
+			break
+		}
 		place := q.Locations[pStr(o, "locationKey")]
 		if place != nil && strings.EqualFold(place.Place, plan.MeetingPlace) {
 			guests := map[string]bool{}
 			for _, id := range pStrs(o, "participantIds") {
 				if guest, ok := apiPerson(id); ok && guest.Key != "" && guest.Key != organizer.Key {
+					if playerHasMet(guest) {
+						return fmt.Errorf("%s already has a connection with the player; replace them with an unfamiliar guest", guest.Name)
+					}
 					guests[guest.Key] = true
 				}
 			}
@@ -139,6 +147,7 @@ func validateGroupMeetup(q *Quest, organizer NPC, plan *hangoutPlan) error {
 				return nil
 			}
 		}
+		break
 	}
 	return fmt.Errorf("start with a required MeetGroup for at least %d distinct invited friends at %s", plan.GuestCount, plan.MeetingPlace)
 }
@@ -163,9 +172,19 @@ func routeSocialReply(s *Snapshot, n NPC, request socialRequest, speech, action 
 		}
 		return speech, action, params
 	}
-	if strings.EqualFold(action, "PlanHangout") && params["activity"] != "" && params["place"] != "" && params["time"] != "" &&
-		strings.Contains(strings.ToLower(speech), strings.ToLower(params["place"])) {
-		return speech, "PlanHangout", params
+	if strings.EqualFold(action, "PlanHangout") && params["activity"] != "" && params["place"] != "" {
+		activity := params["activity"]
+		_, venues, _ := hangoutPlaces(n, &hangoutPlan{Activity: activity, Prefs: params["place"]})
+		for _, venue := range venues {
+			if strings.EqualFold(venue.Name, params["place"]) {
+				params["time"] = firstNonEmpty(params["time"], "now")
+				return speech, "PlanHangout", params
+			}
+		}
+		if len(venues) > 0 {
+			params["place"], params["time"] = venues[0].Name, firstNonEmpty(params["time"], "now")
+			return fmt.Sprintf("How about %s with %d of my friends at %s, %s?", activity, request.guests, params["place"], params["time"]), "PlanHangout", params
+		}
 	}
 	if (action == "" || strings.EqualFold(action, "NONE")) && strings.Contains(speech, "?") {
 		return speech, "", nil

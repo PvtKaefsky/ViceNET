@@ -87,6 +87,10 @@ func gcAdd(g NPC, first, kind, relation string, male bool) (genContact, error) {
 	default:
 		return genContact{}, fmt.Errorf("kind: friend, family, coworker or business")
 	}
+	var bonds []*Bond
+	if kind == "family" {
+		bonds = bondsOf(g.Key)
+	}
 	gcMu.Lock()
 	defer gcMu.Unlock()
 	gcLoadLocked()
@@ -94,7 +98,17 @@ func gcAdd(g NPC, first, kind, relation string, male bool) (genContact, error) {
 	c := &genContact{ID: fmt.Sprintf("gc_%04d", gcSeq), Organizer: g.Key, First: first, Male: male, Kind: kind, Relation: relation, Made: time.Now()}
 	switch kind {
 	case "family":
-		c.Relation = firstNonEmpty(relation, "cousin")
+		c.Relation = firstNonEmpty(strings.ToLower(strings.TrimSpace(relation)), "cousin")
+		if !familyRoleAvailable(familyRoleCounts(g.Key, bonds, gcList, ""), c.Relation) {
+			return genContact{}, fmt.Errorf("unknown family role or family limit reached: %s", c.Relation)
+		}
+		if c.Relation != "cousin" {
+			c.Male = familyRels[c.Relation].Male
+		}
+		c.Age = familyContactAge(g, c.Relation, hashStr(c.ID))
+		if !familyAgeFits(g, c.Age, c.Relation) {
+			return genContact{}, fmt.Errorf("no plausible adult age for a %s of %s", c.Relation, g.Name)
+		}
 		if c.Relation != "cousin" {
 			c.Last = gcFamilyLast(g)
 		} else {
@@ -143,7 +157,10 @@ func gcMake(g NPC, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	gcRatify(&Quest{ID: "dashboard", Hangout: &HangoutInfo{Organizer: g.Key}}, vn)
+	if !gcRatify(&Quest{ID: "dashboard", Hangout: &HangoutInfo{Organizer: g.Key}}, vn) {
+		dropMissionPeople([]string{vn})
+		return "", fmt.Errorf("the contact could not be linked without conflicting with existing family or age records")
+	}
 	return vn, nil
 }
 

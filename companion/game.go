@@ -796,6 +796,8 @@ func handleGameLine(line []byte) {
 		onCompNav(line)
 	case "loco": // (2.2.26) the locomotion controller in ViceNet.asi
 		onLoco(line)
+	case "pathtrace":
+		onPathTrace(line)
 	case "prot": // (2.2.39) a fight with the player taken off a protected person
 		var m struct{ ID, What string }
 		if json.Unmarshal(line, &m) == nil {

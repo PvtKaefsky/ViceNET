@@ -38,13 +38,27 @@ func knowEachOther(a, b string) (bool, string) {
 	if knowThroughOrg(ka, kb) { // (2.2.65)
 		return true, "they know each other through their organization"
 	}
-	switch lv := relationLevel(getRelation(ka, kb)); lv {
-	case "", "stranger", "met once":
-	default:
-		return true, lv
+	r := getRelation(ka, kb)
+	if r.Contact || r.Interactions > 0 || r.Familiarity > 0 || r.KnowsName[ka] || r.KnowsName[kb] {
+		return true, "an existing contact, meeting or name record"
 	}
 	na, _ := personaByKey(ka)
 	nb, _ := personaByKey(kb)
+	if indexOf(na.Numbers, kb) >= 0 || indexOf(nb.Numbers, ka) >= 0 ||
+		nb.VNID != "" && indexOf(na.Numbers, nb.VNID) >= 0 ||
+		na.VNID != "" && indexOf(nb.Numbers, na.VNID) >= 0 {
+		return true, "an existing phone contact"
+	}
+	for _, pair := range [][2]NPC{{na, nb}, {nb, na}} {
+		if pair[1].VNID == "" {
+			continue
+		}
+		for _, v := range vipContactsOf(pair[0]) {
+			if vipVN(v.ActorID) == pair[1].VNID {
+				return true, "an existing World contact"
+			}
+		}
+	}
 	gcMu.Lock()
 	gcLoadLocked()
 	defer gcMu.Unlock()
@@ -60,7 +74,15 @@ func knowEachOther(a, b string) (bool, string) {
 // IntelEngine to fix.
 func introAcquaintedErr(q *Quest) error {
 	for i, o := range q.Objectives {
-		if o == nil || o.Type != "IntroduceNPCs" {
+		if o == nil {
+			continue
+		}
+		if o.Type == "MeetNPC" && pStr(o, "purpose") != "rendezvous" {
+			if n, ok := apiPerson(pStr(o, "actorId")); ok && playerHasMet(n) {
+				return fmt.Errorf("step %d is a first meeting, but %s and the player already have a record. Use an unfamiliar person or an explicit rendezvous with the existing contact", i+1, n.Name)
+			}
+		}
+		if o.Type != "IntroduceNPCs" {
 			continue
 		}
 		a, b := pStr(o, "actorId"), pStr(o, "otherId")
@@ -78,13 +100,40 @@ func apiName(id string) string {
 	return id
 }
 
+// Preserve venue text: location inference runs after introduction repair.
+func rendezvousDescription(text, fallback string) string {
+	text = strings.TrimSpace(text)
+	if strings.HasPrefix(strings.ToLower(text), "meet ") {
+		return "Join " + text[len("meet "):]
+	}
+	return firstNonEmpty(text, fallback)
+}
+
 // repairIntroductions: an introduction between people who know each other becomes one between two of the
 // quest's people who don't (keeping the first person when it can), or else a talk with the second person.
 // Returns what it changed (for the log).
 func repairIntroductions(q *Quest) []string {
 	var changed []string
 	for _, o := range q.Objectives {
-		if o == nil || o.Type != "IntroduceNPCs" {
+		if o == nil {
+			continue
+		}
+		if o.Type == "MeetGroup" && (q.Hangout == nil || !q.Hangout.GroupIntroduction) {
+			for _, id := range pStrs(o, "participantIds") {
+				if n, ok := apiPerson(id); ok && playerHasMet(n) {
+					o.Description = rendezvousDescription(o.Description, "Join the group at the agreed spot.")
+					break
+				}
+			}
+		}
+		if o.Type == "MeetNPC" && pStr(o, "purpose") != "rendezvous" {
+			if n, ok := apiPerson(pStr(o, "actorId")); ok && playerHasMet(n) {
+				o.Params["purpose"] = "rendezvous"
+				o.Description = rendezvousDescription(o.Description, "Join "+n.Name+" at the agreed spot.")
+				changed = append(changed, n.Name+": a rendezvous with an existing contact")
+			}
+		}
+		if o.Type != "IntroduceNPCs" {
 			continue
 		}
 		a, b := pStr(o, "actorId"), pStr(o, "otherId")

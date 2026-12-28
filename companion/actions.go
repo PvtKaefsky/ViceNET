@@ -396,7 +396,9 @@ var actionDefs = []*ActionDef{
 				}
 				docWrite("outfits", fmt.Sprintf("%s: %q → %s%s", name, outfit, outfitResultLine(r), note))
 				// (2.2.36) the event and what they know come from what's really on them, after it was checked
-				if r.ok() && manual { manualOutfitApplied(pid,true) }
+				if r.ok() && manual {
+					manualOutfitApplied(pid, true)
+				}
 				outfitReport(n, pid, name, firstNonEmpty(outfit, pieces), r, "changed into")
 			}()
 			return ""
@@ -560,7 +562,9 @@ var actionDefs = []*ActionDef{
 			if secs > 60 {
 				secs = 60
 			}
-			if !playEmote(n.ID, n.Name, "", what, n.Male, time.Duration(secs)*time.Second) { prm["_failed"] = "native activity did not start" }
+			if !playEmote(n.ID, n.Name, "", what, n.Male, time.Duration(secs)*time.Second) {
+				prm["_failed"] = "native activity did not start"
+			}
 			return ""
 		}},
 	{Name: "BringFriend", Category: "Social", DefaultOn: true, Params: `{"name": "who you call: someone you already know (one of your contacts or friends, by name) - they come over; or the name you give a new friend (e.g. \"Jen\"): if you say a name for them in your line, put that same first name here - they'll be called that", "who": "for a new friend, what kind, from the conversation: e.g. 'one of my girlfriends', 'an older guy I know', 'my gym buddy'; empty = a friend like you"}`,
@@ -575,7 +579,11 @@ var actionDefs = []*ActionDef{
 				return ""
 			}
 			phoneCallEmote(n) // (2.0.96) they get their phone out and call them
-			msg := fetchNamedFriend(s, n, prm["name"], prm["who"])
+			ask := prm["who"]
+			if ownerMeetingAsk.MatchString(prm["_told"]) {
+				ask = prm["_told"]
+			}
+			msg := fetchNamedFriend(s, n, prm["name"], ask)
 			if msg != "" {
 				noteBringFriend(n.Key) // (2.1.11) the 5 minutes only once someone is really coming (a failed try blocked every retry)
 			} else {
@@ -646,7 +654,10 @@ var actionDefs = []*ActionDef{
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return onFoot(p) && !p.Combat && !carFollowing(n.Key) },
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
 			r, err := localInteraction(s, n, prm["id"], prm["what"])
-			if err != nil { prm["_failed"] = err.Error(); return "" }
+			if err != nil {
+				prm["_failed"] = err.Error()
+				return ""
+			}
 			if et := strings.TrimSpace(prm["endTime"]); et != "" && (n.Following || n.Guard) {
 				localUntil(n, et)
 			}
@@ -1308,7 +1319,9 @@ func runAction(s *Snapshot, n NPC, name string, params map[string]string) {
 		publish("action", n.Name, n.Name+": "+a.Name+" didn't happen: "+why, nil)
 		return
 	}
-	if a.Name != "LocalInteraction" { noteDone(n.Key, a.Name, params) }
+	if a.Name != "LocalInteraction" {
+		noteDone(n.Key, a.Name, params)
+	}
 	wmChose(n.ID, actionPast(a.Name)) // (2.2.28) what they did, in their working memory
 	vars := map[string]any{"actor": actorInfo(n.ID), "player": playerInfo(), "params": params, "npc": actorInfo(n.ID)}
 	if a.File.Notification != "" {

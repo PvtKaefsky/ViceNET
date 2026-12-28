@@ -125,8 +125,8 @@ func init() {
 			}
 			return objResult{Progress: fmt.Sprintf("%s: %s away", l.Label, distWords(d))}
 		}})
-	regObj(&objHandler{Name: "MeetNPC", Phase: 1, Desc: "Meet someone in person: they're there, alive, and you get within the radius of them.",
-		Params:   []objParam{{"actorId", "string", "their ViceNet ID", true}, {"radius", "number", "metres (default 6)", false}},
+	regObj(&objHandler{Name: "MeetNPC", Phase: 1, Desc: "Meet someone the player does not already know. For a previously known person use purpose rendezvous and say to join or find them.",
+		Params:   []objParam{{"actorId", "string", "their ViceNet ID", true}, {"radius", "number", "metres (default 6)", false}, {"purpose", "string", "first_meeting (default) or rendezvous", false}},
 		Validate: func(q *Quest, o *QuestObjective) error { _, err := questActor(pStr(o, "actorId")); return err },
 		Tick: func(q *Quest, o *QuestObjective, s *Snapshot, gm int64) objResult {
 			n, ok := apiPerson(pStr(o, "actorId"))

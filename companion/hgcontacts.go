@@ -32,6 +32,7 @@ type genContact struct {
 	Place     string    `json:"place,omitempty"` // coworker: where they both work
 	Role      string    `json:"role,omitempty"`  // what they are ("runs a small import business")
 	Made      time.Time `json:"made"`
+	Age       int       `json:"age,omitempty"`
 	VNID      string    `json:"vnid,omitempty"` // made a real person (vn-…) by a hangout
 	Quest     string    `json:"quest,omitempty"`
 	Same      string    `json:"same,omitempty"` // (2.2.67) the same relative as this one, on someone else's record
@@ -193,6 +194,10 @@ func gcEnsure(g NPC, kind string, n int) []genContact {
 	if c := gcCan(g, kind); n > c {
 		n = c
 	}
+	var family []*Bond
+	if kind == "family" {
+		family = bondsOf(g.Key)
+	}
 	gcMu.Lock()
 	defer gcMu.Unlock()
 	gcLoadLocked()
@@ -210,12 +215,7 @@ func gcEnsure(g NPC, kind string, n int) []genContact {
 		return have
 	}
 	taken := takenNames()
-	relUsed := map[string]bool{}
-	for _, c := range gcList {
-		if c.Organizer == g.Key && c.Kind == "family" {
-			relUsed[c.Relation] = true
-		}
-	}
+	relN := familyRoleCounts(g.Key, family, gcList, "")
 	var x, y float64
 	if hx, hy, ok := gcHomeXY(g); ok {
 		x, y = hx, hy
@@ -229,7 +229,7 @@ func gcEnsure(g NPC, kind string, n int) []genContact {
 		if kind == "family" {
 			// a mother and a father at most once each; siblings and the rest as they come
 			rel = gcFamilyRel[int(r>>9)%len(gcFamilyRel)]
-			if (rel == "mother" || rel == "father") && relUsed[rel] {
+			if !familyRoleAvailable(relN, rel) {
 				continue
 			}
 			switch rel {
@@ -246,6 +246,10 @@ func gcEnsure(g NPC, kind string, n int) []genContact {
 		c := &genContact{ID: fmt.Sprintf("gc_%04d", gcSeq), Organizer: g.Key, First: first, Male: male, Kind: kind, Made: time.Now(), Relation: rel}
 		switch kind {
 		case "family":
+			c.Age = familyContactAge(g, rel, r)
+			if !familyAgeFits(g, c.Age, rel) {
+				continue
+			}
 			c.Last = gcFamilyLast(g) // the family's name; a cousin has their own
 			if rel == "cousin" {
 				for i := uint32(0); i < 8 && strings.EqualFold(c.Last, gcFamilyLast(g)); i++ {
@@ -256,7 +260,7 @@ func gcEnsure(g NPC, kind string, n int) []genContact {
 				continue // that whole name is someone else's: another first name
 			}
 			c.Role = g.Name + "'s " + rel
-			relUsed[rel] = true
+			relN[rel]++
 		case "coworker":
 			wp, _, _ := workPlaceOf(g)
 			c.Place = wp
@@ -300,13 +304,13 @@ func gcFor(key string) []genContact {
 
 // gcRatify: a new person a hangout made whose first name is one of the organiser's thought-up contacts becomes
 // that contact: the record keeps their ViceNet ID, and they get a friend bond with the organiser.
-func gcRatify(q *Quest, vn string) {
+func gcRatify(q *Quest, vn string) bool {
 	if q == nil || q.Hangout == nil || q.Hangout.Organizer == "" || vn == "" {
-		return
+		return false
 	}
 	n, ok := personaByID(vn)
 	if !ok {
-		return
+		return false
 	}
 	first := strings.ToLower(strings.TrimSpace(firstNonEmpty(n.First, strings.Fields(n.Name + " ")[0])))
 	var hit *genContact
@@ -314,23 +318,57 @@ func gcRatify(q *Quest, vn string) {
 	gcLoadLocked()
 	for _, c := range gcList {
 		if c.Organizer == q.Hangout.Organizer && c.VNID == "" && strings.ToLower(c.First) == first {
-			c.VNID, c.Quest = vn, q.ID
 			cp := *c
 			hit = &cp
 			break
 		}
 	}
-	if hit != nil {
-		gcSaveLocked()
-	}
 	gcMu.Unlock()
 	if hit == nil {
-		return
+		return false
 	}
 	g, ok := personaByKey(q.Hangout.Organizer)
 	if !ok {
-		return
+		return false
 	}
+	if hit.Kind == "family" {
+		role := hit.Relation
+		bonds := bondsOf(g.Key)
+		gcMu.Lock()
+		counts := familyRoleCounts(g.Key, bonds, gcList, hit.ID)
+		gcMu.Unlock()
+		age := hit.Age
+		if age == 0 {
+			age = familyContactAge(g, role, hashStr(hit.ID))
+		}
+		if !familyRoleAvailable(counts, role) || !familyAgeFits(g, age, role) {
+			docWrite("family", fmt.Sprintf("%s: could not add %s as %s; limit or age fails", g.Name, n.Name, role))
+			return false
+		}
+		fitted, err := assignFamilyAge(n, age)
+		if err != nil {
+			docWrite("family", err.Error())
+			return false
+		}
+		if err := bondRelative(g, fitted, role); err != nil {
+			docWrite("family", err.Error())
+			return false
+		}
+		withNPC(n.Key, func(x *NPC) {
+			x.Age, x.DOB, x.FamilyAgeLocked = fitted.Age, fitted.DOB, true
+			x.ModelKey, x.ModelName = fitted.ModelKey, fitted.ModelName
+		})
+		n = fitted
+	}
+	gcMu.Lock()
+	for _, c := range gcList {
+		if c.ID == hit.ID && c.VNID == "" {
+			c.VNID, c.Quest, c.Age = vn, q.ID, n.Age
+			break
+		}
+	}
+	gcSaveLocked()
+	gcMu.Unlock()
 	switch hit.Kind {
 	case "family":
 		// the family's last name (a cousin's own), whatever the answer called them, unless that name is taken
@@ -343,23 +381,27 @@ func gcRatify(q *Quest, vn string) {
 			})
 			n, _ = personaByID(vn)
 		}
-		bondRelative(g, n, hit.Relation)
 		// (2.2.67) their other relatives' record of the same person is this person too
-		same := map[string]string{}
+		var same []genContact
 		gcMu.Lock()
 		for _, c := range gcList {
 			if c.VNID == "" && c.ID != hit.ID && (c.ID == hit.Same || c.Same != "" && c.Same == firstNonEmpty(hit.Same, hit.ID)) {
-				c.VNID, c.Quest = vn, q.ID
-				same[c.Organizer] = c.Relation
+				same = append(same, *c)
 			}
 		}
-		if len(same) > 0 {
-			gcSaveLocked()
-		}
 		gcMu.Unlock()
-		for k, rel := range same {
-			if o, ok := personaByKey(k); ok {
-				bondRelative(o, n, rel)
+		for _, candidate := range same {
+			if o, ok := personaByKey(candidate.Organizer); ok && familyAgeFits(o, n.Age, candidate.Relation) {
+				if err := bondRelative(o, n, candidate.Relation); err == nil {
+					gcMu.Lock()
+					for _, c := range gcList {
+						if c.ID == candidate.ID && c.VNID == "" {
+							c.VNID, c.Quest, c.Age = vn, q.ID, n.Age
+						}
+					}
+					gcSaveLocked()
+					gcMu.Unlock()
+				}
 			}
 		}
 	case "coworker":
@@ -379,6 +421,8 @@ func gcRatify(q *Quest, vn string) {
 		withNPC(n.Key, func(x *NPC) { x.Occupation = strings.TrimPrefix(hit.Role, "someone "+g.Name+" knows who ") })
 	}
 	docWrite("quests", fmt.Sprintf("%s's contact %s is now a real person: %s (%s)", g.Name, hit.First, n.Name, vn))
+	go saveNPCStore()
+	return true
 }
 
 // gcUnratify: the hangout's new people were dropped (the hangout wasn't used): their contacts are first names again.

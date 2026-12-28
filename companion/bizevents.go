@@ -642,6 +642,9 @@ func bizTick(s *Snapshot) {
 			}
 			bizMu.Lock()
 			p.Ev = ev
+			if p.Done && ev.removed != nil {
+				ev.removed.Store(true)
+			}
 			bizMu.Unlock()
 			bizRun(p, ev, day)
 		}(p)
@@ -735,6 +738,10 @@ func missedBiz(p *bizPlan, day, stage string) {
 		loss = capAmt
 	}
 	staffMu.Lock()
+	if severClosedLocked(p.Place) {
+		staffMu.Unlock()
+		return
+	}
 	l := ledgerLocked(p.Place)
 	if loss > l.Balance {
 		loss = l.Balance
@@ -917,6 +924,12 @@ func offScreenKerb(x, y, z float64) (float64, float64, float64, float64, bool) {
 
 // spawnBizStage: the group brought in at the place, at the stage it's reached ("" = a random one that fits).
 func spawnBizStage(place string, x, y, z float64, pick bizPick, stage string) (*bizEvent, error) {
+	staffMu.Lock()
+	closed := severClosedLocked(place)
+	staffMu.Unlock()
+	if closed {
+		return nil, fmt.Errorf("the business at %s closed", place)
+	}
 	// (2.1.93) word gets around: now and then the visitors have heard about the last visit or two (ones that are
 	// over), and can bring it up
 	heard := ""
@@ -1534,6 +1547,16 @@ func bizRun(p *bizPlan, ev *bizEvent, day string) {
 			addMemory(e.Key, fmt.Sprintf("At work at %s, %s came (%s). %s", p.Place, p.Pick.Group, p.Pick.Purpose, outcome))
 		}
 		staffMu.Lock()
+		if severClosedLocked(p.Place) {
+			staffMu.Unlock()
+			for _, id := range bizEndings {
+				if pp := ev.prep(id); pp != nil {
+					go func() { <-pp.done; dropFollowUp(pp, "the business closed") }()
+				}
+			}
+			go bizLetGo(ev)
+			return
+		}
 		for _, e := range all {
 			if m, ok := staff.Employees[e.Key]; ok && m.Manager || len(all) == 1 {
 				staff.WorkLog = append(staff.WorkLog, WorkEntry{Day: day, Key: e.Key, Name: e.Name, Place: p.Place, Text: capFirst(p.Pick.Group) + " came by (" + p.Pick.Purpose + "): " + outcome})

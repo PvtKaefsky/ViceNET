@@ -83,8 +83,9 @@ type Visit struct {
 }
 
 var (
-	visitMu sync.Mutex
-	visits  = map[string]*Visit{}
+	visitMu       sync.Mutex
+	visits        = map[string]*Visit{}
+	visitStarting = map[string]bool{}
 )
 
 // startVisit begins the visit sequence. target: "player" or a ped/NPC id near the player.
@@ -169,21 +170,29 @@ func startVisitFull(n NPC, target string, urgent bool, why, bring, by string, ho
 		docWrite("visit", n.Name+": stopped waiting in the car; drives over to "+tname+" instead")
 	}
 	visitMu.Lock()
-	if v := visits[n.Key]; v != nil && v.State != "arrived" && v.State != "failed" {
+	v1 := visits[n.Key]
+	if visitStarting[n.Key] || (v1 != nil && v1.State != "arrived" && v1.State != "failed") {
 		visitMu.Unlock()
 		return n.Name + " is already on the way", nil
 	}
+	visitStarting[n.Key] = true
 	visitMu.Unlock()
+	defer func() {
+		visitMu.Lock()
+		delete(visitStarting, n.Key)
+		visitMu.Unlock()
+	}()
 	if target == "player" && s.Player.Veh && s.Player.Speed > 4.47 {
 		by = "car" // you're driving: they come by car and drive after you
 	}
+	started := time.Now()
 	ent, how, err := visitorEntityFull(n, s, by, hostile)
 	if err != nil {
 		// (2.0.30) nobody to play them right now: the visit still happens, runVisit keeps trying to spawn them
 		docWrite("visit", n.Name+": not in the world yet ("+err.Error()+"); trying again")
 		ent, how = "", "being brought into the world"
 	}
-	v := &Visit{Key: n.Key, Name: n.Name, Target: target, TargetName: tname, Ent: ent, Urgent: urgent, State: "setting_off", Started: time.Now(), Why: why, Bring: bring, By: by, From: comingFrom(n), Hostile: hostile}
+	v := &Visit{Key: n.Key, Name: n.Name, Target: target, TargetName: tname, Ent: ent, Urgent: urgent, State: "setting_off", Started: started, Why: why, Bring: bring, By: by, From: comingFrom(n), Hostile: hostile}
 	if hostile { // (2.2.6) guns out or fists first: a roll (Settings: hostile_gun_pct), never what the player is holding
 		v.Style = "fists"
 		if rand.Float64()*100 < float64(C().HostileGunPct) {
@@ -368,9 +377,7 @@ func runVisit(v *Visit) {
 			}
 		}
 	}()
-	// (2.0.30) a visit is never called off: whatever goes wrong (no spawn, a spawn the game culled, stuck on the
-	// way, the game paused or gone), they're brought in again, closer, until they're there. Only their death ends it.
-	var seenAt, lastTry, bestAt, lastSeen time.Time
+	var seenAt, lastTry, bestAt, lastSeen, lastRecovery time.Time
 	best := math.MaxFloat64
 	tries := 0
 	respawn := func(s *Snapshot, why string) {
@@ -507,6 +514,16 @@ func runVisit(v *Visit) {
 	}
 	for {
 		time.Sleep(1500 * time.Millisecond)
+		bounded := !v.Hostile
+		elapsed := time.Since(v.Started)
+		if bounded && elapsed >= visitArrivalLimit {
+			failWhy = "no arrival could be confirmed within three minutes"
+			visitOnWay.Delete(v.Ent)
+			if v.Ent != "" && !v.companion {
+				sendCmd("ACT", "release", v.Ent, noID, "")
+			}
+			return
+		}
 		s := currentWorld()
 		if s == nil || !isConnected() {
 			continue
@@ -528,6 +545,12 @@ func runVisit(v *Visit) {
 				sendCmd("ACT", "release", v.Ent, noID, "")
 			}
 			return
+		}
+		if bounded && elapsed >= visitRecoveryDelay && elapsed < visitArrivalLimit-15*time.Second && time.Since(lastRecovery) >= 12*time.Second {
+			lastRecovery = time.Now()
+			if recoverVisitArrival(v, n, s) {
+				continue
+			}
 		}
 		if bring && v.Ent != "" {
 			respawn(s, "brought closer from the dashboard")
@@ -566,7 +589,7 @@ func runVisit(v *Visit) {
 			if wait > 2*time.Minute {
 				wait = 2 * time.Minute
 			}
-			if time.Since(lastTry) > wait {
+			if (!bounded || elapsed < visitRecoveryDelay) && time.Since(lastTry) > wait {
 				respawn(s, "not in the world yet")
 			}
 			continue
@@ -575,8 +598,9 @@ func runVisit(v *Visit) {
 		if !ok || p.Dead {
 			// never showed up (a spawn the game culled), gone for good (40 s unseen), or the body playing them
 			// died: again. (2.0.31) one missed snapshot isn't "gone": that respawned a visitor who was driving up
-			if (seenAt.IsZero() && time.Since(v.Started) > 25*time.Second && time.Since(lastTry) > 25*time.Second) ||
-				(!seenAt.IsZero() && time.Since(lastSeen) > 40*time.Second && time.Since(lastTry) > 40*time.Second) || (ok && p.Dead) {
+			lost := (seenAt.IsZero() && time.Since(v.Started) > 25*time.Second && time.Since(lastTry) > 25*time.Second) ||
+				(!seenAt.IsZero() && time.Since(lastSeen) > 40*time.Second && time.Since(lastTry) > 40*time.Second) || (ok && p.Dead)
+			if lost && (!bounded || elapsed < visitRecoveryDelay) {
 				respawn(s, "not in the game near you")
 			}
 			continue
@@ -585,7 +609,7 @@ func runVisit(v *Visit) {
 		visitBlip(v, !v.companion && !p.Follower && !p.Guard) // (2.0.59) the moving map icon while on the way
 		// (2.0.44) they're your companion now and sitting in your car (or on your tail as one): the visit is
 		// over - nothing here tells them to get out and walk up any more (that was the in-and-out every 30 s)
-		if f := npcSnapshot(v.Key); v.Target == "player" && (f.Following || f.Guard || p.Follower || p.Guard) && (p.Inpv || v.companion) {
+		if f := npcSnapshot(v.Key); v.Target == "player" && (f.Following || f.Guard || p.Follower || p.Guard) && (p.Inpv || (v.companion && observedTextPresence(s, n).near)) {
 			visitMu.Lock()
 			v.State = "arrived"
 			visitOnWay.Delete(v.Ent)
@@ -665,6 +689,9 @@ func runVisit(v *Visit) {
 			tx, ty, tz = t.X, t.Y, t.Z
 		}
 		d := math.Hypot(p.X-tx, p.Y-ty)
+		if math.Abs(p.Z-tz) > 2.5 || v.Target == "player" && p.Int != nil && *p.Int >= 0 && *p.Int != s.Player.Interior {
+			d = math.Max(d, 31)
+		}
 		// (2.0.59) where they drive to: where you were when the visit was set up. Got there (or close) and you've
 		// moved on more than 250 m: where you are now becomes the destination
 		if !v.destSet {
@@ -846,7 +873,7 @@ func runVisit(v *Visit) {
 			v.companion = true
 			sendCmd("ACT", companionCmd(), v.Ent, noID, "")
 			setFollowing(v.Ent, true, true)
-			publish("action", v.Name, v.Name+" is with you now (companion)", nil)
+			publish("action", v.Name, v.Name+" is walking over to join you", nil)
 			go companionGroupOf(v.Key, v.Started)
 			continue
 		case d <= 6 && v.companion:

@@ -90,16 +90,18 @@ type StaffRole struct {
 }
 
 type staffStore struct {
-	Employees  map[string]*Employee  `json:"employees"`
-	Roles      map[string]*StaffRole `json:"roles"`
-	BizDay     string                `json:"biz_day,omitempty"`    // (2.1.64) the game day the daily business visit was rolled for (kept across restarts)
-	BizRolled  time.Time             `json:"biz_rolled,omitempty"` // (2.2.4) when (real time) that roll was made
-	LastPayDay string                `json:"last_pay_day"`
-	Ledgers    map[string]*Ledger    `json:"ledgers"`               // (2.1.60) place (lower case) -> what its manager keeps
-	WorkLog    []WorkEntry           `json:"work_log"`              // (2.1.60) what happened at work (the bad days)
-	BizHistory []BizVisit            `json:"biz_history,omitempty"` // (2.1.93) the business visits so far (newest last)
-	BizConseq  []BizConsequence      `json:"biz_conseq,omitempty"`  // (2.2.51) what a visit set in motion (the police called, payback, a return)
-	PlaceInfo  map[string]string     `json:"place_info,omitempty"`  // (2.2.11) place (lower case) -> what the player wrote about it
+	RemovedRoles map[string]bool       `json:"removed_roles,omitempty"`
+	Closed       map[string]time.Time  `json:"closed_businesses,omitempty"`
+	Employees    map[string]*Employee  `json:"employees"`
+	Roles        map[string]*StaffRole `json:"roles"`
+	BizDay       string                `json:"biz_day,omitempty"`    // (2.1.64) the game day the daily business visit was rolled for (kept across restarts)
+	BizRolled    time.Time             `json:"biz_rolled,omitempty"` // (2.2.4) when (real time) that roll was made
+	LastPayDay   string                `json:"last_pay_day"`
+	Ledgers      map[string]*Ledger    `json:"ledgers"`               // (2.1.60) place (lower case) -> what its manager keeps
+	WorkLog      []WorkEntry           `json:"work_log"`              // (2.1.60) what happened at work (the bad days)
+	BizHistory   []BizVisit            `json:"biz_history,omitempty"` // (2.1.93) the business visits so far (newest last)
+	BizConseq    []BizConsequence      `json:"biz_conseq,omitempty"`  // (2.2.51) what a visit set in motion (the police called, payback, a return)
+	PlaceInfo    map[string]string     `json:"place_info,omitempty"`  // (2.2.11) place (lower case) -> what the player wrote about it
 	// (2.2.38) where each place written about is (its stable identity): the text still applies when the place is
 	// named differently (a workplace renamed, "La Casita" vs "La Casita, Little Havana")
 	PlaceInfoAt map[string][2]float64 `json:"place_info_at,omitempty"`
@@ -142,7 +144,7 @@ func loadStaff() {
 	}
 	// (2.1.64) preset roles, there from the start (Left/Right on the Role field): never overwrites one you edited
 	for _, r := range presetRoles {
-		if _, ok := staff.Roles[strings.ToLower(r.Name)]; !ok {
+		if _, ok := staff.Roles[strings.ToLower(r.Name)]; !ok && !staff.RemovedRoles[strings.ToLower(r.Name)] {
 			c := r
 			staff.Roles[strings.ToLower(r.Name)] = &c
 		}
@@ -593,6 +595,7 @@ func hireDone(btn int, f *formDef) {
 			e.PrevJob = old.PrevJob // hired again: what they did before the first time
 		}
 		staffMu.Lock()
+		delete(staff.Closed, strings.ToLower(strings.TrimSpace(e.WorkName)))
 		staff.Employees[n.Key] = e
 		if manager {
 			e.ManagerNotes = strings.TrimSpace(f.val("mnotes")) // (2.2.10)
@@ -1749,11 +1752,13 @@ func staffAPI(mux *http.ServeMux) {
 			Manager string         `json:"manager"`
 			Staff   int            `json:"staff"`
 			Makes   int            `json:"makes"`
-			Info    string         `json:"info"`    // (2.2.11)
+			Info    string         `json:"info"` // (2.2.11)
+			Coords  *[3]float64    `json:"coords,omitempty"`
 			Station map[string]any `json:"station"` // (2.2.55)
 		}
 		var placesOut []place
 		seen := map[string]bool{}
+		registered := registeredSeverBusinesses()
 		for _, l := range ledgerRows() {
 			pl := place{Ledger: l}
 			if m, ok := placeManager(l.Place); ok {
@@ -1772,6 +1777,7 @@ func staffAPI(mux *http.ServeMux) {
 			if seen[strings.ToLower(wp.Name)] {
 				continue
 			}
+			seen[strings.ToLower(wp.Name)] = true
 			pl := place{Ledger: Ledger{Place: wp.Name}, Staff: wp.N}
 			if m, ok := placeManager(wp.Name); ok {
 				pl.Manager = m.Name
@@ -1783,7 +1789,14 @@ func staffAPI(mux *http.ServeMux) {
 			}
 			placesOut = append(placesOut, pl)
 		}
+		for _, b := range registered {
+			if !seen[strings.ToLower(b.name)] {
+				seen[strings.ToLower(b.name)] = true
+				placesOut = append(placesOut, place{Ledger: Ledger{Place: b.name}})
+			}
+		}
 		for i := range placesOut {
+			placesOut[i].Coords = severWorkCoords(placesOut[i].Place, registered)
 			placesOut[i].Info = placeInfo(placesOut[i].Place)
 			placesOut[i].Station = stationStatus(placesOut[i].Place)
 		}
@@ -1985,11 +1998,21 @@ func staffAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/fw/workplaces", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Place   string  `json:"place"`
+			Do      string  `json:"do"`
 			Info    string  `json:"info"`
 			Station *string `json:"station"` // (2.2.55) both | exterior | interior: only that is changed
 		}
 		if readJSON(r, &in) != nil || strings.TrimSpace(in.Place) == "" {
 			fail(w, 400, "place is needed")
+			return
+		}
+		if in.Do == "delete" {
+			n, err := closeSeverBusiness(in.Place)
+			if err != nil {
+				fail(w, 404, err.Error())
+				return
+			}
+			writeJSON(w, map[string]any{"ok": true, "fired": n, "message": fmt.Sprintf("Business deleted. %d employees fired.", n)})
 			return
 		}
 		if in.Station != nil {
@@ -2005,12 +2028,42 @@ func staffAPI(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/fw/roles", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Role     string `json:"role"`
-			Do       string `json:"do"`
-			Managers bool   `json:"managers"`
-			On       bool   `json:"on"` // (2.2.11) do:"customer_facing"
+			Role        string `json:"role"`
+			Do          string `json:"do"`
+			Managers    bool   `json:"managers"`
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			On          bool   `json:"on"` // (2.2.11) do:"customer_facing"
 		}
-		_ = readJSON(r, &in)
+		if readJSON(r, &in) != nil {
+			fail(w, 400, "role and action are required")
+			return
+		}
+		loadStaff()
+		switch in.Do {
+		case "delete":
+			n, err := deleteSeverRole(in.Role)
+			if err != nil {
+				fail(w, 404, err.Error())
+				return
+			}
+			writeJSON(w, map[string]any{"ok": true, "fired": n, "message": fmt.Sprintf("Role deleted. %d employees fired.", n)})
+			return
+		case "edit":
+			keys, err := editSeverRole(in.Role, in.Name, in.Description)
+			if err != nil {
+				fail(w, 409, err.Error())
+				return
+			}
+			for _, key := range keys {
+				employmentMeta(key)
+				if e, ok := employeeByKey(key); ok {
+					setJob(key, fmt.Sprintf("%s for %s (at %s)", e.Role, playerName(), e.WorkName))
+				}
+			}
+			writeJSON(w, map[string]any{"ok": true, "message": "Role updated"})
+			return
+		}
 		staffMu.Lock()
 		rk := strings.ToLower(strings.TrimSpace(in.Role))
 		x := staff.Roles[rk]

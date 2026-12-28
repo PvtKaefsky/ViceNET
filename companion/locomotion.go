@@ -179,6 +179,7 @@ func locoNow(id string) locoState {
 }
 
 func webLocomotion(mux *http.ServeMux) {
+	webPathTrace(mux)
 	// (2.2.36) conversation intents (why someone came over, and whether it's been said), outfit transactions, and
 	// settling a quest payment left uncertain
 	mux.HandleFunc("GET /api/v1/context/reports", func(w http.ResponseWriter, r *http.Request) { // (2.2.37)

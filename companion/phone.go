@@ -24,18 +24,19 @@ import (
 // (/api/v1/phone/...), so mods can send texts, read threads and start Game Master texts.
 
 type PhoneMsg struct {
-	From     string    `json:"from"` // npc | player
-	Text     string    `json:"text"`
-	Time     time.Time `json:"time"`
-	GameTime string    `json:"game_time,omitempty"`
-	GameAt   time.Time `json:"game_at,omitempty"` // 2.0.10: the game's date and time when it was sent
-	Stamp    string    `json:"stamp,omitempty"`   // 2.0.10: filled in when shown ("2 hours ago", "Today, 3:04 PM"...)
-	Read     bool      `json:"read"`
-	Action   string    `json:"action,omitempty"` // e.g. MeetPlayer: Ocean Beach
-	Source   string    `json:"source,omitempty"` // reply | gamemaster | mod:<name> | dashboard
-	Who      string    `json:"who,omitempty"`    // 1.23: in a group chat, the member who wrote it
-	ID       string    `json:"id,omitempty"`     // (2.2.5) a message's own id (messages that carry a quest)
-	Quest    string    `json:"quest,omitempty"`  // (2.2.5) the quest it offers (its state is the quest manager's)
+	ObservedAt time.Time `json:"observed_at,omitzero"`
+	From       string    `json:"from"` // npc | player
+	Text       string    `json:"text"`
+	Time       time.Time `json:"time"`
+	GameTime   string    `json:"game_time,omitempty"`
+	GameAt     time.Time `json:"game_at,omitempty"` // 2.0.10: the game's date and time when it was sent
+	Stamp      string    `json:"stamp,omitempty"`   // 2.0.10: filled in when shown ("2 hours ago", "Today, 3:04 PM"...)
+	Read       bool      `json:"read"`
+	Action     string    `json:"action,omitempty"` // e.g. MeetPlayer: Ocean Beach
+	Source     string    `json:"source,omitempty"` // reply | gamemaster | mod:<name> | dashboard
+	Who        string    `json:"who,omitempty"`    // 1.23: in a group chat, the member who wrote it
+	ID         string    `json:"id,omitempty"`     // (2.2.5) a message's own id (messages that carry a quest)
+	Quest      string    `json:"quest,omitempty"`  // (2.2.5) the quest it offers (its state is the quest manager's)
 }
 
 type Meeting struct {
@@ -422,14 +423,18 @@ func npcWhereaboutsAsk(n NPC, ask bool) string {
 			if d >= 80 {
 				return far(p.X, p.Y, placeShort(p.X, p.Y))
 			}
+			presence := observedTextPresence(s, n)
+			if presence.inPlayerVehicle {
+				return "riding in the player's vehicle (the seat is unknown)"
+			}
 			dir := directionFrom(s.Player.X, s.Player.Y, s.Player.H, p.X, p.Y)
 			switch {
-			case d < 4:
+			case presence.near && d < 4:
 				return fmt.Sprintf("RIGHT NEXT TO %s, in person (%.0f m away, %s of them)", playerName(), d, dir)
-			case d < 15:
+			case presence.near:
 				return fmt.Sprintf("close to %s, you can see each other (%.0f m away, %s of them)", playerName(), d, dir)
 			case d < 80:
-				return fmt.Sprintf("nearby: %.0f m from %s (%s of them)", d, playerName(), dir)
+				return fmt.Sprintf("at %s; physical contact with %s is unconfirmed", placeShort(p.X, p.Y), playerName())
 			}
 		}
 	}
@@ -563,7 +568,7 @@ func npcAnswersText(key string) {
 		}
 	}
 	// (2.1.94) in person: within 10 m, or within 25 m in plain sight of each other
-	inPerson := here && (d <= 10 || (d <= 25 && np.Los != nil && *np.Los))
+	inPerson := observedTextPresence(currentWorld(), n).near && here && (d <= 10 || (d <= 25 && np.Los != nil && *np.Los))
 	if w := currentWorld(); isComp && w != nil && w.Player.Combat {
 		inPerson = false // (2.0.64) in a fight you text your companion on purpose: they text back and act
 	}
@@ -584,7 +589,7 @@ func npcAnswersText(key string) {
 	}
 	s := currentWorld()
 	where := ""
-	if s != nil {
+	if observedTextPresence(s, n).near {
 		where = locationAt(s.Player.X, s.Player.Y, s.Player.Interior, s.Player.Street, s.Player.Cross).Text()
 	}
 	if rt := repeatedTopicNote(n); len(rt) > 0 { // (2.0.31)
@@ -609,6 +614,11 @@ func npcAnswersText(key string) {
 	if !here {
 		meet = strings.TrimSpace(meet + "\n" + phoneNothingSetNote(key)) // (2.2.68) the truth: nothing set up
 	}
+	meet = strings.TrimSpace(meet + "\n" + observedTextPresence(s, n).note() + "\n" + contactRecency(n) + "\n" + strings.Join(missionAssignments(n), "\n"))
+	if work, ok := npcWorkplaceOwner(n, s); ok {
+		meet += "\n" + work.statement
+	}
+	meet += "\nWrite an actual SMS without narration or stage directions. Describe any physical action requested over text as an intention until the game confirms it."
 	prompt := renderPrompt("phone_text", map[string]any{
 		"setting": renderPrompt("setting", nil), "name": n.Name, "player": playerName(), "bio": bioText(n),
 		"relationship": playerRelationWords(key), "relations": relationText(key), "memories": mems,
@@ -624,6 +634,7 @@ func npcAnswersText(key string) {
 	}
 	text, action, params := splitAction(stripThinking(out))
 	text = strings.Trim(strings.TrimSpace(text), `"`)
+	text = activeGuestSpeech(n, groundPhoneReply(text, observedTextPresence(currentWorld(), n)))
 	if action == "" && !here { // (2.2.68) a text about meeting with no action: what did it agree to?
 		if t := strings.ToUpper(strings.Trim(text, " .!*()[]")); t != "NO REPLY" && t != "NO_REPLY" && t != "" {
 			if a, p := inferPhoneAction(n, last, text, actLines); a != "" {
@@ -711,7 +722,7 @@ func npcAnswersText(key string) {
 		actText = retryHeldPlan(n, text, last) // (2.1.56) "k see you in 20": the held meet-up goes ahead
 	}
 	if text != "" {
-		npcTexts(key, text, actText, "reply")
+		npcTexts(key, groundPhoneReply(text, observedTextPresence(currentWorld(), n)), actText, "reply")
 	}
 }
 
@@ -1076,6 +1087,16 @@ func stepMeeting(s *Snapshot, m *Meeting) {
 	} else {
 		m.playerAt = time.Time{}
 	}
+	if !m.playerAt.IsZero() && time.Since(m.playerAt) >= visitArrivalLimit && !observedTextPresence(s, n).near {
+		if v := visitOf(n.Key); m.lateCar && v != nil && v.State != "arrived" && v.State != "failed" {
+			visitMu.Lock()
+			v.cancel = true
+			visitMu.Unlock()
+		}
+		setMeeting(m, "expired", "no arrival confirmed within three minutes")
+		phoneNote(m.Key, n.Name+" couldn't reach the meeting at "+m.Place+" in time.")
+		return
+	}
 	if m.lateCar {
 		if v := visitOf(n.Key); v == nil || v.State == "arrived" || v.State == "failed" {
 			if v != nil && v.State == "arrived" {
@@ -1088,7 +1109,7 @@ func stepMeeting(s *Snapshot, m *Meeting) {
 		return
 	}
 	notThere := !here || math.Hypot(p.X-m.X, p.Y-m.Y) > 40
-	if !m.playerAt.IsZero() && time.Since(m.playerAt) > 75*time.Second && notThere {
+	if !m.playerAt.IsZero() && time.Since(m.playerAt) > 35*time.Second && (notThere || !observedTextPresence(s, n).near) {
 		if _, err := startVisitHow(n, "player", false, "late for the meeting at "+m.Place, m.Bring, "car"); err == nil {
 			m.lateCar = true
 			setMeeting(m, "traveling", "late: coming by car")
@@ -1097,7 +1118,7 @@ func stepMeeting(s *Snapshot, m *Meeting) {
 		}
 	}
 	// (1.15) already together (with the player, in their car, following them): the meeting is moot
-	if here && (s.distToPlayer(p) < 15 || p.Inpv || p.Follower) && time.Since(m.Created) > 20*time.Second {
+	if observedTextPresence(s, n).near && time.Since(m.Created) > 20*time.Second {
 		setMeeting(m, "met", "together already")
 		return
 	}
@@ -1116,7 +1137,7 @@ func stepMeeting(s *Snapshot, m *Meeting) {
 		d := math.Hypot(p.X-m.X, p.Y-m.Y)
 		// (2.0.32) you're within 100 m of them and they're at the meeting place (or waiting there): they, and
 		// everyone else of the same meet-up, become your companions and stick with you
-		if (m.State == "waiting" || d < 60) && s.distToPlayer(p) <= 100 {
+		if (m.State == "waiting" || d < 60) && observedTextPresence(s, n).near {
 			uiBanner(strings.ToUpper(n.Name)+" IS HERE", avatarFor(n.Key))
 			emitEvent("meeting_started", map[string]any{"vn_id": n.VNID, "place": m.Place}, n.Key, "player", EmitOpts{Text: n.Name + " met " + playerName() + " at " + m.Place, Importance: 3})
 			addMemory(n.Key, "You met "+playerName()+" at "+m.Place+" as agreed")
@@ -1130,7 +1151,7 @@ func stepMeeting(s *Snapshot, m *Meeting) {
 				setMeeting(m, "waiting", "")
 				act("stand", n, "", "")
 			}
-			if s.distToPlayer(p) < 12 {
+			if observedTextPresence(s, n).near {
 				setMeeting(m, "met", "")
 				act("approach", n, "", "")
 				uiBanner(strings.ToUpper(n.Name)+" IS HERE", avatarFor(n.Key))
@@ -1365,7 +1386,7 @@ func gmText(force bool) (string, error) {
 	if strings.TrimSpace(pick.Meet) != "" {
 		actText = runPhoneAction(n, "MeetPlayer", map[string]string{"place": pick.Meet, "_reply": pick.Message})
 	}
-	npcTexts(n.Key, pick.Message, actText, "gamemaster")
+	npcTexts(n.Key, activeGuestSpeech(n, groundPhoneReply(pick.Message, observedTextPresence(currentWorld(), n))), actText, "gamemaster")
 	return n.VNID, nil
 }
 
@@ -1452,7 +1473,7 @@ func phoneAPI(mux *http.ServeMux) {
 				}
 			}
 		}
-		ok(w, map[string]any{"contact": n.VNID, "name": n.Name, "messages": msgs, "quests": qs})
+		ok(w, map[string]any{"contact": n.VNID, "name": n.Name, "messages": msgs, "quests": qs, "last_in_person": lastSawPlayer(n), "last_text": lastTextTime(n.Key)})
 	})
 	// a text from the NPC to the player ({"contact": "vn-0001", "text": "...", "meet": "optional place"})
 	h("POST /api/v1/phone/npc-text", func(w http.ResponseWriter, r *http.Request) {

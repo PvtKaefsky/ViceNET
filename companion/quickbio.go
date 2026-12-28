@@ -249,6 +249,9 @@ func writeQuickBioP(id string, prio int) error {
 		}
 		enforceModelJob(x)          // (2.0.25) the model's job wins
 		q.Age = clampAge(*x, q.Age) // the model's age band wins over the writer's guess
+		if x.FamilyAgeLocked {
+			q.Age = x.Age
+		}
 		if q.Age > 0 {
 			x.Age = q.Age
 		}

@@ -397,6 +397,14 @@ func setBond(a, b NPC, kind, label, note, mod string) (*Bond, error) {
 	bondMu.Lock()
 	bondLoadLocked()
 	var out *Bond
+	role := familyRole(k, firstNonEmpty(label, kind), b.Male)
+	if role != "" {
+		if err := checkFamilyBond(a, b, role, bondData.Bonds); err != nil {
+			bondMu.Unlock()
+			return nil, err
+		}
+		label = firstNonEmpty(label, "your "+role)
+	}
 	for _, x := range bondData.Bonds {
 		if x.A == a.Key && x.B == b.Key && x.Kind == k {
 			x.Label, x.Note = firstNonEmpty(label, x.Label), firstNonEmpty(note, x.Note)
@@ -416,7 +424,11 @@ func setBond(a, b NPC, kind, label, note, mod string) (*Bond, error) {
 			dup = dup || (x.A == b.Key && x.B == a.Key && x.Kind == mk)
 		}
 		if !dup {
-			bondData.Bonds = append(bondData.Bonds, &Bond{A: b.Key, B: a.Key, Kind: mk, Note: note, By: mod, Since: time.Now()})
+			back := reciprocalFamilyRole(role, a.Male)
+			if back != "" {
+				back = "your " + back
+			}
+			bondData.Bonds = append(bondData.Bonds, &Bond{A: b.Key, B: a.Key, Kind: mk, Label: back, Note: note, By: mod, Since: time.Now()})
 		}
 	}
 	bondSaveLocked()
