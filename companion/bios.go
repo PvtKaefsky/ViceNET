@@ -71,6 +71,7 @@ func ensureBio(id string) {
 		for i := 0; i < 60 && dialogueBusy(); i++ {
 			time.Sleep(500 * time.Millisecond)
 		}
+		waitPlayerFirst(30 * time.Second) // (2.2.40) and not alongside a reply to the player
 		if _, err := generateBio(id, ""); err != nil {
 			logf("bio for %s: %v", n.Name, err)
 		}
@@ -83,10 +84,18 @@ func generateBio(id, extra string) (*Bio, error) { return generateBioOpts(id, ex
 
 // generateBioOpts: newHome = pick a new address too (else a known home is kept).
 func generateBioOpts(id, extra string, newHome bool) (*Bio, error) {
-	chain := C().SaveChain
 	n := npcSnapshot(id)
-	if strings.HasPrefix(n.PersistReason, "made for a mission") && n.Occupation != "" {
+	wf := wrPersonaFacts{}
+	if isWorldPersona(&n) {
+		wf = worldPersonaFacts(n.VNID)
+	}
+	if wf.Title != "" { // (2.2.64) the records say who they are
+		extra = strings.TrimSpace(wf.Text + " " + extra)
+	} else if strings.HasPrefix(n.PersistReason, "made for a mission") && n.Occupation != "" {
 		extra = strings.TrimSpace("They were made for a job and this is fixed: they are " + n.Occupation + ". Their whole profile fits that (job, background, why they'd be where they are). " + extra) // (2.2.14)
+	}
+	if f := familyNote(n); f != "" { // (2.2.67) the bio names the same people
+		extra = strings.TrimSpace(extra + " Their family on record (use these names if the profile mentions family): " + strings.TrimPrefix(f, "Your family, when it comes up: "))
 	}
 	s := currentWorld()
 	g := "male"
@@ -175,7 +184,9 @@ func generateBioOpts(id, extra string, newHome bool) (*Bio, error) {
 	if n.Occupation != "" || b.Occupation != "" {
 		n.Occupation = firstNonEmpty(b.Occupation, n.Occupation)
 	}
-	if j := modelJob(n.ModelName); j != "" { // (2.0.25) the model's job wins over what the writer put
+	if wf.Title != "" { // (2.2.64) their office, whatever the writer put
+		b.Occupation, n.Occupation = wf.Title, wf.Title
+	} else if j := modelJob(n.ModelName); j != "" { // (2.0.25) the model's job wins over what the writer put
 		b.Occupation, n.Occupation = j, j
 	}
 	b.DateOfBirth = dobFor(n, firstNonEmpty(extraOut.DOB, b.DateOfBirth))
@@ -199,9 +210,6 @@ func generateBioOpts(id, extra string, newHome bool) (*Bio, error) {
 	}
 	b.Generated, b.Source = time.Now(), "ai"
 	withNPC(id, func(x *NPC) {
-		if C().SaveChain != chain {
-			return
-		}
 		if old := x.Bio; old != nil && old.Address != nil && !newHome {
 			b.Address = old.Address // a home doesn't move when the bio is rewritten (unless asked: new_address)
 		}
@@ -209,7 +217,9 @@ func generateBioOpts(id, extra string, newHome bool) (*Bio, error) {
 		if x.Car == nil && x.ModelName != "" {
 			x.Car = assignCar(*x)
 		}
-		if b.Occupation != "" && !strings.HasPrefix(x.PersistReason, "made for a mission") {
+		if wf.Title != "" {
+			x.Occupation, x.Bio.Occupation = wf.Title, wf.Title
+		} else if b.Occupation != "" && !strings.HasPrefix(x.PersistReason, "made for a mission") {
 			x.Occupation = b.Occupation
 		} else if strings.HasPrefix(x.PersistReason, "made for a mission") {
 			// (2.2.14) someone made for a job stays what the job made them (the debt collector came out a
@@ -220,10 +230,8 @@ func generateBioOpts(id, extra string, newHome bool) (*Bio, error) {
 		if x.DOB == "" {
 			x.DOB = b.DateOfBirth
 		}
+		syncAgeToDOB(x) // (2.2.53)
 	})
-	if C().SaveChain != chain {
-		return nil, errChainSwitched
-	}
 	publish("bio", n.Name, "Character profile written: "+truncate(b.Summary, 160), nil)
 	saveNPCStore()
 	return &b, nil

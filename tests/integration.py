@@ -55,6 +55,12 @@ class LLM(BaseHTTPRequestHandler):
         seen["chat"].append((body["model"], t))
         if "dialect translator" in t and "Line: " in t: out = re.search(r"Line: (.*)", t).group(1)
         elif "dialect translator" in t: out = "\n".join(l for l in t.splitlines() if re.match(r"^[AB]: ", l))
+        elif "Analyze this GTA VI frame" in t:
+            seen["frames"] = seen.get("frames", 0) + 1
+            out = json.dumps({"scene": {"type": "parking", "desc": "A strip-mall parking lot outside a laundromat, palm trees along the curb, late sun on cracked asphalt.", "cond": "normal", "light": "bright"},
+                "people": [], "vehicles": [{"box": [0.1, 0.5, 0.4, 0.8], "type": "sedan", "color": "red", "cond": "dented door"}],
+                "objects": [{"name": "vending machine", "use": "buy", "price": "$1.50", "pos": "by the door"}, {"name": "bench", "use": "sit", "pos": "under the awning"}],
+                "signs": ["LAUNDROMAT OPEN 24H"], "hazards": [], "center": ""})
         elif "spot looks like" in t: out = "A strip-mall parking lot outside a laundromat, palm trees along the curb, late sun on cracked asphalt."
         elif "generate a character profile" in t: out = json.dumps({"summary": "A laid-back retiree who knows everyone on the block.", "personality": "Warm, nosy.", "background": "Moved from Ohio.", "appearance": "Tanned.", "skills": ["gossip", "fishing"], "relationships": "Knows the bodega owner.", "aspirations": "Win the lottery.", "occupation": "Retired mailman", "speech_style": "Slow, folksy.", "interject_summary": "Talks about the weather and fishing."})
         elif "play an animation" in t: out = "2"
@@ -104,6 +110,7 @@ for _ in range(80):
     try: s = socket.create_connection(("127.0.0.1", 18095)); break
     except OSError: time.sleep(0.1)
 rx = []
+active_scenarios = {}
 def reader():
     buf = b""
     while True:
@@ -113,7 +120,10 @@ def reader():
         while b"\n" in buf:
             line, buf = buf.split(b"\n", 1); l = line.decode(); rx.append(l)
             f = l.split("\t")
-            if f[0] == "EXISTS":   # the fake game: the persistent NPC's old entity is gone
+            if f[:2] == ["ACT", "scenario"]:
+                scenario, duration = f[4].split(":")
+                active_scenarios[f[2]] = (int(scenario, 0), time.monotonic() + int(duration) / 1000)
+            elif f[0] == "EXISTS":   # the fake game: the persistent NPC's old entity is gone
                 send({"t": "exists", "req": f[1], "exists": False})
             elif f[0] == "SPAWN":
                 send({"t": "spawned", "req": f[1], "ok": True, "id": "9" * 32, "why": ""})
@@ -132,6 +142,12 @@ def heartbeat():
         time.sleep(0.25)
         if last_snap[0] is not None:
             o = dict(last_snap[0]); o["ms"] = int(time.time() * 1000)
+            scenarios = active_scenarios.copy()
+            o["peds"] = [
+                dict(p, scen=True, scnt=scenarios[p["id"]][0])
+                if p["id"] in scenarios and scenarios[p["id"]][1] > time.monotonic()
+                else p for p in o["peds"]
+            ]
             if game_paused[0]: o["gt"] = 12345          # the game timer stops in the pause menu
             elif "gt" in o: o["gt"] = o["ms"]
             try:
@@ -192,6 +208,7 @@ names = {n["id"]: n["name"] for n in api("/api/npcs")["nearby"]}
 first_a = names[A].split()[0]
 print("people:", names)
 
+api("/api/settings", {"ctx_debug": True})  # (2.2.37) keep the old layout next to the compiled one
 # 1. F4 -> text box with Auto target; type a line naming A; the Decisions LLM picks A.
 key(0x72)
 wait_for(lambda: any(t.startswith("To: whoever you address") for t in frame_text()), "chat bar opens at the bottom: no list, ViceNet decides")
@@ -202,17 +219,27 @@ key(0x0D)
 wait_for(lambda: has("ACT\tbodyguard\t" + A), "embedded action FollowPlayer -> ACT bodyguard")
 wait_for(lambda: noticed("is with you (companion)"), "notification: companion")
 wait_for(lambda: has("PKG\t" + A + "\ttalk"), "conversation package: stop, face, follow")
-wait_for(lambda: any(p["name"] == "ViceNet_TalkToPlayerPackage" and p["actor"] == A for p in api("/api/fw/packages")), "package listed")
+wait_for(lambda: any(e["type"] == "package_apply" and e["originator"] == A and
+                     e["data"]["package"] == "ViceNet_TalkToPlayerPackage" for e in api("/api/fw/bus")), "talk package applied")
 wait_for(lambda: has("ACT\tscenario\t" + A), "emote played")
+wait_for(lambda: api("/api/emotes/log"), "verified emote logged")
 el = api("/api/emotes/log")
 assert el and el[0]["query"] == "dance" and el[0]["method"] == "meta LLM" and el[0]["chosen"], el[:1]
 print("emote:", el[0]["chosen"]["name"], "via", el[0]["method"])
 d = [x for x in seen["decisions"] if "target" in x["questions"]]
 # 1.8: the person you face close up answers without a decision call; otherwise the Decisions LLM picks
 assert not d or (d[0]["model"] == "typesafe/jev-1.13" and "player_line" in d[0]["state"]), d[:1]
-dial_prompt = [t for m, t in seen["chat"] if m == "mock-default" and "## Task" in t][0]
-for want in ["# Setting", "Vice City", "## Character", "## Right now", "## Your turn", "EMOTE: oneword", "ACTION: ActionName", "the stranger", "9:05 PM", "°F"]:
+dial_prompt = [t for m, t in seen["chat"] if m == "mock-default" and "# Rules" in t][0]
+# (2.2.37) the compact layout: the same facts, said once
+for want in ["# Setting", "Vice City", "# Who you are", "WORLD:", "## Your turn", "EMOTE: oneword", "ACTION: Name", "the stranger", "9:05 PM", "°F"]:
     assert want in dial_prompt, ("dialogue prompt lacks " + want)
+cx = api("/api/v1/context/reports")
+assert cx["reports"], "a context report per dialogue line"
+r0 = [r for r in cx["reports"] if r.get("legacy_tokens")]
+if r0:
+    est = sorted(r["estimated_tokens"] for r in r0)[len(r0)//2]; leg = sorted(r["legacy_tokens"] for r in r0)[len(r0)//2]
+    print("context tokens: compiled median %d vs old layout %d (%.0f%% less)" % (est, leg, 100 - 100.0*est/leg))
+    assert est < leg * 0.6, (est, leg)
 assert "Jason" not in dial_prompt, "1.15: a stranger doesn't know the player's name"
 wait_for(lambda: api("/api/character?key=" + A).get("bio"), "bio written by CharacterProfileGeneration")
 print("bio:", api("/api/character?key=" + A)["bio"]["summary"])
@@ -237,7 +264,7 @@ for ch in "officer please let me go": key(ord(ch.upper()), ord(ch))
 key(0x0D)
 wait_for(lambda: has("ACT\tclear_wanted"), "cop clears the wanted level")
 wait_for(lambda: noticed("wanted level cleared"), "notification: wanted cleared")
-cop_prompt = [t for m, t in seen["chat"] if "let me go" in t and "on-duty Vice City police officer" in t and "## Task" in t][0]
+cop_prompt = [t for m, t in seen["chat"] if "let me go" in t and "on-duty Vice City police officer" in t and "# Rules" in t][0]
 assert "ClearWantedLevel" in cop_prompt and "RaiseWantedLevel" in cop_prompt, ("cop actions offered", [ (m, t[t.find("## Actions Available"):t.find("## Actions Available")+900] if "## Actions Available" in t else t[-600:]) for m, t in seen["chat"] if "let me go" in t])
 print("police: wanted cleared")
 
@@ -256,6 +283,15 @@ print("buck OK")
 api("/api/omnisight/now", {})
 wait_for(lambda: api("/api/omnisight")["description"].startswith("A strip-mall"), "omnisight description")
 assert seen["vision_image"], "vision call carried a JPEG"
+# (2.2.61) one request per screenshot: the inventory and the object name come from the same structured answer
+extra = [c for c in seen["chat"] if "List the things in this" in c[1] or "exact center of this" in c[1]]
+assert seen.get("frames", 0) >= 1 and not extra, "one vision request per screenshot (no inventory or object-name request): %d extra" % len(extra)
+sc = api("/api/v1/vision/scene")
+assert sc["frame"]["structured"] and sc["frame"]["scene"]["type"] == "parking", sc
+assert any(o["name"] == "vending machine" for o in api("/api/v1/vision/objects")["objects"])
+n_before = len(seen["chat"])
+api("/api/v1/vision/observations"); api("/api/v1/vision/stats")
+assert len(seen["chat"]) == n_before, "the vision API never calls the model"
 print("omnisight OK")
 
 # 6. Game Master scene with gamemaster_evaluation planning.
@@ -287,7 +323,8 @@ st = api("/api/state"); assert st["connected"] and st["player_name"] == "Jason",
 send(snapshot(peds)); time.sleep(0.3)
 acts = api("/api/fw/actions")["actions"]
 fp = [a for a in acts if a["name"] == "FollowPlayer"][0]
-assert fp["rules"] and any(p["id"] == B for p in fp["eligible_npcs"]), fp
+# (2.2.34) only someone asked to come along may follow: A was asked ("roll with me"), B never was
+assert fp["rules"] and not any(p["id"] == B for p in fp["eligible_npcs"]) and "asked_along(currentActor) == true" in fp["rules"], fp
 cw = [a for a in acts if a["name"] == "ClearWantedLevel"][0]
 assert not cw["eligible_npcs"], "no wanted level -> nobody can clear it"
 for path in ["/api/fw/overview", "/api/fw/prompts", "/api/fw/assets", "/api/fw/npcs", "/api/fw/triggers", "/api/fw/memory", "/api/fw/whisper", "/api/fw/voice-samples", "/api/fw/bus", "/api/v1/decorators"]:
@@ -305,6 +342,9 @@ api("/api/v1/actions", {"name": "TM_Wave", "description": "Wave.", "callbackUrl"
 assert any(a["name"] == "TM_Wave" for a in api("/api/fw/actions")["actions"])
 pv = api("/api/fw/prompt/preview", {"name": "dialogue_system", "npc": B})
 assert len(pv["messages"]) >= 2 and pv["messages"][0]["cache"], pv
+# (2.2.36) conversation intents and outfit transactions are reported; the visit templates are registered
+iv = api("/api/v1/intents"); assert "intents" in iv and "log" in iv, iv
+ot = api("/api/v1/outfits/transactions"); assert "log" in ot, ot
 print("framework OK")
 
 # 9. Persistent NPCs: ask for a number -> GiveContactToPlayer -> ViceNet ID, Meta name, DOB; recall respawns.
@@ -436,7 +476,7 @@ try:
         pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.goto("http://127.0.0.1:18080/")
         pg.wait_for_timeout(800)
-        assert pg.evaluate("location.hash") == "#setup", "setup wizard on first open"
+        assert pg.evaluate("location.pathname") == "/setup", "setup wizard on first open"
         pg.click("text=Set up ViceNet"); pg.wait_for_timeout(500)
         assert pg.locator(".wzcard").count() >= 8, "LLM cards"
         assert pg.locator(".logo .mono").count() >= 1, "initials fallback for missing logos"
@@ -450,7 +490,7 @@ try:
         st = api("/api/settings")
         assert st["key_talk"] == (0x54 | 0x100 | 0x200) and st["setup_done"] and st["tts_engine"] == "windows", (st["key_talk"], st.get("setup_done"))
         pg.reload(); pg.wait_for_timeout(800)
-        assert pg.evaluate("location.hash") != "#setup", "wizard not shown again"
+        assert pg.evaluate("location.pathname") != "/setup", "wizard not shown again"
         pg.evaluate("h => location.hash = h", "#settings"); pg.wait_for_timeout(900)
         assert pg.locator(".sdesc").count() > 20, "descriptions written out"
         pg.fill("#set-q", "subtitle"); pg.wait_for_timeout(200)

@@ -66,6 +66,15 @@ func copyQuest(q *Quest) Quest {
 	c.Objectives = nil
 	for _, o := range q.Objectives {
 		oc := *o
+		if o.Params != nil { // (2.2.43) its own map: the live step keeps writing to its own while a copy is read
+			oc.Params = make(map[string]any, len(o.Params))
+			for k, v := range o.Params {
+				oc.Params[k] = v
+			}
+		}
+		if o.OnDecision != nil {
+			oc.OnDecision = copyMapSS(o.OnDecision)
+		}
 		c.Objectives = append(c.Objectives, &oc)
 	}
 	c.Locations = map[string]*QuestLocation{}
@@ -75,7 +84,44 @@ func copyQuest(q *Quest) Quest {
 	}
 	c.History = append([]QuestHistoryEntry(nil), q.History...)
 	c.Participants = append([]QuestParticipant(nil), q.Participants...)
+	if q.WorldCtx != nil { // (2.2.58)
+		w := *q.WorldCtx
+		w.PropertyIDs = append([]string(nil), w.PropertyIDs...)
+		w.OrganizationIDs = append([]string(nil), w.OrganizationIDs...)
+		w.ActorIDs = append([]string(nil), w.ActorIDs...)
+		c.WorldCtx = &w
+	}
+	if q.Hangout != nil { // (2.2.41) its maps change while a copy is read
+		h := *q.Hangout
+		h.Participants = append([]string(nil), h.Participants...)
+		h.With = append([]string(nil), h.With...)
+		h.Surprises = append([]HangoutSurprise(nil), h.Surprises...)
+		h.Present, h.Rewarded, h.Names = copyMapSI(h.Present), copyMapSS(h.Rewarded), copyMapSS(h.Names)
+		c.Hangout = &h
+	}
 	return c
+}
+
+func copyMapSI(m map[string]int) map[string]int {
+	if m == nil {
+		return nil
+	}
+	o := make(map[string]int, len(m))
+	for k, v := range m {
+		o[k] = v
+	}
+	return o
+}
+
+func copyMapSS(m map[string]string) map[string]string {
+	if m == nil {
+		return nil
+	}
+	o := make(map[string]string, len(m))
+	for k, v := range m {
+		o[k] = v
+	}
+	return o
 }
 
 func allQuests() []Quest {
@@ -93,6 +139,9 @@ func questCount(st ...QuestStatus) int {
 	defer questMu.Unlock()
 	n := 0
 	for _, q := range questByID {
+		if encounterQuest(*q) { // (2.2.36) encounters (business visits) aren't jobs: they never hold one back
+			continue
+		}
 		for _, s := range st {
 			if q.Status == s {
 				n++
@@ -166,7 +215,9 @@ func validateQuest(q *Quest) error {
 		return fmt.Errorf("giver: %v", err)
 	}
 	q.GiverID, q.GiverKey, q.GiverName = g.VNID, g.Key, g.Name
-	if _, err := contactKey(g.Key); err != nil {
+	// (2.2.42) a visit (they come to you) and a hangout (agreed in person) need no number: nothing is texted. An
+	// offer by text still does (offerQuest checks).
+	if _, err := contactKey(g.Key); err != nil && !encounterQuest(*q) && q.Hangout == nil && q.Source != "business:followup" { // (2.2.67) agreed face to face: no text, no number
 		return fmt.Errorf("giver: %s can't text you (you don't have their number)", g.Name)
 	}
 	if len(q.Objectives) == 0 {
@@ -174,6 +225,9 @@ func validateQuest(q *Quest) error {
 	}
 	if len(q.Objectives) > 12 {
 		return errors.New("at most 12 objectives")
+	}
+	if n := questPathLen(q); n > 5 { // (2.2.41) five steps at most on any way through it (branches can hold more in all)
+		return fmt.Errorf("%d steps one after the other: a quest has at most 5", n)
 	}
 	for i, p := range q.Participants {
 		n, err := questActor(p.ActorID)
@@ -190,7 +244,7 @@ func validateQuest(q *Quest) error {
 			return err
 		} // (2.2.9) no job sends you somewhere you'd be trespassing or in hostile ground (all steps so far are
 		// non-violent): police stations, prisons, bases, airside, plants and yards, or where someone warned you off
-		if why := offLimitsAt(l.X, l.Y, l.Place); why != "" {
+		if why := offLimitsAt(l.X, l.Y, l.Place); why != "" && !playerOwnPlace(l.X, l.Y, l.Place) { // (2.2.70) never one of your own places
 			return fmt.Errorf("location %q (%s) is off limits for this kind of job: %s; pick a public place", k, firstNonEmpty(l.Label, l.Place), why)
 		}
 
@@ -219,11 +273,25 @@ func validateQuest(q *Quest) error {
 				return fmt.Errorf("objective %s (%s): %v", o.ID, o.Type, err)
 			}
 		}
+		// (2.2.36) branches go to objectives that exist (checked once all ids are known, below)
+		// (2.2.36) a talk step whose words name a subject ("Confront Ray about the money he owes") gets it as its
+		// topic: a greeting never finishes it
+		if t := topicFromObjective(o); t != "" {
+			if o.Params == nil {
+				o.Params = map[string]any{}
+			}
+			o.Params["topic"] = t
+		}
 		// (2.2.26) nobody down or dead, no gang member and nobody with a grudge as the person a step sends you to
 		// (fighting someone is the exception: DefeatNPC, CompleteBrawl)
-		if o.Type != "DefeatNPC" && o.Type != "CompleteBrawl" {
+		// (2.2.36) an encounter (a business visit) brings whoever came: a gang member doing the talking included
+		// (2.2.56) a gang's own event (a meeting with a crew leader) has that gang's people in it
+		if o.Type != "DefeatNPC" && o.Type != "CompleteBrawl" && !encounterQuest(*q) && !strings.HasPrefix(q.Source, "world:gang") {
 			for _, k := range []string{"actorId", "otherId"} {
 				if vn := pStr(o, k); vn != "" {
+					if vn == q.GiverID && q.Source == "business:followup" { // (2.2.70) the visitor who set it up, gang member or not
+						continue
+					}
 					if n, ok := personaByID(vn); ok {
 						if why := questPersonOK(n, currentWorld()); why != "" {
 							return fmt.Errorf("objective %s: %s can't be in this step: %s; pick someone else", o.ID, n.Name, why)
@@ -263,13 +331,43 @@ func validateQuest(q *Quest) error {
 	if q.CompletionDurationGameMinutes > 0 && q.CompletionDurationGameMinutes < 10 {
 		return errors.New("completionDurationGameMinutes: at least 10 game minutes")
 	}
-	return nil
+	// (2.2.36) branches go to objectives that exist; a decision's branches name its options
+	for _, o := range q.Objectives {
+		for _, id := range append([]string{o.OnSuccess, o.OnFailure}, mapVals(o.OnDecision)...) {
+			if id != "" && !seen[id] {
+				return fmt.Errorf("objective %s: branch to %q, which isn't an objective of this quest", o.ID, id)
+			}
+		}
+		if len(o.OnDecision) > 0 {
+			opts := map[string]bool{}
+			for _, op := range decisionOptions(o) {
+				opts[strings.ToLower(strings.TrimSpace(op))] = true
+			}
+			for op := range o.OnDecision {
+				if !opts[strings.ToLower(strings.TrimSpace(op))] {
+					return fmt.Errorf("objective %s: onDecision names %q, which isn't one of its options", o.ID, op)
+				}
+			}
+		}
+	}
+	return validateQuestContinuity(q)
+}
+
+func mapVals(m map[string]string) []string {
+	var out []string
+	for _, v := range m {
+		out = append(out, v)
+	}
+	return out
 }
 
 // createQuest: a validated quest, kept as a draft until it's offered.
 func createQuest(q *Quest, source string) (Quest, error) {
 	if !C().QuestsEnabled {
-		return Quest{}, errors.New("quests are turned off (Quests > Settings)")
+		return Quest{}, errors.New("Missions & Hangouts are turned off (Missions & Hangouts > Settings)")
+	}
+	for _, ch := range repairIntroductions(q) { // (2.2.62) never introduces people who already know each other
+		docWrite("quests", "introduction fixed in "+q.Title+": "+ch)
 	}
 	if err := validateQuest(q); err != nil {
 		return Quest{}, err
@@ -294,6 +392,11 @@ func createQuest(q *Quest, source string) (Quest, error) {
 
 // offerQuest: the giver texts you the offer; it waits for your answer (Pending). Nothing is spawned or set up.
 func offerQuest(id, text string) (Quest, error) {
+	if q, ok := questCopy(id); ok {
+		if err := checkGeneratedOffer(q, text); err != nil {
+			return Quest{}, err
+		}
+	}
 	// (2.2.10) a companion (with you right now) never gives you a job
 	questMu.Lock()
 	gk := ""
@@ -302,8 +405,8 @@ func offerQuest(id, text string) (Quest, error) {
 	}
 	questMu.Unlock()
 	if gk != "" {
-		if g := npcSnapshot(gk); g.Following || g.Guard {
-			return Quest{}, errors.New(g.Name + " is your companion right now: companions don't give you jobs")
+		if g := npcSnapshot(gk); (g.Following || g.Guard) && !(C().CompanionCasualQuests && questIsCasual(id)) {
+			return Quest{}, errors.New(g.Name + " is your companion right now: companions don't give you jobs (only small things asked in person, with \"Companion casual quests\" on)")
 		}
 	}
 	questMu.Lock()
@@ -324,7 +427,7 @@ func offerQuest(id, text string) (Quest, error) {
 	}
 	if pending >= C().QuestMaxPending {
 		questMu.Unlock()
-		return Quest{}, fmt.Errorf("%d offers are already waiting on you (Quests > Settings)", pending)
+		return Quest{}, fmt.Errorf("%d offers are already waiting on you (Missions & Hangouts > Settings)", pending)
 	}
 	if _, err := questActor(q.GiverID); err != nil {
 		questMu.Unlock()
@@ -410,7 +513,7 @@ func decideQuest(id, decision, messageID string) (Quest, error) {
 	case "accept":
 		active := 0
 		for _, x := range questByID {
-			if x.Status == QInProgress || x.Status == QAccepted {
+			if (x.Status == QInProgress || x.Status == QAccepted) && !encounterQuest(*x) { // (2.2.36) an encounter isn't a job
 				active++
 			}
 		}
@@ -430,8 +533,23 @@ func decideQuest(id, decision, messageID string) (Quest, error) {
 		}
 		q.setStatus(QAccepted, "you accepted")
 		q.StartedAt = time.Now()
-		if q.CompletionDurationGameMinutes > 0 && okT {
-			q.DeadlineGame = gm + int64(q.CompletionDurationGameMinutes)
+		if q.CompletionDurationGameMinutes > 0 && okT && q.Hangout == nil { // (2.2.59) a hangout's only clock is being late
+			q.DeadlineGame = max(gm, q.StartGame) + int64(q.CompletionDurationGameMinutes) // (2.2.67) from when it starts
+		}
+		if at := questStartsAt(q); at > 0 && okT && at > gm+hgLead {
+			// (2.2.59) an invitation for a time: accepted now, it starts when that time comes
+			saveQuestsLocked()
+			cq := copyQuest(q)
+			questMu.Unlock()
+			replyToOffer(cq, playerYesLines[rand.Intn(len(playerYesLines))])
+			if cq.Hangout == nil { // (2.2.67) a mission for a time
+				questNotice(cq, "Mission scheduled", fmt.Sprintf("%s: %s. It starts then.", cq.Title, gameMinuteClock(at)))
+				questEvent("quest_accepted", cq, string(QPending), "scheduled")
+				return cq, nil
+			}
+			questNotice(cq, "Hangout Accepted", fmt.Sprintf("%s: %s. It starts then (be there no more than 2 hours late).", cq.Title, gameMinuteClock(cq.Hangout.StartGame)))
+			questEvent("quest_accepted", cq, string(QPending), "scheduled")
+			return cq, nil
 		}
 		q.Rewards.TxID = "qtx_" + q.ID // one payment per quest, ever
 		q.setStatus(QInProgress, "started")
@@ -492,6 +610,9 @@ func decideQuest(id, decision, messageID string) (Quest, error) {
 
 // replyToOffer: your answer goes in the thread as a normal text, and they answer it the normal way.
 func replyToOffer(q Quest, text string) {
+	if strings.Contains(q.Source, ":inperson") { // (2.2.38) answered face to face: nothing goes in the phone
+		return
+	}
 	if err := playerTexts(q.GiverKey, text, "quest", false); err != nil {
 		logf("quests: your answer to %s couldn't be sent: %v", q.GiverName, err)
 	}
@@ -596,20 +717,34 @@ func questTick() {
 				continue
 			}
 			inferStepLocation(q, q.Current) // (2.2.7) a step started before 2.2.7 gets its place too (no-op once set)
-			r := h.Tick(q, o, s, gm)
+			reportSkip := redundantDeliveryReport(q, o, completedQuestObjectives(q), true)
+			r, caught := bizQuestCatchUp(q, o) // (2.2.44) a visit already decided: its quest catches up
+			if reportSkip != "" {
+				r = objResult{Done: true}
+			} else if !caught {
+				r = h.Tick(q, o, s, gm)
+			}
 			if r.Progress != o.Progress && !r.Done && !r.Failed {
 				o.Progress = r.Progress
 			}
 			switch {
 			case r.Done:
-				dones = append(dones, stepDone{copyQuest(q), *o, sigRead(q, o).Following}) // (2.2.7) what follows in the world
-				o.Status, o.DoneAt, o.Progress = ObjCompleted, time.Now(), ""
-				q.hist("objective_completed", string(ObjActive), string(ObjCompleted), o.ID, "")
+				event := "quest_objective_completed"
+				if reportSkip != "" {
+					o.Status, o.Reason, o.Progress = ObjSkipped, reportSkip, ""
+					q.hist("objective_skipped", string(ObjActive), string(ObjSkipped), o.ID, reportSkip)
+					event = "quest_objective_skipped"
+				} else {
+					dones = append(dones, stepDone{copyQuest(q), *o, sigRead(q, o).Following})
+					o.Status, o.DoneAt, o.Progress = ObjCompleted, time.Now(), ""
+					q.hist("objective_completed", string(ObjActive), string(ObjCompleted), o.ID, "")
+				}
 				dirty = true
 				oc := *o
-				out = append(out, questAnnounce{kind: "quest_objective_completed", q: copyQuest(q), obj: &oc})
-				if q.Current+1 < len(q.Objectives) {
-					startObjectiveLocked(q, q.Current+1)
+				out = append(out, questAnnounce{kind: event, q: copyQuest(q), obj: &oc, quiet: reportSkip != ""})
+				if next := nextMeaningfulObjectiveLocked(q, o); next >= 0 {
+					skipBetweenLocked(q, next)
+					startObjectiveLocked(q, next)
 					n := *q.cur()
 					out[len(out)-1].extra = questTextStep(copyQuest(q), &n) // one notice: "done - next: ..."
 					out = append(out, questAnnounce{kind: "quest_objective_started", q: copyQuest(q), obj: &n, quiet: true})
@@ -633,6 +768,14 @@ func questTick() {
 					}
 					continue
 				}
+				if next := nextObjectiveIndex(q, o, false); next >= 0 { // (2.2.36) a failure branch, not the end
+					o.Status, o.Reason = ObjFailed, r.Reason
+					q.hist("objective_failed", string(ObjActive), string(ObjFailed), o.ID, r.Reason+" (branch: "+o.OnFailure+")")
+					skipBetweenLocked(q, next)
+					startObjectiveLocked(q, next)
+					dirty = true
+					continue
+				}
 				o.Status, o.Reason = ObjFailed, r.Reason
 				q.hist("objective_failed", string(ObjActive), string(ObjFailed), o.ID, r.Reason)
 				oc := *o
@@ -646,6 +789,7 @@ func questTick() {
 	if dirty {
 		saveQuestsLocked()
 	}
+	questPeersLocked()
 	questMu.Unlock()
 	for _, d := range dones {
 		go questStepDone(d.q, d.o, d.escorted)
@@ -680,12 +824,24 @@ func announceQuest(a questAnnounce) {
 		questNotice(q, "Mission Expired", q.Title)
 		questEvent("quest_expired", q, a.prev, a.extra)
 	case "quest_failed":
+		if q.Hangout != nil { // (2.2.41) a hangout that fell through: a little for the time really spent
+			go hangoutEnded(q, false)
+		}
 		questNotice(q, "Mission Failed", q.Title+": "+questTextOf(a.extra))
 		addMemory(q.GiverKey, fmt.Sprintf("The job you gave %s (%s) fell through: %s.", playerName(), q.Title, a.extra))
 		questEvent("quest_failed", q, a.prev, a.extra)
 	case "quest_completed":
+		if q.Hangout != nil { // (2.2.41) no job, no pay: the hangout's own rewards, once per person
+			questNotice(q, "Hangout", q.Title+": a good time")
+			go hangoutEnded(q, true)
+			questEvent("quest_completed", q, a.prev, "")
+			return
+		}
 		questNotice(q, "Mission Completed", q.Title)
 		addMemory(q.GiverKey, fmt.Sprintf("%s did the job you asked for: %s.", playerName(), q.Title))
+		if !encounterQuest(q) {
+			inPersonReward(q) // (2.2.38) once per job, in the relationship ledger
+		}
 		if q.Rewards.Affinity != 0 && C().QuestRelationshipConsequences {
 			bumpRelation(q.GiverKey, "player", 1, float64(q.Rewards.Affinity), "did the job they asked: "+q.Title)
 		}
@@ -824,6 +980,9 @@ func endQuest(id string, to QuestStatus, reason string, from []QuestStatus) (Que
 	c := copyQuest(q)
 	questMu.Unlock()
 	uiDirty()
+	if c.Hangout != nil && prev == QInProgress { // (2.2.41) ended early: a little for the time really spent
+		go hangoutEnded(c, false)
+	}
 	if to == QAbandoned {
 		questNotice(c, "Mission Failed", c.Title+": "+hudText("abandoned"))
 		addMemory(c.GiverKey, fmt.Sprintf("%s dropped the job you gave them (%s).", playerName(), c.Title))
@@ -858,20 +1017,27 @@ func trackQuest(id string, on bool) (Quest, error) {
 	c := copyQuest(q)
 	questMu.Unlock()
 	if on {
-		questWaypoint(c)
+		questWaypointX(c, true) // you asked to track it
 	}
 	uiDirty()
 	return c, nil
 }
 
-// questWaypoint: your map's waypoint to the current step's place or person.
-func questWaypoint(q Quest) {
+// questWaypoint: your map's waypoint to the current step's place or person, unless you've set your own (2.2.69).
+func questWaypoint(q Quest) { questWaypointX(q, false) }
+
+// questWaypointX: force: you asked for it (tracking the mission): it replaces your own.
+func questWaypointX(q Quest, force bool) {
 	o := q.cur()
-	if o == nil {
+	if o == nil || o.Type == "ReportBack" && pStr(o, "how") == "text" {
 		return
 	}
 	if x, y, z, ok := stepSpot(q, o, currentWorld()); ok { // (2.2.6) the person first where the step is about one
-		_ = setWaypoint(x, y, z)
+		if force {
+			_ = setWaypoint(x, y, z)
+		} else {
+			_ = setWaypointSoft(x, y, z)
+		}
 	}
 }
 
@@ -889,9 +1055,8 @@ func quietFollowUp(q Quest) {
 	}
 	prompt := fmt.Sprintf(`You are %s. A while ago you texted %s asking for help with something (%q: %s). They never answered: no reply at all. Write ONE short text you'd send now, in your own voice, the way you'd react to being left on read (e.g. you found someone else, they must be busy, did they get your message). Only the text itself, no quotes.`,
 		n.Name, playerName(), q.Title, firstNonEmpty(q.Summary, q.OfferText))
-	chain := C().SaveChain
 	out, err := chatText("default", withLang([]Msg{{Role: "user", Content: prompt}}), n.Name)
-	if err != nil || C().SaveChain != chain {
+	if err != nil {
 		return
 	}
 	out = strings.Trim(strings.TrimSpace(out), "\"")
@@ -903,7 +1068,7 @@ func quietFollowUp(q Quest) {
 
 // questNotice: one notice per event (the game UI's card, with the giver's picture).
 func questNotice(q Quest, title, text string) {
-	if !C().QuestNotifications {
+	if !C().QuestNotifications || encounterQuest(q) { // (2.2.36) an encounter's own notice is the one notice
 		return
 	}
 	if C().GameNotices {
@@ -918,13 +1083,23 @@ func questNotice(q Quest, title, text string) {
 // any other (urgent turn, keyed per quest), never on the phone.
 func questReaction(a questAnnounce) {
 	q := a.q
+	if encounterQuest(q) { // (2.2.36) the visitors and your people react in the scene itself
+		return
+	}
 	var what string
 	switch a.kind {
 	case "quest_objective_completed":
 		if a.obj == nil {
 			return
 		}
-		what = "that part's done: " + objWords(q, a.obj)
+		// (2.2.52) the last step done is the whole job done: one reaction, not two (Dariela said thanks twice)
+		time.Sleep(1500 * time.Millisecond)
+		for _, lq := range allQuests() {
+			if lq.ID == q.ID && lq.Status != QInProgress && lq.Status != QAccepted {
+				return
+			}
+		}
+		what = "that part's done: " + objWords(q, a.obj) + " (" + playerName() + "'s part)"
 		if q.Current < len(q.Objectives) {
 			if nx := q.cur(); nx != nil && nx.Status == ObjActive {
 				what += ". Next: " + objWords(q, nx)
@@ -968,4 +1143,108 @@ func questReaction(a questAnnounce) {
 	}
 	requestSpeak(P3Reaction, "quest:"+q.ID, trig, 0, func(t *SpeechTurn) { npcRespondT(who, "player", trig, 0, t) })
 	docWrite("quests", fmt.Sprintf("%s: %s reacts (%s)", q.Title, npcName(who), what))
+}
+
+// nextObjectiveIndex (2.2.36): where a quest goes after objective o. Done: its decision branch (the option chosen),
+// else onSuccess, else the next one in order; -1 when it ends the quest (endsQuest, or it was the last).
+// Failed: onFailure's index, or -1 (the quest fails as before).
+func nextObjectiveIndex(q *Quest, o *QuestObjective, done bool) int {
+	idx := func(id string) int {
+		for i, x := range q.Objectives {
+			if x.ID == id {
+				return i
+			}
+		}
+		return -1
+	}
+	if !done {
+		if o.OnFailure != "" {
+			return idx(o.OnFailure)
+		}
+		return -1
+	}
+	if len(o.OnDecision) > 0 {
+		chosen := strings.ToLower(strings.TrimSpace(pStr(o, "chosen")))
+		for opt, id := range o.OnDecision {
+			if strings.ToLower(strings.TrimSpace(opt)) == chosen {
+				if i := idx(id); i >= 0 {
+					return i
+				}
+			}
+		}
+	}
+	if o.OnSuccess != "" {
+		if i := idx(o.OnSuccess); i >= 0 {
+			return i
+		}
+	}
+	if o.EndsQuest {
+		return -1
+	}
+	if q.Current+1 < len(q.Objectives) {
+		return q.Current + 1
+	}
+	return -1
+}
+
+// skipBetweenLocked: objectives jumped over by a branch are skipped (shown as not taken).
+func skipBetweenLocked(q *Quest, next int) {
+	for i := q.Current + 1; i < next && i < len(q.Objectives); i++ {
+		if x := q.Objectives[i]; x.Status == "" || x.Status == ObjInactive {
+			x.Status, x.Reason = ObjSkipped, "another branch was taken"
+		}
+	}
+}
+
+// questPathLen (2.2.41): the most objectives the player can go through on one way through the quest: in order,
+// or following branches (onSuccess / onFailure / onDecision), to a step that ends it.
+func questPathLen(q *Quest) int {
+	idx := map[string]int{}
+	for i, o := range q.Objectives {
+		if o != nil && o.ID != "" {
+			idx[o.ID] = i
+		}
+	}
+	memo := map[int]int{}
+	var walk func(i int, seen map[int]bool) int
+	walk = func(i int, seen map[int]bool) int {
+		if i < 0 || i >= len(q.Objectives) || q.Objectives[i] == nil || seen[i] {
+			return 0
+		}
+		if v, ok := memo[i]; ok {
+			return v
+		}
+		seen[i] = true
+		o := q.Objectives[i]
+		var nexts []int
+		if !o.EndsQuest {
+			if o.OnSuccess != "" {
+				if j, ok := idx[o.OnSuccess]; ok {
+					nexts = append(nexts, j)
+				}
+			} else if len(o.OnDecision) == 0 {
+				nexts = append(nexts, i+1)
+			}
+			for _, id := range o.OnDecision {
+				if j, ok := idx[id]; ok {
+					nexts = append(nexts, j)
+				}
+			}
+		}
+		if o.OnFailure != "" {
+			if j, ok := idx[o.OnFailure]; ok {
+				nexts = append(nexts, j)
+			}
+		}
+		best := 0
+		for _, j := range nexts {
+			if v := walk(j, seen); v > best {
+				best = v
+			}
+		}
+		delete(seen, i)
+		memo[i] = best + 1
+		return best + 1
+	}
+	return walk(0, map[int]bool{})
 }

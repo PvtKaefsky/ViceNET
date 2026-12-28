@@ -17,8 +17,9 @@ struct FocusMenu {
     uint64_t at, seenAt, askedAt, restUntil;
     bool calm;  // the page was opened outside a fight
 } g_fm;
-Entity g_fmFor[8]; int g_fmForN;
-char g_fmWord[40];
+constexpr int FM_MAX = 16;
+Entity g_fmFor[FM_MAX]; bool g_fmOther[FM_MAX], g_fmDown[FM_MAX]; int g_fmForN;  // other: not a companion, "Interact"; down: down or dead, "Revive"
+char g_fmWords[3][40];
 Entity g_fmTalk; char g_fmTalkText[64]; uint64_t g_fmTalkAt;  // TALK (the same F) steps aside while a page is open
 bool fmReady() {
     static bool looked = false, ok = false;
@@ -99,19 +100,54 @@ bool fmTalkLater(const Entity& p, const char* text) {
     g_fmTalk = p; scpy(g_fmTalkText, text, sizeof g_fmTalkText);
     return true;
 }
-// PMENU <id,id,...>: who gets the option
+// PMENU <id,~id,...>: who gets the option; ~: somebody who isn't a companion
 void fmPeople(char* s) {
     g_fmForN = 0;
-    scpy(g_fmWord, "Companion", sizeof g_fmWord);
-    for (char* c = s; *c; ++c) if (*c == '|') { *c = 0; if (c[1]) scpy(g_fmWord, c + 1, sizeof g_fmWord); break; }
-    while (*s && g_fmForN < 8) {
+    const char* plain[3] = {"Companion", "Interact", "Revive"};
+    char* next = s;
+    while (*next && *next != '|') ++next;
+    for (int k = 0; k < 3; ++k) {
+        char* word = *next ? next + 1 : next;
+        *next = 0;
+        next = word;
+        while (*next && *next != '|') ++next;
+        char end = *next;
+        *next = 0;
+        scpy(g_fmWords[k], *word ? word : plain[k], sizeof g_fmWords[k]);
+        *next = end;
+    }
+    while (*s && g_fmForN < FM_MAX) {
+        bool other = *s == '~', down = *s == '!';
+        if (other || down) ++s;
         char one[40]; size_t n = 0;
         for (; *s && *s != ','; ++s) if (n + 1 < sizeof one) one[n++] = *s;
         one[n] = 0;
         if (*s == ',') ++s;
         Entity e = parseId(one);
-        if (e.valid()) g_fmFor[g_fmForN++] = e;
+        if (e.valid()) { g_fmOther[g_fmForN] = other; g_fmDown[g_fmForN] = down; g_fmFor[g_fmForN++] = e; }
     }
+}
+const char* fmTitle(const Entity& p) {
+    for (int i = 0; i < g_fmForN; ++i) if (g_fmFor[i] == p && (g_fmOther[i] || g_fmDown[i])) return g_fmWords[g_fmDown[i] ? 2 : 1];
+    return g_fmWords[0];
+}
+// somebody down or dead he aims at with the focus button held (3 m, within 25 degrees of the camera's line), for
+// "Revive": with a body on the ground the game shows only its own Pick up / Loot and never focuses on it
+Entity fmDownAimed() {
+    if (!fmButton()) return Entity{};
+    Entity me = PLAYER::PLAYER_PED_ID(), best{};
+    Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE), cc = CAM::GET_FINAL_RENDERED_CAM_COORD(), cr = CAM::GET_FINAL_RENDERED_CAM_ROT(2);  // radians
+    float cp = vnCos(cr.x), fx = -vnSin(cr.z) * cp, fy = vnCos(cr.z) * cp, fz = vnSin(cr.x), bc = 0.906f;  // cos 25
+    for (int i = 0; i < g_fmForN; ++i) {
+        if (!g_fmDown[i] || !ENTITY::DOES_ENTITY_EXIST(g_fmFor[i])) continue;
+        Vector3 b = ENTITY::GET_ENTITY_COORDS(g_fmFor[i], FALSE);
+        if (dist3(mc, b) > 3.0f) continue;
+        float dx = b.x - cc.x, dy = b.y - cc.y, dz = b.z - cc.z, d = dist3(cc, b);
+        if (d < 0.1f) continue;
+        float c = (dx * fx + dy * fy + dz * fz) / d;
+        if (c > bc) { bc = c; best = g_fmFor[i]; }
+    }
+    return best;
 }
 bool fmHas(const Entity& p) { for (int i = 0; i < g_fmForN; ++i) if (g_fmFor[i] == p) return true; return false; }
 // PMPAGE <id> <page> <a|b|...>: the answer to a choice; no page: it is done, the menu closes
@@ -132,11 +168,12 @@ void fmStep(uint64_t now) {
     if (!fmReady()) return;
     Entity p = g_capture || g_phoneOut ? Entity{} : fmFocus();
     if (p.valid() && !fmHas(p)) p = Entity{};
+    if (!p.valid() && !g_capture && !g_phoneOut) p = fmDownAimed();  // a body on the ground: the game's focus doesn't take it
     if (p.valid() || (f.on.valid() && fmButton())) f.seenAt = now;
     if (f.on.valid() && (!ENTITY::DOES_ENTITY_EXIST(f.on) || (p.valid() && !(p == f.on)) || now - f.seenAt > FM_LOST_MS)) fmDrop();
-    if (f.on.valid() && f.page[0] && f.calm && !f.askedAt && fmFight(f.on)) fmDrop();  // a fight began: back to "Companion"
+    if (f.on.valid() && f.page[0] && f.calm && !f.askedAt && fmFight(f.on)) fmDrop();  // a fight began: back to the option alone
     if (!f.on.valid()) {
-        if (p.valid() && now >= f.restUntil && !g_pair.active && !handingOver()) fmShow(p, "", g_fmWord);
+        if (p.valid() && now >= f.restUntil && !g_pair.active && !handingOver()) fmShow(p, "", fmTitle(p));
         return;
     }
     if (f.askedAt) {  // chosen, the program's page hasn't come

@@ -73,7 +73,12 @@ func locationAuth(s *Snapshot) string {
 		return "Unknown"
 	}
 	x, y := s.Player.X, s.Player.Y
-	if _, ok := ownBusinessAt(x, y, 45); ok {
+	// (2.3.6) the player's own building or business (the World Registry's records, interior and level aware);
+	// Sever staff stationed right there still count (a place not registered yet)
+	if playerHasPropertyAccess(x, y, s.Player.Z, s.Player.Interior) {
+		return "Authorized"
+	}
+	if _, ok := ownBusinessAt(x, y, 25); ok {
 		return "Authorized"
 	}
 	if trespassAt(x, y) {
@@ -127,14 +132,22 @@ func partyStealthState() string {
 
 // stealthWhisper: this speaker's lines go out as whispers now (a companion, the party discreet).
 func stealthWhisper(id string) bool {
-	if id == "" || id == "player" || !isCompanionID(id) {
+	if id == "" || id == "player" || !isCompanionID(id) || speakerInVehicle(id) { // (2.2.42) never in a car
 		return false
 	}
-	switch partyStealthState() {
-	case "Stealth", "Cautious", "Recovering":
-		return true
+	// (2.2.62) only while you're crouched: everyone crouches with you, so everyone whispers. Being somewhere
+	// you were warned off ("Cautious") or having said "keep quiet" doesn't make them whisper on its own: they
+	// whispered all through the beach because of where you were standing.
+	return playerCrouched()
+}
+
+// playerCrouched (2.2.62): you're crouched (the game's ducking state) right now.
+func playerCrouched() bool {
+	if !C().CompanionStealth {
+		return false
 	}
-	return false
+	s := currentWorld()
+	return s != nil && s.Player.Stealth
 }
 
 // stealthHolds: a line of this priority waits out the stealth (background scenes, reactions, chains).
@@ -164,14 +177,17 @@ func stealthTone(tone string) string {
 
 // stealthNote: for a companion's prompt while the party is discreet.
 func stealthNote(n NPC) []string {
-	if !isCompanionNPC(n) {
+	if !isCompanionNPC(n) || speakerInVehicle(n.ID) { // (2.2.42) in a car they talk normally
 		return nil
 	}
-	switch partyStealthState() {
-	case "Stealth", "Recovering":
+	if playerCrouched() { // (2.2.62) whispering only while you're crouched
 		return []string{"You're sneaking with " + playerName() + ": everything you say is whispered. Keep it short and to the point, nothing loud, no laughing, no small talk. Don't say that you're whispering or sneaking."}
+	}
+	switch partyStealthState() {
+	case "Stealth":
+		return []string{playerName() + " asked you to keep it down: keep it short and quiet, no loud talk or laughing (not a whisper)."}
 	case "Cautious":
-		return []string{"You and " + playerName() + " are somewhere you shouldn't be: keep your voice down (you whisper), keep it short, stay alert."}
+		return []string{"You and " + playerName() + " are somewhere you shouldn't be: keep it short, stay alert."}
 	}
 	return nil
 }
@@ -196,4 +212,18 @@ func webStealth(mux *http.ServeMux) {
 		stLogMu.Unlock()
 		writeJSON(w, out)
 	})
+}
+
+// speakerInVehicle (2.2.42): they're in a car (or on a bike) right now. Nobody whispers in a car: there's no one to
+// hide from in there, and the party's stealth or caution outside doesn't carry into it.
+func speakerInVehicle(id string) bool {
+	if id == "" || id == "player" {
+		return false
+	}
+	s := currentWorld()
+	if s == nil {
+		return false
+	}
+	p, ok := s.ped(id)
+	return ok && p.Veh && !p.Dead
 }

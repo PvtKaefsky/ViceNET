@@ -61,6 +61,9 @@ func newMissionPerson(p intelNewPerson, why string) (string, error) {
 		return "", fmt.Errorf("new person %q: %s is someone who already exists: pick another name", p.Key, name)
 	}
 	male := strings.HasPrefix(strings.ToLower(strings.TrimSpace(p.Gender)), "m")
+	if m, known := nameSex(name); known && m != male { // (2.2.51) the name decides: it's what everyone says
+		male = m
+	}
 	mk, model, ok := ambientLook(male, [2]float64{}, false)
 	if !ok {
 		return "", fmt.Errorf("new person %q: no ordinary look of that gender seen in the game yet", p.Key)
@@ -108,15 +111,37 @@ func dropMissionPeople(vns []string) {
 	}
 	npcMu.Unlock()
 	go saveNPCStore()
+	gcUnratify(vns) // (2.2.59)
 }
 
 // intelMakePeople: creates the quest's new people and puts their IDs where the steps said new:<key>.
+// (2.2.59) Everywhere: a step's list of people too ("participantIds": ["vn-0498", "new:phil"]), the quest's
+// people and the hangout's participants (the swap only looked at single values, so Phil was made and the
+// outing failed with "new:phil isn't a person ViceNet keeps"). A new:<key> the answer used but didn't describe in
+// new_people is made up from the key (a first name, a last name, the job's words for the role), not refused.
 func intelMakePeople(q *Quest, people []intelNewPerson) error {
+	declared := map[string]bool{}
+	for _, p := range people {
+		declared[strings.TrimSpace(p.Key)] = true
+	}
+	// new:<key> used but not described: made up
+	var missing []string
+	questActorRefs(q, func(get func() any, _ func(any)) {
+		forNewRefs(get(), func(k string) {
+			if !declared[k] && !containsStr(missing, k) {
+				missing = append(missing, k)
+			}
+		})
+	})
+	for _, k := range missing {
+		people = append(people, madeUpNewPerson(q, k))
+		declared[k] = true
+	}
 	if len(people) == 0 {
 		return nil
 	}
-	if len(people) > 3 {
-		return fmt.Errorf("at most 3 new_people")
+	if len(people) > 5 { // (2.2.61) a hangout's group can be up to 5
+		return fmt.Errorf("at most 5 new_people")
 	}
 	ids := map[string]string{}
 	for _, p := range people {
@@ -135,30 +160,90 @@ func intelMakePeople(q *Quest, people []intelNewPerson) error {
 		ids[k] = vn
 		q.NewPeople = append(q.NewPeople, vn)
 	}
-	swap := func(v any) any {
-		if s, ok := v.(string); ok {
-			if m := newRefRe.FindStringSubmatch(strings.TrimSpace(s)); m != nil {
-				if id := ids[m[1]]; id != "" {
-					return id
-				}
-			}
-		}
-		return v
-	}
-	for _, o := range q.Objectives {
-		if o == nil {
-			continue
-		}
-		for k, v := range o.Params {
-			o.Params[k] = swap(v)
-		}
-	}
-	for _, l := range q.Locations {
-		if l != nil {
-			if s, ok := swap(l.ActorID).(string); ok {
-				l.ActorID = s
-			}
-		}
-	}
+	q.newRefs = ids
+	questActorRefs(q, func(get func() any, set func(any)) { set(swapNewRefs(ids, get())) })
 	return nil
+}
+
+// forNewRefs: each new:<key> in a value (a string or a list of them).
+func forNewRefs(v any, f func(key string)) {
+	switch t := v.(type) {
+	case string:
+		if m := newRefRe.FindStringSubmatch(strings.TrimSpace(t)); m != nil {
+			f(m[1])
+		}
+	case []any:
+		for _, x := range t {
+			forNewRefs(x, f)
+		}
+	case []string:
+		for _, x := range t {
+			forNewRefs(x, f)
+		}
+	}
+}
+
+// swapNewRefs: new:<key> -> the person's ViceNet ID, in a string or a list.
+func swapNewRefs(ids map[string]string, v any) any {
+	switch t := v.(type) {
+	case string:
+		if m := newRefRe.FindStringSubmatch(strings.TrimSpace(t)); m != nil {
+			if id := ids[m[1]]; id != "" {
+				return id
+			}
+		}
+	case []any:
+		out := make([]any, len(t))
+		for i, x := range t {
+			out[i] = swapNewRefs(ids, x)
+		}
+		return out
+	case []string:
+		out := make([]string, len(t))
+		for i, x := range t {
+			out[i], _ = swapNewRefs(ids, x).(string)
+		}
+		return out
+	}
+	return v
+}
+
+// madeUpNewPerson (2.2.59): someone a step named as new:<key> without describing: the key's first name (a role
+// word like "bursar" gets a first name of its own), a last name, and what the job's words say about them.
+func madeUpNewPerson(q *Quest, key string) intelNewPerson {
+	r := hashStr("newref|" + q.Title + "|" + key)
+	first := ""
+	male := r&1 == 0
+	if k := strings.ToLower(strings.Trim(key, "_- 0123456789")); k != "" {
+		c := strings.ToUpper(k[:1]) + k[1:]
+		if m, known := nameSex(c); known {
+			first, male = c, m
+		}
+	}
+	if first == "" {
+		first = pickFirstName(r, male, 0, 0, "")
+	}
+	taken := takenNames()
+	name := ""
+	for i := uint32(0); i < 20; i++ {
+		name = first + " " + pickLastName(r+i*7919, 0, 0, "")
+		if !taken[strings.ToLower(name)] {
+			break
+		}
+	}
+	sex := "woman"
+	if male {
+		sex = "man"
+	}
+	role := ""
+	for _, o := range q.Objectives {
+		if o != nil && strings.Contains(strings.ToLower(o.Description), strings.ToLower(first)) {
+			role = o.Description
+			break
+		}
+	}
+	if role == "" {
+		role = "someone in " + firstNonEmpty(q.Title, "the plan")
+	}
+	return intelNewPerson{Key: key, Name: name, Gender: sex, Role: role}
 }

@@ -9,40 +9,47 @@ import (
 )
 
 var questTextRu = map[string]string{
-	"GoToLocation":       "Добраться до места: {place}",
-	"VisitLocation":      "Посетить место: {place}",
-	"MeetNPC":            "Встретиться: {who}",
-	"WaitForDuration":    "Подождать {minutes} мин",
-	"RemainInArea":       "Оставаться на месте: {place}, {minutes} мин",
-	"SpeakToNPC":         "Поговорить: {who}",
-	"ReturnToNPC":        "Вернуться и поговорить: {who}",
-	"ReportBack":         "Рассказать, как всё прошло: {who}",
-	"ReportBack text":    "Написать, как всё прошло: {who}",
-	"ReportBack person":  "Рассказать при встрече, как всё прошло: {who}",
-	"RecruitNPC":         "Позвать с собой: {who}",
-	"TransportNPC":       "Отвезти: {who}, место: {place}",
-	"EscortNPC":          "Проводить без происшествий: {who}, место: {place}",
-	"PersuadeNPC":        "Уговорить: {who}, цель: {goal}",
-	"ObtainInformation":  "Расспросить: {who}, узнать: {info}",
-	"IntroduceNPCs":      "Познакомить: {who} и {other}",
-	"MakeDecision":       "Решить ({options}) и сообщить: {who}",
-	"AttendEvent":        "Быть на месте: {place}, в {time}, {minutes} мин",
-	"EndVisit":           "Довести визит до конца: {who}",
-	"DefeatHostiles":     "Разобраться: {crew}, место: {place}",
-	"SurviveEncounter":   "Выжить в стычке: {crew}, место: {place}",
-	"ProtectNPC":         "Уберечь от гибели: {who}",
-	"DefeatNPC":          "Вывести из строя: {who}",
-	"CompleteBrawl":      "Победить в драке на кулаках: {who}",
-	"LoseWantedLevel":    "Оторваться от полиции",
-	"AcquireVehicle":     "Забрать машину, место: {place}",
-	"AcquireVehicle own": "Забрать машину, чья: {owner}, место: {place}",
-	"DeliverVehicle":     "Пригнать машину, место: {place}",
-	"ProtectVehicle":     "Доставить машину без повреждений, место: {place}",
-	"KeepVehicleIntact":  "Сберечь машину",
-	"AcquireItem":        "Взять: {item}, у кого: {who}",
-	"DeliverItem":        "Передать: {item}, кому: {who}",
-	"CollectMoney":       "Получить ${amount}, у кого: {who}",
-	"TransferMoney":      "Заплатить: {who}, ${amount}",
+	"GoToLocation":         "Добраться до места: {place}",
+	"VisitLocation":        "Посетить место: {place}",
+	"MeetNPC":              "Встретиться: {who}",
+	"WaitForDuration":      "Подождать {minutes} мин",
+	"RemainInArea":         "Оставаться на месте: {place}, {minutes} мин",
+	"SpeakToNPC":           "Поговорить: {who}",
+	"ReturnToNPC":          "Вернуться и поговорить: {who}",
+	"ReportBack":           "Рассказать, как всё прошло: {who}",
+	"ReportBack text":      "Написать, как всё прошло: {who}",
+	"ReportBack person":    "Рассказать при встрече, как всё прошло: {who}",
+	"RecruitNPC":           "Позвать с собой: {who}",
+	"TransportNPC":         "Отвезти: {who}, место: {place}",
+	"EscortNPC":            "Проводить без происшествий: {who}, место: {place}",
+	"PersuadeNPC":          "Уговорить: {who}, цель: {goal}",
+	"ObtainInformation":    "Расспросить: {who}, узнать: {info}",
+	"IntroduceNPCs":        "Познакомить: {who} и {other}",
+	"MakeDecision":         "Решить ({options}) и сообщить: {who}",
+	"AttendEvent":          "Быть на месте: {place}, в {time}, {minutes} мин",
+	"EndVisit":             "Довести визит до конца: {who}",
+	"DefeatHostiles":       "Разобраться: {crew}, место: {place}",
+	"SurviveEncounter":     "Выжить в стычке: {crew}, место: {place}",
+	"ProtectNPC":           "Уберечь от гибели: {who}",
+	"DefeatNPC":            "Вывести из строя: {who}",
+	"CompleteBrawl":        "Победить в драке на кулаках: {who}",
+	"LoseWantedLevel":      "Оторваться от полиции",
+	"AcquireVehicle":       "Забрать машину, место: {place}",
+	"AcquireVehicle own":   "Забрать машину, чья: {owner}, место: {place}",
+	"DeliverVehicle":       "Пригнать машину, место: {place}",
+	"ProtectVehicle":       "Доставить машину без повреждений, место: {place}",
+	"KeepVehicleIntact":    "Сберечь машину",
+	"AcquireItem":          "Взять: {item}, у кого: {who}",
+	"DeliverItem":          "Передать: {item}, кому: {who}",
+	"CollectMoney":         "Получить ${amount}, у кого: {who}",
+	"TransferMoney":        "Заплатить: {who}, ${amount}",
+	"CollectParticipants":  "Забрать всех участников встречи",
+	"MeetGroup":            "Встретиться с компанией, место: {place}",
+	"SpendTimeTogether":    "Провести время вместе, место: {place}",
+	"PurchaseRefreshments": "Взять поесть или выпить, место: {place}",
+	"DropOffParticipants":  "Развезти всех по домам",
+	"VisitPlayer":          "Принять посетителя: {who}",
+	"BusinessVisitStage":   "Деловой визит",
 }
 
 // questTextParts words, in Russian, the reasons, the progress and the outcomes that jobs and business visits put together.
@@ -173,7 +180,7 @@ func questTextStored(q Quest, o *QuestObjective) string {
 	}
 	bare := *o
 	bare.Description = ""
-	if o.Description != "" && w != objWords(q, &bare) {
+	if o.Description != "" && w != objWords(q, &bare) && !questTextJoins(q, o) {
 		if i := questTextInCar.FindStringIndex(w); i != nil && o.Type == "AcquireVehicle" {
 			return firstNonEmpty(hudText(w[:i[0]]), questTextStored(q, &bare)) + questTextInCar.ReplaceAllString(w[i[0]:], " (внутри: $1)")
 		}
@@ -216,6 +223,13 @@ func questTextSteps(q Quest) string {
 		w = append(w, questTextStep(q, o))
 	}
 	return "Что сделать: " + strings.Join(w, ", затем ")
+}
+
+// questTextJoins reports whether the description of the step o of q is the one repairIntroductions words for a meeting
+// with somebody the player knows.
+func questTextJoins(q Quest, o *QuestObjective) bool {
+	n, ok := apiPerson(stepActor(&q, o))
+	return ok && o.Type == "MeetNPC" && o.Description == "Join "+n.Name+" at the agreed spot."
 }
 
 func questTextWho(id string) string {

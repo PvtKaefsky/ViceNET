@@ -271,7 +271,7 @@ func Test_ENG_11_SpeechProviderAddress(t *testing.T) {
 	}
 	for name, call := range map[string]func() error{
 		"speech-to-text":     func() error { _, err := transcribe(speechClip()); return err },
-		"OpenAI speech":      func() error { _, err := openAISpeech(C(), "Hey", "", nil); return err },
+		"OpenAI speech":      func() error { _, err := openAISpeech(C(), "Hey", "v", nil); return err },
 		"ElevenLabs":         func() error { _, err := elevenLabsSpeech(C(), "Hey", "v", nil); return err },
 		"ElevenLabs timed":   func() error { _, err := elevenLabsTimed("k", "v", nil); return err },
 		"ElevenLabs request": func() error { _, err := elevenPost("/x", nil); return err },

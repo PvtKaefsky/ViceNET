@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"hash/fnv"
 	"math"
 	"math/rand"
 	"sort"
@@ -109,7 +110,10 @@ func localThingsFor(s *Snapshot, p Ped) []LocalThing {
 		out = out[:12]
 	}
 	for i := range out {
-		out[i].ID = fmt.Sprintf("L%d", i+1)
+		// Stable across prompt regeneration; a stale ID cannot silently select another target.
+		h := fnv.New32a()
+		fmt.Fprintf(h,"%s|%s|%d|%.1f|%.1f|%.1f",out[i].Kind,out[i].Label,out[i].Scen,out[i].X,out[i].Y,out[i].Z)
+		out[i].ID = fmt.Sprintf("L%08X",h.Sum32())
 	}
 	return out
 }
@@ -145,115 +149,111 @@ func localThingsText(id string) string {
 }
 
 // localInteraction carries out LocalInteraction {id, what}.
-func localInteraction(s *Snapshot, n NPC, id, what string) string {
-	// (2.0.42) a companion in a car (or following you in theirs) doesn't wander off to a local thing
-	if p, ok := s.ped(n.ID); ok && (n.Following || n.Guard || p.Follower || p.Guard) && (p.Veh || carFollowing(n.Key)) {
-		docWrite("action", n.Name+": LocalInteraction skipped (your companion is in a car)")
-		return ""
+func localInteraction(s *Snapshot, n NPC, id, what string) (string, error) {
+	if s == nil { return "", fmt.Errorf("no live world") }
+	p, ok := s.ped(n.ID)
+	if !ok || p.Dead || p.Combat || p.Flee || p.Veh || carFollowing(n.Key) {
+		return "", fmt.Errorf("actor unavailable")
 	}
 	localMu.Lock()
-	l := localThings[n.Key]
+	l := append([]LocalThing(nil), localThings[n.Key]...)
 	localMu.Unlock()
-	if len(l) == 0 {
-		if p, ok := s.ped(n.ID); ok {
-			l = localThingsFor(s, p)
-		}
-	}
 	var t *LocalThing
 	for i := range l {
-		if strings.EqualFold(strings.TrimSpace(id), l[i].ID) {
-			t = &l[i]
+		if strings.EqualFold(strings.TrimSpace(id), l[i].ID) { t = &l[i]; break }
+	}
+	if t == nil { return "", fmt.Errorf("interaction is no longer available") }
+	// Reject a target which is no longer present in the current snapshot.
+	present := false
+	for _, now := range localThingsFor(s,p) { if now.ID == t.ID { present = true; break } }
+	if !present { return "",fmt.Errorf("interaction target is stale") }
+	if _, done := localDoneAgo(n.Key, t.Label); done { return "", fmt.Errorf("already completed recently") }
+	if math.Abs(p.Z-t.Z) > 2 || math.Hypot(p.X-t.X,p.Y-t.Y) > 50 {
+		return "", fmt.Errorf("interaction target moved or is on another level")
+	}
+	if isCompanionNPC(n) && !followerThingOK(s, *t) { return "", fmt.Errorf("outside companion's local area") }
+	stay := time.Duration(60+rand.Intn(31))*time.Second
+	allow := stay+20*time.Second+time.Duration(t.D/1.4)*time.Second
+	releaseForAction(n.ID, allow)
+	follower := isCompanionNPC(n)
+	if follower { startDetour(n, allow, "LocalInteraction") }
+	success := false
+	defer func() {
+		if !success {
+			unregisterPackage(n.ID, InteractionPackage)
+			if follower { endDetour(n.Key,n.ID,"local interaction did not start") }
 		}
+	}()
+	if t.Kind == "shop" || t.Kind == "thing" {
+		old := locoNow(n.ID)
+		act("goto", n, "", fmt.Sprintf("%.1f,%.1f,%.1f",t.X,t.Y,t.Z))
+		deadline := time.Now().Add(45*time.Second)
+		arrived := false
+		for time.Now().Before(deadline) {
+			time.Sleep(250*time.Millisecond)
+			w := currentWorld()
+			if w == nil { continue }
+			q, ok := w.ped(n.ID)
+			if !ok || q.Dead || q.Combat || q.Flee { break }
+			st := locoNow(n.ID)
+			if st.Req == old.Req || st.Owner != "goto" { continue }
+			if st.State == "failed" || st.State == "cancelled" || st.State == "refused" { break }
+			if st.State == "completed" && math.Abs(q.Z-t.Z) <= 1.5 && math.Hypot(q.X-t.X,q.Y-t.Y) <= 3.5 {
+				arrived = true; break
+			}
+		}
+		if !arrived { return "", fmt.Errorf("could not reach %s",t.Label) }
+		if t.Kind == "shop" {
+			w := currentWorld()
+			if w == nil { return "", fmt.Errorf("world unavailable") }
+			staff := staffNear(w,t.X,t.Y,n.ID)
+			if staff == "" { return "", fmt.Errorf("no service provider available at %s",t.Label) }
+			item := strings.TrimSpace(what)
+			if item == "" { item = "something" }
+			place := strings.SplitN(t.Label," (",2)[0]
+			trig := fmt.Sprintf("(You're at %s. Order %s from %s, short and natural.)",place,item,npcName(staff))
+			requestSpeak(P2Urgent,"order",trig,0,func(ts *SpeechTurn){ npcRespondT(n.ID,staff,trig,2,ts) })
+			// The real service action, not this walk, is responsible for the purchase.
+			unregisterPackage(n.ID,InteractionPackage)
+			if follower { endDetour(n.Key,n.ID,"arrived at service provider") }
+			success = true
+			return "LocalInteraction: requested service at "+place,nil
+		}
+		return "", fmt.Errorf("no verified scenario type for %s",t.Label)
 	}
-	if t == nil {
-		return ""
-	}
-	if _, done := localDoneAgo(n.Key, t.Label); done {
-		publish("action", n.Name, "LocalInteraction: already did "+t.Label+" (skipped)", nil)
-		return "" // (1.30) done a moment ago: not again
-	}
-	localDone(n.Key, t.Label)
-	// (1.27) they're off to do it: the conversation package lets go (it kept them standing there, looking at you)
-	// (1.28) a local interaction lasts 60-90 seconds (a walk there on top for places further off): they do it,
-	// playing the fitting animation, then go back to what they were doing before (a follower follows again)
-	stay := time.Duration(60+rand.Intn(31)) * time.Second
-	if t.D > 15 {
-		stay += time.Duration(t.D/1.4) * time.Second // walking there
-	}
-	releaseForAction(n.ID, stay)
-	if n.Following || n.Guard {
-		startDetour(n, stay, "LocalInteraction") // (2.0.15) with the 6 m / walk-off / other-building rules
-	}
-	if t.Kind == "seat" {
-		act("sit", n, "", "")
-		return "LocalInteraction: " + t.Label
-	}
+	hash, coords := "", ""
 	if t.Kind == "do" {
-		// a seat, a wall, a bar: the free spot next to where they're doing it; anything else (smoking, the phone,
-		// drinking, dancing): right where you are
-		l := strings.ToLower(t.Label)
-		if strings.Contains(l, "sitting") || strings.Contains(l, "leaning") || strings.Contains(l, "lying") || strings.Contains(l, "bench") || strings.Contains(l, "bar") {
-			act("use_near", n, "", fmt.Sprintf("%.1f,%.1f,%.1f", t.X, t.Y, t.Z))
-		} else {
-			act("scenario", n, "", fmt.Sprintf("%d:%d", uint32(t.Scen), stay.Milliseconds()))
+		hash = fmt.Sprintf("0x%08X",uint32(t.Scen))
+		if needsFurniture(strings.ToLower(scenarioName(t.Scen))) || needsFurniture(strings.ToLower(t.Label)) {
+			coords = fmt.Sprintf("%.1f,%.1f,%.1f",t.X,t.Y,t.Z)
 		}
-		publish("action", n.Name, n.Name+": "+t.Label, nil)
-		return ""
+	} else if t.Kind == "seat" {
+		coords = fmt.Sprintf("%.1f,%.1f,%.1f",t.X,t.Y,t.Z)
+	} else { return "", fmt.Errorf("unsupported interaction") }
+	if !executeNPCActivity(n.ID,hash,coords,stay.Milliseconds()) {
+		return "", fmt.Errorf("native activity did not start: %s",t.Label)
 	}
-	act("goto", n, "", fmt.Sprintf("%.1f,%.1f,%.1f", t.X, t.Y, t.Z))
-	go func(t LocalThing) {
-		for i := 0; i < 90; i++ {
+	success = true
+	go func() {
+		deadline := time.Now().Add(stay)
+		completed := true
+		for time.Now().Before(deadline) {
 			time.Sleep(time.Second)
 			w := currentWorld()
-			if w == nil {
-				continue
-			}
+			if w == nil { continue }
 			p, ok := w.ped(n.ID)
-			if !ok || p.Combat || p.Flee {
-				return
-			}
-			if math.Hypot(p.X-t.X, p.Y-t.Y) < 3.5 {
-				switch t.Kind {
-				case "shop":
-					item := strings.TrimSpace(what)
-					if item == "" {
-						item = "something"
-					}
-					place := strings.SplitN(t.Label, " (", 2)[0]
-					staff := staffNear(w, t.X, t.Y, n.ID)
-					if staff != "" {
-						// (1.30) someone works there (or is there): they order from them, out loud
-						sendCmd("ACT", "approach", n.ID, staff, "")
-						st, it := staff, item
-						go func() {
-							time.Sleep(4 * time.Second)
-							trig := fmt.Sprintf("(You're at the counter of %s. Order %s from %s, short and natural.)", place, it, npcName(st))
-							requestSpeak(P2Urgent, "order", trig, 0, func(ts *SpeechTurn) { npcRespondT(n.ID, st, trig, 2, ts) })
-						}()
-						publish("action", n.Name, n.Name+" orders "+item+" at "+place, nil)
-					} else if iid := interiorAt(t.X, t.Y, t.Z); iid > 0 || peopleNear(w, t.X, t.Y, n.ID, 12) > 0 {
-						// (1.28) a real walk-in interior: they go in on foot and use whatever is in there (a counter, a
-						// shelf, a seat) for the visit; nobody disappears
-						act("use_near", n, "", fmt.Sprintf("%.1f,%.1f,%.1f", t.X, t.Y, t.Z))
-						publish("action", n.Name, n.Name+" is in "+place+" buying "+item, nil)
-					} else {
-						// a facade the game has no interior behind: they go "in" (out of the world for the visit)
-						// instead of touching the door and walking off
-						act("go_inside", n, "", fmt.Sprint(stay.Milliseconds()))
-						publish("action", n.Name, n.Name+" went inside "+place+" and bought "+item, nil)
-					}
-					withNPC(n.Key, func(x *NPC) { x.Items = append(x.Items, item) })
-					go provNote(n.ID, item, place, "bought", place) // (2.2.28) where it came from
-					addMemory(n.Key, "You got "+item+" at "+place+". Done: you have it now, no need to go back.")
-				default:
-					// whatever the game has right there to use (sit, lean, look), for the visit
-					act("use_near", n, "", fmt.Sprintf("%.1f,%.1f,%.1f", t.X, t.Y, t.Z))
-				}
-				return
+			if !ok || p.Dead || p.Combat || p.Flee || !p.Scen {
+				// Scenario may end normally just before our snapshot countdown.
+				completed = time.Until(deadline) <= 3*time.Second && ok && !p.Dead && !p.Combat && !p.Flee
+				break
 			}
 		}
-	}(*t)
-	return "LocalInteraction: " + t.Label
+		if completed { localDone(n.Key,t.Label) }
+		unregisterPackage(n.ID,InteractionPackage)
+		if follower { endDetour(n.Key,n.ID,"local interaction ended") }
+		docWrite("action",n.Name+": LocalInteraction ended: "+t.Label)
+	}()
+	return "LocalInteraction started: "+t.Label,nil
 }
 
 // Done interactions (1.30): what someone did lately (so they don't go and do the same thing again and again).

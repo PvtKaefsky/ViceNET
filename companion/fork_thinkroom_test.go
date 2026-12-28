@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,7 +15,7 @@ import (
 
 type thinkReply struct {
 	text, finish string
-	hang         bool
+	hang, pieces bool
 	after        time.Duration
 }
 
@@ -75,6 +76,12 @@ func withThinkServer(t *testing.T, ids []string, replies ...thinkReply) *thinkSe
 			case <-done:
 			case <-r.Context().Done():
 			}
+			return
+		}
+		if reply.pieces {
+			w.Header().Set("Content-Type", "text/event-stream")
+			b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": reply.text}, "finish_reason": reply.finish}}})
+			_, _ = io.WriteString(w, "data: "+string(b)+"\n\ndata: [DONE]\n\n")
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": reply.text}, "finish_reason": reply.finish}}})
@@ -275,5 +282,28 @@ func Test_ENG_24_ProviderSettingsForThinkingStay(t *testing.T) {
 	}
 	if n := len(s.asked()); n != 3 {
 		t.Errorf("%d requests, want 3", n)
+	}
+}
+
+func Test_ENG_26_SecondRequestFollowsAnEmptyAnswer(t *testing.T) {
+	for _, pieces := range []bool{false, true} {
+		for _, prio := range []int{PrioPlayer, PrioNormal, PrioBackground} {
+			s := withThinkServer(t, []string{"lmstudio"}, thinkReply{finish: "length", pieces: pieces}, searchWords)
+			ask := func(prio int, onDelta func(string)) (string, error) {
+				ctx, cancel := context.WithTimeout(withInfer(t.Context(), &inferInfo{Prio: prio}), 5*time.Second)
+				defer cancel()
+				return chatWithSCtx(ctx, "default", "lmstudio", ModelParam{"thinker", 0.7}, 100, 3, []Msg{{Role: "user", Content: thinkAsk}}, "test", onDelta)
+			}
+			start := time.Now()
+			got, err := ask(prio, func(string) {})
+			if took := time.Since(start); err != nil || got != searchWords.text || len(s.asked()) != 2 || took > 3*time.Second {
+				t.Errorf("in pieces %v, priority %d: %q, %v after %v and %d requests", pieces, prio, got, err, took, len(s.asked()))
+			}
+			for _, next := range []int{PrioNormal, PrioBackground} {
+				if got, err := ask(next, nil); err != nil || got != searchWords.text {
+					t.Errorf("in pieces %v, priority %d: the next request, of priority %d: %q, %v", pieces, prio, next, got, err)
+				}
+			}
+		}
 	}
 }

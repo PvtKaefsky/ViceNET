@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -117,13 +118,18 @@ func Test_STORE_15_LoveAndDebtMoveAlong(t *testing.T) {
 	addPerson(&NPC{Key: "zz", Name: "Ana"})
 	locked(&hrtMu, func() {
 		hrtLoad()
-		hrt.Pairs["player|zz"] = &hrtPair{A: "player", B: "zz", BName: "Ana", Status: "dating"}
-		hrt.Pairs["yy|zz"] = &hrtPair{A: "yy", B: "zz", AName: "Yan", BName: "Ana", Status: "ex"}
-		hrt.Pairs["bo|yy"] = &hrtPair{A: "bo", B: "yy", Secret: true, KnownBy: []string{"zz"}}
-		hrt.Checked["yy|zz"] = true
-		hrt.Desire = map[string]float64{"zz|player": 80}
-		hrt.Seen["zz"] = 5
-		hrtCheated["zz"] = true
+		hrt.Desire["zz|player"] = 80
+		hrt.Prefs["zz"] = romPrefs{}
+		hrtSave()
+	})()
+	locked(&bondMu, func() {
+		bondLoadLocked()
+		bondData.Bonds = []*Bond{
+			{A: "player", B: "zz", Kind: "partner", Rom: &Romance{Stage: "dating", ConcernOf: "zz"}},
+			{A: "bo", B: "yy", Kind: "other", Rom: &Romance{Secret: true, KnownBy: []string{"zz"}}},
+			{A: "zz", B: "yy", Kind: "friend"},
+		}
+		bondSaveLocked()
 	})()
 	locked(&svMu, func() {
 		svLoad()
@@ -135,23 +141,29 @@ func Test_STORE_15_LoveAndDebtMoveAlong(t *testing.T) {
 	}
 	personaWritten(t)
 	key := "vn:vn-0001"
-	hrtMu.Lock()
-	defer hrtMu.Unlock()
-	if p := hrtGet("player", key); p == nil || p.Status != "dating" || hrtOther(p, "player") != key {
-		t.Errorf("romance: %+v", p)
+	romance, bonds := readFile(t, hrtFile()), readFile(t, bondPath())
+	if !strings.Contains(romance, `"`+key+`|player": 80`) || !strings.Contains(romance, `"`+key+`": {`) || strings.Contains(romance, `"zz`) {
+		t.Errorf("romance.json: %s", romance)
 	}
-	if p := hrtGet(key, "yy"); p == nil || p.A != key || p.AName != "Ana" || p.BName != "Yan" {
-		t.Errorf("pair whose order turns: %+v", p)
+	var saved bondFile
+	if err := json.Unmarshal([]byte(bonds), &saved); err != nil || len(saved.Bonds) != 3 {
+		t.Fatalf("bonds.json: %v %s", err, bonds)
 	}
-	if hrt.Pairs["bo|yy"].KnownBy[0] != key || !hrt.Checked[key+"|yy"] || hrt.Desire[key+"|player"] != 80 || hrt.Seen[key] != 5 || !hrtCheated[key] {
-		t.Errorf("rest of the romance record: %+v", hrt)
+	if b := saved.Bonds[0]; b.A != "player" || b.B != key || b.Rom.Stage != "dating" || b.Rom.ConcernOf != key {
+		t.Errorf("couple: %+v %+v", b, b.Rom)
+	}
+	if b := saved.Bonds[1]; b.Rom.KnownBy[0] != key {
+		t.Errorf("who knows the secret: %+v", b.Rom)
+	}
+	if b := saved.Bonds[2]; b.A != "zz" {
+		t.Errorf("a friend's bond moved: %+v", b)
 	}
 	svMu.Lock()
 	defer svMu.Unlock()
 	if d := svDebtOf(key, "npc"); d == nil || d.Amount != 300 || d.Key != key || svBonds[key] == nil {
 		t.Errorf("debt: %+v", d)
 	}
-	if hrtGet("player", "zz") != nil || svDebtOf("zz", "npc") != nil {
+	if svDebtOf("zz", "npc") != nil {
 		t.Error("still under the old key")
 	}
 }

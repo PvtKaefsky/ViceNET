@@ -18,7 +18,7 @@ import (
 // noticeStyles: the HUD styles there are (value -> label).
 var noticeStyles = [][2]string{
 	{"help", "Help text (no picture)"}, {"tip", "Short white text"}, {"toast", "Toast"}, {"card", "Card with picture"},
-	{"banner", "Banner"}, {"big", "Big message"}, {"hud3", "HUD type 3"}, {"hud6", "HUD type 6"}, {"hud8", "HUD type 8"}, {"off", "Don't show"},
+	{"hud3", "HUD type 3"}, {"hud6", "HUD type 6"}, {"hud8", "HUD type 8"}, {"off", "Don't show"},
 }
 
 func noticeStyleOK(s string) bool {

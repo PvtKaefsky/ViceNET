@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"path"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -39,6 +40,15 @@ func runWeb() {
 	fsrv := http.FileServer(http.FS(sub))
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store") // (2.0.17) a new ViceNet always shows its new dashboard
+		// (2.2.51) a page's own address (/plugins, /npc/<id>/memories) is the dashboard too: it routes itself
+		if r.Method == http.MethodGet && r.URL.Path != "/" && !strings.HasPrefix(r.URL.Path, "/api") && !strings.Contains(path.Base(r.URL.Path), ".") {
+			b, err := webFS.ReadFile("web/index.html")
+			if err == nil {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				_, _ = w.Write(b)
+				return
+			}
+		}
 		fsrv.ServeHTTP(w, r)
 	}))
 	api(mux)
@@ -53,6 +63,13 @@ func runWeb() {
 	webLocomotion(mux)    // (2.2.26)
 	webSocial(mux)        // (2.2.28)
 	webDialogueTraces(mux)
+	webMemFilter(mux)     // (2.2.40) memory eligibility and the opt-in cleanup
+	webMemEdit(mux)       // (2.2.51) memories and diary entries edited or removed by hand
+	webPlayerReplies(mux) // (2.2.40) every line you said to someone, answered or why not
+	webVoiceDiag(mux)     // (2.3.0) which voice each person got, and why
+	webInference(mux)     // (2.3.0) route health, the scheduler
+	webClothRigs(mux)     // (2.2.41) clothing rig compatibility
+	webOutfitTx(mux)      // (2.2.41) outfit transaction records
 	webWorkingMemory(mux)
 	webVehSpawn(mux) // (2.2.29)
 	webRelProgress(mux)
@@ -73,8 +90,10 @@ func runWeb() {
 	voiceAccountAPI(mux)
 	voiceCatalogAPI(mux) // (2.0.15)
 	callStatsAPI(mux)    // (2.0.17)
+	apiUninstall(mux)    // (2.2.61) uninstall from the dashboard
 	playerBioAPI(mux)
-	npcClearAPI(mux) // (2.1.12)
+	npcClearAPI(mux)  // (2.1.12)
+	npcForgetAPI(mux) // (2.2.65)
 	translatorAPI(mux)
 	traitsAPI(mux)
 	homeWorkAPI(mux) // (2.1.59)
@@ -513,7 +532,12 @@ func api(mux *http.ServeMux) {
 		b, _ := json.Marshal(in)
 		err := json.Unmarshal(b, new(Config))
 		if err == nil {
-			updateConfig(func(c *Config) { err = json.Unmarshal(b, c) })
+			updateConfig(func(c *Config) {
+				if _, ok := in["retr_bias"]; ok {
+					c.RetrBias = nil // (2.2.39) replaced, not merged: a lean taken out is gone
+				}
+				err = json.Unmarshal(b, c)
+			})
 		}
 		if err != nil {
 			fail(w, 400, err.Error())
@@ -708,14 +732,36 @@ func api(mux *http.ServeMux) {
 		writeJSON(w, out)
 	})
 	mux.HandleFunc("POST /api/emotes/play", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ ID, Query string }
+		var in struct{ ID, Query, Hash string; Seconds int }
 		if readJSON(r, &in) != nil || in.ID == "" {
 			fail(w, 400, "bad request")
 			return
 		}
-		n := npcSnapshot(in.ID)
-		go playEmote(in.ID, n.Name, "(dashboard test)", in.Query, n.Male, 10*time.Second)
-		writeJSON(w, map[string]bool{"ok": true})
+		pid := clothPedID(in.ID)
+		n := npcSnapshot(pid)
+		if pid == "" { fail(w,404,"NPC is not present"); return }
+		if in.Seconds < 5 || in.Seconds > 60 { in.Seconds = 10 }
+		started := false
+		if in.Hash == "" {
+			started = playEmote(pid,n.Name,"",in.Query,pedIsMale(pid),time.Duration(in.Seconds)*time.Second)
+		} else {
+			for _, e := range emoteRows {
+				if !strings.EqualFold(in.Hash,fmt.Sprintf("0x%08X",e.Hash)) || emoteSkipGroups[e.Group] { continue }
+				name, wrong := emoteLabel(e)
+				name = strings.ToLower(name)
+				male := pedIsMale(pid)
+				if wrong || male && strings.Contains(name,"(female)") || !male && strings.Contains(name,"(male)") { break }
+				coords := ""
+				if needsFurniture(name) {
+					if w := currentWorld(); w != nil { if p, ok := w.ped(pid); ok { coords = fmt.Sprintf("%.1f,%.1f,%.1f",p.X,p.Y,p.Z) } }
+					if coords == "" { break }
+				}
+				started = executeNPCActivity(pid,fmt.Sprintf("0x%08X",e.Hash),coords,int64(in.Seconds)*1000)
+				break
+			}
+		}
+		if !started { fail(w,409,"native scenario did not start"); return }
+		writeJSON(w,map[string]bool{"ok":true})
 	})
 
 	// Conversations (AI + vanilla lines)
@@ -790,6 +836,7 @@ func api(mux *http.ServeMux) {
 				n.DOB = b.DateOfBirth
 			}
 			n.Bio = &b
+			syncAgeToDOB(n) // (2.2.53)
 		})
 		saveNPCStore()
 		writeJSON(w, map[string]bool{"ok": true})

@@ -62,6 +62,7 @@ func travel(n NPC, x, y, z float64, run bool) string {
 			arg += ",run"
 		}
 		act("goto", n, "", arg)
+		navStart(n, x, y, z, run, "travel") // (2.2.38) supervised: retried, then their car, never a teleport
 		return "walking"
 	}
 	travelMu.Lock()
@@ -143,6 +144,10 @@ func fetchOwnCarAndDrive(n NPC, x, y, z float64) {
 		docWrite("travel", n.Name+" got into their car on the second try and drives off")
 		return
 	}
+	// (2.2.62) getting no closer to the car (a wall, a fence, the car itself between them and the spot): the
+	// other side of it once, then they stop and wait where they are (seated once you're 60 m off, as below).
+	// Priya walked into a wall for two and a half minutes, sent to the same spot every 2 s.
+	bestD, bestAt, side, gaveUp := 1e9, time.Now(), 1.0, false
 	for t0 := time.Now(); time.Since(t0) < 4*time.Minute; time.Sleep(2 * time.Second) {
 		s := currentWorld()
 		if s == nil {
@@ -152,8 +157,26 @@ func fetchOwnCarAndDrive(n NPC, x, y, z float64) {
 		if !ok || p.Dead || p.Combat {
 			return
 		}
+		if v, have := vehByID(s, veh); have {
+			if cd := dist(p.X, p.Y, p.Z, v.X, v.Y, v.Z); cd < bestD-1 {
+				bestD, bestAt = cd, time.Now()
+			} else if !gaveUp && time.Since(bestAt) > 20*time.Second {
+				bestAt = time.Now()
+				if side > 0 {
+					side = -1
+					docWrite("travel", n.Name+" can't get any closer to their car: trying its other side")
+				} else {
+					gaveUp = true
+					act("wait", n, "", "")
+					docWrite("travel", n.Name+" can't reach their car: waits where they are (seated in it once you're 60 m off)")
+				}
+			}
+		}
 		if travelAbort(n, p) { // (2.2.13) became your companion meanwhile: they stay with you
 			return
+		}
+		if threatHolds(n.ID) { // (2.2.50) trouble near you: the game's reactions, not a walk to the car
+			continue
 		}
 		if p.Veh {
 			driveParkWalk(n, x, y, z, "", true)
@@ -171,8 +194,8 @@ func fetchOwnCarAndDrive(n NPC, x, y, z float64) {
 				docWrite("travel", n.Name+" couldn't get into their car: seated in it once you were 60 m off, and drives off")
 				return
 			}
-		} else if dist(p.X, p.Y, p.Z, v.X, v.Y, v.Z) > 4 {
-			act("goto", n, "", besideCar(p, v)) // wait by the car (beside it: its own spot had them climb onto the roof), not in a bush
+		} else if !gaveUp && dist(p.X, p.Y, p.Z, v.X, v.Y, v.Z) > 4 {
+			act("goto", n, "", besideCarSide(p, v, side)) // wait by the car (beside it: its own spot had them climb onto the roof), not in a bush
 		}
 	}
 	if w := currentWorld(); w != nil {
@@ -630,8 +653,11 @@ func travelAbort(n NPC, p Ped) bool {
 
 // besideCar (2.2.13): a spot 2.5 m from the car on their side of it (walking to the car's own spot put them on
 // its roof).
-func besideCar(p Ped, v VehInfo) string {
-	dx, dy := p.X-v.X, p.Y-v.Y
+func besideCar(p Ped, v VehInfo) string { return besideCarSide(p, v, 1) }
+
+// besideCarSide (2.2.62): side -1 is the far side of the car from them.
+func besideCarSide(p Ped, v VehInfo, side float64) string {
+	dx, dy := (p.X-v.X)*side, (p.Y-v.Y)*side
 	l := math.Hypot(dx, dy)
 	if l < 0.5 {
 		dx, dy, l = 1, 0, 1

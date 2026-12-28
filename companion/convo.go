@@ -46,7 +46,21 @@ func addDialogue(speakerID, targetID, text, source string, vanilla bool, ctx str
 		go hrtDesireFromLine(speakerID, targetID, text) // (2.1.28) flirting raises attraction
 	}
 	if !vanilla {
+		if speakerID == "player" || targetID == "player" {
+			peer := speakerID
+			if peer == "player" {
+				peer = targetID
+			}
+			if n := npcSnapshot(peer); n.Persistent && observedTextPresence(s, n).near && !playerHidden() {
+				recordPlayerSeen(n.Key, d.Time)
+			}
+		}
 		go questHeard(speakerID, targetID, text) // (2.2.6) quest steps that need a conversation
+	}
+	if speakerID == "player" && targetID != "" {
+		go intentHeardReply("player", targetID) // (2.2.36) the answer an opening was waiting for
+		notePlayerLineTo(targetID, text)        // (2.2.36) what you really said (a decision an NPC reports is checked against it)
+		go hangoutHeard(targetID, text)         // (2.2.41) yes / no to an outing, or to an idea suggested on one
 	}
 	go noteNameHeard(speakerID, text)
 	if ctx != "whisper" { // (2.2.31) a whisper names nobody to the people around
@@ -228,7 +242,7 @@ var speechByHash = func() map[uint32]string {
 
 func onVanillaSpeech(id string, h uint32, isPlayer bool) {
 	if n, ok := speechByHash[h]; ok && n == "PROVOKE_TRESPASS" && !isPlayer { // (2.1.90) the game warned you off
-		go noteTrespass(id)
+		go noteTrespass(id) // (2.3.6) it ignores warnings in the player's own place
 	}
 	if n, ok := speechByHash[h]; ok && !isPlayer {
 		noteGameCrowded(id, n) // (2.2.10) the game's own "too close" reaction

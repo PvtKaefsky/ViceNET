@@ -11,7 +11,7 @@ import (
 
 type markerTalk struct {
 	n     NPC
-	game  *fakeGame
+	game  *pipeGame
 	reply string
 }
 

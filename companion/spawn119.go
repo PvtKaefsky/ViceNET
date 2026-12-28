@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -343,17 +344,13 @@ func inWorld(s *Snapshot, n NPC) (string, bool) {
 			return p.ID, true
 		}
 	}
-	first := strings.ToLower(strings.Fields(firstNonEmpty(n.First, n.Name) + " x")[0])
+	// (2.3.1) only a body that's bound to them both ways (the entity's record is theirs, and theirs names that
+	// entity). A first name and the same model is somebody else: never claimed as them.
 	for _, p := range s.Peds {
 		if p.Dead || !p.Human {
 			continue
 		}
-		o := npcSnapshot(p.ID)
-		if o.Key != "" && o.Key == n.Key {
-			return p.ID, true
-		}
-		if len(first) > 1 && o.Key != "" && strings.ToLower(strings.Fields(firstNonEmpty(o.First, o.Name) + " x")[0]) == first &&
-			n.ModelKey != "" && strings.EqualFold(strings.TrimLeft(p.MK, "0"), strings.TrimLeft(n.ModelKey, "0")) && s.distToPlayer(p) < 200 {
+		if o := npcSnapshot(p.ID); o.Key != "" && o.Key == n.Key && o.ID == p.ID {
 			return p.ID, true
 		}
 	}
@@ -375,4 +372,28 @@ func interiorAt(x, y, z float64) int {
 		return -1
 	}
 	return r.ID
+}
+
+// roadSide (2.2.48): the game's own point at the side of the road nearest (x,y,z) (GET_POSITION_BY_SIDE_OF_ROAD):
+// the kerb on any width of road. ok=false: no answer (old ViceNet.asi, the game paused, nothing there).
+var roadSideOff atomic.Bool
+
+func roadSide(x, y, z float64) (float64, float64, float64, bool) {
+	if roadSideOff.Load() || !gameActive() {
+		return 0, 0, 0, false
+	}
+	req, ch := newReq()
+	sendCmd("ROADSIDE", req, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z))
+	b, err := awaitReply(req, ch, 2*time.Second)
+	if err != nil {
+		roadSideOff.Store(true) // an asi without ROADSIDE never answers: not asked again this run
+		docWrite("spawn", "the game's roadside lookup didn't answer: cars are parked by the road's nodes only")
+		return 0, 0, 0, false
+	}
+	var r struct {
+		OK      bool `json:"ok"`
+		X, Y, Z float64
+	}
+	_ = json.Unmarshal(b, &r)
+	return r.X, r.Y, r.Z, r.OK
 }

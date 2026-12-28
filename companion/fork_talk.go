@@ -45,13 +45,6 @@ func playerSaidIt(trigger string) bool {
 	return ok && (strings.HasPrefix(t, " says to ") || strings.HasPrefix(t, " whispers to ")) || strings.HasPrefix(trigger, "A voice from somewhere out of sight says: ")
 }
 
-// companionChimes reports whether a companion the last line was not said to may speak next. chain counts the lines since
-// the player's own: only the first round has a chance, 25 percent after a line to the player and 50 percent after one to
-// someone else. r is a random number in [0, 1).
-func companionChimes(chain int, lastTarget string, r float64) bool {
-	return chain <= 1 && r < map[bool]float64{true: 0.25, false: 0.5}[lastTarget == "player"]
-}
-
 // emoteTime returns how long the emote that goes with a spoken line plays.
 func emoteTime(speech string) time.Duration {
 	return time.Duration(2500+70*utf8.RuneCountInString(speech)) * time.Millisecond

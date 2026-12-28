@@ -76,6 +76,22 @@ func runQuestIntel() {
 			continue
 		}
 		questIntelLast = time.Now()
+		// (2.2.58) a related opportunity a finished job made eligible comes first
+		if c.WorldRegistry {
+			if id, ok := runDueFollowUp(); ok {
+				docWrite("quests", "IntelEngine follow-up offered: "+id)
+				continue
+			}
+		}
+		// (2.2.56) now and then (Settings: world_event_chance) a political, government, property or gang event
+		if c.WorldRegistry && c.WorldEventChance > 0 && rand.Intn(100) < c.WorldEventChance {
+			if id, err := runWorldEvent("", ""); err == nil {
+				docWrite("quests", "IntelEngine world event offered: "+id)
+				continue
+			} else {
+				docWrite("quests", "IntelEngine world event: none this time ("+err.Error()+"): an ordinary job instead")
+			}
+		}
 		if id, err := intelQuest(""); err != nil {
 			docWrite("quests", "IntelEngine job: none this time ("+err.Error()+")")
 		} else {
@@ -87,26 +103,44 @@ func runQuestIntel() {
 // intelGivers: contacts who'd text you a job (not enemies, alive, not with you right now), friends first.
 func intelGivers() []NPC {
 	var out []NPC
-	for _, ct := range contacts() {
-		n, ok := personaByKey(ct.Key)
-		if !ok || n.Deceased || n.VNID == "" || n.Following || n.Guard {
+	busy := giversWithOpenJob() // (2.2.40) read once, not once per contact
+	for _, n := range personas() {
+		if n.Following || n.Guard || busy[n.Key] {
+			continue // one job at a time from the same person
+		}
+		if r := getRelation(n.Key, "player"); !r.Contact || r.Familiarity <= 0 || r.Affinity <= -25 || n.Deceased {
 			continue
 		}
-		switch ct.Level {
-		case "enemy", "stranger":
-			continue
-		}
-		busy := false
-		for _, q := range allQuests() {
-			if q.GiverKey == n.Key && (q.Status == QPending || q.Status == QInProgress || q.Status == QAccepted) {
-				busy = true // one job at a time from the same person
-			}
-		}
-		if !busy {
-			out = append(out, n)
+		out = append(out, n)
+	}
+	return out
+}
+
+// giversWithOpenJob (2.2.40): the people with a job of theirs pending, accepted or under way.
+func giversWithOpenJob() map[string]bool {
+	questMu.Lock()
+	defer questMu.Unlock()
+	out := map[string]bool{}
+	for _, q := range questByID {
+		if q.Status == QPending || q.Status == QInProgress || q.Status == QAccepted {
+			out[q.GiverKey] = true
 		}
 	}
 	return out
+}
+
+func giverLevelOK(level string) bool { return level != "enemy" && level != "stranger" }
+
+// isIntelGiver (2.2.40): the same test as intelGivers for one person (a contact who's no enemy, persistent, not
+// with you, no job of theirs out with you), without building the whole list.
+func isIntelGiver(n NPC) bool {
+	if n.Key == "" || n.VNID == "" || n.Deceased || n.Following || n.Guard {
+		return false
+	}
+	if r := getRelation(n.Key, "player"); !r.Contact || r.Familiarity <= 0 || r.Affinity <= -25 {
+		return false
+	}
+	return !giversWithOpenJob()[n.Key]
 }
 
 // intelQuest: IntelEngine writes one job from giverKey ("" = it picks a contact) and offers it. The quest id.
@@ -114,8 +148,18 @@ func intelQuest(giverKey string) (string, error) { return intelQuestShaped(giver
 
 // intelQuestShaped (2.2.23): the same, with the steps fixed (the mission maker or a template).
 func intelQuestShaped(giverKey string, sh *intelShape) (string, error) {
-	chain := C().SaveChain
 	givers := intelGivers()
+	casual := sh != nil && sh.Casual
+	if casual { // (2.2.39) the companion asking: with you, so not in the contacts' list
+		if n, ok := personaByKey(giverKey); ok && companionCasualOK(n) {
+			givers = append(givers, n)
+		}
+	}
+	if sh != nil && (sh.FollowUp || sh.World) { // (2.2.48) the visitor you just dealt with; (2.2.56) an official: whoever they are
+		if n, ok := personaByKey(giverKey); ok && n.VNID != "" && !n.Deceased {
+			givers = append(givers, n)
+		}
+	}
 	if len(givers) == 0 {
 		return "", fmt.Errorf("no contact to give a job")
 	}
@@ -133,28 +177,118 @@ func intelQuestShaped(giverKey string, sh *intelShape) (string, error) {
 	} else {
 		g = givers[rand.Intn(len(givers))]
 	}
-	prompt := intelQuestPrompt(g) + sh.promptText()
+	var wc *worldCtx
+	if sh != nil {
+		wc = sh.WorldContext
+	}
+	prompt := intelQuestPromptCtx(g, wc) + sh.promptText()
+	assess := sh == nil || !sh.Encounter && !sh.FollowUp && !sh.World && !sh.Prepare
+	context := assessOffer(g)
+	history := allQuests()
+	for i := len(history) - 1; i >= 0 && len(context.completedJobs) < 3; i-- {
+		previous := history[i]
+		if previous.GiverKey == g.Key && previous.Status == QCompleted && previous.Hangout == nil {
+			context.completedJobs = append(context.completedJobs, truncate(previous.Title, 80))
+		}
+	}
+	if assess {
+		prompt += "\n" + context.note()
+		docWrite("quests", g.Name+": "+context.note())
+	}
 	msgs := []Msg{{Role: "user", Content: prompt}}
 	var lastErr error
 	for try := 0; try < 3; try++ {
-		out, err := chat("default", withLang(msgs), "IntelEngine")
+		out, err := chat(intelRole(), withLang(msgs), "IntelEngine")
 		if err != nil {
 			return "", err
-		}
-		if C().SaveChain != chain {
-			return "", errChainSwitched
 		}
 		err = sh.check(out)
 		var q *Quest
 		var offer string
 		if err == nil {
-			q, offer, err = parseIntelQuest(out, g)
+			q, offer, err = parseIntelQuestX(out, g, casual)
+			if err == nil && assess {
+				q.AssessedOffer = true
+				if err = context.check(q, offer); err != nil {
+					dropMissionPeople(q.NewPeople)
+				}
+			}
+			if err == nil && try < 2 { // (2.2.62) asked again; the last try is fixed in createQuest instead
+				if err = introAcquaintedErr(q); err != nil {
+					dropMissionPeople(q.NewPeople)
+				}
+			}
+		}
+		if err == nil {
+			if err = sh.checkBound(q); err != nil { // (2.2.58) the records it was given are the ones it uses
+				dropMissionPeople(q.NewPeople)
+			} else {
+				sh.stamp(q)
+			}
 		}
 		if err == nil {
 			var c Quest
-			c, err = createQuest(q, "intelengine")
+			if sh != nil && sh.Encounter { // (2.2.36) the giver comes to you: started at once, no text
+				q.Source = encounterSource + ":personal"
+				encounterBranches(q)
+				c, err = createQuest(q, q.Source)
+				if err == nil {
+					startEncounterQuest(c.ID)
+					return c.ID, nil
+				}
+				dropMissionPeople(q.NewPeople)
+				lastErr = err
+				msgs = append(msgs, Msg{Role: "assistant", Content: out}, Msg{Role: "user", Content: "That job can't be used: " + err.Error() + ". Fix exactly that and answer the whole JSON again (same format), using only the people, places and steps listed."})
+				continue
+			}
+			if sh != nil && sh.FollowUp { // (2.2.48) agreed already, in person: taken on at once
+				q.Source = "business:followup"
+				q.OfferText = strings.TrimSpace(firstNonEmpty(offer, q.Summary))
+				c, err = createQuest(q, q.Source)
+				if err == nil && sh.Prepare { // (2.2.67)
+					return c.ID, nil
+				}
+				if err == nil {
+					questMu.Lock()
+					if x := questByID[c.ID]; x != nil {
+						x.OfferText = strings.TrimSpace(firstNonEmpty(offer, x.Summary))
+						x.OfferedAt = time.Now()
+						x.setStatus(QPending, "what comes of a business visit, agreed in person")
+						saveQuestsLocked()
+					}
+					questMu.Unlock()
+					if _, err = decideQuest(c.ID, "accept", ""); err == nil {
+						return c.ID, nil
+					}
+					if strings.Contains(err.Error(), "going already") { // your mission limit: it waits as an offer made in person
+						ipMu.Lock()
+						ipOffers[c.GiverKey] = c.ID
+						ipMu.Unlock()
+						if cq, ok := questCopy(c.ID); ok {
+							questNotice(cq, "Asked for help", cq.Title+" (you have missions going: take it on when you're ready)")
+							questEvent("quest_offered", cq, string(QDraft), "in person")
+						}
+						return c.ID, nil
+					}
+					_, _ = cancelQuest(c.ID, "couldn't be started")
+				}
+				dropMissionPeople(q.NewPeople)
+				lastErr = err
+				msgs = append(msgs, Msg{Role: "assistant", Content: out}, Msg{Role: "user", Content: "That job can't be used: " + err.Error() + ". Fix exactly that and answer the whole JSON again (same format), using only the people, places and steps listed."})
+				continue
+			}
+			src := "intelengine"
+			if sh != nil && sh.Source != "" {
+				src = sh.Source
+				q.Source = src // before it's checked (a gang's own event has its people in it)
+			}
+			c, err = createQuest(q, src)
 			if err == nil {
-				c, err = offerQuest(c.ID, offer)
+				if sh != nil && sh.InPerson { // (2.2.38) said face to face, answered in conversation
+					c, err = offerQuestInPerson(c.ID, offer)
+				} else {
+					c, err = offerQuest(c.ID, offer)
+				}
 				if err != nil {
 					_, _ = cancelQuest(c.ID, "couldn't be offered")
 					dropMissionPeople(q.NewPeople)
@@ -184,6 +318,12 @@ type intelQuestJSON struct {
 }
 
 func parseIntelQuest(out string, g NPC) (*Quest, string, error) {
+	return parseIntelQuestX(out, g, false)
+}
+
+// parseIntelQuestX: casual (2.2.39): a companion's small thing: short (no two-day minimum), no travel minimum,
+// and companions may be in it, never on the receiving end.
+func parseIntelQuestX(out string, g NPC, casual bool) (*Quest, string, error) {
 	var j intelQuestJSON
 	// (2.2.13) the answer wrapped in a ```json block (or with words around it): just the object
 	if a, b := strings.Index(out, "{"), strings.LastIndex(out, "}"); a >= 0 && b > a {
@@ -198,8 +338,12 @@ func parseIntelQuest(out string, g NPC) (*Quest, string, error) {
 	if strings.TrimSpace(j.Offer) == "" {
 		return nil, "", fmt.Errorf("\"offer_text\" is empty")
 	}
-	if len(j.Objectives) == 0 || len(j.Objectives) > 6 {
-		return nil, "", fmt.Errorf("1 to 6 objectives")
+	if len(j.Objectives) == 0 { // (2.2.70) said plainly, so the retry can fix it
+		return nil, "", fmt.Errorf("\"objectives\" is empty: the job needs 1 to 5 steps from the list")
+	}
+	if len(j.Objectives) > 5 { // (2.2.41) five at most, everywhere: (2.2.70) the first five are kept, not the job thrown away
+		docWrite("quests", fmt.Sprintf("%s: IntelEngine wrote %d steps; the first 5 are kept", j.Title, len(j.Objectives)))
+		j.Objectives = j.Objectives[:5]
 	}
 	cash := pocketCash(g.Key)
 	if j.Reward < 0 {
@@ -220,7 +364,12 @@ func parseIntelQuest(out string, g NPC) (*Quest, string, error) {
 	// (2.2.10) game time runs about 30 times faster than real time: "2 hours" was 4 real minutes, and jobs failed
 	// with "time ran out" while you were still driving there. At least two game days (about 1.5 real hours).
 	q.CompletionDurationGameMinutes = int(j.Hours * 60)
-	if q.CompletionDurationGameMinutes < 2*24*60 {
+	if casual {
+		q.Casual = true
+		if q.CompletionDurationGameMinutes < 12*60 { // half a game day (about 25 real minutes): a small thing, today
+			q.CompletionDurationGameMinutes = 12 * 60
+		}
+	} else if q.CompletionDurationGameMinutes < 2*24*60 {
 		q.CompletionDurationGameMinutes = 2 * 24 * 60
 	}
 	// (2.2.11) only places that exist in the game: an exact name from the game's own places, or someone's home or
@@ -228,12 +377,15 @@ func parseIntelQuest(out string, g NPC) (*Quest, string, error) {
 	if err := intelPlacesReal(q); err != nil {
 		return nil, "", err
 	}
-	if err := intelNoCompanions(q); err != nil {
+	if err := intelCompanionRoles(q, casual || C().CompanionCasualQuests); err != nil {
 		return nil, "", err
 	}
-	// (2.2.11) a job the giver could walk to themselves, and money or things "handed over" in a chat
-	if err := intelGeography(q, g); err != nil {
-		return nil, "", err
+	// (2.2.11) a job the giver could walk to themselves, and money or things "handed over" in a chat;
+	// (2.2.39) a casual one has no travel minimum
+	if !casual {
+		if err := intelGeography(q, g); err != nil {
+			return nil, "", err
+		}
 	}
 	if err := intelTripLength(q); err != nil {
 		return nil, "", err
@@ -252,8 +404,20 @@ func parseIntelQuest(out string, g NPC) (*Quest, string, error) {
 		dropMissionPeople(q.NewPeople)
 		return nil, "", err
 	}
+	// (2.2.59) the quest's people before the new and registry people are made, so "new:phil" and "rec:..." in
+	// the list become the people made for them too
+	for _, p := range j.Participant {
+		if p != "" && p != g.VNID {
+			q.Participants = append(q.Participants, QuestParticipant{ActorID: p})
+		}
+	}
 	// (2.2.11) new people for the job's parts ("new:<key>" in the steps)
 	if err := intelMakePeople(q, j.NewPeople); err != nil {
+		return nil, "", err
+	}
+	// (2.2.56) "rec:<id>": a person from the World Registry, made a real person for the job
+	if err := worldResolveRecRefs(q); err != nil {
+		dropMissionPeople(q.NewPeople)
 		return nil, "", err
 	}
 	// (2.2.10) a step's words and its person must match ("Meet Kavya at Rico's" had Vanessa's ID)
@@ -261,20 +425,19 @@ func parseIntelQuest(out string, g NPC) (*Quest, string, error) {
 		dropMissionPeople(q.NewPeople)
 		return nil, "", err
 	}
-	for _, p := range j.Participant {
-		if p != "" && p != g.VNID {
-			q.Participants = append(q.Participants, QuestParticipant{ActorID: p})
-		}
-	}
 	return q, strings.TrimSpace(j.Offer), nil
 }
 
 // intelQuestPrompt: who the giver is, the people and places that exist, and the steps the game can check.
-func intelQuestPrompt(g NPC) string {
+func intelQuestPrompt(g NPC) string { return intelQuestPromptCtx(g, nil) }
+
+// intelQuestPromptCtx (2.2.58): with what the job is about, for its WORLD RECORDS.
+func intelQuestPromptCtx(g NPC, wc *worldCtx) string {
 	r := getRelation(g.Key, "player")
 	var b strings.Builder
 	fmt.Fprintf(&b, "You write ONE job (a favour or paid work) that %s (ViceNet ID %s) texts %s, in Vice City (GTA VI). It has to be something that person would really need, and something %s can actually do with the steps below, nothing else.\n\n", g.Name, g.VNID, playerName(), playerName())
 	fmt.Fprintf(&b, "WHO %s IS:\n%s\nHow they stand with %s: %s.\nCash they have for a reward: $%d.\n", strings.ToUpper(g.Name), truncate(bioText(g), 1400), playerName(), relationLevel(r), pocketCash(g.Key))
+	b.WriteString("End the job as soon as the promised outcome is achieved. Each new step must follow the completed steps on its own path and produce a new result. For ReportBack provide aboutObjectiveId and reportSubject; never ask a recipient to confirm a handover they received themselves. Text reports have no location.\n")
 	if a := homeOf(g); a != nil && !a.Homeless && (a.X != 0 || a.Y != 0) {
 		fmt.Fprintf(&b, "Their home is known (locationType \"home\", actorId %s).\n", g.VNID)
 	}
@@ -306,7 +469,8 @@ func intelQuestPrompt(g NPC) string {
 	var people []who
 	ws := currentWorld()
 	for _, n := range personas() {
-		if n.VNID == "" || n.Deceased || n.Key == g.Key || n.Following || n.Guard || isCompanionNPC(n) { // (2.2.15) never your companions
+		comp := n.Following || n.Guard || isCompanionNPC(n)
+		if n.VNID == "" || n.Deceased || n.Key == g.Key || (comp && !C().CompanionCasualQuests) { // (2.2.15) never your companions; (2.2.39) unless the setting allows it
 			continue
 		}
 		if questPersonOK(n, ws) != "" { // (2.2.26) not down or dead, not a gang member, not someone with a grudge
@@ -329,6 +493,9 @@ func intelQuestPrompt(g NPC) string {
 		} else if wp, ok := workplaceOf(p.n); ok && (wp.LocationCoords[0] != 0 || wp.LocationCoords[1] != 0) {
 			extra += ", works at " + wp.LocationName
 		}
+		if p.n.Following || p.n.Guard || isCompanionNPC(p.n) { // (2.2.39)
+			extra += ", " + playerName() + "'s companion, with him now: can be part of it, never on the receiving end (no DeliverItem, TransferMoney, EscortNPC, TransportNPC or RecruitNPC with them)"
+		}
 		rel := "a stranger to " + strings.Fields(g.Name + " x")[0]
 		if p.known >= 0.5 {
 			rel = "someone " + strings.Fields(g.Name + " x")[0] + " knows well"
@@ -337,6 +504,8 @@ func intelQuestPrompt(g NPC) string {
 		}
 		fmt.Fprintf(&b, "- %s: %s (%s%s)\n", p.n.VNID, p.n.Name, rel, extra)
 	}
+	b.WriteString(intelWorldSection(g, wc)) // (2.2.56) the World Registry's real officials and organizations; (2.2.58) by what it's about
+	b.WriteString(visCategoriesLine())      // (2.2.61) what the player's surroundings look like (one line, from the last picture)
 	if spots := intelPlacesText(g); spots != "" {
 		b.WriteString("\nPLACES: " + spots + "\n")
 	} else if spots := meetSpotsText(); spots != "" {
@@ -352,7 +521,7 @@ func intelQuestPrompt(g NPC) string {
 	b.WriteString("\nSTEPS THE GAME CAN CHECK (the only things a job can ask for):\n")
 	for _, name := range sortedKeys(objHandlers) {
 		h := objHandlers[name]
-		if !h.supported() {
+		if !h.supported() || h.Hangout { // (2.2.41) hangout steps are offered for hangouts only
 			continue
 		}
 		var ps []string
@@ -374,7 +543,7 @@ RULES:
 - Where the job starts and where it ends are a real trip apart: at least %.0f m (pick places across town from each other, not neighbours).
 - Something kept in a car (a wallet in the trunk, a bag on the back seat): an AcquireVehicle step for that car, then an AcquireItem whose item says where it is ("Joel's wallet from the trunk"). Getting in the car gets it; nobody hands it over, and the car doesn't need driving anywhere unless the story needs the car itself moved.
 - Every step's description names its real place exactly as in "locations" (or for someone's home or work, calls it their place / their work), and offer_text and why only name those places: no other business, street or landmark, real or made up.
-- New people: when a part needs someone who isn't in the list (a bursar, a landlord, a buyer, a clerk), make them in "new_people": [{"key":"bursar","name":"First Last","gender":"man|woman","role":"the bursar at the college","about":"one line"}] and use "new:bursar" as their actorId. They have no home or work: their step needs a "locationKey" to a place from PLACES. Prefer a new person over reusing someone from the list who'd have no reason to be there. At most 3.
+- New people: when a part needs someone who isn't in the list (a bursar, a landlord, a buyer, a clerk), make them in "new_people": [{"key":"bursar","name":"First Last","gender":"man|woman","role":"the bursar at the college","about":"one line"}] and use "new:bursar" as their actorId. They have no home or work: their step needs a "locationKey" to a place from PLACES. Prefer a new person over reusing someone from the list who'd have no reason to be there. At most 3 (a hangout's group: up to 5).
 - Someone's car in the story (taking it, moving it, bringing it back): an AcquireVehicle step (ownerId: whose car; the game parks it at the place) and then DeliverVehicle / ProtectVehicle. Never a GoToLocation that just says "drive the car": nothing would give you the car.
 - A step about a person (meet, talk, convince, find out, introduce, report in person) gets a "locationKey": where that person is for it (their home, their work, or the place of the step before). The game brings them there.
 - Only public places a person can walk into or stand outside without trespassing. Never a police station, prison, military or radar base, airport airside (runway, hangar, tower), power plant, substation, industrial yard, gated or secured site, or gang ground: ViceNet refuses those.
@@ -382,7 +551,7 @@ RULES:
 - IDs (vn-...) go ONLY in params and "people": never in "why", "offer_text" or a step's "description" (people don't talk in IDs).
 - People by their exact ID from the list (actorId / otherId). Places in "locations": {"key": {"place": "exact name from PLACES"}} or {"key": {"locationType": "home" or "work", "actorId": "vn-..."}}. Steps use those keys.
 - "why" says why %s needs this, plainly (it's shown to %s before they accept). "offer_text" is the text %s sends, in their own voice, saying what and why.
-- Reward: $0 for a favour between friends, otherwise fair for the work and within their cash. 2 to 4 steps is usual.
+- Reward: $0 for a favour between friends, otherwise fair for the work and within their cash. 1 to 5 steps (five at most), only as many as the job really needs: never padded.
 
 Answer only JSON:
 {"title":"short","why":"why they need it, one or two sentences","offer_text":"their text to %s","category":"favor | work | personal | business","reward":0,"hours_to_finish":0,"people":["vn-..."],"new_people":[],"locations":{"key":{"place":"..."}},"objectives":[{"type":"...","params":{...},"description":"the step in a few words"}]}`,
@@ -754,6 +923,28 @@ func placeKeyWords(name string) []string {
 
 // otherPlaceNamed: a place other than lab that the text names (a game place's full name, a word that picks one
 // out like "Rico's", or a made-up business like "Victor's Autocare"); "" when none.
+// caseWord (2.2.70): w appears in text as a whole word, written exactly so (capitals and all).
+func caseWord(text, w string) bool {
+	for i := strings.Index(text, w); i >= 0; {
+		before, after := byte(' '), byte(' ')
+		if i > 0 {
+			before = text[i-1]
+		}
+		if i+len(w) < len(text) {
+			after = text[i+len(w)]
+		}
+		if !isWordByte(before) && !isWordByte(after) {
+			return true
+		}
+		j := strings.Index(text[i+1:], w)
+		if j < 0 {
+			break
+		}
+		i += j + 1
+	}
+	return false
+}
+
 func otherPlaceNamed(text, lab string) string {
 	lt := " " + strings.ToLower(text) + " "
 	ll := strings.ToLower(lab)
@@ -785,7 +976,11 @@ func otherPlaceNamed(text, lab string) string {
 			continue
 		}
 		if len(n) >= 6 && hasWord(n) {
-			return p.Name
+			// (2.2.70) a one-word name counts only written as a name: "senior health inspector" isn't the place
+			// called "Health"
+			if strings.Contains(strings.TrimSpace(n), " ") || caseWord(text, strings.TrimSpace(p.Name)) {
+				return p.Name
+			}
 		}
 		for _, w := range placeKeyWords(p.Name) {
 			if !mine[w] && strings.Contains(w, "'") && hasWord(w) { // a possessive that names a place: "Rico's"
@@ -910,7 +1105,13 @@ func intelPlacesText(g NPC) string {
 	var b []string
 	for _, x := range l {
 		where := firstNonEmpty(x.p.District, x.p.Area)
-		b = append(b, fmt.Sprintf("%s (%s, %s, %.1f km from %s)", x.p.Name, strings.ToLower(strings.TrimSuffix(firstNonEmpty(x.p.Category, "place"), " & Other")), where, x.d/1000, firstWord(g.Name)))
+		kind := strings.ToLower(strings.TrimSuffix(firstNonEmpty(x.p.Category, "place"), " & Other"))
+		if fc := foodDrinkCat(x.p); fc != "" { // (2.2.59) the game's food and drink groups
+			kind = "sells food/drinks: " + strings.ToLower(fc)
+		} else if x.p.Category == "Food & Drink" {
+			kind = "restaurant (nothing to buy for a step)"
+		}
+		b = append(b, fmt.Sprintf("%s (%s, %s, %.1f km from %s)", x.p.Name, kind, where, x.d/1000, firstWord(g.Name)))
 	}
 	if len(b) == 0 {
 		return ""
@@ -924,12 +1125,58 @@ func intelPlacesText(g NPC) string {
 		sort.Strings(r)
 		avoid = " Don't reuse the places of the last jobs (" + strings.Join(r, ", ") + ")."
 	}
-	return "Real places for this job (pick from these, by the exact name; the distance helps keep start and end far apart): " + strings.Join(b, "; ") + "." + avoid + " " + mealRule
+	return "Real places for this job (pick from these, by the exact name; the distance helps keep start and end far apart): " + strings.Join(b, "; ") + "." + avoid + " " + mealRule + " A step about buying or picking up food or drinks uses only a place marked \"sells food/drinks\"."
 }
 
 // intelNoCompanions (2.2.15): your companions are with you: they're never a person in a job (Kavya, at your side,
 // was "the one with the money bag at the Marbelle").
-func intelNoCompanions(q *Quest) error {
+func intelNoCompanions(q *Quest) error { return intelCompanionRoles(q, false) }
+
+// (2.2.39) Steps in which the person is on the receiving end (given a thing or money), or that move them away
+// from the player (escorted somewhere and left, driven somewhere and dropped off, recruited): never a companion.
+var companionNeverIn = map[string]string{
+	"DeliverItem":   "would be handed something",
+	"TransferMoney": "would be paid",
+	"EscortNPC":     "would be taken somewhere and left there",
+	"TransportNPC":  "would be dropped off somewhere",
+	"RecruitNPC":    "is already with you",
+}
+
+// intelCompanionRoles: with companions allowed (the "Companion casual quests" setting), a companion may be part of a
+// job, never in a step where they receive something; off: never part of one (2.2.15).
+func intelCompanionRoles(q *Quest, allow bool) error {
+	if !allow {
+		return intelNoCompanionsStrict(q)
+	}
+	for _, o := range q.Objectives {
+		if o == nil {
+			continue
+		}
+		why, bad := companionNeverIn[o.Type]
+		if !bad {
+			continue
+		}
+		for _, k := range []string{"actorId", "otherId"} {
+			v := pStr(o, k)
+			if v == "" || strings.HasPrefix(v, "new:") {
+				continue
+			}
+			if n, ok := apiPerson(v); ok && (n.Following || n.Guard || isCompanionNPC(n)) {
+				return fmt.Errorf("%s is %s's companion: in a %s step they %s, and a companion is never on the receiving end of a job. Change that step or use someone else", n.Name, playerName(), o.Type, why)
+			}
+		}
+	}
+	if g, ok := apiPerson(q.GiverID); ok && (g.Following || g.Guard || isCompanionNPC(g)) {
+		for _, o := range q.Objectives {
+			if o != nil && (o.Type == "DeliverItem" || o.Type == "TransferMoney" || o.Type == "DeliverVehicle") && firstNonEmpty(pStr(o, "actorId"), q.GiverID) == q.GiverID {
+				return fmt.Errorf("the job is from %s, a companion: it can't end with something given to them (a %s step to them)", g.Name, o.Type)
+			}
+		}
+	}
+	return nil
+}
+
+func intelNoCompanionsStrict(q *Quest) error {
 	chk := func(v string) error {
 		if v == "" || strings.HasPrefix(v, "new:") {
 			return nil

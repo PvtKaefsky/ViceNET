@@ -74,7 +74,15 @@ func Test_COMP_1_TextsMeetingsAndPlansReachWhoTookPart(t *testing.T) {
 		}},
 		{"an agreed meeting", "Mia Torres agreed to meet " + playerName() + " at Palomino Highlands", func() error { _, err := scheduleMeeting(f.n, "Palomino Highlands"); return err }},
 		{"the meeting itself", "Mia Torres met " + playerName() + " at the corner", func() error {
-			stepMeeting(currentWorld(), &Meeting{Key: f.n.Key, Name: f.n.Name, Place: "the corner", X: 50, State: "waiting", Created: time.Now()})
+			s, seen := *currentWorld(), true
+			s.Peds = slices.Clone(s.Peds)
+			for i := range s.Peds {
+				if s.Peds[i].ID == f.mia {
+					s.Peds[i].X, s.Peds[i].Los = s.Player.X+5, &seen
+				}
+			}
+			setWorld(&s)
+			stepMeeting(&s, &Meeting{Key: f.n.Key, Name: f.n.Name, Place: "the corner", X: s.Player.X, State: "waiting", Created: time.Now()})
 			return nil
 		}},
 	} {

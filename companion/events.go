@@ -285,7 +285,11 @@ func detectEvents(prev, cur *Snapshot) {
 	observePlayer(prev, cur) // (2.2.29)
 	actsTick(prev, cur)
 	wpObserve(cur)
-	detectCarStops(cur)   // (2.0.90) gas, repairs, resprays
+	detectCarStops(cur)                        // (2.0.90) gas, repairs, resprays
+	noteLateVehMarks(prev, cur)                // vehmarks.go
+	for _, l := range unnamedHits(prev, cur) { // carhits.go
+		docWrite("mood", l)
+	}
 	trackCombat(cur, old) // (2.0.66) fight states: the trigger, the changes, the end
 	noteStealth(cur)
 	detectWorldEvents(prev, cur)
@@ -489,7 +493,6 @@ func detectEvents(prev, cur *Snapshot) {
 		}
 		if p.Combat && p.Rel == 5 && !p.Follower && !p.Guard && s2d(cur, p) < 45 && time.Since(attackNoticeAt[p.ID]) > 2*time.Minute {
 			attackNoticeAt[p.ID] = time.Now()
-			uiBig("UNDER ATTACK", npcName(p.ID)+" is attacking you.")
 		}
 		if p.Combat && !o.Combat {
 			addEvent(cur, "fight", "combat-"+p.ID, time.Minute, 3, who+" started a fight", p.X, p.Y, p.Z, []string{p.ID}, false)
@@ -643,6 +646,12 @@ var lastNarration time.Time
 
 func onBigEvent(e Event) {
 	c := C()
+	facts, tell := "", c.Narration
+	if tell { // a car's touch isn't told, and doesn't use up the narrator's turn
+		if facts, tell = impactNote(e); !tell && !c.WitnessReactions {
+			return
+		}
+	}
 	narrMu.Lock()
 	if time.Since(lastNarration) < 25*time.Second {
 		narrMu.Unlock()
@@ -650,8 +659,8 @@ func onBigEvent(e Event) {
 	}
 	lastNarration = time.Now()
 	narrMu.Unlock()
-	if c.Narration {
-		narrate(e)
+	if tell {
+		narrate(e, facts)
 	}
 	if c.WitnessReactions {
 		requestSpeak(P3Reaction, "", e.Text, 0, func(t *SpeechTurn) { witnessReact(e) })

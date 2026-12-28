@@ -183,7 +183,7 @@ func followPin(p *livePin) {
 		p.X, p.Y, p.Z, p.Live = x, y, z, live
 		pinMu.Unlock()
 		if math.Hypot(x-wx, y-wy) > 25 {
-			if setWaypoint(x, y, z) == nil {
+			if setWaypointSoft(x, y, z) == nil { // (2.2.69) following them, but not over a destination you set since
 				wx, wy = x, y
 			}
 		}

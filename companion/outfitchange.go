@@ -26,6 +26,9 @@ func outfitChangeCooling(key string) bool {
 }
 
 // changeOutfit: the swap. "" on success, else why not.
+// (2.2.36) LEGACY and unreachable: nothing calls changeOutfit any more (ChangeOutfit uses dressOutfitR, through the
+// verified outfit transaction). It respawns the person and can change their hair and face; it's kept only so old
+// plugin code that names it still builds. TestLegacyChangeOutfitUnreachable checks no caller comes back.
 func changeOutfit(key string) string {
 	n := npcSnapshot(key)
 	s := currentWorld()
@@ -41,6 +44,7 @@ func changeOutfit(key string) string {
 	outfitChMu.Unlock()
 	comp := isCompanionNPC(n)
 	old := n.ID
+	defer lifeLock(n)()                                         // (2.3.1) their one lifecycle: no other spawn of them while they're swapped
 	id, err := spawnAt("SPAWN", n.ModelKey, p.X, p.Y, p.Z, p.H) // no outfit key: the game dresses them
 	if err != nil && !spawnSurelyNothing(err) {
 		// the spawner may have made them without saying so: a new ped of their model right there is the one
@@ -65,8 +69,8 @@ func changeOutfit(key string) string {
 			}
 		}
 	}
-	despawnPed(old) // (2.2.10) checked: never two of them
-	linkEntity(n.Key, id)
+	despawnPed(old)        // (2.2.10) checked: never two of them
+	linkReplace(n.Key, id) // (2.3.1) a replacement: the old body is being removed
 	keepAlive(id)
 	withNPC(n.Key, func(x *NPC) {
 		x.Outfit, x.OutfitMK, x.OutfitDesc = "", "", "" // the new look is read and kept from here (captureOutfits)

@@ -40,7 +40,7 @@ func Test_RUORD_27_OrderNamesAPersonInRussian(t *testing.T) {
 func Test_RUORD_27_OrderNamesThePlayerInRussian(t *testing.T) {
 	s := namedScene(t, pplPed("5", 2, true))
 	me, _ := s.ped(strings.Repeat("7", 32))
-	if g, ok := resolveGoTarget(s, npcSnapshot(me.ID), me, "Джейсону"); !ok || g.label != "Jason" || g.ped != "" {
+	if g, ok := resolveGoTarget(s, npcSnapshot(me.ID), me, "Джейсону"); !ok || g.label != "Jason" || g.ped != "player" {
 		t.Errorf("goes to %+v", g)
 	}
 }

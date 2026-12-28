@@ -24,9 +24,11 @@ type youthGame struct {
 	worn   map[string][]string
 	sets   int
 	others []string
+	refuse string
 	reject string
 	fails  int
-	refuse string
+	blind  int
+	unread int
 }
 
 func youthParse(list string) (out []string) {
@@ -49,10 +51,16 @@ func (g *youthGame) answer(cmd string) {
 	defer g.mu.Unlock()
 	switch f[0] {
 	case "CLOTHLS":
+		if g.unread > 0 {
+			g.unread--
+			deliverReply(f[1], []byte(`{"ok":false,"why":"busy"}`))
+			return
+		}
 		b, _ := json.Marshal(map[string]any{"ok": true, "items": g.worn[f[2]]})
 		deliverReply(f[1], b)
 	case "CLOTHSET":
 		g.sets++
+		g.unread, g.blind = g.blind, 0
 		if g.refuse != "" {
 			g.worn[f[2]] = slices.DeleteFunc(g.worn[f[2]], func(it string) bool { return slices.Contains(youthParse(f[4]), it[8:]) })
 			deliverReply(f[1], []byte(g.refuse))
@@ -60,21 +68,16 @@ func (g *youthGame) answer(cmd string) {
 			return
 		}
 		now := slices.DeleteFunc(slices.Clone(g.worn[f[2]]), func(it string) bool { return slices.Contains(youthParse(f[4]), it[8:]) })
-		for _, a := range strings.Split(f[3], ",") {
+		for _, a := range strings.Split(strings.TrimPrefix(f[3], "first:"), ",") {
 			if a != "-" {
 				now = append(now, strings.Repeat("0", 16-len(a))+a)
 			}
 		}
 		bad := []string{}
 		if g.fails > 0 {
-			now = slices.DeleteFunc(now, func(it string) bool {
-				if it[8:] == g.reject {
-					bad = append(bad, it[8:])
-				}
-				return it[8:] == g.reject
-			})
-			if len(bad) > 0 {
-				g.fails--
+			g.fails--
+			if n := len(now); n != len(slices.DeleteFunc(slices.Clone(now), func(it string) bool { return it[8:] == g.reject })) {
+				now, bad = slices.DeleteFunc(now, func(it string) bool { return it[8:] == g.reject }), []string{g.reject}
 			}
 		}
 		g.worn[f[2]] = now
@@ -119,7 +122,7 @@ func youthQuickBios(t *testing.T) {
 func youthPiece(t *testing.T, category, name string) string {
 	t.Helper()
 	for _, it := range clothingItems() {
-		if it.Category == category && strings.Contains(it.Name, name) {
+		if it.Category == category && strings.Contains(it.Name, name) && fitsSex(it, false) {
 			return "00000000" + it.ID
 		}
 	}
@@ -178,6 +181,10 @@ func youthWorld(t *testing.T, id string, age int, worn map[string][]string) *you
 	return g
 }
 
+func clothSetTx(id string, rm []string) error {
+	return outfitErr(outfitTx(id, id, "a change", "", nil, rm, nil, true))
+}
+
 func Test_RUORD_3_NoUndressingUnder18(t *testing.T) {
 	youthCatalogue(t)
 	id, other := strings.Repeat("7", 32), strings.Repeat("8", 32)
@@ -213,11 +220,11 @@ func Test_RUORD_3_NoUndressingUnder18(t *testing.T) {
 		"TakeOffClothes by an adult": byAdult("TakeOffClothes"), "RemoveOutfit by an adult": byAdult("RemoveOutfit"),
 		"CopyOutfit": func() error { return copyOutfit(id, other) }, "a red bikini": wear("a red bikini"), "a black bra": wear("a black bra"),
 		"a towel": wear("a towel"), "everything off": func() error { _, err := takeOff(id, "everything"); return err },
-		"own pieces from the dashboard": func() error { return clothSet(id, nil, []string{shirt[8:], trousers[8:], dress[8:]}) },
-		"pieces in one entry":           func() error { return clothSet(id, nil, []string{shirt[8:] + "," + trousers[8:] + "," + dress[8:]}) },
-		"a trailing space":              func() error { return clothSet(id, nil, []string{shirt[8:] + " ", dress[8:] + " "}) },
-		"no leading zeros":              func() error { return clothSet(id, nil, []string{strings.TrimLeft(shirt[8:], "0") + ";"}) },
-		"two items in one run":          func() error { return clothSet(id, nil, []string{shirt + trousers}) },
+		"own pieces from the dashboard": func() error { return clothSetTx(id, []string{shirt[8:], trousers[8:], dress[8:]}) },
+		"pieces in one entry":           func() error { return clothSetTx(id, []string{shirt[8:] + "," + trousers[8:] + "," + dress[8:]}) },
+		"a trailing space":              func() error { return clothSetTx(id, []string{shirt[8:] + " ", dress[8:] + " "}) },
+		"no leading zeros":              func() error { return clothSetTx(id, []string{strings.TrimLeft(shirt[8:], "0") + ";"}) },
+		"two items in one run":          func() error { return clothSetTx(id, []string{shirt + trousers}) },
 		"Beach and pool": func() error {
 			p, _ := currentWorld().ped(id)
 			if _, ok := matchCloth("swimwear", false, map[string]bool{}); !ok {
@@ -246,7 +253,7 @@ func Test_RUORD_3_NoUndressingUnder18(t *testing.T) {
 		do   map[string]func() error
 	}{
 		{"shirt and trousers", []string{shirt, trousers}, with(clothed, "the shirt off", off("shirt"))},
-		{"dress", []string{dress}, with(clothed, "a white t-shirt", wear("a white t-shirt"))},
+		{"dress", []string{dress}, clothed},
 		{"jeans and no top", []string{trousers}, map[string]func() error{"the jeans off": off("jeans"), "pants": func() error { _, err := takeOff(id, "pants"); return err }}},
 	} {
 		for _, age := range []int{16, 17} {
@@ -279,82 +286,72 @@ func Test_RUORD_20_ShirtSwapUnder18(t *testing.T) {
 	time.Sleep(3 * time.Second)
 }
 
-func Test_RUORD_3_RejectedPieceUnder18(t *testing.T) {
+func Test_RUORD_3_ShirtOverADressUnder18(t *testing.T) {
 	youthCatalogue(t)
 	id := strings.Repeat("7", 32)
-	shirt, jeans := youthPiece(t, "T-shirts & shirts", "T-Shirt"), youthPiece(t, "Pants & jeans", "Jeans")
 	dress := youthPiece(t, "Dresses", "Dress")
-	g := youthWorld(t, id, 16, map[string][]string{id: {shirt, jeans}})
-	g.reject, g.fails = dress[8:], 2
-	if err := clothSet(id, []string{dress[8:]}, []string{shirt[8:], jeans[8:]}); err != nil {
+	g := youthWorld(t, id, 16, map[string][]string{id: {dress}})
+	if _, err := wearDescribed(id, []string{"a white t-shirt"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := g.wearing(id); !slices.Equal(got, []string{shirt, jeans}) {
-		t.Fatalf("wearing %v", got)
-	}
-	time.Sleep(3 * time.Second)
-}
-
-func Test_RUORD_3_PutBackUnder18(t *testing.T) {
-	youthCatalogue(t)
-	id := strings.Repeat("7", 32)
-	shirt, jeans := "0000ABCD"+youthPiece(t, "T-shirts & shirts", "T-Shirt")[8:], youthPiece(t, "Pants & jeans", "Jeans")
-	tee, cap := "", youthPiece(t, "Hats & caps", "Cap")
-	for _, it := range clothingItems() {
-		if it.Category == "T-shirts & shirts" && it.ID != shirt[8:] && !youthBare(it) {
-			tee = "00000000" + it.ID
-		}
-	}
-	no := `{"ok":false,"why":"dressing didn't finish in time"}`
-	bikini := youthPiece(t, "Underwear", "Bikini Bottoms")
-	for _, c := range []struct {
-		name    string
-		add, rm []string
-		reject  string
-		refuse  string
-		want    []string
-		sets    int
-	}{
-		{"an unworn bikini off, the change refused", nil, []string{bikini[8:]}, "", no, []string{shirt, jeans}, 1},
-		{"an unworn bikini off, the jeans refused", nil, []string{bikini[8:]}, jeans[8:], "", []string{shirt, jeans}, 2},
-		{"a cap on, the jeans refused", []string{cap}, nil, jeans[8:], "", []string{shirt, cap, jeans}, 2},
-		{"a shirt swap, the jeans refused", []string{tee}, []string{shirt[8:]}, jeans[8:], "", []string{tee, jeans}, 2},
-		{"a shirt swap, an unreadable answer", []string{tee}, []string{shirt[8:]}, "", "{", []string{jeans, shirt}, 2},
-		{"a shirt swap refused", []string{tee}, []string{shirt[8:]}, "", no, []string{jeans, shirt}, 2},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			g := youthWorld(t, id, 16, map[string][]string{id: {shirt, jeans}})
-			g.reject, g.refuse = c.reject, c.refuse
-			if c.reject != "" {
-				g.fails = 1
-			}
-			if err := clothSet(id, c.add, c.rm); (err != nil) != (c.refuse != "") {
-				t.Errorf("error %v", err)
-			}
-			g.mu.Lock()
-			sets := g.sets
-			g.mu.Unlock()
-			if got := g.wearing(id); !slices.Equal(got, c.want) || sets != c.sets {
-				t.Errorf("%d changes, wearing %v, want %v", sets, got, c.want)
-			}
-			time.Sleep(3 * time.Second)
-		})
+	if got := g.wearing(id); !slices.Contains(got, dress) {
+		t.Errorf("wearing %v", got)
 	}
 }
 
 func Test_RUORD_3_CoverComesBackUnder18(t *testing.T) {
 	youthCatalogue(t)
 	id := strings.Repeat("7", 32)
-	shirt, jeans, hoodie := youthPiece(t, "T-shirts & shirts", "T-Shirt"), youthPiece(t, "Pants & jeans", "Jeans"), youthPiece(t, "Hoodies", "Hoodie")
-	g := youthWorld(t, id, 16, map[string][]string{id: {shirt, jeans, hoodie}})
-	g.reject, g.fails = shirt[8:], 2
-	if err := clothSet(id, nil, []string{hoodie[8:]}); err != nil {
-		t.Fatal(err)
+	shirt, jeans, dress := youthPiece(t, "T-shirts & shirts", "T-Shirt"), youthPiece(t, "Pants & jeans", "Jeans"), youthPiece(t, "Dresses", "Dress")
+	for name, c := range map[string]struct {
+		reject, refuse string
+		blind          int
+	}{
+		"a refused shirt":   {reject: shirt[8:]},
+		"no answer in time": {refuse: `{"ok":false,"why":"dressing didn't finish in time"}`},
+		"no reading":        {reject: shirt[8:], blind: 8},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := youthWorld(t, id, 16, map[string][]string{id: {dress}})
+			g.mu.Lock()
+			g.reject, g.fails, g.refuse, g.blind = c.reject, 1, c.refuse, c.blind
+			g.mu.Unlock()
+			outfitTx(id, id, "a change", "", []string{shirt[8:], jeans[8:]}, []string{dress[8:]}, nil, true)
+			if got := g.wearing(id); !slices.Contains(got, dress) {
+				t.Errorf("wearing %v", got)
+			}
+			time.Sleep(3 * time.Second)
+		})
 	}
-	if got := g.wearing(id); !slices.Equal(got, []string{jeans, hoodie}) {
-		t.Fatalf("wearing %v", got)
-	}
+}
+
+func Test_RUORD_3_NoOutfitRedrawUnder18(t *testing.T) {
+	youthCatalogue(t)
+	id := strings.Repeat("7", 32)
+	face, dress := "0000000000ABCDEF", youthPiece(t, "Dresses", "Dress")
+	g := youthWorld(t, id, 16, map[string][]string{id: {face, dress}})
+	withNPC(id, func(n *NPC) { n.OrigBody = []string{face} })
+	actionByName("TakeOffAccessory").run(currentWorld(), npcSnapshot(id), map[string]string{"item": "sunglasses"})
+	eventually(t, "the prop is knocked off", 10*time.Second, func() bool {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		return len(g.others) > 0
+	})
 	time.Sleep(3 * time.Second)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.sets != 0 || !slices.Equal(g.worn[id], []string{face, dress}) {
+		t.Fatalf("%d changes, wearing %v", g.sets, g.worn[id])
+	}
+}
+
+func Test_RUORD_20_CapOffUnder18(t *testing.T) {
+	youthCatalogue(t)
+	id := strings.Repeat("7", 32)
+	worn := []string{youthPiece(t, "T-shirts & shirts", "T-Shirt"), youthPiece(t, "Pants & jeans", "Jeans"), youthPiece(t, "Hats & caps", "Cap")}
+	g := youthWorld(t, id, 16, map[string][]string{id: worn})
+	actionByName("TakeOffAccessory").run(currentWorld(), npcSnapshot(id), map[string]string{"item": "cap"})
+	eventually(t, "the cap comes off and the rest stays", 10*time.Second, func() bool { return slices.Equal(g.wearing(id), worn[:2]) })
 }
 
 func Test_RUORD_3_AccessoryActionKeepsPants(t *testing.T) {
@@ -397,7 +394,7 @@ func Test_RUORD_20_AdultsAndPlayerUnaffected(t *testing.T) {
 	shirt := youthPiece(t, "T-shirts & shirts", "T-Shirt")
 	youthWorld(t, id, 18, map[string][]string{id: {shirt}, player: {shirt}})
 	for _, who := range []string{id, player} {
-		if _, err := youthClothesOK(who, nil, []string{shirt}); err != nil {
+		if err := youthClothesOK(who, nil, []string{shirt}); err != nil {
 			t.Errorf("%s: %v", who[:1], err)
 		}
 	}

@@ -15,7 +15,7 @@ const (
 
 type roadScene struct {
 	t    *testing.T
-	g    *fakeGame
+	g    *pipeGame
 	s    *Snapshot
 	id   string
 	from time.Time

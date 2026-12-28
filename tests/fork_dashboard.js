@@ -57,6 +57,7 @@ async function open(hash, {store = {}, routes = {}} = {}) {
   pg.val = (sel, n = 0) => pg.evaluate(([s, n]) => document.querySelectorAll(s)[n]?.value, [sel, n]);
   return pg;
 }
+const hide = (pg, on) => pg.evaluate(on => { for (const [k, v] of [['hidden', on], ['visibilityState', on ? 'hidden' : 'visible']]) Object.defineProperty(document, k, {value: v, configurable: true}); document.dispatchEvent(new Event('visibilitychange')); }, on);
 const nearby = async r => { const res = await r.fetch(); await r.fulfill({response: res, json: {...await res.json(), nearby: [MARIA, SHAWN].map(p => ({UUID: p.uuid, id: p.uuid, name: p.name, distance: 3}))}}); };
 
 const S = {
@@ -115,7 +116,7 @@ const S = {
     check(stored().keep_alive_max === 40 && stored().mute_pain === old, `DASH-7: a second save during the first keeps ${stored().keep_alive_max}`);
   },
   async 'DASH-8'() {
-    const pg = await open('plugins', {store: {'vn-plugin': 'agency'}}), minutes = async () => (await get('/api/fw/plugins')).find(p => p.id === 'agency').values.interval_min;
+    const pg = await open('plugins/agency'), minutes = async () => (await get('/api/fw/plugins')).find(p => p.id === 'agency').values.interval_min;
     const f = '[data-pg=interval_min]', save = () => pg.evaluate("plugSave('agency')");
     await pg.type(f, ''); await save(); await sleep(500);
     const first = await minutes(), said = await pg.toast();
@@ -125,13 +126,13 @@ const S = {
   async 'DASH-9'() {
     const pg = await open(`npc/${SHAWN.uuid}`), sent = (p, part = '') => pg.sent.some(([u, b]) => u === p && (b || '').includes(part));
     const ok = (what, v) => check(v && !pg.errs.length, `DASH-9: ${what} ${pg.errs.splice(0).join()}`);
-    const go = async (hash, sel) => { await pg.evaluate(h => { closeModal(); sessionStorage.removeItem('vn-plugin'); if (location.hash === '#' + h) render(); else location.hash = h; }, hash); await pg.waitForSelector(sel, {state: 'attached'}); };
+    const go = async (hash, sel) => { await pg.evaluate(h => { closeModal(); navTo('#' + h); }, hash); await pg.waitForSelector(sel, {state: 'attached'}); };
     await pg.click('button:text-is("Set Home here")'); await sleep(300);
     ok("Set Home here for Shawn O'Malley", pg.asks.some(a => a.includes("Shawn O'Malley")) && sent('/api/fw/npc/a1/homework', 'set_home'));
     await go(`npc/${SHAWN.uuid}/bios`, 'button:text-is("Design Bio with AI")');
     await pg.click('button:text-is("Design Bio with AI")'); await sleep(300);
     ok('Design Bio opens with the name', (await pg.textContent('#modal')).includes("Shawn O'Malley"));
-    await go('plugins', '.hublist'); await pg.evaluate("sessionStorage.setItem('vn-plugin','sever');render()");
+    await go('plugins/sever', 'tr:has-text("D\'Andre Lewis")');
     await pg.click('tr:has-text("D\'Andre Lewis") button:text-is("Fire")', {timeout: 5000}); await sleep(300);
     ok("Fire for D'Andre Lewis", pg.asks.some(a => a.includes("Fire D'Andre Lewis")) && sent('/api/fw/employees/a3', 'fire'));
     await go('plugins', '.prow:has-text("Larry\'s Mod")'); await sleep(300);
@@ -180,11 +181,12 @@ const S = {
     });
     const contact = {vn_id: 'vn-0001', name: 'Maria Lopez', level: 'friend', last: ''};
     let wrote = false;
-    const b = open('phone', {routes: {'**/api/v1/phone/contacts': r => r.fulfill({json: [...wrote ? [{...contact, vn_id: 'vn-0002', name: 'Shawn'}] : [], {...contact, last: String(Math.random())}]}), '**/api/v1/phone/threads/*': r => r.fulfill({json: {name: contact.name, contact: 'vn-0001', messages: []}}),
+    const b = open('phone', {routes: {'**/api/v1/phone/contacts': r => r.fulfill({json: [...wrote ? [{...contact, vn_id: 'vn-0002', name: 'Shawn'}] : [], {...contact, last: String(Math.random())}]}), '**/api/v1/phone/threads/*': r => { const id = r.request().url().split('/').pop(); return r.fulfill({json: {name: id === 'vn-0001' ? contact.name : 'Shawn', contact: id, messages: []}}); },
       '**/api/v1/phone/player-text': r => r.fulfill({json: {}})}}).then(async pg => {
       await pg.fill('#ph-in', 'first'); await pg.click('button:text-is("Send as you")'); await sleep(800);
       wrote = true; await pg.fill('#ph-in', 'second text'); await pg.click('#main h1'); await sleep(15000);
-      check(await pg.val('#ph-in') === 'second text' && (await pg.locator('.plist a.on').innerText()).startsWith('Maria'), 'DASH-12: a phone text typed after another one was sent stays with its contact');
+      const list = await pg.locator('.plist').first().innerText();
+      check(await pg.val('#ph-in') === 'second text' && (await pg.locator('.plist a.on').innerText()).startsWith('Maria') && list.includes('Shawn'), 'DASH-12: a phone text typed after another one was sent stays with its contact while the page refreshes');
     });
     await Promise.all([a, b]);
   },
@@ -212,7 +214,7 @@ const S = {
       await post('/api/v1/packages', {actor: 'a2', packageName: 'Later'});
       check(await until(() => pg.evaluate(() => document.querySelector('#main').textContent.includes('Later')), 12000) && await pg.val('#pk-a') === SHAWN.uuid, 'DASH-13: a chosen person who left stays chosen, and the page refreshes');
     });
-    const plugin = open('plugins', {store: {'vn-plugin': 'agency'}}).then(async pg => {
+    const plugin = open('plugins/agency').then(async pg => {
       const f = '[data-pg=max_day],[data-pg=interval_min]';
       await pg.locator('#main label.switch').first().click(); await pg.locator(f).first().fill('33'); await sleep(15000);
       check(await pg.locator(f).first().inputValue() === '33', "DASH-13: a plugin's number typed right after the switch stays");
@@ -289,9 +291,8 @@ const S = {
     check(shown && most <= 1 && starts.length > 0 && gap >= 4900, `DASH-17: ten calls make ${starts.length} loads, ${most} at a time, ${gap} ms apart, and the last call is ${shown ? '' : 'not '}shown`);
   },
   async 'DASH-18'() {
-    const all = ['overview', 'npcs', 'events', 'scripts', 'conversations', 'bus', 'packages', 'whisper', 'phone', 'calls', 'plugins'];
-    const pages = await Promise.all(all.map(h => open(h, h === 'plugins' ? {store: {'vn-plugin': 'intel'}} : {})));
-    const hide = (pg, on) => pg.evaluate(on => { for (const [k, v] of [['hidden', on], ['visibilityState', on ? 'hidden' : 'visible']]) Object.defineProperty(document, k, {value: v, configurable: true}); document.dispatchEvent(new Event('visibilitychange')); }, on);
+    const all = ['overview', 'npcs', 'events', 'scripts', 'conversations', 'bus', 'packages', 'whisper', 'phone', 'calls', 'plugins/intel'];
+    const pages = await Promise.all(all.map(h => open(h)));
     const seen = pages.map(() => []);
     pages.forEach((pg, i) => pg.on('request', r => { const u = new globalThis.URL(r.url()).pathname; if (!['/api/state', '/api/fork/state', '/api/stream', '/api/feed'].includes(u) && !u.startsWith('/api/i18n')) seen[i].push(u); }));
     await Promise.all(pages.map(pg => hide(pg, true))); await sleep(500); seen.forEach(l => l.length = 0);
@@ -306,7 +307,7 @@ const S = {
   async 'DASH-19'() {
     const pg = await open('overview', {routes: {'**/api/fw/npclist*': async r => { await sleep(1500); await r.fallback(); }}});
     await pg.click('nav a[href="#npcs"]'); await sleep(200); await pg.click('nav a[href="#log"]');
-    const state = () => pg.evaluate(() => [location.hash, document.querySelector('nav a.on').getAttribute('href'), document.querySelector('#main h1').textContent].join());
+    const state = () => pg.evaluate(() => [curHash(), document.querySelector('nav a.on').getAttribute('href'), document.querySelector('#main h1').textContent].join());
     await sleep(700); const first = await state(); await sleep(3000);
     check(/^#log,#log,Log/.test(first) && await state() === first, `DASH-19: Log stays after a slow page was left: ${await state()}`);
   },
@@ -365,11 +366,55 @@ const S = {
     await pg.click('.fi:has-text("Newest")', {timeout: 3000}); await sleep(400);
     check((await pg.textContent('#modal')).includes('Mod connected: Newest'), 'DASH-20: a new line opens its own window');
   },
+  async 'DASH-85'() {
+    await post('/api/language', {code: 'ru'});
+    try {
+      const pg = await open('overview'), scripts = [];
+      const title = () => pg.evaluate(() => [location.pathname, /[а-я]/i.test(document.querySelector('#main').innerText), !!document.querySelector('#main h1')].join());
+      const bind = async () => {
+        await pg.evaluate(() => { window.held = []; navigator.getGamepads = () => [{mapping: 'standard', buttons: Array.from({length: 18}, (_, i) => ({pressed: held.includes(i)}))}]; });
+        await pg.locator('#kbb-key_ptt').click(); await pg.evaluate(() => { held = [0]; }); await sleep(200); await pg.evaluate(() => { held = []; }); await sleep(200);
+        return pg.textContent('#kbb-key_ptt');
+      };
+      pg.on('response', r => { const u = new globalThis.URL(r.url()).pathname; if (/\.js$/.test(u)) scripts.push([u, r.status()].join(' ')); });
+      await pg.goto(URL + '/plugins/agency'); await pg.waitForSelector('#main h1'); await sleep(1000);
+      check(scripts.length === 4 && scripts.every(s => /^\/fork_\w+\.js 200$/.test(s)), `DASH-85: a page opened by its own address loads ${scripts}`);
+      const first = await title(); await pg.click('nav a[href="#settings"]'); await pg.waitForSelector('#kbb-key_ptt', {state: 'attached'}); await pg.evaluate(() => document.querySelector('#kbb-key_ptt').closest('details')?.setAttribute('open', ''));
+      const second = await title(), bound = await bind();
+      await pg.locator('#kbb-key_ptt').click(); await pg.goBack(); await sleep(1000);
+      const back = await title(), waits = await pg.evaluate(() => !!keyListen);
+      check(first === '/plugins/agency,true,true' && second === '/settings,true,true' && back === first, `DASH-85: the pages show in Russian, Back included: ${first}, ${second}, ${back}`);
+      check(/A$/.test(bound) && !waits && !pg.errs.length, `DASH-85: a controller button is taken as "${bound}", and Back ends the wait for the next one ${pg.errs}`);
+    } finally { await post('/api/language', {code: 'en'}); }
+  },
+  async 'DASH-86'() {
+    await post('/api/language', {code: 'ru'});
+    try {
+      const pg = await open('overview', {routes: {'**/api/fw/npclist*': async r => { await sleep(1500); await r.fallback(); }}});
+      const waits = () => pg.evaluate(() => !!document.querySelector('#main .loading-page'));
+      await pg.click('nav a[href="#npcs"]'); await sleep(600); const slow = await waits();
+      await pg.click('nav a[href="#log"]'); await sleep(2500); await pg.click('nav a[href="#npcs"]'); await sleep(30);
+      await pg.click('nav a[href="#log"]'); await sleep(500); const left = await waits(), log = await pg.textContent('#main h1');
+      await pg.click('nav a[href="#npcs"]'); await sleep(600); const again = await waits();
+      await sleep(2500); const shown = await waits(), text = await pg.innerText('#main');
+      const kept = []; for (let i = 0; i < 40; i++) { kept.push(await waits()); await sleep(200); }
+      check(slow && !left && again && !shown && text.includes("Shawn O'Malley") && !kept.includes(true), `DASH-86: the placeholder shows while the page loads (${slow}, ${again}), and not on the page left for (${left}, ${log}), after the answer (${shown}) or while the page refreshes (${kept.includes(true)})`);
+    } finally { await post('/api/language', {code: 'en'}); }
+  },
+  async 'DASH-87'() {
+    let pending = {game_now: 5, now: 'Mon 10:00', max: 'Tue 12:00', memories: 1, diaries: 0, quests: 0, visits: 0}, asked = 0;
+    const pg = await open('overview', {routes: {'**/api/v1/rollback': r => { asked++; return r.fulfill({json: {pending}}); }}}), box = () => pg.evaluate(() => !!document.querySelector('#modal.show #rb-box'));
+    const opened = await until(box, 6000);
+    await hide(pg, true); await sleep(300); asked = 0; pending = null; await sleep(10000);
+    const quiet = asked, still = await box();
+    await hide(pg, false);
+    check(opened && quiet === 0 && still && await until(async () => !await box(), 6000), `DASH-87: the question is open, ${quiet} requests ask for its state while the tab is hidden, and it closes after the return`);
+  },
   async 'DASH-11'() {
     const act = await open('actions'), mem = await open(`npc/${SHAWN.uuid}/memories`), trig = await open('triggers');
     await trig.click('tr:has-text("vicenet_gift_diary") button:text-is("YAML")'); await trig.waitForSelector('#ye');
     await stopCompanion();
-    await act.locator('#main label.tog').first().click(); await mem.click('button:has-text("Save memories")'); await trig.click('#modal button:text-is("Delete")'); await sleep(800);
+    await act.locator('#main .tabs a').nth(1).click(); await act.locator('#main label.tog:visible').first().click(); await mem.click('button:has-text("Save memories")'); await trig.click('#modal button:text-is("Delete")'); await sleep(800);
     for (const [what, pg] of [['an action switch', act], ['saved memories', mem], ['a deleted trigger file', trig]]) check(/isn't answering|fetch/i.test(await pg.toast()), `DASH-11: ${what} with ViceNet stopped says why: ${await pg.toast()}`);
     await startCompanion();
   },

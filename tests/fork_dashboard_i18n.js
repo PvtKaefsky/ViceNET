@@ -57,12 +57,10 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     check(untouched.default_tone === 'sarcastic' && untouched.speaker_strictness === 'strict' && c.default_tone === 'annoyed' && c.speaker_strictness === 'balanced' && posts.some(b => b.includes('"annoyed"')) && posts.some(b => b.includes('"balanced"')),
       `CHOICE-1: Settings saved in Russian keep sarcastic and strict, and then store the two values picked (${c.default_tone}, ${c.speaker_strictness})`);
 
-    await pg.goto(URL + '/#plugins'); await pg.waitForTimeout(1500);
-    await pg.evaluate("sessionStorage.setItem('vn-plugin','intel');render()"); await pg.waitForTimeout(1500);
+    await pg.goto(URL + '/#plugins/intel'); await pg.waitForTimeout(1500);
     await pg.evaluate("plugSave('intel')"); await pg.waitForTimeout(800);
     const pick = ((((saved().plugins || {}).intel || {}).settings) || {}).pick_close;
     check(pick === 'Only near home/work' && posts.some(b => b.includes('"Only near home/work"')), `CHOICE-2: the intel plugin's pick_close stays Only near home/work (${pick})`);
-    await pg.evaluate("sessionStorage.removeItem('vn-plugin')");
 
     await pg.goto(URL + '/#knowledge'); await pg.waitForTimeout(1500);
     const opt = pg.locator('#kn-cat option').nth(1);
@@ -125,6 +123,7 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     check(dialogs.length === 2 && dialogs[0].includes('1.0.2.1') && cyr(dialogs[0]) && cyr(dialogs[1]),
       `I18N-16: dialogs in Russian with the number in place ${JSON.stringify(dialogs)}`);
 
+    await pg.goto(URL + '/#settings'); await pg.waitForTimeout(1000);
     const title = await pg.title();
     check(cyr(title), `the page title is translated: ${title}`);
 
@@ -160,9 +159,8 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     await open('#phone', ['vn-ph', 'vn-0001']); await russian('#phone');
     const card = await pg.evaluate("document.querySelector('#ph-th .noi18n').closest('div').innerText");
     check(['Задание: Доставка', 'Награда: $500', 'дом (Рэй Рейес)', 'Истекает: Пн 3:04 после полудня'].every(p => card.includes(p)), `DASH-68: the job card's parts ${JSON.stringify(card)}`);
-    await open('#plugins'); await pg.evaluate("sessionStorage.setItem('vn-plugin','sever');render()"); await pg.waitForTimeout(1500);
+    await open('#plugins/sever');
     for (const tab of ['people', 'places', 'roles']) { await pg.evaluate(t => { severGo(t); empLoad(); }, tab); await pg.waitForTimeout(800); if (tab === 'people') { await pg.evaluate("EMP_EDIT='p:ana';empDraw()"); await pg.waitForTimeout(500); } await russian('employees ' + tab, '#emp-box', ['guard']); }
-    await pg.evaluate("sessionStorage.removeItem('vn-plugin')");
     await open('#settings'); await russian('#settings');
     const DRIVE = 'Отвезти: Рэй Рейес, место: дом (Рэй Рейес)', HOME = 'дом (Рэй Рейес)';
     for (const [tab, n, steps] of [
@@ -202,7 +200,7 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     await said('a job with a reason, no game', /^задание quest_\d+ создано, но предложить его не удалось: игра не подключена/, "document.getElementById('qt-why').value='Срочно';document.getElementById('qt-kind').value='meet';qTest()");
     const cant = await pg.evaluate(`[trT("Ray Reyes can't pay the $1,500 any more"), trT('Ana Cruz met you 3 times'), questPlace({locationType: 'home', label: "Ana's place", actorId: 'vn-0002'}, {giverId: 'vn-0001', giverName: 'Ray Reyes'}), trN('Offered: {x} (check your phone)', 'quest_000009'), trT("made quest_000007 but couldn't offer it: Ray Reyes is your companion right now: companions don't give you jobs")]`);
     check(cant[0].includes('Рэй Рейес') && cant[0].includes('$1,500') && !/[a-z]/.test(cant[0]) && cant[1] === 'Ana Cruz met you 3 times' && cant[2] === 'дом (Ana)' && cant[3] === 'Предложено: quest_000009 (посмотрите телефон)' && cant[4] === 'задание quest_000007 создано, но предложить его не удалось: Рэй Рейес сейчас ваш спутник: спутники заданий не дают', `DASH-69: a refusal with a name is looked up ${JSON.stringify(cant)}`);
-    await pg.goto(URL + '/#plugins'); await pg.waitForTimeout(800); await pg.evaluate("sessionStorage.setItem('vn-plugin','sever');render()"); await pg.waitForTimeout(1500);
+    await pg.goto(URL + '/#plugins/sever'); await pg.waitForTimeout(1500);
     await pg.evaluate("severGo('people');EMP_EDIT='p:ana';empLoad()"); await pg.waitForTimeout(800);
     await said("the employee's job", /^Сохранено$/, "empSaveEdit('p:ana')");
     await pg.evaluate("EMP_EDIT='p:ana';empDraw();document.getElementById('ee-outfit').value='custom'");
@@ -221,7 +219,6 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     await said('a text about a place', /^Сохранено$/, "document.getElementById('pl-info-0').value='Бар у причала';plInfo(0,false)", 'DASH-75');
     await said('the text cleared', /^Очищено$/, 'plInfo(0,true)', 'DASH-75');
     check(asked.length === 4 && asked[3] === 'Удалить то, что вы написали об этом месте: Rusty Anchor?', `DASH-75: the question ${JSON.stringify(asked[3])}`);
-    await pg.evaluate("sessionStorage.removeItem('vn-plugin')");
 
     await open('#quests', ['vn-q-tab', 'maker']); await russian('Mission maker', '#main', [], 'DASH-72');
     const lists = await pg.evaluate(() => ['#qt-tpl', '[onchange^="qmTemplate"]', '#qm-b1', '#qm-b3'].map(s => [...document.querySelector(s).options].map(o => o.text)));
@@ -231,8 +228,8 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     check(hints.length === 30 && hints.every(t => cyr(t) && !/[A-Za-z]/.test(t)), `DASH-72: the help of each template ${JSON.stringify(hints.filter(t => !cyr(t)))}`);
     const parts = async (...p) => { await pg.evaluate(p => { p.forEach((v, i) => { document.querySelector('#qm-b' + (i + 1)).value = v; }); qmCheck(); }, p); await pg.waitForTimeout(100); return pg.evaluate("document.querySelector('#qm-msg').textContent"); };
     const make = press('[onclick="qMake()"]'), wrong = /^Сначала исправьте части$/;
-    let line = await parts('GoToLocation', '', ''); check(line === 'Выберите хотя бы 2 части.', `DASH-73: one part: ${line}`);
-    await said('one part', wrong, make, 'DASH-73');
+    let line = await parts('', '', ''); check(line === 'Выберите хотя бы 1 часть.', `DASH-73: no part: ${line}`);
+    await said('no part', wrong, make, 'DASH-73');
     line = await parts('GoToLocation', 'DeliverItem', ''); check(line === 'Для «Передать вещь» сначала нужно «Взять у кого-то вещь».', `DASH-73: a part without the one before it: ${line}`);
     await said('a part without the one before it', wrong, make, 'DASH-73');
     line = await parts('AcquireItem', 'DeliverItem', ''); check(line === '1. Взять у кого-то вещь → 2. Передать вещь', `DASH-73: parts that fit: ${line}`);
@@ -240,7 +237,7 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     await said('nobody picked', /^Выберите, от кого оно$/, make, 'DASH-73');
     await pg.evaluate("document.querySelector('#qm-who').value='vn-0001'");
     const ask = body => `post('/api/v1/quests/generate',${JSON.stringify(body)}).then(()=>toast('?'),e=>toast(e.message,true))`;
-    await said('the server gets one part', /^выберите 2 или 3 части$/, ask({blocks: ['GoToLocation']}), 'DASH-73');
+    await said('the server gets six parts', /^выберите от 1 до 5 частей$/, ask({blocks: Array(6).fill('GoToLocation')}), 'DASH-73');
     await said('the server gets a part without the one before it', /^для «Передать вещь» сначала нужно «Взять у кого-то вещь»$/, ask({blocks: ['GoToLocation', 'DeliverItem']}), 'DASH-73');
     await said('the server gets an unknown part', /^в конструкторе заданий нет части «Nope»$/, ask({blocks: ['Nope', 'DeliverItem']}), 'DASH-73');
     await said('the server gets an unknown template', /^нет шаблона nope$/, ask({template: 'nope'}), 'DASH-73');
@@ -294,13 +291,13 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
       'relationship/history': {ledger: [{at: NOW, name: 'Ana Cruz', kind: 'kept_a promise', reason: 'came on time', applied: {trust: 1}, factor: 1}]},
       workplace: {scenario_points: Array.from({length: 12}, () => ({workplace: 'Bike Kitchen', x: 1, y: 2, scenario: 0xafbe12, occupant: 'a', reserved_by: 'b', failures: 0})), log: []},
       'vehicles/reservations': {reserved: [], log: []},
-      'business/visits': {visits: [{place: 'Bike Kitchen', kind: 'late delivery', lifecycle: 'on the road', purpose: 'fresh stock'}]},
+      'business/visit-log': {visits: [{place: 'Bike Kitchen', kind: 'late delivery', lifecycle: 'on the road', purpose: 'fresh stock'}]},
       stealth: {state: 'sneaking about', location: 'private yard', player_crouched: true, quiet_ordered: false, whisper_radius_m: 6, suppressed: 2, companions: [{name: 'Ray Reyes', whispers: true, in_combat: true}, {name: 'Ana Cruz', whispers: false}], log: []},
       carfollow: {supervisor_on: true, task: 'escort', supervised: [{name: 'Ray Reyes', mode: 'catching up', d: 9, dz: 1, my: 3, you: 4, closing: 1, brake_m: 5, cruise: 8, max: 30, reissues: 0, parked: true}], sessions: [{npc: 'a', name: 'Ray Reyes', gen: 4, slot: 1}]},
       'social/known': {name: 'Ray Reyes', people: [{knows_name: true, name: 'Ana Cruz', relation: 'old neighbour', role: 'shop clerk', source: 'own eyes', since: NOW}, {knows_name: false, seen_as: 'tall stranger', relation: 'old neighbour', source: 'own eyes'}, {knows_name: false, relation: 'old neighbour', source: 'own eyes'}]},
       'memory/working': {working: [{at: NOW, how: 'saw_it', text: 'a parcel changed hands'}], items: [{item: 'silver lighter', how: 'handed over', from: 'Ana Cruz', at: NOW}]},
     };
-    const EMPTY = {'dialogue/traces': {stats: {}, recent: [], stages: []}, situation: {}, offers: {}, needs: {}, 'relationship/history': {}, workplace: {scenario_points: FULL.workplace.scenario_points.slice(0, 1)}, 'vehicles/reservations': {}, 'business/visits': {}, stealth: {}, carfollow: {supervisor_on: false}, 'social/known': {name: 'Ray Reyes'}, 'memory/working': {}};
+    const EMPTY = {'dialogue/traces': {stats: {}, recent: [], stages: []}, situation: {}, offers: {}, needs: {}, 'relationship/history': {}, workplace: {scenario_points: FULL.workplace.scenario_points.slice(0, 1)}, 'vehicles/reservations': {}, 'business/visit-log': {}, stealth: {}, carfollow: {supervisor_on: false}, 'social/known': {name: 'Ray Reyes'}, 'memory/working': {}};
     let data;
     for (const p of Object.keys(FULL)) await pg.route(u => u.pathname === '/api/v1/' + p, r => r.fulfill({json: data[p]}));
     const PANES = {

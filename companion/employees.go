@@ -80,21 +80,36 @@ type StaffRole struct {
 	// one that fits them (CopyOutfit's matching)
 	Pieces     []string `json:"pieces,omitempty"`
 	PiecesMale bool     `json:"pieces_male,omitempty"`
+	// (2.2.38) a men's and a women's uniform, each set from someone of that sex wearing it; a role with only one
+	// gives the closest pieces that fit to the other sex (as before)
+	MalePieces   []string `json:"male_pieces,omitempty"`
+	FemalePieces []string `json:"female_pieces,omitempty"`
 	// (2.2.11) customers come up to anyone in this role at work while the player is around (customers.go)
 	CustomerFacing bool `json:"customer_facing,omitempty"`
 }
 
 type staffStore struct {
-	Employees  map[string]*Employee  `json:"employees"`
-	Roles      map[string]*StaffRole `json:"roles"`
-	BizDay     string                `json:"biz_day,omitempty"`    // (2.1.64) the game day the daily business visit was rolled for (kept across restarts)
-	BizRolled  time.Time             `json:"biz_rolled,omitempty"` // (2.2.4) when (real time) that roll was made
-	LastPayDay string                `json:"last_pay_day"`
-	Ledgers    map[string]*Ledger    `json:"ledgers"`               // (2.1.60) place (lower case) -> what its manager keeps
-	WorkLog    []WorkEntry           `json:"work_log"`              // (2.1.60) what happened at work (the bad days)
-	BizHistory []BizVisit            `json:"biz_history,omitempty"` // (2.1.93) the business visits so far (newest last)
-	JobOutfits map[string][]string   `json:"job_outfits,omitempty"`
-	PlaceInfo  map[string]string     `json:"place_info,omitempty"` // (2.2.11) place (lower case) -> what the player wrote about it
+	RemovedRoles map[string]bool       `json:"removed_roles,omitempty"`
+	Closed       map[string]time.Time  `json:"closed_businesses,omitempty"`
+	Employees    map[string]*Employee  `json:"employees"`
+	Roles        map[string]*StaffRole `json:"roles"`
+	BizDay       string                `json:"biz_day,omitempty"`    // (2.1.64) the game day the daily business visit was rolled for (kept across restarts)
+	BizRolled    time.Time             `json:"biz_rolled,omitempty"` // (2.2.4) when (real time) that roll was made
+	LastPayDay   string                `json:"last_pay_day"`
+	Ledgers      map[string]*Ledger    `json:"ledgers"`               // (2.1.60) place (lower case) -> what its manager keeps
+	WorkLog      []WorkEntry           `json:"work_log"`              // (2.1.60) what happened at work (the bad days)
+	BizHistory   []BizVisit            `json:"biz_history,omitempty"` // (2.1.93) the business visits so far (newest last)
+	BizConseq    []BizConsequence      `json:"biz_conseq,omitempty"`  // (2.2.51) what a visit set in motion (the police called, payback, a return)
+	JobOutfits   map[string][]string   `json:"job_outfits,omitempty"`
+	PlaceInfo    map[string]string     `json:"place_info,omitempty"` // (2.2.11) place (lower case) -> what the player wrote about it
+	// (2.2.38) where each place written about is (its stable identity): the text still applies when the place is
+	// named differently (a workplace renamed, "La Casita" vs "La Casita, Little Havana")
+	PlaceInfoAt map[string][2]float64 `json:"place_info_at,omitempty"`
+	// (2.2.55) where the staff are stationed at each place (lower case): exterior | interior (both when not set),
+	// and the inside spot found for an inside-only place
+	Station map[string]string     `json:"station,omitempty"`
+	Inner   map[string]*innerSpot `json:"inner,omitempty"`
+	NoInner map[string]time.Time  `json:"no_inner,omitempty"` // looked for near the place, none found
 }
 
 var (
@@ -108,10 +123,6 @@ func staffPath() string { return filepath.Join(chainDir(), "employees.json") }
 func loadStaff() {
 	staffMu.Lock()
 	defer staffMu.Unlock()
-	loadStaffLocked()
-}
-
-func loadStaffLocked() {
 	if staffOK {
 		return
 	}
@@ -133,7 +144,7 @@ func loadStaffLocked() {
 	}
 	// (2.1.64) preset roles, there from the start (Left/Right on the Role field): never overwrites one you edited
 	for _, r := range presetRoles {
-		if _, ok := staff.Roles[strings.ToLower(r.Name)]; !ok {
+		if _, ok := staff.Roles[strings.ToLower(r.Name)]; !ok && !staff.RemovedRoles[strings.ToLower(r.Name)] {
 			c := r
 			staff.Roles[strings.ToLower(r.Name)] = &c
 		}
@@ -376,6 +387,22 @@ func resolveWork(opt string) (string, float64, float64, float64, bool) {
 }
 
 // nearbyPeopleOpts: the people within 15 m who could be hired: "id|Name".
+// nearbyHireOpts (2.2.45): the hiring form's "Who": the people near you who don't already work for you.
+func nearbyHireOpts() []string {
+	var out []string
+	for _, o := range nearbyPeopleOpts() {
+		id := o
+		if i := strings.Index(o, "|"); i >= 0 {
+			id = o[:i]
+		}
+		if _, emp := employeeOf(id); emp {
+			continue
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
 func nearbyPeopleOpts() []string {
 	s := currentWorld()
 	if s == nil {
@@ -446,7 +473,7 @@ func hireForm(subject NPC, role, desc string, pay int) {
 			{Key: "outfit", Label: "Outfit", Kind: "choice", Value: "None", Options: outfits},
 			{Key: "work", Label: "Work location", Kind: "place", Value: placeHere},
 		},
-		People: nearbyPeopleOpts,
+		People: nearbyHireOpts, // (2.2.45) not the people who already work for you
 		Places: placeOptions,
 	}
 	f.OnPick = func(ff *formDef, i int) { // a past role: its description too
@@ -568,6 +595,7 @@ func hireDone(btn int, f *formDef) {
 		}
 		noteJobOutfit(n.Key, "")
 		staffMu.Lock()
+		delete(staff.Closed, strings.ToLower(strings.TrimSpace(e.WorkName)))
 		staff.Employees[n.Key] = e
 		if manager {
 			e.ManagerNotes = strings.TrimSpace(f.val("mnotes")) // (2.2.10)
@@ -577,6 +605,7 @@ func hireDone(btn int, f *formDef) {
 		}
 		saveStaffLocked()
 		staffMu.Unlock()
+		go syncPlayerCrew() // (2.2.61) on the payroll: in your crew
 		setJob(n.Key, fmt.Sprintf("%s for %s (at %s)", role, playerName(), wn))
 		weapon := "You don't carry a gun on the job."
 		if armed {
@@ -661,7 +690,8 @@ func fireEmployee(key, why string) bool {
 	name, role := e.Name, e.Role
 	cp := *e
 	staffMu.Unlock()
-	go afterJob(cp) // (2.1.60) their own clothes, their old job (and home) back
+	go afterJob(cp)     // (2.1.60) their own clothes, their old job (and home) back
+	go syncPlayerCrew() // (2.2.61) off the crew
 	m := playerName() + " fired you from your job as their " + role + "."
 	if strings.TrimSpace(why) != "" {
 		m += " Why: " + strings.TrimSpace(why) + "."
@@ -698,7 +728,8 @@ func roleForm(n NPC) {
 			{Key: "armed", Label: "Hold weapon", Kind: "toggle", Value: map[bool]string{true: "yes", false: "no"}[e.Armed]},
 			{Key: "work", Label: "Work location", Kind: "place", Value: fmt.Sprintf("%s (%d stationed)", e.WorkName, countAt(e.WorkName))},
 		},
-		Places: placeOptions,
+		Places:  placeOptions,
+		Buttons: []string{"Confirm changes", "Cancel"}, // (2.2.45) an edit, not an offer
 	}
 	f.OnPick = func(ff *formDef, i int) {
 		if ff.Fields[i].Key == "role" {
@@ -910,89 +941,97 @@ func raiseCutForm(e Employee, said int) {
 
 // ---------------------------------------------------------------- outfits
 
-// applyEmployeeOutfitManual (2.2.28): you asked for this one person to be dressed: it's tried even if dressing
-// them took part of their face or hair off before (if it does again, the repair gives them their own look back
-// and they aren't dressed automatically after).
+// applyEmployeeOutfitManual (2.2.28; 2.2.41): you asked for this one person to be dressed (Fix Outfit): their
+// recorded dressing failures are cleared and it's tried again through the verified pipeline.
 func applyEmployeeOutfitManual(key string) string {
-	withNPC(key, func(x *NPC) { x.DressBreaks = false })
+	clearDressFails(key)
 	return applyEmployeeOutfit(key)
 }
 
-// applyEmployeeOutfit: the employee's outfit (the role's, or someone's they were told to look like) when it fits
-// their model; "" or why not.
+// applyEmployeeOutfit: the employee's outfit (the role's, their own uniform, or someone's they were told to look
+// like); "" when it's verified on, "deferred: …" when they aren't in the game, else why not.
 func applyEmployeeOutfit(key string) string {
+	msg := applyEmployeeOutfitRaw(key)
+	if _, ok := employeeOf(key); ok {
+		setUniformState(key, msg) // (2.2.38) the uniform's real state, whoever put it on
+	}
+	return msg
+}
+
+// applyEmployeeOutfitRaw (2.2.41): the same pipeline as a companion's CopyOutfit (copyPiecesR → setPiecesR →
+// outfitTx), exactly: the pieces as captured (kit and state), only those that fit their rig, nothing swapped for
+// something like it. Whether they're a companion, and their body model, play no part. The pre-2.1.91 uniform kept
+// as a whole look (OutfitKey: a copy of someone respawned in it) is no longer used: it put another person's whole
+// appearance on them.
+func applyEmployeeOutfitRaw(key string) string {
 	e, ok := employeeOf(key)
 	if !ok {
 		return "not an employee"
 	}
-	r, _ := staffRoleOf(e.Role)
-	if err := youthStyle(key, e.Role, e.Desc, r.Desc); err != nil {
+	job, _ := staffRoleOf(e.Role)
+	if err := youthStyle(key, e.Role, e.Desc, job.Desc); err != nil {
 		return err.Error()
 	}
 	n := npcSnapshot(key)
-	if n.DressBreaks { // (2.2.28) dressing them takes part of their face or hair off
-		return "not dressed: putting clothes on " + n.Name + " takes part of their face or hair off (they keep their own look)"
+	male := n.Male
+	if w := currentWorld(); w != nil {
+		if p, ok := w.ped(n.ID); ok {
+			male = p.Male
+		}
 	}
-	// (2.1.91) by clothing pieces, any build: only the pieces' sex matters (CopyOutfit's matching). The old way
-	// (a copy of them respawned in an outfit key) only worked on the same body model, a limit the game doesn't
-	// have for clothes.
+	sex := map[bool]string{true: "male", false: "female"}[male]
+	var pieces []string
+	var srcMale bool
+	var from string
 	switch {
 	case e.Outfit == "custom":
 		if len(e.Pieces) == 0 {
 			return "no custom outfit set"
 		}
-		if err := copyPieces(n.ID, e.Pieces, e.PiecesM); err != nil {
-			return "their outfit couldn't be put on: " + err.Error()
+		pieces, srcMale = e.Pieces, e.PiecesM
+		if e.PiecesM != male {
+			return fmt.Sprintf("their own uniform was captured from a %s rig and they have a %s rig: capture it again from someone of their rig", map[bool]string{true: "male", false: "female"}[e.PiecesM], sex)
 		}
-		return ""
-	case e.Outfit == "role":
-		if r, have := staffRoleOf(e.Role); have && len(r.Pieces) > 0 {
-			if err := copyPieces(n.ID, r.Pieces, r.PiecesMale); err != nil {
-				return "the role's outfit couldn't be put on: " + err.Error()
-			}
-			return ""
-		}
-	case strings.HasPrefix(e.Outfit, "like:"):
-		src := strings.TrimPrefix(e.Outfit, "like:")
-		if err := copyOutfit(n.ID, src); err == nil {
-			return ""
-		}
-	}
-	var ok2 bool
-	var okey, omk string
-	switch {
 	case e.Outfit == "role":
 		r, have := staffRoleOf(e.Role)
-		if !have || r.OutfitKey == "" {
+		if !have {
 			return "the role has no outfit yet"
 		}
-		okey, omk, ok2 = r.OutfitKey, r.OutfitMK, true
-	case strings.HasPrefix(e.Outfit, "like:"):
-		src := strings.TrimPrefix(e.Outfit, "like:")
-		k, good := readOutfit(src)
-		if !good {
-			return "that person's outfit couldn't be read"
-		}
-		okey, ok2 = k, true
-		if w := currentWorld(); w != nil {
-			if p, have := w.ped(src); have {
-				omk = p.MK
+		pieces, srcMale = rolePiecesFor(r, male), male
+		if len(pieces) == 0 {
+			if r.OutfitKey != "" && len(r.MalePieces) == 0 && len(r.FemalePieces) == 0 && len(r.Pieces) == 0 {
+				return "the " + e.Role + " uniform was saved before 2.1.91 as a whole look: capture it again (Make outfit the role's) from someone wearing it"
 			}
+			return "No " + sex + " uniform is configured for " + e.Role + ": their own clothes stay on"
 		}
-	}
-	if !ok2 {
+	case strings.HasPrefix(e.Outfit, "like:"):
+		from = strings.TrimPrefix(e.Outfit, "like:")
+	default:
 		return ""
 	}
-	if !sameModel(omk, n.ModelKey) || omk == "" {
-		return "the role's outfit was set before 2.1.91 (as a whole look, one body model only): set it again from someone wearing it and it goes on everyone"
+	if s := currentWorld(); s == nil || n.ID == "" {
+		return "deferred: they aren't in the game; it's put on when they are"
+	} else if p, ok := s.ped(n.ID); !ok || p.Dead {
+		return "deferred: they aren't in the game; it's put on when they are"
 	}
-	if youthRefused(key) == "" {
-		noteJobOutfit(key, okey)
+	var r outfitResult
+	if from != "" {
+		r = copyOutfitR(n.ID, from, false)
+	} else {
+		txSetSource(n.ID, firstNonEmpty(e.Role+" uniform", "uniform"), srcMale)
+		r = copyPiecesR(n.ID, pieces, &srcMale, false, e.Role+" uniform")
 	}
-	return wearOutfit(key, okey, omk)
+	switch r.Status {
+	case "applied", "repaired":
+		return ""
+	case "partially_applied":
+		return "only partly on: " + outfitResultLine(r) + ". " + r.Note
+	}
+	return "their outfit couldn't be put on: " + firstNonEmpty(outfitErr(r).Error(), r.Status) + " " + r.Note
 }
 
-// wearOutfit: they're swapped for a copy of themselves dressed in that outfit key (same model only).
+// wearOutfit: they're swapped for a copy of themselves dressed in that outfit key (same model only). (2.2.41) Only
+// for putting their OWN earlier look back (letting an employee go), never another person's.
 func wearOutfit(key, okey, omk string) string {
 	if why := youthRefused(key); why != "" {
 		return why
@@ -1008,7 +1047,11 @@ func wearOutfit(key, okey, omk string) string {
 	if !ok || p.Dead || p.Veh {
 		return "" // they come back in it next time they're brought in
 	}
+	lk := outfitLock(n.ID) // (2.2.41) the same lock as every outfit change
+	lk.Lock()
+	defer lk.Unlock()
 	old := n.ID
+	defer lifeLock(n)() // (2.3.1) their one lifecycle: no other spawn of them while they're swapped
 	id, err := spawnAt("SPAWN", n.ModelKey, p.X, p.Y, p.Z, p.H, okey)
 	if err != nil {
 		return "the outfit couldn't be put on (" + err.Error() + ")"
@@ -1021,8 +1064,8 @@ func wearOutfit(key, okey, omk string) string {
 		}
 	}
 	comp := isCompanionNPC(n)
-	despawnPed(old) // (2.2.10) checked: never two of them
-	linkEntity(n.Key, id)
+	despawnPed(old)        // (2.2.10) checked: never two of them
+	linkReplace(n.Key, id) // (2.3.1) a replacement: the old body is being removed
 	keepAlive(id)
 	if comp {
 		sendCmd("ACT", companionCmd(), id, noID, "")
@@ -1031,53 +1074,75 @@ func wearOutfit(key, okey, omk string) string {
 	return ""
 }
 
-// setRoleOutfit: the outfit this employee wears becomes their role's; the others of that role with the same model put it on.
+// setRoleOutfit (2.2.41): the clothes this employee wears become their role's uniform for their sex only (the
+// other sex's uniform is untouched), and go on the others of the role and that sex who wear the role's uniform. A
+// custom outfit someone was given stays theirs; nobody of the other sex is dressed. Their own personal clothes
+// aren't changed by it.
 func setRoleOutfit(key string) string {
 	e, ok := employeeOf(key)
 	if !ok {
 		return ""
 	}
 	n := npcSnapshot(key)
-	// (2.1.91) the pieces they have on (the Outfit tab's list): those are the role's outfit now, for everyone
+	male := n.Male
+	if w := currentWorld(); w != nil {
+		if p, have := w.ped(n.ID); have {
+			male = p.Male
+		}
+	}
 	var pieces []string
 	if items, err := listWorn(n.ID); err == nil {
 		pieces = pieceItems(wornPieces(items))
 	}
-	k, good := readOutfit(n.ID)
-	if !good && len(pieces) == 0 {
+	if len(pieces) == 0 {
 		return "their outfit couldn't be read"
 	}
-	mk := n.ModelKey
-	if w := currentWorld(); w != nil {
-		if p, have := w.ped(n.ID); have {
-			mk = p.MK
-		}
-	}
+	sex := map[bool]string{true: "male", false: "female"}[male]
 	staffMu.Lock()
 	rk := strings.ToLower(e.Role)
 	if staff.Roles[rk] == nil {
 		staff.Roles[rk] = &StaffRole{Name: e.Role}
 	}
-	staff.Roles[rk].OutfitKey, staff.Roles[rk].OutfitMK, staff.Roles[rk].OutfitFrom = k, mk, e.Name
-	staff.Roles[rk].Pieces, staff.Roles[rk].PiecesMale = pieces, n.Male
+	r := staff.Roles[rk]
+	// a uniform from before 2.2.38 (one list) becomes the uniform of the sex it was read from, so it isn't lost
+	if len(r.Pieces) > 0 && len(r.MalePieces) == 0 && len(r.FemalePieces) == 0 {
+		if r.PiecesMale {
+			r.MalePieces = r.Pieces
+		} else {
+			r.FemalePieces = r.Pieces
+		}
+	}
+	if male {
+		r.MalePieces = pieces
+	} else {
+		r.FemalePieces = pieces
+	}
+	r.Pieces, r.PiecesMale = nil, false
+	r.OutfitKey, r.OutfitMK, r.OutfitFrom = "", "", e.Name // the whole-look copy isn't used any more
 	var keys []string
 	for _, x := range staff.Employees {
-		if x.Status != "active" || !strings.EqualFold(x.Role, e.Role) || x.Key == key {
+		if x.Status != "active" || !strings.EqualFold(x.Role, e.Role) || x.Key == key || x.Outfit != "role" {
 			continue
 		}
-		x.Outfit = "role"
-		keys = append(keys, x.Key)
+		xm := npcSnapshot(x.Key).Male
+		if w := currentWorld(); w != nil {
+			if p, have := w.ped(npcSnapshot(x.Key).ID); have {
+				xm = p.Male
+			}
+		}
+		if xm == male {
+			keys = append(keys, x.Key)
+		}
 	}
 	saveStaffLocked()
 	staffMu.Unlock()
-	// (2.1.91) everyone else in the role puts it on, whatever their build (a man's piece on a woman, or the
-	// other way round, becomes the closest one that fits)
+	txPersist(n.ID, sex+" "+e.Role+" uniform")
 	for _, k2 := range keys {
 		go applyEmployeeOutfit(k2)
 	}
-	msg := fmt.Sprintf("%s's outfit is now the %s outfit (%d pieces).", e.Name, e.Role, len(pieces))
+	msg := fmt.Sprintf("%s's outfit is now the %s %s uniform (%d pieces). The other uniform is unchanged.", e.Name, sex, e.Role, len(pieces))
 	if len(keys) > 0 {
-		msg += fmt.Sprintf(" %d other %s(s) put it on.", len(keys), e.Role)
+		msg += fmt.Sprintf(" %d other %s %s(s) wearing the role's uniform put it on.", len(keys), sex, e.Role)
 	}
 	noticeInfo("", "Role outfit", msg)
 	return msg
@@ -1155,7 +1220,8 @@ var (
 	staffSentAt   = map[string]time.Time{}
 	staffFollow   = map[string]bool{}
 	staffSpawnAt  = map[string]time.Time{}
-	staffDressed  = map[string]bool{} // (2.2.11) put in their work outfit since they were last (re)spawned
+	staffDressed  = map[string]bool{} // (2.2.11) put in their work outfit since they were last (re)spawned; (2.2.38) only once it's really on
+	staffUniform  = map[string]uniformState{}
 	staffKeptAt   = map[string]time.Time{}
 	staffHomeSent = map[string]bool{}
 	staffKick     = make(chan struct{}, 1)
@@ -1230,6 +1296,7 @@ func staffWorld(s *Snapshot) {
 			if gone {
 				staffMu.Lock()
 				delete(staffDressed, e.Key) // (2.2.11) a new body when they're back: dressed again
+				delete(staffUniform, e.Key)
 				staffMu.Unlock()
 			}
 			if gone && !comp {
@@ -1272,7 +1339,9 @@ func staffWorld(s *Snapshot) {
 		if e.Armed {
 			armed = "1"
 		}
-		line := fmt.Sprintf("%s %s %s %.1f,%.1f,%.1f 15", n.ID, mode, armed, e.WorkX, e.WorkY, e.WorkZ)
+		ensureInner(e.WorkName, e.WorkX, e.WorkY, e.WorkZ, s) // (2.2.55)
+		stc, stz, stin := stationArgs(e.WorkName)
+		line := fmt.Sprintf("%s %s %s %.1f,%.1f,%.1f 15 %s %s %s", n.ID, mode, armed, e.WorkX, e.WorkY, e.WorkZ, stc, stz, stin)
 		staffMu.Lock()
 		resend := staffSent[e.Key] != line || time.Since(staffSentAt[e.Key]) > 30*time.Second
 		if resend {
@@ -1281,19 +1350,28 @@ func staffWorld(s *Snapshot) {
 		homeSent := staffHomeSent[e.Key]
 		staffMu.Unlock()
 		if resend {
-			sendCmd("STAFF", n.ID, mode, armed, fmt.Sprintf("%.1f,%.1f,%.1f", e.WorkX, e.WorkY, e.WorkZ), "15")
+			sendCmd("STAFF", n.ID, mode, armed, fmt.Sprintf("%.1f,%.1f,%.1f", e.WorkX, e.WorkY, e.WorkZ), "15", stc, stz, stin)
 		}
 		// (2.2.11) on the clock and here, they wear the work outfit: at the start of the game too (they stood around
 		// in their own clothes until they'd been a companion once). Once per body.
 		if duty && !comp && e.Outfit != "" && e.Outfit != "none" {
 			staffMu.Lock()
-			need := !staffDressed[e.Key]
-			staffDressed[e.Key] = true
+			// (2.2.38) "dressed" only once the uniform is really on: before, they counted as in it the moment
+			// it was tried (a refused uniform still told everyone around they wore it), and a failure was never
+			// tried again on that body. Now: applying → applied / failed (tried again after 2 min, 3 times) /
+			// incompatible (dressing them takes their face or hair: never tried by itself)
+			us := staffUniform[e.Key]
+			need := !staffDressed[e.Key] && us.State != "applying" && us.State != "incompatible" &&
+				(us.State != "failed" || (time.Since(us.At) > 2*time.Minute && us.Tries < 3))
+			if need {
+				staffUniform[e.Key] = uniformState{State: "applying", At: time.Now(), Tries: us.Tries + 1}
+			}
 			staffMu.Unlock()
 			if need {
 				go func(k string) {
 					time.Sleep(2 * time.Second) // a fresh ped: let the game finish making it
-					if msg := applyEmployeeOutfit(k); msg != "" {
+					msg := applyEmployeeOutfit(k)
+					if msg != "" {
 						docWrite("staff", npcName(k)+": work outfit: "+msg)
 					}
 				}(e.Key)
@@ -1367,6 +1445,7 @@ func bringBack(e Employee, x, y, z float64, atWork bool) {
 	staffForget(n.Key)
 	staffMu.Lock()
 	delete(staffDressed, n.Key)
+	delete(staffUniform, n.Key)
 	staffMu.Unlock()
 	docWrite("staff", n.Name+": back in the world, at "+where)
 	staffNudge()
@@ -1385,6 +1464,7 @@ func employeeDied(e Employee, how string) {
 	employmentMeta(e.Key)
 	noticeInfo("", "Payroll", fmt.Sprintf("%s (%s) was %s: off the payroll.", e.Name, e.Role, how))
 	docWrite("staff", e.Name+" died: off the payroll")
+	go syncPlayerCrew() // (2.2.61)
 }
 
 // ---------------------------------------------------------------- what people know
@@ -1571,7 +1651,7 @@ func init() {
 					return false
 				}
 				r, have := staffRoleOf(e.Role)
-				return have && (r.OutfitKey != "" || len(r.Pieces) > 0)
+				return have && (len(r.MalePieces)+len(r.FemalePieces)+len(r.Pieces) > 0) // (2.2.41) a uniform as pieces
 			},
 			run: func(s *Snapshot, n NPC, _ map[string]string) string {
 				staffMu.Lock()
@@ -1621,8 +1701,11 @@ func staffAPI(mux *http.ServeMux) {
 			Model  string `json:"model"`
 			Makes  int    `json:"makes"`
 			IsMgr  bool   `json:"is_manager"`
+			// (2.2.38) the work uniform's real state on them now
+			Uniform uniformState `json:"uniform"`
 		}
 		var rows []row
+		ust := uniformStates()
 		staffMu.Lock()
 		all := make([]Employee, 0, len(staff.Employees))
 		for _, e := range staff.Employees {
@@ -1643,7 +1726,10 @@ func staffAPI(mux *http.ServeMux) {
 		sort.Slice(roles, func(i, j int) bool { return roles[i].Name < roles[j].Name })
 		for _, e := range all {
 			n := npcSnapshot(e.Key)
-			rw := row{Employee: e, Where: "not around", Model: n.ModelName, Makes: e.makesADay()}
+			rw := row{Employee: e, Where: "not around", Model: n.ModelName, Makes: e.makesADay(), Uniform: ust[e.Key]}
+			if rw.Uniform.State == "" {
+				rw.Uniform.State = map[bool]string{true: "not_configured", false: "pending"}[e.Outfit == "" || e.Outfit == "none"]
+			}
 			if e.Status == "active" {
 				if m, ok := placeManager(e.WorkName); ok && m.Key == e.Key {
 					rw.IsMgr = true
@@ -1670,13 +1756,18 @@ func staffAPI(mux *http.ServeMux) {
 		}
 		type place struct {
 			Ledger
-			Manager string `json:"manager"`
-			Staff   int    `json:"staff"`
-			Makes   int    `json:"makes"`
-			Info    string `json:"info"` // (2.2.11)
+			Manager string         `json:"manager"`
+			Staff   int            `json:"staff"`
+			Makes   int            `json:"makes"`
+			Info    string         `json:"info"` // (2.2.11)
+			Coords  *[3]float64    `json:"coords,omitempty"`
+			Station map[string]any `json:"station"` // (2.2.55)
+			// (2.3.6) the World Registry's record of the business (bought ones: price, date, previous owner...)
+			Business map[string]any `json:"business,omitempty"`
 		}
 		var placesOut []place
 		seen := map[string]bool{}
+		registered := registeredSeverBusinesses()
 		for _, l := range ledgerRows() {
 			pl := place{Ledger: l}
 			if m, ok := placeManager(l.Place); ok {
@@ -1695,6 +1786,7 @@ func staffAPI(mux *http.ServeMux) {
 			if seen[strings.ToLower(wp.Name)] {
 				continue
 			}
+			seen[strings.ToLower(wp.Name)] = true
 			pl := place{Ledger: Ledger{Place: wp.Name}, Staff: wp.N}
 			if m, ok := placeManager(wp.Name); ok {
 				pl.Manager = m.Name
@@ -1706,10 +1798,76 @@ func staffAPI(mux *http.ServeMux) {
 			}
 			placesOut = append(placesOut, pl)
 		}
+		for _, b := range registered {
+			if !seen[strings.ToLower(b.name)] {
+				seen[strings.ToLower(b.name)] = true
+				placesOut = append(placesOut, place{Ledger: Ledger{Place: b.name}})
+			}
+		}
 		for i := range placesOut {
+			placesOut[i].Coords = severWorkCoords(placesOut[i].Place, registered)
 			placesOut[i].Info = placeInfo(placesOut[i].Place)
+			placesOut[i].Station = stationStatus(placesOut[i].Place)
+			if bv, ok := playerBusinessView(placesOut[i].Place); ok {
+				placesOut[i].Business = bv
+				if placesOut[i].Manager == "" { // nobody named under Enterprises: the manager who came with it
+					if m, _ := bv["managerName"].(string); m != "" {
+						placesOut[i].Manager = m
+					}
+				}
+			}
 		}
 		writeJSON(w, map[string]any{"employees": rows, "roles": roles, "last_pay_day": lpd, "places": placesOut, "work_log": workLogRows()})
+	})
+	// (2.2.38) several employees at once: fire, put the role's uniform back on, or set an outfit mode
+	mux.HandleFunc("POST /api/v1/employees/bulk", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Keys []string `json:"keys"`
+			Do   string   `json:"do"` // fire | fix_outfit | outfit_none
+		}
+		if readJSON(r, &in) != nil || len(in.Keys) == 0 {
+			fail(w, 400, "keys and do")
+			return
+		}
+		done, failed := 0, []string{}
+		for _, k := range in.Keys {
+			e, ok := employeeOf(k)
+			if !ok || e.Status != "active" {
+				failed = append(failed, k+": not an employee")
+				continue
+			}
+			switch in.Do {
+			case "fire":
+				if fireEmployee(k, "") {
+					done++
+				} else {
+					failed = append(failed, e.Name)
+				}
+			case "fix_outfit":
+				staffMu.Lock()
+				if x := staff.Employees[k]; x != nil {
+					x.Outfit = "role"
+					saveStaffLocked()
+				}
+				staffMu.Unlock()
+				go applyEmployeeOutfitManual(k)
+				done++
+			case "outfit_none":
+				staffMu.Lock()
+				if x := staff.Employees[k]; x != nil {
+					x.Outfit = "none"
+					saveStaffLocked()
+				}
+				delete(staffDressed, k)
+				delete(staffUniform, k)
+				staffMu.Unlock()
+				done++
+			default:
+				fail(w, 400, "do is fire, fix_outfit or outfit_none")
+				return
+			}
+		}
+		writeJSON(w, map[string]any{"ok": true, "done": done, "failed": failed, "message": fmt.Sprintf("%d done", done)})
 	})
 	mux.HandleFunc("POST /api/fw/employees/{key}", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -1856,11 +2014,30 @@ func staffAPI(mux *http.ServeMux) {
 	// (2.2.11) what the player wrote about one of their places ("" clears it)
 	mux.HandleFunc("POST /api/fw/workplaces", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Place string `json:"place"`
-			Info  string `json:"info"`
+			Place   string  `json:"place"`
+			Do      string  `json:"do"`
+			Info    string  `json:"info"`
+			Station *string `json:"station"` // (2.2.55) both | exterior | interior: only that is changed
 		}
 		if readJSON(r, &in) != nil || strings.TrimSpace(in.Place) == "" {
 			fail(w, 400, "place is needed")
+			return
+		}
+		if in.Do == "delete" {
+			n, err := closeSeverBusiness(in.Place)
+			if err != nil {
+				fail(w, 404, err.Error())
+				return
+			}
+			writeJSON(w, map[string]any{"ok": true, "fired": n, "message": fmt.Sprintf("Business deleted. %d employees fired.", n)})
+			return
+		}
+		if in.Station != nil {
+			if err := setStation(in.Place, *in.Station); err != nil {
+				fail(w, 400, err.Error())
+				return
+			}
+			writeJSON(w, map[string]any{"ok": true, "station": stationStatus(in.Place)})
 			return
 		}
 		setPlaceInfo(in.Place, in.Info)
@@ -1868,12 +2045,42 @@ func staffAPI(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/fw/roles", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Role     string `json:"role"`
-			Do       string `json:"do"`
-			Managers bool   `json:"managers"`
-			On       bool   `json:"on"` // (2.2.11) do:"customer_facing"
+			Role        string `json:"role"`
+			Do          string `json:"do"`
+			Managers    bool   `json:"managers"`
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			On          bool   `json:"on"` // (2.2.11) do:"customer_facing"
 		}
-		_ = readJSON(r, &in)
+		if readJSON(r, &in) != nil {
+			fail(w, 400, "role and action are required")
+			return
+		}
+		loadStaff()
+		switch in.Do {
+		case "delete":
+			n, err := deleteSeverRole(in.Role)
+			if err != nil {
+				fail(w, 404, err.Error())
+				return
+			}
+			writeJSON(w, map[string]any{"ok": true, "fired": n, "message": fmt.Sprintf("Role deleted. %d employees fired.", n)})
+			return
+		case "edit":
+			keys, err := editSeverRole(in.Role, in.Name, in.Description)
+			if err != nil {
+				fail(w, 409, err.Error())
+				return
+			}
+			for _, key := range keys {
+				employmentMeta(key)
+				if e, ok := employeeByKey(key); ok {
+					setJob(key, fmt.Sprintf("%s for %s (at %s)", e.Role, playerName(), e.WorkName))
+				}
+			}
+			writeJSON(w, map[string]any{"ok": true, "message": "Role updated"})
+			return
+		}
 		staffMu.Lock()
 		rk := strings.ToLower(strings.TrimSpace(in.Role))
 		x := staff.Roles[rk]
@@ -1884,6 +2091,21 @@ func staffAPI(mux *http.ServeMux) {
 		}
 		if in.Do == "clear_outfit" {
 			x.OutfitKey, x.OutfitMK, x.OutfitFrom, x.Pieces = "", "", "", nil
+			x.MalePieces, x.FemalePieces = nil, nil
+		}
+		if in.Do == "clear_outfit_male" || in.Do == "clear_outfit_female" { // (2.2.38) one sex's uniform
+			if in.Do == "clear_outfit_male" {
+				x.MalePieces = nil
+			} else {
+				x.FemalePieces = nil
+			}
+			if len(x.Pieces) > 0 && x.PiecesMale == (in.Do == "clear_outfit_male") { // (2.2.41) the old one-list uniform of that sex too
+				x.Pieces = nil
+			}
+			saveStaffLocked()
+			staffMu.Unlock()
+			writeJSON(w, map[string]any{"ok": true, "message": x.Name + ": uniform cleared"})
+			return
 		}
 		if in.Do == "customer_facing" { // (2.2.11)
 			x.CustomerFacing = in.On
@@ -1896,9 +2118,9 @@ func staffAPI(mux *http.ServeMux) {
 		// managers keep their own look unless "managers too"
 		var keys []string
 		if in.Do == "apply_role" || in.Do == "apply_all" {
-			if len(x.Pieces) == 0 && (in.Do == "apply_all" || x.OutfitKey == "") {
+			if len(x.MalePieces)+len(x.FemalePieces)+len(x.Pieces) == 0 { // (2.2.41) pieces only
 				staffMu.Unlock()
-				fail(w, 400, "the role has no outfit yet: set it from someone wearing it")
+				fail(w, 400, "the role has no uniform yet: set it from someone wearing it")
 				return
 			}
 			for _, e := range staff.Employees {
@@ -1909,8 +2131,14 @@ func staffAPI(mux *http.ServeMux) {
 					continue
 				}
 				if in.Do == "apply_all" && !strings.EqualFold(e.Role, x.Name) {
-					// everyone else gets this role's outfit as a copy of their own (their role keeps its outfit)
-					e.Outfit, e.Pieces, e.PiecesM = "custom", append([]string(nil), x.Pieces...), x.PiecesMale
+					// everyone else gets this role's uniform for their sex as their own (their role keeps its
+					// outfit); (2.2.41) nobody gets the other sex's
+					em := npcSnapshot(e.Key).Male
+					pcs := rolePiecesFor(*x, em)
+					if len(pcs) == 0 {
+						continue
+					}
+					e.Outfit, e.Pieces, e.PiecesM = "custom", append([]string(nil), pcs...), em
 				} else {
 					e.Outfit = "role"
 				}
@@ -2110,22 +2338,79 @@ func jobSection(n NPC) string {
 }
 
 // placeInfo (2.2.11): what the player wrote about a place of theirs ("" none).
+//
+// (2.2.38) "About the Place" is authoritative for the place itself, found by its identity, not only its exact name:
+// by name first, then by where it is (any place written about within 60 m of this one).
 func placeInfo(place string) string {
+	k := strings.ToLower(strings.TrimSpace(place))
+	staffMu.Lock()
+	t := staff.PlaceInfo[k]
+	staffMu.Unlock()
+	if t != "" || k == "" {
+		return t
+	}
+	x, y, ok := bizPlaceXY(place)
+	if !ok {
+		return ""
+	}
+	backfillPlaceInfoAt()
+	return placeInfoAt(x, y)
+}
+
+// backfillPlaceInfoAt: places written about before 2.2.38 get their position (from the staff working there).
+func backfillPlaceInfoAt() {
+	staffMu.Lock()
+	var miss []string
+	for nk := range staff.PlaceInfo {
+		if _, ok := staff.PlaceInfoAt[nk]; !ok {
+			miss = append(miss, nk)
+		}
+	}
+	staffMu.Unlock()
+	for _, nk := range miss {
+		if x, y, ok := bizPlaceXY(nk); ok {
+			staffMu.Lock()
+			if staff.PlaceInfoAt == nil {
+				staff.PlaceInfoAt = map[string][2]float64{}
+			}
+			staff.PlaceInfoAt[nk] = [2]float64{x, y}
+			saveStaffLocked()
+			staffMu.Unlock()
+		}
+	}
+}
+
+// placeInfoAt: what the player wrote about the place at x, y (within 60 m).
+func placeInfoAt(x, y float64) string {
 	staffMu.Lock()
 	defer staffMu.Unlock()
-	return staff.PlaceInfo[strings.ToLower(strings.TrimSpace(place))]
+	best, bd := "", 60.0
+	for nk, at := range staff.PlaceInfoAt {
+		if d := math.Hypot(at[0]-x, at[1]-y); d < bd && staff.PlaceInfo[nk] != "" {
+			best, bd = staff.PlaceInfo[nk], d
+		}
+	}
+	return best
 }
 
 func setPlaceInfo(place, info string) {
 	k := strings.ToLower(strings.TrimSpace(place))
+	x, y, at := bizPlaceXY(place)
 	staffMu.Lock()
 	if staff.PlaceInfo == nil {
 		staff.PlaceInfo = map[string]string{}
 	}
+	if staff.PlaceInfoAt == nil {
+		staff.PlaceInfoAt = map[string][2]float64{}
+	}
 	if t := strings.TrimSpace(info); t == "" {
 		delete(staff.PlaceInfo, k)
+		delete(staff.PlaceInfoAt, k)
 	} else {
 		staff.PlaceInfo[k] = t
+		if at {
+			staff.PlaceInfoAt[k] = [2]float64{x, y}
+		}
 	}
 	saveStaffLocked()
 	staffMu.Unlock()
@@ -2165,4 +2450,69 @@ func yesNo(b bool) string {
 		return "yes"
 	}
 	return "no"
+}
+
+// (2.2.38) uniform lifecycle per employee body: not_configured, pending, applying, applied, failed, incompatible,
+// rolled_back (dressing them took their face or hair, so it was taken off again).
+type uniformState struct {
+	State string    `json:"state"`
+	Why   string    `json:"why,omitempty"`
+	At    time.Time `json:"at"`
+	Tries int       `json:"tries"`
+}
+
+// setUniformState: the result of putting the uniform on ("" = on, else why not).
+func setUniformState(key, msg string) {
+	staffMu.Lock()
+	defer staffMu.Unlock()
+	us := staffUniform[key]
+	us.At, us.Why = time.Now(), msg
+	switch {
+	case msg == "":
+		us.State, us.Tries = "applied", 0
+		staffDressed[key] = true
+	case strings.HasPrefix(msg, "deferred:"): // (2.2.41) not in the game: put on when they are
+		us.State = "deferred"
+	case strings.Contains(msg, "uniform is configured") || strings.Contains(msg, "capture it again"):
+		us.State = "not_configured"
+	case strings.Contains(msg, "face or hair"):
+		us.State = "incompatible"
+	case strings.Contains(msg, "no outfit") || strings.Contains(msg, "no custom outfit"):
+		us.State = "not_configured"
+	default:
+		us.State = "failed"
+	}
+	staffUniform[key] = us
+}
+
+// uniformStates: for the dashboard.
+func uniformStates() map[string]uniformState {
+	staffMu.Lock()
+	defer staffMu.Unlock()
+	out := map[string]uniformState{}
+	for k, v := range staffUniform {
+		out[k] = v
+	}
+	return out
+}
+
+// rolePiecesFor (2.2.38; 2.2.41): the role's uniform for a man or a woman, and nothing else: never the other one.
+// A uniform saved before 2.2.38 as one list counts for the sex it was read from (PiecesMale).
+func rolePiecesFor(r StaffRole, male bool) []string {
+	if male {
+		if len(r.MalePieces) > 0 {
+			return r.MalePieces
+		}
+		if len(r.Pieces) > 0 && r.PiecesMale && len(r.FemalePieces) == 0 {
+			return r.Pieces
+		}
+		return nil
+	}
+	if len(r.FemalePieces) > 0 {
+		return r.FemalePieces
+	}
+	if len(r.Pieces) > 0 && !r.PiecesMale && len(r.MalePieces) == 0 {
+		return r.Pieces
+	}
+	return nil
 }

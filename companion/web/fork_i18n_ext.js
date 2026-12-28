@@ -24,7 +24,7 @@ const FORK_LOOK={
 const FORK_DATA=new Map(),FORK_TRIES=new Map();
 const forkBaseText=i18nText,forkBaseQ=i18nQ,forkBaseFlush=i18nFlush;
 
-function forkRoute(){return location.hash.split('/')[0]||'#overview'}
+function forkRoute(){return curHash().split('/')[0]||'#overview'}
 
 function forkDict(k){const nums=k.match(FORK_NUM)||[];const v=I18N.dict[nums.length?k.replace(FORK_NUM,'#'):k];
  if(v===undefined)return undefined;let i=0;return nums.length?v.replace(/#/g,()=>nums[i++]??'#'):v}

@@ -50,16 +50,14 @@ func hasWholeWord(s string, words ...string) bool {
 
 // closestPlace returns the place closest to the point among those keep accepts, or nil.
 func closestPlace(x, y float64, keep func(p Place) bool) []Place {
-	best, dist := -1, math.Inf(1)
-	for i := range places {
-		if d := math.Hypot(places[i].X-x, places[i].Y-y); d < dist && (keep == nil || keep(places[i])) {
-			best, dist = i, d
+	var best []Place
+	dist := math.Inf(1)
+	for _, p := range places {
+		if d := math.Hypot(p.X-x, p.Y-y); d < dist && (keep == nil || keep(p)) {
+			best, dist = []Place{p}, d
 		}
 	}
-	if best < 0 {
-		return nil
-	}
-	return []Place{places[best]}
+	return best
 }
 
 // schedNoteFailure starts the wait before a person's usual day is asked for again.

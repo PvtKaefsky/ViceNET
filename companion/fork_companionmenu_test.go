@@ -246,11 +246,19 @@ func Test_MENU_4_GunPages(t *testing.T) {
 
 func Test_MENU_5_FirstWordSent(t *testing.T) {
 	g, n := newCompanionMenuGame(t, "ru")
-	updateConfig(func(c *Config) { c.CompanionMenu = true })
-	for _, c := range []struct{ code, word string }{{"ru", "Компаньон"}, {"en", "Companion"}} {
+	updateConfig(func(c *Config) { c.CompanionMenu, c.InteractMenu = true, true })
+	stranger, wounded := pplPed("5", 2, true), pplPed("6", 3, true)
+	stranger.Human, wounded.Human, wounded.Down = true, true, true
+	w := *currentWorld()
+	adrenaline := 1
+	w.Player.Adr = &adrenaline
+	w.Peds = append(slices.Clone(w.Peds), stranger, wounded)
+	setWorld(&w)
+	t.Cleanup(func() { aidTrack(nil) })
+	for _, c := range []struct{ code, words string }{{"ru", "Компаньон|Взаимодействие|Реанимация"}, {"en", "Companion|Interact|Revive"}} {
 		updateConfig(func(x *Config) { x.Language = c.code })
 		syncCompanionMenu(currentWorld())
-		want := n.ID + "|" + c.word
+		want := n.ID + ",!" + wounded.ID + ",~" + stranger.ID + "|" + c.words
 		g.wait(t, want, func(f []string) bool { return f[0] == "PMENU" && f[1] == want })
 	}
 	syncCompanionMenu(nil)

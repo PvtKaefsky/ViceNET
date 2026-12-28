@@ -107,26 +107,39 @@ func raSaveLocked() {
 // defaultRelRewards: the spec's tables (quest activities and recognised organic experiences), and the penalties.
 func defaultRelRewards() map[string]RelDelta {
 	return map[string]RelDelta{
-		"meal_together":        {Affinity: 5, Trust: 2, Familiarity: 1.5},
-		"drinks_together":      {Affinity: 4, Trust: 1, Familiarity: 1.2},
-		"time_together":        {Affinity: 3, Trust: 1, Familiarity: 1},
-		"ride_given":           {Affinity: 2, Trust: 3, Familiarity: 0.6},
-		"gift_requested":       {Affinity: 4, Trust: 1, Familiarity: 0.5},
-		"gift_thoughtful":      {Affinity: 4, Trust: 1, Familiarity: 0.5},
-		"errand_done":          {Affinity: 4, Trust: 5, Respect: 1, Familiarity: 0.8},
-		"personal_problem":     {Affinity: 6, Trust: 7, Respect: 2, Loyalty: 2, Familiarity: 1.5},
-		"business_support":     {Affinity: 3, Trust: 5, Respect: 4, Loyalty: 1, Familiarity: 0.8},
-		"difficult_situation":  {Affinity: 8, Trust: 8, Respect: 5, Loyalty: 3, Familiarity: 2},
-		"protected_from_harm":  {Affinity: 6, Trust: 10, Respect: 8, Loyalty: 5, Familiarity: 1.5},
-		"commitment_kept":      {Affinity: 4, Trust: 8, Respect: 3, Loyalty: 2, Familiarity: 1},
-		"meaningful_event":     {Affinity: 8, Trust: 5, Respect: 2, Loyalty: 2, Familiarity: 2},
-		"medical_help":         {Affinity: 5, Trust: 7, Respect: 3, Loyalty: 2, Familiarity: 1},
-		"promise_kept":         {Affinity: 3, Trust: 6, Respect: 2, Loyalty: 1, Familiarity: 0.8},
-		"emergency_help":       {Affinity: 8, Trust: 8, Respect: 5, Loyalty: 3, Familiarity: 2},
-		"shopping_together":    {Affinity: 3, Trust: 1, Familiarity: 1},
-		"abandoned_request":    {Trust: -5},
-		"mistreated":           {Affinity: -8},
-		"broke_promise":        {Trust: -10},
+		"meal_together":       {Affinity: 5, Trust: 2, Familiarity: 1.5},
+		"drinks_together":     {Affinity: 4, Trust: 1, Familiarity: 1.2},
+		"time_together":       {Affinity: 3, Trust: 1, Familiarity: 1},
+		"ride_given":          {Affinity: 2, Trust: 3, Familiarity: 0.6},
+		"gift_requested":      {Affinity: 4, Trust: 1, Familiarity: 0.5},
+		"gift_thoughtful":     {Affinity: 4, Trust: 1, Familiarity: 0.5},
+		"errand_done":         {Affinity: 4, Trust: 5, Respect: 1, Familiarity: 0.8},
+		"personal_problem":    {Affinity: 6, Trust: 7, Respect: 2, Loyalty: 2, Familiarity: 1.5},
+		"business_support":    {Affinity: 3, Trust: 5, Respect: 4, Loyalty: 1, Familiarity: 0.8},
+		"difficult_situation": {Affinity: 8, Trust: 8, Respect: 5, Loyalty: 3, Familiarity: 2},
+		"protected_from_harm": {Affinity: 6, Trust: 10, Respect: 8, Loyalty: 5, Familiarity: 1.5},
+		"commitment_kept":     {Affinity: 4, Trust: 8, Respect: 3, Loyalty: 2, Familiarity: 1},
+		"meaningful_event":    {Affinity: 8, Trust: 5, Respect: 2, Loyalty: 2, Familiarity: 2},
+		"medical_help":        {Affinity: 5, Trust: 7, Respect: 3, Loyalty: 2, Familiarity: 1},
+		"promise_kept":        {Affinity: 3, Trust: 6, Respect: 2, Loyalty: 1, Familiarity: 0.8},
+		"emergency_help":      {Affinity: 8, Trust: 8, Respect: 5, Loyalty: 3, Familiarity: 2},
+		"shopping_together":   {Affinity: 3, Trust: 1, Familiarity: 1},
+		// (2.2.41) hangouts, by tier (familiarity in the ledger's units: shown x2.5, so +2 shown is 0.8 here)
+		"hangout_short":       {Affinity: 2, Trust: 1, Familiarity: 0.8},
+		"hangout_outing":      {Affinity: 4, Trust: 2, Familiarity: 1.2},
+		"hangout_extended":    {Affinity: 6, Trust: 3, Familiarity: 1.6},
+		"hangout_celebration": {Affinity: 8, Trust: 4, Familiarity: 2},
+		"hangout_partial":     {Affinity: 1, Trust: 0.5, Familiarity: 0.4},
+		"abandoned_request":   {Trust: -5},
+		"mistreated":          {Affinity: -8},
+		"broke_promise":       {Trust: -10},
+		// (2.2.66) Vice Hearts: interest only (what the moment, the gift or the outing is worth otherwise is its own entry)
+		"romantic_moment":      {Romantic: 5},
+		"flirting":             {Romantic: 2},
+		"romantic_gift":        {Romantic: 4},
+		"romantic_date":        {Affinity: 6, Trust: 3, Familiarity: 1.4, Romantic: 6},
+		"partner_neglect":      {Affinity: -2},
+		"betrayed":             {Affinity: -25, Trust: -35, Loyalty: -10},
 		"abandoned_in_danger":  {Trust: -15, Loyalty: -8},
 		"wasted_time":          {Affinity: -3},
 		"dragged_into_danger":  {Affinity: -4, Trust: -6},
@@ -328,6 +341,7 @@ func applyRel(npcKey, txID, kind, source, reason string, base *RelDelta, ctx Rew
 	if ap.Affinity != 0 || ap.Familiarity != 0 {
 		bumpRelation(npcKey, "player", ap.Familiarity, ap.Affinity, reason)
 	}
+	go relHudNote(npcKey, ap.Affinity+ap.Trust*0.5, map[bool]string{true: "the hangout", false: strings.ReplaceAll(kind, "_", " ")}[source == "hangout"], source == "hangout") // (2.2.59)
 	emitEvent("relationship_changed", map[string]any{"kind": kind, "source": source, "affinity": ap.Affinity, "trust": ap.Trust, "respect": ap.Respect, "loyalty": ap.Loyalty, "tx": txID},
 		entOf(npcKey), "player", EmitOpts{Text: fmt.Sprintf("%s's view of %s changed (%s)", firstNonEmpty(name, "someone"), playerName(), strings.ReplaceAll(kind, "_", " ")), ShortLived: true, Importance: 1})
 	return ap, true

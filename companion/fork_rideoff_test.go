@@ -47,6 +47,10 @@ func Test_EVT_16_CalledOffRideIsSilent(t *testing.T) {
 				if asked == 2 {
 					tc.line = "Seat belt, please."
 				}
+				if name == "while it is asked for again" && asked == 1 {
+					http.Error(w, "overloaded", http.StatusInternalServerError)
+					return
+				}
 				answerWith(w, tc.line)
 			})
 			updateConfig(func(c *Config) { c.AIOn, c.QuickBios, c.Roles["default"] = true, false, c.Roles["meta"] })

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math/rand"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -158,6 +159,12 @@ func bringFriendAtMode(n NPC, pedID, ask, wantName string, at *[3]float64, byAct
 	if base == "" {
 		base = modelNameFor(p.MK)
 	}
+	// (2.2.51) a friend called by name is the sex the name is ("Tasha" never comes as a man)
+	if wf := friendFirstName(wantName); wf != "" {
+		if m, known := nameSex(wf); known && !strings.Contains(" "+strings.ToLower(ask)+" ", map[bool]string{true: " man ", false: " woman "}[m]) {
+			ask = strings.TrimSpace(ask + map[bool]string{true: " man", false: " woman"}[m])
+		}
+	}
 	name := pickFriendModel(base, ask)
 	if name == "" {
 		return "", fmt.Errorf("no ped model fits %q", ask)
@@ -216,6 +223,10 @@ func bringFriendAtMode(n NPC, pedID, ask, wantName string, at *[3]float64, byAct
 		}
 	}
 	wantFirst := friendFirstName(wantName)
+	if f := getNPC(id); f != nil && wantFirst != "" && !nameFitsSex(wantFirst, f.Male) {
+		docWrite("friend", fmt.Sprintf("%s: the friend who came is a %s, so not %q: their own name", n.Name, map[bool]string{true: "man", false: "woman"}[f.Male], wantFirst))
+		wantFirst = "" // (2.2.51) never a name of the other sex on them
+	}
 	if f := getNPC(id); f != nil && wantFirst != "" {
 		// the name the NPC used for them, kept through persisting (KeepFirst)
 		withNPC(id, func(x *NPC) {
@@ -250,26 +261,30 @@ func bringFriendAtMode(n NPC, pedID, ask, wantName string, at *[3]float64, byAct
 			x.Memories = append(x.Memories, time.Now().Format("Jan 2 15:04")+": You came along with your friend "+n.Name+".")
 		})
 	}
-	if at == nil && byCar {
-		go friendDrivesOver(id, pedID) // (2.0.96) by car, then follows
-		go friendArrives(id, pedID)
-	} else if at == nil {
-		friendFollowsHost(id, pedID) // (2.0.94) follows who brought them (a companion's friend: a companion)
-		go friendArrives(id, pedID)
-	}
 	if _, err := persistNPC(id, "came along as "+n.Name+"'s friend"); err != nil {
 		logf("BringFriend: making %s persistent: %v", npcName(id), err)
 		keepAlive(id)
 	}
-	learnNumbers(id, pedID)     // friends have each other's numbers (after persisting: the record's key changes)
+	learnNumbers(id, pedID) // friends have each other's numbers (after persisting: the record's key changes)
+	setNameKnown(pedID, id)
+	setNameKnown(id, pedID)
 	if knowsPlayerName(pedID) { // (2.1.5) heard of the player from whoever brought them
 		learnPlayerName(id, "heard about them from "+n.Name)
 	}
 	togMu.Lock()
 	togStrong[togKey(id, pedID)] = time.Now().Add(30 * time.Minute)
 	togMu.Unlock()
-	addMemory(pedID, "You brought your friend "+npcName(id)+" along.")
-	publish("action", n.Name, fmt.Sprintf("%s brought a friend: %s (%s)", n.Name, npcName(id), name), nil)
+	if at == nil && byCar {
+		go friendDrivesOver(id, pedID)
+		go friendArrives(id, pedID)
+	} else if at == nil {
+		friendFollowsHost(id, pedID)
+		go friendArrives(id, pedID)
+	}
+	if f := npcSnapshot(id); f.Key != "" { // (2.2.61) why the friend is here, kept
+		setCameWhy(f.Key, n.Name+", your friend, asked you to come along with them to meet "+playerName())
+	}
+	publish("action", n.Name, fmt.Sprintf("%s invited %s (%s); arrival unconfirmed", n.Name, npcName(id), name), nil)
 	return id, nil
 }
 
@@ -292,12 +307,34 @@ func firstNamesAround(s *Snapshot, except string) map[string]bool {
 
 // friendArrives: once the friend who walked in reaches who brought them, they turn to the player and join the
 // conversation (the talk package).
-func friendArrives(id, host string) {
+var friendArrivalWatch sync.Map // host and guest identity -> an active arrival watcher
+
+func friendArrivedAt(w *Snapshot, friend, host Ped) bool {
+	return !friend.Veh && !friend.Dead && !host.Dead && !friend.Flee &&
+		pedDist(friend, host) < 7 && w.distToPlayer(friend) < 10 && w.distToPlayer(host) < 12
+}
+
+func friendArrives(id, host string) { watchFriendArrival(id, host, true) }
+
+func watchFriendArrival(id, host string, reroute bool) {
 	// (2.0.9) followed by record, not by a ped id that was right at the start: someone coming from elsewhere
 	// is out of the game's snapshot for a while (and their entity can change when they're spawned for the
 	// trip), so not seeing them isn't "gone". Up to 5 minutes; only a dead friend or a host gone 30 s ends it.
-	fKey, hKey := memKey(id), memKey(host)
+	fKey, hKey := firstNonEmpty(memKey(id), id), firstNonEmpty(memKey(host), host)
+	key := [2]string{firstNonEmpty(fKey, id), firstNonEmpty(hKey, host)}
+	if key[0] == "" || key[1] == "" || key[0] == key[1] {
+		return
+	}
+	if _, duplicate := friendArrivalWatch.LoadOrStore(key, struct{}{}); duplicate {
+		return
+	}
+	defer friendArrivalWatch.Delete(key)
+	started := time.Now()
 	var hostMissing time.Time
+	var retryAt time.Time
+	destination := [3]float64{}
+	haveDestination := false
+	why := "couldn't reach the meeting"
 	for i := 0; i < 300; i++ {
 		time.Sleep(time.Second)
 		w := currentWorld()
@@ -317,13 +354,15 @@ func friendArrives(id, host string) {
 		f, ok1 := w.ped(id)
 		h, ok2 := w.ped(host)
 		if ok1 && f.Dead {
-			return
+			why = "can no longer make it"
+			break
 		}
 		if !ok2 {
 			if hostMissing.IsZero() {
 				hostMissing = time.Now()
 			} else if time.Since(hostMissing) > 30*time.Second {
-				return
+				why = "the host left the meeting"
+				break
 			}
 			continue
 		}
@@ -331,7 +370,7 @@ func friendArrives(id, host string) {
 		if !ok1 {
 			continue
 		}
-		if pedDist(f, h) < 4 || w.distToPlayer(f) < 5 {
+		if friendArrivedAt(w, f, h) {
 			applyTalkPackage(id, "player")
 			// (2.0.9) the arrival is said, not silent: the one who asked introduces them, then they say hi -
 			// so nobody keeps "waiting for" a friend who's already standing there
@@ -348,7 +387,33 @@ func friendArrives(id, host string) {
 			}()
 			return
 		}
+		if !reroute || f.Veh || h.Veh || h.Combat || f.Combat || f.Flee {
+			continue
+		}
+		if !haveDestination {
+			destination, haveDestination = [3]float64{h.X, h.Y, h.Z}, true
+		}
+		walk := locoNow(id)
+		stalled := walk.At.After(started) && (walk.State == "failed" || walk.State == "refused")
+		if retryAt.IsZero() {
+			hostMoved := dist(h.X, h.Y, h.Z, destination[0], destination[1], destination[2]) > 30
+			if stalled || hostMoved && time.Since(started) > 75*time.Second {
+				retryAt = time.Now()
+				x, y, z := h.X, h.Y, h.Z
+				if sx, sy, sz, _, ok := pedSafeSpot(x+2, y, z); ok && dist(x, y, z, sx, sy, sz) < 15 {
+					x, y, z = sx, sy, sz
+				}
+				act("goto", npcSnapshot(id), "", fmt.Sprintf("%.1f,%.1f,%.1f", x, y, z))
+				docWrite("friend", npcName(id)+": rerouting the invitation towards "+npcName(host))
+			}
+		} else if stalled && walk.At.After(retryAt) || time.Since(retryAt) > 80*time.Second {
+			break
+		}
 	}
+	name := npcName(key[0])
+	line := name + " " + why + ". You can try arranging another meetup."
+	docWrite("friend", line)
+	noticeInfo("", "Introduction", line)
 }
 
 // fetchNamedFriend (1.28): "bring Jen over": Jen is here (someone they know by that name, or anyone with that
@@ -356,7 +421,39 @@ func friendArrives(id, host string) {
 // here -> she comes (recalled out of sight); Jen is a friend nobody has met -> a friend by that name walks in
 // from out of sight.
 func fetchNamedFriend(s *Snapshot, n NPC, name, ask string) string {
+	if C().WorldRegistry {
+		if c, ok := workplaceOwnerContact(n); ok && (workOwnerNameMatches(name, c.Name) || (ownerMeetingAsk.MatchString(ask) && (name == "" || ownTopicRe.MatchString(name)))) {
+			msg, err := inviteWorkplaceOwner(s, n, c)
+			if err != nil {
+				publish("action", n.Name, "BringFriend: "+err.Error(), nil)
+				return ""
+			}
+			return msg
+		}
+	}
 	name = strings.TrimSpace(name)
+	// (2.2.49) "who" copied from the description ("for a new friend") is no description: the player's own words are
+	if a := strings.ToLower(strings.TrimSpace(ask)); a == "" || strings.Contains(a, "new friend") || a == "a friend of yours" || a == "friend" || a == "a friend" {
+		if said, at := lastPlayerLineTo(firstNonEmpty(n.ID, n.Key)); said != "" && time.Since(at) < 3*time.Minute {
+			ask = said
+		}
+	}
+	// (2.2.49) asked for someone NEW ("a friend I've never met", "another girl like you", "not Ricky"): Debbie called
+	// Tanya, and Tanya called Ricky, both people Jason already knew. Someone the player has met (or who's with
+	// you already) is never the one who comes then: a new friend does, under the name they said.
+	if o, ok := friendByFirst(n, s, name); name != "" && ok && playerHasMet(o) && (wantsNewFriend(n) || saidNotThem(n, strings.Fields(firstNonEmpty(o.First, o.Name) + " x")[0])) {
+		{
+			publish("action", n.Name, "BringFriend: "+playerName()+" asked for someone new, and they know "+o.Name+": a new friend comes instead", nil)
+			// a name of their own: another "Ricky" would be taken for the one you know (they're introduced by name
+			// when they get there)
+			id, err := bringFriendAtMode(n, n.ID, ask, "", nil, true)
+			if err != nil {
+				publish("action", n.Name, "BringFriend: "+err.Error(), nil)
+				return ""
+			}
+			return n.Name + "'s friend " + npcName(id) + " is coming over"
+		}
+	}
 	// (2.1.11) a name of someone already with you (Kim "bringing" Marisol, who stood right there as your
 	// companion) brings nobody: it's a new friend under no name instead
 	if f := strings.ToLower(strings.Fields(name + " x")[0]); name != "" {
@@ -580,8 +677,10 @@ func nameFriendWhenSeen(id, first, model, host string) {
 			continue
 		}
 		withNPC(id, func(x *NPC) {
-			x.First = first
-			x.KeepFirst = true
+			if nameFitsSex(first, x.Male) { // (2.2.51) never a name of the other sex
+				x.First = first
+				x.KeepFirst = true
+			}
 			if x.ModelName == "" {
 				x.ModelName = model
 			}
@@ -594,4 +693,51 @@ func nameFriendWhenSeen(id, first, model, host string) {
 		docWrite("friends", host+"'s friend is "+npcName(id)+" (the name "+host+" gave them)")
 		return
 	}
+}
+
+// wantsNewFriend (2.2.49): the player's last words to them ask for someone they haven't met.
+var newFriendRe = regexp.MustCompile(`(?i)\b(never met|haven'?t met|not met|don'?t know|someone (new|else|different)|somebody (new|else)|new (friend|girl|guy|person|people)|another (friend|girl|guy|one|chick|homie|woman|man)|other (friend|girl|guy)|not (him|her|them|that one)|anyone else|somebody i don'?t know)\b`)
+
+func wantsNewFriend(n NPC) bool {
+	said, at := lastPlayerLineTo(firstNonEmpty(n.ID, n.Key))
+	return said != "" && time.Since(at) < 3*time.Minute && newFriendRe.MatchString(said)
+}
+
+// saidNotThem (2.2.49): the player turned that one down by name ("no not Ricky").
+func saidNotThem(n NPC, first string) bool {
+	said, at := lastPlayerLineTo(firstNonEmpty(n.ID, n.Key))
+	if said == "" || first == "" || time.Since(at) > 3*time.Minute {
+		return false
+	}
+	return regexp.MustCompile(`(?i)\bnot\s+` + regexp.QuoteMeta(first) + `\b`).MatchString(said)
+}
+
+// friendByFirst: the person that first name means for them: someone here, or someone they know.
+func friendByFirst(n NPC, s *Snapshot, name string) (NPC, bool) {
+	first := strings.ToLower(strings.Fields(name + " x")[0])
+	same := func(o NPC) bool {
+		return strings.ToLower(strings.Fields(firstNonEmpty(o.First, o.Name) + " x")[0]) == first
+	}
+	if s != nil {
+		for _, q := range s.Peds {
+			if o := npcSnapshot(q.ID); q.ID != n.ID && o.Key != "" && same(o) && s.distToPlayer(q) < 70 {
+				return o, true
+			}
+		}
+	}
+	for _, k := range append(append([]string{}, n.Numbers...), relationKeys(n)...) {
+		if o, ok := personaOrNPC(k); ok && same(o) {
+			return o, true
+		}
+	}
+	return NPC{}, false
+}
+
+// playerHasMet: the player has dealt with them before (talked, knows their name, has their number).
+func playerHasMet(o NPC) bool {
+	if o.Following || o.Guard {
+		return true
+	}
+	r := getRelation(o.Key, "player")
+	return r.Contact || r.Interactions > 0 || r.Familiarity > 0 || r.KnowsName["player"] || r.KnowsName[relKey(o.Key)]
 }

@@ -419,6 +419,7 @@ Events: `npc_bond_set`, `npc_household_set`.
 | Give All Gun (2.1.88) | `POST /companions/give-gun` (a plain copy of the gun in the player's hand, to every companion) |
 | Real gun hand-overs (2.2.3) | the actions `AcceptItemFromPlayer` (the player hands a gun over: "take this Kozlov", in their hands or put away) and `GiveItemToPlayer` / `GiveItemToPerson`, through `POST /actions/{name}/execute`. The gun changes hands in the game with its parts and colours (kept per person in the save chain's `given_parts.json`). An NPC who gives you a gun puts it in your inventory. Results and failures come as `item` notices on `GET /events/stream`. An empty `gunparts_off.txt` beside ViceNet.exe turns parts off (plain guns, dropped at your feet as before). |
 | Companion menu | the setting `companion_menu` (`GET/POST /config`, on by default): "Companion" beside the game's Greet / Taunt when the player focuses on a companion, with Give Item, Give... (Give Weapon, Give Bag), Take... (Take Weapon, Take Bag), Handhold and Anims. A bag someone holds for the player, and what is in it, is kept per person in the save chain's `held_bags.json`. Holding hands and the animations are for adults only. |
+| Interact menu | the setting `interact_menu` (`GET/POST /config`, on by default): "Interact" in the same place on people who aren't companions, with Give Item and Anims. Fist Bump, Long Fist Bump, Handshake and Celebrate play at once. A hug, a kiss, Play Around or Playful Touch becomes the player's line in talk (`*I hug you*`), and the person's own answer decides whether it plays. Adults only for the animations. |
 | Long guns on companions' backs (2.2.3) | the setting `back_guns` (`GET/POST /config`, off by default). Strangers near enough to see the gun know that person is armed. |
 | Getting hurt stays with them (2.1.91) | `GET /actors/{id}/ordeal` |
 | Employees (2.1.60-2.1.64) | `GET /employees`; hire, fire, raise, train, collect: the actions `HireNPC`, `FireNPC`, `GiveRaise`, `TrainEmployee`, `CollectEarnings`, `UpdateNPCRole` through `POST /actions/{name}/execute` |
@@ -556,6 +557,384 @@ POST /api/v1/quests
 | `despawn_hard` | ViceNet.asi `game` executors | Deletes a ped the deferred delete left behind (out of its car and tasks, then `DELETE_PED`), or hides it for good. |
 | `standing_close` event | event bus | Short-lived. Data: `distance`, `threat` (1-5, also the importance). Actors: who's standing close, then the person. |
 | `SetPace` action | removed | The pace is set with `/pace` or the menus. |
+
+## What 2.2.61 added
+
+**OmniSight perception.** These are read-only and cached: none of them ever takes a picture or calls the model.
+- `GET /api/v1/vision/scene`: the latest structured frame. Includes `scene`, `people` (with `entity` only when reliably matched), `vehicles`, `objects`, `signs`, `hazards`, `center` and the capture metadata, plus `current` and `ageSeconds`.
+- `GET /api/v1/vision/actors/{id}`: what someone was seen wearing, the observations about them, their outfit check state, and `knows` (what they could have seen).
+- `GET /api/v1/vision/objects`, `GET /api/v1/vision/vehicles`, `GET /api/v1/vision/observations`, `GET /api/v1/vision/stats`.
+
+The outfit check state is one of `verified_by_native`, `visually_consistent`, `visually_inconsistent`, `partially_visible` or `unverified`.
+
+Decorators:
+- `get_visual_scene()`, `get_visual_observations(actor)`, `get_visual_appearance(actor)`, `get_visible_objects(actor)`, `get_visible_facilities(actor)`;
+- `get_visual_vehicle_condition()`, `get_center_object()`, `get_visual_observation_age()`.
+
+Events are deduplicated, and none of them becomes a memory by itself:
+- `visual_appearance_changed`, `visual_outfit_mismatch`, `visual_vehicle_damage_observed`;
+- `visual_environment_changed`, `visual_facility_discovered` and `visual_object_identified` (schemas only, reserved for later).
+
+Their data includes `frameId`, `capturedAt`, `source` and `witnessScope`.
+
+Situation facts can carry `source` (`vision`), `observationFrame`, `witnessScope` and `evidenceQuality`.
+
+Settings: `vision_facts`, `vision_live_s`, `vision_hazard_s`, `vision_appearance_s`.
+
+**Connections:**
+- `GET /api/v1/actors/{id}/connections` returns `bonds`, `relations`, `notMetYet` and `peopleInPower`.
+- `POST /api/v1/actors/{id}/contacts` with `{first, kind: friend|family|coworker|business, relation, male, make}` adds a contact.
+- `POST /api/v1/actors/{id}/contacts/{cid}/make` makes a contact a real person, and `DELETE /api/v1/actors/{id}/contacts/{cid}` removes one.
+
+Edit bonds with `POST`/`DELETE /api/v1/bonds`.
+
+**World Registry form values:** `GET /api/v1/world/choices` returns organization types, people, organizations, jurisdictions, the game's relationship groups and gang models.
+
+**Snapshot:** a nearby ped in a vehicle now has `vid`, the vehicle handle.
+
+**Hangouts:** a hangout's quest can have up to 5 `new_people`.
+
+## What 2.2.60 added
+
+**Hangouts:** the preview's `notMetYet` now also lists family (with their relation) and coworkers (at the organiser's workplace). The `hangout_gen_contacts` setting covers friends, family, coworkers and business contacts.
+
+## What 2.2.59 added
+
+**Active situations** (`GET /api/v1/situations?npc=<id>`): the situations ViceNet is tracking (ambush, unprovoked attack, fight the player started, business dispute, carjacking, robbery, kidnap, hangout, business visit, romantic moment, and mods' activities). The answer is `{situations, dominant, aftermath_s, recent_s}`. Each situation has:
+- `situationId` (`sit_NNN`), `type`, `phase`, `status` (active | suspended | aftermath | resolved), `location`, `origin`, `threatStatus`, `dominant`;
+- `participants`: `actorId`, `name`, `side` (A: the player's side, B: hostile, N: neither) and `roles`;
+- `observedFacts` and `inferredFacts`, each with `text` and `level` (confirmed | likely | unknown);
+- `recentEventIds`, `knowers`, `suspendedBy`, `interrupted`, `questId`, `encounterId`, `businessId`.
+
+With `npc`, the answer also has `npc` (their name), `knows` (the situations they know of, and their side) and `context`, the exact lines their prompt gets.
+
+**Optional event fields** (in `data`, on `POST /api/v1/events`). An `activity_started`, `activity_interrupted`, `activity_completed`, `mod_event` or `ext_interaction` event whose `data` has `activity` or `activityType` becomes, or joins, a situation. Its `data` can also have:
+- `phase`;
+- `outcome`;
+- `participantIds`;
+- `questId`;
+- `situationId`.
+
+A `phase` of `completed` (or an `activity_completed` event) ends it, and `outcome` is kept as a fact. A `phase` of `interrupted` (or an `activity_interrupted` event) suspends it. Events without these fields work as before.
+
+**Action tags.** While the speaker is in danger, these tags in a mod action's YAML change how it ranks:
+- `danger_ok`, `combat`, `safety`, `escape` and `urgent` move it up;
+- `leisure`, `not_in_danger` and `casual` move it down.
+
+**Food and drink places** (`GET/POST /api/v1/food-places`):
+- `GET` lists each place with the group it sells from: Convenience Stores, Fast Food, Cafes & Takeout, Liquor Stores, Bars or Street Food, or none.
+- `POST {name, category}` overrides one. An empty `category` puts back the automatic one.
+
+Hangout and mission food or drink steps only use places in one of these groups.
+
+**Hangouts:**
+- `POST /api/v1/hangouts` takes `startTime` (for example "9pm", "in 2 hours" or "tomorrow at noon"). The hangout stays Accepted until 20 game minutes before then.
+- An offer's expiry only counts until it's accepted. More than 2 game hours late cancels it (`endReason: "late"`).
+- The hangout preview adds `notMetYet`: people the organiser knows whom you haven't met yet, first names only (see `hangout_gen_contacts`).
+
+**Settings:**
+- `situation_awareness`, `situation_aftermath_s`, `situation_recent_s`;
+- `hangout_gen_contacts`;
+- `combat_talk_normal`.
+
+## What 2.2.58 added
+
+**World events** (`/api/v1/world/events`):
+- `POST` takes `template`, `giverId`, `targetActorId`, `propertyId`, `organizationId`, `mode` (`offer` | `start`) and `category` (a random one of that kind). The usual checks apply: the person must be alive, free and fit the event; a purchase only follows an agreed viewing.
+- `POST /api/v1/world/events/preview` takes the same body. It returns `{ok, reason}` or `{ok, plan, properties, objectives, delivery}`: the template, giver, person, properties, organization, candidates count and price. It's deterministic, makes no IntelEngine call and spawns or resolves nobody.
+- `GET` lists each template with `needs`, `offices`, `followUpOnly` and `recent`.
+
+**Follow-ups and ownership:**
+- `GET /api/v1/world/followups` lists the opportunities finished jobs made eligible: `parentQuestId`, `templateId`, `targetActorId`, `status` (eligible | offered | dropped | none), `questId`, `why`, `agreement`.
+- `POST /api/v1/world/properties/{id}/confirm-player-owner` makes the player the confirmed legal owner.
+
+**Businesses (2.3.6).** A business is a `businesses[]` entry of its property (one record; no second registry). Each has its own owner and one current manager, apart from the building's owner: `businessId` (stable: use it, not the name), `name`, `category`, `propertyId`, `ownerId` (an actor, a ViceNet person or `player`), `operatorId`, `managerId`, `managerSource`, `managerCanSell`, `previousOwnerId`, `previousManagerIds`, and after a purchase `acquisitionId`, `acquiredGameDate` (in-game), `acquisitionTransactionId`, `purchasePrice`, `includesProperty`. Owners and managers are lightweight actors until needed (`POST /api/v1/world/actors/{id}/resolve` makes the one character they are). Override a business's data through its property's `businesses` field (`POST /api/v1/world/overrides`): a building whose businesses a mod overrides is left as the mod has it, and its business can't be sold in conversation.
+- `GET /api/v1/world/businesses` (`?playerOwned=true|false`): every business with `ownerName`, `managerName`, `previousOwnerName`, `previousManagers`, `buildingOwnerId`, `buildingOwnerName`, `playerOwnsBusiness`, `playerOwnsBuilding`, `district`, coordinates and `acquisition` (`acquisitionId`, `gameDate`, `transactionId`, `price`, `includesProperty`, `ownershipType` business_only | business_and_property, `paymentStatus` native | ledger).
+- `GET /api/v1/world/businesses/{businessId}`: one business, the same fields.
+- `POST /api/v1/world/businesses/{businessId}/manager` `{"actorId": "..."}`: the current manager (the previous one is kept as history).
+- `GET /api/v1/world/acquisitions`: sales to the player: `acquisitionId`, `businessId`, `propertyId`, `sellerId`, `negotiatorId`, `authorizedBy` (owner | manager_mandate | owner_approved), `managerId`, `buildingOwnerId`, `agreedPrice`, `includesProperty`, `status` (offered, accepted, paying, completed, declined, failed), `playerAccepted`, `transaction` (the one payment: `senderId` player, `recipientId` the seller), `paymentStatus`, `gameDate`, `previousOwnerId`.
+- `POST /api/v1/world/acquisitions/{acquisitionId}/settle` `{"paid": true|false}`: a payment left uncertain by a crash: paid finishes the purchase (no new charge); not paid reopens the deal.
+- `GET /api/v1/world/access` (`?x=&y=&z=&interior=`, default where the player is): `access` (owner | business | none), `propertyId`, `name`, `playerOwnsBuilding`. ViceNet never treats the player as trespassing in their own building or business; the game's own trespass and police reactions are unchanged.
+- Events: `business.created`, `business.owner_changed`, `business.manager_changed` (`businessId`, `propertyId`, `ownerId`/`managerId`, `previousOwnerId`/`previousManagerId`, `how`), `business.sale_offered` (`acquisitionId`, `sellerId`, `negotiatorId`, `price`, `includesProperty`, `authorizedBy`), `business.sale_declined`, `business.acquired` (`businessId`, `propertyId`, `previousOwnerId`, `ownerId` player, `managerId`, `price`, `includesProperty`, `transactionId`, `paymentStatus`, `acquisitionId`, `gameDate`).
+- `GET /api/v1/actors/{id}/connections`: `peopleInPower[]` entries also carry `vnId`, `materialized` and `dead`; `POST /api/v1/actors/{id}/power-contacts/{actorId}/make` makes one of them the character they already are (only one of that person's contacts; the same character every time; never spawned; never someone dead).
+
+**Properties** gain:
+- `ownershipSource`: procedural | player_confirmed | purchase:&lt;questId&gt; | mod:&lt;name&gt; | core.
+- `businesses`: `[{businessId, name, operatorId, managerId}]`. The player's business is `operatorId: "player"`, whoever owns the building.
+
+**World context:** `GET /api/v1/world/context` adds `propertyRef`. Its `relevantPropertyOwners` entries are references (`propertyId`, `ownerId`, `ownerName`, `ownerType`, `responsibleActorId`, `managerId`, `occupantIds`, `organizationIds`, `businessIds`, `access`, `x`, `y`, `z`, `distanceM`), sorted by distance.
+
+**Quests:**
+- `POST /api/v1/quests/generate` takes optional `targetActorId`, `propertyId` and `organizationId`. The job must use them.
+- A quest (and `GET /api/v1/quests/{id}`) adds `parentQuestId`, `followUpQuestId`, `worldContext` (`category`, `propertyIds`, `organizationIds`, `actorIds`, `outcome`, `agreement`, `agreedPrice`, `agreedUntil`), `templateName` and `transactions`.
+- A quest location can carry `propertyId`.
+- Quest lifecycle events add `templateId`, `category`, `parentQuestId`, `giverId`, `participantIds`, `propertyIds`, `organizationIds` and `outcome`.
+- `GET /api/v1/quests/blocks` templates add `category` and `visit`.
+
+**Hangouts:**
+- `GET /api/v1/hangouts?organizer=<id>` gives each template its `category`, `needs`, `eligible` and `reason`.
+- `POST /api/v1/hangouts` takes `hostId` and `propertyId`. Both are checked; the agreed venue is the one used.
+- `POST /api/v1/hangouts/preview` takes `{organizer, template, hostId, propertyId}`. It returns the steps, eligibility and reason, people (best first), venues and the organiser's circle. It plans nothing and makes no IntelEngine call.
+
+**Business visits:**
+- `GET /api/v1/business/visit-log` adds `places`, `scenarios` and `kinds`. Each plan adds `Scenario`, `Visitors`, `Occupations`, `Organization`, `Property` and `Live` (the lifecycle view: stage, people and cars expected and made, outcomes, choice, quest, waiting, timeline).
+- `POST /api/v1/business/scenarios/preview` takes `{place, scenario, visitorId, organizationId}` and says who would come, or why it can't run. It resolves nobody.
+- `POST /api/v1/business/scenarios` plans the scenario visit now, on the usual lifecycle.
+- `POST /api/v1/business/visits/cancel` takes `{place}` and calls off a visit that hasn't started.
+
+**Settings:**
+- `quest_followup_chance`: the % of meaningful finished jobs that lead to a related one (default 25).
+- `hangout_new_people`: whether a hangout may bring someone new when nobody known fits (default on).
+
+## What 2.2.57 added
+
+- No new endpoints. `fight started` combat entries now carry the reason a fight with the player started ("..., because Jason pointed a gun at you"); a fight with no reason is called off and logged as such.
+
+## What 2.2.56 added: the World Registry
+
+A mod names itself with the `X-ViceNet-Mod` header (or `"modId"` in the body). A call without one is the player's (the dashboard). PATCH changes are field-level overrides: only the fields given, and only fields the record has.
+
+**Properties:** `GET /api/v1/properties` (filters `ownerType`, `ownerId`, `propertyType`, `district`, `source`, `managedBy`, `q`), `GET /api/v1/properties/nearby?x=&y=&r=` (around the player by default), `GET|PATCH|DELETE /api/v1/properties/{propertyId}`, `POST /api/v1/properties`, `GET /api/v1/properties/{id}/owner`, `GET /api/v1/properties/{id}/occupants`, `POST /api/v1/properties/{id}/ownership` `{"ownerType","ownerId","managedBy","responsibleActorId","propertyManagerId","occupyingOrganizationId","influencingOrganizationIds","access"}`, `POST /api/v1/properties/{id}/occupants` `{"add":[],"remove":[]}`.
+
+**Organizations, gangs and crews:** `GET /api/v1/organizations?type=gang` (or any type), `GET|PATCH|DELETE /api/v1/organizations/{id}`, `POST /api/v1/organizations`, `GET /{id}/members`, `POST /{id}/members` `{"actorId","role"}`, `PATCH /{id}/members/{actorId}` `{"role"}`, `DELETE /{id}/members/{actorId}`, `GET /{id}/properties`, `GET /{id}/hierarchy`, `GET|POST /{id}/relationships` `{"targetOrganizationId","relationship","relationshipValue"}`, `GET /{id}/territories`, `GET /{id}/vehicle-profile`, `POST /{id}/leader` `{"leaderId"}`. Native gang mappings: an organization's `nativeGroupIds` (relationship groups) and `nativeModels` (ped models).
+
+**Government:** `GET|POST /api/v1/government/offices`, `GET|PATCH /api/v1/government/offices/{officeId}`, `POST /api/v1/government/offices/{officeId}/assign` `{"holderId"}`, `GET /api/v1/government/departments`.
+
+**Politics:** `GET|POST /api/v1/politics/parties`, `GET|PATCH /api/v1/politics/parties/{partyId}` (`stateChairId` sets the chair), `GET /api/v1/politics/parties/{partyId}/members`.
+
+**People:** `GET /api/v1/actors/{actorId}/affiliations` (also `/organizations`, `/organization-role`), `POST /api/v1/actors/{actorId}/affiliations` `{"organizationId","kind","role"}`, `DELETE /api/v1/actors/{actorId}/affiliations/{affiliationId}`, `GET /api/v1/actors/{actorId}/properties`, `GET /api/v1/actors/{actorId}/world`. Lightweight people: `GET|POST /api/v1/world/actors`, `GET|PATCH /api/v1/world/actors/{actorId}`, `POST /api/v1/world/actors/{actorId}/resolve` (the full character). (2.2.65) `GET /api/v1/actors/{actorId}/colleagues` lists the living people someone knows through their organizations (`actorId`, `vnId`, `name`, `role`, `organization`, `organizationId`), nearest first; `/world` adds `colleagues` and `formerAffiliations` (memberships that ended: `ended`, `endedWhy` "died", "moved", "cleared" or empty when ended by hand). The game's gang members and police officers get a membership with `source` "native_game".
+
+**Romance (2.2.66, Vice Hearts):** `GET /api/v1/romances`; `GET /api/v1/actors/{id}/romance` (their romances with `stage`, `agreed`, dates and what's between them, preferences, interest in the player, home, planned dates); `POST /api/v1/actors/{id}/romance` `{"with": "player" or a person, "stage": "casual|dating|committed|engaged|married|separated|former|none", "agreed": "exclusive|open|none", "settled": true, "preferences": {"orientation","seeks","exclusivity","pace","initiates"}}`. It's stored on the bond (`GET /api/v1/bonds` shows it as `romance`). A mod reports something both agreed to with an event: `{"eventType": "relationship_confirmed", "data": {"stage", "participantIds": [a, b], "eventId"}}`; and a romantic moment with `mod_event` or `ext_interaction` data `{"activity": "kiss", "participantIds", "activityId", "outcome": "completed", "witnessIds"}`. Each ID counts once. Reads make no records and no AI calls.
+
+**Clearing people (dashboard, 2.2.65):** `POST /api/fw/npcs/unpersist` `{"mode":"keys","keys":[...]}` returns `{changed, skipped:[{key,name,why}], backup}`. `POST /api/fw/npcs/forget` `{"mode":"keys|persistent|nonpersistent|all","keys","relationships","texts"}` erases what they remember and returns `{changed, backup}`. `POST /api/fw/nemeses/remove` `{"mode":"keys|dead|all","keys","keep_enemies"}` returns `{removed, counts}`.
+
+**Territories:** `GET|POST /api/v1/territories`, `GET /api/v1/territories/nearby`, `GET|PATCH|DELETE /api/v1/territories/{territoryId}`.
+
+**Vehicle profiles:** `GET|POST /api/v1/vehicle-profiles`, `GET|PATCH /api/v1/vehicle-profiles/{profileId}` (models are checked against the game's vehicle list when used: `availableModels`).
+
+**World context:** `GET /api/v1/world/context?x=&y=&actor=&r=`, `GET /api/v1/world/context/nearby`: the property at the spot, its owner, managing organization and responsible official, property owners and political organizations around, territories, and the actor's memberships and offices.
+
+**Providers and overrides:** `GET|POST /api/v1/world/providers` `{"modId","provides":["government.offices",...],"priority","authoritative"}`, `DELETE /api/v1/world/providers/{modId}?purge=1`, `POST /api/v1/world/providers/{modId}/approve` `{"approved"}` (the player allows an authoritative provider), `GET|POST|DELETE /api/v1/world/overrides` (`{"modId","recordType","recordId","fields","priority","persistent"}`; DELETE takes `modId`, `recordType`, `recordId`), `POST /api/v1/world/authority` `{"key":"recordType:id" or a domain,"modId"}`, `GET /api/v1/world/conflicts`, `GET /api/v1/world/history`, `GET /api/v1/world/summary`.
+
+**World events:** `GET /api/v1/world/events`, `POST /api/v1/world/events` `{"template","giverId"}`.
+
+**Events on the bus:** `property.*`, `organization.*`, `government.*`, `politics.*`, `vehicle.*`, `world.*` (the full list is on the Triggers page).
+
+**Settings:** `world_registry`, `world_party_split`, `world_independent_share`, `world_event_chance`.
+
+## What 2.2.55 added
+
+- `POST /api/fw/workplaces` `{"place":"...","station":"both|exterior|interior"}`: where that place's staff are stationed (only the station changes).
+- `GET /api/fw/employees`: each place has `station`: `{"station", "inside": {x,y,z,interior} | "no_interior": true|false}`.
+- Setting `work_max_height_m` (default 8, 2 to 60): how far above or below the work spot still counts as at work.
+- Plugin: `STAFF <ped> <mode> <armed> <x,y,z> <radius> <station 0|1|2> <floors m> <inside x,y,z | ->` (the last three are optional).
+
+## What 2.2.54 added
+
+- No new endpoints. NPC prompts gain `[YOUR PART IN <GIVER>'S JOB]` notes (a step of theirs that's done) and, for companions, `[<PLAYER>'S JOB]` notes (each job under way: done steps and the current one). Both are always kept when a prompt is trimmed.
+
+## What 2.2.53 added
+
+- `GET /api/fw/npc/{key}/details`: name, nickname, male, dob, age, occupation, and `age_from_dob` (-1 with no date).
+- `POST /api/fw/npc/{key}/details` `{"name","nickname","sex":"male|female","dob":"YYYY-MM-DD","age","occupation","age_from_dob":true}`: any of them. A new date of birth without an age sets the age from it.
+- `POST /api/fw/memory/edit` takes `"importance"` (0 to 1), alone or with `"content"`.
+- `GET /api/fw/npc/{key}/history`: the conversation history lines (`time`, `speaker`, `text`).
+- `POST /api/fw/npc/{key}/history` `{"op":"edit|delete|add","time":"<the line's time>","speaker","text"}`.
+- `POST /api/v1/phone/message` `{"contact":"vn-0001","op":"edit|delete|add","time":"<the message's time>","from":"npc|player","text"}`: written into the thread; nothing is sent and nobody replies.
+
+## What 2.2.52 added
+
+- `world_horn` event text names the car: "<who>, in another car, is leaning on their horn (not <player>)" when it isn't the player's car.
+
+## What 2.2.51 added
+
+- `GET /api/v1/business/visit-log`: business visits planned, their history and what they set in motion (`consequences`).
+- `GET /api/v1/rollback` / `POST /api/v1/rollback {"wipe": true|false}`: an earlier save loaded, and the answer to it.
+- `POST /api/v1/open-folder {"what": "actions"|"triggers"|"saves", "name": "File.yaml"}`: opens it in File Explorer (Windows).
+- `POST /api/fw/memory/edit {"id", "content"}`, `POST /api/fw/diary/edit {"key", "time", "text"|"delete": true}`.
+- `POST /api/fw/whisper/uninstall`: stops local Whisper and deletes its folder.
+- Plugin command `APPRSTOP <tenths of a metre>`: how far from the player someone walking up to them stops. Config `approach_player_stop_m` (default 6.6).
+- Dashboard pages are served at their own paths (`/plugins`, `/npc/<id>/memories`); `#` links are converted.
+
+## What 2.2.50 added
+
+- Plugin command `ACT react <id> <threat>`: ViceNet's holds on them go (event block, calm, keep-task, tasks on foot) so the game's reactions take over. Never a companion.
+- Config: `friends_defend` (default on), `bystanders_react` (default on); `defend_250` records that they were switched on once.
+
+## What 2.2.49 added
+
+- Key events (plugin → ViceNet): `shift`, `ctrl` and `alt` are what Windows reports as held again (as before 2.2.46).
+- ACTION lines may also be written as a call: `ACTION: Name(key="value", ...)`.
+- InviteFriendToHangout: `person` may be a new friend's first name; they're made.
+
+## What 2.2.48 added
+
+- Plugin command `ROADSIDE <req> <x,y,z>` → `{"t":"roadside","req":..,"ok":..,"x":..,"y":..,"z":..}`: the game's point at the side of the road (GET_POSITION_BY_SIDE_OF_ROAD).
+- Business visit plans: each outcome's `follow_up` becomes a mission (source `business:followup`) when the visit ends that way.
+
+## What 2.2.47 added
+
+- ACTION lines: settings may also be written `key=value` or `KEY: value` after the action's name; a key ending in "?" is read without it.
+- Action `ReviveQuest`: an offer of the speaker's that expired (or went unanswered) in the last day is offered again and accepted.
+
+## What 2.2.46 added
+
+- Key events (plugin → ViceNet): `shift`, `ctrl` and `alt` are now the state the plugin's keyboard handler saw with that key.
+- `HangoutInfo.joined`: keys of the people who became companions for the outing (let go when it ends).
+- `follower_changed` with `hangout`: someone joined you for an outing (within 15 m).
+- Snapshot: `Player.Combat` is false when the game's flag has been on for 6 s with nobody fighting near the player.
+
+## What 2.2.45 added
+
+- `infight_stopped` (plugin → ViceNet) can carry `"ex": true`: someone let go in the last 3 minutes was put in a fight with the player by the game and was stopped.
+- Config: `combat_leash_m` defaults to 6 (was 10); `combat_circle_245` records the one-time change of a saved 10 to 6.
+- Decorator `holds_player_bag`: they hold the player's bag (the game's hand-over). The `GiveItemToPlayer` rule accepts it.
+
+## What 2.2.44 added
+
+- The business visit quest's second step is now `BusinessVisitStage` with `stage: "hear"` (it was `SpeakToNPC`). `BusinessVisitStage` takes `arrive`, `hear`, `yes`, `no`, `end` and `depart`.
+- A business visit's quest catches up to an outcome already reached: the earlier steps are done and `decide.params.chosen` is the visit's (`accept` / `refuse` / `end`).
+- `BizAgreed` / `BizRefused` are refused until one of the visitors has said what they want, even when they're forced by the player's own words.
+- The hangout steps `MeetGroup`, `SpendTimeTogether` and `PurchaseRefreshments` bring their `participantIds` (or everyone on the hangout) to the step's place.
+- During a hangout, the phone actions `MeetPlayer`, `VisitPlayer`, `PickUpPlayer`, `PlanMeetup` and `GroupMeet` aren't offered.
+
+## What 2.2.43 added
+
+- `PurchaseRefreshments` is done by any of the following within 150 m of its place during the outing: a purchase (`player_bought`, now also paid from the bank on foot), an `item_given` / `item_handed` from the player to someone on the hangout, or an `activity_recognized` / `player_activity` saying they're out for food or drinks or ate or drank. Its `radius` is at least 150.
+- `SpendTimeTogether`'s radius is at least 75.
+- A hangout is `tracked` from its start.
+
+## What 2.2.42 added
+
+- `GET /api/v1/hangouts`: `templates` (each with `id`, `name`, `activity`, `tier`, `steps` and `seed`), `plans` (the latest 30 outing ideas, each with organizer, text, activity, template, `when`, `by_text`, status, why and `quest_id`), and `templates_ok`.
+- `POST /api/v1/hangouts` takes:
+  - `organizer` (any person ID);
+  - `mode` (`start` / `invite`);
+  - `template` (an ID, `random`, or empty);
+  - `activity`, `participants` (person IDs) and `preferences`.
+
+  `start` starts the hangout. `invite` has the organizer text it as an offer.
+- Phone actions `PlanHangout` (`activity`, `place`, `time`, `participants`, `preferences`) and `CreateHangoutQuest`.
+- ViceNet.asi's clothset reply carries `hold`: the model outfit hold made before the change (`held` / `already` / `none` / `off` / `refused` / `player`). `GET /api/v1/outfit/transactions` shows it under `native` as `model_outfit_hold`.
+- The ACT `approach` command takes `brisk` as its argument (a brisk walk; `run` as before).
+
+## What 2.2.41 added
+
+- `GET /api/v1/clothing/rigs`:
+  - catalogue version, counts by rig, whether Hot-CofVIe is installed, rig evidence, and the kits asked for with no record;
+  - `?kit=<item>`: that item's rig (`male` / `female` / `unisex` / `unknown`), why, its record and evidence.
+- `GET /api/v1/outfit/transactions?who=<name|key|entity>`: each outfit transaction. Each has:
+  - the operation, the model and rig, the source and its rig;
+  - the requested and removed items, and what they wore before;
+  - identity kits before and after, the steps and the verification times;
+  - `applied` / `rejected` / `missing`, the result, the rollback and the persistence;
+  - the late checks;
+  - the entity generation before and after.
+- `POST /api/v1/actors/{id}/outfit/fix-outfit`: forgets their dressing failures and puts on the outfit they should have.
+- `POST /api/v1/actors/{id}/outfit/restore` `{"which":"original|personal|uniform|temporary"}`.
+- `POST /api/v1/actors/{id}/outfit/copy` takes `"adapted":"true"`. The default is an exact copy.
+- `POST /api/v1/actors/{id}/outfit/fix-face` now rebuilds identity, then their clothes.
+- The dashboard outfit call (`POST /api/fw/outfits/{id}`):
+  - `persist` takes `permanent` / `temporary` / `uniform` / `role_uniform`;
+  - `adapted` (bool) for copies;
+  - ops `restore` (with `what`) and `fixoutfit`.
+- ViceNet.asi's clothset reply carries `coll`, `orphans`, `held` and `waited_frames`.
+- **Story IDs and prepared missions (2.2.67).** Every story has a `uid` (`BV-1227-1044-K7Q2`), the same in the log and in the `storyId` of a mission that comes of it, and is kept with the save (the last 100). `result` says in a sentence how it went. A business visit's `business.followups` has one entry per ending that leads to a mission: `outcome` (`accept`/`refuse`), `state` (`preparing`, `ready`, `scheduled`, `started`, `offered`, `dropped`, `failed`), `error`, `questId`, `when`, `title`, `steps`, `people`, and `payload` (the mission as the quest system has it). `POST /api/v1/intel/stories/{id}/followup` tries again when the decided ending's mission couldn't be made. A mission can have `startsAtGameMinute`: taken on, it waits (`accepted`) and starts then.
+- `GET /api/v1/actors/{id}/connections` always has at least three relatives (2.2.67), as `bonds` (real people) or in `notMetYet` with `kind: "family"` and `relation`.
+- `GET /api/v1/intel/stories`: a business visit's story has a `business` view with:
+  - the stage, the timeline and what it's waiting on;
+  - the outcomes and the selected outcome;
+  - the participants, whether it took the fast path, the retries, and the vehicles wanted and made.
+- Business visit plans (planBiz) return `outcomes`. Each has `id` (`accept` / `refuse` / `negotiate` / `end`), `label`, `description`, `money`, `relationship`, `business`, `follow_up` and `ends`.
+- Action `BizEndTalk`: the visit ends with no decision.
+- Quests:
+  - `category: "hangout"` and a `hangout` object with the organizer, initiator, participants, names, tier, activity, `present` (game minutes per person), `with`, `rewarded`, `ended` and `surprises`.
+  - New objective types: `CollectParticipants`, `MeetGroup`, `SpendTimeTogether`, `PurchaseRefreshments` and `DropOffParticipants`. They're only for hangouts.
+  - Every quest has at most 5 objectives on any path. Branches can hold more in total.
+  - The mission maker's `blocks` take 1 to 5.
+- Actions `PlanHangout`, `CreateHangoutQuest`, `InviteFriendToHangout`, `ModifyHangout` and `CancelHangout`, with the decorators `can_plan_hangout`, `hangout_plan_open` and `hangout_open`.
+- Relationship-reward kinds `hangout_short`, `hangout_outing`, `hangout_extended`, `hangout_celebration` and `hangout_partial`.
+- Settings: `hangout_invites` (default true) and `hangout_invite_minutes` (default 90).
+
+## What 2.2.40 added
+
+- `GET /api/v1/memory/eligibility`: memory eligibility. Returns:
+  - `stats`: memories generated, plain records, insignificant events rejected, witness entries rejected, duplicates prevented, deferred to diary, memory calls avoided, queued jobs purged, background waits for the player, and rejected by type.
+  - `recent`: the latest 100 decisions. Each has the event, its type, the importance, the decision (`rejected` / `diary` / `queued` / `memory` / `plain_record`), the reason, the witnesses, the people it was kept for, whether a memory call was made, and the memories made.
+  - `thresholds`, `pending_observations`, `diary_notes_waiting` and `player_reply_pending`.
+- `GET /api/v1/memory/cleanup`: a dry run listing old segment memories that only record a greeting or nothing happening.
+- `POST /api/v1/memory/cleanup`:
+  - `{"apply":true}` sets those memories aside. They're kept on file and marked unused.
+  - `{"restore":true}` puts them back.
+- `GET /api/v1/dialogue/player_replies`: every line you said to someone. Each has its status (`pending` / `delivered` / `failed` / `cancelled` / `superseded`), the reason when there was no answer, the number of tries and how long it took.
+- `GET /api/v1/locomotion`: each walk now also has:
+  - `independent`, `arrival_radius_m`, `standing_spot`, `slot`, `speed` and `restart_reason`;
+  - `arrival_detected` and `completion_acknowledged`;
+  - `distance_to_target_m` and `distance_to_spot_m`;
+  - `not_stopped_why`, `pending_intent` and `arrived_not_said`.
+  
+  The top level adds `stale_updates_rejected` and `duplicate_arrivals_ignored`.
+- Settings: `mem_persist_importance` (default 5) and `mem_diary_importance` (default 3).
+- Loco reports from ViceNet.asi (`{"t":"loco"}`) carry, for independent walks, `arr`, `dm`, `slot`, `sx`/`sy`/`sz`, `spd`, `rs` and `indep`.
+
+## What 2.2.39 added
+
+- **Settings:** `retr_w_explicit`, `retr_w_request`, `retr_w_conversation`, `retr_w_entity`, `retr_w_commitment`, `retr_w_state`, `retr_convo_lines`, `retr_required_at`, `retr_min_score`, `retr_relative_cut`, `retr_cap_simple|ambient|standard|task|complex`, `retr_bias` (a map of action name to number, replaced whole on save) and `companion_casual_quests`.
+- **POST /api/v1/dialogue/respond**
+  - `npc` and `target` take any of a person's IDs.
+  - `target: "auto"` lets the recipient be chosen.
+  - An unknown target answers 404; it no longer defaults to the player. An empty target still means the player.
+  - The answer includes the resolved `npc` and `target`.
+- **POST /api/v1/dialogue:** `speaker` and `listener` take any ID; an unknown `listener` answers 404.
+- **GET /api/v1/dialogue/routing:** each line's routing (requested, subject, candidates, final, name_known, reason, fallback, fallback_why, ai_picked, responder, dropped).
+- **GET /api/v1/combat:** people's combat, fear and protection state, and the recorded changes.
+- **GET /api/v1/memory/attribution?npc=:** that person's memories with the events behind them (facts: initiator, recipient, subject, executor, utterance, outcome, as_given), the replaced summaries and the recalled context.
+- **GET /api/v1/clothing/slots[?item=]:** where the game's slots came from, the IS_META_PED_USING_COMPONENT state, slot names, and an item's slots.
+- **Memories** have `events`, `facts` and `invalid`.
+- **Decorators:** `can_attack_player`; `can_ask_player_for_help` is now really set.
+- **ViceNet.asi commands:** `METAUSE <req> <ped> <hash,...>` and `PROTECT <ped> <1|0>`. It sends `{"t":"prot"}` when it takes a fight with the player off a protected person.
+
+## What 2.2.38 added
+
+- `GET /api/v1/context/reports` now has `role_failures` (failed calls of roles with retries/JSON output: time, role, provider, model, who, why) and `by_role` (calls, tokens, cost per role). Each report's `retrieval` explains the action shortlist: the utterance, concepts, open request, follow-up flag, references, and each action's scores (required, selected or excluded, with reasons).
+- Roles (`GET/POST /api/roles`): `reasoning_effort` (low, medium, high or empty), `json_output` (bool) and `retries` (0-3) per role. There's a new role, `IntelEngine`.
+- `POST /api/fw/outfits/{id}` takes `persist` (`permanent` by default, `temporary` or `uniform`). The answer has `result` (the verified outfit result: status, applied, rejected, removed, actual, note) for wear and change, and `persist` (a message, for uniform).
+- `POST /api/v1/employees/bulk` `{keys:[...], do:"fire"|"fix_outfit"|"outfit_none"}`.
+- `GET /api/fw/employees`: each employee has `uniform` `{state, why, at, tries}`. Roles have `male_pieces` / `female_pieces`. `POST /api/fw/roles` `do:"clear_outfit_male"|"clear_outfit_female"`.
+- `POST /api/v1/workplace/spot` `{id, do:"remove"|"archive"|"restore"}`. Spots have `archived`.
+- `GET /api/v1/navigation/tasks`: independent NPCs' supervised trips (state, attempts, why, log). Companions never appear.
+- New actions: `RequestAssistance`, `AcceptAssistanceQuest`, `DeclineAssistanceQuest`. New decorators: `can_ask_player_for_help`, `assistance_ask_open`.
+- Settings: `quest_in_person`, `quest_in_person_cooldown_min`.
+- NPC records: `diary_upto`, `personal_clothes`, `last_good_clothes`, `outfit_revs`.
+
+## What 2.2.37 added
+
+- The dialogue context compiler: each dialogue line's prompt is built for what it needs (profiles simple, ambient, standard, task, complex, each with a token budget), with only the relevant actions in a compact form. Settings: `ctx_optimize` (off = the old prompts), `ctx_budget_simple` / `_ambient` / `_default` / `_task` / `_complex`, `ctx_dynamic_actions`, `ctx_max_actions`, `ctx_max_memories`, `ctx_max_exchanges`, `ctx_knowledge`, `ctx_conditional_vehicles`, `ctx_conditional_env`, `ctx_debug`.
+- `GET /api/v1/context/reports`: the last 60 compiled dialogue contexts (`profile`, `budget_tokens`, `estimated_tokens`, `section_tokens`, `eligible_actions`, `selected_actions`, `excluded_actions`, `memories`, `events`, `evicted`, `compile_ms`, `actual_input_tokens`, `cached_input_tokens`; with `ctx_debug` also `prompt` and `legacy_prompt` / `legacy_tokens`), plus `median_estimated` / `median_actual`. Each dialogue entry in the AI call log carries `context` (the same breakdown).
+- `POST /api/v1/actions` takes optional retrieval metadata (all optional; existing calls work unchanged): `compactDescription`, `intentTags`, `contextTags`, `categoryTags`, `priority`, `examples`, `requiredContext` (older name `contextRequirements`), `alwaysInclude` (still only when eligible, within the action cap and the budget, and when its required context matches). Registering, changing or deleting an action updates the index at once. A shortlisted mod action without a compactDescription gets its full parameter definitions; actions that aren't shortlisted never send their parameters.
+- `POST /api/v1/decorators` takes optional dialogue metadata: `includeInDialogue`, `topics`, `npcStates` (companion, in_vehicle, on_foot, combat, police, at_work, employee), `priority`, `tokenBudget` (trimmed at a sentence boundary), `essential` (never cut), `actions` (included whenever one of these actions is shortlisted). Called with the speaker's id.
+- New prompts `dialogue_system_compact` and `dialogue_user_compact` (editable). If you've edited the old dialogue prompts (`dialogue_system`, `dialogue_user`, `submodules/character`, `submodules/voice`, `submodules/rules`), lines keep using the old layout with your edits.
+
+## What 2.2.36 added
+
+- `GET /api/v1/intents`: conversation intents (why someone came over and whether it was really said): `intent_id`, `speaker`, `live_entity`, `name`, `target`, `reason`, `source` (visit, business, quest, approach, goover, intro), `topic`, `needs_intro`, `required`, `want_reply`, `state` (pending, queued, delivered, awaiting, completed, deferred, failed, cancelled), `attempts`, `quest_id`, `objective_id`, `visit_id`, `delivered_line`, plus a `log`.
+- New event `npc_intent_delivered` (`intent_id`, `source`, `topic`, `quest_id`, `objective_id`, `visit_id`): a line that carries the reason was actually played to the target.
+- `ApproachPlayer` params: `purpose`, `initiateConversation` (true by default when there is a purpose), `urgency`. With a purpose they say it on arrival and it stays owed until said; without one the approach is silent.
+- `outfit_changed` payload (2.2.36): `actor_id`, `requested_outfit`, `applied_components`, `rejected_components`, `actual_components`, `actual_description`, `status` (applied, partially_applied, rejected, repaired, rolled_back, unverified), `identity_preserved`. Only sent when something really changed. `GET /api/v1/outfits/transactions`: the recent verified changes.
+- Quest objectives: `SpeakToNPC` takes `topic`, `requiredIntent`, `requirePlayerInitiation`, `requireAcknowledgement`. `CollectMoney` takes `topic`, `agreement` (`required` by default, or `none`), `reason`. `TransferMoney` takes `autoPay`. New `VisitPlayer` (`actorId`, `destinationMode`, `locationKey`, `purpose`, `requiredTopic`, `requireConversation`, `requirePlayerResponse`, `allowReschedule`) and `BusinessVisitStage` (`stage`: arrive, yes, no, depart; used by business visits).
+- Branching on any objective: `onSuccess`, `onFailure`, `onDecision` (MakeDecision option → objective id), `outcomeId`, `endsQuest`. Without them, objectives run in order as before.
+- Quests carry `transactions` (`transactionId`, `questId`, `objectiveId`, `kind`, `senderId`, `senderName`, `recipientId`, `recipientName`, `amount`, `currency`, `item`, `reason`, `status`: pending, completed, ledger, failed, uncertain) and `followUpOf`. `POST /api/v1/quests/{id}/transactions/{objectiveId}` `{"status":"completed"|"failed"}` settles an uncertain one. New event `quest_transaction`.
+- Templates: `debt_collector` is now MeetNPC, SpeakToNPC, CollectMoney, ReportBack. New `business_protection_visit` and `personal_assistance_visit` (`encounter: true`: the giver comes to you; no text offer). Templates can have 2 to 5 steps (the mission maker still takes 2 or 3).
+
+## What 2.2.35 added
+
+- `GET /api/v1/locomotion` now also returns `companions` (each companion on foot: `mode` — FormationFollow, NativeRouteFollow, BreadcrumbRoute, NarrowPassage, Recovering, Arrived — `distance_m`, `to_spot_m`, `separated`, `recovery_step`, `single_file`, `on_your_path`, `mode_since`), `introductions` (per NPC pair: `state` unknown / ready / introduced / deferred / declined, `exchanges`, `need`) and `routing` (why a line did or didn't get a continuation).
+- New event `npc_introduced_self` (`vn_id`, `name`, `to`): an NPC told another NPC their first name; the listener knows it from then on (kept, source "they introduced themselves").
+- Prompt data: `TargetNameKnown` (false when the speaker doesn't know the name of who they talk to; `TargetName` is then a description, never the name).
+
+## What 2.2.34 added
+
+- Decorators `asked_along(actor)` (the player or a companion asked them to come along in the last 2 minutes) and `with_player_or_asked(actor)`. The built-in rules: FollowPlayer needs `asked_along == true`; BecomeCompanion and FollowPlayerInCar need `with_player_or_asked == true`.
 
 ## What 2.2.33 added
 
@@ -766,3 +1145,12 @@ No new endpoints or settings.
 
 ---
 ViceNet is not affiliated with SkyrimNet; the API mirrors its design so its ideas (and modders) carry over.
+
+
+## ViceNet 2.3.5
+
+- `GET /api/v1/navigation/trace` returns up to 4,096 recent ViceNet movement records, newest first. Use `?npc=NAME_OR_ID` to filter and `download=1` to export JSON. Each record includes the task owner, movement native, coordinates, separation, speed and raw navmesh result. Trace issue records also appear under `[path]` in the session log.
+- `GET /api/v1/phone/threads/{id}` includes independent `last_in_person` and `last_text` timestamps. A zero timestamp indicates no recorded event.
+- `GET /api/fw/employees` includes `coords` as `[x,y,z]` for workplaces with known coordinates.
+- `POST /api/fw/workplaces` accepts `{"place":"...","do":"delete"}`. It closes the player's business, removes the staff records and ledger, and clears its unfinished business visits. Active staff remember why they were fired. Property ownership, other operators in the building, and completed visit history remain recorded.
+- `POST /api/fw/roles` accepts `{"role":"old name","do":"edit","name":"new name","description":"..." }` or `{"role":"...","do":"delete"}`. A rename updates the active assignments. Deletion removes the role and all its staff records and fires active employees in the role.

@@ -84,13 +84,22 @@ func apiV1(mux *http.ServeMux) {
 			"docs": "the dashboard's API page, or API.md next to ViceNet.exe"})
 	})
 
-	apiPaired(h)     // (pairedapi.go) two-person animations for mods
-	apiWorn(h)       // (2.1.28 outfitwear.go) a mod's list of the clothing pieces someone has on
-	apiActorMeta(h)  // (2.1.28 apimeta.go) a mod's own fields on a person, shown with where they came from
-	apiStatusTags(h) // (statustags.go) a mod's few words on a person, shown with them in prompts
-	apiLife(h)       // (2.2.2 apilife.go) schedules, homes, work, tourists, households, and 2.1.47-2.2.1's features
-	apiQuests(h)     // (2.2.5 quest_api.go) quests
-	apiGoto(h)       // (2.2.6 actor_goto.go) send someone somewhere, hear back how it went
+	apiPaired(h)      // (pairedapi.go) two-person animations for mods
+	apiWorn(h)        // (2.1.28 outfitwear.go) a mod's list of the clothing pieces someone has on
+	apiActorMeta(h)   // (2.1.28 apimeta.go) a mod's own fields on a person, shown with where they came from
+	apiStatusTags(h)  // (statustags.go) a mod's few words on a person, shown with them in prompts
+	apiVision(h)      // (2.2.61) OmniSight's cached perception (never a picture or a request)
+	apiRomance(h)     // (2.2.66) who's with whom, on ViceNet's own bonds
+	apiConnections(h) // (2.2.61) an NPC's connections, thought-up contacts
+	apiLife(h)        // (2.2.2 apilife.go) schedules, homes, work, tourists, households, and 2.1.47-2.2.1's features
+	apiQuests(h)      // (2.2.5 quest_api.go) quests
+	apiHangouts(h)    // (2.2.41 hangouttpl.go) hangouts from the dashboard
+	apiBizVisits(h)   // (2.2.51 bizconseq.go) business visits, how they went, what they set in motion
+	apiOpenFolder(h)  // (2.2.51 openfolder.go) the YAML folders in File Explorer
+	apiRollback(h)    // (2.2.51 rollback.go) an earlier save loaded: wipe what hasn't happened yet?
+	apiGoto(h)        // (2.2.6 actor_goto.go) send someone somewhere, hear back how it went
+	apiSituations(h)  // (2.2.59 situation.go) the ongoing situations, and one person's view of them
+	apiWorld(h)       // (2.2.56 worldapi.go) the World Registry: properties, organizations, offices, parties, gangs, territories
 
 	// ---- mods
 	h("POST /api/v1/mods/register", func(w http.ResponseWriter, r *http.Request) {
@@ -229,6 +238,9 @@ func apiV1(mux *http.ServeMux) {
 			CategoryStr             string `json:"categoryStr"`
 			CustomCategory          string `json:"customCategory"`
 			CallbackURL             string `json:"callbackUrl"`
+			// (2.2.37) optional retrieval metadata: a mod's actions only reach a line when they're relevant
+			apiActionMeta
+			ContextReqs []string `json:"contextRequirements"` // older name for requiredContext
 		}
 		if readJSON(r, &in) != nil || in.Name == "" {
 			fail(w, 400, "name is required")
@@ -262,6 +274,9 @@ func apiV1(mux *http.ServeMux) {
 			fail(w, 400, err.Error())
 			return
 		}
+		meta := in.apiActionMeta
+		meta.RequiredContext = append(meta.RequiredContext, in.ContextReqs...)
+		setActionMetaFull(in.Name, meta)
 		ok(w, nil)
 	})
 	h("GET /api/v1/actions/{name}", func(w http.ResponseWriter, r *http.Request) {
@@ -273,6 +288,7 @@ func apiV1(mux *http.ServeMux) {
 			fail(w, 404, "no API-registered action with that name (file actions are removed by deleting their YAML)")
 			return
 		}
+		dropActionMetaFromMod(r.PathValue("name")) // (2.2.37) out of the action index too
 		ok(w, nil)
 	})
 	h("POST /api/v1/actions/{name}/check", func(w http.ResponseWriter, r *http.Request) {
@@ -521,6 +537,17 @@ func apiV1(mux *http.ServeMux) {
 			fail(w, 400, "speaker and text are required")
 			return
 		}
+		if id, found := resolveActorID(in.Speaker); found { // (2.2.39) any of the person's IDs
+			in.Speaker = id
+		}
+		if in.Listener != "" {
+			id, found := resolveActorID(in.Listener)
+			if !found {
+				fail(w, 404, "no such listener around: "+in.Listener)
+				return
+			}
+			in.Listener = id
+		}
 		n := npcSnapshot(in.Speaker)
 		if in.Remember == nil || *in.Remember {
 			addDialogue(in.Speaker, in.Listener, in.Text, "api", false, "")
@@ -547,8 +574,27 @@ func apiV1(mux *http.ServeMux) {
 			return
 		}
 		npc, tgt, trig := in.NPC, firstNonEmpty(in.Target, "player"), in.Trigger
+		// (2.2.39) actors by any ID (ped id, ViceNet ID, key, UUID), name knowledge irrelevant; "auto": the
+		// recipient is chosen like an unsolicited line's; a target that isn't around is an error, never the player
+		if id, found := resolveActorID(npc); found {
+			npc = id
+		} else {
+			fail(w, 404, "no such speaker around: "+in.NPC)
+			return
+		}
+		switch strings.ToLower(tgt) {
+		case "auto":
+			tgt = autoRecipient("", "")
+		default:
+			id, found := resolveActorID(tgt)
+			if !found {
+				fail(w, 404, "no such target around: "+in.Target+" (it isn't sent to the player instead)")
+				return
+			}
+			tgt = id
+		}
 		requestSpeak(P1Directed, "", trig, 0, func(t *SpeechTurn) { npcRespondT(npc, tgt, trig, 0, t) })
-		ok(w, nil)
+		ok(w, map[string]any{"npc": npc, "target": tgt})
 	})
 	h("POST /api/v1/dialogue/purge", func(w http.ResponseWriter, r *http.Request) {
 		// PurgeDialogue: clears audio, the line being written and every waiting request to speak

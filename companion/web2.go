@@ -130,7 +130,10 @@ func webV2(mux *http.ServeMux) {
 			}
 		}
 		logMu.Unlock()
-		scene, at := sceneDescription()
+		scene, at, here := sceneDescriptionRaw() // (2.2.61) the last one even after you've moved on (marked)
+		if scene != "" && !here {
+			scene += " (where you were: you've moved on since)"
+		}
 		var evs []map[string]any
 		for _, e := range recentEvents("", 12) {
 			evs = append(evs, e.public())
@@ -302,6 +305,12 @@ func webV2(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/fw/npc", func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("id")
 		n := npcSnapshot(id)
+		if n.Key == "" { // (2.2.61) a ViceNet ID (vn-0123: links from the World tab, the World Registry)
+			if p, ok := personaByID(strings.TrimPrefix(id, "vn:")); ok {
+				id = firstNonEmpty(p.UUID, p.Key)
+				n = npcSnapshot(id)
+			}
+		}
 		if n.Key == "" {
 			// (1.23) by name (links from the Live Feed)
 			for _, x := range allNPCs() {
@@ -708,6 +717,7 @@ func webV2(mux *http.ServeMux) {
 			Importance           float64
 		}
 		_ = readBody(r, &in)
+		in.Content = fillPrefill(in.Content, npcSnapshot(firstNonEmpty(memKey(in.ID), in.ID))) // (2.3.6)
 		if storeMemory(in.ID, in.Content, MemoryOpts{Importance: in.Importance, Emotion: in.Emotion, Source: "manual"}) == nil {
 			fail(w, 400, "unknown NPC or empty memory")
 			return
@@ -719,7 +729,7 @@ func webV2(mux *http.ServeMux) {
 		_ = readBody(r, &in)
 		ok(w, map[string]bool{"deleted": deleteMemory(in.ID)})
 	})
-	mux.HandleFunc("POST /api/fw/memory/flush", func(w http.ResponseWriter, r *http.Request) { closeSegments(true); ok(w, nil) })
+	mux.HandleFunc("POST /api/fw/memory/flush", func(w http.ResponseWriter, r *http.Request) { closeSegments(true); flushMemBatches(); ok(w, nil) })
 	mux.HandleFunc("GET /api/fw/scene/items", func(w http.ResponseWriter, r *http.Request) { ok(w, sceneInventoryStatus()) })
 	mux.HandleFunc("POST /api/fw/knowledge/restore", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -773,6 +783,14 @@ func webV2(mux *http.ServeMux) {
 			return
 		}
 		ok(w, nil)
+	})
+	mux.HandleFunc("POST /api/fw/whisper/uninstall", func(w http.ResponseWriter, r *http.Request) { // (2.2.51)
+		n, err := uninstallWhisper()
+		if err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+		ok(w, map[string]any{"freed_mb": n / 1048576})
 	})
 	mux.HandleFunc("POST /api/fw/whisper/stop", func(w http.ResponseWriter, r *http.Request) {
 		updateConfig(func(c *Config) { c.WhisperAutoStart = false })

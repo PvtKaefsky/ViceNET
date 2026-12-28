@@ -150,7 +150,7 @@ func syncNativeUI() {
 	}
 	// TALK prompt on the person faced, close, on foot, not fighting, text box closed
 	want := ""
-	if c.NativePrompt && !s.Player.Veh && !s.Player.Shooting && !s.Player.Combat {
+	if c.NativePrompt && !s.Player.Veh && !s.Player.Shooting && !playerReallyFighting(s) {
 		uiMu.Lock()
 		open := menuOpen
 		uiMu.Unlock()
@@ -175,7 +175,7 @@ func syncNativeUI() {
 	nuiMu.Lock()
 	curOn, curLbl := promptOn, promptLbl
 	nuiMu.Unlock()
-	if curOn != "" && want != curOn && c.NativePrompt && !s.Player.Veh && !s.Player.Shooting && !s.Player.Combat {
+	if curOn != "" && want != curOn && c.NativePrompt && !s.Player.Veh && !s.Player.Shooting && !playerReallyFighting(s) {
 		uiMu.Lock()
 		open := menuOpen
 		uiMu.Unlock()
@@ -427,4 +427,45 @@ func promptThroughScenario(id string) bool {
 		return true
 	}
 	return emotedRecently(id)
+}
+
+// playerReallyFighting (2.2.45): the game's combat flag on the player is often left on with nothing going on (it was
+// set as he arrived at his gas station for a visit, "Jason is in a fight", with nobody fighting), and it hid TALK on
+// everyone. It counts only with someone near really fighting (shooting, in a melee, or in combat with a threat).
+func playerReallyFighting(s *Snapshot) bool {
+	if s == nil || !s.Player.Combat {
+		return false
+	}
+	for _, p := range s.Peds {
+		if p.Dead || !p.Human || s.distToPlayer(p) > 60 || p.Follower || p.Guard {
+			continue
+		}
+		// (2.2.57) never through the player's own flag: inRealFight counts "in combat with the player, the player
+		// in combat" as a threat, so a stale flag on someone near kept the player's stale flag "real" and the other
+		// way round, and everyone around went on as if a fight was on
+		if p.Shoot || p.Mel || attackingPlayer(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// staleCombatFilter (2.2.46): the game can leave the player's combat flag on long after a fight (or set it with
+// nobody fighting at all). Driving around afterwards, every place you passed became "Jason is in a fight at …"
+// (122 times in one minute), the narrator wrote of "his fight", and Tanya wouldn't get in the car "after you just
+// threw hands". After 6 s of the flag with nobody near really fighting (nobody shooting, in a fist fight or in a
+// real fight, you not shooting) it's off for everything in ViceNet; the moment someone fights, it's on again.
+var staleCombatSince time.Time
+
+func staleCombatFilter(s *Snapshot) {
+	if s == nil || !s.Player.Combat || s.Player.Shooting || playerReallyFighting(s) {
+		staleCombatSince = time.Time{}
+		return
+	}
+	if staleCombatSince.IsZero() {
+		staleCombatSince = s.At
+	}
+	if s.At.Sub(staleCombatSince) >= 6*time.Second {
+		s.Player.Combat, s.Player.CombatGM = false, true
+	}
 }

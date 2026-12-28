@@ -29,7 +29,15 @@ type Decorator struct {
 	Value       any      `json:"value,omitempty"`
 	Template    string   `json:"template,omitempty"`
 	URL         string   `json:"url,omitempty"`
-	fn          jFunc
+	// (2.2.37) optional, for the dialogue context compiler: when this decorator's output goes into a line
+	IncludeInDialogue bool     `json:"includeInDialogue,omitempty"` // put its output in dialogue lines (called with the speaker)
+	Topics            []string `json:"topics,omitempty"`            // only when what's said is about one of these
+	NPCStates         []string `json:"npcStates,omitempty"`         // only in these states (companion, in_vehicle, combat, at_work...)
+	Priority          int      `json:"priority,omitempty"`
+	TokenBudget       int      `json:"tokenBudget,omitempty"` // trimmed (at a sentence boundary) to about this many tokens
+	Essential         bool     `json:"essential,omitempty"`   // never cut by the budget
+	Actions           []string `json:"actions,omitempty"`     // included whenever one of these actions is shortlisted
+	fn                jFunc
 }
 
 var (
@@ -289,7 +297,7 @@ func actorInfo(id string) map[string]any {
 				return gm
 			}
 			return n.Mood
-		}(), "moodWhy": func() string { _, w := gameMoodOf(n.ID); return w }(), "isPolice": n.Police, "group": n.Group, "isFollower": n.Following,
+		}(), "moodWhy": func() string { _, w := gameMoodOf(n.ID); return w }(), "isPolice": n.Police, "group": n.Group, "isFollower": n.Following, "askedAlong": askedAlong(n.ID), "joinOK": n.Following || n.Guard || askedAlong(n.ID),
 		"isBodyguard": n.Guard, "isPersistent": n.Persistent, "items": jValue(n.Items), "bucked": int64(n.Bucked),
 		"voice": func() string { v, _ := effectiveVoice(*n); return v }(), "gameVoice": fmt.Sprintf("%08X", uint32(n.GameVoice)), "packages": jValue(packageNames(n.ID)),
 		"memoryCount": int64(len(n.Memories)), "__str__": n.Name,
@@ -323,8 +331,29 @@ func actorInfo(id string) map[string]any {
 	} else {
 		m["bizOpen"] = false
 	}
+	m["holdsBag"] = holdsBag(*n)        // (2.2.45) they hold the player's bag: they can give it back
+	_, lapsed := revivableQuest(n.VNID) // (2.2.47) an offer of theirs ran out lately
+	m["lapsedQuest"] = lapsed
+	_, onHangout := activeHangoutOf(n.Key) // (2.2.41) the hangout actions
+	planOpen := latestPlan(n.Key) != nil
+	m["canHangout"] = hangoutOK(*n) && !onHangout
+	m["questRecoveryOpen"] = n.VNID != "" && questRecoveryOpen(*n) // (2.3.6)
+	{                                                              // (2.3.6) the business they work at, own or manage
+		s := currentWorld()
+		m["workplaceManagerCallable"] = workplaceLeaderCallable(*n, s, "manager")
+		m["workplaceOwnerCallable"] = workplaceLeaderCallable(*n, s, "owner")
+		m["businessSaleOpen"] = businessSaleOpen(*n)
+		m["businessOfferOpen"] = businessOfferOpen(*n)
+		m["businessOfferAccepted"] = businessOfferAccepted(*n)
+	}
+	m["hangoutPlanOpen"] = planOpen
+	m["hangoutOpen"] = onHangout || planOpen
+	_, ipOpen := inPersonOffer(n.Key)
+	m["assistAskOpen"] = ipOpen                    // (2.2.38) AcceptAssistanceQuest / DeclineAssistanceQuest
 	m["askedForNumber"] = playerAskedForNumber(*n) // (2.0.61) ShareNumber
 	if ok && s != nil {
+		m["canAskHelp"] = canAskInPerson(p, *n, s)                             // (2.2.38) RequestAssistance (the 2.2.38 build never set it)
+		m["canAttackPlayer"], _ = canActorAttackTarget(p.ID, "player", "rule") // (2.2.39) the one hostility check
 		m["health"] = int64(p.HP)
 		m["isDead"] = p.Dead
 		m["isInCombat"] = p.Combat
@@ -341,6 +370,8 @@ func actorInfo(id string) map[string]any {
 		_, ec := nearestCar(s, p, false, 40)
 		_, dc := nearestCar(s, p, true, 30)
 		m["emptyCarNearby"], m["drivenCarNearby"] = ec, dc
+		_, pc := playerCarNear(s, p, 60) // (2.2.70)
+		m["playerCarNearby"] = pc
 		m["carNearby"] = len(s.Vehs) > 0
 		near60 := false // (2.1.50) a car (not the player's) within 60 m: HijackCarForPlayer
 		for _, v := range s.Vehs {
@@ -460,10 +491,26 @@ func init() {
 	}
 	boolDeco("is_follower", "Following the player (ViceNet companion or bodyguard).", func(m map[string]any) bool { return jTruthy(m["isFollower"]) })
 	boolDeco("is_bodyguard", "The player's bodyguard.", func(m map[string]any) bool { return jTruthy(m["isBodyguard"]) })
+	boolDeco("asked_along", "(2.2.34) The player (or one of their companions) asked them to come along in the last 2 minutes.", func(m map[string]any) bool { return jTruthy(m["askedAlong"]) })
+	boolDeco("with_player_or_asked", "(2.2.34) Already with the player, or asked to come along in the last 2 minutes.", func(m map[string]any) bool { return jTruthy(m["joinOK"]) })
 	boolDeco("knows_numbers", "Has other people's phone numbers (1.23).", func(m map[string]any) bool { return jTruthy(m["knowsNumbers"]) })
 	boolDeco("customer_at_counter", "(2.2.11) At work with a walk-in customer in front of them (ServeCustomer / TurnAwayCustomer).", func(m map[string]any) bool { return jTruthy(m["custAt"]) })
 	boolDeco("is_customer", "(2.2.11) A walk-in customer talking to the staff (CustomerDone).", func(m map[string]any) bool { return jTruthy(m["custSelf"]) })
 	boolDeco("mission_handover", "(2.2.11) Hands the player something for a mission step they're in (AcquireItem).", func(m map[string]any) bool { return jTruthy(m["questHandover"]) })
+	boolDeco("can_attack_player", "(2.2.39) They may attack the player: not a companion, and not a friend (Friend or closer) who's in the player's contacts.", func(m map[string]any) bool { return jTruthy(m["canAttackPlayer"]) })
+	boolDeco("can_ask_player_for_help", "(2.2.38) They know the player well enough to ask him for help in person now (RequestAssistance): a contact, or a companion asking something small (Companion casual quests on); not asked lately.", func(m map[string]any) bool { return jTruthy(m["canAskHelp"]) })
+	boolDeco("assistance_ask_open", "(2.2.38) They asked the player for help in person and it waits on his answer (AcceptAssistanceQuest / DeclineAssistanceQuest).", func(m map[string]any) bool { return jTruthy(m["assistAskOpen"]) })
+	boolDeco("has_lapsed_quest", "(2.2.47) An offer of theirs to the player ran out (or went unanswered) in the last day: ReviveQuest brings it back.", func(m map[string]any) bool { return jTruthy(m["lapsedQuest"]) })
+	boolDeco("holds_player_bag", "(2.2.45) They're holding the player's bag for them (the game's hand-over): GiveItemToPlayer gives it back.", func(m map[string]any) bool { return jTruthy(m["holdsBag"]) })
+	boolDeco("workplace_manager_callable", "(2.3.6) They work at a business whose manager is someone else and alive (CallWorkplaceManager).", func(m map[string]any) bool { return jTruthy(m["workplaceManagerCallable"]) })
+	boolDeco("workplace_owner_callable", "(2.3.6) They work at (or manage) a business whose owner is someone else, alive and not the player (CallWorkplaceOwner).", func(m map[string]any) bool { return jTruthy(m["workplaceOwnerCallable"]) })
+	boolDeco("business_sale_open", "(2.3.6) They own or manage a business that isn't the player's (OfferBusinessForSale).", func(m map[string]any) bool { return jTruthy(m["businessSaleOpen"]) })
+	boolDeco("business_offer_open", "(2.3.6) An offer of theirs to sell their business to the player is open (DeclineBusinessOffer).", func(m map[string]any) bool { return jTruthy(m["businessOfferOpen"]) })
+	boolDeco("business_offer_accepted", "(2.3.6) The player accepted their offer to sell the business (SellBusiness).", func(m map[string]any) bool { return jTruthy(m["businessOfferAccepted"]) })
+	boolDeco("quest_recovery_open", "(2.3.6) In a running job or hangout step that has people at a place, or a visit (the quest recovery actions).", func(m map[string]any) bool { return jTruthy(m["questRecoveryOpen"]) })
+	boolDeco("can_plan_hangout", "(2.2.41) Close enough to the player to plan an outing with him (a companion, or someone who likes him; an employee only with a real friendship) and not on one now (PlanHangout).", func(m map[string]any) bool { return jTruthy(m["canHangout"]) })
+	boolDeco("hangout_plan_open", "(2.2.41) They proposed an outing the player hasn't agreed to yet (CreateHangoutQuest / ModifyHangout).", func(m map[string]any) bool { return jTruthy(m["hangoutPlanOpen"]) })
+	boolDeco("hangout_open", "(2.2.41) Planning an outing with the player, or on one (InviteFriendToHangout / CancelHangout).", func(m map[string]any) bool { return jTruthy(m["hangoutOpen"]) })
 	boolDeco("business_visit_open", "(2.2.10) On a business visit to the player's place that hasn't been decided yet (BizAgreed / BizRefused).", func(m map[string]any) bool { return jTruthy(m["bizOpen"]) })
 	boolDeco("number_talk_ok", "(2.0.61) A real conversation with the player (3+ lines each way in the last 30 min) where numbers or plans came up, and they haven't attacked the player in the last 2 hours.", func(m map[string]any) bool { return jTruthy(m["numberTalkOK"]) })
 	boolDeco("asked_for_number", "(2.0.61) The player asked them for a phone number in the last 5 minutes.", func(m map[string]any) bool { return jTruthy(m["askedForNumber"]) })
@@ -478,6 +525,7 @@ func init() {
 	boolDeco("role_has_outfit", "Their role (as the player's employee) has an outfit set (2.1.60).", func(m map[string]any) bool { return jTruthy(m["roleHasOutfit"]) })
 	boolDeco("car_within_60m", "A car that isn't the player's within 60 m (2.1.50).", func(m map[string]any) bool { return jTruthy(m["carWithin60"]) })
 	boolDeco("empty_car_nearby", "An empty car within 40 m (1.17).", func(m map[string]any) bool { return jTruthy(m["emptyCarNearby"]) })
+	boolDeco("player_car_nearby", "The car the player was last in, within 60 m with nobody at its wheel (2.2.70).", func(m map[string]any) bool { return jTruthy(m["playerCarNearby"]) })
 	boolDeco("driven_car_nearby", "Someone driving a car within 30 m (1.17).", func(m map[string]any) bool { return jTruthy(m["drivenCarNearby"]) })
 	boolDeco("car_nearby", "Any vehicle close by (1.21).", func(m map[string]any) bool { return jTruthy(m["carNearby"]) })
 	boolDeco("others_nearby", "Someone other than the player close by (1.21).", func(m map[string]any) bool { return jTruthy(m["othersNearby"]) })

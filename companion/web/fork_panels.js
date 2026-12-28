@@ -16,8 +16,8 @@ window.vwDone=(w=VW)=>localStorage.setItem('vn-vw-'+w.p,w.started);
 
 let inUse={};
 const baseSetup=pages.setup,baseLLM=wzLLM;
-pages.setup=async()=>{const at=location.hash,[{roles,tts},{done}]=await Promise.all([get('/api/providers'),get('/api/setup')]),users={};
- if(location.hash!==at)return new Promise(()=>{});
+pages.setup=async()=>{const at=curHash(),[{roles,tts},{done}]=await Promise.all([get('/api/providers'),get('/api/setup')]),users={};
+ if(curHash()!==at)return new Promise(()=>{});
  for(const r of roles)if(r.name!=='decisions')(users[r.provider]??=[]).push(r);
  const [provider,own]=Object.entries(users).sort((a,b)=>b[1].length-a[1].length)[0];
  inUse={provider,model:own[0].models?.[0]?.name};

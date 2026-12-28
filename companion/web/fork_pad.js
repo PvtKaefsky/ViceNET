@@ -27,7 +27,7 @@ const forkKeybindBtn=keybindBtn;keybindBtn=(f,v)=>`<div>${forkKeybindBtn(f,v)}<d
 const forkSetKey=setKey;setKey=(f,v)=>{forkSetKey(f,v);forkPaint()};
 const forkLangSelect=langSelect;langSelect=()=>{const h=forkNotes();return `${forkLangSelect()}<span class="fork-vn" data-h="${esc(h)}">${h}</span>`};
 function forkCancelKey(){if(!keyListen)return;try{keyListen.cancel()}catch{}}
-window.addEventListener('hashchange',forkCancelKey,true);
+for(const n of ['hashchange','popstate'])window.addEventListener(n,forkCancelKey,true);
 for(const n of ['click','auxclick','contextmenu'])document.addEventListener(n,e=>{if(!e.target.closest('.listening'))forkCancelKey()},true);
 const forkListenKey=listenKey;listenKey=field=>{forkListenKey(field);const b=document.getElementById('kbb-'+field);if(b)b.textContent=PAD_PROMPT;
  const mine=keyListen,ignore=padPressed(),order=[];
