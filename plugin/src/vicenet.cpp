@@ -1279,6 +1279,38 @@ void compWarpReset(const Entity& p) {
 
 void bagLeave(const Entity& p);  // baghandover.h: the player's bag on their back is kept
 #include "explosion.h"  // which explosion types are one
+#include "bodykeep.h"   // a dead companion's body stays
+struct KeptBody { Entity ped; uint64_t at; };
+KeptBody g_bodies[8];
+bool keptBody(const Entity& p) { for (auto& b : g_bodies) if (b.ped.valid() && b.ped == p) return true; return false; }
+void keepBody(const Entity& p) {
+    int slot = 0;
+    for (int i = 0; i < 8; ++i) {
+        if (!g_bodies[i].ped.valid() || g_bodies[i].ped == p) { slot = i; break; }
+        if (g_bodies[i].at < g_bodies[slot].at) slot = i;
+    }
+    if (g_bodies[slot].ped.valid() && !(g_bodies[slot].ped == p) && ENTITY::DOES_ENTITY_EXIST(g_bodies[slot].ped)) {
+        bagLeave(g_bodies[slot].ped);
+        Entity q = g_bodies[slot].ped; ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&q));  // the oldest goes
+    }
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
+    g_bodies[slot] = KeptBody{p, nowMs()};
+    logLine("ViceNet: a companion died: the body stays until you are far away or 10 minutes pass");
+}
+// every tick: a kept body goes back to the game once you're far from it or its time is up
+void bodyTick(const Vector3& pc) {
+    for (auto& b : g_bodies) {
+        if (!b.ped.valid()) continue;
+        if (!ENTITY::DOES_ENTITY_EXIST(b.ped)) { b = KeptBody{}; continue; }
+        if (!PED::IS_PED_DEAD_OR_DYING(b.ped, TRUE)) { b = KeptBody{}; continue; }  // got up again: not a body
+        Vector3 c = ENTITY::GET_ENTITY_COORDS(b.ped, FALSE);
+        if (bodyLetGo(b.at, nowMs(), c.x - pc.x, c.y - pc.y, c.z - pc.z)) {
+            bagLeave(b.ped);
+            Entity q = b.ped; ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&q));
+            b = KeptBody{};
+        }
+    }
+}
 // (2.2.45) someone just let go: for 3 minutes they never fight you. Priya, Kristen and Natasha were dismissed with
 // guns in hand right after a shoot-out (you still armed): back in their own relationship group, with the bodyguard's
 // "never flee" and "fight armed or unarmed" still set, the game had all three in a fight within half a second, and
@@ -1327,8 +1359,10 @@ void releaseComp(const Entity& p) {
         // moment she quit, with you at the wheel); ViceNet lets them out once you stop or get out
         Entity meV = PED::GET_VEHICLE_PED_IS_USING(PLAYER::PLAYER_PED_ID(), FALSE);
         bool ridingWithMe = meV.valid() && PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) && PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == meV;
-        if (!PED::IS_PED_DEAD_OR_DYING(p, TRUE)) bagLeave(p);  // (PR #103) the bag they carry for you is kept
-        if (!ridingWithMe) {
+        const bool gone = PED::IS_PED_DEAD_OR_DYING(p, TRUE);
+        if (!gone) bagLeave(p);  // (PR #103) the bag they carry for you is kept
+        if (gone) keepBody(p);   // bodykeep.h: the body stays a while
+        else if (!ridingWithMe) {
             TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
             TASK::TASK_WANDER_STANDARD(p, 10.f, 10);
             Entity q = p;
@@ -4488,6 +4522,7 @@ void sendSnapshot() {
     Vector3 pc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
     scanPeds(me, pc);
     calmNear(me, pc);
+    bodyTick(pc);
     evBlockTick();      // (2.2.39)
     protTick(me, pc);   // (2.2.39)
     if (g_muteSpeech) applyMute(true);
@@ -6621,7 +6656,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         markOurs(p);
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
     } else if (sstarts(name, "release")) {
-        if (!findComp(p)) { bagLeave(p); Entity q = p; ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&q)); }
+        if (!findComp(p) && !keptBody(p)) { bagLeave(p); Entity q = p; ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&q)); }  // a kept body waits for bodyTick
     } else if (sstarts(name, "use_near")) {
         // (1.19) "x,y,z": the game's nearest free activity point there (the bench/wall/bar someone else is using)
         Vector3 c = parseXYZ(arg);
