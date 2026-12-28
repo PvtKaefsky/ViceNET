@@ -494,6 +494,14 @@ func bizStatementLocked(b WRBusinessRef, p WRProperty, role string, n NPC) strin
 	owner, ownerUp := bizPersonLocked(b.OwnerID)
 	mgr, mgrUp := bizPersonLocked(b.ManagerID)
 	bowner := ownerWordsLocked(p)
+	for _, nm := range []string{owner, mgr, bowner} { // (2.3.8) names they're given as facts: never masked
+		toldName(n.Key, nm)
+	}
+	for _, id := range append([]string{b.PrevOwnerID}, b.PrevManagerIDs...) {
+		if nm, _ := bizPersonLocked(id); nm != "" {
+			toldName(n.Key, nm)
+		}
+	}
 	where := b.Name
 	if !strings.EqualFold(b.Name, p.Name) {
 		where += " (in " + p.Name + ")"
@@ -583,6 +591,7 @@ func bizStatementLocked(b WRBusinessRef, p WRProperty, role string, n NPC) strin
 			} else {
 				s.WriteString(" They haven't said yes yet.")
 			}
+			s.WriteString(" The money is real: when they hand it over, the game takes it from them (never call it fake or a prop).")
 		} else if role == "owner" || b.ManagerCanSell {
 			fmt.Fprintf(&s, " If %s wants to buy it: name a price with OfferBusinessForSale, or turn it down.", pl)
 		}

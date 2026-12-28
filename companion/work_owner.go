@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-var workRoleEvidence = regexp.MustCompile("(?i)\\b(bartender|barista|bellhop|concierge|receptionist|cashier|shopkeeper|clerk|server|waiter|waitress|cook|chef|bouncer|security guard|doorman|front desk|housekeep\\w*|deli worker|store manager|works? at|on (?:the )?shift|on duty)\\b")
+var workRoleEvidence = regexp.MustCompile("(?i)\\b(bartender|barista|bellhop|concierge|receptionist|cashier|shopkeeper|clerk|server|waiter|waitress|cook|chef|baker|pastry chef|bouncer|security guard|doorman|front desk|housekeep\\w*|deli worker|store manager|shop assistant|sales ?(?:clerk|assistant|associate)|counter (?:staff|worker)|attendant|works? at|on (?:the )?shift|on duty)\\b")
 var ownerMeetingAsk = regexp.MustCompile("(?i)\\b(?:introduce|meet|see|speak (?:to|with)|talk (?:to|with)|bring|call|set up|arrange|connect)\\b.{0,65}\\b(?:owner|landlord|boss|proprietor)\\b")
 
 // (2.3.6) asking for the manager / the owner of the business ("can I speak to your manager?", "who's in charge
@@ -111,8 +111,14 @@ func observedWorkMarker(s *Snapshot, n NPC) (Place, string, bool) {
 	kind := lobbyBusinessKind(firstNonEmpty(role, sc))
 	var best Place
 	score := 65.0
+	// (2.3.8) the place they're standing in wins: a bartender in the bar of a hotel works at the bar, not at the
+	// hotel tower down the street (the hotel bonus picked Aida Towers for Champanhe Hotel Bello's bartender)
+	here, hd := nearestPlace(ped.X, ped.Y)
 	for _, p := range nearestPlaces(ped.X, ped.Y, 30, nil) {
 		d := math.Hypot(p.X-ped.X, p.Y-ped.Y)
+		if p.Name == here.Name && hd <= 25 {
+			d -= 40
+		}
 		if p.Z != 0 && math.Abs(p.Z-ped.Z) > 12 {
 			continue
 		}
@@ -121,7 +127,10 @@ func observedWorkMarker(s *Snapshot, n NPC) (Place, string, bool) {
 			d -= 16
 		} else if kind != "" && strings.Contains(category, strings.ToLower(kind)) {
 			d -= 12
-		} else if !strings.Contains(category, "hotel") && !strings.Contains(category, "restaurant") && !strings.Contains(category, "shop") && !strings.Contains(category, "bar") && !strings.Contains(category, "business") && !strings.Contains(category, "apartments") {
+		} else if !strings.Contains(category, "hotel") && !strings.Contains(category, "restaurant") && !strings.Contains(category, "shop") && !strings.Contains(category, "bar") && !strings.Contains(category, "business") && !strings.Contains(category, "apartments") &&
+			!strings.Contains(category, "food") && !strings.Contains(category, "drink") && !strings.Contains(category, "gas station") && !strings.Contains(category, "services") && !strings.Contains(category, "entertainment") {
+			// (2.3.6) cafés, bakeries and restaurants ("Food & Drink"), gas stations, services and venues are
+			// workplaces too: a shopkeeper behind The Baker's Rack's counter wasn't recognised as working there
 			continue
 		}
 		if d < score {

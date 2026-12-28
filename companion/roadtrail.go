@@ -31,11 +31,13 @@ func noteRoadTrail(s *Snapshot) {
 	}
 	trailMu.Lock()
 	defer trailMu.Unlock()
-	if s.Player.Veh && s.Player.Speed > 3 {
+	// (2.3.9) a boat, helicopter or plane ride is no road: a visitor's car was put on the player's boat ride and its
+	// driver drowned (sea.go)
+	if s.Player.Veh && s.Player.Speed > 3 && !offRoad(s, "", s.Player.Mv) {
 		add(s.Player.X, s.Player.Y, s.Player.Z, s.Player.H)
 	}
 	for _, p := range s.Peds {
-		if p.Veh && p.Drv && !p.Dead && !p.Bike && p.Vs > 3 {
+		if p.Veh && p.Drv && !p.Dead && !p.Bike && p.Vs > 3 && !offRoad(s, p.ID, p.Mv) {
 			add(p.X, p.Y, p.Z, p.H)
 		}
 	}

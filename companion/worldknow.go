@@ -44,6 +44,9 @@ func worldNotes(n NPC, target string) []string {
 	}
 	var out []string
 	out = append(out, worldSelfNotes(n)...)
+	if ps := policeSwayNote(n); ps != "" { // (2.3.9) an official who can call the police off
+		out = append(out, ps)
+	}
 	if work, ok := npcWorkplaceOwner(n, currentWorld()); ok {
 		out = append(out, work.statement)
 	}
@@ -296,6 +299,7 @@ func worldPropertyNote(n NPC) []string {
 		b.WriteString("It's yours: you own it.")
 	case p.PublicKnownOwner:
 		fmt.Fprintf(&b, "Everyone knows: it belongs to %s.", owner)
+		toldName(n.Key, owner)
 		if p.ManagedBy != "" && p.ManagedBy != p.OwnerID {
 			if o := wr.Orgs[p.ManagedBy]; o != nil {
 				fmt.Fprintf(&b, " %s uses it.", o.Name)
@@ -304,13 +308,16 @@ func worldPropertyNote(n NPC) []string {
 		if p.ResponsibleID != "" {
 			if v, ok := actorViewLocked(p.ResponsibleID); ok && !v.Dead {
 				fmt.Fprintf(&b, " The one in charge is %s, as far as you know (you know of them; you don't know them personally).", v.Name)
+				toldName(n.Key, v.Name)
 			}
 		}
 	case local:
 		fmt.Fprintf(&b, "You know who owns it: %s.", owner)
+		toldName(n.Key, owner) // (2.3.8) a fact they're given: never masked in what they say
 		if p.ManagerID != "" {
 			if v, ok := actorViewLocked(p.ManagerID); ok {
 				fmt.Fprintf(&b, " %s manages it.", v.Name)
+				toldName(n.Key, v.Name)
 			}
 		}
 	default:
@@ -327,6 +334,7 @@ func worldPropertyNote(n NPC) []string {
 			}
 			if who != "" {
 				bits = append(bits, bz.Name+" is run by "+who)
+				toldName(n.Key, who)
 			}
 		}
 		if len(bits) > 0 {
