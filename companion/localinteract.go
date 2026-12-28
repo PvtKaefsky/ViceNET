@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"hash/fnv"
 	"math"
 	"math/rand"
 	"sort"
@@ -109,7 +110,10 @@ func localThingsFor(s *Snapshot, p Ped) []LocalThing {
 		out = out[:12]
 	}
 	for i := range out {
-		out[i].ID = fmt.Sprintf("L%d", i+1)
+		// Stable across prompt regeneration; a stale ID cannot silently select another target.
+		h := fnv.New32a()
+		fmt.Fprintf(h,"%s|%s|%d|%.1f|%.1f|%.1f",out[i].Kind,out[i].Label,out[i].Scen,out[i].X,out[i].Y,out[i].Z)
+		out[i].ID = fmt.Sprintf("L%08X",h.Sum32())
 	}
 	return out
 }
@@ -159,6 +163,10 @@ func localInteraction(s *Snapshot, n NPC, id, what string) (string, error) {
 		if strings.EqualFold(strings.TrimSpace(id), l[i].ID) { t = &l[i]; break }
 	}
 	if t == nil { return "", fmt.Errorf("interaction is no longer available") }
+	// Reject a target which is no longer present in the current snapshot.
+	present := false
+	for _, now := range localThingsFor(s,p) { if now.ID == t.ID { present = true; break } }
+	if !present { return "",fmt.Errorf("interaction target is stale") }
 	if _, done := localDoneAgo(n.Key, t.Label); done { return "", fmt.Errorf("already completed recently") }
 	if math.Abs(p.Z-t.Z) > 2 || math.Hypot(p.X-t.X,p.Y-t.Y) > 50 {
 		return "", fmt.Errorf("interaction target moved or is on another level")
