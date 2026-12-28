@@ -240,7 +240,7 @@ func repairPartyOfficesLocked() int {
 		fixed++
 	}
 	if fixed > 0 {
-		wrCache = map[string]any{}
+		wrCache, bizIdx, accessIdx = map[string]any{}, nil, nil
 	}
 	return fixed
 }
@@ -655,7 +655,17 @@ func syncPlayerProperties() {
 			continue
 		}
 		var found *WRProperty
+		for _, id := range wrSortedPropIDsLocked() { // (2.3.6) the building of the player's business by that name (one bought keeps its own ID)
+			for _, b := range wr.Props[id].Businesses {
+				if found == nil && strings.EqualFold(b.Name, w.Name) && (b.Operator == "player" || b.OwnerID == "player") {
+					found = wr.Props[id]
+				}
+			}
+		}
 		for _, id := range wrSortedPropIDsLocked() { // the 2.2.56 record of it, wherever it was put
+			if found != nil {
+				break
+			}
 			if p := wr.Props[id]; p.Source == "player" && strings.EqualFold(p.Place, w.Name) {
 				found = p
 				break
@@ -693,18 +703,52 @@ func syncPlayerProperties() {
 				mgr = mn.VNID
 			}
 		}
+		// (2.3.6) the canonical business first: the player's business of that name (a bought one keeps the ID it
+		// always had), then the old name-made ID, then a business of that name in the building that Sever's staff
+		// now work at for the player (made earlier by the leadership: the same record, not a second one)
 		at := -1
 		for i, b := range found.Businesses {
-			if b.ID == bid {
+			if at < 0 && strings.EqualFold(b.Name, w.Name) && (b.Operator == "player" || b.OwnerID == "player") {
 				at = i
 			}
 		}
+		for i, b := range found.Businesses {
+			if at < 0 && b.ID == bid {
+				at = i
+			}
+		}
+		for i, b := range found.Businesses {
+			if at < 0 && strings.EqualFold(b.Name, w.Name) && b.AcquisitionID == "" {
+				at = i
+				prev := found.Businesses[i].OwnerID
+				found.Businesses[i].PrevOwnerID, found.Businesses[i].OwnerID, found.Businesses[i].Operator = prev, "player", "player"
+				found.Businesses[i].ManagerCanSell = false
+				changed = true
+				go worldEvent("business.owner_changed", map[string]any{"businessId": b.ID, "propertyId": found.ID, "ownerId": "player", "previousOwnerId": prev, "how": "sever"}, "")
+			}
+		}
 		if at < 0 {
-			found.Businesses = append(found.Businesses, WRBusinessRef{ID: bid, Name: w.Name, Operator: "player", ManagerID: mgr})
+			found.Businesses = append(found.Businesses, WRBusinessRef{ID: bid, Name: w.Name, Operator: "player", ManagerID: mgr, OwnerID: "player",
+				PropertyID: found.ID, ManagerSource: map[bool]string{true: "sever", false: ""}[mgr != ""], CreatedAt: bizNow()})
 			changed = true
-		} else if found.Businesses[at].ManagerID != mgr {
-			found.Businesses[at].ManagerID = mgr
-			changed = true
+			go worldEvent("business.created", map[string]any{"businessId": bid, "propertyId": found.ID, "name": w.Name, "ownerId": "player"}, "")
+		} else {
+			b := &found.Businesses[at]
+			bid = b.ID
+			if b.OwnerID == "" {
+				b.OwnerID, changed = "player", true
+			}
+			// the manager named under Enterprises is the manager; with none named, one Sever set before is cleared
+			// (a manager who came with a purchase stays)
+			if (mgr != "" && b.ManagerID != mgr) || (mgr == "" && b.ManagerSource == "sever" && b.ManagerID != "") {
+				prev := b.ManagerID
+				if prev != "" {
+					b.PrevManagerIDs = appendUniq(b.PrevManagerIDs, prev)
+				}
+				b.ManagerID, b.ManagerSource = mgr, map[bool]string{true: "sever", false: "sever_cleared"}[mgr != ""]
+				changed = true
+				go worldEvent("business.manager_changed", map[string]any{"businessId": b.ID, "propertyId": found.ID, "managerId": mgr, "previousManagerId": prev, "how": "sever"}, "")
+			}
 		}
 		if found.BusinessID == "" {
 			found.BusinessID = bid
@@ -751,6 +795,7 @@ func confirmPlayerOwnership(propID, how string) error {
 		}
 	}
 	saveWorldLocked()
+	go clearTrespassNear(p.X, p.Y, 60) // (2.3.6) old warnings there no longer count
 	go worldEvent("property.owner_changed", map[string]any{"propertyId": propID, "previousOwnerId": prev, "ownerId": "player", "how": how}, playerName()+" now owns "+p.Name)
 	return nil
 }

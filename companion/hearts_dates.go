@@ -268,7 +268,6 @@ func romHangoutDone(q Quest, completed bool) {
 	case "wedding_celebration": // they said yes to each other there
 		if p.Stage() == "engaged" {
 			if _, err := romSet(key, "player", "married", "the wedding"); err == nil {
-				uiBig("MARRIED", "You married "+hrtName(key))
 			}
 		}
 	case "romantic_reconciliation": // it's been talked about: whether they make up is up to them (GetBackTogether, DiscussRelationship)

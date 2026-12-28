@@ -260,9 +260,24 @@ func wcPropertyLineLocked(id string, full bool) string {
 			s += "; access: " + p.Access + " (meet outside unless invited)"
 		}
 	}
-	for _, b := range p.Businesses {
-		if b.Operator == "player" {
-			s += "; " + playerName() + "'s business " + b.Name + " is there"
+	for _, b := range p.Businesses { // (2.3.6) each business's own owner and manager (not the building's)
+		switch {
+		case b.Operator == "player" || b.OwnerID == "player":
+			s += "; " + playerName() + "'s business " + b.Name + " (" + b.ID + ") is there"
+			if b.AcquiredGameDate != "" {
+				s += ", bought " + b.AcquiredGameDate
+			}
+		case b.OwnerID != "":
+			if o := wcPersonLocked(b.OwnerID); o != "" {
+				s += "; business " + b.Name + " (" + b.ID + ") owned by " + o
+			}
+		default:
+			continue
+		}
+		if b.ManagerID != "" && b.ManagerID != b.OwnerID {
+			if m := wcPersonLocked(b.ManagerID); m != "" {
+				s += ", managed by " + m
+			}
 		}
 	}
 	return s
@@ -515,8 +530,11 @@ func wcPropRefLocked(e WRProperty, x, y float64) map[string]any {
 	}
 	orgs = append(orgs, e.InfluenceOrgIDs...)
 	var biz []string
+	var bizRefs []map[string]any // (2.3.6)
 	for _, b := range e.Businesses {
 		biz = append(biz, b.ID)
+		bizRefs = append(bizRefs, map[string]any{"businessId": b.ID, "name": b.Name, "ownerId": b.OwnerID, "managerId": b.ManagerID,
+			"playerOwned": b.OwnerID == "player" || b.Operator == "player", "acquiredGameDate": b.AcquiredGameDate})
 	}
 	return map[string]any{
 		"propertyId": e.ID, "name": e.Name, "propertyType": e.Type,
@@ -524,6 +542,7 @@ func wcPropRefLocked(e WRProperty, x, y float64) map[string]any {
 		"responsibleActorId": e.ResponsibleID, "managerId": e.ManagerID,
 		"occupantIds": orEmptyStrs(e.OccupantIDs), "organizationIds": orEmptyStrs(orgs), "businessIds": orEmptyStrs(biz),
 		"access": e.Access, "x": e.X, "y": e.Y, "z": e.Z, "distanceM": math.Round(math.Hypot(e.X-x, e.Y-y)),
+		"businesses": orEmptyMaps(bizRefs), "playerOwnsBuilding": e.OwnerID == "player" && e.OwnerConfirmed, // (2.3.6)
 	}
 }
 

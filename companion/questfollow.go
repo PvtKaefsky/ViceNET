@@ -288,6 +288,7 @@ func completePurchase(q Quest) {
 		return
 	}
 	paid := false
+	var paidTxn QuestTransaction
 	for _, o := range q.Objectives {
 		if o.Type != "TransferMoney" {
 			continue
@@ -296,13 +297,19 @@ func completePurchase(q Quest) {
 		if ok && t.Kind == "money" && txnDone(t.Status) && (q.WorldCtx.AgreedPrice <= 0 || t.Amount >= q.WorldCtx.AgreedPrice) {
 			for _, a := range q.WorldCtx.ActorIDs {
 				if sameActor(a, t.RecipientID) {
-					paid = true
+					paid, paidTxn = true, t
 				}
 			}
 		}
 	}
 	if !paid {
 		docWrite("world", "purchase "+q.ID+": no verified payment of the agreed price to the seller: "+p.Name+" doesn't change hands")
+		return
+	}
+	if q.WorldCtx.BusinessID != "" { // (2.3.6) a business: the building changes hands only if the deal included it
+		if err := questBusinessPurchase(q, paidTxn); err != nil {
+			docWrite("world", "purchase "+q.ID+": "+err.Error())
+		}
 		return
 	}
 	if err := confirmPlayerOwnership(pid, "purchase:"+q.ID); err != nil {

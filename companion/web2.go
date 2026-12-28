@@ -717,6 +717,7 @@ func webV2(mux *http.ServeMux) {
 			Importance           float64
 		}
 		_ = readBody(r, &in)
+		in.Content = fillPrefill(in.Content, npcSnapshot(firstNonEmpty(memKey(in.ID), in.ID))) // (2.3.6)
 		if storeMemory(in.ID, in.Content, MemoryOpts{Importance: in.Importance, Emotion: in.Emotion, Source: "manual"}) == nil {
 			fail(w, 400, "unknown NPC or empty memory")
 			return

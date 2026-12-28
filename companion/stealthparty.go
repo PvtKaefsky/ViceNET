@@ -73,7 +73,12 @@ func locationAuth(s *Snapshot) string {
 		return "Unknown"
 	}
 	x, y := s.Player.X, s.Player.Y
-	if _, ok := ownBusinessAt(x, y, 45); ok {
+	// (2.3.6) the player's own building or business (the World Registry's records, interior and level aware);
+	// Sever staff stationed right there still count (a place not registered yet)
+	if playerHasPropertyAccess(x, y, s.Player.Z, s.Player.Interior) {
+		return "Authorized"
+	}
+	if _, ok := ownBusinessAt(x, y, 25); ok {
 		return "Authorized"
 	}
 	if trespassAt(x, y) {

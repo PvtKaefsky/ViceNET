@@ -51,8 +51,62 @@ func editDiary(key string, at time.Time, text string, remove bool) bool {
 	return done
 }
 
+// fillPrefill (2.3.6): a prefill's placeholders: {name} (their name), {first} (their first name), {player}.
+func fillPrefill(text string, n NPC) string {
+	first := firstNonEmpty(n.First, strings.Fields(n.Name + " x")[0])
+	return strings.NewReplacer("{name}", n.Name, "{first}", first, "{player}", playerName()).Replace(strings.TrimSpace(text))
+}
+
+// addDiaryManual (2.3.6): a diary entry written by hand on the dashboard (gameTime: what it shows as the in-game
+// time; empty: now in the game).
+func addDiaryManual(key, text, gameTime string) bool {
+	n, ok := personaByKey(key)
+	if !ok {
+		if n = npcSnapshot(key); n.Key == "" {
+			return false
+		}
+	}
+	text = fillPrefill(text, n)
+	if text == "" {
+		return false
+	}
+	gt := strings.TrimSpace(gameTime)
+	if gt == "" {
+		if t, ok := gameNowT(); ok {
+			gt = t.Format("Mon Jan 2, 3:04 PM")
+		}
+	}
+	done := false
+	withNPC(n.Key, func(x *NPC) {
+		x.Diary = append(x.Diary, DiaryEntry{Time: time.Now(), GameTime: gt, Text: text})
+		if len(x.Diary) > 60 {
+			x.Diary = x.Diary[len(x.Diary)-60:]
+		}
+		done = true
+	})
+	if done {
+		go saveNPCStore()
+	}
+	return done
+}
+
 func webMemEdit(mux *http.ServeMux) {
-	webNPCEdit(mux) // (2.2.53)
+	webNPCEdit(mux)                                                                         // (2.2.53)
+	mux.HandleFunc("POST /api/fw/diary/add", func(w http.ResponseWriter, r *http.Request) { // (2.3.6)
+		var in struct {
+			Key, Text, GameTime string
+		}
+		_ = readBody(r, &in)
+		if strings.TrimSpace(in.Text) == "" {
+			fail(w, 400, "no words")
+			return
+		}
+		if !addDiaryManual(in.Key, in.Text, in.GameTime) {
+			fail(w, 404, "no such person")
+			return
+		}
+		ok(w, nil)
+	})
 	mux.HandleFunc("POST /api/fw/memory/edit", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ID         int64

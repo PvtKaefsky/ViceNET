@@ -182,4 +182,10 @@ type QuestWorldCtx struct {
 	Agreement       string   `json:"agreement,omitempty"` // a deal agreed in it (e.g. "buy prop_00012 for $250000"), for its follow-up
 	AgreedPrice     int      `json:"agreedPrice,omitempty"`
 	AgreedUntil     string   `json:"agreedUntil,omitempty"`
+	// (2.3.6) a business purchase: which business, whether the building goes with it, and who sells it
+	BusinessID       string `json:"businessId,omitempty"`
+	IncludesProperty bool   `json:"includesProperty,omitempty"`
+	SellerID         string `json:"sellerId,omitempty"`
+	ManagerID        string `json:"managerId,omitempty"`
+	OperatorID       string `json:"operatorId,omitempty"`
 }

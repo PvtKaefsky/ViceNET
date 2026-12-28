@@ -1138,7 +1138,6 @@ func stepMeeting(s *Snapshot, m *Meeting) {
 		// (2.0.32) you're within 100 m of them and they're at the meeting place (or waiting there): they, and
 		// everyone else of the same meet-up, become your companions and stick with you
 		if (m.State == "waiting" || d < 60) && observedTextPresence(s, n).near {
-			uiBanner(strings.ToUpper(n.Name)+" IS HERE", avatarFor(n.Key))
 			emitEvent("meeting_started", map[string]any{"vn_id": n.VNID, "place": m.Place}, n.Key, "player", EmitOpts{Text: n.Name + " met " + playerName() + " at " + m.Place, Importance: 3})
 			addMemory(n.Key, "You met "+playerName()+" at "+m.Place+" as agreed")
 			setMeeting(m, "met", "")
@@ -1154,7 +1153,6 @@ func stepMeeting(s *Snapshot, m *Meeting) {
 			if observedTextPresence(s, n).near {
 				setMeeting(m, "met", "")
 				act("approach", n, "", "")
-				uiBanner(strings.ToUpper(n.Name)+" IS HERE", avatarFor(n.Key))
 				emitEvent("meeting_started", map[string]any{"vn_id": n.VNID, "place": m.Place}, n.Key, "player", EmitOpts{Text: n.Name + " met " + playerName() + " at " + m.Place, Importance: 3})
 				addMemory(n.Key, "You met "+playerName()+" at "+m.Place+" as agreed")
 			}

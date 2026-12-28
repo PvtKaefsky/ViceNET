@@ -257,17 +257,23 @@ func presLog(k, msg string) {
 
 // bringToStep: who is at l (within 25 m), or on the way there. Never silent: what it couldn't do is logged.
 func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who string) {
+	bringToStepMode(s, q, o, l, who, false)
+}
+
+// bringToStepMode (2.3.6): asked (recovery: someone called them again, you're at the place) skips the waits and
+// uses the strict off-screen spot; returns false when nothing could be done yet (no safe spot: try again).
+func bringToStepMode(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who string, asked bool) bool {
 	n, ok := apiPerson(who)
 	k := q.ID + "/" + o.ID + "/" + who
 	if !ok {
 		presLog(k, fmt.Sprintf("%s: %s isn't someone ViceNet keeps: can't be brought to %s", q.Title, who, l.Label))
-		return
+		return true
 	}
 	if threatHolds(n.ID) { // (2.2.50) trouble near you: not walked anywhere now
-		return
+		return !asked
 	}
 	if n.Deceased || n.Following || n.Guard {
-		return // dead, or a companion of yours (comes with you: never moved by a quest)
+		return true // dead (never brought back), or a companion of yours (comes with you: never moved by a quest)
 	}
 	presMu.Lock()
 	last := presLast[k]
@@ -282,60 +288,81 @@ func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who 
 		}
 		presMu.Unlock()
 	}
-	recovery := !first.IsZero() && time.Since(first) >= 24*time.Second && questArrivalPlayerReady(s, o, l)
+	recovery := (asked || (!first.IsZero() && time.Since(first) >= 24*time.Second)) && questArrivalPlayerReadyLoose(s, o, l)
 	if id, here := inWorld(s, n); here {
 		p, _ := s.ped(id)
 		d := math.Hypot(p.X-l.X, p.Y-l.Y)
 		waiting := questArrivalPlayerReady(s, o, l)
 		if d <= 25 && (!waiting || (s.distToPlayer(p) <= questArrivalRadius(o) && math.Abs(p.Z-s.Player.Z) <= 2.5 && (p.Int == nil || *p.Int < 0 || *p.Int == s.Player.Interior))) {
 			if hangoutWithHost(s, q, n, p, k) { // (2.2.46) on an outing: with the friend who brought them
-				return
+				return true
 			}
 			questIdle(&q, o, n, p) // (2.2.14) waiting there doing something, not standing like a post
-			return
+			return true            // already there: left alone
 		}
-		if time.Since(last) < 20*time.Second {
-			return
+		if p.Combat || p.Flee { // (2.3.6) their own fight or flight comes first: never pulled out of it
+			return !asked
+		}
+		if !asked && time.Since(last) < 20*time.Second {
+			return true
 		}
 		mark()
-		if recovery && !p.Veh && !p.Combat && !p.Flee {
-			if x, y, z, ok := playerArrivalSpot(s, questArrivalRadius(o), pedSafeSpot); ok {
-				if (time.Since(first) >= visitRecoveryDelay || !onScreen(s, p.X, p.Y)) && placePed(id, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z)) {
-					presLog(k, n.Name+" was placed at a validated fallback point near "+l.Label)
-					return
+		if recovery && !p.Veh {
+			// (2.3.6) a person is only ever moved while nobody can see them, to a spot nobody can see
+			if !onScreen(s, p.X, p.Y) {
+				if x, y, z, ok, _ := strictQuestArrivalSpot(s, o, l); ok && placePed(id, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z)) {
+					tx, ty, tz := stepPost(&q, o, l)
+					go func() {
+						time.Sleep(1200 * time.Millisecond)
+						sendCmd("ACT", "goto", id, noID, fmt.Sprintf("%.2f,%.2f,%.2f", tx, ty, tz))
+					}()
+					presLog(k, n.Name+" was moved out of sight near "+l.Label+" and walks over")
+					return true
 				}
-				sendCmd("ACT", "goto", id, noID, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z))
+			}
+			if x, y, z, ok := playerArrivalSpot(s, questArrivalRadius(o), pedSafeSpot); ok {
+				sendCmd("ACT", "goto", id, noID, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z)) // in view: they walk (fresh route)
 				presLog(k, n.Name+" is approaching the player's side of "+l.Label)
-				return
+				return true
 			}
 		}
 		if d > 150 && !onScreen(s, p.X, p.Y) {
 			if x, y, z, ok := safeNear(s, l.X, l.Y, l.Z); ok { // on the navmesh, never inside a solid building
 				placePed(id, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z))
 				docWrite("quests", fmt.Sprintf("%s: %s placed at %s (out of sight) for %q", q.Title, n.Name, l.Label, objWords(q, o)))
-				return
+				return true
 			}
 		}
 		tx, ty, tz := stepPost(&q, o, l)
-		travel(n, tx, ty, tz, false)
+		travel(n, tx, ty, tz, false) // (a fresh route: someone stuck on the way is set going again)
 		docWrite("quests", fmt.Sprintf("%s: %s heads to %s for %q (%.0f m off)", q.Title, n.Name, l.Label, objWords(q, o), d))
-		return
+		return true
 	}
 	// not in the world: made again there
-	if time.Since(last) < 8*time.Second {
-		return
+	if l2, busy := spawnBlocked(n.Key); busy { // (2.3.6) a spawn of theirs is still being resolved: waited on
+		presLog(k, fmt.Sprintf("%s: %s is still being brought in (op %s)", q.Title, n.Name, l2.Op))
+		return true
+	}
+	if !asked && time.Since(last) < 8*time.Second {
+		return true
 	}
 	if n.ModelKey == "" {
 		presLog(k, fmt.Sprintf("%s: %s has no known look (model) to bring back with", q.Title, n.Name))
-		return
+		return true
 	}
 	mark()
 	var x, y, z float64
 	var walk bool
 	if recovery {
-		x, y, z, ok = playerArrivalSpot(s, questArrivalRadius(o), pedSafeSpot)
-	}
-	if !recovery || !ok {
+		// (2.3.6) strict: out of view and (where the game can tell) behind something; none: try again shortly
+		var why string
+		x, y, z, ok, why = strictQuestArrivalSpot(s, o, l)
+		walk = true
+		if !ok {
+			presLog(k, fmt.Sprintf("%s: no spot out of sight for %s near %s right now (%s): trying again", q.Title, n.Name, l.Label, why))
+			return false
+		}
+	} else {
 		x, y, z, walk, ok = spawnSpotFor(s, l)
 	}
 	if !ok {
@@ -352,12 +379,12 @@ func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who 
 				noticeInfo("", q.Title, "Waiting for a safe arrival. Stand on nearby pavement at "+l.Label+" so the guests can reach you.")
 			}
 		}
-		return
+		return false
 	}
 	nid, err := spawnPersonAt(n, x, y, z+0.3, 0)
 	if err != nil {
 		presLog(k, fmt.Sprintf("%s: %s couldn't be brought to %s (%v)", q.Title, n.Name, l.Label, err))
-		return
+		return !asked
 	}
 	linkEntity(n.Key, nid)
 	keepAlive(nid)
@@ -371,6 +398,7 @@ func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who 
 		}(nid)
 	}
 	docWrite("quests", fmt.Sprintf("%s: %s is at %s for %q", q.Title, n.Name, l.Label, objWords(q, o)))
+	return true
 }
 
 func questArrivalRadius(o *QuestObjective) float64 {

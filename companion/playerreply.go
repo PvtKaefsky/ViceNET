@@ -62,6 +62,8 @@ func repliedSince(id string, t time.Time) bool {
 
 // runPlayerReply: their answer to the player's line, tracked (see the top of this file).
 func runPlayerReply(target, trigger, heard string, turn *SpeechTurn) {
+	heartsAnswer(target, heard)  // (2.3.6) an open question of theirs, answered out loud (their reply reacts to it)
+	bizOfferHeard(target, heard) // (2.3.6) a yes (or no) to their offer to sell the business
 	prMu.Lock()
 	prID++
 	rec := &playerReplyRec{ID: prID, Time: time.Now(), Target: target, Name: npcName(target), Line: truncate(heard, 120), Status: "pending"}

@@ -133,6 +133,7 @@ func setManagerLocked(key string) {
 			x.Manager = x.Key == key
 		}
 	}
+	go syncPlayerProperties() // (2.3.6) the business's manager in the World Registry at once (after the caller's lock)
 }
 
 // businessDay: the day's earnings at every place (called once per game day, after the wages). (2.1.61) What each

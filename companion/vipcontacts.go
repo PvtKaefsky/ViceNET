@@ -82,15 +82,16 @@ func vipContactsOf(n NPC) []vipContact {
 		vipMu.Unlock()
 	}
 	worldEnsure()
-	var out []vipContact
-	work, employee := workplaceOwnerContact(n)
-	if employee {
-		out = append(out, work)
+	// (2.3.6) the business they work at, own or manage: its owner and its manager (whoever they are now)
+	out := bizContactsOf(n)
+	work := map[string]bool{}
+	for _, c := range out {
+		work[c.ActorID] = true
 	}
 	wrMu.Lock()
 	defer wrMu.Unlock()
 	for _, c := range l {
-		if employee && c.ActorID == work.ActorID {
+		if work[c.ActorID] {
 			continue
 		}
 		var a WRActor

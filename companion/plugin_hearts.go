@@ -172,43 +172,25 @@ func hrtActions() []*ActionDef {
 	near := func(pd Ped, s *Snapshot) bool { return s != nil && s.distToPlayer(pd) < 25 && !sitInDanger(pd.ID) }
 	in := func(st string, l ...string) bool { return indexOf(l, st) >= 0 }
 	do := func(n NPC, prm map[string]string, to, why string) string {
-		p, err := romSet(n.Key, "player", to, why)
-		if err != nil {
+		if _, err := romSet(n.Key, "player", to, why); err != nil {
 			if prm != nil {
 				prm["_failed"] = err.Error()
 			}
 			return ""
 		}
-		msg := map[string]string{"casual": "You and " + n.Name + " are casual lovers", "dating": "You're dating " + n.Name, "committed": "You and " + n.Name + " are a couple",
-			"engaged": "You're engaged to " + n.Name, "married": "You married " + n.Name}[to]
-		if p.R.Secret {
-			msg += " (behind someone's back)"
-		}
-		uiBig(strings.ToUpper(romWords[to]), msg)
-		return ""
+		return "" // (2.3.6) no full-screen message for it
 	}
 	end := func(n NPC, prm map[string]string, how string) string {
 		if _, err := romEnd(n.Key, "player", how); err != nil {
 			prm["_failed"] = err.Error()
 			return ""
 		}
-		uiBig("IT'S OVER", n.Name+": "+firstNonEmpty(how, "you split up"))
 		return ""
 	}
-	// they ask, the player answers in the game's own HUD
+	// they ask, out loud (their line); (2.3.6) the player answers the same way: their next line to them, yes or no
+	// (no panel on the screen)
 	ask := func(n NPC, title, question, yes, no string, agreed func()) string {
-		go uiChoice(strings.ToUpper(n.Name), question, []string{"Accept", "Decline"}, 12, func(a int) {
-			switch a {
-			case 1:
-				agreed()
-				trig := fmt.Sprintf("(%s said YES: %s. React, in person.)", playerName(), yes)
-				requestSpeak(P1Directed, "hearts-yes", trig, 0, func(ts *SpeechTurn) { npcRespondT(n.ID, "player", trig, 1, ts) })
-			case 2:
-				addMemory(n.Key, playerName()+" turned you down: "+no+".")
-				trig := fmt.Sprintf("(%s just said no: %s. React the way you would: no threats, no violence.)", playerName(), no)
-				requestSpeak(P1Directed, "hearts-no", trig, 0, func(ts *SpeechTurn) { npcRespondT(n.ID, "player", trig, 1, ts) })
-			}
-		})
+		heartsAskOpen(n, question, no, agreed)
 		return ""
 	}
 	return []*ActionDef{
@@ -358,7 +340,6 @@ func hrtActions() []*ActionDef {
 					prm["_failed"] = err.Error()
 					return ""
 				}
-				uiBig("SEPARATED", n.Name+" needs some distance")
 				return ""
 			}},
 		{Name: "GetBackTogether", Category: "Romance", Description: "Make up with the player after a separation or a breakup: you're together again, as you were.",
@@ -464,7 +445,6 @@ func hrtSettle(n NPC) {
 		svMu.Unlock()
 	}
 	addMemory(n.Key, fmt.Sprintf("You want $%d from %s as your divorce settlement.", amt, playerName()))
-	uiBig("DIVORCED", fmt.Sprintf("%s wants a $%s settlement.", n.Name, commas(amt)))
 }
 
 // ---- once a minute: the few romances there are
@@ -541,12 +521,10 @@ func romCheckUp(pl *Plugin, p romPair, g time.Time, gok bool) {
 			}
 		})
 		addMemory(key, "You're fed up with "+playerName()+". If nothing changes in a few days, you're done.")
-		go uiBig("TROUBLE AT HOME", n.Name+" is fed up with you.")
 	case r.Affinity > 0 && !p.R.FedUpGame.IsZero():
 		romPut(key, "player", func(_ *string, x *Romance) { x.FedUpGame = time.Time{} })
 	case !p.R.FedUpGame.IsZero() && g.Sub(p.R.FedUpGame) > time.Duration(pl.num("ultimatum_days")*24)*time.Hour:
 		if q, err := romEnd(key, "player", ""); err == nil {
-			go uiBig("IT'S OVER", n.Name+" left you.")
 			if q.R.Ended == "divorced" {
 				go hrtSettle(n)
 			}
@@ -892,4 +870,63 @@ func hrtTogether(h int, stage string, young bool) string {
 		return []string{"a few months", "about a year", "two years", "a few weeks"}[h%4]
 	}
 	return "a few weeks, nothing official"
+}
+
+// (2.3.6) A question they asked out loud ("be with me for real?", "marry me?"): the player's next line to them
+// answers it. Yes agrees; no turns them down; anything else leaves it open for a while (they can be asked about it
+// again), then it lapses with nothing decided.
+type heartsQ struct {
+	question, no string
+	agreed       func()
+	until        time.Time
+}
+
+var (
+	hqMu sync.Mutex
+	hqs  = map[string]*heartsQ{}
+)
+
+var (
+	hqYesRe = regexp.MustCompile(`(?i)^\W*(yes|yeah|yea|yep|yup|sure|of course|absolutely|definitely|i do|i will|i'd love|i would love|hell yes|hell yeah|let's do it|let's do this|okay|ok|alright|deal|why not|i'm in|count me in)\b`)
+	hqNoRe  = regexp.MustCompile(`(?i)^\W*(no|nah|nope|not really|not now|not yet|i can't|i cannot|i don't|i'm not|i won't|hell no|never|maybe not|i'd rather not|i'll pass|pass)\b`)
+)
+
+func heartsAskOpen(n NPC, question, no string, agreed func()) {
+	hqMu.Lock()
+	hqs[n.Key] = &heartsQ{question: question, no: no, agreed: agreed, until: time.Now().Add(2 * time.Minute)}
+	hqMu.Unlock()
+	docWrite("hearts", n.Name+" asked: "+question+" (your next line to them answers it)")
+}
+
+// heartsAnswer: the player said this to them; true when it answered their open question.
+func heartsAnswer(target, heard string) bool {
+	n := npcSnapshot(target)
+	if n.Key == "" {
+		return false
+	}
+	hqMu.Lock()
+	q := hqs[n.Key]
+	if q != nil && time.Now().After(q.until) {
+		delete(hqs, n.Key)
+		q = nil
+	}
+	if q == nil {
+		hqMu.Unlock()
+		return false
+	}
+	yes, no := hqYesRe.MatchString(heard), hqNoRe.MatchString(heard)
+	if yes == no { // neither (or both): not an answer yet
+		hqMu.Unlock()
+		return false
+	}
+	delete(hqs, n.Key)
+	hqMu.Unlock()
+	if yes {
+		q.agreed()
+		docWrite("hearts", n.Name+": you said yes ("+q.question+")")
+	} else {
+		addMemory(n.Key, playerName()+" turned you down: "+q.no+".")
+		docWrite("hearts", n.Name+": you said no ("+q.question+")")
+	}
+	return true
 }

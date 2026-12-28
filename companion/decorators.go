@@ -337,6 +337,15 @@ func actorInfo(id string) map[string]any {
 	_, onHangout := activeHangoutOf(n.Key) // (2.2.41) the hangout actions
 	planOpen := latestPlan(n.Key) != nil
 	m["canHangout"] = hangoutOK(*n) && !onHangout
+	m["questRecoveryOpen"] = n.VNID != "" && questRecoveryOpen(*n) // (2.3.6)
+	{                                                              // (2.3.6) the business they work at, own or manage
+		s := currentWorld()
+		m["workplaceManagerCallable"] = workplaceLeaderCallable(*n, s, "manager")
+		m["workplaceOwnerCallable"] = workplaceLeaderCallable(*n, s, "owner")
+		m["businessSaleOpen"] = businessSaleOpen(*n)
+		m["businessOfferOpen"] = businessOfferOpen(*n)
+		m["businessOfferAccepted"] = businessOfferAccepted(*n)
+	}
 	m["hangoutPlanOpen"] = planOpen
 	m["hangoutOpen"] = onHangout || planOpen
 	_, ipOpen := inPersonOffer(n.Key)
@@ -493,6 +502,12 @@ func init() {
 	boolDeco("assistance_ask_open", "(2.2.38) They asked the player for help in person and it waits on his answer (AcceptAssistanceQuest / DeclineAssistanceQuest).", func(m map[string]any) bool { return jTruthy(m["assistAskOpen"]) })
 	boolDeco("has_lapsed_quest", "(2.2.47) An offer of theirs to the player ran out (or went unanswered) in the last day: ReviveQuest brings it back.", func(m map[string]any) bool { return jTruthy(m["lapsedQuest"]) })
 	boolDeco("holds_player_bag", "(2.2.45) They're holding the player's bag for them (the game's hand-over): GiveItemToPlayer gives it back.", func(m map[string]any) bool { return jTruthy(m["holdsBag"]) })
+	boolDeco("workplace_manager_callable", "(2.3.6) They work at a business whose manager is someone else and alive (CallWorkplaceManager).", func(m map[string]any) bool { return jTruthy(m["workplaceManagerCallable"]) })
+	boolDeco("workplace_owner_callable", "(2.3.6) They work at (or manage) a business whose owner is someone else, alive and not the player (CallWorkplaceOwner).", func(m map[string]any) bool { return jTruthy(m["workplaceOwnerCallable"]) })
+	boolDeco("business_sale_open", "(2.3.6) They own or manage a business that isn't the player's (OfferBusinessForSale).", func(m map[string]any) bool { return jTruthy(m["businessSaleOpen"]) })
+	boolDeco("business_offer_open", "(2.3.6) An offer of theirs to sell their business to the player is open (DeclineBusinessOffer).", func(m map[string]any) bool { return jTruthy(m["businessOfferOpen"]) })
+	boolDeco("business_offer_accepted", "(2.3.6) The player accepted their offer to sell the business (SellBusiness).", func(m map[string]any) bool { return jTruthy(m["businessOfferAccepted"]) })
+	boolDeco("quest_recovery_open", "(2.3.6) In a running job or hangout step that has people at a place, or a visit (the quest recovery actions).", func(m map[string]any) bool { return jTruthy(m["questRecoveryOpen"]) })
 	boolDeco("can_plan_hangout", "(2.2.41) Close enough to the player to plan an outing with him (a companion, or someone who likes him; an employee only with a real friendship) and not on one now (PlanHangout).", func(m map[string]any) bool { return jTruthy(m["canHangout"]) })
 	boolDeco("hangout_plan_open", "(2.2.41) They proposed an outing the player hasn't agreed to yet (CreateHangoutQuest / ModifyHangout).", func(m map[string]any) bool { return jTruthy(m["hangoutPlanOpen"]) })
 	boolDeco("hangout_open", "(2.2.41) Planning an outing with the player, or on one (InviteFriendToHangout / CancelHangout).", func(m map[string]any) bool { return jTruthy(m["hangoutOpen"]) })

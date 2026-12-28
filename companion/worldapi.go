@@ -1290,6 +1290,90 @@ func apiWorld(h func(string, func(http.ResponseWriter, *http.Request))) {
 		wrMu.Unlock()
 		ok(w, out)
 	})
+	// ---- (2.3.6) businesses: each business's owner and manager (apart from the building's owner), the player's
+	// ownership, and sales to the player. Overrides go through the property's "businesses" field as before.
+	h("GET /api/v1/world/businesses", func(w http.ResponseWriter, r *http.Request) {
+		l := allBusinesses()
+		if q := r.URL.Query().Get("playerOwned"); q != "" {
+			want := q == "1" || q == "true"
+			var out []map[string]any
+			for _, b := range l {
+				if b["playerOwnsBusiness"] == want {
+					out = append(out, b)
+				}
+			}
+			l = out
+		}
+		if l == nil {
+			l = []map[string]any{}
+		}
+		ok(w, l)
+	})
+	h("GET /api/v1/world/businesses/{businessId}", func(w http.ResponseWriter, r *http.Request) {
+		worldEnsure()
+		wrMu.Lock()
+		b, p, found := businessByIDEffLocked(r.PathValue("businessId"))
+		var v map[string]any
+		if found {
+			v = businessViewLocked(b, p)
+		}
+		wrMu.Unlock()
+		if !found {
+			fail(w, 404, "no such business")
+			return
+		}
+		ok(w, v)
+	})
+	h("POST /api/v1/world/businesses/{businessId}/manager", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ActorID string `json:"actorId"`
+		}
+		if readJSON(r, &in) != nil {
+			fail(w, 400, "bad JSON")
+			return
+		}
+		if err := setBusinessManager(r.PathValue("businessId"), in.ActorID, "dashboard"); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		ok(w, map[string]any{"ok": true})
+	})
+	h("GET /api/v1/world/acquisitions", func(w http.ResponseWriter, r *http.Request) {
+		worldEnsure()
+		wrMu.Lock()
+		out := []WRAcquisition{}
+		for _, a := range wr.Acquisitions {
+			out = append(out, *a)
+		}
+		wrMu.Unlock()
+		sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+		ok(w, out)
+	})
+	h("POST /api/v1/world/acquisitions/{acquisitionId}/settle", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Paid bool `json:"paid"`
+		}
+		if readJSON(r, &in) != nil {
+			fail(w, 400, "bad JSON")
+			return
+		}
+		if err := settleAcquisition(r.PathValue("acquisitionId"), in.Paid); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		ok(w, map[string]any{"ok": true})
+	})
+	h("GET /api/v1/world/access", func(w http.ResponseWriter, r *http.Request) {
+		x, y, z := qf(r, "x"), qf(r, "y"), qf(r, "z")
+		in := int64(qf(r, "interior"))
+		if x == 0 && y == 0 {
+			if s := currentWorld(); s != nil {
+				x, y, z, in = s.Player.X, s.Player.Y, s.Player.Z, s.Player.Interior
+			}
+		}
+		lvl, pid, name := resolvePropertyAuthorization(x, y, z, in)
+		ok(w, map[string]any{"access": firstNonEmpty(lvl, "none"), "propertyId": pid, "name": name, "playerOwnsBuilding": lvl == "owner"})
+	})
 	h("POST /api/v1/world/properties/{id}/confirm-player-owner", func(w http.ResponseWriter, r *http.Request) {
 		if err := confirmPlayerOwnership(r.PathValue("id"), "player_confirmed"); err != nil {
 			fail(w, 404, err.Error())

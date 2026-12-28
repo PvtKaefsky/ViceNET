@@ -1755,6 +1755,8 @@ func staffAPI(mux *http.ServeMux) {
 			Info    string         `json:"info"` // (2.2.11)
 			Coords  *[3]float64    `json:"coords,omitempty"`
 			Station map[string]any `json:"station"` // (2.2.55)
+			// (2.3.6) the World Registry's record of the business (bought ones: price, date, previous owner...)
+			Business map[string]any `json:"business,omitempty"`
 		}
 		var placesOut []place
 		seen := map[string]bool{}
@@ -1799,6 +1801,14 @@ func staffAPI(mux *http.ServeMux) {
 			placesOut[i].Coords = severWorkCoords(placesOut[i].Place, registered)
 			placesOut[i].Info = placeInfo(placesOut[i].Place)
 			placesOut[i].Station = stationStatus(placesOut[i].Place)
+			if bv, ok := playerBusinessView(placesOut[i].Place); ok {
+				placesOut[i].Business = bv
+				if placesOut[i].Manager == "" { // nobody named under Enterprises: the manager who came with it
+					if m, _ := bv["managerName"].(string); m != "" {
+						placesOut[i].Manager = m
+					}
+				}
+			}
 		}
 		writeJSON(w, map[string]any{"employees": rows, "roles": roles, "last_pay_day": lpd, "places": placesOut, "work_log": workLogRows()})
 	})

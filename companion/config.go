@@ -45,6 +45,10 @@ type Role struct {
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 	JSONOutput      bool   `json:"json_output,omitempty"`
 	Retries         int    `json:"retries,omitempty"`
+	// (2.3.6) the role's own request parameters (the dashboard's Parameters box): any fields put into the request
+	// as they are (max_tokens, temperature, top_p, stop, reasoning...), "extra_body"'s fields too; they win over
+	// the role's other settings. model, messages and stream are never replaced.
+	Params map[string]any `json:"params,omitempty"`
 	// v1.0 fields, read once for migration
 	Model       string  `json:"model,omitempty"`
 	Temperature float64 `json:"temperature,omitempty"`
@@ -293,6 +297,10 @@ type Config struct {
 	PlayerBio         map[string]string `json:"player_bio,omitempty"` // 1.23: the player character's bio
 	SetupDone         bool              `json:"setup_done"`           // 1.23: the setup wizard was finished or skipped
 	PlayerName        string            `json:"player_name"`          // empty = Jason/Lucia from the game
+	// (2.3.6) the dashboard's prefills: saved texts to start a memory or a diary entry added by hand from
+	// ({name}, {first} and {player} are filled in when it's added)
+	MemoryPrefills []string `json:"memory_prefills"`
+	DiaryPrefills  []string `json:"diary_prefills"`
 
 	// v1.2 framework
 	ConfigVersion               string              `json:"config_version"`

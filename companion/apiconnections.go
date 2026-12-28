@@ -48,7 +48,10 @@ func actorConnections(n NPC) map[string]any {
 	}
 	var vips []map[string]any
 	for _, v := range vipContactsOf(n) {
-		vips = append(vips, map[string]any{"actorId": v.ActorID, "name": v.Name, "what": v.What, "kind": v.Kind})
+		// (2.3.6) whether they're a full character yet (the dashboard's Make the character / View character)
+		av, _ := actorView(v.ActorID)
+		vips = append(vips, map[string]any{"actorId": v.ActorID, "name": v.Name, "what": v.What, "kind": v.Kind,
+			"vnId": av.VN, "materialized": av.VN != "", "dead": av.Dead})
 	}
 	if bonds == nil {
 		bonds = []map[string]any{}
@@ -127,6 +130,31 @@ func gcAdd(g NPC, first, kind, relation string, male bool) (genContact, error) {
 	gcList = append(gcList, c)
 	gcSaveLocked()
 	return *c, nil
+}
+
+// makePowerContact (2.3.6): one of the person's people in power, made a character through the World Registry
+// (wrResolveActor), only if they really are one of that person's contacts.
+func makePowerContact(n NPC, actorID string) (string, error) {
+	known := false
+	for _, c := range vipContactsOf(n) {
+		known = known || c.ActorID == actorID
+	}
+	if !known {
+		return "", fmt.Errorf("%s isn't one of %s's people in power", actorID, n.Name)
+	}
+	v, ok := actorView(actorID)
+	if !ok {
+		return "", fmt.Errorf("no person %s in the world registry", actorID)
+	}
+	if v.Dead {
+		return "", fmt.Errorf("%s is dead", v.Name)
+	}
+	if v.VN != "" {
+		if p, ok := personaByID(v.VN); ok && p.Key != "" {
+			return v.VN, nil
+		}
+	}
+	return wrResolveActor(actorID, "made from "+n.Name+"'s connections on the dashboard")
 }
 
 // gcMake: a thought-up contact made a real, persistent person now (a last name, an ID, the bond).
@@ -221,6 +249,21 @@ func apiConnections(h func(string, func(http.ResponseWriter, *http.Request))) {
 			return
 		}
 		ok2(w, map[string]any{"vnId": vn})
+	})
+	// (2.3.6) a person in power they know (a World Registry person) made the full character they already are: the
+	// same identity (name, sex, occupation, affiliations, every registry reference); never spawned by this; asked
+	// twice: the same character; the dead are never made alive
+	h("POST /api/v1/actors/{id}/power-contacts/{actorId}/make", func(w http.ResponseWriter, r *http.Request) {
+		n, ok := person(w, r.PathValue("id"))
+		if !ok {
+			return
+		}
+		vn, err := makePowerContact(n, r.PathValue("actorId"))
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		ok2(w, map[string]any{"vnId": vn, "materialized": true})
 	})
 	h("DELETE /api/v1/actors/{id}/contacts/{cid}", func(w http.ResponseWriter, r *http.Request) {
 		n, ok := person(w, r.PathValue("id"))
