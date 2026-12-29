@@ -22,12 +22,13 @@ const job = (n, status, extra) => ({id: `quest_00000${n}`, title: 'Достав�
   objectives: [{id: 'objective_1', type: 'TransportNPC', params: {actorId: 'vn-0001', locationKey: 'home'}, status: 'active', progress: 'drive Ray Reyes to Ocean Beach (120 ft away)'}, {id: 'objective_2', type: 'WaitForDuration', params: {minutes: 5}, status: 'inactive'}], ...extra});
 const drive = {type: 'TransportNPC', params: {actorId: 'vn-0001', locationKey: 'home'}};
 const OWN = ['Need help with a package.', 'Can you help me out?'];
+const UNKNOWN = ['Give Ray Reyes the blue box quietly', 'Ray Reyes walked off in a huff', 'Buy flowers · Wait', 'Fire a warning shot at the door'];
 const STEPS = ['completed', 'failed', 'inactive', 'skipped'].map((status, i) => ({...drive, id: `objective_${i + 1}`, status, ...i === 0 && {description: "Drive Ray Reyes to Ray's place"}}));
 const employee = (key, name, extra) => ({key, name, role: 'guard', desc: '', pay: 100, start: 9, end: 17, outfit: 'none', work_name: 'Rusty Anchor', hired_at: now, status: 'active', terms: 'employed', level: 1, ...extra});
 store('npcs.json', {[RAY]: person(RAY, 1, 'Ray Reyes'), 'p:ana': person('p:ana', 2, 'Ana Cruz')});
 store('relationships.json', {[RAY + '|player']: {a: RAY, b: 'player', a_name: 'Ray Reyes', b_name: 'player', contact: true, familiarity: 10, affinity: 10, first: now, last: now}});
 store('phone.json', {threads: {[RAY]: [2, 3, 4].map(n => ({from: 'npc', text: 'Есть работа.', time: now, read: true, source: 'quest', id: `msg_00000${n}`, quest: `quest_00000${n}`}))}});
-store('quests/quests.json', {version: 1, next: 7, msgNext: 7, quests: [job(1, 'in_progress', {deadlineGameMinute: 6664}), ...[2, 3, 4].map(n => job(n, 'pending', {expiresAtGameMinute: 6664, ...n === 4 && {rewards: {}}})), job(5, 'failed', {endReason: 'Ray Reyes died', summary: OWN[0], offerText: OWN[1], current: 1, objectives: STEPS}), job(6, 'declined', {decisionMode: 'silent'})]});
+store('quests/quests.json', {version: 1, next: 7, msgNext: 7, quests: [job(1, 'in_progress', {deadlineGameMinute: 6664}), ...[2, 3, 4].map(n => job(n, 'pending', {expiresAtGameMinute: 6664, ...n === 4 && {rewards: {}}})), job(5, 'failed', {endReason: 'Ray Reyes died', summary: OWN[0], offerText: OWN[1], current: 1, objectives: STEPS}), job(6, 'declined', {decisionMode: 'silent', endReason: UNKNOWN[1], objectives: [0, 2, 3].map(i => ({...drive, id: `objective_${i + 1}`, status: 'inactive', description: UNKNOWN[i]}))})]});
 store('employees.json', {employees: {[RAY]: employee(RAY, 'Ray Reyes', {manager: true}), 'p:ana': employee('p:ana', 'Ana Cruz')}, roles: {guard: {name: 'guard', desc: '', outfit_from: 'Ray Reyes', outfit_key: 'k', pieces: ['1:2']}}, ledgers: {}});
 const saved = () => JSON.parse(fs.readFileSync(path.join(work, 'config.json'), 'utf8'));
 const fails = [], errs = [], sent = [];
@@ -211,7 +212,7 @@ function newPages() {
     await fetch(URL + '/api/player/bio', {method: 'POST', body: JSON.stringify({bio: {summary: BIO}})});
     const API = await (await fetch(URL + '/api/v1/quests/objective-types')).json();
     const idents = API.flatMap(t => [t.type, (t.params || []).map(p => p.name + (p.required ? '*' : '')).join(', ')]);
-    for (const tab of ['active', 'offers', 'history', 'test', 'types', 'settings']) { await open('#quests', ['vn-q-tab', tab]); await russian('#quests ' + tab, '#main', idents); }
+    for (const tab of ['active', 'offers', 'history', 'test', 'types', 'settings']) { await open('#quests', ['vn-q-tab', tab]); await russian('#quests ' + tab, '#main', [...idents, ...UNKNOWN]); }
     await russian('the menu', 'nav');
     await open('#player'); await russian('#player');
     await open('#player', ['vn-pedit', '1']); await russian('#player open for editing');
@@ -232,12 +233,15 @@ function newPages() {
       ['history', 5, [...OWN, ...['выполнено', 'провалено', 'не начат', 'пропущено'].map((st, i) => `${i + 1}. ${DRIVE} (${st} · ${HOME})`)]],
     ]) {
       await pg.evaluate(q => sessionStorage.setItem('vn-q-open', q), `quest_00000${n}`);
-      await open('#quests', ['vn-q-tab', tab]); await russian(`a job opened on ${tab}`, '#main', [], 'DASH-74');
+      await open('#quests', ['vn-q-tab', tab]); await russian(`a job opened on ${tab}`, '#main', UNKNOWN, 'DASH-74');
+      if (tab === 'history') { const text = await pg.evaluate("document.querySelector('#main').innerText"); check([...UNKNOWN, 'погиб персонаж Рэй Рейес'].every(t => text.includes(t)), 'DASH-74: a known end reason is in Russian, and an unknown step and end reason stay as they are'); }
       const [shown, kept] = await pg.evaluate(() => { const c = [...document.querySelectorAll('#main .card .kv')].find(e => e.offsetParent && e.children.length === 10); return [c.innerText.replace(/\u00a0/g, ' ').split('\n').map(s => s.trim()), [...c.children].filter((_, i) => i % 2 === 0).map(e => e.innerText)]; });
       check(steps.every(l => shown.includes(l)) && kept.join('|') === 'Зачем|Задание (текст сообщения)|Этапы|Награда|Источник', `DASH-74: the parts of a job on ${tab} ${JSON.stringify(shown)}`);
     }
     await pg.evaluate("sessionStorage.removeItem('vn-q-open')");
     check(!sent.some(s => OWN.some(t => s.includes(t))), 'DASH-74: the reason and the offer text are not sent');
+    const steps = sent.filter(s => ['rive Ray Reyes', 'Ray Reyes died', 'Wait #', ...UNKNOWN].some(t => s.includes(t)));
+    check(!steps.length, `DASH-74: no step, progress or end reason is sent ${JSON.stringify(steps)}`);
     await open('#packages'); await russian('#packages');
 
     await open('#quests', ['vn-q-tab', 'active']);

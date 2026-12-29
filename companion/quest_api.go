@@ -91,7 +91,7 @@ func apiQuests(h func(string, func(http.ResponseWriter, *http.Request))) {
 			if actor != "" && !questInvolves(q, ak) {
 				continue
 			}
-			out = append(out, questPublic(q))
+			out = append(out, questTextShown(r, q, questPublic(q)))
 		}
 		ok(w, out)
 	})

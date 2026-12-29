@@ -1,6 +1,11 @@
 package main
 
 import (
+	"encoding/json"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -419,5 +424,56 @@ func Test_TALK_48_RepeatedLineAskedAgain(t *testing.T) {
 	}
 	if l := lastDLines(1); len(l) != 1 || l[0].Text != second {
 		t.Errorf("spoken: %+v", l)
+	}
+}
+
+func Test_DASH_74_JobTextsTravelInRussian(t *testing.T) {
+	n := newTextsStart(t)
+	const unknown, gone, shot, car = "Give Ray Reyes the blue box quietly", "Ray Reyes walked off in a huff", "Fire a warning shot at the door", "Steal the blue van behind the diner (the parcel is in it)"
+	q := questTextCard(n)
+	q.ID, q.Status, q.EndReason = "quest_dash74", QFailed, "Ray Reyes died"
+	q.Objectives[1].Progress = "drive Ray Reyes to Ocean Beach (120 ft away)"
+	q.Objectives = append(q.Objectives, &QuestObjective{Type: "MeetNPC", Description: unknown, Progress: gone},
+		&QuestObjective{Type: "MeetNPC", Description: shot},
+		&QuestObjective{Type: "AcquireVehicle", Description: car})
+	questMu.Lock()
+	questByID[q.ID] = q
+	questMu.Unlock()
+	mux := http.NewServeMux()
+	apiQuests(func(p string, h func(http.ResponseWriter, *http.Request)) { mux.HandleFunc(p, h) })
+	ask := func(url string) (string, map[string]string) {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", url, nil))
+		var got []struct {
+			InRussian map[string]string `json:"inRussian"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got) != 1 {
+			t.Fatalf("%s: %v: %s", url, err, rec.Body)
+		}
+		return rec.Body.String(), got[0].InRussian
+	}
+	plain, none := ask("/api/v1/quests")
+	body, got := ask("/api/v1/quests?russian=1")
+	want := map[string]string{
+		"Go to Ocean Beach": "Добраться до места: Ocean Beach",
+		"Meet Ray Reyes":    "Встретиться: Рэй Рейес",
+		"Wait 5 minutes":    "Подождать 5 мин",
+		"drive Ray Reyes to Ocean Beach (120 ft away)": "отвезите: Рэй Рейес, место: Ocean Beach (ещё 120 фт)",
+		"Ray Reyes died": "погиб персонаж Рэй Рейес",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("inRussian is %q, want %q", got, want)
+	}
+	if none != nil {
+		t.Errorf("a request that does not ask for it gets inRussian: %q", none)
+	}
+	for _, s := range append(slices.Collect(maps.Keys(want)), unknown, gone, shot, car) {
+		if !strings.Contains(plain, `"`+s+`"`) || !strings.Contains(body, `"`+s+`"`) {
+			t.Errorf("the English %q is missing", s)
+		}
+	}
+	withLanguage(t, "en", nil)
+	if english, none := ask("/api/v1/quests?russian=1"); none != nil || english != plain {
+		t.Errorf("in English the answer changes: %s", english)
 	}
 }
