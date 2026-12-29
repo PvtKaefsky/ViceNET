@@ -370,6 +370,14 @@ scenarios second-answer ENG 26
 scenarios new-texts I18N {31..39}
 scenarios menu-texts MENU 10 11
 scenarios woman-voice SPCH 18
+scenarios spoken-prices RUORD 94 95 96 98
+scenarios talk-words RUORD 101 102 103 104
+scenarios new-actions TALK 51 52 53
+scenarios russian-names TALK 54 55 56
+scenarios purchase-question PAD {20..27}
+scenarios trade-texts I18N {40..46}
+scenarios dance-menu MENU 12
+scenarios old-place-names PHONE 45
 rm -rf -- "$scratch"
 
 start=$EPOCHREALTIME
