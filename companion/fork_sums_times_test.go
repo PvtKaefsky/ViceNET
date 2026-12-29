@@ -114,7 +114,7 @@ func saleOffer(t *testing.T, n NPC, building bool) {
 	}
 }
 
-func Test_RUORD_96_97_100_OwnerNamesAPrice(t *testing.T) {
+func Test_RUORD_96_RUORD_97_RUORD_100_OwnerNamesAPrice(t *testing.T) {
 	n := answSeller(t)
 	b, p, _, _ := bizRoleOf(n)
 	if _, err := setBuildingOwner(p.ID, b.OwnerID, "test"); err != nil {
@@ -145,7 +145,7 @@ func Test_RUORD_96_97_100_OwnerNamesAPrice(t *testing.T) {
 	}
 }
 
-func Test_RUORD_98_99_PlayerAnswersThePrice(t *testing.T) {
+func Test_RUORD_98_RUORD_99_PlayerAnswersThePrice(t *testing.T) {
 	n := answSeller(t)
 	t.Cleanup(func() {
 		for range 15 {
