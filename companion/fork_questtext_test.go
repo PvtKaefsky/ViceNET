@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -602,5 +603,62 @@ func Test_TALK_30_FollowUpText(t *testing.T) {
 		if got := questTextFollowUp(t, n, reply); got != want {
 			t.Errorf("sent %q, want %q", got, want)
 		}
+	}
+}
+
+func Test_I18N_45_TalkStepsInRussian(t *testing.T) {
+	n := questTextCast(t, "ru")
+	companionMenuUnqueue()
+	topic := map[string]any{"actorId": n.VNID, "topic": "долг"}
+	leads := maps.Clone(topic)
+	leads["requirePlayerInitiation"] = true
+	money := maps.Clone(topic)
+	money["requiredIntent"] = "request_payment"
+	heard := map[string]bool{"QuestionAsked": true}
+	for _, c := range []struct {
+		described string
+		params    map[string]any
+		sig       qSig
+		en, ru    string
+	}{
+		{"Listen to Ray Reyes", map[string]any{"actorId": n.VNID}, qSig{NPCLines: 1}, "Listen to Ray Reyes: let Ray Reyes talk to you in person (1 of 2 lines)", "Выслушайте: Рэй Рейес. Дайте высказаться при встрече: Рэй Рейес (реплик: 1 из 2)"},
+		{"", topic, qSig{}, "Talk to Ray Reyes about долг: bring it up with Ray Reyes", "Поговорите: Рэй Рейес, тема: долг. Начните разговор об этом: Рэй Рейес"},
+		{"", leads, qSig{Outcomes: heard}, "Talk to Ray Reyes about долг: ask Ray Reyes about it yourself", "Поговорите: Рэй Рейес, тема: долг. Спросите об этом сами: Рэй Рейес"},
+		{"", topic, qSig{Outcomes: heard}, "Talk to Ray Reyes about долг: wait for Ray Reyes's answer", "Поговорите: Рэй Рейес, тема: долг. Дождитесь ответа: Рэй Рейес"},
+		{"", money, qSig{Outcomes: map[string]bool{"QuestionAsked": true, "TopicAcknowledged": true}}, "Talk to Ray Reyes about долг: bring up the money with Ray Reyes", "Поговорите: Рэй Рейес, тема: долг. Заговорите о деньгах: Рэй Рейес"},
+	} {
+		q := newTestQuest(n, 0)
+		o := &QuestObjective{ID: "o1", Type: "SpeakToNPC", Description: c.described, Params: c.params}
+		q.Objectives = []*QuestObjective{o}
+		qSigMu.Lock()
+		qSigs[sigKey(q, o)] = &c.sig
+		qSigMu.Unlock()
+		got := objHandlers[o.Type].Tick(q, o, currentWorld(), 0).Progress
+		qSigMu.Lock()
+		delete(qSigs, sigKey(q, o))
+		qSigMu.Unlock()
+		if got != c.en {
+			t.Errorf("the step's progress is %q, want %q", got, c.en)
+		}
+		if ru := questTextOf(got); ru != c.ru {
+			t.Errorf("%q shows %q, want %q", got, ru, c.ru)
+		}
+		card := questTextSteps(*q)
+		questTextNoLatin(t, card)
+		if !strings.Contains(card, "Рэй Рейес") || o.Description != c.described {
+			t.Errorf("the card shows %q, the job holds %q", card, o.Description)
+		}
+	}
+	for en, ru := range map[string]string{
+		"Listen to Jimmy's pitch: let Ray Reyes talk to you in person (1 of 2 lines)": "Listen to Jimmy's pitch. Дайте высказаться при встрече: Рэй Рейес (реплик: 1 из 2)",
+		"Talk to the bartender about the robbery: bring it up with Ray Reyes":         "Talk to the bartender about the robbery. Начните разговор об этом: Рэй Рейес",
+		"Talk to Ray Reyes about late":                                                "Поговорите: Рэй Рейес, тема: late",
+	} {
+		if got := questTextOf(en); got != ru {
+			t.Errorf("%q shows %q, want %q", en, got, ru)
+		}
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
 	}
 }

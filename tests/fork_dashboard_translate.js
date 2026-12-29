@@ -346,6 +346,24 @@ async function warning(b) {
   check(missing === 0, `DASH-33: the voice warning is missing in ${missing} samples of 15 s`);
 }
 
+async function registry(b) {
+  const {pg, sent, go} = await open(b), all = async u => (await fetch(URL + '/api/v1/' + u)).json();
+  const NAMES = ['Harbor Flats Seven', 'Pier Market', 'Dex Marlow', 'Tina Voss', 'Nora Quill', 'Rosa Diaz', ...[...await all('world/actors'), ...await all('organizations')].map(x => x.name.trim()).filter(n => n.includes(' '))];
+  const row = {propertyId: 'prop_9', name: 'Harbor Flats Seven', address: 'Ocean Beach', district: 'Vice City', kind: 'commercial', x: 1, y: 2, z: 3, distance: 30, ownerId: 'wa_1', ownerName: 'Dex Marlow',
+    businesses: [{businessId: 'biz_1', name: 'Pier Market', category: 'commercial', ownerId: 'player', yours: true, previousOwnerId: 'wa_2', previousOwnerName: 'Tina Voss', managerName: 'Nora Quill'}]};
+  await pg.route('**/api/v1/ownership/*', r => r.fulfill({json: r.request().method() === 'POST' ? {ok: true, message: 'Dex Marlow now owns Pier Market'} : [row]}));
+  await pg.addInitScript(() => sessionStorage.setItem('vn-emp-tab', 'own'));
+  await go('plugins/sever');
+  const seen = [await pg.evaluate("document.querySelector('#own-box').textContent.includes('Pier Market')")];
+  for (const js of ['ownFind(true)', "ownSet('mine',0,'business','biz_1','previous')", "ownPick('mine',0,'building','')"]) { await pg.evaluate(js); await sleep(1000); }
+  await go('world');
+  for (const typ of ['property', 'organization', 'territory', 'vehicle_profile']) { await pg.evaluate(t => wNew(t), typ); await sleep(1000); seen.push(await pg.isVisible('#modal.show')); await pg.evaluate('closeModal()'); }
+  for (const tab of ['test', 'maker']) { await pg.evaluate(t => sessionStorage.setItem('vn-q-tab', t), tab); await go('overview', 500); await go('quests'); }
+  const people = await pg.evaluate("document.querySelectorAll('#qm-tgt option').length"), named = sent.filter(s => !UNKNOWN.includes(s) && NAMES.some(n => s.includes(n)));
+  check(people > 50 && seen.every(Boolean) && named.length === 0, `DASH-95: with a paid provider no name is sent (${people} people listed, shown: ${seen}) ${JSON.stringify(named.slice(0, 9))}`);
+  await pg.close();
+}
+
 (async () => {
   try { await fetch(URL + '/api/i18n'); console.error(`port ${PORT} is in use`); process.exit(2); } catch { }
   await new Promise((r, j) => llm.once('error', j).listen(LLM, r));
@@ -355,7 +373,7 @@ async function warning(b) {
     for (const m of [MEMORY, RU_MEMORY]) await remember(m);
     b = await chromium.launch();
     await translations(b);
-    await Promise.all([keyButton, jobs, dashboard, people, windows, names, lead, hidden, warning].map(f => f(b)));
+    await Promise.all([keyButton, jobs, dashboard, people, windows, names, lead, hidden, warning, registry].map(f => f(b)));
   } finally {
     if (b) await b.close();
     if (proc) proc.kill();

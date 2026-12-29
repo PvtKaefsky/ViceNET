@@ -70,11 +70,13 @@ function forkHardSkip(el){return !el||!el.closest||!!el.closest('script,style,te
 function forkRaw(el){return !!el.closest('#main')&&I18N_RAW.includes(forkRoute())&&!el.closest(FORK_CHROME)&&!(I18N.lang==='ru'&&FORK_OPEN[forkRoute()]&&el.closest(FORK_OPEN[forkRoute()]))}
 i18nSkip=el=>forkHardSkip(el)||forkRaw(el);
 
-const FORK_BUTTON='\u0000button:';
+const FORK_BUTTON='\u0000button:',FORK_VALUE='\u0000value:';
+function forkValue(p){return I18N.dict[FORK_VALUE+p]??(FORK_IDENT.test(p)&&I18N.dict[p]||p)}
 function forkName(t){const k=(t.nodeValue||'').trim(),v=k&&I18N.dict[FORK_NAME+k];if(!v||v===k||forkHardSkip(t.parentElement))return false;
  const s=t.parentElement.closest('.card.detail h2')?v+' ('+k+')':v;I18N.out.add(s);t.nodeValue=t.nodeValue.replace(k,()=>s);return true}
 
 i18nText=function(t){const o=t.parentElement;if(o&&o.tagName==='OPTION'&&!o.hasAttribute('value'))o.setAttribute('value',o.value);if(forkName(t))return;
+ if(I18N.lang==='ru'&&o?.matches('#modal option,[id$="-org"] option,#own-box .muted.small')){const s=t.nodeValue.split(/(\s*[(),;·]\s*)/).map(forkValue).join('');if(s!==t.nodeValue)t.nodeValue=s}
  const raw=t.nodeValue,k=raw.trim();if(FORK_IDENT.test(k))return;
  if(!/\p{L}/u.test(k)||I18N.out.has(k)||i18nSkip(o))return;
  const stage=forkStage(o),b=stage?FORK_STEPS.get(k):o.closest('button')&&I18N.dict[FORK_BUTTON+k];if(b){I18N.out.add(b);t.nodeValue=raw.replace(k,()=>b);return}
@@ -101,7 +103,7 @@ async function forkData(root){const nodes=forkDataNodes(root).filter(t=>{const k
 const forkBaseWalk=i18nWalk;
 i18nWalk=function(root){if(root?.nodeType===1)forkMark(root);forkBaseWalk(root);if(I18N.lang==='en'||!root||root.nodeType!==1)return;
  root.querySelectorAll('optgroup[label]').forEach(g=>{const v=forkPage(g.label);if(v)g.label=v});
- if(root===document.body){const v=forkDict(document.title);if(v)document.title=v}
+ const title=document.title,shown=forkDict(title)??title.replace(/(?<= · )[^·]+(?= · )/,p=>forkDict(p)??p);if(shown!==title)document.title=shown;
  forkData(root).catch(()=>{})};
 
 function forkDialogText(m){return I18N.lang==='en'||typeof m!=='string'?m:(forkPage(m.trim())??m)}
