@@ -54,7 +54,8 @@ func Test_RUORD_37_VisitorAgreed(t *testing.T) {
 }
 
 func Test_RUORD_38_VisitorUndecided(t *testing.T) {
-	questWordAnswer(t, 0, "Нет", "Ладно", "Я подумаю")
+	questWordAnswer(t, 0, "Нет", "Ладно", "Конечно, нет")
+	questWordAnswer(t, 3, "Я подумаю", "I'll think about it")
 }
 
 func questWordVerdict(line string) string {

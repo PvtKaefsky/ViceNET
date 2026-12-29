@@ -206,7 +206,7 @@ func Test_RUORD_74_OutingAnswered(t *testing.T) {
 
 func Test_RUORD_75_VisitAnswered(t *testing.T) {
 	for line, want := range map[string]string{"Хорошо, я согласен.": "accept", "Да, договорились.": "accept", "Нет, так не пойдёт.": "refuse", "Да, но сначала скажи, кто вы.": "", "Могу дать двести.": "negotiate", "Это слишком много. Давай обсудим цену.": "negotiate",
-		"Не сейчас, зайди позже.": "end", "Ладно": "", "Я подумаю": "", "Alright, I'll take it.": "accept", "Not now, come back later.": "end"} {
+		"Не сейчас, зайди позже.": "end", "Ладно": "", "Я подумаю": "end", "Ладно, я ещё подумаю над этим.": "end", "I'll think about it": "end", "И не подумаю": "", "Подумаю, кому позвонить.": "", "Нет проблем.": "", "No problem.": "", "Я подумаю, ладно?": "end", "Подумаю, хорошо?": "end", "Я подумаю и скажу.": "end", "Я подумаю над вашим предложением.": "end", "Я подумаю об этом позже.": "end", "Alright, I'll take it.": "accept", "Not now, come back later.": "end"} {
 		if got := bizPlayerChoice(line); got != want {
 			t.Errorf("%q: %q, want %q", line, got, want)
 		}
