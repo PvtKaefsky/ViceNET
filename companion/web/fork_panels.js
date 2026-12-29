@@ -5,6 +5,8 @@ const NEEDS_KEY='Type who the recording is for first, then choose the file again
 const EDITED='Preview of the edited text';
 const FULL='The full request, made with the saved version';
 
+document.head.append(Object.assign(document.createElement('style'),{textContent:':lang(ru) #main{:is(select,input){max-width:100%}.kv>*{min-width:0}td{overflow-wrap:anywhere}}'}));
+
 const timers={};
 window.pollAgain=(name,f,ms)=>{clearTimeout(timers[name]);timers[name]=setTimeout(f,ms)};
 

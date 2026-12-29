@@ -185,10 +185,19 @@ const S = {
       '**/api/v1/phone/player-text': r => r.fulfill({json: {}})}}).then(async pg => {
       await pg.fill('#ph-in', 'first'); await pg.click('button:text-is("Send as you")'); await sleep(800);
       wrote = true; await pg.fill('#ph-in', 'second text'); await pg.click('#main h1'); await sleep(15000);
-      const list = await pg.locator('.plist').first().innerText();
-      check(await pg.val('#ph-in') === 'second text' && (await pg.locator('.plist a.on').innerText()).startsWith('Maria') && list.includes('Shawn'), 'DASH-12: a phone text typed after another one was sent stays with its contact while the page refreshes');
+      const shown = async () => (await pg.locator('.plist a.on').innerText()).split(/\s/)[0];
+      check(await pg.val('#ph-in') === 'second text' && await shown() === 'Maria', 'DASH-12: a phone text typed after another one was sent stays with its contact while the page refreshes');
     });
-    await Promise.all([a, b]);
+    let first = 'Maria';
+    const c = open('phone', {routes: {'**/api/v1/phone/contacts': r => r.fulfill({json: [first, first === 'Maria' ? 'Shawn' : 'Maria'].map(name => ({...contact, vn_id: name, name, last: String(Math.random())}))}), '**/api/v1/phone/threads/*': r => { const id = r.request().url().split('/').pop(); return r.fulfill({json: {name: id, contact: id, messages: [{from: id, text: 'Текст ' + first}]}}); }}}).then(async pg => {
+      const shown = () => pg.evaluate("document.querySelector('.plist a.on b').textContent+' '+document.querySelector('#ph-th').innerText");
+      first = 'Shawn'; await sleep(12000);
+      check(/^Shawn/.test(await shown()), 'DASH-12: with no text typed and no chat picked, the page shows the first of the list');
+      await pg.fill('#phm-tx', 'a note'); first = 'Maria'; await pg.click('#main h1'); await sleep(15000);
+      const now = await shown();
+      check(await pg.val('#phm-tx') === 'a note' && /^Shawn/.test(now) && now.includes('Текст Maria'), `DASH-12: a text typed for the chat stays with its contact, and the chat still refreshes: ${now}`);
+    });
+    await Promise.all([a, b, c]);
   },
   async 'DASH-13'() {
     const asked = (pg, u) => { let n = 0; pg.on('request', r => { if (new globalThis.URL(r.url()).pathname === u && r.method() === 'GET') n++; }); return () => n; };
