@@ -38,7 +38,7 @@ func groundedGuestSpeech(s *Snapshot, speaker NPC, guests []NPC, speech string) 
 		place := guestArrivalClaim.MatchString(sentence)
 		block := false
 		for _, guest := range guests {
-			if !nameInFold(sentence, guest.Name) && (guest.First == "" || !nameInFold(sentence, guest.First)) {
+			if !nameInFold(sentence, guest.Name) && (guest.First == "" || !nameInFold(sentence, guest.First)) && !guestNamed(sentence, guest.Name, guest.First != "") {
 				continue
 			}
 			_, visible := observedHangoutGuest(s, speaker, guest)
@@ -46,7 +46,7 @@ func groundedGuestSpeech(s *Snapshot, speaker NPC, guests []NPC, speech string) 
 				block = true
 				break
 			}
-			if visible && claim {
+			if visible && claim && !strings.ContainsFunc(sentence, isCyrillic) {
 				// Use the current game's clothing pieces. A cached outfit from
 				// a different encounter cannot establish what they're wearing.
 				wornID := wornKey(guest.Key)
@@ -73,7 +73,7 @@ func groundedGuestSpeech(s *Snapshot, speaker NPC, guests []NPC, speech string) 
 		return speech, false
 	}
 	if len(keep) == 0 {
-		return "I can't tell from here.", true
+		return npcTextLocal("I can't tell from here."), true
 	}
 	return strings.Join(keep, " "), true
 }
@@ -96,7 +96,7 @@ func activeGuestSpeech(n NPC, speech string) string {
 		}
 	}
 	for _, person := range personasAll() {
-		if person.Name == "" || listed[person.Key] || !nameInFold(speech, person.Name) {
+		if person.Name == "" || listed[person.Key] || !nameInFold(speech, person.Name) && !guestNamed(speech, person.Name, false) {
 			continue
 		}
 		guests = append(guests, person)
