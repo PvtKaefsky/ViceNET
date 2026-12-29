@@ -2,6 +2,7 @@ package main
 
 import (
 	"maps"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -85,6 +86,18 @@ func Test_RUORD_8_AnswersAndOrders(t *testing.T) {
 		{"bizRefuseRe", []*regexp.Regexp{bizRefuseRe}, []string{"Нет, спасибо.", "Слишком дорого.", "Не интересует.", "Не могу себе позволить.", "Я пас.", "No, thanks."}, []string{"Да, договорились.", "Нет проблем, беру."}},
 		{"meetAskRe", []*regexp.Regexp{meetAskRe}, []string{"Можем встретиться?", "Забери меня.", "Приезжай вечером.", "Ты где?", "Can we meet?"}, []string{"Как дела?", "Не знаю."}},
 		{"meetReplyRe", []*regexp.Regexp{meetReplyRe}, []string{"Уже еду.", "Буду через десять минут.", "Жду у входа.", "I'm on my way."}, []string{"Как дела?", "Не знаю."}},
+		{"greetRe", []*regexp.Regexp{greetRe}, []string{"Привет!", "Спасибо, пока.", "Hey, thanks."}, []string{"Привет, поехали в доки за товаром."}},
+		{"historyRe", []*regexp.Regexp{historyRe}, []string{"Помнишь, что было вчера?", "Как мы познакомились?", "Do you remember what happened?"}, []string{"Поехали."}},
+		{"taskRe", []*regexp.Regexp{taskRe}, []string{"Сколько ты хочешь за работу?", "Надень платье.", "Дай мне номер.", "Put on the dress."}, []string{"Как настроение?"}},
+		{"groupWords", []*regexp.Regexp{groupWords}, []string{"Эй, вы все!", "Ребята, сюда.", "You guys, come here."}, []string{"Вы Рэй?"}},
+		{"followUpRe", []*regexp.Regexp{followUpRe}, []string{"Ну что, сделал?", "Он ещё там?", "Давай же.", "So, did you do it?"}, []string{"Привет."}},
+		{"claimDoneRe", []*regexp.Regexp{claimDoneRe}, []string{"Готово.", "Отметил на карте.", "Скинул тебе.", "Done."}, []string{"Ещё не готово.", "Нет."}},
+		{"agreeReplyRe", []*regexp.Regexp{agreeReplyRe}, []string{"Хорошо, сейчас.", "Понял.", "Okay, got you."}, []string{"Ещё не готово.", "Нет."}},
+		{"commitRe", []*regexp.Regexp{commitRe}, []string{"Я сейчас подойду.", "Поехали.", "Запрыгивай.", "Держи.", "I'll be right there."}, []string{"Не знаю."}},
+		{"vehicleTopicRe", []*regexp.Regexp{vehicleTopicRe}, []string{"Угони мне тачку.", "Steal me a car."}, []string{"Как дела?"}},
+		{"envTopicRe", []*regexp.Regexp{envTopicRe}, []string{"Присядь на скамейку.", "Sit on the bench."}, []string{"Как дела?"}},
+		{"numberTopicRe", []*regexp.Regexp{numberTopicRe}, []string{"Какой у тебя номер?", "What's your number?"}, []string{"Как дела?"}},
+		{"diaryAskRe", []*regexp.Regexp{diaryAskRe}, []string{"Как ты себя чувствуешь?", "О чём думаешь?", "Всё ещё злишься?", "How are you feeling?"}, []string{"Поехали."}},
 		{"askOffRe", []*regexp.Regexp{askOffRe}, []string{"Не здесь.", "Отстань.", "Убери руки.", "Я на работе.", "Not here."}, []string{"Иди сюда."}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -121,6 +134,18 @@ func Test_RUORD_8_MoreAnswerWords(t *testing.T) {
 		{"namedOwnerInviteAsk", namedOwnerInviteAsk, []string{"Позови Рэя.", "Свяжись с ним.", "Call Ray."}, []string{"Рэй был здесь вчера."}},
 		{"hqYesRe", hqYesRe, []string{"Можно, конечно.", "Ладно тогда.", "Ну да, конечно", "Нет вопросов."}, []string{"Да нет, спасибо", "Да, но не сегодня", "Хорошо выглядишь", "Можно вопрос?", "Идёт дождь", "Конечно же, нет.", "Конечно же нет.", "Конечно же не буду.", "Да ладно!", "Можно, я подумаю?", "Можно... я подумаю"}},
 		{"hqNoRe", hqNoRe, []string{"Да нет, спасибо", "Нет времени.", "Конечно же, нет.", "Я не согласен."}, []string{"Я не могу дождаться!", "Никогда не был лучше."}},
+		{"greetRe", greetRe, []string{"Да.", "Спокойной ночи.", "Привет, Рэй!", "Привет, босс."}, []string{"Привет, дай пистолет.", "Да, поехали.", "Пока не знаю.", "Рэй сказал no."}},
+		{"historyRe", historyRe, []string{"Когда ты видел Рэя?", "Что случилось вчера ночью?", "Расскажи свою историю."}, []string{"Когда ты придёшь?", "Запомни это.", "Когда мы купим стол?"}},
+		{"taskRe", taskRe, []string{"Ты уволен.", "Заплачу тебе завтра.", "Подвези меня.", "Встретимся у бара.", "Сколько это стоит?", "Купи мне пиво."}, []string{"Телефон не работает.", "Красивый закат.", "Пойдём купаться."}},
+		{"groupWords", groupWords, []string{"Вы двое, сюда!", "Где все?", "Привет всем!"}, []string{"Всё хорошо.", "Все дороги ведут в бар.", "Где все деньги?"}},
+		{"followUpRe", followUpRe, []string{"Ну?", "Ещё раз.", "Сделай это.", "Где он?", "Ну так что?"}, []string{"Надень красное платье.", "Чей это клуб?", "Где взять пиво?"}},
+		{"claimDoneRe", claimDoneRe, []string{"*достаёт телефон* Готово.", "Вот, держи.", "Да, отправила тебе номер.", "Поставил метку на карте.", "Проверь карту.", "Адрес у тебя в телефоне.", "Метка на карте."}, []string{"Скоро будет готово.", "Готово?", "Отправил его домой к маме.", "Я не отметил.", "Держи дистанцию.", "У тебя в телефоне есть мой номер?", "Это моя любимая точка на карте.", "У тебя на карте этого нет."}},
+		{"agreeReplyRe", agreeReplyRe, []string{"Конечно, босс.", "Уже иду.", "Я тебя подвезу.", "Секунду.", "Дам."}, []string{"Конечно, нет.", "Хорошо выглядишь.", "Сейчас не могу.", "Не сделаю.", "Рэй всё понял.", "Понял, но не могу.", "Секунду, я не расслышал.", "Вряд ли приду."}},
+		{"commitRe", commitRe, []string{"Ладно, сниму куртку.", "Давай я поведу.", "Веди.", "*кивает* Пошли.", "Уже еду.", "Садитесь, подвезу.", "Пошли все вместе!", "Пошли в бар.", "Давай посмотрим.", "Сяду и подожду.", "Сейчас дам.", "Пошли выпьем.", "Пошли во двор.", "Пошли все в бар.", "Пошли все.", "И приду.", "Ладно, дам.", "Давай спасём его."}, []string{"Никуда я не поеду.", "Вчера мы поехали к морю.", "Держи себя в руках.", "Веди себя прилично.", "Не садись туда.", "Давай не будем.", "Давай потом.", "Давай сам.", "Пошли вы все к чёрту.", "Пошли все вон!", "Давай я не буду.", "Вряд ли приду.", "Тут много дам.", "Пошли все к чёрту.", "Пошли все в жопу.", "Давай совсем без этого."}},
+		{"vehicleTopicRe", vehicleTopicRe, []string{"Где ключи?", "Припаркуйся тут."}, []string{"Вода холодная."}},
+		{"envTopicRe", envTopicRe, []string{"Посмотри на это.", "Выпьем?", "Закурим?"}, []string{"Барбара звонила.", "Курица вкусная."}},
+		{"numberTopicRe", numberTopicRe, []string{"Позвони мне.", "Как с тобой связаться?"}, []string{"Звонкий голос."}},
+		{"diaryAskRe", diaryAskRe, []string{"Как ты?", "Ты в порядке?", "Что ты думаешь про нас?"}, []string{"Как ты сюда попал?"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			checkLines(t, c.re, true, c.yes...)
@@ -407,7 +432,7 @@ func Test_RUORD_89_GestureRefused(t *testing.T) {
 }
 
 func Test_RUORD_90_EnglishWordInRussian(t *testing.T) {
-	for _, re := range []*regexp.Regexp{rhetoricalQ, bizNoStartRe, refuseRe, hqYesRe, hqNoRe, bizAcceptRe, bizRefuseRe} {
+	for _, re := range []*regexp.Regexp{greetRe, rhetoricalQ, bizNoStartRe, refuseRe, hqYesRe, hqNoRe, bizAcceptRe, bizRefuseRe} {
 		checkLines(t, re, false, "Рэй сказал ok и no.")
 	}
 	checkLines(t, rhetoricalQ, false, "Рэй сказал right?")
@@ -485,4 +510,31 @@ func Test_I18N_32_FollowUpNoticeNamesThePlace(t *testing.T) {
 		defer g.mu.Unlock()
 		return slices.ContainsFunc(g.cmds, func(c string) bool { return strings.Contains(c, "Место: Vice Bar") })
 	})
+}
+
+func Test_TALK_50_PromiseWithoutAction(t *testing.T) {
+	withLanguage(t, "ru", nil)
+	roles := C().Roles
+	t.Cleanup(func() { updateConfig(func(c *Config) { c.Roles = roles }) })
+	updateConfig(func(c *Config) { c.Roles = maps.Clone(roles) })
+	var asked atomic.Int32
+	withAI(t, func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		w.Write([]byte(`{"choices":[{"message":{"content":"WearClothes"}}]}`))
+	})
+	updateConfig(func(c *Config) { c.Roles["action_evaluation"] = c.Roles["meta"] })
+	rest := realActs(t, "WearClothes", "SitDown", "GiveRide")
+	for _, c := range []struct {
+		reply, want string
+		calls       int32
+	}{
+		{"Ладно, сейчас надену.", "WearClothes", 1}, {"Okay, I'll put it on.", "WearClothes", 1},
+		{"Мне нравится этот цвет.", "", 0}, {"Нет, я не надену его.", "", 0}, {"I like that color.", "", 0},
+	} {
+		asked.Store(0)
+		got, _ := actionFallback(NPC{ID: "ped-act", Key: "act-test", Name: "Dulce"}, `Jason says to you: "Надень красное платье"`, c.reply, rest)
+		if got != c.want || asked.Load() != c.calls {
+			t.Errorf("%q: action %q after %d requests, want %q after %d", c.reply, got, asked.Load(), c.want, c.calls)
+		}
+	}
 }
