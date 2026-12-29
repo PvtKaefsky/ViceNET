@@ -175,7 +175,7 @@ func diaryNews(n NPC) (sig []Memory, weight float64, urgent bool) {
 		if strong {
 			w += 0.4
 		}
-		if regexp.MustCompile(`(?i)\b(died|dead|killed|shot|hurt|hospital|attack|fight)\b`).MatchString(m.Content) {
+		if regexp.MustCompile(`(?i)\b(died|dead|killed|shot|hurt|hospital|attack|fight)\b`).MatchString(m.Content) || memRuUrgentRe.MatchString(m.Content) {
 			urgent = true
 		}
 		sig = append(sig, m)

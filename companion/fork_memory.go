@@ -13,6 +13,7 @@ const (
 	reembedPerMinute = 60
 	reembedMaxFails  = 3
 	reembedRetry     = 5 * time.Minute
+	offlineModel     = "local-hash-384"
 )
 
 var (
@@ -62,9 +63,17 @@ func runReembed() {
 	}
 }
 
-// reembedStale gives memories saved with another model than the configured one a vector of that model. A remote
-// provider is asked for the newest ones first, those that failed before after them, at most reembedPerMinute times, and not again after reembedMaxFails
-// failures in a row. A memory that failed stays as it is and waits for reembedRetry.
+// offlineMemory reports whether embedFor keeps m on the offline embedder while a remote provider is configured.
+func offlineMemory(m *Memory) bool {
+	return m.Source == "thought" || m.Importance < 0.4 || slices.ContainsFunc(m.Tags, func(t string) bool {
+		return t == "mood" || t == "goal" || t == "opinion"
+	})
+}
+
+// reembedStale gives memories saved with another model than the configured one a vector of that model, and those of
+// offlineMemory an offline one. A remote provider is asked for the newest ones first, those that failed before after
+// them, at most reembedPerMinute times, and not again after reembedMaxFails failures in a row. A memory that failed
+// stays as it is and waits for reembedRetry.
 func reembedStale() {
 	switch embedJob()["state"] {
 	case "downloading", "testing", "re-embedding":
@@ -73,7 +82,7 @@ func reembedStale() {
 	c := C()
 	local, want := localEmbedder(), c.EmbeddingModel
 	if local {
-		want = "local-hash-384"
+		want = offlineModel
 	}
 	type job struct {
 		m    *Memory
@@ -90,8 +99,10 @@ func reembedStale() {
 			if until, ok := reembedWait[m]; ok {
 				waiting[m] = until
 			}
-			if local {
-				m.Embedding, m.EmbedModel, memDirty = localEmbed(m.Content), want, true
+			if local || offlineMemory(m) {
+				if m.EmbedModel != offlineModel || len(m.Embedding) == 0 {
+					m.Embedding, m.EmbedModel, memDirty = localEmbed(m.Content), offlineModel, true
+				}
 			} else if now.After(waiting[m]) {
 				jobs = append(jobs, job{m, m.Content})
 			}

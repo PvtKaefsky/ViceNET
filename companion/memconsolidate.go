@@ -336,7 +336,7 @@ func reembedLater(actor string, id int64, content string) {
 	}
 	memMu.Lock()
 	for i, x := range memories[actor] {
-		if x.ID == id { // a fresh copy: anyone reading the old one keeps reading it unchanged
+		if x.ID == id && x.Content == content { // a fresh copy: anyone reading the old one keeps reading it unchanged
 			cp := *x
 			cp.Embedding, cp.EmbedModel = ev, model
 			memories[actor][i] = &cp
