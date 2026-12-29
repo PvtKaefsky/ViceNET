@@ -270,9 +270,26 @@ func questLocGround(s *Snapshot, q Quest, l *QuestLocation) {
 	if s == nil || l == nil || l.Z != 0 || (l.X == 0 && l.Y == 0) || math.Hypot(l.X-s.Player.X, l.Y-s.Player.Y) > 300 {
 		return
 	}
-	x, y, z, _, ok := pedSafeSpot(l.X, l.Y, s.Player.Z)
-	if !ok || math.Hypot(x-l.X, y-l.Y) > 60 || math.Abs(z-s.Player.Z) > 60 {
-		return
+	// the game's safe spot at the place, then around it (15 and 35 m out: the place's own point can be inside a
+	// building with no walkway), at the player's height; none, with the player close (150 m): the player's ground
+	z, found := 0.0, false
+	for _, r := range []float64{0, 15, 35} {
+		for k := 0; k < 8 && !found; k++ {
+			if r == 0 && k > 0 {
+				break
+			}
+			a := float64(k) * math.Pi / 4
+			x, y, gz, _, ok := pedSafeSpot(l.X+r*math.Cos(a), l.Y+r*math.Sin(a), s.Player.Z)
+			if ok && math.Hypot(x-l.X, y-l.Y) <= 80 && math.Abs(gz-s.Player.Z) <= 60 {
+				z, found = gz, true
+			}
+		}
+	}
+	if !found {
+		if math.Hypot(l.X-s.Player.X, l.Y-s.Player.Y) > 150 {
+			return
+		}
+		z = s.Player.Z - 1.0
 	}
 	l.Z = z
 	questMu.Lock()

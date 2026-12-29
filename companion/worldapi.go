@@ -442,7 +442,25 @@ func deleteRecord(typ, id, mod string) error {
 }
 
 func pathRecordHandlers(h func(string, func(http.ResponseWriter, *http.Request)), base, typ, idParam string, keys ...string) {
-	h("GET "+base, func(w http.ResponseWriter, r *http.Request) { ok(w, filterRecords(effectiveAll(typ), r, keys...)) })
+	h("GET "+base, func(w http.ResponseWriter, r *http.Request) {
+		// (2.4.6) paginate=true: one page (the search, filters and sort done first); without it the whole array
+		if pr, paged := parsePagination(r); paged {
+			switch typ {
+			case "property":
+				ok(w, paginatedProperties(r, pr))
+				return
+			case "actor":
+				ok(w, paginatedActors(r, pr))
+				return
+			}
+			l := filterRecords(effectiveAll(typ), r, keys...)
+			from, to, meta := paginateResults(len(l), pr)
+			meta["items"] = l[from:to]
+			ok(w, meta)
+			return
+		}
+		ok(w, filterRecords(effectiveAll(typ), r, keys...))
+	})
 	h("GET "+base+"/{"+idParam+"}", func(w http.ResponseWriter, r *http.Request) {
 		worldEnsure()
 		wrMu.Lock()

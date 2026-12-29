@@ -834,11 +834,24 @@ func handleGameLine(line []byte) {
 		onUIAnswer(line)
 	case "staff_gone": // (2.4.1) the game's worker in the player's place was removed (kept 1: hidden instead)
 		var r struct {
-			ID   string `json:"id"`
-			Kept int    `json:"kept"`
+			ID   string   `json:"id"`
+			Kept int      `json:"kept"`
+			X    *float64 `json:"originalX"` // (2.4.6) where they were working, read before anything was done to them
+			Y    float64  `json:"originalY"`
+			Z    float64  `json:"originalZ"`
+			H    float64  `json:"originalHeading"`
+			Int  int64    `json:"originalInterior"`
+			Grp  int64    `json:"originalGroup"`
+			Spd  float64  `json:"originalSpeed"`
+			Scen int      `json:"originalScenario"`
+			Busy int      `json:"originalBusy"`
 		}
 		if json.Unmarshal(line, &r) == nil {
-			staffGone(r.ID, r.Kept == 1)
+			if r.X != nil {
+				staffGone(r.ID, r.Kept == 1, staffOrig{Have: true, X: *r.X, Y: r.Y, Z: r.Z, H: r.H, Int: r.Int, Group: uint32(r.Grp), Scen: r.Scen == 1, Busy: r.Busy == 1, Speed: r.Spd})
+			} else {
+				staffGone(r.ID, r.Kept == 1)
+			}
 		}
 	case "partner_rel": // (2.1.39) the story partner's relationship group, seen with the player: kept for later sessions
 		var r struct {

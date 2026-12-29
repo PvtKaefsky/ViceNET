@@ -71,7 +71,7 @@ func (a accessSpot) covers(x, y, z float64, interior int64) bool {
 	if a.level == "business" {
 		rec := false
 		for _, id := range a.bizIDs {
-			if p, ok := premisesByKey(id); ok && premisesReady(&p) {
+			if p, ok := premisesRawByKey(id); ok && premisesReady(&p) { // (2.4.6) only an outline the player recorded
 				rec = true
 				if premisesRegionAt(p, WorkPosition{x, y, z}, interior, "", 1.0) != "" {
 					return true
