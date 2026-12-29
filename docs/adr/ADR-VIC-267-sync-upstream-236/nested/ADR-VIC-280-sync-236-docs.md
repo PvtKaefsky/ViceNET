@@ -1,6 +1,6 @@
 # ADR-VIC-280: документация после слияния с upstream 2.3.6
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-29
 - Pull request: [#280](https://github.com/PvtKaefsky/ViceNET/pull/280)
 - Задачи: #264
