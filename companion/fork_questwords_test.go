@@ -351,14 +351,11 @@ func Test_TALK_57_LeaderBeforeFriend(t *testing.T) {
 	worldTestReset(t)
 	loadStaff()
 	p, b := biz236Setup(t, "Leader Friend Cafe", 5900, 5900)
-	wrMu.Lock()
-	wr.Actors[b.OwnerID].First, wr.Actors[b.OwnerID].Last = "Eddie", "Lewis"
-	wrMu.Unlock()
-	ps := biz236People(t, 'g', "Wendy Waiter", "Eddie Brown")
+	ps := biz236People(t, 'g', "Eddie Lewis", "Wendy Waiter", "Eddie Brown")
 	t.Cleanup(func() { setWorld(snap()) })
-	withNPC(ps[0].Key, func(n *NPC) { n.ObservedWorkProperty, n.ObservedWorkSite = p.ID, b.Name })
-	prm := map[string]string{"name": "Эдди"}
-	if got := actionByName("BringFriend").run(currentWorld(), npcSnapshot(ps[0].Key), prm); strings.Contains(got, "Eddie Brown") || prm["name"] != "Эдди" {
-		t.Errorf("Эдди called: %q, with the name %q", got, prm["name"])
+	biz236Bind(t, b.OwnerID, ps[0])
+	withNPC(ps[1].Key, func(n *NPC) { n.ObservedWorkProperty, n.ObservedWorkSite = p.ID, b.Name })
+	if got := actionByName("BringFriend").run(currentWorld(), npcSnapshot(ps[1].Key), map[string]string{"name": "Эдди"}); got != "Eddie Lewis is already here" {
+		t.Errorf("Эдди called: %q", got)
 	}
 }
