@@ -13,6 +13,7 @@ func purchaseAskGame(t *testing.T, lang string, building, byManager bool) (NPC, 
 	uiConnected(t)
 	purchaseAskGameRuns()
 	forgetNotices()
+	purchaseAskOwnPeople(t)
 	worldTestReset(t)
 	loadStaff()
 	_, b := biz236Setup(t, "Ocean Bar", 6100, 6100)
@@ -40,6 +41,25 @@ func purchaseAskGame(t *testing.T, lang string, building, byManager bool) (NPC, 
 		purchaseMu.Unlock()
 	})
 	return npcSnapshot(speaker.Key), b.ID
+}
+
+var purchaseAskIDs = 40_000
+
+func purchaseAskOwnPeople(t *testing.T) {
+	t.Helper()
+	ids := idCounter()
+	npcMu.Lock()
+	old := npcs
+	npcs = map[string]*NPC{}
+	npcMu.Unlock()
+	setIDCounter(purchaseAskIDs)
+	t.Cleanup(func() {
+		purchaseAskIDs = idCounter()
+		npcMu.Lock()
+		npcs = old
+		npcMu.Unlock()
+		setIDCounter(ids)
+	})
 }
 
 func purchaseAskGameRuns() {
