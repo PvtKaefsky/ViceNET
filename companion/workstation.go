@@ -45,6 +45,10 @@ func setStation(place, mode string) error {
 	if staff.Station == nil {
 		staff.Station = map[string]string{}
 	}
+	if staff.StationSet == nil {
+		staff.StationSet = map[string]bool{}
+	}
+	staff.StationSet[k] = true // (2.4.6) the player's choice: never changed by itself
 	if mode == stationBoth {
 		delete(staff.Station, k)
 	} else {
@@ -149,6 +153,7 @@ func learnInnerFromPlayer(names []string, x, y, z float64, interior int64) {
 		c := sp
 		staff.Inner[k] = &c
 		delete(staff.NoInner, k)
+		stationAutoInteriorLocked(n) // (2.4.6)
 		changed = true
 	}
 	if changed {
@@ -260,6 +265,7 @@ func ensureInner(place string, x, y, z float64, s *Snapshot) {
 		}
 		staff.Inner[k] = &sp
 		delete(staff.NoInner, k)
+		stationAutoInteriorLocked(place) // (2.4.6) an inside found: Interior only, unless the player chose
 		saveStaffLocked()
 		go func() {
 			wplMu.Lock()
@@ -321,4 +327,22 @@ func stationStatus(place string) map[string]any {
 		m["no_interior"] = none
 	}
 	return m
+}
+
+// stationAutoInterior (2.4.6): an inside was found for the place (the game's own staff worked there, or an inside
+// spot): it's Interior only from now on, unless the player chose its stationing on the dashboard. staffMu held.
+func stationAutoInteriorLocked(place string) bool {
+	k := strings.ToLower(strings.TrimSpace(place))
+	if k == "" || staff.StationSet[k] {
+		return false
+	}
+	if staff.Station == nil {
+		staff.Station = map[string]string{}
+	}
+	if staff.Station[k] == stationInterior {
+		return false
+	}
+	staff.Station[k] = stationInterior
+	go docWrite("staff", place+": an inside was found there: its staff are stationed Interior only (change it under Enterprises → Locations)")
+	return true
 }

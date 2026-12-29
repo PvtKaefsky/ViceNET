@@ -21,6 +21,10 @@ struct Region {
     int nv = 0; float vx[MAX_VERTS] = {0}, vy[MAX_VERTS] = {0};
     int na = 0; P3 anc[MAX_ANCHORS];   // checked standing spots, inside
     int ns = 0; P3 scen[MAX_SCEN];     // the game's activity spots seen used inside
+    // (2.4.6) an automatic region (from where the game's own staff stood): no outline, just "within radius of one of
+    // its spots" on its floor in its interior. Never one big outline joining far-apart spots (that would take in the
+    // shop next door, walls, the street).
+    float radius = 0.f;
 };
 struct Conn { int from = -1, to = -1; int np = 0; P3 pts[MAX_CPTS]; };  // a stair the player walked
 struct Zone {
@@ -66,14 +70,21 @@ inline bool inPoly(const Region& r, float x, float y) {
 }
 // in the region: its interior (unknown never counts), its floor's heights, inside its outline, or within tol of
 // the outline (someone on the doorstep while walking is still in; a destination must be inside by margin instead)
+inline float anchorDist(const Region& r, float x, float y) {
+    float best = 1e9f;
+    for (int i = 0; i < r.na; ++i) { const float d = root(sq(x - r.anc[i].x) + sq(y - r.anc[i].y)); if (d < best) best = d; }
+    return best;
+}
 inline bool regionHas(const Region& r, const P3& p, int interior, float tol = 0.f) {
     if (interior <= 0 || interior != r.interior || !finite(p.z)) return false;
     if (p.z < r.minZ - tol * 0.5f || p.z > r.maxZ + tol * 0.5f) return false;
+    if (r.radius > 0.f) return finite(p.x) && finite(p.y) && anchorDist(r, p.x, p.y) <= r.radius + tol;
     if (inPoly(r, p.x, p.y)) return true;
     return tol > 0.f && edgeDist(r, p.x, p.y) <= tol;
 }
 // a spot to send someone to: inside the region by `margin` from its edges
 inline bool regionDest(const Region& r, const P3& p, int interior, float margin) {
+    if (r.radius > 0.f) return regionHas(r, p, interior) && anchorDist(r, p.x, p.y) <= r.radius - margin;
     return regionHas(r, p, interior) && edgeDist(r, p.x, p.y) >= margin;
 }
 // on one of the stairs the player walked (within rad of a point on it), between regions they may use
@@ -117,6 +128,7 @@ inline bool segsCross(float ax, float ay, float bx, float by, float cx, float cy
     return o1 * o2 < 0 && o3 * o4 < 0;
 }
 inline bool polyOK(const Region& r) {
+    if (r.radius > 0.f) return r.interior > 0 && r.maxZ > r.minZ && r.na > 0 && r.radius <= 40.f;  // (2.4.6) automatic
     if (r.nv < 3 || r.interior <= 0 || !(r.maxZ > r.minZ)) return false;
     float area = 0.f;
     for (int i = 0, j = r.nv - 1; i < r.nv; j = i++) {

@@ -30,7 +30,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.4.5"
+#define VN_VERSION "2.4.6"
 
 namespace {
 
@@ -3358,8 +3358,9 @@ uint64_t g_meStillSince;
 void pathTrace(const Entity& ped, const Entity& target, const Vector3& at, const char* owner,
                const char* event, const char* task, uint32_t request, bool separated) {
     Vector3 here = ENTITY::GET_ENTITY_COORDS(ped, FALSE);
-    constexpr uint64_t routeResult = 0xC7D5F0579CD17CE0ull;
-    int result = nativeOk(routeResult) ? int(TASK::GET_NAVMESH_ROUTE_RESULT(ped)) : -1;
+    // (2.4.6) TASK::GET_NAVMESH_ROUTE_RESULT is no longer asked: it crashed the game (an access violation inside
+    // the native, reading a ped's missing route data) for a companion with no route. It was only ever logged.
+    const int result = -1;
     Out& o = g_out; o.reset();
     o.ch('{'); o.key("t"); o.str("pathtrace"); o.key("id"); o.id(ped);
     if (target.valid()) { o.key("to"); o.id(target); }
@@ -6557,6 +6558,14 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
                 return;
             }
         }
+        // (2.4.6) where they worked, read now: before any task is cleared or the body hidden underground. ViceNet.exe
+        // keeps these as the place's spots for the player's own staff.
+        const Vector3 origPos = ENTITY::GET_ENTITY_COORDS(p, FALSE);
+        const float origHeading = ENTITY::GET_ENTITY_HEADING(p) * RAD2DEG;
+        const int origInterior = nativeOk(N_INTERIOR_OF) ? INTERIOR::GET_INTERIOR_FROM_ENTITY(p) : -1;
+        const float origSpeed = ENTITY::GET_ENTITY_SPEED(p);
+        const bool origScen = nativeOk(N_USING_SCENARIO) && PED::IS_PED_USING_ANY_SCENARIO(p, FALSE);
+        const bool origFlee = PED::IS_PED_FLEEING(p) || PED::IS_PED_IN_COMBAT(p, Entity{}) || PED::IS_PED_DEAD_OR_DYING(p, TRUE);
         for (auto& a : g_aims) if (a.aimer == p || a.target == p) a = AimState{};
         for (auto& hz : g_pendHolster) if (hz.ped == p) hz = PendHolster{};
         bagLeave(p);
@@ -6576,7 +6585,10 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         g_gone[g_goneN++ % 64] = p;
         purgeEnt(p);
         Out& o = g_out; o.reset();
-        o.ch('{'); o.key("t"); o.str("staff_gone"); o.key("id"); o.id(p); o.ki("kept", ENTITY::DOES_ENTITY_EXIST(p) ? 1 : 0); o.ch('}');
+        o.ch('{'); o.key("t"); o.str("staff_gone"); o.key("id"); o.id(p); o.ki("kept", ENTITY::DOES_ENTITY_EXIST(p) ? 1 : 0);
+        o.kf("originalX", origPos.x); o.kf("originalY", origPos.y); o.kf("originalZ", origPos.z); o.kf("originalHeading", origHeading);
+        o.ki("originalInterior", origInterior); o.ki("originalGroup", int64_t(rg)); o.kf("originalSpeed", origSpeed);
+        o.ki("originalScenario", origScen ? 1 : 0); o.ki("originalBusy", origFlee ? 1 : 0); o.ch('}');
         sendLine();
         return;
     }
@@ -12722,8 +12734,9 @@ void handleLine(char* line) {
         } else if (sstarts(sub, "REGION")) {
             char* biz = nextField(s); char* id = nextField(s); nextField(s);
             int inter = int(parseI(nextField(s))); float mn = parseF(nextField(s)), mx = parseF(nextField(s));
+            char* rad = nextField(s);  // (2.4.6) optional: an automatic region's radius (none: an outline)
             if (!g_wzStageOK || !streq(biz, g_wzStage.biz) || g_wzStage.nr >= wz::MAX_REGIONS || wzRegionIdx(g_wzStage, id) >= 0) g_wzStageOK = false;
-            else { wz::Region& r = g_wzStage.r[g_wzStage.nr++]; scpy(r.id, id, sizeof r.id); r.interior = inter; r.minZ = mn; r.maxZ = mx; }
+            else { wz::Region& r = g_wzStage.r[g_wzStage.nr++]; scpy(r.id, id, sizeof r.id); r.interior = inter; r.minZ = mn; r.maxZ = mx; r.radius = (rad && *rad) ? parseF(rad) : 0.f; }
         } else if (sstarts(sub, "VERTEX") || sstarts(sub, "ANCHOR") || sstarts(sub, "SCEN")) {
             const bool vert = sstarts(sub, "VERTEX"), anc = sstarts(sub, "ANCHOR");
             char* biz = nextField(s); char* id = nextField(s); Vector3 v = parseXYZ(nextField(s));

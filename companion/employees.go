@@ -115,6 +115,9 @@ type staffStore struct {
 	NoInner map[string]time.Time  `json:"no_inner,omitempty"` // looked for near the place, none found
 	// (2.4.5) each business's recorded premises (by its World Registry business ID, else "place:<name>")
 	Premises map[string]*WorkplacePremises `json:"premises,omitempty"`
+	// (2.4.6) places whose stationing the player chose on the dashboard (the rest go Interior only by themselves
+	// once an inside is found there)
+	StationSet map[string]bool `json:"station_set,omitempty"`
 }
 
 var (
@@ -1468,18 +1471,29 @@ func bringBack(e Employee, x, y, z float64, atWork bool) {
 	// (2.2.11) somewhere around the place, not all on one spot: 4 to 25 m out in a random direction, on the game's
 	// own safe ground (pavement, a real floor); the old fixed offset stacked the whole crew on top of each other
 	sx, sy, sz := x+2, y+2, z+0.5
-	// (2.4.5) kept to recorded premises: back on one of their floor's checked spots, free and (when one is) out of
-	// sight; none right now: not brought back yet (never out on the street)
-	if prem, ok := confinedPremises(e); atWork && ok {
-		a, found := pickWorkSpawnAnchor(prem, e, currentWorld())
-		if !found {
-			docWrite("staff", n.Name+": no free checked spot inside "+e.WorkName+" right now: brought back later")
+	// (2.4.6) an inside-only place, in this order: where the game's own staff worked (a free one, out of sight
+	// first, or right beside one), the recorded premises' checked spots, the inside spot. None: not brought back yet,
+	// never out on the street.
+	heading := rand.Float64() * 360
+	var reserved *WorkPosition
+	if atWork && stationOf(e.WorkName) == stationInterior {
+		s := currentWorld()
+		if pos, h, ok := pickNativeWorkAnchor(e, s); ok {
+			sx, sy, sz, heading = pos.X, pos.Y, pos.Z+0.25, h
+			reserved = &pos
+		} else if prem, ok := confinedPremises(e); ok {
+			a, found := pickWorkSpawnAnchor(prem, e, s)
+			if !found {
+				docWrite("staff", n.Name+": no free checked spot inside "+e.WorkName+" right now: brought back later")
+				return
+			}
+			sx, sy, sz = a.X, a.Y, a.Z+0.25
+		} else if sp, ok := innerOf(e.WorkName); ok {
+			sx, sy, sz = sp.X, sp.Y, sp.Z+0.3 // (2.4.5) the inside spot (on the place's own floor)
+		} else {
+			docWrite("staff", n.Name+": no known spot inside "+e.WorkName+" yet (inside only): brought back once one is found, never on the street")
 			return
 		}
-		sx, sy, sz = a.X, a.Y, a.Z+0.25
-	} else if sp, ok := innerOf(e.WorkName); atWork && ok && stationOf(e.WorkName) == stationInterior {
-		// (2.4.5) inside only: at the inside spot (on the place's own floor), not 4 to 25 m out in the street
-		sx, sy, sz = sp.X, sp.Y, sp.Z+0.3
 	} else if atWork {
 		for try := 0; try < 3; try++ {
 			a, d := rand.Float64()*2*math.Pi, 4+rand.Float64()*21
@@ -1489,7 +1503,10 @@ func bringBack(e Employee, x, y, z float64, atWork bool) {
 			}
 		}
 	}
-	id, err := spawnPersonAt(n, sx, sy, sz, rand.Float64()*360)
+	if reserved != nil {
+		defer releaseNativeWorkAnchor(*reserved)
+	}
+	id, err := spawnPersonAt(n, sx, sy, sz, heading)
 	if err != nil {
 		docWrite("staff", n.Name+": couldn't be brought back to "+where+" ("+err.Error()+")")
 		return

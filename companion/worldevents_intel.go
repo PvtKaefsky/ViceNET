@@ -396,7 +396,9 @@ func wevCandidates(t worldEventTpl, e *wevEnv) []wevCand {
 		for _, id := range wcNearbyPropsLocked(e.gx, e.gy, 2500, 30, "") {
 			var p WRProperty
 			effectiveLocked("property", id, &p)
-			if p.OwnerID == "player" || p.PublicKnownOwner || p.Place == "" || p.Access == "private_residence" || (kind == "commercial_owner" && !commercial(p)) || playerRunsBusinessIn(p) {
+			// (2.4.6) a home nobody lives in can be shown to the player too (a viewing, never as a business)
+			homeForSale := kind == "property_owner" && p.Type == "residence" && len(p.OccupantIDs) == 0 && p.CatalogueFlags == ""
+			if p.OwnerID == "player" || p.PublicKnownOwner || p.Place == "" || (p.Access == "private_residence" && !homeForSale) || (kind == "commercial_owner" && !commercial(p)) || playerRunsBusinessIn(p) {
 				continue
 			}
 			who := ownerPerson(p.OwnerID)

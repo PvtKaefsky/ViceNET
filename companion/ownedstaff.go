@@ -64,6 +64,7 @@ func ownedStaffLoop() {
 			defer func() { _ = recover() }()
 			ownedStaffTick(currentWorld())
 			premisesTick(currentWorld()) // (2.4.5) recording and checking premises
+			nativeTick(currentWorld())   // (2.4.6) the game's staff positions checked and saved
 		}()
 	}
 }
@@ -125,6 +126,11 @@ func ownedStaffTick(s *Snapshot) {
 	// wanted level at once.
 	if ok && strings.EqualFold(C().OwnedPlaceSecurity, "full") && (a.level == "owner" || a.level == "business") {
 		sendCmd("OWNSAFE", "5000", "2")
+	}
+	// (2.4.6) where the game's own staff work here: kept as the place's spots for the player's staff, whether
+	// they're sent home or stay (a club, or the clearing turned off), and read before anyone is sent home
+	if ok {
+		observeNativeStaff(s, a)
 	}
 	if !C().OwnedPlaceClearStaff {
 		return
@@ -201,17 +207,15 @@ func ownedStaffTick(s *Snapshot) {
 		n := npcSnapshot(p.ID)
 		ownedClearMu.Lock()
 		ownedClearGone[p.ID] = time.Now()
+		ownedClearAt[p.ID] = a // (2.4.6) before the order: the asi's answer can come back at once
 		ownedClearMu.Unlock()
 		sendCmd("ACT", "despawn_staff", p.ID, noID, "")
 		docWrite("staff", firstNonEmpty(n.Name, "a worker")+" (the game's staff) asked out of "+a.name+": it's "+playerName()+"'s")
-		ownedClearMu.Lock()
-		ownedClearAt[p.ID] = a
-		ownedClearMu.Unlock()
 	}
 }
 
 // staffGone: the asi removed (or hid) the game's worker: logged, and one notice per visit.
-func staffGone(id string, kept bool) {
+func staffGone(id string, kept bool, orig ...staffOrig) {
 	ownedClearMu.Lock()
 	a, ok := ownedClearAt[id]
 	delete(ownedClearAt, id)
@@ -227,6 +231,11 @@ func staffGone(id string, kept bool) {
 	docWrite("staff", npcName(id)+" (the game's staff) "+how+": nobody the game runs is left to warn "+playerName()+" off")
 	if !ok {
 		return
+	}
+	if len(orig) > 0 && orig[0].Have { // (2.4.6) where they were working, as the asi read it before sending them home
+		o := orig[0]
+		staffGoneAt(id, a, true, o.X, o.Y, o.Z, o.H, o.Int, o.Group, o.Scen, o.Busy, o.Speed)
+		flushNativeAnchors(false)
 	}
 	go clearTrespassNear(a.x, a.y, 60)
 	if !said {
@@ -270,4 +279,14 @@ func learnPlaceZ(propID string, z float64) {
 	saveWorldLocked()
 	wrMu.Unlock()
 	docWrite("world", fmt.Sprintf("%s: its floor is at %.1f (was %.1f), from where %s stood in it", name, z, old, playerName()))
+}
+
+// staffOrig (2.4.6): where a game worker was when the asi sent them home.
+type staffOrig struct {
+	Have       bool
+	X, Y, Z, H float64
+	Int        int64
+	Group      uint32
+	Scen, Busy bool
+	Speed      float64
 }

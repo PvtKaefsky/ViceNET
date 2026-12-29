@@ -52,6 +52,16 @@ int main() {
     Region t; box(t, "t", 1, 0, 0, 0.5f, 0.5f, 0, 3); CHECK(!polyOK(t));
     Region n; box(n, "n", 0, 0, 0, 10, 10, 0, 3); CHECK(!polyOK(n));
     Region u; box(u, "u", 1, 0, 0, 10, 10, 3, 0); CHECK(!polyOK(u));
+    // (2.4.6) an automatic region: within 10 m of the game's own staff spots, on their floor, in their interior
+    Zone au; au.nr = 1; Region& ar = au.r[0]; std::strcpy(ar.id, "auto1"); ar.interior = 500; ar.minZ = 13.4f; ar.maxZ = 18.6f; ar.radius = 10.f;
+    ar.na = 2; ar.anc[0] = at(0, 0, 14); ar.anc[1] = at(14, 0, 14);
+    CHECK(polyOK(ar));
+    CHECK(zoneAt(au, at(7, 0, 15), 500, -1, 0) == 0);           // between two spots
+    CHECK(zoneAt(au, at(30, 0, 15), 500, -1, 0.6f) < 0);        // far from both
+    CHECK(zoneAt(au, at(2, 0, 5), 500, -1, 0.6f) < 0);          // the floor below
+    CHECK(zoneAt(au, at(2, 0, 15), 501, -1, 0.6f) < 0);         // another interior
+    CHECK(regionDest(ar, at(2, 0, 15), 500, 0.3f) && !regionDest(ar, at(24, 0, 15), 500, 0.3f));
+    Region ar2 = ar; ar2.na = 0; CHECK(!polyOK(ar2));            // no spots: refused
     printf(bad ? "workplace bounds: %d failed\n" : "ok\n", bad);
     return bad ? 1 : 0;
 }

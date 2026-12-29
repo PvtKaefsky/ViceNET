@@ -48,6 +48,9 @@ type WorkRegion struct {
 	Anchors    []WorkPosition `json:"anchors"`
 	Walked     []WorkPosition `json:"walked,omitempty"`  // where the player walked while recording it
 	Learned    bool           `json:"learned,omitempty"` // its spots were checked against the game
+	// (2.4.6) an automatic region (from where the game's own staff stood): within Radius of one of its spots,
+	// on its floor, in its interior. No outline.
+	Radius float64 `json:"radius,omitempty"`
 }
 
 // WorkConnector: a stair the player walked from one region to another: the only way staff go between them.
@@ -71,6 +74,12 @@ type WorkplacePremises struct {
 	DraftPts      []WorkPoint2D   `json:"draftPoints,omitempty"`
 	Stair         *WorkConnector  `json:"stair,omitempty"`   // a stair being walked
 	Session       string          `json:"session,omitempty"` // the game session its interior IDs were checked in
+	// (2.4.6) where the game's own staff stood (read before they were sent home, or while they work on at a club):
+	// the place's first choice for the player's staff. Placement: auto (default) or manual (the outline only).
+	Native    []NativeWorkAnchor `json:"nativeAnchors,omitempty"`
+	NativeAt  time.Time          `json:"nativeObservedAt,omitempty"`
+	NativeRev uint64             `json:"nativeRevision,omitempty"`
+	Placement string             `json:"placement,omitempty"`
 }
 
 // ---------------------------------------------------------------- geometry (the asi has the same: workplace_bounds.h)
@@ -163,12 +172,23 @@ func polygonProblem(poly []WorkPoint2D) string {
 
 // regionContains: in the region: its interior (unknown never counts), its heights, inside its outline (or within
 // tol of it: someone in the doorway while walking).
+func anchorDist(r WorkRegion, x, y float64) float64 {
+	best := math.Inf(1)
+	for _, a := range r.Anchors {
+		best = math.Min(best, math.Hypot(x-a.X, y-a.Y))
+	}
+	return best
+}
+
 func regionContains(r WorkRegion, pos WorkPosition, interior int64, tol float64) bool {
 	if interior <= 0 || interior != r.InteriorID || !finiteF(pos.Z) {
 		return false
 	}
 	if pos.Z < r.MinZ-tol/2 || pos.Z > r.MaxZ+tol/2 {
 		return false
+	}
+	if r.Radius > 0 { // (2.4.6) automatic: near one of its spots
+		return finiteF(pos.X) && finiteF(pos.Y) && anchorDist(r, pos.X, pos.Y) <= r.Radius+tol
 	}
 	if pointInPolygon(pos.X, pos.Y, r.Polygon) {
 		return true
@@ -178,6 +198,9 @@ func regionContains(r WorkRegion, pos WorkPosition, interior int64, tol float64)
 
 // regionDest: a spot to send someone to: inside by margin.
 func regionDest(r WorkRegion, pos WorkPosition, interior int64, margin float64) bool {
+	if r.Radius > 0 {
+		return regionContains(r, pos, interior, 0) && anchorDist(r, pos.X, pos.Y) <= r.Radius-margin
+	}
 	return regionContains(r, pos, interior, 0) && edgeDist(r.Polygon, pos.X, pos.Y) >= margin
 }
 
@@ -214,7 +237,7 @@ func premisesReady(p *WorkplacePremises) bool {
 		return false
 	}
 	for _, r := range p.Regions {
-		if polygonProblem(r.Polygon) != "" || r.InteriorID <= 0 || !(r.MaxZ > r.MinZ) || len(r.Anchors) == 0 {
+		if (r.Radius <= 0 && polygonProblem(r.Polygon) != "") || r.InteriorID <= 0 || !(r.MaxZ > r.MinZ) || len(r.Anchors) == 0 {
 			return false
 		}
 	}
@@ -225,19 +248,29 @@ func premisesReady(p *WorkplacePremises) bool {
 
 var (
 	premMu    sync.Mutex
-	premCache = map[string]WorkplacePremises{} // a read copy for checks from anywhere (premMu is never held with another lock)
+	premCache = map[string]WorkplacePremises{} // what staff are kept to and placed by (premMu is never held with another lock)
+	premRaw   = map[string]WorkplacePremises{} // (2.4.6) as recorded (the dashboard, recording, the manual outline)
 )
 
 func premisesCacheLocked() { // staffMu held
-	m := map[string]WorkplacePremises{}
+	m, raw := map[string]WorkplacePremises{}, map[string]WorkplacePremises{}
 	for k, p := range staff.Premises {
 		if p != nil {
-			m[k] = *p
+			raw[k] = *p
+			m[k] = effectivePremises(*p)
 		}
 	}
 	premMu.Lock()
-	premCache = m
+	premCache, premRaw = m, raw
 	premMu.Unlock()
+}
+
+// premisesRawByKey (2.4.6): the premises as recorded (manual regions only).
+func premisesRawByKey(key string) (WorkplacePremises, bool) {
+	premMu.Lock()
+	defer premMu.Unlock()
+	p, ok := premRaw[key]
+	return p, ok
 }
 
 // premisesKey: the premises' key: the World Registry business ID of the place, else "place:<name>".
@@ -428,7 +461,7 @@ func learnRegion(key, regionID string) {
 		return
 	}
 	defer premLearning.Delete(key + "|" + regionID)
-	p, ok := premisesByKey(key)
+	p, ok := premisesRawByKey(key)
 	if !ok {
 		return
 	}
@@ -495,7 +528,7 @@ func recheckInteriors(key string) {
 		return
 	}
 	defer premLearning.Delete(key + "|session")
-	p, ok := premisesByKey(key)
+	p, ok := premisesRawByKey(key)
 	if !ok {
 		return
 	}
@@ -531,9 +564,9 @@ func premisesTick(s *Snapshot) {
 		return
 	}
 	premMu.Lock()
-	all := make([]WorkplacePremises, 0, len(premCache))
-	keys := make([]string, 0, len(premCache))
-	for k, p := range premCache {
+	all := make([]WorkplacePremises, 0, len(premRaw))
+	keys := make([]string, 0, len(premRaw))
+	for k, p := range premRaw {
 		all, keys = append(all, p), append(keys, k)
 	}
 	premMu.Unlock()
@@ -877,7 +910,11 @@ func sendZone(key string, p WorkplacePremises) (string, bool) {
 	sendCmd("WORKZONE_BEGIN", z, r)
 	pts := wpPointsInPremises(p)
 	for _, rg := range p.Regions {
-		sendCmd("WORKZONE_REGION", z, rg.ID, rg.FloorID, fmt.Sprint(rg.InteriorID), fmt.Sprintf("%.2f", rg.MinZ), fmt.Sprintf("%.2f", rg.MaxZ))
+		rad := ""
+		if rg.Radius > 0 {
+			rad = fmt.Sprintf("%.1f", rg.Radius) // (2.4.6) an automatic area
+		}
+		sendCmd("WORKZONE_REGION", z, rg.ID, rg.FloorID, fmt.Sprint(rg.InteriorID), fmt.Sprintf("%.2f", rg.MinZ), fmt.Sprintf("%.2f", rg.MaxZ), rad)
 		for _, v := range rg.Polygon {
 			sendCmd("WORKZONE_VERTEX", z, rg.ID, fmt.Sprintf("%.2f,%.2f,0", v.X, v.Y))
 		}
@@ -1015,7 +1052,7 @@ func pickWorkSpawnAnchor(p WorkplacePremises, e Employee, s *Snapshot) (WorkPosi
 // ---------------------------------------------------------------- the dashboard
 
 func premisesStatus(key string) map[string]any {
-	p, ok := premisesByKey(key)
+	p, ok := premisesRawByKey(key)
 	m := map[string]any{"key": key, "recorded": ok && len(p.Regions) > 0}
 	if !ok {
 		return m
@@ -1037,6 +1074,11 @@ func premisesStatus(key string) map[string]any {
 	}
 	sort.Slice(il, func(i, j int) bool { return il[i] < il[j] })
 	m["premises"] = p
+	m["native"] = nativeStatus(p) // (2.4.6) the game's staff positions
+	if eff, ok := premisesByKey(key); ok {
+		m["confinedBy"] = map[bool]string{true: "automatic", false: "manual"}[len(eff.Regions) > 0 && eff.Regions[0].Radius > 0]
+		m["effectiveReady"] = premisesReady(&eff)
+	}
 	m["regions"] = regs
 	m["interiors"] = il
 	m["anchors"], m["scenarioPoints"] = anchors, scen
@@ -1070,7 +1112,7 @@ func premisesStatus(key string) map[string]any {
 }
 
 func premisesAssign(key, empKey, region string) error {
-	p, ok := premisesByKey(key)
+	p, ok := premisesRawByKey(key)
 	if !ok {
 		return errors.New("no premises recorded")
 	}
@@ -1155,6 +1197,22 @@ func webPremises(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]any{"message": msg, "status": premisesStatus(premisesKey(body.Place))})
 	})
+	mux.HandleFunc("POST /api/v1/world/businesses/{id}/premises/native", func(w http.ResponseWriter, r *http.Request) { // (2.4.6)
+		var body struct {
+			Place  string `json:"place"`
+			Action string `json:"action"` // record | clear | revalidate | auto | manual
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Place == "" {
+			fail(w, 400, "place and action needed")
+			return
+		}
+		msg, err := nativeAction(body.Place, body.Action)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		writeJSON(w, map[string]any{"message": msg, "status": premisesStatus(premisesKey(body.Place))})
+	})
 	mux.HandleFunc("POST /api/v1/world/businesses/{id}/premises/revalidate", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Place string `json:"place"`
@@ -1162,7 +1220,7 @@ func webPremises(mux *http.ServeMux) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		place := body.Place
 		if place == "" {
-			if p, ok := premisesByKey(resolve(r)); ok {
+			if p, ok := premisesRawByKey(resolve(r)); ok {
 				place = p.Place
 			}
 		}

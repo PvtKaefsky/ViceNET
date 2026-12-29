@@ -1,5 +1,68 @@
 # ViceNet changelog
 
+## 2.4.6
+
+### Fixes
+
+- **A game crash.** The game crashed inside `TASK::GET_NAVMESH_ROUTE_RESULT`, which ViceNet called each time it logged a companion's route. It failed reading route data that a companion with no route doesn't have. The crash report names that native's address. ViceNet only ever logged the result, so it's no longer called.
+- **Quest places with no height (The Hog House Bar).** ViceNet now looks for ground 50 and 115 ft out around the place as well, because the place's own point can be inside a building. If nothing is found within about 500 ft, it uses the ground the player is standing on.
+
+### Staff placed by where the game's own staff worked
+
+- **Positions are kept automatically.** In a place you own, ViceNet keeps where the game's own staff worked: the exact position, heading, floor and interior.
+  - When ViceNet sends one home, the asi reads their position first, before any task is cleared or the body is hidden.
+  - At a club, or with sending staff home turned off, ViceNet takes the positions from the staff who stay at work there.
+  - It doesn't keep staff who are walking, fleeing, fighting or hurt, positions outside or underground, or positions outside an outline you recorded.
+  - It keeps at most 10 distinct positions per place by default, and other floors are kept apart. Once the limit is reached, a newly seen floor or interior replaces a spot on the floor with the most spots. Set the number under Enterprises → Locations: Maximum automatic workplace positions (1-30).
+  - The positions are written to disk together, at most every 5 seconds.
+- **They're checked with the game.** Each session, every position is checked: the game's safe spot for a person there must be on that floor and in that interior. That gives the floor's exact height. If the game puts a person somewhere else, the position is set aside. If an interior's ID has changed between sessions, it's refreshed and the position is kept.
+- **Bringing staff back at an interior-only place** tries these in order:
+  1. A free position where the game's staff worked, out of sight first.
+  2. A checked spot 4 to 8 ft beside one.
+  3. The recorded premises' spots.
+  4. The inside spot.
+
+  If none of these is available, the employee is brought back later, never on the street. Each spot is reserved while someone is being spawned there, so two people never land on one spot. A game worker still standing there counts as taking it.
+- **Keeping staff inside.** Without a recorded outline, staff are kept within about 25 ft of those positions, on their floors, in their interiors. There's never one big outline joining spots far apart. An outline you recorded is still the one staff are kept to, and the automatic positions inside it are used as its spots.
+- **Interior only by itself.** Once an inside is found for a place (the game's staff worked there, or an inside spot was found), its staff are stationed Interior only, unless you chose its stationing on the dashboard.
+- **Dashboard.** Enterprises → Locations → Interior and premises… has an Automatic interior detection section:
+  - It shows: status, positions kept and the maximum, floors, interiors, how many were checked with the game, whether a manual outline exists, and when staff were last seen.
+  - Buttons: Record native employee positions (looks at the staff there now and spawns no one), Clear recorded positions, Revalidate positions, Use automatic placement, Use manual boundaries.
+  - The manual outline tools are still there as a backup.
+- **Other fixes in this area.**
+  - The ped ViceNet is about to send home is now noted before the order goes out, so a fast answer from the asi can't be missed.
+  - A business's access check uses only an outline you recorded.
+
+### Homes in the World Registry
+
+- **The location catalogue's homes are registered**, once per save chain and catalogue revision, with one save. That's 94 places under Homes & Apartments.
+  - Each becomes a residence with private-residence access and the usual procedural owner. Owners are lightweight records: no bio, look or body is made for them.
+  - Nothing already registered changes: IDs, owners, designations, businesses, coordinates, mod overrides and your own records all stay as they are.
+  - A home already registered (by its catalogue ID, or the same name at the same spot) isn't added again. Two houses side by side stay two records.
+  - An entry filed under homes that plainly isn't one (a warehouse, an office) is left out.
+  - The catalogue's flags are kept. No interior is claimed until one is found.
+- The catalogue's own place IDs are now kept as each place's stable identity.
+- **IntelEngine:** an empty home can be offered as a Property viewing.
+
+### Dashboard: paged lists
+
+- **World Registry → Properties** is paged by ViceNet.exe.
+  - You see "Showing 51-100 of 1,250 properties", with First, Previous, Next, Last, a page picker and 25 / 50 / 100 / 200 a page.
+  - Search covers: name, ID, owner, district, place, business, manager, designation, description.
+  - Filters combine: Residential, Commercial, Government, Industrial, Warehouse, Hotel, Entertainment, Vacant land. Also any owner, you, a person or an organization. Also confirmed or procedural ownership, occupied, vacant, operating business, employees, interior verified, and automatic employee positions. Also designation, district and source.
+  - Sort by name, type, district, owner, distance from you, value, rent, date bought, or recently registered. Records stay in a stable order.
+  - Clear filters resets everything in one go. Your search and filters are kept while you open a record and come back.
+- **World Registry → People** is paged too.
+- **NPCs page:** paged on the server, with only the list's own details sent (no bios, memories or conversations).
+  - Search by name, job, IDs, ped model or workplace.
+  - Two filters at once from: alive, deceased, persistent, not persistent, nearby, companions, bodyguards, contacts, employees, managers, business owners, property owners, officials, police, gang members, male, female, with a bio, with memories.
+  - Eight sort orders.
+  - Portraits load only for the rows on the page.
+  - Your selection is kept across pages: Select this page, Select all matching, Select none. Clearing still says how many people, and companions and staff are still protected.
+- **Searchable pickers.** The World Registry forms' long lists are searched as you type instead of being sent whole: people, owners, properties, businesses and the game's models. So are the World events test form's person and property.
+- **Faster searching.** Typing waits 300 ms, older searches are cancelled, and a late answer never replaces a newer one.
+- **Still unpaged:** the other long lists, such as event history, conversations and logs.
+
 ## 2.4.5
 
 ### Fixes from play

@@ -73,9 +73,12 @@ type WRProperty struct {
 	AcquiredPrice int    `json:"acquiredPrice,omitempty"`
 	AcquiredAt    string `json:"acquiredAt,omitempty"`
 	AcquiredDay   string `json:"acquiredDay,omitempty"` // (2.4.5) the game day (YYYY-MM-DD): for its value over time
-	RentDaily     int    `json:"rentDaily,omitempty"`   // per game day from each tenant business (0: worked out)
-	RentEarned    int    `json:"rentEarned,omitempty"`  // lifetime
-	RentPaidDay   string `json:"rentPaidDay,omitempty"`
+	// (2.4.6) the place it came from in the location catalogue (locations.txt), and that place's flags
+	CatalogueID    string `json:"catalogueId,omitempty"`
+	CatalogueFlags string `json:"catalogueFlags,omitempty"`
+	RentDaily      int    `json:"rentDaily,omitempty"`  // per game day from each tenant business (0: worked out)
+	RentEarned     int    `json:"rentEarned,omitempty"` // lifetime
+	RentPaidDay    string `json:"rentPaidDay,omitempty"`
 	// (2.4.5) rent waiting to be paid in (the game didn't take it yet), the payment under way, the last days paid
 	RentPending  int         `json:"rentPending,omitempty"`
 	RentInFlight int         `json:"rentInFlight,omitempty"`
@@ -297,6 +300,8 @@ type worldStore struct {
 	Acquisitions map[string]*WRAcquisition `json:"acquisitions"`
 	// (2.3.6) one-time facts already given to someone (business-acquisition:<businessId>:<transactionId>:<npcId>)
 	MemoryKeys map[string]string `json:"memoryKeys"`
+	// (2.4.6) the location catalogue's homes registered for this revision of the catalogue (once per save chain)
+	ResidentialSeeded string `json:"residentialSeeded,omitempty"`
 }
 
 var (
@@ -407,6 +412,7 @@ func saveWorldLocked() {
 	colDirty.Store(true) // (2.2.65) who knows whom through their organizations
 	wrCache = map[string]any{}
 	bizIdx, accessIdx = nil, nil // (2.3.6) who leads which business: rebuilt on the next look
+	invalidateListCache()        // (2.4.6) the dashboard's paged lists
 	rebuildGangCacheLocked()
 	b, err := json.MarshalIndent(wr, "", " ")
 	if err != nil {

@@ -31,6 +31,7 @@ type Place struct {
 	Region, District, Name, Area string
 	Category                     string
 	Flags                        string // unconfirmed, may-not-exist, closed, demolished, under-construction; "nickname" for quoted names
+	CatalogueID                  string // (2.4.6) the place's own ID in locations.txt (its first column): its stable identity
 }
 
 var places []Place
@@ -73,7 +74,8 @@ func loadPlaces(path string) bool {
 		if e1 != nil || e2 != nil {
 			continue
 		}
-		p := Place{X: x, Y: y, Z: z, Region: strings.TrimSpace(f[4]), District: strings.TrimSpace(f[5]), Name: strings.Trim(strings.TrimSpace(f[8]), "\""), Category: strings.TrimSpace(f[6])}
+		p := Place{X: x, Y: y, Z: z, Region: strings.TrimSpace(f[4]), District: strings.TrimSpace(f[5]), Name: strings.Trim(strings.TrimSpace(f[8]), "\""), Category: strings.TrimSpace(f[6]),
+			CatalogueID: strings.TrimSpace(f[0])}
 		if len(f) > 9 {
 			p.Area = strings.TrimSpace(f[9])
 		}
