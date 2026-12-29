@@ -158,7 +158,7 @@ func rentDay(day string) {
 		if !effectiveLocked("property", pid, &e) {
 			continue
 		}
-		base := wr.Props[pid]
+		base := canonicalPropertyLocked(pid)
 		if base == nil {
 			continue
 		}
@@ -202,7 +202,7 @@ func payRent(day string) {
 	total, buildings, tenants := 0, 0, 0
 	var ids []string
 	for _, pid := range wrSortedPropIDsLocked() {
-		b := wr.Props[pid]
+		b := canonicalPropertyLocked(pid)
 		var e WRProperty
 		if b == nil || b.RentPending <= 0 || !effectiveLocked("property", pid, &e) {
 			continue
@@ -227,7 +227,7 @@ func payRent(day string) {
 	paid := r == payDone || r == payLedger
 	wrMu.Lock()
 	for _, pid := range ids {
-		b := wr.Props[pid]
+		b := canonicalPropertyLocked(pid)
 		if b == nil {
 			continue
 		}

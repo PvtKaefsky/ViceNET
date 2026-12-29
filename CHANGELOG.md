@@ -1,5 +1,63 @@
 # ViceNet changelog
 
+## 2.5.0
+
+**One building is one property, and one business is one business, whatever it's called.** Places listed under two names (the place list's "Mezzasega Espresso" and the game's "Mezzasega Espresso - Tequesta"; an older "Bar of Champanhe Hotel Bello" and the game's "Hotel Bello Champagne Bar") used to become two properties, each with its own owner, business and boss. People at the same bar then named different owners.
+
+- **Permanent identities**
+  - Property and business IDs never change.
+  - A record found to be the same place as another stays in the save for its history and points at the one kept. Any lookup by its old ID (the dashboard, the API, quests, purchases, rent, access, staff) reaches the one kept.
+  - A retired business ID points at the business it's part of now.
+  - A change made through an old ID (a mod's or the dashboard's) goes to the one kept.
+  - An old record can't be deleted through the API, and the identity fields can't be set through it.
+- **Matching by evidence, not by exact name**
+  - Places are matched in this order:
+    1. the property's own ID;
+    2. the place list's ID;
+    3. the game's own source record;
+    4. a name already registered for it;
+    5. an equivalent name at the same spot (within about 100 ft, at a compatible height, a compatible kind of place);
+    6. with no name, the nearest property.
+  - An equivalent name is the same words in any order, a few known translations ("Champanhe" is "Champagne"), accents ignored, or the district after a dash.
+  - Close but not certain (an equivalent name 100 to 260 ft off): nothing is made or merged, and the pair waits for you on the dashboard.
+  - Never string similarity and never AI. Two branches of one name far apart stay two. A hotel's bar, restaurant and pool stay separate businesses.
+- **Records already registered twice are merged once at start, before anything else runs**
+  - The record kept is the one with the strongest claim, in this order: a purchase, your ownership, your business, dashboard or mod settings, employees, quests, a manager or tenants, the place list, then the oldest record.
+  - Its owner is whoever has the authority to own it. A record with more employees doesn't decide ownership.
+  - Names, place-list IDs, source records, heights, tenants, sales (counted once) and a mod's settings carry over to the kept record.
+  - Rent is never added up twice. Nothing is paid or charged again.
+  - If both records disagree on something that matters (two purchases, two owners set on purpose, rent paid on both, a mod's settings that clash), nothing is merged until you decide.
+  - On your save, 12 records were checked against this: the 4 joined in 2.4.9 and 8 more. Those 8 include Hotel Bello's and Gemini Tower's champagne bars, Súper Friki Inc., NINE1NINE Bar and Parlor Apartments. Nothing needs your review.
+- **Safe migration**
+  - Backups are made first (in the save's backups folder).
+  - The migration is journaled, so a crash halfway resumes where it stopped. Running it again does nothing.
+  - New records registered twice are looked for every 30 minutes, using a spatial index rather than comparing every pair.
+- **Businesses**
+  - A second name never gets a boss of its own. An NPC's procedurally made owner or manager of a merged duplicate is kept as a person and only loses that role.
+  - A set leadership on the old record (yours, a purchase, the dashboard) becomes the business's.
+- **Employees**
+  - Each employee is bound to their business and building by ID: at hiring, when moved, and for everyone already hired. On your save, all three were matched.
+  - A workplace that can't be matched for certain is left as it was and listed on the dashboard. A property is never made just to fit an employee.
+  - Moving to another business clears the old business's floor assignment.
+  - Placement positions and premises are read by the business's ID. Premises recorded under a merged business are moved to the kept one: positions joined without doubles, the kept business's own outline kept.
+  - Two names of one place share one workplace and one manager.
+- **Workplace markers** are keyed by the business's or building's ID, so a marker stays the same whatever the place is called. Expect each marker to be replaced once after updating; its colour may change once.
+- **NPC answers:** an employee's or a seen worker's workplace is kept by business ID, so the same business owner and manager are named every time.
+- **Location lists**
+  - The game's tables are read in a fixed order.
+  - A game row that's another name of a listed place is joined to it rather than added as a separate place.
+  - A row with the same name far from the listed place is now listed as another branch; before, it was dropped.
+- **Unnamed building discovery** (2.4.8)
+  - No residence is made where a named property plausibly covers the spot: a named place within the spacing setting, a large site (a hotel, tower, club or mall) within about 200 ft, the same interior as a registered property, or a recorded workplace's staff positions.
+  - Facade hits from other walls are no longer averaged in.
+  - Residences found this way are marked as automatically discovered.
+- **Search:** the properties list, the pickers and searches find a property by any name it's known by, and by its old records' IDs.
+- **Dashboard:** World Registry > Properties > **Review duplicate properties** shows:
+  - pairs waiting for you, with both records side by side; you can keep either record and its ownership, or mark them as separate places (never suggested again);
+  - records already joined;
+  - employees whose workplace isn't matched.
+- **Not changed:** your staff's money books are still kept by workplace name. On your save no place has two names, so nothing is split.
+
 ## 2.4.9
 
 - **One place, two names, is now one property.** ViceNet's place list and the game's own business list name the same building differently: the game adds the district to every branch ("Mezzasega Espresso - Tequesta"), the place list doesn't ("Mezzasega Espresso"). The two were merged by exact name only, so such a building became two places, and the World Registry gave each its own property and owner.

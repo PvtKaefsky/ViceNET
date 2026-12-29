@@ -682,8 +682,7 @@ func syncPlayerProperties() {
 			if w.X == 0 && w.Y == 0 {
 				continue // nowhere known yet
 			}
-			found = newPropertyLocked(w.Name, w.X, w.Y)
-			found.Z = w.Z
+			found = newPropertyAtLocked(w.Name, w.X, w.Y, w.Z)
 			changed = true
 		}
 		if found.Source == "player" && found.OwnerID == "player" && found.OwnershipSource == "" {

@@ -17,6 +17,9 @@ func closeSeverBusiness(place string) (int, error) {
 	wrMu.Lock()
 	registered := false
 	for _, p := range wr.Props {
+		if p.AliasOf != "" { // (2.5.0) an old record of a place that's one property now
+			continue
+		}
 		for _, b := range p.Businesses {
 			registered = registered || (b.Operator == "player" && matches(b.Name))
 		}
@@ -92,6 +95,9 @@ func closeSeverBusiness(place string) (int, error) {
 	changed := false
 	var handedBack []string
 	for _, p := range wr.Props {
+		if p.AliasOf != "" { // (2.5.0) an old record of a place that's one property now
+			continue
+		}
 		// (2.4.1) a business that was someone else's before (bought, or taken on the dashboard) goes back to them,
 		// and so does the building when it came with it; one that was only ever the player's is removed
 		for i := range p.Businesses {
@@ -266,7 +272,7 @@ func registeredSeverBusinesses() []severBusinessLocation {
 	defer wrMu.Unlock()
 	var out []severBusinessLocation
 	for _, id := range wrSortedPropIDsLocked() {
-		p := wr.Props[id]
+		p := canonicalPropertyLocked(id)
 		for _, b := range p.Businesses {
 			if b.Operator == "player" {
 				out = append(out, severBusinessLocation{b.Name, [3]float64{p.X, p.Y, p.Z}})

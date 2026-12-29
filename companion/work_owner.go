@@ -157,6 +157,24 @@ func npcWorkplaceOwner(n NPC, s *Snapshot) (workplaceOwner, bool) {
 	if b, p, role, ok := bizRoleOf(n); ok { // (2.3.6) the owner or the manager of a business: theirs first
 		return describeWorkOwner(p, b.Name, n, role), true
 	}
+	// (2.5.0) a workplace already established by identity: the player's employee's business or building, or the
+	// business they were seen working for (not worked out again from a name each time they speak)
+	if e, ok := employeeByKey(n.Key); ok && e.Status == "active" {
+		if e.BusinessID != "" {
+			if b, p, ok := businessByID(e.BusinessID); ok {
+				return describeWorkOwner(p, b.Name, n, "worker"), true
+			}
+		}
+		if e.PropertyID != "" {
+			if p, ok := propertyByID(e.PropertyID); ok {
+				return describeWorkOwner(p, firstNonEmpty(e.WorkName, p.Name), n, "worker"), true
+			}
+		}
+	} else if n.ObservedWorkBusinessID != "" {
+		if b, p, ok := businessByID(n.ObservedWorkBusinessID); ok {
+			return describeWorkOwner(p, b.Name, n, "worker"), true
+		}
+	}
 	var name, kind string
 	var x, y, z float64
 	if e, ok := employeeByKey(n.Key); ok && e.Status == "active" {
@@ -193,9 +211,13 @@ func npcWorkplaceOwner(n NPC, s *Snapshot) (workplaceOwner, bool) {
 	if kind != "" {
 		site = workBusinessInside(p, kind)
 	}
-	if observed && (n.ObservedWorkProperty != p.ID || n.ObservedWorkSite != site) {
+	if observed && (n.ObservedWorkProperty != p.ID || n.ObservedWorkSite != site || n.ObservedWorkBusinessID == "") {
+		bid := ""
+		if b, ok := ensureBusinessLeadership(p.ID, site); ok { // (2.5.0) the business itself, by its ID
+			bid = b.ID
+		}
 		withNPC(n.Key, func(n *NPC) {
-			n.ObservedWorkProperty, n.ObservedWorkSite = p.ID, site
+			n.ObservedWorkProperty, n.ObservedWorkSite, n.ObservedWorkBusinessID = p.ID, site, bid
 		})
 		saveNPCStore()
 	}
