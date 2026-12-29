@@ -30,6 +30,7 @@ Object.defineProperty(Element.prototype,'innerHTML',{...inner,set(h){
  if(this!==main){inner.set.call(this,quoteNames(h));return}
  if(h.startsWith('<div class="loading-page">')&&(keep||!loading||late!==curHash()))return;
  held=keep?holding():[];
+ this.dataset.at=curHash();
  inner.set.call(this,quoteNames(h));
  for(const x of this.querySelectorAll(FIELD))x._was=valueOf(x);
  restore(held)}});

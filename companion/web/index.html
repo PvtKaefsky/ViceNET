@@ -948,11 +948,7 @@ function trN(t,x){return I18N.lang==='ru'?(I18N.dict[t]||t).replace('{x}',()=>I1
 function ruRaw(h){return I18N.lang==='ru'?`<span class="noi18n">${h}</span>`:h}
 function ruRows(h){return I18N.lang==='ru'?h.replace(/<tr><td/g,'<tr class="noi18n"><td').replace(/<tr class="muted"><td/g,'<tr class="muted noi18n"><td'):h}
 function ruT(s){return I18N.lang==='ru'?trT(s):s}
-function trT(s){const v=forkDict(s),PART=/(\{\d\}|#)/;if(v!==undefined||I18N.lang!=='ru')return v??s;
- for(const k of Object.keys(I18N.dict).filter(k=>k.includes('{1}')).sort((a,b)=>b.length-a.length)){const holes=[];
-  const m=s.match(new RegExp('^'+k.split(PART).map((p,i)=>i%2?(holes.push(p),p==='#'?'('+FORK_NUM.source+')':'(.+?)'):p.replace(/[\\^$.*+?()[\]{}|]/g,'\\$&')).join('')+'$','s'));if(!m)continue;
-  const nums=m.slice(1).filter((_,i)=>holes[i]==='#');return I18N.dict[k].replace(/\{\d\}|#/g,h=>{if(h==='#')return nums.shift();const p=m[holes.indexOf(h)+1];return I18N.dict['\u0000name:'+p]||trT(p)})}
- return s}
+function trT(s){return forkDict(s)??(I18N.lang==='ru'?forkFill(s,'',trT):undefined)??s}
 function questPlace(l,q){const n=l.label||'',first=n.slice(0,-8);if(I18N.lang!=='ru'||l.locationType!=='home'||!n.endsWith("'s place"))return n;
  const full=(!l.actorId||l.actorId===q.giverId)&&(q.giverName||'').startsWith(first)?[q.giverName]:Object.keys(I18N.dict).filter(k=>k.startsWith('\u0000name:'+first+' ')).map(k=>k.slice(6));
  return trN("{x}'s place",full.length===1?full[0]:first)}
