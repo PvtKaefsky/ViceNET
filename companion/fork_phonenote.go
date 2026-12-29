@@ -55,6 +55,9 @@ var phoneNoteForms = []struct {
 	{regexp.MustCompile(`^(.+) is running late and driving over\.$`), func(m []string) string {
 		return phoneNoteName(m[1]) + " опаздывает и едет на машине."
 	}},
+	{regexp.MustCompile(`^(.+) couldn't reach the meeting at (.+) in time\.$`), func(m []string) string {
+		return phoneNoteName(m[1]) + " не успевает на встречу (" + phoneNotePlace(m[2]) + ")."
+	}},
 	{regexp.MustCompile(`^(.+) died\.$`), func(m []string) string { return "Смерть: " + phoneNoteName(m[1]) + "." }},
 	{regexp.MustCompile(`^.+? added (.+)$`), func(m []string) string { return "Теперь в группе: " + phoneNoteName(m[1]) }},
 }

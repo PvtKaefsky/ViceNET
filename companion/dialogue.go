@@ -409,7 +409,7 @@ func playerSays(target, text, source string) {
 			}
 			heard = cmd
 		} else {
-			showSubtitle(playerName(), text, 0)
+			showSubtitle(playerName(), questTextGesture(text), 0)
 		}
 		heard, whisper := splitWhisper(heard)
 		trigger := fmt.Sprintf("%s says to you: \"%s\"", playerName(), heard)
@@ -996,7 +996,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	switch {
 	case answeringPlayer:
 		prio = PrioPlayer
-	case cameOver || (chain == 0 && target == "player") || turn.Mode == "directed" || (isCompanionID(speaker) && turn.Mode == "urgent"):
+	case cameOver || (chain == 0 && target == "player") || turn != nil && (turn.Mode == "directed" || (isCompanionID(speaker) && turn.Mode == "urgent")):
 		prio = PrioImportant
 	}
 	tctx, tcancel := turnContextFor(turn, speaker, cameOver, answeringPlayer)

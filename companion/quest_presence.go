@@ -376,7 +376,7 @@ func bringToStepMode(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, 
 			}
 			presMu.Unlock()
 			if show {
-				noticeInfo("", q.Title, "Waiting for a safe arrival. Stand on nearby pavement at "+l.Label+" so the guests can reach you.")
+				questTextInfo(q.Title, "Waiting for a safe arrival. Stand on nearby pavement at "+questTextPlace(q, l)+" so the guests can reach you.")
 			}
 		}
 		return false
