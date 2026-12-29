@@ -28,8 +28,8 @@ const FORK_OPEN={'#bus':'.card,.row,p,.kv>div,td[colspan]','#calls':'.card,.row'
 const FORK_NAME='\u0000name:',FORK_PAGE='\u0000page:',FORK_HOLE=/(\{\d\}|#)/;
 const FORK_PROSE=/\s(?!(?:of|the|and|de|del|la|las|los|da|di|du|van|von|der|y) )\p{Ll}|^(?!the )\p{Ll}\S*\s/u;
 const FORK_SAID='.fi,[data-dt],.mitem,.fork-say,.plist a>.muted:last-child,.dead>td:last-child';
-const FORK_DATA=new Map(),FORK_TRIES=new Map();
-const forkBaseText=i18nText,forkBaseQ=i18nQ,forkBaseFlush=i18nFlush;
+const FORK_DATA=new Map(),FORK_TRIES=new Map(),FORK_STEPS=new Map();
+const forkBaseText=i18nText,forkBaseQ=i18nQ,forkBaseFlush=i18nFlush,forkBaseGet=get;
 
 function forkRoute(){return ($('#main')?.dataset.at||curHash()).split('/')[0]||'#overview'}
 
@@ -54,7 +54,10 @@ i18nLook=k=>{const v=forkDict(k);if(v===undefined)i18nQ(k.replace(FORK_NUM,'#'))
 i18nQ=k=>{if(!forkIsRussian(k))forkBaseQ(k)};
 i18nFlush=()=>{I18N.queue.forEach(k=>{if(I18N.dict[k]!==undefined)I18N.queue.delete(k)});return forkBaseFlush()};
 function forkIsRussian(k){return I18N.lang==='ru'&&FORK_CYR.test(k)}
-function forkWhole(el){if(forkRoute()==='#quests'&&el.closest(FORK_STAGES))return false;const on=FORK_WHOLE_ON[forkRoute()];return I18N.lang==='ru'&&!!el.closest(on?FORK_WHOLE+','+on:FORK_WHOLE)}
+get=async u=>{if(u!=='/api/v1/quests')return forkBaseGet(u);const list=await forkBaseGet(u+'?russian=1');
+ FORK_STEPS.clear();for(const q of list)for(const [k,v] of Object.entries(q.inRussian||{}))FORK_STEPS.set(k,v);return list};
+function forkStage(el){return I18N.lang==='ru'&&forkRoute()==='#quests'&&!!el.closest(FORK_STAGES)}
+function forkWhole(el){const on=FORK_WHOLE_ON[forkRoute()];return I18N.lang==='ru'&&!!el.closest(on?FORK_WHOLE+','+on:FORK_WHOLE)}
 function forkLookOnly(el){if(!el)return false;if(forkWhole(el))return true;const list=FORK_LOOK_ALL+(I18N.lang==='ru'?',#toast':'')+(FORK_LOOK[forkRoute()]?','+FORK_LOOK[forkRoute()]:'');
  if(!el.closest(list))return false;return !el.closest(el.closest('#emp-box')?'button':'button,.pill,.ts,.mmeta')}
 function forkMark(root){if(forkRoute()==='#overview')root.querySelectorAll('.two td:last-child>.pill').forEach(p=>{if(FORK_SPEECH.test(p.textContent))p.parentElement.previousElementSibling?.classList.add('fork-say')})}
@@ -74,9 +77,9 @@ function forkName(t){const k=(t.nodeValue||'').trim(),v=k&&I18N.dict[FORK_NAME+k
 i18nText=function(t){const o=t.parentElement;if(o&&o.tagName==='OPTION'&&!o.hasAttribute('value'))o.setAttribute('value',o.value);if(forkName(t))return;
  const raw=t.nodeValue,k=raw.trim();if(FORK_IDENT.test(k))return;
  if(!/\p{L}/u.test(k)||I18N.out.has(k)||i18nSkip(o))return;
- const b=o.closest('button')&&I18N.dict[FORK_BUTTON+k];if(b){I18N.out.add(b);t.nodeValue=raw.replace(k,()=>b);return}
- const said=o.closest(FORK_SAID),v=said||I18N_RAWTXT.test(k)?forkDict(k):forkPage(k);if(v!==undefined){if(v!==k){I18N.out.add(v);t.nodeValue=raw.replace(k,()=>v)}return}
- const look=forkLookOnly(o);if(look||o.closest(FORK_SPLIT)){forkSplit(t,k,look&&!said&&I18N.lang==='ru'?'words':look);return}
+ const stage=forkStage(o),b=stage?FORK_STEPS.get(k):o.closest('button')&&I18N.dict[FORK_BUTTON+k];if(b){I18N.out.add(b);t.nodeValue=raw.replace(k,()=>b);return}
+ const said=o.closest(FORK_SAID),v=stage||said||I18N_RAWTXT.test(k)?forkDict(k):forkPage(k);if(v!==undefined){if(v!==k){I18N.out.add(v);t.nodeValue=raw.replace(k,()=>v)}return}
+ if(stage)return forkBaseText(t);const look=forkLookOnly(o);if(look||o.closest(FORK_SPLIT)){forkSplit(t,k,look&&!said&&I18N.lang==='ru'?'words':look);return}
  forkBaseText(t)};
 
 i18nAttr=function(el){if(forkHardSkip(el.parentElement||el)&&!el.matches('input,textarea'))return;

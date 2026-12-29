@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"sync"
@@ -356,9 +357,14 @@ func questTextOf(s string) string {
 	if !ok {
 		v = hudText(s)
 	}
+	return questTextNames(v)
+}
+
+// questTextNames returns s with the name forms the Russian cache holds in place of the names.
+func questTextNames(s string) string {
 	i18nMu.Lock()
 	defer i18nMu.Unlock()
-	return nameFormsIn(i18nLoadLocked("ru"), v)
+	return nameFormsIn(i18nLoadLocked("ru"), s)
 }
 
 // questTextQuotes matches the templates of questTextParts that hold a goal, a question, options, an item or a purpose, which
@@ -473,7 +479,7 @@ var (
 )
 
 // questTextFind returns what questTextNotice holds for the key k where once is set, and drops it. Otherwise it returns
-// what questTextPublic keeps.
+// what questTextPublic keeps, which is empty for a text of a job that has no Russian of its own.
 func questTextFind(k string, once bool) (string, bool) {
 	questTextMu.Lock()
 	defer questTextMu.Unlock()
@@ -501,18 +507,51 @@ func questTextPut(s, ru string, once bool) {
 }
 
 // questTextPublic keeps the Russian of what the API says of the job q in English, for the dashboard: the steps, their
-// progress and the reason it ended. Places keep their stored names there.
-func questTextPublic(q Quest) {
+// progress and the reason it ended. Places keep their stored names there. It returns that Russian by the English text,
+// without the texts that have none, or that stay partly in English because ViceNet did not word them. Those it keeps as
+// empty, so that i18nGet leaves them to the AI translator whole.
+func questTextPublic(q Quest) map[string]string {
+	known := map[string]string{}
 	keep := func(s, ru string) {
-		if s != ru {
-			questTextPut(s, ru, false)
+		if s == ru {
+			return
 		}
+		if ru == questTextNames(s) || questTextMixed(s, ru) {
+			ru = ""
+		} else {
+			known[strings.TrimSpace(s)] = ru
+		}
+		questTextPut(s, ru, false)
 	}
 	for _, o := range q.Objectives {
 		keep(objWords(q, o), questTextStored(q, o))
 		keep(o.Progress, questTextOf(o.Progress))
 	}
 	keep(q.EndReason, questTextOf(q.EndReason))
+	return known
+}
+
+var questTextProse = regexp.MustCompile(`(?:^|[^\p{L}'])[a-z]{2,}`)
+
+// questTextMixed reports whether ru, the Russian of s, comes from a pattern of the dictionary for any text and still holds
+// English words. What questTextStored adds about a thing in a car does not count.
+func questTextMixed(s, ru string) bool {
+	if head, _, ok := strings.Cut(ru, " (внутри: "); ok {
+		s, ru = questTextInCar.ReplaceAllString(s, ""), head
+	}
+	v := hudText(s)
+	return (ru == v || ru == questTextNames(v)) && questTextProse.MatchString(ru)
+}
+
+// questTextShown returns out, what the API says of the job q. Where the request r carries russian=1, as the dashboard's
+// does, and q has texts in Russian, out gets them in the field inRussian, by the English text.
+func questTextShown(r *http.Request, q Quest, out map[string]any) map[string]any {
+	if r.URL.Query().Get("russian") == "1" {
+		if known := questTextPublic(q); len(known) > 0 {
+			out["inRussian"] = known
+		}
+	}
+	return out
 }
 
 // questTextNotice returns the notice s, which is in the language already, and makes tr leave it as it is the next time,
