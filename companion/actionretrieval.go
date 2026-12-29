@@ -355,12 +355,13 @@ func retrieveActions(n NPC, speaker, target, said string, acts []*ActionDef, you
 	rr = &retrievalReport{Utterance: said, Registered: len(registeredActions()), Eligible: len(acts)}
 	mand = map[string]bool{}
 	toPlayer := target == "player"
-	expl := conceptsIn(said)
+	heard := actHeard(said)
+	expl := conceptsIn(heard)
 	for k := range expl {
 		rr.Concepts = append(rr.Concepts, k)
 	}
 	sort.Strings(rr.Concepts)
-	explW := ctxWords(said)
+	explW := ctxWords(heard)
 	rs := retrSettings()
 	// the conversation (the last lines: 8 by default), newest weighing most
 	h := n.History
@@ -371,6 +372,7 @@ func retrieveActions(n NPC, speaker, target, said string, acts []*ActionDef, you
 	convW := map[string]float64{}
 	for i, l := range h {
 		w := 0.4 + 0.6*float64(i+1)/float64(len(h))
+		l.Text = actHeard(l.Text)
 		for k := range conceptsIn(l.Text) {
 			convC[k] = math.Max(convC[k], w)
 		}

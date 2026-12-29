@@ -403,6 +403,7 @@ func rankActions(acts []*ActionDef, ctx string, pc []string, prof ctxProfile) (s
 	case profTask, profComplex:
 		maxN = max(maxN, 12)
 	}
+	ctx = actHeard(ctx)
 	words := ctxWords(ctx)
 	low := strings.ToLower(ctx)
 	pcText := strings.Join(pc, " ")
@@ -536,7 +537,7 @@ func compactWorld(s *Snapshot, speaker, said string) string {
 		io = "indoors"
 	}
 	wx := shortWeather(w, raining)
-	if regexp.MustCompile(`(?i)\b(weather|rain|storm|hot|cold|sun|wind|hurricane|wet)\b`).MatchString(said) || raining {
+	if regexp.MustCompile(`(?i)\b(weather|rain|storm|hot|cold|sun|wind|hurricane|wet)\b`).MatchString(actHeard(said)) || raining {
 		wx = w + weatherNextText(s)
 		if s.Weather.Rain != nil && !raining {
 			wx += "; NOT raining"
@@ -583,7 +584,7 @@ func compileDialogueContext(n NPC, s *Snapshot, speaker, target, trigger string,
 	if p, _ := data["Packages"].(string); p != "" {
 		you += "; doing: " + p
 	}
-	if items, _ := data["Items"].(string); items != "" && (prof == profTask || prof == profComplex || regexp.MustCompile(`(?i)\b(gun|give|have|got|carry|cash|money|item|pocket)\b`).MatchString(said)) {
+	if items, _ := data["Items"].(string); items != "" && (prof == profTask || prof == profComplex || regexp.MustCompile(`(?i)\b(gun|give|have|got|carry|cash|money|item|pocket)\b`).MatchString(actHeard(said))) {
 		you += "; carrying: " + items
 	}
 	secs = append(secs, &ctxSection{key: "self", title: "YOU NOW", text: you + "\nOnly say you're sitting, lying or doing something if it says so here."})
