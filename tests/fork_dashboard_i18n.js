@@ -448,6 +448,140 @@ function newPages() {
     check(!unsent.length, `DASH-88: no name on the new pages is sent ${JSON.stringify([...new Set(unsent)])}`);
     check(!wide.length, `DASH-89: no table of the new pages is wider than its page ${JSON.stringify([...new Set(wide)])}`);
 
+    const at243 = sent.length, [, NORA, DEX, TINA, PIER, , , ANNEX] = NEW.NAMES, HOME_AT = 'Harbor Flats 7';
+    const see = (sel, page = pg) => page.evaluate(q => document.querySelector(q).innerText.replace(/\s+/g, ' '), sel);
+    const place = (name, x) => ({propertyId: '', name, address: 'Ocean Beach', district: 'Vice City', kind: 'commercial', residential: false, x: 1, y: 2, z: 3, distance: 30, ownerId: '', ownerName: '', yours: false, businesses: [], ...x});
+    const MINE = [place(PIER, {propertyId: 'prop_9', ownerId: 'player', yours: true, previousOwnerId: 'wa_1', previousOwnerName: DEX, distance: 0,
+      businesses: [{businessId: 'biz_1', name: ANNEX, category: 'commercial', ownerId: 'wa_2', ownerName: TINA, previousOwnerId: 'player', previousOwnerName: 'You', managerName: NORA}]})];
+    const FOUND = [place(HOME_AT, {propertyId: 'prop_8', kind: 'residential', residential: true, ownerId: 'wa_1', ownerName: DEX}), place(ANNEX, {propertyId: 'prop_7'}), place(PIER)];
+    let mine = [], set = {json: {}};
+    const asks = [], sets = [];
+    await pg.route('**/api/v1/ownership/*', r => {
+      const u = new globalThis.URL(r.request().url());
+      if (r.request().method() === 'POST') { sets.push(r.request().postDataJSON()); return r.fulfill(set); }
+      if (u.pathname.endsWith('/mine')) return r.fulfill({json: mine});
+      const q = u.searchParams.get('q'); asks.push(q); return r.fulfill({json: FOUND.filter(f => !q || f.name.includes(q))});
+    });
+    const own = async js => { await pg.evaluate(js); await pg.waitForTimeout(700); };
+    const find = q => own(`document.querySelector('#own-q').value=${JSON.stringify(q)};ownFind(false)`);
+    const owned = (what, sel = '#emp-box') => russian(what, sel, [HOME_AT], 'DASH-90');
+    await open('#plugins/sever'); await own("severGo('own')");
+    await owned('the tab of a player who owns nothing'); await owned('the names of the tabs', '#sv-tabs');
+    check((await see('#own-box')).includes('Ваше (0)') && await pg.inputValue('#own-q') === '', `DASH-90: a player who owns nothing: ${(await see('#own-box')).slice(-60)}`);
+    mine = MINE; await own('ownLoad()'); await owned('an own building with a business in it');
+    await find('Nowhere'); await owned('a search with no result');
+    await find('Harbor'); await owned('a search by a stored name');
+    check(asks.join() === 'Nowhere,Harbor' && (await see('#own-box')).includes(HOME_AT), `DASH-90: the search sends the stored name ${JSON.stringify(asks)}`);
+    await own('ownFind(true)'); await owned('the ten nearest places');
+    const near = await see('#own-box');
+    check([HOME_AT, 'жильё', '98 фт', PIER, 'ещё не в реестре мира'].every(t => near.includes(t)), `DASH-90: a home, a distance and a place outside the registry: ${near}`);
+    await own("ownPick('found',0,'building','')"); await owned('the dialog', '#sever-dialog');
+    check((await see('#sever-dialog')).includes('Рэй Рейес'), `DASH-90: the dialog lists people by their stored names: ${(await see('#sever-dialog')).slice(0, 300)}`);
+    await own("document.querySelector('#own-pq').value='Zzz';ownPickDraw()"); await owned('the dialog with nobody found', '#sever-dialog');
+    await own("document.querySelector('#sever-dialog').close()");
+
+    set = {json: {ok: true, message: `Jason now owns the building ${ANNEX}`}};
+    await said('Make it mine', new RegExp(`^Здание ${ANNEX}, новый владелец: Jason$`), press('#own-box [onclick^="ownSet(\'found\',1,\'building\'"]'), 'DASH-91');
+    set = {json: {ok: true, message: `${DEX} now owns the building ${PIER}`}};
+    await said('Give back', new RegExp(`^Здание ${PIER}, новый владелец: ${DEX}$`), press('#own-box [onclick^="ownSet(\'mine\',0,\'building\'"][onclick*="previous"]'), 'DASH-91');
+    set = {json: {ok: true, message: `Jason now owns ${PIER}`}};
+    await said('Add it to my Enterprises', new RegExp(`^${PIER}, новый владелец: Jason$`), press('#own-box [onclick^="ownSet(\'found\',2,\'business\'"]'), 'DASH-91');
+    set = {json: {ok: true, message: `Ray Reyes now owns the building ${HOME_AT}`}};
+    await own("ownPick('found',0,'building','')"); await pg.waitForSelector('#own-pl button');
+    await said('Choose', new RegExp(`^Здание ${HOME_AT}, новый владелец: Рэй Рейес$`), press('#own-pl [data-id="vn-0001"]'), 'DASH-91');
+    check(sets.map(s => [s.what, s.owner, s.name].join()).join('|') === [['building', 'player', ANNEX], ['building', 'previous', PIER], ['business', 'player', PIER], ['building', 'vn-0001', HOME_AT]].map(a => a.join()).join('|'), `DASH-91: what is sent ${JSON.stringify(sets)}`);
+    for (const error of ['bad request', 'the World Registry is off (Settings → World Registry)', 'no such property', 'a place (its name and where it is) is needed', `couldn't register ${PIER}`, "that person isn't in the World Registry (or is dead)", `${DEX} is dead`, 'nobody by that id', `couldn't make ${DEX} a full character`,
+      'nobody owned it before', 'nobody (alive) owned it before', 'no such business', `${HOME_AT} is a home: there's no business in it (set the building's owner)`, `couldn't make the business record for ${PIER}`]) {
+      set = {status: 400, json: {error}};
+      const name = [PIER, DEX, HOME_AT].find(n => error.includes(n)) || '';
+      await pg.evaluate("ownSet('found',0,'building','','player')"); await pg.waitForTimeout(400);
+      const t = await pg.evaluate("document.querySelector('#toast').textContent");
+      check(cyr(t) && t.includes(name) && !/[A-Za-z]{2}/.test(t.replace(name, '').replace('ID', '')), `DASH-91: ${error}: ${t}`);
+    }
+
+    await own("severGo('places');empLoad()");
+    const NOTES = ['added on the dashboard', 'bought for $4,000 (business only; native; transaction tx_1)', 'bought for $85,000 (business and building; ledger; transaction tx_2)'];
+    const notes = await pg.evaluate(async notes => {
+      EMP.places[0].entries = notes.map(note => ({day: 'Mon', kind: 'acquired', amount: 0, note})); showSeverLedger(EMP.places[0].place);
+      await new Promise(r => setTimeout(r, 700)); return [...document.querySelectorAll('#sever-dialog tbody tr')].map(r => [r.cells[1].textContent, r.cells[3].textContent]).reverse();
+    }, NOTES);
+    check(notes.every(([kind, n]) => cyr(kind) && cyr(n) && !/[A-Za-z]{2}/.test(n.replace(/tx_\d|ViceNet/g, ''))) && notes[1][1].includes('$4,000') && notes[1][1].includes('tx_1') && notes[2][1].includes('$85,000') && notes[2][1].includes('tx_2') && notes[1][1].includes('только бизнес') && notes[2][1].includes('бизнес и здание'), `I18N-48: the notes of the ledger ${JSON.stringify(notes)}`);
+    await pg.evaluate("document.querySelector('#sever-dialog').close()");
+
+    asked.length = 0;
+    await pg.route('**/api/fw/workplaces', r => r.fulfill({json: {message: 'Saved'}}));
+    await own("severDeleteBusiness('Rusty Anchor')"); await pg.unroute('**/api/fw/workplaces');
+    check(asked.length === 1 && asked[0].includes('Rusty Anchor') && cyr(asked[0]) && !/[A-Za-z]{2}/.test(asked[0].replace('Rusty Anchor', '')), `DASH-94: the question before a business is deleted: ${asked[0]}`);
+    await open('#prompts');
+    const [first, second] = await pg.evaluate('_prList.map(p=>p.name)');
+    await own(`promptPick(${JSON.stringify(first)})`);
+    check(await pg.title() === `${first} · Промпты · ViceNet`, `DASH-94: the title of a prompt: ${await pg.title()}`);
+    asked.length = 0;
+    await own(`document.querySelector('#pe').dispatchEvent(new Event('input'));promptPick(${JSON.stringify(second)})`);
+    check(asked.join() === 'Уйти, не сохранив изменения?', `DASH-94: a changed prompt is left: ${asked}`);
+    await open('#world', ['vn-wtab', 'events']);
+    for (const [key, want] of [['owned_place_clear_staff', "Send the game's own staff home in places you own"], ['fame_reactions', 'People recognise officials']]) {
+      const [label, tip] = await pg.evaluate(k => { const l = document.querySelector(`[onchange*="${k}"]`).closest('label'); return [l.textContent.trim(), l.nextElementSibling.dataset.tip || l.nextElementSibling.title]; }, key);
+      check(label === dict[want] && cyr(label) && cyr(tip) && !/[A-Za-z]{2}/.test(tip.replace('ViceNet', '')), `DASH-94: the setting ${key}: ${label}: ${tip}`);
+    }
+
+    const get = async u => (await fetch(URL + u)).json(), actors = (await get('/api/v1/world/actors')).filter(a => a.status !== 'dead');
+    const made = {};
+    for (const [typ, url, idKey, body] of [['property', 'properties', 'propertyId', {name: HOME_AT, propertyType: 'commercial', ownerType: 'individual', access: 'public', district: 'Ocean Beach', x: 1, y: 2}],
+      ['territory', 'territories', 'territoryId', {organizationId: (await get('/api/v1/organizations'))[0].organizationId, district: 'Ocean Beach', kind: 'primary', influenceLevel: 50, radius: 200, x: 1, y: 2}]]) {
+      await fetch(`${URL}/api/v1/${url}`, {method: 'POST', body: JSON.stringify(body)});
+      made[typ] = (await get('/api/v1/' + url))[0][idKey];
+    }
+    made.organization = (await get('/api/v1/organizations'))[0].organizationId;
+    made.government_office = (await get('/api/v1/government/offices'))[0].officeId;
+    made.actor = actors.find(a => a.wealthTier !== 'wealthy').actorId;
+    made.vehicle_profile = (await get('/api/v1/vehicle-profiles'))[0].profileId;
+    await open('#world', ['vn-wtab', 'properties']);
+    const form = async (what, js) => {
+      await own(js); const left = (await english('#modal')).filter(t => t !== HOME_AT && !(/^[a-z]+([A-Z][a-z]+)*$/.test(t) && !['pick', 'list'].includes(t)) && !(t.startsWith('= ') && !/^= (You|not found)$|\(organization\)/.test(t)));
+      check(await pg.isVisible('#modal.show') && !left.length, `DASH-92: ${what} in Russian ${JSON.stringify(left)}`);
+      const bad = await pg.evaluate(() => [...document.querySelectorAll('#modal select option,#modal datalist option')].map(o => o.textContent).filter(t => /^You$|\((organization|property|business)\)|\bft\b|registered|_/.test(t)));
+      const choices = await pg.evaluate(() => [...document.querySelectorAll('#modal select option')].map(o => o.textContent.trim()));
+      check(!bad.length && choices.every(cyr), `DASH-92: the choices of ${what} ${JSON.stringify([...bad, ...choices.filter(t => !cyr(t))].slice(0, 5))}`);
+    };
+    for (const typ of ['property', 'organization', 'territory', 'vehicle_profile']) await form(`a new ${typ}`, `closeModal();wNew('${typ}')`);
+    for (const [typ, id] of Object.entries(made)) await form(`${typ} opened for editing`, `closeModal();wEditId('${typ}','${id}')`);
+    const wealth = () => pg.evaluate(() => { const e = document.querySelector('#modal [data-wk=wealthTier]'); return [e.value, e.selectedOptions[0].textContent]; });
+    await own(`closeModal();wEditId('actor','${made.actor}')`);
+    await pg.selectOption('#modal [data-wk=wealthTier]', 'wealthy', {force: true});
+    await own(`wSave('actor','${made.actor}',WREC.actor.findIndex(r=>r.actorId==='${made.actor}'))`); await pg.waitForTimeout(1500);
+    const kept = (await get('/api/v1/world/actors/' + made.actor)).wealthTier;
+    await pg.reload(); await pg.waitForTimeout(1500); await own(`wEditId('actor','${made.actor}')`);
+    check(kept === 'wealthy' && (await wealth()).join() === 'wealthy,богатство', `DASH-92: wealthy is stored in English and shown in Russian: ${kept}, ${await wealth()}`);
+    await own('closeModal()');
+
+    const OFFICES = () => ({'Assistant District Attorney (prosecutor)': 0, "District Attorney's Investigator": 0, 'Victim Advocate': 0, Paralegal: 0, 'Clerk of Court': 0, Bailiff: 0, 'Court Reporter': 0});
+    const picks = [];
+    await pg.route('**/api/v1/quests/generate', r => { picks.push(r.request().postDataJSON().targetActorId); return r.fulfill({json: {title: 'Pier job'}}); });
+    for (const [tab, id] of [['test', '#qt-tgt'], ['maker', '#qm-tgt']]) {
+      const offices = OFFICES();
+      await open('#quests', ['vn-q-tab', tab]);
+      const options = await pg.evaluate(q => [...document.querySelectorAll(q + ' option')].map(o => [o.value, o.textContent]), id);
+      const justice = options.map(([v, text]) => [actors.find(a => a.actorId === v), text]).filter(([a]) => a && a.occupation);
+      const off = justice.filter(([a, text]) => !text.startsWith(a.name + ' (') || !cyr(text) || /[A-Za-z]{2}/.test(text.slice(a.name.length)));
+      for (const [a] of justice) if (a.occupation in offices) offices[a.occupation]++;
+      check(justice.length > 0 && !off.length && Object.values(offices).every(Boolean), `DASH-93: the offices on ${tab} ${JSON.stringify([offices, off.slice(0, 5).map(x => x[1])])}`);
+      const orgs = await pg.evaluate(q => [...document.querySelectorAll(q + ' option')].map(o => o.textContent), id.replace('tgt', 'org'));
+      const heads = await pg.evaluate(() => [...document.querySelectorAll('#main optgroup')].map(g => g.label));
+      check(heads.length > 0 && heads.every(cyr), `DASH-84: the headings inside the lists on ${tab} ${JSON.stringify([...new Set(heads)])}`);
+      check(orgs.some(t => t.endsWith(' (ведомство)')) && !orgs.some(t => /\([a-z_ ]+\)$/.test(t)), `DASH-93: the kinds of organizations on ${tab} ${JSON.stringify(orgs.filter(t => /\([a-z_ ]+\)$/.test(t)))}`);
+      await pg.selectOption(id, justice[0][0].actorId, {force: true}); await own(tab === 'test' ? 'qIntel()' : 'qMake()');
+      check(picks.pop() === justice[0][0].actorId, `DASH-93: a pick on ${tab} sends the person's id`);
+    }
+    const named = sent.slice(at243).flatMap(s => JSON.parse(s).strings).filter(s => !UNKNOWN.includes(s) && [...NEW.NAMES, ...listed, HOME_AT].some(n => s.includes(n)));
+    check(!named.length, `DASH-95: without a provider no name is sent ${JSON.stringify(named)}`);
+
+    await open('#settings'); await own('infHealth(false)');
+    await russian('the routes with no calls yet', '#infh-out', [], 'DASH-84');
+    check((await see('#infh-out')).includes(dict['No calls yet.']), 'DASH-84: the routes with no calls yet are shown');
+    const RAW = /^[a-z\d_./:-]+( \$)?$|^openrouter · |^no API key|^semantic |\(Ollama\)$|^OpenAI |^Game Master$/;
+    for (const hash of ['calls', 'memory', 'prompts', 'conversations']) { await open('#' + hash); const left = (await english('#main')).filter(t => t !== memText && !RAW.test(t)); check(!left.length, `DASH-84: the page ${hash} in Russian ${JSON.stringify(left)}`); }
+
     await open('#phone', ['vn-ph', 'vn-0001']);
     const SAID = ['at the bar tonight? bring cash', 'Checked: a friend', 'since you left, nothing is the same'];
     const written = await pg.evaluate(async said => {
