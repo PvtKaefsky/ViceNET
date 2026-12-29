@@ -218,7 +218,7 @@ func clonedVoiceReady(provider string, n NPC) string {
 // is the voice engine, "Game voice banks first" is on and you haven't set a voice for them yourself.
 func bankRefFor(n NPC) string {
 	c := C()
-	if !c.PreferBankVoice || (c.TTSEngine != "inworld" && c.TTSEngine != "elevenlabs") || hasVoiceOverride(n) {
+	if !c.PreferBankVoice || (c.TTSEngine != "inworld" && c.TTSEngine != "elevenlabs" && c.TTSEngine != "fishaudio") || hasVoiceOverride(n) {
 		return ""
 	}
 	if sk, _ := referenceFor(n); strings.HasPrefix(sk, "bank:") {
@@ -341,6 +341,10 @@ func cloneFor(provider, sk string, files []string, who string) (string, error) {
 		}
 	case "elevenlabs":
 		id, err = elevenClone(name, files)
+	case "fishaudio":
+		if id, _ = fishAudioFindVoice(name); id == "" {
+			id, err = fishAudioClone(name, files)
+		}
 	default:
 		err = fmt.Errorf("%s has no voice cloning", provider)
 	}
@@ -751,7 +755,7 @@ pick:
 	}
 	if bankVoice != "" {
 		voice, src = bankVoice, "bank"
-	} else if (c.TTSEngine == "inworld" || c.TTSEngine == "elevenlabs") && !hasVoiceOverride(n) {
+	} else if (c.TTSEngine == "inworld" || c.TTSEngine == "elevenlabs" || c.TTSEngine == "fishaudio") && !hasVoiceOverride(n) {
 		// 1.15.1: a voice designed from their speech style, or a clone of their game voice (whichever comes first
 		// in the settings and is ready; the other is the fallback)
 		// (2.3.0) never waited for: a voice still being designed is used from a later line on (the first line goes

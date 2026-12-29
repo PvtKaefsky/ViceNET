@@ -411,6 +411,9 @@ type Config struct {
 	GameNotices               bool     `json:"game_notices"`    // game-style help box and phone notifications      // ask NPCs to say a few of their own lines to clone their voice
 	GameVoiceFX               bool     `json:"game_voice_fx"`   // AI voices treated to sound like the game's dialogue
 	InworldModel              string   `json:"inworld_model"`
+	FishAudioModel            string   `json:"fishaudio_model"`
+	FishAudioMaleVoices       []string `json:"fishaudio_male_voices"`
+	FishAudioFemaleVoices     []string `json:"fishaudio_female_voices"`
 	GeminiTTSModel            string   `json:"gemini_tts_model"`     // 2.0.49: Gemini TTS model
 	GeminiTTSLang             string   `json:"gemini_tts_lang"`      // language code ("" = the model works it out)
 	GeminiTTSStyle            string   `json:"gemini_tts_style"`     // base spoken style for every line
@@ -554,6 +557,8 @@ func defaultProviders() []Provider {
 			Notes: "Voice cloning from each NPC's reference WAV (Instant Voice Clone), very natural speech."},
 		{ID: "inworld", Name: "Inworld TTS", BaseURL: "https://api.inworld.ai", NeedKey: true, TTS: true,
 			Notes: "Paste the Base64 API key from platform.inworld.ai. Instant voice cloning from 5-15 s of an NPC's voice."},
+		{ID: "fishaudio", Name: "Fish Audio", BaseURL: "https://api.fish.audio", NeedKey: true, TTS: true,
+			Notes: "Fish Audio S3 Pro / S2 Pro TTS with instant WAV cloning, public voice library, and [laugh]/[giggle]/[moan] audio tags."},
 		{ID: "gemini_tts", Name: "Gemini TTS (Google)", BaseURL: "https://generativelanguage.googleapis.com/v1beta", NeedKey: true, TTS: true,
 			Notes: "A Gemini API key from aistudio.google.com/apikey. 30 voices; each line's tone becomes how it's spoken."},
 		{ID: "custom", Name: "Custom (OpenAI-compatible)", BaseURL: "http://localhost:5000/v1", Chat: true, STT: true, TTS: true},
@@ -876,6 +881,7 @@ func defaultConfig() *Config {
 		GameNotices:              true,
 		GameVoiceFX:              true,
 		InworldModel:             "inworld-tts-2-flash",
+		FishAudioModel:           "s3-pro",
 		GeminiTTSModel:           "gemini-3.8-flash-tts",
 		GeminiTTSLang:            "en-US",
 		GeminiTTSStyle:           "A street-level Vice City local talking, not performing; natural, unscripted",

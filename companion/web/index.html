@@ -365,9 +365,9 @@ async providers(){
   <div class="card ttsbox">
    <div class="kv">
     <div>Voice engine${I('Who speaks NPC lines. Windows voices are free and offline. Inworld and ElevenLabs sound natural and can clone each NPC\'s real game voice. "OpenAI-compatible" covers OpenAI and local Kokoro.')}</div>
-    <select id="tts-e" style="width:300px" onchange="ttsEngineChanged()">${[['windows','Windows voices (free, offline)'],['piper','Piper (free, local, neural)'],['pockettts','Pocket-TTS (free, local, on your CPU)'],['qwen3tts','Qwen3-TTS (local, clones NPC voices on your GPU)'],['inworld','Inworld (clones NPC voices)'],['elevenlabs','ElevenLabs (clones NPC voices)'],['gemini','Gemini TTS (Google)'],['openai','OpenAI-compatible (OpenAI, Kokoro, …)'],['off','Off (subtitles only)']].map(([v,l])=>`<option value="${v}" ${v===d.tts.engine?'selected':''}>${l}</option>`).join('')}</select>
+    <select id="tts-e" style="width:300px" onchange="ttsEngineChanged()">${[['windows','Windows voices (free, offline)'],['piper','Piper (free, local, neural)'],['pockettts','Pocket-TTS (free, local, on your CPU)'],['qwen3tts','Qwen3-TTS (local, clones NPC voices on your GPU)'],['inworld','Inworld (clones NPC voices)'],['fishaudio','Fish Audio (S3 Pro, clones + public voices + audio tags)'],['elevenlabs','ElevenLabs (clones NPC voices)'],['gemini','Gemini TTS (Google)'],['openai','OpenAI-compatible (OpenAI, Kokoro, …)'],['off','Off (subtitles only)']].map(([v,l])=>`<option value="${v}" ${v===d.tts.engine?'selected':''}>${l}</option>`).join('')}</select>
     <div class="tts-prov">Provider${I('Only for OpenAI-compatible voices: OpenAI (needs a key) or Kokoro running on your PC.')}</div>
-    <select class="tts-prov" id="tts-p" style="width:300px" onchange="ttsEngineChanged()">${opts(d.tts.provider,p=>p.tts&&!['inworld','elevenlabs','gemini_tts'].includes(p.id))}</select>
+    <select class="tts-prov" id="tts-p" style="width:300px" onchange="ttsEngineChanged()">${opts(d.tts.provider,p=>p.tts&&!['inworld','fishaudio','elevenlabs','gemini_tts'].includes(p.id))}</select>
     <div class="tts-model">Model${I('Type any model id the service offers. Inworld: inworld-tts-2-flash (default), inworld-tts-2. ElevenLabs: eleven_flash_v2_5, eleven_v4_turbo, eleven_v4… OpenAI: gpt-4o-mini-tts, tts-1. Kokoro: kokoro.')}</div>
     <div class="tts-model row"><input id="tts-m" list="tts-ml" style="width:300px" placeholder="model id"><datalist id="tts-ml"></datalist><span class="muted" id="tts-mdef"></span></div>
     <div class="tts-key">API key${I('Saved only on this PC. Leave as is to keep the key you already saved.')}</div>
@@ -484,11 +484,12 @@ async keys(){
 },
 async voices(){
   const tab=sessionStorage.getItem('vn-vt')||'game';
-  const tabs=[['game','Game voices'],['designed','Designed voices'],['elevenlabs','ElevenLabs'],['inworld','Inworld'],['gemini','Gemini']];
-  const head=`<h1>Voices &amp; Cloning</h1><p class="lead">How each in-game voice becomes a TTS voice. Every NPC's game voice (<code>GET_AMBIENT_VOICE_NAME_HASH</code>) maps to one TTS voice: all NPCs with the same game voice sound the same. With ElevenLabs or Inworld, each game voice is cloned once from recordings of the real NPC.</p>
+  const tabs=[['game','Game voices'],['designed','Designed voices'],['elevenlabs','ElevenLabs'],['inworld','Inworld'],['fishaudio','Fish Audio'],['gemini','Gemini']];
+  const head=`<h1>Voices &amp; Cloning</h1><p class="lead">How each in-game voice becomes a TTS voice. Every NPC's game voice (<code>GET_AMBIENT_VOICE_NAME_HASH</code>) maps to one TTS voice: all NPCs with the same game voice sound the same. With ElevenLabs, Inworld or Fish Audio, each game voice is cloned once from recordings of the real NPC.</p>
   <div class="tabs" style="margin-bottom:14px">${tabs.map(([k,l])=>`<a class="${k===tab?'on':''}" onclick="sessionStorage.setItem('vn-vt','${k}');tabRender()">${l}</a>`).join('')}</div>`;
   if(tab==='game') return head+await voicesGameTab();
   if(tab==='designed') return head+await voicesDesignedTab();
+  if(tab==='fishaudio') return head+await voicesFishAudioTab();
   if(tab==='gemini') return head+await voicesGeminiTab();
   return head+await voicesCloneTab(tab);
 },
@@ -546,7 +547,7 @@ async settings(){
   <h2>In-game apps (VISE 0.4+)</h2><div class="kv">${b('game_phone','ViceNet app inside the game phone','The ViceNet app on the game\'s phone (messages, conversations, groups, add by number) is drawn on the phone\'s own screen. Off, or without VISE\'s phone library: ViceNet\'s own phone overlay, opened from the ViceNet app or the F3 menu.')}<div>Settings page in the game${I('With VISE 0.4\'s UI kit: Talk, Companions and World settings in the game\'s own Settings look, on VISE\'s shared Mods page (F10). A change there is saved here too. It has no key of its own.')}</div><div class="muted">On VISE\'s Mods page (F10)</div><div>Status</div><div id="app-st" class="muted">checking…</div></div>
   <h2>Game lines</h2><div class="kv">${b('bridge_lines','A real game line while the AI reply is made','A greeting, a curse or a gasp in their own game voice covers the wait. Only when the reply uses a clone of their game voice, or AI voices are off.')}</div>
   <h2>Voice cloning &amp; Whisper</h2><div class="kv">${b('voice_design','Design voices from speech styles (Inworld / ElevenLabs)','Each person\'s speech style becomes a voice description, and the service makes a voice from it. People who sound alike share one.')}${b('voice_design_first','Designed voice before a cloned one','Off: a clone of their game voice is used when there is one, the designed voice otherwise.')}${n('voice_design_match','Share a voice at this fit (0–1)','Higher: more new voices, each closer to its person. Lower: more sharing, fewer API calls.',0.05)}${n('voice_design_per_hour','New voices per hour at most','')}${b('voice_cloning','Clone NPC voices (Inworld / ElevenLabs)')}${b('vise_spatial_voices','NPC voices come from the speaker in the game (VISE 0.5 spatial audio)','With VISE 0.5 or later, each NPC line is played by the game-start script at the speaker\'s mouth with VISE\'s 3D audio: it moves with them, pans with the camera, and gets quieter and duller with distance and behind you. ViceNet still adds the room, a shout or whisper, and walls in between. Off, or with an older VISE: ViceNet.exe plays the voices itself, as before.')}${b('keep_first_voice','Everyone keeps the voice they were first heard in','The voice someone first speaks with stays theirs for this TTS engine, also when they become persistent or get a new bio. If that voice stops working (deleted from your account), a new one is picked. A voice you set yourself always wins.')}${b('new_voice_on_persist','New voice when someone becomes persistent','Off (default): they keep the voice you first heard. On: when someone becomes persistent (gives you their number, becomes a friend), their voice is picked again from their new bio.')}${b('voice_sampling','Voice sampling: NPCs say a few of their own lines to be cloned','When an NPC whose game voice has no recording yet is close and you look at it or talk to it, ViceNet has it say up to three of its own vanilla lines (greeting, small talk) and records them. About 5 s of audio is enough to clone that voice for every NPC who has it. You hear those lines, like a normal greeting.')}${b('harvest_samples','Harvest NPC voice samples while playing','Needs vanilla speech unmuted.')}
-   <div>Inworld model</div><input data-t="inworld_model" value="${esc(s.inworld_model)}"><div>ElevenLabs model</div><input data-t="elevenlabs_model" value="${esc(s.elevenlabs_model)}">
+   <div>Inworld model</div><input data-t="inworld_model" value="${esc(s.inworld_model)}"><div>Fish Audio model</div><input data-t="fishaudio_model" value="${esc(s.fishaudio_model||'s3-pro')}"><div>ElevenLabs model</div><input data-t="elevenlabs_model" value="${esc(s.elevenlabs_model)}">
    ${b('whisper_auto_start','Start the local Whisper with ViceNet')}${n('whisper_port','Whisper port')}</div>
   <h2>Persistent NPCs &amp; relationships</h2><div class="kv"><div>Names</div><div class="row"><button onclick="namesNow()">Make new names now</button><input id="names-add" placeholder="or type names: Maria Lopez, Tony, Reyes"><button onclick="namesAdd()">Add</button></div>${b('name_gen','Add new names while you play','Every so often (minutes of play, paused time doesn\'t count) the character model makes new first and last names for Vice City\'s people; they\'re kept in names_extra.json and used for everyone new.')}${n('name_gen_every_min','New names every (minutes of play)')}${n('name_gen_count','How many names each time')}${b('persist_friends','Friends of the player become persistent')}${b('persist_friends_of_contacts','Acquaintances of persistent NPCs become persistent','So a contact\'s friends are there next time too.')}${n('acquaintance_at','Familiarity for "acquaintance"','About one point per line exchanged.',0.5)}${n('friend_at','Familiarity for "friend" (and liking above 0)',' ',0.5)}${n('confidant_familiarity','Familiarity for "confidant" (with you only)','Above close friend: they trust you absolutely, are open to anything, eager to please you and love you in their own way.',1)}${n('confidant_affinity','Liking for "confidant" (0-100)',' ',1)}${n('keep_alive_max','Persistent NPCs kept from despawning at once')}${n('name_tag_x','Name tag x (0-1, right edge)',' ',0.005)}${n('name_tag_y','Name tag y (0-1)',' ',0.005)}</div>
   <h2>Combat &amp; activities</h2><div class="kv">${b('combat_chatter','NPCs keep talking during fights','Followers and fighters near you say something every few seconds (combat role).')}${n('combat_chatter_s','Every (seconds)')}${b('player_activities','Events for what you do','Changing clothes, eating/drinking, walking into a shop, another car.')}</div>
@@ -1698,12 +1699,12 @@ function addModelRow(el,name){const tr=el.closest('tr');tr.querySelector('.mrows
 function rparOf(tr){const t=((tr.querySelector('.rpar')||{}).value||'').trim();if(!t)return {};let v;try{v=JSON.parse(t)}catch(e){throw new Error(tr.dataset.role+': Parameters isn\'t valid JSON ('+e.message+')')}if(!v||typeof v!=='object'||Array.isArray(v))throw new Error(tr.dataset.role+': Parameters must be a JSON object { ... }');return v}
 function rparCheck(btn){const tr=btn.closest('tr');try{const v=rparOf(tr);const ta=tr.querySelector('.rpar');if(Object.keys(v).length)ta.value=JSON.stringify(v,null,2);toast(Object.keys(v).length?'Valid: '+Object.keys(v).join(', '):'Empty: only the role\'s settings are used')}catch(e){toast(e.message,true)}}
 function rolesFromPage(){const roles={};document.querySelectorAll('tr[data-role]').forEach(tr=>{const models=[...tr.querySelectorAll('.mrow')].map(r=>({name:r.querySelector('.mn').value.trim(),temperature:+r.querySelector('.mt').value})).filter(m=>m.name);roles[tr.dataset.role]={provider:tr.querySelector('.rp').value,models,max_tokens:+tr.querySelector('.rx').value,timeout_s:+tr.querySelector('.rt').value,reasoning_effort:(tr.querySelector('.rre')||{}).value||'',json_output:!!(tr.querySelector('.rjs')||{}).checked,retries:+((tr.querySelector('.rrt')||{}).value||0),params:rparOf(tr)}});return roles}
-const TTS_DEF={inworld:{model:'inworld-tts-2-flash',list:['inworld-tts-2-flash','inworld-tts-2']},elevenlabs:{model:'eleven_flash_v2_5',list:['eleven_flash_v2_5','eleven_flash_v2','eleven_v4_turbo','eleven_v4','eleven_v3','eleven_multilingual_v2']},gemini:{model:'gemini-3.8-flash-tts',list:['gemini-3.8-flash-tts','gemini-3.8-flash-lite-tts','gemini-3.1-flash-tts-preview','gemini-2.5-pro-preview-tts']},openai:{model:'gpt-4o-mini-tts',list:['gpt-4o-mini-tts','tts-1','tts-1-hd','kokoro']}};
+const TTS_DEF={inworld:{model:'inworld-tts-2-flash',list:['inworld-tts-2-flash','inworld-tts-2']},fishaudio:{model:'s3-pro',list:['s3-pro','drama-3','s2-pro','s2.1-pro-free','s1']},elevenlabs:{model:'eleven_flash_v2_5',list:['eleven_flash_v2_5','eleven_flash_v2','eleven_v4_turbo','eleven_v4','eleven_v3','eleven_multilingual_v2']},gemini:{model:'gemini-3.8-flash-tts',list:['gemini-3.8-flash-tts','gemini-3.8-flash-lite-tts','gemini-3.1-flash-tts-preview','gemini-2.5-pro-preview-tts']},openai:{model:'gpt-4o-mini-tts',list:['gpt-4o-mini-tts','tts-1','tts-1-hd','kokoro']}};
 function ttsData(){try{return JSON.parse($('#tts-data').dataset.j)}catch(e){return {}}}
 function ttsEngineChanged(first){
   const e=$('#tts-e').value, t=ttsData(); if(!e) return;
   const show=(cls,on)=>document.querySelectorAll('.'+cls).forEach(x=>x.style.display=on?'':'none');
-  const cloud=e==='inworld'||e==='elevenlabs', gem=e==='gemini';
+  const cloud=e==='inworld'||e==='elevenlabs'||e==='fishaudio', gem=e==='gemini';
   show('tts-piper',e==='piper'); if(e==='piper') piperBox();
   show('tts-qwen',e==='qwen3tts'); if(e==='qwen3tts') qwenBox();
   show('tts-pocket',e==='pockettts'); if(e==='pockettts') pocketBox();
@@ -1711,13 +1712,13 @@ function ttsEngineChanged(first){
   show('tts-prov',e==='openai'); show('tts-model',cloud||gem||e==='openai'); show('tts-clone',cloud);
   const prov=e==='openai'?$('#tts-p').value:e; const needKey=cloud||gem||(e==='openai'&&prov==='openai');
   show('tts-key',needKey);
-  const cur=e==='inworld'?t.inworld_model:e==='elevenlabs'?t.elevenlabs_model:gem?t.gemini_model:e==='openai'?t.model:'';
+  const cur=e==='inworld'?t.inworld_model:e==='fishaudio'?t.fishaudio_model:e==='elevenlabs'?t.elevenlabs_model:gem?t.gemini_model:e==='openai'?t.model:'';
   const def=(TTS_DEF[e]||{}).model||'';
   if(first||$('#tts-m').dataset.e!==e){ $('#tts-m').value=cur||def; $('#tts-m').dataset.e=e; }
   $('#tts-ml').innerHTML=((TTS_DEF[e]||{}).list||[]).map(m=>`<option value="${m}">`).join('');
   $('#tts-mdef').textContent=def?'default: '+def:'';
   const hk=(t.has_key||{})[prov]; $('#tts-kst').innerHTML=needKey?(hk?'<span class="pill good">key saved</span>':'<span class="pill warn">no key yet</span>'):'';
-  $('#tts-k').placeholder=hk?'•••••• (saved; paste to replace)':'paste your '+({inworld:'Inworld (Base64)',elevenlabs:'ElevenLabs',gemini:'Gemini',openai:'OpenAI'}[prov]||'')+' key';
+  $('#tts-k').placeholder=hk?'•••••• (saved; paste to replace)':'paste your '+({inworld:'Inworld (Base64)',fishaudio:'Fish Audio',elevenlabs:'ElevenLabs',gemini:'Gemini',openai:'OpenAI'}[prov]||'')+' key';
 }
 async function piperBox(){
   const b=$('#piper-box'); if(!b) return; let p; try{p=await get('/api/fw/piper')}catch(e){b.textContent=e.message;return}
@@ -1756,7 +1757,7 @@ async function vbBox(){
   { const ae=document.activeElement; if(ae&&b.contains(ae)&&ae.tagName==='INPUT'&&ae.type==='text'){setTimeout(vbBox,1500);return} } // never redrawn under your typing
   let bk; try{bk=await get('/api/fw/voicebanks')}catch(e){b.textContent=e.message;return}
   VB_LAST=bk; const i=bk.install||{}, have=(bk.wavs||0)>0, e=$('#tts-e')?$('#tts-e').value:bk.engine;
-  const forEng=e==='qwen3tts'||e==='pockettts'?'cloned on your PC':e==='inworld'||e==='elevenlabs'?(bk.prefer||bk.cloning?'cloned by '+(e==='inworld'?'Inworld':'ElevenLabs')+' (once per voice bank, then reused)':'not cloned: tick <b>clone the game voice-bank recording first</b> above'):'not used by this voice engine (Qwen3-TTS, Pocket-TTS, Inworld and ElevenLabs clone from them); you can still install or delete them here';
+  const forEng=e==='qwen3tts'||e==='pockettts'?'cloned on your PC':e==='inworld'||e==='elevenlabs'||e==='fishaudio'?(bk.prefer||bk.cloning?'cloned by '+(e==='inworld'?'Inworld':e==='fishaudio'?'Fish Audio':'ElevenLabs')+' (once per voice bank, then reused)':'not cloned: tick <b>clone the game voice-bank recording first</b> above'):'not used by this voice engine (Qwen3-TTS, Pocket-TTS, Inworld, Fish Audio and ElevenLabs clone from them); you can still install or delete them here';
   b.innerHTML=`<div class="card" style="font-size:13px">
    <b>The voice bank recordings</b> ${have?`<span class="pill good">${bk.wavs} installed</span>`:'<span class="pill warn">not installed</span>'} <span class="muted">${forEng}</span>
    <ol style="margin:6px 0 6px 18px;padding:0">
@@ -2677,6 +2678,48 @@ function callSummaryCard(sm,win){const t=sm.total||{};const tp=sm.tts_prices||{}
  <h3>By provider · model</h3>${aggTable(sm.by_model||[],'Provider · model')}</div>`}
 async function saveTTSPrices(){const o={};['inworld','elevenlabs','gemini_tts','azure','openai'].forEach(p=>{const v=parseFloat($('#ttsp-'+p).value);o[p]=v>0?v:0});try{await post('/api/settings',{tts_prices:o});toast('Prices saved');render()}catch(e){toast(e.message,true)}}
 async function vlRemove(prov,id,name){if(!confirm('Take "'+name+'" out of ViceNet\'s voice library? (It stays in your account; NPCs using it get re-matched.)'))return;try{await post('/api/voices/library/remove',{provider:prov,ids:[id]});toast('Removed');render()}catch(e){toast(e.message,true)}}
+async function voicesFishAudioTab(){
+  const f=await get('/api/voices/fishaudio');
+  const clones=f.clones||[];
+  return `<div class="note">Fish Audio supports instant WAV cloning (<code>POST /model</code>), automatic public voice library assignment (<code>GET /model</code>), and inline <code>[bracket]</code> audio &amp; style cues (<code>[laughing]</code>, <code>[giggle]</code>, <code>[moan]</code>, <code>[sigh]</code>, <code>[softly]</code>, <code>[whispering]</code>). ${f.active?'<span class="pill good">NPCs speak with Fish Audio now</span>':'<span class="pill">not the voice engine now</span>'}</div>
+  <div class="card"><div class="kv">
+   <div>API key${I('Fish Audio API key from fish.audio/app/api-keys. API billing is separate from web subscriptions.')}</div>
+   <div class="row"><input id="fa-k" type="password" style="width:300px" placeholder="${f.has_key?'•••••• (saved; paste to replace)':'paste your Fish Audio API key'}"> ${f.has_key?'<span class="pill good">key saved</span>':'<span class="pill warn">no key yet</span>'}</div>
+   <div>Model${I('s3-pro: flagship low-latency ($15/1M bytes). drama-3: most expressive directable model. s2.1-pro-free: free API tier.')}</div>
+   <div class="row"><select id="fa-m" style="width:240px">${(f.models||['s3-pro','drama-3','s2-pro','s2.1-pro-free','s1']).map(m=>`<option value="${esc(m)}" ${m===f.model?'selected':''}>${esc(m)}</option>`).join('')}</select></div>
+   <div>Clone NPC voices</div>
+   <label class="switch"><input type="checkbox" id="fa-cl" ${f.cloning?'checked':''}> clone from voices\\npc\\ and voices\\game\\ WAVs</label>
+   <div>Game voice banks first</div>
+   <label class="switch"><input type="checkbox" id="fa-pb" ${f.prefer_bank?'checked':''}> clone the 704-file game voice bank recording first</label>
+   <div>Public voice library${I('Used automatically for NPCs without a WAV clone when custom Male/Female ID lists below are empty.')}</div>
+   <div class="row"><span class="pill good">${f.public_male||0} male · ${f.public_female||0} female cached</span> <button onclick="faRefresh()">Refresh public voices</button></div>
+   <div>Custom Male voice IDs${I('Optional: one Fish Audio reference_id per line. Leave empty to use the public voice library.')}</div>
+   <textarea id="fa-vm" rows="3" style="width:100%" placeholder="optional: one reference_id per line">${esc((f.male||[]).join('\n'))}</textarea>
+   <div>Custom Female voice IDs${I('Optional: one Fish Audio reference_id per line. Leave empty to use the public voice library.')}</div>
+   <textarea id="fa-vf" rows="3" style="width:100%" placeholder="optional: one reference_id per line">${esc((f.female||[]).join('\n'))}</textarea>
+   <div>Test voice &amp; line</div>
+   <div class="row"><input id="fa-tv" style="width:280px" placeholder="reference_id (blank = first pool voice)"><input id="fa-tt" style="flex:1" value="[chuckle] Yo, welcome to Vice City." placeholder="text with [tags]"><button onclick="faTest()">Play test</button></div>
+  </div></div>
+  <div class="row" style="margin-top:12px"><button onclick="faSave(false)">Save</button><button class="primary" onclick="faSave(true)">Save and use Fish Audio for NPC voices</button><span id="fa-res"></span></div>
+  <h3>Assigned &amp; cloned Fish Audio voices <span class="muted">(${clones.length})</span></h3>
+  <table><tr><th>Reference</th><th>Fish Audio voice_id</th><th></th></tr>${clones.map(c=>`<tr><td><code>${esc(c.sample)}</code></td><td><code>${esc(c.voice_id)}</code></td><td><button onclick="faTest('${esc(c.voice_id)}')">▶ Test</button></td></tr>`).join('')||'<tr><td colspan=3 class="muted">No Fish Audio clones yet.</td></tr>'}</table>`;
+}
+async function faSave(use){
+  const r=$('#fa-res'); r.textContent='saving…';
+  try{await post('/api/voices/fishaudio',{key:$('#fa-k').value.trim(),model:$('#fa-m').value,cloning:$('#fa-cl').checked,prefer_bank:$('#fa-pb').checked,male:$('#fa-vm').value.split('\n'),female:$('#fa-vf').value.split('\n'),use});
+   toast(use?'Fish Audio is now the voice engine':'Fish Audio settings saved'); render();
+  }catch(e){r.innerHTML='<span class="err">'+esc(e.message)+'</span>'}
+}
+async function faRefresh(){
+  const r=$('#fa-res'); r.textContent='fetching public voices…';
+  try{const x=await post('/api/voices/fishaudio/refresh',{}); toast(`Cached ${x.public_male} male and ${x.public_female} female public voices`); render();}
+  catch(e){r.innerHTML='<span class="err">'+esc(e.message)+'</span>'}
+}
+async function faTest(vid){
+  const r=$('#fa-res'); const v=vid!==undefined?vid:$('#fa-tv').value.trim(); r.innerHTML='<span class="muted">synthesizing…</span>';
+  try{const t=await post('/api/voices/test',{voice:v,text:$('#fa-tt').value.trim()||'[chuckle] Yo, welcome to Vice City.'}); r.innerHTML='<span class="ok">✓ Played ('+t.seconds.toFixed(1)+' s)</span>';}
+  catch(e){r.innerHTML='<span class="err">'+esc(e.message)+'</span>'}
+}
 async function voicesGeminiTab(){
   const g=await get('/api/voices/gemini');
   const box=(v,list)=>`<label class="chip" style="display:inline-flex;gap:6px;align-items:center;margin:3px"><input type="checkbox" class="gm-${v.male?'m':'f'}" value="${esc(v.name)}" ${list.includes(v.name)?'checked':''}> <b>${esc(v.name)}</b> <span class="muted">${esc(v.desc)}</span> <a title="hear this voice" style="cursor:pointer" onclick="event.preventDefault();gmTest('${esc(v.name)}')">▶</a></label>`;

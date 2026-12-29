@@ -77,6 +77,11 @@ var modelTierList = []providerTiers{
 		{"high", "inworld-tts-2", "Inworld's most expressive: $25 per 1M characters, about 5x slower to start."},
 		{"low", "inworld-tts-2-flash", "The same as budget: nothing smaller is current."},
 	}},
+	{Provider: "fishaudio", Kind: "tts", Note: "Fish Audio supports instant WAV cloning, public voices, and [laugh]/[giggle]/[moan]/[softly] audio tags.", Tiers: []modelTier{
+		{"budget", "s3-pro", "Flagship S3 Pro: low latency, $15 per 1M bytes, full [bracket] audio & emotion tags."},
+		{"high", "drama-3", "Drama 3: Fish Audio's expressive, directable multi-character model with rich [bracket] directions."},
+		{"low", "s2.1-pro-free", "Free API tier (or s2-pro) with [bracket] emotion tags."},
+	}},
 	{Provider: "gemini_tts", Kind: "tts", Tiers: []modelTier{
 		{"budget", "gemini-3.8-flash-tts", "Google's current Gemini TTS model."},
 		{"high", "gemini-2.5-pro-preview-tts", "The older Pro preview model; 3.8 Flash is newer and may sound as good."},
@@ -116,6 +121,8 @@ func applyTier(provider, kind, tier string) (int, error) {
 			switch provider {
 			case "inworld":
 				c.InworldModel = mt.Model
+			case "fishaudio":
+				c.FishAudioModel = mt.Model
 			case "elevenlabs":
 				c.ElevenLabsModel = mt.Model
 			case "gemini_tts":
@@ -176,6 +183,8 @@ func modelTierRoutes(mux *http.ServeMux) {
 				switch t.Provider {
 				case "inworld":
 					cur = c.InworldModel
+				case "fishaudio":
+					cur = fishAudioModel(c)
 				case "elevenlabs":
 					cur = c.ElevenLabsModel
 				case "gemini_tts":

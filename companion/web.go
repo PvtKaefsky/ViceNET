@@ -57,6 +57,7 @@ func runWeb() {
 	webV3(mux)
 	webTodo(mux)
 	webTTS(mux)
+	webFishAudio(mux)
 	webPocket(mux)        // (2.1.14)
 	webVoiceDelete(mux)   // (2.1.15)
 	webPairedCatalog(mux) // (2.1.16)
@@ -366,8 +367,8 @@ func api(mux *http.ServeMux) {
 		writeJSON(w, map[string]any{"providers": ps, "used": used, "stats": providerStats(), "roles": roles,
 			"stt": map[string]string{"provider": c.STTProvider, "model": c.STTModel, "language": c.STTLanguage},
 			"tts": map[string]any{"engine": c.TTSEngine, "provider": c.TTSProvider, "model": c.TTSModel,
-				"inworld_model": c.InworldModel, "elevenlabs_model": c.ElevenLabsModel, "gemini_model": geminiModel(c), "cloning": c.VoiceCloning, "prefer_bank": c.PreferBankVoice, "qwen3tts_language": c.Qwen3TTSLanguage, "qwen3tts_model": c.Qwen3TTSModel,
-				"has_key": map[string]bool{"inworld": ttsKey("inworld") != "", "elevenlabs": ttsKey("elevenlabs") != "", "openai": ttsKey("openai") != "", "gemini": geminiKey() != ""}},
+				"inworld_model": c.InworldModel, "fishaudio_model": fishAudioModel(c), "elevenlabs_model": c.ElevenLabsModel, "gemini_model": geminiModel(c), "cloning": c.VoiceCloning, "prefer_bank": c.PreferBankVoice, "qwen3tts_language": c.Qwen3TTSLanguage, "qwen3tts_model": c.Qwen3TTSModel,
+				"has_key": map[string]bool{"inworld": ttsKey("inworld") != "", "fishaudio": ttsKey("fishaudio") != "", "elevenlabs": ttsKey("elevenlabs") != "", "openai": ttsKey("openai") != "", "gemini": geminiKey() != ""}},
 			"elevenlabs_key": mask(c.ElevenLabsKey)})
 	})
 	mux.HandleFunc("POST /api/providers/{id}", func(w http.ResponseWriter, r *http.Request) {
