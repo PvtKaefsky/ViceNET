@@ -37,6 +37,7 @@
 - The user takes upstream releases with GitHub's **Sync fork** button.
 - Where GitHub reports a conflict, a session merges `upstream/main` into a branch cut from `main` and resolves the conflict through a pull request.
 - `main` is never rebased, and `gh repo sync --force` is never used.
+- A fork change that serves neither Russian nor the controller stays while it merges by itself. Where upstream has rewritten its place, upstream's version is taken without asking, except for a change that protects saves, settings, keys or the dashboard, or that prevents a crash.
 - After every sync, `bash build.sh` passes. A fork file that an upstream rename broke is fixed in the fork file.
 - A fix that helps every ViceNET user is also offered upstream by the user. When upstream merges an equivalent fix, the fork removes its own copy in the sync that brings it in.
 
