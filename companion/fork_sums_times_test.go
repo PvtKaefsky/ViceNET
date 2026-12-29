@@ -55,13 +55,13 @@ func Test_RUORD_85_WordsAndDigitsAgree(t *testing.T) {
 }
 
 func sumReaders() map[string]func(string) int {
-	return map[string]func(string) int{"amountSaid": amountSaid, "priceSaid": priceSaid, "parsePrice": parsePrice}
+	return map[string]func(string) int{"amountSaid": amountSaid, "priceSaid": priceSaid, "parsePrice": parsePrice, "amountParam": amountParam}
 }
 
 func Test_RUORD_94_HalvesQuartersCommasAndDots(t *testing.T) {
 	for line, want := range map[string]int{
 		"Два с половиной миллиона": 2500000, "Три с половиной тысячи": 3500, "Шесть с половиной миллионов долларов": 6500000, "Четверть миллиона": 250000,
-		"2,4 млн": 2400000, "2,4 миллиона": 2400000, "85.000": 85000, "1.200.000": 1200000,
+		"2,4 млн": 2400000, "2,4 миллиона": 2400000, "85.000": 85000, "$85.000": 85000, "85.000$": 85000, "1.200.000": 1200000,
 		"2 с половиной миллиона": 2500000, "Миллион с половиной": 1500000, "Три четверти миллиона": 750000, "85.000 долларов": 85000, "$1.200.000": 1200000, "2 миллиона с половиной": 2500000, "Два миллиона с половиной": 2500000, "Два с четвертью миллиона": 2250000, "2 с четвертью миллиона": 2250000, "Миллион с четвертью": 1250000, "85.000 dollars": 85000, "1.250 миллиона": 1250000,
 	} {
 		for name, read := range sumReaders() {
@@ -70,7 +70,7 @@ func Test_RUORD_94_HalvesQuartersCommasAndDots(t *testing.T) {
 			}
 		}
 	}
-	for line, want := range map[string]int{"Два с половиной миллиарда": 2500000000, "Четверть миллиарда": 250000000, "2,5 миллиарда": 2500000000, "1,5 млрд долларов": 1500000000, "8,2 млрд": 8200000000, "$85.000": 85000, "85.000$": 85000, "$2.4 million": 2400000} {
+	for line, want := range map[string]int{"Два с половиной миллиарда": 2500000000, "Четверть миллиарда": 250000000, "2,5 миллиарда": 2500000000, "1,5 млрд долларов": 1500000000, "8,2 млрд": 8200000000, "$2.4 million": 2400000} {
 		if got := parsePrice(line); got != want {
 			t.Errorf("parsePrice of %q: %d, want %d", line, got, want)
 		}
@@ -86,6 +86,11 @@ func Test_RUORD_95_PricesReadRightBefore(t *testing.T) {
 	for line, want := range map[string]int{"85,000": 85000, "250,000": 250000, "2.4": 2, "2.4 million": 2400000, "1.250 million": 1250000, "2.4e+06": 2400000, "1.250e+06": 1250000, "2,400,000": 2400000, "$2,400,000": 2400000, "85k": 85000, "2,4": 2, "2,4 million": 2400000, "I want $5000": 5000, "Around $4,000,000": 4000000, "USD $85,000": 85000, "около $5000": 5000} {
 		if got := parsePrice(line); got != want {
 			t.Errorf("parsePrice of %q: %d, want %d", line, got, want)
+		}
+	}
+	for name, read := range map[string]func(string) int{"amountSaid": amountSaid, "amountParam": amountParam} {
+		if got := read("$85.50"); got != 85 {
+			t.Errorf("%s of $85.50: %d, want 85", name, got)
 		}
 	}
 	for line, want := range map[string]int{
