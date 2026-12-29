@@ -76,6 +76,7 @@ func runWeb() {
 	webSituations(mux)
 	webOffers(mux)
 	webWorkplace(mux)
+	webOwnership(mux) // (2.4.1) owning places from the dashboard
 	webStealth(mux) // (2.2.31)
 	webCarFollow(mux)
 	webLivingWorld(mux)  // (2.1.21)
