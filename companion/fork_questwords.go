@@ -77,3 +77,22 @@ func questWordName(word, text string, ids map[string]bool) string {
 	}
 	return strings.ToLower(word)
 }
+
+var questGroupRe = regexp.MustCompile(`(?i)\s*(?:[,&]|\s(?:и|плюс|and|plus)\s)\s*`)
+
+// questWordGroup returns a list of people that holds Cyrillic with commas between them and each name a known person's
+// cached Russian name gives, in any singular case, as it is stored, the first name in lower case. Other lists stay.
+func questWordGroup(list string) string {
+	if curLang().Code != "ru" || !strings.ContainsFunc(list, isCyrillic) {
+		return list
+	}
+	people, all := questGroupRe.Split(list, -1), personasAll()
+	for i, who := range people {
+		if at := slices.IndexFunc(all, func(n NPC) bool { return strings.Contains(who, " ") && pplInCase(n.Name, who) }); at >= 0 {
+			people[i] = all[at].Name
+			continue
+		}
+		people[i] = nameWordRe.ReplaceAllStringFunc(who, func(w string) string { return questWordName(w, "", nil) })
+	}
+	return strings.Join(people, ", ")
+}

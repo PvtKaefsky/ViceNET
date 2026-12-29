@@ -615,6 +615,7 @@ func questBusinessPurchase(q Quest, t QuestTransaction) error {
 // parsePrice (2.3.6): the price the model gave: a number in any JSON form (2400000, 2.4e+06, "2,400,000"), or
 // words ("$2.4 million", "85k"). A JSON number arrived as "2.4e+06" and was read as $2.
 func parsePrice(s string) int {
+	s = ruPrice(s)
 	t := strings.TrimSpace(strings.TrimLeft(strings.ReplaceAll(strings.ReplaceAll(s, ",", ""), "_", ""), "$ "))
 	if v, err := strconv.ParseFloat(t, 64); err == nil && v > 0 && v < 1e10 {
 		return int(v + 0.5)

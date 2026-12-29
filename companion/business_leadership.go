@@ -821,7 +821,7 @@ func playerBusinessView(name string) (map[string]any, bool) {
 // workplaceLeaderNamed: "owner" or "manager" when name is (the first name of) the owner or the manager of the
 // business n works at, owns or manages, and they can be called; "" otherwise.
 func workplaceLeaderNamed(n NPC, name string) string {
-	name = strings.ToLower(strings.TrimSpace(name))
+	name = strings.ToLower(strings.TrimSpace(latinNames(name)))
 	if name == "" || !C().WorldRegistry {
 		return ""
 	}
