@@ -199,9 +199,10 @@ type Config struct {
 	QuestNotifications            bool             `json:"quest_notifications_enabled"`
 	QuestAllowMultipleActive      bool             `json:"quest_allow_multiple_active"`
 	QuestDebug                    bool             `json:"quest_debug_enabled"`
-	QuestIntel                    bool             `json:"quest_intel_enabled"` // (2.2.7) IntelEngine writes jobs your contacts offer you
-	QuestIntelMinutes             int              `json:"quest_intel_minutes"` // (2.2.7) real minutes between IntelEngine's job offers (at least)
-	QuestInPerson                 bool             `json:"quest_in_person"`     // (2.2.38) people you know ask you for help face to face
+	QuestIntel                    bool             `json:"quest_intel_enabled"`      // (2.2.7) IntelEngine writes jobs your contacts offer you
+	QuestIntelMinutes             int              `json:"quest_intel_minutes"`      // (2.2.7) real minutes between IntelEngine's job offers (at least)
+	QuestMaxDeliveryShare         int              `json:"quest_max_delivery_share"` // (2.4.9) of the last 6 jobs contacts texted, at most this share (%) pickups and deliveries (100: no limit)
+	QuestInPerson                 bool             `json:"quest_in_person"`          // (2.2.38) people you know ask you for help face to face
 	QuestInPersonCooldownMin      int              `json:"quest_in_person_cooldown_min"`
 	CompanionCasualQuests         bool             `json:"companion_casual_quests"`     // (2.2.39) companions can ask for small things in person and be part of jobs (never receiving)
 	HangoutInvites                bool             `json:"hangout_invites"`             // (2.2.41) friends text hangout invitations now and then
@@ -670,6 +671,7 @@ func defaultConfig() *Config {
 		QuestAllowMultipleActive:      true,
 		QuestIntel:                    true, // (2.2.7)
 		QuestIntelMinutes:             40,   // (2.2.7)
+		QuestMaxDeliveryShare:         35,   // (2.4.9)
 		QuestInPerson:                 true, // (2.2.38)
 		QuestInPersonCooldownMin:      45,
 		CompanionCasualQuests:         true,

@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "2.4.8"
+const version = "2.4.9"
 
 var (
 	baseDir string // ...\mods\ViceNet
@@ -96,6 +96,7 @@ func main() {
 	go staffSandboxLoop()
 	go ownedStaffLoop()       // (2.4.0) no game staff left to warn the player off in their own place
 	go buildingFallbackLoop() // (2.4.8) buildings nobody registered: private residences with a street address
+	go samePlaceLoop()        // (2.4.9) one place registered under two names counts as one
 	go fameLoop()             // (2.4.1) officials with the player are recognised
 	go sxLoadLoop()
 	go runProtection() // (2.2.39) friendly contact protection, fear and fight state

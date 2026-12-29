@@ -54,7 +54,10 @@ func effectiveAll(typ string) []map[string]any {
 	var ids []string
 	switch typ {
 	case "property":
-		for id := range wr.Props {
+		for id, p := range wr.Props {
+			if p != nil && p.AliasOf != "" && wr.Props[p.AliasOf] != nil { // (2.4.9) the same place as another one
+				continue
+			}
 			ids = append(ids, id)
 		}
 	case "organization":
