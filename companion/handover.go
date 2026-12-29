@@ -150,7 +150,7 @@ func gunMoved(n NPC, h uint32, give bool, parts string) {
 	}
 	setParts(n.Key, h, gunParts{Want: parts, Have: parts}) // what was on it is on it
 	if n.Persistent || isCompanionNPC(n) {
-		rememberGiven(n.Key, h)
+		rememberGiven(n.Key, h, true)
 	}
 	givenMu.Lock()
 	if len(given[n.Key]) == 1 { // the only one: nothing to give again to this ped (others may still be on their way)

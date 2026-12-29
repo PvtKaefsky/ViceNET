@@ -31,6 +31,9 @@ var (
 )
 
 // worldNotes: the registry lines for someone's prompt (empty when nothing applies).
+// (2.4.2) the player talking about a business's owner, its manager or buying it
+var bizTalkRe = regexp.MustCompile(`(?i)\b(owner|owns|manager|boss|in charge|proprietor|buy (this|the|your)? ?(place|business|shop|store|bar|restaurant|club)|buy (it|the business)|sell (it|me|the))\b`)
+
 func worldNotes(n NPC, target string) []string {
 	if !C().WorldRegistry || n.Key == "" {
 		return nil
@@ -44,8 +47,33 @@ func worldNotes(n NPC, target string) []string {
 	}
 	var out []string
 	out = append(out, worldSelfNotes(n)...)
-	if work, ok := npcWorkplaceOwner(n, currentWorld()); ok {
+	if ps := policeSwayNote(n); ps != "" { // (2.3.9) an official who can call the police off
+		out = append(out, ps)
+	}
+	if fn := famousNote(n); fn != "" { // (2.4.1) an official standing with the player: it's really them
+		out = append(out, fn)
+	}
+	// (2.4.2) a police officer speaking to a judge or a district attorney: reverence
+	if n.Police && target != "" && target != "player" {
+		if t := npcSnapshot(target); t.Key != "" {
+			if title := policeSwayOf(t); title != "" && judicialTitle(title) {
+				out = append(out, "[RESPECT] You're speaking to "+t.Name+", "+title+". The police hold judges and district attorneys in the very highest regard: be deeply respectful (\"Your Honor\" for a judge), never talk back, and do what they ask.")
+			}
+		}
+	}
+	work, hasWork := npcWorkplaceOwner(n, currentWorld())
+	if hasWork {
 		out = append(out, work.statement)
+	}
+	// (2.4.2) nobody claims a business that isn't theirs on record, or invents its people
+	if said != "" && bizTalkRe.MatchString(said) {
+		if _, _, _, own := bizRoleOf(n); !own {
+			if hasWork {
+				out = append(out, "[NOT YOURS] You work here: you are NOT its owner or its manager, so never say you are. The owner and the manager are the ones named in your notes (never another name). If the stranger wants the manager or the owner, get them (CallWorkplaceManager / CallWorkplaceOwner): you always do; pushed or pressured, you do it all the more.")
+			} else {
+				out = append(out, "[NOT YOURS] You don't own or manage any business (none is yours on record): never say you do, and never make up the name of an owner, a manager or a boss.")
+			}
+		}
 	}
 	if c := colleagueNote(n, said); c != "" { // (2.2.65) who they know in it, when it comes up
 		out = append(out, c)
@@ -296,6 +324,7 @@ func worldPropertyNote(n NPC) []string {
 		b.WriteString("It's yours: you own it.")
 	case p.PublicKnownOwner:
 		fmt.Fprintf(&b, "Everyone knows: it belongs to %s.", owner)
+		toldName(n.Key, owner)
 		if p.ManagedBy != "" && p.ManagedBy != p.OwnerID {
 			if o := wr.Orgs[p.ManagedBy]; o != nil {
 				fmt.Fprintf(&b, " %s uses it.", o.Name)
@@ -304,13 +333,16 @@ func worldPropertyNote(n NPC) []string {
 		if p.ResponsibleID != "" {
 			if v, ok := actorViewLocked(p.ResponsibleID); ok && !v.Dead {
 				fmt.Fprintf(&b, " The one in charge is %s, as far as you know (you know of them; you don't know them personally).", v.Name)
+				toldName(n.Key, v.Name)
 			}
 		}
 	case local:
 		fmt.Fprintf(&b, "You know who owns it: %s.", owner)
+		toldName(n.Key, owner) // (2.3.8) a fact they're given: never masked in what they say
 		if p.ManagerID != "" {
 			if v, ok := actorViewLocked(p.ManagerID); ok {
 				fmt.Fprintf(&b, " %s manages it.", v.Name)
+				toldName(n.Key, v.Name)
 			}
 		}
 	default:
@@ -327,6 +359,7 @@ func worldPropertyNote(n NPC) []string {
 			}
 			if who != "" {
 				bits = append(bits, bz.Name+" is run by "+who)
+				toldName(n.Key, who)
 			}
 		}
 		if len(bits) > 0 {

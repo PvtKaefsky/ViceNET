@@ -455,6 +455,17 @@ func playerSays(target, text, source string) {
 			histLine = "(whispering, too quiet to make out)"
 		}
 		addHistory(target, speakerLabel, histLine)
+		if histLine == heard { // (2.3.9) the others in the conversation hear it too
+			others0 := map[string]bool{}
+			for _, o := range extraAddressees(text, target) {
+				others0[o] = true
+			}
+			for _, o := range overhearers(currentWorld(), "player", target) {
+				if !others0[o] {
+					addHistory(o, speakerLabel, heard+" (to "+npcName(target)+")")
+				}
+			}
+		}
 		if histLine == heard {
 			notePlayerSaid(target, heard) // (2.0.16) what the player tells them about themselves
 		}
@@ -1011,7 +1022,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		}, func(msgs []Msg, onDelta func(string)) (string, error) {
 			return dialogueInfer(dturn, prio, role, msgs, n.Name, onDelta)
 		})
-		fullCh <- streamRes{t, e}
+		fullCh <- streamRes{noLabelEcho(t), e}
 	}()
 	var reply string
 	var fullRes *streamRes
@@ -1293,6 +1304,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if target == "player" {
 		if said, at := lastPlayerLineTo(firstNonEmpty(n.ID, n.Key)); time.Since(at) <= time.Minute {
 			action, params = routeWorkOwnerReply(s, n, said, speech, action, params)
+			if !strings.EqualFold(action, "OfferBusinessForSale") {
+				go noteSaleOffer(n, said, speech) // (2.3.9) a price said for the business is the offer
+			}
 		}
 	}
 	// (2.2.49) the name they give a friend they're calling (BringFriend / InviteFriendToHangout) is theirs to say:
@@ -1353,6 +1367,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		noteAskedPlayer(speaker, speech) // (2.0.16)
 	} else if !selfTalk {
 		addHistory(target, n.Name, speech)
+	}
+	if !selfTalk && vol != "whisper" { // (2.3.9) everyone else in the conversation hears it
+		shareLine(speaker, tgtID, n.Name, targetName, speech)
 	}
 	addDialogue(speaker, tgtID, speech, "ai", false, map[bool]string{true: "whisper", false: ""}[vol == "whisper"])
 	if tgtID == "player" {
@@ -1546,7 +1563,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		action, params = "", nil
 	}
 	if action != "" && !strings.EqualFold(action, "NONE") {
-		if strings.HasSuffix(action, "Hangout") || action == "CreateHangoutQuest" { // (2.2.41) the plan is what they said
+		if strings.HasSuffix(action, "Hangout") || action == "CreateHangoutQuest" || strings.EqualFold(action, "OfferBusinessForSale") { // (2.2.41) the plan is what they said; (2.4.2) the price they said
 			if params == nil {
 				params = map[string]string{}
 			}
@@ -2412,6 +2429,7 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, bizVisitorNote(speaker)...) // (2.1.95) a business visitor knows why they're here
 	out = append(out, playerJobsNote(n)...)       // (2.2.54) the jobs the player is on, for the people with them
 	out = append(out, worldNotes(n, target)...)   // (2.2.56) the World Registry: who they are in it, and what they know when it's asked
+	out = append(out, recentPurchaseNote(n)...)   // (2.4.2) the player just bought the place (they were there, or sold it)
 	out = append(out, contactRecency(n))
 	out = append(out, missionAssignments(n)...)
 	out = append(out, questPersonNote(n)...)             // (2.2.6) a quest they're part of (giver, someone to convince...)

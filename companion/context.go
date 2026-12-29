@@ -239,7 +239,7 @@ func worldContext(s *Snapshot) string {
 		fmt.Fprintf(&b, "Vehicles around: %s\n", v)
 	}
 	if sp := spotsText(s.Player.X, s.Player.Y, s.Player.H, 350, 7); sp != "" {
-		fmt.Fprintf(&b, "Places around (names from the game's Portuguese text: say them in English): %s\n", sp)
+		fmt.Fprintf(&b, "Places around: %s\n", sp)
 	}
 	return b.String()
 }

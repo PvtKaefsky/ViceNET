@@ -472,6 +472,7 @@ func gmConversation() bool {
 			other = pr.a.ID
 		}
 		addHistory(other, n.Name, l.text)
+		shareLine(id, other, n.Name, npcName(other), l.text) // (2.3.9) others standing with them hear it too
 		addDialogue(id, other, l.text, "gm", false, "")
 		keepThought(id, l.thought, l.text, other)
 		gmPairMu.Lock()

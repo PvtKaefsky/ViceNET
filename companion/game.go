@@ -403,7 +403,7 @@ func sendCmd(fields ...string) {
 				return
 			}
 		}
-		if id != "" && pedProtected(id) {
+		if id != "" && pedProtected(id) && !(fields[0] == "ACT" && fields[1] == "despawn_staff") { // (2.4.1) the asi checks that one itself
 			if fields[0] == "ACT" && fields[1] != "face" {
 				refusedNotice(id, fields[1])
 			}
@@ -831,6 +831,14 @@ func handleGameLine(line []byte) {
 		onAppEvent(line)
 	case "ui_answer":
 		onUIAnswer(line)
+	case "staff_gone": // (2.4.1) the game's worker in the player's place was removed (kept 1: hidden instead)
+		var r struct {
+			ID   string `json:"id"`
+			Kept int    `json:"kept"`
+		}
+		if json.Unmarshal(line, &r) == nil {
+			staffGone(r.ID, r.Kept == 1)
+		}
 	case "partner_rel": // (2.1.39) the story partner's relationship group, seen with the player: kept for later sessions
 		var r struct {
 			Rel   int64 `json:"rel"`

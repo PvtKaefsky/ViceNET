@@ -8,7 +8,6 @@ import (
 	"math/bits"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,9 +17,7 @@ import (
 // GTA VI runtime data (1.15): tables read from the running game's memory (the "gta6-runtime-hashes" dump,
 // gamedata\runtime\, see its README): street names by the game's street hash, vehicle models by their 64-bit
 // key (name, make, class), 433 district reference points, and 3,500 located shops, bars, businesses, gyms,
-// banks, garages, venues and areas. The text is the game's Brazilian Portuguese localisation: names are kept
-// as the game has them (a glossary turns the common Portuguese words into English) and the prompts tell the
-// model to say them in English.
+// banks, garages, venues and areas. The names are the game's own English text.
 
 type rtVehicle struct{ Name, Label, Make, Class string }
 
@@ -96,20 +93,20 @@ func loadRuntimeData() {
 		ns := readTSV(filepath.Join(dir, "streets.tsv"), func(c []string) {
 			if len(c) >= 2 {
 				if h, err := strconv.ParseUint(c[0], 16, 32); err == nil && c[1] != "" {
-					rtStreets[uint32(h)] = enName(c[1])
+					rtStreets[uint32(h)] = gameName(c[1])
 				}
 			}
 		})
 		nv := readTSV(filepath.Join(dir, "vehicles.tsv"), func(c []string) {
 			if len(c) >= 9 {
-				rtVehicles[normKey(c[0])] = rtVehicle{Name: c[1], Label: c[4], Make: c[6], Class: enName(c[8])}
+				rtVehicles[normKey(c[0])] = rtVehicle{Name: c[1], Label: c[4], Make: c[6], Class: gameName(c[8])}
 			}
 		})
 		readTSV(filepath.Join(dir, "districts.tsv"), func(c []string) {
 			if len(c) >= 3 {
 				x, _ := strconv.ParseFloat(c[1], 64)
 				y, _ := strconv.ParseFloat(c[2], 64)
-				rtDistricts = append(rtDistricts, rtSpot{Name: enName(c[0]), X: x, Y: y})
+				rtDistricts = append(rtDistricts, rtSpot{Name: gameName(c[0]), X: x, Y: y})
 			}
 		})
 		for file, kind := range rtSpotFiles {
@@ -136,7 +133,7 @@ func loadRuntimeData() {
 						k = "pawn shop"
 					}
 				}
-				rtSpots = append(rtSpots, rtSpot{Name: enName(c[0]), Kind: k, X: x, Y: y, Z: z})
+				rtSpots = append(rtSpots, rtSpot{Name: gameName(c[0]), Kind: k, X: x, Y: y, Z: z})
 			})
 		}
 		readTSV(filepath.Join(dir, "scenarios.tsv"), func(c []string) {
@@ -151,7 +148,7 @@ func loadRuntimeData() {
 			readTSV(filepath.Join(dir, "items", f+".tsv"), func(c []string) {
 				if len(c) >= 3 && c[2] != "" {
 					if h, err := strconv.ParseUint(c[1], 16, 32); err == nil {
-						rtWeapons[uint32(h)] = enName(c[2])
+						rtWeapons[uint32(h)] = gameName(c[2])
 						if melee {
 							rtMelee[uint32(h)] = true
 						}
@@ -164,7 +161,7 @@ func loadRuntimeData() {
 			readTSV(filepath.Join(dir, "items", f+".tsv"), func(c []string) {
 				if len(c) >= 3 { // list, item, text
 					if h, err := strconv.ParseUint(c[1], 16, 32); err == nil {
-						rtFood[uint32(h)] = firstNonEmpty(enName(c[2]), "a drink")
+						rtFood[uint32(h)] = firstNonEmpty(gameName(c[2]), "a drink")
 					}
 				}
 			})
@@ -252,7 +249,7 @@ func isGunHash(h uint32) bool {
 	if n == "" {
 		return false // not a weapon ViceNet knows: never treated as a gun
 	}
-	for _, w := range []string{"knife", "faca", "canivete", "rod", "vara", "bat", "taco", "machete", "hatchet", "machado", "grenade", "granada", "molotov", "bomb", "bomba", "flare", "sinalizador", "ball", "bola"} {
+	for _, w := range []string{"knife", "rod", "bat", "machete", "hatchet", "grenade", "molotov", "bomb", "flare", "ball"} {
 		if strings.Contains(n, w) {
 			return false
 		}
@@ -318,33 +315,9 @@ func compassDir(x, y, tx, ty float64) string {
 	return []string{"north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"}[int((a+22.5)/45)%8]
 }
 
-// enName: the common Portuguese words of the game's pt-BR text in English (proper names stay as they are).
-var ptGlossary = [][2]string{
-	{"Posto de Gasolina", "Gas Station"}, {"Aeroporto Internacional de Vice City", "Vice City International Airport"},
-	{"Aeroporto", "Airport"}, {"Loja de Penhores", "Pawn Shop"}, {"Casa de Penhores", "Pawn Shop"}, {"Loja de bebidas", "Liquor Store"},
-	{"Pátio de apreensões da Polícia Rodoviária de", "Highway Patrol Impound,"}, {"Pátio de apreensões da Polícia de", "Police Impound,"},
-	{"Pátio de apreensões", "Impound Lot"}, {"Boca de fumo", "Drug spot"}, {"Oficina de Motos", "Motorcycle Shop"}, {"Oficina", "Garage"},
-	{"Joalheria", "Jewelry"}, {"Academia", "Gym"}, {"Banco", "Bank"}, {"Bebidas", "Liquor"}, {"Apartamentos", "Apartments"},
-	{"Apartamento", "Apartment"}, {"Depósito", "Warehouse"}, {"Condomínio", "Condos"}, {"Distrito", "District"},
-	{"Presídio Estadual de Leonida", "Leonida State Prison"}, {"Lado Sul", "Southside"}, {"Centro", "Downtown"},
-	{"(oeste)", "(West)"}, {"(leste)", "(East)"}, {"(norte)", "(North)"}, {"(sul)", "(South)"},
-	{"Praia", "Beach"}, {"Ilha", "Island"}, {"Parque", "Park"}, {"Estação", "Station"}, {"Mercado", "Market"},
-	{"Restaurante", "Restaurant"}, {"Lanchonete", "Diner"}, {"Barbearia", "Barbershop"}, {"Farmácia", "Pharmacy"},
-	{"Hospital", "Hospital"}, {"Delegacia", "Police Station"}, {"Acampamento", "Camp"}, {"Ferro-velho", "Scrapyard"},
-	{"Laboratório", "Lab"}, {"Garagem", "Garage"}, {"Cabanas de pesca", "Fishing cabins"}, {"Boliche", "Bowling"},
-	{"Carregador de veículo elétrico", "EV charger"}, {"Aeronave", "Aircraft"}, {"Veículo de serviço", "Service vehicle"}, {"Veículo aquático", "Boat"},
-	{" e ", " & "}, {" de ", " of "}, {" do ", " of the "}, {" da ", " of the "}, {" no ", " in "}, {" na ", " in "}, {" em ", " in "},
-}
-
-var ptDirRe = regexp.MustCompile(`\b([NS])O\b`)
-
-func enName(s string) string {
+// gameName: a name from the game's data without the side of the road some entries end with ("Catalan Blvd - B").
+func gameName(s string) string {
 	s = strings.TrimSpace(s)
-	for _, g := range ptGlossary {
-		s = strings.ReplaceAll(s, g[0], g[1])
-	}
-	// street directions: NO/SO (pt) = NW/SW
-	s = ptDirRe.ReplaceAllString(s, "${1}W")
 	return strings.TrimSuffix(strings.TrimSuffix(s, " - B"), " - A")
 }
 

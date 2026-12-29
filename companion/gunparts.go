@@ -277,7 +277,7 @@ func soundsLikeGun(said, gun string) bool {
 
 func isUnarmedName(s string) bool {
 	l := strings.ToLower(s)
-	return l == "desarmado" || l == "unarmed"
+	return l == "unarmed"
 }
 
 // oneOff: the two words are the same but for one letter.

@@ -31,15 +31,11 @@ var (
 
 const areaSettle = 15 * time.Second
 
-// game district names that the Portuguese-to-English glossary leaves as they are
-var districtEN = map[string]string{
-	"Transversal": "Crosstown", "Areias Poentes": "Waning Sands", "Pântano Buckskin": "Buckskin Swamp",
-	"District Decor": "Decor District", "Vice City International Airport": "Airport",
-	"District Vice-Dale (West)": "", "Estaleiro": "",
-}
+// game district names said another way
+var districtSaid = map[string]string{"Vice City International Airport": "Airport"}
 
-func districtNameEN(s string) string {
-	if v, ok := districtEN[s]; ok {
+func districtSaidName(s string) string {
+	if v, ok := districtSaid[s]; ok {
 		return v
 	}
 	return s
@@ -89,7 +85,7 @@ func areaNow(x, y float64) (county, town, district string) {
 		town, district = p.Region, pd
 		if district == "" {
 			loadRuntimeData()
-			district = districtNameEN(districtAt(x, y))
+			district = districtSaidName(districtAt(x, y))
 		}
 	case "Towns":
 		town = pd
