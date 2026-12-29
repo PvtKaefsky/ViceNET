@@ -33,26 +33,29 @@ import (
 // wearing it (the person is swapped for a copy of themselves in it, as ChangeOutfit does); others keep their own.
 
 type Employee struct {
-	Key       string    `json:"key"`
-	Name      string    `json:"name"`
-	Role      string    `json:"role"`
-	Desc      string    `json:"desc"`
-	Pay       int       `json:"pay"`
-	Start     float64   `json:"start"`
-	End       float64   `json:"end"`
-	AllDay    bool      `json:"all_day"`
-	Armed     bool      `json:"armed"`
-	Outfit    string    `json:"outfit"`                // none | role | like:<npc key> | custom (2.2.6: Pieces, their own uniform)
-	Pieces    []string  `json:"pieces,omitempty"`      // (2.2.6) a custom uniform (a manager's, say), as clothing pieces
-	PiecesM   bool      `json:"pieces_male,omitempty"` // whose sex those pieces were read from
-	WorkName  string    `json:"work_name"`
-	WorkX     float64   `json:"work_x"`
-	WorkY     float64   `json:"work_y"`
-	WorkZ     float64   `json:"work_z"`
-	HiredAt   time.Time `json:"hired_at"`
-	Status    string    `json:"status"` // active | fired | dead
-	PaidTotal int       `json:"paid_total"`
-	LastPaid  string    `json:"last_paid,omitempty"`
+	Key      string   `json:"key"`
+	Name     string   `json:"name"`
+	Role     string   `json:"role"`
+	Desc     string   `json:"desc"`
+	Pay      int      `json:"pay"`
+	Start    float64  `json:"start"`
+	End      float64  `json:"end"`
+	AllDay   bool     `json:"all_day"`
+	Armed    bool     `json:"armed"`
+	Outfit   string   `json:"outfit"`                // none | role | like:<npc key> | custom (2.2.6: Pieces, their own uniform)
+	Pieces   []string `json:"pieces,omitempty"`      // (2.2.6) a custom uniform (a manager's, say), as clothing pieces
+	PiecesM  bool     `json:"pieces_male,omitempty"` // whose sex those pieces were read from
+	WorkName string   `json:"work_name"`
+	WorkX    float64  `json:"work_x"`
+	WorkY    float64  `json:"work_y"`
+	WorkZ    float64  `json:"work_z"`
+	// (2.4.5) the business they work for (World Registry ID) and the floor of its premises they're kept to ("": all)
+	BusinessID   string    `json:"business_id,omitempty"`
+	WorkRegionID string    `json:"work_region_id,omitempty"`
+	HiredAt      time.Time `json:"hired_at"`
+	Status       string    `json:"status"` // active | fired | dead
+	PaidTotal    int       `json:"paid_total"`
+	LastPaid     string    `json:"last_paid,omitempty"`
 	// (2.1.60) terms: employed (the daily pay; they make money), partner (a cut of what they make, no daily pay),
 	// sworn (the daily pay; they make nothing: butlers, maids, janitors)
 	Terms   string `json:"terms"`
@@ -110,6 +113,8 @@ type staffStore struct {
 	Station map[string]string     `json:"station,omitempty"`
 	Inner   map[string]*innerSpot `json:"inner,omitempty"`
 	NoInner map[string]time.Time  `json:"no_inner,omitempty"` // looked for near the place, none found
+	// (2.4.5) each business's recorded premises (by its World Registry business ID, else "place:<name>")
+	Premises map[string]*WorkplacePremises `json:"premises,omitempty"`
 }
 
 var (
@@ -142,6 +147,7 @@ func loadStaff() {
 			staff = st
 		}
 	}
+	premisesCacheLocked() // (2.4.5)
 	// (2.1.64) preset roles, there from the start (Left/Right on the Role field): never overwrites one you edited
 	for _, r := range presetRoles {
 		if _, ok := staff.Roles[strings.ToLower(r.Name)]; !ok && !staff.RemovedRoles[strings.ToLower(r.Name)] {
@@ -1210,7 +1216,6 @@ func payrollTick(s *Snapshot) {
 	saveStaffLocked()
 	staffMu.Unlock()
 	go businessDay(day) // (2.1.60) what each place made today
-	go rentDay(day)     // (2.4.4) the rent from tenants in the buildings he owns
 	if total == 0 {
 		return
 	}
@@ -1374,7 +1379,8 @@ func staffWorld(s *Snapshot) {
 		}
 		ensureInner(e.WorkName, e.WorkX, e.WorkY, e.WorkZ, s) // (2.2.55)
 		stc, stz, stin := stationArgs(e.WorkName)
-		line := fmt.Sprintf("%s %s %s %.1f,%.1f,%.1f 15 %s %s %s %d", n.ID, mode, armed, e.WorkX, e.WorkY, e.WorkZ, stc, stz, stin, innerIDArg(e.WorkName))
+		workZ := placeFloorZ(e.WorkName, e.WorkZ) // (2.4.5) the place's own floor (upstairs businesses)
+		line := fmt.Sprintf("%s %s %s %.1f,%.1f,%.1f 15 %s %s %s %d", n.ID, mode, armed, e.WorkX, e.WorkY, workZ, stc, stz, stin, innerIDArg(e.WorkName))
 		staffMu.Lock()
 		resend := staffSent[e.Key] != line || time.Since(staffSentAt[e.Key]) > 30*time.Second
 		if resend {
@@ -1383,8 +1389,12 @@ func staffWorld(s *Snapshot) {
 		homeSent := staffHomeSent[e.Key]
 		staffMu.Unlock()
 		if resend {
-			sendCmd("STAFF", n.ID, mode, armed, fmt.Sprintf("%.1f,%.1f,%.1f", e.WorkX, e.WorkY, e.WorkZ), "15", stc, stz, stin)
+			sendCmd("STAFF", n.ID, mode, armed, fmt.Sprintf("%.1f,%.1f,%.1f", e.WorkX, e.WorkY, workZ), "15", stc, stz, stin, fmt.Sprint(innerIDArg(e.WorkName)))
+			zoneMu.Lock()
+			delete(zoneAssign, n.ID) // the premises assignment goes with it again
+			zoneMu.Unlock()
 		}
+		zoneStaff(e, n.ID, mode == "1") // (2.4.5) kept to the business's recorded premises (inside only)
 		// (2.2.11) on the clock and here, they wear the work outfit: at the start of the game too (they stood around
 		// in their own clothes until they'd been a companion once). Once per body.
 		if duty && !comp && e.Outfit != "" && e.Outfit != "none" {
@@ -1458,7 +1468,19 @@ func bringBack(e Employee, x, y, z float64, atWork bool) {
 	// (2.2.11) somewhere around the place, not all on one spot: 4 to 25 m out in a random direction, on the game's
 	// own safe ground (pavement, a real floor); the old fixed offset stacked the whole crew on top of each other
 	sx, sy, sz := x+2, y+2, z+0.5
-	if atWork {
+	// (2.4.5) kept to recorded premises: back on one of their floor's checked spots, free and (when one is) out of
+	// sight; none right now: not brought back yet (never out on the street)
+	if prem, ok := confinedPremises(e); atWork && ok {
+		a, found := pickWorkSpawnAnchor(prem, e, currentWorld())
+		if !found {
+			docWrite("staff", n.Name+": no free checked spot inside "+e.WorkName+" right now: brought back later")
+			return
+		}
+		sx, sy, sz = a.X, a.Y, a.Z+0.25
+	} else if sp, ok := innerOf(e.WorkName); atWork && ok && stationOf(e.WorkName) == stationInterior {
+		// (2.4.5) inside only: at the inside spot (on the place's own floor), not 4 to 25 m out in the street
+		sx, sy, sz = sp.X, sp.Y, sp.Z+0.3
+	} else if atWork {
 		for try := 0; try < 3; try++ {
 			a, d := rand.Float64()*2*math.Pi, 4+rand.Float64()*21
 			if px, py, pz, _, ok := pedSafeSpot(x+d*math.Cos(a), y+d*math.Sin(a), z); ok && math.Hypot(px-x, py-y) < 35 {

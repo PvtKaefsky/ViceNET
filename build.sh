@@ -3,11 +3,12 @@
 # runs the tests and makes ViceNet-<version>-vise.zip.
 set -e
 cd "$(dirname "$0")"
-VER=2.4.4
+VER=2.4.5
 sh plugin/build.sh
 # (2.3.9) the walking and boat rules (plugin/src/pathing.h), tested on this machine
 if command -v clang++ >/dev/null 2>&1; then
   clang++ -std=c++17 -O1 -o plugin/build/pathing_test plugin/tests/pathing_test.cpp && ./plugin/build/pathing_test | tail -1 | grep -q '^ok' || { echo "pathing tests FAILED"; exit 1; }
+  clang++ -std=c++17 -O1 -o plugin/build/wb_test plugin/tests/workplace_bounds_test.cpp && ./plugin/build/wb_test | tail -1 | grep -q '^ok' || { echo "workplace bounds tests FAILED"; exit 1; }
 fi
 cp companion/web/API.md docs/API.md   # docs/ACTIONS.md and docs/TRIGGERS.md are written by the Go tests (VN_DOCS)
 (cd companion && VN_DOCS=../docs go test ./... && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H=windowsgui -s -w" -o ../build/ViceNet.exe .)

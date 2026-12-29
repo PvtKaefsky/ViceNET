@@ -88,6 +88,11 @@ func questContinuity(kind string, q Quest) {
 	if q.TemplateID == "commercial_property_purchase" && kind == "quest_completed" {
 		completePurchase(q)
 	}
+	if kind == "quest_completed" && chosen != "" { // (2.4.5) a landlord's or seller's decision happens
+		if t, ok := worldEventByID(q.TemplateID); ok && (t.Category == "landlord" || t.ID == "unsolicited_purchase_offer") {
+			go landlordOutcome(q, chosen)
+		}
+	}
 	if strings.HasPrefix(q.Source, "business") { // business visits have their own follow-ups (bizfollow.go)
 		return
 	}
@@ -102,7 +107,7 @@ func questContinuity(kind string, q Quest) {
 	switch {
 	case kind != "quest_completed":
 		f.Why = "the job " + outcome + ": no positive follow-up"
-	case q.TemplateID == "commercial_property_viewing" && strings.HasPrefix(strings.ToLower(chosen), "interested") && q.WorldCtx != nil && len(q.WorldCtx.PropertyIDs) > 0:
+	case (q.TemplateID == "commercial_property_viewing" || q.TemplateID == "property_acquisition_opportunity" || q.TemplateID == "retirement_sale") && strings.HasPrefix(strings.ToLower(chosen), "interested") && q.WorldCtx != nil && len(q.WorldCtx.PropertyIDs) > 0:
 		// the player said yes at the asking price: the sale is the next meeting, always
 		price := q.WorldCtx.AgreedPrice
 		if price <= 0 {
@@ -317,6 +322,13 @@ func completePurchase(q Quest) {
 		return
 	}
 	docWrite("world", fmt.Sprintf("purchase %s: %s is now %s's (paid $%d)", q.ID, p.Name, playerName(), q.WorldCtx.AgreedPrice))
+	wrMu.Lock() // (2.4.5) the price and the day, for its value and the portfolio
+	if b := wr.Props[pid]; b != nil {
+		noteOwnershipTxnLocked(b, "bought", "building", q.WorldCtx.AgreedPrice, speaker, "player")
+		b.AcquiredAt = gameDateWords()
+		saveWorldLocked()
+	}
+	wrMu.Unlock()
 	if v, ok := actorView(speaker); ok && v.VN != "" { // one memory, for the seller (the money has its own records)
 		if n, ok := personaByID(v.VN); ok {
 			addMemory(n.Key, fmt.Sprintf("You sold %s to %s for $%d.", p.Name, playerName(), q.WorldCtx.AgreedPrice))

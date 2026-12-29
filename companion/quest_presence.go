@@ -262,7 +262,50 @@ func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who 
 
 // bringToStepMode (2.3.6): asked (recovery: someone called them again, you're at the place) skips the waits and
 // uses the strict off-screen spot; returns false when nothing could be done yet (no safe spot: try again).
+// questLocGround (2.4.5): a quest place with no known height (z 0: The Hog House Bar from the game's place list) gets
+// the height of the ground there once the player is near (the game's safe spot for a person there, looked for at
+// the player's height), kept on the quest: its marker sat far underground and nobody could be spawned there (every
+// safe-spot search ran at z 0, under the map).
+func questLocGround(s *Snapshot, q Quest, l *QuestLocation) {
+	if s == nil || l == nil || l.Z != 0 || (l.X == 0 && l.Y == 0) || math.Hypot(l.X-s.Player.X, l.Y-s.Player.Y) > 300 {
+		return
+	}
+	x, y, z, _, ok := pedSafeSpot(l.X, l.Y, s.Player.Z)
+	if !ok || math.Hypot(x-l.X, y-l.Y) > 60 || math.Abs(z-s.Player.Z) > 60 {
+		return
+	}
+	l.Z = z
+	questMu.Lock()
+	if qq := questByID[q.ID]; qq != nil {
+		for _, loc := range qq.Locations {
+			if loc != nil && loc.Z == 0 && math.Abs(loc.X-l.X) < 0.5 && math.Abs(loc.Y-l.Y) < 0.5 {
+				loc.Z = z
+			}
+		}
+		saveQuestsLocked()
+	}
+	questMu.Unlock()
+	docWrite("quests", fmt.Sprintf("%s: %s had no height on record: the ground there is at %.1f", q.Title, firstNonEmpty(l.Label, l.Place), z))
+	if C().WorldRegistry { // the place's World Registry record too, when it had no height either
+		worldEnsure()
+		wrMu.Lock()
+		changed := false
+		for _, pid := range wrSortedPropIDsLocked() {
+			if p := wr.Props[pid]; p != nil && p.Z == 0 && math.Hypot(p.X-l.X, p.Y-l.Y) < 60 {
+				p.Z = z
+				p.Revision++
+				changed = true
+			}
+		}
+		if changed {
+			saveWorldLocked()
+		}
+		wrMu.Unlock()
+	}
+}
+
 func bringToStepMode(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who string, asked bool) bool {
+	questLocGround(s, q, l) // (2.4.5)
 	n, ok := apiPerson(who)
 	k := q.ID + "/" + o.ID + "/" + who
 	if !ok {

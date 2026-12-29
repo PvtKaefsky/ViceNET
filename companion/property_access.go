@@ -21,7 +21,8 @@ type accessSpot struct {
 	names    []string // the building's and its player businesses' names
 	x, y, z  float64
 	interior int64
-	level    string // owner | business
+	level    string   // owner | business
+	bizIDs   []string // (2.4.5) the player's businesses there (their recorded premises decide)
 }
 
 var accessIdx []accessSpot
@@ -53,6 +54,7 @@ func accessIndexLocked() []accessSpot {
 					a.level = "business"
 				}
 				a.names = append(a.names, b.Name)
+				a.bizIDs = append(a.bizIDs, b.ID)
 			}
 		}
 		if a.level != "" {
@@ -64,6 +66,22 @@ func accessIndexLocked() []accessSpot {
 }
 
 func (a accessSpot) covers(x, y, z float64, interior int64) bool {
+	// (2.4.5) a business of the player's (not their building) with recorded premises: inside those only. A matching
+	// interior ID isn't enough: the shop next door can share it.
+	if a.level == "business" {
+		rec := false
+		for _, id := range a.bizIDs {
+			if p, ok := premisesByKey(id); ok && premisesReady(&p) {
+				rec = true
+				if premisesRegionAt(p, WorkPosition{x, y, z}, interior, "", 1.0) != "" {
+					return true
+				}
+			}
+		}
+		if rec {
+			return false
+		}
+	}
 	if a.interior != 0 && interior != 0 {
 		return a.interior == interior
 	}

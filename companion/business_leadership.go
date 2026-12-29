@@ -547,7 +547,7 @@ func bizStatementLocked(b WRBusinessRef, p WRProperty, role string, n NPC) strin
 	default:
 		fmt.Fprintf(&s, "[YOUR WORKPLACE] You work at %s.", where)
 		if b.OwnerID == "player" {
-			// (2.4.4) the place's own staff (a busy place keeps them): employed through an outside staffing firm
+			// (2.4.4) the place's own staff (a club keeps them, 2.4.5): employed through an outside staffing firm
 			fmt.Fprintf(&s, " %s owns it: %s is your boss, and you treat him that way. You're employed through an outside staffing firm that runs the staff here, not on %s's own payroll.", pl, pl, pl)
 		} else if owner != "" {
 			fmt.Fprintf(&s, " The owner is %s%s.", owner, map[bool]string{true: "", false: " (who died)"}[ownerUp])

@@ -520,6 +520,7 @@ func handleGameLine(line []byte) {
 		lastCompBlip = "" // a fresh ViceNet.asi: send the companions' icon look again
 		resetMeetBlips()  // (2.0.86) and the meet-up blips
 		resetPlaceBlips() // (2.2.6) workplaces and missions
+		resetWorkZones()  // (2.4.5) premises sent again
 		resetAreaWatch()  // (2.1.2) no area-change event for where a new game starts
 		go wipeOnStart()  // (2.1.12) a share of the non-persistent people wiped at every game start
 		if h.Pid != 0 && h.Pid != gamePID {
@@ -739,7 +740,7 @@ func handleGameLine(line []byte) {
 				go weaponHanded(w.From, uint32(w.Hash), w.OK, w.Parts)
 			}
 		}
-	case "spawned", "spawnedveh", "spawnop", "camlos", "node", "roadside", "pedsafe", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay", "clothls", "clothset", "metause": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
+	case "spawned", "spawnedveh", "spawnop", "camlos", "node", "roadside", "pedsafe", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay", "clothls", "clothset", "metause", "workprobe": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
 		var v struct {
 			Req string `json:"req"`
 		}
@@ -755,6 +756,8 @@ func handleGameLine(line []byte) {
 				withNPC(n.Key, func(x *NPC) { x.DetourUntil = time.Time{} })
 			}
 		}
+	case "workzone": // (2.4.5) the asi took (or refused) a business's premises
+		onWorkZoneAck(line)
 	case "mmem":
 		onMapMem(line)
 	case "open_settings": // (2.1.81) "ViceNet Settings" chosen in the game's pause menu: the settings open over it

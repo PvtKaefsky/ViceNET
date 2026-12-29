@@ -1,5 +1,74 @@
 # ViceNet changelog
 
+## 2.4.5
+
+### Fixes from play
+
+- **Interior-only staff upstairs.** At a business on the second floor, interior-only staff stood at the door on the ground floor. At the bank, the new manager stood at the map marker.
+  - 2.4.4 used the work spot as the inside spot whenever the game called it indoors. That was wrong and has been removed.
+  - The inside spot is now looked for on the place's own floor: the height on its World Registry record, the same height the map marker uses.
+  - Standing inside a place you own for 10 seconds makes that spot its inside spot.
+  - Staff brought back at an interior-only place appear at the inside spot.
+- **Texts show as the game's own notification card.** Texts used VISE's phone pill, which VISE draws itself rather than the game (the Brandi Sanders notice). Texts now use the same notification card as every other notice. The ViceNet text box went missing after that pill appeared; the pill is never used now. Nothing else in the HUD changed.
+- **Police at your own property.** Inside a building or business you own, the police now leave you alone as well: `SET_POLICE_IGNORE_PLAYER` and `LAW::_SET_ALL_POLICE_IGNORE_PED` are set, and crimes on your record are discarded once a second (`LAW::_DISCARD_CRIMES_OF_PED`). All three are released when you leave. The names are from 1.0.2.1's own native map and the arguments from the VISE natives header.
+- **Clubs keep their staff.** The game's staff are never sent away at Nine1Nine, The Vault, Jack of Hearts, The Rusty Anchor, Delights Cabaret, or any nightclub, cabaret or strip club. This replaces 2.4.4's rule of more than 40 people.
+- **A nemesis who gets you settles the score.** If a nemesis, or someone who came with them, is fighting you when you're wasted, that nemesis comes off the nemesis list. So does every other nemesis who was there in the fight.
+- **Cars missing their body.** Copying an NPC's car parts onto a spawned car now leaves off parts that aren't on that car's own parts list. A part from another variant (a taxi's) left a car with only its wheels, roof sign and plates. Whether this was the cause of the car you saw can't be checked from the logs.
+- **Quest places with no height.** The Hog House Bar had no height on record, so its marker sat far underground and every attempt to spawn Marco Alvarez searched under the map. When you get within about 1,000 ft of such a place, ViceNet now takes the height of the ground there and keeps it on the quest and the World Registry record.
+
+### Interior recognition and staff confinement
+
+- **Premises:** Enterprises → Locations → Premises… records a business's own floor space, standing inside it in the game:
+  - Use current interior
+  - Record boundary point (at each corner) and Complete boundary
+  - Add floor, Add interior
+  - Record stair connection and Finish stair connection
+  - Set primary entrance
+  - Revalidate premises, Reset premises
+
+  Each floor keeps its interior, its heights and its outline. Outlines whose edges cross are refused. The screen shows a preview of the floors, the checked spots, the activity spots seen used inside, and each employee's floor and where they are now. Each employee can be kept to one floor or allowed on all floors.
+- **Checked spots:** spots to stand are taken from where you walked while recording, then from a grid inside the outline. Each is checked against the game's own safe spot for a person, which must be on that floor and inside that outline. A spot the game moves onto the walkway or the floor below is refused. Interior IDs are checked again in each new game session.
+- **Confinement:** at an interior-only business with recorded premises, the asi gets the premises once per change, not every few seconds. Staff are then kept to them:
+  - They're checked 2.5 times a second.
+  - They're caught while still walking out.
+  - They walk back on the game's routes, never pushed through a wall.
+  - Their time at work goes between the checked spots and the game's activity spots seen inside, each searched for within 0.75 m.
+  - They go between floors only by a recorded stair, and only if they're allowed on every floor.
+  - Fleeing, a fight, being off duty or being a companion all come first.
+- **Respawns** come back on a free checked spot inside, out of sight when one is. If none is free, they come back later; never on the street.
+- **Activity spots** are kept per business, floor and interior. A chair upstairs is not the chair below it, and the shop next door's spots never count.
+- **The map marker** for a business with a primary entrance or more than one floor no longer moves when you change floors.
+- **Your access** to a business you own with recorded premises is checked against those premises. Sharing an interior ID with the shop next door doesn't count.
+- **Customers** are served by staff inside the premises. The employee waits at their spot; they don't walk out to meet the customer.
+- **Not done:** elevators (staff stay on floors they can walk to), and moving a stuck worker by hand while they're out of sight.
+
+### Property as gameplay
+
+- **Rent.** Each business in a building you own that isn't yours pays rent, and so does each person living in a residential building of yours that you don't live in. Vacant buildings and your own businesses pay nothing.
+  - It's paid once a game day, from Enterprises' daily run, into your bank in one payment with one notice.
+  - Each tenant pays according to what the building is worth (a shop pays more than a flat), unless you set an amount per building.
+  - A day is never paid twice, even after a restart. A payment that was under way when the game stopped is never repeated.
+  - A building you sell stops paying at once. A building you buy pays you from the next game day.
+- **Value.** A building's worth is worked out once a game day from what you paid (or its kind and district), its tenants and their rent, and the game days since you bought it. Changes are modest.
+  - Every purchase and sale is kept on the building's record with its price.
+  - BuyFromPlayer now names what's sold: the building alone, the business alone, or both. The name alone no longer decides it.
+- **Who knows.** Each line below is added only when it's relevant, never your whole portfolio:
+  - Tenants, and the staff of tenant businesses, know you're their landlord, and that owning the building isn't owning their business.
+  - Property investors see you as a fellow investor.
+  - Wealthy and professional people who know you see the money behind you. How they feel about it is up to them.
+  - A property manager knows the building, its staff, its tenants and its rent. The staff there know who their manager is.
+- **Staff at a property.** Staff at a home, office or headquarters of yours bring in no takings. Enterprises → Locations now has a Dismiss all staff here button.
+- **Meetings at your places.** "Your office", "Jason's house", "your other property" and your properties' own names now work as places: for meet-ups, visits, quests and directions.
+  - New action, ArrangeMeeting: whoever you're talking to agrees to meet you at one of your properties and brings the people you name. Each of them knows whose place it is and why they're going.
+- **19 new IntelEngine events.** Each can be tested from the dashboard. Your decisions with a tenant move that tenant's relationship with you; pressing the same tenant again costs more.
+  - Tenants: Overdue Rent, Rental Extension Request, Tenant Dispute, Lease Renewal, Tenant Departure, Commercial Expansion Request, Prospective Tenant. A prospective tenant you accept moves in and pays rent.
+  - Buying and selling: Property Acquisition Opportunity, Unsolicited Purchase Offer, Property Portfolio Expansion, Retirement Sale, Investment Opportunity. If you accept an Unsolicited Purchase Offer, the building is sold at the offer.
+  - Meetings held at the property whose designation fits: Private Networking Reception, Corporate Meeting, Investors' Dinner, Residential Gathering, Crew Headquarters Meeting, Private Consultation, Property Manager Meeting.
+- **Portfolio.** Enterprises → Ownership shows:
+  - Totals: properties owned, total worth, total cost, profit or loss, rent a day and rent earned, and staff wages a day.
+  - Filters: residential, commercial, investment, owner-occupied, vacant, with employees.
+  - For each place: its designation, owner, date bought, tenants and occupants, manager and staff, and rent (including any still waiting to be paid).
+
 ## 2.4.4
 
 - **Agreeing to a deal counts as agreeing.** On the coffee roast visit (BV-1229-0400-SRKHZE), "we're interested" and then "sure *signs* This is great" were scored as a refusal. Agreeing is now recognised in more ways: we're interested, signing it, "*signs*", this is great, we're in, let's go with you. A step that asks you to accept or refuse now goes by what you actually said, and the judge is only asked when your words don't settle it.

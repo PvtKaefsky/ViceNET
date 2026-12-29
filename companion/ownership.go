@@ -283,6 +283,9 @@ func setBuildingOwner(propID, owner, how string) (string, error) {
 	}
 	p.PrevOwnerID, p.PrevOwnerType = cur, eff.OwnerType
 	p.OwnerID, p.OwnerType, p.OwnerConfirmed, p.OwnershipSource = owner, ownerTypeFor(owner), true, how
+	if !strings.HasPrefix(how, "sale:") && !strings.HasPrefix(how, "purchase:") { // (2.4.5) sales note their own, with the price
+		noteOwnershipTxnLocked(p, "owner_set", "building", 0, cur, owner)
+	}
 	if owner == "player" && p.Access == "" {
 		p.Access = "private_residence"
 	}
@@ -424,10 +427,41 @@ func playerOwnsSomething() bool { return C().WorldRegistry && len(playerHoldings
 
 // sellToNPC: the player sells the place named (a business, or the building with includeBuilding) to n for price.
 func sellToNPC(n NPC, place string, price int, includeBuilding bool) (string, error) {
+	what := ""
+	if includeBuilding {
+		what = "both"
+	}
+	return sellToNPCWhat(n, place, price, what)
+}
+
+// sellToNPCWhat (2.4.5): what is sold is said, not guessed from the name (a business and its building often share
+// one): "building" (the building alone: a business in it stays whoever's it is), "business" (the business alone:
+// the building stays the player's), "both" (the business and its building), "" (as before: the business when one
+// matches, else the building).
+func sellToNPCWhat(n NPC, place string, price int, what string) (string, error) {
 	if price <= 0 {
 		return "", errors.New("no price agreed")
 	}
 	hs := playerHoldings()
+	switch what {
+	case "building":
+		var keep []holding
+		for _, h := range hs {
+			if h.building {
+				keep = append(keep, h)
+			}
+		}
+		hs = keep
+	case "business", "both":
+		var keep []holding
+		for _, h := range hs {
+			if !h.building {
+				keep = append(keep, h)
+			}
+		}
+		hs = keep
+	}
+	includeBuilding := what == "both"
 	if len(hs) == 0 {
 		return "", errors.New(playerName() + " owns nothing to sell")
 	}
@@ -459,7 +493,7 @@ func sellToNPC(n NPC, place string, price int, includeBuilding bool) (string, er
 		return "", errors.New("the money didn't reach " + playerName())
 	}
 	how := "sale:" + n.VNID
-	what := h.name
+	sold := h.name
 	if h.bizID != "" {
 		if _, _, err := setBusinessOwner(h.propID, h.bizID, buyer, how); err != nil {
 			return "", err
@@ -469,12 +503,24 @@ func sellToNPC(n NPC, place string, price int, includeBuilding bool) (string, er
 	if h.building || includeBuilding {
 		if p, ok := propertyByID(h.propID); ok && p.OwnerID == "player" {
 			if _, err := setBuildingOwner(h.propID, buyer, how); err == nil && h.bizID != "" {
-				what += " and the building"
+				sold += " and the building"
 			}
 		}
 	}
-	addMemory(n.Key, fmt.Sprintf("You bought %s from %s for $%s: it's yours now.", what, playerName(), commas(price)))
-	return what, nil
+	addMemory(n.Key, fmt.Sprintf("You bought %s from %s for $%s: it's yours now.", sold, playerName(), commas(price)))
+	wrMu.Lock() // (2.4.5) the sale on the building's record (what was sold, to whom, for how much)
+	if b := wr.Props[h.propID]; b != nil {
+		kind := "business"
+		if h.bizID == "" {
+			kind = "building"
+		} else if strings.HasSuffix(sold, " and the building") {
+			kind = "business+building"
+		}
+		noteOwnershipTxnLocked(b, "sold", kind, price, "player", buyer)
+		saveWorldLocked()
+	}
+	wrMu.Unlock()
+	return sold, nil
 }
 
 // closeSeverBooks: a place the player sold is out of Enterprises (its staff are let go; nothing else changes).
@@ -507,7 +553,7 @@ var buyPriceRe = regexp.MustCompile(`[0-9][0-9,.]*`)
 
 func init() {
 	actionDefs = append(actionDefs, &ActionDef{Name: "BuyFromPlayer", Category: "Work", DefaultOn: true,
-		Params:      `{"place": "the business or building the player is selling you, by name", "price": "the price you agreed, in dollars, e.g. 250000", "includesBuilding": "true if the building goes with the business"}`,
+		Params:      `{"place": "the business or building the player is selling you, by name", "price": "the price you agreed, in dollars, e.g. 250000", "what": "exactly what you're buying: \"building\" (the building alone), \"business\" (the business alone, not the building) or \"both\" (the business and its building)", "includesBuilding": "true if the building goes with the business (older; \"what\" decides)"}`,
 		Description: "The player offered to sell you a business or a building they own and you agreed on a price: buy it. You pay them and it's yours from then on.",
 		Effect:      "the agreed price goes to the player; the place's owner becomes you", When: "the player owns a business or building and you agreed to buy it",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool {
@@ -520,7 +566,14 @@ func init() {
 					price, _ = strconv.Atoi(strings.NewReplacer(",", "", ".", "").Replace(m))
 				}
 			}
-			what, err := sellToNPC(n, prm["place"], price, parseBoolWord(prm["includesBuilding"]))
+			mode := strings.ToLower(strings.TrimSpace(prm["what"]))
+			if mode != "building" && mode != "business" && mode != "both" {
+				mode = ""
+				if parseBoolWord(prm["includesBuilding"]) {
+					mode = "both"
+				}
+			}
+			what, err := sellToNPCWhat(n, prm["place"], price, mode)
 			if err != nil {
 				prm["_failed"] = err.Error()
 				uiToast("Sale: " + err.Error())
@@ -550,6 +603,10 @@ func webOwnership(mux *http.ServeMux) {
 		writeJSON(w, ownershipSearch(q, px, py, n))
 	})
 	mux.HandleFunc("GET /api/v1/ownership/portfolio", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, portfolio()) }) // (2.4.4)
+	mux.HandleFunc("GET /api/v1/ownership/portfolio/summary", func(w http.ResponseWriter, r *http.Request) {                      // (2.4.5)
+		items, tot := portfolioAll()
+		writeJSON(w, map[string]any{"items": items, "totals": tot})
+	})
 	mux.HandleFunc("GET /api/v1/ownership/mine", func(w http.ResponseWriter, r *http.Request) {
 		px, py := 0.0, 0.0
 		if s := currentWorld(); s != nil {

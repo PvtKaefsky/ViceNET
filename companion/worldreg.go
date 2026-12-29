@@ -72,9 +72,36 @@ type WRProperty struct {
 	// (2.4.4) the building's money: what the player paid, when, the value now, the rent it brings in
 	AcquiredPrice int    `json:"acquiredPrice,omitempty"`
 	AcquiredAt    string `json:"acquiredAt,omitempty"`
-	RentDaily     int    `json:"rentDaily,omitempty"`  // per game day from each tenant business (0: worked out)
-	RentEarned    int    `json:"rentEarned,omitempty"` // lifetime
+	AcquiredDay   string `json:"acquiredDay,omitempty"` // (2.4.5) the game day (YYYY-MM-DD): for its value over time
+	RentDaily     int    `json:"rentDaily,omitempty"`   // per game day from each tenant business (0: worked out)
+	RentEarned    int    `json:"rentEarned,omitempty"`  // lifetime
 	RentPaidDay   string `json:"rentPaidDay,omitempty"`
+	// (2.4.5) rent waiting to be paid in (the game didn't take it yet), the payment under way, the last days paid
+	RentPending  int         `json:"rentPending,omitempty"`
+	RentInFlight int         `json:"rentInFlight,omitempty"`
+	RentLog      []WRRentDay `json:"rentLog,omitempty"`
+	// (2.4.5) what it's worth now (worked out once a game day) and its sales
+	EstValue     int         `json:"estimatedValue,omitempty"`
+	ValuedDay    string      `json:"valuedDay,omitempty"`
+	Transactions []WRPropTxn `json:"transactions,omitempty"`
+}
+
+// WRRentDay (2.4.5): a game day's rent from a building.
+type WRRentDay struct {
+	Day     string `json:"day"`
+	Amount  int    `json:"amount"`
+	Tenants int    `json:"tenants"`
+}
+
+// WRPropTxn (2.4.5): a building or business changing hands: bought, sold, given back.
+type WRPropTxn struct {
+	Kind  string `json:"kind"` // bought | sold | owner_set
+	What  string `json:"what"` // building | business | business+building
+	Price int    `json:"price,omitempty"`
+	From  string `json:"from,omitempty"`
+	To    string `json:"to,omitempty"`
+	Day   string `json:"day,omitempty"`
+	At    string `json:"at"`
 }
 
 // WRBusinessRef (2.2.58): a business operating in a property: who runs it (not the same as who owns the building).

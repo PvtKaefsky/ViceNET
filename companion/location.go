@@ -204,6 +204,10 @@ func resolvePlace(name, actor string) (Place, bool) {
 			return Place{X: s.Player.X, Y: s.Player.Y, Z: s.Player.Z, Name: "where " + playerName() + " is"}, true
 		}
 	}
+	// (2.4.5) one of the player's own properties: "your office", "Jason's house", "the warehouse of yours"
+	if pl, _, ok := playerPropertyPlace(q, false); ok {
+		return pl, true
+	}
 	best, bs := Place{}, 0.0
 	qt := tokens(q)
 	for _, p := range places {
@@ -237,6 +241,11 @@ func resolvePlace(name, actor string) (Place, bool) {
 		}
 		if sc > bs {
 			best, bs = p, sc
+		}
+	}
+	if bs < 6 { // (2.4.5) a property of the player's by its own name (a name given on the dashboard)
+		if pl, _, ok := playerPropertyByName(q); ok {
+			return pl, true
 		}
 	}
 	if bs < 1.5 {

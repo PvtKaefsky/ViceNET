@@ -2423,6 +2423,8 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, worldNotes(n, target)...)   // (2.2.56) the World Registry: who they are in it, and what they know when it's asked
 	out = append(out, recentPurchaseNote(n)...)   // (2.4.2) the player just bought the place (they were there, or sold it)
 	out = append(out, worldPlaceNote(n)...)       // (2.4.4) a place the player owns: what it is now (a home, a headquarters...)
+	out = append(out, holdingsNote(n)...)         // (2.4.5) the player's property, for a tenant, an investor, the wealthy who know them
+	out = append(out, propertyStaffNote(n)...)    // (2.4.5) a property manager's and a property's staff's job
 	out = append(out, contactRecency(n))
 	out = append(out, missionAssignments(n)...)
 	out = append(out, questPersonNote(n)...)             // (2.2.6) a quest they're part of (giver, someone to convince...)

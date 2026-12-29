@@ -17,6 +17,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -34,7 +35,27 @@ var (
 	ownedZSince    time.Time
 )
 
-const busyPlacePeople = 40 // (2.4.4) more people than this in your place: its staff stay
+// (2.4.5) clubs keep the game's staff (they're the place): these by name, and any nightclub, cabaret or strip club
+var clubNames = []string{"nine1nine", "the vault", "jack of hearts", "the rusty anchor", "rusty anchor", "delights cabaret"}
+var clubRe = regexp.MustCompile(`(?i)\b(night ?club|cabaret|strip ?club|gentlemen'?s club|dance club)\b`)
+
+func clubPlace(names ...string) bool {
+	for _, n := range names {
+		l := strings.ToLower(strings.TrimSpace(n))
+		if l == "" {
+			continue
+		}
+		for _, c := range clubNames {
+			if strings.Contains(l, c) {
+				return true
+			}
+		}
+		if clubRe.MatchString(l) {
+			return true
+		}
+	}
+	return false
+}
 
 func ownedStaffLoop() {
 	for {
@@ -42,6 +63,7 @@ func ownedStaffLoop() {
 		func() {
 			defer func() { _ = recover() }()
 			ownedStaffTick(currentWorld())
+			premisesTick(currentWorld()) // (2.4.5) recording and checking premises
 		}()
 	}
 }
@@ -130,7 +152,8 @@ func ownedStaffTick(s *Snapshot) {
 			ownedZFrom, ownedZSince = s.Player.Z, time.Now()
 		} else if time.Since(ownedZSince) > 10*time.Second {
 			go learnPlaceZ(a.propID, ownedZFrom)
-			ownedZSince = time.Now().Add(time.Hour) // once per stay at that height
+			go learnInnerFromPlayer(a.names, s.Player.X, s.Player.Y, ownedZFrom, s.Player.Interior) // (2.4.5)
+			ownedZSince = time.Now().Add(time.Hour)                                                 // once per stay at that height
 		}
 	}
 	ownedClearIn = a.propID
@@ -142,26 +165,17 @@ func ownedStaffTick(s *Snapshot) {
 	}
 	ownedClearMu.Unlock()
 
-	// (2.4.4) a busy place (more than 40 people in it, like Nine1Nine): nobody is taken out; its staff stay and know
-	// the player is their boss (employed through an outside staffing firm)
-	inside := 0
-	for _, p := range s.Peds {
-		in := int64(0)
-		if p.Int != nil && *p.Int > 0 {
-			in = *p.Int
-		}
-		if p.Human && !p.Dead && a.covers(p.X, p.Y, p.Z, in) {
-			inside++
-		}
-	}
-	if inside > busyPlacePeople {
+	// (2.4.5) a club (Nine1Nine, The Vault, Jack of Hearts, The Rusty Anchor, Delights Cabaret, or any nightclub,
+	// cabaret or strip club): nobody is taken out; its staff stay and know the player is their boss (employed through
+	// an outside staffing firm). It went by a head count (over 40 people) in 2.4.4.
+	if clubPlace(a.names...) {
 		ownedClearMu.Lock()
 		said := ownedClearSaid[a.propID]
 		ownedClearSaid[a.propID] = true
 		ownedClearMu.Unlock()
 		if !said {
-			docWrite("staff", fmt.Sprintf("%s is busy (%d people): its staff stay", a.name, inside))
-			uiToast(a.name + " is yours. It's a busy place, so all its staff stay here: they know you're their boss. They aren't on your payroll: an outside staffing firm runs them.")
+			docWrite("staff", a.name+" is a club: its staff stay")
+			uiToast(a.name + " is yours. It's a club, so all its staff stay here: they know you're their boss. They aren't on your payroll: an outside staffing firm runs them.")
 		}
 		return
 	}
@@ -240,6 +254,9 @@ func ownedInteriorCheck(s *Snapshot) {
 
 // learnPlaceZ (2.4.2): the place's height, from where the player stands in it (only a real change: 2.5 m or more).
 func learnPlaceZ(propID string, z float64) {
+	if premisesFixedHeight(propID) { // (2.4.5) its premises set the marker's height (an entrance, several floors)
+		return
+	}
 	wrMu.Lock()
 	p := wr.Props[propID]
 	if p == nil || math.Abs(p.Z-z) < 2.5 {
