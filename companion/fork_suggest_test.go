@@ -185,7 +185,7 @@ func Test_PHONE_7_NewMessageAsksAgain(t *testing.T) {
 		t.Fatalf("meta asked %d more times, want 1", st.count()-n)
 	}
 	withLanguage(t, "ru", nil)
-	appendMsg(keys[0], PhoneMsg{From: "npc", Text: "Я у Bowling Kingpin.", Time: time.Now().Add(2 * time.Second), Read: true})
+	appendMsg(keys[0], PhoneMsg{From: "npc", Text: "Я у Kingpin Bowling.", Time: time.Now().Add(2 * time.Second), Read: true})
 	if l, _ := suggestFor(keys[0]); l != nil {
 		t.Fatalf("PHONE-7: old suggestions shown after a text that names a place: %q", l)
 	}
@@ -211,7 +211,7 @@ func Test_PHONE_36_QuestionsWhereATextNamesAPlace(t *testing.T) {
 	withLanguage(t, "ru", nil)
 	for _, c := range []struct{ text, want string }{
 		{"Жду в боулинг-клубе «Воротила».", questions},
-		{"Я у Bowling Kingpin.", questions},
+		{"Я у Kingpin Bowling.", questions},
 		{"Я у Juice Fruit, подходи.", questions},
 		{"Сижу в баре.", questions},
 		{"Приходи, тут «Магия».", questions},
@@ -235,11 +235,11 @@ func Test_PHONE_36_QuestionsWhereATextNamesAPlace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PHONE-36: %v", err)
 	}
-	if got := placeSuggestions(t, groupPrefix+g.ID, "Жду у Bowling Kingpin."); got != three {
+	if got := placeSuggestions(t, groupPrefix+g.ID, "Жду у Kingpin Bowling."); got != three {
 		t.Errorf("PHONE-36: in a group the phone suggests %q", got)
 	}
 	updateConfig(func(c *Config) { c.Language = "en" })
-	if got := placeSuggestions(t, keys[0], "Meet me at Bowling Kingpin."); got != three {
+	if got := placeSuggestions(t, keys[0], "Meet me at Kingpin Bowling."); got != three {
 		t.Errorf("PHONE-36: in English the phone suggests %q", got)
 	}
 }
@@ -254,12 +254,12 @@ func Test_PHONE_36_PlannedMeeting(t *testing.T) {
 	old := phoneData.Meetings
 	phoneData.Meetings = nil
 	for i, kind := range kinds {
-		phoneData.Meetings = append(phoneData.Meetings, &Meeting{Key: keys[i], Place: "Bowling Kingpin", State: "scheduled", Kind: kind})
+		phoneData.Meetings = append(phoneData.Meetings, &Meeting{Key: keys[i], Place: "Kingpin Bowling", State: "scheduled", Kind: kind})
 	}
 	phoneMu.Unlock()
 	t.Cleanup(func() { phoneMu.Lock(); phoneData.Meetings = old; phoneMu.Unlock() })
 	for i, ask := range []string{"Куда ехать?", "Куда ехать?", "Это где?", "Это где?", "Это где?"} {
-		if got, want := placeSuggestions(t, keys[i], "Жду у Bowling Kingpin."), "On my way|"+ask+"|Дай метку на карте"; got != want {
+		if got, want := placeSuggestions(t, keys[i], "Жду у Kingpin Bowling."), "On my way|"+ask+"|Дай метку на карте"; got != want {
 			t.Errorf("PHONE-36: contact %d of the plans %q and none, the phone suggests %q, want %q", i, kinds, got, want)
 		}
 	}
@@ -270,11 +270,11 @@ func Test_PHONE_36_FewerSuggestions(t *testing.T) {
 	keys := phoneContacts(t, 1)
 	withLanguage(t, "ru", nil)
 	withSuggestAI(t, "On my way")
-	if got := placeSuggestions(t, keys[0], "Жду у Bowling Kingpin."); got != "On my way|Это где?|Дай метку на карте" {
+	if got := placeSuggestions(t, keys[0], "Жду у Kingpin Bowling."); got != "On my way|Это где?|Дай метку на карте" {
 		t.Errorf("PHONE-36: with one suggestion the phone shows %q", got)
 	}
 	st := withSuggestAI(t, "")
-	appendMsg(keys[0], PhoneMsg{From: "npc", Text: "Я уже у Bowling Kingpin.", Time: time.Now(), Read: true})
+	appendMsg(keys[0], PhoneMsg{From: "npc", Text: "Я уже у Kingpin Bowling.", Time: time.Now(), Read: true})
 	suggestFor(keys[0])
 	eventually(t, "an empty answer", 3*time.Second, func() bool {
 		suggestMu.Lock()

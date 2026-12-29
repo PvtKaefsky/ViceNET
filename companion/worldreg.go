@@ -61,6 +61,9 @@ type WRProperty struct {
 	Businesses []WRBusinessRef `json:"businesses,omitempty"`
 	// (2.3.6) the game's interior ID for it, learned when the player stood inside it as its owner (0: not known)
 	InteriorID int64 `json:"interiorId,omitempty"`
+	// (2.4.1) who owned the building before its owner was last changed (the dashboard, a sale): it goes back to them
+	PrevOwnerID   string `json:"previousOwnerId,omitempty"`
+	PrevOwnerType string `json:"previousOwnerType,omitempty"`
 }
 
 // WRBusinessRef (2.2.58): a business operating in a property: who runs it (not the same as who owns the building).

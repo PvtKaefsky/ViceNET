@@ -322,12 +322,43 @@ func workplaces() []struct {
 }
 
 const placeHere = "Here (where you are)"
+const placeYours = " (yours)"
+
+// ownedPlaceSpots (2.4.2): the businesses in Enterprises and the buildings the player owns, where they are.
+func ownedPlaceSpots() []severBusinessLocation {
+	var out []severBusinessLocation
+	seen := map[string]bool{}
+	for _, r := range registeredSeverBusinesses() {
+		if r.coords[0] == 0 && r.coords[1] == 0 || seen[strings.ToLower(r.name)] {
+			continue
+		}
+		seen[strings.ToLower(r.name)] = true
+		out = append(out, r)
+	}
+	for _, h := range playerHoldings() {
+		if !h.building || seen[strings.ToLower(h.name)] {
+			continue
+		}
+		if p, ok := propertyByID(h.propID); ok && (p.X != 0 || p.Y != 0) {
+			seen[strings.ToLower(h.name)] = true
+			out = append(out, severBusinessLocation{h.name, [3]float64{p.X, p.Y, p.Z}})
+		}
+	}
+	return out
+}
 
 // placeOptions: Here, the workplaces in use (with how many are stationed), then places matching the search.
 func placeOptions(q string) []string {
 	out := []string{placeHere}
+	have := map[string]bool{}
 	for _, w := range workplaces() {
 		out = append(out, fmt.Sprintf("%s (%d stationed)", w.Name, w.N))
+		have[strings.ToLower(w.Name)] = true
+	}
+	for _, o := range ownedPlaceSpots() { // (2.4.2) the places you own, before anyone works there
+		if !have[strings.ToLower(o.name)] {
+			out = append(out, o.name+placeYours)
+		}
 	}
 	q = strings.ToLower(strings.TrimSpace(q))
 	if q != "" {
@@ -369,6 +400,14 @@ func resolveWork(opt string) (string, float64, float64, float64, bool) {
 	for _, w := range workplaces() {
 		if strings.HasPrefix(opt, w.Name+" (") {
 			return w.Name, w.X, w.Y, w.Z, true
+		}
+	}
+	if strings.HasSuffix(opt, placeYours) {
+		n := strings.TrimSuffix(opt, placeYours)
+		for _, o := range ownedPlaceSpots() {
+			if strings.EqualFold(o.name, n) {
+				return o.name, o.coords[0], o.coords[1], o.coords[2], true
+			}
 		}
 	}
 	name := opt

@@ -2,7 +2,9 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -84,8 +86,17 @@ func TestBagInWordsOnly(t *testing.T) {
 }
 
 func TestBagSays(t *testing.T) {
+	bagThingName("") // the table is read once; the test sets its own
+	old := bagNames
+	defer func() { bagNames = old }()
+	bagNames = map[string]string{}
 	if a, b, c := bagSays(nil), bagSays([]bagThing{{"961ede90", 1}}), bagSays([]bagThing{{"961ede90", 2}, {"c4068de5", 3}}); a != "it is empty" || b != "1 thing in it" || c != "5 things in it" {
 		t.Error(a, b, c)
+	}
+	// with names: what is in it; one thing without a name and it's the count again
+	bagNames = map[string]string{"961ede90": "Jewelry", "c4068de5": "Half Brick Cocaine"}
+	if a, b := bagSays([]bagThing{{"961ede90", 2}, {"C4068DE5", 3}}), bagSays([]bagThing{{"961ede90", 2}, {"0badf00d", 1}}); a != "2 Jewelry, 3 Half Brick Cocaine" || b != "3 things in it" {
+		t.Error(a, "|", b)
 	}
 	for why, want := range map[string]string{"the player carries no bag": "You carry no bag to give", "they carry no bag": "Dana carries no bag",
 		"the player already carries something": "You already carry something", "they already carry something": "Dana already carries something",
@@ -93,5 +104,22 @@ func TestBagSays(t *testing.T) {
 		if s := menuWhy("Dana", why); s != want {
 			t.Errorf("%q: %q", why, s)
 		}
+	}
+}
+
+// The shipped item table names, in the game's English, what is commonly found in a bag.
+func TestBagThingNamesFromTable(t *testing.T) {
+	old, oldNames := baseDir, bagNames
+	defer func() { baseDir = old; bagNames = oldNames; bagNamesOnce = sync.Once{} }()
+	baseDir, _ = filepath.Abs("..")
+	bagNamesOnce = sync.Once{}
+	for h, want := range map[string]string{"961ede90": "Jewelry", "f0c21b48": "Precious Jewelry", "8f07f1c7": "Imitation Jewelry",
+		"c4068de5": "Half Brick Cocaine", "befb879f": "Weed", "446b2ffd": "Crystal", "2344ad8c": "Purple Drank"} {
+		if got := bagThingName(h); got != want {
+			t.Errorf("%s: %q, want %q", h, got, want)
+		}
+	}
+	if got := bagSays([]bagThing{{"BEFB879F", 2}, {"2344ad8c", 1}}); got != "2 Weed, 1 Purple Drank" {
+		t.Error(got)
 	}
 }

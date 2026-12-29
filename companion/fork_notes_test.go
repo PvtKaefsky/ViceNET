@@ -427,6 +427,14 @@ func Test_TALK_37_CleanAnswerInPieces(t *testing.T) {
 	}
 }
 
+func Test_TALK_37_CopiedHeadingInPieces(t *testing.T) {
+	for heading, line := range map[string]string{"FIRST line, how you say it:": "Get lost.", "First line:": notesLine} {
+		p := piecesSay(t, "en", "player", &SpeechTurn{Mode: "player"}, piecesAnswer{pieces: []string{
+			heading + "\nTONE: annoyed\n" + line, "\nTHOUGHT: Again.\n", piecesPause, "ACTION: WaitHere\nVIBE: 1"}})
+		p.check(t, line, true, 1)
+	}
+}
+
 func Test_TALK_38_NotesAfterTheLineInPieces(t *testing.T) {
 	const second = "\nЛадно, пусть льёт."
 	p := piecesSay(t, "ru", "player", &SpeechTurn{}, piecesAnswer{quiet: true, pieces: []string{piecesLine, notesFormat + second + "\n", "THOUGHT: Again", piecesPause, " this rain.\n"}})
@@ -663,7 +671,7 @@ func Test_TALK_34_NotesThatQuoteTheLine(t *testing.T) {
 }
 
 const (
-	placesPairs   = "\nBowling Kingpin = Боулинг-клуб «Воротила»\nPort Gellhorn = Порт-Геллхорн"
+	placesPairs   = "\nKingpin Bowling = Боулинг-клуб «Воротила»\nPort Gellhorn = Порт-Геллхорн"
 	placesSetting = "\nVice City = Вайс-Сити\nLeonida = Леонида"
 )
 
@@ -678,7 +686,7 @@ func placesAsk(t *testing.T, answer string) (n NPC, request func(mark string, as
 	withFakeGame(t, away)
 	withNPC(n.Key, func(n *NPC) {
 		n.Name = "Marla Quint"
-		n.Bio = &Bio{Source: "ai", FullName: n.Name, Summary: "Works at Bowling Kingpin, sleeps in Port Gellhorn."}
+		n.Bio = &Bio{Source: "ai", FullName: n.Name, Summary: "Works at Kingpin Bowling, sleeps in Port Gellhorn."}
 	})
 	n = npcSnapshot(n.Key)
 	loadStaff()
@@ -687,7 +695,7 @@ func placesAsk(t *testing.T, answer string) (n NPC, request func(mark string, as
 	staff.Employees = map[string]*Employee{n.Key: {Key: n.Key, Name: n.Name, Status: "active", WorkName: "Rusty Anchor", Manager: true}}
 	staffMu.Unlock()
 	t.Cleanup(func() { staffMu.Lock(); staff.Employees = old; staffMu.Unlock() })
-	appendMsg(n.Key, PhoneMsg{From: "npc", Text: "Bowling Kingpin или Port Gellhorn, выбирай.", Time: time.Now(), Read: true})
+	appendMsg(n.Key, PhoneMsg{From: "npc", Text: "Kingpin Bowling или Port Gellhorn, выбирай.", Time: time.Now(), Read: true})
 	var mu sync.Mutex
 	var asked []string
 	talkAI(t, func(body string) string {
@@ -718,8 +726,8 @@ func placesAsk(t *testing.T, answer string) (n NPC, request func(mark string, as
 }
 
 func Test_PHONE_34_RequestsEndWithThePairs(t *testing.T) {
-	n, request := placesAsk(t, "Давай там.\nACTION: GiveDirections PARAMS: {\"place\": \"Bowling Kingpin\"}")
-	const both = "Bowling Kingpin, Port Gellhorn"
+	n, request := placesAsk(t, "Давай там.\nACTION: GiveDirections PARAMS: {\"place\": \"Kingpin Bowling\"}")
+	const both = "Kingpin Bowling, Port Gellhorn"
 	group := &PhoneGroup{ID: "places", Name: "Places", Members: []string{n.Key}}
 	t.Cleanup(func() { phoneMu.Lock(); delete(phoneData.Threads, groupPrefix+group.ID); phoneMu.Unlock() })
 	for _, c := range []struct {
@@ -744,7 +752,7 @@ func Test_PHONE_34_RequestsEndWithThePairs(t *testing.T) {
 		}
 	}
 	for _, key := range []string{n.Key, groupPrefix + group.ID} {
-		if !slices.ContainsFunc(thread(key), func(m PhoneMsg) bool { return strings.Contains(m.Action, "GiveDirections: Bowling Kingpin") }) {
+		if !slices.ContainsFunc(thread(key), func(m PhoneMsg) bool { return strings.Contains(m.Action, "GiveDirections: Kingpin Bowling") }) {
 			t.Errorf("PHONE-34: no action with the stored name in %+v", thread(key))
 		}
 	}
@@ -757,7 +765,7 @@ func Test_PHONE_34_RequestsEndWithThePairs(t *testing.T) {
 func Test_PHONE_34_JobHasNoPairs(t *testing.T) {
 	n, request := placesAsk(t, "{}")
 	got := request("You write ONE job", func() { _, _ = intelQuest(n.Key) })
-	if !strings.Contains(got, "Bowling Kingpin") || strings.Contains(got, "(PLACES:") {
-		t.Errorf("PHONE-34: the request for the job names the place: %v, has the pairs: %v", strings.Contains(got, "Bowling Kingpin"), strings.Contains(got, "(PLACES:"))
+	if !strings.Contains(got, "Kingpin Bowling") || strings.Contains(got, "(PLACES:") {
+		t.Errorf("PHONE-34: the request for the job names the place: %v, has the pairs: %v", strings.Contains(got, "Kingpin Bowling"), strings.Contains(got, "(PLACES:"))
 	}
 }

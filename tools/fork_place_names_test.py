@@ -45,15 +45,25 @@ class JoinTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             folder = pathlib.Path(folder)
             (folder / "places.tsv").write_text("name\tlabel\tsources\n", encoding="utf-8")
-            (folder / "labels").write_text("stored name\tlabel\nMade Up Pier\t0000000A\n", encoding="utf-8")
+            (folder / "labels").write_text("stored name\tlabel\nMade Up Pier\t0000000A\nMade Up Shop\t0000000B\n",
+                                           encoding="utf-8")
+            (folder / "old names").write_text("old name\tstored name\nOld Pier\tMade Up Pier\nOld Shop\tMade Up Shop\n",
+                                              encoding="utf-8")
             (folder / "old").write_text("[INFO] PN 0000000A Мол\n", encoding="utf-8")
             (folder / "new").write_text("[INFO] PN 0000000A Старый\u00a0пирс \n[INFO] PN done 1\n", encoding="utf-8")
             (folder / "none").write_text("[INFO] PN done 0\n", encoding="utf-8")
-            with mock.patch.object(tool, "LABELS", folder / "labels"):
+            with (mock.patch.object(tool, "LABELS", folder / "labels"),
+                  mock.patch.object(tool, "OLD_NAMES", folder / "old names")):
                 tool.main(folder, folder / "out", [folder / "old", folder / "new"])
                 with self.assertRaises(SystemExit):
                     tool.main(folder, folder / "out", [folder / "none"])
-            self.assertEqual(json.loads((folder / "out").read_bytes()), {"Made Up Pier": "Старый пирс"})
+            self.assertEqual(json.loads((folder / "out").read_bytes()), {"Made Up Pier": "Старый пирс", "Old Pier": "Старый пирс"})
+
+    def test_old_names_are_apart_from_stored_ones(self):
+        stored = {row["stored name"] for row in tool.rows(tool.LABELS)}
+        old = {row["old name"]: row["stored name"] for row in tool.rows(tool.OLD_NAMES)}
+        self.assertFalse(stored & set(old))
+        self.assertLessEqual(set(old.values()), stored)
 
     def test_game_is_asked_for_every_label(self):
         asked = re.search('LABELS = "(.*)"', tool.LABELS.with_name("fork_place_names.luau").read_text(encoding="utf-8"))[1]

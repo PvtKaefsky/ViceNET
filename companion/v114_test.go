@@ -69,5 +69,5 @@ func TestRuntimeData(t *testing.T) {
 	}
 	t.Log(rtStatus)
 	t.Log(spotsText(-1798, 2701, 0, 400, 8))
-	t.Log(districtAt(-1798, 2701), enName("Posto de Gasolina 247 - Distrito Vice-Dale (oeste)"), enName("18th Avenue NO - B"))
+	t.Log(districtAt(-1798, 2701), gameName("NW 18th Ave - B"))
 }

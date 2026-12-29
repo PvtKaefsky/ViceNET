@@ -174,6 +174,9 @@ func spawnVisitorInCarD(n NPC, s *Snapshot, far bool) (string, string, error) {
 
 // spawnInCarMin (2.0.49): the same, never closer than minD to the player (0 = as before).
 func spawnInCarMin(n NPC, s *Snapshot, far bool, minD float64) (string, string, error) {
+	if atSea(s) { // (2.3.9) no car on the water: they come another way
+		return "", "", fmt.Errorf("you're at sea: no car")
+	}
 	ensureCarAny(n.Key)
 	n = npcSnapshot(n.Key)
 	if n.Car == nil || carMK(n.Car) == "" {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -121,19 +122,19 @@ func Test_PHONE_37_MarkerEachTime(t *testing.T) {
 	if got := tr(placeAskMarker); got != markerAsk {
 		t.Fatalf("PHONE-37: the suggestion reads %q", got)
 	}
-	bowling, contact := knownPlace(t, "Bowling Kingpin"), Place{X: markerFrom, Y: markerFrom}
-	const directions = "Лови.\nACTION: GiveDirections PARAMS: {\"place\": \"Bowling Kingpin\"}"
+	bowling, contact := knownPlace(t, "Kingpin Bowling"), Place{X: markerFrom, Y: markerFrom}
+	const directions = "Лови.\nACTION: GiveDirections PARAMS: {\"place\": \"Kingpin Bowling\"}"
 	const location = "Я тут.\nACTION: ShareLocation"
 	for _, c := range []struct {
 		what, player, reply, line, pin string
 		at                             Place
 	}{
-		{"directions", markerAsk, directions, "GiveDirections: Bowling Kingpin (on your map)", "", bowling},
-		{"directions again", markerAsk, directions, "GiveDirections: Bowling Kingpin (on your map)", "", bowling},
+		{"directions", markerAsk, directions, "GiveDirections: Kingpin Bowling (on your map)", "", bowling},
+		{"directions again", markerAsk, directions, "GiveDirections: Kingpin Bowling (on your map)", "", bowling},
 		{"a location", markerAsk, location, placeSent, m.n.Key, contact},
 		{"a location again", markerAsk, location, placeSent, m.n.Key, contact},
-		{"no action", markerAsk, "Это Боулинг-клуб «Воротила».", "GiveDirections: Bowling Kingpin (on your map)", "", bowling},
-		{"a made-up place", markerAsk, "Ну ладно.\nACTION: GiveDirections PARAMS: {\"place\": \"" + madeUp + "\"}", "GiveDirections: Bowling Kingpin (on your map)", "", bowling},
+		{"no action", markerAsk, "Это Боулинг-клуб «Воротила».", "GiveDirections: Kingpin Bowling (on your map)", "", bowling},
+		{"a made-up place", markerAsk, "Ну ладно.\nACTION: GiveDirections PARAMS: {\"place\": \"" + madeUp + "\"}", "GiveDirections: Kingpin Bowling (on your map)", "", bowling},
 	} {
 		if line := m.answers(t, c.player, c.reply); !strings.HasPrefix(line, c.line) || !m.at(c.at) || m.pinned() != c.pin {
 			t.Errorf("PHONE-37: %s: the line %q, the marker %s, the pin on %q", c.what, line, m.game.marker, m.pinned())
@@ -149,7 +150,7 @@ func Test_PHONE_37_MarkerEachTime(t *testing.T) {
 
 func Test_PHONE_37_WhereTheMarkerGoes(t *testing.T) {
 	m := newMarkerTalk(t)
-	bowling, gallery, port := knownPlace(t, "Bowling Kingpin"), knownPlace(t, "State Gallery"), knownPlace(t, "Port Gellhorn")
+	bowling, gallery, port := knownPlace(t, "Kingpin Bowling"), knownPlace(t, "State Gallery"), knownPlace(t, "Port Gellhorn")
 	names, plain := "Мы в Государственной галерее", "Как дела?"
 	meeting := func(place, kind string, x float64) *Meeting {
 		return &Meeting{Place: place, Kind: kind, State: "scheduled", X: x, Y: x}
@@ -162,7 +163,7 @@ func Test_PHONE_37_WhereTheMarkerGoes(t *testing.T) {
 			at                Place
 			line              string
 		}{
-			{"the answer's place", names, "Боулинг-клуб «Воротила»", meeting("Port Gellhorn", "meet", 0), bowling, "GiveDirections: Bowling Kingpin (on your map)"},
+			{"the answer's place", names, "Боулинг-клуб «Воротила»", meeting("Port Gellhorn", "meet", 0), bowling, "GiveDirections: Kingpin Bowling (on your map)"},
 			{"the last text's place", names, "Ладно", meeting("Port Gellhorn", "meet", 0), gallery, "GiveDirections: State Gallery (on your map)"},
 			{"a street in the answer", names, "Живу на Бэйпойнт-роуд", nil, gallery, "GiveDirections: State Gallery (on your map)"},
 			{"the planned meeting", plain, "Ладно", meeting("Port Gellhorn", "meet", 0), port, "GiveDirections: Port Gellhorn (on your map)"},
@@ -190,6 +191,25 @@ func Test_PHONE_37_WhereTheMarkerGoes(t *testing.T) {
 	if line := markerAfterAsk(m.n, "Боулинг-клуб «Воротила»", markerAsk, "BuckPlayer: $50"); line != "BuckPlayer: $50" || !m.at(bowling) {
 		t.Errorf("PHONE-37: another action: the line %q, the marker %s", line, m.game.marker)
 	}
+}
+
+func Test_PHONE_45_MarkerForAnOldName(t *testing.T) {
+	m := newMarkerTalk(t)
+	const last = "Жду у Bowling Kingpin."
+	bowling, contact := knownPlace(t, "Kingpin Bowling"), Place{X: markerFrom, Y: markerFrom}
+	marks := func(what, line, pin string, at Place) {
+		t.Helper()
+		appendMsg(m.n.Key, PhoneMsg{From: "npc", Text: last, Time: time.Now(), Read: true})
+		if got := m.answers(t, markerAsk, "Ладно"); !strings.HasPrefix(got, line) || !m.at(at) || m.pinned() != pin {
+			t.Errorf("PHONE-45: %s: the line %q, the marker %s, the pin on %q", what, got, m.game.marker, m.pinned())
+		}
+		if th := thread(m.n.Key); th[len(th)-3].Text != last {
+			t.Errorf("PHONE-45: the stored text became %q", th[len(th)-3].Text)
+		}
+	}
+	marks("a place with the same Russian name", "GiveDirections: Kingpin Bowling (on your map)", "", bowling)
+	places = slices.DeleteFunc(slices.Clone(places), func(p Place) bool { return p.Name == bowling.Name })
+	marks("no place with it", placeSent, m.n.Key, contact)
 }
 
 func Test_PHONE_37_OtherTextsChangeNothing(t *testing.T) {
@@ -234,7 +254,7 @@ func Test_PHONE_37_Refusals(t *testing.T) {
 	for reply, want := range map[string]bool{
 		"Не скажу": true, "Нет.": true, "Нет": true, "Ну нет": true, "Не дам.": true, "Обойдёшься": true, "Сам ищи": true, "Ищи сама": true, "Не буду скидывать": true, "Не могу отправить": true, "Отстань": true,
 		"Метку не скину": true, "Не скажу. Кто тебя прислал?": true, "Кто тебя кинул? Отвали": true, "Не-а": true, "Нет уж.": true, "Ещё чего!": true, "Я не буду тебе метку ставить": true, "Не буду ничего скидывать": true, "Не скажу, где «Воротила»": true, "Извини, я занят": true, "Не могу сейчас говорить": true, "Не буду": true, "Не буду говорить, где «Воротила»": true, "Нет, сам ищи, не потеряешься": true,
-		"I won't tell you where the Bowling Kingpin is": true, "Держи карман шире, не дам": true, "No way, find it yourself": true, "Nah, not telling": true, "Can't, sorry": true,
+		"I won't tell you where the Kingpin Bowling is": true, "Держи карман шире, не дам": true, "No way, find it yourself": true, "Nah, not telling": true, "Can't, sorry": true,
 		"Лови": false, "Ладно": false, "Нет проблем": false, "Не дам тебе заблудиться, лови метку": false, "Метку скинул, встретить не смогу": false, "Держи, хотя я занят": false,
 		"Не знаю, как объяснить, это у пирса": false, "Нет, это не там. Это Государственная галерея.": false, "Я сейчас занят, это Государственная галерея": false, "Не стану томить, это Государственная галерея": false,
 		"Нет, не заблудишься, это рядом с пирсом": false, "Не могу говорить, я в Государственной галерее": false, "Врать не буду, это Государственная галерея": false, "Не дам тебе заблудиться, это у пирса": false, "Нет, не потеряешься, сейчас скину": false, "Can't wait to see you": false, "Sure": false, "There you go, you can't miss it": false,
@@ -262,7 +282,7 @@ func Test_PHONE_34_GameMasterRequest(t *testing.T) {
 	bob := questWordPerson(t, "vn-9037", "Bob Stone")
 	setContact(bob.Key)
 	t.Cleanup(func() { removeContact(bob.Key); npcMu.Lock(); delete(npcs, bob.Key); npcMu.Unlock() })
-	appendMsg(bob.Key, PhoneMsg{From: "npc", Text: "Bowling Kingpin, State Gallery, Capri Concert Hall", Time: time.Now(), Read: true})
+	appendMsg(bob.Key, PhoneMsg{From: "npc", Text: "Kingpin Bowling, State Gallery, Capri Concert Hall", Time: time.Now(), Read: true})
 	var asked []string
 	talkAI(t, func(body string) string {
 		var request struct{ Messages []Msg }
@@ -274,7 +294,7 @@ func Test_PHONE_34_GameMasterRequest(t *testing.T) {
 		t.Fatalf("PHONE-34: %d requests, %v", len(asked), err)
 	}
 	before, pairs, ok := strings.Cut(asked[0], placesNote+"\n")
-	for _, want := range []string{"Bowling Kingpin = Боулинг-клуб «Воротила»", "State Gallery = Государственная галерея"} {
+	for _, want := range []string{"Kingpin Bowling = Боулинг-клуб «Воротила»", "State Gallery = Государственная галерея"} {
 		ok = ok && strings.Contains(pairs+"\n", want+"\n")
 	}
 	for _, pair := range strings.Split(pairs, "\n") {

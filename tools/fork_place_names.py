@@ -8,7 +8,9 @@ built names in use and the names whose labels gave different words. After a
 game update these are read by eye. Exits 1 where the logs hold no name.
 
 FIXED replaces the game's words. BUILT stands only while the game gives a name
-no words. The names in LEFT_OUT get no Russian name.
+no words. The names in LEFT_OUT get no Russian name. Each old name in
+fork_place_old_names.tsv, which texts in earlier saves can hold, gets the
+Russian name of the stored name that replaced it.
 """
 
 import collections
@@ -18,29 +20,30 @@ import re
 import sys
 
 LABELS = pathlib.Path(__file__).resolve().parent / "fork_place_labels.tsv"
+OLD_NAMES = LABELS.with_name("fork_place_old_names.tsv")
 FIXED = {
-    "Police Impound, Vice Beach": "Штрафстоянка полиции Вайс-Бич",
-    "Joias & Diamantes Richardson": "Ювелирный магазин «Ричардсон»",
+    "Vice Beach Police Impound": "Штрафстоянка полиции Вайс-Бич",
+    "Richardson Jewelry & Diamonds": "Ювелирный магазин «Ричардсон»",
 }
 BUILT = {
-    "Apartment of Bayside": "Апартаменты в Бэйсайде",
-    "Casa of the Jason nas Keys": "Дом Джейсона",
-    "Downtown Automotivo Mitchel": "Автоцентр Митчела",
-    "Garage 7th Avenue": "Гараж на 7-й авеню",
-    "Garage Atlantic Court": "Гараж на Атлантик-корт",
-    "Garage Bonita Court": "Гараж на Бонита-корт",
-    "Garage Caledonia Boulevard": "Гараж на бульваре Каледония",
-    "Garage Del Rio Boulevard": "Гараж на бульваре Дель-Рио",
-    "Garage McClane": "Гараж Макклейна",
-    "Garage NE 15th Street": "Гараж на Северо-Восточной 15-й улице",
-    "Garage Paradise": "Гараж «Рай»",
-    "Garage Persistence Road": "Гараж на Персистенс-роуд",
-    "Garage Scuttlebutt Drive": "Гараж на Скатлбатт-драйв",
-    "Garage Shore Court": "Гараж на Шор-корт",
-    "Garage Thompson Court": "Гараж на Томпсон-корт",
-    "Garage Vela Rota Drive": "Гараж на Вела-Рота-драйв",
-    "Garage of the estação of Port Gellhorn": "Гараж у станции Порт-Геллхорн",
-    "Motel of Port Gellhorn": "Мотель в Порт-Геллхорне",
+    "7th Avenue Garage": "Гараж на 7-й авеню",
+    "Atlantic Court Garage": "Гараж на Атлантик-корт",
+    "Bayside Apartment": "Апартаменты в Бэйсайде",
+    "Bonita Court Garage": "Гараж на Бонита-корт",
+    "Caledonia Boulevard Garage": "Гараж на бульваре Каледония",
+    "Del Rio Boulevard Garage": "Гараж на бульваре Дель-Рио",
+    "Jason's Keys House": "Дом Джейсона",
+    "McClane Garage": "Гараж Макклейна",
+    "Mitchel Auto Center": "Автоцентр Митчела",
+    "NE 15th Street Garage": "Гараж на Северо-Восточной 15-й улице",
+    "Paradise Garage": "Гараж «Рай»",
+    "Persistence Road Garage": "Гараж на Персистенс-роуд",
+    "Port Gellhorn Motel": "Мотель в Порт-Геллхорне",
+    "Port Gellhorn Station Garage": "Гараж у станции Порт-Геллхорн",
+    "Scuttlebutt Drive Garage": "Гараж на Скатлбатт-драйв",
+    "Shore Court Garage": "Гараж на Шор-корт",
+    "Thompson Court Garage": "Гараж на Томпсон-корт",
+    "Vela Rota Drive Garage": "Гараж на Вела-Рота-драйв",
     "Wyatt Motors": "Wyatt Motors",
 }
 PEOPLE = "Antonio|Gabriella|Grayson|Maven"
@@ -116,6 +119,7 @@ def main(locations, out, logs):
     for row in rows(LABELS):
         labels[row["stored name"]].append(row["label"])
     names = join(labels, read, pins, placed)
+    names |= {row["old name"]: names[row["stored name"]] for row in rows(OLD_NAMES) if row["stored name"] in names}
     text = json.dumps(dict(sorted(names.items())), ensure_ascii=False, indent=1)
     pathlib.Path(out).write_bytes((text + "\n").encode())
     print(len(names), "names,", sum(bool(re.search("[а-яё]", words, re.I)) for words in names.values()), "in Cyrillic")

@@ -14,7 +14,7 @@ const (
 )
 
 var shortNotes = []struct{ stored, en, ru string }{
-	{"Ran into each other in person, " + notePlace + "Area: Towns, Port Gellhorn; Street: Lewis Street; Landmark: at Dunk's Trailer; outdoors (Mon 01:54).",
+	{"Ran into each other in person, " + notePlace + "Area: Towns, Port Gellhorn; Street: Lewis St; Landmark: at Dunk's Trailer; outdoors (Mon 01:54).",
 		"Ran into each other · Dunk's Trailer · Mon 01:54", "Случайная встреча · Dunk's Trailer · Пн 01:54"},
 	{"Met up in person as agreed, " + notePlace + "Street: 5th Street (near Ocean Drive); Landmark: about 300 m from Ocean Beach; Right here: Deli; indoors (Sun 23:05).",
 		"Met up · near Ocean Beach · Sun 23:05", "Встреча, как договаривались · рядом с Оушен-Бич · Вс 23:05"},
@@ -144,8 +144,8 @@ func Test_PHONE_25_OtherNotesInRussian(t *testing.T) {
 		"In person: Kyle asked about Ocean Beach. Then he left.":                          "При встрече: Kyle asked about Оушен-Бич.",
 		"Planned: meeting you at Ocean Beach at 3:04 PM.":                                 "План: встреча (Оушен-Бич), в 15:04.",
 		"The meeting at Ocean Beach didn't happen: Diana and Kyle never met up there.":    "Встреча не состоялась (Оушен-Бич): Диана и Кайл там не увиделись.",
-		"Planned: meeting you at Bar in Terraço Peacock Bay (North) at 3:04 PM.":          "План: встреча (Пикок-Бэй, северный бар), в 15:04.",
-		"Planned: meeting you at Police Impound, Capri at 3:04 PM.":                       "План: встреча (Штрафстоянка полиции Капри), в 15:04.",
+		"Planned: meeting you at Peacock Bay North Rooftop Bar at 3:04 PM.":               "План: встреча (Пикок-Бэй, северный бар), в 15:04.",
+		"Planned: meeting you at Capri Police Impound at 3:04 PM.":                        "План: встреча (Штрафстоянка полиции Капри), в 15:04.",
 
 		"In person: You drove to Sugar Mill and talked. Then home.":                                                      "При встрече: You drove to Очистительный завод A. C. and talked.",
 		"In person: Kyle told you a long story about boats and the weather, then you both walked home past Ocean Beach.": "При встрече: Kyle told you a long story about boats and the weather, then you both walked home past Оу…",
@@ -262,7 +262,7 @@ func Test_PHONE_33_TextsAndActionLines(t *testing.T) {
 		{"npc", "Жду, Склад Paper Boys.", "", "Жду, Склад Paper Boys.", "", ""},
 		{"npc", "On the map", "GiveDirections: Ocean Beach (on your map)", "", "На карте: Оушен-Бич", ""},
 		{"npc", "On the map", "GiveDirections: Ocean Beach (on your map) (place: Оушен-Бич)", "", "На карте: Оушен-Бич", ""},
-		{"npc", "On the map", "GiveDirections: District Vice-Dale (West) (on your map) (place: Vice-Dale (the west))", "", "На карте: Запад округа Вайс-Дейл", ""},
+		{"npc", "On the map", "GiveDirections: West Vice-Dale County (on your map) (place: Vice-Dale (the west))", "", "На карте: Запад округа Вайс-Дейл", ""},
 		{"npc", "Never heard of it", "GiveDirections: Capri Concert Hall (not a place the game knows)", "", "Метки нет, игра не знает такого места: Capri Concert Hall", ""},
 		{"npc", "I am here", "Sent their location", "", "Точка на карте", ""},
 		{"npc", "I am here", "Sent their location (Ocean Beach)", "", "Точка на карте: Оушен-Бич", ""},
@@ -288,14 +288,14 @@ func Test_PHONE_33_Notes(t *testing.T) {
 	const met, at, near, end = "Ran into each other in person, " + notePlace, "Landmark: at ", "Landmark: about 300 m from ", "; outdoors (Mon 01:54)."
 	for _, c := range []struct{ stored, ru, en string }{
 		{"Planned: meeting you at Ocean Beach at 3:04 PM.", "План: встреча (Оушен-Бич), в 15:04.", "Planned: meeting you at Ocean Beach at 3:04 PM."},
-		{met + at + "Bar Museu of Arte of the Futuro of Leonida" + end, "Случайная встреча · ФУМИЛ, бар · Пн 01:54",
-			"Ran into each other · Bar Museu of Arte of the Futuro of Leon… · Mon 01:54"},
-		{met + at + "Griffin - Estande cíclico - Desafio avançado" + end, "Случайная встреча · «Гриффин» – стрельбище «Петля» – испыта… · Пн 01:54",
-			"Ran into each other · Griffin - Estande cíclico - Desafio ava… · Mon 01:54"},
-		{met + near + "Saguão E of the Airport of Vice City" + end, "Случайная встреча · рядом с МАВС, зал E · Пн 01:54",
-			"Ran into each other · near Saguão E of the Airport of Vice Ci… · Mon 01:54"},
-		{met + at + "District Vice-Dale (West)" + end, "Случайная встреча · Запад округа Вайс-Дейл · Пн 01:54", "Ran into each other · District Vice-Dale · Mon 01:54"},
-		{met + near + "District Vice-Dale (West)" + end, "Случайная встреча · рядом с Запад округа Вайс-Дейл · Пн 01:54", "Ran into each other · near District Vice-Dale · Mon 01:54"},
+		{met + at + "Future Leonida Art Museum Bar" + end, "Случайная встреча · ФУМИЛ, бар · Пн 01:54",
+			"Ran into each other · Future Leonida Art Museum Bar · Mon 01:54"},
+		{met + at + "Griffin - Loop Range - Advanced Challenge" + end, "Случайная встреча · «Гриффин» – стрельбище «Петля» – испыта… · Пн 01:54",
+			"Ran into each other · Griffin - Loop Range - Advanced Challen… · Mon 01:54"},
+		{met + near + "Griffin - Villa Range - Intermediate" + end, "Случайная встреча · рядом с «Гриффин» – стрельбище «Вилла» – с… · Пн 01:54",
+			"Ran into each other · near Griffin - Villa Range - Intermedia… · Mon 01:54"},
+		{met + at + "Arcadia Towers (N)" + end, "Случайная встреча · Аркадия-Тауэрс · Пн 01:54", "Ran into each other · Arcadia Towers · Mon 01:54"},
+		{met + near + "Arcadia Towers (N)" + end, "Случайная встреча · рядом с Аркадия-Тауэрс · Пн 01:54", "Ran into each other · near Arcadia Towers · Mon 01:54"},
 		{met + at + "Capri Concert Hall" + end, "Случайная встреча · Capri Concert Hall · Пн 01:54", "Ran into each other · Capri Concert Hall · Mon 01:54"},
 	} {
 		m := PhoneMsg{From: "event", Text: c.stored, Source: "in-person"}
@@ -306,6 +306,50 @@ func Test_PHONE_33_Notes(t *testing.T) {
 		if got := forPlayer(thread(key))[0].Text; got != c.en {
 			t.Errorf("PHONE-33: the API gives %q, want %q", got, c.en)
 		}
+	}
+}
+
+func Test_PHONE_45_OldNamesInAnEarlierSave(t *testing.T) {
+	placesAsMain(t)
+	key := phoneContacts(t, 1)[0]
+	const met, end = "Ran into each other in person, " + notePlace, "; outdoors (Mon 01:54)."
+	for _, c := range []struct {
+		m                      PhoneMsg
+		ru, ruAction, en, enDo string
+	}{
+		{PhoneMsg{From: "npc", Text: "Жду у Bowling Kingpin.", Action: "GiveDirections: Garage 7th Avenue (on your map)"},
+			"Жду у Боулинг-клуб «Воротила».", "На карте: Гараж на 7-й авеню", "Жду у Bowling Kingpin.", "GiveDirections: Garage 7th Avenue (on your map)"},
+		{PhoneMsg{From: "npc", Text: "Here", Action: "GiveDirections: District Vice-Dale (West) (on your map) (place: Vice-Dale (the west))"},
+			"Here", "На карте: Запад округа Вайс-Дейл", "Here", "GiveDirections: District Vice-Dale (West) (on your map) (place: Vice-Dale (the west))"},
+		{PhoneMsg{From: "event", Source: "in-person", Text: "Planned: meeting you at Bar in Terraço Peacock Bay (North) at 3:04 PM."},
+			"План: встреча (Пикок-Бэй, северный бар), в 15:04.", "", "Planned: meeting you at Bar in Terraço Peacock Bay (North) at 3:04 PM.", ""},
+		{PhoneMsg{From: "event", Source: "in-person", Text: "Planned: meeting you at Police Impound, Capri at 3:04 PM."},
+			"План: встреча (Штрафстоянка полиции Капри), в 15:04.", "", "Planned: meeting you at Police Impound", ""},
+		{PhoneMsg{From: "event", Source: "in-person", Text: met + "Landmark: at District Vice-Dale (West)" + end},
+			"Случайная встреча · Запад округа Вайс-Дейл · Пн 01:54", "", "Ran into each other · District Vice-Dale · Mon 01:54", ""},
+		{PhoneMsg{From: "event", Source: "in-person", Text: met + "Landmark: about 300 m from Saguão E of the Airport of Vice City" + end},
+			"Случайная встреча · рядом с МАВС, зал E · Пн 01:54", "", "Ran into each other · near Saguão E of the Airport of Vice Ci… · Mon 01:54", ""},
+	} {
+		withLanguage(t, "ru", nil)
+		placeShown(t, key, c.m, c.ru, c.ruAction)
+		withLanguage(t, "en", nil)
+		placeShown(t, key, c.m, c.en, c.enDo)
+	}
+}
+
+func Test_PHONE_45_OldNameOnAJobCard(t *testing.T) {
+	for lang, want := range map[string]string{"ru": "Место: Боулинг-клуб «Воротила»", "en": "Location: Bowling Kingpin"} {
+		t.Run(lang, func(t *testing.T) {
+			card := questTextCard(questTextCast(t, lang))
+			card.Locations["pickup"].Label = "Bowling Kingpin"
+			q := questTextOffered(t, card, "Выручай")
+			if lines, _ := questCardLines(q.ID); !strings.Contains(strings.Join(lines, "\n"), want) {
+				t.Errorf("PHONE-45: the card shows %q, want %q in it", lines, want)
+			}
+			if l := questTextState(q.ID).Locations["pickup"].Label; l != "Bowling Kingpin" {
+				t.Errorf("PHONE-45: the stored place became %q", l)
+			}
+		})
 	}
 }
 

@@ -338,6 +338,8 @@ func actorInfo(id string) map[string]any {
 	planOpen := latestPlan(n.Key) != nil
 	m["canHangout"] = hangoutOK(*n) && !onHangout
 	m["questRecoveryOpen"] = n.VNID != "" && questRecoveryOpen(*n) // (2.3.6)
+	m["hasPoliceSway"] = policeSwayOf(*n) != ""                    // (2.3.9)
+	m["playerOwnsProperty"] = playerOwnsSomething()                // (2.4.1) BuyFromPlayer
 	{                                                              // (2.3.6) the business they work at, own or manage
 		s := currentWorld()
 		m["workplaceManagerCallable"] = workplaceLeaderCallable(*n, s, "manager")
@@ -502,6 +504,8 @@ func init() {
 	boolDeco("assistance_ask_open", "(2.2.38) They asked the player for help in person and it waits on his answer (AcceptAssistanceQuest / DeclineAssistanceQuest).", func(m map[string]any) bool { return jTruthy(m["assistAskOpen"]) })
 	boolDeco("has_lapsed_quest", "(2.2.47) An offer of theirs to the player ran out (or went unanswered) in the last day: ReviveQuest brings it back.", func(m map[string]any) bool { return jTruthy(m["lapsedQuest"]) })
 	boolDeco("holds_player_bag", "(2.2.45) They're holding the player's bag for them (the game's hand-over): GiveItemToPlayer gives it back.", func(m map[string]any) bool { return jTruthy(m["holdsBag"]) })
+	boolDeco("player_owns_property", "(2.4.1) The player owns a business or a building (BuyFromPlayer: they can sell it to you).", func(m map[string]any) bool { return jTruthy(m["playerOwnsProperty"]) })
+	boolDeco("has_police_sway", "(2.3.9) An official with pull over the police (mayor, deputy mayor, commissioner, judge, police chief...): CallOffPolice.", func(m map[string]any) bool { return jTruthy(m["hasPoliceSway"]) })
 	boolDeco("workplace_manager_callable", "(2.3.6) They work at a business whose manager is someone else and alive (CallWorkplaceManager).", func(m map[string]any) bool { return jTruthy(m["workplaceManagerCallable"]) })
 	boolDeco("workplace_owner_callable", "(2.3.6) They work at (or manage) a business whose owner is someone else, alive and not the player (CallWorkplaceOwner).", func(m map[string]any) bool { return jTruthy(m["workplaceOwnerCallable"]) })
 	boolDeco("business_sale_open", "(2.3.6) They own or manage a business that isn't the player's (OfferBusinessForSale).", func(m map[string]any) bool { return jTruthy(m["businessSaleOpen"]) })

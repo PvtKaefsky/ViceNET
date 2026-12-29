@@ -202,36 +202,56 @@ func Test_I18N_33_PurchaseInRussian(t *testing.T) {
 	loadStaff()
 	old := takeFromPlayer
 	t.Cleanup(func() { takeFromPlayer = old })
+	const added, rented = "Он добавлен в ваши предприятия.", " Здание в аренде, владелец: "
+	byQuestion := func(a WRAcquisition) {
+		if err := purchaseConfirmed(a.ID); err != nil {
+			t.Error(err)
+		}
+	}
 	for i, c := range []struct {
-		name  string
-		pays  int
-		shown string
+		name     string
+		building bool
+		buy      func(WRAcquisition)
+		pays     int
+		shown    string
 	}{
-		{"Biscayne Text Cafe", payDone, "Бизнес куплен: Biscayne Text Cafe, цена $"},
-		{"Meridian Text Diner", payLedger, "(только в учёте ViceNet: наличные в этой сборке игры не изменить). Он добавлен в ваши предприятия."},
+		{"Biscayne Text Cafe", false, payForBusiness, payDone, "Бизнес куплен: Biscayne Text Cafe, цена {price}. " + added + rented + "{owner}."},
+		{"Meridian Text Diner", false, payForBusiness, payLedger, "Бизнес куплен: Meridian Text Diner, цена {price} (только в учёте ViceNet). " + added + rented + "{owner}."},
+		{"Flagler Text Bakery", true, payForBusiness, payLedger, "Бизнес куплен: Flagler Text Bakery, цена {price} (только в учёте ViceNet: наличные в этой сборке игры не изменить). " + added},
+		{"Collins Text Grill", true, byQuestion, payDone, "Бизнес куплен: Collins Text Grill, цена {price} (подтверждено на экране, деньги с вашего счёта пока не списаны). " + added},
+		{"Brickell Text Books", false, byQuestion, payDone, "Бизнес куплен: Brickell Text Books, цена {price} (деньги пока не списаны). " + added + rented + "{owner}."},
 	} {
 		_, b := biz236Setup(t, c.name, 5300+float64(i)*400, 5300)
 		sam := biz236People(t, byte('4'+i), "Sam Seller")[0]
 		biz236Bind(t, b.OwnerID, sam)
+		if c.building {
+			wrMu.Lock()
+			wr.Props[b.PropertyID].OwnerID = b.OwnerID
+			wrMu.Unlock()
+		}
 		p, _ := propertyByID(b.PropertyID)
-		a, err := offerBusinessForSale(npcSnapshot(sam.Key), businessValue(b, p, false), false)
+		wrMu.Lock()
+		owner := ownerWordsLocked(p)
+		wrMu.Unlock()
+		a, err := offerBusinessForSale(npcSnapshot(sam.Key), businessValue(b, p, c.building), c.building)
 		if err != nil {
 			t.Fatal(err)
 		}
 		price := "$" + commas(a.AgreedPrice)
-		shows := func(want string, pays int) {
+		shows := func(want string, pays int, buy func(WRAcquisition)) {
 			t.Helper()
 			takeFromPlayer = func(int) int { return pays }
-			if got := newTextsShown(t, func() { payForBusiness(*a) }, c.name, "Sam Seller", "ViceNet"); !strings.Contains(got, want) || !strings.Contains(got, price) {
-				t.Errorf("shown %q, want %q with %s", got, want, price)
+			got := newTextsShown(t, func() { buy(*a) }, c.name, "Sam Seller", owner, "ViceNet")
+			if want = strings.NewReplacer("{price}", price, "{owner}", owner).Replace(want); got != " | "+want {
+				t.Errorf("shown %q, want %q", got, want)
 			}
 		}
-		shows("нужно иметь при себе "+price+", чтобы заплатить: Sam Seller", payShort)
-		shows(c.shown, c.pays)
+		shows("Покупка бизнеса: нужно иметь при себе {price}, чтобы заплатить: Sam Seller", payShort, payForBusiness)
+		shows(c.shown, c.pays, c.buy)
 		wrMu.Lock()
 		wr.Acquisitions[a.ID].Transaction.Status = "uncertain"
 		wrMu.Unlock()
-		shows("платёж на "+price+" (Sam Seller) мог уже пройти: уточните это на панели (Задания)", payDone)
+		shows("Покупка бизнеса: платёж на {price} (Sam Seller) мог уже пройти: уточните это на панели (Задания)", payDone, payForBusiness)
 	}
 }
 

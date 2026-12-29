@@ -113,7 +113,8 @@ func seedWorld() {
 		n := len(wr.Props) + len(wr.Orgs)
 		seedGovPropertiesLocked()
 		seedNativeGangsLocked()
-		if repairPartyOfficesLocked() > 0 || len(wr.Props)+len(wr.Orgs) != n {
+		da := seedJusticeLocked() // (2.4.2) the courts and the District Attorneys' offices, added to older saves
+		if repairPartyOfficesLocked() > 0 || da || len(wr.Props)+len(wr.Orgs) != n {
 			saveWorldLocked()
 		}
 		return
@@ -187,6 +188,7 @@ func seedWorld() {
 	}
 	seedGovPropertiesLocked()
 	seedNativeGangsLocked()
+	seedJusticeLocked() // (2.4.2)
 	repairPartyOfficesLocked()
 	wr.Seeded = worldSeedVersion
 	saveWorldLocked()

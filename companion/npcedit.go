@@ -180,6 +180,7 @@ func editHistory(key string, in historyIn) error {
 		return fmt.Errorf("no words (use delete to remove it)")
 	}
 	err := fmt.Errorf("no such line")
+	var oldText string
 	withNPC(n.Key, func(x *NPC) {
 		switch in.Op {
 		case "add":
@@ -195,6 +196,7 @@ func editHistory(key string, in historyIn) error {
 			if !l.Time.Equal(at) {
 				continue
 			}
+			oldText = l.Text
 			if in.Op == "delete" {
 				x.History = append(x.History[:i], x.History[i+1:]...)
 				if i < x.Summarized {
@@ -212,6 +214,15 @@ func editHistory(key string, in historyIn) error {
 	})
 	if err == nil {
 		go saveNPCStore()
+		if in.Op != "add" && oldText != "" && (in.Op == "delete" || oldText != text) {
+			// (2.4.1) everywhere else it was kept: the Conversations page, the Live feed, what people saw and heard
+			if amendLine(n.Key, at, oldText, text, in.Op == "delete") == 0 {
+				// their copy of a line they overheard ends " (to X)": the others have it without that
+				if i := strings.LastIndex(oldText, " (to "); i > 0 && strings.HasSuffix(oldText, ")") {
+					amendLine(n.Key, at, oldText[:i], strings.TrimSuffix(text, oldText[i:]), in.Op == "delete")
+				}
+			}
+		}
 	}
 	return err
 }

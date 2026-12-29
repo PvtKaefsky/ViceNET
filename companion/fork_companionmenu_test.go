@@ -138,7 +138,7 @@ var companionMenuRu = []struct{ page, en, ru string }{
 	{"Anims", "Hugs|Kisses|Greetings|Fun|Back", "Объятия|Поцелуи|Приветствия|Веселье|Назад"},
 	{"Hugs", "Hug|Supportive Hug|Playful Hug|Holding Hug|Back", "Объятие|Ободряющее объятие|Шутливое объятие|Крепкое объятие|Назад"},
 	{"Kisses", "Kiss|Passionate Kiss|Long Kiss|Cheek Kiss|Back", "Поцелуй|Страстный поцелуй|Долгий поцелуй|Поцелуй в щёку|Назад"},
-	{"Greetings", "Fist Bump|Long Fist Bump|Handshake||Back", "Кулак о кулак|Кулак о кулак долго|Рукопожатие||Назад"},
+	{"Greetings", "Fist Bump|Long Fist Bump|Dap Up||Back", "Кулак о кулак|Кулак о кулак долго|Рукопожатие||Назад"},
 	{"Fun", "Celebrate|Play Around|Playful Touch||Back", "Праздновать|Подурачиться|Игривое касание||Назад"},
 	{menuGive, "Klose K17 MCD|Kozlov KZ-59|||Back", "Klose K17 MCD|Kozlov KZ-59|||Назад"},
 	{menuTake, "Gun|Gun 2|||Back", "Gun|Gun 2|||Назад"},
@@ -391,7 +391,7 @@ func Test_MENU_10_StrangersAndAidInRussian(t *testing.T) {
 		{up.ID, menuOthers, "Anims", menuAnim, "Hugs|Kisses|Greetings|Fun|Back", "Объятия|Поцелуи|Приветствия|Веселье|Назад"},
 		{up.ID, menuAnim, "Hugs", "Hugs", "Hug|Supportive Hug|Playful Hug|Holding Hug|Back", "Объятие|Ободряющее объятие|Шутливое объятие|Крепкое объятие|Назад"},
 		{up.ID, menuAnim, "Kisses", "Kisses", "Kiss|Passionate Kiss|Long Kiss|Cheek Kiss|Back", "Поцелуй|Страстный поцелуй|Долгий поцелуй|Поцелуй в щёку|Назад"},
-		{up.ID, menuAnim, "Greetings", "Greetings", "Fist Bump|Long Fist Bump|Handshake||Back", "Кулак о кулак|Кулак о кулак долго|Рукопожатие||Назад"},
+		{up.ID, menuAnim, "Greetings", "Greetings", "Fist Bump|Long Fist Bump|Dap Up||Back", "Кулак о кулак|Кулак о кулак долго|Рукопожатие||Назад"},
 		{up.ID, menuAnim, "Fun", "Fun", "Celebrate|Play Around|Playful Touch||Back", "Праздновать|Подурачиться|Игривое касание||Назад"},
 	} {
 		for code, want := range map[string]string{"en": c.en, "ru": c.ru} {

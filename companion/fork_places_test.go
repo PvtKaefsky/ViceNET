@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -48,9 +49,9 @@ func Test_PHONE_35_EveryStoredNameLeadsToItsPlace(t *testing.T) {
 func Test_PHONE_35_RussianNameInEveryCase(t *testing.T) {
 	placesAsMain(t)
 	for want, forms := range map[string]string{
-		"Bowling Kingpin":   "Боулинг-клуб «Воротила»|боулинг-клуба «Воротила»|Боулинг-клубе \"Воротила\"|боулинг-клубу Воротиле",
+		"Kingpin Bowling":   "Боулинг-клуб «Воротила»|боулинг-клуба «Воротила»|Боулинг-клубе \"Воротила\"|боулинг-клубу Воротиле",
 		"Port Gellhorn":     "Порт-Геллхорн|Порт-Геллхорна|Порт-Геллхорне",
-		"Garage 7th Avenue": "Гараж на 7-й авеню|гаражом на 7-й авеню|гараже на 7-ой авеню",
+		"7th Avenue Garage": "Гараж на 7-й авеню|гаражом на 7-й авеню|гараже на 7-ой авеню",
 		"State Gallery":     "Государственная галерея|Государственной галерее|Государственную галерею",
 	} {
 		for _, lang := range []string{"ru", "en"} {
@@ -77,8 +78,8 @@ func Test_PHONE_35_RussianNameInEveryCase(t *testing.T) {
 
 func Test_PHONE_35_StoredNameWinsAndTheNearestIsTaken(t *testing.T) {
 	s := placesAsMain(t)
-	if ru, _ := placeRu("Bar Tamarro"); ru != "Tamarro" {
-		t.Fatalf("Bar Tamarro is %q in Russian", ru)
+	if ru, _ := placeRu("Tamarro Bar"); ru != "Tamarro" {
+		t.Fatalf("Tamarro Bar is %q in Russian", ru)
 	}
 	if got, _ := realPlace("Tamarro"); got.Name != "Tamarro" {
 		t.Errorf("PHONE-35: Tamarro leads to %q", got.Name)
@@ -109,8 +110,26 @@ func Test_PHONE_35_StoredNameWinsAndTheNearestIsTaken(t *testing.T) {
 	}
 }
 
-func Test_PHONE_39_NamesFile(t *testing.T) {
-	placesAsMain(t)
+// oldPlaceNames returns the fixed list of old stored names, each with the one that replaced it.
+func oldPlaceNames(t *testing.T) map[string]string {
+	t.Helper()
+	list, err := os.ReadFile("../tools/fork_place_old_names.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, row := range strings.Split(strings.TrimSpace(string(list)), "\n")[1:] {
+		old, now, _ := strings.Cut(row, "\t")
+		out[old] = now
+	}
+	if len(out) == 0 {
+		t.Fatal("the list of old names is empty")
+	}
+	return out
+}
+
+// loadedPlaceNames returns every name the companion loads: places, streets, districts and the parts of an address.
+func loadedPlaceNames() map[string]bool {
 	loaded := map[string]bool{}
 	for _, p := range places {
 		loaded[p.Name], loaded[p.District], loaded[p.Region] = true, true, true
@@ -127,6 +146,21 @@ func Test_PHONE_39_NamesFile(t *testing.T) {
 	for _, n := range rtStreets {
 		loaded[n] = true
 	}
+	return loaded
+}
+
+func Test_PHONE_39_NamesFile(t *testing.T) {
+	placesAsMain(t)
+	loaded, old := loadedPlaceNames(), oldPlaceNames(t)
+	known := func(name string) bool { return loaded[name] || old[name] != "" }
+	if !known("Kingpin Bowling") || !known("Bowling Kingpin") || known("Kingpin Bowlng") {
+		t.Error("PHONE-39: a stored name, an old one or a mistyped one is taken for another kind")
+	}
+	for name, now := range old {
+		if loaded[name] || !loaded[now] || forkPlaces[name] == "" || forkPlaces[name] != forkPlaces[now] {
+			t.Errorf("PHONE-39: the old name %q = %q stands for %q = %q", name, forkPlaces[name], now, forkPlaces[now])
+		}
+	}
 	if len(forkPlaces) == 0 {
 		t.Fatal("PHONE-39: the names file is empty")
 	}
@@ -135,8 +169,8 @@ func Test_PHONE_39_NamesFile(t *testing.T) {
 		t.Fatal("PHONE-39: the mod's lists of people are not read")
 	}
 	for name, ru := range forkPlaces {
-		if !loaded[name] {
-			t.Errorf("PHONE-39: the companion loads no %q", name)
+		if !known(name) {
+			t.Errorf("PHONE-39: the companion loads no %q, and it is no old name", name)
 		}
 		if ru == "" || ru != strings.TrimSpace(ru) || name == "" || name != strings.TrimSpace(name) {
 			t.Errorf("PHONE-39: %q = %q is empty or has a space at an end", name, ru)
@@ -147,30 +181,61 @@ func Test_PHONE_39_NamesFile(t *testing.T) {
 	}
 }
 
+func Test_PHONE_45_OldNameLeadsToTheNearestOfItsRussianName(t *testing.T) {
+	s := placesAsMain(t)
+	near, listed := map[string]float64{}, map[string]bool{}
+	for _, p := range places {
+		listed[strings.ToLower(p.Name)] = true
+		ru := forkPlaces[p.Name]
+		if d, seen := near[ru]; ru != "" && (!seen || playerFrom(s, p) < d) {
+			near[ru] = playerFrom(s, p)
+		}
+	}
+	led := 0
+	for name := range oldPlaceNames(t) {
+		ru := forkPlaces[name]
+		want, has := near[ru]
+		if !has || listed[strings.ToLower(name)] {
+			continue
+		}
+		led++
+		if got, ok := placeByName(name); !ok || forkPlaces[got.Name] != ru && got.Name != ru || playerFrom(s, got) > want {
+			t.Errorf("PHONE-45: %q leads to %q at %.0f m, want %q at %.0f m", name, got.Name, playerFrom(s, got), ru, want)
+		}
+	}
+	if led == 0 {
+		t.Error("PHONE-45: no old name leads to a place")
+	}
+	places = []Place{{Name: "Ocean Beach"}}
+	if got, ok := placeByName("Bowling Kingpin"); ok {
+		t.Errorf("PHONE-45: with no such place on the list the old name leads to %q", got.Name)
+	}
+}
+
 func Test_PlacesShown(t *testing.T) {
 	placesAsMain(t)
 	withLanguage(t, "ru", nil)
 	for text, want := range map[string]string{
 		"": "",
-		"Жду у Bowling Kingpin, не спи!":      "Жду у Боулинг-клуб «Воротила», не спи!",
-		"near Bowling Kingpin, Port Gellhorn": "near Боулинг-клуб «Воротила», Порт-Геллхорн",
+		"Жду у Kingpin Bowling, не спи!":      "Жду у Боулинг-клуб «Воротила», не спи!",
+		"near Kingpin Bowling, Port Gellhorn": "near Боулинг-клуб «Воротила», Порт-Геллхорн",
 		"Capri Concert Hall and Capri":        "Capri Concert Hall and " + forkPlaces["Capri"],
-		"District Vice-Dale (West)":           forkPlaces["District Vice-Dale (West)"],
-		"District Vice-Dale":                  forkPlaces["District Vice-Dale"],
+		"West Vice-Dale County":               forkPlaces["West Vice-Dale County"],
+		"Vice-Dale County":                    forkPlaces["Vice-Dale County"],
 		"Склад Paper Boys, Paper Boys":        "Склад Paper Boys, Склад Paper Boys",
 		"На складе Paper Boys":                "На складе Paper Boys",
 		"Порт-Геллхорн":                       "Порт-Геллхорн",
 		"Shorefront, Steal the Style":         forkPlaces["Shorefront"] + ", " + forkPlaces["Steal the Style"],
-		"Bowling Kingpins":                    "Bowling Kingpins",
-		"bowling kingpin":                     "bowling kingpin",
-		"Bowling. Kingpin":                    "Bowling. Kingpin",
+		"Kingpin Bowlings":                    "Kingpin Bowlings",
+		"kingpin bowling":                     "kingpin bowling",
+		"Kingpin. Bowling":                    "Kingpin. Bowling",
 	} {
 		if got := placesShown(text); got != want {
 			t.Errorf("%q shows as %q, want %q", text, got, want)
 		}
 	}
 	withLanguage(t, "en", nil)
-	if got := placesShown("Bowling Kingpin"); got != "Bowling Kingpin" {
+	if got := placesShown("Kingpin Bowling"); got != "Kingpin Bowling" {
 		t.Errorf("in English the name shows as %q", got)
 	}
 }
@@ -180,9 +245,9 @@ func Test_WithPlaces(t *testing.T) {
 	withLanguage(t, "ru", nil)
 	msgs := []Msg{
 		{Role: "system", Content: "Meet at Port Gellhorn or Capri Concert Hall."},
-		{Role: "user", Content: "From Bowling Kingpin to Port Gellhorn, by Taco Jonudo."},
+		{Role: "user", Content: "From Kingpin Bowling to Port Gellhorn, by Taco Jonudo."},
 	}
-	want := msgs[1].Content.(string) + placesNote + "\nPort Gellhorn = Порт-Геллхорн\nBowling Kingpin = Боулинг-клуб «Воротила»"
+	want := msgs[1].Content.(string) + placesNote + "\nPort Gellhorn = Порт-Геллхорн\nKingpin Bowling = Боулинг-клуб «Воротила»"
 	got := withPlaces(msgs)
 	if got[0] != msgs[0] || got[1].Content != want {
 		t.Errorf("the request ends with %q", got[1].Content)
@@ -205,12 +270,12 @@ func Test_PlaceInText(t *testing.T) {
 	placesAsMain(t)
 	places = append(places, Place{Name: "Luna", X: 2}, Place{Name: "Garage", X: 3})
 	for text, want := range map[string]string{
-		"Жду в боулинг-клубе «Воротила».": "Bowling Kingpin",
-		"Я у Bowling Kingpin":                   "Bowling Kingpin",
+		"Жду в боулинг-клубе «Воротила».": "Kingpin Bowling",
+		"Я у Kingpin Bowling":                   "Kingpin Bowling",
 		"Я у Juice Fruit, подходи":              "Juice Fruit Sign",
 		"Сижу в Порт-Геллхорне":                 "Port Gellhorn",
 		"Я в Порт-Геллхорне, у Juice Fruit":     "Juice Fruit Sign",
-		"Я в Порт-Геллхорне, у Bowling Kingpin": "Bowling Kingpin",
+		"Я в Порт-Геллхорне, у Kingpin Bowling": "Kingpin Bowling",
 		"Был на складе. Paper Boys играли":      "",
 		"Вместе с тобой до последней минуты":    "",
 		"Жду у «Волны», звони":                  "Waves",
