@@ -7,6 +7,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"sort"
 	"strings"
@@ -345,10 +346,8 @@ func worldChoices() map[string]any {
 	for _, d := range rtDistricts {
 		jur[d.Name] = true
 	}
-	for _, m := range pedModelNames() {
-		if strings.HasPrefix(m, "g_") {
-			models[m] = true
-		}
+	for _, m := range pedModelNames() { // (2.4.2) every ped model the game has, not only the gang ones
+		models[m] = true
 	}
 	keys := func(m map[string]bool) []string {
 		out := make([]string, 0, len(m))
@@ -362,5 +361,128 @@ func worldChoices() map[string]any {
 		return people[i].ID == "player" || (people[j].ID != "player" && people[i].Name < people[j].Name)
 	})
 	sort.Slice(orgs, func(i, j int) bool { return orgs[i].Name < orgs[j].Name })
-	return map[string]any{"types": types, "people": people, "organizations": orgs, "jurisdictions": keys(jur), "nativeGroups": keys(groups), "nativeModels": keys(models)}
+	out := map[string]any{"types": types, "people": people, "organizations": orgs, "jurisdictions": keys(jur), "nativeGroups": keys(groups), "nativeModels": keys(models)}
+	for k, v := range worldChoicesMore() {
+		out[k] = v
+	}
+	return out
+}
+
+// worldChoicesMore (2.4.2): the rest of the World Registry forms' lists: the kinds of property, owner, access, wealth,
+// status and territory (the usual ones and every one in use), the properties (nearest first), the businesses,
+// vehicle profiles and districts.
+func worldChoicesMore() map[string]any {
+	type opt struct {
+		ID   string  `json:"id"`
+		Name string  `json:"name"`
+		X    float64 `json:"x,omitempty"`
+		Y    float64 `json:"y,omitempty"`
+		Z    float64 `json:"z,omitempty"`
+		D    float64 `json:"distanceFt,omitempty"`
+		Dist string  `json:"district,omitempty"`
+	}
+	set := func(base ...string) map[string]bool {
+		m := map[string]bool{}
+		for _, b := range base {
+			m[b] = true
+		}
+		return m
+	}
+	ptypes := set("commercial", "residential", "industrial", "warehouse", "office", "retail", "hotel", "restaurant", "bar", "nightclub", "gas_station",
+		"bank", "hospital", "school", "church", "marina", "airport", "parking", "farm", "mixed_use", "government_office", "police_station", "fire_station",
+		"courthouse", "prison", "post_office", "public_library", "public_park", "community_center", "federal_facility", "vacant_lot")
+	otypes := set("individual", "family", "corporation", "business", "government", "organization", "player", "unknown")
+	wealth := set("poor", "low", "working", "middle", "upper", "wealthy", "institutional")
+	status := set("active", "dead", "left")
+	tkinds := set("primary", "shared", "contested", "limited", "neutral")
+	px, py := 0.0, 0.0
+	if s := currentWorld(); s != nil {
+		px, py = s.Player.X, s.Player.Y
+	}
+	var props, biz, vps []opt
+	districts := map[string]bool{}
+	worldEnsure()
+	wrMu.Lock()
+	for _, id := range wrSortedPropIDsLocked() {
+		var p WRProperty
+		if !effectiveLocked("property", id, &p) {
+			continue
+		}
+		if p.Type != "" {
+			ptypes[p.Type] = true
+		}
+		if p.OwnerType != "" {
+			otypes[p.OwnerType] = true
+		}
+		if p.District != "" {
+			districts[p.District] = true
+		}
+		o := opt{ID: id, Name: p.Name, X: p.X, Y: p.Y, Z: p.Z, Dist: p.District}
+		if (px != 0 || py != 0) && (p.X != 0 || p.Y != 0) {
+			o.D = math.Round(math.Hypot(p.X-px, p.Y-py) * 3.28084)
+		}
+		props = append(props, o)
+		for _, b := range p.Businesses {
+			biz = append(biz, opt{ID: b.ID, Name: b.Name + " (in " + p.Name + ")"})
+		}
+	}
+	for id := range wr.Actors {
+		var a WRActor
+		if effectiveLocked("actor", id, &a) {
+			if a.WealthTier != "" {
+				wealth[a.WealthTier] = true
+			}
+			if a.Status != "" {
+				status[a.Status] = true
+			}
+		}
+	}
+	for id := range wr.Orgs {
+		var o WROrg
+		if effectiveLocked("organization", id, &o) && o.WealthTier != "" {
+			wealth[o.WealthTier] = true
+		}
+	}
+	for id, t := range wr.Terrs {
+		_ = id
+		if t != nil && t.Kind != "" {
+			tkinds[t.Kind] = true
+		}
+	}
+	for id, v := range wr.VehProfiles {
+		if v != nil {
+			vps = append(vps, opt{ID: id, Name: v.Name})
+		}
+	}
+	wrMu.Unlock()
+	loadRuntimeData()
+	for _, d := range rtDistricts {
+		districts[d.Name] = true
+	}
+	sort.SliceStable(props, func(i, j int) bool {
+		di, dj := props[i].D, props[j].D
+		if di == 0 {
+			di = math.MaxFloat64
+		}
+		if dj == 0 {
+			dj = math.MaxFloat64
+		}
+		return di < dj
+	})
+	sort.Slice(biz, func(i, j int) bool { return biz[i].Name < biz[j].Name })
+	sort.Slice(vps, func(i, j int) bool { return vps[i].Name < vps[j].Name })
+	keys := func(m map[string]bool) []string {
+		out := make([]string, 0, len(m))
+		for k := range m {
+			out = append(out, k)
+		}
+		sort.Strings(out)
+		return out
+	}
+	if props == nil {
+		props = []opt{}
+	}
+	return map[string]any{"propertyTypes": keys(ptypes), "ownerTypes": keys(otypes), "access": []string{"public", "restricted", "authorized_only", "private_residence"},
+		"wealthTiers": keys(wealth), "actorStatuses": keys(status), "territoryKinds": keys(tkinds), "properties": props, "businesses": biz,
+		"vehicleProfiles": vps, "districts": keys(districts), "conditions": []string{"clean", "dirty", "damaged", "worn"}}
 }

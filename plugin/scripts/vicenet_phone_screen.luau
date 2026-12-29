@@ -449,7 +449,7 @@ local function layout(v: any, top_row: number): ({ Band }, number)
                 band_done()
             else
                 local mine = m.k == "m>"
-                local act = short(m.c, 40)
+                local act = short(m.c, 100) -- (2.4.2) up to 100 letters of what they did (it was 40), wrapped
                 local rows = {}
                 for _, l in wrap(m.a, size, max_w) do
                     table.insert(rows, { l, C.white })

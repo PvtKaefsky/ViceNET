@@ -579,6 +579,14 @@ var actionDefs = []*ActionDef{
 				return ""
 			}
 			phoneCallEmote(n) // (2.0.96) they get their phone out and call them
+			// (2.4.2) the one they name is their business's owner or manager ("Eddie" for Eddie Lewis): that person
+			// comes, not a new friend who happens to share the name
+			if role := workplaceLeaderNamed(n, prm["name"]); role != "" {
+				if msg, err := inviteWorkplaceLeader(s, n, role); err == nil {
+					noteBringFriend(n.Key)
+					return msg
+				}
+			}
 			ask := prm["who"]
 			if ownerMeetingAsk.MatchString(prm["_told"]) {
 				ask = prm["_told"]

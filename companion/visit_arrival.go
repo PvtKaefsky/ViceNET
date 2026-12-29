@@ -21,7 +21,48 @@ func recoverVisitArrival(v *Visit, n NPC, s *Snapshot) bool {
 			p.Interior, p.Combat = *host.Int, host.Combat
 		}
 	}
-	if p.Combat || p.Speed > 2 || n.Deceased {
+	if p.Combat || n.Deceased {
+		return false
+	}
+	// (2.4.2) a visitor still in their car (driving over, or never got going): never told to get out far off (that
+	// fought the drive-over order: Yaneisy never came). Far off: the car, them at the wheel, is set down on a road
+	// out of sight behind you and drives the rest; close: out of the car to walk up.
+	if e, ok := entityInfo(v.Ent); ok && e.Exists && e.Veh {
+		d := math.Hypot(e.X-p.X, e.Y-p.Y)
+		if d <= 60 {
+			sendCmd("ACT", "leave_vehicle", v.Ent, noID, "")
+			docWrite("visit", fmt.Sprintf("%s: in their car %.0f ft off and no closer: out to walk up", v.Name, d*3.28084))
+			return true
+		}
+		if live, seen := s.ped(v.Ent); seen && onScreen(s, live.X, live.Y) {
+			return false
+		}
+		visitMu.Lock()
+		v.carRescues++
+		cr := v.carRescues
+		visitMu.Unlock()
+		if p.Interior == 0 && cr <= 2 { // twice; then their car is left and they're brought on foot below
+			bx, by, bz := spawnBehind(s, 160)
+			if rx, ry, rz, _, ok := roadNode(bx, by, bz); ok && !onScreen(s, rx, ry) {
+				ent := v.Ent
+				sendCmd("ACT", "relocate_car", ent, noID, fmt.Sprintf("%.1f,%.1f,%.1f", rx, ry, rz+0.5))
+				go func() {
+					time.Sleep(time.Second)
+					if w := currentWorld(); w != nil {
+						sendCmd("ACT", "drive_car", ent, noID, fmt.Sprintf("%.1f,%.1f,%.1f,8,fast", w.Player.X, w.Player.Y, w.Player.Z))
+					}
+				}()
+				visitMu.Lock()
+				v.parkSet, v.lastCmd = false, time.Now()
+				visitMu.Unlock()
+				docWrite("visit", fmt.Sprintf("%s: no closer in their car (%.1f mi off): set down on a road out of sight behind you to drive the rest", v.Name, d/1609.34))
+				return true
+			}
+		}
+		// indoors (or no road near): their car is left, and they're brought on foot below
+		sendCmd("ACT", "leave_vehicle", v.Ent, noID, "")
+	}
+	if p.Speed > 2 { // on foot below: not while you're on the move
 		return false
 	}
 	if live, ok := s.ped(v.Ent); ok && !live.Dead {
@@ -55,9 +96,8 @@ func recoverVisitArrival(v *Visit, n NPC, s *Snapshot) bool {
 		}
 	}
 	if e, exists := entityInfo(id); id != "" && exists && e.Exists && sameModel(e.MK, n.ModelKey) {
-		if e.Veh {
+		if e.Veh { // still in a car here (indoors, no road): out of it first (placing someone seated fails)
 			sendCmd("ACT", "leave_vehicle", id, noID, "")
-			return false
 		}
 		if !placePed(id, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z)) {
 			return false

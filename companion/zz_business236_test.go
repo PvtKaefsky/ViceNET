@@ -530,9 +530,16 @@ func TestAcceptWithCash236(t *testing.T) {
 	if !bizOfferHeard(seller.Key, "deal, we have the 4 million in cash right here.") {
 		t.Fatal("a yes with the money")
 	}
+	// (2.4.2) the pop-up's Purchase closes it at the agreed price; no money taken for now
+	if err := purchaseConfirmed(a.ID); err != nil {
+		t.Fatal(err)
+	}
 	done := biz236Wait(t, a.ID, func(x WRAcquisition) bool { return x.Status == "completed" && x.Notified })
-	if pm.calls.Load() != 1 || done.Transaction.Amount != v {
-		t.Fatalf("paid once, the agreed price: %d calls, $%d", pm.calls.Load(), done.Transaction.Amount)
+	if pm.calls.Load() != 0 || done.Transaction.Amount != v || !done.OnScreen {
+		t.Fatalf("confirmed on screen at the agreed price, no money moved: %d calls, $%d", pm.calls.Load(), done.Transaction.Amount)
+	}
+	if bb, _, _ := businessByID(b.ID); bb.OwnerID != "player" {
+		t.Fatal("the player's now")
 	}
 }
 
@@ -589,9 +596,31 @@ func TestSpokenOffer239(t *testing.T) {
 		}
 	}
 	wrMu.Unlock()
+	if err := purchaseConfirmed(id); err != nil { // (2.4.2) Purchase on the pop-up
+		t.Fatal(err)
+	}
 	biz236Wait(t, id, func(x WRAcquisition) bool { return x.Status == "completed" })
-	if pm.calls.Load() != 1 {
-		t.Fatal("paid once")
+	if pm.calls.Load() != 0 {
+		t.Fatal("no money moved for now")
+	}
+}
+
+// (2.4.2) Cancel on the pop-up turns the offer down
+func TestPurchaseCancel242(t *testing.T) {
+	worldTestReset(t)
+	p, b := biz236Setup(t, "Cancel Test Shop", 5900, 5900)
+	ps := biz236People(t, '#', "Cara Seller")
+	biz236Bind(t, b.OwnerID, ps[0])
+	a, err := offerBusinessForSale(npcSnapshot(ps[0].Key), businessValue(b, p, false), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	purchaseCancelled(a.ID)
+	if businessOfferOpen(npcSnapshot(ps[0].Key)) {
+		t.Fatal("cancelled: no offer open")
+	}
+	if err := purchaseConfirmed(a.ID); err == nil {
+		t.Fatal("a cancelled offer can't be bought")
 	}
 }
 

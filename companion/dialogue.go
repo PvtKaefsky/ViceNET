@@ -1557,7 +1557,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		action, params = "", nil
 	}
 	if action != "" && !strings.EqualFold(action, "NONE") {
-		if strings.HasSuffix(action, "Hangout") || action == "CreateHangoutQuest" { // (2.2.41) the plan is what they said
+		if strings.HasSuffix(action, "Hangout") || action == "CreateHangoutQuest" || strings.EqualFold(action, "OfferBusinessForSale") { // (2.2.41) the plan is what they said; (2.4.2) the price they said
 			if params == nil {
 				params = map[string]string{}
 			}
@@ -2421,6 +2421,7 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, bizVisitorNote(speaker)...) // (2.1.95) a business visitor knows why they're here
 	out = append(out, playerJobsNote(n)...)       // (2.2.54) the jobs the player is on, for the people with them
 	out = append(out, worldNotes(n, target)...)   // (2.2.56) the World Registry: who they are in it, and what they know when it's asked
+	out = append(out, recentPurchaseNote(n)...)   // (2.4.2) the player just bought the place (they were there, or sold it)
 	out = append(out, contactRecency(n))
 	out = append(out, missionAssignments(n)...)
 	out = append(out, questPersonNote(n)...)             // (2.2.6) a quest they're part of (giver, someone to convince...)

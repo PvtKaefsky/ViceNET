@@ -74,24 +74,30 @@ func famousNote(n NPC) string {
 	}
 	var parts []string
 	police := n.Police || groupName(uint32(me.Grp)) == "COP"
+	him := playerName() // (2.4.2) by name only when they know it
+	if !n.KnowsName && !n.Following {
+		him = "the man with them (a stranger to you: you don't know his name or anything about him)"
+	}
 	for _, f := range famousNearPlayer(s) {
 		if f.n.Key == n.Key {
 			continue
 		}
 		w := fmt.Sprintf("%s, the %s", f.n.Name, titleWithCity(f.title))
-		if f.companion {
-			w += " (with " + playerName() + ": one of the people with them)"
-		} else {
-			w += " (standing with " + playerName() + ")"
-		}
+		w += " (with " + him + ")"
 		parts = append(parts, w)
 	}
 	if len(parts) == 0 {
 		return ""
 	}
-	line := fmt.Sprintf("[WHO'S HERE] Standing right here: %s. You can see it's really them: their face is on the news and all over the city. Never ask them or %s for ID or proof, and never doubt it's them.", strings.Join(parts, "; "), playerName())
+	line := fmt.Sprintf("[WHO'S HERE] Standing right here: %s. You can see it's really them: their face is on the news and all over the city. Never ask them or the people with them for ID or proof, and never doubt it's them.", strings.Join(parts, "; "))
 	if police {
 		line += " To you they're above anyone in your department: a request from them (a protection detail, getting your commissioner or chief on the phone) you take seriously and act on, politely."
+		for _, f := range famousNearPlayer(s) {
+			if judicialTitle(f.title) && f.n.Key != n.Key {
+				line += " " + f.n.Name + " is " + map[bool]string{true: "a judge", false: "a district attorney"}[strings.Contains(strings.ToLower(f.title), "judge") || strings.Contains(strings.ToLower(f.title), "justice")] + ": the police hold them in the very highest regard. Show them deep respect (\"Your Honor\" for a judge, \"sir\" or \"ma'am\"), never talk back to them, and do what they ask."
+				break
+			}
+		}
 	} else {
 		line += " Seeing them in person is a big deal: you can be starstruck, curious, wary or unimpressed, as you are."
 	}
@@ -174,14 +180,24 @@ func fameTick(s *Snapshot) {
 	fameAsked[firstNonEmpty(npcSnapshot(id).Key, id)] = time.Now()
 	fameMu.Unlock()
 	walkUp := rand.Float64() < 0.55 && !pick.Veh && math.Abs(pick.Z-f.ped.Z) < 3
+	// (2.4.2) the man with them is a stranger to the bystander (unless they really know him): no name, nothing
+	// assumed about him or what they're doing together
+	with := "a man you don't know"
+	if bn := npcSnapshot(id); bn.KnowsName || bn.Following {
+		with = playerName()
+	}
+	stranger := " You know nothing about the man with them: don't guess who he is or what they're doing together."
+	if with == playerName() {
+		stranger = ""
+	}
 	var trig, to string
 	if walkUp {
-		trig = fmt.Sprintf("(You've just recognised %s, the %s, standing right there with %s. Seeing them in person is a big deal: go up and say something to them, the way you would: starstruck, a fan, nervous, asking for a photo, a complaint about the city, or a question.)", who, title, playerName())
+		trig = fmt.Sprintf("(You've just recognised %s, the %s, standing right there with %s. Seeing them in person is a big deal: go up and say something to them (to the official, not to him), the way you would: starstruck, a fan, nervous, asking for a photo, a complaint about the city, or a question.%s)", who, title, with, stranger)
 		to = f.ped.ID
 		getNPC(id)
 		act("approach", npcSnapshot(id), f.ped.ID, "")
 	} else {
-		trig = fmt.Sprintf("(You think you've just spotted %s, the %s, over there with %s. Mutter to yourself about it: is that really them? What are they doing here, with him?)", who, title, playerName())
+		trig = fmt.Sprintf("(You think you've just spotted %s, the %s, over there with %s. Mutter to yourself about it: is that really them? What are they doing around here?%s)", who, title, with, stranger)
 		to = "self"
 	}
 	docWrite("fame", fmt.Sprintf("%s recognised %s (%s)", npcName(id), who, map[bool]string{true: "walks up", false: "mutters"}[walkUp]))

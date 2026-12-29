@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,8 @@ import (
 type qSig struct {
 	PlayerLines int  // lines you said to them, in person, since the step started
 	Replies     int  // their answers to you, in person
+	NPCLines    int  // (2.4.2) every line they said to you in person since the step started (answered or not)
+	NPCChars    int  // (2.4.2) how much they said in those lines
 	Texted      bool // you texted them since the step started
 	Agreed      bool // PersuadeNPC: they said yes
 	Told        bool // ObtainInformation: they told you
@@ -180,6 +183,8 @@ func questHeard(speaker, target, text string) {
 				noteTxnLine(q, o, n.ID, text)
 				qSigMu.Lock()
 				sg := sigOfLocked(k)
+				sg.NPCLines++
+				sg.NPCChars += len(strings.TrimSpace(text))
 				answered := sg.PlayerLines > 0
 				if answered {
 					sg.Replies++
@@ -404,6 +409,13 @@ func questPersonNote(n NPC) []string {
 
 // ---------------------------------------------------------------- the steps
 
+// listenStep (2.4.2): a SpeakToNPC step where the player hears someone out (its description says so).
+var listenStepRe = regexp.MustCompile(`(?i)^\W*(listen|hear|let \w+ (explain|talk|pitch|tell))\b|\b(listen to|hear (out|him|her|them|the)|hear \w+'?s? (pitch|offer|proposal|story|side|plan)|let (him|her|them) (explain|pitch|talk))\b`)
+
+func listenStep(o *QuestObjective) bool {
+	return o.Type == "SpeakToNPC" && !pBoolDef(o, "requirePlayerInitiation", false) && listenStepRe.MatchString(o.Description)
+}
+
 func init() {
 	speakParams := []objParam{{"actorId", "string", "their ViceNet ID (default: the giver)", false}, {"exchanges", "number", "your lines they answer (default 2)", false},
 		{"topic", "string", "(2.2.36) what the talk has to be about (\"Ray's $500 debt\"): a greeting or small talk doesn't count", false},
@@ -422,6 +434,15 @@ func init() {
 			need := int(pNum(o, "exchanges", 2))
 			if need < 1 {
 				need = 1
+			}
+			// (2.4.2) a listening step ("Listen to Jimmy's pitch", "Hear her out"): done once they've said their piece
+			// to you in person: two lines, or one long one, since the step started. No judging of who raised what (a
+			// pitch with "no cash needed" waited forever on the money being "brought up")
+			if listenStep(o) {
+				if sg.NPCLines >= 2 || sg.NPCLines >= 1 && sg.NPCChars >= 160 {
+					return objResult{Done: true}
+				}
+				return objResult{Progress: fmt.Sprintf("%s: let %s talk to you in person (%d of 2 lines)", firstNonEmpty(o.Description, "Listen to "+n.Name), n.Name, sg.NPCLines)}
 			}
 			if topic := stepTopic(o); topic != "" { // (2.2.36) the talk has to be about the thing
 				if ok, why := topicStepDone(o, sg); ok && sg.Replies >= 1 {
