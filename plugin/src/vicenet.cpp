@@ -30,7 +30,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.4.7"
+#define VN_VERSION "2.4.8"
 
 namespace {
 
@@ -842,6 +842,8 @@ void giveWeaponCmd(const Entity& p, uint32_t h);  // (2.1.3) givewpn
 struct PendHolster { Entity ped; uint64_t at; } g_pendHolster[4];    // GET_VEHICLE_DOOR_ANGLE_RATIO (veh, i32 door) -> f32 0..1
 constexpr uint64_t N_PLAY_FACIAL = 0x5363FF121E19A357ull, N_REQ_DICT = 0xCDE06B4B579D5D52ull, N_DICT_LOADED = 0xFF64BF35D8009017ull;
 constexpr uint64_t N_INTERIOR_OF = 0xA89B909E4BE89767ull;
+// (2.4.8) a person's room in an interior: INTERIOR::GET_ROOM_KEY_FROM_ENTITY, FORCE_ROOM_FOR_ENTITY, CLEAR_ROOM_FOR_ENTITY
+constexpr uint64_t N_ROOM_OF = 0x14AD5039F891B91Full, N_FORCE_ROOM = 0xB36896BA43D65676ull, N_CLEAR_ROOM = 0x4035EC575E89D2A4ull;
 constexpr uint64_t N_DOOR_FULLY_OPEN = 0xC3856EF8851E6EEBull;  // (2.1.50) IS_VEHICLE_DOOR_FULLY_OPEN (vehicle, door)
 constexpr uint64_t N_ON_BIKE = 0x94C74948338D2A83ull, N_VEH_USING = 0xE5D157829F6B52FEull,
                    N_SEAT_USING = 0xDDD5FF1AB18934A8ull, N_WINDOW_INTACT = 0xC1FA4ED3F186EF59ull;
@@ -1980,7 +1982,9 @@ struct Staff { Entity ped; Vector3 work; float radius; int mode; bool armed; uin
     // (2.4.5) the business premises they're kept to (WORKZONE_ASSIGN): the zone, its revision, one floor or all (-1),
     // since when they've been out, the last region they were in, an activity spot they're walking to
     int wz = -1, wzRegion = -1; uint32_t wzRev = 0; char wzBiz[48] = {0}; uint64_t zOutSince = 0; int zAt = -1;
-    Vector3 zGoal{}; bool hasZGoal = false; uint64_t zGoalAt = 0; bool zGoalScen = false; };
+    Vector3 zGoal{}; bool hasZGoal = false; uint64_t zGoalAt = 0; bool zGoalScen = false;
+    // (2.4.8) put into the room the player is in (they stood in the interior's rooms without being part of them)
+    bool roomForced = false; };
 // (2.4.5) the premises ViceNet.exe sent (WORKZONE_*): one per business, shared by its staff; the one being sent
 wz::Zone g_wz[wz::MAX_ZONES];
 wz::Zone g_wzStage;
@@ -2176,6 +2180,25 @@ void staffTick() {
         f.lastHp = hp;
         Vector3 pc = ENTITY::GET_ENTITY_COORDS(f.ped, FALSE);
         bool inVeh = PED::IS_PED_IN_ANY_VEHICLE(f.ped, FALSE, FALSE, FALSE) != FALSE;
+        // (2.4.8) someone placed in an interior's rooms that the game didn't make part of them isn't drawn: you're
+        // told they're right by you and see nobody (Lisa Sanders at the Fleeca bank). In the rooms with you, they're
+        // put into your room; out of the interior again, that's taken off.
+        if (!inVeh && nativeOk(N_INTERIOR_OF) && nativeOk(0xA3B96F8F322C9361ull) && nativeOk(N_ROOM_OF) && nativeOk(N_FORCE_ROOM) && nativeOk(N_CLEAR_ROOM)) {
+            const int pi = INTERIOR::GET_INTERIOR_FROM_ENTITY(f.ped);
+            const int ai = INTERIOR::GET_INTERIOR_AT_COORDS(pc);
+            if (pi <= 0 && ai > 0 && !f.roomForced) {
+                const int myI = INTERIOR::GET_INTERIOR_FROM_ENTITY(me);
+                const uint32_t rk = myI == ai ? vh::invoke<uint32_t>(N_ROOM_OF, me) : 0u;
+                if (rk) {
+                    vh::invoke<void>(N_FORCE_ROOM, f.ped, ai, rk);
+                    f.roomForced = true;
+                    char m[120]; scpy(m, "ViceNet: staff room: someone in interior ", sizeof m); appendU(m, sizeof m, uint64_t(ai)); appendS(m, sizeof m, " not part of its rooms: put into yours"); logLine(m);
+                }
+            } else if (f.roomForced && ai <= 0) {
+                vh::invoke<void>(N_CLEAR_ROOM, f.ped);
+                f.roomForced = false;
+            }
+        }
         bool busy = PED::IS_PED_IN_COMBAT(f.ped, Entity{}) != FALSE;
         // your fight, near them: they join it (2.2.57: a real one: someone near you is fighting you; the game's own
         // "you're in combat" flag on you lingered after a fight was over, and every second they were sent into a fight
@@ -10866,8 +10889,7 @@ local function run(e)
   if ans ~= nil and ans ~= "" then list = string.split(ans, "\30") end
   local key = picture(pic)
   local ok, id
-  if kind == "sms" or kind == "call" then kind = "card" end  -- (2.4.5) never VISE's own phone pill (not the game's UI)
-  if false then
+  if kind == "sms" or kind == "call" then  -- (2.4.8) texts on the phone message notification again (as up to 2.4.4)
     -- (2.2.6) a text (or a call): GTA VI's own bottom-right phone pill (VISE 0.9.7's VISE::_PHONE_NOTIFY, the
     -- timed form: picture and duration), with the SMS badge and the phone's notification sound. An older VISE
     -- without it: the card, as before.

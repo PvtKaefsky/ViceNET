@@ -90,13 +90,17 @@ func TestNativeAnchors246(t *testing.T) {
 	if len(raw.Native) != 10 || len(floors) != 3 {
 		t.Fatalf("a new floor replaces one: %d positions, %d floors", len(raw.Native), len(floors))
 	}
-	// checked with the game: never thrown out (a worker really stood there); the floor below, where the game's safe
-	// spot snaps elsewhere, keeps its own height (1 m under the worker's position)
+	// checked with the game: never thrown out (a worker really stood there); where the game's safe spot is right
+	// there, its floor (1 m under the worker's position); the floor below, where it snaps elsewhere and nobody else
+	// stood, half a metre under the position (never under the floor) (2.4.8)
 	checkNativeAnchors(key)
 	raw, _ = premisesRawByKey(key)
 	for _, x := range raw.Native {
 		want := x.Z - pedRootUp
-		if !x.Valid || x.Bad || math.Abs(x.FloorZ-want) > 0.01 {
+		if !x.Probed {
+			want = x.Z - 0.5
+		}
+		if !x.Valid || x.Bad || math.Abs(x.FloorZ-want) > 0.01 || (x.Probed != (x.Z == up)) {
 			t.Fatalf("checked: %+v", x)
 		}
 	}

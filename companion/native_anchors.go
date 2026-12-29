@@ -37,6 +37,7 @@ type NativeWorkAnchor struct {
 	Valid      bool      `json:"valid,omitempty"`   // checked with the game this session
 	Checked    string    `json:"checked,omitempty"` // the session it was checked in
 	Bad        bool      `json:"bad,omitempty"`     // the game puts a person somewhere else from there
+	Probed     bool      `json:"probed,omitempty"`  // (2.4.8) FloorZ is the game's own safe spot's floor, right there
 }
 
 const nativeRoamRadius = 8.0 // how far from a spot the staff go about at work (automatic areas)
@@ -55,11 +56,67 @@ func floorKey(in int64, z float64) string { return fmt.Sprintf("%d@%d", in, int(
 // usableNative: the anchors that place staff (checked, and not refused by the game).
 func usableNative(p WorkplacePremises) []NativeWorkAnchor {
 	var out []NativeWorkAnchor
-	for _, a := range p.Native {
+	for _, a := range dedupeNative(p.Native) {
 		if a.InteriorID <= 0 { // (a 2.4.6 test build set some aside as "bad": a game worker really stood there, so never)
 			continue
 		}
 		out = append(out, a)
+	}
+	return withNativeFloors(out)
+}
+
+// dedupeNative (2.4.8): one entry per position (a save from 2.4.6/2.4.7 could hold the same one twice).
+func dedupeNative(l []NativeWorkAnchor) []NativeWorkAnchor {
+	out := make([]NativeWorkAnchor, 0, len(l))
+	for _, a := range l {
+		dup := false
+		for _, o := range out {
+			if o.ID == a.ID && o.X == a.X && o.Y == a.Y && o.Z == a.Z {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// nativeFloorOf (2.4.8): the floor under a position where a game worker was, when the game's safe spot didn't give
+// it. A standing person's position is about 1 m above the floor, a seated one's lower (at the Fleeca bank the
+// tellers' positions were half a metre below the others': the floor taken as 1 m under them put people under the
+// floor). So: 1 m under the highest position on the same floor of the same interior (within 1 m of height); with
+// no other position to tell by, half a metre under it (never under the floor; a person put a little above it
+// simply stands on it).
+func nativeFloorOf(a NativeWorkAnchor, all []NativeWorkAnchor) float64 {
+	if a.Probed && a.FloorZ != 0 {
+		return a.FloorZ
+	}
+	top, others := a.Z, 0
+	for _, o := range all {
+		if o.InteriorID != a.InteriorID || math.Abs(o.Z-a.Z) > 1.0 || (o.ID == a.ID && o.X == a.X && o.Y == a.Y) {
+			continue
+		}
+		others++
+		if o.Z > top {
+			top = o.Z
+		}
+	}
+	if others == 0 {
+		return a.Z - 0.5
+	}
+	if top-a.Z >= 0.25 {
+		return top - pedRootUp
+	}
+	return a.Z - pedRootUp
+}
+
+func withNativeFloors(l []NativeWorkAnchor) []NativeWorkAnchor {
+	out := make([]NativeWorkAnchor, len(l))
+	for i, a := range l {
+		a.FloorZ = nativeFloorOf(a, l)
+		out[i] = a
 	}
 	return out
 }
@@ -232,7 +289,9 @@ func recordNativeWorkAnchor(key, place, propID string, a NativeWorkAnchor) bool 
 				oldest = i
 			}
 		}
-		p.Native = append(p.Native[:oldest], p.Native[oldest+1:]...)
+		kept := make([]NativeWorkAnchor, 0, len(p.Native)) // (2.4.8) a new list: copies of the old one stay as they were
+		kept = append(kept, p.Native[:oldest]...)
+		p.Native = append(kept, p.Native[oldest+1:]...)
 	}
 	if a.ID == "" {
 		a.ID = fmt.Sprintf("n%d", time.Now().UnixNano()%1e9)
@@ -332,14 +391,15 @@ func validateNativeWorkAnchor(a NativeWorkAnchor) (NativeWorkAnchor, bool) {
 		if in != a.InteriorID { // the same rooms under another ID this session: the position is kept, the ID refreshed
 			a.InteriorID = in
 		}
-		a.FloorZ, a.Valid = pos.Z, true
+		a.FloorZ, a.Valid, a.Probed = pos.Z, true, true
 		return a, true
 	}
-	a.FloorZ, a.Valid = a.Z-pedRootUp, true
+	a.FloorZ, a.Valid, a.Probed = a.Z-pedRootUp, true, false // (the floor is worked out from all of them: nativeFloorOf)
 	return a, true
 }
 
 var nativeChecking sync.Map
+var nativeInnerOnce sync.Once
 
 // checkNativeAnchors: the place's positions not checked this session (the player near: the place is loaded).
 func checkNativeAnchors(key string) {
@@ -372,6 +432,7 @@ func checkNativeAnchors(key string) {
 				x.Native[i] = b
 			}
 		}
+		x.Native = withNativeFloors(dedupeNative(x.Native))
 		x.NativeRev++
 		innerFromNativeLocked(x.Place, x)
 		premisesCacheLocked()
@@ -529,6 +590,21 @@ func nativeTick(s *Snapshot) {
 	if s == nil {
 		return
 	}
+	nativeInnerOnce.Do(func() { // (2.4.8) inside spots a 2.4.7 save put under a floor: set right once
+		loadStaff()
+		staffMu.Lock()
+		for _, p := range staff.Premises {
+			if p != nil && len(p.Native) > 0 {
+				p.Native = withNativeFloors(dedupeNative(p.Native))
+				innerFromNativeLocked(p.Place, p)
+			}
+		}
+		premisesCacheLocked()
+		staffMu.Unlock()
+		nanchMu.Lock()
+		nativeDirty = true
+		nanchMu.Unlock()
+	})
 	premMu.Lock()
 	var keys []string
 	for k, p := range premRaw {
@@ -679,26 +755,25 @@ func employeeKeptInside(speaker, target string) bool {
 // staffMu held.
 func innerFromNativeLocked(place string, p *WorkplacePremises) {
 	k := strings.ToLower(strings.TrimSpace(place))
-	if k == "" || len(p.Native) == 0 {
+	l := usableNative(*p)
+	if k == "" || len(l) == 0 {
 		return
 	}
 	if sp := staff.Inner[k]; sp != nil {
-		for _, a := range p.Native {
-			if math.Hypot(sp.X-a.X, sp.Y-a.Y) < 3 && math.Abs(sp.Z-(a.Z-pedRootUp)) < 2.5 {
+		for _, a := range l {
+			// (2.4.8) on that spot's floor too (2.4.7 set it 1 m under a seated teller's position: under the floor)
+			if math.Hypot(sp.X-a.X, sp.Y-a.Y) < 3 && math.Abs(sp.Z-a.FloorZ) < 0.4 {
 				return
 			}
 		}
 	}
-	best := p.Native[0]
-	for _, a := range p.Native {
-		if a.Scenario && !best.Scenario {
+	best := l[0]
+	for _, a := range l {
+		if (a.Scenario && !best.Scenario) || (a.Scenario == best.Scenario && a.Z > best.Z+0.25) {
 			best = a
 		}
 	}
 	fz := best.FloorZ
-	if fz == 0 {
-		fz = best.Z - pedRootUp
-	}
 	if staff.Inner == nil {
 		staff.Inner = map[string]*innerSpot{}
 	}

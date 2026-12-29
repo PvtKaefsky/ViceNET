@@ -1,5 +1,14 @@
 # ViceNet changelog
 
+## 2.4.8
+
+- **Texts use the phone message notification again.** 2.4.5 moved incoming texts onto the general notification card. Texts are back on the phone message notification they used up to 2.4.4; it is used only for texts. No other notification changed.
+- **Staff at the Fleeca bank weren't seen.** Two fixes:
+  - The positions recorded from the game's tellers were half a metre lower than the other staff positions (they were seated). Taking the floor as 1 m below those positions put the floor, and the bank's inside spot, under the real floor. A floor is now worked out from all the positions in that interior, and the inside spot set by 2.4.7 is corrected on start.
+  - An employee standing in an interior's rooms that the game hasn't made part of those rooms isn't drawn: the text box says they're right by you and nobody is there. When you're in the same interior, they're now put into your room, and that's taken off again when they leave the interior. The log shows "staff room" each time.
+  - The same recorded position kept twice in a 2.4.6/2.4.7 save is now counted once.
+- **Buildings nobody registered become private residences.** Most of the mansions on Leaf Links, and many other buildings, aren't in the location list, and the game gives an ordinary building no ID a mod can read (only interiors have IDs). Such a building is now noticed when you're on foot either inside an interior or with the camera on its walls. If the World Registry has no property there and the location list names no place within 66 ft, it's registered as a private residence, for example "482 Leaf Links Drive": a three-digit number that's unique on that road, plus the road's name, or the district when the road has no name. Nothing already registered changes. Settings are under World Registry > Events: on/off, and the distance from other properties.
+
 ## 2.4.7
 
 - **Staff go to where the game's staff worked.** At Fleeca - Tequesta, 9 positions where the game's own staff worked were kept, then all 9 were set aside as "the game puts a person somewhere else". The game's safe-spot check for a person snaps to the doorway or the pavement from inside a bank. Because of that, Lisa Sanders was brought back at the old inside spot by the door and stayed there.

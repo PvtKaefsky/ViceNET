@@ -324,6 +324,8 @@ type Config struct {
 	FameReactions               bool                `json:"fame_reactions"`                 // (2.4.1) officials with the player are recognised: bystanders react, nobody asks them for ID
 	OwnedPlaceSecurity          string              `json:"owned_place_security"`           // (2.4.4) "full": no wanted level inside a place the player owns; "off"
 	NativeAnchorMax             int                 `json:"native_anchor_max"`              // (2.4.6) the most automatic workplace positions kept per place (1-30)
+	BuildingFallback            bool                `json:"building_fallback"`              // (2.4.8) buildings nobody registered become private residences with a street address
+	BuildingFallbackSpacing     float64             `json:"building_fallback_spacing_m"`    // (2.4.8) no building registered within this of another property or catalogued place (8-80 m)
 	WorldPartySplit             int                 `json:"world_party_split"`              // (2.2.56) % of partisan office holders in the Republican Party (the rest Democratic)
 	WorldIndependentShare       int                 `json:"world_independent_share"`        // (2.2.56) % of partisan office holders who are independent
 	WorldEventChance            int                 `json:"world_event_chance"`             // (2.2.56) % of IntelEngine jobs that are a political, government, property or gang event
@@ -817,6 +819,8 @@ func defaultConfig() *Config {
 		FameReactions:                 true,
 		OwnedPlaceSecurity:            "full",
 		NativeAnchorMax:               10,
+		BuildingFallback:              true,
+		BuildingFallbackSpacing:       20,
 		WorldPartySplit:               50,
 		WorldIndependentShare:         8,
 		WorldEventChance:              15,
