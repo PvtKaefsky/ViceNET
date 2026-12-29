@@ -392,6 +392,11 @@ func Test_RUORD_87_LineGoesOnWithTheTopic(t *testing.T) {
 	}
 }
 
+func Test_RUORD_88_LineNamesTheTopic(t *testing.T) {
+	checkLines(t, topicWordAny, true, "Где мои деньги?", "Ты мне должен.")
+	checkLines(t, topicWordAny, false, "Красивый закат.")
+}
+
 func Test_RUORD_89_GestureRefused(t *testing.T) {
 	const hug = "*I give you a playful hug*"
 	for reply, want := range map[string]string{"Отстань.": "", "Не здесь.": "", "*отталкивает тебя* Эй!": "", "Иди сюда.": "playful hug", "Come here.": "playful hug"} {
