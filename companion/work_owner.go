@@ -105,7 +105,11 @@ func observedWorkMarker(s *Snapshot, n NPC) (Place, string, bool) {
 	}
 	role := currentRole(n)
 	sc := scenarioName(ped.Scnt)
-	if !workRoleEvidence.MatchString(role) && !workRoleEvidence.MatchString(strings.ReplaceAll(sc, "_", " ")) {
+	// (2.4.2) the game's service staff at their post (REL_SERVICE, in a scenario) work there too, whatever their
+	// generated job says (Felipe Moreno at a desk in Vice Vinyl was "a car salesperson": no workplace, so he made
+	// himself the manager)
+	staffAtPost := groupName(uint32(ped.Grp)) == "REL_SERVICE"
+	if !staffAtPost && !workRoleEvidence.MatchString(role) && !workRoleEvidence.MatchString(strings.ReplaceAll(sc, "_", " ")) {
 		return Place{}, "", false
 	}
 	kind := lobbyBusinessKind(firstNonEmpty(role, sc))
@@ -274,7 +278,21 @@ var namedOwnerInviteAsk = regexp.MustCompile(`(?i)\b(ask|bring|call|get|introduc
 // agrees and no action chosen (or the generic BringFriend / MeetPlayer): the dedicated action, so the call really
 // happens (its own checks: a dead or missing leader isn't "called"). Never when they refuse or put it off.
 func routeWorkOwnerReply(s *Snapshot, speaker NPC, request, speech, action string, params map[string]string) (string, map[string]string) {
-	if s == nil || !C().ActionsEnabled || npcRefuses(speech) || ownerInviteLater.MatchString(request+" "+speech) {
+	if s == nil || !C().ActionsEnabled {
+		return action, params
+	}
+	// (2.4.2) asked for their manager, someone who works there (not the manager or the owner) always gets them,
+	// grumbling or not, unless they're already doing something else for the player
+	if managerAsk.MatchString(request) && (action == "" || strings.EqualFold(action, "MeetPlayer") || strings.EqualFold(action, "BringFriend") || strings.EqualFold(action, "WalkAway")) {
+		if _, _, _, leads := bizRoleOf(speaker); !leads {
+			if ped, here := s.ped(speaker.ID); here {
+				if a := actionByName("CallWorkplaceManager"); a != nil && actionEnabled("CallWorkplaceManager") && a.eligible(ped, speaker, s) {
+					return "CallWorkplaceManager", map[string]string{}
+				}
+			}
+		}
+	}
+	if npcRefuses(speech) || ownerInviteLater.MatchString(request+" "+speech) {
 		return action, params
 	}
 	if action != "" && !strings.EqualFold(action, "MeetPlayer") && !strings.EqualFold(action, "BringFriend") {

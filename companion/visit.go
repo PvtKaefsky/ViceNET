@@ -66,6 +66,7 @@ type Visit struct {
 	crewAt                             time.Time // when
 	CrewIDs                            []string  // the crew's people, as they're made
 	carTries                           int       // (2.1.28) times they were sent to their car and didn't get in
+	carRescues                         int       // (2.4.2) times their car was set down behind the player (after 2: on foot)
 	awayAt                             time.Time // (2.2.1) last time they were caught driving away
 	awayN                              int
 	destSet                            bool
@@ -377,7 +378,7 @@ func runVisit(v *Visit) {
 			}
 		}
 	}()
-	var seenAt, lastTry, bestAt, lastSeen, lastRecovery, recBestAt time.Time
+	var seenAt, lastTry, bestAt, lastSeen, lastRecovery, recBestAt, farCheckAt, statusAt time.Time
 	recBest := math.MaxFloat64
 	best := math.MaxFloat64
 	tries := 0
@@ -547,9 +548,22 @@ func runVisit(v *Visit) {
 			if dd := s.distToPlayer(lp); dd < recBest-5 {
 				recBest, recBestAt = dd, time.Now()
 			}
+		} else if v.Ent != "" && time.Since(farCheckAt) >= 5*time.Second {
+			// (2.4.2) driving over from beyond what the game reports around you: their progress from where their
+			// body is (Yaneisy, 773 m off, counted as stuck: told to leave her car every 12 s while told to drive)
+			farCheckAt = time.Now()
+			if e, ok := entityInfo(v.Ent); ok && e.Exists {
+				if dd := math.Hypot(e.X-s.Player.X, e.Y-s.Player.Y); dd < recBest-5 {
+					recBest, recBestAt = dd, time.Now()
+				}
+			}
 		}
 		if recBestAt.IsZero() {
 			recBestAt = time.Now()
+		}
+		if time.Since(statusAt) >= 2*time.Minute && recBest < math.MaxFloat64 { // (2.4.2) a visit on its way says so in the log
+			statusAt = time.Now()
+			docWrite("visit", fmt.Sprintf("%s: still on the way (closest %.1f mi; %s since they set off)", v.Name, recBest/1609.34, elapsed.Round(time.Second)))
 		}
 		if bounded && elapsed >= visitRecoveryDelay && time.Since(recBestAt) >= 15*time.Second && time.Since(lastRecovery) >= 12*time.Second {
 			lastRecovery = time.Now()

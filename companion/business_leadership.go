@@ -595,13 +595,28 @@ func bizStatementLocked(b WRBusinessRef, p WRProperty, role string, n NPC) strin
 		if a := openSaleLocked(b.ID); a != nil {
 			fmt.Fprintf(&s, " [SALE] You offered %s %s for $%s (%s).", pl, b.Name, commas(a.AgreedPrice), map[bool]string{true: "with the building", false: "the business only"}[a.IncludesProperty])
 			if a.PlayerAccepted {
-				s.WriteString(" They accepted: close it with SellBusiness when the money's to change hands.")
+				s.WriteString(" They accepted.")
 			} else {
 				s.WriteString(" They haven't said yes yet.")
 			}
-			s.WriteString(" The money is real: when they hand it over, the game takes it from them (never call it fake or a prop).")
+			s.WriteString(" The purchase is confirmed by them on the spot (a purchase confirmation in front of them): nobody needs to be called, and no papers or lawyers are needed. They have the money: never say you can't see it, never doubt it, and never call them crazy, unwell or a threat for saying so.")
 		} else if role == "owner" || b.ManagerCanSell {
 			fmt.Fprintf(&s, " If %s wants to buy it: name a price with OfferBusinessForSale, or turn it down.", pl)
+		}
+	}
+	// (2.4.2) who they are to it, never another role
+	switch role {
+	case "owner":
+		s.WriteString(" You ARE the owner yourself: never say you're the owner's lawyer, employee, assistant or representative, or that you need to ask the owner.")
+	case "manager":
+		s.WriteString(" You're the manager, not the owner: never claim to own it.")
+	}
+	// (2.4.2) a buyer is taken seriously: helpful, not stand-offish
+	if b.OwnerID != "player" {
+		if role == "worker" {
+			fmt.Fprintf(&s, " If %s wants to buy the place: take it seriously and be helpful (a buyer could be your next boss): say who owns and who runs it, and offer to get them. Never brush them off, laugh it off, or ask them to prove they can pay.", pl)
+		} else {
+			fmt.Fprintf(&s, " A buyer is good news: if %s wants to buy, be accommodating and businesslike: no stalling, no lectures, no asking for proof of funds, papers or lawyers. Name your price, or say plainly why not.", pl)
 		}
 	}
 	return s.String()
@@ -801,4 +816,44 @@ func playerBusinessView(name string) (map[string]any, bool) {
 		}
 	}
 	return nil, false
+}
+
+// workplaceLeaderNamed: "owner" or "manager" when name is (the first name of) the owner or the manager of the
+// business n works at, owns or manages, and they can be called; "" otherwise.
+func workplaceLeaderNamed(n NPC, name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" || !C().WorldRegistry {
+		return ""
+	}
+	b, _, _, ok := bizRoleOf(n)
+	if !ok {
+		if w, ok2 := npcWorkplaceOwner(n, nil); ok2 && w.business.ID != "" {
+			b, ok = w.business, true
+		}
+	}
+	if !ok {
+		return ""
+	}
+	s := currentWorld()
+	for _, role := range []string{"owner", "manager"} {
+		id := b.OwnerID
+		if role == "manager" {
+			id = b.ManagerID
+		}
+		if id == "" || id == "player" {
+			continue
+		}
+		v, ok := actorView(id)
+		if !ok || v.Name == "" {
+			continue
+		}
+		full := strings.ToLower(v.Name)
+		first := strings.Fields(full)[0]
+		if name == full || name == first || strings.HasPrefix(full, name+" ") {
+			if workplaceLeaderCallable(n, s, role) {
+				return role
+			}
+		}
+	}
+	return ""
 }

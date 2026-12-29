@@ -1557,7 +1557,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		action, params = "", nil
 	}
 	if action != "" && !strings.EqualFold(action, "NONE") {
-		if strings.HasSuffix(action, "Hangout") || action == "CreateHangoutQuest" { // (2.2.41) the plan is what they said
+		if strings.HasSuffix(action, "Hangout") || action == "CreateHangoutQuest" || strings.EqualFold(action, "OfferBusinessForSale") { // (2.2.41) the plan is what they said; (2.4.2) the price they said
 			if params == nil {
 				params = map[string]string{}
 			}

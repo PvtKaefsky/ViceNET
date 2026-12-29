@@ -169,7 +169,7 @@ func staffGone(id string, kept bool) {
 	}
 	go clearTrespassNear(a.x, a.y, 60)
 	if !said {
-		uiToast(a.name + " is yours: the game's own staff there have gone home, so nobody warns you off the back")
+		uiToast(a.name + " is yours: the game's own staff there have gone home, so nobody warns you off the back. Don't rob it: robbing your own store makes the game close it down.")
 	}
 }
 

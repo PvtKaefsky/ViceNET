@@ -52,6 +52,15 @@ func wantedPlaceBlips() map[string]placeBlip {
 			out[key] = placeBlip{label: blipLabel(w.Name), x: x, y: y, z: z, color: colorBlue,
 				style: fmt.Sprintf("work:%d", workColorFor(w.Name))}
 		}
+		// (2.4.2) the places you own show too, before anyone works there (the same blip once someone does)
+		for _, o := range ownedPlaceSpots() {
+			key := "wp:" + strings.ToLower(o.name)
+			if _, ok := out[key]; ok {
+				continue
+			}
+			out[key] = placeBlip{label: blipLabel(o.name), x: o.coords[0], y: o.coords[1], z: o.coords[2], color: colorBlue,
+				style: fmt.Sprintf("work:%d", workColorFor(o.name))}
+		}
 	}
 	s := currentWorld()
 	for _, q := range allQuests() {
