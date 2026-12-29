@@ -453,7 +453,15 @@ func finalizeBusinessAcquisition(id string) (bool, error) {
 	if acq.PaymentStatus == "ledger" {
 		ledger = " (ledger payment: this game build's cash can't be changed)"
 	}
-	uiToast(fmt.Sprintf("Business Acquired: %s purchased for $%s%s. Added to your Enterprises.", biz.Name, commas(acq.AgreedPrice), ledger))
+	landlord := "" // (2.4.0) who you rent from now, by name
+	if !acq.IncludesProperty && prop.OwnerID != "player" {
+		wrMu.Lock()
+		if nm := ownerWordsLocked(prop); nm != "" && nm != "someone nobody seems to know" {
+			landlord = " The building is " + nm + "'s: you rent from them."
+		}
+		wrMu.Unlock()
+	}
+	uiToast(fmt.Sprintf("Business Acquired: %s purchased for $%s%s. Added to your Enterprises.%s", biz.Name, commas(acq.AgreedPrice), ledger, landlord))
 	wrMu.Lock()
 	if x := wr.Acquisitions[id]; x != nil {
 		x.Notified = true

@@ -320,6 +320,7 @@ type Config struct {
 	StaffSandbox                bool                `json:"staff_sandbox"`                  // (2.2.29) occupation-based staff activity at work
 	WorkMaxHeightM              float64             `json:"work_max_height_m"`              // (2.2.55) how far above / below the work spot still counts as at work
 	WorldRegistry               bool                `json:"world_registry"`                 // (2.2.56) the World Registry's knowledge in prompts and IntelEngine
+	OwnedPlaceClearStaff        bool                `json:"owned_place_clear_staff"`        // (2.4.0) the game's own staff taken out of places the player owns (no trespass warnings there)
 	WorldPartySplit             int                 `json:"world_party_split"`              // (2.2.56) % of partisan office holders in the Republican Party (the rest Democratic)
 	WorldIndependentShare       int                 `json:"world_independent_share"`        // (2.2.56) % of partisan office holders who are independent
 	WorldEventChance            int                 `json:"world_event_chance"`             // (2.2.56) % of IntelEngine jobs that are a political, government, property or gang event
@@ -809,6 +810,7 @@ func defaultConfig() *Config {
 		StaffSandbox:                  true,
 		WorkMaxHeightM:                8,
 		WorldRegistry:                 true,
+		OwnedPlaceClearStaff:          true,
 		WorldPartySplit:               50,
 		WorldIndependentShare:         8,
 		WorldEventChance:              15,

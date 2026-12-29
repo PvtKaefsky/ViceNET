@@ -519,7 +519,11 @@ func bizStatementLocked(b WRBusinessRef, p WRProperty, role string, n NPC) strin
 		if p.OwnerID == b.OwnerID || sameVNLocked(p.OwnerID, n.VNID) {
 			s.WriteString(" You own the building too.")
 		} else {
-			fmt.Fprintf(&s, " The building belongs to %s: you rent.", bowner)
+			if wr.Orgs[p.OwnerID] != nil || p.OwnerID == "player" {
+				fmt.Fprintf(&s, " The building belongs to %s: you rent.", bowner)
+			} else {
+				fmt.Fprintf(&s, " The building belongs to %s, your landlord: you rent from them and know them personally (their full name too).", bowner)
+			}
 		}
 	case "manager":
 		fmt.Fprintf(&s, "[YOUR WORKPLACE] You manage %s.", where)
@@ -534,7 +538,11 @@ func bizStatementLocked(b WRBusinessRef, p WRProperty, role string, n NPC) strin
 			}
 		}
 		if p.OwnerID != b.OwnerID {
-			fmt.Fprintf(&s, " The building belongs to %s (the landlord).", bowner)
+			if wr.Orgs[p.OwnerID] != nil || p.OwnerID == "player" {
+				fmt.Fprintf(&s, " The building belongs to %s (the landlord).", bowner)
+			} else {
+				fmt.Fprintf(&s, " The building belongs to %s, the landlord: you know them personally (their full name too) and deal with them about the place.", bowner)
+			}
 		}
 	default:
 		fmt.Fprintf(&s, "[YOUR WORKPLACE] You work at %s.", where)
@@ -643,6 +651,14 @@ func bizContactsOf(n NPC) []vipContact {
 	}
 	if w.role != "manager" {
 		add(b.ManagerID, "manager of "+b.Name, "manager")
+	}
+	// (2.4.0) the building's owner: the business's owner rents from them and the manager deals with them, so both
+	// know them personally, by their full name (an organization owning it isn't a person: not listed)
+	if (w.role == "owner" || w.role == "manager") && b.OwnerID != "player" {
+		var q WRProperty
+		if effectiveLocked("property", w.property.ID, &q) && q.OwnerID != "" && q.OwnerID != b.OwnerID && wr.Orgs[q.OwnerID] == nil {
+			add(q.OwnerID, "owns the building "+b.Name+" is in (the landlord)", "landlord")
+		}
 	}
 	return out
 }
