@@ -204,7 +204,7 @@ func rollbackCount(cut time.Time, g int64) (mem, dia, qs, vis int) {
 // rollbackPrompt: asked in game (Yes / No) and on the dashboard; the first answer counts.
 func rollbackPrompt(a rollbackAsk) {
 	docWrite("system", fmt.Sprintf("an earlier save was loaded (game time %s; ViceNet has seen up to %s): asking whether to wipe what hasn't happened yet", a.NowText, a.MaxText))
-	noticeInfo("", "Earlier save loaded", "ViceNet remembers things that haven't happened yet in this save. Answer on screen or on the dashboard.")
+	saveAskNotice(a)
 	for t0 := time.Now(); time.Since(t0) < 10*time.Minute; time.Sleep(2 * time.Second) {
 		tlMu.Lock()
 		still := tlPending != nil && tlPending.GameNow == a.GameNow
@@ -212,13 +212,7 @@ func rollbackPrompt(a rollbackAsk) {
 		if !still {
 			return
 		}
-		if openForm(&formDef{Title: "Earlier save loaded",
-			Fields: []formField{{Key: "info", Kind: "info", Label: fmt.Sprintf("This save is at %s, but ViceNet has seen up to %s.", a.NowText, a.MaxText),
-				Help: fmt.Sprintf("Wipe everything that hasn't happened yet in this save? %d memories, %d diary entries, %d missions/hangouts, %d business visit records.", a.Memories, a.Diaries, a.Quests, a.Visits)}},
-			Buttons: []string{"Yes, wipe it", "No, keep it"},
-			OnDone: func(btn int, f *formDef) {
-				rollbackAnswer(btn == 0)
-			}}) {
+		if saveAskShow(a) {
 			return
 		}
 	}
@@ -314,8 +308,8 @@ func apiRollback(h func(string, func(http.ResponseWriter, *http.Request))) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		a, done := rollbackAnswer(in.Wipe)
-		if done && formOpen() {
-			finishForm(2) // the in-game question closes too
+		if done {
+			saveAskClose() // the in-game question closes too
 		}
 		ok(w, map[string]any{"done": done, "wiped": in.Wipe && done, "asked": a})
 	})
