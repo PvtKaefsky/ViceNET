@@ -75,7 +75,7 @@ func purchasePopup(acqID string, by NPC) {
 					uiToast("Business purchase: " + err.Error())
 				}
 			}}
-		for i := 0; i < 20 && !openForm(f); i++ { // another pop-up is open: after it
+		for i := 0; i < 20 && !purchaseAsk(acq, f) && !openForm(f); i++ { // another pop-up is open: after it
 			time.Sleep(time.Second)
 		}
 	}()
