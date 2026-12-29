@@ -24,6 +24,9 @@ type rtVehicle struct{ Name, Label, Make, Class string }
 type rtSpot struct {
 	Name, Kind string // kind: food, bar, clothing store, gym, bank...
 	X, Y, Z    float64
+	// (2.5.0) the source record it came from: "runtime:<file>:<the game's label hash>" (a fingerprint of the row's
+	// name, file and position when the row has no hash)
+	SourceKey string
 }
 
 var (
@@ -109,7 +112,15 @@ func loadRuntimeData() {
 				rtDistricts = append(rtDistricts, rtSpot{Name: gameName(c[0]), X: x, Y: y})
 			}
 		})
-		for file, kind := range rtSpotFiles {
+		// (2.5.0) in a fixed order (a Go map's order changes from run to run: which of two rows of one name came
+		// first did too)
+		spotFiles := make([]string, 0, len(rtSpotFiles))
+		for file := range rtSpotFiles {
+			spotFiles = append(spotFiles, file)
+		}
+		sort.Strings(spotFiles)
+		for _, file := range spotFiles {
+			kind, file := rtSpotFiles[file], file
 			readTSV(filepath.Join(dir, "locations", file+".tsv"), func(c []string) {
 				if len(c) < 4 || strings.TrimSpace(c[0]) == "" {
 					return
@@ -133,7 +144,13 @@ func loadRuntimeData() {
 						k = "pawn shop"
 					}
 				}
-				rtSpots = append(rtSpots, rtSpot{Name: gameName(c[0]), Kind: k, X: x, Y: y, Z: z})
+				key := ""
+				if len(c) > 4 && strings.TrimSpace(c[4]) != "" {
+					key = "runtime:" + file + ":" + strings.ToUpper(strings.TrimSpace(c[4]))
+				} else {
+					key = fmt.Sprintf("runtime:%s:%08X", file, joaat(fmt.Sprintf("%s|%.0f|%.0f|%.0f", strings.ToLower(c[0]), x, y, z)))
+				}
+				rtSpots = append(rtSpots, rtSpot{Name: gameName(c[0]), Kind: k, X: x, Y: y, Z: z, SourceKey: key})
 			})
 		}
 		readTSV(filepath.Join(dir, "scenarios.tsv"), func(c []string) {
@@ -167,16 +184,15 @@ func loadRuntimeData() {
 			})
 		}
 		// the located shops and businesses join ViceNet's place data (for "near X", addresses, GoTo...)
-		seen := map[string]bool{}
-		for _, p := range places {
-			seen[strings.ToLower(p.Name)] = true
-		}
-		added := 0
+		// (2.5.0) Matched to the places already listed by identity, not by exact name: a row that's a place already
+		// listed under another name ("Mezzasega Espresso - Tequesta" for the place list's "Mezzasega Espresso", a few
+		// metres off) is joined to it (its source key and its name become that place's), and is kept only as a
+		// pointer to it; a row of the same name far from it is another branch, and is listed (it was dropped).
+		added, joined := 0, 0
 		for _, s := range rtSpots {
-			if s.Kind == "area" || s.Kind == "EV charger" || seen[strings.ToLower(s.Name)] {
+			if s.Kind == "area" || s.Kind == "EV charger" {
 				continue
 			}
-			seen[strings.ToLower(s.Name)] = true
 			cat := "Businesses & Other"
 			switch s.Kind {
 			case "food place", "restaurant or bar", "pool hall":
@@ -190,11 +206,23 @@ func loadRuntimeData() {
 			case "bank", "loan shop", "car workshop", "Pay 'n' Spray", "impound lot", "tattoo parlor":
 				cat = "Services"
 			}
-			p := Place{X: s.X, Y: s.Y, Z: s.Z, Name: s.Name, Category: cat, District: districtAt(s.X, s.Y), Flags: "runtime"}
+			p := Place{X: s.X, Y: s.Y, Z: s.Z, Name: s.Name, Category: cat, District: districtAt(s.X, s.Y), Flags: "runtime", SourceKeys: []string{s.SourceKey}}
+			switch i, how := matchLocationIdentity(p); how {
+			case "same": // the same name, the same place: its source key only
+				places[i].SourceKeys = appendUniq(places[i].SourceKeys, s.SourceKey)
+				joined++
+				continue
+			case "alias": // another name of a place already listed
+				places[i].SourceKeys = appendUniq(places[i].SourceKeys, s.SourceKey)
+				places[i].Aliases = appendUniq(places[i].Aliases, s.Name)
+				p.AliasOf = placeRef(places[i])
+				joined++
+			}
 			places = append(places, p)
 			added++
 		}
-		rtStatus = fmt.Sprintf("%d streets, %d vehicles, %d districts points, %d shops & places (%d new)", ns, nv, len(rtDistricts), len(rtSpots), added)
+		placeIndexReset()
+		rtStatus = fmt.Sprintf("%d streets, %d vehicles, %d districts points, %d shops & places (%d new, %d matched to places already listed)", ns, nv, len(rtDistricts), len(rtSpots), added, joined)
 		logf("runtime game data: %s", rtStatus)
 	})
 }

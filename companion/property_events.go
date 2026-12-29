@@ -333,7 +333,7 @@ func landlordOutcome(q Quest, chosen string) {
 		}
 		worldEnsure()
 		wrMu.Lock()
-		if b := wr.Props[pid]; b != nil && b.OwnerID == "player" && !containsStr(b.OccupantIDs, who) {
+		if b := canonicalPropertyLocked(pid); b != nil && b.OwnerID == "player" && !containsStr(b.OccupantIDs, who) {
 			b.OccupantIDs = append(b.OccupantIDs, who)
 			b.Revision++
 			saveWorldLocked()
@@ -344,7 +344,7 @@ func landlordOutcome(q Quest, chosen string) {
 		vn := q.GiverID
 		worldEnsure()
 		wrMu.Lock()
-		if b := wr.Props[pid]; b != nil {
+		if b := canonicalPropertyLocked(pid); b != nil {
 			var keep []string
 			for _, o := range b.OccupantIDs {
 				if o != vn && !containsStr(actorIDsForVNLocked(vn), o) {

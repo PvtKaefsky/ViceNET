@@ -110,7 +110,7 @@ func gameStaffAt(p Ped, a accessSpot, s *Snapshot) bool {
 			return false
 		}
 	}
-	return staffGroup || n.Key != "" && n.ObservedWorkProperty == a.propID
+	return staffGroup || n.Key != "" && canonicalPropertyIDFast(n.ObservedWorkProperty) == a.propID
 }
 
 func ownedStaffTick(s *Snapshot) {

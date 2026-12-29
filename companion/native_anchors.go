@@ -446,7 +446,7 @@ func checkNativeAnchors(key string) {
 // nativeWorkAnchors: the place's usable positions (for the employee's floor when they're kept to one: inside that
 // manual region).
 func nativeWorkAnchors(e Employee) []NativeWorkAnchor {
-	raw, ok := premisesRawByKey(premisesKey(e.WorkName))
+	raw, ok := premisesRawByKey(employeePremisesKey(e)) // (2.5.0) their business's, by its ID
 	if !ok || raw.Placement == "manual" {
 		return nil
 	}

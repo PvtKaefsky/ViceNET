@@ -115,7 +115,7 @@ func worldSelfNotes(n NPC) []string {
 		if o := wr.Orgs[of.OrgID]; o != nil {
 			s += " (" + o.Name + ")"
 		}
-		if p := wr.Props[of.PropertyID]; p != nil {
+		if p := canonicalPropertyLocked(of.PropertyID); p != nil {
 			s += ", office at " + p.Name
 		}
 		parts = append(parts, s)

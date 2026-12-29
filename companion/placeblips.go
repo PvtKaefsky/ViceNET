@@ -38,15 +38,52 @@ func wantedPlaceBlips() map[string]placeBlip {
 		// how many work there (ties in random order) and its label carried the count, so the colour or label changed
 		// every so often, and each change removed the blip and made a new one: a GPS route to it was dropped. Now the
 		// colour comes from the place's name, the label is the name, and the spot is kept unless it moves 30 m.
+		// (2.5.0) by the workplace's identity: the same blip whatever name the place goes by (a workplace not matched
+		// to the registry yet keeps its blip by name)
+		type ownedSpot struct {
+			o   severBusinessLocation
+			key string
+		}
+		var owned []ownedSpot
+		for _, o := range ownedPlaceSpots() {
+			k := ""
+			if r := resolveWorkplaceRef(o.name, o.coords[0], o.coords[1], o.coords[2]); r.PropertyID != "" {
+				k = "property:" + r.PropertyID
+			}
+			owned = append(owned, ownedSpot{o, k})
+		}
+		wpKey := func(k, name string) string {
+			if k == "" || strings.HasPrefix(k, "name:") {
+				return "wp:" + strings.ToLower(name)
+			}
+			return "wp:" + k
+		}
+		propOfKey := func(k string) string {
+			if strings.HasPrefix(k, "property:") {
+				return k
+			}
+			if strings.HasPrefix(k, "business:") {
+				if _, p, ok := businessByID(k); ok {
+					return "property:" + p.ID
+				}
+			}
+			return ""
+		}
+		usedProp := map[string]bool{}
 		for _, w := range workplaces() {
 			if w.N < 1 || (w.X == 0 && w.Y == 0) {
 				continue
 			}
-			key := "wp:" + strings.ToLower(w.Name)
+			key := wpKey(w.Key, w.Name)
+			pk := propOfKey(w.Key)
+			if pk != "" {
+				usedProp[pk] = true
+			}
 			x, y, z := w.X, w.Y, w.Z
-			for _, o := range ownedPlaceSpots() { // (2.4.2) a place of yours: its floor's height (learned inside it)
-				if strings.EqualFold(o.name, w.Name) && math.Hypot(o.coords[0]-x, o.coords[1]-y) < 60 && o.coords[2] != 0 {
-					z = o.coords[2]
+			for _, o := range owned { // (2.4.2) a place of yours: its floor's height (learned inside it)
+				same := strings.EqualFold(o.o.name, w.Name) || (pk != "" && o.key == pk)
+				if same && math.Hypot(o.o.coords[0]-x, o.o.coords[1]-y) < 60 && o.o.coords[2] != 0 {
+					z = o.o.coords[2]
 				}
 			}
 			if p, ok := pbSpot[key]; ok && math.Hypot(p[0]-x, p[1]-y) < 30 && math.Abs(p[2]-z) < 2.5 {
@@ -55,16 +92,19 @@ func wantedPlaceBlips() map[string]placeBlip {
 				pbSpot[key] = [3]float64{x, y, z}
 			}
 			out[key] = placeBlip{label: blipLabel(w.Name), x: x, y: y, z: z, color: colorBlue,
-				style: fmt.Sprintf("work:%d", workColorFor(w.Name))}
+				style: fmt.Sprintf("work:%d", workColorFor(strings.TrimPrefix(key, "wp:")))}
 		}
 		// (2.4.2) the places you own show too, before anyone works there (the same blip once someone does)
-		for _, o := range ownedPlaceSpots() {
-			key := "wp:" + strings.ToLower(o.name)
-			if _, ok := out[key]; ok {
+		for _, o := range owned {
+			key := wpKey(o.key, o.o.name)
+			if _, ok := out[key]; ok || (o.key != "" && usedProp[o.key]) {
 				continue
 			}
-			out[key] = placeBlip{label: blipLabel(o.name), x: o.coords[0], y: o.coords[1], z: o.coords[2], color: colorBlue,
-				style: fmt.Sprintf("work:%d", workColorFor(o.name))}
+			if _, ok := out["wp:"+strings.ToLower(o.o.name)]; ok {
+				continue
+			}
+			out[key] = placeBlip{label: blipLabel(o.o.name), x: o.o.coords[0], y: o.o.coords[1], z: o.o.coords[2], color: colorBlue,
+				style: fmt.Sprintf("work:%d", workColorFor(strings.TrimPrefix(key, "wp:")))}
 		}
 	}
 	s := currentWorld()

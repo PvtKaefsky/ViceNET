@@ -134,7 +134,7 @@ func accessSpotAtLocked(x, y, z float64, interior int64) (accessSpot, bool) {
 	}
 	// the first time the owner stands inside right by it: its interior from then on
 	if best.interior == 0 && interior != 0 && math.Hypot(best.x-x, best.y-y) <= 10 && (z == 0 || best.z == 0 || math.Abs(best.z-z) <= 4) {
-		if p := wr.Props[best.propID]; p != nil && p.InteriorID == 0 {
+		if p := canonicalPropertyLocked(best.propID); p != nil && p.InteriorID == 0 {
 			p.InteriorID = interior
 			p.Revision++
 			saveWorldLocked()

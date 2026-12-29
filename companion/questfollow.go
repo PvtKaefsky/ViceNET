@@ -323,7 +323,7 @@ func completePurchase(q Quest) {
 	}
 	docWrite("world", fmt.Sprintf("purchase %s: %s is now %s's (paid $%d)", q.ID, p.Name, playerName(), q.WorldCtx.AgreedPrice))
 	wrMu.Lock() // (2.4.5) the price and the day, for its value and the portfolio
-	if b := wr.Props[pid]; b != nil {
+	if b := canonicalPropertyLocked(pid); b != nil {
 		noteOwnershipTxnLocked(b, "bought", "building", q.WorldCtx.AgreedPrice, speaker, "player")
 		b.AcquiredAt = gameDateWords()
 		saveWorldLocked()

@@ -121,16 +121,15 @@ func ensureBizLeadershipLocked(p *WRProperty, site string, playerPlaces map[stri
 	if p == nil {
 		return nil, false
 	}
+	if c := canonicalPropertyLocked(p.ID); c != nil && c != p { // (2.5.0) an old record: the property it's part of
+		p = c
+	}
 	site = strings.TrimSpace(firstNonEmpty(site, p.Name))
 	changed := false
-	var b *WRBusinessRef
-	for i := range p.Businesses {
-		if strings.EqualFold(p.Businesses[i].Name, site) {
-			b = &p.Businesses[i]
-			break
-		}
-	}
-	if b == nil && strings.EqualFold(site, p.Name) && len(p.Businesses) == 1 && !strings.HasPrefix(p.Businesses[0].ID, "business:service:") {
+	// (2.5.0) the business by identity: its name or one it's known by, an equivalent name, the building's own
+	// name for its main business; an alias never gets a boss of its own
+	b, _ := findCanonicalBusinessLocked(p, site)
+	if b == nil && (strings.EqualFold(site, p.Name) || propertyHasName(p, site)) && len(p.Businesses) == 1 && !strings.HasPrefix(p.Businesses[0].ID, "business:service:") {
 		b = &p.Businesses[0] // the building's one business, whatever it was called
 	}
 	if b == nil {
@@ -214,6 +213,9 @@ func ensureBusinessLeadership(propID, site string) (WRBusinessRef, bool) {
 	worldEnsure()
 	wrMu.Lock()
 	defer wrMu.Unlock()
+	if c := canonicalPropertyIDLocked(propID); c != "" { // (2.5.0)
+		propID = c
+	}
 	p := wr.Props[propID]
 	if p == nil {
 		return WRBusinessRef{}, false
@@ -225,6 +227,9 @@ func ensureBusinessLeadership(propID, site string) (WRBusinessRef, bool) {
 			if strings.EqualFold(b.Name, firstNonEmpty(site, e.Name)) || len(e.Businesses) == 1 {
 				return b, true
 			}
+		}
+		if b, ok := findCanonicalBusinessLocked(&e, site); ok { // (2.5.0) by another name it's known by
+			return *b, true
 		}
 		return WRBusinessRef{}, false
 	}
@@ -260,7 +265,7 @@ func propertyOwnerOverriddenLocked(propID string) string {
 
 // businessByIDLocked: the live (base) records.
 func businessByIDLocked(id string) (*WRProperty, *WRBusinessRef) {
-	if id == "" {
+	if id = canonicalBusinessIDLocked(id); id == "" { // (2.5.0) a retired ID: the business it's part of now
 		return nil, nil
 	}
 	for _, pid := range wrSortedPropIDsLocked() {
@@ -283,6 +288,7 @@ func businessByID(id string) (WRBusinessRef, WRProperty, bool) {
 }
 
 func businessByIDEffLocked(id string) (WRBusinessRef, WRProperty, bool) {
+	id = canonicalBusinessIDLocked(id) // (2.5.0)
 	p, _ := businessByIDLocked(id)
 	if p == nil {
 		return WRBusinessRef{}, WRProperty{}, false
@@ -422,7 +428,7 @@ type bizSuccession struct {
 func businessOnDeathLocked(ids map[string]bool, how string) []bizSuccession {
 	var out []bizSuccession
 	for _, pid := range wrSortedPropIDsLocked() {
-		p := wr.Props[pid]
+		p := canonicalPropertyLocked(pid)
 		for i := range p.Businesses {
 			b := &p.Businesses[i]
 			if ids[b.OwnerID] && b.OwnerID != "player" {

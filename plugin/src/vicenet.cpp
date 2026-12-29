@@ -30,7 +30,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.4.9"
+#define VN_VERSION "2.5.0"
 
 namespace {
 

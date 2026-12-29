@@ -409,6 +409,9 @@ func deleteRecord(typ, id, mod string) error {
 	switch typ {
 	case "property":
 		if p := wr.Props[id]; p != nil {
+			if p.AliasOf != "" { // (2.5.0) an old record of a place that's one property now: never deleted through it
+				return fmt.Errorf("property %q is part of %s now: it's kept for its history and can't be deleted", id, firstNonEmpty(canonicalPropertyIDLocked(id), p.AliasOf))
+			}
 			src = p.Source
 		}
 	case "territory":
@@ -542,6 +545,7 @@ func qf(r *http.Request, k string) float64 {
 
 // apiWorld: every World Registry endpoint.
 func apiWorld(h func(string, func(http.ResponseWriter, *http.Request))) {
+	apiPropertyIdentity(h) // (2.5.0) the duplicate review
 	// ---- properties
 	h("GET /api/v1/properties/nearby", func(w http.ResponseWriter, r *http.Request) {
 		x, y, rad := qf(r, "x"), qf(r, "y"), qf(r, "r")
