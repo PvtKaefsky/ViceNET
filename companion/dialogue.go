@@ -806,7 +806,10 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		}
 		// (2.1.78) over to them first, then the line; (2.2.36) a walk that failed isn't being there: a line meant face
 		// to face isn't said from across the street (one they came to say stays owed and is tried again)
-		r := walkOverToTalk(speaker, target)
+		r := apNA
+		if !employeeKeptInside(speaker, target) { // (2.4.6) an inside-only employee at work doesn't walk out of the place to talk
+			r = walkOverToTalk(speaker, target)
+		}
 		cameOver = r == apArrived
 		walkedOff = r != apInRange && r != apArrived && r != apNA
 		if r != apInRange && r != apArrived && r != apNA {

@@ -481,7 +481,11 @@ func staffSandboxTick() {
 		if !conf && time.Since(st.laneAt) > 30*time.Second {
 			st.laneAt = time.Now()
 			if vsInLane(p.X, p.Y, p.Z) {
-				sendCmd("ACT", "goto", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f", e.WorkX, e.WorkY, e.WorkZ))
+				gx, gy, gz := e.WorkX, e.WorkY, placeFloorZ(e.WorkName, e.WorkZ) // (2.4.6) the place's own floor (never z 0)
+				if sp, ok := innerOf(e.WorkName); ok && stationOf(e.WorkName) == stationInterior {
+					gx, gy, gz = sp.X, sp.Y, sp.Z
+				}
+				sendCmd("ACT", "goto", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f", gx, gy, gz))
 				wpNote(n.Name + " was standing in the road: walked back to " + e.WorkName)
 				st.next = time.Now().Add(20 * time.Second)
 				continue

@@ -1,5 +1,18 @@
 # ViceNet changelog
 
+## 2.4.7
+
+- **Staff go to where the game's staff worked.** At Fleeca - Tequesta, 9 positions where the game's own staff worked were kept, then all 9 were set aside as "the game puts a person somewhere else". The game's safe-spot check for a person snaps to the doorway or the pavement from inside a bank. Because of that, Lisa Sanders was brought back at the old inside spot by the door and stayed there.
+  - A position where a game worker really stood is now never thrown out. The check only gives the floor's exact height when its spot is right there; otherwise the floor is taken as 1 m below the worker's position.
+  - Positions set aside by 2.4.6 are used again.
+  - Staff are brought back on those positions directly, a free one first.
+  - Without an outline, staff are kept within about 25 ft of those positions and walk between them, so Lisa goes in from the door.
+  - A place's inside spot, used when nothing else is known, is moved to one of those positions when it wasn't near any of them.
+- **Coffee shop staff wandered off.**
+  - An interior-only employee at work no longer walks out of the place to talk to someone outside. Isabel Alvarado walked from the upstairs café toward Jason at the bank, about 130 ft away.
+  - An employee found standing in the road now walks back to the place's inside spot on its own floor. Before, they were sent to the map coordinates at height 0 (under the map), which the route couldn't reach, so Brandi Sanders stayed out in the street.
+  - With the café's recorded position no longer set aside, staff outside it are walked back on the game's own routes.
+
 ## 2.4.6
 
 ### Fixes

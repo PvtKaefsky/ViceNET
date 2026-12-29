@@ -18,6 +18,7 @@ import (
 	"math"
 	"math/rand"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -55,7 +56,7 @@ func floorKey(in int64, z float64) string { return fmt.Sprintf("%d@%d", in, int(
 func usableNative(p WorkplacePremises) []NativeWorkAnchor {
 	var out []NativeWorkAnchor
 	for _, a := range p.Native {
-		if a.Bad || a.InteriorID <= 0 {
+		if a.InteriorID <= 0 { // (a 2.4.6 test build set some aside as "bad": a game worker really stood there, so never)
 			continue
 		}
 		out = append(out, a)
@@ -242,6 +243,7 @@ func recordNativeWorkAnchor(key, place, propID string, a NativeWorkAnchor) bool 
 	p.Native = append(p.Native, a)
 	p.NativeAt = time.Now()
 	p.NativeRev++
+	innerFromNativeLocked(place, p)
 	stationAutoInteriorLocked(place) // (2.4.6) an inside found there: Interior only, unless the player chose
 	nanchMu.Lock()
 	nativeDirty = true
@@ -322,15 +324,18 @@ func validateNativeWorkAnchor(a NativeWorkAnchor) (NativeWorkAnchor, bool) {
 		return a, false // can't tell now (not loaded): asked again later
 	}
 	gs, _ := gameSess.Load().(string)
-	a.Checked = gs
-	if in <= 0 || math.Hypot(pos.X-req.X, pos.Y-req.Y) > 1.25 || math.Abs(pos.Z-req.Z) > 0.75 {
-		a.Bad, a.Valid = true, false
+	a.Checked, a.Bad = gs, false
+	// a game worker really stood there: it's never thrown out. The game's safe spot only gives the floor's exact
+	// height when it's right there (it often snaps to the doorway or the pavement instead: then the floor is taken
+	// as 1 m below where the worker's position was)
+	if in > 0 && math.Hypot(pos.X-req.X, pos.Y-req.Y) <= 1.25 && math.Abs(pos.Z-req.Z) <= 0.75 {
+		if in != a.InteriorID { // the same rooms under another ID this session: the position is kept, the ID refreshed
+			a.InteriorID = in
+		}
+		a.FloorZ, a.Valid = pos.Z, true
 		return a, true
 	}
-	if in != a.InteriorID { // the same rooms under another ID this session: the position is kept, the ID refreshed
-		a.InteriorID = in
-	}
-	a.FloorZ, a.Valid, a.Bad = pos.Z, true, false
+	a.FloorZ, a.Valid = a.Z-pedRootUp, true
 	return a, true
 }
 
@@ -368,6 +373,7 @@ func checkNativeAnchors(key string) {
 			}
 		}
 		x.NativeRev++
+		innerFromNativeLocked(x.Place, x)
 		premisesCacheLocked()
 	}
 	staffMu.Unlock()
@@ -446,10 +452,11 @@ func pickNativeWorkAnchor(e Employee, s *Snapshot) (WorkPosition, float64, bool)
 		}
 		return s != nil && !onScreen(s, anchors[i].X, anchors[i].Y) && onScreen(s, anchors[j].X, anchors[j].Y)
 	})
+	// a spot beside one: the game's own safe spot, right there, inside (an interior), on that floor, nobody on it
 	check := func(x, y, floorZ float64, in int64) (WorkPosition, bool) {
 		req := WorkPosition{x, y, floorZ}
 		pos, got, ok := workProbe(req)
-		if !ok || got <= 0 || got != in || math.Hypot(pos.X-x, pos.Y-y) > 1.25 || math.Abs(pos.Z-floorZ) > 0.75 || !free(pos.X, pos.Y, pos.Z) {
+		if !ok || got <= 0 || math.Hypot(pos.X-x, pos.Y-y) > 1.25 || math.Abs(pos.Z-floorZ) > 0.75 || !free(pos.X, pos.Y, pos.Z) {
 			return WorkPosition{}, false
 		}
 		return pos, true
@@ -463,10 +470,8 @@ func pickNativeWorkAnchor(e Employee, s *Snapshot) (WorkPosition, float64, bool)
 		if !free(a.X, a.Y, fz) {
 			continue
 		}
-		if tries++; tries > 6 {
-			break
-		}
-		if pos, ok := check(a.X, a.Y, fz, a.InteriorID); ok && reserveNativeWorkAnchor(pos) {
+		// the worker's own spot: where they really stood (no check needed), when nobody's on it
+		if pos := (WorkPosition{a.X, a.Y, fz}); reserveNativeWorkAnchor(pos) {
 			return pos, a.Heading, true
 		}
 	}
@@ -635,4 +640,68 @@ func nativeAction(place, action string) (string, error) {
 		return "Manual boundaries: only the outline you recorded", nil
 	}
 	return "", fmt.Errorf("unknown action %q", action)
+}
+
+// employeeKeptInside (2.4.6): an inside-only employee at work, talking to someone outside the place: they stay in
+// (they don't walk out of the shop to the player 40 m off).
+func employeeKeptInside(speaker, target string) bool {
+	k := npcKeyFor(speaker)
+	e, ok := employeeByKey(k)
+	if !ok || e.Status != "active" || stationOf(e.WorkName) != stationInterior {
+		return false
+	}
+	s := currentWorld()
+	if s == nil || !e.onDuty(s) {
+		return false
+	}
+	tx, ty, tz, tin := 0.0, 0.0, 0.0, int64(-1)
+	if target == "player" || target == "" {
+		tx, ty, tz, tin = s.Player.X, s.Player.Y, s.Player.Z, s.Player.Interior
+	} else if p, ok := s.ped(target); ok {
+		tx, ty, tz = p.X, p.Y, p.Z
+		if p.Int != nil {
+			tin = *p.Int
+		}
+	} else {
+		return false
+	}
+	if prem, ok := confinedPremises(e); ok {
+		return premisesRegionAt(prem, WorkPosition{tx, ty, tz}, tin, "", 2) == ""
+	}
+	if sp, ok := innerOf(e.WorkName); ok && sp.Interior > 0 {
+		return tin != int64(sp.Interior)
+	}
+	return false
+}
+
+// innerFromNativeLocked: the place's inside spot (where staff go when nothing else is known) moved to where the
+// game's own staff worked, when it isn't near any of those already (it was where the player stood: the doorway).
+// staffMu held.
+func innerFromNativeLocked(place string, p *WorkplacePremises) {
+	k := strings.ToLower(strings.TrimSpace(place))
+	if k == "" || len(p.Native) == 0 {
+		return
+	}
+	if sp := staff.Inner[k]; sp != nil {
+		for _, a := range p.Native {
+			if math.Hypot(sp.X-a.X, sp.Y-a.Y) < 3 && math.Abs(sp.Z-(a.Z-pedRootUp)) < 2.5 {
+				return
+			}
+		}
+	}
+	best := p.Native[0]
+	for _, a := range p.Native {
+		if a.Scenario && !best.Scenario {
+			best = a
+		}
+	}
+	fz := best.FloorZ
+	if fz == 0 {
+		fz = best.Z - pedRootUp
+	}
+	if staff.Inner == nil {
+		staff.Inner = map[string]*innerSpot{}
+	}
+	staff.Inner[k] = &innerSpot{X: best.X, Y: best.Y, Z: fz, Interior: int(best.InteriorID), At: time.Now()}
+	delete(staff.NoInner, k)
 }

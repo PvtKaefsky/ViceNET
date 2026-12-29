@@ -90,19 +90,19 @@ func TestNativeAnchors246(t *testing.T) {
 	if len(raw.Native) != 10 || len(floors) != 3 {
 		t.Fatalf("a new floor replaces one: %d positions, %d floors", len(raw.Native), len(floors))
 	}
-	// checked with the game: the floor below doesn't stand where it says (the probe puts it outside): set aside
+	// checked with the game: never thrown out (a worker really stood there); the floor below, where the game's safe
+	// spot snaps elsewhere, keeps its own height (1 m under the worker's position)
 	checkNativeAnchors(key)
 	raw, _ = premisesRawByKey(key)
-	good, bad := 0, 0
 	for _, x := range raw.Native {
-		if x.Bad {
-			bad++
-		} else if x.Valid && math.Abs(x.FloorZ-(up-pedRootUp)) < 0.01 {
-			good++
+		want := x.Z - pedRootUp
+		if !x.Valid || x.Bad || math.Abs(x.FloorZ-want) > 0.01 {
+			t.Fatalf("checked: %+v", x)
 		}
 	}
-	if bad != 2 || good != 8 {
-		t.Fatalf("checked: %d good, %d set aside", good, bad)
+	// the inside spot (where staff go when nothing else is known) is one of the workers' spots
+	if sp, ok := innerOf(place); !ok || math.Hypot(sp.X-raw.Native[0].X, sp.Y-raw.Native[0].Y) > 30 || sp.Interior != 900 {
+		t.Fatalf("inside spot: %+v", sp)
 	}
 	// the asi gets automatic areas (8 m around the spots, on their floor)
 	eff, _ := premisesByKey(key)
