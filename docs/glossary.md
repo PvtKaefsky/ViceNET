@@ -53,7 +53,6 @@
 | Save chain | companion | A named set of save files, one of which is current, that keeps its own people, memories, relations, phone, staff and jobs. | `cfg.SaveChain`, `chainDir` | save slot, profile |
 | Store | companion | One kind of saved data of a save chain, held in memory and written to its own JSON file. | `storeLoad`, `storeWrite` | database |
 | Set-aside file | companion | A store file that could not be read, kept beside the new one with `.bad`, `.bad-2` and so on added to its name. | `storeSetAside` | backup |
-| Late reply | companion | A provider's reply that arrives after the save chain it was asked for was switched, and is dropped. | `withNPCIn` | stale answer |
 | Re-embedding | companion | Computing the vector of a memory again because it was saved with another embedding model than the configured one. | `reembedStale` | migration |
 | Shared event | companion | A recent event, such as a text or an agreed meeting, that only its two participants have. | `emitShared` | private event |
 | Job outfit | companion | A whole outfit a job gave a person, recorded so that it is never taken for their own. | `noteJobOutfit`, `jobOutfit` | uniform |
@@ -72,16 +71,23 @@
 | Job card | companion | The lines under an offer's text on the phone: the job's title, steps, reward, place, and expiry or state. | `questCardLines` | quest panel |
 | Safe spot | companion | A place on the game's own walking map near a person, such as a pavement, which the game names on request, and which counts for a person left on a road when it is outdoors and at most 40 metres away. | `PEDSAFE`, `pedSafeSpot` | safe place, pavement |
 | Current step | companion | The step of a running job that the player has to do now, whose people are not sent off a road. | `inQuestStep`, `liveSteps` | next step |
-| Mission maker | companion | The dashboard tab where the player picks a mission template, or two or three mission parts, for a job, `Конструктор заданий` in Russian, where mission is the name upstream shows for a job. | `companion/quest_templates.go` | quest editor |
+| Mission maker | companion | The dashboard tab where the player picks a mission template, or one to five mission parts, for a job, `Конструктор заданий` in Russian, where mission is the name upstream shows for a job. | `companion/quest_templates.go` | quest editor |
 | Mission part | companion | A type of step that the mission maker offers, with the label it shows. | `questBlock` | block |
-| Mission template | companion | A ready order of two or three mission parts with a story idea, from which the `default` role writes a job. | `questTemplate`, `questTemplates` | preset |
+| Mission template | companion | A ready order of one to five mission parts with a story idea, from which the `default` role writes a job. | `questTemplate`, `questTemplates` | preset |
 | Walk-in customer | companion | A person ViceNET spawns to come up to an employee at work, ask for what the place offers and leave, `клиент` in Russian. | `customer`, `customerOf` | visitor |
 | Customer-facing role | companion | A role of employees marked so that walk-in customers come to everyone in it, `Работа с клиентами?` in Russian, which is a different thing from the LLM use called a role. | `CustomerFacing`, `roleCustomerFacing` | |
-| Companion menu | game | The option beside the game's `Greet` and `Taunt` on a person who is with the player, with choices for handing over items and guns, holding hands and animations, `Компаньон` in Russian, which is a different thing from the program `ViceNet.exe`. | `onCompanionMenu`, `PMENU`, `PMPAGE` | partner menu |
+| Companion menu | game | The option beside the game's `Greet` and `Taunt` on a person who is with the player, with choices for handing over items, bags and guns, holding hands and animations, `Компаньон` in Russian, which is a different thing from the program `ViceNet.exe`. | `onCompanionMenu`, `PMENU`, `PMPAGE` | partner menu |
+| Interact menu | game | The option beside the game's `Greet` and `Taunt` on a calm person who is not with the player, with choices for giving an item and for greetings, hugs and kisses, `Взаимодействие` in Russian. | `interactPeople`, `interactDo` | companion menu |
 | Streamed reply | companion | A reply that the provider sends in pieces while the model writes it. | `chatStream` | |
-| Early line | companion | The spoken line of a streamed reply, taken from the pieces that have arrived and spoken before the reply has ended. | `lineReady`, `chatEarly` | |
+| Early line | companion | The spoken line of a streamed reply, taken from the pieces that have arrived and spoken before the reply has ended. | `lineReady`, `spokenBy` | |
 | Invitation | companion | A companion's or another person's proposal to do something together, such as a meal, a drink or a ride, which the player accepts, declines or postpones in words. | `Offer`, `newOffer` | job offer |
 | Situation | companion | What the player and the people nearby are doing now, such as a meal or a robbery, recognised from the game with a confidence and told to the people it concerns. | `ActivitySession`, `situationNote` | |
 | Companion needs | companion | The seven values of a companion from 0 to 100, hunger, thirst, fatigue, boredom, stress, social and fun, that lead to suggested activities. | `needs`, `needsTick` | |
 | Whispering party | companion | The player and the companions while the party's state is `Stealth`, `Cautious` or `Recovering`, when companions whisper. | `partyStealthState`, `stealthWhisper` | |
 | Driving supervisor | game | The part of the plugin that keeps the cars of employees and companions driving behind the player. | `CARFOL`, `carfolTick` | |
+| Short request | companion | The request for a person's line that ViceNet cuts to a token budget by the kind of line, leaving out the least useful parts first. | `compileDialogueContext`, `ctx_optimize` | compact prompt |
+| Choice of actions | companion | The ranking of the actions a person can do by how well they fit the line and the moment, whose best ones the short request offers the AI. | `rankActions`, `retrieveActions`, `actHeard` | action filter |
+| Importance of a line | companion | A number from 0 to 9 that a spoken line gets from its words, which counts towards whether it becomes a memory. | `lineImportance` | priority |
+| Outing | companion | A job of the category `hangout`, in which the player spends time with one or more people and no money is paid, `встреча` in Russian. | `HangoutInfo` | party, meeting |
+| World Registry | companion | The records of a save chain on who owns, runs and belongs to what: properties, organizations, offices, gang territory and official vehicles, `Реестр мира` in Russian. | `companion/worldreg.go`, `world_registry.json` | Living World |
+| Question about an earlier save | companion | The question whether to wipe what ViceNet recorded after the point an earlier save goes back to, asked in the game and on the dashboard. | `rollbackAsk`, `saveAskShow` | rollback prompt |
