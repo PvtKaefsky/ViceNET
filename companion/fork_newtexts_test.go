@@ -351,7 +351,7 @@ func Test_I18N_37_ContactElsewhereInRussian(t *testing.T) {
 	const claim = "I'm in your car."
 	for code, want := range map[string]string{"ru": "Я пока не рядом.", "en": "I'm not with you yet."} {
 		withLanguage(t, code, nil)
-		for _, s := range []string{claim, "IN PERSON: I got in.", "*gets out, knocks on your window*"} {
+		for _, s := range []string{claim, "IN PERSON: I got in.", "*gets out, knocks on your window*", "Сижу в твоей машине."} {
 			if got := groundPhoneReply(s, textPresence{}); got != want {
 				t.Errorf("%s: %q becomes %q, want %q", code, s, got, want)
 			}
