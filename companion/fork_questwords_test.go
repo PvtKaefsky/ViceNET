@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -262,6 +264,35 @@ func Test_RUORD_104_OutingAgreedOn(t *testing.T) {
 		}
 		if !setUp() {
 			t.Errorf("with %d guests the outing is not set up", guests)
+		}
+	}
+}
+
+func Test_TALK_56_GroupNamedInRussian(t *testing.T) {
+	ps := biz236People(t, 'g', "Dana Cruz", "Masha Orlova", "Lena Fox")
+	withLanguage(t, "ru", map[string]string{nameFormKey + "Masha Orlova": "Маша Орлова", nameFormKey + "Lena Fox": "Лена Фокс"})
+	setWorld(snap(Ped{ID: ps[0].ID, Human: true, HP: 200, X: 2}))
+	for _, p := range ps {
+		withNPC(p.Key, func(n *NPC) { n.First, _, _ = strings.Cut(n.Name, " ") })
+	}
+	host := npcSnapshot(ps[0].Key)
+	for _, c := range []struct {
+		act   func(map[string]string)
+		names []string
+	}{
+		{func(prm map[string]string) { actionByName("PlanHangout").run(currentWorld(), host, prm) }, []string{"Маша и Лена", "Masha and Lena", "Маша Орлова, Лена", "Машу и Лену"}},
+		{func(prm map[string]string) { phonePlanHangout(host, prm) }, []string{"Маша и Лена", "Masha, Lena"}},
+	} {
+		for _, names := range c.names {
+			hangoutOffered(t, &hangoutPlan{ID: "none"})
+			c.act(map[string]string{"participants": names, "activity": "drinks"})
+			p := latestPlan(host.Key)
+			if p == nil {
+				t.Fatalf("%q: no plan", names)
+			}
+			if !slices.Equal(p.Participants, []string{ps[1].VNID, ps[2].VNID}) {
+				t.Errorf("%q: the plan holds %v", names, p.Participants)
+			}
 		}
 	}
 }

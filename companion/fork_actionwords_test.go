@@ -255,3 +255,69 @@ func Test_ActionWords_OtherLanguage(t *testing.T) {
 		t.Errorf("turned into %q", got)
 	}
 }
+
+func Test_TALK_51_PoliceCalledOff(t *testing.T) {
+	withLanguage(t, "ru", nil)
+	s := snap()
+	s.Player.Wanted = 2
+	if !actionByName("CallOffPolice").eligible(Ped{ID: "ped-act"}, NPC{Key: "act-test", Occupation: "Mayor"}, s) {
+		t.Fatal("a mayor may not call off the police")
+	}
+	for _, said := range []string{"Отзови копов", "Сделай так, чтобы полиция от меня отстала"} {
+		if rep, text := actRequest(t, said, registeredActions()); !strings.Contains(actHeard(said), "call off the police, drop the chase") || !strings.Contains(text, "\n- CallOffPolice(") {
+			t.Errorf("%q: %q, offered %v", said, actHeard(said), rep.Selected)
+		}
+	}
+	if got := actHeard("Вызови полицию"); strings.Contains(got, "call off") {
+		t.Errorf("a call to the police gives %q", got)
+	}
+}
+
+func Test_TALK_52_WhoseBusinessIsSold(t *testing.T) {
+	withLanguage(t, "ru", nil)
+	const sold, bought = "sell you my", "buy the business you own"
+	for _, c := range []struct {
+		said, words, others string
+		acts                []string
+	}{
+		{"Продаю тебе это здание за миллион", sold, bought, []string{"BuyFromPlayer"}}, {"Купи у меня этот бар", sold, bought, []string{"BuyFromPlayer"}},
+		{"Хочешь купить мой бар?", sold, bought, []string{"BuyFromPlayer"}}, {"Хочешь купить у меня бар?", sold, bought, []string{"BuyFromPlayer"}},
+		{"Продай мне бар", bought, sold, []string{"OfferBusinessForSale", "CallWorkplaceOwner"}}, {"Хочу купить твой бар", bought, sold, []string{"OfferBusinessForSale", "CallWorkplaceOwner"}},
+	} {
+		heard := actHeard(c.said)
+		if !strings.Contains(heard, c.words) || strings.Contains(heard, c.others) {
+			t.Errorf("%q gives %q", c.said, heard)
+		}
+		rep, text := actRequest(t, c.said, registeredActions())
+		if !slices.ContainsFunc(c.acts, func(a string) bool { return strings.Contains(text, "\n- "+a+"(") }) {
+			t.Errorf("%q: want one of %v, got %v", c.said, c.acts, rep.Selected)
+		}
+	}
+	for _, said := range []string{"Продам тебе пиво в баре", "Хочешь мой дом посмотреть?", "Хотите наш клуб посетить?", "Я не продаю свой бар"} {
+		if got := actHeard(said); strings.Contains(got, sold) {
+			t.Errorf("%q gives %q", said, got)
+		}
+	}
+	if got := actHeard("Хочешь мой бар?"); !strings.Contains(got, sold) {
+		t.Errorf("the player's bar offered gives %q", got)
+	}
+}
+
+func Test_TALK_53_SlowDance(t *testing.T) {
+	withLanguage(t, "ru", nil)
+	const said = "Потанцуем медленный танец"
+	acts := registeredActions()
+	for i, a := range acts {
+		if a.Name == "PairedAnimWithPlayer" {
+			dances := *a
+			dances.Params = `{"anim": "one of: hug, kiss` + danceOffer() + `"}`
+			acts[i] = &dances
+		}
+	}
+	if rep, text := actRequest(t, said, acts); !strings.Contains(actHeard(said), "slow dance") || !strings.Contains(text, "\n- PairedAnimWithPlayer(") {
+		t.Errorf("%q, offered %v", actHeard(said), rep.Selected)
+	}
+	if got := actHeard("Станцуй для меня"); strings.Contains(got, "slow dance") {
+		t.Errorf("any dance gives %q", got)
+	}
+}

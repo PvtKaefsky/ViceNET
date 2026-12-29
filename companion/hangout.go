@@ -1662,7 +1662,7 @@ var hangoutPlanRe = regexp.MustCompile(`(?i)\b(make|come up with|think of|plan) 
 // he's answering says go), else it waits for his yes.
 func phonePlanHangout(n NPC, prm map[string]string) string {
 	var people []string
-	for _, w := range strings.Split(prm["participants"], ",") {
+	for _, w := range strings.Split(questWordGroup(prm["participants"]), ",") {
 		if w = strings.TrimSpace(w); w == "" {
 			continue
 		}
@@ -1727,7 +1727,7 @@ func hangoutActions() []*ActionDef {
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
 				var people []string
 				// (2.3.8) "Marlene and Rosalind" is two people (it was looked up as one name, and nobody was added)
-				parts := regexp.MustCompile(`(?i)\s*(?:,|&|\band\b|\bplus\b)\s*`).Split(prm["participants"], -1)
+				parts := regexp.MustCompile(`(?i)\s*(?:,|&|\band\b|\bplus\b)\s*`).Split(questWordGroup(prm["participants"]), -1)
 				for _, w := range parts {
 					if w = strings.TrimSpace(w); w == "" {
 						continue

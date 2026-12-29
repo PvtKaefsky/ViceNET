@@ -53,6 +53,56 @@ func Test_COMP_19_ShortWordsInsideNames(t *testing.T) {
 	}
 }
 
+func Test_TALK_54_PlaceSoldByItsRussianName(t *testing.T) {
+	const first, second = "Adelphia Jewelry", "Adega Paradise"
+	old := giveToPlayer
+	t.Cleanup(func() { giveToPlayer = old })
+	for _, said := range []string{forkPlaces[second], second} {
+		withLanguage(t, "ru", nil)
+		worldTestReset(t)
+		loadStaff()
+		var ids []string
+		for i, name := range []string{first, second} {
+			if forkPlaces[name] == "" {
+				t.Fatalf("%s has no Russian name", name)
+			}
+			x := 6000 + float64(i)*300
+			places = append(places, Place{X: x, Y: x, Name: name, Category: "Shops"})
+			p, b := biz236Setup(t, name, x, x)
+			if _, _, err := setBusinessOwner(p.ID, b.ID, "player", "test"); err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, b.ID)
+		}
+		buyer := biz236People(t, 'v', "Bea Buyer")[0]
+		paid := 0
+		giveToPlayer = func(a int) int { paid += a; return payDone }
+		prm := map[string]string{"place": said, "price": "2,4 млн"}
+		actionByName("BuyFromPlayer").run(currentWorld(), npcSnapshot(buyer.Key), prm)
+		kept, _, _ := businessByID(ids[0])
+		sold, _, _ := businessByID(ids[1])
+		if paid != 2400000 || kept.OwnerID != "player" || sold.OwnerID != npcSnapshot(buyer.Key).VNID {
+			t.Errorf("%q: paid %d, the first is owned by %s, the second by %s (%s)", said, paid, kept.OwnerID, sold.OwnerID, prm["_failed"])
+		}
+	}
+}
+
+func Test_TALK_55_LeaderNamedInRussian(t *testing.T) {
+	withLanguage(t, "ru", nil)
+	worldTestReset(t)
+	loadStaff()
+	p, b := biz236Setup(t, "Leader Test Cafe", 5700, 5700)
+	ps := biz236People(t, 'w', "Eddie Lewis", "Wendy Waiter")
+	withForm(t, "Eddie Lewis", "Эдди Льюис")
+	biz236Bind(t, b.OwnerID, ps[0])
+	withNPC(ps[1].Key, func(n *NPC) { n.ObservedWorkProperty, n.ObservedWorkSite = p.ID, b.Name })
+	for name, want := range map[string]string{"Эдди": "owner", "Эдди Льюиса": "owner", "Eddie": "owner", "Борис": ""} {
+		if got := workplaceLeaderNamed(npcSnapshot(ps[1].Key), name); got != want {
+			t.Errorf("%q is %q, want %q", name, got, want)
+		}
+	}
+}
+
 func Test_RUORD_102_WhoOwnsThePlace(t *testing.T) {
 	withLanguage(t, "ru", nil)
 	worldTestReset(t)

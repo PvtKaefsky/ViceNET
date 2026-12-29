@@ -432,7 +432,7 @@ func sellToNPC(n NPC, place string, price int, includeBuilding bool) (string, er
 		return "", errors.New(playerName() + " owns nothing to sell")
 	}
 	pick := -1
-	pl := strings.ToLower(workplaceName(place))
+	pl := strings.ToLower(workplaceName(soldPlace(place, hs)))
 	for i, h := range hs {
 		hn := strings.ToLower(workplaceName(h.name))
 		if pl != "" && (strings.Contains(hn, pl) || strings.Contains(pl, hn)) {
