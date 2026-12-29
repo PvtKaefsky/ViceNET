@@ -25,6 +25,9 @@ func Test_VANILLA_2_PlaceholderInRussian(t *testing.T) {
 	updateConfig(func(c *Config) {
 		c.LogVanillaSpeech, c.OverheadVanilla, c.SubtitleMode, c.Subtitles, c.TranscribeVanilla = true, true, "bottom", true, false
 	})
+	uiMu.Lock()
+	subs = nil
+	uiMu.Unlock()
 	onVanillaSpeech("vn-test-1", joaat("GENERIC_HI"), false)
 	want := "(" + forkRu["says hi"] + ")"
 	uiMu.Lock()
@@ -33,6 +36,7 @@ func Test_VANILLA_2_PlaceholderInRussian(t *testing.T) {
 		text = subs[0].text
 	}
 	uiMu.Unlock()
+	closeMenu()
 	if text != want || !strings.Contains(render(), want) {
 		t.Errorf("placeholder %q, want %q", text, want)
 	}
@@ -50,6 +54,7 @@ func Test_VANILLA_3_RealWordsAsTheyAre(t *testing.T) {
 	}
 	showSubtitleFor("vn-test-3", "Dustin", "("+forkRu["says hi"]+")", 0xBFBFBFFF)
 	showSubtitleFor("vn-test-3", "Dustin", words, 0)
+	closeMenu()
 	if out := render(); !strings.Contains(out, words) || strings.Contains(out, forkRu["says hi"]) {
 		t.Errorf("%s", out)
 	}
