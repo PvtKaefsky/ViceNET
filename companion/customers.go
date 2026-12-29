@@ -112,8 +112,11 @@ func custTick() {
 			continue
 		}
 		p, ok := s.ped(n.ID)
-		if !ok || p.Dead || p.Down || p.Veh || p.Combat || math.Hypot(p.X-e.WorkX, p.Y-e.WorkY) > 35 {
+		if !ok || p.Dead || p.Down || p.Veh || p.Combat {
 			continue
+		}
+		if conf, in := empInPremises(e, p); (conf && !in) || (!conf && math.Hypot(p.X-e.WorkX, p.Y-e.WorkY) > 35) {
+			continue // (2.4.5) recorded premises: only someone inside them serves (not one through a wall)
 		}
 		custMu.Lock()
 		next, seen := custNext[e.Key]
@@ -303,7 +306,13 @@ func custStep(s *Snapshot, cu *customer) {
 	}
 	e, isEmp := employeeByKey(cu.Emp)
 	ep, epOK := s.ped(cu.EmpID)
-	empGone := !isEmp || !epOK || ep.Dead || ep.Down || math.Hypot(ep.X-e.WorkX, ep.Y-e.WorkY) > 35 || isCompanionNPC(npcSnapshot(cu.Emp))
+	empGone := !isEmp || !epOK || ep.Dead || ep.Down || isCompanionNPC(npcSnapshot(cu.Emp))
+	conf := false
+	if !empGone {
+		in := false
+		conf, in = empInPremises(e, ep)
+		empGone = (conf && !in) || (!conf && math.Hypot(ep.X-e.WorkX, ep.Y-e.WorkY) > 35)
+	}
 	switch cu.Stage {
 	case "coming":
 		if empGone || math.Hypot(s.Player.X-e.WorkX, s.Player.Y-e.WorkY) > 220 {
@@ -318,7 +327,11 @@ func custStep(s *Snapshot, cu *customer) {
 		// (2.2.14) the employee sees them coming and walks over to meet them (not waiting like a statue)
 		if d < 14 && !cu.Met && !ep.Combat && !ep.Veh {
 			cu.Met = true
-			sendCmd("ACT", "approach", cu.EmpID, cu.ID, "")
+			if !conf { // (2.4.5) kept to their premises: they wait at their spot; the customer comes in to them
+				sendCmd("ACT", "approach", cu.EmpID, cu.ID, "")
+			} else {
+				sendCmd("ACT", "face", cu.EmpID, cu.ID, "")
+			}
 		}
 		if d > 3.2 {
 			if time.Since(cu.TalkAt) > 9*time.Second { // every 9 s: re-aim at the employee; not moving = stuck
@@ -330,7 +343,15 @@ func custStep(s *Snapshot, cu *customer) {
 				}
 				cu.LastX, cu.LastY = p.X, p.Y
 				if cu.Stuck >= 2 && d < 60 { // caught on something for 18 s+: set down on safe ground by them, out of sight
-					if x, y, z, _, ok := pedSafeSpot(ep.X+4, ep.Y+4, ep.Z); ok && !onScreen(s, p.X, p.Y) && !onScreen(s, x, y) {
+					x, y, z, ok := 0.0, 0.0, 0.0, false
+					if prem, c := confinedPremises(e); c { // (2.4.5) inside the premises, by the employee
+						if a, found := nearestPremisesAnchor(prem, ep); found {
+							x, y, z, ok = a.X, a.Y, a.Z+0.3, true
+						}
+					} else {
+						x, y, z, _, ok = pedSafeSpot(ep.X+4, ep.Y+4, ep.Z)
+					}
+					if ok && !onScreen(s, p.X, p.Y) && !onScreen(s, x, y) {
 						placePed(cu.ID, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z))
 						docWrite("staff", "a customer was stuck on the way: moved by the employee (out of your sight)")
 					}

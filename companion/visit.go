@@ -1084,6 +1084,9 @@ func visitReason(v *Visit) string {
 
 // arrivalLine: right there with them: the first thing they say in person.
 func arrivalTrig(v *Visit) string {
+	if strings.HasPrefix(v.Why, "you're the ") { // (2.4.4) a business's owner or manager called over at work
+		return "(You just walked up in person: " + v.Why + ". Say what you'd say right now, to them.)"
+	}
 	own := ""
 	if v.Reason != "" { // (2.1.31) a Director visit: their own idea, for a reason
 		own = ". You came on your own: nobody called or invited you. Why you came: " + v.Reason + ". Open with that, in your own words (say why you're here), don't ask them what's going on or act like they called you"

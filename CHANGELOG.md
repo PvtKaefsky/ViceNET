@@ -1,5 +1,194 @@
 # ViceNet changelog
 
+## 2.4.9
+
+- **One place, two names, is now one property.** ViceNet's place list and the game's own business list name the same building differently: the game adds the district to every branch ("Mezzasega Espresso - Tequesta"), the place list doesn't ("Mezzasega Espresso"). The two were merged by exact name only, so such a building became two places, and the World Registry gave each its own property and owner.
+  - A name and the same name with " - <district>" after it, within about 200 ft of each other, now count as one place. Looking up either name finds the property already registered, so no second one is made.
+  - Pairs already in your registry: one is kept and the other counts as it. The one kept is the one in use (your business, your staff's workplace, a quest, tenants, a dashboard edit). If both are in use, neither is touched. The one kept gets the other's height if it has none.
+  - Nothing is deleted. The other record stays in the save as it was, so anything still pointing at it keeps working. It's only left out of lists, searches and the World Registry's own choices.
+- **Contacts need a reason to ask you.** The job writer used to be told who the contact is and one word for how they stand with you, nothing about you. So people who barely knew you texted confidential papers to deliver, and two thirds of their jobs were pickups and deliveries. It's now also told:
+  - what that person knows of you (your player bio, as they'd know it);
+  - your record with them and with everyone: jobs done, failed or dropped, let expire, turned down;
+  - your businesses and staff.
+  
+  A job must have a reason it's you who's asked, and someone important doesn't hand confidential papers or money to someone they've no record with.
+- **Fewer pickups and deliveries.** When more than 35% of the last 6 jobs your contacts texted were pickups or deliveries, the next job isn't one; a job that is gets written again. Set under Missions > Settings: "Pickups and deliveries at most (%)" (100 turns it off).
+
+## 2.4.8
+
+- **Texts use the phone message notification again.** 2.4.5 moved incoming texts onto the general notification card. Texts are back on the phone message notification they used up to 2.4.4; it is used only for texts. No other notification changed.
+- **Staff at the Fleeca bank weren't seen.** Two fixes:
+  - The positions recorded from the game's tellers were half a metre lower than the other staff positions (they were seated). Taking the floor as 1 m below those positions put the floor, and the bank's inside spot, under the real floor. A floor is now worked out from all the positions in that interior, and the inside spot set by 2.4.7 is corrected on start.
+  - An employee standing in an interior's rooms that the game hasn't made part of those rooms isn't drawn: the text box says they're right by you and nobody is there. When you're in the same interior, they're now put into your room, and that's taken off again when they leave the interior. The log shows "staff room" each time.
+  - The same recorded position kept twice in a 2.4.6/2.4.7 save is now counted once.
+- **Buildings nobody registered become private residences.** Most of the mansions on Leaf Links, and many other buildings, aren't in the location list, and the game gives an ordinary building no ID a mod can read (only interiors have IDs). Such a building is now noticed when you're on foot either inside an interior or with the camera on its walls. If the World Registry has no property there and the location list names no place within 66 ft, it's registered as a private residence, for example "482 Leaf Links Drive": a three-digit number that's unique on that road, plus the road's name, or the district when the road has no name. Nothing already registered changes. Settings are under World Registry > Events: on/off, and the distance from other properties.
+
+## 2.4.7
+
+- **Staff go to where the game's staff worked.** At Fleeca - Tequesta, 9 positions where the game's own staff worked were kept, then all 9 were set aside as "the game puts a person somewhere else". The game's safe-spot check for a person snaps to the doorway or the pavement from inside a bank. Because of that, Lisa Sanders was brought back at the old inside spot by the door and stayed there.
+  - A position where a game worker really stood is now never thrown out. The check only gives the floor's exact height when its spot is right there; otherwise the floor is taken as 1 m below the worker's position.
+  - Positions set aside by 2.4.6 are used again.
+  - Staff are brought back on those positions directly, a free one first.
+  - Without an outline, staff are kept within about 25 ft of those positions and walk between them, so Lisa goes in from the door.
+  - A place's inside spot, used when nothing else is known, is moved to one of those positions when it wasn't near any of them.
+- **Coffee shop staff wandered off.**
+  - An interior-only employee at work no longer walks out of the place to talk to someone outside. Isabel Alvarado walked from the upstairs café toward Jason at the bank, about 130 ft away.
+  - An employee found standing in the road now walks back to the place's inside spot on its own floor. Before, they were sent to the map coordinates at height 0 (under the map), which the route couldn't reach, so Brandi Sanders stayed out in the street.
+  - With the café's recorded position no longer set aside, staff outside it are walked back on the game's own routes.
+
+## 2.4.6
+
+### Fixes
+
+- **A game crash.** The game crashed inside `TASK::GET_NAVMESH_ROUTE_RESULT`, which ViceNet called each time it logged a companion's route. It failed reading route data that a companion with no route doesn't have. The crash report names that native's address. ViceNet only ever logged the result, so it's no longer called.
+- **Quest places with no height (The Hog House Bar).** ViceNet now looks for ground 50 and 115 ft out around the place as well, because the place's own point can be inside a building. If nothing is found within about 500 ft, it uses the ground the player is standing on.
+
+### Staff placed by where the game's own staff worked
+
+- **Positions are kept automatically.** In a place you own, ViceNet keeps where the game's own staff worked: the exact position, heading, floor and interior.
+  - When ViceNet sends one home, the asi reads their position first, before any task is cleared or the body is hidden.
+  - At a club, or with sending staff home turned off, ViceNet takes the positions from the staff who stay at work there.
+  - It doesn't keep staff who are walking, fleeing, fighting or hurt, positions outside or underground, or positions outside an outline you recorded.
+  - It keeps at most 10 distinct positions per place by default, and other floors are kept apart. Once the limit is reached, a newly seen floor or interior replaces a spot on the floor with the most spots. Set the number under Enterprises → Locations: Maximum automatic workplace positions (1-30).
+  - The positions are written to disk together, at most every 5 seconds.
+- **They're checked with the game.** Each session, every position is checked: the game's safe spot for a person there must be on that floor and in that interior. That gives the floor's exact height. If the game puts a person somewhere else, the position is set aside. If an interior's ID has changed between sessions, it's refreshed and the position is kept.
+- **Bringing staff back at an interior-only place** tries these in order:
+  1. A free position where the game's staff worked, out of sight first.
+  2. A checked spot 4 to 8 ft beside one.
+  3. The recorded premises' spots.
+  4. The inside spot.
+
+  If none of these is available, the employee is brought back later, never on the street. Each spot is reserved while someone is being spawned there, so two people never land on one spot. A game worker still standing there counts as taking it.
+- **Keeping staff inside.** Without a recorded outline, staff are kept within about 25 ft of those positions, on their floors, in their interiors. There's never one big outline joining spots far apart. An outline you recorded is still the one staff are kept to, and the automatic positions inside it are used as its spots.
+- **Interior only by itself.** Once an inside is found for a place (the game's staff worked there, or an inside spot was found), its staff are stationed Interior only, unless you chose its stationing on the dashboard.
+- **Dashboard.** Enterprises → Locations → Interior and premises… has an Automatic interior detection section:
+  - It shows: status, positions kept and the maximum, floors, interiors, how many were checked with the game, whether a manual outline exists, and when staff were last seen.
+  - Buttons: Record native employee positions (looks at the staff there now and spawns no one), Clear recorded positions, Revalidate positions, Use automatic placement, Use manual boundaries.
+  - The manual outline tools are still there as a backup.
+- **Other fixes in this area.**
+  - The ped ViceNet is about to send home is now noted before the order goes out, so a fast answer from the asi can't be missed.
+  - A business's access check uses only an outline you recorded.
+
+### Homes in the World Registry
+
+- **The location catalogue's homes are registered**, once per save chain and catalogue revision, with one save. That's 94 places under Homes & Apartments.
+  - Each becomes a residence with private-residence access and the usual procedural owner. Owners are lightweight records: no bio, look or body is made for them.
+  - Nothing already registered changes: IDs, owners, designations, businesses, coordinates, mod overrides and your own records all stay as they are.
+  - A home already registered (by its catalogue ID, or the same name at the same spot) isn't added again. Two houses side by side stay two records.
+  - An entry filed under homes that plainly isn't one (a warehouse, an office) is left out.
+  - The catalogue's flags are kept. No interior is claimed until one is found.
+- The catalogue's own place IDs are now kept as each place's stable identity.
+- **IntelEngine:** an empty home can be offered as a Property viewing.
+
+### Dashboard: paged lists
+
+- **World Registry → Properties** is paged by ViceNet.exe.
+  - You see "Showing 51-100 of 1,250 properties", with First, Previous, Next, Last, a page picker and 25 / 50 / 100 / 200 a page.
+  - Search covers: name, ID, owner, district, place, business, manager, designation, description.
+  - Filters combine: Residential, Commercial, Government, Industrial, Warehouse, Hotel, Entertainment, Vacant land. Also any owner, you, a person or an organization. Also confirmed or procedural ownership, occupied, vacant, operating business, employees, interior verified, and automatic employee positions. Also designation, district and source.
+  - Sort by name, type, district, owner, distance from you, value, rent, date bought, or recently registered. Records stay in a stable order.
+  - Clear filters resets everything in one go. Your search and filters are kept while you open a record and come back.
+- **World Registry → People** is paged too.
+- **NPCs page:** paged on the server, with only the list's own details sent (no bios, memories or conversations).
+  - Search by name, job, IDs, ped model or workplace.
+  - Two filters at once from: alive, deceased, persistent, not persistent, nearby, companions, bodyguards, contacts, employees, managers, business owners, property owners, officials, police, gang members, male, female, with a bio, with memories.
+  - Eight sort orders.
+  - Portraits load only for the rows on the page.
+  - Your selection is kept across pages: Select this page, Select all matching, Select none. Clearing still says how many people, and companions and staff are still protected.
+- **Searchable pickers.** The World Registry forms' long lists are searched as you type instead of being sent whole: people, owners, properties, businesses and the game's models. So are the World events test form's person and property.
+- **Faster searching.** Typing waits 300 ms, older searches are cancelled, and a late answer never replaces a newer one.
+- **Still unpaged:** the other long lists, such as event history, conversations and logs.
+
+## 2.4.5
+
+### Fixes from play
+
+- **Interior-only staff upstairs.** At a business on the second floor, interior-only staff stood at the door on the ground floor. At the bank, the new manager stood at the map marker.
+  - 2.4.4 used the work spot as the inside spot whenever the game called it indoors. That was wrong and has been removed.
+  - The inside spot is now looked for on the place's own floor: the height on its World Registry record, the same height the map marker uses.
+  - Standing inside a place you own for 10 seconds makes that spot its inside spot.
+  - Staff brought back at an interior-only place appear at the inside spot.
+- **Texts show as the game's own notification card.** Texts used VISE's phone pill, which VISE draws itself rather than the game (the Brandi Sanders notice). Texts now use the same notification card as every other notice. The ViceNet text box went missing after that pill appeared; the pill is never used now. Nothing else in the HUD changed.
+- **Police at your own property.** Inside a building or business you own, the police now leave you alone as well: `SET_POLICE_IGNORE_PLAYER` and `LAW::_SET_ALL_POLICE_IGNORE_PED` are set, and crimes on your record are discarded once a second (`LAW::_DISCARD_CRIMES_OF_PED`). All three are released when you leave. The names are from 1.0.2.1's own native map and the arguments from the VISE natives header.
+- **Clubs keep their staff.** The game's staff are never sent away at Nine1Nine, The Vault, Jack of Hearts, The Rusty Anchor, Delights Cabaret, or any nightclub, cabaret or strip club. This replaces 2.4.4's rule of more than 40 people.
+- **A nemesis who gets you settles the score.** If a nemesis, or someone who came with them, is fighting you when you're wasted, that nemesis comes off the nemesis list. So does every other nemesis who was there in the fight.
+- **Cars missing their body.** Copying an NPC's car parts onto a spawned car now leaves off parts that aren't on that car's own parts list. A part from another variant (a taxi's) left a car with only its wheels, roof sign and plates. Whether this was the cause of the car you saw can't be checked from the logs.
+- **Quest places with no height.** The Hog House Bar had no height on record, so its marker sat far underground and every attempt to spawn Marco Alvarez searched under the map. When you get within about 1,000 ft of such a place, ViceNet now takes the height of the ground there and keeps it on the quest and the World Registry record.
+
+### Interior recognition and staff confinement
+
+- **Premises:** Enterprises → Locations → Premises… records a business's own floor space, standing inside it in the game:
+  - Use current interior
+  - Record boundary point (at each corner) and Complete boundary
+  - Add floor, Add interior
+  - Record stair connection and Finish stair connection
+  - Set primary entrance
+  - Revalidate premises, Reset premises
+
+  Each floor keeps its interior, its heights and its outline. Outlines whose edges cross are refused. The screen shows a preview of the floors, the checked spots, the activity spots seen used inside, and each employee's floor and where they are now. Each employee can be kept to one floor or allowed on all floors.
+- **Checked spots:** spots to stand are taken from where you walked while recording, then from a grid inside the outline. Each is checked against the game's own safe spot for a person, which must be on that floor and inside that outline. A spot the game moves onto the walkway or the floor below is refused. Interior IDs are checked again in each new game session.
+- **Confinement:** at an interior-only business with recorded premises, the asi gets the premises once per change, not every few seconds. Staff are then kept to them:
+  - They're checked 2.5 times a second.
+  - They're caught while still walking out.
+  - They walk back on the game's routes, never pushed through a wall.
+  - Their time at work goes between the checked spots and the game's activity spots seen inside, each searched for within 0.75 m.
+  - They go between floors only by a recorded stair, and only if they're allowed on every floor.
+  - Fleeing, a fight, being off duty or being a companion all come first.
+- **Respawns** come back on a free checked spot inside, out of sight when one is. If none is free, they come back later; never on the street.
+- **Activity spots** are kept per business, floor and interior. A chair upstairs is not the chair below it, and the shop next door's spots never count.
+- **The map marker** for a business with a primary entrance or more than one floor no longer moves when you change floors.
+- **Your access** to a business you own with recorded premises is checked against those premises. Sharing an interior ID with the shop next door doesn't count.
+- **Customers** are served by staff inside the premises. The employee waits at their spot; they don't walk out to meet the customer.
+- **Not done:** elevators (staff stay on floors they can walk to), and moving a stuck worker by hand while they're out of sight.
+
+### Property as gameplay
+
+- **Rent.** Each business in a building you own that isn't yours pays rent, and so does each person living in a residential building of yours that you don't live in. Vacant buildings and your own businesses pay nothing.
+  - It's paid once a game day, from Enterprises' daily run, into your bank in one payment with one notice.
+  - Each tenant pays according to what the building is worth (a shop pays more than a flat), unless you set an amount per building.
+  - A day is never paid twice, even after a restart. A payment that was under way when the game stopped is never repeated.
+  - A building you sell stops paying at once. A building you buy pays you from the next game day.
+- **Value.** A building's worth is worked out once a game day from what you paid (or its kind and district), its tenants and their rent, and the game days since you bought it. Changes are modest.
+  - Every purchase and sale is kept on the building's record with its price.
+  - BuyFromPlayer now names what's sold: the building alone, the business alone, or both. The name alone no longer decides it.
+- **Who knows.** Each line below is added only when it's relevant, never your whole portfolio:
+  - Tenants, and the staff of tenant businesses, know you're their landlord, and that owning the building isn't owning their business.
+  - Property investors see you as a fellow investor.
+  - Wealthy and professional people who know you see the money behind you. How they feel about it is up to them.
+  - A property manager knows the building, its staff, its tenants and its rent. The staff there know who their manager is.
+- **Staff at a property.** Staff at a home, office or headquarters of yours bring in no takings. Enterprises → Locations now has a Dismiss all staff here button.
+- **Meetings at your places.** "Your office", "Jason's house", "your other property" and your properties' own names now work as places: for meet-ups, visits, quests and directions.
+  - New action, ArrangeMeeting: whoever you're talking to agrees to meet you at one of your properties and brings the people you name. Each of them knows whose place it is and why they're going.
+- **19 new IntelEngine events.** Each can be tested from the dashboard. Your decisions with a tenant move that tenant's relationship with you; pressing the same tenant again costs more.
+  - Tenants: Overdue Rent, Rental Extension Request, Tenant Dispute, Lease Renewal, Tenant Departure, Commercial Expansion Request, Prospective Tenant. A prospective tenant you accept moves in and pays rent.
+  - Buying and selling: Property Acquisition Opportunity, Unsolicited Purchase Offer, Property Portfolio Expansion, Retirement Sale, Investment Opportunity. If you accept an Unsolicited Purchase Offer, the building is sold at the offer.
+  - Meetings held at the property whose designation fits: Private Networking Reception, Corporate Meeting, Investors' Dinner, Residential Gathering, Crew Headquarters Meeting, Private Consultation, Property Manager Meeting.
+- **Portfolio.** Enterprises → Ownership shows:
+  - Totals: properties owned, total worth, total cost, profit or loss, rent a day and rent earned, and staff wages a day.
+  - Filters: residential, commercial, investment, owner-occupied, vacant, with employees.
+  - For each place: its designation, owner, date bought, tenants and occupants, manager and staff, and rent (including any still waiting to be paid).
+
+## 2.4.4
+
+- **Agreeing to a deal counts as agreeing.** On the coffee roast visit (BV-1229-0400-SRKHZE), "we're interested" and then "sure *signs* This is great" were scored as a refusal. Agreeing is now recognised in more ways: we're interested, signing it, "*signs*", this is great, we're in, let's go with you. A step that asks you to accept or refuse now goes by what you actually said, and the judge is only asked when your words don't settle it.
+- **Owners and managers called over act like it.** When an employee calls the owner or manager over, they come on business. They know who asked for them and what was asked, and they go straight to it. They no longer greet the employee like a friend they dropped in on.
+- **Busy places keep their staff.** In a place you own with over 40 people inside (Nine1Nine), the game's staff are no longer taken away. One notice tells you they stay, they know you're their boss, and they're employed through an outside staffing firm, not your payroll. The workers' own lines say the same.
+- **No wanted level in your own property.** Inside a building or business you own, the game's wanted level can't go up, for example from a bank's security cameras when nobody works there. ViceNet sets the maximum wanted level to 0 and sets `0xC6E004E4798B2EC7` on you. In 1.0.2.1's own native map that native is `_SET_WANTED_ACTION_IGNORED_FOR_PED`, not the "disable wanted level" name from older headers; the arguments (you, true/false) are the same. Both are put back when you leave, and they lapse by themselves if ViceNet.exe stops. Nothing changes while you're already wanted. Setting: Security in places you own (full / off).
+- **What a place is now comes first.**
+  - Properties have a designation (Private Residence, Corporate Headquarters, Crew Headquarters, Warehouse, Investment Property and more) and a description in your own words.
+  - The registry's facts about a place go with it into IntelEngine's business visits and customers: its designation, owner, who runs it, access and district.
+  - A building you made a residence (Leaf Links Golf Club) gets no business, sales or customer visits. The police, inspectors, repair crews, people looking for work at the house and trouble can still come.
+  - Anyone at a place you own is told what it is now, over its old name and sign. At Leaf Links Mansion, Paige knows it's your home.
+- **Your buildings pay rent.** A building you own collects rent from each business in it that isn't yours, once a game day. The default is $250 per tenant and can be set per building. GTA VI's cash can't be changed by a script, so rent is kept on the books.
+  - Tenants and everyone there know you're the landlord.
+  - Buying a building now records what you paid and when.
+- **Portfolio.** Enterprises → Ownership shows every building and business you own: what it's used as, what you paid, what it's worth (estimated when nothing was paid on record), tenants, rent a day and rent earned. Edit sets the designation, description, price and rent.
+- **Inside-only staff stay inside their own workplace.**
+  - Indoors isn't enough any more: an employee set to work inside is kept in their workplace's own interior. The shop next door is indoors too.
+  - They're caught as they walk out, after two seconds outside, not only once they've stopped. They walk back on the game's routes to the last spot they were inside, never in a straight line through a wall.
+  - Their walks and the game's activity spots stay within a few metres of the inside spot. An activity spot that took them outside is skipped for ten minutes.
+  - An inside-only workplace with no inside spot found yet uses the work spot when it's indoors; before, its staff were left to go anywhere.
+
 ## 2.4.3
 
 - **Everyone there knows the business is yours.** After Purchase on the pop-up, the manager (Elena Montoya at Mezzasega) still talked about wiring funds and keys: nothing in her next lines said the sale was done. Now everyone within 200 ft of the business, plus the one who sold it and the one who handled the sale, knows for the next 30 minutes that you just bought it, from whom and for how much, and that nothing more is owed. The one who handled it gets a memory of it too (the seller and the staff already did).

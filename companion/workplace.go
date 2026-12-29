@@ -52,6 +52,10 @@ type scenPoint struct {
 	FirstSeen time.Time `json:"first_seen"`
 	Archived  bool      `json:"archived,omitempty"` // (2.2.38) set aside on the dashboard: never used, never re-learned
 	Inside    *bool     `json:"inside,omitempty"`   // (2.2.55) in the game's interior there (nil: not known)
+	// (2.4.5) whose premises it was seen in, on which floor, in which of the game's interiors
+	BusinessID string `json:"businessId,omitempty"`
+	RegionID   string `json:"regionId,omitempty"`
+	InteriorID int64  `json:"interiorId,omitempty"`
 }
 
 type wpBoundary struct {
@@ -206,18 +210,26 @@ func wpObserve(s *Snapshot) {
 	type wk struct {
 		name       string
 		x, y, z, r float64
+		prem       *WorkplacePremises // (2.4.5) recorded premises (inside only): spots only inside them
 	}
 	var works []wk
 	seenW := map[string]bool{}
 	for _, e := range staff.Employees {
 		if e.Status == "active" && e.WorkName != "" && !seenW[e.WorkName] {
 			seenW[e.WorkName] = true
-			works = append(works, wk{e.WorkName, e.WorkX, e.WorkY, e.WorkZ, 0})
+			works = append(works, wk{name: e.WorkName, x: e.WorkX, y: e.WorkY, z: e.WorkZ})
 		}
 	}
 	staffMu.Unlock()
 	if len(works) == 0 {
 		return
+	}
+	for i := range works {
+		if stationOf(works[i].name) == stationInterior {
+			if p, ok := premisesOf(works[i].name); ok && premisesReady(&p) {
+				works[i].prem = &p
+			}
+		}
 	}
 	wplMu.Lock()
 	defer wplMu.Unlock()
@@ -234,16 +246,36 @@ func wpObserve(s *Snapshot) {
 			continue
 		}
 		for _, w := range works {
-			if math.Hypot(p.X-w.x, p.Y-w.y) > w.r || !atWorkHeight(p.Z, w.z) { // (2.2.55) and on its floors
-				continue
-			}
-			id := fmt.Sprintf("%s@%d,%d", w.name, int(math.Round(p.X)), int(math.Round(p.Y)))
-			if math.Abs(p.Z-w.z) > 2.5 && w.z != 0 {
-				id += fmt.Sprintf("@%d", int(math.Round(p.Z))) // (2.2.55) another floor: another spot
+			var id, region string
+			var in int64
+			if w.prem != nil {
+				// (2.4.5) recorded premises: only a spot inside the business's own floor space, its interior
+				// known; one spot per business, floor, interior, position and scenario (an upstairs chair isn't
+				// the chair below it)
+				if p.Int == nil || *p.Int <= 0 {
+					continue
+				}
+				in = *p.Int
+				region = premisesRegionAt(*w.prem, WorkPosition{p.X, p.Y, p.Z}, in, "", 0)
+				if region == "" || region == "stairs" {
+					continue
+				}
+				id = fmt.Sprintf("%s@%s@%d@%d,%d,%d@%08X", w.name, region, in, int(math.Round(p.X)), int(math.Round(p.Y)), int(math.Round(p.Z)), uint32(p.Scnt))
+			} else {
+				if math.Hypot(p.X-w.x, p.Y-w.y) > w.r || !atWorkHeight(p.Z, w.z) { // (2.2.55) and on its floors
+					continue
+				}
+				id = fmt.Sprintf("%s@%d,%d", w.name, int(math.Round(p.X)), int(math.Round(p.Y)))
+				if math.Abs(p.Z-w.z) > 2.5 && w.z != 0 {
+					id += fmt.Sprintf("@%d", int(math.Round(p.Z))) // (2.2.55) another floor: another spot
+				}
 			}
 			pt := wpPoints[id]
 			if pt == nil {
 				pt = &scenPoint{ID: id, Work: w.name, X: p.X, Y: p.Y, Z: p.Z, Scen: uint32(p.Scnt), FirstSeen: now}
+				if w.prem != nil {
+					pt.BusinessID, pt.RegionID, pt.InteriorID = w.prem.BusinessID, region, in
+				}
 				wpPoints[id] = pt
 				wpNote(fmt.Sprintf("spot seen at %s: scenario %08X (%.0f,%.0f,%.0f)", w.name, uint32(p.Scnt), p.X, p.Y, p.Z))
 			}
@@ -314,8 +346,14 @@ func emoteName(h uint32) string {
 
 // wpRolePoint: a free, unreserved spot at the workplace whose seen scenario fits the role profile (its name
 // starts with one of the profile's scenario words, or shares its furniture), reserved for id. Nearest first.
-func wpRolePoint(work, id, profile string, x, y, workZ float64) *scenPoint {
+func wpRolePoint(work, id, profile string, x, y, workZ float64, region ...string) *scenPoint {
 	mode := stationOf(work)
+	reg := ""
+	if len(region) > 0 {
+		reg = region[0]
+	}
+	prem, strict := premisesOf(work)
+	strict = strict && mode == stationInterior && premisesReady(&prem)
 	words := occupationScenarios[profile]
 	wplMu.Lock()
 	defer wplMu.Unlock()
@@ -328,6 +366,9 @@ func wpRolePoint(work, id, profile string, x, y, workZ float64) *scenPoint {
 		if pt.Work != work || pt.Occupant != "" || pt.Reserved != "" || pt.Fails >= 3 || pt.Archived || !spotFits(pt, workZ, mode) {
 			continue
 		}
+		if strict && (pt.InteriorID <= 0 || pt.BusinessID != prem.BusinessID || !premisesContains(prem, WorkPosition{pt.X, pt.Y, pt.Z}, pt.InteriorID, reg)) {
+			continue // (2.4.5) only the business's own spots, on their floor
+		}
 		name := emoteName(pt.Scen)
 		fit := false
 		for _, w := range words {
@@ -339,7 +380,7 @@ func wpRolePoint(work, id, profile string, x, y, workZ float64) *scenPoint {
 		if !fit {
 			continue
 		}
-		if d := math.Hypot(pt.X-x, pt.Y-y); d < bd {
+		if d := math.Hypot(pt.X-x, pt.Y-y) + 3*math.Abs(pt.Z-workZ); d < bd { // (2.4.5) the same floor first
 			best, bd = pt, d
 		}
 	}
@@ -352,8 +393,14 @@ func wpRolePoint(work, id, profile string, x, y, workZ float64) *scenPoint {
 }
 
 // wpFreePoint: a known, free, unreserved spot at the workplace near (x,y), reserved for id.
-func wpFreePoint(work, id string, x, y, workZ float64) *scenPoint {
+func wpFreePoint(work, id string, x, y, workZ float64, region ...string) *scenPoint {
 	mode := stationOf(work)
+	reg := ""
+	if len(region) > 0 {
+		reg = region[0]
+	}
+	prem, strict := premisesOf(work)
+	strict = strict && mode == stationInterior && premisesReady(&prem)
 	wplMu.Lock()
 	defer wplMu.Unlock()
 	var best *scenPoint
@@ -362,7 +409,10 @@ func wpFreePoint(work, id string, x, y, workZ float64) *scenPoint {
 		if pt.Work != work || pt.Occupant != "" || pt.Reserved != "" || pt.Fails >= 3 || pt.Archived || !spotFits(pt, workZ, mode) {
 			continue
 		}
-		d := math.Hypot(pt.X-x, pt.Y-y) + math.Abs(pt.Z-workZ) + rand.Float64()*10
+		if strict && (pt.InteriorID <= 0 || pt.BusinessID != prem.BusinessID || !premisesContains(prem, WorkPosition{pt.X, pt.Y, pt.Z}, pt.InteriorID, reg)) {
+			continue // (2.4.5)
+		}
+		d := math.Hypot(pt.X-x, pt.Y-y) + 3*math.Abs(pt.Z-workZ) + rand.Float64()*10
 		if d < bd {
 			best, bd = pt, d
 		}
@@ -403,8 +453,22 @@ func staffSandboxTick() {
 		if !ok || p.Dead || p.Combat || p.Veh || s.distToPlayer(p) > 150 {
 			continue
 		}
-		if !onShift(e, s) || math.Hypot(p.X-e.WorkX, p.Y-e.WorkY) > math.Max(wpRadius(e.WorkName), 40)+8 || !atWorkHeight(p.Z, e.WorkZ) {
+		// (2.4.5) kept to recorded premises: at work means inside them (the asi walks them back otherwise)
+		prem, conf := confinedPremises(e)
+		if conf {
+			in := int64(-1)
+			if p.Int != nil {
+				in = *p.Int
+			}
+			if !onShift(e, s) || premisesRegionAt(prem, WorkPosition{p.X, p.Y, p.Z}, in, e.WorkRegionID, 0.6) == "" {
+				continue
+			}
+		} else if !onShift(e, s) || math.Hypot(p.X-e.WorkX, p.Y-e.WorkY) > math.Max(wpRadius(e.WorkName), 40)+8 || !atWorkHeight(p.Z, e.WorkZ) {
 			continue
+		}
+		useAct := "use_near"
+		if conf {
+			useAct = "use_work_scenario" // walked there on routes, the game's spot right there only
 		}
 		wplMu.Lock()
 		st := wpState[e.Key]
@@ -414,10 +478,14 @@ func staffSandboxTick() {
 		}
 		wplMu.Unlock()
 		// boundary: never standing in a lane of the road at work (checked every 30 s)
-		if time.Since(st.laneAt) > 30*time.Second {
+		if !conf && time.Since(st.laneAt) > 30*time.Second {
 			st.laneAt = time.Now()
 			if vsInLane(p.X, p.Y, p.Z) {
-				sendCmd("ACT", "goto", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f", e.WorkX, e.WorkY, e.WorkZ))
+				gx, gy, gz := e.WorkX, e.WorkY, placeFloorZ(e.WorkName, e.WorkZ) // (2.4.6) the place's own floor (never z 0)
+				if sp, ok := innerOf(e.WorkName); ok && stationOf(e.WorkName) == stationInterior {
+					gx, gy, gz = sp.X, sp.Y, sp.Z
+				}
+				sendCmd("ACT", "goto", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f", gx, gy, gz))
 				wpNote(n.Name + " was standing in the road: walked back to " + e.WorkName)
 				st.next = time.Now().Add(20 * time.Second)
 				continue
@@ -454,13 +522,15 @@ func staffSandboxTick() {
 			// (2.2.35) interaction first: a real spot at this workplace where that kind of work has been seen
 			// done (a counter, a bar, a shelf, a wall), reserved and walked to; the game's own scenario point
 			// plays the animation there. A scenario that needs furniture is never played where they stand.
-			if pt := wpRolePoint(e.WorkName, n.ID, pr, p.X, p.Y, e.WorkZ); pt != nil {
-				sendCmd("ACT", "use_near", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f", pt.X, pt.Y, pt.Z))
+			if pt := wpRolePoint(e.WorkName, n.ID, pr, p.X, p.Y, e.WorkZ, e.WorkRegionID); pt != nil {
+				sendCmd("ACT", useAct, n.ID, noID, fmt.Sprintf("%.2f,%.2f,%.2f", pt.X, pt.Y, pt.Z))
 				st.resPoint, did = pt.ID, fmt.Sprintf("walked to a %s spot (%s, scenario %08X)", pt.Kind(), pt.ID, pt.Scen)
 				break
 			}
 			if h, name := scenFor(pr, n.Male, st.lastScen); h != 0 {
-				if wpNeedsFurniture(name) {
+				if wpNeedsFurniture(name) && conf {
+					did = "" // (2.4.5) premises: no searching the area for furniture; nothing learned inside fits yet
+				} else if wpNeedsFurniture(name) {
 					// the game's nearest real point around their work spot (the counter they work at): if it has
 					// none within 6 m nothing plays and they keep standing (no counter-wiping in thin air)
 					ax, ay, az := e.WorkX, e.WorkY, e.WorkZ
@@ -477,8 +547,8 @@ func staffSandboxTick() {
 				}
 			}
 		case "environment":
-			if pt := wpFreePoint(e.WorkName, n.ID, p.X, p.Y, e.WorkZ); pt != nil {
-				sendCmd("ACT", "use_near", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f", pt.X, pt.Y, pt.Z))
+			if pt := wpFreePoint(e.WorkName, n.ID, p.X, p.Y, e.WorkZ, e.WorkRegionID); pt != nil {
+				sendCmd("ACT", useAct, n.ID, noID, fmt.Sprintf("%.2f,%.2f,%.2f", pt.X, pt.Y, pt.Z))
 				st.resPoint, did = pt.ID, "a spot seen used here ("+pt.ID+")"
 			} else {
 				did = "the game's own nearest spot (none learned here yet)"

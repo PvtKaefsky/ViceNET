@@ -165,6 +165,9 @@ func worldSelfNotes(n NPC) []string {
 	owned, managed := 0, 0
 	var first string
 	for _, p := range wr.Props {
+		if p.AliasOf != "" && wr.Props[p.AliasOf] != nil { // (2.4.9) the same place as another one
+			continue
+		}
 		var e WRProperty
 		effectiveLocked("property", p.ID, &e)
 		if ids[e.OwnerID] {
@@ -246,6 +249,9 @@ func gangSelfLineLocked(o WROrg, a WRAffiliation, ids map[string]bool) string {
 	}
 	var ps []string
 	for _, p := range wr.Props {
+		if p.AliasOf != "" && wr.Props[p.AliasOf] != nil { // (2.4.9)
+			continue
+		}
 		if p.OccupyingOrgID == o.ID || p.OwnerID == o.ID {
 			ps = append(ps, p.Name)
 		}

@@ -140,9 +140,11 @@ func setManagerLocked(key string) {
 // person brings in varies from day to day (60% to 140% of what they make on an average day); a bad day's loss comes
 // out of what the manager is holding, sized by how bad it was.
 func businessDay(day string) {
+	go rentDay(day) // (2.4.5) the rent from the tenants in the player's buildings, on the same game day
 	byPlace := map[string][]Employee{}
 	for _, e := range activeEmployees() {
-		if e.makesADay() > 0 {
+		// (2.4.5) staff at a home, an office or a headquarters of the player's work for them: no takings
+		if e.makesADay() > 0 && !placeNoRevenue(e.WorkName) {
 			byPlace[e.WorkName] = append(byPlace[e.WorkName], e)
 		}
 	}

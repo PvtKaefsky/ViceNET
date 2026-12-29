@@ -807,7 +807,10 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		}
 		// (2.1.78) over to them first, then the line; (2.2.36) a walk that failed isn't being there: a line meant face
 		// to face isn't said from across the street (one they came to say stays owed and is tried again)
-		r := walkOverToTalk(speaker, target)
+		r := apNA
+		if !employeeKeptInside(speaker, target) { // (2.4.6) an inside-only employee at work doesn't walk out of the place to talk
+			r = walkOverToTalk(speaker, target)
+		}
 		cameOver = r == apArrived
 		walkedOff = r != apInRange && r != apArrived && r != apNA
 		if r != apInRange && r != apArrived && r != apNA {
@@ -2430,6 +2433,9 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, playerJobsNote(n)...)       // (2.2.54) the jobs the player is on, for the people with them
 	out = append(out, worldNotes(n, target)...)   // (2.2.56) the World Registry: who they are in it, and what they know when it's asked
 	out = append(out, recentPurchaseNote(n)...)   // (2.4.2) the player just bought the place (they were there, or sold it)
+	out = append(out, worldPlaceNote(n)...)       // (2.4.4) a place the player owns: what it is now (a home, a headquarters...)
+	out = append(out, holdingsNote(n)...)         // (2.4.5) the player's property, for a tenant, an investor, the wealthy who know them
+	out = append(out, propertyStaffNote(n)...)    // (2.4.5) a property manager's and a property's staff's job
 	out = append(out, contactRecency(n))
 	out = append(out, missionAssignments(n)...)
 	out = append(out, questPersonNote(n)...)             // (2.2.6) a quest they're part of (giver, someone to convince...)

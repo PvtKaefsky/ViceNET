@@ -565,7 +565,10 @@ func bizQuestCatchUp(q *Quest, o *QuestObjective) (objResult, bool) {
 var bizYesRe = regexp.MustCompile(`(?i)\b(yes|yeah|yea|yep|yup|sure|ok(ay)?|alright|aight|fine|deal|agreed?|i agree|i accept|accepted|let'?s (do (it|this)|go( with it)?|make it happen)|do it|go ahead|i'?m (in|down)|count me in|sounds (good|great|fair)|works for me|you got (it|a deal|yourself a deal)|take (it|the deal|the offer|the money)|here'?s (the|your|my) (money|cash|keys?)|i'?ll (pay|do it|take it|sign)|we have a deal|we'?re doing (it|this)|it'?s a deal|why not|bet)\b`)
 var bizNoStartRe = regexp.MustCompile(`(?i)^\W*(no|nah|nope|not|never|don'?t|i (won'?t|refuse|decline|pass)|pass)\b`)
 
-var bizStrongYesRe = regexp.MustCompile(`(?i)\b(deal|agreed|i agree|i accept|accepted|let'?s (do (it|this)|make it happen)|go ahead|i'?m (in|down)|count me in|sounds (good|great|fair)|works for me|you got (it|a deal|yourself a deal)|take (the deal|the offer|the money)|here'?s (the|your|my) (money|cash|keys?)|i'?ll (pay|do it|take it|sign)|we have a deal|we'?re doing (it|this)|it'?s a deal)\b`)
+var bizStrongYesRe = regexp.MustCompile(`(?i)\b(we'?re interested|i'?m interested|interested in (it|that|the deal|your offer)|sign(s|ing)? (it|the (deal|contract|papers|agreement))|this is (great|perfect)|we'?re in|let'?s go with (it|that|you)|deal|agreed|i agree|i accept|accepted|let'?s (do (it|this)|make it happen)|go ahead|i'?m (in|down)|count me in|sounds (good|great|fair)|works for me|you got (it|a deal|yourself a deal)|take (the deal|the offer|the money)|here'?s (the|your|my) (money|cash|keys?)|i'?ll (pay|do it|take it|sign)|we have a deal|we'?re doing (it|this)|it'?s a deal)\b`)
+
+// (2.4.4) signing it ("sure *signs* This is great")
+var bizSignsRe = regexp.MustCompile(`(?i)\*\s*(signs?|signing)\b`)
 var bizHedgeRe = regexp.MustCompile(`(?i)\b(but|what|why|how|who|maybe|depends|if you|first)\b`)
 
 // a plain "yeah", "sure", "fine" counts when it isn't a question or hedged ("ok, what do you want?" isn't a yes)
@@ -573,7 +576,7 @@ func bizSaysYes(said string) bool {
 	if bizNoStartRe.MatchString(said) || bizRefusalRe.MatchString(said) {
 		return false
 	}
-	if bizAgreeRe.MatchString(said) || bizStrongYesRe.MatchString(said) {
+	if bizAgreeRe.MatchString(said) || bizStrongYesRe.MatchString(said) || bizSignsRe.MatchString(said) {
 		return true
 	}
 	return bizYesRe.MatchString(said) && !strings.Contains(said, "?") && !bizHedgeRe.MatchString(said)

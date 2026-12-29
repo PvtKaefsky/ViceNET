@@ -217,7 +217,7 @@ async function dashboard(b) {
 async function people(b) {
   const {pg, go, texts, sentWith} = await open(b);
   let tick = 0;
-  await pg.route('**/api/fw/npclist', r => r.fulfill({json: npclist(tick)}));
+  await pg.route('**/api/fw/npclist?*', r => r.fulfill({json: {items: npclist(tick), total: 24, page: 1, pageSize: 50, totalPages: 1, hasNext: false, hasPrevious: false}}));
   await go('npcs', 1500);
   const l2 = () => [...document.querySelectorAll('.npcrow .l2')].map(e => e.textContent.trim());
   const russian = s => s.split(' · ').every(cyr);
