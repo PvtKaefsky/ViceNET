@@ -532,6 +532,8 @@ It worked when the command exits 0 and its last line reads `Built build/ViceNet-
 | Tests | `TestRolesAndMigration` fails under `go test -count=2`, on `main` too. |
 | Tests | `TestHangoutGenContacts259` fails when it runs alone. |
 | Tests | `TestV230StallSequential` fails now and then under load. |
+| Tests | `TestCompanionNeverReceivesInQuest` fails now and then: a background pass lets the test's companion go while it runs. |
+| Tests | Under `go test -race`, several of upstream's tests report a data race between test code and an earlier test's background task. |
 | Tests | The probe has no Node and no browser, so it runs none of the headless dashboard checks, such as those of `DASH-12` and `DASH-84` to `DASH-89`. |
 
 ## Documentation
