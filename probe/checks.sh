@@ -373,7 +373,7 @@ scenarios woman-voice SPCH 18
 scenarios spoken-prices RUORD 94 95 96 98
 scenarios talk-words RUORD 101 102 103 104
 scenarios new-actions TALK 51 52 53
-scenarios russian-names TALK 54 55 56
+scenarios russian-names TALK 54 55 56 57
 scenarios purchase-question PAD {20..27}
 scenarios trade-texts I18N {40..46}
 scenarios dance-menu MENU 12

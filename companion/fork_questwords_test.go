@@ -296,3 +296,69 @@ func Test_TALK_56_GroupNamedInRussian(t *testing.T) {
 		}
 	}
 }
+
+func Test_TALK_57_FriendNamedInRussian(t *testing.T) {
+	ps := biz236People(t, 'f', "Dana Cruz", "Masha Orlova", "Alexander Fox", "Alexandra Reed", "Lena Fox", "Lena Hill", "Cate Moss", "Kate Moss", "Victor", "Victoria Lane", "Sara Lee", "Sarah Kim", "Danielle Ross", "Daniel Ross")
+	withLanguage(t, "ru", map[string]string{
+		nameFormKey + "Masha Orlova": "Маша Орлова", nameFormKey + "Alexander Fox": "Александр Фокс", nameFormKey + "Alexandra Reed": "Александра Рид",
+		nameFormKey + "Lena Fox": "Лена Фокс", nameFormKey + "Lena Hill": "Лена Хилл", nameFormKey + "Cate Moss": "Кейт Мосс", nameFormKey + "Kate Moss": "Кейт Мосс",
+		nameFormKey + "Dana Cruz": "Сара Круз", nameFormKey + "Victor": "Виктор", nameFormKey + "Victoria Lane": "Виктора Лейн", nameFormKey + "Sara Lee": "Сара Ли", nameFormKey + "Sarah Kim": "Сара Ким", nameFormKey + "Danielle Ross": "Даниэла Росс", nameFormKey + "Daniel Ross": "Даниэл Росс",
+	})
+	for _, p := range ps {
+		withNPC(p.Key, func(n *NPC) { n.First, _, _ = strings.Cut(n.Name, " ") })
+	}
+	for _, p := range []NPC{ps[11], ps[12]} {
+		withNPC(p.Key, func(n *NPC) { n.VNID = "" })
+	}
+	t.Cleanup(func() { setWorld(snap()) })
+	host := npcSnapshot(ps[0].Key)
+	for ask, want := range map[string]string{
+		"Маша": "Masha Orlova", "Машу": "Masha Orlova", "Маша Орлова": "Masha Orlova", "Машу Орлову": "Masha Orlova", "Маша из бара": "Masha Orlova", "Masha": "Masha Orlova",
+		"Александра": "Alexandra Reed", "Александр": "Alexander Fox", "Александру Рид": "Alexandra Reed", "Лена": "", "Лену Хилл": "Lena Hill", "Кейт": "", "Орлова": "", "моя подруга": "", "Жанна": "",
+		"Виктора": "Victoria Lane", "Виктор": "Victor", "Сара": "Sara Lee", "Даниэла": "Daniel Ross",
+	} {
+		got := ""
+		f, err := knownFriend(host, ask)
+		if f != nil {
+			got = f.Name
+		}
+		if err != nil || got != want {
+			t.Errorf("%q brings %q, want %q (%v)", ask, got, want, err)
+		}
+	}
+	for _, name := range []string{"Маша", "Машу", "Маша Орлова", "Masha"} {
+		plan := &hangoutPlan{ID: "p57", Organizer: host.Key, Status: "proposed", Created: time.Now()}
+		hangoutOffered(t, plan)
+		actionByName("InviteFriendToHangout").run(currentWorld(), host, map[string]string{"person": name})
+		if !slices.Equal(plan.Participants, []string{ps[1].VNID}) || plan.Prefs != "" {
+			t.Errorf("invited %q: the plan holds %v, %q", name, plan.Participants, plan.Prefs)
+		}
+	}
+	w := snap(Ped{ID: ps[0].ID, Human: true, HP: 200, X: 2}, Ped{ID: ps[1].ID, Human: true, HP: 200, X: 40})
+	setWorld(w)
+	for _, name := range []string{"Маша", "Машу Орлову", "Masha"} {
+		bringFriendMu.Lock()
+		delete(bringFriendLast, host.Key)
+		bringFriendMu.Unlock()
+		if got := actionByName("BringFriend").run(w, host, map[string]string{"name": name}); !strings.Contains(got, "Masha Orlova") || strings.Contains(got, "'s friend") {
+			t.Errorf("%q called: %q", name, got)
+		}
+	}
+}
+
+func Test_TALK_57_LeaderBeforeFriend(t *testing.T) {
+	withLanguage(t, "ru", map[string]string{nameFormKey + "Eddie Brown": "Эдди Браун"})
+	worldTestReset(t)
+	loadStaff()
+	p, b := biz236Setup(t, "Leader Friend Cafe", 5900, 5900)
+	wrMu.Lock()
+	wr.Actors[b.OwnerID].First, wr.Actors[b.OwnerID].Last = "Eddie", "Lewis"
+	wrMu.Unlock()
+	ps := biz236People(t, 'g', "Wendy Waiter", "Eddie Brown")
+	t.Cleanup(func() { setWorld(snap()) })
+	withNPC(ps[0].Key, func(n *NPC) { n.ObservedWorkProperty, n.ObservedWorkSite = p.ID, b.Name })
+	prm := map[string]string{"name": "Эдди"}
+	if got := actionByName("BringFriend").run(currentWorld(), npcSnapshot(ps[0].Key), prm); strings.Contains(got, "Eddie Brown") || prm["name"] != "Эдди" {
+		t.Errorf("Эдди called: %q, with the name %q", got, prm["name"])
+	}
+}
