@@ -98,12 +98,34 @@ func questActorKey(id string) string {
 
 func questEventData(q Quest, prev, reason string) map[string]any {
 	gm, _ := gameMinuteNow()
-	return map[string]any{"questId": q.ID, "questType": firstNonEmpty(q.TemplateID, q.Category), "questTitle": q.Title,
-		"previousState": prev, "newState": string(q.Status), "reason": reason, "gameMinute": gm, "saveChain": C().SaveChain}
+	d := map[string]any{"questId": q.ID, "questType": firstNonEmpty(q.TemplateID, q.Category), "questTitle": q.Title,
+		"previousState": prev, "newState": string(q.Status), "reason": reason, "gameMinute": gm, "saveChain": C().SaveChain,
+		// (2.2.58) continuity for mods
+		"templateId": q.TemplateID, "category": q.Category, "parentQuestId": q.FollowUpOf, "giverId": q.GiverID}
+	var ps []string
+	for _, p := range q.Participants {
+		ps = append(ps, p.ActorID)
+	}
+	d["participantIds"] = orEmptyStrs(ps)
+	if q.WorldCtx != nil {
+		d["propertyIds"], d["organizationIds"] = orEmptyStrs(q.WorldCtx.PropertyIDs), orEmptyStrs(q.WorldCtx.OrganizationIDs)
+		if q.WorldCtx.Outcome != "" {
+			d["outcome"] = q.WorldCtx.Outcome
+		}
+	}
+	if _, has := d["outcome"]; !has {
+		switch q.Status {
+		case QCompleted, QFailed, QAbandoned, QExpired:
+			d["outcome"] = string(q.Status)
+		}
+	}
+	return d
 }
 
 // questEvent: a lifecycle event, from the giver, about the player.
 func questEvent(kind string, q Quest, prev, reason string) {
+	go worldQuestEvent(kind, q) // (2.2.56) a World Registry event's start and end
+	go questContinuity(kind, q) // (2.2.58) its outcome, and what may come of it later
 	txt := questEventText(kind, q, reason)
 	emitEvent(kind, questEventData(q, prev, reason), q.GiverKey, "player", EmitOpts{Text: txt, Importance: 3, Source: "quests"})
 	publish("quest", q.GiverName, txt, map[string]any{"quest": q.ID, "kind": kind})
@@ -150,6 +172,9 @@ func questEventText(kind string, q Quest, reason string) string {
 	case "quest_declined":
 		return p + " turned down " + g + "'s job: " + t
 	case "quest_started":
+		if q.Hangout != nil { // (2.2.70) an outing isn't a job
+			return "Hangout started: " + t
+		}
 		return "Job started: " + t
 	case "quest_completed":
 		return p + " finished " + g + "'s job: " + t

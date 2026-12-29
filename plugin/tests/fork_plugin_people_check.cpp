@@ -1,7 +1,7 @@
 #include "fork_plugin_host.h"
 
 constexpr uint64_t N_PLAYER = 0x6471F11FF69D8A77ull, N_EXISTS = 0xD1F0E9882BD42914ull, N_IS_PED = 0xD225B15A307E896Eull,
-                   N_IN_VEHICLE = 0xE2DA35F466854298ull, N_USING = 0xE5D157829F6B52FEull, N_COMBAT_ATTR = 0xF86A1FE660886B8Cull,
+                   N_IN_VEHICLE = 0xE2DA35F466854298ull, N_USING = 0xE5D157829F6B52FEull,
                    N_CLEAR_TASKS = 0xE9500D321E10C3EDull, N_WANTED = 0xF6740262543ACD06ull, N_DELETE = 0x18DF83E9A16B15F6ull,
                    N_COORDS = 0x6C660BB25792A0F9ull, N_COMBAT = 0x9959D871B7A60E03ull;
 const Entity me = ent(1), car = ent(2), cop = ent(3), gone = ent(66);
@@ -117,7 +117,7 @@ void stillListed() {
 void outfitGone() {
     g_cloth[0] = ClothJob{};
     ClothJob& j = g_cloth[0];
-    j.active = true; j.p = gone; j.stage = 1; j.coll = 9; scpy(j.req, "c8", 24);
+    j.active = true; j.p = gone; j.stage = 1; j.coll = 9; j.holder[0] = 5; scpy(j.req, "c8", 24);
     g_isGone = true; g_callN = 0; g_sentN = 0;
     clothStep();
     CHECK("PLUG-8", sentHas("\"req\":\"c8\",") && sentHas("\"ok\":false") && !j.active);
@@ -160,18 +160,6 @@ void wantedGroups() {
     for (auto& c : g_comp) c = Companion{};
 }
 
-void released() {
-    for (int guard = 0; guard < 2; ++guard) {
-        g_comp[0] = Companion{}; g_comp[0].ped = ent(11); g_comp[0].guard = guard;
-        g_callN = 0;
-        releaseComp(ent(11));
-        int fight = 0, flee = 0;
-        for (int i = 0; i < g_callN; ++i) if (g_calls[i].id == N_COMBAT_ATTR && !g_calls[i].args[3]) { fight += g_calls[i].args[2] == CF_ALWAYS_FIGHT; flee += g_calls[i].args[2] == CF_NO_FLEE_FROM_COMBAT; }
-        CHECK("PLUG-11", fight == 1 && flee == 1);
-        CHECK("PLUG-11", callsFor(N_BLOCK_EVENTS, ent(11), 2, 0) == 1);
-    }
-}
-
 extern "C" int main() {
     hostStart(sim);
     calmDown();
@@ -180,6 +168,5 @@ extern "C" int main() {
     outfitGone();
     boarding();
     wantedGroups();
-    released();
     return g_failures != 0;
 }

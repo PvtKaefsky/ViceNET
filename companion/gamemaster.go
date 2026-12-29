@@ -13,6 +13,7 @@ import (
 // The Game Master picks two people standing near each other and has them talk.
 
 var (
+	gmPairMu      sync.Mutex
 	gmPairHistory = map[string][]string{} // pair key -> earlier lines
 	gmNext        time.Time
 	gmForce       = make(chan struct{}, 1)
@@ -129,7 +130,7 @@ func gmConversation() bool {
 		for j := i + 1; j < len(cands); j++ {
 			a, b := cands[i], cands[j]
 			d := dist(a.X, a.Y, a.Z, b.X, b.Y, b.Z)
-			if d > 9 || a.Veh != b.Veh || isolatedFromPed(a, b) {
+			if d > 9 || isolatedFromPed(a, b) { // (2.2.61) in a car: only with someone in the same car
 				continue
 			}
 			// (2.2.21) someone still in a conversation with the player (one of the last 3 they talked with, still
@@ -234,6 +235,9 @@ func gmConversation() bool {
 		}
 	}
 	scene, _ := sceneDescription()
+	if vl := visCategoriesLine(); vl != "" && scene != "" { // (2.2.61)
+		scene += "\n" + strings.TrimSpace(vl)
+	}
 	bioA := bioText(na) + "\nRight now: " + pedState(pr.a)
 	bioB := bioText(nb) + "\nRight now: " + pedState(pr.b)
 	// (1.18) what each can tell about the other, their usual day, and whether they're out of their area
@@ -355,7 +359,7 @@ func gmConversation() bool {
 		"Setting": renderPrompt("setting.tmpl", nil), "Player": playerName(), "World": worldContext(s), "Scene": scene,
 		"Events": gmEvents, "Heard": heard, "A": bioA, "B": bioB, "Topic": topic,
 		"MannerA": mannerFor(na, pr.a.ID), "MannerB": mannerFor(nb, pr.b.ID),
-		"History": strings.Join(gmPairHistory[key], "\n"), "MinLines": 2, "MaxLines": maxLines,
+		"History": strings.Join(gmPairLines(key), "\n"), "MinLines": 2, "MaxLines": maxLines,
 		"ThoughtsOn": thoughtRoll(), "Familiarity": familiarityText(pr.a.ID, pr.b.ID), "Place": placeMood(pr.a),
 	})}}), na.Name+" & "+nb.Name)
 	if err != nil {
@@ -450,7 +454,11 @@ func gmConversation() bool {
 		if l.b {
 			id, n = pr.b.ID, nb
 		}
-		l.text = maskUnknownNames(id, l.text)                                                                                                             // (2.1.94) no names of people they don't know
+		to := pr.b.ID // (2.2.35) said to the other one of the pair
+		if l.b {
+			to = pr.a.ID
+		}
+		l.text = naturalizeUnknownReferences(id, to, l.text)                                                                                              // (2.1.94) no names of people they don't know
 		l.text = capRoleplay(npcSnapshot(id), stripSpokenNumber(npcSnapshot(id), tameSpanish(npcSnapshot(id), tameFillers(npcSnapshot(id), l.text)), "")) // (1.25) the same filler limits as one-on-one talk; (2.0.61) no phone numbers
 		if l.text == "" {
 			continue
@@ -466,16 +474,20 @@ func gmConversation() bool {
 		addHistory(other, n.Name, l.text)
 		addDialogue(id, other, l.text, "gm", false, "")
 		keepThought(id, l.thought, l.text, other)
+		gmPairMu.Lock()
 		gmPairHistory[key] = append(gmPairHistory[key], map[bool]string{false: "A", true: "B"}[l.b]+": "+l.text)
+		gmPairMu.Unlock()
 		publish("speech", n.Name, l.text, map[string]any{"gm": true, "call": gmCall})
 		if volumeOf(l.tone, false) == "shout" {
 			go shoutHeard(id, other, l.text)
 		}
 		sayToneAndWait(id, n.Name, l.text, l.tone, n)
 	}
+	gmPairMu.Lock()
 	if len(gmPairHistory[key]) > 16 {
 		gmPairHistory[key] = gmPairHistory[key][len(gmPairHistory[key])-16:]
 	}
+	gmPairMu.Unlock()
 	addMemory(pr.a.ID, "chatted with "+nb.Name)
 	addMemory(pr.b.ID, "chatted with "+na.Name)
 	return true
@@ -570,7 +582,7 @@ func runGMReactions() {
 			if !eligibleForGM(p, s) || p.ID == e.Originator || p.ID == e.Target {
 				continue
 			}
-			if !bigEvent && (isolated(p, x, y, z, evIn) || (origOK && isolatedFromPed(p, orig))) {
+			if !bigEvent && (isolated(p, x, y, z, evIn) || (origOK && isolatedFromPedSense(p, orig))) {
 				continue
 			}
 			d := dist(p.X, p.Y, p.Z, x, y, z)
@@ -592,10 +604,13 @@ func runGMReactions() {
 			continue
 		}
 		gmReactLast = time.Now()
-		to := e.Originator
-		if to == "" || (to != "player" && func() bool { p, ok := s.ped(to); return !ok || p.Prot || p.Dead }()) {
-			to = "player"
+		// (2.2.39) said to whoever it's about (the one who did it), or chosen (recipient.go): never the player just
+		// because the one it was about isn't there (an unknown name, no record, gone)
+		subj := e.Originator
+		if subj != "" && subj != "player" && func() bool { p, ok := s.ped(subj); return !ok || p.Dead }() {
+			subj = ""
 		}
+		to := autoRecipient(subj, firstNonEmpty(subj, e.Originator))
 		trigger := e.Text
 		if vanilla {
 			trigger = e.Text + " (said near you; answer or comment only if you'd naturally do so, briefly)"
@@ -831,4 +846,11 @@ func somethingHappened(d time.Duration) bool {
 		}
 	}
 	return false
+}
+
+// gmPairLines: what a pair said to each other earlier.
+func gmPairLines(key string) []string {
+	gmPairMu.Lock()
+	defer gmPairMu.Unlock()
+	return append([]string(nil), gmPairHistory[key]...)
 }

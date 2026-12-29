@@ -79,7 +79,7 @@ func Test_RUORD_25_NoWholeJobOutfitUnder18(t *testing.T) {
 	other := strings.Repeat("8", 32)
 	bare := youthPiece(t, "Underwear", "Bikini Bottoms")
 	for _, age := range []int{0, 16, 17} {
-		for _, e := range []Employee{{Role: "Bouncer", Outfit: "role"}, {Role: "Bouncer", Outfit: "like:" + other}} {
+		for _, e := range []Employee{{Role: "Bouncer", Outfit: "like:" + other}} {
 			for _, away := range []bool{false, true} {
 				t.Run(fmt.Sprintf("age %d, %s, away %v", age, e.Outfit[:4], away), func(t *testing.T) {
 					youthQuickBios(t)
@@ -90,7 +90,11 @@ func Test_RUORD_25_NoWholeJobOutfitUnder18(t *testing.T) {
 					if setWorld(snap(o)); !away {
 						setWorld(snap(o, p))
 					}
-					if why := applyEmployeeOutfit(id); why != errYouthClothes.Error() {
+					want := errYouthClothes.Error()
+					if away {
+						want = "deferred: "
+					}
+					if why := applyEmployeeOutfit(id); !strings.Contains(why, want) {
 						t.Errorf("%q", why)
 					}
 					if n := npcSnapshot(id); jobSpawns(g) != 0 || g.sets != 0 || n.Outfit != jobOwn {
@@ -124,18 +128,18 @@ func Test_RUORD_25_NoSexyRoleUnder18(t *testing.T) {
 }
 
 func Test_RUORD_25_AdultsWearTheJobOutfit(t *testing.T) {
-	id, g := jobEmployee(t, 18, Employee{Role: "Bouncer", Outfit: "role"}, nil)
-	if why := applyEmployeeOutfit(id); why != "" || jobSpawns(g) != 1 || npcSnapshot(id).Outfit != jobUniform {
-		t.Fatalf("%q, %d spawns, stored %s", why, jobSpawns(g), npcSnapshot(id).Outfit)
+	shirt, dress := youthPiece(t, "T-shirts & shirts", "T-Shirt"), youthPiece(t, "Dresses", "Dress")
+	id, g := jobEmployee(t, 18, Employee{Role: "Bouncer", Outfit: "role"}, map[string][]string{strings.Repeat("7", 32): {dress}})
+	if why := applyEmployeeOutfit(id); !strings.Contains(why, "capture it again") || jobSpawns(g) != 0 || g.sets != 0 || npcSnapshot(id).Outfit != jobOwn {
+		t.Errorf("saved as a whole look: %q, %d spawns, %d changes, stored %s", why, jobSpawns(g), g.sets, npcSnapshot(id).Outfit)
 	}
-	if got := outfitFor(npcSnapshot(id)); got != jobUniform {
-		t.Errorf("comes back in %q", got)
+	staffMu.Lock()
+	staff.Roles["bouncer"].Pieces = []string{shirt}
+	staffMu.Unlock()
+	if why := applyEmployeeOutfit(id); why != "" || !slices.Contains(g.wearing(id), shirt) {
+		t.Errorf("saved as pieces: %q, wearing %v", why, g.wearing(id))
 	}
-	e, _ := employeeRecordByKey(id)
-	afterJob(e)
-	if jobSpawns(g) != 2 || npcSnapshot(id).Outfit != jobOwn {
-		t.Errorf("after the job: %d spawns, stored %s", jobSpawns(g), npcSnapshot(id).Outfit)
-	}
+	time.Sleep(3 * time.Second)
 }
 
 func Test_RUORD_26_StoredJobOutfitUnder18(t *testing.T) {

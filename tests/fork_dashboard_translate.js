@@ -26,6 +26,12 @@ fs.writeFileSync(path.join(work, 'saves', 'default', 'npcs.json'), JSON.stringif
   thoughts: [{time: now, text: RU_MEMORY, said: 'Get lost before I call somebody.', to: 'Marco Bell'}],
 }}));
 
+const KNOWN = ['Meet Rosa Diaz', 'Rosa Diaz died'], UNKNOWN = ['Give Rosa Diaz the blue box quietly', 'Fire a warning shot at the door', 'Rosa Diaz walked off in a huff'];
+const job = (id, endReason, steps) => ({id, title: 'Доставка', summary: 'Дело.', offerText: 'Есть работа.', giverId: 'vn-0001', giverKey: NPC, giverName: 'Rosa Diaz', status: 'failed',
+  endReason, rewards: {money: 500}, source: 'ai', createdAt: now, objectives: steps.map((description, i) => ({id: 'objective_' + (i + 1), type: 'MeetNPC', params: {actorId: 'vn-0001'}, description, status: 'inactive'}))});
+fs.mkdirSync(path.join(work, 'saves', 'default', 'quests'));
+fs.writeFileSync(path.join(work, 'saves', 'default', 'quests', 'quests.json'), JSON.stringify({version: 1, next: 3, msgNext: 1, quests: [job('quest_000001', KNOWN[1], [KNOWN[0]]), job('quest_000002', UNKNOWN[2], UNKNOWN.slice(0, 2))]}));
+
 const llm = http.createServer((q, r) => {
   let b = '';
   q.on('data', d => b += d);
@@ -181,6 +187,19 @@ async function translations(b) {
   check(ruShown[0] === RU_MEMORY && ruShown[1] === RU_MEMORY + ', eh' && !p.sent.some(cyr), `DASH-28: text with a Cyrillic letter is shown and never sent ${JSON.stringify(p.sent.filter(cyr))}`);
 }
 
+async function jobs(b) {
+  const {pg, sent, go, sentWith} = await open(b);
+  await go('quests', 1000);
+  const shown = [];
+  for (const id of ['quest_000001', 'quest_000002']) {
+    await pg.evaluate(id => { sessionStorage.setItem('vn-q-tab', 'history'); sessionStorage.setItem('vn-q-open', id); }, id);
+    await pg.reload(); await pg.waitForTimeout(3500);
+    shown.push(await pg.evaluate("document.querySelector('#main').innerText"));
+  }
+  check(!sentWith(KNOWN).length && !KNOWN.some(t => shown.join().includes(t)), `DASH-74: with a provider a known step and end reason are in Russian and not sent ${JSON.stringify(sentWith(KNOWN))}`);
+  check(UNKNOWN.every(t => sent.includes(t) && shown[1].includes('РУС ' + t)), `DASH-74: with a provider an unknown step and end reason are sent whole and translated ${JSON.stringify([sentWith(['Rosa', 'Fire']), shown[1]])}`);
+}
+
 async function dashboard(b) {
   const {pg, sent, go, texts, sentWith} = await open(b);
   await fakeOverview(pg);
@@ -218,12 +237,11 @@ async function windows(b) {
   await pg.route('**/api/fw/employees', r => r.fulfill({json: EMPLOYEES}));
   await pg.route('**/api/voices/account?*', r => r.fulfill({json: VOICES}));
   await pg.route('**/api/voices/account/describe?*', r => r.fulfill({json: {}}));
-  await go('plugins', 1000);
-  await pg.evaluate("sessionStorage.setItem('vn-plugin','sever');sessionStorage.setItem('vn-emp-tab','people');render()");
+  await go('plugins/sever', 1000);
   await pg.waitForTimeout(3500);
   const cells = ['Maria Lopez', 'Cashier girl', 'Runs the front', 'Pier Market', 'Little Cuba', 'behind the counter', 'manager', 'Employed', 'on duty', 'off duty'];
   const emp = await texts('#emp-box td');
-  check(emp.length === 9 && !sent.some(s => cells.some(c => s.startsWith(c))) && (await texts('#emp-box th,#emp-box button')).filter(Boolean).every(cyr), `DASH-29: no cell of the employee table is sent ${JSON.stringify(sentWith(cells))}`);
+  check(emp.length === 10 && !sent.some(s => cells.some(c => s.startsWith(c))) && (await texts('#emp-box th,#emp-box button')).filter(Boolean).every(cyr), `DASH-29: no cell of the employee table is sent ${JSON.stringify(sentWith(cells))}`);
 
   sent.length = 0;
   await pg.evaluate("feed=[{id:7,kind:'speech',who:'Maria Lopez',text:'I will pay you on Friday',time:'12:00:00',gt:'Fri 21:10'}];feedModal(7)");
@@ -253,12 +271,11 @@ async function names(b) {
   }
   check(shown.length === 3 && !sentWith(PEOPLE).length, `DASH-29: the lists of people on ${shown} send no name ${JSON.stringify(sentWith(PEOPLE))}`);
   await pg.route('**/api/fw/actions', async r => { const q = await r.fetch(), d = await q.json(); d.actions[0].eligible_npcs = nearby; await r.fulfill({json: d}); });
-  await pg.route('**/api/fw/intel/stories', r => r.fulfill({json: {stories: [], log: [], nemeses: [{who: PEOPLE[0], target: PEOPLE[1]}]}}));
+  await pg.route('**/api/fw/intel/stories', r => r.fulfill({json: {stories: [], log: [], nemeses: [0, 1].map(i => ({key: 'k' + i, name: PEOPLE[i], score: 40, why: ''}))}}));
   await pg.route('**/api/fw/plugins', async r => { const q = await r.fetch(), d = await q.json(); d.find(x => x.id === 'intel').status = {errands: [{npc: PEOPLE[2], kind: 'visit', target: PEOPLE[3], stage: 'walking', note: '', age: '5s'}]}; await r.fulfill({json: d}); });
   await go('actions', 2000);
   const chips = (await texts('#main td>.chip')).filter(s => PEOPLE.includes(s));
-  await go('plugins', 1000);
-  await pg.evaluate("sessionStorage.setItem('vn-plugin','intel');render()");
+  await go('plugins/intel', 1000);
   await pg.waitForTimeout(1500);
   const cells = (await texts('.in-pane td')).filter(s => PEOPLE.includes(s));
   check(chips.length === 4 && cells.length === 4 && !sentWith(PEOPLE).length, `DASH-29: the tables of actions, errands and nemeses send no name ${JSON.stringify([chips, cells, sentWith(PEOPLE)])}`);
@@ -268,9 +285,9 @@ async function names(b) {
   check(/^Rosa Diaz · воспоминаний: \d+$/.test(heading) && !sentWith(['Rosa Diaz']).length, `DASH-29: the heading of a person's memories ${JSON.stringify(heading)}`);
 
   sent.length = 0;
-  await pg.evaluate("I18N.lang='de';toast('Bringing them closer')");
+  await pg.evaluate("I18N.lang='de';toast('Nobody wrote this text down')");
   await pg.waitForTimeout(1000);
-  check(sent.includes('Bringing them closer'), 'DASH-29: a message in another language than Russian is still translated');
+  check(sent.includes('Nobody wrote this text down'), 'DASH-29: a message in another language than Russian is still translated');
 }
 
 async function lead(b) {
@@ -338,7 +355,7 @@ async function warning(b) {
     for (const m of [MEMORY, RU_MEMORY]) await remember(m);
     b = await chromium.launch();
     await translations(b);
-    await Promise.all([keyButton, dashboard, people, windows, names, lead, hidden, warning].map(f => f(b)));
+    await Promise.all([keyButton, jobs, dashboard, people, windows, names, lead, hidden, warning].map(f => f(b)));
   } finally {
     if (b) await b.close();
     if (proc) proc.kill();

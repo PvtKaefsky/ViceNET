@@ -697,7 +697,7 @@ func menuLen() int { return len(menuActions) + len(settingRows) }
 func uiKey(vk int, down bool, ch rune) {
 	c := C()
 	if down {
-		modKeyDown(vk) // (2.0.21) another mod's hotkey (Kidnap & Ransom, Crime Syndicate)?
+		modKeyDown(vk) // (2.0.21) another mod's hotkey?
 	}
 	uiMu.Lock()
 	open, p := menuOpen, cur()

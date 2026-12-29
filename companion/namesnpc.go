@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+	"unicode"
 )
 
 // (2.1.29) Who knows whose name, between NPCs. Event lines, triggers and overheard dialogue carry full names
@@ -36,6 +39,9 @@ func knowsNameOf(a, b string) bool {
 		return true
 	}
 	if coworkers(a, b) { // people who work together at the same place know each other
+		return true
+	}
+	if knowThroughOrg(relKey(a), relKey(b)) { // (2.2.65) the same gang, party, department or government
 		return true
 	}
 	if questLinked(a, b) { // (2.2.14) the giver and the people their job sends you to know each other
@@ -68,6 +74,15 @@ func noteNPCNamesHeard(speaker, text string) {
 	if full, first := nameParts(speaker); full != "" && (nameIn(text, full) || (first != "" && nameIn(text, first))) && selfIntro(text) {
 		said = append(said, relKey(speaker))
 	}
+	// (2.2.35) a first name two people around share says nobody's name: then only the full name counts
+	firstN := map[string]int{}
+	for _, p := range s.Peds {
+		if p.Human && p.ID != speaker {
+			if _, first := nameParts(p.ID); first != "" {
+				firstN[strings.ToLower(first)]++
+			}
+		}
+	}
 	for _, p := range s.Peds {
 		if !p.Human || p.ID == speaker {
 			continue
@@ -76,7 +91,11 @@ func noteNPCNamesHeard(speaker, text string) {
 		if full == "" {
 			continue
 		}
-		if nameIn(text, full) || (first != "" && nameIn(text, first)) {
+		in := nameIn
+		if speaker == "player" {
+			in = nameInFold // (2.2.54) you type "im here with flor and debbie": lower case is still their names
+		}
+		if in(text, full) || (first != "" && firstN[strings.ToLower(first)] == 1 && in(text, first)) {
 			said = append(said, relKey(p.ID))
 		}
 	}
@@ -122,6 +141,25 @@ func nameParts(id string) (string, string) {
 
 func nameIn(text, name string) bool {
 	return regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`).MatchString(text)
+}
+
+// nameInFold (2.2.54): nameIn, any letter case.
+func nameInFold(text, name string) bool {
+	return regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(name) + `\b`).MatchString(text)
+}
+
+// vocativeOut (2.2.54): a name they don't know, said to call someone ("My bad, Flor." / "Flor, chill"), goes
+// with its comma instead of becoming a label ("My bad, that woman."). False when it isn't said that way.
+func vocativeOut(text, name string) (string, bool) {
+	q := regexp.QuoteMeta(name)
+	out := text
+	out = regexp.MustCompile(`,\s*`+q+`\b(\s*[.!?…])`).ReplaceAllString(out, "$1")
+	out = regexp.MustCompile(`,\s*`+q+`\s*$`).ReplaceAllString(out, "")
+	out = regexp.MustCompile(`(?i)\b(hey|yo|oh|look|listen|okay|ok|well|come on|girl|man)\s+`+q+`\b\s*,?`).ReplaceAllString(out, "$1,")
+	if m := regexp.MustCompile(`^(\W*)` + q + `\s*,\s*(\S)`).FindStringSubmatchIndex(out); m != nil {
+		out = out[m[2]:m[3]] + strings.ToUpper(out[m[4]:m[5]]) + out[m[5]:]
+	}
+	return out, out != text
 }
 
 // npcNameMasker: a function that rewrites text for speaker: the names of the people around (and of the given
@@ -376,6 +414,86 @@ func pronounNote(s *Snapshot, speaker string, actors []string, mask func(string)
 // 21:14: "Renee Pierce layin' on that horn": a companion you'd dismissed, someone he'd never met. Masking the
 // prompts left gaps (the scene's topic, people who'd driven off): the line itself is checked now.
 func maskUnknownNames(speaker, text string) string {
+	return naturalizeUnknownReferences(speaker, "", text)
+}
+
+// naturalizeUnknownReferences (2.2.35): maskUnknownNames, aware of who the line is said to. Someone they don't know
+// by name who is the one they're talking TO isn't called "that woman" to their face: a name used to address them
+// is dropped ("Hey Tiana, ..." → "Hey, ...", "..., Tiana?" → "...?"), and anywhere else in the line it becomes
+// "you". Talking ABOUT someone they don't know: a description ("that guy", "that woman") as before.
+func naturalizeUnknownReferences(speaker, recipient, text string) string {
+	if recipient == "player" {
+		text = bossOut(speaker, text)
+	}
+	return naturalizeRefs(speaker, recipient, text, false)
+}
+
+// bossOut (2.2.46): "boss" said to the player by someone who doesn't work for them goes ("Thanks, boss." →
+// "Thanks."). The model gave it to cashiers, strangers and friends alike: 21 times in one evening.
+var (
+	bossTailRe = regexp.MustCompile(`(?i),\s*(boss(man)?|jefe|chief)\b\s*([.!?…]|$)`)
+	bossHeadRe = regexp.MustCompile(`(?i)^(\s*(?:\*[^*]*\*\s*)?)(?:(?:hey|yo|ok(?:ay)?|alright|aight)\s*,?\s*)?(boss(man)?|jefe|chief)\s*[,!.]\s*`)
+	bossMidRe  = regexp.MustCompile(`(?i),\s*(boss(man)?|jefe|chief)\s*,`)
+)
+
+func bossOut(speaker, text string) string {
+	if speaker == "" || speaker == "player" {
+		return text
+	}
+	if _, ok := employeeOf(speaker); ok {
+		return text
+	}
+	out := bossTailRe.ReplaceAllString(text, "$3")
+	out = bossMidRe.ReplaceAllString(out, ",")
+	out = bossHeadRe.ReplaceAllStringFunc(out, func(m string) string {
+		sub := bossHeadRe.FindStringSubmatch(m)
+		return sub[1]
+	})
+	if out != text {
+		if t := strings.TrimSpace(out); t != "" {
+			r := []rune(t)
+			i := 0
+			if r[0] == '*' { // after a leading *emote*
+				if j := strings.IndexRune(string(r[1:]), '*'); j >= 0 {
+					i = len([]rune(string(r[1:])[:j])) + 2
+					for i < len(r) && r[i] == ' ' {
+						i++
+					}
+				}
+			}
+			if i < len(r) {
+				r[i] = unicode.ToUpper(r[i])
+			}
+			out = string(r)
+		}
+		docWrite("guardrail", npcName(speaker)+" doesn't work for "+playerName()+": \"boss\" left out")
+		return out
+	}
+	return text
+}
+
+// maskUnknownNamesQuiet (2.2.40): the same for a memory's record of an event (nothing written to the log: it ran
+// for everyone who saw anything, and filled the log with hundreds of lines a second)
+func maskUnknownNamesQuiet(observer, text string) string {
+	return naturalizeRefs(observer, "", text, true)
+}
+
+// npcsNamedIn (2.2.40): the people whose first name is in the text, newest seen first (read in place: the whole
+// store isn't copied for every line any more).
+func npcsNamedIn(text string) []NPC {
+	npcMu.Lock()
+	var out []NPC
+	for _, n := range npcs {
+		if f := strings.Fields(n.Name); len(f) > 0 && len(f[0]) >= 3 && strings.Contains(text, f[0]) {
+			out = append(out, *n)
+		}
+	}
+	npcMu.Unlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].LastSeen.After(out[j].LastSeen) })
+	return out
+}
+
+func naturalizeRefs(speaker, recipient, text string, quiet bool) string {
 	if speaker == "" || speaker == "player" || strings.TrimSpace(text) == "" {
 		return text
 	}
@@ -394,13 +512,15 @@ func maskUnknownNames(speaker, text string) string {
 	addParts(self.Name)
 	addParts(self.First + " " + self.Last + " " + self.Nickname)
 	addParts(playerName())
-	// only the people whose first name is in the line at all (checking everyone ViceNet knows, every line, was slow)
-	var cands []NPC
-	for _, n := range allNPCs() {
-		if f := strings.Fields(n.Name); len(f) > 0 && len(f[0]) >= 3 && strings.Contains(text, f[0]) {
-			cands = append(cands, n)
-		}
+	// (2.2.44) the names in what they came to do: a business visitor knows who they're there for ("Jin Cruz's crew"
+	// became "that guy's crew" in every line of Silvia's), a quest's giver the people their own job names
+	brief := ""
+	if ev := bizVisitorOf(firstNonEmpty(self.ID, speaker)); ev != nil {
+		brief = ev.Group + " " + ev.Purpose + " " + ev.Deal + " "
 	}
+	brief = strings.ToLower(brief + questBriefNames(sk))
+	// only the people whose first name is in the line at all (checking everyone ViceNet knows, every line, was slow)
+	cands := npcsNamedIn(text)
 	if len(cands) == 0 {
 		return text
 	}
@@ -418,6 +538,9 @@ func maskUnknownNames(speaker, text string) string {
 		parts := strings.Fields(name)
 		if keep[strings.ToLower(parts[0])] && (len(parts) == 1 || !nameIn(text, name)) {
 			continue
+		}
+		if brief != "" && (strings.Contains(brief, strings.ToLower(name)) || (len(parts) > 1 && strings.Contains(brief, strings.ToLower(parts[0])+" ") && strings.Contains(brief, strings.ToLower(parts[len(parts)-1])))) {
+			continue // (2.2.44) a name from what they came to do
 		}
 		if !strings.Contains(name, " ") {
 			// a one-word name: only someone actually around now (within 60 m) or seen in the last 10 minutes,
@@ -441,17 +564,47 @@ func maskUnknownNames(speaker, text string) string {
 		if knowsNameOf(speaker, id) || knowsNameOf(speaker, n.Key) {
 			continue
 		}
-		who := "that guy"
-		if !n.Male {
-			who = "that woman"
-		}
+		who := strangerWords(n)
 		pat := `\b` + regexp.QuoteMeta(name) + `\b`
-		if keep[strings.ToLower(parts[0])] { // the first name is someone else's they know: only the full name goes
-			pat = `\b` + regexp.QuoteMeta(name) + `\b`
+		if recipient != "" && (n.ID == recipient || n.Key == relKey(recipient)) {
+			text = addressedNameOut(text, name)
+			if quiet {
+				continue
+			}
+			docWrite("guardrail", fmt.Sprintf("%s doesn't know the name of %s, who they're talking to: the name was left out", npcName(speaker), name))
+			continue
+		}
+		if t, ok := vocativeOut(text, name); ok {
+			text = t
+			if !nameIn(text, name) {
+				if !quiet {
+					docWrite("guardrail", fmt.Sprintf("%s doesn't know %s: the name they called out was left out", npcName(speaker), name))
+				}
+				continue
+			}
 		}
 		text = regexp.MustCompile(pat).ReplaceAllString(text, who)
-		docWrite("guardrail", fmt.Sprintf("%s doesn't know %s: their name in the line became %q", npcName(speaker), name, who))
+		if !quiet {
+			docWrite("guardrail", fmt.Sprintf("%s doesn't know %s: their name in the line became %q", npcName(speaker), name, who))
+		}
 	}
+	return text
+}
+
+// addressedNameOut: the name of the person spoken to, out of the line: as a vocative it goes ("Hey Tiana," →
+// "Hey,", "Tiana, come on" → "Come on", "you okay, Tiana?" → "you okay?"); anywhere else it's "you".
+func addressedNameOut(text, name string) string {
+	q := regexp.QuoteMeta(name)
+	text = regexp.MustCompile(`(?i)\b(hey|yo|oh|look|listen|okay|ok|well|come on|man|girl)\s+`+q+`\b`).ReplaceAllString(text, "$1")
+	text = regexp.MustCompile(`,\s*`+q+`\b`).ReplaceAllString(text, "")
+	if m := regexp.MustCompile(`^(\W*)` + q + `\b[,!]?\s*(\S)`).FindStringSubmatchIndex(text); m != nil {
+		text = text[m[2]:m[3]] + strings.ToUpper(text[m[4]:m[5]]) + text[m[5]:]
+	}
+	text = regexp.MustCompile(`\b`+q+`'s\b`).ReplaceAllString(text, "your")
+	for v, y := range map[string]string{"is": "are", "was": "were", "has": "have", "does": "do", "doesn't": "don't", "isn't": "aren't", "wasn't": "weren't"} {
+		text = regexp.MustCompile(`\b`+q+`\s+`+regexp.QuoteMeta(v)+`\b`).ReplaceAllString(text, "you "+y)
+	}
+	text = regexp.MustCompile(`\b`+q+`\b`).ReplaceAllString(text, "you")
 	return text
 }
 
@@ -493,6 +646,9 @@ func coworkers(a, b string) bool {
 // questLinked (2.2.14): one gave a running (or offered) job and the other is a person in it.
 func questLinked(a, b string) bool {
 	va, vb := strings.TrimPrefix(relKey(a), "vn:"), strings.TrimPrefix(relKey(b), "vn:")
+	if peers, _ := questPeers.Load().(map[string]map[string]bool); peers[va][vb] { // (2.2.46) kept by questTick
+		return true
+	}
 	if !strings.HasPrefix(va, "vn-") || !strings.HasPrefix(vb, "vn-") {
 		return false
 	}
@@ -521,4 +677,127 @@ func questLinked(a, b string) bool {
 		}
 	}
 	return false
+}
+
+// questBriefNames (2.2.44): the text of the running quests this person gives or takes part in (title, summary,
+// steps): the names in it are names they know.
+func questBriefNames(key string) string {
+	if key == "" {
+		return ""
+	}
+	questMu.Lock()
+	defer questMu.Unlock()
+	var b strings.Builder
+	for _, q := range questByID {
+		if q.Status != QInProgress && q.Status != QAccepted && q.Status != QPending {
+			continue
+		}
+		in := q.GiverKey == key
+		if q.Hangout != nil && (q.Hangout.Organizer == key || indexOf(q.Hangout.Participants, key) >= 0) {
+			in = true
+		}
+		if !in {
+			continue
+		}
+		b.WriteString(q.Title + " " + q.Summary + " ")
+		for _, o := range q.Objectives {
+			if o != nil {
+				b.WriteString(o.Description + " ")
+			}
+		}
+	}
+	return strings.ReplaceAll(b.String(), "'s", "")
+}
+
+// questPeers (2.2.46): who a running job or outing links (giver and the people it sends you to; everyone on a
+// hangout, the friends it made included), refreshed by questTick. questLinked read the quests only when their
+// lock was free, and only by actorId/otherId: Debbie didn't know Tanya, the friend she'd brought along to the
+// hangout ("that woman"), and made a crack about her outfit.
+var questPeers atomic.Value
+
+func questPeersLocked() {
+	m := map[string]map[string]bool{}
+	link := func(a, b string) {
+		a, b = strings.TrimPrefix(relKey(a), "vn:"), strings.TrimPrefix(relKey(b), "vn:")
+		if a == "" || b == "" || a == b {
+			return
+		}
+		for _, p := range [][2]string{{a, b}, {b, a}} {
+			if m[p[0]] == nil {
+				m[p[0]] = map[string]bool{}
+			}
+			m[p[0]][p[1]] = true
+		}
+	}
+	for _, q := range questsSortedLocked() {
+		if q.Status != QInProgress && q.Status != QPending && q.Status != QAccepted {
+			continue
+		}
+		var group []string
+		if q.GiverID != "" {
+			group = append(group, q.GiverID)
+		}
+		for _, o := range q.Objectives {
+			if o == nil {
+				continue
+			}
+			for _, k := range []string{"actorId", "otherId"} {
+				if v := pStr(o, k); v != "" && !strings.HasPrefix(v, "new:") {
+					group = append(group, v)
+				}
+			}
+		}
+		group = append(group, q.NewPeople...)
+		if h := q.Hangout; h != nil { // everyone on an outing knows everyone else on it
+			group = append(group, h.Organizer)
+			group = append(group, h.Participants...)
+			for i := range group {
+				for j := i + 1; j < len(group); j++ {
+					link(group[i], group[j])
+				}
+			}
+			continue
+		}
+		if q.GiverID != "" { // a job: the giver and each of its people
+			for _, v := range group {
+				link(q.GiverID, v)
+			}
+		}
+	}
+	questPeers.Store(m)
+}
+
+// strangerWords (2.2.46): someone whose name the speaker doesn't know, as they'd say it: by the first thing
+// they're wearing ("the woman in the tan baseball cap"), else "that guy" / "that woman".
+func strangerWords(n NPC) string {
+	g, plain := "man", "that guy"
+	if !n.Male {
+		g, plain = "woman", "that woman"
+	}
+	w := strings.TrimSpace(wearingOf(firstNonEmpty(n.ID, n.Key)))
+	if w == "" {
+		return plain
+	}
+	first := strings.TrimSpace(strings.SplitN(strings.SplitN(w, ",", 2)[0], ";", 2)[0])
+	first = strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(first, "a "), "an "), "the ")
+	switch strings.ToLower(first) {
+	case "none", "nothing", "unknown", "n/a", "-": // (2.2.54) "the man in the none"
+		return plain
+	}
+	if first == "" || len([]rune(first)) > 40 || strings.ContainsAny(first, "()") {
+		return plain
+	}
+	return "the " + g + " in the " + first
+}
+
+// naturalizeKeeping (2.2.49): naturalizeUnknownReferences, leaving one first name as it is (a friend being called).
+func naturalizeKeeping(speaker, recipient, text, keep string) string {
+	keep = strings.Trim(strings.TrimSpace(keep), `"'.,`)
+	if len([]rune(keep)) < 2 {
+		return naturalizeUnknownReferences(speaker, recipient, text)
+	}
+	re := regexp.MustCompile(`\b` + regexp.QuoteMeta(keep) + `\b`)
+	const tok = "\x01KEEPNAME\x01"
+	out := naturalizeUnknownReferences(speaker, recipient, re.ReplaceAllString(text, tok))
+	return strings.ReplaceAll(out, tok, keep)
 }

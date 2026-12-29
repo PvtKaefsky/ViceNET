@@ -31,11 +31,15 @@ var (
 
 // phoneNote: a note in the thread about something that happened outside the texts.
 func phoneNote(key, text string) {
+	phoneObservedNote(key, text, time.Time{})
+}
+
+func phoneObservedNote(key, text string, observed time.Time) {
 	text = strings.TrimSpace(text)
 	if key == "" || text == "" {
 		return
 	}
-	appendMsg(key, PhoneMsg{From: "event", Text: text, Time: time.Now(), GameTime: gameClock(), Read: true, Source: "in-person"})
+	appendMsg(key, PhoneMsg{From: "event", Text: text, Time: time.Now(), GameTime: gameClock(), Read: true, Source: "in-person", ObservedAt: observed})
 }
 
 // encounterHow: what brought them together (set by the meeting, visit and ride code).
@@ -65,12 +69,7 @@ func runEncounters() {
 			if !ok {
 				continue
 			}
-			near := false
-			if n.ID != "" {
-				if p, ok := s.ped(n.ID); ok && !p.Dead && (s.distToPlayer(p) < 12 || p.Inpv) {
-					near = true
-				}
-			}
+			near := observedTextPresence(s, n).near && !playerHidden()
 			encMu.Lock()
 			e := encs[c.Key]
 			switch {
@@ -81,7 +80,7 @@ func runEncounters() {
 				}
 				e.start, e.lastNear = time.Now(), time.Now()
 				e.place = locationAt(s.Player.X, s.Player.Y, s.Player.Interior, s.Player.Street, s.Player.Cross).Text()
-				how := e.how
+				how, place, seen := e.how, e.place, e.lastNear
 				encMu.Unlock()
 				what := "Ran into each other in person"
 				switch how {
@@ -92,7 +91,7 @@ func runEncounters() {
 				case "ride":
 					what = n.Name + " picked " + playerName() + " up"
 				}
-				phoneNote(c.Key, fmt.Sprintf("%s, %s (%s).", what, e.place, gameClock()))
+				phoneObservedNote(c.Key, fmt.Sprintf("%s, %s (%s).", what, place, gameClock()), seen)
 				continue
 			case near:
 				e.lastNear = time.Now()
@@ -144,6 +143,8 @@ func lastTextTime(key string) time.Time {
 
 // endEncounter: they parted: one or two lines on what happened, into the thread and their memories.
 func endEncounter(n NPC, e encounter) {
+	recordPlayerSeen(n.Key, e.lastNear)
+	go saveNPCStore()
 	lines := inPersonSince(n, e.start, 40)
 	mins := int(e.lastNear.Sub(e.start).Minutes() + 0.5)
 	summary := ""

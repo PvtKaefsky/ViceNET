@@ -12,20 +12,20 @@ import (
 	"time"
 )
 
-type fakeGame struct {
+type pipeGame struct {
 	mu     sync.Mutex
 	marker string
 	spot   string
 	cmds   []string
 }
 
-func (g *fakeGame) setMarker(x, y float64) {
+func (g *pipeGame) setMarker(x, y float64) {
 	g.mu.Lock()
 	g.marker = fmt.Sprintf(`{"active":true,"x":%f,"y":%f}`, x, y)
 	g.mu.Unlock()
 }
 
-func (g *fakeGame) sent(cmd string) bool {
+func (g *pipeGame) sent(cmd string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for _, c := range g.cmds {
@@ -36,12 +36,12 @@ func (g *fakeGame) sent(cmd string) bool {
 	return false
 }
 
-func withFakeGame(t *testing.T, s *Snapshot) *fakeGame {
+func withFakeGame(t *testing.T, s *Snapshot) *pipeGame {
 	t.Helper()
 	uiConnected(t)
 	prev := currentWorld()
 	setWorld(s)
-	g := &fakeGame{marker: `{"active":false}`}
+	g := &pipeGame{marker: `{"active":false}`}
 	stop, done := make(chan bool), make(chan bool)
 	go func() {
 		defer close(done)
@@ -108,8 +108,6 @@ func testPed(digits string, x float64) Ped {
 func runBizVisit(t *testing.T, crew []Ped, s *Snapshot, after func()) (WorkEntry, string) {
 	t.Helper()
 	withFakeGame(t, s)
-	old := bizFarFor
-	bizFarFor = 100 * time.Millisecond
 	loadStaff()
 	emp := npcSnapshot(crew[0].ID).Key
 	staffMu.Lock()
@@ -118,7 +116,6 @@ func runBizVisit(t *testing.T, crew []Ped, s *Snapshot, after func()) (WorkEntry
 	staff.WorkLog = nil
 	staffMu.Unlock()
 	t.Cleanup(func() {
-		bizFarFor = old
 		staffMu.Lock()
 		staff = oldStaff
 		staffMu.Unlock()
@@ -143,18 +140,6 @@ func runBizVisit(t *testing.T, crew []Ped, s *Snapshot, after func()) (WorkEntry
 		t.Fatal("no work log entry")
 	}
 	return staff.WorkLog[len(staff.WorkLog)-1], strings.Join(npcSnapshot(emp).Memories, "\n")
-}
-
-func Test_EVT_3_CrewLeftBehindIsNotDown(t *testing.T) {
-	crew := []Ped{testPed("31", 2), testPed("32", 3), testPed("33", 4)}
-	log, mem := runBizVisit(t, crew, snap(crew...), func() {
-		away := snap()
-		away.Player.X = 400
-		setWorld(away)
-	})
-	if !strings.Contains(log.Text, "You left") || strings.Contains(log.Text+mem, "down") {
-		t.Errorf("work log %q, memories %q", log.Text, mem)
-	}
 }
 
 func Test_EVT_4_CrewDownNearPlayer(t *testing.T) {
@@ -296,58 +281,6 @@ func Test_EVT_6_DriverComesAfterWalkOff(t *testing.T) {
 	time.Sleep(2500 * time.Millisecond)
 	if !coming() {
 		t.Error("the driver stopped 115 m away, timed from the first approach")
-	}
-}
-
-func Test_EVT_7_VisitToRemovedPersonEnds(t *testing.T) {
-	visitor, target := testPed("71", 60), testPed("72", 90)
-	observeNPCs(snap(visitor, target))
-	withFakeGame(t, snap(visitor))
-	old := visitGoneFor
-	visitGoneFor = 2 * time.Second
-	t.Cleanup(func() { visitGoneFor = old })
-	n := npcSnapshot(visitor.ID)
-	v := &Visit{Key: n.Key, Name: n.Name, Target: target.ID, TargetName: "them", Ent: n.ID, State: "walking", Started: time.Now(), prepped: true}
-	visitMu.Lock()
-	visits[n.Key] = v
-	visitMu.Unlock()
-	go runVisit(v)
-	eventually(t, "the end of the visit", 8*time.Second, func() bool {
-		visitMu.Lock()
-		defer visitMu.Unlock()
-		return v.State == "failed"
-	})
-	if out, err := startVisit(n, "player", false, "test"); err != nil || strings.Contains(out, "already") {
-		t.Errorf("a new visit: %q, %v", out, err)
-	}
-	visitMu.Lock()
-	visits[n.Key].cancel = true
-	visitMu.Unlock()
-	eventually(t, "the end of the new visit", 8*time.Second, func() bool {
-		visitMu.Lock()
-		defer visitMu.Unlock()
-		return visits[n.Key].State == "failed"
-	})
-}
-
-func Test_EVT_7_VisitTargetSeenAgain(t *testing.T) {
-	target := testPed("73", 90)
-	v := &Visit{Target: target.ID, goneSince: time.Now().Add(-time.Hour), goneCheck: time.Now()}
-	if visitTargetGone(v, snap(target)) || !v.goneSince.IsZero() {
-		t.Error("a target in sight counts as gone")
-	}
-	if visitTargetGone(v, snap()) {
-		t.Error("a target out of sight for a moment counts as gone")
-	}
-	if v.goneSince = time.Now().Add(-6 * time.Minute); !visitTargetGone(v, snap()) {
-		t.Error("a target gone for six minutes does not end the visit")
-	}
-	v.goneSince, v.goneCheck = time.Now().Add(-6*time.Minute), time.Now().Add(-6*time.Minute)
-	if visitTargetGone(v, snap()) {
-		t.Error("six minutes with the game paused end the visit")
-	}
-	if v.Target = "player"; visitTargetGone(v, snap()) {
-		t.Error("a visit to the player ends as one to a removed person")
 	}
 }
 

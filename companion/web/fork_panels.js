@@ -5,6 +5,8 @@ const NEEDS_KEY='Type who the recording is for first, then choose the file again
 const EDITED='Preview of the edited text';
 const FULL='The full request, made with the saved version';
 
+document.head.append(Object.assign(document.createElement('style'),{textContent:':lang(ru) #main{:is(select,input){max-width:100%}.kv>*{min-width:0}td{overflow-wrap:anywhere}}'}));
+
 const timers={};
 window.pollAgain=(name,f,ms)=>{clearTimeout(timers[name]);timers[name]=setTimeout(f,ms)};
 
@@ -16,8 +18,8 @@ window.vwDone=(w=VW)=>localStorage.setItem('vn-vw-'+w.p,w.started);
 
 let inUse={};
 const baseSetup=pages.setup,baseLLM=wzLLM;
-pages.setup=async()=>{const at=location.hash,[{roles,tts},{done}]=await Promise.all([get('/api/providers'),get('/api/setup')]),users={};
- if(location.hash!==at)return new Promise(()=>{});
+pages.setup=async()=>{const at=curHash(),[{roles,tts},{done}]=await Promise.all([get('/api/providers'),get('/api/setup')]),users={};
+ if(curHash()!==at)return new Promise(()=>{});
  for(const r of roles)if(r.name!=='decisions')(users[r.provider]??=[]).push(r);
  const [provider,own]=Object.entries(users).sort((a,b)=>b[1].length-a[1].length)[0];
  inUse={provider,model:own[0].models?.[0]?.name};

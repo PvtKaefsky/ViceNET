@@ -5,14 +5,15 @@ import "testing"
 func Test_COMP_18_BadlyHurtBelowFortyPercent(t *testing.T) {
 	p := testPed("95", 3)
 	t.Cleanup(locked(&combatMu, func() { delete(combats, p.ID) }))
-	last := p
+	last, attacker := p, testPed("96", 5)
+	attacker.Combat, attacker.Tgt, attacker.Mv = true, p.ID, "run"
 	for _, step := range []struct {
 		hp   int
 		hurt bool
 	}{{190, false}, {141, false}, {139, true}} {
 		now := p
 		now.HP, now.Combat = step.hp, true
-		trackCombat(snap(now), map[string]Ped{p.ID: last})
+		trackCombat(snap(now, attacker), map[string]Ped{p.ID: last})
 		last = now
 		combatMu.Lock()
 		if st := combats[p.ID]; st == nil || st.HP0 != 200 || st.Hurt != step.hurt {

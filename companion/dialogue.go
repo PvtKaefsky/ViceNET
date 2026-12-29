@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 var (
@@ -407,7 +409,7 @@ func playerSays(target, text, source string) {
 			}
 			heard = cmd
 		} else {
-			showSubtitle(playerName(), text, 0)
+			showSubtitle(playerName(), questTextGesture(text), 0)
 		}
 		heard, whisper := splitWhisper(heard)
 		trigger := fmt.Sprintf("%s says to you: \"%s\"", playerName(), heard)
@@ -473,8 +475,8 @@ func playerSays(target, text, source string) {
 		}
 		since := time.Now()
 		requestSpeak(P0Player, "", heard, 0, func(t *SpeechTurn) {
-			npcRespondT(tg, "player", trigger, 0, t)
-			replyDone() // (2.1.35) their answer is queued first: the others may talk again
+			runPlayerReply(tg, trigger, heard, t) // (2.2.40) tracked until answered; once more if it failed for a passing reason
+			replyDone()                           // (2.1.35) their answer is queued first: the others may talk again
 			ensureBio(tg)
 		})
 		for _, o := range others {
@@ -588,10 +590,41 @@ func npcRespond(speaker, target, trigger string, chain int) {
 	npcRespondT(speaker, target, trigger, chain, nil)
 }
 
+// sameLine (2.2.62): two lines that say the same words (case, punctuation and stage directions aside).
+func sameLine(a, b string) bool {
+	norm := func(x string) string {
+		x = strings.ToLower(spokenPart(x))
+		var sb strings.Builder
+		for _, r := range x {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				sb.WriteRune(r)
+			}
+		}
+		return sb.String()
+	}
+	na, nb := norm(a), norm(b)
+	return na != "" && na == nb
+}
+
 // npcRespondT: the same within a speech turn (turns.go): the line is dropped if a higher priority replaced it.
 func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
+	// (2.2.39) an unsolicited line: who it's said to is chosen (recipient.go), never the player by default
+	autoPref, autoSubj, auto := parseAutoRecipient(target)
+	var route *routeRec
+	if auto {
+		t, rec := chooseRecipient(currentWorld(), speaker, autoPref, autoSubj, trigger)
+		if t == "" {
+			keepRoute(rec)
+			talkRouteNote(fmt.Sprintf("%s's line wasn't said: %s", npcName(speaker), firstNonEmpty(rec.FallbackWhy, rec.Reason)))
+			return
+		}
+		target, route = t, &rec
+	} else if target != "" && target != "player" && target != "self" && target != "phone" && target != noID {
+		route = &routeRec{Time: time.Now(), Speaker: speaker, SpeakerName: npcName(speaker), Requested: target, Final: target, Reason: "directed", Responder: target, Line: truncate(trigger, 100)}
+	}
 	tr := beginTrace(speaker, target, trigger) // (2.2.28) timed stage by stage
 	defer tr.finish()
+	defer respBegin(speaker)()            // (2.2.62) their talk package waits while this line is being made
 	noteTalkRequest(speaker)              // (2.1.95) one line per thing that happens: the mood reaction waits for this
 	if visitorHolding(speaker, trigger) { // (2.1.50) their first words to you are why they came
 		docWrite("visit", npcName(speaker)+": held back a line before their arrival line")
@@ -616,9 +649,29 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		docWrite("decision", npcName(speaker)+" would have answered their own line: skipped")
 		return
 	}
+	// (2.2.61) a car shuts people in: someone in a car talks only with the people in the same car (Alma, riding with
+	// you, was chatting with Kevin in his own car next to yours). What happens around them they still see.
+	if target != "" && target != "player" && target != "self" && target != "phone" && target != noID {
+		if w := currentWorld(); w != nil {
+			if a, ok := w.ped(speaker); ok {
+				if b, ok := w.ped(target); ok && (a.Veh || b.Veh) && !sameCar(a, b) {
+					docWrite("decision", fmt.Sprintf("%s's line to %s dropped: %s", npcName(speaker), npcName(target), map[bool]string{true: "they're in a car and the other isn't in it", false: "the other is in a car"}[a.Veh]))
+					return
+				}
+			}
+		}
+	}
 	// (2.0.66) in a fight, no dialogue model: the player's words get a fight reaction (combat model), everything
 	// else (NPC-to-NPC replies, scenes, chatter) is dropped until the fight is over for them
-	if combatSkipsDialogue(speaker) {
+	// (2.2.59) the player talking to them, in a fight or just after one, gets a real answer from the conversation
+	// model (what they said, the situation, who they are), not the combat model's one-line bark: the combat model
+	// is for the quick shouts of the fight itself. Magdalena: "come with me" mid-fight went to the combat bark path.
+	fightTalk := chain == 0 && target == "player" && !notPlayerWords(trigger) && C().CombatTalkNormal && combatSkipsDialogue(speaker)
+	if fightTalk {
+		docWrite("combat", npcName(speaker)+" is in a fight, but "+playerName()+" is talking to them: a real answer (conversation model)")
+	}
+	if !fightTalk && combatSkipsDialogue(speaker) {
+		whyNoLine(speaker, target, chain, "in a fight")
 		if chain == 0 && target == "player" {
 			if w := currentWorld(); w != nil {
 				if p, ok := w.ped(speaker); ok {
@@ -657,15 +710,18 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	// 1.5 s, the answer to the player goes ahead anyway; the scene stops at its next line
 	s := currentWorld()
 	if s == nil {
+		whyNoLine(speaker, target, chain, "no game snapshot")
 		return
 	}
 	p, ok := s.ped(speaker)
 	if !ok || p.Dead {
+		whyNoLine(speaker, target, chain, "not there")
 		return
 	}
 	// only NPCs near the player make AI lines (no API calls, no voices from down the block)
 	if s.distToPlayer(p) > nearbyR()+3 && !(chain == 0 && target == "player" && pickedRecently(speaker)) {
 		docWrite("turn", fmt.Sprintf("%s is %.0f m away (nearby is %.0f m): no line", npcName(speaker), s.distToPlayer(p), nearbyR()))
+		whyNoLine(speaker, target, chain, "too far away")
 		return
 	}
 	n := npcSnapshot(speaker)
@@ -703,8 +759,25 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	} else if target == "player" && !awareOfPlayer(speaker) {
 		targetName = unseenPlayerLabel(speaker)
 	}
+	// (2.2.35) someone they don't know by name: the prompt doesn't hand them the name (it came out of their mouth,
+	// then the guardrail turned it into "that woman"); they talk to them as "you"
+	targetNameKnown := true
+	if target != "player" && target != "" && !selfTalk && !knowsNameOf(speaker, target) {
+		if tn := npcSnapshot(target); tn.Key != "" {
+			targetNameKnown = false
+			targetName = map[bool]string{true: "a man", false: "a woman"}[tn.Male] + " whose name you don't know (talk to them as \"you\": never by a name, a label like \"that woman\", or their job)"
+		}
+	}
 	// SkyrimNet's conversation package: out of combat, the speaker stops, faces and briefly follows who
 	// they talk to (and an NPC listener does the same); removed after enough idle time.
+	walkedOff, lineSaid := false, false // (2.2.61) a walk over started and didn't get there: stopped if the line isn't said
+	defer func() {
+		if walkedOff && !lineSaid {
+			sendCmd("ACT", "approach_cancel", speaker, noID, "")
+			docWrite("turn", n.Name+": the walk over is called off (the line isn't being said)")
+		}
+	}()
+	cameOver := false // (2.2.59) they walked over to say this: it's said, even if a more urgent line came meanwhile
 	if selfTalk || inRide(speaker) || inRide(target) || (target == "player" && visitorWalking(speaker)) {
 		// (2.2.21) a visitor still walking over calls out on the way: no stop, no turn (Vanessa went back and
 		// forth between facing you and walking on)
@@ -721,7 +794,28 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			}
 			sendCmd("ACT", "face", speaker, ft, "")
 		}
-		walkOverToTalk(speaker, target) // (2.1.78) over to them first, then the line
+		// (2.1.78) over to them first, then the line; (2.2.36) a walk that failed isn't being there: a line meant face
+		// to face isn't said from across the street (one they came to say stays owed and is tried again)
+		r := walkOverToTalk(speaker, target)
+		cameOver = r == apArrived
+		walkedOff = r != apInRange && r != apArrived && r != apNA
+		if r != apInRange && r != apArrived && r != apNA {
+			if w := currentWorld(); w != nil {
+				if q, ok := w.ped(speaker); ok {
+					far := 0.0
+					if target == "player" {
+						far = w.distToPlayer(q)
+					} else if t, ok := w.ped(target); ok {
+						far = math.Hypot(q.X-t.X, q.Y-t.Y)
+					}
+					if far > 12 {
+						docWrite("turn", fmt.Sprintf("%s couldn't get over to %s (%s, %.0f m off): the line isn't said from there", n.Name, npcName(target), r, far))
+						whyNoLine(speaker, target, chain, "couldn't get over to you")
+						return
+					}
+				}
+			}
+		}
 		applyTalkPackage(speaker, target)
 		go keepFacing(speaker, target) // (2.2.4) they look at each other for the whole line
 		// (2.2.26) a companion talking with someone else keeps their talk hold for 45 s from every line (the follow
@@ -743,17 +837,20 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if scene != "" && time.Since(at) > 3*time.Minute {
 		scene = ""
 	}
+	if scene != "" && !sceneSeenBy(speaker) { // (2.2.61) the camera's view isn't theirs if they're elsewhere
+		scene = ""
+	}
 	items := itemsWithParts(n) // a gun with what is on it
 	if items == "" {
 		items = "nothing much"
 	}
 	var recalled []Recalled
-	if !combat {
-		recalled = recallMemories(speaker, trigger, c.MemoryMaxRecall) // (1.16.2) skipped in a fight: quick lines
+	if !combat || fightTalk {
+		recalled = recallLocal(speaker, trigger, c.MemoryMaxRecall) // (1.16.2) skipped in a fight: quick lines
 	}
 	lately := latelyFor(speaker, recalled, 2) // (2.1.12) also in a fight; (2.1.24) 2, as background
 	data := map[string]any{
-		"NpcID": speaker, "Name": n.Name, "TargetName": targetName, "TargetID": target, "IsMan": n.Male, "IsWoman": !n.Male,
+		"NpcID": speaker, "Name": n.Name, "TargetName": targetName, "TargetNameKnown": targetNameKnown, "TargetID": target, "IsMan": n.Male, "IsWoman": !n.Male,
 		"Job": jobForPrompt(n),                                                                                                 // (2.2.28) their role now before the bio's occupation
 		"Bio": bioTextFor(n, trigger), "Police": n.Police, "Combat": combat, "PersistentMemories": persistentMemories(speaker), // (2.1.58) rotated
 		"Items": items, "Cash": p.Cash, "Bucked": n.Bucked, "PlayerItems": strings.Join(c.PlayerItems, ", "),
@@ -769,6 +866,18 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	if !c.Thoughts {
 		data["RecentThoughts"] = []string{}
+	}
+	if note := traitRideNote(n, trigger); note != "" {
+		pc, _ := data["PluginContext"].([]string)
+		data["PluginContext"] = append(pc, note)
+	}
+	var introduction socialRequest
+	if chain == 0 && target == "player" && !combat && !notPlayerWords(trigger) {
+		introduction = socialRequestFor(n.Key, playerWordsIn(trigger))
+		if note := introduction.prompt(n); note != "" {
+			pc, _ := data["PluginContext"].([]string)
+			data["PluginContext"] = append(pc, note+" "+playerOutingBudget(s).note()+" Never reveal the balance.")
+		}
 	}
 	{ // (2.1.29) names of people they don't know become their look; where the people in what just happened are now
 		evs := recentEvents(speaker, 6)
@@ -807,6 +916,20 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	if pc, ok := data["PluginContext"].([]string); ok { // (2.0.10) how they like to be talked to, rapport, contact
 		data["PluginContext"] = append(pc, rapportNote(n, speaker, target, trigger)...)
+		if in := npcIntroNote(speaker, target); in != "" { // (2.2.35)
+			data["PluginContext"] = append(data["PluginContext"].([]string), in)
+		}
+	}
+	// (2.2.39) who's here, with what's theirs (A1, A2...): a rifle on a companion's back is hers; an unsolicited
+	// line may say who it's for ("TO: A2")
+	var refs []actorRef
+	if !selfTalk && speaker != "player" {
+		refs = buildActorRefs(s, speaker, target, autoSubj)
+		if note := actorRefsNote(refs, target, auto); note != "" {
+			if pc, ok := data["PluginContext"].([]string); ok {
+				data["PluginContext"] = append(pc, note)
+			}
+		}
 	}
 	if speaker != "" && speaker != "player" { // (2.1.41) the rest of the prompt too: fight facts, notes, who's
 		// around and who they're talking to. A stranger's name (an enemy, a cop, someone across the street)
@@ -825,18 +948,38 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			}
 		}
 	}
-	if embedded {
+	if target == "player" && !selfTalk {
+		data["MenuAsk"] = menuAskNote(speaker, trigger, acts) // interactmenu.go
+	}
+	// (2.2.37) the context compiler: the compact, budgeted dynamic part and the relevant actions only
+	var ctxRep *ctxReport
+	if c.CtxOptimize && !legacyDialogueCustomized() {
+		ctxRep = compileDialogueContext(n, s, speaker, target, trigger, combat, selfTalk, data, acts)
+		data["Compact"] = true
+		if c.CtxDebug {
+			ctxRep.Prompt = msgsText(dialogueMessages(n, data))
+			legacy := map[string]any{}
+			for k, v := range data {
+				legacy[k] = v
+			}
+			legacy["Compact"] = false
+			if embedded {
+				legacy["Actions"], legacy["ActionNames"], legacy["EmbeddedActions"] = actionListText(acts, speaker), actionNames(acts), true
+			}
+			ctxRep.LegacyPrompt = msgsText(dialogueMessages(n, legacy))
+			ctxRep.LegacyTokens = estTokens(ctxRep.LegacyPrompt)
+		}
+		keepCtxReport(ctxRep)
+		pendingCtx.Store(n.Name, ctxRep)
+	} else if embedded {
 		data["Actions"] = actionListText(acts, speaker)
 		data["ActionNames"] = actionNames(acts)
 	}
 	role := "default"
-	if combat && !(n.Following || n.Guard || p.Follower || p.Guard) {
+	if combat && !fightTalk && !(n.Following || n.Guard || p.Follower || p.Guard) {
 		role = "combat" // (2.0.34) companions keep their usual model in a fight: they know you, and say new things
 	}
 	waits := target == "player" && turn != nil && turn.Mode == "player"
-	chat := func(role string, msgs []Msg, who string) (string, error) {
-		return chatSpoken(waits, role, msgs, who, nil)
-	}
 	// (2.2.17) streamed: the line is spoken the moment it's written (the reply puts TONE and the line first);
 	// the thought, emote, action and vibe after it are read once the rest has arrived
 	tr.mark("prompt_built")
@@ -846,8 +989,28 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		err  error
 	}
 	earlyCh, fullCh := make(chan string, 1), make(chan streamRes, 1)
+	// (2.3.0) one turn: one id, one cancellation, one deadline and one attempt budget for everything that asks the
+	// model for this line (the request, a failover, a guardrail asking again). Never two requests at once.
+	prio := PrioNormal
+	answeringPlayer := chain == 0 && target == "player" && !notPlayerWords(trigger)
+	switch {
+	case answeringPlayer:
+		prio = PrioPlayer
+	case cameOver || (chain == 0 && target == "player") || turn != nil && (turn.Mode == "directed" || (isCompanionID(speaker) && turn.Mode == "urgent")):
+		prio = PrioImportant
+	}
+	tctx, tcancel := turnContextFor(turn, speaker, cameOver, answeringPlayer)
+	defer tcancel()
+	dturn := newDlgTurn(tctx, prio <= PrioImportant)
+	defer dturn.cancel()
+	tr.setTurn(dturn.ID)
 	go func() {
-		t, e := chatSpoken(waits, role, withLang(maskPlayerName(speaker, dialogueMessages(n, data))), n.Name, func(early string) { earlyCh <- early })
+		t, e := spokenBy(waits, withLang(maskPlayerName(speaker, dialogueMessages(n, data))), n.Name, func(early string) {
+			dturn.spoken.Store(true) // from here the line is committed: never started over
+			earlyCh <- early
+		}, func(msgs []Msg, onDelta func(string)) (string, error) {
+			return dialogueInfer(dturn, prio, role, msgs, n.Name, onDelta)
+		})
 		fullCh <- streamRes{t, e}
 	}()
 	var reply string
@@ -859,6 +1022,9 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	thinking(speaker, false)
 	tr.mark("first_words")
+	if soft := C().InferSoftFirstSentenceS; prio == PrioPlayer && soft > 0 && time.Since(tr.Start) > time.Duration(soft*float64(time.Second)) {
+		docWrite("turn", fmt.Sprintf("%s: first sentence took %.1fs (target %.1fs), turn %s", n.Name, time.Since(tr.Start).Seconds(), soft, dturn.ID))
+	}
 	waitFull := func() streamRes {
 		if fullRes == nil {
 			r := <-fullCh
@@ -868,19 +1034,102 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	if fullRes != nil {
 		if fullRes.err != nil {
-			if !errors.Is(fullRes.err, errAIOff) && !errors.Is(fullRes.err, errGameIdle) {
-				notify("ViceNet AI error: " + truncate(fullRes.err.Error(), 160))
+			if cancelledErr(fullRes.err) {
+				// (2.3.6) a turn that was called off (you said something newer, they left, it stalled and was asked
+				// again): not an error, never on the HUD
+				docWrite("turn", n.Name+": request called off ("+fullRes.err.Error()+")")
+			} else {
+				if !errors.Is(fullRes.err, errAIOff) && !errors.Is(fullRes.err, errGameIdle) {
+					notify("ViceNet AI error: " + truncate(fullRes.err.Error(), 160))
+				}
+				publish("system", "", "AI error: "+fullRes.err.Error(), nil)
 			}
-			publish("system", "", "AI error: "+fullRes.err.Error(), nil)
+			if dturn.left() <= 0 || time.Now().After(dturn.Deadline) || errors.Is(fullRes.err, context.Canceled) {
+				// (2.3.0) the turn's attempts or time are used up (or it was superseded): not started again
+				whyNoLine(speaker, target, chain, "no answer within the turn (its attempts were used)")
+			} else {
+				whyNoLine(speaker, target, chain, "an AI error")
+			}
 			return
 		}
 		reply = fullRes.text
 	}
 	streamedEarly := fullRes == nil
 	reasked := false
-	if turn.Cancelled() {
+	// (2.3.0) a guardrail asking again uses the same turn: its budget and deadline (no retry cycle of its own)
+	reask := func(msgs []Msg) (string, error) {
+		rt := &dlgTurn{ID: dturn.ID, Deadline: dturn.Deadline, Budget: dturn.Budget, ctx: dturn.ctx, cancel: func() {}}
+		rt.used.Store(dturn.used.Load())
+		out, err := spokenBy(waits, withLang(maskPlayerName(speaker, msgs)), n.Name, nil, func(msgs []Msg, onDelta func(string)) (string, error) {
+			return dialogueInfer(rt, prio, role, msgs, n.Name, onDelta)
+		})
+		dturn.used.Store(rt.used.Load())
+		return out, err
+	}
+	if turn.Cancelled() && cameOver && !holdingForReply() {
+		// (2.2.59) Sara ran 16 m over to you and then stood there saying nothing: her line was dropped for a
+		// "more urgent" one that never came to her. Someone who came over to talk says what they came to say.
+		docWrite("turn", n.Name+" came over to talk: the line is said, though a more urgent one came meanwhile")
+	} else if turn.Cancelled() {
 		docWrite("turn", n.Name+"'s line was replaced by a more urgent one before it was spoken")
+		whyNoLine(speaker, target, chain, "replaced by a more urgent line")
 		return
+	} else if tctx.Err() != nil && !cameOver {
+		// (2.3.0) the turn was called off while its words came (you said something newer to them, they died or
+		// left, the session changed): nothing of it is said, done or remembered
+		docWrite("turn", n.Name+"'s line for turn "+dturn.ID+" came after the turn was called off: dropped")
+		whyNoLine(speaker, target, chain, "superseded")
+		return
+	}
+	reply, toRef := splitTo(reply) // (2.2.39) who an unsolicited line is for, when the model chose
+	if auto && toRef != "" {
+		if id, ok := resolveRef(refs, toRef, s, speaker); ok && id != target {
+			prevT := target
+			target = id
+			targetName, targetNameKnown = actorName(speaker, id, s)
+			if !targetNameKnown {
+				targetName = map[bool]string{true: "a man", false: "a woman"}[npcSnapshot(id).Male] + " whose name you don't know"
+			}
+			if route != nil {
+				route.AIPicked = toRef
+				route.Final, route.FinalName, route.NameKnown = id, targetName, targetNameKnown
+				route.Reason = "the speaker chose them (" + toRef + ")"
+				route.Responder = map[bool]string{true: "", false: id}[id == "player"]
+			}
+			// turned to the new one (never out of a seat, a lean or furniture; not in a fight or a car)
+			if !combat && !p.Veh && !seatedOrBusy(p) {
+				ft := id
+				if ft == "player" {
+					ft = noID
+				}
+				sendCmd("ACT", "face", speaker, ft, "")
+				go keepFacing(speaker, id)
+			}
+			if prevT != "player" && isCompanionID(prevT) && !isCompanionID(speaker) {
+				sendCmd("ACT", "talk_hold", prevT, noID, "0")
+			}
+			if id != "player" && isCompanionID(id) && !isCompanionID(speaker) {
+				sendCmd("ACT", "talk_hold", id, speaker, "45")
+			}
+		} else if !ok {
+			docWrite("decision", fmt.Sprintf("%s's line named %s, who isn't there: kept for %s", n.Name, toRef, npcNameOrPlayer(target)))
+		}
+	}
+	// (2.2.59) "Watch out Glen" to the man she was shooting: a supportive line never goes to the other side
+	if t2, r2, changed := sitFixRecipient(speaker, target, reply); changed {
+		target, reply = t2, r2
+		targetName, targetNameKnown = playerName(), true
+		if route != nil {
+			route.Final, route.FinalName, route.NameKnown = "player", playerName(), true
+			route.Reason = "a supportive line meant for an attacker went to " + playerName()
+		}
+	}
+	if route != nil {
+		route.Line = truncate(trigger, 100)
+		if route.FinalName == "" {
+			route.FinalName, route.NameKnown = actorName(speaker, route.Final, s)
+		}
+		keepRoute(*route)
 	}
 	reply, thought := splitThought(reply)
 	thought = maskUnknownNames(speaker, thought) // (2.2.13) their thoughts can't use a name they don't know either
@@ -902,7 +1151,8 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		if r.err != nil || r.text == "" {
 			return
 		}
-		rest, th := splitThought(r.text)
+		rest, _ := splitTo(r.text)
+		rest, th := splitThought(rest)
 		if thought == "" {
 			thought = maskUnknownNames(speaker, th)
 		}
@@ -927,7 +1177,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		// (2.2.6) asked a question: silence isn't an answer. Once more, told so.
 		msgs := dialogueMessages(n, data)
 		msgs = append(msgs, Msg{Role: "assistant", Content: firstNonEmpty(reply, "NOTHING")}, Msg{Role: "user", Content: "They asked you a question. Answer it, in character and in a few words (same format). \"I don't know\", a dodge or a refusal is an answer too; saying nothing is not."})
-		if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
+		if again, err := reask(msgs); err == nil {
 			again, _ = splitThought(again)
 			again, _, _ = splitVibe(again)
 			again, t2 := splitTone(again)
@@ -943,29 +1193,62 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if speech == "" {
 		finishRest()
 		keepThought(speaker, thought, "", target) // thought it, said nothing
+		whyNoLine(speaker, target, chain, "chose to say nothing")
 		return
 	}
 	// (1.23) guardrail: no repeating themselves or what was just said around them
 	if prev := repeatOf(n, speaker, speech); prev != "" && combat {
 		// (2.0.34) mid-fight there's no time to ask again: a repeated line just isn't said
 		docWrite("guardrail", n.Name+" would have repeated (in a fight): "+speech)
+		whyNoLine(speaker, target, chain, "a guardrail dropped it")
 		finishRest()
 		keepThought(speaker, thought, "", target)
 		if embedded && action != "" {
 			runActionLLM(s, n, action, params)
 		}
 		return
+	} else if prev != "" && !(chain == 0 && target == "player" && !notPlayerWords(trigger)) {
+		// (2.3.0) a soft guardrail: no new AI call for it. Going over the same ground between NPCs: not said.
+		docWrite("guardrail", n.Name+" would have repeated: "+speech)
+		whyNoLine(speaker, target, chain, "a guardrail dropped it")
+		finishRest()
+		keepThought(speaker, thought, "", target)
+		return
+	} else if prev != "" && !sameLine(speech, prev) {
+		// (2.3.0) answering you and going over similar ground: said (you asked), no second AI call
+		docWrite("guardrail", n.Name+"'s answer to you goes over an earlier line; said anyway (you asked): "+truncate(speech, 100))
 	} else if prev != "" {
+		// word for word a line already said, answering you: asked once more, within this turn's budget
 		msgs := dialogueMessages(n, data)
-		msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: "That repeats \"" + truncate(prev, 120) + "\", which was already said. Say something new instead (same format), or answer NOTHING if there's nothing new to say."})
-		if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
+		ask := "That repeats \"" + truncate(prev, 120) + "\", which was already said. Say something new instead (same format), or answer NOTHING if there's nothing new to say."
+		if chain == 0 && target == "player" && !notPlayerWords(trigger) {
+			// (2.2.59) the player spoke to them: they answer it, in new words (Magdalena, asked "you really feel like
+			// that?", said nothing: her first answer repeated an earlier line and the second try was NOTHING)
+			ask = "That repeats \"" + truncate(prev, 120) + "\", which was already said. " + playerName() + " just spoke to you: answer what they said, in new words, without going over the same thing again (same format). Never NOTHING."
+		}
+		msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: ask})
+		if again, err := reask(msgs); err == nil {
 			again, _ = splitThought(again)
 			again, _, _ = splitVibe(again)
 			again, t2 := splitTone(again)
 			again, _ = splitEmote(again)
 			s2, a2, p2 := splitAction(again)
-			if strings.EqualFold(strings.TrimSpace(s2), "nothing") || s2 == "" || repeatOf(n, speaker, s2) != "" {
+			// (2.2.62) an answer to the player is never dropped for going over the same ground: the second try is
+			// said unless it's empty or word for word a line already said. Priya was asked about the cash three
+			// times and every answer (about the cash) was dropped as a repeat: she just stood there.
+			answering := chain == 0 && target == "player" && !notPlayerWords(trigger)
+			usable := func(x string) bool {
+				return strings.TrimSpace(x) != "" && !strings.EqualFold(strings.Trim(x, " .!*"), "nothing") && !sameLine(x, prev)
+			}
+			if answering && repeatOf(n, speaker, s2) != "" && usable(s2) {
+				docWrite("guardrail", n.Name+"'s answer to you still went over an earlier line; said anyway (you asked): "+truncate(s2, 100))
+			} else if answering && !usable(s2) && usable(speech) {
+				docWrite("guardrail", n.Name+"'s second try at answering you was empty or word for word; the first answer is said (you asked): "+truncate(speech, 100))
+				s2, a2, p2 = speech, action, params
+			}
+			if !(answering && usable(s2)) && (strings.EqualFold(strings.TrimSpace(s2), "nothing") || s2 == "" || repeatOf(n, speaker, s2) != "") {
 				docWrite("guardrail", n.Name+" would have repeated: "+speech)
+				whyNoLine(speaker, target, chain, "a guardrail dropped it")
 				finishRest()
 				keepThought(speaker, thought, "", target)
 				return
@@ -974,102 +1257,29 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			if embedded && a2 != "" {
 				action, params = a2, p2
 			}
-		} else {
+		} else if !(chain == 0 && target == "player" && !notPlayerWords(trigger) && !sameLine(speech, prev)) {
 			return
-		}
+		} // (2.2.62) the second try failed (an error) while answering the player: the first answer is said
 	}
 	// (2.1.74) guardrail: a line to someone else that talks about the player as if they weren't there, while
 	// they stand right there. Asked once more (say it to them, or something else); still the same: not said.
 	if target != "player" && target != "" && !combat && aboutPlayerThird(speech) && playerRightHereNote(s, []string{speaker}) != "" {
-		msgs := dialogueMessages(n, data)
-		msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: playerRightHereNote(s, []string{speaker}) + " That line talks about " + playerName() + " as if they weren't there. Say something else to " + npcName(target) + " (same format), or say it to " + playerName() + " directly, or answer NOTHING."})
-		if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
-			again, _ = splitThought(again)
-			again, _, _ = splitVibe(again)
-			again, t2 := splitTone(again)
-			again, _ = splitEmote(again)
-			s2, a2, p2 := splitAction(again)
-			if strings.EqualFold(strings.TrimSpace(s2), "nothing") || s2 == "" || aboutPlayerThird(s2) {
-				docWrite("guardrail", n.Name+" would have talked about "+playerName()+" in the third person right in front of them: "+speech)
-				finishRest()
-				keepThought(speaker, thought, "", target)
-				return
-			}
-			speech, tone, reasked = s2, firstNonEmpty(t2, tone), true
-			if embedded && a2 != "" {
-				action, params = a2, p2
-			}
-		} else {
-			return
-		}
+		// (2.3.0) a soft guardrail: mentioning someone who's present is normal speech. Noted, said, no AI call.
+		docWrite("guardrail", n.Name+" talks about "+playerName()+" in the third person while they're here (said; not an error): "+truncate(speech, 100))
 	}
-	// (2.1.85) the same for anyone else standing right there (one companion to another about a third who's right
-	// beside them): asked once more, then not said
-	if !combat && s != nil {
-		present := presentNames(s, []string{speaker, target})
-		if who := aboutPresentThird(speech, present); who != "" {
-			msgs := dialogueMessages(n, data)
-			msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: who + " is RIGHT HERE and hears every word. That line talks about " + who + " as if they weren't there. Say it TO " + who + " (\"you\"), or say something else (same format), or answer NOTHING."})
-			if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
-				again, _ = splitThought(again)
-				again, _, _ = splitVibe(again)
-				again, t2 := splitTone(again)
-				again, _ = splitEmote(again)
-				s2, a2, p2 := splitAction(again)
-				if strings.EqualFold(strings.TrimSpace(s2), "nothing") || s2 == "" || aboutPresentThird(s2, present) != "" {
-					docWrite("guardrail", n.Name+" would have talked about "+who+" in the third person right in front of them: "+speech)
-					finishRest()
-					keepThought(speaker, thought, "", target)
-					return
-				}
-				speech, tone, reasked = s2, firstNonEmpty(t2, tone), true
-				if embedded && a2 != "" {
-					action, params = a2, p2
-				}
-			} else {
-				return
-			}
-		}
-	}
+	// (2.3.0) mentioning another person who's right here ("Yaneisy's lease papers are ready") is normal: never asked
+	// again. (2.1.85's re-ask is gone.)
 	// (2.1.75) guardrail: a made-up shared past ("you remember that clown from the Robinson file?") with someone
-	// who never heard of it. Asked once more; still made up: those sentences aren't said.
+	// who never heard of it: knowledge they don't have. (2.3.0) Deterministic: those sentences are left out, the rest
+	// is said; nothing is asked again.
 	if bad := inventedSharedPast(speaker, target, speech); len(bad) > 0 && !combat {
-		listener := playerName()
-		if target != "player" && target != "" {
-			listener = npcName(target)
-		}
-		msgs := dialogueMessages(n, data)
-		msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: "\"" + truncate(bad[0], 140) + "\" talks about something as if you and " + listener + " shared it or talked about it before, but that never happened: it's not in your memories or your conversations. Say it again (same format) without pretending they know it: tell a story from your own life as new (\"I had this client once…\"), or say something else, or answer NOTHING."})
-		if again, err := chat(role, withLang(maskPlayerName(speaker, msgs)), n.Name); err == nil {
-			again, _ = splitThought(again)
-			again, _, _ = splitVibe(again)
-			again, t2 := splitTone(again)
-			again, _ = splitEmote(again)
-			s2, a2, p2 := splitAction(again)
-			if strings.EqualFold(strings.TrimSpace(s2), "nothing") || strings.TrimSpace(s2) == "" {
-				docWrite("guardrail", n.Name+" would have made up a shared past: "+speech)
-				finishRest()
-				keepThought(speaker, thought, "", target)
-				return
-			}
-			if b2 := inventedSharedPast(speaker, target, s2); len(b2) > 0 {
-				s2 = dropSentences(s2, b2)
-				docWrite("guardrail", n.Name+" made up a shared past twice; left out: "+strings.Join(b2, " "))
-				if strings.TrimSpace(s2) == "" {
-					finishRest()
-					keepThought(speaker, thought, "", target)
-					return
-				}
-			}
-			speech, tone, reasked = s2, firstNonEmpty(t2, tone), true
-			if embedded && a2 != "" {
-				action, params = a2, p2
-			}
-		} else {
-			speech = dropSentences(speech, bad)
-			if speech == "" {
-				return
-			}
+		speech = dropSentences(speech, bad)
+		docWrite("guardrail", n.Name+" made up a shared past; left out: "+strings.Join(bad, " "))
+		if strings.TrimSpace(speech) == "" {
+			whyNoLine(speaker, target, chain, "a guardrail dropped it")
+			finishRest()
+			keepThought(speaker, thought, "", target)
+			return
 		}
 	}
 	if !combat && c.DialectPass {
@@ -1079,18 +1289,33 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if !givesOwnNumber(n, target, action, speech) {
 		speech = stripSpokenNumber(n, speech, action) // (2.0.61) numbers only through the contact actions
 	}
-	speech = maskUnknownNames(speaker, speech) // (2.1.94) no names of people they don't know
-	custNoteLine(speaker)                      // (2.2.14) a walk-in customer's talk is still going
-	written := speech                          // with every beat still in it
-	speech = capRoleplay(n, speech)            // (1.31) balanced asterisks; a beat only now and then
-	if turn.Cancelled() || strings.TrimSpace(speech) == "" {
-		return
-	}
+	speech = activeGuestSpeech(n, speech)
 	if target == "player" {
-		clearIntroOwed(speaker) // (2.2.15) they've spoken to you: their intro is said
+		if said, at := lastPlayerLineTo(firstNonEmpty(n.ID, n.Key)); time.Since(at) <= time.Minute {
+			action, params = routeWorkOwnerReply(s, n, said, speech, action, params)
+		}
+	}
+	// (2.2.49) the name they give a friend they're calling (BringFriend / InviteFriendToHangout) is theirs to say:
+	// Debbie's "I'll call Tasha" came out as "I'll call that woman" (someone else in the game is called Tasha)
+	keepName := ""
+	if strings.EqualFold(action, "BringFriend") || strings.EqualFold(action, "InviteFriendToHangout") {
+		if f := strings.Fields(firstNonEmpty(params["name"], params["person"])); len(f) > 0 {
+			keepName = f[0]
+		}
+	}
+	speech = naturalizeKeeping(speaker, target, speech, keepName) // (2.1.94) no names of people they don't know; (2.2.35) aware of who it's said to
+	custNoteLine(speaker)                                         // (2.2.14) a walk-in customer's talk is still going
+	noteIntroExchange(speaker, target, speech)                    // (2.2.35) introductions between people who do not know each other
+	written := speech                                             // with every beat still in it
+	speech = capRoleplay(n, speech)                               // (1.31) balanced asterisks; a beat only now and then
+	if strings.TrimSpace(speech) == "" {
+		return
 	}
 	tone = gameMoodTone(speaker, tone) // (2.1.95) the voice of the mood they're in right now
 	vol := volumeOf(tone, selfTalk)
+	if vol == "whisper" && speakerInVehicle(speaker) { // (2.2.42) no whispering in a car: said normally
+		vol, tone = "", ""
+	}
 	if onPhone && vol != "shout" {
 		vol = "phone"
 	}
@@ -1100,18 +1325,25 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if vol == "shout" && !strings.HasSuffix(speech, "!") {
 		speech = strings.TrimRight(speech, ".?, ") + "!"
 	}
-	if prev := echoesOther(speaker, speech); prev != "" && !selfTalk && !playerSaidIt(trigger) { // (2.1.53) only backing up what someone else said
-		docWrite("guardrail", n.Name+" would only have agreed with \""+truncate(prev, 60)+"\" ("+truncate(speech, 60)+"): not said")
-		finishRest()
-		keepThought(speaker, thought, "", target)
-		return
-	}
-	if prev := tooLikeOthers(speaker, speech); prev != "" && !selfTalk { // (2.1.53) the same answer someone just gave
+	if prev := tooLikeOthers(speaker, speech); prev != "" { // (2.1.53) the same answer someone just gave; (2.2.40) checked before it's recorded: a line not said isn't kept as said
 		docWrite("guardrail", n.Name+" would have said much the same as was just said ("+truncate(prev, 60)+"): stayed quiet")
+		whyNoLine(speaker, target, chain, "a guardrail dropped it")
 		finishRest()
 		keepThought(speaker, thought, "", target)
 		return
 	}
+	if tctx.Err() != nil && !cameOver { // (2.3.0) called off while the line was checked: not said
+		whyNoLine(speaker, target, chain, "superseded")
+		return
+	}
+	if C().ActionsEnabled && introduction.guests > 0 {
+		speech, action, params = routeSocialReply(s, n, introduction, speech, action, params)
+		if action == "PlanHangout" && introduction.guests > 1 {
+			params["_guest_count"] = fmt.Sprint(introduction.guests)
+			params["_guest_request"] = introduction.detail
+		}
+	}
+	lineSaid = true // (2.2.61)
 	addHistory(speaker, n.Name, speech)
 	noteWordsUsed(speaker, speech) // (2.0.6) words everyone's using
 	go seedHotWordMemories()
@@ -1127,13 +1359,24 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		offerVoiced(speaker, speech) // (2.2.29) what they were to ask is said now
 	}
 	tr.mark("spoken")
-	publish("speech", n.Name+" → "+targetName, speech, map[string]any{"tone": toneOf(tone).Name, "volume": vol, "call": lastCallFor(n.Name)})
+	publish("speech", n.Name+" → "+targetName, speech, map[string]any{"tone": toneOf(tone).Name, "volume": vol, "call": lastDialogueCallFor(n.Name)})
+	if prev := echoesOther(speaker, speech); prev != "" { // (2.1.53) only backing up what someone else said
+		docWrite("guardrail", n.Name+" would only have agreed with \""+truncate(prev, 60)+"\" ("+truncate(speech, 60)+"): not said")
+		whyNoLine(speaker, target, chain, "a guardrail dropped it")
+		finishRest()
+		keepThought(speaker, thought, "", target)
+		return
+	}
 	tr.mark("voice_requested")
+	if tgtID == "player" {
+		noteDelivered(speaker, dturn.ID) // (2.3.0) this turn's answer is out (subtitle shown, voice under way)
+	}
 	u := sayToneVU(speaker, n.Name, speech, tone, n, vol, combat || turn.overriding()) // (2.2.6) a combat / fear line cuts a normal one off
+	go intentWatch(speaker, target, speech, u)                                         // (2.2.36) what they came to say counts as said only once it's played and carries the reason
 	finishRest()                                                                       // (2.2.17) the rest of the reply, now the line is under way
 	keepThought(speaker, thought, speech, target)
 	if hasVibe && target == "player" && !combat {
-		go applyVibe(speaker, n, vibe) // (2.0.10) rapport moves for real
+		go applyVibe(speaker, n, vibeCounts(speaker, trigger, vibe)) // (2.0.10) rapport moves for real
 	}
 	if vol == "shout" {
 		go shoutHeard(speaker, target, speech)
@@ -1149,6 +1392,34 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	if !embedded && c.ActionsEnabled && len(acts) > 0 {
 		action, params = selectAction(n, trigger, speech, acts)
+	}
+	// (2.2.37) committed to an action that wasn't on the shortlist: found among the rest of the eligible ones
+	if embedded && ctxRep != nil && (action == "" || strings.EqualFold(action, "NONE")) && len(ctxRep.excludedActs) > 0 && !combat {
+		action, params = actionFallback(n, trigger, speech, ctxRep.excludedActs)
+	}
+	// (2.2.38) "there, done" with nothing done while the player's request is open: the request's own action is
+	// looked for (if they'd agreed, it runs); if nothing runs, their next line is told it wasn't done
+	if ctxRep != nil && target == "player" && !combat {
+		ran := action != "" && !strings.EqualFold(action, "NONE")
+		if !ran && claimDoneRe.MatchString(speech) {
+			if r := openRequest(speaker); r != nil {
+				var cands []*ActionDef
+				for _, a := range acts {
+					for _, ra := range r.Actions {
+						if a.Name == ra {
+							cands = append(cands, a)
+						}
+					}
+				}
+				if len(cands) > 0 && roleUsable("action_evaluation") {
+					if a, p := selectAction(n, trigger, speech, cands); a != "" && !strings.EqualFold(a, "NONE") {
+						action, params, ran = a, p, true
+						docWrite("action", fmt.Sprintf("%s said it was done without doing it: %s found for the open request", n.Name, a))
+					}
+				}
+			}
+		}
+		noteReplyClaim(speaker, speech, ran)
 	}
 	// (2.1.28) you asked for their number and they said it out loud: that IS giving it (the AI often skipped the
 	// action and only spoke the digits). The number they said becomes theirs.
@@ -1181,20 +1452,57 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			if i := strings.Index(said, "\""); i >= 0 {
 				said = said[i+1:]
 			}
-			switch {
-			case bizRefusalRe.MatchString(said):
+			// (2.2.41) the player's own words, deterministically: negotiating keeps it open; putting it off ends the talk
+			switch bizPlayerChoice(said) {
+			case "negotiate":
+				if ev.Life != nil {
+					ev.Life.mu.Lock()
+					ev.Life.Negotiating = true
+					ev.Life.mu.Unlock()
+				}
+				docWrite("action", n.Name+": you're haggling (\""+truncate(said, 60)+"\"): the decision stays open")
+			case "end":
+				action, params = "BizEndTalk", map[string]string{"_forced": "1"}
+				docWrite("action", n.Name+": you sent them off without an answer (\""+truncate(said, 60)+"\"), so BizEndTalk runs")
+			case "refuse":
 				action, params = "BizRefused", map[string]string{"_forced": "1"}
 				docWrite("action", n.Name+": you turned them down (\""+truncate(said, 60)+"\"), so BizRefused runs")
-			case bizAgreeRe.MatchString(said) && !gunNegRe.MatchString(said):
+			case "accept":
 				action, params = "BizAgreed", map[string]string{"_forced": "1"}
 				docWrite("action", n.Name+": you agreed (\""+truncate(said, 60)+"\"), so BizAgreed runs")
 			}
 		}
 	}
+	// (2.2.45) you asked for your bag back from whoever holds it: it's handed back, whatever they said ("give me the
+	// bag back", "the bag I gave you"). Kristen joked about it and then chose an action she couldn't take.
+	if target == "player" && !onPhone && holdsBag(n) && wantsBagBack(playerWordsIn(trigger)) &&
+		(action == "" || strings.EqualFold(action, "NONE") || strings.EqualFold(action, "GiveItemToPlayer")) {
+		action, params = "GiveItemToPlayer", map[string]string{"item": "bag", "_forced": "1"}
+		docWrite("action", n.Name+": you asked for your bag back (\""+truncate(playerWordsIn(trigger), 60)+"\"), so they hand it over")
+	}
+	// (2.2.47) their offer ran out, and you've come round to it ("sure, let's do it now, let's go"): it's back on
+	if target == "player" && !onPhone && (action == "" || strings.EqualFold(action, "NONE")) && !npcRefuses(speech) && reviveAsked(playerWordsIn(trigger)) {
+		if q, ok := revivableQuest(n.VNID); ok {
+			if _, active := activeHangoutOf(n.Key); !active {
+				action, params = "ReviveQuest", map[string]string{"_forced": "1"}
+				docWrite("action", n.Name+": you said you'll do "+q.Title+" after all, so ReviveQuest runs")
+			}
+		}
+	}
+	// (2.2.46) you asked them to put something on ("put on a red dress", "wear the black heels") and they went along
+	// with it without an outfit action (Debbie said she'd change, twice, and nothing happened): it's put on
+	if target == "player" && !onPhone && (action == "" || strings.EqualFold(action, "NONE")) && !npcRefuses(speech) {
+		if item := wearAsked(playerWordsIn(trigger)); item != "" {
+			action, params = "ChangeOutfitItem", map[string]string{"wear": item, "_forced": "1"}
+			docWrite("action", n.Name+": you asked them to put on "+item+", so ChangeOutfitItem runs")
+		}
+	}
 	// (2.1.61) you offered them a job: the hiring form opens, whatever they said back (questions about the pay, the
 	// hours, what the work is: those get answered while you fill it in, and Deny is always there). The AI kept
 	// asking question after question instead of choosing HireNPC. Once per person every 3 minutes.
-	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && !combat && isJobOffer(trigger) && hireOfferNew(n.Key) {
+	// (2.2.45) only the player's own words: an instruction to the NPC ("(You came over to Jason for a reason...")
+	// opened the hiring form on a business visitor
+	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && !combat && isJobOffer(playerWordsIn(trigger)) && bizVisitorOf(speaker) == nil && hireOfferNew(n.Key) {
 		for _, x := range acts {
 			if x.Name == "HireNPC" {
 				action, params = "HireNPC", map[string]string{}
@@ -1210,7 +1518,15 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		docWrite("action", n.Name+" agreed to wait (\""+truncate(speech, 60)+"\"), so "+wait+" runs")
 	}
 	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && !selfTalk && !combat {
-		if an := pairedFromLine(trigger, written); an != "" { // you kissed them and they kissed back, in words only
+		an := pairedFromLine(trigger, written)
+		if a := askedInMenu(playerWordsIn(trigger)); a != nil { // chosen in the menu: that very one, by their own verdict on it
+			if an != "" {
+				an = a.anim
+			} else if hasVibe {
+				an = menuAskTaken(a.says, written, vibe)
+			}
+		}
+		if an != "" { // you kissed them and they kissed back, in words only
 			for _, x := range acts {
 				if x.Name == "PairedAnimWithPlayer" {
 					docWrite("paired", n.Name+" does it in their line without an ACTION: "+an)
@@ -1221,21 +1537,44 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	// (2.0.6) a meet/visit/ride/plan action shouldn't fire on a line that's actually turning it down
 	meetActs := map[string]bool{"meetplayer": true, "visitplayer": true, "pickupplayer": true, "planmeetup": true}
+	if action != "" && meetActs[strings.ToLower(action)] && hangoutCovers(n.Key) { // (2.2.44) the hangout is the plan
+		docWrite("action", n.Name+": "+action+" skipped: you're on a hangout with them")
+		action, params = "", nil
+	}
 	if action != "" && meetActs[strings.ToLower(action)] && soundsLikeDecline(speech) {
 		docWrite("action", n.Name+" declined (\""+truncate(speech, 80)+"\"), so "+action+" was skipped")
 		action, params = "", nil
 	}
 	if action != "" && !strings.EqualFold(action, "NONE") {
+		if strings.HasSuffix(action, "Hangout") || action == "CreateHangoutQuest" { // (2.2.41) the plan is what they said
+			if params == nil {
+				params = map[string]string{}
+			}
+			params["_line"] = speech
+		}
 		go func() {
 			// Act as the line starts, not before the NPC has spoken.
 			select {
 			case <-u.started:
 			case <-time.After(20 * time.Second):
 			}
+			if answeringPlayer {
+				if params == nil {
+					params = map[string]string{}
+				}
+				words := strings.ToLower(playerWordsIn(trigger))
+				// Only player clothing requests, not autonomous outfit suggestions.
+				for _, word := range []string{"wear", "outfit", "clothes", "dress", "put on", "take off", "change into", "skirt", "shirt", "pants", "shoes", "copy"} {
+					if strings.Contains(words, word) {
+						params["_manual_outfit"] = "1"
+						break
+					}
+				}
+			}
 			runActionLLM(currentWorld(), npcSnapshot(speaker), action, params)
 			// (2.1.37) Action scaffolding (off by default): one line can run more than one action. The extra
 			// ones come from a second action_evaluation call after the line, never embedded in the reply.
-			if cc := C(); cc.ActionScaffold && cc.ActionsEnabled && cc.ActionScaffoldMax > 1 && len(acts) > 1 {
+			if cc := C(); introduction.guests == 0 && cc.ActionScaffold && cc.ActionsEnabled && cc.ActionScaffoldMax > 1 && len(acts) > 1 {
 				more := scaffoldActions(npcSnapshot(speaker), trigger, speech, action, acts, cc.ActionScaffoldMax-1)
 				for _, m := range more {
 					time.Sleep(1200 * time.Millisecond) // one after the other, in the order they happen
@@ -1257,13 +1596,28 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	// (2.2.6) a question put to someone else always gets an answer from them: past the follow-up and chain limits
 	// and the speaker-choice model (they used to just not answer). A hard stop at maxQuestionChain keeps two people
 	// from asking each other questions forever.
-	if tgtID != "" && tgtID != "player" && isQuestionLine(speech) && chain < maxQuestionChain {
+	if tgtID != "" && tgtID != "player" && isQuestionLine(speech) && chain < maxQuestionChain && !questionAlreadyPut(speaker, tgtID, speech) {
+		talkRouteNote(fmt.Sprintf("%s asked %s %q: %s answers", n.Name, npcName(tgtID), truncate(speech, 60), npcName(tgtID)))
 		go requestSpeak(P3Reaction, "npc-question", speech, chain+1, func(t *SpeechTurn) { answerQuestion(tgtID, speaker, speech, chain+1, t) })
 		return
 	}
 	if chain < c.SpeakerFollowUps {
+		saidAt := time.Now()
 		go func() {
-			requestSpeak(P4Continuation, "", speech, chain+1, func(t *SpeechTurn) { nextSpeakerT(speaker, tgtID, speech, chain+1, t) })
+			requestSpeak(P4Continuation, "", speech, chain+1, func(t *SpeechTurn) {
+				// (2.2.35) revalidated when its turn comes: you spoke since (the conversation is yours now), or the
+				// speaker is gone or dead: the queued continuation is dropped, not said to a moment that's past
+				if lastPlayerLineAt().After(saidAt) {
+					talkRouteNote(fmt.Sprintf("a continuation of %s's %q was dropped: you spoke since", n.Name, truncate(speech, 50)))
+					return
+				}
+				if w := currentWorld(); w != nil {
+					if p, ok := w.ped(speaker); !ok || p.Dead {
+						return
+					}
+				}
+				nextSpeakerT(speaker, tgtID, speech, chain+1, t)
+			})
 		}()
 	}
 }
@@ -1286,8 +1640,48 @@ func answeredRecently(who, asker string, within time.Duration) bool {
 }
 
 // isQuestionLine: the spoken part of a line asks something.
+//
+// (2.2.35) a direct question only: a "?" in a sentence that really asks (not a tag like "right?", "you know?",
+// "huh?", or a rhetorical "who knows?" / "why not?"). The last line asked of a person is answered once: the same
+// question (same asker, same words) within 90 s isn't put to them again.
+var rhetoricalQ = regexp.MustCompile(`(?i)^\W*(right|you know|ya know|huh|eh|yeah|no|okay|ok|innit|ain'?t (it|that|he|she)|isn'?t (it|that)|don'?t (you|they) think|who knows|who cares|why not|what else is new|can you believe (it|that)|know what i mean|get it|see|feel me|am i right|y'?know)\W*\?\W*$`)
+
 func isQuestionLine(line string) bool {
-	return strings.Contains(spokenPart(line), "?")
+	sp := spokenPart(line)
+	if !strings.Contains(sp, "?") {
+		return false
+	}
+	// each sentence that ends with "?"; one real question is enough
+	start := 0
+	for i, r := range sp {
+		if r == '?' {
+			sent := strings.TrimSpace(sp[start : i+1])
+			// the last clause of the sentence (after a comma or dash): "it's hot, right?" → "right?"
+			tail := sent
+			if j := strings.LastIndexAny(sent, ",—–-"); j >= 0 {
+				tail = sent[j+1:]
+			}
+			if !rhetoricalQ.MatchString(tail) && !rhetoricalQ.MatchString(sent) {
+				return true
+			}
+			start = i + 1
+		} else if r == '.' || r == '!' {
+			start = i + 1
+		}
+	}
+	return false
+}
+
+var askedOnce sync.Map // asker + "\x00" + who + "\x00" + words -> when
+
+// questionAlreadyPut: the same question from asker to who in the last 90 s (it's answered once).
+func questionAlreadyPut(asker, who, line string) bool {
+	k := asker + "\x00" + who + "\x00" + strings.ToLower(strings.TrimSpace(spokenPart(line)))
+	if v, ok := askedOnce.Load(k); ok && time.Since(v.(time.Time)) < 90*time.Second {
+		return true
+	}
+	askedOnce.Store(k, time.Now())
+	return false
 }
 
 // answerQuestion: who was asked answers, if they're still there and could hear it.
@@ -1476,16 +1870,15 @@ func nextSpeakerT(lastSpeaker, lastTarget, line string, chain int, turn *SpeechT
 		switch {
 		case named(p):
 			keep = append(keep, p)
+		case lastTarget == "player":
+			// (2.2.35) a line said to the player is the player's to answer: nobody else continues it (companions
+			// and the speaker's company used to chime in at random); only someone the line names may react
 		case p.Follower || p.Guard:
 			// (2.1.41) companions chimed in on almost every line ("Oh, you're carrying a gun" → "Yeah, he's
 			// carrying a gun"): now only sometimes, and never twice in a chain
-			if companionChimes(chain, lastTarget, rand.Float64()) {
+			if chain == 0 && rand.Float64() < 0.5 {
 				keep = append(keep, p)
 			}
-		case with && lastTarget == "player" && rand.Float64() < 0.3:
-			keep = append(keep, p) // (2.0.13) their company sometimes chimes in, even on a line to the player
-		case lastTarget == "player":
-			// (1.13) a line said to the player is theirs: bystanders don't jump in
 		case with && rand.Float64() < 0.8:
 			keep = append(keep, p) // (2.0.13) the people they're with come first and usually react
 		case far && rand.Float64() > 0.15:
@@ -1497,7 +1890,13 @@ func nextSpeakerT(lastSpeaker, lastTarget, line string, chain int, turn *SpeechT
 		}
 	}
 	if len(keep) == 0 {
+		if lastTarget == "player" {
+			talkRouteNote(fmt.Sprintf("%s said to you %q: yours to answer, nobody else continues it", npcName(lastSpeaker), truncate(line, 60)))
+		}
 		return // said to the player (or nobody in particular): bystanders stay out of it
+	}
+	if lastTarget == "player" {
+		talkRouteNote(fmt.Sprintf("%s said to you %q: %d named in it may react (an interjection, not an answer for you)", npcName(lastSpeaker), truncate(line, 60), len(keep)))
 	}
 	cands = keep
 	state := map[string]any{"location": describeLocation(s.Player.X, s.Player.Y, s.Player.Interior), "player": playerName() + ": " + playerText(s),
@@ -1540,16 +1939,20 @@ func nextSpeakerT(lastSpeaker, lastTarget, line string, chain int, turn *SpeechT
 	if pr.target != "player" {
 		trigger = fmt.Sprintf("%s just said to %s: \"%s\". You answer %s.", npcName(lastSpeaker), npcName(lastTarget), line, npcName(pr.target))
 	}
+	if lastTarget == "player" { // (2.2.35) an interjection, never the answer the player owes
+		trigger = fmt.Sprintf("%s just said to %s (not to you): \"%s\". It's for %s to answer, not you: don't answer it for them. You only add a short remark of your own because your name came up.", npcName(lastSpeaker), playerName(), line, playerName())
+	}
 	npcRespondT(pr.speaker, pr.target, trigger, chain, turn)
 }
 
 // ---------------------------------------------------------------- narration and reactions
 
-func narrate(e Event) {
+// narrate: one line about e. facts: what is known of it besides its text (narratorfacts.go).
+func narrate(e Event, facts string) {
 	s := currentWorld()
 	scene, _ := sceneDescription()
 	line, err := chatL("default", []Msg{{Role: "user", Content: renderPrompt("narration.tmpl", map[string]any{
-		"Setting": renderPrompt("setting.tmpl", nil), "World": worldContext(s), "Scene": scene, "Event": e.Text, "Events": eventLines(recentEvents("", 5)),
+		"Setting": renderPrompt("setting.tmpl", nil), "World": worldContext(s), "Scene": scene, "Event": e.Text + facts, "Events": eventLines(recentEvents("", 5)),
 	})}}, "Narrator")
 	if err != nil || strings.TrimSpace(line) == "" {
 		return
@@ -1643,7 +2046,7 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 	if len(acts) > 0 {
 		rd["Actions"], rd["ActionNames"] = actionListText(acts, best.ID), actionNames(acts)
 	}
-	line, err := chatSpoken(false, role, withLang(maskPlayerName(best.ID, []Msg{{Role: "user", Content: renderPrompt("reaction.tmpl", rd)}})), n.Name, nil)
+	line, err := chatSpoken(role, withLang(maskPlayerName(best.ID, []Msg{{Role: "user", Content: renderPrompt("reaction.tmpl", rd)}})), n.Name)
 	if err != nil {
 		return
 	}
@@ -1679,7 +2082,7 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 	keepThought(best.ID, thought, line, "")
 	addHistory(best.ID, n.Name, line)
 	addDialogue(best.ID, "", line, "reaction", false, "")
-	publish("speech", n.Name, line, map[string]any{"reaction_to": eventText, "call": lastCallFor(n.Name)})
+	publish("speech", n.Name, line, map[string]any{"reaction_to": eventText, "call": lastDialogueCallFor(n.Name)})
 	u := sayToneVU(best.ID, n.Name, line, tone, n, "", true) // (2.2.6) the combat model's line: it cuts a normal one off
 	if volumeOf(tone, false) == "shout" {
 		go shoutHeard(best.ID, "", line)
@@ -1709,6 +2112,9 @@ var (
 // (identity, profile, guidelines) [cache], the append-only conversation history [cache], then the dynamic
 // user message (scene, events, memories recalled, said since you last spoke, task).
 func dialogueMessages(n NPC, data map[string]any) []Msg {
+	if cp, _ := data["Compact"].(bool); cp { // (2.2.37) the compact layout: same cache order, budgeted content
+		return compactDialogueMessages(n, data)
+	}
 	if _, ok := data["voice_lines"]; !ok {
 		data["voice_lines"] = voiceLines(n, 6)
 	}
@@ -1737,7 +2143,7 @@ func dialogueMessages(n NPC, data map[string]any) []Msg {
 		msgs = append(msgs, Msg{Role: "user", Content: renderPrompt("dialogue_history", d2), Cache: true})
 		msgs = append(msgs, Msg{Role: "assistant", Content: "(I remember all of that.)"})
 	}
-	msgs = append(msgs, Msg{Role: "user", Content: renderPrompt("dialogue_user", data)})
+	msgs = append(msgs, Msg{Role: "user", Content: withMenuAsk(data, renderPrompt("dialogue_user", data))})
 	if !C().PromptCaching {
 		for i := range msgs {
 			msgs[i].Cache = false
@@ -1910,7 +2316,7 @@ var (
 )
 
 func agreesToComeAlong(n NPC, p Ped, trigger, reply string) bool {
-	if n.Following || n.Guard || p.Follower || n.Police || p.Combat {
+	if n.Following || n.Guard || p.Follower || p.Combat {
 		return false
 	}
 	return comeAlongAsk.MatchString(trigger) && comeAlongYes.MatchString(reply) && !comeAlongNo.MatchString(reply)
@@ -2001,14 +2407,28 @@ func promptExtras(n NPC, speaker, target string) []string {
 	if target == "player" {
 		out = append(out, introNote(speaker)...) // (2.2.15) an intro still owed: their answer starts with it
 	}
-	out = append(out, gameMoodNote(speaker)...)   // (2.1.95)
+	out = append(out, gameMoodNote(speaker)...) // (2.1.95)
+	out = append(out, aftershockNote(speaker)...)
 	out = append(out, bizVisitorNote(speaker)...) // (2.1.95) a business visitor knows why they're here
-	out = append(out, questPersonNote(n)...)      // (2.2.6) a quest they're part of (giver, someone to convince...)
-	out = append(out, onDutyNote(n)...)           // (2.2.10) on duty: the job shapes everything; their work outfit
-	out = append(out, placeInfoNote(n)...)        // (2.2.11) what the player wrote about the place they're at
-	out = append(out, customerNote(speaker)...)   // (2.2.11) a walk-in customer and the staff serving them
-	out = append(out, aggressorNote(speaker)...)  // (2.1.96) every one of a crew knows what they came for
-	out = append(out, bondNote(speaker)...)       // (2.2.2) their family, partner, roommates, who they live with
+	out = append(out, playerJobsNote(n)...)       // (2.2.54) the jobs the player is on, for the people with them
+	out = append(out, worldNotes(n, target)...)   // (2.2.56) the World Registry: who they are in it, and what they know when it's asked
+	out = append(out, contactRecency(n))
+	out = append(out, missionAssignments(n)...)
+	out = append(out, questPersonNote(n)...)             // (2.2.6) a quest they're part of (giver, someone to convince...)
+	out = append(out, hangoutNote(n)...)                 // (2.2.41) an outing they're on, or a plan they suggested
+	out = append(out, giftNote(n)...)                    // (2.2.59) what the player handed out or paid for, lately
+	if vn := visualNote(n, lastSaidTo(n)); len(vn) > 0 { // (2.2.61) what they can see that this line is about
+		out = append(out, vn...)
+		visCount("notes", 1)
+	}
+	out = append(out, cameWhyNote(n)...)         // (2.2.61) why they came to see the player, kept after they said it
+	out = append(out, sitNote(n)...)             // (2.2.59) the situation they're in (ambush, escape, hangout...), as they know it
+	out = append(out, assistAskNote(n)...)       // (2.2.38) their ask for help, waiting on the answer
+	out = append(out, onDutyNote(n)...)          // (2.2.10) on duty: the job shapes everything; their work outfit
+	out = append(out, placeInfoNote(n)...)       // (2.2.11) what the player wrote about the place they're at
+	out = append(out, customerNote(speaker)...)  // (2.2.11) a walk-in customer and the staff serving them
+	out = append(out, aggressorNote(speaker)...) // (2.1.96) every one of a crew knows what they came for
+	out = append(out, bondNote(speaker)...)      // (2.2.2) their family, partner, roommates, who they live with
 	out = append(out, companionCalmNote(n)...)
 	out = append(out, captiveNote(n)...)
 	out = append(out, transportNote(n)...) // (2.0.34)
@@ -2161,6 +2581,16 @@ func lineReady(sofar string) (string, bool) {
 	speechSeen, toneDone := false, false
 	var keep []string
 	for i, l := range lines {
+		if !speechSeen && toRefLineRe.MatchString(l) { // (2.2.39) "TO: A2" before the line: whole, then kept for splitTo
+			if i >= complete {
+				return "", false
+			}
+			keep = append(keep, l)
+			continue
+		}
+		if !speechSeen && i >= complete && strings.HasPrefix(strings.ToUpper(strings.TrimLeft(l, " *")), "TO") && len(strings.TrimSpace(l)) < 9 {
+			return "", false // "TO: A" still arriving
+		}
 		lab := replyLabelRe.FindStringSubmatch(l)
 		if lab == nil {
 			if i >= complete { // a line still being written: wait for it
@@ -2198,4 +2628,21 @@ func lineReady(sofar string) (string, bool) {
 		keep = append(keep, l)
 	}
 	return "", false
+}
+
+// playerWordsIn (2.2.45): the player's own words in a trigger ("Jason says to you: \"...\""), or "" when the
+// trigger is an instruction to the NPC (in brackets) and not something the player said.
+func playerWordsIn(trigger string) string {
+	t := strings.TrimSpace(trigger)
+	if strings.HasPrefix(t, "(") || strings.HasPrefix(t, "*") {
+		return ""
+	}
+	if i := strings.Index(t, "says to you: \""); i >= 0 {
+		rest := t[i+len("says to you: \""):]
+		if b := strings.LastIndex(rest, "\""); b >= 0 {
+			return rest[:b]
+		}
+		return rest
+	}
+	return t
 }

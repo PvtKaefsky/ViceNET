@@ -68,7 +68,7 @@ func Test_STORE_2_FailedOnesStay(t *testing.T) {
 	broken := true
 	asked := withEmbeddings(t, "store2-model", func(b string) bool { return !broken || !strings.Contains(b, "bad") })
 	old := []float32{1, 0, 0}
-	l := []*Memory{{ID: 1, Content: "good one"}, {ID: 2, Content: "bad one"}, {ID: 3, Content: "good two"}, {ID: 4, Content: "bad two"}}
+	l := []*Memory{{ID: 1, Content: "good one", Importance: 0.6}, {ID: 2, Content: "bad one", Importance: 0.6}, {ID: 3, Content: "good two", Importance: 0.6}, {ID: 4, Content: "bad two", Importance: 0.6}}
 	for _, m := range l {
 		m.Embedding, m.EmbedModel = old, "older-model"
 	}
@@ -102,7 +102,7 @@ func Test_STORE_2_NoBurstOfCalls(t *testing.T) {
 	asked := withEmbeddings(t, "store2b-model", func(string) bool { return up })
 	var l []*Memory
 	for i := range 200 {
-		l = append(l, &Memory{ID: int64(i + 1), Content: "memory " + strings.Repeat("a", i+1), Embedding: []float32{1}, EmbedModel: "older-model"})
+		l = append(l, &Memory{ID: int64(i + 1), Content: "memory " + strings.Repeat("a", i+1), Importance: 0.6, Embedding: []float32{1}, EmbedModel: "older-model"})
 	}
 	locked(&memMu, func() { memories["x"] = l })()
 	reembedStale()
@@ -119,10 +119,10 @@ func Test_STORE_2_NoBurstOfCalls(t *testing.T) {
 func Test_STORE_2_FailingOnesDoNotBlockOlderOnes(t *testing.T) {
 	withChain(t, "store2c")
 	withEmbeddings(t, "store2c-model", func(b string) bool { return !strings.Contains(b, "bad") })
-	good := &Memory{ID: 1, Content: "good", Embedding: []float32{1}, EmbedModel: "older-model"}
+	good := &Memory{ID: 1, Content: "good", Importance: 0.6, Embedding: []float32{1}, EmbedModel: "older-model"}
 	l := []*Memory{good}
 	for i := range 30 {
-		l = append(l, &Memory{ID: int64(i + 2), Content: "bad", Embedding: []float32{1}, EmbedModel: "older-model"})
+		l = append(l, &Memory{ID: int64(i + 2), Content: "bad", Importance: 0.6, Embedding: []float32{1}, EmbedModel: "older-model"})
 	}
 	locked(&memMu, func() { memories["x"] = l })()
 	for range 11 {
@@ -140,7 +140,7 @@ func Test_STORE_2_SwitchEndsTheRound(t *testing.T) {
 		setEmbedding("lmstudio", "another-model")
 		return true
 	})
-	l := []*Memory{{ID: 1, Content: "one", EmbedModel: "older-model"}, {ID: 2, Content: "two", EmbedModel: "older-model"}}
+	l := []*Memory{{ID: 1, Content: "one", Importance: 0.6, EmbedModel: "older-model"}, {ID: 2, Content: "two", Importance: 0.6, EmbedModel: "older-model"}}
 	locked(&memMu, func() { memories["x"] = l })()
 	reembedStale()
 	if len(*asked) != 1 || l[0].EmbedModel != "older-model" || l[1].EmbedModel != "older-model" {
@@ -185,5 +185,79 @@ func Test_ENG_11_MalformedEmbeddingAddress(t *testing.T) {
 	})
 	if v, err := remoteEmbed("lmstudio", "m", "text"); err == nil {
 		t.Errorf("got %v and no error", v)
+	}
+}
+
+func Test_STORE_34_LateVectorOfAChangedMemory(t *testing.T) {
+	withChain(t, "store34")
+	embedCache.Clear()
+	const id = 1
+	withEmbeddings(t, "store34-model", func(b string) bool {
+		if strings.Contains(b, "before") {
+			editMemory(id, "store34 after")
+		}
+		return true
+	})
+	m := &Memory{ID: id, Content: "store34 before", Importance: 0.8, Embedding: localEmbed("store34 before"), EmbedModel: offlineModel}
+	locked(&memMu, func() { memories["x"] = []*Memory{m} })()
+	reembedLater("x", id, m.Content)
+	if got := memoriesOf("x")[0]; got.Content != "store34 after" || got.EmbedModel != "" {
+		t.Fatalf("%q has the vector of the old text, model %q", got.Content, got.EmbedModel)
+	}
+	reembedStale()
+	if got := memoriesOf("x")[0]; got.EmbedModel != "store34-model" {
+		t.Errorf("the present text has model %q", got.EmbedModel)
+	}
+	reembedLater("x", id, "store34 after")
+	if got := memories["x"][0]; got == m || got.EmbedModel != "store34-model" {
+		t.Errorf("an unchanged memory got no late vector: %q", got.EmbedModel)
+	}
+}
+
+func Test_STORE_35_OfflineMemoriesStayOffline(t *testing.T) {
+	withChain(t, "store35")
+	embedCache.Clear()
+	asked := withEmbeddings(t, "store35-model", func(string) bool { return true })
+	kept := []*Memory{
+		{ID: 1, Content: "store35 low", Importance: 0.3},
+		{ID: 2, Content: "store35 thought", Importance: 0.8, Source: "thought"},
+		{ID: 3, Content: "store35 mood", Importance: 0.8, Tags: []string{"mood"}},
+		{ID: 4, Content: "store35 goal", Importance: 0.8, Tags: []string{"x", "goal"}},
+		{ID: 5, Content: "store35 opinion", Importance: 0.8, Tags: []string{"opinion"}},
+	}
+	for _, m := range kept {
+		if v, model, later := embedFor(m); model != offlineModel || later {
+			t.Fatalf("embedFor sends %q to %s", m.Content, model)
+		} else {
+			m.Embedding, m.EmbedModel = v, model
+		}
+	}
+	edited := &Memory{ID: 6, Content: "store35 edited", Importance: 0.3}
+	older := &Memory{ID: 7, Content: "store35 older", Importance: 0.3, Embedding: []float32{1}, EmbedModel: "older-model"}
+	sent := &Memory{ID: 8, Content: "store35 important", Importance: 0.8, Embedding: localEmbed("store35 important"), EmbedModel: offlineModel}
+	locked(&memMu, func() { memories["x"], memDirty = append(slices.Clone(kept), edited, older, sent), true })()
+	saveMemories()
+	loadMemories()
+	reembedStale()
+	if len(*asked) != 1 || !strings.Contains((*asked)[0], sent.Content) {
+		t.Errorf("sent to the provider: %q", *asked)
+	}
+	for _, m := range memories["x"] {
+		want := offlineModel
+		if m.ID == sent.ID {
+			want = "store35-model"
+		} else if !slices.Equal(m.Embedding, localEmbed(m.Content)) {
+			t.Errorf("%q has another vector than the offline one", m.Content)
+		}
+		if m.EmbedModel != want {
+			t.Errorf("%q has model %q, want %q", m.Content, m.EmbedModel, want)
+		}
+	}
+	if offlineMemory(&Memory{Importance: 0.4}) {
+		t.Error("a memory of importance 0.4 stays offline")
+	}
+	locked(&memMu, func() { memDirty = false })()
+	if reembedStale(); memDirty {
+		t.Error("a second round changed the memories")
 	}
 }

@@ -73,6 +73,7 @@ type ActivitySession struct {
 	Outcome      string            `json:"outcome,omitempty"`
 	seenKeys     map[string]bool
 	condSince    time.Time
+	prevStatus   string
 }
 
 var (
@@ -349,6 +350,9 @@ func actFinish(a ActivitySession) {
 		if key == "" || key == "player" {
 			continue
 		}
+		if hangoutCovers(id) { // (2.2.41) on a hangout: its rewards and its one shared experience come at the end
+			continue
+		}
 		if kind != "" && C().RelProgression && a.OfferID == "" && !plannedCovers(a, id) { // a planned one is rewarded by its offer
 			applyRel(key, "activity:"+a.ID+":"+key, kind, "activity", reason, nil, RewardCtx{Initiated: a.Initiator == "player", Requested: a.OfferID != ""})
 		}
@@ -577,8 +581,10 @@ func actsTick(prev, cur *Snapshot) {
 			touched[a] = true
 		}
 	}
-	// transport: people riding with you while you drive
-	if pl.Veh && pl.Speed > 3 {
+	// transport: people riding with you while you drive. (2.2.69) Only when YOU are at the wheel: with a companion
+	// driving you, Tasha was told "Jason is driving with you somewhere, you're riding along" and joked about his
+	// driving while she drove.
+	if pl.Veh && pl.Drv && pl.Speed > 3 {
 		for _, p := range cur.Peds {
 			if p.Inpv && !p.Dead && p.Human {
 				a := actGetLocked("transport", "", "", 0, 0)
@@ -592,22 +598,27 @@ func actsTick(prev, cur *Snapshot) {
 				touched[a] = true
 			}
 		}
-	} else if a := actsLive[actKey("transport", "")]; a != nil && pl.Veh && pl.Speed <= 3 {
+	} else if a := actsLive[actKey("transport", "")]; a != nil && pl.Veh && pl.Drv && pl.Speed <= 3 {
 		touched[a] = true // stopped at a light: still the same drive
 	}
 	// combat
+	// (2.2.59) a real fight: someone after the player, or the player or a companion actually fighting (shooting,
+	// a fist fight, on foot in combat). The game's combat flag on a passenger after a crash isn't one: a car
+	// crash made "Jason is in a fight" with Magdalena "part of combat", and the narrator had them throwing fists.
+	attacked := len(playerAttackers(cur)) > 0
+	fighting := func(c Ped) bool { return c.Combat && (c.Shoot || c.Mel || (!c.Veh && attacked)) }
 	compFight := false
 	for _, c := range comps {
-		if c.Combat {
+		if fighting(c) {
 			compFight = true
 		}
 	}
-	if pl.Combat || compFight {
+	if (pl.Combat && (!pl.Veh || pl.Shooting || attacked)) || pl.Shooting || compFight {
 		a := actGetLocked("combat", place, class, pl.X, pl.Y)
 		a.addEv("fight", "a fight broke out", "snapshot", 0.8, nil)
 		for _, c := range comps {
 			switch {
-			case c.Combat:
+			case fighting(c):
 				role(a, c.ID, "participant")
 			case near(c, 60):
 				role(a, c.ID, "witness")
@@ -660,6 +671,14 @@ func actsTick(prev, cur *Snapshot) {
 		}
 	}
 	actsPrevWanted = pl.Wanted
+	// (2.2.35) the dead and the long gone are no longer part of anything (a dead companion stayed "out for food")
+	for _, a := range actsLive {
+		for id := range a.Involvement {
+			if p, ok := cur.ped(id); (ok && p.Dead) || (!ok && now.Sub(a.Last) > time.Minute) {
+				delete(a.Involvement, id)
+			}
+		}
+	}
 	// statuses, interruptions, endings
 	for k, a := range actsLive {
 		if a.OfferID != "" {
@@ -667,10 +686,11 @@ func actsTick(prev, cur *Snapshot) {
 		}
 		if touched[a] {
 			if a.Status == "interrupted" {
-				a.Status = "resumed"
+				// (2.2.35) back to where it was, quietly: setting it to "suspected" made every resume announce the
+				// activity as newly recognised again (the same "out for food" event, over and over)
+				a.Status = firstNonEmpty(a.prevStatus, "recognized")
 				actsNote(a.ID + " " + a.Type + " resumed")
 				go actEmit("activity_resumed", *a)
-				a.Status = "suspected"
 			}
 			a.Interrupted = time.Time{}
 			a.restatus()
@@ -684,6 +704,7 @@ func actsTick(prev, cur *Snapshot) {
 		if a.Interrupted.IsZero() {
 			a.Interrupted = now
 			if a.Status != "suspected" {
+				a.prevStatus = a.Status
 				a.Status = "interrupted"
 				actsNote(a.ID + " " + a.Type + " interrupted")
 				go actEmit("activity_interrupted", *a)

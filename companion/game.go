@@ -54,6 +54,7 @@ type Ped struct {
 	Scnt     int64    `json:"scnt"`           // the scenario type they're using (hash), 0 = none
 	Vs       float64  `json:"vs"`             // their vehicle's speed (m/s), close vehicles only
 	Inpv     bool     `json:"inpv"`           // riding in the player's vehicle
+	Vid      string   `json:"vid,omitempty"`  // (2.2.61) the vehicle they're in (within 80 m of the player)
 	Bo       bool     `json:"bo"`             // their vehicle is doing a burnout
 	Hn       bool     `json:"hn"`             // pressing the horn
 	Vf       bool     `json:"vf"`             // their vehicle is on fire
@@ -93,6 +94,8 @@ type Player struct {
 	H        float64  `json:"h"`
 	HP       int      `json:"hp"`
 	MaxHP    int      `json:"maxhp"`
+	Zbx      *int     `json:"zbx"` // how many Zombix and Adrenaline the player carries (aidmenu.go); nil: not known
+	Adr      *int     `json:"adr"`
 	Wanted   int      `json:"wanted"`
 	Veh      bool     `json:"veh"`
 	Speed    float64  `json:"speed"`
@@ -100,6 +103,7 @@ type Player struct {
 	Shooting bool     `json:"shooting"`
 	Sil      bool     `json:"sil,omitempty"` // (2.1.91) the gun in hand is silenced
 	Combat   bool     `json:"combat"`
+	CombatGM bool     `json:"-"` // (2.2.46) the game's own flag, when Combat was cleared as stale
 	Interior int64    `json:"interior"`
 	Cov      *int     `json:"cov"` // (2.1.57) something overhead: 1 covered, 0 out in the open
 	Male     bool     `json:"male"`
@@ -116,6 +120,7 @@ type Player struct {
 	Stealth  bool     `json:"stealth"` // sneaking (crouched)
 	Conv     bool     `json:"conv"`    // a scripted (story) conversation is playing
 	Vcol     bool     `json:"vcol"`    // the player's vehicle hit something
+	Chits    []CarHit `json:"chits"`   // what it hit in the last 3 s (carhits.go); nil = an older plugin
 	Vbo      bool     `json:"vbo"`     // burnout
 	Vroll    bool     `json:"vroll"`   // rolled over
 	Vfire    bool     `json:"vfire"`   // on fire
@@ -367,6 +372,30 @@ func sendCmd(fields ...string) {
 		case "SAMPLE", "FACE":
 			id = fields[1]
 		}
+		// (2.2.39) the one hostility check: no attack on the player is ever sent for someone protected (a
+		// companion, or a friendly contact), whatever part of ViceNet or which mod asked
+		if fields[0] == "ACT" && len(fields) >= 3 {
+			tg := ""
+			if len(fields) >= 4 {
+				tg = fields[3]
+			}
+			if !hostileGate(fields[1], fields[2], tg) {
+				return
+			}
+		}
+		// (2.2.39) emergencies first: someone ViceNet set on someone keeps their fight, and someone fleeing or
+		// cowering from a real threat keeps the game's fear task: no conversation package, turn, walk or spot
+		// activity replaces it (companions are left to their own script, unchanged)
+		if (fields[0] == "ACT" || fields[0] == "PKG") && len(fields) >= 3 {
+			actor, verb := fields[2], fields[1]
+			if fields[0] == "PKG" {
+				actor, verb = fields[1], "pkg:"+fields[2]
+			}
+			if why := emergencyBlocks(actor, verb); why != "" {
+				noteCombat(actor, "kept", verb+" not given: "+why)
+				return
+			}
+		}
 		// While paused or alt-tabbed, nothing that moves or spawns people goes to the game.
 		switch fields[0] {
 		case "ACT", "SAMPLE", "SPAWN":
@@ -482,6 +511,7 @@ func handleGameLine(line []byte) {
 			Hook int64  `json:"hook"`
 			Pid  uint32 `json:"pid"`
 			Exe  string `json:"exe"`
+			GS   string `json:"gs"` // (2.3.1) the game process's session id
 		}
 		_ = json.Unmarshal(line, &h)
 		if h.Exe != "" {
@@ -515,7 +545,13 @@ func handleGameLine(line []byte) {
 		sendFaceHook()  // (2.1.71)
 		sendFormation() // (2.0.19)
 		uiResend()
-		go restoreCompanions() // (1.29) followers and bodyguards from before come back
+		// (2.3.1) the game session first: ViceNet.exe restarted while the game ran keeps everyone's body; then any
+		// duplicate from before is let go, and only then are companions brought back
+		onGameSession(h.GS)
+		go func() {
+			lifecycleStartup()
+			restoreCompanions() // (1.29) followers and bodyguards from before come back
+		}()
 	case "radiomenu":
 		// (2.0.8) the real radio-wheel hotkey, pressed as a passenger: open ViceNet's own car-control menu
 		// (carmenu.go) instead of the game's (which only opens for the driver).
@@ -563,6 +599,7 @@ func handleGameLine(line []byte) {
 				s.Peds[i].Cash = pocketCash(s.Peds[i].ID) // (2.0.34) the game's own ped money can't be read
 			}
 		}
+		staleCombatFilter(&s) // (2.2.46) the game's combat flag left on after a fight: not a fight
 		worldMu.Lock()
 		prev := world
 		if s.GT == nil || *s.GT < 0 || prev == nil || prev.GT == nil || *prev.GT != *s.GT || lastGTMove.IsZero() {
@@ -703,7 +740,7 @@ func handleGameLine(line []byte) {
 				go weaponHanded(w.From, uint32(w.Hash), w.OK, w.Parts)
 			}
 		}
-	case "spawned", "spawnedveh", "node", "pedsafe", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay", "clothls", "clothset": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
+	case "spawned", "spawnedveh", "spawnop", "camlos", "node", "roadside", "pedsafe", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay", "clothls", "clothset", "metause": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
 		var v struct {
 			Req string `json:"req"`
 		}
@@ -756,8 +793,17 @@ func handleGameLine(line []byte) {
 		}
 	case "carfol": // (2.2.31) the follow-in-car supervisor's state
 		onCarFol(line)
+	case "compnav": // (2.2.35) a companion's nav mode on foot (Debug → Locomotion & talk)
+		onCompNav(line)
 	case "loco": // (2.2.26) the locomotion controller in ViceNet.asi
 		onLoco(line)
+	case "pathtrace":
+		onPathTrace(line)
+	case "prot": // (2.2.39) a fight with the player taken off a protected person
+		var m struct{ ID, What string }
+		if json.Unmarshal(line, &m) == nil {
+			onProtEvent(m.ID, m.What)
+		}
 	case "compstuck": // (2.1.74) a companion stuck on the way to you (ViceNet.asi's follow)
 		var m struct {
 			ID, How string
@@ -823,8 +869,11 @@ func handleGameLine(line []byte) {
 	case "infight_stopped": // (2.1.20) the game had a companion fighting you or another companion: stopped
 		var r struct {
 			ID string `json:"id"`
+			Ex bool   `json:"ex"`
 		}
-		if json.Unmarshal(line, &r) == nil {
+		if json.Unmarshal(line, &r) == nil && r.Ex {
+			logf("combat: %s, just let go, was set on you by the game: stopped, and they go on their way", npcName(r.ID))
+		} else if json.Unmarshal(line, &r) == nil {
 			logf("combat: %s turned on you or another companion (the game's combat AI): put back on whoever is after you (stopped if nobody is)", npcName(r.ID))
 		}
 	case "lost":

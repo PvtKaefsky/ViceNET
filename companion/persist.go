@@ -76,18 +76,6 @@ func chainFile() string { return filepath.Join(chainDir(), "chain.json") }
 // loadChain loads everything that belongs to the current save chain.
 func loadChain() {
 	dir := chainDir()
-	openChainDir(dir)
-	chainMu.Lock()
-	chainState.Next, chainState.Created = 1, time.Now()
-	storeLoad(chainFile(), &chainState)
-	chainMu.Unlock()
-	saveChainState()
-	loadPhone()
-	loadQuests() // (2.2.5)
-	logf("save chain %q: %s", C().SaveChain, dir)
-}
-
-func openChainDir(dir string) {
 	_ = os.MkdirAll(filepath.Join(dir, "portraits"), 0o755)
 	// 1.2 and older kept one set: it becomes the "default" chain
 	for _, f := range []string{"npcs.json", "memories.json"} {
@@ -98,6 +86,14 @@ func openChainDir(dir string) {
 			}
 		}
 	}
+	chainMu.Lock()
+	chainState.Next, chainState.Created = 1, time.Now()
+	storeLoad(chainFile(), &chainState)
+	chainMu.Unlock()
+	saveChainState()
+	loadPhone()
+	loadQuests() // (2.2.5)
+	logf("save chain %q: %s", C().SaveChain, dir)
 }
 
 func saveChainState() {
@@ -113,23 +109,24 @@ func switchChain(name string) error {
 	if name == "" {
 		return errors.New("a save chain needs a name (letters, digits, spaces, - and _)")
 	}
-	lockChainStores()
-	saveChainStoresLocked()
-	writeMemories(memFile())
-	writeRelations(relFile())
-	writeNPCStore(npcStorePath())
-	swapChainPeople(name)
+	saveNPCStore()
+	saveMemories()
+	saveRelations()
+	npcMu.Lock()
+	npcs = map[string]*NPC{}
+	byEntity = map[string]string{}
+	npcMu.Unlock()
+	visReset() // (2.2.61) nothing seen in the old chain carries over
+	memMu.Lock()
+	memories = map[string][]*Memory{}
+	pending = map[string][]Observation{}
+	memMu.Unlock()
 	updateConfig(func(c *Config) { c.SaveChain = name })
-	loadChainStoresLocked()
-	for _, mu := range chainStoreLocks[2:] {
-		mu.Unlock()
-	}
 	loadChain()
+	loadNPCStore()
+	repairCars()
 	loadMemories()
 	loadRelations()
-	storeSaveMu.Unlock()
-	persistMu.Unlock()
-	repairCars()
 	publish("system", "", "Save chain: "+name, nil)
 	return nil
 }
@@ -186,7 +183,7 @@ func considerPersistence(a, b string, r Relation) {
 	c := C()
 	for _, pair := range [][2]string{{a, b}, {b, a}} {
 		me, other := pair[0], pair[1]
-		if me == "player" || isPersisted(me) {
+		if me == "player" || isPersisted(me) || npcSnapshot(me).KeptOff {
 			continue
 		}
 		lvl := relationLevel(r)
@@ -277,14 +274,21 @@ func persistNPC(id, reason string) (string, error) {
 	chainMu.Lock()
 	chainState.Next = max(chainState.Next, nextFreeVN())
 	vn := fmt.Sprintf("vn-%04d", chainState.Next)
-	chainState.Next++
+	if n.WasVN != "" && npcs["vn:"+n.WasVN] == nil {
+		vn = n.WasVN // (2.2.65) kept again: the same person, the same ID
+	} else {
+		chainState.Next++
+	}
 	chainMu.Unlock()
+	n.WasVN, n.KeptOff, n.KeptOffAt = "", false, time.Time{}
 	oldKey := n.Key
 	newKey := "vn:" + vn
 	n.VNID = vn
 	n.Persistent = true
 	n.PersistedAt = time.Now()
-	n.PersistReason = reason
+	if !isWorldPersona(n) || n.PersistReason == "" { // (2.2.65) an office holder kept again is still that
+		n.PersistReason = reason
+	}
 	if n.Car == nil && n.ModelName != "" {
 		n.Car = assignCar(*n) // (1.16.2) everyone persistent has their own car
 	}
@@ -324,9 +328,8 @@ func persistNPC(id, reason string) (string, error) {
 	logf("persistent NPC %s (%s): %s", vn, npcName(key), reason)
 	docWrite("persist", vn+" "+reason)
 	go func() {
-		if !enrichPersona(key) {
-			return
-		}
+		enrichPersona(key)
+		syncNativeMembers(vn) // (2.2.65) their gang or police department, in Organizations
 		emitEvent("npc_persisted", map[string]any{"vn_id": vn, "reason": reason}, ent, "player", EmitOpts{ShortLived: false, Text: npcName(key) + " is now a persistent character (" + reason + ")"})
 		saveNPCStore()
 		saveRelations()
@@ -411,7 +414,7 @@ var appearanceJSONRe = regexp.MustCompile(`(?s)\{.*\}`)
 
 // describeAppearance: a close-up of the NPC from the latest screenshot, described by the vision role.
 func describeAppearance(key string) Appearance {
-	a, dir := Appearance{Source: "model only"}, chainDir()
+	a := Appearance{Source: "model only"}
 	n := npcSnapshot(key)
 	s := currentWorld()
 	if s == nil || !roleUsable("vision") {
@@ -429,7 +432,7 @@ func describeAppearance(key string) Appearance {
 	crop = downscale(crop, 640)
 	var jb bytes.Buffer
 	_ = jpeg.Encode(&jb, crop, &jpeg.Options{Quality: 85})
-	portrait := filepath.Join(dir, "portraits", strings.ReplaceAll(n.Key, ":", "_")+".jpg")
+	portrait := filepath.Join(chainDir(), "portraits", strings.ReplaceAll(n.Key, ":", "_")+".jpg")
 	if os.WriteFile(portrait, jb.Bytes(), 0o644) == nil {
 		a.Portrait = filepath.Base(portrait)
 	}
@@ -500,8 +503,7 @@ func takenNames() map[string]bool {
 }
 
 // enrichPersona: look -> name (Meta role) -> date of birth -> bio, for a freshly persisted NPC.
-func enrichPersona(key string) bool {
-	chain := C().SaveChain
+func enrichPersona(key string) {
 	ap := describeAppearance(key)
 	n := npcSnapshot(key)
 	s := currentWorld()
@@ -515,6 +517,14 @@ func enrichPersona(key string) bool {
 	}
 	if a := clampAge(n, age); a > 0 {
 		age = a // the model's age band wins over a guess from a close-up
+	}
+	if n.Bio != nil && !n.FamilyAgeLocked {
+		if born, err := time.Parse("2006-01-02", n.Bio.DateOfBirth); err == nil {
+			n.DOB, n.Age, n.FamilyAgeLocked = n.Bio.DateOfBirth, year-born.Year(), true
+		}
+	}
+	if n.FamilyAgeLocked {
+		age = n.Age
 	}
 	name := n.Name
 	var no nameOut
@@ -544,10 +554,12 @@ func enrichPersona(key string) bool {
 		}
 	}
 	dob := time.Date(year-age, time.Month(1+rand.Intn(12)), 1+rand.Intn(28), 0, 0, 0, 0, time.UTC)
-	withNPC(key, func(x *NPC) {
-		if C().SaveChain != chain {
-			return
+	if n.FamilyAgeLocked {
+		if saved, err := time.Parse("2006-01-02", n.DOB); err == nil {
+			dob = saved
 		}
+	}
+	withNPC(key, func(x *NPC) {
 		x.Name, x.Nickname, x.Age, x.DOB, x.Appearance = name, no.Nickname, age, dob.Format("2006-01-02"), ap
 		if x.GameName != "" && !x.KeepFirst {
 			x.Name = x.GameName
@@ -558,6 +570,9 @@ func enrichPersona(key string) bool {
 		} else if no.First != "" {
 			keep := x.First
 			x.First, x.Middle, x.Last = cleanNamePart(no.First), cleanNamePart(no.Middle), cleanNamePart(no.Last)
+			if !nameFitsSex(x.First, x.Male) && keep != "" { // (2.2.51) never a name of the other sex
+				x.First = keep
+			}
 			if x.KeepFirst && keep != "" {
 				x.First = keep // (2.0.9) the name they were brought in by stays, whatever the model picked
 			}
@@ -567,38 +582,29 @@ func enrichPersona(key string) bool {
 			name = x.Name
 		}
 	})
-	if C().SaveChain != chain {
-		return false
-	}
 	extra := fmt.Sprintf("Name: %s. Born %s (age %d). Appearance: %s", name, dob.Format("January 2, 2006"), age, appearanceText(ap))
-	b, err := generateBio(key, extra)
-	failed := err != nil || b == nil
-	if failed {
-		b = &Bio{Source: "persist", Generated: time.Now()}
+	// (2.2.38) becoming persistent never rewrites who they are: a bio they already have is kept (only the name,
+	// birth date and looks fill in); one is written only if they had none
+	var b *Bio
+	if cur := npcSnapshot(key); cur.Bio != nil {
+		bb := *cur.Bio
+		b = &bb
+		ap.Description, ap.Tattoos, ap.Clothing = firstNonEmpty(b.Looks, ap.Description), firstNonEmpty(b.Tattoos, ap.Tattoos), firstNonEmpty(b.Clothing, ap.Clothing)
+	} else {
+		var err error
+		b, err = generateBio(key, extra)
+		if err != nil || b == nil {
+			b = &Bio{Source: "persist", Generated: time.Now()}
+		}
 	}
 	b.FullName, b.DateOfBirth, b.Looks, b.Tattoos, b.Clothing = name, dob.Format("2006-01-02"), ap.Description, ap.Tattoos, ap.Clothing
-	withNPC(key, func(x *NPC) {
-		if C().SaveChain != chain {
-			return
-		}
-		if failed && x.Bio != nil {
-			if d, err := time.Parse("2006-01-02", x.Bio.DateOfBirth); err == nil {
-				x.Age, x.DOB, dob = year-d.Year(), x.Bio.DateOfBirth, d
-			}
-			return
-		}
-		x.Bio = b
-	})
-	if C().SaveChain != chain {
-		return false
-	}
+	withNPC(key, func(x *NPC) { x.Bio = b })
 	// (2.0.64) the "Shared their number" card only for someone who really gave you their number (it came up for
 	// everyone made persistent: friends of friends, followers, people who know someone you know)
 	if hasContact(key) {
 		uiCard(key, name, "Shared their number. Text them from the ViceNet app on your phone.")
 	}
 	publish("persist", name, fmt.Sprintf("%s is persistent: %s, born %s. %s", name, n.VNID, dob.Format("Jan 2 2006"), appearanceText(ap)), nil)
-	return true
 }
 
 func keysOf(m map[string]bool) []string {
@@ -691,17 +697,12 @@ func recallPersonaNow(vn string, walkUp bool) (RecallResult, error) {
 		return s.Player.X + math.Sin(h)*d, s.Player.Y - math.Cos(h)*d, s.Player.Z
 	}
 	if n.ID != "" {
-		req, ch := newReq()
-		sendCmd("EXISTS", req, n.ID)
-		b, err := awaitReply(req, ch, 3*time.Second)
-		if err != nil {
-			return res, err
+		ex, known := lcExists(n.ID)
+		if !known {
+			// (2.3.1) no answer is not "gone": nothing is spawned on a maybe
+			spawnLog(n, "recall", n.ID, "no answer", "", "", "", "", true)
+			return res, errBodyUnknown
 		}
-		var ex struct {
-			Exists bool   `json:"exists"`
-			MK     string `json:"mk"`
-		}
-		_ = json.Unmarshal(b, &ex)
 		// the handle may now belong to someone else (the NPC despawned and the game reused it)
 		same := ex.MK == "" || n.ModelKey == "" || strings.EqualFold(strings.TrimLeft(ex.MK, "0"), strings.TrimLeft(n.ModelKey, "0"))
 		if ex.Exists && !same {
@@ -735,33 +736,35 @@ func recallPersonaNow(vn string, walkUp bool) (RecallResult, error) {
 	if n.ModelKey == "" || strings.Trim(n.ModelKey, "0") == "" {
 		return res, errors.New(n.Name + " can't be respawned: their model wasn't recorded")
 	}
-	// (1.19) spawned for real (ViceHook's spawner in ViceNet.asi): close behind the player (far spawns out of view
-	// can be culled at once); if the new ped doesn't show in the game's ped list, one more try a bit closer. If
-	// spawning fails, an ambient ped of the same model nearby takes over (1.14).
+	// (1.19) spawned for real (ViceHook's spawner in ViceNet.asi), close behind the player (far spawns out of view
+	// can be culled at once). (2.3.1) Once: the new body is bound to them at once and the game is asked whether it
+	// exists; a body that's slow to show in the ped list is NOT a reason to spawn another (that made two of them).
+	// A spawn whose answer didn't come in time stays pending (nothing else spawns them) until the game says.
 	var sp struct {
 		OK  bool   `json:"ok"`
 		ID  string `json:"id"`
 		Why string `json:"why"`
 	}
 	spawnErr := error(nil)
-	for try, d := range []float64{9, 5} {
-		x, y, z := behind(d)
-		id, err := spawnPersonAt(n, x, y, z, s.Player.H)
+	{
+		x, y, z := behind(9)
+		id, err := spawnPersonGuarded(n, x, y, z, s.Player.H, "recall ("+callerOf(3)+")", true)
 		if err != nil {
 			spawnErr = err
-			break
-		}
-		sp.OK, sp.ID = true, id
-		seen := false
-		for t0 := time.Now(); time.Since(t0) < 2500*time.Millisecond && !seen; time.Sleep(250 * time.Millisecond) {
-			if w := currentWorld(); w != nil {
-				_, seen = w.ped(sp.ID)
+		} else {
+			sp.OK, sp.ID = true, id
+			// initialized: the game's own answer, not the ped list. Bound to them already (nothing else spawns them
+			// meanwhile), so this doesn't hold the caller up for long
+			for t0 := time.Now(); time.Since(t0) < 3*time.Second; time.Sleep(500 * time.Millisecond) {
+				if e, ok := lcExists(id); ok && e.Exists {
+					lifeSet(n.Key, LifeActive, id, "", "recall", false)
+					break
+				}
 			}
 		}
-		if seen || try == 1 {
-			break
-		}
-		docWrite("persist", n.Name+": the spawned ped didn't show up, spawning again closer")
+	}
+	if errors.Is(spawnErr, errSpawnPending) || errors.Is(spawnErr, errBodyUnknown) || errors.Is(spawnErr, errWithPlayer) {
+		return res, spawnErr // uncertain: never "failed" (no stand-in, no second spawn)
 	}
 	if !sp.OK {
 		docWrite("persist", fmt.Sprintf("%s: spawn failed (%v): a same-model ped nearby, if any", n.Name, spawnErr))
@@ -817,13 +820,50 @@ func recallPersonaNow(vn string, walkUp bool) (RecallResult, error) {
 	return res, nil
 }
 
-// linkEntity: a (re)spawned ped is that persistent NPC from now on.
-func linkEntity(key, ent string) {
+// linkEntity: a (re)spawned ped is that persistent NPC from now on. (2.3.1) Refused when the body belongs to
+// another persistent person, or when their own live body is still in the game (a second body for them is only
+// linked through a replacement: linkReplace). Returns whether it was linked.
+func linkEntity(key, ent string) bool {
+	return linkEntityTx(key, ent, isReplacing(key))
+}
+
+// linkReplace: an intentional replacement (an outfit swap, Fix face): the caller removes the old body.
+func linkReplace(key, ent string) bool {
+	ok := linkEntityTx(key, ent, true)
+	if ok {
+		lifeSet(key, LifeReplacing, ent, "", "replace", false)
+	}
+	return ok
+}
+
+func linkEntityTx(key, ent string, replace bool) bool {
+	if ent == "" {
+		return false
+	}
+	s := currentWorld()
 	npcMu.Lock()
 	defer npcMu.Unlock()
 	n := npcs[key]
 	if n == nil {
-		return
+		return false
+	}
+	if n.ID == ent {
+		byEntity[ent] = key
+		return true
+	}
+	// someone else's body: never two persistent people on one ped
+	if old, ok := byEntity[ent]; ok && old != key {
+		if o := npcs[old]; o != nil && o.VNID != "" && o.ID == ent && !o.Deceased {
+			docWrite("lifecycle", fmt.Sprintf("%s: entity %s is %s's body (%s): not linked", n.Name, ent, o.Name, o.VNID))
+			return false
+		}
+	}
+	// their own body is still standing in the game (same model, alive): not a second one, unless replacing
+	if !replace && n.VNID != "" && n.ID != "" && s != nil {
+		if p, ok := s.ped(n.ID); ok && !p.Dead && sameModel(p.MK, n.ModelKey) {
+			docWrite("lifecycle", fmt.Sprintf("%s: their body %s is still in the game: %s not linked (DUPLICATE PREVENTED)", n.Name, n.ID, ent))
+			return false
+		}
 	}
 	if n.ID != "" && byEntity[n.ID] == key {
 		delete(byEntity, n.ID)
@@ -834,14 +874,33 @@ func linkEntity(key, ent string) {
 			delete(npcs, old)
 		}
 	}
+	entityGen[key]++ // (2.2.41) a new body for them: outfit operations know theirs was replaced
 	n.ID = ent
 	byEntity[ent] = key
+	return true
+}
+
+// entityGen (2.2.41): key -> how many times their live body was replaced (under npcMu).
+var entityGen = map[string]int{}
+
+func entityGenOf(key string) int {
+	npcMu.Lock()
+	defer npcMu.Unlock()
+	return entityGen[key]
 }
 
 func personaByID(vn string) (NPC, bool) {
-	for _, n := range allNPCs() {
+	if vn == "" {
+		return NPC{}, false
+	}
+	npcMu.Lock() // (2.2.65) not a sorted copy of every record for each look-up (an organization's page did 80)
+	defer npcMu.Unlock()
+	if n := npcs["vn:"+vn]; n != nil && n.VNID == vn {
+		return *n, true
+	}
+	for _, n := range npcs {
 		if n.VNID == vn {
-			return n, true
+			return *n, true
 		}
 	}
 	return NPC{}, false

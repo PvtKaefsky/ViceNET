@@ -24,9 +24,10 @@ type ActionDef struct {
 	DefaultOn    bool                                                   `json:"default_on"`
 	Experimental bool                                                   `json:"experimental"` // natives not confirmed in GTA VI yet
 	When         string                                                 `json:"when"`
-	File         ActionFile                                             `json:"file"`      // the YAML definition (v1.2 registry)
-	Source       string                                                 `json:"source"`    // file | api:<mod>
-	FileName     string                                                 `json:"file_name"` // actions\<file>.yaml
+	Aliases      string                                                 `json:"aliases,omitempty"` // (2.2.38) other words people use for it (retrieval only)
+	File         ActionFile                                             `json:"file"`              // the YAML definition (v1.2 registry)
+	Source       string                                                 `json:"source"`            // file | api:<mod>
+	FileName     string                                                 `json:"file_name"`         // actions\<file>.yaml
 	eligible     func(p Ped, n NPC, s *Snapshot) bool                   // v1.1 rule, kept to test the YAML rules against
 	run          func(s *Snapshot, n NPC, prm map[string]string) string // returns a notification ("" = none)
 }
@@ -51,7 +52,7 @@ var actionDefs = []*ActionDef{
 	// --- Companions
 	{Name: "FollowPlayer", Category: "Companion", DefaultOn: true, Description: "Start following the player around (you go with them).",
 		Effect: "the companion script (Settings: bodyguard or plain follow): follows, gets in the player's car with them; as a bodyguard also has their back in a fight", When: "not already following",
-		eligible: func(p Ped, n NPC, s *Snapshot) bool { return !n.Following && !n.Police },
+		eligible: func(p Ped, n NPC, s *Snapshot) bool { return !n.Following && askedAlong(n.ID) }, // (2.2.34) only when asked
 		run: func(s *Snapshot, n NPC, _ map[string]string) string {
 			// (2.0.16) everyone who follows the player gets the bodyguard package: has your back in a fight,
 			// rides along, sticks with you
@@ -60,8 +61,10 @@ var actionDefs = []*ActionDef{
 			return n.Name + " is with you (companion)"
 		}},
 	{Name: "BecomeCompanion", Category: "Companion", DefaultOn: true, Description: "Start hanging out with the player (spending time together, coming along with them): when they ask you to come along, do a job, run errands or have their back. From then on you're in the same boat: you stick together, fight side by side against anyone who comes at either of you, ride along and do what needs doing together, until they dismiss you (or you quit). Say yes readily when they ask, unless it truly goes against who you are or they wronged you: a short ask is enough, they don't have to explain the job first.",
-		Effect: "the companion script (Settings: bodyguard - your relationship group, fights to the end - or plain follow): follows, rides along", When: "not already a bodyguard, not police",
-		eligible: func(p Ped, n NPC, s *Snapshot) bool { return !n.Guard && !n.Police },
+		Effect: "the companion script (Settings: bodyguard - your relationship group, fights to the end - or plain follow): follows, rides along", When: "not already a bodyguard",
+		eligible: func(p Ped, n NPC, s *Snapshot) bool {
+			return !n.Guard && (n.Following || askedAlong(n.ID))
+		}, // (2.2.34) only when asked
 		run: func(s *Snapshot, n NPC, _ map[string]string) string {
 			onPackageRemoved(n.ID, WaitPackage)
 			unregisterPackage(n.ID, WaitPackage)
@@ -126,7 +129,7 @@ var actionDefs = []*ActionDef{
 	{Name: "WalkAway", Category: "Movement", DefaultOn: true, Description: "End the conversation and walk away.",
 		Effect: "wanders off", When: "on foot, not following", eligible: func(p Ped, n NPC, s *Snapshot) bool { return onFoot(p) && !n.Following },
 		run: func(s *Snapshot, n NPC, _ map[string]string) string { act("walk_away", n, "", ""); return "" }},
-	{Name: "ApproachPlayer", Category: "Movement", DefaultOn: true, Experimental: true, Params: `{"pace": "walk (default) or run (only when it's urgent: danger, anger, excitement)"}`,
+	{Name: "ApproachPlayer", Category: "Movement", DefaultOn: true, Experimental: true, Params: `{"pace": "walk (default) or run (only when it's urgent: danger, anger, excitement)", "purpose": "optional: what you're going over to say or ask (then you say it when you get there)", "initiateConversation": "optional: true (default when there's a purpose) or false (just moving closer)", "urgency": "optional: normal or urgent"}`,
 		Description: "Walk over to the player (run only when it's urgent).",
 		Effect:      "TASK_GO_TO_ENTITY at walking pace, or running", When: "on foot, more than 3 m away", eligible: func(p Ped, n NPC, s *Snapshot) bool { return onFoot(p) && s.distToPlayer(p) > 3 },
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
@@ -134,7 +137,20 @@ var actionDefs = []*ActionDef{
 			if strings.EqualFold(strings.TrimSpace(prm["pace"]), "run") || talkUrgent(n.ID) {
 				pace = "run"
 			}
+			if strings.EqualFold(strings.TrimSpace(prm["urgency"]), "urgent") {
+				pace = "run"
+			}
 			act("approach", n, "", pace)
+			// (2.2.36) going over to say something: the purpose is a conversation intent, kept through the walk and
+			// said on arrival (a walk that fails leaves it owed: tried again once they're close). No purpose, or
+			// initiateConversation false: just moving closer, silently.
+			purpose := strings.TrimSpace(prm["purpose"])
+			ic := strings.ToLower(strings.TrimSpace(prm["initiateConversation"]))
+			if purpose != "" && ic != "false" && ic != "no" {
+				registerIntent(convIntent{Live: n.ID, Target: "player", Source: "approach", Reason: purpose, Topic: purpose, Required: true,
+					Opening: "(You walked over to " + playerName() + " to say this: " + purpose + ". Say it to them now, in your own words.)"})
+				go approachThenSay(n.ID)
+			}
 			return ""
 		}},
 	{Name: "SwitchSeat", Category: "Movement", DefaultOn: true, Params: `{"seat": "optional: 0 front passenger, 1 and 2 the back seats; empty = the next free passenger seat"}`,
@@ -177,10 +193,15 @@ var actionDefs = []*ActionDef{
 		Effect: "cowers 10 s", When: "on foot", eligible: func(p Ped, n NPC, s *Snapshot) bool { return onFoot(p) },
 		run: func(s *Snapshot, n NPC, _ map[string]string) string { act("cower", n, "", ""); return "" }},
 	{Name: "AttackPlayer", Category: "Fear & fight", DefaultOn: true, Description: "Start a fight with the player. Only if truly provoked.",
-		Effect: "TASK_COMBAT_PED on the player", When: "not a companion", eligible: func(p Ped, n NPC, s *Snapshot) bool { return !n.Following },
+		Effect: "TASK_COMBAT_PED on the player", When: "not a companion, not a friend of theirs in their contacts", eligible: func(p Ped, n NPC, s *Snapshot) bool {
+			ok, _ := canActorAttackTarget(p.ID, "player", "eligible") // (2.2.39) friendly contacts never
+			return !n.Following && ok
+		},
 		run: func(s *Snapshot, n NPC, _ map[string]string) string {
-			if isCompanionNPC(n) {
-				return "" // (2.1.9) a companion never turns on you
+			if ok, why := canActorAttackTarget(n.ID, "player", "AttackPlayer"); !ok { // (2.1.9) / (2.2.39) checked again right before
+				noteCombat(n.ID, "refused", "AttackPlayer refused: "+why)
+
+				return ""
 			}
 			act("attack", n, "", "")
 			return n.Name + " is attacking you"
@@ -318,6 +339,9 @@ var actionDefs = []*ActionDef{
 			if _, _, ok := questHandover(n.VNID, "AcquireItem"); ok {
 				return true
 			}
+			if holdsBag(n) { // (2.2.45) the player's bag they hold: always theirs to give back (Kristen's had nothing else)
+				return true
+			}
 			return len(n.Items) > 0 && !inQuestStep(n.VNID)
 		},
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
@@ -360,19 +384,25 @@ var actionDefs = []*ActionDef{
 				prm["_failed"] = "no outfit or pieces named"
 				return ""
 			}
+			manual := manualOutfitRequested(prm)
 			go func() {
 				time.Sleep(1200 * time.Millisecond)
-				got, missing, err := dressOutfit(pid, outfit, pieces)
+				r, missing, err := dressOutfitR(pid, outfit, pieces)
 				if err != nil {
 					publish("action", n.Name, "ChangeOutfit: "+err.Error(), nil)
+					outfitReport(n, pid, name, firstNonEmpty(outfit, pieces), outfitResult{Status: "rejected", Requested: outfit, Rejected: missing, Note: err.Error()}, "changed into")
 					return
 				}
 				note := ""
 				if len(missing) > 0 {
 					note = " (nothing like " + strings.Join(missing, ", ") + " in the game's clothes for them)"
 				}
-				docWrite("outfits", fmt.Sprintf("%s changed into %s for %q%s", name, got, outfit, note))
-				emitEvent("outfit_changed", nil, n.ID, pid, EmitOpts{Text: fmt.Sprintf("%s changed into %s", name, got), ShortLived: true, Importance: 2})
+				docWrite("outfits", fmt.Sprintf("%s: %q → %s%s", name, outfit, outfitResultLine(r), note))
+				// (2.2.36) the event and what they know come from what's really on them, after it was checked
+				if r.ok() && manual {
+					manualOutfitApplied(pid, true)
+				}
+				outfitReport(n, pid, name, firstNonEmpty(outfit, pieces), r, "changed into")
 			}()
 			return ""
 		}},
@@ -438,7 +468,12 @@ var actionDefs = []*ActionDef{
 			return ev != nil && ev.Result != nil && ev.Result.Load() == 0
 		},
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
-			return bizResolve(bizVisitorOf(n.ID), true, "they said yes")
+			ev := bizVisitorOf(n.ID)
+			if ok, why := bizDecisionOK(ev, true, prm["_forced"] == "1"); !ok { // (2.2.36) only what the player really said
+				prm["_failed"] = why
+				return ""
+			}
+			return bizResolve(ev, true, "they said yes")
 		}},
 	{Name: "BizRefused", Category: "Business", DefaultOn: true,
 		Description: "You came to {{ player.name }}'s place on business (see your situation): they just REFUSED, stalled you off or told you where to go. What you set out for a no happens, right now (a crew shaking them down goes for them).",
@@ -448,7 +483,28 @@ var actionDefs = []*ActionDef{
 			return ev != nil && ev.Result != nil && ev.Result.Load() == 0
 		},
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
-			return bizResolve(bizVisitorOf(n.ID), false, "they refused")
+			ev := bizVisitorOf(n.ID)
+			if ok, why := bizDecisionOK(ev, false, prm["_forced"] == "1"); !ok { // (2.2.36)
+				prm["_failed"] = why
+				return ""
+			}
+			return bizResolve(ev, false, "they refused")
+		}},
+	{Name: "BizEndTalk", Category: "Business", DefaultOn: true,
+		Description: "You came to {{ player.name }}'s place on business: they put you off or sent you away WITHOUT an answer (\"I'll think about it\", \"come back later\"). What you set out for that happens: you leave it for now (a crew shaking them down takes it as a no).",
+		Effect:      "the visit ends without a decision; they leave (or, for a crew, it counts as a refusal)", When: "on a business visit, once they've put you off (2.2.41)",
+		eligible: func(p Ped, n NPC, s *Snapshot) bool {
+			ev := bizVisitorOf(p.ID)
+			return ev != nil && ev.Result != nil && ev.Result.Load() == 0
+		},
+		run: func(s *Snapshot, n NPC, prm map[string]string) string {
+			ev := bizVisitorOf(n.ID)
+			said, at := lastPlayerLineTo(ev.Leader)
+			if prm["_forced"] != "1" && (time.Since(at) > 2*time.Minute || bizPlayerChoice(said) != "end") {
+				prm["_failed"] = playerName() + " hasn't put it off (nothing they said was that)"
+				return ""
+			}
+			return bizEndTalk(ev, "they put you off")
 		}},
 	{Name: "AcceptItemFromPlayer", Category: "Items & money", DefaultOn: true, Params: `{"item": "what the player hands you"}`,
 		Description: "Take something the player is handing you (\"here, take my sunglasses\", \"take my gun\"). Only when they actually offer it in words: never when they refuse, and never take it yourself.", Effect: "ViceNet inventory: moves it from the player to you (a gun leaves the player's inventory for real and goes into yours: you can draw and use it once the game confirms it)", When: "the player offered it",
@@ -509,11 +565,13 @@ var actionDefs = []*ActionDef{
 			if secs > 60 {
 				secs = 60
 			}
-			go playEmote(n.ID, n.Name, "", what, n.Male, time.Duration(secs)*time.Second)
+			if !playEmote(n.ID, n.Name, "", what, n.Male, time.Duration(secs)*time.Second) {
+				prm["_failed"] = "native activity did not start"
+			}
 			return ""
 		}},
 	{Name: "BringFriend", Category: "Social", DefaultOn: true, Params: `{"name": "who you call: someone you already know (one of your contacts or friends, by name) - they come over; or the name you give a new friend (e.g. \"Jen\"): if you say a name for them in your line, put that same first name here - they'll be called that", "who": "for a new friend, what kind, from the conversation: e.g. 'one of my girlfriends', 'an older guy I know', 'my gym buddy'; empty = a friend like you"}`,
-		Description: "Bring a friend over (asked to introduce someone, bring someone along, or you want company). It can be someone the player has NEVER met: any friend of yours (a girlfriend, a cousin, a coworker...) - give them a name and say what kind of friend, and they really come; or someone you both already know, by name. If they're around here you go get them and come back together; otherwise you call them and they come over. They stay with you and follow you around; if you're the player's companion, they join the player too. Don't just say someone's coming: use this.",
+		Description: "Invite one friend to come join you now. Use for a named friend or a single immediate introduction, including a friend the player has never met. For several people propose a group meetup with PlanHangout. Use this action to place the call, and wait for their actual arrival to introduce them.",
 		Effect:      "a friend there: you walk over, tell them, and bring them back (they join the conversation); someone you know elsewhere: they come; else a friend of the kind asked for walks in from out of sight", When: "on foot, not fighting",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool {
 			return (onFoot(p) || isCompanionNPC(n)) && !p.Combat && !n.Police && !bringFriendCooling(n.Key) // (2.1) a companion in a car too
@@ -524,7 +582,11 @@ var actionDefs = []*ActionDef{
 				return ""
 			}
 			phoneCallEmote(n) // (2.0.96) they get their phone out and call them
-			msg := fetchNamedFriend(s, n, prm["name"], prm["who"])
+			ask := prm["who"]
+			if ownerMeetingAsk.MatchString(prm["_told"]) {
+				ask = prm["_told"]
+			}
+			msg := fetchNamedFriend(s, n, prm["name"], ask)
 			if msg != "" {
 				noteBringFriend(n.Key) // (2.1.11) the 5 minutes only once someone is really coming (a failed try blocked every retry)
 			} else {
@@ -555,13 +617,16 @@ var actionDefs = []*ActionDef{
 			return giveNickname(n, prm["who"], prm["nickname"], prm["reason"])
 		}},
 	{Name: "ChangeDestination", Category: "Rides", DefaultOn: true, Params: `{"place": "where to go instead: a business, landmark, street or district"}`,
-		Description: "Riding with the player while THEY drive: put the place on their map/GPS (\"put it in the GPS\", \"put the destination in\", \"where is it?\", \"give me directions\", or they agreed to take you there). They keep driving; you just set where to.",
-		Effect:      "the player's map waypoint is set to that place", When: "riding in the player's car while they drive, after they asked or agreed",
-		eligible: func(p Ped, n NPC, s *Snapshot) bool { return p.Inpv && s.Player.Veh },
+		Description: "Put a place on the player's map/GPS as their waypoint (riding with them, or with them on foot) (\"put it in the GPS\", \"put the destination in\", \"where is it?\", \"give me directions\", or they agreed to take you there). They keep driving; you just set where to.",
+		Effect:      "the player's map waypoint is set to that place", When: "with the player (in their car or on foot), after they asked or agreed", Aliases: "gps waypoint directions navigation map marker destination route mark location take me there show me where",
+		// (2.2.38) the waypoint is yours: they can set it riding with you, as your companion, or standing with you
+		eligible: func(p Ped, n NPC, s *Snapshot) bool {
+			return (p.Inpv || n.Following || n.Guard || s.distToPlayer(p) < 12) && !p.Combat
+		},
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
 			// (2.0.65) each way it can fail says so in the activity feed (it failed without a word)
 			if !playerAskedRecently(n.ID, 3*time.Minute) {
-				publish("action", n.Name, "ChangeDestination: skipped (you didn't ask or agree in the last 3 minutes)", nil)
+				prm["_failed"] = "you didn't ask or agree in the last 3 minutes"
 				return "" // the player has to ask or agree first
 			}
 			// (2.2.10) a job they're part of with a place to go: that goes in the GPS (Vanessa, being driven to her
@@ -575,11 +640,11 @@ var actionDefs = []*ActionDef{
 			}
 			pl, ok := resolvePlace(strings.TrimSpace(prm["place"]), n.ID)
 			if !ok {
-				publish("action", n.Name, "ChangeDestination: no place called \""+prm["place"]+"\" on the map", nil)
+				prm["_failed"] = "no place called \"" + prm["place"] + "\" on the map"
 				return ""
 			}
 			if err := setWaypoint(pl.X, pl.Y, pl.Z); err != nil {
-				publish("action", n.Name, "ChangeDestination: the game didn't take the waypoint ("+err.Error()+")", nil)
+				prm["_failed"] = "the game didn't take the waypoint (" + err.Error() + ")"
 				return ""
 			}
 			noteDestName(pl.X, pl.Y, pl.Name) // (2.0.12) everyone in the car knows it by that name
@@ -591,7 +656,11 @@ var actionDefs = []*ActionDef{
 		Effect:      "the game's scenario at that spot, or walking there (a buy goes into your inventory)", When: "on foot, not fighting",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool { return onFoot(p) && !p.Combat && !carFollowing(n.Key) },
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
-			r := localInteraction(s, n, prm["id"], prm["what"])
+			r, err := localInteraction(s, n, prm["id"], prm["what"])
+			if err != nil {
+				prm["_failed"] = err.Error()
+				return ""
+			}
 			if et := strings.TrimSpace(prm["endTime"]); et != "" && (n.Following || n.Guard) {
 				localUntil(n, et)
 			}
@@ -657,7 +726,7 @@ var actionDefs = []*ActionDef{
 			go func() {
 				if _, err := takeOff(id, what); err != nil && !errors.Is(err, errYouthClothes) {
 					act("knock_off_prop", n, "", "")
-					bodyRepair(id, nil, true)
+					bodyRepair(id, nil, youthRefused(id) == "")
 				}
 			}()
 			return ""
@@ -757,8 +826,30 @@ var actionDefs = []*ActionDef{
 			go useOwnCar(n)
 			return ""
 		}},
+	// (2.2.70) "drive my car": the player's own car, not the nearest one (Tasha kept going for strangers' cars)
+	{Name: "DrivePlayerCar", Category: "Movement", DefaultOn: true, Params: `{"pace": "walk or run"}`,
+		Description: "{{ player.name }} asked you to drive THEIR car (\"drive my car\", \"you drive\", \"take the wheel\"): walk to their car and get in at the wheel, so you drive them. Never a different car.",
+		Effect:      "TASK_ENTER_VEHICLE on the car the player was last in (within 60 m, nobody at its wheel), driver's seat", When: "on foot, the player's car close by and empty",
+		eligible: func(p Ped, n NPC, s *Snapshot) bool {
+			_, ok := playerCarNear(s, p, 60)
+			return !p.Veh && !p.Combat && ok
+		},
+		run: func(s *Snapshot, n NPC, prm map[string]string) string {
+			p, ok := s.ped(n.ID)
+			if !ok {
+				return ""
+			}
+			v, ok := playerCarNear(s, p, 60)
+			if !ok {
+				return ""
+			}
+			releaseForAction(n.ID, 90*time.Second) // a companion's following doesn't pull them off it
+			act("take_car", n, v.ID, prm["pace"])
+			publish("action", n.Name, n.Name+" goes to "+playerName()+"'s car to drive", nil)
+			return ""
+		}},
 	{Name: "GoToNearestCar", Category: "Movement", DefaultOn: true, Experimental: true, Params: `{"pace": "walk or run"}`,
-		Description: "Walk to the nearest empty car that ISN'T yours and get in the driver's seat (taking it). For your own car use UseOwnCar.",
+		Description: "Walk to the nearest empty car that ISN'T yours and ISN'T {{ player.name }}'s, and get in the driver's seat (taking a stranger's car). For your own car use UseOwnCar; asked to drive {{ player.name }}'s car, use DrivePlayerCar.",
 		Effect:      "TASK_ENTER_VEHICLE on the closest empty vehicle within 40 m", When: "on foot, an empty car close by",
 		eligible: func(p Ped, n NPC, s *Snapshot) bool {
 			_, ok := nearestCar(s, p, false, 40)
@@ -768,6 +859,15 @@ var actionDefs = []*ActionDef{
 			p, ok := s.ped(n.ID)
 			if !ok {
 				return ""
+			}
+			// (2.2.70) asked to drive the player's car, and it's here: that car, not a stranger's
+			if said, at := lastPlayerLineTo(n.ID); time.Since(at) < 2*time.Minute && yourCarRe.MatchString(said) {
+				if pv, ok := playerCarNear(s, p, 60); ok {
+					releaseForAction(n.ID, 90*time.Second)
+					act("take_car", n, pv.ID, prm["pace"])
+					publish("action", n.Name, n.Name+" goes to "+playerName()+"'s car to drive (asked to drive it, not the nearest car)", nil)
+					return ""
+				}
 			}
 			v, ok := nearestCar(s, p, false, 40)
 			if !ok {
@@ -899,8 +999,10 @@ var actionDefs = []*ActionDef{
 		}},
 	{Name: "FollowPlayerInCar", Category: "Companion", DefaultOn: true, Experimental: true,
 		Description: "Get in a car (yours, or one nearby) and follow {{ player.name }}'s car.", Effect: "TASK_ENTER_VEHICLE, then TASK_VEHICLE_ESCORT behind the player's car",
-		When:     "the player is in a vehicle, you're not fighting",
-		eligible: func(p Ped, n NPC, s *Snapshot) bool { return s.Player.Veh && !p.Combat },
+		When: "the player is in a vehicle, you're not fighting",
+		eligible: func(p Ped, n NPC, s *Snapshot) bool {
+			return s.Player.Veh && !p.Combat && (isCompanionNPC(n) || askedAlong(n.ID))
+		}, // (2.2.34)
 		run: func(s *Snapshot, n NPC, _ map[string]string) string {
 			onPackageRemoved(n.ID, WaitPackage)
 			unregisterPackage(n.ID, WaitPackage)
@@ -983,9 +1085,79 @@ func actionListText(list []*ActionDef, actor ...string) string {
 
 var actionLineRe = regexp.MustCompile("(?mi)^\\s*[*_`]*ACTION[*_`]*:[*_`]*\\s*`?([A-Za-z_]+)`?[*_`]*(?:\\s+PARAMS:\\s*(\\{.*\\}))?\\s*$")
 
+// (2.2.46) an ACTION line with its parameters written as key=value or KEY: value instead of PARAMS: {...}
+// ("ACTION: ChangeOutfitItem off?=Square Scoop Sports Bra, Black wear=Red Dress", "ACTION: ChangeOutfitItem WEAR:
+// black suit"): it matched nothing, so Debbie said she'd change and nothing happened.
+var actionKVLineRe = regexp.MustCompile("(?mi)^\\s*[*_`]*ACTION[*_`]*:[*_`]*\\s*`?([A-Za-z_]+)`?[*_`]*\\s+(\\S.*?)\\s*$")
+var actionCallLineRe = regexp.MustCompile("(?mi)^\\s*[*_`]*ACTION[*_`]*:[*_`]*\\s*`?([A-Za-z_]+)`?\\s*\\((.*)\\)[*_`]*\\s*$")
+var actionKVKeyRe = regexp.MustCompile(`(?i)(?:^|\s)([a-z_]+)\??\s*(?:=|:)\s*`)
+
+func parseActionKV(rest string) map[string]string {
+	rest = strings.TrimSpace(rest)
+	if rest == "" || strings.HasPrefix(strings.ToUpper(rest), "PARAMS") {
+		return nil
+	}
+	locs := actionKVKeyRe.FindAllStringSubmatchIndex(rest, -1)
+	if len(locs) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for i, l := range locs {
+		key := strings.ToLower(rest[l[2]:l[3]])
+		end := len(rest)
+		if i+1 < len(locs) {
+			end = locs[i+1][0]
+		}
+		v := strings.Trim(strings.TrimSpace(strings.TrimRight(strings.TrimSpace(rest[l[1]:end]), ",;")), `"'`)
+		if v != "" {
+			out[key] = v
+		}
+	}
+	return out
+}
+
+// normParamKeys (2.2.46): keys as the actions know them: "off?" (copied with the "optional" mark) is "off".
+func normParamKeys(p map[string]string) map[string]string {
+	if p == nil {
+		return nil
+	}
+	for k, v := range p {
+		nk := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(k), "?"))
+		if nk != k {
+			delete(p, k)
+			if _, ok := p[nk]; !ok {
+				p[nk] = v
+			}
+		}
+	}
+	return p
+}
+
 // splitAction separates the spoken text from an "ACTION: Name PARAMS: {...}" line.
 func splitAction(reply string) (speech, action string, params map[string]string) {
 	m := actionLineRe.FindStringSubmatchIndex(reply)
+	if m == nil { // (2.2.49) written as a call: ACTION: BringFriend(name="Tasha", who="a friend of yours")
+		if k := actionCallLineRe.FindStringSubmatchIndex(reply); k != nil {
+			if kv := parseActionKV(reply[k[4]:k[5]]); kv != nil || strings.TrimSpace(reply[k[4]:k[5]]) == "" {
+				speech = reply[:k[0]] + reply[k[1]:]
+				if i := actionLineRe.FindStringIndex(speech); i != nil {
+					speech = speech[:i[0]]
+				}
+				return cleanSpeech(speech), reply[k[2]:k[3]], normParamKeys(kv)
+			}
+		}
+	}
+	if m == nil {
+		if k := actionKVLineRe.FindStringSubmatchIndex(reply); k != nil {
+			if kv := parseActionKV(reply[k[4]:k[5]]); kv != nil {
+				speech = reply[:k[0]] + reply[k[1]:]
+				if i := actionLineRe.FindStringIndex(speech); i != nil {
+					speech = speech[:i[0]]
+				}
+				return cleanSpeech(speech), reply[k[2]:k[3]], normParamKeys(kv)
+			}
+		}
+	}
 	if m == nil {
 		m = inlineAction(reply) // "...said. AcceptBuck PARAMS: {...}" written into the line itself
 	}
@@ -1014,7 +1186,7 @@ func splitAction(reply string) (speech, action string, params map[string]string)
 	if i := actionLineRe.FindStringIndex(speech); i != nil {
 		speech = speech[:i[0]]
 	}
-	return cleanSpeech(speech), action, params
+	return cleanSpeech(speech), action, normParamKeys(params)
 }
 
 var stageRe = regexp.MustCompile(`\([^)]{1,60}\)|\[[^\]]{1,40}\]`) // (1.30) *roleplay* stays: it's shown, not spoken
@@ -1113,6 +1285,16 @@ func runAction(s *Snapshot, n NPC, name string, params map[string]string) {
 			return
 		}
 	}
+	// (2.2.34) nobody joins you unasked: BecomeCompanion / FollowPlayer / FollowPlayerInCar only for someone you or
+	// one of your companions asked to come along in the last 2 minutes (Marquise, yelling at you from his car in a
+	// traffic jam, became your companion)
+	switch a.Name {
+	case "BecomeCompanion", "FollowPlayer", "FollowPlayerInCar":
+		if params["_forced"] != "1" && params["_byuser"] != "1" && !isCompanionNPC(n) && !askedAlong(n.ID) {
+			publish("action", n.Name, n.Name+" chose "+a.Name+", but nobody asked them to come along: refused", nil)
+			return
+		}
+	}
 	// (2.1.74) someone who came to hurt the player (a hostile visitor or their crew, 30 minutes) never joins them:
 	// Wayne, sent with Carlos Delgado for payback, became a companion through FollowPlayer mid-fight
 	if joinsPlayer(a.Name) && params["_forced"] != "1" {
@@ -1134,14 +1316,17 @@ func runAction(s *Snapshot, n NPC, name string, params map[string]string) {
 	t0 := time.Now()
 	msg := a.run(s, n, params)
 	delete(params, "_forced")
-	if why := params["_failed"]; why != "" { // it didn't happen: not noted as done, and it may be tried again
+	noteActionOutcome(n.ID, a.Name, params["_failed"]) // (2.2.38) the request it answered: done, or still owed
+	if why := params["_failed"]; why != "" {           // it didn't happen: not noted as done, and it may be tried again
 		phoneActMu.Lock()
 		delete(phoneActLast, "act|"+sig)
 		phoneActMu.Unlock()
 		publish("action", n.Name, n.Name+": "+a.Name+" didn't happen: "+why, nil)
 		return
 	}
-	noteDone(n.Key, a.Name, params)
+	if a.Name != "LocalInteraction" {
+		noteDone(n.Key, a.Name, params)
+	}
 	wmChose(n.ID, actionPast(a.Name)) // (2.2.28) what they did, in their working memory
 	vars := map[string]any{"actor": actorInfo(n.ID), "player": playerInfo(), "params": params, "npc": actorInfo(n.ID)}
 	if a.File.Notification != "" {
@@ -1152,7 +1337,9 @@ func runAction(s *Snapshot, n NPC, name string, params map[string]string) {
 	if msg != "" && !noticeShownSince(t0) { // (2.0.89) the action already put up its own notice: not a second one
 		notifyAction(msg) // (2.1.37) the action style (Settings > Notices)
 	}
-	addMemory(n.ID, "you decided to: "+strings.ToLower(strings.TrimSuffix(renderDescription(a, n.ID), ".")))
+	if a.Name != "LocalInteraction" && a.Name != "PerformActivity" {
+		addMemory(n.ID, "you decided to: "+strings.ToLower(strings.TrimSuffix(renderDescription(a, n.ID), ".")))
+	}
 	pj, _ := json.Marshal(params)
 	publish("action", n.Name, n.Name+" → "+a.Name+" "+string(pj), nil)
 	docDialogue(fmt.Sprintf("[action] %s → %s %s", n.Name, a.Name, pj))
@@ -1267,6 +1454,9 @@ func onCompanionLost(id string) {
 		publish("action", n.Name, n.Name+" is gone (dead or despawned)", nil)
 	}
 }
+
+// yourCarRe (2.2.70): the player asking someone to drive the player's own car.
+var yourCarRe = regexp.MustCompile(`(?i)\b((drive|take|use|grab) (my|our) (car|ride|whip|wheels|truck|suv)|my (car|ride|whip)|you drive|take the wheel)\b`)
 
 // useOwnCar (1.31): their own car near them, or a line saying why not (never a random car or a bike).
 func useOwnCar(n NPC) {
@@ -1582,4 +1772,33 @@ func isCrewID(id string) bool {
 	}
 	_, ok := employeeOf(id)
 	return ok
+}
+
+// askAlongRe (2.2.34): asking someone to come along, join, follow or work with you.
+var askAlongRe = regexp.MustCompile(`(?i)\b(come (with|along|on with|through with)|you com(ing|in)|wanna come|want to come|tag along|roll with|ride with|join (me|us|the crew)|be my (companion|bodyguard|partner|crew)|follow me|stick with me|hang (out )?with (me|us)|let'?s (go|roll|ride|bounce)|get in( the car)?|hop in|i need you|need (your|some) help|have my back|got my back|work for me|ride or die|you down\??|come on\b)`)
+
+// askedAlong (2.2.34): the player (to them, or to the group they can hear) or one of the player's companions (to
+// them) asked them to come along in the last 2 minutes.
+func askedAlong(id string) bool {
+	if id == "" {
+		return false
+	}
+	for _, l := range lastDLines(40) {
+		if time.Since(l.Time) > 2*time.Minute || !askAlongRe.MatchString(l.Text) {
+			continue
+		}
+		switch {
+		case l.SpeakerID == "player" && l.TargetID == id:
+			return true
+		case l.SpeakerID == "player" && (l.TargetID == "" || l.TargetID == groupTarget):
+			if s := currentWorld(); s != nil {
+				if p, ok := s.ped(id); ok && s.distToPlayer(p) <= 12 {
+					return true
+				}
+			}
+		case l.TargetID == id && isCompanionID(l.SpeakerID):
+			return true
+		}
+	}
+	return false
 }

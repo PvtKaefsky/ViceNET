@@ -90,7 +90,7 @@ var exampleTriggers = []Trigger{
 		Audience:    "player", Enabled: false, Probability: pf(0.5), CooldownSeconds: 300, Priority: 1},
 	{Name: "vicenet_gift_diary", Description: "An NPC who receives a gift writes about it in their diary (diaries become memories).",
 		RawCriteria: map[string]any{"eventType": "item_given", "schemaConditions": []any{map[string]any{"fieldPath": "originator", "operator": "equals", "value": "player"}}},
-		Response:    TriggerResponse{Type: "diary_entry", Content: "{{ player.name }} gave {{ target }} {{ event_json.item }}.", TargetScope: "target"},
+		Response:    TriggerResponse{Type: "diary_entry", Content: "You received a gift from {{ player.name }}: \"{{ event_json.item }}\" (he gave it to you, not the other way round).", TargetScope: "target"},
 		Audience:    "target", Enabled: true, Probability: pf(0.5), CooldownSeconds: 60, Priority: 1},
 	// (2.2.26) the companion menu and two-person animations: the one it happened with says something
 	{Name: "vicenet_hand_hold_reacts", Description: "Someone whose hand the player takes says something about it.",
@@ -99,7 +99,7 @@ var exampleTriggers = []Trigger{
 		Audience:    "target", Enabled: true, Probability: pf(0.8), CooldownSeconds: 120, Priority: 2},
 	{Name: "vicenet_item_given_reacts", Description: "A companion the player hands something to (companion menu) says something about it.",
 		RawCriteria: map[string]any{"eventType": "item_handed"},
-		Response:    TriggerResponse{Type: "npc_dialogue", Content: "*{{ player.name }} just handed you {{ event_json.item }}.* React to it, short, in your own voice.", TargetScope: "target"},
+		Response:    TriggerResponse{Type: "npc_dialogue", Content: "*{{ player.name }} just handed you {{ event_json.item }}.* React to it the way you would to a small gift: enjoy it (or honestly don't), thank him or tease him. Why he gave it to you is your own guess from what happened before; don't ask him why. Short, in your own voice.", TargetScope: "target"},
 		Audience:    "target", Enabled: true, Probability: pf(0.8), CooldownSeconds: 30, Priority: 2},
 	{Name: "vicenet_gun_given_reacts", Description: "A companion the player hands a gun to says something about it.",
 		RawCriteria: map[string]any{"eventType": "gun_given"},
@@ -129,6 +129,19 @@ func loadTriggers() {
 	// (2.2.1) 2.1.95's one trigger for every mood is replaced by one per mood (moodtriggers.go)
 	if b, err := os.ReadFile(filepath.Join(dir, "vicenet_mood_reacts.yaml")); err == nil && strings.Contains(string(b), "React out loud right now, short, the way a real person in that moment would") {
 		_ = os.Remove(filepath.Join(dir, "vicenet_mood_reacts.yaml"))
+	}
+	// (2.2.59) the hand-over reaction's old cue (a gift taken as a question): rewritten when unchanged
+	if p := filepath.Join(dir, "vicenet_item_given_reacts.yaml"); true {
+		if b, err := os.ReadFile(p); err == nil && strings.Contains(string(b), "React to it, short, in your own voice.") && !strings.Contains(string(b), "small gift") {
+			nb := strings.Replace(string(b), "React to it, short, in your own voice.", "React to it the way you would to a small gift: enjoy it (or honestly don't), thank him or tease him. Why he gave it to you is your own guess from what happened before; don't ask him why. Short, in your own voice.", 1)
+			_ = os.WriteFile(p, []byte(nb), 0o644) // the rest of the file (switched on or off, chance, cooldown) is kept
+		}
+	}
+	if p := filepath.Join(dir, "vicenet_gift_diary.yaml"); true { // (2.2.59) "Jason gave Magdalena Alonso Koppe pan" was read backwards
+		if b, err := os.ReadFile(p); err == nil && strings.Contains(string(b), "gave {{ target }} {{ event_json.item }}.") {
+			nb := strings.Replace(string(b), "{{ player.name }} gave {{ target }} {{ event_json.item }}.", `You received a gift from {{ player.name }}: \"{{ event_json.item }}\" (he gave it to you, not the other way round).`, 1)
+			_ = os.WriteFile(p, []byte(nb), 0o644)
+		}
 	}
 	for _, t := range exampleTriggers {
 		p := filepath.Join(dir, t.Name+".yaml")
@@ -750,15 +763,19 @@ func generatePlayerLine(situation string) (string, error) {
 func writeDiary(id, situation string) (string, error) {
 	n := npcSnapshot(id)
 	out, err := chatL(diaryRole(), []Msg{{Role: "system", Content: renderPrompt("diary_entry", map[string]any{
-		"name": n.Name, "persona": describePersona(n), "situation": situation, "world": worldContext(currentWorld()),
-		"memories": jValue(recallMemories(id, situation, 5))})}}, n.Name)
+		// (2.2.38) only what the entry needs: the relevant part of who they are, a one-line where/when, and a few
+		// older memories related to what's new (not the full persona, world report and history)
+		"name": n.Name, "persona": truncate(bioTextFor(n, situation), 1200), "situation": situation, "world": compactWhere(),
+		"memories": jValue(recallLocal(id, situation, 3))})}}, n.Name)
 	if err != nil {
 		return "", err
 	}
-	out = plainThought(strings.TrimSpace(stripThinking(out))) // (1.26) standard English, whatever slipped in
-	storeMemory(id, out, MemoryOpts{Importance: 0.7, Emotion: "reflective", Tags: []string{"diary"}})
+	entry, mood, opinion, goal := splitDiaryReply(stripThinking(out)) // (2.2.38) one call: the entry and what changed
+	out = plainThought(strings.TrimSpace(entry))                      // (1.26) standard English, whatever slipped in
+	// (2.3.0) the entry lives in their diary only (it's what their latest-entry context reads): it isn't copied into
+	// their memories as well, and it never becomes a reason for another entry or memory
 	addDiary(id, out)
-	go refreshPublic(id, out)
+	applyDiaryChanges(id, mood, opinion, goal)
 	emitEvent("diary_entry_created", map[string]any{"actor": n.Name, "entry_contents": out, "emotion": "reflective", "importance_score": 0.7}, id, "", EmitOpts{})
 	return out, nil
 }

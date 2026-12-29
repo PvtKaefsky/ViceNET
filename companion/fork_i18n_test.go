@@ -695,19 +695,20 @@ func uiConnected(t *testing.T) {
 func Test_I18N_11_ChoiceAnswersTranslated(t *testing.T) {
 	withLanguage(t, "ru", map[string]string{})
 	uiConnected(t)
-	answers := []string{"Yes", "No", "Accept", "Decline", "Follow", "Wait Here"}
+	answers := []string{"Manage", "Follow", "Wait Here"}
 	for _, a := range answers {
 		if forkRu[a] == "" {
 			t.Fatalf("%s is not a dictionary key", a)
 		}
 	}
 	picked := make(chan int, 1)
-	gameUIx(UIChoice, "Job offer", "Want it?", 15, answers[:4], "", func(a int) { picked <- a }, true)
+	showCtxGroup("Manage", []string{"Follow", "Wait Here"}, func(a int) { picked <- a })
 	f := sentCmd(t, "UI")
-	if want := strings.Join([]string{forkRu["Yes"], forkRu["No"], forkRu["Accept"], forkRu["Decline"]}, "|"); f[5] != want {
-		t.Errorf("choice answers %q, want %q", f[5], want)
+	if f[2] != forkRu["Manage"] || f[5] != forkRu["Follow"]+"|"+forkRu["Wait Here"] {
+		t.Errorf("group heading %q, choices %q", f[2], f[5])
 	}
-	onUIAnswer([]byte(`{"t":"ui_answer","req":"` + f[7] + `","a":1}`))
+	_, req, _ := strings.Cut(f[7], "/")
+	onUIAnswer([]byte(`{"t":"ui_answer","req":"` + req + `","a":1}`))
 	select {
 	case a := <-picked:
 		if a != 1 {
@@ -715,11 +716,6 @@ func Test_I18N_11_ChoiceAnswersTranslated(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Error("the first answer ran no callback")
-	}
-	showCtxGroup("Manage", []string{"Follow", "Wait Here"}, func(int) {})
-	f = sentCmd(t, "UI")
-	if f[2] != forkRu["Manage"] || f[5] != forkRu["Follow"]+"|"+forkRu["Wait Here"] {
-		t.Errorf("group heading %q, choices %q", f[2], f[5])
 	}
 	showCtxGroup("Mike Lowry", []string{"Follow"}, func(int) {})
 	if f = sentCmd(t, "UI"); f[2] != "Mike Lowry" {
@@ -975,7 +971,7 @@ func Test_I18N_30_RoleOutfitRefusedInRussian(t *testing.T) {
 		}
 		return shown != ""
 	})
-	if want := "Рэй Рейес: одежду роли не удалось надеть: " + reason; shown != want {
+	if want := "Рэй Рейес: одежду не удалось надеть: игра не надела " + clothingName(shirt[8:]) + ": " + reason; !strings.HasPrefix(want, strings.TrimSuffix(shown, "...")) || !strings.Contains(shown, "лицо") {
 		t.Errorf("the action: %q, want %q", shown, want)
 	}
 	g.mu.Lock()
@@ -989,7 +985,7 @@ func Test_I18N_30_RoleOutfitRefusedInRussian(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
 		t.Fatalf("%v: %s", err, rec.Body)
 	}
-	if got, want := tr(reply.Message), "одежду роли не удалось надеть: "+reason; got != want {
+	if got, want := tr(reply.Message), "одежду не удалось надеть: игра не надела "+clothingName(shirt[8:])+": "+reason; got != want {
 		t.Errorf("the dashboard: %q as %q, want %q", reply.Message, got, want)
 	}
 	if q := queued(); len(q) != 0 {

@@ -22,17 +22,79 @@ const job = (n, status, extra) => ({id: `quest_00000${n}`, title: 'Достав�
   objectives: [{id: 'objective_1', type: 'TransportNPC', params: {actorId: 'vn-0001', locationKey: 'home'}, status: 'active', progress: 'drive Ray Reyes to Ocean Beach (120 ft away)'}, {id: 'objective_2', type: 'WaitForDuration', params: {minutes: 5}, status: 'inactive'}], ...extra});
 const drive = {type: 'TransportNPC', params: {actorId: 'vn-0001', locationKey: 'home'}};
 const OWN = ['Need help with a package.', 'Can you help me out?'];
+const UNKNOWN = ['Give Ray Reyes the blue box quietly', 'Ray Reyes walked off in a huff', 'Buy flowers · Wait', 'Fire a warning shot at the door'];
 const STEPS = ['completed', 'failed', 'inactive', 'skipped'].map((status, i) => ({...drive, id: `objective_${i + 1}`, status, ...i === 0 && {description: "Drive Ray Reyes to Ray's place"}}));
 const employee = (key, name, extra) => ({key, name, role: 'guard', desc: '', pay: 100, start: 9, end: 17, outfit: 'none', work_name: 'Rusty Anchor', hired_at: now, status: 'active', terms: 'employed', level: 1, ...extra});
 store('npcs.json', {[RAY]: person(RAY, 1, 'Ray Reyes'), 'p:ana': person('p:ana', 2, 'Ana Cruz')});
 store('relationships.json', {[RAY + '|player']: {a: RAY, b: 'player', a_name: 'Ray Reyes', b_name: 'player', contact: true, familiarity: 10, affinity: 10, first: now, last: now}});
 store('phone.json', {threads: {[RAY]: [2, 3, 4].map(n => ({from: 'npc', text: 'Есть работа.', time: now, read: true, source: 'quest', id: `msg_00000${n}`, quest: `quest_00000${n}`}))}});
-store('quests/quests.json', {version: 1, next: 7, msgNext: 7, quests: [job(1, 'in_progress', {deadlineGameMinute: 6664}), ...[2, 3, 4].map(n => job(n, 'pending', {expiresAtGameMinute: 6664, ...n === 4 && {rewards: {}}})), job(5, 'failed', {endReason: 'Ray Reyes died', summary: OWN[0], offerText: OWN[1], current: 1, objectives: STEPS}), job(6, 'declined', {decisionMode: 'silent'})]});
+store('quests/quests.json', {version: 1, next: 7, msgNext: 7, quests: [job(1, 'in_progress', {deadlineGameMinute: 6664}), ...[2, 3, 4].map(n => job(n, 'pending', {expiresAtGameMinute: 6664, ...n === 4 && {rewards: {}}})), job(5, 'failed', {endReason: 'Ray Reyes died', summary: OWN[0], offerText: OWN[1], current: 1, objectives: STEPS}), job(6, 'declined', {decisionMode: 'silent', endReason: UNKNOWN[1], objectives: [0, 2, 3].map(i => ({...drive, id: `objective_${i + 1}`, status: 'inactive', description: UNKNOWN[i]}))})]});
 store('employees.json', {employees: {[RAY]: employee(RAY, 'Ray Reyes', {manager: true}), 'p:ana': employee('p:ana', 'Ana Cruz')}, roles: {guard: {name: 'guard', desc: '', outfit_from: 'Ray Reyes', outfit_key: 'k', pieces: ['1:2']}}, ledgers: {}});
 const saved = () => JSON.parse(fs.readFileSync(path.join(work, 'config.json'), 'utf8'));
 const fails = [], errs = [], sent = [];
 const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fails.push(what); };
 const cyr = s => /[\u0400-\u04FF]/.test(s);
+
+function newPages() {
+  const t='2026-12-28T20:00:00Z';
+  const NAMES=['Ray Reyes','Nora Quill','Dex Marlow','Tina Voss','Pier Market','Vance Holdings','Reef Street Crew','Harbor Annex','Shoreline Party','Vice King','Ocean Beach','Ana de la Vega'];
+  const [RAY,NORA,DEX,TINA,PIER,VANCE,REEF,ANNEX,PARTY,,OCEAN]=NAMES;
+  const ov=[{modId:'dashboard',fields:{name:1}},{modId:'mymod',fields:{type:1}}];
+  const place={place:PIER,manager:NORA,balance:10,staff:1,makes:200,coords:[1.5,2.5,3.5],info:'',entries:[{day:'Mon',kind:'made',amount:5,note:''}],station:{no_interior:true,station:'interior'},
+   business:{category:'commercial',district:OCEAN,businessId:'biz_1',ownerName:DEX,previousOwnerName:TINA,managerName:NORA,propertyName:ANNEX,propertyId:'prop_1',buildingOwnerName:VANCE,acquisition:{gameDate:'2026-10-02',price:4000,includesProperty:true,transactionId:'tx_1',paymentStatus:'ledger'}}};
+  const outcomes=['accept','refuse','negotiate','end'].map(id=>({id,label:id,description:'Описание.',money:'$50',relationship:'лучше',business:'лучше',follow_up:id==='accept'?'Продолжение.':''}));
+  const fups=['preparing','ready','scheduled','started','offered','dropped','failed'].map((state,i)=>({outcome:i<1?'accept':'',state,title:'Дело',summary:'Суть.',giver:RAY,when:'21:00',people:[NORA],pays:50,checked:'yes',steps:[{text:'Шаг',place:PIER,status:'active'}],error:state==='failed'?'':'',questId:'quest_9',payload:{a:1}}));
+  const story=(i,x)=>({uid:'st_'+i,id:i,kind:'visit',label:'A friend comes to see you',who:RAY,target:'you',reason:'Причина',result:'',state:'driving',age:'3 min ago',visit:true,live:true,distance_m:30,in_car:true,by:'car',crew:2,companion:true,greeted:true,expect:'Ожидание',...x});
+  const REC={key:'p:ray',uuid:'u1',vn_id:'vn-0001',id:'u1',name:RAY,first:'Ray',last:'Reyes',spoken:3,persistent:true,ped_type:'Мужчина',model_name:'a_m_y',outfit:'o1',first_seen:t,last_seen:t,last_talk:t,persisted_at:t,quick_bio:{occupation:'водитель',age:'30',wealth:'средне',hometown:'Тампа',personality:'Спокойный',background:'Фон',speech_style:'Тихо',talks_about:'Машины',avoid:'Полиция',made:t,facts:'Факты',public:{face_mood:'спокойно',age:'30',likes:'машины',tone:'ровный',speech_style:'тихо',description:'описание'}},
+   bio:{source:'ai',generated:t,summary:'Кратко',date_of_birth:'1996-02-03',address:{text:'дом 5',wealth:'средне',homeless:true,visitor:true,hometown:'Тампа'},schedule:[{startTime:9,category:'work',locationName:PIER,locationCoords:[1,2,3],days:''}]},
+   car:{color:'красный',name:'Kuruma',kind:'sedan',condition:'clean',plate:'AB12',rental:true,model:'kuruma',mk:'k1',trunk:['ящик'],seen:true,live_at:t,live_color:'красный',live_parts:['спойлер'],live_other:2},
+   memories:['Память'],items:['ключи'],diary:[{time:t,game_time:'Пн 9:00',text:'Запись'}],history:[{speaker:RAY,text:'Привет'}],bonds:[]};
+  const NPC={record:REC,info:{name:RAY,isValid:true,with:NORA,with_ids:[{id:'e1',uuid:'u2',name:NORA}],items:['ключи'],occupation:'driver',tags:[]},dynamic_bio_on:true,voice:{tts:'v1',tts_source:'stock',game_voice:'gv_1',designed:'d1',designed_fit:.8,speech_style:'тихо'},packages:[{name:'Follow',behaviour:'follow',priority:5}],memories:[{time:t,content:'Память',emotion:'joy',importance:.5,tags:['diary','thought'],game_time:'Пн'}],knowledge:[],actions:[],meta:[]};
+  const HEARTS={your_relationships:[{with:RAY,stage:'engaged',agreed:'exclusive',affinity:3,trust:2,'romantic interest':5,since:'3 days ago',concern:'are upset that Jason stood you up (Ужин)'}],couples:['met at work','met through friends','met at a bar on Ocean Beach','met on a dating app','were neighbors who got talking','met at the gym',"met at a friend's party",'met at church','were high school sweethearts','met at a wedding','met on vacation in the Keys','met at school','met in college','met at a club','met online','they know each other'].map((how,i)=>({couple:NORA+' & '+DEX,stage:['married','dating','committed','casual'][i%4],agreed:'open',how,since:['married about 5 years','together 2 years, engaged','a few months','about a year','two years','a few weeks','a few weeks, nothing official'][i%7]})),log:['x']};
+  return {NAMES, HEARTS, OK: /^(Inworld|Gemini|inworld-tts-2-flash|(Microsoft (David|Zira) Desktop(@pitch=(low|high))?\n?)+|[\w.-]+\/[\w.,/ -]+|UUID|ID|Harbor Office|Tina|investor2|prop_1 · Ocean Beach|MR|name|isValid|true|type|access|district|kind|radius|models|colors|jurisdiction|[a-z]+([A-Z][a-z]+)+|[\w :·]*\bmymod\b[\w :·]*|oldmod|official|properties|kuruma,|stretch|dashboard \(FR\)|[A-Z][a-z]+[A-Z]\w+( → [A-Z]\w+)*|\d: MeetNPC → GoToLocation|[\w:]+_[\w: →]+|\(\w+_\w+\)|name: "x")$/, GET: {
+    '/api/v1/world/summary':{properties:1,organizations:2,offices:1,actors:1,overrides:2},
+    '/api/v1/properties':[{propertyId:'prop_1',name:ANNEX,district:OCEAN,propertyType:'commercial',ownerType:'individual',ownerId:'wa_1',ownerName:DEX,ownerConfirmed:false,managedByName:VANCE,responsibleName:NORA,occupyingOrganizationName:VANCE,access:'public',source:'native_game',x:1,y:2,z:3,_overrides:ov}],
+    '/api/v1/organizations':[['corporation',VANCE,'procedural'],['street_gang',REEF,'native_game'],['political_party',PARTY,'core'],['government_department','Harbor Office','mod:mymod']].map(([type,name,source],i)=>({organizationId:'org_'+i,type,name,source,leaderId:i%2?'':'wa_1',leaderName:DEX,leaderSource:'player',leadershipVacant:i===1,parentName:i?VANCE:'',nativeGroupIds:i===1?['GANG_1']:[],nativeModels:['a','b'],_overrides:i?[]:ov})),
+    '/api/v1/government/offices':[{officeId:'of_1',title:'Mayor',organizationName:'Harbor Office',kind:'elected',holderId:'wa_1',holderName:DEX,holderParty:PARTY,partisan:true,officePropertyName:ANNEX,officialVehicleProfile:'official'},{officeId:'of_2',title:'Sheriff',organizationName:'Harbor Office',kind:'appointed',partisan:true}],
+    '/api/v1/territories':[{territoryId:'ter_1',district:OCEAN,organizationName:REEF,kind:'primary',influenceLevel:50,radius:200,source:'observed'}],
+    '/api/v1/world/actors':[{actorId:'wa_1',name:DEX,occupation:'City Council Member',party:PARTY,status:'active',source:'procedural'},{actorId:'wa_2',name:TINA,occupation:'Bar Owner',status:'dead',resolvedCharacterId:'vn-0009',pedModel:'a_f_y',source:'succession'}],
+    '/api/v1/vehicle-profiles':[{profileId:'vp_1',name:'Government executive',models:['kuruma','stretch'],availableModels:['kuruma'],colors:['black'],condition:'clean',officialDriver:true,securityPersonnel:2}],
+    '/api/v1/world/providers':{providers:[{modId:'mymod',provides:['properties'],priority:5,authoritative:true,overrides:2},{modId:'oldmod',provides:[],priority:5,removed:true,overrides:2}],authoritative:{'property:prop_1':'mymod'}},
+    '/api/v1/world/overrides':[{recordType:'property',recordId:'prop_1',modId:'mymod',fields:{name:'x'},original:{name:'y'},rank:3},{recordType:'property',recordId:'prop_1',modId:'dashboard',fields:{name:'x'},original:{name:'y'},rank:4,inactive:true}],
+    '/api/v1/world/conflicts':[{recordType:'property',recordId:'prop_1',field:'name',mods:['a_1','b_1'],winner:'dashboard'}],
+    '/api/v1/world/followups':[{parentQuestId:'quest_1',templateId:'property_sale',status:'eligible',questId:'quest_2',why:''}],
+    '/api/v1/phone/contacts':[{vn_id:'vn-0001',name:RAY,level:'Friend',nearby:true,unread:1,last:'Привет'}],
+    '/api/v1/phone/archived':[{name:TINA,level:'Friend',last:'Пока'}],
+    '/api/v1/phone/groups':[{id:'g1',name:'Группа',members:[RAY],messages:2}],
+    '/api/v1/phone/meetings':[{created:t,name:RAY,place:PIER,state:'met',note:''}],
+    '/api/fw/npclist':[{key:'p:ray',uuid:'u1',vn_id:'vn-0001',name:RAY,persistent:true,state:'standing',last_seen:t,occupation:'driver'},{key:'p:nora',uuid:'u2',vn_id:'vn-0002',name:NORA,persistent:true,state:'standing',last_seen:t,occupation:'cashier'}],
+    '/api/v1/business/visit-log':{places:[PIER],visits:[],plans:[{Place:PIER,Day:'2026-10-05',Time:'21:00',Group:'Гости',Scenario:'returning_customer',Visitors:[RAY],Occupations:['driver'],Organization:VANCE,Purpose:'Цель',Conseq:'Раньше',Property:ANNEX,State:'planned',UID:'v1',Deal:'Сделка',Outcomes:outcomes,Followups:fups,IfNoDo:'attack',Pending:'',Live:{stage:'arrived',elapsed_s:5,spawned:1,required:2,vehicles_made:0,vehicles_wanted:1,selected_outcome:'accept',quest:{id:'quest_1'},waiting:'',outcomes:outcomes,timeline:['x']}}],
+     history:[{day:'2026-10-05',place:PIER,group:'Гости',kind:'dispute',purpose:'Цель',outcome:'Мир',uid:'v2',outcomes:[],followups:[]}],consequences:[{place:PIER,why:'Причина',kind:'police',done:true,result:'Итог'},{place:PIER,why:'Причина',kind:'payback',planned:true},{place:PIER,why:'Причина',kind:'payback'}]},
+    '/api/fw/intel/stories':{director_next:'5 min',log:['line'],nemesis_counts:{total:2,alive:1,dead:1},nemeses:[{key:'p:ray',name:RAY,score:5,why:'Причина',known:true},{key:'x',name:DEX,score:3,why:'Причина',dead:true}],
+     stories:[story(1),story(2,{kind:'business',business:{place:PIER,participants:[{name:RAY,role:'leader',distance_m:5},{name:DEX,down:true}],deal:'Сделка',negotiating:true,waiting:'x_1',outcomes,followups:fups.map((f,i)=>({...f,outcome:outcomes[i%4].id})),required:2,quest:{id:'quest_1',stages:[]},timeline:['x']}}),...fups.map((f,i)=>story(3+i,{live:false,state:'arrived',kind:'business',business:{place:PIER,outcomes:[outcomes[0]],followups:[{...f,outcome:'accept'}],selected_outcome:'accept',refuse_means:'attack'}}))]},
+    '/api/fw/employees':{employees:[{key:'p:nora',name:NORA,role:'Кассир',desc:'',status:'active',terms:'employed',pay:90,makes:200,start:9,end:17,work_name:PIER,home:OCEAN,where:'at work',is_manager:true,uniform:{state:'applied'},prev_job:'driver'}],places:[place,{...place,manager:'',business:{...place.business,acquisition:null,managerName:'',previousOwnerName:''},station:{inside:{x:1,y:2,z:3}}},{...place,business:null,station:{}}],work_log:[],roles:[{name:'Кассир',desc:'',customer_facing:true,outfit_key:'k',outfit_from:NORA,male_pieces:['1'],female_pieces:[]}]},
+    '/api/v1/situations':{aftermath_s:180,npc:RAY,knows:[{type:'ambush',phase:'developing',status:'active',theirSide:'A'}],context:[],situations:[{type:'ambush',phase:'developing',status:'active',dominant:true,situationId:'sit_001',startedAgoS:5,lastEventAgoS:2,threatStatus:'active',confidence:.8,questId:'quest_1',encounterId:'enc_1',businessId:'biz_1',suspendedBy:'sit_002',interrupted:'sit_003',participants:[{name:RAY,side:'A',roles:['companion']},{name:DEX,side:'B'},{name:TINA,side:'N'}],observedFacts:[],inferredFacts:[],knowers:[RAY],recentEventIds:[1]}]},
+    '/api/v1/rollback':{pending:null},
+    '/api/v1/quests':[],
+    '/api/fw/npc':NPC,
+    '/api/v1/outfit/transactions':{transactions:[{started:t,operation:'change_piece_automatic',original_entity:'0000001234567890',current_entity:'0000001234567899',entity_generation:1,entity_generation_after:2,outfit_revision:3,rig:'MR',source:'dashboard',source_rig:'FR',requested_items:['0x1234ABCD','0x1234ABCE'],applied:['0x1234ABCD'],rejected:['0x1234ABCE'],missing:['0x1234ABCF'],identity_kits_before:5,identity_kits_after:5,result:'partially_applied',note:'already wearing it',rollback:'rolled back to the whole previous outfit',persistence:'permanent',verification_times:['0.5 s','2 s'],late_checks:['15:04:05 5 s after: still on','15:04:15 10 s after: lost 0x1234ABCD'],native:{task_state:'done',collection:3}}]},
+  }, POST: {
+    '/api/v1/hangouts/preview':{name:'Meet a friend\'s contact',template:'friend_contact',tier:'casual',eligible:true,organizer:RAY,steps:['CollectParticipants','MeetGroup'],participants:[NORA],newPeopleAllowed:true,notMetYet:[TINA],venues:[{name:PIER,place:'',access:'public',ok:false}],circle:{friends:[NORA],family:[],coworkers:[DEX],organization:[],previous:[TINA],partner:'player',birthday:[NORA]}},
+    '/api/v1/business/scenarios/preview':{name:'Returning customer',ok:true,visitors:[RAY],about:DEX,extra:'',noMoneyAtVisit:false},
+    '/api/v1/world/events/preview':{ok:true,objectives:3,delivery:'phone offer',plan:{name:'Property viewing',category:'property',giverName:RAY,target:DEX,organizationId:'org_1',agreedPrice:5000,blocks:['MeetNPC','GoToLocation'],candidates:4},properties:[{name:ANNEX,place:'',owner:DEX,access:'private'}]},
+  }, LIKE: [
+    [/\/npc\/[^/]+\/details$/,{name:RAY,male:true,dob:'1996-02-03',age:33,age_from_dob:30,occupation:'driver'}],[/\/npc\/[^/]+\/history$/,{name:RAY,lines:[{speaker:RAY,text:'Привет',time:t}]}],[/\/npc\/[^/]+\/traits$/,{values:{},written:false,lens:''}],
+    [/\/actors\/[^/]+\/connections$/,{bonds:[{name:NORA,vnId:'vn-0002',key:'p:nora',kind:'sibling',label:'сестра'}],relations:[{name:DEX,vnId:'vn-0003',key:'p:dex',level:'Friend',affinity:3.5,dead:true}],notMetYet:[{first:'Tina',last:'Voss',relation:'cousin',id:'c1',place:PIER},{first:'Tina',kind:'friend',id:'c2'}],peopleInPower:[{name:DEX,what:'the mayor',actorId:'wa_1'}]}],
+    [/\/actors\/[^/]+\/romance$/,{enabled:true,adult:true,withPlayer:'dating',preferences:{by:'bio'},romances:[{withName:NORA,withVnId:'vn-0002',with:'p:nora',label:'engaged',stage:'engaged',active:true,secret:true,startedAt:t,engagedAt:t,marriedAt:t,concern:'Тревога'}],interestInPlayer:5,affinity:3,trust:2,familiarity:9,level:'Friend',livesWith:[NORA],plannedDates:[{template:'dinner_date',status:'planned'}]}],
+    [/\/actors\/[^/]+\/world$/,{offices:[{title:'Mayor',jurisdiction:'Vice City',officialVehicleProfile:'official'}],party:PARTY,affiliations:[{organizationId:'org_0',kind:'member',role:'treasurer',affiliationId:'a1',source:'player'}],formerAffiliations:[{organizationId:'org_1',kind:'member',ended:t}],colleagues:[{name:NORA,vnId:'vn-0002',role:'City Council Member',organization:VANCE}],properties:{total:2,commercial:1,owned:[{name:ANNEX}],managed:[{name:PIER}],occupies:[{name:PIER}]}}],
+    [/\/organizations\/[^/]+\/hierarchy$/,{organizationId:'org_0',name:VANCE,type:'corporation',source:'core',leaderId:'wa_1',leaderName:DEX,leaderSource:'player',members:[{name:NORA,vnId:'vn-0002',role:'member',source:'player',actorId:'wa_1'},{name:TINA,dead:true,role:'leader',source:'core'}],subsidiaries:[{name:REEF,type:'street_gang',leaderName:RAY}]}],
+    [/\/organizations\/[^/]+\/properties$/,[{name:ANNEX,ownerId:'org_0'},{name:PIER,managedBy:'x'}]],
+    [/\/organizations\/[^/]+\/relationships$/,[{sourceOrganizationId:'org_0',targetOrganizationId:'org_1',relationship:'rival',relationshipValue:-20,source:'core'}]],
+    [/\/organizations\/[^/]+\/territories$/,[{district:OCEAN,kind:'primary',influenceLevel:40}]],
+    [/\/properties\/nearby$/,[{name:ANNEX,distance:20,ownerName:DEX,managedByName:VANCE}]],
+    [/\/phone\/threads\/[^/]+$/,{contact:'vn-0001',name:NAMES.at(-1),messages:[{from:'npc',text:'Привет',time:t}]}],
+  ]};
+}
 
 (async () => {
   try { await fetch(URL + '/api/i18n'); console.error(`port ${PORT} is in use`); process.exit(2); } catch { }
@@ -57,12 +119,10 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     check(untouched.default_tone === 'sarcastic' && untouched.speaker_strictness === 'strict' && c.default_tone === 'annoyed' && c.speaker_strictness === 'balanced' && posts.some(b => b.includes('"annoyed"')) && posts.some(b => b.includes('"balanced"')),
       `CHOICE-1: Settings saved in Russian keep sarcastic and strict, and then store the two values picked (${c.default_tone}, ${c.speaker_strictness})`);
 
-    await pg.goto(URL + '/#plugins'); await pg.waitForTimeout(1500);
-    await pg.evaluate("sessionStorage.setItem('vn-plugin','intel');render()"); await pg.waitForTimeout(1500);
+    await pg.goto(URL + '/#plugins/intel'); await pg.waitForTimeout(1500);
     await pg.evaluate("plugSave('intel')"); await pg.waitForTimeout(800);
     const pick = ((((saved().plugins || {}).intel || {}).settings) || {}).pick_close;
     check(pick === 'Only near home/work' && posts.some(b => b.includes('"Only near home/work"')), `CHOICE-2: the intel plugin's pick_close stays Only near home/work (${pick})`);
-    await pg.evaluate("sessionStorage.removeItem('vn-plugin')");
 
     await pg.goto(URL + '/#knowledge'); await pg.waitForTimeout(1500);
     const opt = pg.locator('#kn-cat option').nth(1);
@@ -125,6 +185,7 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     check(dialogs.length === 2 && dialogs[0].includes('1.0.2.1') && cyr(dialogs[0]) && cyr(dialogs[1]),
       `I18N-16: dialogs in Russian with the number in place ${JSON.stringify(dialogs)}`);
 
+    await pg.goto(URL + '/#settings'); await pg.waitForTimeout(1000);
     const title = await pg.title();
     check(cyr(title), `the page title is translated: ${title}`);
 
@@ -135,8 +196,10 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     check(dict['\u0000name:Ray Reyes'] === 'Рэй Рейес' && names[0] === 'Рэй Рейес' && names[1] === 'Рэй Рейес (Ray Reyes)' && !sent.some(s => s.includes('Ray Reyes')),
       `CYRNAME-10: the list row and the person's page show the name form from /api/i18n ${JSON.stringify(names)}`);
 
-    const NAMES = /Ray Reyes|Ana Cruz|Rusty Anchor|Vice City|ViceNet_\w+|ViceNe[tT]|IntelEngine|BuckMe|Omnisight|Plugin Hub|NPC|API|Ocean Beach|quest_\d+|vn-\d+/g;
-    const english = sel => pg.evaluate(([sel, names]) => {
+    const NEW = newPages();
+    const listed = (await Promise.all(['world/actors', 'organizations', 'properties'].map(async u => (await fetch(`${URL}/api/v1/${u}`)).json()))).flat().map(x => x.name.trim()).filter(Boolean);
+    const NAMES = new RegExp([...[...NEW.NAMES, ...listed].map(n => n.replace(/[.()]/g, '\\$&')).sort((a, b) => b.length - a.length), /Ray Reyes|Ana Cruz|Rusty Anchor(?: \([\w .'-]+\))?|Vice City|ViceNet_\w+|ViceNe[tT]|Intel ?Engine|Vice Hearts|BuckMe|Omnisight|Plugin Hub|NPC|API|Ocean Beach|quest_\d+|vn-\d+/.source].join('|'));
+    const english = (sel, page = pg) => page.evaluate(([sel, names]) => {
       const out = [], root = document.querySelector(sel), w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n;
       const look = s => { const t = s.trim().replace(new RegExp(names, 'g'), ''); if (/[A-Za-z]{2}/.test(t) && !/[\u0400-\u04FF]/.test(t)) out.push(s.trim()); };
       while ((n = w.nextNode())) if ((n.parentElement.closest('select') || n.parentElement).checkVisibility() && !n.parentElement.closest('script,style,code,pre,textarea,.noi18n')) look(n.nodeValue);
@@ -149,7 +212,7 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     await fetch(URL + '/api/player/bio', {method: 'POST', body: JSON.stringify({bio: {summary: BIO}})});
     const API = await (await fetch(URL + '/api/v1/quests/objective-types')).json();
     const idents = API.flatMap(t => [t.type, (t.params || []).map(p => p.name + (p.required ? '*' : '')).join(', ')]);
-    for (const tab of ['active', 'offers', 'history', 'test', 'types', 'settings']) { await open('#quests', ['vn-q-tab', tab]); await russian('#quests ' + tab, '#main', idents); }
+    for (const tab of ['active', 'offers', 'history', 'test', 'types', 'settings']) { await open('#quests', ['vn-q-tab', tab]); await russian('#quests ' + tab, '#main', [...idents, ...UNKNOWN]); }
     await russian('the menu', 'nav');
     await open('#player'); await russian('#player');
     await open('#player', ['vn-pedit', '1']); await russian('#player open for editing');
@@ -160,9 +223,8 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     await open('#phone', ['vn-ph', 'vn-0001']); await russian('#phone');
     const card = await pg.evaluate("document.querySelector('#ph-th .noi18n').closest('div').innerText");
     check(['Задание: Доставка', 'Награда: $500', 'дом (Рэй Рейес)', 'Истекает: Пн 3:04 после полудня'].every(p => card.includes(p)), `DASH-68: the job card's parts ${JSON.stringify(card)}`);
-    await open('#plugins'); await pg.evaluate("sessionStorage.setItem('vn-plugin','sever');render()"); await pg.waitForTimeout(1500);
+    await open('#plugins/sever');
     for (const tab of ['people', 'places', 'roles']) { await pg.evaluate(t => { severGo(t); empLoad(); }, tab); await pg.waitForTimeout(800); if (tab === 'people') { await pg.evaluate("EMP_EDIT='p:ana';empDraw()"); await pg.waitForTimeout(500); } await russian('employees ' + tab, '#emp-box', ['guard']); }
-    await pg.evaluate("sessionStorage.removeItem('vn-plugin')");
     await open('#settings'); await russian('#settings');
     const DRIVE = 'Отвезти: Рэй Рейес, место: дом (Рэй Рейес)', HOME = 'дом (Рэй Рейес)';
     for (const [tab, n, steps] of [
@@ -171,12 +233,17 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
       ['history', 5, [...OWN, ...['выполнено', 'провалено', 'не начат', 'пропущено'].map((st, i) => `${i + 1}. ${DRIVE} (${st} · ${HOME})`)]],
     ]) {
       await pg.evaluate(q => sessionStorage.setItem('vn-q-open', q), `quest_00000${n}`);
-      await open('#quests', ['vn-q-tab', tab]); await russian(`a job opened on ${tab}`, '#main', [], 'DASH-74');
+      await open('#quests', ['vn-q-tab', tab]); await russian(`a job opened on ${tab}`, '#main', UNKNOWN, 'DASH-74');
+      if (tab === 'history') { const text = await pg.evaluate("document.querySelector('#main').innerText"); check([...UNKNOWN, 'погиб персонаж Рэй Рейес'].every(t => text.includes(t)), 'DASH-74: a known end reason is in Russian, and without a provider an unknown step and end reason stay as they are'); }
       const [shown, kept] = await pg.evaluate(() => { const c = [...document.querySelectorAll('#main .card .kv')].find(e => e.offsetParent && e.children.length === 10); return [c.innerText.replace(/\u00a0/g, ' ').split('\n').map(s => s.trim()), [...c.children].filter((_, i) => i % 2 === 0).map(e => e.innerText)]; });
       check(steps.every(l => shown.includes(l)) && kept.join('|') === 'Зачем|Задание (текст сообщения)|Этапы|Награда|Источник', `DASH-74: the parts of a job on ${tab} ${JSON.stringify(shown)}`);
     }
     await pg.evaluate("sessionStorage.removeItem('vn-q-open')");
     check(!sent.some(s => OWN.some(t => s.includes(t))), 'DASH-74: the reason and the offer text are not sent');
+    const steps = sent.filter(s => ['rive Ray Reyes', 'Ray Reyes died', 'Wait #'].some(t => s.includes(t)));
+    check(!steps.length, `DASH-74: no known step, progress or end reason is sent ${JSON.stringify(steps)}`);
+    const queued = sent.flatMap(s => JSON.parse(s).strings);
+    check(UNKNOWN.every(t => queued.includes(t)), `DASH-74: an unknown step and end reason are sent whole ${JSON.stringify(queued)}`);
     await open('#packages'); await russian('#packages');
 
     await open('#quests', ['vn-q-tab', 'active']);
@@ -202,7 +269,7 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     await said('a job with a reason, no game', /^задание quest_\d+ создано, но предложить его не удалось: игра не подключена/, "document.getElementById('qt-why').value='Срочно';document.getElementById('qt-kind').value='meet';qTest()");
     const cant = await pg.evaluate(`[trT("Ray Reyes can't pay the $1,500 any more"), trT('Ana Cruz met you 3 times'), questPlace({locationType: 'home', label: "Ana's place", actorId: 'vn-0002'}, {giverId: 'vn-0001', giverName: 'Ray Reyes'}), trN('Offered: {x} (check your phone)', 'quest_000009'), trT("made quest_000007 but couldn't offer it: Ray Reyes is your companion right now: companions don't give you jobs")]`);
     check(cant[0].includes('Рэй Рейес') && cant[0].includes('$1,500') && !/[a-z]/.test(cant[0]) && cant[1] === 'Ana Cruz met you 3 times' && cant[2] === 'дом (Ana)' && cant[3] === 'Предложено: quest_000009 (посмотрите телефон)' && cant[4] === 'задание quest_000007 создано, но предложить его не удалось: Рэй Рейес сейчас ваш спутник: спутники заданий не дают', `DASH-69: a refusal with a name is looked up ${JSON.stringify(cant)}`);
-    await pg.goto(URL + '/#plugins'); await pg.waitForTimeout(800); await pg.evaluate("sessionStorage.setItem('vn-plugin','sever');render()"); await pg.waitForTimeout(1500);
+    await pg.goto(URL + '/#plugins/sever'); await pg.waitForTimeout(1500);
     await pg.evaluate("severGo('people');EMP_EDIT='p:ana';empLoad()"); await pg.waitForTimeout(800);
     await said("the employee's job", /^Сохранено$/, "empSaveEdit('p:ana')");
     await pg.evaluate("EMP_EDIT='p:ana';empDraw();document.getElementById('ee-outfit').value='custom'");
@@ -221,18 +288,17 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     await said('a text about a place', /^Сохранено$/, "document.getElementById('pl-info-0').value='Бар у причала';plInfo(0,false)", 'DASH-75');
     await said('the text cleared', /^Очищено$/, 'plInfo(0,true)', 'DASH-75');
     check(asked.length === 4 && asked[3] === 'Удалить то, что вы написали об этом месте: Rusty Anchor?', `DASH-75: the question ${JSON.stringify(asked[3])}`);
-    await pg.evaluate("sessionStorage.removeItem('vn-plugin')");
 
     await open('#quests', ['vn-q-tab', 'maker']); await russian('Mission maker', '#main', [], 'DASH-72');
     const lists = await pg.evaluate(() => ['#qt-tpl', '[onchange^="qmTemplate"]', '#qm-b1', '#qm-b3'].map(s => [...document.querySelector(s).options].map(o => o.text)));
-    check(lists.map(l => l.length).join() === '32,31,26,27' && lists.flat().every(t => cyr(t) && !/[A-Za-z]/.test(t.replace('IntelEngine', ''))) && lists[2].filter(t => t.endsWith(' (бой)')).length === 3
+    check(lists.map(l => l.length).join() === '42,41,28,29' && lists.flat().every(t => cyr(t) && !/[A-Za-z]/.test(t.replace('IntelEngine', ''))) && lists[2].filter(t => t.endsWith(' (бой)')).length === 3
       && lists[1].includes('Забрать и доставить: Взять у кого-то вещь → Передать вещь') && lists[0].slice(0, 2).join('|') === 'Случайный шаблон|Без шаблона (решает IntelEngine)', `DASH-72: the templates and the parts ${JSON.stringify(lists.map(l => l.slice(0, 3)))}`);
     const hints = await pg.evaluate(async () => { const out = []; for (const t of window._qmTpls) { qmTemplate(t.id); await new Promise(r => setTimeout(r, 20)); out.push(document.querySelector('#qm-hint').placeholder); } return out; });
-    check(hints.length === 30 && hints.every(t => cyr(t) && !/[A-Za-z]/.test(t)), `DASH-72: the help of each template ${JSON.stringify(hints.filter(t => !cyr(t)))}`);
+    check(hints.length === 40 && hints.every(t => cyr(t) && !/[A-Za-z]/.test(t)), `DASH-72: the help of each template ${JSON.stringify(hints.filter(t => !cyr(t)))}`);
     const parts = async (...p) => { await pg.evaluate(p => { p.forEach((v, i) => { document.querySelector('#qm-b' + (i + 1)).value = v; }); qmCheck(); }, p); await pg.waitForTimeout(100); return pg.evaluate("document.querySelector('#qm-msg').textContent"); };
     const make = press('[onclick="qMake()"]'), wrong = /^Сначала исправьте части$/;
-    let line = await parts('GoToLocation', '', ''); check(line === 'Выберите хотя бы 2 части.', `DASH-73: one part: ${line}`);
-    await said('one part', wrong, make, 'DASH-73');
+    let line = await parts('', '', ''); check(line === 'Выберите хотя бы 1 часть.', `DASH-73: no part: ${line}`);
+    await said('no part', wrong, make, 'DASH-73');
     line = await parts('GoToLocation', 'DeliverItem', ''); check(line === 'Для «Передать вещь» сначала нужно «Взять у кого-то вещь».', `DASH-73: a part without the one before it: ${line}`);
     await said('a part without the one before it', wrong, make, 'DASH-73');
     line = await parts('AcquireItem', 'DeliverItem', ''); check(line === '1. Взять у кого-то вещь → 2. Передать вещь', `DASH-73: parts that fit: ${line}`);
@@ -240,7 +306,7 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     await said('nobody picked', /^Выберите, от кого оно$/, make, 'DASH-73');
     await pg.evaluate("document.querySelector('#qm-who').value='vn-0001'");
     const ask = body => `post('/api/v1/quests/generate',${JSON.stringify(body)}).then(()=>toast('?'),e=>toast(e.message,true))`;
-    await said('the server gets one part', /^выберите 2 или 3 части$/, ask({blocks: ['GoToLocation']}), 'DASH-73');
+    await said('the server gets six parts', /^выберите от 1 до 5 частей$/, ask({blocks: Array(6).fill('GoToLocation')}), 'DASH-73');
     await said('the server gets a part without the one before it', /^для «Передать вещь» сначала нужно «Взять у кого-то вещь»$/, ask({blocks: ['GoToLocation', 'DeliverItem']}), 'DASH-73');
     await said('the server gets an unknown part', /^в конструкторе заданий нет части «Nope»$/, ask({blocks: ['Nope', 'DeliverItem']}), 'DASH-73');
     await said('the server gets an unknown template', /^нет шаблона nope$/, ask({template: 'nope'}), 'DASH-73');
@@ -294,13 +360,13 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
       'relationship/history': {ledger: [{at: NOW, name: 'Ana Cruz', kind: 'kept_a promise', reason: 'came on time', applied: {trust: 1}, factor: 1}]},
       workplace: {scenario_points: Array.from({length: 12}, () => ({workplace: 'Bike Kitchen', x: 1, y: 2, scenario: 0xafbe12, occupant: 'a', reserved_by: 'b', failures: 0})), log: []},
       'vehicles/reservations': {reserved: [], log: []},
-      'business/visits': {visits: [{place: 'Bike Kitchen', kind: 'late delivery', lifecycle: 'on the road', purpose: 'fresh stock'}]},
+      'business/visit-log': {visits: [{place: 'Bike Kitchen', kind: 'late delivery', lifecycle: 'on the road', purpose: 'fresh stock'}]},
       stealth: {state: 'sneaking about', location: 'private yard', player_crouched: true, quiet_ordered: false, whisper_radius_m: 6, suppressed: 2, companions: [{name: 'Ray Reyes', whispers: true, in_combat: true}, {name: 'Ana Cruz', whispers: false}], log: []},
       carfollow: {supervisor_on: true, task: 'escort', supervised: [{name: 'Ray Reyes', mode: 'catching up', d: 9, dz: 1, my: 3, you: 4, closing: 1, brake_m: 5, cruise: 8, max: 30, reissues: 0, parked: true}], sessions: [{npc: 'a', name: 'Ray Reyes', gen: 4, slot: 1}]},
       'social/known': {name: 'Ray Reyes', people: [{knows_name: true, name: 'Ana Cruz', relation: 'old neighbour', role: 'shop clerk', source: 'own eyes', since: NOW}, {knows_name: false, seen_as: 'tall stranger', relation: 'old neighbour', source: 'own eyes'}, {knows_name: false, relation: 'old neighbour', source: 'own eyes'}]},
       'memory/working': {working: [{at: NOW, how: 'saw_it', text: 'a parcel changed hands'}], items: [{item: 'silver lighter', how: 'handed over', from: 'Ana Cruz', at: NOW}]},
     };
-    const EMPTY = {'dialogue/traces': {stats: {}, recent: [], stages: []}, situation: {}, offers: {}, needs: {}, 'relationship/history': {}, workplace: {scenario_points: FULL.workplace.scenario_points.slice(0, 1)}, 'vehicles/reservations': {}, 'business/visits': {}, stealth: {}, carfollow: {supervisor_on: false}, 'social/known': {name: 'Ray Reyes'}, 'memory/working': {}};
+    const EMPTY = {'dialogue/traces': {stats: {}, recent: [], stages: []}, situation: {}, offers: {}, needs: {}, 'relationship/history': {}, workplace: {scenario_points: FULL.workplace.scenario_points.slice(0, 1)}, 'vehicles/reservations': {}, 'business/visit-log': {}, stealth: {}, carfollow: {supervisor_on: false}, 'social/known': {name: 'Ray Reyes'}, 'memory/working': {}};
     let data;
     for (const p of Object.keys(FULL)) await pg.route(u => u.pathname === '/api/v1/' + p, r => r.fulfill({json: data[p]}));
     const PANES = {
@@ -333,6 +399,62 @@ const cyr = s => /[\u0400-\u04FF]/.test(s);
     const older = await pg.evaluate(() => ['status', 'ped', 'veh'].flatMap(k => { const out = [], w = document.createTreeWalker(document.querySelector(`.dbg-pane[data-tab="${k}"]`), NodeFilter.SHOW_TEXT); while (w.nextNode()) out.push(w.currentNode.nodeValue.trim().replace(/\d+/g, '#')); return out; }));
     const leaks = sent.slice(firstSent).flatMap(s => JSON.parse(s).strings).filter(s => !older.includes(s));
     check(leaks.length === 0, `DASH-78: the five Debug tabs send nothing ${JSON.stringify(leaks)}`);
+
+    const tabs = (hash, key, acts) => Object.entries(acts).map(([tab, does]) => [hash, {[key]: tab}, does]);
+    const visits = [
+      ...tabs('world', 'vn-wtab', {properties: ["wNew('property')", "closeModal();wEdit('property',0)", 'closeModal();wNearby()'], organizations: ["wNew('organization')", "closeModal();wEdit('organization',0)", "closeModal();wOrg('org_0')"], government: [], politics: ["wAssign('of_1')"], gangs: ['wRel()'], territories: ["wNew('territory')", "closeModal();wDel('territories','ter_1')"], people: ["wResolve('wa_1')"], vehicles: ["wNew('vehicle_profile')"], providers: [], events: ['wevPreview()']}),
+      ...tabs('quests', 'vn-q-tab', {hangouts: ['hgPreview()', 'hgFit()'], business: ["bvDetail('plans',0,document.querySelector('tr.clickrow'))", "bvRun('preview')", "bvRemove('v1',0,false)"], maker: ['qmCheck()'], test: [], settings: [], debug: []}),
+      ...tabs('spawn', 'vn-dbg', {status: [], ped: [], veh: [], spawned: [], nav: [], ctx: ['attrLook()', 'memElig()', 'memClean(0)', 'prLook()', 'voiceDiag()'], dlg: [], social: [], sit: [], world: [], drive: [], types: []}),
+      ...tabs('plugins/intel', 'vn-intel-tab', {now: ["[1,2,3,4,5,6,7,8,9].forEach(i=>INOPEN.add('st_'+i));intelRefresh(true)"], start: [], stories: [], people: [], rules: [], errands: [], log: ["nemRemove('all')"], actions: []}),
+      ...['identity', 'meta', 'packages', 'day', 'outfit', 'voices', 'bios', 'memories', 'traits', 'actions', 'edit', 'convo', 'texts', 'world'].map(tab => ['npc/u1/' + tab, {}, tab === 'world' ? ["document.querySelector('#cn-p').value='x';connAdd('u1')", "romAdd('u1')"] : tab === 'bios' ? ["designBioModal('u1','Ray Reyes')"] : []]),
+      ...['overview', 'settings', 'plugins', 'plugins/hearts', 'plugins/agency', 'omnisight', 'uninstall', 'setup', 'bus', 'npcs'].map(hash => [hash, {}, hash === 'uninstall' ? ['unDo()'] : []]),
+      ...tabs('voices', 'vn-vt', {game: [], designed: [], elevenlabs: [], inworld: []}), ...tabs('assets', 'vn-at', {groups: [], packages: [], streets: []}),
+      ['plugins/sever', {}, [0, 1, 2, 3].map(i => `document.querySelectorAll('.tabs a')[${i}].click()`)],
+      ['phone', {}, ["get=(g=>u=>u==='/api/v1/rollback'?Promise.resolve({pending:{game_now:1,now:'5 окт',max:'6 окт',memories:2,diaries:1,quests:1,visits:1}}):g(u))(get);rbCheck()"]],
+      ...['bus', 'calls', 'memory', 'prompts', 'feed'].map(hash => [hash, {}, [], 'de']), ['spawn', {'vn-dbg': 'spawned'}, [], 'de'],
+    ];
+    const unsent = [], left = [], wide = [], broken = [], pages = new Map();
+    const visit = async ([hash, store, does, lang = '']) => {
+      const what = [hash, ...Object.values(store), lang].join('/'), cx = await b.newContext({viewport: {width: 1366, height: 900}}), p = await cx.newPage();
+      p.on('pageerror', e => broken.push(`${what} ${e}`));
+      p.on('dialog', d => { if (!cyr(d.message())) left.push(`${what}: ${d.message()}`); d.dismiss(); });
+      p.on('request', r => { if (r.url().endsWith('/api/i18n/translate')) unsent.push(...JSON.parse(r.postData()).strings.filter(s => [...NEW.NAMES, ...listed].some(n => s.includes(n))).map(s => `${what}: ${s}`)); });
+      await p.route('**/api/**', async r => {
+        const u = new globalThis.URL(r.request().url()).pathname, method = r.request().method();
+        if (method === 'GET' && u === '/api/fw/plugins') { const res = await r.fetch(), d = await res.json(); d.forEach(x => { x.enabled = true; if (x.id === 'hearts') x.status = NEW.HEARTS; }); return r.fulfill({json: d}); }
+        if (hash === 'overview' && u === '/api/setup') return r.fulfill({json: {done: true}});
+        if (lang && u === '/api/fw/debug/status') { const d = await (await r.fetch()).json(); return r.fulfill({json: {...d, spawned: [{kind: 'ped', key: 'nora', name: NEW.NAMES[1], model: 'a_f_y', time: d.time}]}}); }
+        if (lang && u.startsWith('/api/i18n')) return r.fulfill({json: {lang, languages: [], dict: {}}});
+        const json = method === 'GET' ? NEW.GET[u] ?? NEW.LIKE.find(([re]) => re.test(u))?.[1] : NEW.POST[u];
+        if (json !== undefined) return r.fulfill({json});
+        return method === 'GET' || u.endsWith('/translate') ? r.continue() : r.fulfill({json: {}});
+      });
+      await cx.addInitScript(s => { for (const k in s) sessionStorage.setItem(k, s[k]); }, store);
+      await p.goto(`${URL}/#${hash}`); await p.waitForTimeout(2000);
+      const text = await p.evaluate(() => document.querySelector('.loading-page') ? '' : document.querySelector('#main').innerText.trim());
+      if (!text || pages.has(text)) broken.push(`${what} shows ${text ? 'the same as ' + pages.get(text) : 'nothing'}`);
+      pages.set(text, what);
+      for (const act of lang ? [] : ['', ...does]) {
+        if (act) { await p.evaluate(act); await p.waitForTimeout(600); }
+        const seen = await english('body', p); await p.waitForTimeout(200);
+        left.push(...(await english('body', p)).filter(t => seen.includes(t) && !NEW.OK.test(t)).map(t => `${what}: ${t}`));
+        wide.push(...await p.evaluate(() => { const m = document.querySelector('#main'), end = m.getBoundingClientRect().right + 1; return [...m.querySelectorAll('table')].filter(t => t.checkVisibility() && (t.getBoundingClientRect().right > end || m.scrollWidth > m.clientWidth + 1)).map(t => t.innerText.slice(0, 60)); }).then(l => l.map(t => `${what}: ${t}`)));
+      }
+      await cx.close();
+    };
+    await Promise.all([1, 2, 3, 4, 5].map(async () => { while (visits.length) await visit(visits.shift()); }));
+    check(!left.length, `DASH-84: the new pages in Russian ${JSON.stringify([...new Set(left)])}`);
+    check(!broken.length, `DASH-84: the new pages have no errors ${JSON.stringify(broken)}`);
+    check(!unsent.length, `DASH-88: no name on the new pages is sent ${JSON.stringify([...new Set(unsent)])}`);
+    check(!wide.length, `DASH-89: no table of the new pages is wider than its page ${JSON.stringify([...new Set(wide)])}`);
+
+    await open('#phone', ['vn-ph', 'vn-0001']);
+    const SAID = ['at the bar tonight? bring cash', 'Checked: a friend', 'since you left, nothing is the same'];
+    const written = await pg.evaluate(async said => {
+      const a = said.map((t, i) => { const e = document.createElement(i < 2 ? 'div' : 'p'); e.className = i < 2 ? 'fi' : ''; e.textContent = t; document.querySelector('#main').append(e); return e; });
+      await new Promise(r => setTimeout(r, 500)); return a.map(e => e.textContent);
+    }, SAID);
+    check(written.join() === SAID.join(), `DASH-84: a text somebody wrote is shown as it is ${JSON.stringify(written)}`);
 
     const longKey = 'Support for the Crime Syndicate mod';
     await pg.goto(URL + '/#plugins'); await pg.waitForTimeout(2500);

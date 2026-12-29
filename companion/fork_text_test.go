@@ -142,7 +142,7 @@ func Test_TEXT_6_TranslatedNoticeFitsEntry(t *testing.T) {
 	for len(cmdCh) > 0 {
 		<-cmdCh
 	}
-	gameUIx(UIChoice, title, body, 15, []string{"Yes", "No", "Later", "Never"}, "", func(int) {}, true)
+	gameUIx(UICard, title, body, 15, []string{"Yes", "No", "Later", "Never"}, "", func(int) {}, true)
 	var got string
 	select {
 	case got = <-cmdCh:

@@ -20,106 +20,134 @@ import (
 // sessions. Ambient peds only have a temporary entity reference; their record lives as long as the ped
 // does (ViceNet keeps the ones you talk to from despawning while you're around).
 type NPC struct {
-	Key             string            `json:"key"`
-	UUID            string            `json:"uuid"` // ViceNet's own id for this person (dashboard URL /#npc/<uuid>); never reused
-	ID              string            `json:"id"`   // current entity reference
-	Persistent      bool              `json:"persistent"`
-	PCHash          string            `json:"pc_hash,omitempty"`
-	Name            string            `json:"name"`
-	Male            bool              `json:"male"`
-	Age             int               `json:"age"`
-	Traits          []string          `json:"traits"`
-	Occupation      string            `json:"occupation"`
-	Model           int64             `json:"model"`
-	GameVoice       int64             `json:"game_voice"`
-	GameBank        uint32            `json:"game_bank,omitempty"`  // (2.1.65) the game voice bank they speak with (learned from their lines)
-	BankVotes       map[string]int    `json:"bank_votes,omitempty"` // (2.1.65) each voice heard from them, and how often
-	Group           string            `json:"group"`
-	Police          bool              `json:"police"`
-	FirstSeen       time.Time         `json:"first_seen"`
-	LastSeen        time.Time         `json:"last_seen"`
-	LastTalk        time.Time         `json:"last_talk"`
-	Following       bool              `json:"following"`
-	Guard           bool              `json:"guard"`
-	Mood            string            `json:"mood"`
-	GameMood        string            `json:"game_mood,omitempty"`     // (2.1.95) from what's happening to them in the game right now
-	GameMoodWhy     string            `json:"game_mood_why,omitempty"` // and why
-	History         []Line            `json:"history"`
-	Memories        []string          `json:"memories"`
-	Summarized      int               `json:"summarized"`          // history lines already turned into memories
-	Items           []string          `json:"items"`               // ViceNet's inventory for them (the game's isn't readable per NPC)
-	Bucked          int               `json:"bucked"`              // money the player sent them via BuckMe (ViceNet ledger)
-	CashBase        *int64            `json:"cash_base,omitempty"` // what they started out with; Bucked is what came and went since
-	Bio             *Bio              `json:"bio,omitempty"`
-	Quick           *QuickBio         `json:"quick_bio,omitempty"` // 1.15: the Meta role's short sketch (quickbio.go)
-	Car             *Car              `json:"car,omitempty"`       // 1.16.2: their own car (cars.go)
-	CarEnt          string            `json:"car_ent,omitempty"`   // 2.0.2: the game entity of their car once it was spawned or tagged as theirs
-	CarEntAt        time.Time         `json:"car_ent_at,omitempty"`
-	ScooterAt       time.Time         `json:"scooter_at,omitempty"` // (2.1.50) when Scooter Bros last dropped their car off
-	Deceased        bool              `json:"deceased,omitempty"`   // 2.0.5: died for good (persist after death)
-	DiedAt          time.Time         `json:"died_at,omitempty"`
-	DiedHow         string            `json:"died_how,omitempty"`
-	KnownDeaths     []string          `json:"known_deaths,omitempty"`        // 2.1.40: people they know are dead ("Name: how, when"), always in their prompt
-	KeepAfterDeath  *bool             `json:"persist_after_death,omitempty"` // 2.0.5: per NPC; nil = the setting
-	HomeOrig        *Address          `json:"home_orig,omitempty"`           // 2.1.59: their home before the player set a new one
-	WorkOrig        []ScheduleItem    `json:"work_orig,omitempty"`           // 2.1.59: their schedule before the player set a new workplace
-	WorkSet         bool              `json:"work_set,omitempty"`
-	Thoughts        []Thought         `json:"thoughts,omitempty"` // 1.17: their inner thoughts, newest last (thoughts.go)
-	First           string            `json:"first,omitempty"`    // 1.18: name parts (names.go); Name is First until they've said 2 lines
-	Middle          string            `json:"middle,omitempty"`
-	Last            string            `json:"last,omitempty"`
-	Spoken          int               `json:"spoken,omitempty"`         // lines they've said
-	PlayerSaid      []string          `json:"player_said,omitempty"`    // 2.0.16: what the player told them about themselves
-	AskedPlayer     []string          `json:"asked_player,omitempty"`   // 2.0.16: questions they asked the player
-	Quirk           string            `json:"quirk,omitempty"`          // 2.0.15: their own specific kind of crazy (quirks.go)
-	TraitsByHand    bool              `json:"traits_by_hand,omitempty"` // 2.0.14: set on the dashboard: no ped-type bounds
-	Meta            map[string]any    `json:"meta,omitempty"`           // 2.0.13: plugin fields ("drunk.drunkness"), metadata.go
-	MetaBy          map[string]string `json:"meta_by,omitempty"`        // (2.1.28) who set each field: the mod's name and when
-	FirstNoted      bool              `json:"first_noted,omitempty"`    // 2.0.13: what they were doing / where, first time seen (social.go)
-	FirstDoing      string            `json:"first_doing,omitempty"`
-	FirstPlace      string            `json:"first_place,omitempty"`
-	FirstSocial     int               `json:"first_social,omitempty"`
-	WorkSpot        [2]float64        `json:"work_spot,omitempty"`         // 2.0.13: where they stood working when their usual day was written
-	GameName        string            `json:"game_name,omitempty"`         // 2.0.13: the name the game's model gives them (cs_jada_watts: Jada Watts)
-	GameNameChecked bool              `json:"game_name_checked,omitempty"` // the model was checked for a name
-	KeepFirst       bool              `json:"keep_first,omitempty"`        // 2.0.9: their first name was given (a friend "Lainy"): naming keeps it
-	Captive         bool              `json:"captive,omitempty"`           // 2.0.31: made to follow the player at gunpoint
-	Waiting         bool              `json:"waiting,omitempty"`           // 1.19: a follower/bodyguard told to wait here
-	Diary           []DiaryEntry      `json:"diary,omitempty"`             // 1.23: their own diary (diaries.go)
-	Phone           string            `json:"phone,omitempty"`             // 1.23: their phone number, "(305) 555-0134"
-	Numbers         []string          `json:"numbers,omitempty"`           // 1.23: keys of people whose number they have
-	TraitVals       map[string]int    `json:"trait_values,omitempty"`      // 1.25: -100..100 per trait (traits.go)
-	Nicknames       map[string]Nick   `json:"nicknames,omitempty"`         // 1.25: what they call people (key or "player")
-	DetourUntil     time.Time         `json:"-"`                           // 1.22: off doing a LocalInteraction until then
+	ObservedWorkProperty string            `json:"observed_work_property,omitempty"`
+	ObservedWorkSite     string            `json:"observed_work_site,omitempty"`
+	LastSawPlayer        time.Time         `json:"last_saw_player,omitzero"`
+	Key                  string            `json:"key"`
+	UUID                 string            `json:"uuid"` // ViceNet's own id for this person (dashboard URL /#npc/<uuid>); never reused
+	ID                   string            `json:"id"`   // current entity reference
+	Persistent           bool              `json:"persistent"`
+	PCHash               string            `json:"pc_hash,omitempty"`
+	Name                 string            `json:"name"`
+	Male                 bool              `json:"male"`
+	Age                  int               `json:"age"`
+	Traits               []string          `json:"traits"`
+	Occupation           string            `json:"occupation"`
+	Model                int64             `json:"model"`
+	GameVoice            int64             `json:"game_voice"`
+	GameBank             uint32            `json:"game_bank,omitempty"`  // (2.1.65) the game voice bank they speak with (learned from their lines)
+	BankVotes            map[string]int    `json:"bank_votes,omitempty"` // (2.1.65) each voice heard from them, and how often
+	Group                string            `json:"group"`
+	Police               bool              `json:"police"`
+	FirstSeen            time.Time         `json:"first_seen"`
+	LastSeen             time.Time         `json:"last_seen"`
+	LastTalk             time.Time         `json:"last_talk"`
+	Following            bool              `json:"following"`
+	Guard                bool              `json:"guard"`
+	Mood                 string            `json:"mood"`
+	GameMood             string            `json:"game_mood,omitempty"`     // (2.1.95) from what's happening to them in the game right now
+	GameMoodWhy          string            `json:"game_mood_why,omitempty"` // and why
+	History              []Line            `json:"history"`
+	Memories             []string          `json:"memories"`
+	Summarized           int               `json:"summarized"`          // history lines already turned into memories
+	Items                []string          `json:"items"`               // ViceNet's inventory for them (the game's isn't readable per NPC)
+	Bucked               int               `json:"bucked"`              // money the player sent them via BuckMe (ViceNet ledger)
+	CashBase             *int64            `json:"cash_base,omitempty"` // what they started out with; Bucked is what came and went since
+	Bio                  *Bio              `json:"bio,omitempty"`
+	Quick                *QuickBio         `json:"quick_bio,omitempty"` // 1.15: the Meta role's short sketch (quickbio.go)
+	Car                  *Car              `json:"car,omitempty"`       // 1.16.2: their own car (cars.go)
+	CarEnt               string            `json:"car_ent,omitempty"`   // 2.0.2: the game entity of their car once it was spawned or tagged as theirs
+	CarEntAt             time.Time         `json:"car_ent_at,omitempty"`
+	ScooterAt            time.Time         `json:"scooter_at,omitempty"` // (2.1.50) when Scooter Bros last dropped their car off
+	Deceased             bool              `json:"deceased,omitempty"`   // 2.0.5: died for good (persist after death)
+	DiedAt               time.Time         `json:"died_at,omitempty"`
+	DiedHow              string            `json:"died_how,omitempty"`
+	KnownDeaths          []string          `json:"known_deaths,omitempty"`        // 2.1.40: people they know are dead ("Name: how, when"), always in their prompt
+	KeepAfterDeath       *bool             `json:"persist_after_death,omitempty"` // 2.0.5: per NPC; nil = the setting
+	HomeOrig             *Address          `json:"home_orig,omitempty"`           // 2.1.59: their home before the player set a new one
+	WorkOrig             []ScheduleItem    `json:"work_orig,omitempty"`           // 2.1.59: their schedule before the player set a new workplace
+	WorkSet              bool              `json:"work_set,omitempty"`
+	Thoughts             []Thought         `json:"thoughts,omitempty"` // 1.17: their inner thoughts, newest last (thoughts.go)
+	First                string            `json:"first,omitempty"`    // 1.18: name parts (names.go); Name is First until they've said 2 lines
+	Middle               string            `json:"middle,omitempty"`
+	Last                 string            `json:"last,omitempty"`
+	Spoken               int               `json:"spoken,omitempty"`         // lines they've said
+	PlayerSaid           []string          `json:"player_said,omitempty"`    // 2.0.16: what the player told them about themselves
+	AskedPlayer          []string          `json:"asked_player,omitempty"`   // 2.0.16: questions they asked the player
+	Quirk                string            `json:"quirk,omitempty"`          // 2.0.15: their own specific kind of crazy (quirks.go)
+	TraitsByHand         bool              `json:"traits_by_hand,omitempty"` // 2.0.14: set on the dashboard: no ped-type bounds
+	Meta                 map[string]any    `json:"meta,omitempty"`           // 2.0.13: plugin fields ("drunk.drunkness"), metadata.go
+	MetaBy               map[string]string `json:"meta_by,omitempty"`        // (2.1.28) who set each field: the mod's name and when
+	FirstNoted           bool              `json:"first_noted,omitempty"`    // 2.0.13: what they were doing / where, first time seen (social.go)
+	FirstDoing           string            `json:"first_doing,omitempty"`
+	FirstPlace           string            `json:"first_place,omitempty"`
+	FirstSocial          int               `json:"first_social,omitempty"`
+	WorkSpot             [2]float64        `json:"work_spot,omitempty"`         // 2.0.13: where they stood working when their usual day was written
+	GameName             string            `json:"game_name,omitempty"`         // 2.0.13: the name the game's model gives them (cs_jada_watts: Jada Watts)
+	GameNameChecked      bool              `json:"game_name_checked,omitempty"` // the model was checked for a name
+	KeepFirst            bool              `json:"keep_first,omitempty"`        // 2.0.9: their first name was given (a friend "Lainy"): naming keeps it
+	Captive              bool              `json:"captive,omitempty"`           // 2.0.31: made to follow the player at gunpoint
+	Waiting              bool              `json:"waiting,omitempty"`           // 1.19: a follower/bodyguard told to wait here
+	Diary                []DiaryEntry      `json:"diary,omitempty"`             // 1.23: their own diary (diaries.go)
+	DiaryUpTo            int64             `json:"diary_upto,omitempty"`        // (2.2.38) the last memory id a diary entry has covered
+	// (2.3.0) what their diary said changed: one current goal and one lasting opinion, replaced (never appended),
+	// instead of a new memory each time
+	ObsFollow   bool            `json:"-"` // (2.3.1) the plugin's companion flags as last seen (Following/Guard: with you)
+	ObsGuard    bool            `json:"-"`
+	CurrentGoal string          `json:"current_goal,omitempty"`
+	Opinion     string          `json:"opinion,omitempty"`
+	StateAt     time.Time       `json:"state_at,omitempty"`
+	Phone       string          `json:"phone,omitempty"`        // 1.23: their phone number, "(305) 555-0134"
+	Numbers     []string        `json:"numbers,omitempty"`      // 1.23: keys of people whose number they have
+	TraitVals   map[string]int  `json:"trait_values,omitempty"` // 1.25: -100..100 per trait (traits.go)
+	Nicknames   map[string]Nick `json:"nicknames,omitempty"`    // 1.25: what they call people (key or "player")
+	DetourUntil time.Time       `json:"-"`                      // 1.22: off doing a LocalInteraction until then
 	// v1.3 persistent NPCs (persist.go)
-	VNID          string         `json:"vn_id,omitempty"` // ViceNet ID in this save chain
-	PersistedAt   time.Time      `json:"persisted_at,omitempty"`
-	PersistReason string         `json:"persist_reason,omitempty"`
-	PrevName      string         `json:"prev_name,omitempty"`
-	GameLabel     string         `json:"game_label,omitempty"` // the game's generic label: Local, Police Officer...
-	Nickname      string         `json:"nickname,omitempty"`
-	DOB           string         `json:"dob,omitempty"` // YYYY-MM-DD
-	Appearance    Appearance     `json:"appearance"`
-	ModelKey      string         `json:"model_key,omitempty"`         // 64-bit model key (hex) for respawning
-	Outfit        string         `json:"outfit,omitempty"`            // (2.0.67) the 12-byte outfit key (hex) they were seen in: the same look when respawned
-	OutfitMK      string         `json:"outfit_mk,omitempty"`         // the model it was read on
-	DynamicBio    *bool          `json:"dynamic_bio,omitempty"`       // (2.1.74) their bio rewritten once per in-game day (nil: the old all-companions switch)
-	KeptClothes   []string       `json:"kept_clothes,omitempty"`      // (2.1.74) the pieces a companion keeps on (16 hex each)
-	DressBreaks   bool           `json:"dress_breaks_body,omitempty"` // (2.2.28) putting clothes on them takes part of their face or hair off: no automatic dressing
-	OrigClothes   []string       `json:"orig_clothes,omitempty"`      // (2.1.74) what they first had on, when ViceNet read it
-	OrigBody      []string       `json:"orig_body,omitempty"`         // (2.1.85) their own body items (face, head, hair, hands, skin) the first clean time they were read
-	FaceClash     []string       `json:"face_clash,omitempty"`        // (2.2.4) clothing kits the game won't keep on together with their own face and hair (8 hex)
-	SchedOverride *SchedOverride `json:"sched_override,omitempty"`    // (2.2.2) their day on hold (a visit at home...), from the API
-	CompSince     time.Time      `json:"comp_since,omitempty"`        // (2.1.90) with the player since (game time)
-	CompSinceReal time.Time      `json:"comp_since_real,omitempty"`
-	Together      []Line         `json:"together,omitempty"`    // (2.1.90) notable things that happened with the player around (game time)
-	OutfitDesc    string         `json:"outfit_desc,omitempty"` // (2.0.68) what that outfit is (garments and colours), from the Vision model
-	FirstVoice    string         `json:"first_voice,omitempty"` // (2.0.76) "engine|voice": the voice they were first heard in, kept from then on
-	OutfitDescAt  time.Time      `json:"outfit_desc_at,omitempty"`
-	LastPos       [3]float64     `json:"last_pos"`
-	MetAt         string         `json:"met_at,omitempty"`
-	Despawned     bool           `json:"despawned,omitempty"`
-	Respawns      int            `json:"respawns,omitempty"`
+	VNID             string     `json:"vn_id,omitempty"`     // ViceNet ID in this save chain
+	WasVN            string     `json:"was_vn_id,omitempty"` // (2.2.65) the one they had before the player stopped keeping them
+	KeptOff          bool       `json:"kept_off,omitempty"`  // (2.2.65) the player stopped keeping them: getting closer doesn't bring it back
+	KeptOffAt        time.Time  `json:"kept_off_at,omitempty"`
+	PersistedAt      time.Time  `json:"persisted_at,omitempty"`
+	PersistReason    string     `json:"persist_reason,omitempty"`
+	PrevName         string     `json:"prev_name,omitempty"`
+	GameLabel        string     `json:"game_label,omitempty"` // the game's generic label: Local, Police Officer...
+	Nickname         string     `json:"nickname,omitempty"`
+	DOB              string     `json:"dob,omitempty"`             // YYYY-MM-DD
+	FamilyAgeLocked  bool       `json:"familyAgeLocked,omitempty"` // generated from a family relationship
+	Appearance       Appearance `json:"appearance"`
+	ModelKey         string     `json:"model_key,omitempty"`          // 64-bit model key (hex) for respawning
+	Outfit           string     `json:"outfit,omitempty"`             // (2.0.67) the 12-byte outfit key (hex) they were seen in: the same look when respawned
+	OutfitMK         string     `json:"outfit_mk,omitempty"`          // the model it was read on
+	DynamicBio       *bool      `json:"dynamic_bio,omitempty"`        // (2.1.74) their bio rewritten once per in-game day (nil: the old all-companions switch)
+	ManualOutfitLock bool       `json:"manual_outfit_lock,omitempty"` // player-directed outfit disables location automation
+	KeptClothes      []string   `json:"kept_clothes,omitempty"`       // (2.1.74) the pieces a companion keeps on (16 hex each)
+	// (2.2.38) the outfit set for them on the dashboard ("permanent"): put back on them after a respawn or a
+	// restart, companion or not; the last few changes (revisions) and the last outfit verified with their whole
+	// face and hair on (last known good)
+	PersonalClothes []string    `json:"personal_clothes,omitempty"`
+	LastGoodClothes []string    `json:"last_good_clothes,omitempty"`
+	OutfitRevs      []OutfitRev `json:"outfit_revs,omitempty"`
+	DressBreaks     bool        `json:"dress_breaks_body,omitempty"` // (2.2.28) putting clothes on them takes part of their face or hair off: no automatic dressing
+	DressFails      []DressFail `json:"dress_fails,omitempty"`       // (2.2.41) the exact combinations that took part of their face or hair off
+	OrigClothes     []string    `json:"orig_clothes,omitempty"`      // (2.1.74) what they first had on, when ViceNet read it
+	OrigBody        []string    `json:"orig_body,omitempty"`         // (2.1.85) their own body items (face, head, hair, hands, skin) the first clean time they were read
+	// (2.2.41) their whole appearance (clothes and body, kit and state) and model the first time ViceNet read them,
+	// before it changed anything; never overwritten
+	OrigAppearance []string       `json:"orig_appearance,omitempty"`
+	OrigModel      string         `json:"orig_model,omitempty"`
+	OrigAt         time.Time      `json:"orig_at,omitempty"`
+	FaceClash      []string       `json:"face_clash,omitempty"`     // (2.2.4) clothing kits the game won't keep on together with their own face and hair (8 hex)
+	SchedOverride  *SchedOverride `json:"sched_override,omitempty"` // (2.2.2) their day on hold (a visit at home...), from the API
+	CompSince      time.Time      `json:"comp_since,omitempty"`     // (2.1.90) with the player since (game time)
+	CompSinceReal  time.Time      `json:"comp_since_real,omitempty"`
+	Together       []Line         `json:"together,omitempty"`    // (2.1.90) notable things that happened with the player around (game time)
+	OutfitDesc     string         `json:"outfit_desc,omitempty"` // (2.0.68) what that outfit is (garments and colours), from the Vision model
+	FirstVoice     string         `json:"first_voice,omitempty"` // (2.0.76) "engine|voice": the voice they were first heard in, kept from then on
+	OutfitDescAt   time.Time      `json:"outfit_desc_at,omitempty"`
+	LastPos        [3]float64     `json:"last_pos"`
+	MetAt          string         `json:"met_at,omitempty"`
+	Despawned      bool           `json:"despawned,omitempty"`
+	Respawns       int            `json:"respawns,omitempty"`
 	// 1.14: what kind of ped the game made them
 	ModelName string `json:"model_name,omitempty"` // the game's model name (from its 64-bit model key), e.g. a_m_m_aa_corporate_formal_mixed_high_00
 	PedType   string `json:"ped_type,omitempty"`
@@ -222,8 +250,13 @@ func observeNPCs(s *Snapshot) {
 		checkGameName(n)
 		noteFirstSeen(n, p)
 		fitToModel(n) // (2.0.13) after the group: OLDER_POP etc. set the age band when the model doesn't
-		n.Following = p.Follower
-		n.Guard = p.Guard
+		// (2.3.1) what the plugin shows now (its companion list) vs. whether they're with you: while their body is
+		// being brought in, swapped or re-found after a restart, a moment without the follow flag doesn't end it
+		n.ObsFollow, n.ObsGuard = p.Follower, p.Guard
+		if !(n.VNID != "" && (n.Following || n.Guard) && !p.Follower && !p.Guard && !p.Dead && lifeTransient(n.Key)) {
+			n.Following = p.Follower
+			n.Guard = p.Guard
+		}
 		if n.Following || n.Guard {
 			noteCompanion(n) // (2.1.90) with the player since
 		}
@@ -310,9 +343,10 @@ func npcName(id string) string {
 		return playerName()
 	}
 	if n := getNPC(id); n != nil {
-		npcMu.Lock()
-		defer npcMu.Unlock()
-		return n.Name
+		npcMu.Lock() // (2.2.59) read under the lock: a persona's name is written in the background (enrichPersona)
+		name := n.Name
+		npcMu.Unlock()
+		return name
 	}
 	return "someone"
 }
@@ -638,10 +672,11 @@ func allNPCs() []NPC {
 
 func npcStorePath() string { return filepath.Join(chainDir(), "npcs.json") }
 
-func loadNPCStoreLocked() {
+func loadNPCStore() {
 	if b, err := storeRead(npcStorePath()); err == nil {
 		var m map[string]*NPC
 		if storeDecode(npcStorePath(), b, &m) {
+			npcMu.Lock()
 			for k, n := range m {
 				if n == nil {
 					continue
@@ -650,12 +685,15 @@ func loadNPCStoreLocked() {
 					n.Key = k
 				}
 				if n.VNID != "" {
-					// a new game session: last session's entity references mean nothing now
+					// (2.3.1) not yet known whether the game restarted too: their entity is kept aside until the game
+					// says which session it is (onGameSession). ViceNet.exe restarting while the game runs keeps it.
+					stashSavedEntity(n.Key, n.ID)
 					n.ID, n.Despawned = "", true
 				}
 				ensureIdentity(n)
 				repairLead(n)
 				repairFromBio(n)          // (2.0.53)
+				syncAgeToDOB(n)           // (2.2.53) the age their date of birth gives
 				namesFromPersistReason(n) // (2.1.5) who already knew the player's name before persistence stopped meaning it
 				if n.First == "" {
 					splitNameParts(n) // 1.18: older records
@@ -669,14 +707,9 @@ func loadNPCStoreLocked() {
 					byEntity[n.ID] = n.Key
 				}
 			}
+			npcMu.Unlock()
 		}
 	}
-}
-
-func loadNPCStore() {
-	npcMu.Lock()
-	loadNPCStoreLocked()
-	npcMu.Unlock()
 	npcSaverOnce.Do(func() {
 		go func() {
 			for range time.Tick(time.Minute) {
@@ -698,7 +731,7 @@ func writeNPCStore(path string) {
 	// Persistent characters are kept for good; ambient ones while seen in the last 2 hours.
 	keep := map[string]*NPC{}
 	for k, n := range npcs {
-		if n.Persistent || time.Since(n.LastSeen) < 2*time.Hour {
+		if n.Persistent || time.Since(n.LastSeen) < 2*time.Hour || time.Since(n.KeptOffAt) < 2*time.Hour {
 			keep[k] = n
 		} else {
 			delete(byEntity, n.ID)

@@ -45,14 +45,26 @@ var pocketAndQwen = []struct{ engine, voice string }{
 	{"qwen3tts", "qref:npc:nobody|pvoice:alba"}, {"qwen3tts", "qref:npc:nobody"}, {"qwen3tts", "qpocket:pvoice:alba"}, {"pockettts", "pvoice:alba"},
 }
 
+const (
+	manVoice   = "Microsoft David Desktop"
+	womanVoice = "Microsoft Zira Desktop"
+)
+
 func Test_SPCH_4_RussianFallbackVoice(t *testing.T) {
-	said := withWindowsVoices(t, "ru", "Irina", "Irina@pitch=low")
+	said := withWindowsVoices(t, "ru", manVoice, womanVoice, womanVoice+"@pitch=low")
 	asked := withPocket(t)
 	for _, c := range pocketAndQwen {
-		*said = nil
-		updateConfig(func(x *Config) { x.TTSEngine = c.engine })
-		if _, err := synthesize("Привет", c.voice); err != nil || !slices.Equal(*said, []string{"Irina"}) || *asked != 0 {
-			t.Errorf("%s %s: %v, Windows voices %q, Pocket-TTS asked %d times", c.engine, c.voice, err, *said, *asked)
+		updateConfig(func(x *Config) { x.TTSEngine, x.ToneVoices, x.KeepFirstVoice = c.engine, false, true })
+		for male, want := range map[bool]string{true: manVoice, false: womanVoice} {
+			*said = nil
+			if _, err := synthesizeToneSG("Привет", c.voice, "", false, male); err != nil || !slices.Equal(*said, []string{want}) || *asked != 0 {
+				t.Errorf("%s %s, a man %v: %v, Windows voices %q, Pocket-TTS asked %d times", c.engine, c.voice, male, err, *said, *asked)
+			}
+			*said = nil
+			n := NPC{Key: "spch-4", Male: male, FirstVoice: c.engine + "|" + c.voice}
+			if _, err := synthesizeNPC("Привет", n, "", ""); err != nil || !slices.Equal(*said, []string{want}) {
+				t.Errorf("%s %s, saved for a man %v: %v, spoken by %q", c.engine, c.voice, male, err, *said)
+			}
 		}
 	}
 	updateConfig(func(x *Config) { x.Language, x.TTSEngine = "en", "pockettts" })
@@ -61,23 +73,29 @@ func Test_SPCH_4_RussianFallbackVoice(t *testing.T) {
 	}
 }
 
-func Test_SPCH_4_FallbackKeepsTheSex(t *testing.T) {
-	withWindowsVoices(t, "ru")
-	var males []bool
-	winPool = func(male bool) []string { males = append(males, male); return []string{"Irina"} }
-	for _, c := range pocketAndQwen {
+func Test_SPCH_18_OnlyAWomansRussianVoice(t *testing.T) {
+	said := withWindowsVoices(t, "ru", womanVoice, womanVoice+"@pitch=low")
+	withPocket(t)
+	for _, c := range append([]struct{ engine, voice string }{{"windows", manVoice}, {"windows", womanVoice}, {"pockettts", "pvoice:charles"}}, pocketAndQwen...) {
+		updateConfig(func(x *Config) {
+			x.TTSEngine, x.KeepFirstVoice, x.ToneVoices = c.engine, true, false
+		})
 		for _, male := range []bool{true, false} {
-			males = nil
-			updateConfig(func(x *Config) { x.TTSEngine, x.KeepFirstVoice = c.engine, true })
-			n := NPC{Key: "spch-4", Male: male, FirstVoice: c.engine + "|" + c.voice}
-			if _, err := synthesizeNPC("Привет", n, "", ""); err != nil || !slices.Equal(males, []bool{male}) {
-				t.Errorf("%s %s, a man %v: %v, asked for %v", c.engine, c.voice, male, err, males)
+			class := voiceClass(c.engine, c.voice)
+			if class != "" && class != "own" && (class == "male") != male {
+				continue
+			}
+			*said = nil
+			saved := c.engine + "|" + c.voice
+			keepNPC(t, NPC{Key: "spch-18", Male: male, FirstVoice: saved})
+			_, err := synthesizeNPC("Привет", npcSnapshot("spch-18"), "", "")
+			if male && (err == nil || len(*said) != 0) || !male && (err != nil || !slices.Equal(*said, []string{womanVoice})) {
+				t.Errorf("%s %s, a man %v: %v, spoken by %q", c.engine, c.voice, male, err, *said)
+			}
+			if v := npcSnapshot("spch-18").FirstVoice; v != saved {
+				t.Errorf("%s, a man %v: the saved voice %q became %q", c.engine, male, saved, v)
 			}
 		}
-	}
-	updateConfig(func(x *Config) { x.Language = "en" })
-	if v := voiceWithSex("qref:npc:a|pvoice:alba", false); v != "qref:npc:a|pvoice:alba" {
-		t.Errorf("English: %q", v)
 	}
 }
 
@@ -151,15 +169,15 @@ func Test_SPCH_6_AnyVoiceWhereTheLanguageHasNone(t *testing.T) {
 }
 
 func Test_SPCH_6_KeptVoiceOfAnotherLanguage(t *testing.T) {
-	said := withWindowsVoices(t, "ru", "Irina")
+	said := withWindowsVoices(t, "ru", womanVoice)
 	for _, engine := range []string{"windows", "qwen3tts"} {
 		*said = nil
 		updateConfig(func(c *Config) {
 			c.TTSEngine, c.KeepFirstVoice, c.ToneVoices, c.Qwen3TTSPocketFallback = engine, true, false, false
 		})
-		kept := engine + "|Microsoft David Desktop@pitch=low"
+		kept := engine + "|" + manVoice + "@pitch=low"
 		keepNPC(t, NPC{Key: "spch-6", FirstVoice: kept})
-		if _, err := synthesizeNPC("Привет", npcSnapshot("spch-6"), "Irina", ""); err != nil || !slices.Equal(*said, []string{"Irina"}) {
+		if _, err := synthesizeNPC("Привет", npcSnapshot("spch-6"), womanVoice, ""); err != nil || !slices.Equal(*said, []string{womanVoice}) {
 			t.Errorf("%s: %v, spoken by %q", engine, err, *said)
 		}
 		if v := npcSnapshot("spch-6").FirstVoice; v != kept {

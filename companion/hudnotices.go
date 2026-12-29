@@ -18,7 +18,7 @@ import (
 // noticeStyles: the HUD styles there are (value -> label).
 var noticeStyles = [][2]string{
 	{"help", "Help text (no picture)"}, {"tip", "Short white text"}, {"toast", "Toast"}, {"card", "Card with picture"},
-	{"banner", "Banner"}, {"big", "Big message"}, {"hud3", "HUD type 3"}, {"hud6", "HUD type 6"}, {"hud8", "HUD type 8"}, {"off", "Don't show"},
+	{"hud3", "HUD type 3"}, {"hud6", "HUD type 6"}, {"hud8", "HUD type 8"}, {"off", "Don't show"},
 }
 
 func noticeStyleOK(s string) bool {
@@ -65,7 +65,7 @@ func showStyled(style, title, body, pic string, secs float64) {
 		}
 		if text {
 			lastNoticeNs.Store(time.Now().UnixNano())
-			sendCmd("NHUD", "help", strconv.Itoa(int(secs)), uiText(tr(uiText(t))))
+			sendCmd("NHUD", "help", strconv.Itoa(int(secs)), uiText(tr(uiText(noticeJoined(title, t)))))
 			return
 		}
 		gameUIx(UICard, title, body, secs, nil, "", nil, true) // the game's help text isn't there: a card without a picture

@@ -26,7 +26,8 @@ var forkRu = func() map[string]string {
 
 // i18nGet returns the translation of key k into code. For Russian it is a notice questTextNotice marked, then the reviewed
 // dictionary's value, then what questTextPublic keeps, then a reviewed template's, then the cache d's, the last two with
-// the name forms d holds in place of the names. Otherwise it is the cache d's.
+// the name forms d holds in place of the names. Otherwise it is the cache d's. In Russian, a text questTextPublic keeps as
+// empty gets no template.
 func i18nGet(code string, d map[string]string, k string) (string, bool) {
 	if code == "ru" {
 		if v, ok := questTextFind(k, true); ok {
@@ -35,10 +36,11 @@ func i18nGet(code string, d map[string]string, k string) (string, bool) {
 		if v, ok := forkRu[k]; ok {
 			return v, true
 		}
-		if v, ok := questTextFind(k, false); ok {
-			return v, true
+		step, found := questTextFind(k, false)
+		if step != "" {
+			return step, true
 		}
-		if v, ok := tmplLookup(k); ok {
+		if v, ok := tmplLookup(k); ok && !found {
 			return nameFormsIn(d, v), true
 		}
 		if v, ok := d[k]; ok {

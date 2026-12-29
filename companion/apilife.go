@@ -332,6 +332,7 @@ type Bond struct {
 	Note  string    `json:"note,omitempty"`
 	By    string    `json:"by,omitempty"`
 	Since time.Time `json:"since"`
+	Rom   *Romance  `json:"romance,omitempty"` // (2.2.66) a couple's: what the kind can't say (hearts_romance.go), on one side
 }
 
 // Household: people who live together, at one home.
@@ -396,6 +397,14 @@ func setBond(a, b NPC, kind, label, note, mod string) (*Bond, error) {
 	bondMu.Lock()
 	bondLoadLocked()
 	var out *Bond
+	role := familyRole(k, firstNonEmpty(label, kind), b.Male)
+	if role != "" {
+		if err := checkFamilyBond(a, b, role, bondData.Bonds); err != nil {
+			bondMu.Unlock()
+			return nil, err
+		}
+		label = firstNonEmpty(label, "your "+role)
+	}
 	for _, x := range bondData.Bonds {
 		if x.A == a.Key && x.B == b.Key && x.Kind == k {
 			x.Label, x.Note = firstNonEmpty(label, x.Label), firstNonEmpty(note, x.Note)
@@ -415,7 +424,11 @@ func setBond(a, b NPC, kind, label, note, mod string) (*Bond, error) {
 			dup = dup || (x.A == b.Key && x.B == a.Key && x.Kind == mk)
 		}
 		if !dup {
-			bondData.Bonds = append(bondData.Bonds, &Bond{A: b.Key, B: a.Key, Kind: mk, Note: note, By: mod, Since: time.Now()})
+			back := reciprocalFamilyRole(role, a.Male)
+			if back != "" {
+				back = "your " + back
+			}
+			bondData.Bonds = append(bondData.Bonds, &Bond{A: b.Key, B: a.Key, Kind: mk, Label: back, Note: note, By: mod, Since: time.Now()})
 		}
 	}
 	bondSaveLocked()
@@ -487,6 +500,56 @@ func householdOf(key string) *Household {
 	return nil
 }
 
+// setHousehold (2.2.66: from the API's own code, shared): these people live together from now on, at one home. One
+// household each: they leave the one they were in. id "" makes a new one.
+func setHousehold(id, name, kind, by string, members []string, home *Address) Household {
+	bondMu.Lock()
+	bondLoadLocked()
+	var hh *Household
+	for _, x := range bondData.Households {
+		if id != "" && x.ID == id {
+			hh = x
+		}
+	}
+	if hh == nil {
+		bondData.Next++
+		hh = &Household{ID: fmt.Sprintf("hh-%d", bondData.Next), Created: time.Now(), By: by}
+		bondData.Households = append(bondData.Households, hh)
+	}
+	hh.Name, hh.Kind = firstNonEmpty(name, hh.Name), kind
+	if home != nil {
+		c := *home
+		hh.Home = &c
+	}
+	for _, key := range members {
+		for _, o := range bondData.Households {
+			if o == hh {
+				continue
+			}
+			var keep []string
+			for _, k := range o.Members {
+				if k != key {
+					keep = append(keep, k)
+				}
+			}
+			o.Members = keep
+		}
+		if indexOf(hh.Members, key) < 0 {
+			hh.Members = append(hh.Members, key)
+		}
+	}
+	res := *hh
+	bondSaveLocked()
+	bondMu.Unlock()
+	for _, k := range res.Members {
+		if k != "player" {
+			moveIn(k, res.Home)
+		}
+	}
+	saveNPCStore()
+	return res
+}
+
 // moveIn: their home becomes the household's (the one they had is kept, as when the player sets a home).
 func moveIn(key string, home *Address) {
 	if home == nil {
@@ -526,6 +589,11 @@ func bondNote(id string) []string {
 	var out []string
 	if len(parts) > 0 {
 		out = append(out, "Your people: "+strings.Join(parts, ", ")+". You know them well.")
+	}
+	if n, ok := recordOf(k); ok { // (2.2.67)
+		if t := familyNote(n); t != "" {
+			out = append(out, t)
+		}
 	}
 	if h := householdOf(k); h != nil && len(h.Members) > 1 {
 		var others []string
@@ -1013,49 +1081,11 @@ func apiLife(h func(string, func(http.ResponseWriter, *http.Request))) {
 		if home == nil && len(ms) > 0 {
 			home = homeOf(ms[0])
 		}
-		bondMu.Lock()
-		bondLoadLocked()
-		var hh *Household
-		for _, x := range bondData.Households {
-			if in.ID != "" && x.ID == in.ID {
-				hh = x
-			}
-		}
-		if hh == nil {
-			bondData.Next++
-			hh = &Household{ID: fmt.Sprintf("hh-%d", bondData.Next), Created: time.Now(), By: modOf(r, in.Mod)}
-			bondData.Households = append(bondData.Households, hh)
-		}
-		hh.Name, hh.Kind = firstNonEmpty(in.Name, hh.Name), kind
-		if home != nil {
-			c := *home
-			hh.Home = &c
-		}
+		var mk []string
 		for _, n := range ms {
-			// one household each: they leave the one they were in
-			for _, o := range bondData.Households {
-				if o == hh {
-					continue
-				}
-				var keep []string
-				for _, k := range o.Members {
-					if k != n.Key {
-						keep = append(keep, k)
-					}
-				}
-				o.Members = keep
-			}
-			if indexOf(hh.Members, n.Key) < 0 {
-				hh.Members = append(hh.Members, n.Key)
-			}
+			mk = append(mk, n.Key)
 		}
-		res := *hh
-		bondSaveLocked()
-		bondMu.Unlock()
-		for _, k := range res.Members {
-			moveIn(k, res.Home)
-		}
-		saveNPCStore()
+		res := setHousehold(in.ID, in.Name, kind, modOf(r, in.Mod), mk, home)
 		// everyone in it is bonded to everyone else (roommates; family; a couple are partners), unless "bonds": false
 		if in.Bonds == nil || *in.Bonds {
 			bk := map[string]string{"family": "family", "couple": "partner", "roommates": "roommate"}[kind]
@@ -1215,7 +1245,11 @@ func apiLife(h func(string, func(http.ResponseWriter, *http.Request))) {
 		ok2(w, map[string]any{"history": bizRecent(30)})
 	})
 	h("POST /api/v1/business-visits", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Place, Kind string }
+		var in struct {
+			Place, Kind    string
+			OrganizationID string `json:"organizationId"` // (2.2.70) from an organization
+			VisitorID      string `json:"visitorId"`      // (2.2.70) led by someone in particular
+		}
 		if readJSON(r, &in) != nil || in.Place == "" {
 			fail(w, 400, `{"place": "one of your workplaces", "kind": "optional: `+strings.Join(bizKinds, ", ")+`"}`)
 			return
@@ -1225,7 +1259,7 @@ func apiLife(h func(string, func(http.ResponseWriter, *http.Request))) {
 			fail(w, 404, "nobody works for you at "+in.Place)
 			return
 		}
-		msg, err := startBizEvent(in.Place, all[0].WorkX, all[0].WorkY, all[0].WorkZ, in.Kind)
+		msg, err := startBizEventOrg(in.Place, all[0].WorkX, all[0].WorkY, all[0].WorkZ, in.Kind, in.OrganizationID, in.VisitorID)
 		if err != nil {
 			fail(w, 400, err.Error())
 			return
@@ -1283,8 +1317,13 @@ func apiLife(h func(string, func(http.ResponseWriter, *http.Request))) {
 			ok2(w, nil)
 		})
 	}
-	outfitOp("fix-face", func(n NPC, _ map[string]string) error { return fixFace(n.ID) })
+	outfitOp("fix-face", func(n NPC, _ map[string]string) error { return outfitErr(fixFaceFull(n.ID)) }) // (2.2.41) identity and clothes
 	outfitOp("original", func(n NPC, _ map[string]string) error { return putOriginalBack(n.ID) })
+	outfitOp("fix-outfit", func(n NPC, _ map[string]string) error { return outfitErr(fixOutfit(n.ID)) })
+	// (2.2.41) {"which": "original" | "personal" | "uniform" | "temporary"}
+	outfitOp("restore", func(n NPC, in map[string]string) error {
+		return outfitErr(restoreOutfit(n.ID, firstNonEmpty(in["which"], "original")))
+	})
 	outfitOp("copy", func(n NPC, in map[string]string) error {
 		if in["from"] == "" {
 			return errors.New(`{"from": "player" or a person}`)
@@ -1297,7 +1336,7 @@ func apiLife(h func(string, func(http.ResponseWriter, *http.Request))) {
 			}
 			from = f.ID
 		}
-		return copyOutfit(n.ID, from)
+		return outfitErr(copyOutfitR(n.ID, from, in["adapted"] == "true")) // (2.2.41) exact unless adapted
 	})
 	h("GET /api/v1/player/stealth", func(w http.ResponseWriter, r *http.Request) {
 		ok2(w, map[string]any{"crouching": crouching(), "speech_radius_m": speechRadius()})

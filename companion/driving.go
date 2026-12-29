@@ -47,8 +47,9 @@ func detectDriving(prev, cur *Snapshot) {
 		}
 		seen[p.ID] = true
 		was := crWas[p.ID]
-		crWas[p.ID] = p.Vc
-		if !p.Vc || was {
+		hit := carTouched(cur, p) // the player's car: not a curb
+		crWas[p.ID] = hit
+		if !hit || was {
 			continue // only a new hit counts, not the same one held over several snapshots
 		}
 		l := crHits[p.ID]
@@ -83,11 +84,14 @@ func detectDriving(prev, cur *Snapshot) {
 			addMemory(id, "You kept crashing into things while driving.")
 			trig := "(You've crashed into things three times in the last minute or so while driving. You know it. React right now, as the driver: own it, blame the traffic or the car, or get rattled - whatever's you.)"
 			tgt := "player"
-			if !p.Inpv {
-				tgt = ""
+			if !p.Inpv { // (2.2.39) the player isn't in their car: whoever's riding with them, or to themselves (was: the player anyway)
+				tgt = autoRecipient("", "")
+				if cs := recipientCandidates(cur, id); len(cs) == 0 || (len(cs) == 1 && cs[0] == "player") {
+					tgt = "self"
+				}
 			}
 			pid := id
-			go requestSpeak(P2Urgent, "keeps-crashing", trig, 0, func(t *SpeechTurn) { npcRespondT(pid, firstNonEmpty(tgt, "player"), trig, 1, t) })
+			go requestSpeak(P2Urgent, "keeps-crashing", trig, 0, func(t *SpeechTurn) { npcRespondT(pid, tgt, trig, 1, t) })
 		}
 	}
 }

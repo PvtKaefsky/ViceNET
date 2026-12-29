@@ -85,7 +85,7 @@ func svNote(s string) {
 	if len(svLog) > 30 {
 		svLog = svLog[len(svLog)-30:]
 	}
-	publish("action", "Sever", s, nil)
+	publish("action", "Debts", s, nil)
 }
 
 func svAmount(s string) int {
@@ -110,8 +110,8 @@ func svAdd(n NPC, owes string, amt int, why string) *svDebt {
 
 func init() {
 	registerPlugin(&Plugin{
-		ID: "sever", Name: "Sever", Inspired: "SeverActions",
-		Description: "Debts, tabs and extortion that NPCs remember and collect on; fist fights and fighting styles; followers whose rapport, trust and loyalty move with how you treat them.",
+		ID: "sever", Name: "Enterprises, Debts, Extortion", Inspired: "SeverActions",
+		Description: "Your businesses and the money between you and people. Enterprises: hire people, give them a job, a workplace, hours and pay, promote managers and fire them, and see your payroll and what happens at your places. Debts and tabs: NPCs lend, borrow, put you on a tab, demand payment by a deadline, forgive or repay, over BuckMe. Extortion: they can demand money from you, and unpaid demands can turn violent. Also fist fights and fighting styles, and followers whose rapport, trust and loyalty move with how you treat them.",
 		Settings: []PluginSetting{
 			{Key: "debts", Label: "Debts, tabs & extortion", Type: "bool", Default: true},
 			{Key: "max_loan", Label: "Largest loan an NPC will give ($)", Type: "number", Default: 5000.0, Min: 50, Max: 1000000, Step: 50},

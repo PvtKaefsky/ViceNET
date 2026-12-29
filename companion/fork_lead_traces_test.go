@@ -16,8 +16,8 @@ const (
 )
 
 var traced = []struct{ key, hash, name, old, counts string }{
-	{luciaKey, luciaHash, "Lucia Caminos", luciaWas, "2 history lines and 2 memories of their own, 2 memories of others, 10 other places"},
-	{jasonKey, jasonHash, "Jason Duval", jasonWas, "2 history lines and 2 memories of their own, 2 memories of others, 5 other places"},
+	{luciaKey, luciaHash, "Lucia Caminos", luciaWas, "2 history lines and 2 memories of their own, 2 memories of others, 8 other places"},
+	{jasonKey, jasonHash, "Jason Duval", jasonWas, "2 history lines and 2 memories of their own, 2 memories of others, 4 other places"},
 }
 
 func setMemories(key string, l ...*Memory) {
@@ -70,8 +70,6 @@ func tracedSave() {
 	})
 	locked(&hrtMu, func() {
 		hrtLoad()
-		hrt.Pairs[luciaKey+"|"+anaKey] = &hrtPair{A: luciaKey, B: anaKey, AName: luciaWas, BName: "Ana Ruiz", Status: "ex", HowMet: "Ana bumped into " + luciaWas + "."}
-		hrt.Pairs[anaKey+"|"+jasonKey] = &hrtPair{A: anaKey, B: jasonKey, AName: "Ana Ruiz", BName: jasonWas, Status: "ex"}
 		hrt.Log = []string{"10:00  " + luciaWas + " & Ana Ruiz: exes"}
 		hrtSave()
 	})()
@@ -85,7 +83,7 @@ func saveTraced(t *testing.T) (out []string) {
 		writeNPCStore(npcStorePath())
 		writeMemories(memFile())
 	})()
-	locked(&hrtMu, hrtSave)()
+	locked(&hrtMu, func() { hrtLoad(); hrtSave() })()
 	for _, f := range tracedFiles() {
 		out = append(out, readFile(t, f))
 	}
@@ -373,7 +371,7 @@ func Test_LEAD_12_FilesFromBeforeAreKept(t *testing.T) {
 	reload(t, one)
 	sameCopies(t, before)
 	for _, l := range traceLog() {
-		for _, f := range []string{"npcs.json", "plugin_hearts.json", "memories.json"} {
+		for _, f := range []string{"npcs.json", "romance.json", "memories.json"} {
 			if !strings.Contains(l, f+".before-lead-names") {
 				t.Errorf("no copy of %s in %q", f, l)
 			}

@@ -195,10 +195,10 @@ func Test_EVT_25_PlayersOwnWordWins(t *testing.T) {
 	observeNPCs(s)
 	g := withFakeGame(t, s)
 	addDialogue("player", driver.ID, "Поехали на пляж", "voice", false, "")
-	eventually(t, "the line in the log", 5*time.Second, func() bool { return lastSaidTo(driver.ID) != "" })
+	eventually(t, "the line in the log", 5*time.Second, func() bool { return saidLastMinute(driver.ID) != "" })
 	oldGap := saidPlaceIn
 	saidPlaceIn = 0
-	if l := lastSaidTo(driver.ID); l != "" {
+	if l := saidLastMinute(driver.ID); l != "" {
 		t.Errorf("an old line still counts: %q", l)
 	}
 	saidPlaceIn = oldGap

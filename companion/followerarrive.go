@@ -82,8 +82,8 @@ func endDetour(key, id, why string) {
 func watchDetour(key, id string, stay time.Duration) {
 	start := time.Now()
 	var arrivedAt time.Time
-	var last [2]float64
-	still := 0
+	initial := locoNow(id)
+	// LocalInteraction explicitly confirms native scenario/route arrival.
 	for time.Since(start) < stay {
 		time.Sleep(time.Second)
 		n := npcSnapshot(key)
@@ -102,13 +102,9 @@ func watchDetour(key, id string, stay time.Duration) {
 			continue // you got in a car: the plugin brings them back on its own
 		}
 		// arrived = stopped moving (or doing the scenario) after setting off
-		if math.Hypot(p.X-last[0], p.Y-last[1]) < 0.4 || p.Scen {
-			still++
-		} else {
-			still = 0
-		}
-		last = [2]float64{p.X, p.Y}
-		if arrivedAt.IsZero() && time.Since(start) > 3*time.Second && still >= 2 {
+		st := locoNow(id)
+		if arrivedAt.IsZero() && time.Since(start) > 3*time.Second &&
+			(p.Scen || st.Req != initial.Req && st.State == "completed" && st.Owner == "goto") {
 			arrivedAt = time.Now()
 		}
 		d := s.distToPlayer(p)

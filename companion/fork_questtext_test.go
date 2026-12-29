@@ -111,6 +111,9 @@ func questTextNotices(t *testing.T, f func()) string {
 	dupMu.Lock()
 	dupSeen, recentNotes = map[string]time.Time{}, nil
 	dupMu.Unlock()
+	worldMu.Lock()
+	lastSnapAt = time.Now()
+	worldMu.Unlock()
 	for len(cmdCh) > 0 {
 		<-cmdCh
 	}
@@ -541,10 +544,10 @@ func Test_I18N_26_PromptsAndAPIStayEnglish(t *testing.T) {
 		text string
 		want []string
 	}{
-		"questOfferNote": {questOfferNote(q.ID), []string{"Go to Ocean Beach, then Meet Ray Reyes, then Wait 5 minutes"}},
+		"questOfferNote": {questOfferNote(q.ID), []string{"Go to Ocean Beach, then Join Ray Reyes at the agreed spot., then Wait 5 minutes"}},
 		"questReaction":  {string(written), []string{"that part's done: Go to Ocean Beach"}},
 		"quests.json":    {string(stored), []string{`"giverName": "Ray Reyes"`, `"label": "Ocean Beach"`}},
-		"the API":        {rec.Body.String(), []string{"Go to Ocean Beach", "Meet Ray Reyes", `"` + gameMinuteClock(q.OfferExpiresGame) + `"`}},
+		"the API":        {rec.Body.String(), []string{"Go to Ocean Beach", "Join Ray Reyes at the agreed spot.", `"` + gameMinuteClock(q.OfferExpiresGame) + `"`}},
 	} {
 		for _, w := range c.want {
 			if !strings.Contains(c.text, w) {
@@ -599,45 +602,5 @@ func Test_TALK_30_FollowUpText(t *testing.T) {
 		if got := questTextFollowUp(t, n, reply); got != want {
 			t.Errorf("sent %q, want %q", got, want)
 		}
-	}
-}
-
-func Test_STORE_32_LateAnswerAfterChainSwitch(t *testing.T) {
-	n := questTextCast(t, "ru")
-	for _, switched := range []bool{false, true} {
-		o := QuestObjective{ID: fmt.Sprint("persuade ", switched), Type: "PersuadeNPC", Params: map[string]any{"actorId": n.VNID, "goal": "leave town"}}
-		q := Quest{ID: "quest_000001", GiverID: n.VNID}
-		chain := C().SaveChain
-		questTextModel(t, func(prompt string) string {
-			if switched && strings.Contains(prompt, "I'll go.") {
-				updateConfig(func(c *Config) { c.SaveChain = "другая" })
-			}
-			return "YES"
-		})
-		judgeStep(q, o, "Fine, I'll go.", "npc")
-		updateConfig(func(c *Config) { c.SaveChain = chain })
-		if sg := sigRead(&q, &o); sg.Agreed == switched || sg.judging {
-			t.Errorf("chain switched %v: agreed %v, still judging %v", switched, sg.Agreed, sg.judging)
-		}
-	}
-}
-
-func Test_STORE_32_FollowUpAfterChainSwitch(t *testing.T) {
-	n := questTextCast(t, "ru")
-	chain := C().SaveChain
-	var asked atomic.Int32
-	questTextModel(t, func(prompt string) string {
-		if strings.Contains(prompt, "They never answered") {
-			asked.Add(1)
-			updateConfig(func(c *Config) { c.SaveChain = "другая" })
-		}
-		return "Ты там живой вообще?"
-	})
-	for range 60 {
-		quietFollowUp(Quest{GiverKey: n.Key, Title: "Доставка"})
-		updateConfig(func(c *Config) { c.SaveChain = chain })
-	}
-	if th := thread(n.Key); asked.Load() == 0 || len(th) > 0 {
-		t.Errorf("the model was asked %d times, the new chain's phone holds %v", asked.Load(), th)
 	}
 }

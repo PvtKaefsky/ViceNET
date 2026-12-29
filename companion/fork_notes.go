@@ -272,37 +272,29 @@ func holdsNotes(early, who string) bool {
 	})
 }
 
-// chatEarly is chatStream that gives say the person's line, with its machine lines so far, once, before the answer has
-// ended. A line that holds notes isn't given. said reports that say was called.
-func chatEarly(role string, msgs []Msg, who string, say func(string)) (reply string, said bool, err error) {
-	ready := false
-	reply, err = chatStream(role, msgs, who, func(sofar string) {
-		if ready {
-			return
-		}
-		var early string
-		if early, ready = lineReady(stripThinking(sofar)); ready && !holdsNotes(early, who) {
-			said = true
-			say(early)
-		}
-	})
-	return reply, said, err
+// chatSpoken is chat for what a person says out loud where nobody waits for it: the answer comes without the model's
+// notes, and holds no speech where it was only notes.
+func chatSpoken(role string, msgs []Msg, who string) (string, error) {
+	return spokenBy(false, msgs, who, nil, func(msgs []Msg, _ func(string)) (string, error) { return chat(role, msgs, who) })
 }
 
-// chatSpoken is chat for what a person says out loud: the answer comes without the model's notes, and holds no speech
-// where it was only notes. With waits, the player waits for this answer: the model is asked once more, and a notice
-// says who stays silent if that fails too. A say that isn't nil gets the line early, as chatEarly gives it, and then the
-// model isn't asked again.
-func chatSpoken(waits bool, role string, msgs []Msg, who string, say func(string)) (string, error) {
+// spokenBy is chatSpoken with the request made by ask, which passes on what has arrived so far. A say that isn't nil gets
+// the line, with its machine lines so far, once, before the answer has ended, unless it holds notes. With waits, the
+// player waits for this answer: where it was only notes and say got nothing, the model is asked once more, and a notice
+// says who stays silent if that fails too.
+func spokenBy(waits bool, msgs []Msg, who string, say func(string), ask func([]Msg, func(string)) (string, error)) (string, error) {
 	for again := false; ; again = true {
-		var reply string
-		var said bool
-		var err error
-		if say != nil && !again {
-			reply, said, err = chatEarly(role, msgs, who, say)
-		} else {
-			reply, err = chat(role, msgs, who)
-		}
+		ready, said := false, false
+		reply, err := ask(msgs, func(sofar string) {
+			if ready || say == nil {
+				return
+			}
+			var early string
+			if early, ready = lineReady(stripThinking(sofar)); ready && !holdsNotes(early, who) {
+				said = true
+				say(early)
+			}
+		})
 		if err != nil {
 			return "", err
 		}

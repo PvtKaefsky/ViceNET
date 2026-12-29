@@ -21,6 +21,13 @@ type mannerArch struct {
 var professionalRe = regexp.MustCompile(`lawyer|attorney|judge|surgeon|doctor|physician|dentist|executive|ceo|banker|broker|investor|consultant|engineer|architect|professor|accountant|analyst`)
 
 var mannerArchs = []mannerArch{
+	// (2.2.70) office holders and government officials first: a Deputy Mayor was given a police officer's manner
+	// ("deputy"), and a director of a department an executive's
+	{regexp.MustCompile(`mayor|governor|senator|state representative|congress|council ?(member|man|woman)|alderman|commissioner|chief of staff|secretary of|director, department|department of|city manager|county manager|politician|lobbyist|party chair|treasurer|comptroller|attorney general|district attorney`),
+		"measured and quotable, careful with words in public, blunter in private; knows how to work a room",
+		"the council, a vote, a budget fight, the press, a donor, a zoning variance, constituents",
+		"reads people for what they want, keeps score of favours, always half on the record",
+		"well paid and connected: nice clothes, dinners on someone else's tab, a driver now and then"},
 	{regexp.MustCompile(`lawyer|attorney|paralegal|legal|judge|prosecutor`),
 		"educated, precise and concise: complete sentences, exact words, dry understatement; swears rarely and pointedly",
 		"a case or a deposition dragging on, opposing counsel, a partner, billable hours, a client who lies",

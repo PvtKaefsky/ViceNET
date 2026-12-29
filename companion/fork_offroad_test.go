@@ -15,7 +15,7 @@ const (
 
 type roadScene struct {
 	t    *testing.T
-	g    *fakeGame
+	g    *pipeGame
 	s    *Snapshot
 	id   string
 	from time.Time
@@ -259,6 +259,7 @@ func Test_WAIT_15_NeverMoved(t *testing.T) {
 			staffMu.Lock()
 			old := staff
 			staff.Employees = map[string]*Employee{key: {Key: key, Name: "Bea", Status: "active", WorkName: "The Test Bar", WorkX: 3, WorkY: 1, AllDay: true}}
+			staff.Inner = map[string]*innerSpot{"the test bar": {}}
 			staffMu.Unlock()
 			r.t.Cleanup(func() {
 				staffMu.Lock()

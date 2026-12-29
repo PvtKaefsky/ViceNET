@@ -55,6 +55,9 @@ var phoneNoteForms = []struct {
 	{regexp.MustCompile(`^(.+) is running late and driving over\.$`), func(m []string) string {
 		return phoneNoteName(m[1]) + " опаздывает и едет на машине."
 	}},
+	{regexp.MustCompile(`^(.+) couldn't reach the meeting at (.+) in time\.$`), func(m []string) string {
+		return phoneNoteName(m[1]) + " не успевает на встречу (" + phoneNotePlace(m[2]) + ")."
+	}},
 	{regexp.MustCompile(`^(.+) died\.$`), func(m []string) string { return "Смерть: " + phoneNoteName(m[1]) + "." }},
 	{regexp.MustCompile(`^.+? added (.+)$`), func(m []string) string { return "Теперь в группе: " + phoneNoteName(m[1]) }},
 }
@@ -94,12 +97,13 @@ func phoneNoteAction(s string) string {
 // names where the language is ru, or false where s is no note. Where s is the note's short form, the saved note is
 // shortened after its places are replaced, so that the place is whole until then. A note that has no short form is not
 // shortened: a comma in the Russian name would end it. A meeting's summary ends where the saved one's first sentence
-// does, whatever stops the Russian name holds. The conversation can hold newer entries than the one shown.
+// does, whatever stops the Russian name holds. The conversation can hold newer entries than the one shown, and at is the
+// time of its last message, which a meeting in person can follow.
 func phoneNoteSaved(key string, at time.Time, s string) (string, bool) {
 	phoneMu.Lock()
 	saved, whole := "", false
 	for _, m := range phoneData.Threads[key] {
-		if m.From == "event" && m.Time.Equal(at) && (m.Text == s || inPersonNote(m) && shortInPerson(m.Text) == s) {
+		if m.From == "event" && (m.Time.Equal(at) || inPersonNote(m) && m.Time.After(at)) && (m.Text == s || inPersonNote(m) && shortInPerson(m.Text) == s) {
 			saved, whole = m.Text, m.Text == s
 			break
 		}

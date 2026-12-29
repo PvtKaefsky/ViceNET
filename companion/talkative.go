@@ -391,6 +391,18 @@ func isolated(p Ped, x, y, z float64, in int64) bool {
 
 // isolatedFromPed: p can't hear q (car windows up, different interior). Both in the same car hear each other.
 func isolatedFromPed(p, q Ped) bool {
+	// (2.2.61) someone in a car talks only with the people in the same car, and people in a car only hear the people
+	// in it (Alma, riding with you, held a conversation with Kevin in his own car at the lights). They still see what
+	// happens around the car: that's the events, not talk.
+	if p.Veh || q.Veh {
+		return !sameCar(p, q)
+	}
+	return isolated(p, q.X, q.Y, q.Z, intOf(q))
+}
+
+// isolatedFromPedSense: the old rule, for seeing and hearing what happens (a fight, an event, someone shouting
+// outside the car), not for talking with each other.
+func isolatedFromPedSense(p, q Ped) bool {
 	if p.Veh && q.Veh && pedDist(p, q) < 3 {
 		return false
 	}
@@ -398,6 +410,21 @@ func isolatedFromPed(p, q Ped) bool {
 		return true // the speaker is shut in a car
 	}
 	return isolated(p, q.X, q.Y, q.Z, intOf(q))
+}
+
+// sameCar (2.2.61): both in the same vehicle (by its handle; without one, both riding with the player, or a seat
+// apart in a car that isn't the player's).
+func sameCar(p, q Ped) bool {
+	if !p.Veh || !q.Veh {
+		return false
+	}
+	if p.Vid != "" && q.Vid != "" {
+		return p.Vid == q.Vid
+	}
+	if p.Inpv || q.Inpv {
+		return p.Inpv && q.Inpv
+	}
+	return pedDist(p, q) < 1.6
 }
 
 // placeChatterAround: how chatty the people around the player are on average (1 = normal).
@@ -421,8 +448,11 @@ func placeChatterAround(s *Snapshot) float64 {
 // empty one (not the player's, not moving).
 func nearestCar(s *Snapshot, p Ped, occupied bool, r float64) (VehInfo, bool) {
 	best, bd := VehInfo{}, r
+	carViewMu.Lock()
+	pcar := lastCarID // (2.2.70) never the player's own car either (that's DrivePlayerCar)
+	carViewMu.Unlock()
 	for _, v := range s.Vehs {
-		if v.ID == "" || v.Mine {
+		if v.ID == "" || v.Mine || (pcar != "" && v.ID == pcar) {
 			continue
 		}
 		if occupied {

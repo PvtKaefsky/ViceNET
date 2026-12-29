@@ -27,7 +27,8 @@ type objHandler struct {
 	Name     string
 	Desc     string
 	Params   []objParam
-	Phase    int // the phase that brings it (1 = now)
+	Phase    int  // the phase that brings it (1 = now)
+	Hangout  bool // (2.2.41) a hangout step: offered only for hangouts
 	Validate func(q *Quest, o *QuestObjective) error
 	Start    func(q *Quest, o *QuestObjective, s *Snapshot)
 	Tick     func(q *Quest, o *QuestObjective, s *Snapshot, gameMin int64) objResult
@@ -124,8 +125,8 @@ func init() {
 			}
 			return objResult{Progress: fmt.Sprintf("%s: %s away", l.Label, distWords(d))}
 		}})
-	regObj(&objHandler{Name: "MeetNPC", Phase: 1, Desc: "Meet someone in person: they're there, alive, and you get within the radius of them.",
-		Params:   []objParam{{"actorId", "string", "their ViceNet ID", true}, {"radius", "number", "metres (default 6)", false}},
+	regObj(&objHandler{Name: "MeetNPC", Phase: 1, Desc: "Meet someone the player does not already know. For a previously known person use purpose rendezvous and say to join or find them.",
+		Params:   []objParam{{"actorId", "string", "their ViceNet ID", true}, {"radius", "number", "metres (default 6)", false}, {"purpose", "string", "first_meeting (default) or rendezvous", false}},
 		Validate: func(q *Quest, o *QuestObjective) error { _, err := questActor(pStr(o, "actorId")); return err },
 		Tick: func(q *Quest, o *QuestObjective, s *Snapshot, gm int64) objResult {
 			n, ok := apiPerson(pStr(o, "actorId"))
@@ -146,6 +147,9 @@ func init() {
 				return objResult{Failed: true, Reason: n.Name + " died"}
 			}
 			d := math.Hypot(s.Player.X-p.X, s.Player.Y-p.Y)
+			if q.Hangout != nil && (d <= 15 || (n.Following && d <= 60)) { // (2.2.46) on an outing: with you already
+				return objResult{Done: true}
+			}
 			if d <= pNum(o, "radius", 6) {
 				return objResult{Done: true}
 			}

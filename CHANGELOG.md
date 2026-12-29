@@ -1,5 +1,1439 @@
 # ViceNet changelog
 
+## 2.3.6
+
+- **Full-screen HUD removed.** The game's banner, big message and choice panel are never shown, and nothing replaces them: "UNDER ATTACK", "MARRIED", "BUSTED", "IT'S OVER", "SEPARATED", "DIVORCED", "TROUBLE AT HOME", "… IS HERE" and the full-screen romance question ("… wants to be together for real") are gone. A romance question is now answered by voice: your next line to that person (yes or no, within 2 minutes). The Banner and Big message notice styles are removed; a saved one falls back to the card.
+- **No "context canceled" notices.** A reply that was called off (you spoke again, or it was replaced) is no longer reported as an AI error in game or in the feed; it's noted in the log only.
+- **Dialogue lines link to the right AI call.** A line shown while it was still being written linked to that person's latest recorded call, which could be an animation pick (Meta). The dialogue call now gets its number when it starts, and only dialogue calls are linked.
+- **Quest recovery in conversation.** The quest giver, the hangout's organiser or someone in the current step knows who the step needs, who's here and who isn't, and has four actions: LocateQuestParticipants, RecallQuestParticipants (the missing people come now, through the same presence code and each person's one body), ResumeQuestVisit (the same visit set off again) and ClarifyQuestObjective (the step's place on your map). Only on the running step, never a hostile one, never early, never the dead, never twice.
+- **Strict off-screen arrival.** A recovered person appears only on the navmesh at the step's level and interior, out of the camera's view, with something solid between the camera and the spot where the game's line-of-sight check answers (new CAMLOS probe), nobody standing there and no car moving through it. A visible person is never moved; with no safe spot it waits and tries again.
+- **Guarded companion vaulting.** A companion who has made no progress toward you for about 7 seconds, after at least two normal recovery steps failed, may vault an obstacle, but only when the game's geometry shows something solid at knee height in the way, clear space over it and beyond it, and ground right beyond it at their own level (never a drop to another floor, off a roof or a balcony); turned to face it first; never in combat, fleeing, ragdolling, in a vehicle or at their formation spot. A failed vault isn't repeated there for a minute; 15 s between tries. Nothing else about companion movement changed.
+- **Business owners and managers.** Every business gets a stable ID, an owner and one current manager, kept apart from the building's owner (World Registry records; lightweight until needed). Workers know the same owner and manager, the manager knows the owner, the owner knows the manager; branches are separate. A dead owner or manager is replaced (never revived) and the successor is on record.
+- **CallWorkplaceManager / CallWorkplaceOwner.** Asking a worker for the manager or the owner calls them through the existing visit (a nearby one walks over); asking again sends nobody new. Replaces the BringFriend route for workplace bosses.
+- **Buying a business in conversation.** The owner (or a manager allowed to, or with the owner's approval of a fair price) names a price (OfferBusinessForSale); you say yes; SellBusiness closes it: you pay the seller once through the quest money system, and only after the payment is verified the business is yours (the building only when it was part of the deal and the seller owned it). DeclineBusinessOffer calls it off. A crash after the payment finishes the purchase on the next start without charging again. A purchase shows one notice: "Business Acquired …".
+- **Enterprises.** A bought business appears once under Enterprises, with its ID, category, owner, previous owner, manager, building, price, in-game purchase date and transaction, even with no staff hired; its books start with a note of the purchase (no invented income). Sever's own sync now reuses a business's existing ID instead of making a second one. The manager named under Enterprises is the business's manager at once.
+- **Workers know.** Workers at a bought business know you own it and when you bought it, and get one memory of it (once each, in-game date); a worker found later gets the same. No biography changes, nobody added to the payroll automatically.
+- **Your own buildings.** ViceNet never treats you as trespassing in a building you own or at your business's premises (warnings there are ignored, old ones cleared, companions don't turn cautious, quest places accept it). It goes by the record (interior when known, tight radius, same level); selling takes it away. The game's own trespass and police reactions are unchanged.
+- **Dashboard: people in power.** "Make the character" on someone's people in power makes the World Registry person they already are (never a copy, never spawned, never the dead), then "View character".
+- **Dashboard: add memories and diary entries.** An NPC's Memories tab can now add a memory (emotion, importance) and a diary entry (in-game time optional), with prefills: saved texts to start from ({name}, {first} and {player} filled in).
+- **LLM roles: reasoning works on every provider.** The Reasoning setting was only sent to OpenRouter and OpenAI's reasoning models, so on NanoGPT and other OpenAI-compatible providers it did nothing. It's now sent as reasoning_effort to those, turns DeepSeek's thinking on, and offers none, minimal, low, medium, high and xhigh.
+- **LLM roles: Parameters.** Each role has a Parameters box (JSON): any request fields (max_tokens, temperature, top_p, stop, reasoning...) and those inside "extra_body" go into the request and win over the role's other settings; Default empties it.
+- API: `/api/v1/world/businesses`, `/api/v1/world/businesses/{id}` (+ `/manager`), `/api/v1/world/acquisitions` (+ `/settle`), `/api/v1/world/access`, `/api/v1/actors/{id}/power-contacts/{actorId}/make`; events business.created, business.owner_changed, business.manager_changed, business.sale_offered, business.sale_declined, business.acquired.
+
+## 2.3.4
+
+- Check quest steps against their branch and completed transactions. A direct delivery no longer needs a second confirmation to the recipient.
+- Match unsolicited offers to the relationship, the scope of prior work and the player's budget.
+- Give passengers different responses to the same drive based on their traits and the severity of what happened.
+- Plan group introductions through hangouts and keep one-friend invitations separate. Confirm arrival in the world and retry stalled invitations once.
+
+## 2.3.3
+
+- Remove forced climb recovery; retain native following and route recovery.
+- Restore interrupted ambient NPC behaviour and reconcile native task release.
+- Verify native scenario starts, add exact emote playback and improve local interaction arrival and completion checks.
+- Add manual outfit overrides and a dashboard toggle for environmental outfits.
+- Add targeted regression checks. Build and game validation pending.
+
+## 2.3.2
+
+**Phone**
+- **Time in person doesn't bump chats.** Running into someone or spending time with them in person no longer moves their chat to the top of Messages. Only actual messages do. The grey "In person" note is still added to the thread.
+- **No count from in-person time.** In-person notes never add to a chat's unread number; they were already saved as read, and now they're excluded from the count as well. Only unread texts from the person show a number.
+
+**Zombix and Adrenaline (from #143)**
+- **Visible in the logs.** The plugin log now says how many Zombix and Adrenaline the game reports you carrying, every time that changes. If the game's carried-item count isn't available, it says so and why. The session log has the same line under [aid]. The options themselves are unchanged: Zombix shows on Give... (companions) or Interact (anyone else) while you carry one, and Revive replaces Companion / Interact on somebody down while you carry an Adrenaline.
+
+## 2.3.1
+
+**Hotfix: companions no longer duplicate themselves under new names.**
+
+**What was happening.** Whenever ViceNet.exe was started again while the game kept running, it treated that as a new game. It forgot which body in the game belonged to each persistent person. Your companion's body, still standing next to you, then looked like a stranger. It got a random name and its own record, and since it was following you it was kept as persistent. Meanwhile ViceNet spawned a fresh copy of your companion. Five restarts in one evening made five of Tasha Thomas: Mariela, Monica, Quiana, Lucia, and Tasha herself.
+
+**Fixed**
+- **Game session.** ViceNet.asi now sends a session id that only changes when the game itself restarts. When only ViceNet.exe restarts (or the connection drops and comes back), everyone keeps the body they had.
+- **One body per person.** Every system that brings a persistent person into the world goes through one per-person lifecycle: the dashboard, the API, the after-load restore, regrouping after you're busted or wasted, quests, visits, meet-ups, jobs and business events. If their body still exists, it's used. A companion who's with you is never spawned somewhere else (at work, at home, for a quest).
+- **No respawn because they're out of sight.** A body that's slow to show up, or is outside the area ViceNet watches, is no longer a reason to spawn another.
+- **No answer isn't "gone".** A spawn that timed out stays pending until the game says what happened. The game answers the same spawn request twice with the same ped, and rejects requests from an earlier game session. A spawn that turns out to have worked after all is used if they still have no body, and removed if they do.
+- **Strict identity.** A person is no longer recognised by first name and model. A body belongs to one persistent person, and a second live body is only linked during an outfit swap or Fix face.
+- **Restores re-check.** Restores re-read the person's record first. Someone dismissed, or who died, while being brought back isn't made a companion again.
+- **Short follow drops.** While a companion's body is being brought in, swapped, or found again after a reconnect, a short gap in their follow flag no longer ends their time with you.
+
+**Existing duplicates are cleaned up.** On the next start, ViceNet reads back from its session logs which bodies it spawned for whom. A persistent record sitting on a body that ViceNet spawned for someone else, with the same model, is a duplicate. It's let go: no longer with you, no longer persistent, no death and no relationship change. Its body is removed if it's still in the game. Your saves are backed up first. The real person keeps their memories, outfit, weapons, relationships and voice.
+
+**Diagnostics.** Every persistent spawn is logged under [lifecycle] with:
+- who it was for and which system asked
+- the previous entity and what the game said about it
+- the operation id, the new entity and its generation
+- the reason for the spawn, and for any retry
+- "DUPLICATE SPAWN PREVENTED" when one was stopped
+
+## 2.3.0
+
+**Faster, steadier answers, and less wasted AI work.** This release rebuilds how ViceNet asks the AI for things. The goals: replies to you come first, slow providers are worked around, fewer background calls, and every NPC gets a voice of the right sex from their first line.
+
+**Replies to you**
+- **No more parallel re-asks.** 2.2.71's "ask again after 5 s" sent a second copy of the request and let the first keep running. Now each reply is one request. If it gives no words in time (5 s by default, longer for a route that's always slower to start), or stops part way before anything is said, it's cancelled and its connection closed, and then one replacement goes out. That replacement uses your fallback route if you set one; otherwise it's the same model with the slow upstream skipped. Never two at once. Your old "ask again after" value becomes the new first-words timeout.
+- **One budget per reply.** Each reply has one turn id, one deadline (12 s), and at most 2 requests in total. That covers everything that asks the model for it, including guardrails, so retry chains can't stack up into 15-30 s waits. A reply that used its budget isn't started over by the reply tracker.
+- **Called off means called off.** Some replies are no longer needed: you said something newer to the same person, the speaker died or left, or the save changed. That reply's request is cancelled. Nothing of it is said, done or remembered.
+- **Delivered means delivered.** A reply counts as answered only when that person's answer to you goes out. Other chatter from them no longer counts.
+- **Less thinking before ordinary lines (OpenRouter).** Models that think first are asked not to for NPC lines, or to think as little as they allow. A role's own reasoning setting still wins.
+
+**Routing around slow providers**
+- **Real speed numbers.** Every call records which route it took (provider, model, and the OpenRouter upstream when OpenRouter reports it), plus time to first words, speed, failures, rate limits and stalls.
+- **Health states.** Each route is healthy, degraded, cooling down (2 minutes, growing to at most 15) or recovering. Retry-After is respected.
+- **Skipping slow upstreams.** OpenRouter replies ask for a fast upstream of the same model and skip upstreams that are cooling down. The request uses OpenRouter's sort, fallbacks, preferred latency/throughput and an optional price ceiling.
+- **No test calls.** Nothing is sent just to test a provider; the numbers come from real calls.
+
+**Background work waits for you**
+- **Every AI call has a priority:** replies to you; then important lines (a visitor's purpose, quest and business talk, companions); then NPC chatter; then background work (memories, diaries, bios, IntelEngine planning).
+- **Background calls never start while you're waiting on a reply.** The old time limit that let them go ahead anyway is gone.
+- **Local servers.** On a one-slot local server (LM Studio, Ollama, llama.cpp, KoboldCpp), background work runs only when the server is idle.
+- **Voices.** A reply to you has its own voice slot, so a slow voice for someone else can't hold it up. When you speak, lines waiting for a voice are dropped without being made.
+
+**Guardrails no longer cost extra calls**
+- **No second request** for repeated phrasing between NPCs, talking about someone who's present ("Yaneisy's lease papers are ready"), or similar wording in an answer to you. These are handled locally.
+- **Made-up shared past:** just those sentences are left out.
+- **Still asked again** (within the reply's budget): an empty answer to your question, and a word-for-word repeat to you.
+
+**Memories and diaries**
+- **One memory per incident.** A person's events are batched and written up together once things go quiet (60 s), with at least 5 minutes between one person's memory calls. A gun drawn, a fight, an escape and the talk after it become one memory, not five. Important events (a death, a betrayal) skip the wait. The wait only batches; it never throws anything away.
+- **One call per person.** Only one memory call per person at a time. A new install writes one memory at a time overall.
+- **Complete before anyone sees it.** A memory is stored together with its events and facts, so nothing sees it half-finished.
+- **No AI call for plain facts.** A batch that's only structured facts (a payment, a hire, a job done) is stored as the record of those facts.
+- **Importance is capped.** A memory's importance can't be raised above what its events weighed.
+- **No duplicates.** A duplicate is caught before it's embedded. The same words are embedded once and reused. Thoughts, moods, goals and minor records use the offline embedder. While you wait on a reply, remote embeddings are put off until it's done.
+- **No hidden call before NPC lines.** Recalling memories for an NPC line no longer makes an extra AI call to rewrite the search. It's a setting, off by default.
+- **Diaries aren't copied into memories.** Entries stay in the diary. A diary's new goal and opinion replace the ones on the person's record instead of becoming new memories each time. The diary's own context uses them.
+- **One diary entry at a time.** Diaries are written one per person at a time, and one at a time overall by default. Notes that arrive while an entry is being written wait for the next one.
+- **Hourly diaries on new installs.** New installs write a diary entry at most hourly (15 minutes after a death, fight or injury). Your existing interval is kept.
+- **Memory cleanup preview.** It now also finds the same words twice, a second summary of the same events, diary goals and opinions copied into memories, and diary entries copied into memories. Each comes with its reason. The memory file is backed up before anything is set aside, and setting aside can be undone. Manual and API memories, other people's perspectives and important memories are never touched.
+
+**Voices always match who's speaking**
+- **Sex from the game, never guessed.** Someone's sex comes from the game's ped or their record. A person who can't be resolved gets no automatic voice: their line is shown as a subtitle. They never fall back to a woman's voice.
+- **Every voice is checked.** The checks use what's known about each voice: the engines' voice lists, the voice catalogue, Windows' own voice attributes, Piper's speaker lists, Pocket-TTS's voice names, and clones of the person's own game recording. If a voice doesn't fit, a verified voice of the right sex is used instead, and the reason is kept.
+- **No wrong-sex defaults.** No more defaults to a man's ElevenLabs voice or to OpenAI's "alloy". When Pocket-TTS or Qwen3-TTS fall back to a Windows voice, it's one of the same sex.
+- **First lines don't wait.** A first line never waits for a voice being designed; the designed voice is used from a later line on.
+- **Reused entities are checked.** GTA reuses entity ids; a line made for whoever was there before isn't said by the new person.
+- **Lines made ahead.** These are tied to the person, their sex, the voice, the tone and the text.
+
+**Dashboard**
+- **Settings → Inference routing:** the routing preference, OpenRouter routing on or off, latency and speed preferences, price ceilings, no thinking before lines, the timeouts, the deadline, attempts, a fallback provider and model, and background calls at once. Provider health has a button to clear penalties.
+- **Settings → Memory:** the memory cooldown, the consolidation wait, the importance that skips the wait, diary concurrency and the urgent diary interval.
+- **AI call details:** priority, turn and attempt, the upstream that served it, the wait for its turn, time to first words, failover and cancellation reasons, and the routing asked for. Cost is marked as reported by the provider or not reported.
+- **Diagnostics:** memory stats (consolidations, fact-only records, embeddings avoided, deferred background calls) and a Voices table showing each person's sex and its source, their voice and what it is, where it came from, and any rejected voice. There's a test that resolves someone's voice without speaking.
+
+## 2.2.71
+
+**Answers to you come much faster.** Hana's answer to "hana, hello?" took 24 seconds, for two reasons:
+- **A stuck call.** The call writing her line sat for 15.8 s, at 5 tokens a second. It's the same model that usually answers in 3-5 s; now and then a call just gets stuck.
+- **A rewrite.** A guardrail then threw the answer away and asked again (another 5.5 s), because it named Yaneisy in the third person ("Yaneisy's lease papers") while Yaneisy was nearby.
+
+What changed:
+- **Slow answers are asked for twice.** When someone answering you hasn't started their line after 5 s, the same request goes out again in parallel, and whichever starts first is spoken. The other is ignored. In Hana's case the line would have come about 8-9 s after you spoke instead of 24. It costs a second call only in those slow cases. The time is a setting: Settings → Dialogue → "Slow answer: ask again after (seconds)". 0 turns it off.
+- **No third-person rewrite while answering you.** That guardrail no longer asks again while someone is answering you; it still does for lines between NPCs. Saying whose something is ("Yaneisy's paperwork") never counts as talking about someone behind their back.
+- **Other rewrites are hedged too.** Any guardrail that still asks again while someone answers you gets the same parallel request, so it can't add another long wait.
+
+## 2.2.70
+
+**IntelEngine business visits work with an organization, and are always made.** What went wrong in today's three tries:
+- **The organization was ignored.** For "Invented by IntelEngine" visits the dashboard only sent the place and the kind, never the organization or visitor. So Leonida Municipal Government came out as "a crew of three from Metro Insurance". Now both are sent. The organization's own person leads the visit: the visitor you picked, otherwise its leader, otherwise one of its members (made a real person when they're only on record). The plan is told who they are and what the organization is, and the group is named for it.
+- **The visit's quest and follow-ups failed.** Visitors made up for a visit weren't known to ViceNet yet when these were made, a moment after they spawned ("isn't a person ViceNet keeps", "no such NPC"). Both now wait until ViceNet has seen them.
+- **A gang member couldn't be in their own follow-up.** The one who set it up was refused as "a gang member". They're allowed in it now.
+- **A follow-up IntelEngine can't write is still made.** It becomes a meeting with whoever set it up, at the place the follow-up names (or the visit's place), with the follow-up as its purpose.
+
+**Remove a visit.** Every visit under "Coming up" has a Remove visit button. A planned visit is called off and its prepared missions thrown away. One going on ends: the visitors leave, its quest is cancelled and nothing comes of it. Rows under "How they went" have a Remove button that takes them off the list.
+
+**The usual follow-ups are built in a moment.** A police raid on your place, a crew coming back to hit it, an inspector or official dropping by, or a meeting with someone the visit names: each is now built straight away as a real mission. The quest system checks it like any other. No IntelEngine call and no minutes of waiting.
+- **A raid:** get to the place, hold out against the officers who come (the game's police models), then lose the cops.
+- **A crew coming back:** get there and deal with them.
+- **An inspector or official dropping by:** they're made a person with the role the plan gives them, and come to your place.
+- **A meeting:** whoever the plan names (made for it, with their role), at the place it names.
+
+Anything else is written by IntelEngine as before, and becomes a meeting with whoever set it up if that fails.
+
+**What stopped follow-ups being made:**
+- **"Off limits: gang ground".** A follow-up at your own place on gang ground (Gas Station Xero) was refused as somewhere you'd be trespassing. Your own places are never off limits now.
+- **"1 to 5 objectives".** When IntelEngine wrote more than five steps, the whole mission was thrown away. Now the first five are kept. An empty answer is asked for again, saying what's missing.
+- **"Its place is Vice City Hall, not Health".** "Meet the senior health inspector" was refused because a place is called "Health". A one-word place name now only counts when it's written as a name.
+
+**"Drive my car" means your car.** Tasha was told to drive your car and went for the cars nearby. There was no action for driving your car, so the AI picked the one that takes the nearest empty car (someone else's). Her following also kept pulling her off it. Now:
+- ViceNet remembers the car you were last in.
+- A new action, DrivePlayerCar, walks them to it and puts them at the wheel, with their following paused while they do.
+- The nearest-car action never picks your car. If you just asked them to drive yours and it's close by, that's the car they go to.
+
+**People on an outing know who does what.** On "Drafting Session at Hotel Valetta", the step was "Sit together while Yaneisy drafts memos", and Yaneisy told you to start drafting. Three things fed her the wrong idea:
+- Every outing she organised was also given to her as a job she'd given you: "[YOUR JOB FOR JASON] … The steps are what Jason does, not you."
+- The event said "Job started".
+- Her occupation, Deputy Mayor, matched "deputy", so she was given a police officer's manner: watching hands and exits, questioning people like an interview.
+
+Now an outing is never presented as a job. That applies to its organiser and to companions, and the event says "Hangout started". The outing's own note now says the steps mean exactly what they say: a step naming someone doing something is that person doing it. You only have to be there; they never hand you their part or give you work. Office holders and government officials (mayors, deputy mayors, governors, senators, representatives, council members, commissioners, department directors) now get the manner of someone in public office, ahead of any other match.
+
+## 2.2.69
+
+**Business visits: click one to see how it can end.** On Missions & Hangouts → Business visits, each visit under "Coming up" and "How they went" opens a detail panel. It shows:
+- the visit's ID and the deal
+- each way it can end (agree, refuse, haggle, put them off), with what happens, the money, the relationship and the business consequence, and what comes next
+- the mission each ending leads to: title, who gives it, when it starts, the people, the pay, each step and its place, and whether the quest system checked it
+- the quest system's full payload for that mission, under "Quest payload", so you can verify it
+
+Endings that lead nowhere say so. A refusal that turns into a fight says the fight is what comes of it.
+
+**Follow-up missions are made when the visit is planned.** In 2.2.67 a visit's follow-up missions were written once the visitors walked up. Now a visit led by someone ViceNet keeps gets them written as checked drafts as soon as it's on the calendar, so you can look at them before anyone arrives. When the visitors come, the drafts become that visit's and it keeps the same ID. Once it's decided, that ending's mission starts, or waits for the time it names, and the others are thrown away. A visit that's called off or happens without you throws them all away. Visits by people made up for the occasion still get theirs when they arrive.
+
+**Putting them off can lead somewhere too.** An ending of "put them off without an answer" that has a follow-up ("they'll come back tomorrow for an answer") now gets its mission prepared and started like agreeing or refusing.
+
+The marketing director meeting that never happened was agreed at 10:46, before 2.2.67. Back then follow-ups were only made when the visitors had come for you, and only after you decided. 2.2.67 changed that, and this version makes the follow-ups earlier and lets you check them.
+
+**Visitors say what they're coming about.** The heads-up text a visitor sends when they're close used to be a canned "almost there". It's now written by them: what they want to talk about, in their own words. If it's touchy, private or something they'd rather say face to face, they can keep it discreet ("tell you when I see you").
+
+**Your own destination stays on the map.** Every quest step, hangout, meet-up and moving pin used to put its place back on the GPS, over a destination you'd set yourself. ViceNet now remembers where it last put the waypoint. While there's a waypoint somewhere else (yours), automatic updates leave it alone until it's reached or cleared. Their blips still show, so several quest markers can be on the map at once. Asking someone for directions or tracking a mission still sets the waypoint.
+
+**When your companion drives, it's their driving.** Tasha was at the wheel taking you somewhere, and said "You drive like you're trying to lose a tail". Her situation line told her "Jason is driving with you somewhere. You're riding along", because ViceNet counted any drive with you in the car as you driving. That line now only applies when you're at the wheel. When they drive, they're told plainly that the driving, the speed, the bumps and the route are theirs, and never to talk about yours.
+
+## 2.2.68
+
+**Agreeing to meet by text sets the meet-up up.** You texted Yaneisy to hang out. She said she was at a restaurant and told you to pull up, then that she was outside, by the valet, then "I said I'm here". None of her texts came with the action that sends someone, so nothing was set up and she wasn't anywhere. Your "tonight at 7PM?" was never acted on either. Two changes:
+- When nothing is set up between you, their texting prompt now says so plainly: they aren't waiting anywhere and haven't gone anywhere unless their text sets it up.
+- A reply with no action gets one short follow-up check when your text was about meeting, coming over, hanging out or a time, or when the reply itself talks like a meet-up ("I'm at…", "pull up", "see you at 7"). The check picks what the texts agreed to (meet, visit, pick-up or hangout, with the time and place you settled on) or nothing, and that action runs.
+
+## 2.2.67
+
+**A deal you agree to is followed up.** Jason agreed with the crew at Gas Station Xero, was told their marketing director would meet him that night, and nothing came of it. Two causes. The follow-up mission was only made when the visitors had come for *you* (they'd come for Brandi, though Jason made the deal). And the quest system refused a giver whose number you don't have, which is nearly always the case with visitors. Now it counts whoever they came for, as long as you decided, and a deal made face to face needs no number.
+
+**What comes next is ready before you decide.** While the visitors walk up, every ending that leads somewhere (yes, and no) has its mission written and checked by the quest system: its steps, places and people.
+- When you decide, that ending's mission starts at once, or is scheduled for the time it names ("later that night": 9 PM, "tomorrow morning", "in two hours", "at 11 pm"). Scheduled missions wait in Missions & Hangouts and start by themselves.
+- The missions of the endings that didn't happen are thrown away, with the people made for them. If they leave without an answer, all of them are.
+- If one can't be written it's tried again when you decide. If that fails too you're told, and there's a *Try again* on the Intel Engine page.
+- One AI call per ending, made in the background. Off: *Business: get what comes next ready before you decide* (Intel Engine page).
+
+**Every visit, grudge and ambush has its own ID**, like `BV-1227-1044-K7Q2` (what it is, the day, the time, and four characters of its own): BV business visit, GR grudge, AM ambush, PH police hit, CH companion hit, FV friend's visit, CV companion's visit. The log and the missions that come of it carry the same ID. The last 100 are kept with your save, with how they ended.
+
+**"Now" is a list.** One line per story: ID, what, who, for whom, why, how it went, when. Click one for the rest: every way it can go in plain words (your money, you and them, your business, what comes next), which one happened, and for the endings that lead to a mission, that mission: its steps, places, people, whether it passed the checks, and the exact payload the quest system has, with a Copy button. ("started 5 min ago ago" is gone too.)
+
+**Everyone has a family from the start.** Tasha Thomas had none. Since 2.2.60 a family was only thought up when a hangout needed one, so most people had nobody on record and made something up when asked. Now everyone ViceNet keeps has at least three relatives: at the first start for those you have, and as they're made for new ones. Anyone else gets theirs the first time they talk or you open their page.
+- They fit the age (children rather than parents for the old) and the bio (someone orphaned has no living parents; a relative the bio names is that person). Real sisters have the same mother.
+- They know them by name when it comes up, and new bios use the same names. No AI calls.
+- They're on the World tab, where *make the character* makes one a real person.
+
+## 2.2.66
+
+**Vice Hearts, rebuilt on ViceNet's own systems.** It kept its own list of couples, its own affection score, its own date detector and its own gift and text counters, next to the ones ViceNet has. Now:
+- Who's with whom is their **bond**. A small record on it holds the stage, what you agreed, the dates and what's between you.
+- How they feel is the **relationship** ViceNet keeps anyway (affinity, trust, familiarity, romantic interest). There's no second score.
+- Living together is a **shared home**, a date is a **hangout**, a present is a **gift**, and memories are ViceNet's memories.
+
+**Stages.** Casual, dating, a couple, engaged, married, separated, over. Nothing advances by itself, however much someone likes you: it takes both of you agreeing. How they feel decides how they answer.
+
+**Exclusive only when you agree to it.** Dating or being a couple isn't exclusive until you've both said so. Seeing someone else is only cheating after that.
+
+**Jealousy needs something real.** Your partner has to have seen it, or been told by someone who knows. Talking, a hug, a dinner or standing next to someone is never proof. A witness who isn't your partner knows a secret now, and can tell.
+
+**Everyone has their own preferences:** who they're into, casual or serious, exclusive or open, how fast. They're assigned once and never guessed from looks (a bio that says so counts). You can change them on the World tab, or switch orientation off in the settings. Only adults, never family.
+
+**14 romantic hangouts** in the Hangouts tab under *Romantic activities*: coffee, dinner, sunset at the beach, a movie date, shopping, a double date, meeting their family, meeting their friends, an anniversary, a special night out, talking it out, looking at a home together, an engagement celebration and a wedding.
+- Each is offered only when it fits: a wedding needs an engagement, an anniversary needs the day.
+- A partner invites you on one about half the time, using the invitations there already are.
+- A date gives one reward, not a hangout's and a date's.
+- Missing a date is something between you until you talk about it. Talking it out doesn't promise they'll make up.
+
+**New things they can do:** flirt back, ask you on a date, agree to a relationship, agree to be exclusive, talk about what's wrong, turn a proposal down, ask you to move in, take a break, and get back together.
+
+**When a partner dies,** the one left behind keeps them as their late husband or wife, with their memories, and nobody takes their place. Reviving them with Adrenaline puts it back as it was.
+
+**Lighter.** It looked at everyone around you every 3 seconds. Now it looks at the few couples on record once a minute, and reacts to what happens. It never asks an AI model or takes a picture. A prompt gets one short fact ("Jason: your boyfriend; exclusive.") or nothing at all.
+
+**Your old Vice Hearts data is moved over once.** A bond that's already on record wins, conflicts are listed in the plugin's log, and the files are copied to `before_vicehearts_2.2.66` first. The old "dating" becomes "a couple", exclusive unless it was open.
+
+**For mods:** `GET /api/v1/romances`, `GET|POST /api/v1/actors/{id}/romance`, six decorators, and the `relationship_confirmed` event. OStimViceNet's scenes and witnesses count, once each.
+
+Not done or limited:
+- A movie date is the evening at a real theater: the game doesn't show a film. A wedding is a hangout with the guests, without a ceremony animation.
+- Moving in at *your* place needs a residence that's yours in the World Registry.
+- Dates start and end by ViceNet's hangouts; whether a given place works in game is up to the game's map, as for any hangout.
+- Not tested in game yet.
+
+## 2.2.65
+
+**Includes the merge of #143** (Zombix to heal and Adrenaline to revive, from your own inventory). It was merged next to 2.2.64, so 2.2.64's files didn't have it. It needs this version's `ViceNet.asi` as well as `ViceNet.exe`.
+
+**People know the people they work with.** Anyone in an organization knows at least 10 others in it by name and by what they do, or everyone when there are fewer:
+- government and politics: people across the government, their own office first
+- party members: people in their party
+- police officers: their department, then other departments
+- gang members: each other, and always their leader
+- companies and your crew: each other
+
+It's mutual, it stays the same between sessions (`colleagues.json`), and it isn't friendship: no affinity, familiarity or memories come of it, and no AI call. The names are only in someone's prompt when what you say is about it. Nobody introduces two people who know each other this way.
+
+**Gang members and police officers are in Organizations.** Whoever the game puts in a gang or a police department becomes a member when ViceNet keeps them, and the ones you already have are added on the first start. Officers go to the department of their area: VCPD, Vice Beach, Hamlet, Vice-Dale County and so on. Paramedics aren't police. A membership you end stays ended.
+- A dead person's World tab was empty: it only looked among the living. It now shows what they were in, "until their death".
+- The World tab lists the people someone knows through their organizations.
+
+**NPCs page: remove persistent, erase memories.** For one person (their page), the ones you select, or every persistent person:
+- *Remove persistent* makes someone ordinary again. Make them persistent again within about two hours and they get their old ID back. People with you, on your payroll or in a running mission are left as they are.
+- *Erase memories* keeps who they are and removes what they remember, with their relationships and your texts if ticked.
+- One person can be cleared from their page.
+- Before clearing or erasing, the save chain's files are copied to `before_clear` (the last five).
+
+**IntelEngine, Log & nemeses.** The number of nemeses, alive and dead, a search, and *Remove* for one, the selected, the dead or all. The page only showed the top 10. "Make peace" (on) also stops them disliking you, so they don't come back as an ordinary enemy.
+
+**Plugin Hub.**
+- *Intel* is now *Intel Engine* and *Sever* is *Enterprises, Debts, Extortion*, with descriptions of what they do today. They're the first two.
+- Every plugin has its own address (`/plugins/intel`), so you can link to it, reload it and go back.
+- *Kidnap & Ransom* and *Crime Syndicate* are removed.
+
+**Changed defaults:** enemies, nemeses and gang members are picked for stories only near their home or work. A choice you've already saved is kept.
+
+## 2.2.64
+
+**People from the World Registry know who they are.** Hana Tanaka (State Representative) came out as a real estate broker who "shares a surname with the senator". Yaneisy Soto (Deputy Mayor) came out in private equity. Their ped model's job ("corporate professional") overwrote the office, and the profile writer was never told it.
+
+What happens now when someone from the registry is made into a character:
+- Their office, organization and party go into the profile as fixed facts, and their occupation is their office's title.
+- Their model's job never replaces it.
+- Others in the records with the same last name are named as other people, and not family unless that's on record.
+
+Characters already made wrong are put right about 45 seconds after ViceNet starts. Their occupation is corrected at once, and their profile is rewritten in the background if it doesn't say who they are. They're also given a memory of who they really are.
+
+## 2.2.63
+
+**No more introductions between people who already know each other.** Thaddeus's outing had you introduce Odalys to Alma, who are cousins on record. Every introduction step, in a mission or a hangout, is now checked against what ViceNet keeps:
+- family and other bonds (from either side)
+- living together or working together
+- an acquaintance or more between them
+- a thought-up contact who became the other person
+
+IntelEngine is told who already knows whom and is asked again if it gets it wrong. Anything that still gets through is fixed before the quest is made: two of its people who really are strangers are introduced instead, or it becomes a talk with the second person.
+
+**A political reception is with his people in power.** Thaddeus's "political reception" came out as drinks with his family. The model had been given his list of officials and left them all out. For a political reception (officials) or a property owner's gathering (owners), at least one of the organiser's own people in power is now required in the meeting and the time together. The title and offer have to say what it is. If IntelEngine leaves them out it's asked again. If it still does, up to two are added, and the introduction is one of them meeting someone new.
+
+**Friends along are tick boxes.** In the hangout maker, "Friends along" is a list of tick boxes with a search box and a count, instead of a Ctrl-click list.
+
+**Drunkness comes only from drinking in the game.** The LLM actions that changed it (IncreaseDrunkness, DecreaseDrunkness, ClearDrunkness, SetDrunkness) are gone, and nobody starts out drunk at random. It goes up only from:
+- an alcoholic drink you hand them with the game's hand-over (they drink it)
+- an alcoholic drink in their hand (sipped over about two minutes, counted once)
+- the game's own drinking scenarios, per minute while they're at it
+
+A shot or neat spirit counts more than a cocktail, and a cocktail more than a beer or wine. Root beer, coffee and soft drinks never count. They sober up only after a while with nothing to drink (10 real minutes by default), then at the set rate. All of these amounts are settings on the plugin's page.
+
+## 2.2.62
+
+**Calm Down works on companions again.** The general "calm down" (for anyone talked down) sat ahead of the companion's own Calm Down and always ran instead of it. A companion was only cleared for a moment, then their own fight logic put them straight back on whoever it was. Now a companion's fight state is reset too: no foe, no fighting for 20 s, and following you.
+
+**Companions no longer stand aiming at walls.** A companion in fight stance with nothing to fight now lowers their gun and follows you after 4 s. That means nobody is fighting you, and the hostile the game still counted is out of sight, isn't shooting and isn't within 15 m. They don't react for 3 s, then get their own reactions back. A real attack, or you fighting, starts it again.
+
+**Someone who walks over to talk doesn't arrive in silence.** Patrice ran over to say something, the line was dropped on the way (the fight around her), and her walk kept going. She ended up standing next to you with nothing to say. Now, if the line isn't said, the walk over stops too. If they do arrive, they say it (2.2.59).
+
+**A visitor who drives over gets out before talking.** Priya counted as arrived as soon as she pulled up within talking distance, so she said her piece from the driver's seat. Now a visitor in a car is never "arrived": they park, get out, walk up, then talk.
+
+**Answers to you aren't dropped for repeating.** You asked Priya about the cash three times. Each answer was about the cash, so the repeat check threw it away, asked again, threw that away too, and she said nothing. When you've spoken to someone, the second try is now said, even if it goes over the same ground. Only an empty answer, or one word for word the same as before, is dropped. If the second try fails, the first answer is said.
+
+**Talk packages wait for the line.** The countdown before a conversation package is removed now pauses while that person's line is still being written or played. It starts again from the full time once the line is out. A short visit doesn't end while their answer is on its way, or for 35 s after you last spoke to them.
+
+**No more walking into walls.** A walk ViceNet sent someone on is given up if they get no closer (2 m) in 40 s, even if they keep moving. They stop where they are. Before, sliding along a wall counted as progress, so the route was asked for again and again for minutes. A visitor heading back to a car they can't reach tries its other side once, then waits where they are. They're seated in it once you're 60 m off, as before.
+
+**Companions whisper only while you're crouched.** They also whispered when you were somewhere the game had warned you off, or on gang ground, or after you'd said "keep quiet", and whenever the model wrote a whispering tone. Now a companion's line is whispered only while you're crouched (they crouch with you). Somewhere you shouldn't be, they keep it short and stay alert, but in their normal voice. In a car they never whisper, as before.
+
+**End a hangout by saying so.** Telling whoever planned it, in person or by text, ends the outing at once. For example: "I enjoyed this but I think it's time we end the hangout", "let's call it a night", "I have to cancel tonight". This works for one under way or one scheduled for later. They remember you ended it. Before, it depended on their LLM picking the CancelHangout action.
+
+**NPC links with a ViceNet ID open the NPC.** Links from the World tab's connections and the World Registry's members used vn- IDs, which the NPC page didn't accept. It does now, and the connections link to the person's own record.
+
+**The dashboard shows the last scene description after you move.** It showed "No scene description yet" as soon as you'd moved 60 m from where the last picture was taken. Now it shows that description, marked as where you were. NPCs still only get it while it's about where they are.
+
+## 2.2.61
+
+**Includes the merged community changes.** Unicode-safe dialogue capitalization (#135) and the Interact menu (#136) were merged on GitHub after 2.2.60 was built, so this is the first build that has them. It also has the police-companion fix that was merged earlier but missing from the last few builds.
+
+**OmniSight does more with the same pictures.**
+- **One request per screenshot.** It returns the place, the people (what they're doing and wearing, their condition, what they hold), vehicles and their condition, objects and goods with readable prices, signs, hazards and the object at the centre.
+- **No extra requests.** The scene inventory and the object name no longer send the picture again. That was up to three vision requests per screenshot; now it's one, with a shorter prompt and no copy of the previous description.
+- **Identity comes from the game, never from looks.** A person in the picture is tied to a game ped only when the ped's position, projected with the camera as it was when the picture was taken, fits their box, including the size for the distance. If two fit, or none, they stay anonymous.
+- **Game data stays the authority.** Health, combat sides, ownership, money and quests always come from the game. A gun in a picture is not hostility, a chair is not something to sit on until the game has a real spot there, and money in a picture is not a payment.
+- **Each NPC knows only what they could have seen.** That means people within 30 m, in the same building (a car doesn't block the view). Someone in another room or far away doesn't get the camera's view.
+- **In conversation.** A line gets only the visual facts it's about: an outfit, a car, where to sit, prices, "that thing", or the place. A plain "hello" gets none, and the context budgets are unchanged.
+- **Outfit check.** Someone asked to wear a skirt but seen in jeans is noted as a likely mismatch. They won't claim the skirt, and the saved outfit is left alone.
+- **Situations.** During an ambush or another danger, visible damage, hazards and injuries are added to the situation, only for those who could see them. Sides never change because of a picture.
+- **Staff at work.** When seating, a counter or a desk is seen, staff use the place's own spots a little more often. They still only use spots the game really has; with none, they stand as before.
+- **Jobs, events and business visits.** They get one short line about what the surroundings look like.
+- **Change detection.** Clothes changes and vehicle damage are detected locally, without asking again. Duplicates are skipped, and these events are never turned into memories by themselves.
+- **For mods.** New read-only API endpoints and decorators expose the cached results; none of them ever takes a picture or makes a request.
+- **Dashboard.** The OmniSight page shows the structured frame, recent observations, what any NPC could have seen, and usage (requests per screenshot, requests avoided, tokens from the AI call log).
+
+**People in a car talk only with the people in that car.** Alma, riding with you, was chatting with Kevin in his own car next to yours. Now someone in a car talks only with the people in the same car. They still see what happens outside: fights, events and shouting. The game now reports which car each nearby person is in.
+
+**People who come to see you remember why.** Mai came along as Flor's friend, then told you "You texted me". Anyone who comes over (a visit, or a friend brought along) now keeps the reason for six hours, in their prompt and their memory. If you didn't text or call them, they won't say you did.
+
+**Group outings bring a group.** Networking dinners, meeting friends or family, after-work drinks, parties, receptions and beach days now bring 2 to 5 people for you to meet, mostly 2 to 4, instead of one. When the organiser's real contacts run short, their thought-up contacts fill the rest. A hangout can now bring in up to 5 new people.
+
+**People in business know people in power.** People whose work puts them near money personally know a few office holders and property owners from the World Registry. That covers business owners and managers, investors, real estate, finance, law and the wealthy.
+- About 8 in 10 of them do; anyone else rarely (about 1 in 8).
+- The choice is made once per person and kept.
+- They bring it up when the talk turns to politics, property or introductions.
+- They can take you to a political reception, a property owners' gathering or a dinner, where that person is made real.
+
+**An NPC's connections are on their World tab.** It shows:
+- family, friends and coworkers, with the relationship;
+- who else they know;
+- people known only by first name so far;
+- people in power they know.
+
+From the tab you can add or remove connections (search by typing), add a name-only contact, and make any of them a real character.
+
+**The New Organization form picks from lists.** Type, leader, parent organization, jurisdiction, the game's groups and gang models are now searchable dropdowns, in the edit form too. All the other organization settings are unchanged.
+
+**Your employees are in your crew.** They're added automatically when hired, or when found on the payroll, and removed when fired or dead. People you add to the crew by hand are left alone.
+
+**Uninstalling and Whisper are on the dashboard; the zip no longer has uninstall.bat, install-whisper.bat or install-whisper.ps1.**
+- The new Uninstall page (under System) works with the game closed. It removes ViceNet.asi, the Luau scripts ViceNet.asi wrote and the plugins\ViceNet folder.
+- You can keep your settings, keys, saves and voices (moved to ViceNet-backup next to the build) or delete them for good.
+- ViceNet.exe closes and a small script finishes the job. VISE and the game aren't touched.
+- The local Whisper is installed and removed on the same page or the Whisper page.
+- install.bat no longer downloads Whisper.
+
+**Nemesis deaths are marked.** The death notice says "(nemesis eliminated)".
+
+**Crash investigation (no change made).** Both crashes today, and every crash dump since Dec 19, end in the game's own crash handler. The crashing thread is the game's: a breakpoint at the same spot in the game code, called from the game's job threads. Its stack has no ViceNet code on it, nor VISE or any other mod.
+
+## 2.2.60
+
+**New people in a hangout are made, not refused.** Kiara's networking dinner failed with "new:phil isn't a person ViceNet keeps", even though Phil had just been made. His placeholder sat in a list of people (a step's participants, the outing's people), and only single values were swapped for the person made. Now every list is swapped too, including the hangout's own participants and its surprises. A placeholder the plan used but never described is made up from it instead of failing the outing: the name it gives, plus a last name.
+
+**Everyone has family.** Someone with no family on record now has some thought up: a mother, father, brother, sister, cousin, aunt or uncle. They share the family's last name; a cousin has their own. They're kept with that person, so the same names come back. When a hangout brings one in, they become a real person with an ID and the right bond: parent, sibling or family.
+
+**Coworkers are people at the same workplace.** For after-work drinks, the people ViceNet keeps who work at the same place now count as coworkers, by the work place in their schedule or their ViceNet job. If there are none, coworkers at that workplace are thought up and kept the same way. When one is brought in, they get a coworker bond and work at that place. Someone with no workplace on record still has no coworkers.
+
+**A rare crash risk is gone.** A person's name could be read while it was being written in the background. It's now read safely.
+
+## 2.2.59
+
+**People understand what's going on around them.** Events are now joined into situations, and each person who was there knows that situation from their own side. Situations include an ambush, an escape, a business visit that turned violent, a hangout or a romantic moment.
+- **Sides.** Each person knows who is on their side and who is hostile. A known name doesn't make an attacker a friend. A warning or encouragement meant for an attacker goes to you instead, and an attacker's name is replaced by yours in such a line.
+- **What kind of fight it is.** It comes from who started it: an ambush (several attackers, no cause), an unprovoked attack, a fight you started, or a business dispute.
+- **How sure they are.** Things are confirmed, likely or unknown:
+  - driving off fast with them in the car after an attack is "probably trying to get away";
+  - someone you hit while escaping is an attacker only if ViceNet knows it was one;
+  - the police are "likely" until there's a wanted level.
+- **Danger ends on its own clock.** Getting into a car or a pause in the shooting doesn't end it. It is over after 180 s (configurable) with no real threat. People react to the aftermath once and then move on.
+- **Interruptions are remembered.** A moment an ambush interrupted is paused, and they remember it was interrupted when it's over.
+- **One memory per situation.** Each person gets a single memory of the whole situation, not one for every shot.
+- **Actions fit the danger.** During danger, leisure actions (plans, emotes, hangouts) rank lower, and combat, safety and escape actions rank higher. Mods' actions count by their tags.
+- **Mods can report their own activities** with optional event fields. Events without them work as before.
+- **No extra AI calls.**
+- The Event Bus page has a new **Active situations** section. It shows each situation, its sides and facts, and, for any person, the exact lines their prompt gets.
+
+**Talking to someone in a fight gets a real answer.** What you say to someone in a fight, or just after one, is now answered by the conversation model, from what you said, the situation and who they are. Before, it got the combat model's one-line bark. The combat model still makes the quick shouts of the fight itself. This is a setting.
+
+**Other conversation fixes:**
+- **Repeats.** When a reply to you would repeat an earlier line, it's asked again for new words, never "nothing". Before, Magdalena gave no answer at all.
+- **A car crash is not a fight.** It no longer counts as one: a passenger isn't "part of combat" unless someone is really fighting.
+- **Someone who walks over to talk now talks.** They say what they came to say, even if a more urgent line came in meanwhile.
+
+**Gifts and drinks:**
+- People know what you gave them, and what you gave others.
+- A drink you bought at a bar and handed over is a round.
+- People treat a gift as a courtesy and draw their own conclusions from what happened before. They don't ask why.
+- Someone who got hers first doesn't complain she didn't get one.
+- A gift diary entry is no longer written backwards.
+
+**Standing near you:**
+- It doesn't count while you're in a car.
+- Someone who walks up to you is "standing near you", not the other way round.
+
+**Hangouts:**
+- **A set time.** A hangout can be set for an in-game time: from a text ("tonight at 9"), an invitation or the dashboard. Missions still start right away.
+  - The offer only expires until you accept it.
+  - More than 2 game hours late cancels it, and everyone in it knows.
+- **People they know but you haven't met.** Someone with no friends, or nobody in business, on record still knows people. First names are thought up for what the hangout needs and kept with that person.
+  - Most people near Downtown and Ocean Beach know someone in business.
+  - When a hangout brings one of them in, they become a real person with a last name, a ViceNet ID and a friend bond.
+- **Food and drink places.** Food and drink steps only use places that sell them: Convenience Stores, Fast Food, Cafes & Takeout, Liquor Stores, Bars and Street Food.
+  - Places are sorted into these groups by name and category, because ViceNet can't read the game map's icons safely.
+  - Any place can be corrected on the dashboard (Hangouts tab).
+- **Relationship changes on the HUD.** A notice on the left shows how much more or less someone likes you during a hangout or after it ends.
+
+**Walking and cars:**
+- **Cars in the way.** Someone ViceNet walks (a companion, a walk to someone) who's stuck against a car for more than a second now steps around it to standable ground, then carries on. This doesn't apply to the car you're getting into or the car they're walking to. Nothing else about walking changed, and there are no teleports.
+- **Parked cars face along the road.** ViceNet sent headings in degrees and read road headings as degrees, but the game uses radians. Cars at the kerb faced random directions. Headings are now converted both ways, and each car is turned once it appears.
+
+**Dashboard:** clicking a person opened "nobody with that id". It opens them again.
+
+## 2.2.58
+
+**The World Registry now drives what happens, not just what people know.** Jobs, hangouts and business visits now use the registry's real owners, officials, organizations and properties.
+
+**What a job is told about depends on what it's about.** IntelEngine used to get the same nine offices for every job. Now it gets the records that fit the job:
+- a property job gets the property, its owner, who answers for it and the buildings around it;
+- a government job gets the offices nearest the giver;
+- a political job gets the parties' people;
+- an organization or gang job gets the giver's memberships and the gangs around them;
+- a business job gets your businesses' buildings;
+- a hangout gets the organiser's circle.
+
+The records are sent as references within a budget, so a job never carries the whole registry. The world-context API now returns the property there as references (owner ID, name and type, responsible person, manager, occupants, organizations, access, coordinates), sorted by distance with a stable tie-break. Every value is the one after mod and dashboard changes.
+
+**People from the registry are checked before anyone is made.** A "rec:" person can now be in any part of a job (any step's person, list of people, participants, locations). Every one is checked first, and only then are any made into full characters. So a job that names a dead or unknown person is sent back without making anyone.
+
+**Neighbouring buildings stay separate.** A named building now matches only a record of that name within 80 m at a fitting height. Two buildings next to each other used to become one record. Ties go to the lower ID.
+
+**Your business can rent its building.** 2.2.56 made every building your staff work in yours. Now:
+- The building keeps its registry owner, and your business is recorded as a business in it.
+- One building can hold several businesses.
+- You become the legal owner only when that's confirmed: from the dashboard, by a mod, or by a verified purchase.
+- Buildings 2.2.56 made yours automatically go back to their owner. A dashboard or mod change still wins.
+- People who know the place know who runs the business and who owns the building, and that the two aren't the same.
+
+**Each party's chair is in their own party.** The chairs used to get a party from the random split, so the Republican chair could be a Democrat. Older saves are repaired on load. A membership you or a mod set is left alone.
+
+**World events pick the right person.** Who an event is about is now drawn from everyone who fits, not the first office holder on the list. The draw is weighted by:
+- how they stand with you;
+- whether the giver knows them;
+- whether they live or work near the giver;
+- earlier jobs with you;
+- whether they're free.
+
+Dead, busy and hostile people are left out, and the same event doesn't come round again soon. Personal favours come only from people who know you well enough, using the relationship levels ViceNet already has. A job has to use the person it was given ("Use exactly them"), and the check comes after IntelEngine writes it. Its template, category, records and parent job are saved before it can start. A visit's start event is no longer lost when it starts before its record is saved, and each event goes out once.
+
+**18 new world events:**
+- Property:
+  - an introduction to a property investor;
+  - a property inspection;
+  - meeting your landlord;
+  - a commercial property viewing at an asking price;
+  - the purchase;
+  - a tour of an investor's properties.
+- Executive transport.
+- Business:
+  - a business associate introduction;
+  - meeting a company's head.
+- Government:
+  - a government contract;
+  - a community meeting;
+  - driving an official.
+- A political reception.
+- Organizations:
+  - a private meeting with an organization;
+  - an introduction to an organization;
+  - helping settle a dispute.
+- Social:
+  - following up with someone from an earlier job;
+  - checking on a friend.
+
+The 17 existing events are kept.
+
+**Buying a building only goes through with the money.** The viewing names an asking price. Answering "interested" means you agree to that price, and the sale becomes the next meeting with the same owner, open for 7 days. The building is yours only when the agreed amount was really paid to that owner in the sale (the payment record). It won't go through if:
+- you paid less;
+- the payment failed;
+- the owner changed in the meantime;
+- the agreement expired.
+
+It changes hands once, however many times the completion is seen. That one step can pay more than the usual $100,000 limit, because it's the price you agreed.
+
+**8 new mission templates**, in groups in the Mission Maker:
+- a personal assistant job;
+- an afternoon driver;
+- event preparation;
+- meeting a friend's contact;
+- a business referral;
+- helping with a move;
+- receiving an important guest;
+- checking a business location.
+
+The Mission Maker and the test tab can also bind a job to a person, a property or an organization from the registry.
+
+**What a job leads to.** When a meaningful job ends (a greeting doesn't count), its outcome is written on it. About 25% of them (Settings) become eligible for a related job later, offered at IntelEngine's next turn when the giver has nothing going with you. A failed job never leads to a good one. There's one follow-up per job, saved with the registry, so a reload can't offer it twice. Quest cards show:
+- the template;
+- the category;
+- the job it came from and the one it led to (click to open them);
+- the outcome;
+- the records it's about;
+- the agreed price.
+
+**15 new hangouts with the organiser's real people:**
+- meet the family;
+- a house party;
+- a poolside afternoon;
+- an upscale dinner;
+- a business networking dinner;
+- after-work drinks;
+- meet my friends;
+- a property owner's gathering;
+- a political reception;
+- a clubhouse hangout;
+- a double date;
+- shopping and lunch;
+- a birthday;
+- friends at the beach;
+- introduce me to your circle.
+
+Each one is offered only when the organiser has what it needs:
+- family on record;
+- coworkers;
+- a host with a place;
+- their organization;
+- seeing you (for the double date);
+- a real birthday today;
+- close enough to you.
+
+When a template doesn't fit, the dashboard says why. The people are ones they really know, in this order: family, coworkers, their organization, friends, people from earlier hangouts. Someone new comes only when nobody fits and the template allows it (Settings). A registered property can be the venue when it's open to the public, or when the host or the organiser owns, manages or lives there. A private home is never picked just for being near. The outing then uses exactly that place, and its ID goes on the job.
+
+**12 business visit scenarios with real people**, inside the usual visit (the same stages, decision, outcomes, quest and timeline):
+- a returning customer, or one who brings someone they know;
+- a private event booking;
+- a company client;
+- a department official needing a service;
+- the building's owner;
+- an investor;
+- a networking visit;
+- an employee's acquaintance;
+- an organization's representative;
+- a complaint;
+- an official's courtesy call.
+
+The visitor is that real person, brought in as themselves (in their own car when they have one). A scenario whose person doesn't exist isn't offered:
+- a returning customer needs someone kept on record who has been there;
+- a complaint needs a bad experience on record;
+- the owner's visit doesn't happen when you own the building.
+
+People who came to talk never attack on a no. Bookings, investor visits and courtesy calls take no money at the visit. About 30% of the daily visits are a scenario when one fits.
+
+**Dashboard:**
+- World Registry > Events:
+  - filters by kind;
+  - giver, person, property and organization selectors;
+  - Generate and send offer, Start now, and Preview selection. The preview shows what would be picked, with no IntelEngine call and nobody made.
+  - the follow-ups list.
+- Hangouts:
+  - kind filter;
+  - "which fit them?";
+  - host and venue selectors;
+  - Random eligible hangout;
+  - Preview people and venue.
+- Business visits:
+  - pick the business, the scenario (or a plain kind), the visitor and the organization;
+  - Initiate, Preview, and Cancel the planned visit there;
+  - each card shows the visitors with their jobs, the organization, the building, the live stage, people and cars expected and made, the outcomes, the choice made, the quest, any blocker, and the timeline.
+- Settings: the follow-up share, and whether hangouts may bring someone new.
+
+**People bring up what they really have.** Now and then, and always when you ask ("introduce me to your friends", "know anyone who owns property?"), people can mention real things: a friend's place, their family, someone they know in business, their organization's people. What they can mention depends on how well they know you. Mentioning it isn't a plan: if you want it, the usual hangout and invitation actions make it real.
+
+**For mods:** quest events now carry:
+- templateId;
+- category;
+- parentQuestId;
+- giverId;
+- participantIds;
+- propertyIds;
+- organizationIds;
+- outcome.
+
+The quest API shows the continuity. New endpoints are listed in the API docs.
+
+Not done or limited:
+- Walk-in customers aren't kept people, so a "returning customer" is only someone ViceNet keeps who remembers being there.
+- Property prices are ViceNet's own, set by type and area, not the game's.
+- Nothing here is tested in game yet.
+
+## 2.2.57
+
+**A fight that's over is over.** After the fight at Rico's, the game left combat flags on: on you, on your staff, on the people who ran. ViceNet took each of those as a fight still going on, and they kept each other going:
+- Your flag counted as real because someone near was flagged "in combat with you", and their flag counted as real because yours was on.
+- The plugin sent your staff into "your fight" every second while your flag was on, so they stood around in combat with nobody and kept worrying about people running and people on the ground.
+- Anyone flagged in combat nearby kept the "danger" switch on. That switch turns off the calm that stops people reacting to you just standing next to them, so it stayed off.
+- Bystanders kept being released into panic.
+
+Now:
+- Someone counts as fighting you only when they're shooting or swinging at you, pointing a gun at you, or in combat with you and coming at you. A combat flag alone never counts, and your own staff never count.
+- Your staff join a fight only when someone near you really is fighting you.
+- The danger switch is someone shooting, or someone fighting *you*, never a flag left on someone.
+
+So the calm comes back once a fight ends, people stop reacting to you as if one were going on, and your employees stop worrying about it.
+
+**Nobody turns on you for nothing, and anyone who does knows why.** Hector, a car wash attendant, turned on you a few seconds after you said "hey whats up". The only "reason" was you standing near him while the danger switch was stuck on.
+- When someone starts a fight with you, ViceNet now works out why and tells them, in their own fight note ("you got into a fight with Jason, because Jason pointed a gun at you"). The reasons it looks for:
+  - you hit them;
+  - you pointed a gun at them;
+  - you were shooting near them;
+  - they hold a grudge (and what it is);
+  - you're wanted and they're police;
+  - the game's own relationship says their group hates you (a gang on its ground), or they're in a gang;
+  - you went for someone with them;
+  - you have a weapon out right next to them.
+- If there's no reason at all, the game's "you're in my space" reaction is called off and they go back to what they were doing. Visitors, a hostile visit and anyone ViceNet sent at you keep their own reasons.
+
+**Business visits say what really happened.** The two health inspectors came for Brandi, who couldn't be reached. Their walk to her failed again and again for two minutes while you stood 25 m away. Then a fight broke out, they ran, and the record said "said their piece and headed off (Jason was there)".
+- If the person they came for can't be reached twice in a row and you're within 40 m, they come to you instead.
+- The outcome now says what happened:
+  - they got caught up in a fight and left;
+  - they never got to talk to anyone;
+  - they dealt with the staff without seeing you.
+- "(Jason was there)" is only added when they actually dealt with you. "Nearby, but they never dealt with him" is written when that's what happened.
+
+## 2.2.56
+
+**The World Registry.** This is one persistent set of linked records, kept per save chain in `world_registry.json`:
+- who owns each property, who manages it, who's responsible for it, who lives or works in it, and who has influence there;
+- which organizations exist and who leads them;
+- who holds which office;
+- the two parties;
+- the game's own gangs and the player's crew, and where they have influence;
+- how organizations stand with each other;
+- official vehicle profiles.
+
+It's plain data: no AI call creates, assigns or looks anything up in it. Records are made deterministically, so the same save chain always gets the same people. Where they can be, they're made lazily: a property's owner the first time someone asks, a politician's full character only when they have to appear. Everything is on the external mod API and the new **World Registry** dashboard page.
+
+- **Properties.** The legal owner is kept separate from the department that manages a building, the official responsible for it, its property manager, its occupants, and any organization that uses or influences it.
+  - An official overseeing a building doesn't own it: Vice City Hall belongs to the Vice City Municipal Government, the Office of the Mayor uses it, and the Mayor is responsible for it.
+  - Government buildings come from the game's own places, and only clear cases are used: police and sheriff stations, fire stations, city halls, the federal courthouse, the state prison, Coast Guard and military sites, the U.S. National Mail Service, public libraries, community centres, and state and national parks. A town's government and a county's are named after the town or county the game gives; Vice Beach counts as its own city.
+  - Hospitals, schools and other places that could be public or private get no government owner.
+  - The player's businesses are the player's property, with the manager as property manager.
+  - Any other place gets an owner the first time someone asks who owns it: an individual, a family, a company in the district, or the district's big investor (who builds up a portfolio). It's the same owner for everyone, every time.
+  - Access (public, restricted, authorized personnel only, private residence) is context only: it never changes the game's trespassing.
+- **Organizations.** Governments, departments, parties, campaigns, corporations, institutions, gangs and crews all use one structure: leader, members and roles, parent organization, jurisdiction, wealth, vehicle profile.
+  - The institutions are fictional and configurable: the United States Federal Government, Senate and House, federal law enforcement; the Government of Leonida with the Governor's and Lieutenant Governor's offices, the State Senate and House, and eight departments; Vice City's municipal government with the Mayor's office, the City Council, the VCPD, planning, the housing authority and fire rescue.
+  - Departments get no building unless the game has a place for one.
+- **Offices.** There are 30 persistent positions, each with a static, fictional holder:
+  - two U.S. Senators with distinct seats, two U.S. Representatives, the Governor, the Lieutenant Governor, Vice City state senators and representatives, the Mayor, the Deputy Mayor, three council members and a county commissioner;
+  - both party chairs, the department directors, and two chiefs of staff.
+
+  There's one holder per office, and nobody holds two elected offices or an office and a directorship at once (a party post can go with an office). There are no elections, votes or budgets.
+- **Politics.** There are two parties, the Republican Party and the Democratic Party, plus independents. A partisan office holder's party comes from a configurable split (50/50 with 8% independent by default), seeded by the office, never by how someone looks, where they live or who they are.
+  - Department directors and staff have no party unless one is given.
+  - A party is never portrayed as anything: people act as who they are.
+  - Occupation, party, office and memberships are separate fields.
+- **People.** A lightweight record (name, occupation, office, party, wealth) is enough for others to know who the Governor is. It becomes a full ViceNet character only when they have to appear: a job needs them, the player meets them, or you click "Make the character".
+  - Their look comes from the game's own ped models by what they do: a formal corporate model or an old-money one for officials, office workers for aides, high-end private security, premium drivers. A gang member gets their gang's own models (`_ldr_` for leaders).
+  - The look is picked once and kept. No bio is written for it.
+- **Official vehicles.** Six profiles: government executive (the Albany Cavalcade XL first, other executive SUVs and luxury sedans), government standard, government security, municipal official, political campaign and government transport.
+  - Only models the game's own vehicle list has are used, in subdued colours, kept spotless or clean.
+  - An official's car is their own car on their record, so it's spawned and parked by ViceNet's existing safe car spawning, and painted with the existing car-colour tint.
+- **The game's gangs.** The registry has 13 of them, one for each of the game's own REL_GANG_ relationship groups, each with the gang ped models whose names carry its tag (where there are any; 4 of them have none). None are invented and none are duplicated: a mod registering one of them again is told to map to it instead.
+  - Someone is in a gang by their relationship group, their gang model, or an explicit membership, never by how they look.
+  - A gang with no leader on record gets a lightweight one when an event needs one. It's marked as made by ViceNet, never as the game's information.
+  - Territories come only from where ViceNet has seen a gang's people. A district two gangs show up in is marked contested. Territory is never ownership and never the game's hostility.
+  - Relationships between organizations (allied, rival, hostile and so on) are ViceNet's own records. The game's relationship groups are never changed by them.
+- **Leadership changes.** When an office holder dies, the office falls vacant. When an organization's leader dies, the senior living member takes over (by role, then by who joined first). If there's nobody to take over, the leadership is left vacant: no random new person is made. Members of the organization get a plain memory of the change, the history keeps the old record, and events go out.
+- **The player's crew** is an organization led by the player. Companions and employees are in it only when you add them on their NPC page; companion, employee and crew member stay separate things.
+
+**What people know.** This is by who they are, not everything for everyone, and only what was asked about goes into a prompt (a few short lines):
+- **Anyone,** when it comes up: the Governor, the Mayor, the parties and the publicly known officials, with their party. They're told that knowing the Governor's name isn't knowing the Governor.
+- **Who owns a building:** a government building's owner is public knowledge. A private one is known only to locals (they live or work within 300 m), the people who run it, and its owner. Anyone else says they don't know.
+- **Government staff:** their department and its head.
+- **Party members:** their party's chair.
+- **Gang members:** their gang, their role, its leader, its friends and rivals, and its places.
+- **Locals:** which gangs are around. They may have heard a rumour about who runs one.
+- **Police:** the publicly known gangs and their leaders.
+- Every name comes from a record, and the prompt says nobody else holds an office or leads a gang.
+
+**IntelEngine.** Its job prompt gets WORLD RECORDS: the main office holders, the giver's own organizations and their leaders, and the gangs around the giver's home. Someone listed there can be in a step as `rec:<id>`, and becomes the real person for it (made once). A made-up official is refused and has to be fixed.
+- There are 17 world events on the quest system: political, government, property and gang. An official's visit to your business and a department inspection are visits. Each step completes only on what really happens: a talk with a topic needs that topic, so a greeting doesn't count.
+- Rewards are usually contacts and goodwill, not cash.
+- 15% of IntelEngine's jobs are world events (you can change this), and each can be made on demand from the World Registry page.
+- Gang events are as often a sit-down or a memorial as trouble.
+
+**Mods.**
+- **Records.** A mod can create its own records. Its change to anyone else's record is a field-level override: only the fields it names, checked against the record's real fields and IDs, and kept with the original value and a revision. The order of precedence, lowest first:
+  - ViceNet's made-up defaults;
+  - ViceNet's core records;
+  - a mod's override, by its priority;
+  - a mod you made authoritative (for a record or a domain);
+  - your own change on the dashboard.
+
+  Removing a mod puts back what was underneath. Mods can register as providers of domains (government offices, party leadership, property ownership and so on); the registry keeps local records, and no mod is called during a conversation.
+- **Events.** 50 structured events go out on ViceNet's event bus for mods and triggers: property, organization, government, politics, vehicle and provider events. They're administrative: on their own they make no dialogue, memory or AI call.
+- **Decorators** for prompts and triggers: `property_owner`, `office_holder`, `party_of`, `organizations_of`, `is_public_official`, `gang_of`.
+
+**Dashboard.** The new **World Registry** page has tabs for properties, organizations, government, politics, gangs and crews, territories, people, vehicle profiles, external providers (their changes, conflicts, authoritative mods, Restore), and events and history. You can search everything, edit any record, add members, set leaders, assign offices and set relationships. Each record shows where it came from: the game, ViceNet, made up by ViceNet, you, or a mod. Your changes persist, and Restore undoes them. An NPC's page has a new **World** tab with their offices, party, organizations (add or end a membership) and property portfolio.
+
+**Not done yet:**
+- An official comes in their official car, but no driver or security escort is spawned with them. The vehicle profile records whether there should be one.
+- ViceNet doesn't keep homes for officials, so "a senator lives near here" isn't known.
+- The game's own hostility between its gangs isn't in the game data ViceNet has, so no gang relationships are imported; ViceNet's start empty.
+- A gang member made for an event is spawned with the gang's own model, and whether the game's gang relationship group keeps them calm at a friendly meeting hasn't been tested in game.
+
+## 2.2.55
+
+**Workplaces take height into account.** Before, only how far across the ground someone was from the work spot counted. A spot two floors up or down, or one on another floor directly above, counted as "at work", and the activity spots they were sent to could be on any floor. Now there's a height range: by default anywhere within 8 m above or below the work spot (about two floors). You can set it on the Employees page, under Locations & ledger. Spots outside that range aren't used, activity spots on different floors are kept apart, and anyone who settles outside it is walked back.
+
+**Choose where staff are stationed, for each place.** On Employees → Locations & ledger, each place has **Staff stationed**: Inside and outside (the default, as before), Exterior only, or Interior only. It applies to every employee and crew member working there. "Inside" is the game's own interior at the spot. With Exterior only or Interior only, anyone who stays on the wrong side for 3 seconds is walked back, out of whatever spot they were using, and only activity spots on the right side are used.
+- **Interior only:** ViceNet looks for a walkable spot inside the building near the work spot (on the game's navigation mesh for people, inside an interior). It does this when you're near the place and staff are there. That spot becomes the staff's base, and they look for things to do within 12 m of it instead of out in the street.
+- **No inside found:** they stay where they can be, rather than walking into walls looking for a door.
+
+**A warning for buildings with no interior.** Every place with staff is checked for an inside when you're near it. When none is found, the place gets a warning: the building may have no inside the game lets anyone walk into. With Interior only set, the staff stay outside until an inside is found. A place that hasn't been checked yet says so. Places marked as having no interior are checked again every half hour.
+
+## 2.2.54
+
+**People who hear you say a name know it.** You told Kiara "im here with flor and debbie", and she still called them "that woman". ViceNet only took a name as heard when it was written with a capital letter, and you type in lower case. Your own lines now count in any case: everyone in earshot learns the names of the people around that you say.
+
+**No more "My bad, that woman."** When someone calls out a name they don't know ("My bad, Flor."), the name is now left out ("My bad.") instead of being turned into a label. A name mentioned in the middle of a line is still described ("the woman in the red top"), and "the man in the none" (when ViceNet had no outfit to describe) is now just "that guy".
+
+**Someone whose part in a job is done knows it.** Jessica Zhang handed you the encrypted flash drive for Kiara's job. Once her step was done, nothing about the job was left in her prompt; it said she'd just run into you. So she said you could have the drive "after you answer my question" and asked for $300 up front, for a drive you already had. Now anyone whose part is done (in a job under way, or one that ended in the last 3 hours) is told what they did ("you already handed the encrypted flash drive to Jason. You don't have it any more, it's done and paid for"), what you do next, and that the person who sent you is alive. Her "Bishop's dead" came from a different Bishop she knew who died. They never get the chance run-in note.
+
+**Handing something over is free unless the job says otherwise.** The person holding an item for you is told it's already arranged and you owe them nothing. A price is only asked when the step has one, and then only that amount.
+
+**The person you're sent to meet knows they're the one you're meeting.** 2.2.52 gave Jessica "Jason's step (theirs, not yours): Meet Jessica Zhang". She's now told "Jason is coming to meet you: Kiara Bishop sent them". The same goes for someone you're sent to talk round or ask something.
+
+**One call-out per person per job.** Jessica called out to you for "meet her", then again a few seconds later for "hand over the drive". Once someone has called out to you for a job, they don't again for its next step.
+
+**Your companions know the job you're on.** The people with you (companions, bodyguards) get each job you're on: who it's for, what's done and what's next. Before this they only reacted when a step finished and then forgot it.
+
+## 2.2.53
+
+**Nobody complains about a punch you never threw.** Near a gang spot, men who'd just come into range lost some health with nobody near them (the game sets a ped's health as it spawns, or something out of sight hurt them). ViceNet read any drop in health as being hit, and its fallback was "a punch or a blow", so they cried out about their jaw, asked who hit them and squared up to you from out of sight. Now a hit needs something the game actually shows: you damaged them, a car, a shot just now, a stun or knock-down, or someone right beside them fighting. Health lost in someone's first 10 seconds in range never counts. This covers both the "hurt out of nowhere" cry and the "someone hit you" fight start.
+
+**Edit an NPC's details on the dashboard.** An NPC's page has a new **Edit Details** tab for their full name, nickname, sex, date of birth, age and occupation. When the age doesn't fit the date of birth it says so, and one button sets the age from the date. Dates of birth and ages could disagree in two ways: the bio's date and the record's could differ, and the age wasn't recalculated from the date. Now there's one date of birth, and the age follows it whenever a bio is written and when the game starts.
+
+**Memory importance.** On the Memories & Thoughts tab, each memory has an **importance** link next to edit and delete. Set it from 0 to 100; higher is recalled more often.
+
+**Edit the conversation history.** A new **Conversation** tab lists the lines an NPC remembers saying and hearing, which is what goes into their prompt as the recent conversation. Edit, delete or add a line when the AI went off track, so they stop building on it.
+
+**Edit texts.** On the Phone page and on an NPC's new **Texts** tab, each text has edit and delete links. You can also write a text into the chat, from them or from you, without sending anything or getting a reply.
+
+## 2.2.52
+
+**Saying yes to a business visit counts.** You told the NeonPulse crew "alright, fine. Let's do it. I agree to $5000", then "well, we doing this or what?", then "yeah sure, here's the keys". None of it counted, and their replies took a long time.
+- **Many more ways to say yes.** "Let's do it", "I agree", "sounds good", "I'm in", "here's the keys", "go ahead" and the like are a yes, decided straight from your words. A plain "yeah", "sure" or "fine" counts too when it isn't a question or hedged ("ok, what do you want?" isn't a yes).
+- **Everything you said counts.** Everything you said to any of them since their pitch is checked, not only your last line. A yes stands unless a no comes after it.
+- **Their answers aren't thrown away for naming a colleague.** A check that stops people talking about someone standing right there dropped their answers twice. "Smart call. Tyrone, hand him the cash" speaks TO Tyrone, and visitors may talk about a colleague who came with them ("Tyrone's got the paperwork"). Each drop cost a second AI call before nothing was said, which is why they took so long to reply.
+- **No stale status after they leave.** The visit no longer shows "Waiting for: the leader isn't in the game" once it's over.
+- **When you're there, they spawn close.** If no spot 5–12 m from you is free, a spot up to 22 m away is tried before they pull up further off and walk over. They had come from 53 m away and taken three minutes to start talking.
+
+**People in a job know which part is theirs.** A job's steps are written for you ("Get a pack of HVAC filters from the store clerk"), and they were passed to the people in it word for word, so Luis, who was handing the filters over, said he was there to pick them up, and Dariela, who asked for them, said she'd got them and was dropping them off at your place. Each person in a step now gets their own part in their own words ("you're the one handing the HVAC filter pack over: Jason is picking it up from you for Dariela"; "Jason is bringing you the HVAC filter pack"). The giver's note says the steps are yours, not theirs, and that they don't have the thing until you hand it over; that note is now kept in every prompt.
+
+**The person who gave you a job isn't surprised to see you.** Dariela was also told it was a chance run-in ("nobody planned this, you didn't expect them"), so she said "Didn't expect to see you here" and asked what brought you out. Anyone whose job you're on (offered, under way, or ended in the last 3 hours), or whose step you're on, no longer gets the chance run-in note, and the greeting tells the giver never to act surprised.
+
+**The mod's own cues aren't your requests.** A cue the mod sent an NPC ("Jason is walking up to you right now...") and a job's title were being recorded as things you'd asked them, so Dariela's prompt said you'd asked her for "Pick up HVAC filter for Dariela". Only your own words open a request now.
+
+**One reaction when a job ends.** Finishing the last step got two reactions from the giver (the step, then the whole job). The step's reaction is dropped when the job is done.
+
+**A hostile visitor in a car gets out and fights.** Eliezer Cortez came for a grudge, stopped 2 m from you and stayed in his car, so the fight never started. The order to get out had been sent only once. It's now sent again every 4 s, and after three tries the attack starts anyway: the game's own combat brings them out of the car (or has them fight from it).
+
+**Friends on an outing say goodbye.** A friend who joined you for a hangout now says goodbye (a short remark about the time you had) before heading off, instead of walking away without a word.
+
+**The horn.** A horn from another car (a visitor driving off) is now described as theirs, not yours. Debbie told you to stop leaning on the horn when it was someone else.
+
+## 2.2.51
+
+**Names always fit the person.** A business visitor introduced herself as "Carla" while the game had spawned a man, Errol. The visit was written before anyone was spawned, and the model gave the visitors names.
+- Business visit plans no longer name the visitors or give their sex.
+- Once the crew are there and named, any name the plan made up for them is replaced with the real ones, in order (the first goes to the leader). This covers the opener, purpose, deal, both endings and the outcomes.
+- Everywhere else a name comes from text, it can't land on a ped of the other sex:
+  - a friend called by name is spawned as the matching sex;
+  - a mission's new person takes the sex of their name;
+  - a bio or persona name of the other sex is refused, and the ped keeps its own.
+- This uses ViceNet's name lists plus common first names. A name that isn't on them, or is used for both sexes, isn't checked.
+
+**Business visits set things in motion.** What happens in a visit now carries on afterwards.
+- **Threats become real.** "Say no and we call the VCPD": refuse them, and the VCPD comes to the place later that day as a police visit (the next morning if it's late). Crews you turn away come back with more people.
+- **Every visit has more ways to end:**
+  - You kill one of them: payback from a crew, the police from anyone else.
+  - You came, then left before it was settled: they come back about it.
+  - You point a gun at one of them for a few seconds: a crew fights, anyone else backs off, leaves and calls the VCPD.
+- **Leaving after agreeing isn't leaving early.** If you agreed and went off to do what was asked, it ends as agreed.
+- **Visits remember the place.** The next visit at a place is planned knowing earlier visits there, what they set in motion, and recent fights within a few blocks.
+- **New "Business visits" tab** on Missions & Hangouts: what's coming, how each visit went, and what each one set in motion.
+
+**Loading an earlier save.** ViceNet now keeps a timeline of real time against game time for the save chain. When the game's clock comes back more than 30 game minutes behind the furthest point ViceNet has seen, it asks once, in game and on the dashboard: wipe everything that hasn't happened yet?
+- **Yes** removes what ViceNet wrote after the moment the game last stood at that time: memories, diary entries, missions and hangouts, business visit records and what they set in motion.
+- **No** keeps everything and doesn't ask again for that point.
+- Not wound back: relationships, people met since (they stay, without the memories), and BuckMe money.
+
+**People stop further away when they walk up to you.** Visitors, friends and business visit leaders now stop 6.6 m from you, 5 m further than before. You can set this on the dashboard (1.6–15 m). The TALK prompt still needs you to walk up close.
+
+**Dashboard.**
+- **Real page addresses.** Every page has its own address (`/plugins`, `/npc/<id>/memories`) instead of `#plugins`. Old `#` links still work, and so do the browser's Back and Forward buttons.
+- **Page names and loading.** The browser tab shows which page you're on. Heavier pages show a loading screen instead of the last page.
+- **Open sections stay open.** Refreshes no longer close what you opened: the IntelEngine page's "Quest stages" closed every 4 seconds.
+- **YAML folders.** Buttons on Actions and Triggers open the actions and triggers YAML folders in File Explorer.
+- **Edit memories and diaries.** You can edit or delete memories and diary entries by hand on an NPC's Memories tab.
+- **Uninstall local Whisper.** The local Whisper (speech-to-text) can now be uninstalled: it stops and its folder (whisper.cpp and the models) is deleted.
+
+## 2.2.50
+
+**ViceNet's people react when you're attacked, and your friends fight for you.** Debbie, let go a minute earlier and walking to her car, stood through a nemesis ambush with no fear and no help. Three things held her:
+- ViceNet's walk to her car, re-sent every 2 s.
+- Her talk package.
+- The game's reactions, which had been switched off when she was calmed next to you. The plugin never gave ViceNet's own people their reactions back, even in danger.
+
+Now, whenever someone is fighting you (or one of your companions) within 90 m:
+- **People who are at least your friends** take on the nearest attacker, if they're within 45 m and on foot and aren't your companions (someone you just let go, a friend on an outing, a contact nearby).
+- **Everyone else ViceNet is handling** nearby is let go: talk packages and holds come off, and the game's own reactions take over, so they run, take cover or cower.
+- **ViceNet's own errands wait** for 45 s for those people (walking to their car, being brought to a mission step), so they don't pull them back into the line of fire.
+- **Calmed people get their reactions back.** The plugin now restores reactions to everyone it calmed next to you when there's danger, ViceNet's own people included.
+
+Companions keep their own fight handling. Business visit crews keep theirs.
+
+Two new settings, on by default, on the dashboard next to "Companions join your fights": **Your friends fight for you too** and **ViceNet's people react to danger**.
+
+## 2.2.49
+
+**Text box hotkey after Alt+Tab.** The hotkey stopped opening the text box after switching to another window and back, until Ctrl+Alt was pressed.
+- The cause: Windows never tells the game that Alt (or Ctrl) was released when you switch windows. 2.2.46 had started sending the plugin's own record of held keys, which then stayed "held" forever.
+- The plugin now sends what Windows says is held, as before 2.2.46. It also forgets its own record whenever the window in front changes.
+- A hotkey without modifiers opens the text box again whenever typing is allowed.
+
+**Text box editing taken out.** The 2.2.45–2.2.46 text box changes are reverted: Ctrl shortcuts, selecting, moving the cursor, and the inline cursor and [selection]. The talk box and the phone are back to typing at the end, as in 2.2.44.
+
+**Calling up a friend.**
+- **Someone new when you ask for it.** "A friend I've never met", "another girl like you" or "not Ricky" now always brings a new friend, never someone you've already met. Before, Debbie called Tanya and Tanya called Ricky.
+- **The name they give is kept.** When someone calls a friend by a name, they say that name, even if another person in the game shares it and they don't know them. Before, Debbie's "I'll call Tasha" came out as "I'll call that woman".
+- **Actions written as calls work.** Like `BringFriend(name="Tasha", who="…")`. They used to do nothing.
+- **When the description is copied.** If the model copies "for a new friend" as the description, the kind of friend is taken from what you asked for.
+- **Hangouts can bring someone new.** InviteFriendToHangout can now bring a friend you've never met:
+  - During an outing, they're made and come over.
+  - For a plan, they're made with the outing.
+  - Before, it failed with "you don't know anyone called that".
+
+## 2.2.48
+
+**Business visitors park at the kerb.** Their car was placed a fixed 4.6–7.4 m from the middle of the road, which is still a lane on a wide road. ViceNet now asks the game for its own roadside point (the plugin's new `ROADSIDE` query) and parks there, facing along the road on that side. When no safe spot is found, they come on foot instead of their car being dropped at a random point, which was often in the road.
+
+**Business visits that go somewhere.** A visit's plan now gives at least one of accept or refuse a real next step. For example: meet their boss at the marina tonight to shake on it, take the first envelope to a contact, or hear it from the man himself at a bar.
+- The visitors say what comes next before you decide.
+- When the visit ends that way, the next step becomes a mission from the visit's leader, already accepted, since you agreed face to face. It uses real places and new people where needed, with the usual steps, map icons and notices.
+- If you're at your mission limit, it waits as an offer made in person.
+- A refusal that ends in a beating, or sending them off without an answer, has no follow-up.
+
+## 2.2.47
+
+**"Put on a red dress" does it.** Debbie said twice that she'd change, and nothing happened. Two causes:
+- The first time she wrote the action as `ACTION: ChangeOutfitItem off?=… wear=Red Dress`. Actions with their settings written as `key=value` or `KEY: value` (instead of `PARAMS: {…}`) weren't recognised at all, so nothing ran. They are now, for every action, and a setting name copied with a "?" (`off?`) counts as the setting.
+- The second time she gave no action at all ("lemme see what I got"). Now, when you ask the person you're talking to to put something on ("put on a red dress", "wear the black heels", "change into…") and they don't turn it down, it's put on, as with your bag.
+
+**Offers that ran out can come back.** Someone whose offer ran out before you answered now knows it ran out. When you come round to it within a day ("sure, let's do it now, let's go"), in person or by text, it's back on with the new **ReviveQuest** action: the same job, accepted, from its first step.
+- In person, plainly taking it on ("let's do it", "I'll do it", "I'm in", "is it still on?") brings it back even if they forget the action. A bare "yeah" isn't enough for that.
+- An offer you turned down to their face stays turned down.
+
+**"Short" isn't shorts.** "Short red dress" matched a pair of shorts. "Short" said of another piece now leaves that piece as the kind (a short dress, a short skirt); "shorts" and "short shorts" are still shorts. This is the shared clothing matcher, so the dashboard gets the same fix for descriptions like "short skirt". Nothing else on the dashboard changed.
+
+**A colour after a catalogue name.** In an outfit change from talk, "Square Scoop Sports Bra, Black" stays one piece instead of "Black" putting on some other black piece.
+
+## 2.2.46
+
+**Hangouts.**
+- Everyone on an outing becomes your companion as soon as you're within 15 m of them (on foot or nearly stopped), without being asked along. They're let go when the outing ends, unless they were already your companions.
+- Everyone on an outing knows each other's names, including a friend made for it, so nobody calls their own friend "that woman". This also covers a job giver and the people their job involves, which could fail before.
+- A friend waits next to the person who organised the outing (walking over when more than 5 m apart), and they turn to each other.
+- Someone who agreed to a hangout is warm about it: teasing is fine, but no attitude, suspicion or wanting to leave. A friend who came along is up for meeting you.
+- Only you can call an outing off ("let's call it a night", "I gotta go", "rain check"). An NPC trying to end it otherwise is logged and ignored. A plan that isn't agreed yet still ends on your "no".
+- Nobody who's already with you (your companion, or within 15 m) is a step to meet. "Meet Debbie at Market Xero" with Debbie beside you is done at once; a meeting step with others is about those others only. A new hangout planned while the organiser is with you has no step to meet or pick them up.
+- Hangouts can still make new friends of the organiser for an outing, as before.
+
+**No fight when there isn't one.** The game can leave your combat flag on long after a fight, or set it with nobody fighting. Driving afterwards, every place you passed became "Jason is in a fight at…", the narrator wrote about "his fight", and people said you'd "thrown hands". After 6 s of that flag with nobody near really fighting (and you not shooting), ViceNet treats you as not in a fight everywhere. It turns back on the moment someone fights.
+
+**Strangers' names.** When someone says the name of a person they don't know, it now becomes what that person is wearing ("the woman in the tan baseball cap"), falling back to "that woman" or "that guy".
+
+**"Boss".** Someone who doesn't work for you no longer calls you "boss" ("Thanks, boss." becomes "Thanks."). Your employees still can.
+
+**Outfit changes from talk.** "ChangeOutfitItem: no piece like that" came from how the model filled in the action:
+- It wrote the take-off field as `off?` and named pieces as "Clothing 6C09F8C8" (the name the game gives an unnamed piece). Both are read correctly now.
+- Asked in general words ("wear this sexy fit"), the person picks real pieces that fit, like "red mini dress, heels".
+
+Dashboard outfit functions are unchanged.
+
+**No made-up surroundings.** Overheard conversations no longer invent cars, drivers, plates or strangers that someone is "watching", and nobody gets suspicious of the cars or people around them without a reason.
+
+**Text box.**
+- Ctrl shortcuts work: the plugin now sends Shift, Ctrl and Alt as its own keyboard handler saw them. Before, it read them in a way the game's input makes unreliable.
+- The cursor and selection are drawn inside the text itself: "|" at the cursor and the selection in [brackets], like the phone. The game's font can't be measured from ViceNet, so a cursor drawn by estimated width sat off the letters. The cursor doesn't blink any more, so the text doesn't shift.
+
+## 2.2.45
+
+**Business visits: no waiting.** When you're already at the place, the visitors are put right there, 5-12 m from you (behind the camera when there's room), with their car parked nearby, and the leader starts talking at once.
+- When you're not there yet, a visit only picks stages where they're already waiting for you. They never "arrive" while you travel.
+- The rest of the crew follow the leader instead of wandering off. Only the leader walks up to you.
+- They leave the way they came: the leader drives and the others get in as passengers. The car drives off once everyone is in.
+- A visit's quest no longer sends people to "the job site" or adds a second "calls out to you" opener.
+- When the leader says what they want in their own words, it counts as said. They don't reintroduce themselves any more.
+- A visitor's retry note no longer opens the hiring form. Only your own words do.
+
+**TALK prompt after a fight.** The game can leave your combat flag on after a fight ends. The TALK prompt now only hides when someone near you is really fighting.
+
+**Text box editing.** The talk box and the phone thread now support:
+- Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+Z.
+- Shift+arrows, Shift+Home and Shift+End to select text.
+- Ctrl+arrows to move a word, and Ctrl+Backspace or Ctrl+Delete to delete a word.
+- Home, End and Delete.
+
+Typing replaces the selected text. The phone shows the selection in [brackets].
+
+**Hiring and job forms.** The hiring form's "Who" list leaves out people who already work for you. The job-edit form's buttons are "Confirm changes" and "Cancel".
+
+**Companions: stuck, circle, dismissed.**
+- A companion whose walk failed (stuck on scenery) is let go to follow you again instead of being held for 45 s.
+- In a fight, every companion on foot keeps to a close defensive circle around you, and the circle moves with you. The default radius is 6 m (was 10); a saved 10 is changed to 6 once. It's still under Settings. Locomotion and navigation are unchanged.
+- A dismissed companion never turns on you:
+  - The bodyguard combat settings are fully undone, and their gun is put away.
+  - If the game puts them in a fight with you within 3 minutes, the fight is stopped and they go on their way.
+
+**Crashes aren't injuries.** Damage taken while riding in a crash makes them shaken by the crash. It no longer makes them hurt or "hit by a car". An injury they've mentioned once isn't brought up again unless someone asks.
+
+**Your bag back.** When you ask the companion holding your bag for it back ("give me the bag back", "the bag I gave you"), they hand it over through the game's own hand-over, even if they joked about it first.
+- Holding your bag now counts as having something to give, even with nothing else on them.
+
+**OpenRouter attribution.** API calls now name the project as https://github.com/trevaun23/vicenet (was https://github.com/vicenet).
+
+**PR #116 kept.** The car-hit work from PR #116 (what the car hit, the "jolted" mood, ride traits, the narrator's facts, the asi's collision reading) is back in full. 2.2.44 had partly overwritten it. The crash change above builds on it.
+
+## 2.2.44
+
+**Business visits: the quest follows what's really said.** At the gas station, Silvia said what Jin Cruz's crew wanted and you paid. The visit ended properly, but its quest stayed at "Hear them out" while they left. Three causes, all fixed:
+- The steps were tied to the ID the leader had when they turned up, and that ID changed when they became persistent. "They come to you" and "Hear them out" now follow what any of the group says.
+  - The first step is done when any of them has told you what they want.
+  - "Hear them out" is done when you've answered any of them: a question, haggling, a yes or a no. The step says so: "talk to any of them".
+- When a visit was decided before its quest got to the decision step, that step cleared the decision when it came up. Now the quest finishes the steps before it and takes the branch the visit took.
+- The watchdog's "not interactive after 60 s" used the same old ID. It now follows what's said too.
+
+**Hear them out first.** A yes or a no doesn't count until one of them has said what they want, even in your own words. Until then, the visitors are told to say it plainly first. Once they have, a decision said to any of the group counts, not only to the leader. When they arrive with you there, one notice says what to do: "Hear them out (talk to any of them), then agree, refuse or send them off."
+
+**Visitors know who they came for.** Silvia, from Jin Cruz's crew, had "Jin Cruz" turned into "that guy" in every line because she'd never met him. Names in what a visitor came to do, or in the text of a quest someone gives or takes part in, now count as names they know.
+
+**Hangout friends turn up.** The people at a hangout's meeting place ("Meet Natasha and Tasha at the Hookah Lounge", "0 of 2 here") were never brought. The step that brings people to a quest's place only handled the older step types, so hangout steps were skipped before anyone was looked up. Meeting up, time together and buying food now bring the people they list, or everyone on the outing, once you're within 250 m (820 ft). Picking someone up and taking them home don't: they ride with you.
+
+**No meet-ups during a hangout.** Natasha set up a separate "meet at the Hookah Lounge" in the middle of the hangout that already said where to meet. While someone is on a hangout with you, MeetPlayer, VisitPlayer, PickUpPlayer, PlanMeetup and GroupMeet aren't offered by text, and are skipped if picked anyway, by text or in person.
+
+**No made-up whereabouts.** Natasha texted "Tasha's inside, grab a seat" while Tasha wasn't in the game. Everyone on a hangout now gets where each person really is: at the place, in the car with you, with you, or on the way and not there yet. They're told they know nothing more than that.
+
+## 2.2.43
+
+**Hangouts match what was said.** Whitney proposed "that new taco spot in Little Haiti", and the hangout went to Burger Shot downtown. The places IntelEngine was given were the usual job list near her, with nothing in Little Haiti. Now the plan gets its own list:
+- the kind of place their words call for (food for tacos, a bar for drinks, a beach, a café), in the area they named first, then the right kind nearby;
+- a plan that names an area with fitting places is sent back to be rewritten when it uses a place outside that area;
+- once the hangout starts, the organiser, if they're with you, says the plan as it really is, naming the place ("we'll hit X instead"). Their notes name the real places from then on.
+
+**Markers and route from the start.** A hangout agreed in person wasn't tracked, so no waypoint or route was set until someone set your GPS by hand. Now:
+- every hangout is tracked when it starts, the route goes to the first step at once, and its map icon shows within 2 s;
+- the start notice names the first step and says it's marked on your map;
+- if the plan takes more than 4 s to write, one notice says it's being put together and the marker will show in a few seconds.
+
+**Getting food or drinks counts however you do it.** The step heard only a cash purchase. A meal bought next door at Maximo Grill and handed to Whitney left it stuck, because the game showed no cash change. Now any of these counts within 150 m (490 ft) of the place, at any time during the outing (even before that step came up):
+- buying anything;
+- handing anything to someone on the outing;
+- eating or drinking there;
+- the game seeing you out for food or drinks with them.
+
+It doesn't have to be the item the step names. Purchases paid from the bank on foot count as purchases too. Time together counts within 75 m (250 ft) of the place: next door, the lot or the sidewalk.
+
+**Quest copies no longer share step data with the live quest.** A step's details were shared between a mission and the copies made of it for reading, so reading one while its step was being updated was unsafe. Each copy now has its own. This affects every mission, not just hangouts.
+
+## 2.2.42
+
+**Hangouts by text.** Asking someone by text to hang out or make a plan didn't start a hangout. Their reply was treated as an ordinary meet-up, which was held for a time ("MeetPlayer held: no time agreed yet").
+- `PlanHangout` and `CreateHangoutQuest` are now phone actions. Asked to hang out or plan something by text, they propose a concrete outing (where, what, when), and a meet-up they answer with is taken as that hangout plan.
+- Your yes by text ("sounds good", "let's do it") starts it.
+- Agreeing in advance ("just come up with something, I'll say yes", "you pick", "surprise me") starts the next plan they text you as soon as they send it. It doesn't start an earlier, vaguer idea.
+- A hangout planned by text starts with meeting up: at the place they named, or picking them up. The time they named goes in that step.
+- If IntelEngine can't put a hangout together, one notice says so. Before, nothing showed.
+
+**Hangouts from the dashboard.** Missions & Hangouts → Hangouts → Plan a hangout:
+- pick who it's with, a template (or none, or random), an activity, friends to bring and anything else;
+- Start it now: it's on straight away. If they aren't with you, the first step meets up with them.
+- They text me an invitation: they send it with Accept / Deny / Deny (Silent).
+- Under it, Plans lists every outing idea with its state (waiting on your yes, being written, active, or why it failed).
+
+**Hangout templates.** Nine ready shapes, each with up to five steps:
+- Coffee catch-up, Grab a bite, Beach day;
+- Night out, Scenic drive, Shopping trip;
+- Meet the crew, Chill session, Celebration.
+
+IntelEngine fills in the real places and people, and the steps must come back exactly as the template has them. Friends' invitations use one about half the time.
+
+**Quests is now "Missions & Hangouts"** on the dashboard.
+
+**Walks to a person arrive again (a 2.2.40 regression).** For everyone but companions, 2.2.40 aimed a walk to a person at a standing spot beside them from the very start. When the game couldn't plan a route to that spot, the person stood where they were: "no progress for 20 s", then again. In the 2.2.40 and 2.2.41 logs about one walk in five arrived, against more than half before. Now the game walks them to the person itself, as before 2.2.40. The standing spot is used only for the last 8 m (26 ft). If the spot doesn't work there, they go straight to the person. Companion movement is unchanged.
+
+**Business visits arrive sooner.**
+- When you're at the place, visitors now pull up 40 to 70 m (130 to 230 ft) away, still out of sight. Before it was 45 to 100 m (150 to 330 ft).
+- They walk briskly while they're more than 25 m (80 ft) away.
+- Together with the walk fix, they should reach you well within a minute. The log of the visit at the furniture outlet showed them never moving at all.
+- A visitor whose number you don't have still gets the visit's quest, because nothing is texted. Before: "no quest for it (can't text you)".
+- The log line no longer says "stage arrived" when they've only just spawned.
+
+**No whispering in the car.** Companions whispered every line while you drove. The party's stealth or caution state (a restricted area, a recent fight) carried into the car. Anyone in a vehicle now talks normally and isn't told to whisper. On foot, stealth whispering is unchanged.
+
+**Hangouts:**
+- "Let's make it a hangout", "go for it", "works for me", "it's a plan" and similar now count as a yes. Whitney's beach plan was refused because "lets make it a hangout" wasn't recognised.
+- When the person you're talking to starts the hangout because you agreed, only a no or "not now" stops it.
+
+**Outfits: the model outfit hold (facts from Hot CofVIe's research, no code copied).** A person the game made wears one of their model's own outfits. The first time ViceNet changes their look, the game frees that outfit's clothes. Any of their items that only it kept loaded stay listed but stop being drawn: hair, face or clothes vanishing seconds after a change. Before their first change ViceNet now holds that outfit with VISE's `_REQUEST_MODEL_OUTFIT`, so those items stay loaded. It's let go when they're gone, with at most 24 held. Never the player. The result of each change says whether the hold was made (`model_outfit_hold`). If this VISE doesn't offer the native, the log says so once and nothing changes.
+
+**Correction to 2.2.41:** Hot-CofVIe's L/J letters are the game's tags for Lucia's and Jason's wardrobes, not shop availability. The rig still comes from the item's name, as 2.2.41 does.
+
+## 2.2.41
+
+**Outfits: one checked path for every change.** Copying, uniforms, Fix Face, putting their own clothes back on, the dashboard's outfit tools and automatic restores all go through the same transaction. It records what was asked, what the game really put on, what it refused, and any rollback.
+- **Rigs come first.** Every piece is checked against ViceNet's own clothing catalogue, which ships with ViceNet and no longer needs Hot-CofVIe. The catalogue has 5,125 records, each marked male rig, female rig, unisex or unknown. The rig comes from the item's own name in the game's item list (`_MR_` / `_FR_`). Hot-CofVIe's L/J letters are the game's tags for Lucia's and Jason's wardrobes (item database tags), not the rig, so they're no longer used for it. A piece seen on both rigs in the game's own original clothing becomes unisex. Unknown pieces aren't treated as fitting, except on someone of the same rig as the person they came from. Words in a name never decide.
+- **No more wrong-gender fallbacks.** A female employee never gets the male uniform. With no female uniform set, her own clothes stay on and the dashboard says so. Role uniforms are kept per sex, and Fix Role Outfit, Apply to all and Clear only touch that sex.
+- **Copying an outfit:** exact by default. Pieces that don't fit their rig are left off, and the pieces of their own that would have been replaced stay on. "Adapted" swaps in the nearest piece that fits and lists every swap.
+- **Full comparison.** What they wear is compared in full (every slot, the complete item code) before and after, so a partial change isn't counted as done.
+- **Rollback.** If a change takes something off and doesn't put the replacement on, what they had is put back. If that fails too, the transaction says so.
+- **Checks after the change:** read-only checks 5 and 10 seconds later. A piece lost late is recorded as lost later, and the outfit isn't saved as their kept one.
+- **One change at a time in the game.** ViceNet.asi now runs one outfit change at a time. Each outfit collection is held until the game is done with it (15 s after it dressed someone). A second change for the same person is refused until the first is done.
+- **Locks follow the person, not the game's entity.** After a respawn the lock and the record carry over, with the entity generation recorded.
+- **Fix Face:** rebuilds who they are first (head, hair, face), then puts their intended clothes back on, checked.
+- **"Dressing breaks" is gone.** There's no permanent flag any more. The same combination failing twice in 24 hours is skipped, and Fix outfit clears that.
+- **Put their own clothes back on:** uses the record of what the game first gave them, which never changes. Original, personal, uniform and temporary are separate states, and each can be restored from the dashboard.
+- **Saving an outfit:** permanent, temporary, as their own work uniform, or as the role uniform (that sex only). An empty outfit is never saved.
+- **Automatic restores count as done only after the check passes.**
+- **What they know about their clothes** comes from what the check found them wearing.
+- **Outfit tab:** the persistence modes, Fix outfit, the restore buttons, Adapted copy, and a transactions table with each step and result. `GET /api/v1/clothing/rigs` shows the catalogue state, and `?kit=` shows one item's rig and why.
+
+**Business visits start within a minute.** Based on the 2.2.40 log of a crew visit, in which every visitor's walk was replaced every 3 s and failed as "no progress":
+- Visits are checked every 5 s. If you're within 200 m (650 ft) they're announced and arrive on the same tick.
+- Each visitor gets one approach walk. It's sent again only if they've stopped, at most every 6 s.
+- A watchdog checks at 15, 30, 45 and 60 s and says which stage is late.
+- "Arrived" is marked only when they're really there: within 4 m (13 ft), or 6 m (20 ft) and stopped.
+- Stages have timestamps: announced, spawned, approaching, arrived, conversation, decision, executing outcome, resolved.
+- **Outcomes are planned with the visit:** accept, refuse, negotiate and end, each with what happens. They're on the visit's quest as branches.
+- **Your words decide.** A greeting or silence never decides. "Let's talk numbers" negotiates, and "not now" ends the talk without a decision.
+- Crews arrive together and stay together.
+- A visit's first steps come before background work.
+- The Director shows each visit's outcomes, its timeline, and what it's waiting on.
+
+**Hangouts.** A new quest category: outings with friends, with no pay.
+- **Planning in conversation.** Ask a companion or a friend to do something ("let's do something", "I'm bored") and they propose a concrete plan: where, what, maybe a friend of theirs. It's a plan until you agree. You can change it, call it off, or ask them to bring someone. "Let's go to the beach now" starts it straight away.
+- **Five steps at most.** Hangouts have only as many steps as the outing needs.
+- **New steps:**
+  - pick people up (several in one step) and meet a group;
+  - spend time together;
+  - buy food or drinks (a real purchase);
+  - introduce people;
+  - take everyone home.
+- **Time together** counts only while you and enough of them are really at the place. It pauses if someone leaves, and a time skip doesn't count. The progress shows minutes done and minutes wanted.
+- **Surprises** are planned up front, suggested only when their moment comes, and you can turn them down. They never take a hangout past five steps.
+- **Invitations:** now and then a friend texts you an invitation with Accept, Deny and Deny (Silent). Closer friends ask more often. Strangers and enemies never ask. You can turn invitations off or set how often in Quests → Settings.
+- **Rewards:**
+  - the relationship, by how long the outing was, through the relationship ledger;
+  - their needs, by what you did;
+  - one shared memory of the outing for each person there.
+
+  Rewards are given once, and only to people who were really there. Ending early gives a little for real time together.
+- People you pick up come along with you while they're on the outing and are let go afterwards. Companion movement is unchanged.
+- The Quests page has a Hangouts tab. Each hangout shows who's in it, the time each spent, and afterwards what it did for each of them. It never shows "$0".
+
+**Five steps at most for every quest.** This applies to IntelEngine jobs, companion favours, templates and the mission maker. Branching quests can have more steps in total, but no single path through them has more than five. The mission maker takes 1 to 5 parts.
+
+## 2.2.40
+
+**Replies to you were held up for minutes (a 2.2.39 regression).** The "ask you for help in person" check added in 2.2.39 rebuilt the whole contact list from a copy of every person in your save, once per contact, for every rule of every action, for each person you spoke to. With a big save one reply took minutes: in the 2.2.39 log, "hey" to Enrique waited from 08:07:54 to 08:10:04, and "hello" to Rafael was never answered. It now checks only the person in front of you, and the person store is read in place. The same check on a test save of 1,500 people went from about 13 seconds to under 0.1 seconds.
+
+**Memories only for things that matter.** Before anything goes to the memory model, every event now gets an importance from 0 to 10 for each person who was there. No AI call is used to decide.
+- **0, ignored:** greetings, thanks, goodbyes, acknowledgements, standing near someone, schedules and arrivals, weather, traffic, movement and packages.
+- **1-2, short-term only:** ordinary talk and minor requests stay in the conversation history, which is used for what's said next.
+- **3-4, diary notes:** used when they next write a diary entry, with no memory call. A diary is still written only when something meaningful happened.
+- **5 and up, a memory:** names given, promises, money and gifts, personal facts, jobs, favours, threats, romance, fights, quest steps and outcomes, deaths. "Remember this" is always kept.
+- Overheard talk counts three lower than for the people in it. Witnessed violence counts in full.
+- Someone who only saw or heard something significant gets the plain record of it, from the 2.2.39 attribution, as their memory, without a memory call. Only the people it happened to get a written memory. The same event never makes two memories for one person.
+- Stretches already queued are checked again before their call, so the old backlog isn't processed.
+- The memory writer is told not to guess at anyone's intentions or invent things that weren't said or done.
+- Settings → Memory: the importance needed for a memory (default 5) and for a diary note (default 3).
+
+**The player first.** Memory, diary and bio calls for people nobody's talking to wait while a reply to you is being made (bounded, at most 20-30 s). Your reply never waits for them.
+
+**Every line you say to someone is tracked.** It stays open until they answer, until it's legitimately over (they're gone, too far, in a fight), or until you say something newer. If an answer didn't come for a reason that passes (an AI error, the game not answering for a moment, the line replaced, an empty reply), it's tried once more by itself. The reason is kept for every one that never came.
+
+**Lines not said aren't recorded as said.** "Much the same as was just said" is now checked before the line goes into the conversation history. Before, the line was recorded and then dropped.
+
+**Name checks for memories are quiet and cheaper.** The "doesn't know X" name check ran for everyone near every schedule or arrival event and wrote hundreds of log lines a second. It no longer runs for events that make no memory, writes nothing to the log on the memory side, and no longer copies every person in the save for each line.
+
+**Arrival for people walking somewhere** (everyone but companions, whose movement is unchanged):
+- Each walk has an arrival radius by what it's for: 1.8 m (6 ft) to a person, 1.5 m (5 ft) to a spot.
+- A walk to a person is aimed at a free standing spot beside them, never the spot they stand on. It's the game's safe spot for a person (GET_SAFE_COORD_FOR_PED), on their floor and 1 to 3 m (3 to 10 ft) from them. Each person walking to the same one gets a different side.
+- Arrival is checked before any stall or recovery. Close enough and stopped counts as arrived (a car, a table or a crowd in between): 3.2 m (10 ft) from a person, with a clear line to them; 2 m (7 ft) from a spot.
+- Never on another floor (more than 1.6 m / 5 ft of height apart), and never without a clear line to the person beyond 1.2 m (4 ft).
+- Someone who walked right into the person is stopped and takes one step back to a free spot.
+- Once someone has arrived, the same order again is ignored while they're still close: 3 m (10 ft), or 5 m (16 ft) in the first 3 seconds. A small step by you doesn't start them walking again.
+- The person moving on more than 3 m (10 ft) gets a new standing spot, at most every 2.5 s.
+- An unreachable destination fails after 20 s with no progress ("unreachable"). There are no teleports, and collision is never turned off.
+- Arriving stops only their walk, never a fight or a fear reaction.
+- ViceNet.exe ignores stale reports from an older walk, and counts an arrival reported twice once.
+- Someone who came to say something and has been standing with you (4 m, 13 ft) for a while says it, even if the part that brought them never asked for the line. A visit's own arrival line is unchanged.
+
+**Dashboard.**
+- Debug → Context & tokens:
+  - Memory eligibility: counters, the latest decisions (event, importance, decision, why, witnesses, memory call or not, memories made), and an opt-in cleanup of old memories that only record a greeting. The cleanup shows a dry run first; memories it sets aside are kept on file and can be restored.
+  - "Your lines and their answers".
+- Locomotion: every walk's request, owner, state, distance to the target and to the standing spot, arrival radius, speed, re-aims, arrival, the line still to be said, and why they haven't stopped.
+
+**What wasn't changed, and native findings.**
+- Companion movement isn't changed: formation, breadcrumbs, route recovery, doorways, driving and following.
+- The native map in build 1.0.2.1 names the two route natives ViceNet uses (0x42DF04CF8F2D2B40, 0xE2890029CD45BC3A) differently from VIper's table. VIper's table has them as nav-to tasks; the map's guessed names call them shark-circle tasks. Their last argument isn't documented, so no stopping range is set through them. Arrival is ViceNet's own check, as above.
+- TASK_GO_TO_ENTITY has a documented stopping distance and is still the fallback.
+
+## 2.2.39
+
+**Fixed from 2.2.38:** "Asked for help in person" could never trigger. The rule behind RequestAssistance read a value that was never set, so the action was never offered. It's set now.
+
+**Action retrieval: every weight is a setting.** Settings → Framework → Action retrieval:
+- The weight of each signal: what was just said, the open request, the conversation, places and people just named, what's on their mind, and what they're doing.
+- How many recent lines count as the conversation.
+- How clear an ask must be for the action to be required on the list.
+- The lowest score that gets in, and the share of the best match an action must reach.
+- The most actions for each kind of line (greetings, NPC to NPC, normal, tasks, groups).
+- A lean per action, for example `ChangeDestination:+2, BringFriend:-3`.
+- "Back to the defaults" puts them all back. Each line's scores show in Debug → Context & tokens → "actions why".
+
+**Companion casual quests** (Settings → Quests, on by default):
+- Your companion can ask you in person for something small to do together today: no long trip, 1 to 3 steps, half a game day.
+- Companions can also be part of other jobs.
+- They're never on the receiving end: no step hands them a thing, money or a car, and none takes them away from you (escorted, dropped off, recruited). A job that breaks this is rejected and IntelEngine writes another.
+- Off: companions are never part of a job, as before.
+
+**The game's own clothing slots**
+- When Hot-CofVIe is installed and has written its catalogue, ViceNet reads each item's slots from it. The catalogue is read from the game's item database: on your PC, 4,859 items with shirt 025DD593, legs 7B3AF719, feet 85FC2386, head A037E99F, helmet 54C8D2BE and so on. The slot names come from Hot-CofVIe's categories.ini.
+- Two items replace each other only when they share a slot. A dress (shirt and legs slots) replaces the shirt and pants but keeps the jacket.
+- Without Hot-CofVIe, slots come from categories, as in 2.2.38. Nothing of Hot-CofVIe's is shipped and it isn't required.
+- IS_META_PED_USING_COMPONENT (0xB9548C32BD16DC09, in build 1.0.2.1's native table) is now called. What its hash argument means isn't documented, so ViceNet works it out on real people: it asks with slots and with item ids, and keeps whichever matches what they're known to wear, twice in a row.
+  - Once worked out, it's a second check after each outfit change.
+  - If it faults or never matches, it's turned off.
+  - Its state shows on the Outfit tab.
+
+**Who a line is said to (dialogue recipients)**
+- Lines are routed by actor, never by name. Not knowing someone's name, no introduction or no persistent record never decides who can be spoken to. Names stay masked in the prompt.
+- Every line gets compact references to the people around, with what's theirs: "[A2] unknown woman: with Jason (his companion); rifle on her back". The rifle is hers, not Jason's.
+- **Unsolicited lines** (reactions to what someone did) go to whoever the line is about, then the conversation partner, then who's close. The player gets no automatic priority.
+  - The model can correct this in the same reply with a first line "TO: A2". It's resolved before the line is played; no extra call.
+  - The speaker turns to the new listener, never out of a seat, a lean or furniture.
+- **Someone gone before the line:** another fitting person only, otherwise the line is dropped. It never goes to the player instead.
+  - The Game Master's event reactions went to the player whenever the one they were about wasn't there. They no longer do.
+  - The crash reactions of a driver you weren't riding with went to you. Now they go to their passengers, or they say it to themselves.
+- **The recipient answers.** Dana → your companion: your companion answers Dana, and Jason isn't pulled in.
+- **API:** /api/v1/dialogue/respond and /api/v1/dialogue take any of a person's IDs (ped id, ViceNet ID, key, UUID).
+  - `"target":"auto"` lets the recipient be chosen.
+  - A target that isn't around is now an error (404), never the player.
+- **Debug → Locomotion & talk → Dialogue routing:** who was asked for, the candidates, who it went to, why, whether their name is known, any fallback and why, and who answers.
+
+**Combat, fear and friendly contacts**
+Traced causes and fixes, all checked against build 1.0.2.1's native table:
+- **Hostiles who walked up and waited:** after the attack order, their arrival line put the conversation package and a "face" turn on them. That replaced the game's combat task, so they stood there until you drew.
+  - Someone ViceNet set on a fight now keeps it: no talk package, turn or walk replaces it.
+  - An attacker with a gun in their inventory draws their best one at once (GET_BEST_PED_WEAPON, SET_CURRENT_PED_WEAPON); with none, fists.
+- **Fear reactions lost after dealing with ViceNet:**
+  - An attack, a fist fight or a talk-down blocked the game's ambient reactions (SET_BLOCKING_OF_NON_TEMPORARY_EVENTS) and never gave them back. Each block now has an owner and a lifetime and is given back: 10 s after the fight ends (at most 5 minutes), or 1 minute after a talk-down.
+  - The calm near an unarmed player is dropped the moment there's danger nearby: shots fired, an explosion or a fight within 50 m (IS_PED_SHOOTING, IS_EXPLOSION_IN_SPHERE, IS_PED_IN_COMBAT). It stays dropped for 15 s.
+  - Someone fleeing or cowering from a real threat keeps the game's fear task: no conversation package, turn, walk or spot activity replaces it. Companions are left to their own script, unchanged.
+- **Friendly contact protection:** someone in your contacts AND Friend or closer never attacks you. It's checked in one place (canActorAttackTarget):
+  - The AI isn't offered AttackPlayer for them.
+  - Every attack, fist fight, drive-by or aim at you that any part of ViceNet (visits, quests, business visits, API mods) tries to send for them is refused before it's sent.
+  - A hostile visit is never started for them; IntelEngine is told and picks someone else.
+  - In the game, ViceNet.asi refuses the order too. If one of them is found in the game's own combat with you (a bump, gunfire, a group fight), that fight is taken off them: they back away, or cower if you have a gun out.
+  - They still fight real enemies, defend themselves and flee. Falling below Friend through what you really did ends the protection; a mood never does.
+- **Debug → Locomotion & talk → Combat, fear and friendly protection:** each person's fight and fear state, target, weapon, level, contact, protection and owner, plus the refused and interrupted attacks. Only changes are recorded.
+
+**Who did what (memory attribution)**
+- Each person's memory is now written from the event's roles, from where they stood. "[you overheard] Jason said to an unfamiliar man: 'Back up.' (asked or told; whether it was done isn't known from this)" — never "he told him".
+- A written memory that swaps who said it, or turns something overheard into "told me", isn't kept. The plain record of the lines is kept instead; no extra AI call.
+- Memories keep the IDs of the events they came from. A memory that contradicts its events is never recalled or copied into a diary.
+- The memory and dialogue prompts say a request isn't proof it was done, and that a look or reaction nobody saw is an impression, not a fact.
+- Shouts and muttering overheard are remembered with the speaker's name only if it's known.
+- **Debug → Context & tokens → Who did what:** look someone up to see their memories with the events behind them (initiator, recipient, subject, executor, what was said, how it was given to them), plus the replaced summaries.
+
+## 2.2.38
+
+**Actions follow what was asked, not who's standing there.** In your last session, BringFriend was offered on 83 of 173 lines, every line got exactly 3 actions, and Wanda never got ChangeDestination when you asked her for the GPS.
+- Actions are now retrieved from the conversation. The strongest signal is the line itself; then an open request still being followed up ("did you set it?", "do it now", "HELLO?"); then the last few lines and the places and people just named; then the situation (it no longer decides on its own).
+- An action asked for explicitly is required on the list, with its parameters. ComeAlong, CalmDown and Surrender aren't forced onto every line any more.
+- Retrieval uses all of an action's metadata, including mod actions' aliases, intents and examples. The number varies: up to 3 for a greeting, 6 normally, 10–12 for a task.
+- An open request is tracked per person (requested, agreed, attempted, done, failed). If they say it's done when no action ran, the next line says so plainly, so they can't just claim it again. If one of the request's actions fits the reply, it's picked once.
+- ChangeDestination works on foot too (a follower or someone within 12 m), not only riding with you. Its description says it marks the place on your map/GPS. When it fails, the failure is reported back to them.
+- Debug → Context & tokens → "actions why" shows, per line, the concepts found, the open request, the names referenced, and each action's score with why it was required, picked or left out.
+
+**Bios and diaries**
+- Dynamic bios are retired. A bio is written once (or when you ask), and becoming persistent keeps an existing bio. How someone changes over time goes into their diary. The per-person switch on the dashboard is replaced by a note.
+- Diaries are written only after something meaningful: new memories of theirs since their last entry that were important (or about a death, a fight, a job, money, a gift, a date, a promise...). A death, a fight or being hurt makes them eligible sooner. No new event means no entry and no AI call.
+- Each entry is sent only what's new (never the same memories twice), their previous entry, the relevant part of who they are, and a one-line where/when. The full persona, world report and history are no longer sent.
+- The second AI call after every entry (which rewrote the public profile) is gone. In the same reply the entry can return MOOD / OPINION / GOAL lines when those really changed. The mood goes on their face; opinions and goals are kept as memories.
+- A recent diary entry comes into a conversation when the line is about how they've been or feel, or about what the entry is about.
+- Debug → Context & tokens → "Cost by job": calls, tokens and cost per AI role.
+
+**IntelEngine**
+- New AI role "IntelEngine (quests & business)". Defaults: OpenRouter openai/gpt-oss-120b, temperature 0.3, reasoning low, 4096 tokens, 60 s, JSON output, 1 retry.
+- Jobs, business visits, business-event outcomes and staff money events use it. If its provider has no key, the dialogue model is used, as before.
+- Each role now has reasoning effort, JSON output and retries settings (LLM Roles page).
+- A reply that should be JSON but isn't is asked for once more. Each failure is kept with the provider and model and shown in Debug → Context & tokens. A provider that rejects the JSON-output parameter is asked without it afterwards.
+
+**Business**
+- **Casualties on a visit:** when one of the visitors goes down, the rest and your staff remember it, and their lines know it. If the leader goes down, the next one standing speaks for them. If half or more are down and nobody's fighting, the visit ends with the rest leaving.
+- **About the Place:** what you wrote about a place is found by where the place is, not only its exact name (a renamed workplace keeps it).
+- **Visit types fit the place:** customer complaints only where customers come, private-event bookings only at venues, no deliveries to a home. This applies to the stock visits used when the AI fails, too.
+- **Employees, several at once (Employees page):** tick them, then fire, put the uniform back on, or let them wear their own clothes.
+- **Workplace spots:** remove, archive (never used or re-learned) or restore each spot (Debug → Staff & cars).
+- **Uniforms:**
+  - A role has a men's and a women's uniform, each set from someone of that sex wearing it. With only one set, the other sex gets the closest matching pieces, as before.
+  - An employee counts as in uniform only once it's really on. Before, a refused uniform still counted as worn, and was never tried again on that body.
+  - The uniform's state per employee (applying, applied, failed, incompatible) shows on the Employees page. A failed one is tried again after 2 minutes, up to 3 times.
+
+**Asked for help in person**
+- Someone you know (a contact, not a stranger, an enemy or a companion), talking with you, can ask you for help (RequestAssistance). IntelEngine writes the job the same way as a texted one, and they say it to your face. You answer in conversation (AcceptAssistanceQuest / DeclineAssistanceQuest), and the answer only stands when your own line says yes or no. There's no text, and one notice.
+- Finishing a job someone gave you moves how they see you once per job, in the relationship ledger (less each time for the same kind of thing that day).
+- Settings: Quests → "Asked for help in person", and the minutes before the same person asks again (45 by default).
+- Companions still never give jobs. The spec's "companion casual quests" weren't added, because they conflict with that rule.
+
+**Outfits**
+- **Clothing slots:** a new piece replaces what's in its slot (a hoodie replaces a sweatshirt, a helmet replaces a cap), and a full-body piece replaces what it covers. A jacket still goes over a shirt.
+  - The slots follow the game's layers. The slot hashes published by other tools weren't used: they couldn't be checked against this build.
+- **A replacement that didn't go on:** what it was replacing is put back on, so nobody is left without a shirt because the new one was refused.
+- **Dashboard "change":** now one transaction (old piece off, new one on, verified). Before, the old piece came off first, on its own.
+- **Face check under a hat:** a hat only excuses one or two missing hair pieces. A cap that took the face with it is now caught and rolled back.
+- **Outfit tab changes:**
+  - Permanent by default: kept on them and put back after a respawn or a restart, companion or not.
+  - Temporary: only for now.
+  - Uniform: becomes their role's uniform.
+  - Each person keeps their last 10 outfit changes and their last outfit verified with their face whole. The full verified result (applied, refused, put back) comes back to the dashboard.
+
+**Independent NPC navigation (companion movement unchanged)**
+- People ViceNet sends somewhere on foot who aren't your companions are supervised:
+  - A failed walk is asked for again after 10 s.
+  - A second failure on a far trip sends them by their own car; on a near one, to a reachable spot nearer the goal.
+  - A third failure leaves them where they are (never a teleport).
+- In ViceNet.asi, only for non-companions: a long walk that's still moving no longer times out at 90 s, and the route is asked for again at most every 8 s.
+- Companions' follow, formations, tracking, obstacle avoidance, catch-up, cars, overflow cars, stealth and escort are unchanged. New regression tests check that a companion is never sent off or picked up by it.
+- Debug → Locomotion & talk → "Independent trips".
+
+## 2.2.37
+
+**Dialogue prompts: about 78% smaller, same facts.** Your last session's dialogue calls had a median of 13,000 input tokens. The actions list alone was 18,600 characters: every eligible action with its full description, then all their names again.
+
+Each dialogue line's prompt is now compiled for what it needs. In the integration test the compiled median is 2,096 estimated tokens against 9,604 for the old layout (78% less). Not measured in game yet.
+
+- **Profiles** (decided without an extra AI call): simple (greetings, short replies), ambient (NPC to NPC, muttering), standard, task (a quest, business, staff, clothes, money, a visit's reason), complex (a group, the past). Each has a token budget, set in Settings → Framework.
+- **Within the budget, what's cut first:** knowledge, then things and spots around, then cars, then other people's details, then low-ranked actions, then duplicate events, then low-ranked memories.
+- **Never cut:** who's talking to whom, the line itself, what they came to say, the quest step, money direction and agreements, posture and activity, the fight, who they know by name, and the actions the situation needs.
+- **Actions:** eligibility rules first (unchanged), then ranked by what's being said and done. A normal line gets 3 to 8, a task up to 12, and none are forced in. Each is a one-line compact form (Name(params): what it does), and the "use ACTION only when an action is really needed" instruction is said once (the repeated list of names is gone).
+- **An action they commit to that wasn't on the shortlist** is still found after the line: its name in the reply, or one small selection call over the closest few eligible ones (only in that case). The whole registry is never sent.
+- **What else is sent, and when:**
+  - One compact world line (time, place, indoors/outdoors, weather, temperature). The weather is detailed only when it's raining or being talked about.
+  - Cars around only when they're in a car or it's about cars.
+  - Things and interaction spots only when the line is about them or it's a task.
+  - Phone numbers only when numbers or calls come up.
+  - Knowledge items only the ones the line is about (the knowledge base itself is untouched).
+  - Memories: 1 for a greeting, 2 for ambient talk, 4 normally, 6 or more for a question about the past.
+  - The "never forget" memories about who they're talking to and what's said come first.
+- **One events list** instead of three overlapping ones, with duplicates removed and technical entries ("got package ViceNet_…") dropped. The history keeps the last 8 exchanges, as an append-only block so prompt caching keeps working.
+- **The rules are said once,** in a compact system part. It is stable for everyone first, then who this person is: cached per character.
+- **If you've edited the old dialogue prompts,** lines keep using the old layout with your edits. Yours aren't edited, so the compact layout will apply.
+- **Turning it off:** Settings → Framework → "Dialogue context optimization" off sends the old prompts, unchanged.
+
+**External mods and API actions**
+- Ranking runs over the whole action registry: built-in, file, API and plugin actions, ranked the same way, with no whitelist.
+- A mod action's retrieval metadata is derived from everything it was registered with: name, description, parameters and their descriptions, category, tags, and what its eligibility rules look at. It's cached, and updated the moment the action is registered, changed or deleted. Deleted actions never reach a line.
+- New optional metadata on POST /api/v1/actions: compactDescription, intentTags, contextTags, categoryTags, priority, examples, requiredContext, alwaysInclude. alwaysInclude is still subject to eligibility, the action cap, the budget and requiredContext.
+- Parameter enumerations are only sent for shortlisted actions. The original schema still validates every call.
+- Eligibility rules and the execution contract are unchanged. Existing mods work without modification.
+- New optional metadata on POST /api/v1/decorators: includeInDialogue, topics, npcStates, priority, tokenBudget, essential, actions.
+  - A decorator asking to be in dialogue (or tied to a shortlisted action, or matching the topic) is called with the speaker and added within the budget.
+  - Essential ones are never cut; others are trimmed at a sentence boundary, never mid-way.
+
+**Dashboard**
+- Debug → Context & tokens shows each line's profile, estimated against budget, the tokens the provider reported (and cached), the actions selected out of those eligible, the biggest parts and what was cut.
+- With "Context debug logging" on, it also shows the compiled prompt next to the old layout. The AI call log carries the same breakdown.
+
+## 2.2.36
+
+Includes PR #109 (companions' long guns: the trunk fix, the strap and the gesture), merged in with no changes.
+
+**People who come over to talk say what they came for**
+- Why someone came over (a visit, a business visit, a job's contact calling out, ApproachPlayer, GoOver to say something) is now a conversation intent, kept against the person's record (a respawn or relink doesn't lose it).
+- It counts as said only when a line carrying the reason was actually played to you. "Hey, how are you?" no longer clears it. A line that was cut off, expired in the queue, dropped as out of range or stopped by a guardrail leaves it owed.
+- If you speak first, their answer is told to acknowledge what you said and bring up the reason in the same line. They introduce themselves only if they've never met you.
+- An opening that never came across is tried again when it fits: within 8 m, you not talking, 12 s apart, at most 3 tries, never over you. If you're away it's deferred.
+- Visits: the arrival line and its delivery are tracked separately. A visitor's other lines are held only until the reason is really said, not merely asked for.
+- Lines prepared ahead belong to the encounter they were made for. One from an earlier visit is never said in a new one.
+- ApproachPlayer takes a purpose (said on arrival, owed until said). Without one it's still just a silent approach.
+- GoOver to the player now follows you as you move (it used to walk to where you stood). Going over to say something no longer allows the quiet option. Going over to look at something can still stay silent.
+- A walk-over that failed is no longer treated as being there. A line meant face to face isn't said from more than 12 m away.
+
+**Outfits: verified, one change at a time**
+- Every change (WearClothes, ChangeOutfit, ChangeOutfitItem, taking things off, dressing for a place, kept-outfit restores, role outfits) now runs as one operation per person, start to finish:
+  - read, apply, wait for the game, read again;
+  - check their own face, hair, skin and hands right after, at about 3 s and, if anything was unstable, at about 5 s;
+  - put their body back if needed. If a body part still won't stay, the clothing just put on comes off again, is remembered as clashing with their face, and is never put on them again;
+  - check which requested pieces are really on, then save.
+- Only pieces that really went on are reported, published or remembered. A skirt the game refused is never "worn". Partial results say so ("put on the blouse; couldn't put on the skirt").
+- If what they agreed to put on didn't go on, they say so in one line. A change that works needs no extra AI call.
+- An outfit that wasn't stable is never saved as a companion's kept outfit. An automatic restore never runs over a change in progress.
+- A skirt or dress request never gets pants, jeans or shorts. A kind of garment with no category of its own picks nothing rather than something random.
+- A piece known as clothing only from someone else's reading is never taken off a person whose own body was never read (it could be their hair).
+- The old respawn-based changeOutfit is confirmed unreachable (a test guards it).
+
+**Quests: talking about the right thing, and money changing hands once**
+- SpeakToNPC can have a topic. A job step whose own words name a subject ("Confront Ray about the money he owes") gets it automatically.
+- Such a step is done only when the topic was really brought up (by you, if required) and they answered to it. Greeting Ray no longer completes "confront Ray".
+- Each line is judged only when it could matter (one short question, as PersuadeNPC already did). A judgement that comes back after the step moved on is thrown away.
+- Nothing changes hands on a greeting any more:
+  - CollectMoney needs the money talked about and the payer agreeing. A refusal or "give me more time" is shown and nothing is paid.
+  - TransferMoney needs you to offer the money in a line to them.
+  - Item hand-overs need the item mentioned.
+- Every payment and hand-over is a record on the quest (who to whom, amount or item, reason, status), saved with it, and made at most once per step across reloads, restarts and retries.
+- One left half-done when the game closed is marked uncertain, never retried on its own, and can be settled on the Quests page.
+- Memories come from that record with names ("Ray paid Jason $500 (Ray's debt)"), never an ambiguous "you". A payment this game build can't really make is recorded as a ledger entry, not as a real one.
+- Quests can branch: `onSuccess`, `onFailure`, `onDecision` (an option leads to its own steps), `endsQuest`. Without them, steps run in order as before.
+- New step VisitPlayer: someone comes to you (or to a place of yours) and tells you why, through the existing visit system.
+  - Done on arrival, or once the reason was really said (and you answered, if required).
+  - The visitor never becomes your companion from it.
+  - After a reload the visit is brought back without repeating an opening already said, and an opening that was cut off is said again.
+- The debt_collector template now finds them, has it out about the debt, collects once they agree, then reports back.
+- New templates: Protection visit (business_protection_visit) and A favour in person (personal_assistance_visit). In both the giver comes to you; there's no text offer.
+
+**Business visits run as quests**
+- A business visit at your place now also gets a quiet quest, started at once with no phone offer:
+  - they arrive and their opening (the actual demand) is really said;
+  - you talk it over;
+  - you decide;
+  - the yes or no ending happens;
+  - they leave.
+- The decision is judged from your words. BizAgreed and BizRefused still exist, but they only stand when you really said yes or no (or stalled 3 minutes for a no). A visitor can't declare that you agreed.
+- The money is recorded once, with names.
+- The visit's own notice stays the one notice. These encounters don't count toward your active-jobs limit.
+- The world side (spawning, the drive, walking up, a fight with your staff, the fight if they turn on you, leaving) still runs in the business-visit code. An ending happens in one place only, whichever side gets there first.
+
+**Dashboard**
+- Debug → Locomotion & talk shows why people came over (state, tries, what happened) and the recent outfit changes.
+- Quests show each mission's money and item records, with buttons to settle an uncertain one.
+
+## 2.2.35
+
+**Companions dying at a rooftop bar.** The log showed what happened: companions who got stuck or left behind on the roof were teleported ("brought onto your path", "put beside you" after the lift, "2 m behind you") to spots with no floor under them, beyond the railing or on crumbs laid in the lift shaft, and they fell. Now:
+- every companion teleport (catch-up, the 20 s stuck fallback, after the lift, the ladder step-off, Teleport All) first checks the spot with the game's safe-ground native: ground within 2.5 m that's on your level, or nobody is moved (they stay where they are, and it's logged);
+- crumbs laid while you ride a lift are never used as landing spots, and "your path behind you" only uses crumbs on your own level;
+- a companion's death now logs whether ViceNet moved them in the 8 s before, whether there was a fight, and how far above or below you they were.
+
+**Locomotion phase 3 (ViceNet.asi)**
+- Close range is no longer "with you": a companion 2 m away on the other side of a wall, a car or a door (another interior, no line of sight, another level) isn't left standing; after 2 s separated they take your path, through the same doorway.
+- Stuck and progress are judged by the distance to their formation spot, not to you, so recovery works at 1-3 m too (it needed 4-6 m before).
+- The formation is a preference: a companion whose formation spot isn't standable ground (inside a parked car, a wall, a counter, a doorframe) or who is separated from you goes single file behind you, and back to their spot once it has been good ground for 4 s.
+- Recovery is staged and never alternates between the same two spots: climb, a side step only onto checked ground (one side, the other, further; a failed side isn't tried again for 20 s), the route planner, then your path. A catch-up teleport only after all of that, and only onto safe ground.
+- Debug → Locomotion & talk shows each companion's nav mode, distance to you and to their spot, whether something is between you, and the recovery step.
+- Not used: shape tests, NAVMESH path requests, TASK_FOLLOW_NAV_MESH_TO_COORD, door-state natives. None are verified for this build, so nothing relies on them.
+
+**Interaction-based staff sandboxing**
+- An employee's work activity now starts from a place, not an animation: a spot at the workplace where that kind of work was seen done (counter, bar, shelf, wall), free and unreserved, is reserved, walked to, and the game's own scenario point there plays the animation.
+- A scenario that needs furniture (counter, bar, shelf, wall, lean, table, desk, seat, workbench, car lift, window, shopkeeper) is never played where they stand. With no learned spot, the game's nearest point by their work spot is used; if there's none within 6 m, nothing plays and they just stand.
+- Only free-standing scenarios (arms crossed, inspecting, sweeping, clipboard) play in place. The phone activity uses the standing phone scenario, not "counter texting".
+
+**Conversations keep what people are doing**
+- A line no longer turns anyone out of a seat, a lean or a work scenario, companions included (the face command turned companions and anyone who had stood up once before). Only StandUp gets them up.
+
+**Dialogue routing**
+- A line said to you is yours to answer. Companions and the speaker's company no longer chime in at random. Only someone the line names may react, and then as a remark of their own, told not to answer for you.
+- A queued continuation is dropped if you spoke since, or if the speaker is gone or dead.
+- Questions: only a real question triggers an automatic answer ("right?", "you know?", "who knows?", "why not?" don't count), and the same question to the same person is answered once (90 s).
+
+**Talking to someone whose name they don't know**
+- No more "Hey, that woman, …": if the unknown person is the one they're talking to, a name used to address them is dropped ("Hey Tiana, want a drink?" → "Hey, want a drink?") and otherwise becomes "you" / "your". "That guy" / "that woman" is only used when they talk about someone else. This also applies in GameMaster scenes.
+- The prompt no longer hands them the name of someone they don't know (TargetNameKnown); they're told to talk to them as "you", never by a label or their job.
+- Introductions: after 3-5 lines between two NPCs who don't know each other's names, one may introduce themselves (a suggestion, not forced). When they do, the listener learns the name, it is kept, and `npc_introduced_self` is emitted. Deferred after two misses, dropped after four.
+- Overhearing: a first name that two people around share no longer teaches the listener both names; only the full name counts then.
+
+**Activity sessions**
+- An interrupted activity resumes to its previous status instead of being announced as newly recognised again (the same "out for food" over and over). Dead people, and people gone for more than a minute, are dropped from its participants.
+
+## 2.2.34
+
+- Nobody becomes your companion unasked. BecomeCompanion, FollowPlayer and FollowPlayerInCar are only offered to (and only carried out for) someone you, or one of your companions, asked to come along in the last 2 minutes ("come with me", "you coming?", "get in", "follow me", "I need you to have my back"...). Marquise, yelling at you from his car in a traffic jam, had picked BecomeCompanion and joined you.
+- A visitor only joins you on arriving when you asked them over (you texted them to come, a plan or meeting you made, the dashboard, back from an errand you sent them on). Someone who came on their own, or because another person sent them, arrives and talks, and you can ask them along.
+- Decorators `asked_along` and `with_player_or_asked` for action rules.
+
 ## 2.2.33
 
 - The ViceNet app on the game phone's own display is back. Opening it froze the phone screen script (VISE: "Luau execution budget exceeded" in vicenet_phone_screen.luau) and ViceNet fell back to its panel over the phone: a preview with an accented letter ("Loja of Conveniência") was cut longer than asked, so the loop that shortens a chat's name and preview to fit never ended. The cut now never runs past its length, and both loops shorten by one letter every round.

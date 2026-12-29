@@ -275,6 +275,7 @@ func groupReplyU(g *PhoneGroup, key string, mentioned, unprompted bool) bool {
 	}
 	where += ". " + transportNote(n)[0] // (2.0.34)
 	where += companionPhoneNote(n)      // (2.0.63) a companion knows they're one
+	where += "\n" + observedTextPresence(currentWorld(), n).note() + "\n" + contactRecency(n) + "\nWrite SMS only. Do not narrate physical actions.\n" + strings.Join(missionAssignments(n), "\n")
 	prompt := renderPrompt("phone_group_text", map[string]any{
 		"setting": renderPrompt("setting", nil), "name": n.Name, "player": playerName(), "bio": bioText(n), "group": g.Name,
 		"members": strings.Join(who, ", "), "relationship": playerRelationWords(key),
@@ -303,6 +304,10 @@ func groupReplyU(g *PhoneGroup, key string, mentioned, unprompted bool) bool {
 		params["_group"] = gk
 		params["_player"] = lastPlayerGroupText(gk)
 		actText = withActionDetails(runPhoneAction(n, action, params), params)
+	}
+	text = activeGuestSpeech(n, groundPhoneReply(text, observedTextPresence(currentWorld(), n)))
+	if text == "" {
+		return false
 	}
 	appendMsg(gk, PhoneMsg{From: "npc", Who: key, Text: text, Time: time.Now(), GameTime: gameClock(), Read: phoneViewing(gk), Action: actText, Source: "group"})
 	go groupHeardInPerson(g, key, text)

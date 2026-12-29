@@ -4,15 +4,16 @@ import (
 	"fmt"
 	"math"
 	"sort"
-	"strings"
 	"time"
 )
 
 // Drunkness (2.0.13): how drunk each NPC is, 0 (sober) to 100 (wasted), as plugin metadata on them
 // ("drunk.drunkness", metadata.go). The more drunk, the more talkative, louder, funnier (or so they think),
 // looser and sloppier their speech, with slurred words in what they say (the AI voice reads the slurring too).
-//   - Actions they can call: IncreaseDrunkness (they drank), DecreaseDrunkness (water, food, coffee, time),
-//     ClearDrunkness (stone sober again), SetDrunkness (a level).
+//   - (2.2.62) Only what really happens in the game moves it: a drink handed to them (the game's hand-over: they
+//     drink it), an alcoholic drink in their hand (they sip it), the game's drinking scenarios (a beer at the bar).
+//     They sober up only after a while with nothing to drink. No LLM action changes it any more (the model said
+//     "IncreaseDrunkness" for drinks nobody had).
 //   - Only people who've said at least one line get it; a talking NPC without the field gets it (sober).
 //   - People ViceNet doesn't keep lose it when they leave the area; persistent NPCs keep it.
 //   - They sober up on their own over time (a setting; 0 = never).
@@ -23,7 +24,7 @@ const drunkField = "drunk.drunkness"
 const DrunkPackage = "ViceNet_DrunkPackage"
 
 func init() {
-	_ = metaDefine(MetaDef{Plugin: "drunk", Key: "drunkness", Type: "number", Default: 0.0, Min: 0, Max: 100, MinLines: 1, ClearOnLeave: true, Init: func(n NPC) any { return drunkStart(n) },
+	_ = metaDefine(MetaDef{Plugin: "drunk", Key: "drunkness", Type: "number", Default: 0.0, Min: 0, Max: 100, MinLines: 1, ClearOnLeave: true, Init: func(n NPC) any { return 0.0 }, // (2.2.62) sober until they drink in the game
 		Description: "How drunk they are: 0 sober, 20 tipsy, 45 drunk, 70 very drunk, 90+ wasted."})
 	pkgDescs[DrunkPackage] = "[DRUNK] you've been drinking: it shows in how you talk"
 	metaHooks[drunkField] = func(id string) { drunkPackage(id) }
@@ -31,12 +32,14 @@ func init() {
 		ID: "drunk", Name: "Drunkness", Inspired: "ViceNet",
 		Description: "How drunk each NPC is (0-100). Drinking raises it, water, food and time bring it down; the drunker they are the more talkative, louder, funnier and sloppier they get, with slurred words. Only people who've said a line get it; people ViceNet doesn't keep lose it when they leave the area.",
 		Settings: []PluginSetting{
-			{Key: "drink", Label: "One drink adds", Help: "IncreaseDrunkness without an amount adds this much.", Type: "number", Default: 12.0, Min: 1, Max: 50, Step: 1},
-			{Key: "sober_rate", Label: "Sobering up (points per real minute)", Help: "0 = they stay as drunk as they are until an action changes it.", Type: "number", Default: 0.4, Min: 0, Max: 10, Step: 0.1},
+			{Key: "drink", Label: "One drink adds", Help: "(2.2.62) A beer, a glass of wine or champagne handed to them or in their hand adds this much (a cocktail a third more, a shot or a neat spirit half again). Only drinks in the game count.", Type: "number", Default: 12.0, Min: 1, Max: 50, Step: 1},
+			{Key: "scenario_rate", Label: "Drinking at the bar (points per real minute)", Help: "(2.2.62) While the game has them drinking (its own drinking scenarios: a beer at the bar, a bottle on the street).", Type: "number", Default: 3.0, Min: 0, Max: 20, Step: 0.5},
+			{Key: "sober_after", Label: "Sobering up starts after (real minutes)", Help: "(2.2.62) Minutes since their last drink before they start sobering up.", Type: "number", Default: 10.0, Min: 0, Max: 120, Step: 1},
+			{Key: "sober_rate", Label: "Sobering up (points per real minute)", Help: "Once they've gone that long without a drink. 0 = they stay as drunk as they are.", Type: "number", Default: 0.4, Min: 0, Max: 10, Step: 0.1},
 			{Key: "slur", Label: "Slurred words in what they say", Help: "Drunk people write some words slurred (shhure, whaddya, I'm finnne), so the voice says them that way too.", Type: "bool", Default: true},
 			{Key: "chatter", Label: "Drunk people talk more", Help: "The drunker, the likelier they chime in and the more they say.", Type: "bool", Default: true},
 		},
-		Actions: drunkActions, Tick: drunkTick, Context: drunkContext, Status: drunkStatus,
+		Tick: drunkTick, Context: drunkContext, Status: drunkStatus,
 		Command: func(p *Plugin, cmd string, args map[string]string) (any, error) {
 			if cmd == "sober_all" {
 				n := 0
@@ -113,58 +116,6 @@ func drunkPackage(id string) {
 	}
 }
 
-func drunkActions() []*ActionDef {
-	pl := pluginByID("drunk")
-	spoke := func(pd Ped, n NPC, s *Snapshot) bool { return n.Spoken >= 1 && !n.Deceased }
-	amount := func(prm map[string]string, def float64) float64 {
-		var f float64
-		if _, err := fmt.Sscanf(strings.TrimSpace(prm["amount"]), "%g", &f); err != nil || f <= 0 {
-			return def
-		}
-		return math.Min(f, 60)
-	}
-	report := func(n NPC, v float64, err error, what string) string {
-		if err != nil {
-			return ""
-		}
-		return fmt.Sprintf("%s %s: %s (%.0f/100)", n.Name, what, drunkWord(v), v)
-	}
-	return []*ActionDef{
-		{Name: "IncreaseDrunkness", Category: "Drunkness", Params: `{"amount": "optional: how much (a beer or a glass of wine 8-12, a shot or a strong cocktail 15-20, chugging/several 25-40)"}`,
-			Description: "You actually drank alcohol just now (a beer, a shot, a cocktail, a swig from a bottle): you get drunker.",
-			Effect:      "raises their drunkness", When: "has said a line", eligible: spoke,
-			run: func(s *Snapshot, n NPC, prm map[string]string) string {
-				v, err := drunkChange(n, amount(prm, pl.num("drink")), false)
-				return report(n, v, err, "drank")
-			}},
-		{Name: "DecreaseDrunkness", Category: "Drunkness", Params: `{"amount": "optional: how much (water or food 8-15, coffee or fresh air 10, throwing up 20-30)"}`,
-			Description: "You sobered up a bit: water, food, coffee, fresh air, throwing up, or a good while without drinking.",
-			Effect:      "lowers their drunkness", When: "has said a line and is not sober", eligible: func(pd Ped, n NPC, s *Snapshot) bool { return spoke(pd, n, s) && metaNum(n.Key, drunkField) > 0 },
-			run: func(s *Snapshot, n NPC, prm map[string]string) string {
-				v, err := drunkChange(n, -amount(prm, 12), false)
-				return report(n, v, err, "sobered up a bit")
-			}},
-		{Name: "ClearDrunkness", Category: "Drunkness",
-			Description: "You're completely sober again (slept it off, a real shock, hours later).",
-			Effect:      "sets their drunkness to 0", When: "has said a line and is not sober", eligible: func(pd Ped, n NPC, s *Snapshot) bool { return spoke(pd, n, s) && metaNum(n.Key, drunkField) > 0 },
-			run: func(s *Snapshot, n NPC, prm map[string]string) string {
-				v, err := drunkChange(n, 0, true)
-				return report(n, v, err, "is sober")
-			}},
-		{Name: "SetDrunkness", Category: "Drunkness", Params: `{"level": "0 sober, 20 tipsy, 45 drunk, 70 very drunk, 90+ wasted"}`,
-			Description: "Set how drunk you are, when it's clearly not what it is now (you came here already wasted, you've been drinking all night).",
-			Effect:      "sets their drunkness", When: "has said a line", eligible: spoke,
-			run: func(s *Snapshot, n NPC, prm map[string]string) string {
-				var f float64
-				if _, err := fmt.Sscanf(strings.TrimSpace(prm["level"]), "%g", &f); err != nil {
-					return ""
-				}
-				v, err := drunkChange(n, f, true)
-				return report(n, v, err, "is now")
-			}},
-	}
-}
-
 var drunkLastTick time.Time
 
 // drunkTick: sobering up over time (every 10 s).
@@ -177,17 +128,28 @@ func drunkTick(p *Plugin) {
 		el = 10 * time.Second
 	}
 	drunkLastTick = time.Now()
+	drunkDrinkTick(p, el)
 	rate := p.num("sober_rate")
 	if rate <= 0 {
 		return
 	}
 	drop := rate * el.Minutes()
+	after := time.Duration(p.num("sober_after") * float64(time.Minute))
 	var changed []string
+	drinkMu.Lock()
+	last := make(map[string]time.Time, len(drinkLast))
+	for k, t := range drinkLast {
+		last[k] = t
+	}
+	drinkMu.Unlock()
 	npcMu.Lock()
 	for _, x := range npcs {
 		v, ok := x.Meta[drunkField].(float64)
 		if !ok || v <= 0 {
 			continue
+		}
+		if t, ok := last[x.Key]; ok && time.Since(t) < after {
+			continue // (2.2.62) still drinking, or only just stopped
 		}
 		nv := math.Max(0, math.Round((v-drop)*100)/100)
 		x.Meta[drunkField] = nv
@@ -230,7 +192,7 @@ func drunkContext(p *Plugin, id string) []string {
 	default:
 		t = "You've had a drink (drunkness %.0f/100): a little looser and chattier than usual."
 	}
-	return []string{fmt.Sprintf(t, v) + " If you drink more, call IncreaseDrunkness; if you sober up (water, food, coffee, time), DecreaseDrunkness."}
+	return []string{fmt.Sprintf(t, v)}
 }
 
 // drunkChatter: a chattiness factor (1 sober, up to ~2.2 wasted).

@@ -372,7 +372,6 @@ func agTick(p *Plugin) {
 }
 
 func agAsk(p *Plugin, l agLens, comps []Ped) {
-	chain := C().SaveChain
 	s := currentWorld()
 	if s == nil {
 		return
@@ -481,10 +480,6 @@ A proposal is a question or a suggestion the player can turn down. Never assume 
 	}
 	r.Direction = truncate(strings.TrimSpace(r.Direction), 240) // (2.1.40) a topic, not a scene
 	agMu.Lock()
-	if C().SaveChain != chain {
-		agMu.Unlock()
-		return
-	}
 	st := agStats[l.ID]
 	if id == "" || strings.TrimSpace(r.Direction) == "" {
 		st[1]++

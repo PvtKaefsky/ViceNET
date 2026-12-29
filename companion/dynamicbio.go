@@ -23,34 +23,30 @@ func runDynamicBios() {
 		if !ok {
 			continue
 		}
-		updateDynamicBio(now.Format("2006-01-02"))
+		day := now.Format("2006-01-02")
+		for _, n := range allNPCs() {
+			if !dynamicBioOn(n) || n.Deceased || n.Key == "" || n.Bio == nil {
+				continue
+			}
+			if d, _ := n.Meta[bioDayField].(string); d == day {
+				continue
+			}
+			if d, _ := n.Meta[bioDayField].(string); d == "" {
+				// first time: today counts as written (the bio they have is today's); the rewrite comes tomorrow
+				setBioDay(n.Key, day)
+				continue
+			}
+			if err := rewriteBioDynamic(n); err != nil {
+				logf("dynamic bio for %s: %v", n.Name, err)
+			}
+			setBioDay(n.Key, day) // also on failure: tried today
+			break                 // one per minute
+		}
 	}
 }
 
-func updateDynamicBio(day string) {
-	chain := C().SaveChain
-	for _, n := range allNPCs() {
-		if !dynamicBioOn(n) || n.Deceased || n.Key == "" || n.Bio == nil {
-			continue
-		}
-		if d, _ := n.Meta[bioDayField].(string); d == day {
-			continue
-		}
-		if d, _ := n.Meta[bioDayField].(string); d == "" {
-			// first time: today counts as written (the bio they have is today's); the rewrite comes tomorrow
-			setBioDay(chain, n.Key, day)
-			continue
-		}
-		if err := rewriteBioDynamic(chain, n); err != nil {
-			logf("dynamic bio for %s: %v", n.Name, err)
-		}
-		setBioDay(chain, n.Key, day) // also on failure: tried today
-		break                        // one per minute
-	}
-}
-
-func setBioDay(chain, key, day string) {
-	withNPCIn(chain, key, func(x *NPC) {
+func setBioDay(key, day string) {
+	withNPC(key, func(x *NPC) {
 		if x.Meta == nil {
 			x.Meta = map[string]any{}
 		}
@@ -58,7 +54,7 @@ func setBioDay(chain, key, day string) {
 	})
 }
 
-func rewriteBioDynamic(chain string, n NPC) error {
+func rewriteBioDynamic(n NPC) error {
 	old := n.Bio
 	prev, _ := json.Marshal(map[string]string{"summary": old.Summary, "personality": old.Personality, "background": old.Background,
 		"relationships": old.Relationships, "aspirations": old.Aspirations, "occupation": old.Occupation, "speech_style": old.SpeechStyle})
@@ -83,16 +79,21 @@ func rewriteBioDynamic(chain string, n NPC) error {
 		b.Clothing = old.Clothing
 	}
 	b.Source = "dynamic"
-	if !withNPCIn(chain, n.Key, func(x *NPC) { x.Bio = b }) {
-		return errChainSwitched
-	}
+	withNPC(n.Key, func(x *NPC) { x.Bio = b })
 	publish("bio", n.Name, n.Name+"'s bio was updated for today (dynamic bios)", nil)
 	return nil
 }
 
 // dynamicBioOn (2.1.74): per person, set on their page (Character Bios). Someone never set follows the old
 // all-companions switch (Settings' dynamic_bios, no longer on the dashboard), so nothing changes by itself.
+// dynamicBioOn (2.2.38): always off. Automatic bio rewrites are retired: the foundational bio is written once and
+// only rewritten when you ask (NPC page → regenerate, or the API's UpdateActorDynamicBio); how a person changes over
+// time lives in their diary. The old setting and per-NPC switch are kept in saves and ignored.
 func dynamicBioOn(n NPC) bool {
+	return false
+}
+
+func dynamicBioOnLegacy(n NPC) bool {
 	if n.DynamicBio != nil {
 		return *n.DynamicBio
 	}

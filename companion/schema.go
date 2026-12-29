@@ -135,6 +135,15 @@ func init() {
 	schema("npc_thoughts", "NPC thought", "A thought generated for an NPC (trigger response).", false, 0, "{{ text }}", sf("dialogue", "string", ""), sf("speaker", "string", ""))
 	schema("diary_entry_created", "Diary entry", "An NPC wrote a diary entry.", false, 0, "{{ data.actor }} wrote in their diary", sf("actor", "string", ""), sf("entry_contents", "string", ""), sf("emotion", "string", ""), sf("importance_score", "number", ""))
 	schema("persistent_generic", "Persistent event", "A lasting event (trigger response): becomes memories for the audience.", false, 0, "{{ text }}", sf("line", "string", ""))
+	// (2.2.61) the few visual events OmniSight publishes (deduplicated; evidence, never a memory by themselves)
+	for _, v := range [][3]string{{"visual_appearance_changed", "Looks different (seen)", "Someone reliably matched in a picture looks like they changed clothes."},
+		{"visual_outfit_mismatch", "Outfit mismatch (seen)", "Someone asked to wear something looks like they aren't wearing it."},
+		{"visual_vehicle_damage_observed", "Vehicle damage (seen)", "A damaged vehicle in view."},
+		{"visual_environment_changed", "Surroundings changed (seen)", "A notable visible change around the player."},
+		{"visual_facility_discovered", "Facility seen", "Seating, a counter or another facility seen at a place."},
+		{"visual_object_identified", "Object identified (seen)", "The object the camera was on, named."}} {
+		schema(v[0], v[1], v[2], true, 2*m, "{{ text }}", sf("frameId", "number", ""), sf("capturedAt", "string", ""), sf("source", "string", "vision"), sf("witnessScope", "array", "record keys"))
+	}
 	schema("outfit_changed", "Changed outfit", "Someone changed into a different outfit on purpose (ChangeOutfit) (2.1.8).", true, 6*m, "{{ text }}")
 	schema("player_activity", "Player activity", "Something the player did: changed clothes, ate or drank, walked into a shop, got into another car, or a labelled activity script.", true, 6*m, "{{ text }}", sf("activity", "string", ""), sf("detail", "string", ""))
 	schema("npc_persisted", "NPC persisted", "An NPC became a persistent character (contact, friendship).", false, 0, "{{ text }}", sf("vn_id", "string", "ViceNet ID"), sf("reason", "string", ""))
@@ -360,7 +369,17 @@ func dispatchEvent(e Event) {
 	logBus(e)
 	b, _ := json.Marshal(map[string]any{"type": e.Type, "originator": e.Originator, "target": e.Target, "text": e.Text, "source": e.Source})
 	docWrite("event", string(b))
+	sitObserve(e) // (2.2.59) before the memory: a step of a live danger is the situation's, not its own memory
 	go memoryObserve(e)
+	switch e.Type { // (2.2.41) a hangout's refreshments; (2.2.42) a purchase, or food handed over / eaten together
+	case "player_bought", "item_given", "item_handed", "activity_recognized", "player_activity":
+		go notePurchase(e)
+		go giftFromEvent(e)  // (2.2.59) who got what from the player, known to the people there
+		go drunkFromEvent(e) // (2.2.62) a drink handed over: they drink it
+	case "dialogue", "dialogue_player":
+		bizNoteDialogue(e) // (2.2.44) a business visit's lines, by any of them
+	}
 	go relationsFromEvent(e)
+	go romObserve(e) // (2.2.66) Vice Hearts: a romantic moment, who saw it
 	go fireTriggers(e)
 }

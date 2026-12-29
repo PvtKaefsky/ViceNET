@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"sync"
@@ -9,40 +10,59 @@ import (
 )
 
 var questTextRu = map[string]string{
-	"GoToLocation":       "Добраться до места: {place}",
-	"VisitLocation":      "Посетить место: {place}",
-	"MeetNPC":            "Встретиться: {who}",
-	"WaitForDuration":    "Подождать {minutes} мин",
-	"RemainInArea":       "Оставаться на месте: {place}, {minutes} мин",
-	"SpeakToNPC":         "Поговорить: {who}",
-	"ReturnToNPC":        "Вернуться и поговорить: {who}",
-	"ReportBack":         "Рассказать, как всё прошло: {who}",
-	"ReportBack text":    "Написать, как всё прошло: {who}",
-	"ReportBack person":  "Рассказать при встрече, как всё прошло: {who}",
-	"RecruitNPC":         "Позвать с собой: {who}",
-	"TransportNPC":       "Отвезти: {who}, место: {place}",
-	"EscortNPC":          "Проводить без происшествий: {who}, место: {place}",
-	"PersuadeNPC":        "Уговорить: {who}, цель: {goal}",
-	"ObtainInformation":  "Расспросить: {who}, узнать: {info}",
-	"IntroduceNPCs":      "Познакомить: {who} и {other}",
-	"MakeDecision":       "Решить ({options}) и сообщить: {who}",
-	"AttendEvent":        "Быть на месте: {place}, в {time}, {minutes} мин",
-	"EndVisit":           "Довести визит до конца: {who}",
-	"DefeatHostiles":     "Разобраться: {crew}, место: {place}",
-	"SurviveEncounter":   "Выжить в стычке: {crew}, место: {place}",
-	"ProtectNPC":         "Уберечь от гибели: {who}",
-	"DefeatNPC":          "Вывести из строя: {who}",
-	"CompleteBrawl":      "Победить в драке на кулаках: {who}",
-	"LoseWantedLevel":    "Оторваться от полиции",
-	"AcquireVehicle":     "Забрать машину, место: {place}",
-	"AcquireVehicle own": "Забрать машину, чья: {owner}, место: {place}",
-	"DeliverVehicle":     "Пригнать машину, место: {place}",
-	"ProtectVehicle":     "Доставить машину без повреждений, место: {place}",
-	"KeepVehicleIntact":  "Сберечь машину",
-	"AcquireItem":        "Взять: {item}, у кого: {who}",
-	"DeliverItem":        "Передать: {item}, кому: {who}",
-	"CollectMoney":       "Получить ${amount}, у кого: {who}",
-	"TransferMoney":      "Заплатить: {who}, ${amount}",
+	"GoToLocation":         "Добраться до места: {place}",
+	"VisitLocation":        "Посетить место: {place}",
+	"MeetNPC":              "Встретиться: {who}",
+	"WaitForDuration":      "Подождать {minutes} мин",
+	"RemainInArea":         "Оставаться на месте: {place}, {minutes} мин",
+	"SpeakToNPC":           "Поговорить: {who}",
+	"ReturnToNPC":          "Вернуться и поговорить: {who}",
+	"ReportBack":           "Рассказать, как всё прошло: {who}",
+	"ReportBack text":      "Написать, как всё прошло: {who}",
+	"ReportBack person":    "Рассказать при встрече, как всё прошло: {who}",
+	"RecruitNPC":           "Позвать с собой: {who}",
+	"TransportNPC":         "Отвезти: {who}, место: {place}",
+	"EscortNPC":            "Проводить без происшествий: {who}, место: {place}",
+	"PersuadeNPC":          "Уговорить: {who}, цель: {goal}",
+	"ObtainInformation":    "Расспросить: {who}, узнать: {info}",
+	"IntroduceNPCs":        "Познакомить: {who} и {other}",
+	"MakeDecision":         "Решить ({options}) и сообщить: {who}",
+	"AttendEvent":          "Быть на месте: {place}, в {time}, {minutes} мин",
+	"EndVisit":             "Довести визит до конца: {who}",
+	"DefeatHostiles":       "Разобраться: {crew}, место: {place}",
+	"SurviveEncounter":     "Выжить в стычке: {crew}, место: {place}",
+	"ProtectNPC":           "Уберечь от гибели: {who}",
+	"DefeatNPC":            "Вывести из строя: {who}",
+	"CompleteBrawl":        "Победить в драке на кулаках: {who}",
+	"LoseWantedLevel":      "Оторваться от полиции",
+	"AcquireVehicle":       "Забрать машину, место: {place}",
+	"AcquireVehicle own":   "Забрать машину, чья: {owner}, место: {place}",
+	"DeliverVehicle":       "Пригнать машину, место: {place}",
+	"ProtectVehicle":       "Доставить машину без повреждений, место: {place}",
+	"KeepVehicleIntact":    "Сберечь машину",
+	"AcquireItem":          "Взять: {item}, у кого: {who}",
+	"DeliverItem":          "Передать: {item}, кому: {who}",
+	"CollectMoney":         "Получить ${amount}, у кого: {who}",
+	"TransferMoney":        "Заплатить: {who}, ${amount}",
+	"CollectParticipants":  "Забрать всех участников встречи",
+	"MeetGroup":            "Встретиться с компанией, место: {place}",
+	"SpendTimeTogether":    "Провести время вместе, место: {place}",
+	"PurchaseRefreshments": "Взять поесть или выпить, место: {place}",
+	"DropOffParticipants":  "Развезти всех по домам",
+	"VisitPlayer":          "Принять посетителя: {who}",
+	"VisitPlayer place":    "Принять посетителя: {who}, место: {place}",
+	"MeetNPC place":        "Встретиться: {who}, место: {place}",
+	"MeetNPC plan":         "Встретиться: {who}. {said}",
+	"MeetNPC place plan":   "Встретиться: {who}, место: {place}. {said}",
+	"BusinessVisitStage":   "Деловой визит",
+
+	"BusinessVisitStage arrive": "Узнать, чего хотят гости",
+	"BusinessVisitStage hear":   "Выслушать гостей (говорить можно с любым): {said}",
+	"BusinessVisitStage yes":    "Вы согласились: {said}",
+	"BusinessVisitStage no":     "Вы отказались: {said}",
+	"BusinessVisitStage end":    "Вы отправили гостей без ответа: {said}",
+	"BusinessVisitStage depart": "Гости уходят",
+	"MakeDecision visit":        "Согласиться, отказать или отправить гостей без ответа",
 }
 
 // questTextParts words, in Russian, the reasons, the progress and the outcomes that jobs and business visits put together.
@@ -82,7 +102,6 @@ var questTextParts = map[string]string{
 	"Your people there":                                         "Ваши люди на месте",
 	"{1} (the manager)":                                         "{1} (управление)",
 	"{1} won't be back: all {2} of them are down.":              "{1} больше не придут: все {2} повержены.",
-	"You left; {1} went off after a while.":                     "Вы уехали. {1} через некоторое время ушли.",
 	"{1}: {2} agreed. {3}":                                      "{1}: {2} соглашается. {3}",
 	"{1}: {2} refused. {3}":                                     "{1}: {2} отказывается. {3}",
 	"{1} said their piece and headed off.":                      "{1} сказали всё, что хотели, и ушли.",
@@ -150,12 +169,46 @@ var questTextParts = map[string]string{
 	"Sun {1}":                              "Вс {1}",
 	"{1} AM":                               "{1} до полудня",
 	"{1} PM":                               "{1} после полудня",
+
+	"You left before it was settled; {1} went off after a while and will come back about it.":        "Вы уехали, ничего не решив. {1} через некоторое время ушли, но ещё вернутся к этому.",
+	"{1}: {2} sent them off without an answer.":                                                      "{1}: {2} отправляет их без ответа.",
+	"{1}: {2} pulled a gun on them; they backed off, left and called the VCPD.":                      "{1}: {2} угрожает оружием. Гости отступили, ушли и вызвали VCPD.",
+	"{1} dealt with the staff and headed off without seeing {2}.":                                    "{1} обошлись разговором с персоналом и ушли. Не застали: {2}.",
+	"{1} never got to talk to anyone and headed off.":                                                "{1} так ни с кем и не поговорили и ушли.",
+	"{1} got caught up in a fight outside and left before anything was settled.":                     "{1} попали в драку снаружи и ушли, ничего не решив.",
+	"{1}: {2} went down, and the rest of them left without finishing what they came for.":            "{1}: потери ({2}), остальные ушли, не закончив дела.",
+	"Removed from the dashboard: they left.":                                                         "Визит убран на панели: гости ушли.",
+	"{1} came to see you. Hear them out (talk to any of them), then agree, refuse or send them off.": "{1} пришли к вам. Выслушайте их (говорить можно с любым), потом согласитесь, откажите или отправьте прочь.",
+	"What you agreed on couldn't be set up ({1}). Try again: dashboard, Intel Engine, {2}.":          "Устроить то, о чём вы договорились, не вышло. Повторите на панели: Intel Engine, {2}.",
+	"{1}: the outing couldn't be put together ({2}). Ask again, or plan it from the dashboard.":      "{1}: составить план встречи не вышло. Предложите ещё раз или запланируйте её на панели.",
+	"Waiting for a safe arrival. Stand on nearby pavement at {1} so the guests can reach you.":       "Гостям пока негде безопасно появиться. Встаньте поблизости на тротуаре, место: {1}.",
+	"late":                               "опоздание",
+	"the player":                         "игрок",
+	"they get what they came for and go": "гости получают то, за чем пришли, и уходят",
+	"they leave":                         "гости уходят",
+	"they leave without an answer":       "гости уходят без ответа",
 }
 
 var questTextTmpls = buildTmpls(questTextParts)
 
 // questTextInCar matches what foldCarItems adds to a car's step for a thing that lies in the car.
 var questTextInCar = regexp.MustCompile(` ?\(((?:[^()]|\([^()]*\))+) is in it\)`)
+
+// questTextFollowStep reports whether shapedFollowUp or fallbackFollowUp worded the step o of q, whole. The same jobs can
+// also hold steps the AI wrote.
+func questTextFollowStep(q Quest, o *QuestObjective) bool {
+	if q.Source != "business:followup" {
+		return false
+	}
+	at := ""
+	if l := q.Locations[pStr(o, "locationKey")]; l != nil {
+		at = regexp.QuoteMeta(l.Place)
+	}
+	n, _ := apiPerson(stepActor(&q, o))
+	who := regexp.QuoteMeta(n.Name)
+	return regexp.MustCompile(`^(?:Lose the cops|Get to ` + at + `(?: before .+ do)?|Hold out when .+ raid ` + at + `|Deal with .+ when they hit ` + at + `|` +
+		who + ` \([^()]*\) comes to ` + at + `|Meet ` + who + `(?: \([^()]*\))?(?: at ` + at + `)?(?s:: .+)?)$`).MatchString(o.Description)
+}
 
 // questTextStep returns the words of the step o of q as the phone, the notices and the map show them: those of
 // questTextStored, with places under their Russian names where the language is ru.
@@ -173,18 +226,38 @@ func questTextStored(q Quest, o *QuestObjective) string {
 	}
 	bare := *o
 	bare.Description = ""
-	if o.Description != "" && w != objWords(q, &bare) {
+	visit := q.Source == encounterSource+":business"
+	followUp := questTextFollowStep(q, o)
+	worded := followUp || visit && (o.Type == "BusinessVisitStage" || o.Type == "MakeDecision")
+	if o.Description != "" && !worded && w != objWords(q, &bare) && !questTextJoins(q, o) {
 		if i := questTextInCar.FindStringIndex(w); i != nil && o.Type == "AcquireVehicle" {
 			return firstNonEmpty(hudText(w[:i[0]]), questTextStored(q, &bare)) + questTextInCar.ReplaceAllString(w[i[0]:], " (внутри: $1)")
 		}
 		return hudText(w)
 	}
 	form := o.Type
+	_, said, _ := strings.Cut(strings.TrimSuffix(o.Description, " (talk to any of them)"), ": ")
 	switch {
 	case o.Type == "ReportBack" && questTextRu[o.Type+" "+pStr(o, "how")] != "":
 		form += " " + pStr(o, "how")
 	case o.Type == "AcquireVehicle" && pStr(o, "ownerId") != "":
 		form += " own"
+	case o.Type == "BusinessVisitStage" && questTextRu[o.Type+" "+pStr(o, "stage")] != "":
+		form += " " + pStr(o, "stage")
+	case o.Type == "MakeDecision" && visit:
+		form += " visit"
+	case o.Type == "VisitPlayer" && followUp:
+		form += " place"
+	case o.Type == "MeetNPC" && followUp:
+		if l := q.Locations[pStr(o, "locationKey")]; l != nil && strings.Contains(o.Description, " at "+l.Place) {
+			form += " place"
+		}
+		if said != "" {
+			form += " plan"
+		}
+	}
+	if v, ok := questTextFill(said); ok && visit && pStr(o, "stage") != "hear" {
+		said = v
 	}
 	t, ok := questTextRu[form]
 	if !ok {
@@ -203,6 +276,7 @@ func questTextStored(q Quest, o *QuestObjective) string {
 		"{item}", pStr(o, "item"),
 		"{options}", strings.Join(decisionOptions(o), " или "),
 		"{amount}", commas(int(pNum(o, "amount", 0))),
+		"{said}", said,
 	).Replace(t)
 }
 
@@ -216,6 +290,13 @@ func questTextSteps(q Quest) string {
 		w = append(w, questTextStep(q, o))
 	}
 	return "Что сделать: " + strings.Join(w, ", затем ")
+}
+
+// questTextJoins reports whether the description of the step o of q is the one repairIntroductions words for a meeting
+// with somebody the player knows.
+func questTextJoins(q Quest, o *QuestObjective) bool {
+	n, ok := apiPerson(stepActor(&q, o))
+	return ok && o.Type == "MeetNPC" && o.Description == "Join "+n.Name+" at the agreed spot."
 }
 
 func questTextWho(id string) string {
@@ -276,9 +357,14 @@ func questTextOf(s string) string {
 	if !ok {
 		v = hudText(s)
 	}
+	return questTextNames(v)
+}
+
+// questTextNames returns s with the name forms the Russian cache holds in place of the names.
+func questTextNames(s string) string {
 	i18nMu.Lock()
 	defer i18nMu.Unlock()
-	return nameFormsIn(i18nLoadLocked("ru"), v)
+	return nameFormsIn(i18nLoadLocked("ru"), s)
 }
 
 // questTextQuotes matches the templates of questTextParts that hold a goal, a question, options, an item or a purpose, which
@@ -316,6 +402,8 @@ func questTextFill(s string) (string, bool) {
 				continue
 			}
 			m[2] = strings.TrimPrefix(given, m[1]+" ")
+		case "{1}: {2} went down, and the rest of them left without finishing what they came for.":
+			m[2] = strings.ReplaceAll(m[2], " and ", ", ")
 		}
 		var pairs []string
 		for i, ph := range t.nums {
@@ -330,6 +418,56 @@ func questTextFill(s string) (string, bool) {
 	return "", false
 }
 
+const questTextWhen = `((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2}:\d\d [AP]M)`
+
+// questTextTitled holds the forms of a notice that starts with a job's title, and those of "Time for " and the title,
+// without them.
+var questTextTitled = []struct {
+	re *regexp.Regexp
+	ru string
+}{
+	{regexp.MustCompile(`^ \(you have missions going: take it on when you're ready\)$`), "{title} (у вас уже есть задания: возьмитесь, когда будете готовы)"},
+	{regexp.MustCompile(`^: a good time$`), "{title}: время прошло хорошо"},
+	{regexp.MustCompile(`^: ` + questTextWhen + `\. It starts then\.$`), "{title}: {at}. Тогда и начнётся."},
+	{regexp.MustCompile(`^: ` + questTextWhen + `\. It starts then \(be there no more than 2 hours late\)\.$`), "{title}: {at}. Тогда и начнётся, опоздать можно не больше чем на 2 часа."},
+	{regexp.MustCompile(`^\. First: .+ \(marked on your map\)\.$`), "{title}. Сначала: {step} (отмечено на карте)."},
+	{regexp.MustCompile(`^ \(` + questTextWhen + `\)\.$`), "{title}: пора ({at})."},
+	{regexp.MustCompile(`^ \(` + questTextWhen + `\)\. .+ \(marked on your map\)\.$`), "{title}: пора ({at}). {step} (отмечено на карте)."},
+	{regexp.MustCompile(`^: called off\. You were more than 2 hours late \(it was for ` + questTextWhen + `\)\.$`), "{title}: отменено. Вы опоздали больше чем на 2 часа (начало: {at})."},
+}
+
+// questTextSaid returns the notice s of the job q, which holds its title, in Russian where the language is ru, with the
+// title as stored, the time on the 24-hour clock and the step in the words of questTextStep. Any other text stays as it
+// is.
+func questTextSaid(q Quest, s string) string {
+	rest, ok := strings.CutPrefix(s, "Time for "+q.Title)
+	if !ok {
+		rest, ok = strings.CutPrefix(s, q.Title)
+	}
+	if !ok || curLang().Code != "ru" {
+		return s
+	}
+	for _, f := range questTextTitled {
+		if m := f.re.FindStringSubmatch(rest); m != nil {
+			at := ""
+			if len(m) > 1 {
+				at = phoneNoteAt(m[1][:3], m[1][4:])
+			}
+			return strings.NewReplacer("{title}", q.Title, "{at}", at, "{step}", questTextStep(q, q.cur())).Replace(f.ru)
+		}
+	}
+	return s
+}
+
+// questTextGesture returns the player's line s as the screen shows it: in the language where s is a gesture of the menu,
+// else as it is.
+func questTextGesture(s string) string {
+	if askedInMenu(s) == nil {
+		return s
+	}
+	return questTextOwn(strings.TrimSpace(s))
+}
+
 type questTextEntry struct {
 	ru   string
 	once bool
@@ -341,7 +479,7 @@ var (
 )
 
 // questTextFind returns what questTextNotice holds for the key k where once is set, and drops it. Otherwise it returns
-// what questTextPublic keeps.
+// what questTextPublic keeps, which is empty for a text of a job that has no Russian of its own.
 func questTextFind(k string, once bool) (string, bool) {
 	questTextMu.Lock()
 	defer questTextMu.Unlock()
@@ -369,18 +507,51 @@ func questTextPut(s, ru string, once bool) {
 }
 
 // questTextPublic keeps the Russian of what the API says of the job q in English, for the dashboard: the steps, their
-// progress and the reason it ended. Places keep their stored names there.
-func questTextPublic(q Quest) {
+// progress and the reason it ended. Places keep their stored names there. It returns that Russian by the English text,
+// without the texts that have none, or that stay partly in English because ViceNet did not word them. Those it keeps as
+// empty, so that i18nGet leaves them to the AI translator whole.
+func questTextPublic(q Quest) map[string]string {
+	known := map[string]string{}
 	keep := func(s, ru string) {
-		if s != ru {
-			questTextPut(s, ru, false)
+		if s == ru {
+			return
 		}
+		if ru == questTextNames(s) || questTextMixed(s, ru) {
+			ru = ""
+		} else {
+			known[strings.TrimSpace(s)] = ru
+		}
+		questTextPut(s, ru, false)
 	}
 	for _, o := range q.Objectives {
 		keep(objWords(q, o), questTextStored(q, o))
 		keep(o.Progress, questTextOf(o.Progress))
 	}
 	keep(q.EndReason, questTextOf(q.EndReason))
+	return known
+}
+
+var questTextProse = regexp.MustCompile(`(?:^|[^\p{L}'])[a-z]{2,}`)
+
+// questTextMixed reports whether ru, the Russian of s, comes from a pattern of the dictionary for any text and still holds
+// English words. What questTextStored adds about a thing in a car does not count.
+func questTextMixed(s, ru string) bool {
+	if head, _, ok := strings.Cut(ru, " (внутри: "); ok {
+		s, ru = questTextInCar.ReplaceAllString(s, ""), head
+	}
+	v := hudText(s)
+	return (ru == v || ru == questTextNames(v)) && questTextProse.MatchString(ru)
+}
+
+// questTextShown returns out, what the API says of the job q. Where the request r carries russian=1, as the dashboard's
+// does, and q has texts in Russian, out gets them in the field inRussian, by the English text.
+func questTextShown(r *http.Request, q Quest, out map[string]any) map[string]any {
+	if r.URL.Query().Get("russian") == "1" {
+		if known := questTextPublic(q); len(known) > 0 {
+			out["inRussian"] = known
+		}
+	}
+	return out
 }
 
 // questTextNotice returns the notice s, which is in the language already, and makes tr leave it as it is the next time,
@@ -397,6 +568,20 @@ func questTextInfo(title, text string) {
 	text = questTextOf(text)
 	questTextNotice(title + ": " + text)
 	noticeInfo("", questTextNotice(title), questTextNotice(text))
+}
+
+// noticeJoined returns t, the title and the text of a notice in the style that shows them as one, in the reviewed Russian
+// of the two parts where the text has some. Any other notice stays as it is.
+func noticeJoined(title, t string) string {
+	body, ok := strings.CutPrefix(t, title+": ")
+	v := hudText(body)
+	if !ok || v == body {
+		return t
+	}
+	i18nMu.Lock()
+	t = nameFormsIn(i18nLoadLocked("ru"), hudText(title)+": "+v)
+	i18nMu.Unlock()
+	return questTextNotice(t)
 }
 
 // questTextVisit shows the notice of a visit at a business, with the place's name as it is.

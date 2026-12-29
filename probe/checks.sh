@@ -359,6 +359,17 @@ scenarios place-names PHONE 33 34 35 36 37 38
 scenarios companion-words RUORD {61..71}
 scenarios suggestion-bubbles PHONE 42 43
 scenarios old-copy COPY 1
+scenarios memories MEM 7 8 9 10
+scenarios memory-search STORE 34 35
+scenarios answer-words RUORD {72..93}
+scenarios action-choice TALK 44 45 46 47
+scenarios repeated-line TALK 48
+scenarios fight-shout TALK 49
+scenarios save-question PAD 17 18 19
+scenarios second-answer ENG 26
+scenarios new-texts I18N {31..39}
+scenarios menu-texts MENU 10 11
+scenarios woman-voice SPCH 18
 rm -rf -- "$scratch"
 
 start=$EPOCHREALTIME

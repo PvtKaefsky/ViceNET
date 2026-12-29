@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func (g *fakeGame) markerAt() string {
+func (g *pipeGame) markerAt() string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.marker

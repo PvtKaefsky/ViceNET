@@ -1,4 +1,4 @@
-# ViceNet
+![Cover Image](assets/cover.png)
 [![Version](https://img.shields.io/github/v/release/trevaun23/ViceNET?style=for-the-badge&label=Version&color=0078D4)](https://github.com/trevaun23/ViceNET/releases/latest)
 [![Total Downloads](https://img.shields.io/github/downloads/trevaun23/ViceNET/total?style=for-the-badge&label=Downloads&color=brightgreen)](https://github.com/trevaun23/ViceNET/releases)
 [![Join Community](https://img.shields.io/badge/Fluxer-Join%20Community-8557D3?style=for-the-badge)](https://fluxer.gg/3O0Ld3NX)
@@ -21,7 +21,7 @@ out loud, remember you, text you, come over and get on with their own lives.
 
 [**⬇ Download the latest release**](../../releases/latest) · [Changelog](CHANGELOG.md) · [Actions](docs/ACTIONS.md) · [Triggers](docs/TRIGGERS.md) · [API](docs/API.md)
 
-Current version: **2.2.33**
+Current version: **2.3.4**
 
 ---
 
@@ -81,7 +81,7 @@ can extend it through an HTTP API.
 
 You need GTA VI (story mode) on any **VIctory-based build** (larp, Ignition or another) with **VISE** installed in it (see [Requirements](#requirements)). **Where ViceNet goes:** find `vise_core.dll` in your build. The `plugins` folder next to it is where mods go, and where ViceNet goes. In most builds now `vise_core.dll` and `plugins` sit in the build folder itself (`<build folder>\plugins\`); in others they're in `bin` (`<build folder>\bin\plugins\`) or a fork folder such as `vodka\bin`. The installer finds all of these.
 
-1. **Download** `ViceNet-2.2.33-vise.zip` from the [Releases](../../releases/latest) page and unzip it anywhere.
+1. **Download** `ViceNet-2.3.4-vise.zip` from the [Releases](../../releases/latest) page and unzip it anywhere.
 2. **Close the game and run `install.bat`** from the unzipped folder. It looks for `vise_core.dll` (in the build folder, its `bin`, or a fork folder) and installs into the `plugins` folder next to it. It searches next to the zip, the running game, your usual folders, the top of each drive. If it can't find it, drag the build folder onto the window or paste its path.
 3. **Start your game** the way you always do.
 4. **Open [http://localhost:8080](http://localhost:8080)** in your browser and follow the Setup Wizard.
@@ -94,8 +94,8 @@ That's it. To update, do the same with the new release: your settings, keys, sav
 
 `install.bat` copies `ViceNet.asi` (the in-game part) and the `ViceNet` folder (the companion `ViceNet.exe`,
 prompts, actions, triggers, voices and data) into the `plugins` folder next to `vise_core.dll` (or the folder
-`plugins_dir` names in `vise.ini`). It also offers to download
-the local Whisper (about 150 MB) for push-to-talk; `install-whisper.bat` does that on its own later.
+`plugins_dir` names in `vise.ini`). The local Whisper (about 150 MB, for push-to-talk) is installed and removed
+on the dashboard's Whisper page, and ViceNet is uninstalled on the dashboard's Uninstall page.
 
 By hand: copy what's inside the zip's `bin\plugins` folder (`ViceNet.asi` and the `ViceNet` folder) into the
 `plugins` folder next to your `vise_core.dll` (merge, replace files), so you get `<plugins folder>\ViceNet.asi`
@@ -103,11 +103,11 @@ and `<plugins folder>\ViceNet\`. If there's no `plugins` folder next to `vise_co
 settings and saves there are kept. Or paste one line, with your two folders filled in:
 
 ```bat
-xcopy /e /i /y "C:\Downloads\ViceNet-2.2.33-vise\bin\plugins" "C:\Games\MyBuild\plugins"
+xcopy /e /i /y "C:\Downloads\ViceNet-2.3.4-vise\bin\plugins" "C:\Games\MyBuild\plugins"
 ```
 
 ```powershell
-Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.2.33-vise\bin\plugins\*" "C:\Games\MyBuild\plugins\"
+Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.3.4-vise\bin\plugins\*" "C:\Games\MyBuild\plugins\"
 ```
 
 The first path is the unzipped folder that has `install.bat` in it, then `\bin\plugins`; the second is the
@@ -254,13 +254,6 @@ shows the real address):
 
 Then, in game: press the text-box key (F3 by default) and type, or hold push-to-talk (N) and speak.
 
-### Provider logos
-
-The wizard shows a logo next to each service when one exists in `bin\plugins\ViceNet\logos\<id>.png`
-(`openrouter.png`, `nanogpt.png`, `inworld.png`, `elevenlabs.png`, `piper.png`, `whisper_local.png`...).
-Logos are the services' trademarks, so none ship with ViceNet. Without one the wizard shows the service's
-initials.
-
 ## Controls
 
 All keys can be changed in the Setup Wizard or under **Settings → Keys**. Any key works, with or without
@@ -398,12 +391,12 @@ name, and the search box filters across all of them. Sections:
   brawls.
 - **Framework, Game safety, Dashboard:** natives that faulted, ports, and the rest.
 
-Plugins (Vice Hearts, Sever...) have their own options on the Plugins page.
+Plugins (Intel Engine, Vice Hearts...) have their own options on the Plugins page.
 
 Settings live in `bin\plugins\ViceNet\config.json` and are kept across updates.
 
 ## Gameplay systems
-
+![Companion System](assets/companions.png)
 - **Who you're talking to.** A Decisions call combines who you face, distance, the conversation so far and names
   said. The text-box menu can also pick someone directly.
 - **Traits and demeanour.** Most people are calm, friendly and decent, city locals especially. Hard cases come from
@@ -448,7 +441,7 @@ A local HTTP API at `http://localhost:8080/api/v1`, modelled on SkyrimNet's Papy
 - list persistent NPCs by place (`/persistent-places`, `/persistent-near`), and read rides and hotkeys.
 
 The full reference is [docs/API.md](docs/API.md), also on the dashboard's *ViceNet API* page
-with a request tester. ViceNet's own plugins (Vice Hearts, Sever...) use the same framework.
+with a request tester. ViceNet's own plugins (Intel Engine, Vice Hearts...) use the same framework.
 
 ## Files and folders
 
