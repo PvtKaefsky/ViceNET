@@ -1,5 +1,41 @@
 # ViceNet changelog
 
+## 2.4.9
+
+- **One place, two names, is now one property.** ViceNet's place list and the game's own business list name the same building differently: the game adds the district to every branch ("Mezzasega Espresso - Tequesta"), the place list doesn't ("Mezzasega Espresso"). The two were merged by exact name only, so such a building became two places, and the World Registry gave each its own property and owner.
+  - A name and the same name with " - <district>" after it, within about 200 ft of each other, now count as one place. Looking up either name finds the property already registered, so no second one is made.
+  - Pairs already in your registry: one is kept and the other counts as it. The one kept is the one in use (your business, your staff's workplace, a quest, tenants, a dashboard edit). If both are in use, neither is touched. The one kept gets the other's height if it has none.
+  - Nothing is deleted. The other record stays in the save as it was, so anything still pointing at it keeps working. It's only left out of lists, searches and the World Registry's own choices.
+- **Contacts need a reason to ask you.** The job writer used to be told who the contact is and one word for how they stand with you, nothing about you. So people who barely knew you texted confidential papers to deliver, and two thirds of their jobs were pickups and deliveries. It's now also told:
+  - what that person knows of you (your player bio, as they'd know it);
+  - your record with them and with everyone: jobs done, failed or dropped, let expire, turned down;
+  - your businesses and staff.
+  
+  A job must have a reason it's you who's asked, and someone important doesn't hand confidential papers or money to someone they've no record with.
+- **Fewer pickups and deliveries.** When more than 35% of the last 6 jobs your contacts texted were pickups or deliveries, the next job isn't one; a job that is gets written again. Set under Missions > Settings: "Pickups and deliveries at most (%)" (100 turns it off).
+
+## 2.4.8
+
+- **Texts use the phone message notification again.** 2.4.5 moved incoming texts onto the general notification card. Texts are back on the phone message notification they used up to 2.4.4; it is used only for texts. No other notification changed.
+- **Staff at the Fleeca bank weren't seen.** Two fixes:
+  - The positions recorded from the game's tellers were half a metre lower than the other staff positions (they were seated). Taking the floor as 1 m below those positions put the floor, and the bank's inside spot, under the real floor. A floor is now worked out from all the positions in that interior, and the inside spot set by 2.4.7 is corrected on start.
+  - An employee standing in an interior's rooms that the game hasn't made part of those rooms isn't drawn: the text box says they're right by you and nobody is there. When you're in the same interior, they're now put into your room, and that's taken off again when they leave the interior. The log shows "staff room" each time.
+  - The same recorded position kept twice in a 2.4.6/2.4.7 save is now counted once.
+- **Buildings nobody registered become private residences.** Most of the mansions on Leaf Links, and many other buildings, aren't in the location list, and the game gives an ordinary building no ID a mod can read (only interiors have IDs). Such a building is now noticed when you're on foot either inside an interior or with the camera on its walls. If the World Registry has no property there and the location list names no place within 66 ft, it's registered as a private residence, for example "482 Leaf Links Drive": a three-digit number that's unique on that road, plus the road's name, or the district when the road has no name. Nothing already registered changes. Settings are under World Registry > Events: on/off, and the distance from other properties.
+
+## 2.4.7
+
+- **Staff go to where the game's staff worked.** At Fleeca - Tequesta, 9 positions where the game's own staff worked were kept, then all 9 were set aside as "the game puts a person somewhere else". The game's safe-spot check for a person snaps to the doorway or the pavement from inside a bank. Because of that, Lisa Sanders was brought back at the old inside spot by the door and stayed there.
+  - A position where a game worker really stood is now never thrown out. The check only gives the floor's exact height when its spot is right there; otherwise the floor is taken as 1 m below the worker's position.
+  - Positions set aside by 2.4.6 are used again.
+  - Staff are brought back on those positions directly, a free one first.
+  - Without an outline, staff are kept within about 25 ft of those positions and walk between them, so Lisa goes in from the door.
+  - A place's inside spot, used when nothing else is known, is moved to one of those positions when it wasn't near any of them.
+- **Coffee shop staff wandered off.**
+  - An interior-only employee at work no longer walks out of the place to talk to someone outside. Isabel Alvarado walked from the upstairs café toward Jason at the bank, about 130 ft away.
+  - An employee found standing in the road now walks back to the place's inside spot on its own floor. Before, they were sent to the map coordinates at height 0 (under the map), which the route couldn't reach, so Brandi Sanders stayed out in the street.
+  - With the café's recorded position no longer set aside, staff outside it are walked back on the game's own routes.
+
 ## 2.4.6
 
 ### Fixes

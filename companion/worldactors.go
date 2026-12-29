@@ -838,18 +838,30 @@ func matchPropertyLocked(x, y, z float64, name string, near float64) *WRProperty
 	}
 	sort.Strings(ids) // deterministic: the lower ID wins a tie
 	heightOK := func(p *WRProperty) bool { return z == 0 || p.Z == 0 || math.Abs(p.Z-z) <= 8 }
+	// (2.4.9) a record that's the same place as another counts as that one
+	alias := func(p *WRProperty) bool { return p.AliasOf != "" && wr.Props[p.AliasOf] != nil }
 	if name != "" {
 		var best *WRProperty
 		bd := 80.0
 		for _, id := range ids {
 			p := wr.Props[id]
-			if !strings.EqualFold(p.Place, name) && !strings.EqualFold(p.Name, name) {
+			if alias(p) {
+				continue
+			}
+			same := strings.EqualFold(p.Place, name) || strings.EqualFold(p.Name, name)
+			d := wrDist(p.X, p.Y, x, y)
+			// (2.4.9) or the same place under the game's name / the place list's name ("Fleeca - Tequesta",
+			// "Fleeca"), close by
+			if !same && d <= samePlaceM && (samePlaceNames(p.Name, name, p.District) || samePlaceNames(p.Place, name, p.District)) {
+				same = true
+			}
+			if !same {
 				continue
 			}
 			if p.X == 0 && p.Y == 0 {
 				continue
 			}
-			if d := wrDist(p.X, p.Y, x, y); d < bd && heightOK(p) {
+			if d < bd && heightOK(p) {
 				best, bd = p, d
 			}
 		}
@@ -859,7 +871,7 @@ func matchPropertyLocked(x, y, z float64, name string, near float64) *WRProperty
 	bd := near
 	for _, id := range ids {
 		p := wr.Props[id]
-		if p.X == 0 && p.Y == 0 || !heightOK(p) {
+		if p.X == 0 && p.Y == 0 || !heightOK(p) || alias(p) {
 			continue
 		}
 		if d := wrDist(p.X, p.Y, x, y); d < bd {

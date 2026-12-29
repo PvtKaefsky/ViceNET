@@ -194,6 +194,7 @@ func intelQuestShaped(giverKey string, sh *intelShape) (string, error) {
 	if assess {
 		prompt += "\n" + context.note()
 		docWrite("quests", g.Name+": "+context.note())
+		prompt += playerStandingText(g) // (2.4.9) why a contact would ask the player at all
 	}
 	msgs := []Msg{{Role: "user", Content: prompt}}
 	var lastErr error
@@ -211,6 +212,10 @@ func intelQuestShaped(giverKey string, sh *intelShape) (string, error) {
 				q.AssessedOffer = true
 				if err = context.check(q, offer); err != nil {
 					dropMissionPeople(q.NewPeople)
+				} else if err = deliveryCheck(q); err != nil && try < 2 { // (2.4.9) the last try is kept
+					dropMissionPeople(q.NewPeople)
+				} else {
+					err = nil
 				}
 			}
 			if err == nil && try < 2 { // (2.2.62) asked again; the last try is fixed in createQuest instead

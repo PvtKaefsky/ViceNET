@@ -76,9 +76,12 @@ type WRProperty struct {
 	// (2.4.6) the place it came from in the location catalogue (locations.txt), and that place's flags
 	CatalogueID    string `json:"catalogueId,omitempty"`
 	CatalogueFlags string `json:"catalogueFlags,omitempty"`
-	RentDaily      int    `json:"rentDaily,omitempty"`  // per game day from each tenant business (0: worked out)
-	RentEarned     int    `json:"rentEarned,omitempty"` // lifetime
-	RentPaidDay    string `json:"rentPaidDay,omitempty"`
+	// (2.4.9) the same place registered twice under the game's name and the place list's name ("Mezzasega
+	// Espresso - Tequesta" and "Mezzasega Espresso"): this one is kept as it was, but counts as the other one
+	AliasOf     string `json:"aliasOf,omitempty"`
+	RentDaily   int    `json:"rentDaily,omitempty"`  // per game day from each tenant business (0: worked out)
+	RentEarned  int    `json:"rentEarned,omitempty"` // lifetime
+	RentPaidDay string `json:"rentPaidDay,omitempty"`
 	// (2.4.5) rent waiting to be paid in (the game didn't take it yet), the payment under way, the last days paid
 	RentPending  int         `json:"rentPending,omitempty"`
 	RentInFlight int         `json:"rentInFlight,omitempty"`
