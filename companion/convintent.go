@@ -251,7 +251,7 @@ var intentMoneyRe = regexp.MustCompile(`\$?\d[\d,]*`)
 // one of them; longer ones need two (or 40%). A money topic also counts when the amount or "money"/"pay" is said.
 func topicCarried(topic, line string) bool {
 	tw := intentWords(topic)
-	if len(tw) == 0 {
+	if len(tw) == 0 || answCarries(line) {
 		return true
 	}
 	lw := map[string]bool{}
