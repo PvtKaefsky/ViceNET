@@ -119,6 +119,10 @@ Reply with a JSON object only, with these string fields: summary, occupation, pe
 	})
 	// a compact list of everyone ViceNet knows, for the NPCs page (1.23)
 	mux.HandleFunc("GET /api/fw/npclist", func(w http.ResponseWriter, r *http.Request) {
+		if pr, paged := parsePagination(r); paged { // (2.4.6) one page; without paginate=true: the whole list, as before
+			writeJSON(w, paginatedNPCs(r, pr))
+			return
+		}
 		s := currentWorld()
 		var out []map[string]any
 		for _, n := range allNPCs() {

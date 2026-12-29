@@ -17,8 +17,9 @@ func TestWorkStation255(t *testing.T) {
 	if setStation("Nowhere Bar", "roof") == nil {
 		t.Fatal("a bad value is refused")
 	}
-	// inside only with no inside spot found: the plugin gets "both" (nobody sent looking for a door)
-	if c, _, in := stationArgs("Nowhere Bar"); c != "0" || in != "-" {
+	// (2.4.4) inside only with no inside spot found: still inside only; the asi uses the work spot when it's
+	// indoors, and "both" only when it isn't (nobody sent looking for a door)
+	if c, _, in := stationArgs("Nowhere Bar"); c != "2" || in != "-" || innerIDArg("Nowhere Bar") != 0 {
 		t.Fatalf("no inside yet: %s %s", c, in)
 	}
 	yes, no := true, false

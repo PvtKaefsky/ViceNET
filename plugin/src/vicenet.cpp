@@ -15,6 +15,7 @@
 #include "natives.h"
 #include "vise.h"
 #include "pathing.h"  // (2.3.9) walking on the game's routes, boats: the rules (pure functions)
+#include "workplace_bounds.h"  // (2.4.5) a business's real premises: the rules (pure functions)
 #include "modmee/adult_tables.inc"  // the adults-only check of the two-person animations
 #include "fork_cmap.h"
 
@@ -30,7 +31,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.4.3"
+#define VN_VERSION "2.4.9"
 
 void padKey(int vk, bool down);
 namespace {
@@ -42,6 +43,7 @@ volatile bool g_running;
 size_t slen(const char* s) { size_t n = 0; while (s[n]) ++n; return n; }
 void scpy(char* d, const char* s, size_t cap) { size_t i = 0; for (; s[i] && i + 1 < cap; ++i) d[i] = s[i]; d[i] = 0; }
 bool sstarts(const char* s, const char* p) { while (*p) if (*s++ != *p++) return false; return true; }
+bool streq(const char* a, const char* b) { while (*a && *a == *b) { ++a; ++b; } return *a == *b; }
 // (2.3.1) this game process's session id: made once (process id and the tick it was first asked for)
 void appendU(char* d, size_t cap, uint64_t v);
 char g_gameSess[40];
@@ -867,6 +869,8 @@ void giveWeaponCmd(const Entity& p, uint32_t h);  // (2.1.3) givewpn
 struct PendHolster { Entity ped; uint64_t at; } g_pendHolster[4];    // GET_VEHICLE_DOOR_ANGLE_RATIO (veh, i32 door) -> f32 0..1
 constexpr uint64_t N_PLAY_FACIAL = 0x5363FF121E19A357ull, N_REQ_DICT = 0xCDE06B4B579D5D52ull, N_DICT_LOADED = 0xFF64BF35D8009017ull;
 constexpr uint64_t N_INTERIOR_OF = 0xA89B909E4BE89767ull;
+// (2.4.8) a person's room in an interior: INTERIOR::GET_ROOM_KEY_FROM_ENTITY, FORCE_ROOM_FOR_ENTITY, CLEAR_ROOM_FOR_ENTITY
+constexpr uint64_t N_ROOM_OF = 0x14AD5039F891B91Full, N_FORCE_ROOM = 0xB36896BA43D65676ull, N_CLEAR_ROOM = 0x4035EC575E89D2A4ull;
 constexpr uint64_t N_DOOR_FULLY_OPEN = 0xC3856EF8851E6EEBull;  // (2.1.50) IS_VEHICLE_DOOR_FULLY_OPEN (vehicle, door)
 constexpr uint64_t N_ON_BIKE = 0x94C74948338D2A83ull, N_VEH_USING = 0xE5D157829F6B52FEull,
                    N_SEAT_USING = 0xDDD5FF1AB18934A8ull, N_WINDOW_INTACT = 0xC1FA4ED3F186EF59ull;
@@ -1539,6 +1543,24 @@ constexpr uint64_t N_ON_VEH = 0x8671A054988DD514ull;     // IS_PED_ON_VEHICLE (p
 constexpr uint64_t N_RAY_NOW = 0x5CE1AA79C886F927ull;    // a ray answered at once (map 1, vehicles 2, objects 16)
 constexpr uint64_t N_RAY_RESULT = 0xAEF704E212175383ull;
 constexpr uint64_t N_BOAT_CLASS = 0xB9A1D69F41F0839Eull; // GET_VEHICLE_CLASS: 14 boats
+constexpr uint64_t N_MAX_WANTED_SET = 0x11DC91E6D75B42D3ull;
+constexpr uint64_t N_MAX_WANTED_GET = 0x1D4867B52FB3052Eull;
+constexpr uint64_t N_WANTED_IGNORE = 0xC6E004E4798B2EC7ull;
+constexpr uint64_t N_WANTED_GET = 0xF6740262543ACD06ull;
+// (2.4.5) the police leave the player be too, and the crimes the place's cameras and alarm put on them are dropped:
+// with only the wanted cap, the police still came and surrounded the player at the bank. All three are in 1.0.2.1's
+// own native map, with these arguments in the VISE natives header (the player's ped, true/false; the ped).
+constexpr uint64_t N_POLICE_IGNORE_PLAYER = 0x3CDC5451252F7504ull;  // PLAYER::SET_POLICE_IGNORE_PLAYER
+constexpr uint64_t N_ALL_POLICE_IGNORE = 0xCC94A82A03884C23ull;     // LAW::_SET_ALL_POLICE_IGNORE_PED
+constexpr uint64_t N_DISCARD_CRIMES = 0x26C0FED09E467C98ull;        // LAW::_DISCARD_CRIMES_OF_PED
+struct OwnSafe {
+    uint64_t leaseUntil = 0, crimesAt = 0;
+    int mode = 0;  // 0 off, 2 full
+    bool on = false;
+    int savedMax = 5;
+    Entity who{};
+};
+static OwnSafe g_ownSafe;
 bool landSafe(const Vector3& ref, Vector3& to);
 bool rayHit(const Vector3& a, const Vector3& b, int flags, const Entity& ignore, Vector3& at, Entity& ent) {
     if (!nativeOk(N_RAY_NOW) || !nativeOk(N_RAY_RESULT)) return false;
@@ -1980,7 +2002,30 @@ int g_ffLastHp;
 // (the game's wander-in-area there, back to it when they stray), holding their gun out when told to.
 struct Staff { Entity ped; Vector3 work; float radius; int mode; bool armed; uint32_t origGroup; uint64_t next, wanderAt, idleFor; int lastHp, step; uint64_t spotSince = 0, spotFor = 0, busySince = 0;
     // (2.2.55) where they're stationed: 0 both, 1 outside only, 2 inside only (at `inner`); maxDz: the work spot's floors
-    int station = 0; float maxDz = 8.f; Vector3 inner{}; bool hasInner = false; int wrongFor = 0; };
+    int station = 0; float maxDz = 8.f; Vector3 inner{}; bool hasInner = false; int wrongFor = 0;
+    // (2.4.4) inside only: the game's interior of their workplace (0: not known yet), the last spot they were in
+    // it, when a game activity spot last took them out (those are then skipped for a while)
+    int innerId = 0; Vector3 lastIn{}; bool hasLastIn = false; uint64_t scenAt = 0, noScenUntil = 0, backAt = 0;
+    // (2.4.5) the business premises they're kept to (WORKZONE_ASSIGN): the zone, its revision, one floor or all (-1),
+    // since when they've been out, the last region they were in, an activity spot they're walking to
+    int wz = -1, wzRegion = -1; uint32_t wzRev = 0; char wzBiz[48] = {0}; uint64_t zOutSince = 0; int zAt = -1;
+    Vector3 zGoal{}; bool hasZGoal = false; uint64_t zGoalAt = 0; bool zGoalScen = false;
+    // (2.4.8) put into the room the player is in (they stood in the interior's rooms without being part of them)
+    bool roomForced = false; };
+// (2.4.5) the premises ViceNet.exe sent (WORKZONE_*): one per business, shared by its staff; the one being sent
+wz::Zone g_wz[wz::MAX_ZONES];
+wz::Zone g_wzStage;
+bool g_wzStageOK = false;
+int wzFind(const char* biz) {
+    for (int i = 0; i < wz::MAX_ZONES; ++i) if (g_wz[i].live && streq(g_wz[i].biz, biz)) return i;
+    return -1;
+}
+int wzRegionIdx(const wz::Zone& z, const char* id) {
+    for (int i = 0; i < z.nr; ++i) if (streq(z.r[i].id, id)) return i;
+    return -1;
+}
+inline wz::P3 wp3(const Vector3& v) { wz::P3 p; p.x = v.x; p.y = v.y; p.z = v.z; return p; }
+inline Vector3 v3of(const wz::P3& p) { return v3(p.x, p.y, p.z); }
 Staff g_staff[32];
 uint32_t kissRand(uint32_t n);
 bool staffHitPlayer(const Entity& me) {
@@ -2022,6 +2067,106 @@ void staffSide(const Entity& p, const Entity& me, bool on, uint32_t orig) {
         if (orig) { PED::SET_PED_RELATIONSHIP_GROUP_HASH(p, orig); PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(p, orig); }
     }
 }
+// (2.4.4) an inside-only worker walks back on the game's routes only: never pushed in a straight line (through a wall
+// and out of a door). False: no route can be asked now (they're left where they are).
+bool staffNavTo(const Entity& p, const Vector3& to) {
+    if (!pathOn() || !nativeOk(N_NAVMESH) || !nativeOk(N_PATH_STATUS)) return false;
+    return pathTo(p, Entity{}, to, 1.0f, 0.6f, false, true);
+}
+// (2.4.4) inside their own workplace: indoors, and in its interior when that's known (the shop next door is indoors too)
+bool staffInside(const Staff& f, int ci) {
+    if (ci == 0) return false;
+    return f.innerId == 0 || ci == f.innerId;
+}
+// (2.4.4) a spot in their workplace's interior (when that can be told)
+bool staffSpotInside(const Staff& f, const Vector3& v) {
+    if (f.innerId == 0 || !nativeOk(0xA3B96F8F322C9361ull)) return true;
+    return INTERIOR::GET_INTERIOR_AT_COORDS(v) == f.innerId;
+}
+// (2.4.5) a worker kept to their business's premises (the right interior, floor and outline). Checked 2.5 times a
+// second: caught as they walk out, walked back on the game's routes to where they last were inside (or the nearest
+// checked spot of the floors they may use), never pushed and never moved by hand. Their time at work goes between
+// the premises' checked spots and the game's activity spots seen used inside (looked for within 0.75 m of one).
+void zoneStaffTick(Staff& f, const Vector3& pc, const Vector3& mc, uint64_t now) {
+    f.next = now + 400;
+    const wz::Zone& z = g_wz[f.wz];
+    const int ci = nativeOk(N_INTERIOR_OF) ? INTERIOR::GET_INTERIOR_FROM_ENTITY(f.ped) : -1;
+    if (ci < 0) return;  // can't tell where they are: nothing judged
+    const wz::P3 p = wp3(pc);
+    const int at = wz::zoneAt(z, p, ci, f.wzRegion, 0.6f);
+    if (at < 0) {
+        if (!f.zOutSince) f.zOutSince = now;
+        if (now - f.zOutSince < 1500) return;  // a moment over the line (a doorway): no fuss
+        if (!f.backAt) {  // caught: what took them out stops, once (not while they walk back)
+            f.backAt = now; f.spotSince = 0; f.hasZGoal = false;
+            if (f.scenAt && now - f.scenAt < 45000) f.noScenUntil = now + 600000;
+            TASK::CLEAR_PED_TASKS(f.ped, FALSE, FALSE);
+        }
+        wz::P3 goal;
+        bool got = false;
+        if (f.hasLastIn) {
+            const wz::P3 li = wp3(f.lastIn);
+            for (int i = 0; i < z.nr && !got; ++i)
+                if ((f.wzRegion < 0 || i == f.wzRegion) && wz::regionHas(z.r[i], li, z.r[i].interior) && wz::sq(li.x - p.x) + wz::sq(li.y - p.y) < 1600.f) { goal = li; got = true; }
+        }
+        if (!got) got = wz::nearestAnchor(z, f.wzRegion, p, goal);
+        if (got) staffNavTo(f.ped, v3of(goal));  // asked each time: the route already running is kept
+        f.wanderAt = now; f.idleFor = 4000;
+        return;
+    }
+    f.zOutSince = 0;
+    if (f.backAt) { f.backAt = 0; f.wanderAt = now; f.idleFor = 2000; }
+    if (at < z.nr) { f.lastIn = pc; f.hasLastIn = true; f.zAt = at; }
+    // walking to an activity spot: on arrival, the game's spot right there (0.75 m), nowhere else
+    if (f.hasZGoal) {
+        const float dd = dist3(pc, f.zGoal);
+        if (dd < 1.2f) {
+            f.hasZGoal = false;
+            if (f.zGoalScen && nativeOk(N_NEAREST_SCENARIO) && now >= f.noScenUntil) {
+                TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(f.ped, f.zGoal, 0.75f, 30000, FALSE, TRUE, FALSE, FALSE);
+                PED::SET_PED_KEEP_TASK(f.ped, TRUE);
+                f.scenAt = now; f.idleFor = 32000;
+            } else f.idleFor = 12000 + (uint64_t)kissRand(10000);
+            f.wanderAt = now;
+            return;
+        }
+        if (now - f.zGoalAt > 30000) { f.hasZGoal = false; f.wanderAt = now; f.idleFor = 3000; return; }
+        staffNavTo(f.ped, f.zGoal);
+        return;
+    }
+    const bool inScen = nativeOk(N_USING_SCENARIO) && PED::IS_PED_USING_ANY_SCENARIO(f.ped, FALSE);
+    if (inScen) {
+        if (!f.spotSince) { f.spotSince = now; f.spotFor = 60000 + (uint64_t)kissRand(120000); }
+        if (now - f.spotSince < f.spotFor || dist3(pc, mc) < 6.f) { f.wanderAt = now; f.idleFor = 4000; return; }
+        TASK::CLEAR_PED_TASKS(f.ped, FALSE, FALSE);
+        f.spotSince = 0; f.wanderAt = now; f.idleFor = 3000;
+        return;
+    }
+    f.spotSince = 0;
+    if (emoting(f.ped) || dist3(pc, mc) < 6.f) { f.wanderAt = now; f.idleFor = 15000; return; }
+    if (now - f.wanderAt < f.idleFor) return;
+    f.wanderAt = now;
+    // the region to go about in: the one they're in; one kept to a floor, theirs; another floor only by a stair the
+    // player walked between the two
+    int ri = f.wzRegion >= 0 ? f.wzRegion : (f.zAt >= 0 && f.zAt < z.nr ? f.zAt : 0);
+    if (f.wzRegion < 0 && z.nc > 0 && kissRand(5) == 0) {
+        const wz::Conn& c = z.c[kissRand(z.nc)];
+        if (c.from == ri && c.to >= 0 && c.to < z.nr) ri = c.to; else if (c.to == ri && c.from >= 0 && c.from < z.nr) ri = c.from;
+    }
+    const wz::Region& r = z.r[ri];
+    const uint32_t step = f.step++ % 10;
+    if (r.ns > 0 && now >= f.noScenUntil && (step == 1 || step == 4 || step == 7)) {
+        f.zGoal = v3of(r.scen[kissRand(r.ns)]); f.zGoalScen = true;
+    } else if (r.na > 0 && step != 9) {
+        f.zGoal = v3of(r.anc[kissRand(r.na)]); f.zGoalScen = false;
+    } else {
+        TASK::TASK_START_SCENARIO_IN_PLACE_HASH(f.ped, 0xA98783F1u, 15000, TRUE, 0, -1.0f, FALSE);  // stand_cellphone, now and then
+        f.idleFor = 17000;
+        return;
+    }
+    f.hasZGoal = true; f.zGoalAt = now;
+    staffNavTo(f.ped, f.zGoal);
+}
 void staffTick() {
     Entity me = PLAYER::PLAYER_PED_ID();
     if (!me.valid()) return;
@@ -2062,6 +2207,25 @@ void staffTick() {
         f.lastHp = hp;
         Vector3 pc = ENTITY::GET_ENTITY_COORDS(f.ped, FALSE);
         bool inVeh = PED::IS_PED_IN_ANY_VEHICLE(f.ped, FALSE, FALSE, FALSE) != FALSE;
+        // (2.4.8) someone placed in an interior's rooms that the game didn't make part of them isn't drawn: you're
+        // told they're right by you and see nobody (Lisa Sanders at the Fleeca bank). In the rooms with you, they're
+        // put into your room; out of the interior again, that's taken off.
+        if (!inVeh && nativeOk(N_INTERIOR_OF) && nativeOk(0xA3B96F8F322C9361ull) && nativeOk(N_ROOM_OF) && nativeOk(N_FORCE_ROOM) && nativeOk(N_CLEAR_ROOM)) {
+            const int pi = INTERIOR::GET_INTERIOR_FROM_ENTITY(f.ped);
+            const int ai = INTERIOR::GET_INTERIOR_AT_COORDS(pc);
+            if (pi <= 0 && ai > 0 && !f.roomForced) {
+                const int myI = INTERIOR::GET_INTERIOR_FROM_ENTITY(me);
+                const uint32_t rk = myI == ai ? vh::invoke<uint32_t>(N_ROOM_OF, me) : 0u;
+                if (rk) {
+                    vh::invoke<void>(N_FORCE_ROOM, f.ped, ai, rk);
+                    f.roomForced = true;
+                    char m[120]; scpy(m, "ViceNet: staff room: someone in interior ", sizeof m); appendU(m, sizeof m, uint64_t(ai)); appendS(m, sizeof m, " not part of its rooms: put into yours"); logLine(m);
+                }
+            } else if (f.roomForced && ai <= 0) {
+                vh::invoke<void>(N_CLEAR_ROOM, f.ped);
+                f.roomForced = false;
+            }
+        }
         bool busy = PED::IS_PED_IN_COMBAT(f.ped, Entity{}) != FALSE;
         // your fight, near them: they join it (2.2.57: a real one: someone near you is fighting you; the game's own
         // "you're in combat" flag on you lingered after a fight was over, and every second they were sent into a fight
@@ -2090,20 +2254,47 @@ void staffTick() {
             if (g) vh::invoke<void>(N_SET_CUR_WEAPON, f.ped, g, TRUE, 0, FALSE, FALSE, 4);
         }
         if (f.mode != 1 || inVeh) continue;  // 1 = at work; otherwise ViceNet.exe sends them where they go
+        // (2.4.5) kept to their business's premises: that, and none of the radius rules below. Fleeing, they're left to it.
+        if (f.wz >= 0 && g_wz[f.wz].live && g_wz[f.wz].rev == f.wzRev && streq(g_wz[f.wz].biz, f.wzBiz)) {
+            if (!PED::IS_PED_FLEEING(f.ped)) zoneStaffTick(f, pc, mc, now);
+            continue;
+        }
         // (2.2.55) inside only: the inside spot is their work spot; outside only / inside only: the game's own
         // interior where they are (0 outside). Three seconds on the wrong side, or off the work spot's floors
         // (settled, not on their way), and they're walked back: out of a scenario spot too.
         Vector3 home = (f.station == 2 && f.hasInner) ? f.inner : f.work;
+        const bool confined = f.station == 2 && f.hasInner;
         {
             bool wrong = false;
             if (f.station != 0 && nativeOk(N_INTERIOR_OF)) {
                 int ci = INTERIOR::GET_INTERIOR_FROM_ENTITY(f.ped);
-                wrong = (f.station == 1 && ci != 0) || (f.station == 2 && ci == 0);
+                // (2.4.4) their workplace's interior, learned where they stand by the inside spot
+                if (confined && f.innerId == 0 && ci > 0 && dist3(pc, home) < 6.f) f.innerId = ci;
+                wrong = (f.station == 1 && ci != 0) || (f.station == 2 && !staffInside(f, ci));
                 // outside only, but the work spot itself is indoors: walking them "back" would take them in again
                 if (wrong && f.station == 1 && nativeOk(0xA3B96F8F322C9361ull) && INTERIOR::GET_INTERIOR_AT_COORDS(f.work) != 0) wrong = false;
             }
             float hd = __builtin_sqrtf((pc.x - home.x) * (pc.x - home.x) + (pc.y - home.y) * (pc.y - home.y));
             if (!wrong && home.z != 0.f && fabsf_(pc.z - home.z) > f.maxDz && hd < 60.f) wrong = true;
+            // (2.4.4) inside only: caught as they walk out (two seconds out, moving or not), not only once they've
+            // stopped outside; a game activity spot that took them out is skipped for ten minutes
+            if (confined && wrong) {
+                if (++f.wrongFor >= 2) {
+                    if (!f.backAt) {  // the moment they're caught: what they were doing stops (once, not while they walk back)
+                        f.backAt = now; f.spotSince = 0;
+                        if (f.scenAt && now - f.scenAt < 45000) f.noScenUntil = now + 600000;
+                        TASK::CLEAR_PED_TASKS(f.ped, FALSE, FALSE);
+                    }
+                    const Vector3 back = (f.hasLastIn && dist3(f.lastIn, home) < 40.f) ? f.lastIn : home;
+                    staffNavTo(f.ped, back);  // asked each second: the route already running is kept
+                    f.wanderAt = now; f.idleFor = 4000;
+                }
+                continue;
+            }
+            if (confined) {  // in: the last spot they were in, and back to work
+                f.wrongFor = 0; f.backAt = 0;
+                if (nativeOk(N_INTERIOR_OF) && INTERIOR::GET_INTERIOR_FROM_ENTITY(f.ped) > 0) { f.lastIn = pc; f.hasLastIn = true; }
+            }
             if (wrong && ENTITY::GET_ENTITY_SPEED(f.ped) < 0.3f) f.wrongFor++; else if (!wrong) f.wrongFor = 0;
             if (f.wrongFor >= 3 && now - f.wanderAt > 15000) {  // not every second while they walk back
                 f.wrongFor = 0; f.spotSince = 0;
@@ -2117,6 +2308,7 @@ void staffTick() {
         float d = dist3(pc, home);
         // (2.2.4) at one of the activity spots around the workplace (up to 45 m off): left there
         float area = (f.radius < 40.f ? 40.f : f.radius) + 8.f;  // where they may go about at work
+        if (confined) area = 25.f;  // (2.4.4) inside: their interior keeps them in (checked above), not a 48 m circle
         bool atSpot = d < area && nativeOk(N_USING_SCENARIO) && PED::IS_PED_USING_ANY_SCENARIO(f.ped, FALSE);
         // (2.2.6) a spot is theirs for a while (1 to 3 minutes), then they get up and go to another one: they
         // used to stay at the first spot for good. You right next to them (talking) keeps them there.
@@ -2131,7 +2323,8 @@ void staffTick() {
         if (d > area) {
             if (now - f.wanderAt > 15000) {
                 f.wanderAt = now;
-                if (nativeOk(N_NAV_TO_COORD)) { navCoord(f.ped, home, 1.2f); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
+                if (confined) staffNavTo(f.ped, home);  // (2.4.4) routes only
+                else if (nativeOk(N_NAV_TO_COORD)) { navCoord(f.ped, home, 1.2f); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
                 else if (nativeOk(N_GO_ANY_MEANS)) TASK::TASK_GO_TO_COORD_ANY_MEANS(f.ped, home, 1.2f, Entity{}, FALSE, 786603u, -1.f);
             }
         } else {
@@ -2153,12 +2346,28 @@ void staffTick() {
             uint32_t di = kissRand(8);
             float rr = 6.f + (float)kissRand(1000) / 1000.f * (far - 6.f);
             Vector3 rp = home; rp.x += rr * dirs[di][0]; rp.y += rr * dirs[di][1];
+            if (confined) {  // (2.4.4) a point in their own interior, or the inside spot itself
+                rr = 2.f + (float)kissRand(1000) / 1000.f * 5.f;
+                rp = home; rp.x += rr * dirs[di][0]; rp.y += rr * dirs[di][1];
+                if (!staffSpotInside(f, rp)) rp = home;
+            }
+            uint32_t stepNow = f.step % 20;
+            // (2.4.4) a game activity spot took them out lately: in-place activities only for a while
+            if (confined && now < f.noScenUntil && (stepNow == 1 || stepNow == 11 || (stepNow != 4 && stepNow != 14 && stepNow != 9))) {
+                f.step++;
+                if (stepNow % 2) TASK::TASK_START_SCENARIO_IN_PLACE_HASH(f.ped, 0xA98783F1u, 20000, TRUE, 0, -1.0f, FALSE);  // stand_cellphone
+                else TASK::TASK_WANDER_IN_AREA(f.ped, rp, 2.5f, 4.f, 8.f, FALSE);
+                PED::SET_PED_KEEP_TASK(f.ped, TRUE);
+                f.idleFor = 20000;
+                continue;
+            }
+            if (confined && stepNow != 4 && stepNow != 14 && stepNow != 9) f.scenAt = now;
             // (2.2.29) the phone is one step in twenty now (it was one in six, the fallback everyone saw); the
             // role's own activities come from ViceNet.exe (an occupation scenario in place, a free spot it has seen
             // used at this workplace), and this loop fills the time between with the game's own spots and walks
             switch (f.step++ % 20) {
             case 4: case 14:
-                TASK::TASK_WANDER_IN_AREA(f.ped, rp, f.station == 2 ? 4.f : 10.f, 4.f, 8.f, FALSE);
+                TASK::TASK_WANDER_IN_AREA(f.ped, rp, confined ? 2.5f : (f.station == 2 ? 4.f : 10.f), 4.f, 8.f, FALSE);
                 PED::SET_PED_KEEP_TASK(f.ped, TRUE);
                 f.idleFor = 20000;
                 break;
@@ -2167,11 +2376,11 @@ void staffTick() {
                 f.idleFor = 22000;
                 break;
             case 1: case 11:
-                if (nativeOk(N_NEAREST_SCENARIO)) { TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(f.ped, home, far, -1, FALSE, TRUE, FALSE, FALSE); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
+                if (nativeOk(N_NEAREST_SCENARIO)) { TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(f.ped, home, confined ? 8.f : far, -1, FALSE, TRUE, FALSE, FALSE); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
                 f.idleFor = 12000;
                 break;
             default:
-                if (nativeOk(N_NEAREST_SCENARIO)) { TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(f.ped, rp, 15.f, -1, FALSE, TRUE, FALSE, FALSE); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
+                if (nativeOk(N_NEAREST_SCENARIO)) { TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(f.ped, rp, confined ? 5.f : 15.f, -1, FALSE, TRUE, FALSE, FALSE); PED::SET_PED_KEEP_TASK(f.ped, TRUE); }
                 f.idleFor = 12000;  // none free there: the next try comes soon
             }
         }
@@ -3198,8 +3407,9 @@ uint64_t g_meStillSince;
 void pathTrace(const Entity& ped, const Entity& target, const Vector3& at, const char* owner,
                const char* event, const char* task, uint32_t request, bool separated) {
     Vector3 here = ENTITY::GET_ENTITY_COORDS(ped, FALSE);
-    constexpr uint64_t routeResult = 0xC7D5F0579CD17CE0ull;
-    int result = nativeOk(routeResult) ? int(TASK::GET_NAVMESH_ROUTE_RESULT(ped)) : -1;
+    // (2.4.6) TASK::GET_NAVMESH_ROUTE_RESULT is no longer asked: it crashed the game (an access violation inside
+    // the native, reading a ped's missing route data) for a companion with no route. It was only ever logged.
+    const int result = -1;
     Out& o = g_out; o.reset();
     o.ch('{'); o.key("t"); o.str("pathtrace"); o.key("id"); o.id(ped);
     if (target.valid()) { o.key("to"); o.id(target); }
@@ -6397,6 +6607,14 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
                 return;
             }
         }
+        // (2.4.6) where they worked, read now: before any task is cleared or the body hidden underground. ViceNet.exe
+        // keeps these as the place's spots for the player's own staff.
+        const Vector3 origPos = ENTITY::GET_ENTITY_COORDS(p, FALSE);
+        const float origHeading = ENTITY::GET_ENTITY_HEADING(p) * RAD2DEG;
+        const int origInterior = nativeOk(N_INTERIOR_OF) ? INTERIOR::GET_INTERIOR_FROM_ENTITY(p) : -1;
+        const float origSpeed = ENTITY::GET_ENTITY_SPEED(p);
+        const bool origScen = nativeOk(N_USING_SCENARIO) && PED::IS_PED_USING_ANY_SCENARIO(p, FALSE);
+        const bool origFlee = PED::IS_PED_FLEEING(p) || PED::IS_PED_IN_COMBAT(p, Entity{}) || PED::IS_PED_DEAD_OR_DYING(p, TRUE);
         for (auto& a : g_aims) if (a.aimer == p || a.target == p) a = AimState{};
         for (auto& hz : g_pendHolster) if (hz.ped == p) hz = PendHolster{};
         bagLeave(p);
@@ -6416,7 +6634,10 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         g_gone[g_goneN++ % 64] = p;
         purgeEnt(p);
         Out& o = g_out; o.reset();
-        o.ch('{'); o.key("t"); o.str("staff_gone"); o.key("id"); o.id(p); o.ki("kept", ENTITY::DOES_ENTITY_EXIST(p) ? 1 : 0); o.ch('}');
+        o.ch('{'); o.key("t"); o.str("staff_gone"); o.key("id"); o.id(p); o.ki("kept", ENTITY::DOES_ENTITY_EXIST(p) ? 1 : 0);
+        o.kf("originalX", origPos.x); o.kf("originalY", origPos.y); o.kf("originalZ", origPos.z); o.kf("originalHeading", origHeading);
+        o.ki("originalInterior", origInterior); o.ki("originalGroup", int64_t(rg)); o.kf("originalSpeed", origSpeed);
+        o.ki("originalScenario", origScen ? 1 : 0); o.ki("originalBusy", origFlee ? 1 : 0); o.ch('}');
         sendLine();
         return;
     }
@@ -7182,6 +7403,17 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(p, c, 6.f, ms, FALSE, TRUE, FALSE, FALSE);
             if (ms > 0) emoteHoldSet(p, uint64_t(ms));
             else PED::SET_PED_KEEP_TASK(p, TRUE);
+        }
+    } else if (sstarts(name, "use_work_scenario")) {
+        // (2.4.5) "x,y,z": a worker kept to their premises walks (on routes) to an activity spot seen used inside,
+        // then takes the game's spot right there (0.75 m). Refused for a spot outside the floors they may use.
+        Vector3 c = parseXYZ(arg);
+        Staff* f = findStaff(p);
+        if (f && f->wz >= 0 && g_wz[f->wz].live) {
+            const wz::Zone& z = g_wz[f->wz];
+            bool okd = false;
+            for (int i = 0; i < z.nr && !okd; ++i) if ((f->wzRegion < 0 || i == f->wzRegion) && wz::regionDest(z.r[i], wp3(c), z.r[i].interior, 0.3f)) okd = true;
+            if (okd) { f->zGoal = c; f->hasZGoal = true; f->zGoalScen = true; f->zGoalAt = nowMs(); staffNavTo(p, c); }
         }
     } else if (sstarts(name, "seat_near")) {
         // (1.17) FindSeat: the nearest seat-like scenario point within 30 m (the game picks the closest point it
@@ -9259,10 +9491,27 @@ void vfitPass(VFit& f) {
         appendU(m, sizeof m, uint64_t(f.nAdd)); appendS(m, sizeof m, app ? " police parts added" : " police parts added (no appearance component)");
         logLine(m);
     }
+    // (2.4.5) only parts this car's own appearance lists: a part from another variant (a taxi's) fitted onto it left
+    // the car with no body (wheels, a roof sign and plates on an invisible car)
+    uint64_t fapp = fitOk ? vehAppearance(f.veh) : 0;
+    if (fapp) {  // the list is the car's parts only if it holds the parts it already has on (else: fitted as before)
+        int have = 0, listed = 0;
+        for (int i = 0; i < f.nParts && have < 12; ++i) {
+            uint32_t cur = vh::invoke<uint32_t>(N_ITEM_IN_SLOT, f.veh, f.slot[i]);
+            if (!cur) continue;
+            ++have;
+            if (vehAllows(fapp, cur)) ++listed;
+        }
+        if (have == 0 || listed * 4 < have * 3) fapp = 0;
+    }
+    int skipped = 0;
     for (int i = 0; fitOk && i < f.nParts; ++i) {
         uint32_t cur = vh::invoke<uint32_t>(N_ITEM_IN_SLOT, f.veh, f.slot[i]);
-        if (cur != f.item[i]) { ++miss; vh::invoke<void>(N_FIT_ITEM, f.veh, f.item[i]); }
+        if (cur == f.item[i]) continue;
+        if (fapp && !vehAllows(fapp, f.item[i])) { ++skipped; continue; }
+        ++miss; vh::invoke<void>(N_FIT_ITEM, f.veh, f.item[i]);
     }
+    if (skipped && f.pass == 1) { char m[100]; scpy(m, "ViceNet: car copy: ", sizeof m); appendU(m, sizeof m, uint64_t(skipped)); appendS(m, sizeof m, " parts not this car's own: left off"); logLine(m); }
     if (f.hasTint && (f.pass == 1 || f.pass == 3) && nativeOk(N_VEH_TINT)) vh::invoke<void>(N_VEH_TINT, f.veh, f.tint[0], f.tint[1], f.tint[2]);
     if (f.nParts) {
         char m[140]; scpy(m, "ViceNet: car copy pass ", sizeof m); appendU(m, sizeof m, uint64_t(f.pass)); appendS(m, sizeof m, ": ");
@@ -10674,7 +10923,7 @@ local function run(e)
   if ans ~= nil and ans ~= "" then list = string.split(ans, "\30") end
   local key = picture(pic)
   local ok, id
-  if kind == "sms" or kind == "call" then
+  if kind == "sms" or kind == "call" then  -- (2.4.8) texts on the phone message notification again (as up to 2.4.4)
     -- (2.2.6) a text (or a call): GTA VI's own bottom-right phone pill (VISE 0.9.7's VISE::_PHONE_NOTIFY, the
     -- timed form: picture and duration), with the SMS badge and the phone's notification sound. An older VISE
     -- without it: the card, as before.
@@ -12131,6 +12380,11 @@ void handleLine(char* line) {
         d.n = 0; d.tn = 0; d.an = 0; g_building = true;
     } else if (sstarts(cmd, "END")) {
         if (g_building) { g_front ^= 1; g_building = false; hudPublish(); }
+    } else if (sstarts(cmd, "OWNSAFE")) {  // (2.4.4) OWNSAFE <leaseMs> <mode>: the player is in a place they own
+        const uint64_t lease = uint64_t(parseI(nextField(s)));
+        const int mode = parseI(nextField(s));
+        g_ownSafe.leaseUntil = lease ? nowMs() + (lease > 8000 ? 8000 : lease) : 0;
+        g_ownSafe.mode = mode;
     } else if (sstarts(cmd, "CAPTURE")) {
         bool on = parseI(nextField(s)) != 0;
         // a CAPTURE 0 that was sent before the text box key was pressed doesn't undo the early capture
@@ -12392,6 +12646,10 @@ void handleLine(char* line) {
         char* inF = nextField(s);
         bool hasIn = inF && *inF && *inF != '-';
         Vector3 inner = hasIn ? parseXYZ(inF) : Vector3{};
+        int innerId = int(parseI(nextField(s)));  // (2.4.4) optional: the inside spot's interior (0: not known)
+        // (2.4.5) inside only with no inside spot yet: NOT the work spot (2.4.4 used it when the game called it
+        // indoors: the map marker's spot at the door, or the floor below an upstairs business)
+        if (station == 2 && hasIn && innerId <= 0 && nativeOk(0xA3B96F8F322C9361ull)) innerId = INTERIOR::GET_INTERIOR_AT_COORDS(inner);
         Entity me = PLAYER::PLAYER_PED_ID();
         if (e.valid() && ENTITY::DOES_ENTITY_EXIST(e) && ENTITY::IS_ENTITY_A_PED(e) && e != me) {
             Staff* f = findStaff(e);
@@ -12403,7 +12661,10 @@ void handleLine(char* line) {
                     bool wasWork = f->mode == 1;
                     f->mode = mode; f->armed = armed; f->work = w; f->radius = r < 3.f ? 3.f : (r > 60.f ? 60.f : r);
                     f->station = (station == 2 && !hasIn) ? 0 : (station < 0 || station > 2 ? 0 : station);
-                    f->maxDz = maxDz >= 2.f ? maxDz : 8.f; f->inner = inner; f->hasInner = hasIn;
+                    f->maxDz = maxDz >= 2.f ? maxDz : 8.f;
+                    if (!hasIn || dist3(f->inner, inner) > 1.f) { f->innerId = 0; f->hasLastIn = false; }  // a new inside spot
+                    f->inner = inner; f->hasInner = hasIn;
+                    if (f->station == 2 && innerId > 0) f->innerId = innerId;
                     if (!wasWork && mode == 1) f->wanderAt = 0;
                     markOurs(e);
                     ENTITY::SET_ENTITY_AS_MISSION_ENTITY(e, TRUE, TRUE);
@@ -12704,6 +12965,89 @@ void handleLine(char* line) {
         o.ch('{'); o.key("t"); o.str("roadside"); o.key("req"); o.str(req); o.kb("ok", ok && (sp[0] != 0 || sp[1] != 0));
         o.kf("x", sp[0]); o.kf("y", sp[1]); o.kf("z", sp[2]); o.ch('}');
         sendLine();
+    } else if (sstarts(cmd, "WORKPROBE")) {
+        // (2.4.5) WORKPROBE <req> <x,y,z>: the game's safe spot for a person right there, inside interiors too, and
+        // its interior (-1: can't be told; 0 outside). ViceNet.exe checks it's on the business's floor and outline.
+        char* req = nextField(s);
+        Vector3 c = parseXYZ(nextField(s));
+        alignas(16) float sp[4] = {0, 0, 0, 0};
+        bool ok = nativeOk(0x75BE663549E37178ull) && vh::invoke<bool>(0x75BE663549E37178ull, v3(c.x, c.y, c.z), TRUE, reinterpret_cast<Any>(sp), 8);
+        int inter = -1;
+        if (ok && nativeOk(0xA3B96F8F322C9361ull)) inter = INTERIOR::GET_INTERIOR_AT_COORDS(v3(sp[0], sp[1], sp[2]));
+        Out& o = g_out; o.reset();
+        o.ch('{'); o.key("t"); o.str("workprobe"); o.key("req"); o.str(req); o.kb("ok", ok && (sp[0] != 0 || sp[1] != 0));
+        o.kf("x", sp[0]); o.kf("y", sp[1]); o.kf("z", sp[2]); o.ki("int", inter); o.ch('}');
+        sendLine();
+    } else if (sstarts(cmd, "WORKZONE_")) {
+        // (2.4.5) a business's premises: BEGIN <biz> <rev>, REGION <biz> <id> <floor> <interior> <minZ> <maxZ>,
+        // VERTEX <biz> <region> <x,y>, ANCHOR / SCEN <biz> <region> <x,y,z>, CONNECTOR <biz> <from> <to> <x,y,z>,
+        // COMMIT <biz> <rev> (checked, then live: a bad one is refused and the one before stays);
+        // ASSIGN <ped> <biz> <region|all> <rev>; REMOVE <ped>
+        const char* sub = cmd + 9;
+        auto ack = [&](const char* biz, uint32_t rev, bool ok, const char* why) {
+            Out& o = g_out; o.reset();
+            o.ch('{'); o.key("t"); o.str("workzone"); o.key("biz"); o.str(biz); o.ki("rev", rev); o.kb("ok", ok); o.key("why"); o.str(why); o.ch('}');
+            sendLine();
+        };
+        if (sstarts(sub, "BEGIN")) {
+            char* biz = nextField(s); uint32_t rev = uint32_t(parseI(nextField(s)));
+            g_wzStage = wz::Zone{}; scpy(g_wzStage.biz, biz, sizeof g_wzStage.biz); g_wzStage.rev = rev; g_wzStageOK = biz && *biz;
+        } else if (sstarts(sub, "REGION")) {
+            char* biz = nextField(s); char* id = nextField(s); nextField(s);
+            int inter = int(parseI(nextField(s))); float mn = parseF(nextField(s)), mx = parseF(nextField(s));
+            char* rad = nextField(s);  // (2.4.6) optional: an automatic region's radius (none: an outline)
+            if (!g_wzStageOK || !streq(biz, g_wzStage.biz) || g_wzStage.nr >= wz::MAX_REGIONS || wzRegionIdx(g_wzStage, id) >= 0) g_wzStageOK = false;
+            else { wz::Region& r = g_wzStage.r[g_wzStage.nr++]; scpy(r.id, id, sizeof r.id); r.interior = inter; r.minZ = mn; r.maxZ = mx; r.radius = (rad && *rad) ? parseF(rad) : 0.f; }
+        } else if (sstarts(sub, "VERTEX") || sstarts(sub, "ANCHOR") || sstarts(sub, "SCEN")) {
+            const bool vert = sstarts(sub, "VERTEX"), anc = sstarts(sub, "ANCHOR");
+            char* biz = nextField(s); char* id = nextField(s); Vector3 v = parseXYZ(nextField(s));
+            int ri = g_wzStageOK && streq(biz, g_wzStage.biz) ? wzRegionIdx(g_wzStage, id) : -1;
+            if (ri < 0) g_wzStageOK = false;
+            else {
+                wz::Region& r = g_wzStage.r[ri];
+                if (vert) { if (r.nv < wz::MAX_VERTS) { r.vx[r.nv] = v.x; r.vy[r.nv] = v.y; ++r.nv; } else g_wzStageOK = false; }
+                else if (anc) { if (r.na < wz::MAX_ANCHORS) r.anc[r.na++] = wp3(v); }
+                else if (r.ns < wz::MAX_SCEN) r.scen[r.ns++] = wp3(v);
+            }
+        } else if (sstarts(sub, "CONNECTOR")) {
+            char* biz = nextField(s); char* a = nextField(s); char* b = nextField(s); Vector3 v = parseXYZ(nextField(s));
+            int fa = g_wzStageOK && streq(biz, g_wzStage.biz) ? wzRegionIdx(g_wzStage, a) : -1, fb = fa >= 0 ? wzRegionIdx(g_wzStage, b) : -1;
+            if (fa < 0 || fb < 0) g_wzStageOK = false;
+            else {
+                wz::Conn* c = nullptr;
+                for (int i = 0; i < g_wzStage.nc; ++i) if (g_wzStage.c[i].from == fa && g_wzStage.c[i].to == fb) c = &g_wzStage.c[i];
+                if (!c && g_wzStage.nc < wz::MAX_CONNS) { c = &g_wzStage.c[g_wzStage.nc++]; c->from = fa; c->to = fb; }
+                if (c && c->np < wz::MAX_CPTS) c->pts[c->np++] = wp3(v);
+            }
+        } else if (sstarts(sub, "COMMIT")) {
+            char* biz = nextField(s); uint32_t rev = uint32_t(parseI(nextField(s)));
+            bool ok = g_wzStageOK && streq(biz, g_wzStage.biz) && rev == g_wzStage.rev && g_wzStage.nr > 0;
+            const char* why = ok ? "" : "incomplete";
+            for (int i = 0; ok && i < g_wzStage.nr; ++i) {
+                if (!wz::polyOK(g_wzStage.r[i])) { ok = false; why = "bad outline"; }
+                else if (g_wzStage.r[i].na < 1) { ok = false; why = "no checked spot"; }
+            }
+            if (ok) {
+                int slot = wzFind(biz);
+                if (slot < 0) for (int i = 0; i < wz::MAX_ZONES; ++i) if (!g_wz[i].live) { slot = i; break; }
+                if (slot < 0) { ok = false; why = "too many premises"; }
+                else { g_wz[slot] = g_wzStage; g_wz[slot].live = true; logLine("ViceNet: premises in"); }
+            }
+            g_wzStageOK = false;
+            ack(biz, rev, ok, why);
+        } else if (sstarts(sub, "ASSIGN")) {
+            Entity e = parseId(nextField(s)); char* biz = nextField(s); char* reg = nextField(s); uint32_t rev = uint32_t(parseI(nextField(s)));
+            Staff* f = e.valid() ? findStaff(e) : nullptr;
+            int zi = wzFind(biz);
+            if (f && zi >= 0 && g_wz[zi].rev == rev) {
+                const int ri = streq(reg, "all") ? -1 : wzRegionIdx(g_wz[zi], reg);
+                if (f->wz != zi || f->wzRev != rev) { f->zOutSince = 0; f->backAt = 0; f->hasZGoal = false; f->hasLastIn = false; f->zAt = -1; }
+                f->wz = zi; f->wzRev = rev; f->wzRegion = ri; scpy(f->wzBiz, biz, sizeof f->wzBiz);
+            }
+        } else if (sstarts(sub, "REMOVE")) {
+            Entity e = parseId(nextField(s));
+            if (Staff* f = e.valid() ? findStaff(e) : nullptr) { f->wz = -1; f->wzBiz[0] = 0; f->hasZGoal = false; }
+        }
     } else if (sstarts(cmd, "PEDSAFE")) {
         // (2.2.9) PEDSAFE <req> <x,y,z> <flags>: the game's own safe spot for a person near there: on its ped
         // navmesh (pavement, a floor inside a real interior), never inside a solid building with no interior.
@@ -13381,6 +13725,54 @@ void tellAgain() {
     g_fmForN = 0;
     if (g_namesLooked) uiTell();
 }
+// ---------------------------------------------------------------- (2.4.4) your own place: no wanted level
+// While ViceNet.exe says the player is inside a place they own (a lease it renews every 2 s, at most 8 s), the
+// game's wanted level is held off there: its cap goes to 0 (SET_MAX_WANTED_LEVEL) and the player's wanted actions
+// are ignored (0xC6E004E4798B2EC7: _SET_DISABLE_PLAYER_WANTED_LEVEL in the header, the game's own name for it
+// _SET_WANTED_ACTION_IGNORED_FOR_PED; both (entity, bool)). It never starts while the player is already wanted (a
+// pursuit isn't erased by walking in), and the moment the lease lapses (left, sold, setting off, ViceNet.exe gone)
+// the cap goes back to what it was and the actions count again.
+
+static void ownedSecurityRelease(const char* why) {
+    if (!g_ownSafe.on) return;
+    if (nativeOk(N_MAX_WANTED_SET)) PLAYER::SET_MAX_WANTED_LEVEL(g_ownSafe.savedMax > 0 ? g_ownSafe.savedMax : 5);
+    if (nativeOk(N_WANTED_IGNORE) && g_ownSafe.who.valid() && ENTITY::DOES_ENTITY_EXIST(g_ownSafe.who)) PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(g_ownSafe.who, FALSE);
+    if (g_ownSafe.who.valid() && ENTITY::DOES_ENTITY_EXIST(g_ownSafe.who)) {
+        if (nativeOk(N_POLICE_IGNORE_PLAYER)) vh::invoke<void>(N_POLICE_IGNORE_PLAYER, g_ownSafe.who, FALSE);
+        if (nativeOk(N_ALL_POLICE_IGNORE)) vh::invoke<void>(N_ALL_POLICE_IGNORE, g_ownSafe.who, FALSE);
+    }
+    g_ownSafe.on = false;
+    (void)why;
+    logLine("ViceNet: own-place protection off (left your place, sold it, setting off, or ViceNet stopped saying so): the wanted level cap is back");
+}
+static void ownedSecurityTick(uint64_t now) {
+    const bool want = g_ownSafe.mode == 2 && now < g_ownSafe.leaseUntil;
+    if (!want) {
+        ownedSecurityRelease(g_ownSafe.mode != 2 ? "setting off" : "left the place or ViceNet stopped saying so");
+        return;
+    }
+    Entity me = PLAYER::PLAYER_PED_ID();
+    if (!me.valid()) return;
+    if (g_ownSafe.on && g_ownSafe.who != me) ownedSecurityRelease("another player character");
+    if (g_ownSafe.on) {
+        // once a second while in: the crimes the place put on them (its cameras, its alarm) dropped
+        if (now - g_ownSafe.crimesAt > 1000 && nativeOk(N_DISCARD_CRIMES)) { g_ownSafe.crimesAt = now; vh::invoke<void>(N_DISCARD_CRIMES, me); }
+        return;
+    }
+    if (!nativeOk(N_MAX_WANTED_SET) || !nativeOk(N_MAX_WANTED_GET) || !nativeOk(N_WANTED_GET)) return;
+    if (PLAYER::GET_PLAYER_WANTED_LEVEL(me) > 0) return;  // already wanted: not erased by walking in
+    g_ownSafe.savedMax = PLAYER::GET_MAX_WANTED_LEVEL();
+    if (g_ownSafe.savedMax <= 0) g_ownSafe.savedMax = 5;
+    PLAYER::SET_MAX_WANTED_LEVEL(0);
+    if (nativeOk(N_WANTED_IGNORE)) PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(me, TRUE);
+    if (nativeOk(N_POLICE_IGNORE_PLAYER)) vh::invoke<void>(N_POLICE_IGNORE_PLAYER, me, TRUE);
+    if (nativeOk(N_ALL_POLICE_IGNORE)) vh::invoke<void>(N_ALL_POLICE_IGNORE, me, TRUE);
+    if (nativeOk(N_DISCARD_CRIMES)) vh::invoke<void>(N_DISCARD_CRIMES, me);
+    g_ownSafe.on = true;
+    g_ownSafe.who = me;
+    logLine("ViceNet: own-place protection on (in a place you own): no wanted level here");
+}
+
 void frameTick() {
     if (g_wasReady) { vhsStep(); giveStep(); clothStep(); vhsPollViceHook(); vfitTick(); keepPassengerSeat(); }
     pausePageTick();  // (2.1.81)
@@ -13395,6 +13787,7 @@ void frameTick() {
         if (g_pipe == INVALID_HANDLE_VALUE) tryConnect();
         readPipe();
         tRead = nowMs() - now;
+        if (g_wasReady) ownedSecurityTick(now);  // (2.4.4) runs with or without ViceNet.exe: a lapsed lease restores
 
         // The menu key while the companion isn't connected (yet): one short corner message, nothing drawn over
         // the text box.

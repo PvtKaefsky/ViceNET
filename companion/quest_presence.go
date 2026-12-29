@@ -262,7 +262,67 @@ func bringToStep(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who 
 
 // bringToStepMode (2.3.6): asked (recovery: someone called them again, you're at the place) skips the waits and
 // uses the strict off-screen spot; returns false when nothing could be done yet (no safe spot: try again).
+// questLocGround (2.4.5): a quest place with no known height (z 0: The Hog House Bar from the game's place list) gets
+// the height of the ground there once the player is near (the game's safe spot for a person there, looked for at
+// the player's height), kept on the quest: its marker sat far underground and nobody could be spawned there (every
+// safe-spot search ran at z 0, under the map).
+func questLocGround(s *Snapshot, q Quest, l *QuestLocation) {
+	if s == nil || l == nil || l.Z != 0 || (l.X == 0 && l.Y == 0) || math.Hypot(l.X-s.Player.X, l.Y-s.Player.Y) > 300 {
+		return
+	}
+	// the game's safe spot at the place, then around it (15 and 35 m out: the place's own point can be inside a
+	// building with no walkway), at the player's height; none, with the player close (150 m): the player's ground
+	z, found := 0.0, false
+	for _, r := range []float64{0, 15, 35} {
+		for k := 0; k < 8 && !found; k++ {
+			if r == 0 && k > 0 {
+				break
+			}
+			a := float64(k) * math.Pi / 4
+			x, y, gz, _, ok := pedSafeSpot(l.X+r*math.Cos(a), l.Y+r*math.Sin(a), s.Player.Z)
+			if ok && math.Hypot(x-l.X, y-l.Y) <= 80 && math.Abs(gz-s.Player.Z) <= 60 {
+				z, found = gz, true
+			}
+		}
+	}
+	if !found {
+		if math.Hypot(l.X-s.Player.X, l.Y-s.Player.Y) > 150 {
+			return
+		}
+		z = s.Player.Z - 1.0
+	}
+	l.Z = z
+	questMu.Lock()
+	if qq := questByID[q.ID]; qq != nil {
+		for _, loc := range qq.Locations {
+			if loc != nil && loc.Z == 0 && math.Abs(loc.X-l.X) < 0.5 && math.Abs(loc.Y-l.Y) < 0.5 {
+				loc.Z = z
+			}
+		}
+		saveQuestsLocked()
+	}
+	questMu.Unlock()
+	docWrite("quests", fmt.Sprintf("%s: %s had no height on record: the ground there is at %.1f", q.Title, firstNonEmpty(l.Label, l.Place), z))
+	if C().WorldRegistry { // the place's World Registry record too, when it had no height either
+		worldEnsure()
+		wrMu.Lock()
+		changed := false
+		for _, pid := range wrSortedPropIDsLocked() {
+			if p := wr.Props[pid]; p != nil && p.Z == 0 && math.Hypot(p.X-l.X, p.Y-l.Y) < 60 {
+				p.Z = z
+				p.Revision++
+				changed = true
+			}
+		}
+		if changed {
+			saveWorldLocked()
+		}
+		wrMu.Unlock()
+	}
+}
+
 func bringToStepMode(s *Snapshot, q Quest, o *QuestObjective, l *QuestLocation, who string, asked bool) bool {
+	questLocGround(s, q, l) // (2.4.5)
 	n, ok := apiPerson(who)
 	k := q.ID + "/" + o.ID + "/" + who
 	if !ok {

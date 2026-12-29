@@ -741,7 +741,7 @@ func Test_PHONE_34_RequestsEndWithThePairs(t *testing.T) {
 				quietFollowUp(Quest{GiverKey: n.Key, Title: "Доставка", Summary: both})
 			}
 		}},
-		{"a workplace text", "", func() { placeStaffText("Rusty Anchor", "Text the boss: "+both+".", "Come over.") }},
+		{"a workplace text", "\nDowntown = Деловой район", func() { placeStaffText("Rusty Anchor", "Text the boss: "+both+".", "Come over.") }},
 		{"the suggestions", "", func() { suggestAsk(n.Key, 0) }},
 	} {
 		phoneActMu.Lock()

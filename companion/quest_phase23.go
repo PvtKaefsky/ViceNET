@@ -277,6 +277,38 @@ func judgeStep(q Quest, o QuestObjective, line, who string) {
 		qSigMu.Unlock()
 	}()
 	n, _ := apiPerson(stepActor(&q, &o))
+	// (2.4.4) a decision between accepting and refusing (a business visit's "accept / refuse / end"): a clear yes
+	// or no is read from the line itself. "sure *signs* This is great" was asked of the model, which answered
+	// "refuse" and sent the mission down the wrong branch. Only an unclear line is asked about (and then with what
+	// each option means).
+	if o.Type == "MakeDecision" {
+		opts := decisionOptions(&o)
+		acc, ref := -1, -1
+		for i, op := range opts {
+			switch strings.ToLower(strings.TrimSpace(op)) {
+			case "accept", "agree", "yes", "accept the deal", "join the deal":
+				acc = i
+			case "refuse", "decline", "no", "refuse the deal", "decline the deal":
+				ref = i
+			}
+		}
+		if acc >= 0 && ref >= 0 {
+			pick := 0
+			switch {
+			case bizSaysYes(line) && !gunNegRe.MatchString(line):
+				pick = acc + 1
+			case bizRefusalRe.MatchString(line) || bizSaysNo(line):
+				pick = ref + 1
+			}
+			if pick > 0 {
+				qSigMu.Lock()
+				sigOfLocked(k).Chosen = pick
+				qSigMu.Unlock()
+				docWrite("quests", fmt.Sprintf("%s (%s): %q -> %s (read from the line)", q.Title, o.Type, truncate(line, 80), opts[pick-1]))
+				return
+			}
+		}
+	}
 	var question string
 	switch o.Type {
 	case "PersuadeNPC":
@@ -289,7 +321,7 @@ func judgeStep(q Quest, o QuestObjective, line, who string) {
 		for i, op := range opts {
 			fmt.Fprintf(&b, "%d. %s\n", i+1, op)
 		}
-		question = fmt.Sprintf("%s had to choose, and tell %s, one of these:\n%s%s just said to %s: %q\nWhich option did %s clearly choose in that line? Answer only the number, or 0 if none was clearly chosen.", playerName(), n.Name, b.String(), playerName(), n.Name, line, playerName())
+		question = fmt.Sprintf("%s had to choose, and tell %s, one of these:\n%s%s just said to %s: %q\nWhich option did %s clearly choose in that line? (accept = said yes / agreed / signed / took the offer; refuse = said no / turned it down; end = sent them away without an answer.) Answer only the number, or 0 if none was clearly chosen.", playerName(), n.Name, b.String(), playerName(), n.Name, line, playerName())
 	default:
 		return
 	}

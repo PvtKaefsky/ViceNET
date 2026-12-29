@@ -521,6 +521,7 @@ func handleGameLine(line []byte) {
 		lastCompBlip = "" // a fresh ViceNet.asi: send the companions' icon look again
 		resetMeetBlips()  // (2.0.86) and the meet-up blips
 		resetPlaceBlips() // (2.2.6) workplaces and missions
+		resetWorkZones()  // (2.4.5) premises sent again
 		resetAreaWatch()  // (2.1.2) no area-change event for where a new game starts
 		go wipeOnStart()  // (2.1.12) a share of the non-persistent people wiped at every game start
 		if h.Pid != 0 && h.Pid != gamePID {
@@ -740,7 +741,7 @@ func handleGameLine(line []byte) {
 				go weaponHanded(w.From, uint32(w.Hash), w.OK, w.Parts)
 			}
 		}
-	case "spawned", "spawnedveh", "spawnop", "camlos", "node", "roadside", "pedsafe", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay", "clothls", "clothset", "metause": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
+	case "spawned", "spawnedveh", "spawnop", "camlos", "node", "roadside", "pedsafe", "wpget", "exists", "mhash", "waypoint", "takecar", "paired", "outfit", "vlook", "haswpn", "interior", "pay", "clothls", "clothset", "metause", "workprobe": // (2.0.85) outfit, vlook, haswpn, interior: their replies were dropped
 		var v struct {
 			Req string `json:"req"`
 		}
@@ -756,6 +757,8 @@ func handleGameLine(line []byte) {
 				withNPC(n.Key, func(x *NPC) { x.DetourUntil = time.Time{} })
 			}
 		}
+	case "workzone": // (2.4.5) the asi took (or refused) a business's premises
+		onWorkZoneAck(line)
 	case "mmem":
 		onMapMem(line)
 	case "open_settings": // (2.1.81) "ViceNet Settings" chosen in the game's pause menu: the settings open over it
@@ -833,11 +836,24 @@ func handleGameLine(line []byte) {
 		onUIAnswer(line)
 	case "staff_gone": // (2.4.1) the game's worker in the player's place was removed (kept 1: hidden instead)
 		var r struct {
-			ID   string `json:"id"`
-			Kept int    `json:"kept"`
+			ID   string   `json:"id"`
+			Kept int      `json:"kept"`
+			X    *float64 `json:"originalX"` // (2.4.6) where they were working, read before anything was done to them
+			Y    float64  `json:"originalY"`
+			Z    float64  `json:"originalZ"`
+			H    float64  `json:"originalHeading"`
+			Int  int64    `json:"originalInterior"`
+			Grp  int64    `json:"originalGroup"`
+			Spd  float64  `json:"originalSpeed"`
+			Scen int      `json:"originalScenario"`
+			Busy int      `json:"originalBusy"`
 		}
 		if json.Unmarshal(line, &r) == nil {
-			staffGone(r.ID, r.Kept == 1)
+			if r.X != nil {
+				staffGone(r.ID, r.Kept == 1, staffOrig{Have: true, X: *r.X, Y: r.Y, Z: r.Z, H: r.H, Int: r.Int, Group: uint32(r.Grp), Scen: r.Scen == 1, Busy: r.Busy == 1, Speed: r.Spd})
+			} else {
+				staffGone(r.ID, r.Kept == 1)
+			}
 		}
 	case "partner_rel": // (2.1.39) the story partner's relationship group, seen with the player: kept for later sessions
 		var r struct {

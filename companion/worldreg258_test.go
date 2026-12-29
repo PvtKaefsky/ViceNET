@@ -170,8 +170,8 @@ func TestTemplatesValid258(t *testing.T) {
 			t.Fatalf("%s: events and category", x.ID)
 		}
 	}
-	if len(worldEventTpls) != 35 {
-		t.Fatalf("17 kept + 18 new: %d", len(worldEventTpls))
+	if len(worldEventTpls) != 35+19 { // (2.4.5) + 19 property templates (landlord, buying and selling, meetings)
+		t.Fatalf("17 kept + 18 new + 19 property: %d", len(worldEventTpls))
 	}
 	for _, id := range []string{"political_fundraiser", "memorial_gathering", "property_investor_intro", "corporate_executive_intro", "commercial_property_purchase"} {
 		if _, ok := worldEventByID(id); !ok {

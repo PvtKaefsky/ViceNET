@@ -6,11 +6,14 @@ package main
 // here, and new ones added.
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -201,7 +204,30 @@ func apiConnections(h func(string, func(http.ResponseWriter, *http.Request))) {
 		}
 		return n, ok
 	}
-	h("GET /api/v1/world/choices", func(w http.ResponseWriter, r *http.Request) { ok2(w, worldChoices()) })
+	h("GET /api/v1/world/choices", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("light") == "1" { // (2.4.6) without the long lists: those are searched as you type
+			c := cachedWorldChoices()
+			out := map[string]any{}
+			for k, v := range c {
+				if !bigChoiceLists[k] {
+					out[k] = v
+				}
+			}
+			ok2(w, out)
+			return
+		}
+		ok2(w, worldChoices())
+	})
+	// (2.4.6) a picker's search: src (people, owners, properties, businesses, nativeModels, organizations...), q
+	// (a name or ID, any case), ids (the names of these), limit (30; 100 at most)
+	h("GET /api/v1/world/choices/search", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		lim, _ := strconv.Atoi(q.Get("limit"))
+		if lim <= 0 || lim > 100 {
+			lim = 30
+		}
+		ok2(w, searchChoices(q.Get("src"), q.Get("q"), splitList(q.Get("ids")), lim))
+	})
 	h("GET /api/v1/actors/{id}/connections", func(w http.ResponseWriter, r *http.Request) {
 		n, ok := person(w, r.PathValue("id"))
 		if !ok {
@@ -484,5 +510,95 @@ func worldChoicesMore() map[string]any {
 	}
 	return map[string]any{"propertyTypes": keys(ptypes), "ownerTypes": keys(otypes), "access": []string{"public", "restricted", "authorized_only", "private_residence"},
 		"wealthTiers": keys(wealth), "actorStatuses": keys(status), "territoryKinds": keys(tkinds), "properties": props, "businesses": biz,
-		"vehicleProfiles": vps, "districts": keys(districts), "conditions": []string{"clean", "dirty", "damaged", "worn"}}
+		"vehicleProfiles": vps, "districts": keys(districts), "conditions": []string{"clean", "dirty", "damaged", "worn"}, "designations": designations}
+}
+
+// (2.4.6) The World Registry forms' long lists, searched as the player types instead of sent whole.
+var bigChoiceLists = map[string]bool{"people": true, "properties": true, "businesses": true, "nativeModels": true}
+
+var (
+	choicesMu sync.Mutex
+	choicesAt time.Time
+	choicesV  map[string]any
+	choicesVr uint64
+)
+
+func cachedWorldChoices() map[string]any {
+	v := listVer.Load()
+	choicesMu.Lock()
+	if choicesV != nil && time.Since(choicesAt) < 15*time.Second && choicesVr == v {
+		c := choicesV
+		choicesMu.Unlock()
+		return c
+	}
+	choicesMu.Unlock()
+	c := worldChoices()
+	choicesMu.Lock()
+	choicesV, choicesAt, choicesVr = c, time.Now(), v
+	choicesMu.Unlock()
+	return c
+}
+
+type choiceItem struct {
+	ID    string  `json:"id"`
+	Name  string  `json:"name"`
+	DistF float64 `json:"distanceFt,omitempty"`
+}
+
+func choiceItems(v any) []choiceItem {
+	b, _ := json.Marshal(v)
+	var out []choiceItem
+	if json.Unmarshal(b, &out) == nil && (len(out) == 0 || out[0].ID != "") {
+		return out
+	}
+	var ss []string
+	if json.Unmarshal(b, &ss) == nil {
+		out = out[:0]
+		for _, x := range ss {
+			out = append(out, choiceItem{ID: x, Name: x})
+		}
+	}
+	return out
+}
+
+func searchChoices(src, q string, ids []string, limit int) []choiceItem {
+	c := cachedWorldChoices()
+	var l []choiceItem
+	if src == "owners" {
+		l = append(l, choiceItem{ID: "player", Name: "You"})
+		for _, x := range choiceItems(c["people"]) {
+			if x.ID != "player" {
+				l = append(l, x)
+			}
+		}
+		for _, o := range choiceItems(c["organizations"]) {
+			l = append(l, choiceItem{ID: o.ID, Name: o.Name + " (organization)"})
+		}
+	} else {
+		l = choiceItems(c[src])
+	}
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	q = strings.ToLower(strings.TrimSpace(q))
+	out := []choiceItem{}
+	for _, x := range l {
+		hit := false
+		switch {
+		case len(want) > 0:
+			hit = want[strings.ToLower(x.ID)]
+		case q == "":
+			hit = true
+		default:
+			hit = strings.Contains(strings.ToLower(x.Name), q) || strings.Contains(strings.ToLower(x.ID), q)
+		}
+		if hit {
+			out = append(out, x)
+			if len(out) >= limit && len(want) == 0 {
+				break
+			}
+		}
+	}
+	return out
 }
