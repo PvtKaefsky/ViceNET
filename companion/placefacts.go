@@ -275,7 +275,7 @@ func playerPropertyPlace(q string, allowMy bool) (Place, WRProperty, bool) {
 	if !C().WorldRegistry {
 		return Place{}, WRProperty{}, false
 	}
-	m := possessiveRe.FindStringSubmatch(strings.TrimSpace(q))
+	m := possessiveRe.FindStringSubmatch(ownPlaceWords(strings.TrimSpace(q)))
 	if m == nil {
 		return Place{}, WRProperty{}, false
 	}
@@ -373,7 +373,7 @@ func playerPropertyByName(q string) (Place, WRProperty, bool) {
 	if !C().WorldRegistry {
 		return Place{}, WRProperty{}, false
 	}
-	k := strings.ToLower(workplaceName(strings.TrimSpace(q)))
+	k := strings.ToLower(workplaceName(ownPlaceName(strings.TrimSpace(q))))
 	if k == "" {
 		return Place{}, WRProperty{}, false
 	}

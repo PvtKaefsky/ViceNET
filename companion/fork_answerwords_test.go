@@ -42,7 +42,14 @@ func Test_RUORD_8_AnswersAndOrders(t *testing.T) {
 		{"hangoutKindWords scenic", []*regexp.Regexp{answKind("scenic")}, []string{"Покатаемся?", "Посмотрим закат.", "Let's watch the sunset."}, []string{"Поехали.", "Как дела?"}},
 		{"hangoutKindWords theater", []*regexp.Regexp{answKind("theater")}, []string{"Пойдём в кино.", "Let's see a movie."}, []string{"Поехали.", "Как дела?"}},
 		{"hangoutKindWords shopping", []*regexp.Regexp{answKind("shopping")}, []string{"Поедем по магазинам.", "Let's go shopping."}, []string{"Поехали.", "Как дела?"}},
-		{"bizStrongYesRe bizYesRe", []*regexp.Regexp{bizStrongYesRe, bizYesRe}, []string{"Хорошо, я согласен.", "Идёт.", "Я в деле.", "Вот деньги.", "Я заплачу.", "Беру.", "Yes, we have a deal."}, []string{"Нет, не согласен.", "Я не буду платить.", "На что я соглашаюсь?"}},
+		{"bizStrongYesRe bizYesRe", []*regexp.Regexp{bizStrongYesRe, bizYesRe}, []string{"Хорошо, я согласен.", "Идёт.", "Я в деле.", "Вот деньги.", "Я заплачу.", "Беру.", "Yes, we have a deal.",
+			"Мы заинтересованы", "Нас это интересует", "Мне интересно", "Меня это интересует", "Подписываю договор", "Мы подпишем", "Звучит отлично", "Годится",
+				"Мы заинтересованы в этом.", "Мне это интересно, давайте.", "Это звучит хорошо, по рукам.", "Предложение звучит отлично."},
+			[]string{"Нет, не согласен.", "Я не буду платить.", "На что я соглашаюсь?", "Мы не заинтересованы", "Мне это неинтересно", "Отлично, где подписать?",
+				"Мне интересно, кто вы.", "Не звучит отлично.", "Не годится.", "Не думаю, что это звучит хорошо."}},
+		{"bizSignsRe", []*regexp.Regexp{bizSignsRe}, []string{"*подписывает* Отлично", "Конечно *подписываю* это отлично", "*signs* Great"}, []string{"*отказывается подписывать*", "Где подписать?"}},
+		{"bizRefusalRe", []*regexp.Regexp{bizRefusalRe}, []string{"Мы не заинтересованы", "Мне это неинтересно", "Меня это не интересует.", "No deal.", "Мы не заинтересованы в этом.", "Мы в этом не заинтересованы.", "Нас это предложение не интересует.",
+			"Мы не заинтересованы в вашем предложении.", "Меня это не интересует, уходите.", "Нам это не интересно, спасибо."}, []string{"Меня не интересует, сколько это стоит.", "Мы заинтересованы", "Мне интересно"}},
 		{"bizNoStartRe", []*regexp.Regexp{bizNoStartRe}, []string{"Нет, так не пойдёт.", "Ни за что.", "Не буду.", "No, not happening."}, []string{"Да, согласен."}},
 		{"bizHedgeRe", []*regexp.Regexp{bizHedgeRe}, []string{"Да, но сначала скажи, кто вы.", "Может быть.", "Смотря сколько.", "Yes, but who are you?"}, []string{"Да, согласен."}},
 		{"bizNegotiateRe", []*regexp.Regexp{bizNegotiateRe}, []string{"Это слишком много. Давай обсудим цену.", "Как насчёт половины?", "Могу дать двести.", "Давай дешевле.", "That's too much."}, []string{"Согласен.", "Половина людей ушла."}},
@@ -542,6 +549,15 @@ func Test_TALK_50_PromiseWithoutAction(t *testing.T) {
 		got, _ := actionFallback(NPC{ID: "ped-act", Key: "act-test", Name: "Dulce"}, `Jason says to you: "Надень красное платье"`, c.reply, rest)
 		if got != c.want || asked.Load() != c.calls {
 			t.Errorf("%q: action %q after %d requests, want %q after %d", c.reply, got, asked.Load(), c.want, c.calls)
+		}
+	}
+}
+
+func Test_RUORD_8_DealAnsweredInRussian(t *testing.T) {
+	for said, want := range map[string]bool{"Мы заинтересованы": true, "*подписывает* Отлично": true, "Звучит отлично": true, "Мы не заинтересованы": false,
+		"Мне это неинтересно": false, "*отказывается подписывать*": false, "Отлично, где подписать?": false} {
+		if got := bizSaysYes(said); got != want {
+			t.Errorf("%q says yes: %v", said, got)
 		}
 	}
 }

@@ -235,7 +235,7 @@ func propertyEventPeople(kind string, v0 WRProperty) []propCand {
 		if !r.Contact {
 			continue
 		}
-		oc := strings.ToLower(n.Occupation)
+		oc := strings.ToLower(propertyJob(n.Occupation))
 		fit := false
 		switch role {
 		case "friend":
