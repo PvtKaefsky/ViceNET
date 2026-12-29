@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -205,6 +206,62 @@ func Test_RUORD_42_StepAtWork(t *testing.T) {
 	for line, want := range map[string]string{"Поговорим после моей смены": "work", "Загляни ко мне на работу": "work", "Встреть её у работы": "work", "Meet me after my shift": "work", "Предложи ей сменить тему": "pier", "Скажи, что это сработало": "pier"} {
 		if got := questWordPlace(line); got != want {
 			t.Errorf("%q: %q, want %q", line, got, want)
+		}
+	}
+}
+
+func Test_RUORD_101_StepThatOnlyListens(t *testing.T) {
+	person := npcSnapshot(biz236People(t, 'z', "Jimmy Pitch")[0].Key)
+	for i, c := range []struct {
+		step string
+		done bool
+	}{{"Listen to Jimmy", true}, {"Выслушай Джимми", true}, {"Поговори с Рэем о долге", false}} {
+		q := &Quest{ID: fmt.Sprintf("quest_ruord101_%d", i)}
+		o := &QuestObjective{ID: "objective_1", Type: "SpeakToNPC", Description: c.step, Params: map[string]any{"actorId": person.VNID, "topic": "the debt"}}
+		sigReset(q, o)
+		qSigMu.Lock()
+		sg := sigOfLocked(sigKey(q, o))
+		sg.NPCLines, sg.NPCChars = 2, 90
+		qSigMu.Unlock()
+		if r := objHandlers["SpeakToNPC"].Tick(q, o, nil, 0); r.Done != c.done {
+			t.Errorf("%q: done %v, want %v (%s)", c.step, r.Done, c.done, r.Progress)
+		}
+	}
+}
+
+func hangoutOffered(t *testing.T, p *hangoutPlan) {
+	t.Helper()
+	hgMu.Lock()
+	old := hgPlans
+	hgPlans = map[string]*hangoutPlan{p.ID: p}
+	hgMu.Unlock()
+	t.Cleanup(func() {
+		hgMu.Lock()
+		hgPlans = old
+		hgMu.Unlock()
+	})
+}
+
+func Test_RUORD_104_OutingAgreedOn(t *testing.T) {
+	const yes = "Да, организуй"
+	if !agreedToGroup(yes) || agreedToGroup("Не организуй") {
+		t.Error("the yes to a group is misheard")
+	}
+	id := partyPerson(t, false)
+	for _, guests := range []int{0, 2} {
+		p := &hangoutPlan{ID: fmt.Sprintf("ruord104-%d", guests), Organizer: npcSnapshot(id).Key, Status: "proposed", GuestCount: guests, Created: time.Now().Add(-time.Second)}
+		hangoutOffered(t, p)
+		setUp := func() bool {
+			hgMu.Lock()
+			defer hgMu.Unlock()
+			return p.Status == "active" || p.Status == "failed"
+		}
+		hangoutHeard(id, yes)
+		for end := time.Now().Add(20 * time.Second); !setUp() && time.Now().Before(end); {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if !setUp() {
+			t.Errorf("with %d guests the outing is not set up", guests)
 		}
 	}
 }

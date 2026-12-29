@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+)
 
 func Test_COMP_18_BadlyHurtBelowFortyPercent(t *testing.T) {
 	p := testPed("95", 3)
@@ -45,6 +49,47 @@ func Test_COMP_19_ShortWordsInsideNames(t *testing.T) {
 		"s_f_x_ct_crosstowncutz_00": "", "s_m_x_aa_towtruckdriver_00": "gas", "s_m_x_aa_dockworker_00": "industrial"} {
 		if got := jobKind(NPC{ModelName: model}); got != want {
 			t.Errorf("%s: kind %q, want %q", model, got, want)
+		}
+	}
+}
+
+func Test_RUORD_102_WhoOwnsThePlace(t *testing.T) {
+	withLanguage(t, "ru", nil)
+	worldTestReset(t)
+	loadStaff()
+	p, b := biz236Setup(t, "Owner Test Bar", 5800, 5800)
+	ps := biz236People(t, 'x', "Wendy Waiter", "Jay Jobless")
+	withNPC(ps[0].Key, func(n *NPC) { n.ObservedWorkProperty, n.ObservedWorkSite = p.ID, b.Name })
+	for _, person := range ps {
+		for line, want := range map[string]bool{"Кто здесь хозяин?": true, "Который час?": false} {
+			notePlayerLineTo(person.ID, line)
+			if got := strings.Contains(strings.Join(worldNotes(npcSnapshot(person.Key), "player"), "\n"), "[NOT YOURS]"); got != want {
+				t.Errorf("%s after %q: the note is there %v, want %v", person.Name, line, got, want)
+			}
+		}
+	}
+}
+
+func Test_RUORD_103_JobTypedInRussian(t *testing.T) {
+	withLanguage(t, "ru", nil)
+	worldTestReset(t)
+	loadStaff()
+	places = append(places, Place{X: 5, Y: 5, Name: "Test Corner Bakery", Category: "Food & Drink"})
+	person := biz236People(t, 'y', "Pat Person")[0]
+	s := snap(Ped{ID: person.ID, Human: true, HP: 200, X: 5, Y: 5, Scen: true})
+	s.Player.Wanted = 2
+	setWorld(s)
+	for job, want := range map[string]struct{ works, sways bool }{"Пекарь": {true, false}, "Прохожий": {}, "Окружной судья": {false, true}, "Помощник прокурора": {}, "Assistant District Attorney": {}} {
+		withNPC(person.Key, func(n *NPC) {
+			n.Occupation, n.ObservedWorkProperty, n.ObservedWorkSite, n.LastSeen = job, "", "", time.Now()
+		})
+		n := npcSnapshot(person.Key)
+		at, _, works := observedWorkMarker(s, n)
+		if works != want.works || works && at.Name != "Test Corner Bakery" {
+			t.Errorf("%s: works %v at %q", job, works, at.Name)
+		}
+		if got := actionByName("CallOffPolice").eligible(s.Peds[0], n, s); got != want.sways {
+			t.Errorf("%s: may call off the police %v, want %v", job, got, want.sways)
 		}
 	}
 }
