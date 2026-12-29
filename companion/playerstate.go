@@ -49,6 +49,7 @@ func detectPlayerState(prev, cur *Snapshot) {
 	if pl.PDead && !pp.PDead {
 		addEventData(cur, "player_wasted", "wasted", time.Minute, 5, playerName()+" went down (wasted)", pl.X, pl.Y, pl.Z, []string{"player"}, true, nil)
 		noteDefeat(prev, "wasted", pp.Wanted) // (2.1.47) the fight as it was the moment before
+		go nemesisGotPlayer(prev)             // (2.4.5) a nemesis (or their people) got them: the score is settled
 		go regroupAfterRespawn("wasted", pl.X, pl.Y)
 	}
 	// an NPC pointing a gun at another NPC

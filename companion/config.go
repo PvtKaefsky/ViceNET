@@ -322,6 +322,7 @@ type Config struct {
 	WorldRegistry               bool                `json:"world_registry"`                 // (2.2.56) the World Registry's knowledge in prompts and IntelEngine
 	OwnedPlaceClearStaff        bool                `json:"owned_place_clear_staff"`        // (2.4.0) the game's own staff taken out of places the player owns (no trespass warnings there)
 	FameReactions               bool                `json:"fame_reactions"`                 // (2.4.1) officials with the player are recognised: bystanders react, nobody asks them for ID
+	OwnedPlaceSecurity          string              `json:"owned_place_security"`           // (2.4.4) "full": no wanted level inside a place the player owns; "off"
 	WorldPartySplit             int                 `json:"world_party_split"`              // (2.2.56) % of partisan office holders in the Republican Party (the rest Democratic)
 	WorldIndependentShare       int                 `json:"world_independent_share"`        // (2.2.56) % of partisan office holders who are independent
 	WorldEventChance            int                 `json:"world_event_chance"`             // (2.2.56) % of IntelEngine jobs that are a political, government, property or gang event
@@ -813,6 +814,7 @@ func defaultConfig() *Config {
 		WorldRegistry:                 true,
 		OwnedPlaceClearStaff:          true,
 		FameReactions:                 true,
+		OwnedPlaceSecurity:            "full",
 		WorldPartySplit:               50,
 		WorldIndependentShare:         8,
 		WorldEventChance:              15,

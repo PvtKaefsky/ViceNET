@@ -484,5 +484,5 @@ func worldChoicesMore() map[string]any {
 	}
 	return map[string]any{"propertyTypes": keys(ptypes), "ownerTypes": keys(otypes), "access": []string{"public", "restricted", "authorized_only", "private_residence"},
 		"wealthTiers": keys(wealth), "actorStatuses": keys(status), "territoryKinds": keys(tkinds), "properties": props, "businesses": biz,
-		"vehicleProfiles": vps, "districts": keys(districts), "conditions": []string{"clean", "dirty", "damaged", "worn"}}
+		"vehicleProfiles": vps, "districts": keys(districts), "conditions": []string{"clean", "dirty", "damaged", "worn"}, "designations": designations}
 }

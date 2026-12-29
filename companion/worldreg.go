@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -64,6 +65,43 @@ type WRProperty struct {
 	// (2.4.1) who owned the building before its owner was last changed (the dashboard, a sale): it goes back to them
 	PrevOwnerID   string `json:"previousOwnerId,omitempty"`
 	PrevOwnerType string `json:"previousOwnerType,omitempty"`
+	// (2.4.4) what the player uses it for (a private residence, a headquarters...) and how, in their words: what
+	// ViceNet goes by, over the game's name and kind of place
+	Designation     string `json:"designation,omitempty"`
+	DesignationNote string `json:"designationDescription,omitempty"`
+	// (2.4.4) the building's money: what the player paid, when, the value now, the rent it brings in
+	AcquiredPrice int    `json:"acquiredPrice,omitempty"`
+	AcquiredAt    string `json:"acquiredAt,omitempty"`
+	AcquiredDay   string `json:"acquiredDay,omitempty"` // (2.4.5) the game day (YYYY-MM-DD): for its value over time
+	RentDaily     int    `json:"rentDaily,omitempty"`   // per game day from each tenant business (0: worked out)
+	RentEarned    int    `json:"rentEarned,omitempty"`  // lifetime
+	RentPaidDay   string `json:"rentPaidDay,omitempty"`
+	// (2.4.5) rent waiting to be paid in (the game didn't take it yet), the payment under way, the last days paid
+	RentPending  int         `json:"rentPending,omitempty"`
+	RentInFlight int         `json:"rentInFlight,omitempty"`
+	RentLog      []WRRentDay `json:"rentLog,omitempty"`
+	// (2.4.5) what it's worth now (worked out once a game day) and its sales
+	EstValue     int         `json:"estimatedValue,omitempty"`
+	ValuedDay    string      `json:"valuedDay,omitempty"`
+	Transactions []WRPropTxn `json:"transactions,omitempty"`
+}
+
+// WRRentDay (2.4.5): a game day's rent from a building.
+type WRRentDay struct {
+	Day     string `json:"day"`
+	Amount  int    `json:"amount"`
+	Tenants int    `json:"tenants"`
+}
+
+// WRPropTxn (2.4.5): a building or business changing hands: bought, sold, given back.
+type WRPropTxn struct {
+	Kind  string `json:"kind"` // bought | sold | owner_set
+	What  string `json:"what"` // building | business | business+building
+	Price int    `json:"price,omitempty"`
+	From  string `json:"from,omitempty"`
+	To    string `json:"to,omitempty"`
+	Day   string `json:"day,omitempty"`
+	At    string `json:"at"`
 }
 
 // WRBusinessRef (2.2.58): a business operating in a property: who runs it (not the same as who owns the building).
@@ -570,7 +608,7 @@ func recordFieldsOK(typ string, base any, fields map[string]any) error {
 		if k == idKey || k == "revision" {
 			return fmt.Errorf("%s can't be overridden", k)
 		}
-		if _, ok := m[k]; !ok {
+		if _, ok := m[k]; !ok && !structHasJSONField(base, k) { // (2.4.4) a field left out when empty is still a field
 			return fmt.Errorf("%s has no field %q", typ, k)
 		}
 	}
@@ -859,4 +897,21 @@ func init() {
 	for _, t := range worldEventTypes {
 		schema(t, strings.ReplaceAll(t, "_", " "), "(2.2.56) World Registry: "+strings.ReplaceAll(strings.ReplaceAll(t, ".", ": "), "_", " ")+". Administrative: no dialogue or memory comes of it by itself.", false, 10*time.Minute, "{{ text }}")
 	}
+}
+
+// structHasJSONField (2.4.4): the record type has a field of that JSON name (empty ones are left out of its JSON).
+func structHasJSONField(v any, name string) bool {
+	t := reflect.TypeOf(v)
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t == nil || t.Kind() != reflect.Struct {
+		return false
+	}
+	for i := 0; i < t.NumField(); i++ {
+		if tag := strings.Split(t.Field(i).Tag.Get("json"), ",")[0]; tag == name {
+			return true
+		}
+	}
+	return false
 }

@@ -1302,3 +1302,71 @@ func isNemesis(key string) bool {
 	nm, ok := nemData.Nemeses[key]
 	return ok && nm.Score >= 12
 }
+
+// nemesisGotPlayer (2.4.5): the player went down (wasted) and a nemesis, or someone who came with one, was among
+// those fighting them: they got their revenge. That nemesis comes off the record, and so does every other nemesis
+// who was there in the fight with them.
+func nemesisGotPlayer(prev *Snapshot) {
+	if prev == nil {
+		return
+	}
+	nemMu.Lock()
+	nemLoadLocked()
+	isNem := map[string]bool{}
+	for k := range nemData.Nemeses {
+		isNem[k] = true
+	}
+	nemMu.Unlock()
+	if len(isNem) == 0 {
+		return
+	}
+	// who came with whom: a hostile visitor's crew belong to them
+	crewOf := map[string]string{}
+	visitMu.Lock()
+	for _, v := range visits {
+		if !v.Hostile || !isNem[v.Key] {
+			continue
+		}
+		for _, id := range v.CrewIDs {
+			crewOf[id] = v.Key
+		}
+		if v.Ent != "" {
+			crewOf[v.Ent] = v.Key
+		}
+	}
+	visitMu.Unlock()
+	responsible, there := map[string]bool{}, map[string]bool{}
+	for _, q := range prev.Peds {
+		if q.Dead || !q.Human || q.Follower || q.Guard || prev.distToPlayer(q) > 80 {
+			continue
+		}
+		k := npcKeyFor(q.ID)
+		fighting := (q.Combat || q.Shoot) && (q.Tgt == "player" || isCompanionID(q.Tgt))
+		if isNem[k] {
+			there[k] = true
+			if fighting {
+				responsible[k] = true
+			}
+		}
+		if lead := crewOf[q.ID]; lead != "" && fighting {
+			responsible[lead] = true
+		}
+	}
+	if len(responsible) == 0 {
+		return
+	}
+	var keys []string
+	for k := range there {
+		keys = append(keys, k)
+	}
+	for k := range responsible {
+		if !there[k] {
+			keys = append(keys, k)
+		}
+	}
+	n := nemRemove("keys", keys, false)
+	for _, k := range keys {
+		addMemory(k, "You got even with "+playerName()+": they went down. As far as you're concerned, the score is settled.")
+	}
+	docWrite("nemesis", fmt.Sprintf("%s went down in a fight with a nemesis (or their people): %d off the nemesis record (score settled)", playerName(), n))
+}
