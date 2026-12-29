@@ -234,14 +234,16 @@ function newPages() {
     ]) {
       await pg.evaluate(q => sessionStorage.setItem('vn-q-open', q), `quest_00000${n}`);
       await open('#quests', ['vn-q-tab', tab]); await russian(`a job opened on ${tab}`, '#main', UNKNOWN, 'DASH-74');
-      if (tab === 'history') { const text = await pg.evaluate("document.querySelector('#main').innerText"); check([...UNKNOWN, 'погиб персонаж Рэй Рейес'].every(t => text.includes(t)), 'DASH-74: a known end reason is in Russian, and an unknown step and end reason stay as they are'); }
+      if (tab === 'history') { const text = await pg.evaluate("document.querySelector('#main').innerText"); check([...UNKNOWN, 'погиб персонаж Рэй Рейес'].every(t => text.includes(t)), 'DASH-74: a known end reason is in Russian, and without a provider an unknown step and end reason stay as they are'); }
       const [shown, kept] = await pg.evaluate(() => { const c = [...document.querySelectorAll('#main .card .kv')].find(e => e.offsetParent && e.children.length === 10); return [c.innerText.replace(/\u00a0/g, ' ').split('\n').map(s => s.trim()), [...c.children].filter((_, i) => i % 2 === 0).map(e => e.innerText)]; });
       check(steps.every(l => shown.includes(l)) && kept.join('|') === 'Зачем|Задание (текст сообщения)|Этапы|Награда|Источник', `DASH-74: the parts of a job on ${tab} ${JSON.stringify(shown)}`);
     }
     await pg.evaluate("sessionStorage.removeItem('vn-q-open')");
     check(!sent.some(s => OWN.some(t => s.includes(t))), 'DASH-74: the reason and the offer text are not sent');
-    const steps = sent.filter(s => ['rive Ray Reyes', 'Ray Reyes died', 'Wait #', ...UNKNOWN].some(t => s.includes(t)));
-    check(!steps.length, `DASH-74: no step, progress or end reason is sent ${JSON.stringify(steps)}`);
+    const steps = sent.filter(s => ['rive Ray Reyes', 'Ray Reyes died', 'Wait #'].some(t => s.includes(t)));
+    check(!steps.length, `DASH-74: no known step, progress or end reason is sent ${JSON.stringify(steps)}`);
+    const queued = sent.flatMap(s => JSON.parse(s).strings);
+    check(UNKNOWN.every(t => queued.includes(t)), `DASH-74: an unknown step and end reason are sent whole ${JSON.stringify(queued)}`);
     await open('#packages'); await russian('#packages');
 
     await open('#quests', ['vn-q-tab', 'active']);

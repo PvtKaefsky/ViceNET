@@ -79,7 +79,7 @@ i18nText=function(t){const o=t.parentElement;if(o&&o.tagName==='OPTION'&&!o.hasA
  if(!/\p{L}/u.test(k)||I18N.out.has(k)||i18nSkip(o))return;
  const stage=forkStage(o),b=stage?FORK_STEPS.get(k):o.closest('button')&&I18N.dict[FORK_BUTTON+k];if(b){I18N.out.add(b);t.nodeValue=raw.replace(k,()=>b);return}
  const said=o.closest(FORK_SAID),v=stage||said||I18N_RAWTXT.test(k)?forkDict(k):forkPage(k);if(v!==undefined){if(v!==k){I18N.out.add(v);t.nodeValue=raw.replace(k,()=>v)}return}
- if(stage)return;const look=forkLookOnly(o);if(look||o.closest(FORK_SPLIT)){forkSplit(t,k,look&&!said&&I18N.lang==='ru'?'words':look);return}
+ if(stage)return forkBaseText(t);const look=forkLookOnly(o);if(look||o.closest(FORK_SPLIT)){forkSplit(t,k,look&&!said&&I18N.lang==='ru'?'words':look);return}
  forkBaseText(t)};
 
 i18nAttr=function(el){if(forkHardSkip(el.parentElement||el)&&!el.matches('input,textarea'))return;

@@ -472,6 +472,20 @@ func Test_DASH_74_JobTextsTravelInRussian(t *testing.T) {
 			t.Errorf("the English %q is missing", s)
 		}
 	}
+	cache := map[string]string{}
+	for s, ru := range want {
+		if v, _ := i18nGet("ru", cache, i18nNum.ReplaceAllString(s, "#")); v != i18nNum.ReplaceAllString(ru, "#") {
+			t.Errorf("%q is translated as %q, want %q", s, v, ru)
+		}
+	}
+	for _, s := range []string{unknown, gone, shot, car} {
+		if v, ok := i18nGet("ru", cache, s); ok {
+			t.Errorf("the unknown %q does not go to the AI translator, it is %q", s, v)
+		}
+		if v, _ := i18nGet("ru", map[string]string{s: "Перевод"}, s); v != "Перевод" {
+			t.Errorf("the AI translation of %q is not shown, it is %q", s, v)
+		}
+	}
 	withLanguage(t, "en", nil)
 	if english, none := ask("/api/v1/quests?russian=1"); none != nil || english != plain {
 		t.Errorf("in English the answer changes: %s", english)

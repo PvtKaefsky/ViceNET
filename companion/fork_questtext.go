@@ -479,7 +479,7 @@ var (
 )
 
 // questTextFind returns what questTextNotice holds for the key k where once is set, and drops it. Otherwise it returns
-// what questTextPublic keeps.
+// what questTextPublic keeps, which is empty for a text of a job that has no Russian of its own.
 func questTextFind(k string, once bool) (string, bool) {
 	questTextMu.Lock()
 	defer questTextMu.Unlock()
@@ -508,17 +508,20 @@ func questTextPut(s, ru string, once bool) {
 
 // questTextPublic keeps the Russian of what the API says of the job q in English, for the dashboard: the steps, their
 // progress and the reason it ended. Places keep their stored names there. It returns that Russian by the English text,
-// without the texts that have none, or that stay partly in English because ViceNet did not word them.
+// without the texts that have none, or that stay partly in English because ViceNet did not word them. Those it keeps as
+// empty, so that i18nGet leaves them to the AI translator whole.
 func questTextPublic(q Quest) map[string]string {
 	known := map[string]string{}
 	keep := func(s, ru string) {
 		if s == ru {
 			return
 		}
-		questTextPut(s, ru, false)
-		if ru != questTextNames(s) && !questTextMixed(s, ru) {
+		if ru == questTextNames(s) || questTextMixed(s, ru) {
+			ru = ""
+		} else {
 			known[strings.TrimSpace(s)] = ru
 		}
+		questTextPut(s, ru, false)
 	}
 	for _, o := range q.Objectives {
 		keep(objWords(q, o), questTextStored(q, o))
