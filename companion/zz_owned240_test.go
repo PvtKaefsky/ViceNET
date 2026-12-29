@@ -69,7 +69,7 @@ func TestGameStaffAt240(t *testing.T) {
 		"customer":   {ID: "t240cust", Human: true, X: 103, Y: 100, Z: 1, Grp: civ, Int: &in},
 		"cop":        {ID: "t240cop", Human: true, X: 103, Y: 100, Z: 1, Grp: cop, Int: &in},
 		"companion":  {ID: "t240comp", Human: true, X: 103, Y: 100, Z: 1, Grp: svc, Follower: true, Int: &in},
-		"mission":    {ID: "t240prot", Human: true, X: 103, Y: 100, Z: 1, Grp: svc, Prot: true, Int: &in},
+		"story":      {ID: "t240prot", Human: true, X: 103, Y: 100, Z: 1, Grp: civ, Prot: true, Int: &in},
 		"in a car":   {ID: "t240car", Human: true, X: 103, Y: 100, Z: 1, Grp: svc, Veh: true, Int: &in},
 		"dead":       {ID: "t240dead", Human: true, X: 103, Y: 100, Z: 1, Grp: svc, Dead: true, Int: &in},
 		"next door":  {ID: "t240far", Human: true, X: 160, Y: 100, Z: 1, Grp: svc, Int: &in},
@@ -79,6 +79,12 @@ func TestGameStaffAt240(t *testing.T) {
 		if gameStaffAt(p, a, s) {
 			t.Fatalf("%s stays", name)
 		}
+	}
+	// (2.4.1) the game's clerk with a named-character record (shown as protected): still the game's staff
+	named := clerk
+	named.ID, named.Prot = "t240named", true
+	if !gameStaffAt(named, a, s) {
+		t.Fatal("a named clerk of the game's goes too")
 	}
 	// someone ViceNet spawned (a visitor, the owner who came over) stays
 	noteSpawned("t240vnbody", "vn:vn-t240", "")

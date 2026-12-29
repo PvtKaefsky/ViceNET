@@ -157,6 +157,7 @@ var builtinRules = map[string]string{
 	"CalmDown":              "is_in_combat == true | is_fleeing == true | is_knocked_down == true",
 	"ClearWantedLevel":      "is_police == true; get_wanted_level() > 0",
 	"CallOffPolice":         "is_in_combat == false; get_wanted_level() > 0; has_police_sway == true",
+	"BuyFromPlayer":         "is_in_combat == false; is_police == false; player_owns_property == true",
 	"RaiseWantedLevel":      "is_police == true; is_follower == false",
 	"CallPolice":            "is_police == false; is_follower == false; get_wanted_level() == 0",
 	"GiveItemToPlayer":      "get_inventory is_not_empty | mission_handover == true | holds_player_bag == true",

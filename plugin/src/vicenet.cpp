@@ -29,7 +29,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.4.0"
+#define VN_VERSION "2.4.1"
 
 namespace {
 
@@ -6343,6 +6343,57 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         }
         return;
     }
+    if (sstarts(name, "despawn_staff")) {
+        // (2.4.1) the game's own staff in a place the player owns (ViceNet.exe asks only there). The game gives its
+        // shop clerks a named-character record too (Graciela Price at Súper Friki Inc.), which made them look like
+        // story characters and so never removed. Here: only the game's service staff, bouncers and guards, never
+        // anyone in the player's group or the story partner's group, never ViceNet's own, never someone in a car,
+        // and never while a named character who isn't staff is within 30 m (a story scene or mission there).
+        if (!p.valid() || p == me || !ENTITY::DOES_ENTITY_EXIST(p) || !ENTITY::IS_ENTITY_A_PED(p) || isOurs(p) || findComp(p)) return;
+        if (PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) return;
+        static const uint32_t kStaff[3] = {joaat("REL_SERVICE"), joaat("REL_BOUNCER"), joaat("REL_GUARD")};
+        auto isStaff = [&](const Entity& q) {
+            const uint32_t g = PED::GET_PED_RELATIONSHIP_GROUP_HASH(q);
+            return g && (g == kStaff[0] || g == kStaff[1] || g == kStaff[2]);
+        };
+        if (!isStaff(p)) return;
+        const uint32_t rg = PED::GET_PED_RELATIONSHIP_GROUP_HASH(p);
+        if (g_partnerRel && rg == g_partnerRel) return;
+        Entity myGroup = PED::GET_PED_GROUP_INDEX(me);
+        if (myGroup.valid() && nativeOk(N_GROUP_MEMBER) && PED::IS_PED_GROUP_MEMBER(p, myGroup, FALSE)) return;
+        const Vector3 mp = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+        for (int i = 0; i < g_pedCount; ++i) {
+            const Entity& q = g_peds[i];
+            if (!q.valid() || q == p || !ENTITY::DOES_ENTITY_EXIST(q) || isOurs(q) || findComp(q) || persCharOf(q) == 0 || isStaff(q)) continue;
+            const Vector3 qp = ENTITY::GET_ENTITY_COORDS(q, FALSE);
+            if ((qp.x - mp.x) * (qp.x - mp.x) + (qp.y - mp.y) * (qp.y - mp.y) < 30.f * 30.f) {
+                logLine("ViceNet: despawn_staff: a named character is near (a story scene?): the staff stay");
+                return;
+            }
+        }
+        for (auto& a : g_aims) if (a.aimer == p || a.target == p) a = AimState{};
+        for (auto& hz : g_pendHolster) if (hz.ped == p) hz = PendHolster{};
+        bagLeave(p);
+        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);  // taken from the shop's own script
+        if (nativeOk(0x834CDF67555CB075ull)) TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
+        Entity q = p;
+        if (nativeOk(0x066C9A3A33F10EBFull)) PED::DELETE_PED(reinterpret_cast<Any>(&q));
+        if (ENTITY::DOES_ENTITY_EXIST(p)) {  // the game kept it: hidden for good, where nobody can see the player
+            ENTITY::SET_ENTITY_VISIBLE(p, FALSE);
+            ENTITY::SET_ENTITY_COLLISION(p, FALSE, FALSE, FALSE);
+            Vector3 at = ENTITY::GET_ENTITY_COORDS(p, TRUE);
+            at.z -= 60.f;
+            ENTITY::SET_ENTITY_COORDS(p, at, FALSE, FALSE, FALSE, FALSE, 0.f);
+            ENTITY::FREEZE_ENTITY_POSITION(p, TRUE);
+            logLine("ViceNet: despawn_staff: the game kept the worker; hidden (invisible, no collision, underground)");
+        } else logLine("ViceNet: despawn_staff: the game's worker was removed");
+        g_gone[g_goneN++ % 64] = p;
+        purgeEnt(p);
+        Out& o = g_out; o.reset();
+        o.ch('{'); o.key("t"); o.str("staff_gone"); o.key("id"); o.id(p); o.ki("kept", ENTITY::DOES_ENTITY_EXIST(p) ? 1 : 0); o.ch('}');
+        sendLine();
+        return;
+    }
     if (!p.valid() || !ENTITY::DOES_ENTITY_EXIST(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE)) return;
     if (pedProtected(p)) return;  // story characters and mission peds: no tasks from ViceNet
     Entity t = target.valid() ? target : me;
@@ -6463,6 +6514,19 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             if (!WEAPON::IS_PED_ARMED(p, 6)) {
                 uint32_t best = WEAPON::GET_BEST_PED_WEAPON(p, FALSE, FALSE);
                 if (best && best != W_UNARMED) WEAPON::SET_CURRENT_PED_WEAPON(p, best, TRUE, 0, FALSE, FALSE, 4);
+            }
+        }
+        // (2.4.1) a police officer ViceNet brought (a nemesis visit) told to attack you: in the police's own group
+        // the game's police behaviour wins over the fight (you're not wanted), so they only stood there aiming. Put
+        // in the ordinary people's group (the one every other ViceNet attacker fights from), they fight.
+        if (t == me && isOurs(p) && nativeOk(N_GROUP_HASH)) {
+            static const uint32_t kCop = 0xA49E591Cu, kPCop = joaat("REL_PLAYER_COP"), kCiv = joaat("GEN_POP");
+            const uint32_t g = PED::GET_PED_RELATIONSHIP_GROUP_HASH(p);
+            if (g == kCop || g == kPCop) {
+                PED::SET_PED_RELATIONSHIP_GROUP_HASH(p, kCiv);
+                PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(p, kCiv);
+                PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_NO_FLEE_FROM_COMBAT, TRUE);
+                logLine("ViceNet: a police officer ViceNet brought attacks you: out of the police group so the fight sticks");
             }
         }
         PED::SET_PED_COMBAT_ATTRIBUTES(p, CF_FIGHT_ARMED_UNARMED, TRUE);

@@ -47,6 +47,9 @@ func worldNotes(n NPC, target string) []string {
 	if ps := policeSwayNote(n); ps != "" { // (2.3.9) an official who can call the police off
 		out = append(out, ps)
 	}
+	if fn := famousNote(n); fn != "" { // (2.4.1) an official standing with the player: it's really them
+		out = append(out, fn)
+	}
 	if work, ok := npcWorkplaceOwner(n, currentWorld()); ok {
 		out = append(out, work.statement)
 	}
