@@ -275,7 +275,7 @@ func registeredSeverBusinesses() []severBusinessLocation {
 		p := canonicalPropertyLocked(id)
 		for _, b := range p.Businesses {
 			if b.Operator == "player" {
-				out = append(out, severBusinessLocation{b.Name, [3]float64{p.X, p.Y, p.Z}})
+				out = append(out, severBusinessLocation{b.Name, propMarkerXYZ(p)})
 			}
 		}
 	}
