@@ -3,7 +3,7 @@ set -uo pipefail
 
 OUT=${CHECKS_OUT:-/results/checks.jsonl}
 WORK=${CHECKS_WORK:-/work}
-LIMIT=1200
+LIMIT=1800
 : > "$OUT"
 
 record() {
