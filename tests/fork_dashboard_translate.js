@@ -266,9 +266,9 @@ async function names(b) {
   check(/^Rosa Diaz · воспоминаний: \d+$/.test(heading) && !sentWith(['Rosa Diaz']).length, `DASH-29: the heading of a person's memories ${JSON.stringify(heading)}`);
 
   sent.length = 0;
-  await pg.evaluate("I18N.lang='de';toast('Bringing them closer')");
+  await pg.evaluate("I18N.lang='de';toast('Nobody wrote this text down')");
   await pg.waitForTimeout(1000);
-  check(sent.includes('Bringing them closer'), 'DASH-29: a message in another language than Russian is still translated');
+  check(sent.includes('Nobody wrote this text down'), 'DASH-29: a message in another language than Russian is still translated');
 }
 
 async function lead(b) {
