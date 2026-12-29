@@ -44,7 +44,12 @@ func wantedPlaceBlips() map[string]placeBlip {
 			}
 			key := "wp:" + strings.ToLower(w.Name)
 			x, y, z := w.X, w.Y, w.Z
-			if p, ok := pbSpot[key]; ok && math.Hypot(p[0]-x, p[1]-y) < 30 {
+			for _, o := range ownedPlaceSpots() { // (2.4.2) a place of yours: its floor's height (learned inside it)
+				if strings.EqualFold(o.name, w.Name) && math.Hypot(o.coords[0]-x, o.coords[1]-y) < 60 && o.coords[2] != 0 {
+					z = o.coords[2]
+				}
+			}
+			if p, ok := pbSpot[key]; ok && math.Hypot(p[0]-x, p[1]-y) < 30 && math.Abs(p[2]-z) < 2.5 {
 				x, y, z = p[0], p[1], p[2]
 			} else {
 				pbSpot[key] = [3]float64{x, y, z}
@@ -110,7 +115,7 @@ func runPlaceBlips() {
 			}
 		}
 		for key, b := range want {
-			sig := fmt.Sprintf("%s|%.0f,%.0f|%x|%s", b.label, b.x, b.y, b.color, b.style)
+			sig := fmt.Sprintf("%s|%.0f,%.0f,%.0f|%x|%s", b.label, b.x, b.y, b.z, b.color, b.style) // (2.4.2) a new height moves it too
 			if pbShown[key] == sig {
 				continue
 			}

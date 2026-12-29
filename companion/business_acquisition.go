@@ -434,6 +434,7 @@ func finalizeBusinessAcquisition(id string) (bool, error) {
 			}
 		}
 	}
+	notePurchaseDone(acq, biz, prop, seller) // (2.4.2) the people there and the one who sold it know at once
 	worldEvent("business.acquired", map[string]any{"businessId": biz.ID, "propertyId": prop.ID, "previousOwnerId": acq.PrevOwnerID, "ownerId": "player",
 		"managerId": biz.ManagerID, "price": acq.AgreedPrice, "includesProperty": acq.IncludesProperty, "transactionId": biz.AcquiredTxID,
 		"paymentStatus": acq.PaymentStatus, "acquisitionId": acq.ID, "gameDate": acq.GameDate},

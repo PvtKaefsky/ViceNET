@@ -1,5 +1,11 @@
 # ViceNet changelog
 
+## 2.4.3
+
+- **Everyone there knows the business is yours.** After Purchase on the pop-up, the manager (Elena Montoya at Mezzasega) still talked about wiring funds and keys: nothing in her next lines said the sale was done. Now everyone within 200 ft of the business, plus the one who sold it and the one who handled the sale, knows for the next 30 minutes that you just bought it, from whom and for how much, and that nothing more is owed. The one who handled it gets a memory of it too (the seller and the staff already did).
+- **Blips at the right height.** A place of yours gets its floor's height from where you stand inside it (10 seconds at one height), and from where you were when you bought it, so its map blip shows on the right floor (Mezzasega is upstairs; its record said the ground floor). A blip whose height changes is moved.
+- **Listening steps finish when they've said their piece.** A step like "Listen to Jimmy's pitch about the investment" waited on an AI judge deciding the topic had been "brought up" and that money had been asked for, so a pitch with "no cash needed" could never finish however much you talked. A listening step (its description says listen, hear someone out, or let them explain) is now done once that person has said 2 lines to you in person since the step started, or 1 long one. Its progress shows how many so far.
+
 ## 2.4.2
 
 - **Buying a business: a purchase pop-up.** When a price is named for a business (the owner's or manager's offer, said or by action), a pop-up shows the business, who you're buying from (the owner, and the manager who offered it), whether the building comes with it, and the price, with Purchase and Cancel. Saying yes or that you have the money brings it back. Purchase makes it yours at once; Cancel turns the offer down. For now no money leaves your balance (the price goes on the business's books). The seller says the price out loud too, not only in the notice.

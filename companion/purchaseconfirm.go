@@ -10,6 +10,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 )
@@ -158,6 +159,108 @@ func purchaseConfirmed(id string) error {
 	saveWorldLocked()
 	wrMu.Unlock()
 	docWrite("world", fmt.Sprintf("%s confirmed buying %s for $%s on screen", playerName(), name, commas(price)))
+	if w := currentWorld(); w != nil && w.Player.Interior != 0 && !w.Player.Veh { // (2.4.2) bought standing in it: its floor
+		wrMu.Lock()
+		pp := wr.Props[p.ID]
+		near := pp != nil && math.Hypot(pp.X-w.Player.X, pp.Y-w.Player.Y) < 40 && (pp.InteriorID == 0 || pp.InteriorID == w.Player.Interior)
+		wrMu.Unlock()
+		if near {
+			learnPlaceZ(p.ID, w.Player.Z)
+		}
+	}
 	_, err := finalizeBusinessAcquisition(id)
 	return err
+}
+
+// ---------------------------------------------------------------- (2.4.2) everyone there knows it's sold
+
+type recentPurchase struct {
+	biz, seller, negotiatorKey, sellerKey string
+	price                                 int
+	x, y                                  float64
+	building                              bool
+	at                                    time.Time
+}
+
+var (
+	recentBuysMu sync.Mutex
+	recentBuys   []recentPurchase
+)
+
+// notePurchaseDone: a finished purchase, for the people there (the next 30 minutes) and the one who sold it.
+func notePurchaseDone(a WRAcquisition, b WRBusinessRef, p WRProperty, seller string) {
+	r := recentPurchase{biz: b.Name, seller: seller, price: a.AgreedPrice, x: p.X, y: p.Y, building: a.IncludesProperty, at: time.Now()}
+	if n, ok := personaByID(a.NegotiatorVN); ok {
+		r.negotiatorKey = n.Key
+		if !sameVN(a.SellerID, a.NegotiatorVN) {
+			addMemory(n.Key, fmt.Sprintf("You handled the sale of %s to %s for $%s: it's %s's now, and you work for %s.", b.Name, playerName(), commas(a.AgreedPrice), playerName(), playerName()))
+		}
+	}
+	if v, ok := actorView(a.PrevOwnerID); ok && v.VN != "" {
+		if n, ok := personaByID(v.VN); ok {
+			r.sellerKey = n.Key
+		}
+	}
+	recentBuysMu.Lock()
+	recentBuys = append(recentBuys, r)
+	if len(recentBuys) > 20 {
+		recentBuys = recentBuys[len(recentBuys)-20:]
+	}
+	recentBuysMu.Unlock()
+}
+
+// recentPurchaseNote: someone there when the player bought the place (within 200 ft of it), or who sold it.
+func recentPurchaseNote(n NPC) []string {
+	recentBuysMu.Lock()
+	l := append([]recentPurchase(nil), recentBuys...)
+	recentBuysMu.Unlock()
+	if len(l) == 0 || n.Key == "" {
+		return nil
+	}
+	s := currentWorld()
+	var out []string
+	for i := len(l) - 1; i >= 0; i-- {
+		r := l[i]
+		if time.Since(r.at) > 30*time.Minute {
+			continue
+		}
+		here := n.Key == r.negotiatorKey || n.Key == r.sellerKey
+		if !here && s != nil {
+			if p, ok := s.ped(n.ID); ok && math.Hypot(p.X-r.x, p.Y-r.y) <= 60 {
+				here = true
+			}
+		}
+		if !here {
+			continue
+		}
+		what := r.biz + " (the business)"
+		if r.building {
+			what = r.biz + " and its building"
+		}
+		line := fmt.Sprintf("[JUST SOLD] %s just bought %s from %s for $%s, %s ago. It's done: it's %s's now (nothing is owed: no money, papers, wire or keys to wait for).",
+			playerName(), what, firstNonEmpty(r.seller, "its owner"), commas(r.price), humanSince(r.at), playerName())
+		switch {
+		case n.Key == r.sellerKey:
+			line += " You sold it to them."
+		case n.Key == r.negotiatorKey:
+			line += " You handled the sale; " + playerName() + " is your boss now."
+		default:
+			line += " You saw it happen here."
+		}
+		out = append(out, line)
+		break
+	}
+	return out
+}
+
+func humanSince(t time.Time) string {
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "moments"
+	case d < 2*time.Minute:
+		return "a minute"
+	default:
+		return fmt.Sprintf("%d minutes", int(d.Minutes()))
+	}
 }

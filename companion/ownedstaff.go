@@ -30,6 +30,8 @@ var (
 	ownedClearIn   string                    // the place the player is in ("" = none)
 	ownedClearLeft time.Time                 // when they left it
 	ownedClearSaid = map[string]bool{}       // place -> the notice was shown this visit
+	ownedZFrom     float64                   // (2.4.2) the height the player has stood at inside
+	ownedZSince    time.Time
 )
 
 func ownedStaffLoop() {
@@ -108,6 +110,17 @@ func ownedStaffTick(s *Snapshot) {
 	}
 	if ownedClearIn != a.propID {
 		docWrite("staff", playerName()+" is in "+a.name+" (theirs): the game's own staff there are asked out")
+		ownedZFrom, ownedZSince = 0, time.Time{}
+	}
+	// (2.4.2) the floor it's on: where the player stands inside it for 10 s (Mezzasega is upstairs; its record said
+	// the ground), so its map blip is at the right height
+	if s.Player.Interior != 0 && !s.Player.Veh {
+		if math.Abs(s.Player.Z-ownedZFrom) > 1 || ownedZSince.IsZero() {
+			ownedZFrom, ownedZSince = s.Player.Z, time.Now()
+		} else if time.Since(ownedZSince) > 10*time.Second {
+			go learnPlaceZ(a.propID, ownedZFrom)
+			ownedZSince = time.Now().Add(time.Hour) // once per stay at that height
+		}
 	}
 	ownedClearIn = a.propID
 	for id, at := range ownedClearGone {
@@ -189,4 +202,21 @@ func ownedInteriorCheck(s *Snapshot) {
 			docWrite("staff", fmt.Sprintf("%s is by %s but in interior %d (saved for it: %d): not counted as inside it", playerName(), a.name, s.Player.Interior, a.interior))
 		}
 	}
+}
+
+// learnPlaceZ (2.4.2): the place's height, from where the player stands in it (only a real change: 2.5 m or more).
+func learnPlaceZ(propID string, z float64) {
+	wrMu.Lock()
+	p := wr.Props[propID]
+	if p == nil || math.Abs(p.Z-z) < 2.5 {
+		wrMu.Unlock()
+		return
+	}
+	old := p.Z
+	p.Z = z
+	p.Revision++
+	name := p.Name
+	saveWorldLocked()
+	wrMu.Unlock()
+	docWrite("world", fmt.Sprintf("%s: its floor is at %.1f (was %.1f), from where %s stood in it", name, z, old, playerName()))
 }
