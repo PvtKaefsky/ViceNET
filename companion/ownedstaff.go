@@ -34,6 +34,8 @@ var (
 	ownedZSince    time.Time
 )
 
+const busyPlacePeople = 40 // (2.4.4) more people than this in your place: its staff stay
+
 func ownedStaffLoop() {
 	for {
 		time.Sleep(2 * time.Second)
@@ -89,13 +91,22 @@ func gameStaffAt(p Ped, a accessSpot, s *Snapshot) bool {
 }
 
 func ownedStaffTick(s *Snapshot) {
-	if s == nil || !C().WorldRegistry || !C().OwnedPlaceClearStaff || (s.Player.X == 0 && s.Player.Y == 0) {
+	if s == nil || !C().WorldRegistry || (s.Player.X == 0 && s.Player.Y == 0) {
 		return
 	}
 	worldEnsure()
 	wrMu.Lock()
 	a, ok := accessSpotAtLocked(s.Player.X, s.Player.Y, s.Player.Z, s.Player.Interior)
 	wrMu.Unlock()
+	// (2.4.4) the security lease: inside a place you own (owner or business owner), no wanted level there. Renewed
+	// every 2 s for 5 s: leaving, selling it or ViceNet.exe stopping lets it lapse, and the asi restores the game's
+	// wanted level at once.
+	if ok && strings.EqualFold(C().OwnedPlaceSecurity, "full") && (a.level == "owner" || a.level == "business") {
+		sendCmd("OWNSAFE", "5000", "2")
+	}
+	if !C().OwnedPlaceClearStaff {
+		return
+	}
 	ownedClearMu.Lock()
 	if !ok {
 		ownedInteriorCheck(s)
@@ -131,6 +142,29 @@ func ownedStaffTick(s *Snapshot) {
 	}
 	ownedClearMu.Unlock()
 
+	// (2.4.4) a busy place (more than 40 people in it, like Nine1Nine): nobody is taken out; its staff stay and know
+	// the player is their boss (employed through an outside staffing firm)
+	inside := 0
+	for _, p := range s.Peds {
+		in := int64(0)
+		if p.Int != nil && *p.Int > 0 {
+			in = *p.Int
+		}
+		if p.Human && !p.Dead && a.covers(p.X, p.Y, p.Z, in) {
+			inside++
+		}
+	}
+	if inside > busyPlacePeople {
+		ownedClearMu.Lock()
+		said := ownedClearSaid[a.propID]
+		ownedClearSaid[a.propID] = true
+		ownedClearMu.Unlock()
+		if !said {
+			docWrite("staff", fmt.Sprintf("%s is busy (%d people): its staff stay", a.name, inside))
+			uiToast(a.name + " is yours. It's a busy place, so all its staff stay here: they know you're their boss. They aren't on your payroll: an outside staffing firm runs them.")
+		}
+		return
+	}
 	for _, p := range s.Peds {
 		ownedClearMu.Lock()
 		at, done := ownedClearGone[p.ID]

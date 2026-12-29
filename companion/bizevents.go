@@ -2037,7 +2037,10 @@ func planBizSeeded(place, kind, tod, seed string) (bizPick, error) {
 	good := bizLean(hist)
 	kinds := bizKindsFit(place, bizKindsFor(good, hist)) // (2.2.38) only visits this kind of place gets
 	lean := `This time it's TROUBLE for the business, a different kind than the last visits: the police with questions, a gang wanting protection money, a rival crew sizing it up, someone furious about something that happened, an inspector or an insurance man looking for a problem (or a bribe). They come to TALK first, not to attack.`
-	if good {
+	if placeIsResidence(place) { // (2.4.4) a home: who'd come to someone's house
+		good = false
+		lean = "This place is a PRIVATE HOME now (the World Registry says so, whatever it used to be): nobody comes to sell, buy or book it as a business. Who comes: the police with questions, a maintenance or repair crew, someone looking for work at the house (a gardener, a housekeeper, security), a neighbour with a complaint or a favour, someone with a problem for the owner. They come to TALK first."
+	} else if good {
 		lean = `This time it's GOOD NEWS for the business: a real chance to make money or friends. For example an investor or a buyer with an actual offer (give the number), someone big wanting to book or rent the place, a supplier with a sweet deal, a big order, a celebrity or influencer who wants in, a skilled person after a job, a grateful regular with a tip-off, a reporter doing a story that's good publicity. Friendly or businesslike; they want something too, but it's worth hearing.`
 	}
 	// (2.1.93) an enemy of the player with turf around here can send people after the place: when it's trouble,
@@ -2664,6 +2667,14 @@ var (
 )
 
 func bizKindFits(kind, place string) bool {
+	// (2.4.4) a home now (by the registry): no business visits (no offers, buyers, suppliers or customers); the
+	// police, an inspector, someone after work at the house, an insurance man, trouble can still come
+	if placeIsResidence(place) {
+		switch kind {
+		case "business_visit", "opportunity", "customer_trouble", "delivery":
+			return false
+		}
+	}
 	desc := place + " " + placeInfo(place)
 	public := bizPublicRe.MatchString(desc)
 	if !public {

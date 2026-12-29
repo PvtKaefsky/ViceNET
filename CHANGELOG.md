@@ -1,5 +1,26 @@
 # ViceNet changelog
 
+## 2.4.4
+
+- **Agreeing to a deal counts as agreeing.** On the coffee roast visit (BV-1229-0400-SRKHZE), "we're interested" and then "sure *signs* This is great" were scored as a refusal. Agreeing is now recognised in more ways: we're interested, signing it, "*signs*", this is great, we're in, let's go with you. A step that asks you to accept or refuse now goes by what you actually said, and the judge is only asked when your words don't settle it.
+- **Owners and managers called over act like it.** When an employee calls the owner or manager over, they come on business. They know who asked for them and what was asked, and they go straight to it. They no longer greet the employee like a friend they dropped in on.
+- **Busy places keep their staff.** In a place you own with over 40 people inside (Nine1Nine), the game's staff are no longer taken away. One notice tells you they stay, they know you're their boss, and they're employed through an outside staffing firm, not your payroll. The workers' own lines say the same.
+- **No wanted level in your own property.** Inside a building or business you own, the game's wanted level can't go up, for example from a bank's security cameras when nobody works there. ViceNet sets the maximum wanted level to 0 and sets `0xC6E004E4798B2EC7` on you. In 1.0.2.1's own native map that native is `_SET_WANTED_ACTION_IGNORED_FOR_PED`, not the "disable wanted level" name from older headers; the arguments (you, true/false) are the same. Both are put back when you leave, and they lapse by themselves if ViceNet.exe stops. Nothing changes while you're already wanted. Setting: Security in places you own (full / off).
+- **What a place is now comes first.**
+  - Properties have a designation (Private Residence, Corporate Headquarters, Crew Headquarters, Warehouse, Investment Property and more) and a description in your own words.
+  - The registry's facts about a place go with it into IntelEngine's business visits and customers: its designation, owner, who runs it, access and district.
+  - A building you made a residence (Leaf Links Golf Club) gets no business, sales or customer visits. The police, inspectors, repair crews, people looking for work at the house and trouble can still come.
+  - Anyone at a place you own is told what it is now, over its old name and sign. At Leaf Links Mansion, Paige knows it's your home.
+- **Your buildings pay rent.** A building you own collects rent from each business in it that isn't yours, once a game day. The default is $250 per tenant and can be set per building. GTA VI's cash can't be changed by a script, so rent is kept on the books.
+  - Tenants and everyone there know you're the landlord.
+  - Buying a building now records what you paid and when.
+- **Portfolio.** Enterprises → Ownership shows every building and business you own: what it's used as, what you paid, what it's worth (estimated when nothing was paid on record), tenants, rent a day and rent earned. Edit sets the designation, description, price and rent.
+- **Inside-only staff stay inside their own workplace.**
+  - Indoors isn't enough any more: an employee set to work inside is kept in their workplace's own interior. The shop next door is indoors too.
+  - They're caught as they walk out, after two seconds outside, not only once they've stopped. They walk back on the game's routes to the last spot they were inside, never in a straight line through a wall.
+  - Their walks and the game's activity spots stay within a few metres of the inside spot. An activity spot that took them outside is skipped for ten minutes.
+  - An inside-only workplace with no inside spot found yet uses the work spot when it's indoors; before, its staff were left to go anywhere.
+
 ## 2.4.3
 
 - **Everyone there knows the business is yours.** After Purchase on the pop-up, the manager (Elena Montoya at Mezzasega) still talked about wiring funds and keys: nothing in her next lines said the sale was done. Now everyone within 200 ft of the business, plus the one who sold it and the one who handled the sale, knows for the next 30 minutes that you just bought it, from whom and for how much, and that nothing more is owed. The one who handled it gets a memory of it too (the seller and the staff already did).

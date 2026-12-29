@@ -399,6 +399,7 @@ func finalizeBusinessAcquisition(id string) (bool, error) {
 		if a.IncludesProperty && p.OwnerID != "player" {
 			a.BuildingOwnerID = p.OwnerID
 			p.OwnerID, p.OwnerType, p.OwnerConfirmed, p.OwnershipSource = "player", "player", true, "purchase:"+a.ID
+			p.AcquiredPrice, p.AcquiredAt = a.AgreedPrice, a.GameDate // (2.4.4) for the portfolio
 			if b.ManagerID != "" {
 				p.ManagerID = b.ManagerID
 			}

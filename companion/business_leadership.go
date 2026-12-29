@@ -547,7 +547,8 @@ func bizStatementLocked(b WRBusinessRef, p WRProperty, role string, n NPC) strin
 	default:
 		fmt.Fprintf(&s, "[YOUR WORKPLACE] You work at %s.", where)
 		if b.OwnerID == "player" {
-			fmt.Fprintf(&s, " %s owns it: you work for %s.", pl, pl)
+			// (2.4.4) the place's own staff (a busy place keeps them): employed through an outside staffing firm
+			fmt.Fprintf(&s, " %s owns it: %s is your boss, and you treat him that way. You're employed through an outside staffing firm that runs the staff here, not on %s's own payroll.", pl, pl, pl)
 		} else if owner != "" {
 			fmt.Fprintf(&s, " The owner is %s%s.", owner, map[bool]string{true: "", false: " (who died)"}[ownerUp])
 		}
@@ -725,8 +726,17 @@ func inviteWorkplaceLeader(s *Snapshot, speaker NPC, role string) (string, error
 	if visiting(leader.Key) { // a repeated ask: the same visit, nobody new
 		return leader.Name + " is already on the way", nil
 	}
-	reason := fmt.Sprintf("%s called you (the %s of %s) to come and see %s there", speaker.Name, role, b.Name, playerName())
-	return startVisit(leader, speaker.ID, false, reason)
+	// (2.4.4) they come for the customer, on business: not to see the employee as a friend
+	who := "a customer"
+	if leader.KnowsName {
+		who = playerName()
+	}
+	asked := ""
+	if t, at := lastPlayerLineTo(speaker.ID); t != "" && time.Since(at) < 10*time.Minute {
+		asked = fmt.Sprintf(" (they said: %q)", truncate(t, 140))
+	}
+	reason := fmt.Sprintf("you're the %s of %s, at work: your employee %s called you over because %s there asked for the %s%s. Go straight to them and deal with it, businesslike: you came on business, not to visit a friend (a nod to %s at most)", role, b.Name, speaker.Name, who, role, asked, firstNonEmpty(speaker.First, speaker.Name))
+	return startVisit(leader, "player", false, reason)
 }
 
 // bizLeaderNear: someone the player might mean (for the dashboard and tests): the business within r of (x, y).

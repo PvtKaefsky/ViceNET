@@ -549,6 +549,7 @@ func webOwnership(mux *http.ServeMux) {
 		}
 		writeJSON(w, ownershipSearch(q, px, py, n))
 	})
+	mux.HandleFunc("GET /api/v1/ownership/portfolio", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, portfolio()) }) // (2.4.4)
 	mux.HandleFunc("GET /api/v1/ownership/mine", func(w http.ResponseWriter, r *http.Request) {
 		px, py := 0.0, 0.0
 		if s := currentWorld(); s != nil {

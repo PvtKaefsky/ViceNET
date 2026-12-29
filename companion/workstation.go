@@ -217,11 +217,23 @@ func stationArgs(place string) (string, string, string) {
 	if mode == stationInterior {
 		if sp, ok := innerOf(place); ok {
 			in = fmt.Sprintf("%.1f,%.1f,%.1f", sp.X, sp.Y, sp.Z)
-		} else {
-			mode = stationBoth // no inside (yet): they're left where they can be, not sent looking for a door
 		}
+		// (2.4.4) no inside spot found (yet): still inside only. The asi keeps them in the work spot's own interior
+		// when the spot is indoors (it used to be "both" here, and an inside-only worker walked out into the street)
 	}
 	return fmt.Sprint(stationCode(mode)), fmt.Sprintf("%.0f", workMaxDz()), in
+}
+
+// innerIDArg (2.4.4): the game's interior of the inside spot (0: not known): the asi keeps an inside-only worker in
+// that interior, not just indoors (the shop next door is indoors too).
+func innerIDArg(place string) int {
+	if stationOf(place) != stationInterior {
+		return 0
+	}
+	if sp, ok := innerOf(place); ok && sp.Interior > 0 {
+		return sp.Interior
+	}
+	return 0
 }
 
 // spotFits: a learned activity spot suits the place's station and floors.

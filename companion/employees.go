@@ -1210,6 +1210,7 @@ func payrollTick(s *Snapshot) {
 	saveStaffLocked()
 	staffMu.Unlock()
 	go businessDay(day) // (2.1.60) what each place made today
+	go rentDay(day)     // (2.4.4) the rent from tenants in the buildings he owns
 	if total == 0 {
 		return
 	}
@@ -1373,7 +1374,7 @@ func staffWorld(s *Snapshot) {
 		}
 		ensureInner(e.WorkName, e.WorkX, e.WorkY, e.WorkZ, s) // (2.2.55)
 		stc, stz, stin := stationArgs(e.WorkName)
-		line := fmt.Sprintf("%s %s %s %.1f,%.1f,%.1f 15 %s %s %s", n.ID, mode, armed, e.WorkX, e.WorkY, e.WorkZ, stc, stz, stin)
+		line := fmt.Sprintf("%s %s %s %.1f,%.1f,%.1f 15 %s %s %s %d", n.ID, mode, armed, e.WorkX, e.WorkY, e.WorkZ, stc, stz, stin, innerIDArg(e.WorkName))
 		staffMu.Lock()
 		resend := staffSent[e.Key] != line || time.Since(staffSentAt[e.Key]) > 30*time.Second
 		if resend {
@@ -1838,7 +1839,7 @@ func staffAPI(mux *http.ServeMux) {
 		}
 		for i := range placesOut {
 			placesOut[i].Coords = severWorkCoords(placesOut[i].Place, registered)
-			placesOut[i].Info = placeInfo(placesOut[i].Place)
+			placesOut[i].Info = placeInfoRaw(placesOut[i].Place)
 			placesOut[i].Station = stationStatus(placesOut[i].Place)
 			if bv, ok := playerBusinessView(placesOut[i].Place); ok {
 				placesOut[i].Business = bv
@@ -2367,7 +2368,20 @@ func jobSection(n NPC) string {
 //
 // (2.2.38) "About the Place" is authoritative for the place itself, found by its identity, not only its exact name:
 // by name first, then by where it is (any place written about within 60 m of this one).
+// placeInfo (2.4.4): what the player wrote about the place, with the World Registry's facts (its designation,
+// owner, who runs it, access, district) after it. The dashboard's editable text is placeInfoRaw.
 func placeInfo(place string) string {
+	t := placeInfoRaw(place)
+	if rf := registryPlaceInfo(place); rf != "" {
+		if t != "" {
+			return t + " (" + rf + ")"
+		}
+		return rf
+	}
+	return t
+}
+
+func placeInfoRaw(place string) string {
 	k := strings.ToLower(strings.TrimSpace(place))
 	staffMu.Lock()
 	t := staff.PlaceInfo[k]
