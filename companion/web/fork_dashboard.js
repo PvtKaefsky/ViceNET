@@ -24,6 +24,8 @@ function restore(list){const now=fields(main);
   if(h.v!==undefined){if(valueOf(x)!==h.v)x._was=h.was;setValue(x,h.v);x._typed=true;if(x.options&&x.value!==h.v)x.add(new Option(h.text,h.v,false,true))}
   if(h.focus&&document.activeElement!==x){x.focus({preventScroll:true});if(typeof h.from==='number')x.setSelectionRange(h.from,h.to)}}}
 
+document.addEventListener('input',e=>{const to=e.target.matches('#ph-in,#phm-tx')&&$('#ph-in')?.dataset.to;if(to)sessionStorage.setItem('vn-ph',to)});
+
 const quoteNames=h=>String(h??'').replace(/ on\w+="[^"]*"/g,a=>a.replace(/&#92;/g,'&#92;&#92;').replace(/&#39;/g,'\\&#39;').replace(/\r/g,'\\r').replace(/\n/g,'\\n'));
 const inner=Object.getOwnPropertyDescriptor(Element.prototype,'innerHTML'),insert=Element.prototype.insertAdjacentHTML;
 Object.defineProperty(Element.prototype,'innerHTML',{...inner,set(h){
