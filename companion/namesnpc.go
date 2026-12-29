@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 )
 
 // (2.1.29) Who knows whose name, between NPCs. Event lines, triggers and overheard dialogue carry full names
@@ -460,8 +461,8 @@ func bossOut(speaker, text string) string {
 					}
 				}
 			}
-			if i < len(r) && r[i] >= 'a' && r[i] <= 'z' {
-				r[i] -= 32
+			if i < len(r) {
+				r[i] = unicode.ToUpper(r[i])
 			}
 			out = string(r)
 		}

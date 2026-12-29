@@ -30,6 +30,7 @@ var singleJoin = regexp.MustCompile(`(?i)\b(call|invite|bring|ask) (?:[[:alpha:]
 var plainGroupYes = regexp.MustCompile(`(?i)^\s*(yes|yeah|sure|okay|ok|absolutely)[.! ]*\s*$`)
 
 func classifySocialRequest(line string) int {
+	line = answGuests(line)
 	if !friendRequest.MatchString(line) && !singleJoin.MatchString(line) {
 		return 0
 	}

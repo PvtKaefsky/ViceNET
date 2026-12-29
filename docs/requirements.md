@@ -93,6 +93,7 @@ The variables of `companion/memfilter.go`, in the order `lineImportance` reads t
 - With any language except `en`, the default `memory_segment` prompt ends with the rule never to write which language someone spoke. The `game_language` decorator returns the code of the chosen language. Check: the tests named for `MEM-6`.
 - A Russian line has the importance its English counterpart has, and so becomes a memory, a diary note or neither. The Russian words of `memTrivialRe` cover the whole line. Check: the tests named for `MEM-7`, `MEM-8` and `MEM-9`.
 - A diary entry finds Russian memories of deaths, fights, arrests, work, money, gifts, love, quarrels and promises. Check: the tests named for `MEM-10`.
+- Russian news of a death, a shooting, an injury, a hospital, an attack or a fight is urgent, as in English, and brings the diary entry sooner. Check: the tests named for `MEM-10`.
 
 ## Reviewed Russian dictionary
 

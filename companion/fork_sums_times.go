@@ -23,6 +23,16 @@ var (
 		{regexp.MustCompile(`^(?:миллион(?:а|ов)?|млн|лям(?:а|ов)?)$`), " million"},
 		{regexp.MustCompile(`^(?:доллар(?:а|ов|ы)?|бакс(?:а|ов|ы)?)$`), " dollars"},
 	}
+	ruSumWords = map[string]int{}
+	ruSumRunRe *regexp.Regexp
+	ruBareRe   = regexp.MustCompile(`(?i)^(?:(?:тысяч|тыщ)[ау]|миллион|косарь|лям)$`)
+	ruOneInRe  = regexp.MustCompile(`(?i)(?:^|\PL)(?:один|одна|выгляд\pL+)\s+на\s+миллион$`)
+	ruBareIfRe = regexp.MustCompile(`(?i)(?:^|\PL)дай(?:те)?(?:\s+\pL+)?\s*$`)
+	ruSaidEnd  = regexp.MustCompile(`^\s*(?:[.!?…,;:)"»*]|$)`)
+	ruDigitRe  = regexp.MustCompile(`\d\s*$`)
+	ruDollarRe = regexp.MustCompile(`(?i)^\s+(?:доллар|бакс)`)
+	ruAtHourRe = regexp.MustCompile(`(?i)(?:^|\PL)(?:во?|ко?|до|со?|после)\s+$`)
+	ruNthRe    = regexp.MustCompile(`(?i)^\s+(?:перв|втор|трет|четв[её]рт|пят|шест|седьм|восьм|девят|\pL*десят|\pL+дцат|сороков|девяност|\pL*сот|\pL*тысячн)(?:ый|ий|ой|ая|ья|ое|ье|ого|его|ому|ему|ом|ем|ым|им|ую|ые|ых)(?:\PL|$)`)
 
 	ruDayWeek = []struct{ stem, en string }{{"понедельник", "monday"}, {"вторник", "tuesday"}, {"сред[ауы]", "wednesday"}, {"четверг", "thursday"},
 		{"пятниц", "friday"}, {"суббот", "saturday"}, {"воскресень", "sunday"}}
@@ -41,15 +51,109 @@ var (
 	ruClockSpans = map[string]bool{"до": true, "с": true, "после": true}
 )
 
-// ruMoney returns the line with its Russian sums in the form amountSaid reads: digit groups joined, and the words for
-// thousand, million and dollars in English. A clock time, a house number, and a number that counts people, times or units of time or length, is dropped. A line
-// with letters and no Cyrillic is returned unchanged.
+func init() {
+	var all []string
+	for n, words := range map[int]string{
+		1: "один одна одну одного одной", 2: "два две двух", 3: "три трёх трех", 4: "четыре четырёх четырех", 5: "пять пяти", 6: "шесть шести", 7: "семь семи", 8: "восемь восьми", 9: "девять девяти",
+		10: "десять десяти", 11: "одиннадцать одиннадцати", 12: "двенадцать двенадцати", 13: "тринадцать тринадцати", 14: "четырнадцать четырнадцати", 15: "пятнадцать пятнадцати",
+		16: "шестнадцать шестнадцати", 17: "семнадцать семнадцати", 18: "восемнадцать восемнадцати", 19: "девятнадцать девятнадцати", 20: "двадцать двадцати", 30: "тридцать тридцати",
+		40: "сорок сорока", 50: "пятьдесят пятидесяти", 60: "шестьдесят шестидесяти", 70: "семьдесят семидесяти", 80: "восемьдесят восьмидесяти", 90: "девяносто девяноста",
+		100: "сто ста", 200: "двести двухсот", 300: "триста трёхсот трехсот", 400: "четыреста четырёхсот четырехсот", 500: "пятьсот пятисот", 600: "шестьсот шестисот", 700: "семьсот семисот",
+		800: "восемьсот восьмисот", 900: "девятьсот девятисот",
+	} {
+		for _, w := range strings.Fields(words) {
+			ruSumWords[w] = n
+			all = append(all, w)
+		}
+	}
+	word := `(?:` + strings.Join(all, "|") + `|полтор[аы]|полутора|пар[ауы]|сотн[яюи]|сотен|пол[ -](?:тысячи|тыщи|миллиона|ляма|косаря)|полтысячи|полмиллиона|тысяч[аиу]?|тыщ[аиу]?|косар(?:ь|я|ей)|миллион(?:а|ов)?|лям(?:а|ов)?)`
+	ruSumRunRe = regexp.MustCompile(`(?i)(?:^|\PL)(` + word + `(?:\s+` + word + `)*)(?:\PL|$)`)
+}
+
+// ruSumOf returns the sum a run of number words names, and whether it holds a word for thousand or million. The sum is 0
+// where the words do not make one number, as in a time of day.
+func ruSumOf(run string) (sum int, scaled bool) {
+	part, last, open := 0.0, 1<<62, false
+	for _, w := range strings.Fields(strings.Replace(strings.ToLower(run), "пол-", "пол ", 1)) {
+		n, had, scale := ruSumWords[w], int(part), 0
+		switch {
+		case n >= 100 && had == 0, n >= 10 && n < 100 && had%100 == 0, n > 0 && n < 10 && had%10 == 0 && had%100 != 10:
+			part += float64(n)
+			continue
+		case n > 0:
+			return 0, false
+		case had == 0 && strings.HasPrefix(w, "пар"):
+			part, open = 2, true
+			continue
+		case had == 0 && (strings.HasPrefix(w, "полтор") || w == "полутора"):
+			part, open = 1.5, true
+			continue
+		case part == 0 && w == "пол":
+			part, open = 0.5, true
+			continue
+		case had < 10 && strings.HasPrefix(w, "сот") && (had > 0 || w == "сотня" || w == "сотню"):
+			part, open = max(part, 1)*100, false
+			continue
+		case had == 0 && w == "полтысячи":
+			scale = 500
+		case had == 0 && w == "полмиллиона":
+			scale = 500000
+		case part == 0 && !ruBareRe.MatchString(w):
+			return 0, false
+		case ruSumUnits[0].re.MatchString(w):
+			scale = 1000
+		case ruSumUnits[1].re.MatchString(w):
+			scale = 1000000
+		}
+		if scale == 0 || scale >= last {
+			return 0, false
+		}
+		if part == 0 {
+			part = 1
+		}
+		sum += int(part * float64(scale))
+		part, last, open, scaled = 0, scale, false, true
+	}
+	if open {
+		return 0, false
+	}
+	return sum + int(part), scaled
+}
+
+// ruSumsInWords returns the line with each sum said in Russian words in digits, a sum of thousands or millions as dollars.
+// Words for a time of day and words before an ordinal number stay. So does "тысяча" or "миллион" alone, unless dollars or
+// the end of what is said follows it, or a word for paying stands before it. Words right after digits stay too.
+func ruSumsInWords(line string) string {
+	var out strings.Builder
+	done := 0
+	for _, m := range ruSumRunRe.FindAllStringSubmatchIndex(line, -1) {
+		run, before, after := line[m[2]:m[3]], line[:m[2]], line[m[3]:]
+		sum, scaled := ruSumOf(run)
+		dollars := ruDollarRe.MatchString(after)
+		if sum == 0 || ruDigitRe.MatchString(before) || ruNthRe.MatchString(after) || !dollars && ruOneInRe.MatchString(before+run) || !scaled && !dollars && sum <= 24 && ruAtHourRe.MatchString(before) {
+			continue
+		}
+		if ruBareRe.MatchString(run) && !dollars && !ruSaidEnd.MatchString(after) && !paidBefore(before) && !ruBareIfRe.MatchString(before) {
+			continue
+		}
+		out.WriteString(line[done:m[2]] + strconv.Itoa(sum))
+		if scaled && !dollars {
+			out.WriteString(" долларов")
+		}
+		done = m[3]
+	}
+	return out.String() + line[done:]
+}
+
+// ruMoney returns the line with its Russian sums in the form amountSaid reads: sums in words in digits, digit groups
+// joined, and the words for thousand, million and dollars in English. A clock time, a house number, and a number that
+// counts people, times or units of time or length, is dropped. A line with letters and no Cyrillic is returned unchanged.
 func ruMoney(line string) string {
 	numOnly := ruNumOnlyRe.MatchString(line)
 	if !strings.ContainsFunc(line, isCyrillic) && !numOnly {
 		return line
 	}
-	line = ruHouseRe.ReplaceAllString(ruClockOnlyRe.ReplaceAllString(line, ""), " ")
+	line = ruHouseRe.ReplaceAllString(ruClockOnlyRe.ReplaceAllString(ruSumsInWords(line), ""), " ")
 	line = ruSumGroupRe.ReplaceAllStringFunc(line, func(s string) string {
 		m := ruSumGroupRe.FindStringSubmatch(s)
 		if numOnly && strings.Contains(m[3], ".") {

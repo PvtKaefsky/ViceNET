@@ -68,7 +68,7 @@ func followMinutes(text string, h, m int) int {
 		}
 		return d
 	}
-	low := strings.ToLower(text)
+	low := strings.ToLower(answTime(text))
 	tomorrow := regexp.MustCompile(`\b(tomorrow|the next (day|morning|night|evening)|next (morning|day))\b`).MatchString(low)
 	if mm := followClockRe.FindStringSubmatch(low); mm != nil {
 		w := mm[1]
@@ -469,7 +469,7 @@ func runFollowUp(ev *bizEvent, p *bizPrep) error {
 		}
 		prepSet(p, func() { p.State, p.Error, p.QuestID = "failed", err.Error(), "" })
 	}
-	noticeInfo("", "At "+ev.Place, "What you agreed on couldn't be set up ("+truncate(err.Error(), 90)+"). Try again: dashboard, Intel Engine, "+ev.UID+".")
+	questTextVisit(ev.Place, "What you agreed on couldn't be set up ("+truncate(err.Error(), 90)+"). Try again: dashboard, Intel Engine, "+ev.UID+".")
 	return err
 }
 
