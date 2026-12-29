@@ -347,13 +347,16 @@ func Test_RUORD_82_TimesAsInEnglish(t *testing.T) {
 	}
 }
 
-func Test_RUORD_86_SumsInWordsMoveMoney(t *testing.T) {
+func Test_RUORD_86_OfferInWords(t *testing.T) {
 	s := answSeller(t)
 	prm := map[string]string{"price": "шестьдесят тысяч"}
 	actionByName("OfferBusinessForSale").run(currentWorld(), s, prm)
 	if a := answSale(t, s); a.AgreedPrice != 60000 || a.Status != "offered" {
 		t.Errorf("an offer at %d, %s (%s)", a.AgreedPrice, a.Status, prm["_failed"])
 	}
+}
+
+func Test_RUORD_86_SumsInWordsMoveMoney(t *testing.T) {
 	id := partyPerson(t, false)
 	withFakeGame(t, currentWorld())
 	n := npcSnapshot(id)
@@ -367,7 +370,7 @@ func Test_RUORD_86_SumsInWordsMoveMoney(t *testing.T) {
 		t.Errorf("%d paid, want 500", taken)
 	}
 	before := pocketCash(n.Key)
-	prm = map[string]string{"amount": "двести долларов"}
+	prm := map[string]string{"amount": "двести долларов"}
 	actionByName("BuckPlayer").run(currentWorld(), n, prm)
 	if got := before - pocketCash(n.Key); got != 200 {
 		t.Errorf("%d received, want 200 (%s)", got, prm["_failed"])
