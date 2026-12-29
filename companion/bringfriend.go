@@ -25,6 +25,7 @@ func knownFriend(host NPC, ask string) (*NPC, error) {
 	if ask == "" {
 		return nil, nil
 	}
+	ask = questWordFriend(host.Key, ask)
 	low := strings.ToLower(ask)
 	var hits []NPC
 	for _, n := range personasAll() {

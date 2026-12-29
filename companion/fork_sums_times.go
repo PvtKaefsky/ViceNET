@@ -180,18 +180,18 @@ func ruSumsInWords(line string) string {
 // joined, and the words for thousand, million and dollars in English, a sum of billions as dollars. A clock time, a house
 // number, and a number that counts people, times or units of time or length, is dropped. A line with letters and no Cyrillic
 // only has the digit groups joined that dots separate, where no word for a thousand or more follows. A line of digits alone
-// with such groups is a sum in dollars, and one with a dollar sign keeps a single dot as a decimal point.
+// with such groups is a sum in dollars, with a dollar sign before or after it or without one.
 func ruMoney(line string) string {
-	numOnly, dollar := ruNumOnlyRe.MatchString(line), strings.Contains(line, "$")
+	numOnly := ruNumOnlyRe.MatchString(line)
 	line = ruSumDotRe.ReplaceAllStringFunc(line, func(s string) string {
 		m := ruSumDotRe.FindStringSubmatch(s)
 		unit := strings.ToLower(strings.TrimSpace(m[3]))
 		switch {
-		case ruSumScaleRe.MatchString(unit), numOnly && dollar && strings.Count(m[2], ".") == 1:
+		case ruSumScaleRe.MatchString(unit):
 			return s
 		case slices.ContainsFunc(ruSumUnits[:3], func(u ruSumUnit) bool { return u.re.MatchString(unit) }):
 			return m[1] + strings.Replace(m[2], ".", ",", 1) + m[3]
-		case numOnly && !dollar:
+		case numOnly:
 			m[1] += "$"
 		}
 		return m[1] + strings.ReplaceAll(m[2], ".", "") + m[3]
@@ -247,9 +247,6 @@ func ruMoney(line string) string {
 // ruPrice returns a price the AI wrote in the form parsePrice reads: a comma that exactly three digits do not follow as a
 // decimal point, and the rest as ruMoney gives it, a sum in dollars as digits alone.
 func ruPrice(s string) string {
-	if ruNumOnlyRe.MatchString(s) {
-		s = strings.ReplaceAll(s, "$", "")
-	}
 	return strings.TrimSuffix(ruMoney(ruSumCommaRe.ReplaceAllString(s, "$1.$2$3")), " dollars")
 }
 
