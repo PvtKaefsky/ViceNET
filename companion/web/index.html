@@ -48,6 +48,11 @@ h2{font-size:15px;margin:32px 0 12px;color:var(--text);font-weight:500}
 .wzgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}.wzcard{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;background:var(--panel)}.wzcard.on{border-color:var(--accent,#e11d74);background:var(--panel2)}.wzcard input{display:none}
 .logo{width:36px;height:36px;flex:none;display:flex;align-items:center;justify-content:center}.logo img{max-width:36px;max-height:36px;border-radius:8px}.logo .mono{width:36px;height:36px;border-radius:8px;background:#2a2f3a;color:#dfe3ea;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:13px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.whisper-status{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:1220px){.whisper-status{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:540px){.whisper-status{grid-template-columns:1fr}}
+.auto-speech{margin-top:12px}
+.auto-speech input{margin:0;flex-shrink:0}
 .hublist{display:flex;flex-direction:column;gap:6px}.prow{display:grid;grid-template-columns:1fr auto auto auto;gap:14px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px}.prow:hover{border-color:var(--line2)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 20px}
 .card .k{color:var(--mute);font-size:12px}
@@ -359,7 +364,8 @@ async providers(){
   <p class="row"><button class="primary" onclick="saveRoles()">Save roles</button><button onclick="if(confirm('Reset every role to SkyrimNet\\'s Balanced defaults?'))post('/api/roles/reset').then(render)">Reset to SkyrimNet defaults</button></p>
   ${roleRecSection(rrec)}
   ${tiersSection(tiers.filter(t=>t.kind==='tts'))}
-  <h2>Speech-to-text (push-to-talk)</h2>
+  <h2>Speech-to-text</h2>
+  <p class="muted"><a href="#whisper">Automatic speech detection</a></p>
   <div class="row"><select id="stt-p">${opts(d.stt.provider,p=>p.stt)}</select><input id="stt-m" value="${esc(d.stt.model)}" placeholder="model, e.g. whisper-1"> <input id="stt-l" value="${esc(d.stt.language)}" placeholder="language (en)" style="width:110px"><button class="primary" onclick="saveRoles()">Save</button></div>
   <p class="muted"><b>ViceNet Whisper (bundled, local)</b> is free and offline: install it on the <a href="#whisper">Whisper</a> page. OpenAI: <code>whisper-1</code> or <code>gpt-4o-mini-transcribe</code> · Groq: <code>whisper-large-v3-turbo</code>. OpenRouter doesn't do speech-to-text.</p>
   <h2>Text-to-speech (NPC voices)</h2>
@@ -866,12 +872,13 @@ async whisper(){
    <label class="switch"><input type="checkbox" ${st.stt_name_hints_local?'checked':''} onchange="post('/api/settings',{stt_name_hints_local:this.checked}).then(()=>toast('Saved'))"> for local Whisper <span class="muted">(off by default: with the names sent, local Whisper could turn a whole message into a stray word such as "3.")</span></label><br>
    <label class="switch"><input type="checkbox" ${st.stt_name_hints?'checked':''} onchange="post('/api/settings',{stt_name_hints:this.checked}).then(()=>toast('Saved'))"> for external speech-to-text (OpenAI, Groq…)</label></div>`;
   return `<h1>Local Whisper (speech-to-text)</h1><p class="lead">ViceNet comes with a local, free, offline Whisper: <b>whisper.cpp</b>'s server, installed into <code>mods\\ViceNet\\whisper\\</code> with one click and started together with ViceNet (and stopped with it). Push-to-talk audio goes there instead of a paid API.</p>
-  <div class="grid"><div class="card"><div class="k">State</div><div class="v">${w.running?'<span class="pill good">running</span>':w.installing?'<span class="pill warn">installing</span>':'<span class="pill">'+esc(w.state)+'</span>'}</div></div>
+  <div class="grid whisper-status"><div class="card"><div class="k">State</div><div class="v">${w.running?'<span class="pill good">running</span>':w.installing?'<span class="pill warn">installing</span>':'<span class="pill">'+esc(w.state)+'</span>'}</div></div>
    <div class="card"><div class="k">Used for push-to-talk</div><div class="v">${w.in_use?'<span class="pill good">yes</span>':'<span class="pill">no</span> <button onclick="useWhisper()">Use it</button>'}</div></div>
    <div class="card"><div class="k">Server</div><div class="v" style="font-size:13px">${esc(w.url)}<br><span class="muted">${esc(w.exe||'not installed')}</span></div></div>
    <div class="card"><div class="k">Model</div><div class="v" style="font-size:13px">${esc(w.selected_model)}</div></div></div>
   ${w.error?`<div class="note err">${esc(w.error)}</div>`:''}
   ${w.installing||pr.step?`<div class="card" style="margin-top:12px"><div class="k">${esc(pr.step||'')}</div><div class="bar"><div style="width:${Math.min(100,pr.pct||0).toFixed(0)}%"></div></div><div class="muted">${pr.total?(pr.done/1048576).toFixed(0)+' / '+(pr.total/1048576).toFixed(0)+' MB':''}</div></div>`:''}
+  <label class="card switch auto-speech"><input type="checkbox" ${st.auto_speech?'checked':''} onchange="this.disabled=true;post('/api/settings',{auto_speech:this.checked}).then(()=>toast('Saved')).catch(e=>{this.checked=!this.checked;toast(e.message,true)}).finally(()=>this.disabled=false)"> Automatic speech detection</label>
   <h2>Install / change model</h2>
   <div class="row"><select id="wm">${w.models.map(m=>`<option value="${m.file}" ${m.file===w.selected_model?'selected':''}>${esc(m.label)} (${m.size_mb} MB)</option>`).join('')}</select>
    <label class="switch"><input type="checkbox" id="wg" ${w.gpu?'checked':''}> NVIDIA GPU build (CUDA)</label>
