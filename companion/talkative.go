@@ -142,7 +142,13 @@ func familiarityText(speaker, target string) string {
 	warm := " You like them and it shows (in your own way, true to your personality): you're open and easy with them, " +
 		"you take what they say in good faith, you go along with what they ask unless it truly goes against who you are, " +
 		"and you don't hold them at arm's length or turn things down just to be difficult."
+	strained := ""
+	if target == "player" { // aftershock.go
+		strained = playerRelation(speaker)
+	}
 	switch {
+	case strained != "":
+		b.WriteString(capFirst(strained) + ". You still talk freely and go along with what's needed.")
 	case lv == "close friend" || lv == "confidant" || f >= 1:
 		b.WriteString("Close: you're tight with them. Talk freely." + warm)
 	case lv == "friend" || f >= 0.8:

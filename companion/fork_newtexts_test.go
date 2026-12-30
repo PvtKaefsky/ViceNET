@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -202,36 +203,56 @@ func Test_I18N_33_PurchaseInRussian(t *testing.T) {
 	loadStaff()
 	old := takeFromPlayer
 	t.Cleanup(func() { takeFromPlayer = old })
+	const added, rented = "Он добавлен в ваши предприятия.", " Здание в аренде, владелец: "
+	byQuestion := func(a WRAcquisition) {
+		if err := purchaseConfirmed(a.ID); err != nil {
+			t.Error(err)
+		}
+	}
 	for i, c := range []struct {
-		name  string
-		pays  int
-		shown string
+		name     string
+		building bool
+		buy      func(WRAcquisition)
+		pays     int
+		shown    string
 	}{
-		{"Biscayne Text Cafe", payDone, "Бизнес куплен: Biscayne Text Cafe, цена $"},
-		{"Meridian Text Diner", payLedger, "(только в учёте ViceNet: наличные в этой сборке игры не изменить). Он добавлен в ваши предприятия."},
+		{"Biscayne Text Cafe", false, payForBusiness, payDone, "Бизнес куплен: Biscayne Text Cafe, цена {price}. " + added + rented + "{owner}."},
+		{"Meridian Text Diner", false, payForBusiness, payLedger, "Бизнес куплен: Meridian Text Diner, цена {price} (только в учёте ViceNet). " + added + rented + "{owner}."},
+		{"Flagler Text Bakery", true, payForBusiness, payLedger, "Бизнес куплен: Flagler Text Bakery, цена {price} (только в учёте ViceNet: наличные в этой сборке игры не изменить). " + added},
+		{"Collins Text Grill", true, byQuestion, payDone, "Бизнес куплен: Collins Text Grill, цена {price} (подтверждено на экране, деньги с вашего счёта пока не списаны). " + added},
+		{"Brickell Text Books", false, byQuestion, payDone, "Бизнес куплен: Brickell Text Books, цена {price} (деньги пока не списаны). " + added + rented + "{owner}."},
 	} {
 		_, b := biz236Setup(t, c.name, 5300+float64(i)*400, 5300)
 		sam := biz236People(t, byte('4'+i), "Sam Seller")[0]
 		biz236Bind(t, b.OwnerID, sam)
+		if c.building {
+			wrMu.Lock()
+			wr.Props[b.PropertyID].OwnerID = b.OwnerID
+			wrMu.Unlock()
+		}
 		p, _ := propertyByID(b.PropertyID)
-		a, err := offerBusinessForSale(npcSnapshot(sam.Key), businessValue(b, p, false), false)
+		wrMu.Lock()
+		owner := ownerWordsLocked(p)
+		wrMu.Unlock()
+		a, err := offerBusinessForSale(npcSnapshot(sam.Key), businessValue(b, p, c.building), c.building)
 		if err != nil {
 			t.Fatal(err)
 		}
 		price := "$" + commas(a.AgreedPrice)
-		shows := func(want string, pays int) {
+		shows := func(want string, pays int, buy func(WRAcquisition)) {
 			t.Helper()
 			takeFromPlayer = func(int) int { return pays }
-			if got := newTextsShown(t, func() { payForBusiness(*a) }, c.name, "Sam Seller", "ViceNet"); !strings.Contains(got, want) || !strings.Contains(got, price) {
-				t.Errorf("shown %q, want %q with %s", got, want, price)
+			got := newTextsShown(t, func() { buy(*a) }, c.name, "Sam Seller", owner, "ViceNet")
+			if want = strings.NewReplacer("{price}", price, "{owner}", owner).Replace(want); got != " | "+want {
+				t.Errorf("shown %q, want %q", got, want)
 			}
 		}
-		shows("нужно иметь при себе "+price+", чтобы заплатить: Sam Seller", payShort)
-		shows(c.shown, c.pays)
+		shows("Покупка бизнеса: нужно иметь при себе {price}, чтобы заплатить: Sam Seller", payShort, payForBusiness)
+		shows(c.shown, c.pays, c.buy)
 		wrMu.Lock()
 		wr.Acquisitions[a.ID].Transaction.Status = "uncertain"
 		wrMu.Unlock()
-		shows("платёж на "+price+" (Sam Seller) мог уже пройти: уточните это на панели (Задания)", payDone)
+		shows("Покупка бизнеса: платёж на {price} (Sam Seller) мог уже пройти: уточните это на панели (Задания)", payDone, payForBusiness)
 	}
 }
 
@@ -489,5 +510,581 @@ func Test_DASH_74_JobTextsTravelInRussian(t *testing.T) {
 	withLanguage(t, "en", nil)
 	if english, none := ask("/api/v1/quests?russian=1"); none != nil || english != plain {
 		t.Errorf("in English the answer changes: %s", english)
+	}
+}
+
+// newTextsForm opens f, or waits up to 10 seconds for ViceNet to open one where f is nil, and returns the texts on the
+// screen and the form.
+func newTextsForm(t *testing.T, f *formDef) ([]string, *formDef) {
+	t.Helper()
+	if f != nil && !openForm(f) {
+		t.Fatal("another form is open")
+	}
+	eventually(t, "the form", 10*time.Second, formOpen)
+	t.Cleanup(func() {
+		formMu.Lock()
+		formCur = nil
+		formMu.Unlock()
+		uiMu.Lock()
+		menuOpen = false
+		uiMu.Unlock()
+	})
+	var shown []string
+	var fr frame
+	uiMu.Lock()
+	drawForm(&fr)
+	uiMu.Unlock()
+	for _, l := range strings.Split(fr.b.String(), "\n") {
+		if p := strings.Split(l, "\t"); p[0] == "T" {
+			shown = append(shown, p[len(p)-1])
+		}
+	}
+	formMu.Lock()
+	defer formMu.Unlock()
+	return shown, formCur
+}
+
+func Test_MENU_12_DancesInRussian(t *testing.T) {
+	g, _ := newCompanionMenuGame(t, "ru")
+	uiConnected(t)
+	updateConfig(func(c *Config) { c.CompanionMenu, c.InteractMenu, c.AIOn, c.NoticeAction = true, true, false, "card" })
+	up, _ := menuStrangers(t)
+	companionMenuUnqueue()
+	paMu.Lock()
+	for _, l := range coupleDances {
+		a := l[0].anim("")
+		paHave[animHash(a.DictA)], paHave[animHash(a.DictB)] = true, true
+	}
+	paMu.Unlock()
+	en := []string{"Twirl and Drop", "Show Off", "Sway and Embrace", "Slow Dance", "Back"}
+	ru := []string{"Кружение и прогиб", "Показать себя", "Покачивание в объятиях", "Медленный танец", "Назад"}
+	for code, want := range map[string][]string{"en": en, "ru": ru} {
+		updateConfig(func(c *Config) { c.Language = code })
+		if f := menuPickDoes(t, g, up.ID, "Fun", hudText("Dance")); f[0] != "PMPAGE" || f[2] != menuDance || f[3] != strings.Join(want, "|") {
+			t.Errorf("%s: Dance opens %q", code, f)
+		}
+		if f := menuPickDoes(t, g, up.ID, menuDance, want[4]); f[0] != "PMPAGE" || f[2] != "Fun" {
+			t.Errorf("%s: Back opens %q", code, f)
+		}
+		for i, asks := range []string{"dance twirl", "dance show off", "dance embrace", "dance slow"} {
+			if got := menuPicked(menuDance, companionMenuPick(menuDance, want[i])); got != asks {
+				t.Errorf("%s: %s asks for %q, want %q", code, want[i], got, asks)
+			}
+		}
+	}
+	updateConfig(func(c *Config) { c.Language = "ru" })
+	for anim, want := range map[string]string{
+		"dance twirl":    "*Я зову тебя на танец, живой, с кружением*",
+		"dance show off": "*Я зову тебя на танец, чтобы показать, что мы умеем*",
+		"dance embrace":  "*Я зову тебя на танец, покачиваясь близко друг к другу*",
+		"dance slow":     "*Я зову тебя на медленный танец*",
+	} {
+		says := menuAskFor(anim).says
+		if got := questTextGesture(says); got != want || askedInMenu(says) == nil {
+			t.Errorf("%s shows as %q, want %q", says, got, want)
+		}
+	}
+	if got := hudText("Dap Up"); got != "Рукопожатие" {
+		t.Errorf("Dap Up shows as %q", got)
+	}
+}
+
+func Test_I18N_40_PurchaseWindowInRussian(t *testing.T) {
+	for name, c := range map[string]struct {
+		building, byManager, ownerMade bool
+		from, bld                      string
+	}{
+		"the owner, with the building":   {true, false, false, "Ray Reyes (владение)", "Да"},
+		"the manager":                    {false, true, false, "Ray Reyes (владение), предлагает Nick Star (управление)", "Нет, владелец здания "},
+		"the owner's, through a manager": {false, true, true, "Ray Reyes (владение), предлагает Nick Star (от имени владельца)", "Нет, владелец здания "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			speaker, _ := purchaseAskGame(t, "ru", c.building, c.byManager)
+			companionMenuUnqueue()
+			id := purchaseAskMake(t, speaker, 4_000_000, c.building)
+			if c.ownerMade {
+				wrMu.Lock()
+				wr.Acquisitions[id].AuthorizedBy = "owner"
+				wrMu.Unlock()
+			}
+			guiMu.Lock()
+			old := guiBridge
+			guiBridge = false
+			guiMu.Unlock()
+			t.Cleanup(func() { guiMu.Lock(); guiBridge = old; guiMu.Unlock() })
+			purchasePopup(id, speaker)
+			shown, f := newTextsForm(t, nil)
+			all := strings.Join(shown, "\n")
+			for _, want := range []string{"Купить Ocean Bar?", "Бизнес", "Продавец", c.from, "Вместе со зданием", c.bld, "Цена", "$4,000,000", "Оплата", "Деньги пока не спишут", "Купить", "Отмена"} {
+				if !slices.ContainsFunc(shown, func(s string) bool { return s == want || want == c.bld && strings.HasPrefix(s, want) }) {
+					t.Errorf("no %q in %q", want, shown)
+				}
+			}
+			wrMu.Lock()
+			p := *wr.Props[wr.Acquisitions[id].PropertyID]
+			landlord := ownerNameLocked(p.OwnerID)
+			wrMu.Unlock()
+			questTextNoLatin(t, all, "Ocean Bar", "Ray Reyes", "Nick Star", landlord, "Up/Down", "Left/Right", "Enter", "Esc")
+			if f.Buttons[0] != "Purchase" || f.val("biz") != "Ocean Bar" {
+				t.Errorf("the form holds %q", f.Buttons)
+			}
+			if q := queued(); len(q) != 0 {
+				t.Errorf("queued for the AI translator: %q", q)
+			}
+		})
+	}
+}
+
+func Test_I18N_41_PurchaseRefusedInRussian(t *testing.T) {
+	newTextsStart(t)
+	const bar, own, by = "Ocean Bar", "Nick Star", "Vance Holdings"
+	for _, why := range []string{
+		own + " doesn't own or manage a business", bar + " is already Jason's", "another mod controls " + bar + "'s records", "the owner of " + bar + " is dead",
+		"the building belongs to " + by + ", not to the business: only the business can be sold", "the building's ownership is controlled by " + by, "no price named",
+		"$5 isn't a believable price for " + bar + " (it's worth about $85,000)", own + " (the owner) won't sell for $1,000", "no offer is open", "no offer is open (make one first)",
+		"Jason hasn't accepted the offer", "the business changed hands since the offer", "the seller can no longer sell the building",
+		"a payment for this may already have gone through: settle it on the dashboard (World > Businesses)", "the seller couldn't be reached (nothing was paid)",
+		"the game didn't take the payment (nothing changed hands; the offer is still open)", "no such acquisition", "no verified payment of the agreed price by Jason",
+		"the business is gone from the registry", bar + " was already bought (acq_1)", "nothing to settle", "the offer is gone", "the offer isn't open any more",
+		"paid, but not finished yet (the business is gone from the registry): it finishes on its own, without paying again",
+	} {
+		got := newTextsShown(t, func() { uiToast("Business purchase: " + why) }, bar, own, by, "Jason", "acq_1", "ViceNet")
+		if !strings.HasPrefix(got, " | Покупка бизнеса: ") {
+			t.Errorf("%q shows %q", why, got)
+		}
+	}
+	for _, role := range [][2]string{{"manager", "управляющего"}, {"owner", "владельца"}} {
+		for _, why := range []string{
+			"they don't work at a business ViceNet knows", bar + " has no " + role[0] + " to call", "the " + role[0] + " of " + bar + " is unavailable (dead)", own + " is the " + role[0],
+			"the " + role[0] + " of " + bar + " is unavailable", own + " is dead", own + " isn't near the player, so nobody would see the visit", own + " is part of a mission you're on and stays where it has them",
+			`no person "wa_1" in the world registry`, "no ped model in the catalogue fits " + own + " (male)",
+		} {
+			got := newTextsShown(t, func() { uiToast("Calling the " + role[0] + ": " + why) }, bar, own, "wa_1", "(male)", "ViceNet")
+			if !strings.HasPrefix(got, " | Вызов "+role[1]+": ") {
+				t.Errorf("%q shows %q", why, got)
+			}
+		}
+	}
+	for s, want := range map[string]string{
+		"Business purchase: $5 isn't a believable price for Ocean Bar (it's worth about $85,000)": "Покупка бизнеса: $5 не похоже на правду, Ocean Bar стоит около $85,000",
+		"Business purchase: the offer isn't open any more":                                        "Покупка бизнеса: предложение уже закрыто",
+		"Calling the owner: Ocean Bar has no owner to call":                                       "Вызов владельца: Ocean Bar, вызывать некого",
+	} {
+		if got := newTextsShown(t, func() { uiToast(s) }, bar); got != " | "+want {
+			t.Errorf("%q shows %q, want %q", s, got, want)
+		}
+	}
+}
+
+func Test_I18N_41_SaleEndsInRussian(t *testing.T) {
+	speaker, _ := purchaseAskGame(t, "ru", false, false)
+	updateConfig(func(c *Config) { c.NoticeAction = "card" })
+	companionMenuUnqueue()
+	run := func(action string) func() {
+		return func() { actionByName(action).run(currentWorld(), speaker, map[string]string{"price": "5"}) }
+	}
+	for _, c := range []struct {
+		does func()
+		want string
+	}{
+		{func() { purchaseCancelled(purchaseAskMake(t, speaker, 4_000_000, false)) }, "Покупка отменена: Ocean Bar"},
+		{func() { purchaseAskMake(t, speaker, 4_000_000, false); run("DeclineBusinessOffer")() }, "Ray Reyes: продажа отменена"},
+		{run("DeclineBusinessOffer"), "Покупка бизнеса: открытого предложения нет"},
+		{run("CallWorkplaceOwner"), "Вызов владельца: Ray Reyes и есть владелец"},
+	} {
+		if got := newTextsShown(t, c.does, "Ocean Bar", "Ray Reyes"); !strings.HasSuffix(got, "| "+c.want) {
+			t.Errorf("shown %q, want %q", got, c.want)
+		}
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}
+
+func Test_I18N_42_SaleInRussian(t *testing.T) {
+	buyer, _ := purchaseAskGame(t, "ru", false, false)
+	updateConfig(func(c *Config) { c.NoticeAction = "card" })
+	companionMenuUnqueue()
+	old := giveToPlayer
+	pays := payDone
+	giveToPlayer = func(int) int { return pays }
+	t.Cleanup(func() { giveToPlayer = old })
+	sells := func(place, price, building, want string) {
+		t.Helper()
+		got := newTextsShown(t, func() {
+			actionByName("BuyFromPlayer").run(currentWorld(), buyer, map[string]string{"place": place, "price": price, "includesBuilding": building})
+		}, "Coral Text Hardware", "Meridian Text Deli", "Ray Reyes")
+		if !strings.HasSuffix(got, "| "+want) {
+			t.Errorf("shown %q, want %q", got, want)
+		}
+	}
+	sells("", "5000", "", "Продажа: игрок, продавать нечего")
+	for i, name := range []string{"Coral Text Hardware", "Meridian Text Deli"} {
+		p, b := biz236Setup(t, name, 7100+float64(i)*400, 7100)
+		if _, _, err := setBusinessOwner(p.ID, b.ID, "player", "dashboard"); err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 {
+			if _, err := setBuildingOwner(p.ID, "player", "dashboard"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	sells("", "0", "", "Продажа: цена не согласована")
+	sells("somewhere", "5000", "", "Продажа: какое место? игрок, мест во владении: 3")
+	pays = payFailed
+	sells("coral", "5000", "", "Продажа: деньги не дошли: игрок (игра их не приняла)")
+	pays = payShort
+	sells("coral", "5000", "", "Продажа: деньги не дошли: игрок")
+	pays = payDone
+	sells("coral", "5000", "", "Продано: Coral Text Hardware. Покупает Ray Reyes за $5,000, теперь это чужая собственность.")
+	sells("meridian", "250000", "true", "Продано: Meridian Text Deli и здание. Покупает Ray Reyes за $250,000, теперь это чужая собственность.")
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}
+
+func Test_I18N_43_OfficialsOutingsSeaInRussian(t *testing.T) {
+	n := newTextsStart(t)
+	ownedClearMu.Lock()
+	ownedClearAt["newtexts-staff"] = accessSpot{propID: "newtexts-place", name: "Ocean Bar"}
+	ownedClearMu.Unlock()
+	t.Cleanup(func() { ownedClearMu.Lock(); delete(ownedClearSaid, "newtexts-place"); ownedClearMu.Unlock() })
+	for _, c := range []struct {
+		show func()
+		want string
+	}{
+		{func() { actionByName("CallOffPolice").run(currentWorld(), n, map[string]string{}) }, "Рэй Рейес: звонок сделан, полиция прекращает погоню"},
+		{func() { uiToast(n.Name + " is setting up the outing") }, "Рэй Рейес: идёт подготовка вашей встречи"},
+		{func() { staffGone("newtexts-staff", false) }, "Ocean Bar: это ваше место. Персонал игры ушёл, внутри вас никто не прогонит. Не грабьте свой магазин: игра его закроет."},
+		{func() { uiToast("you're at sea: no car") }, "вы в море: машины не будет"},
+	} {
+		if got := newTextsShown(t, c.show, "Ocean Bar"); !strings.HasSuffix(got, "| "+c.want) {
+			t.Errorf("shown %q, want %q", got, c.want)
+		}
+	}
+}
+
+func Test_I18N_44_BagAndToolsInRussian(t *testing.T) {
+	n := newTextsStart(t)
+	bagThingName("")
+	old := bagNames
+	bagNames = map[string]string{"0a": "Medkit", "0b": "Adrenaline", "0c": "Marked Bills", "0d": "Pistol Ammo"}
+	t.Cleanup(func() { bagNames = old; setBag(n.Key, nil) })
+	for items, want := range map[string]string{
+		`[{"h":"0A","q":1}]`:                  "1 х аптечка",
+		`[{"h":"0A","q":2},{"h":"0B","q":1}]`: "2 х аптечка, 1 х Адреналин",
+		`[{"h":"0A","q":2},{"h":"0B","q":1},{"h":"0C","q":3},{"h":"0D","q":40}]`: "2 х аптечка, 1 х Адреналин, 3 х меченые купюры, 40 х патроны для пистолета",
+	} {
+		for _, c := range [][2]string{{"take", "Рэй Рейес несёт вашу сумку: "}, {"give", "Рэй Рейес отдаёт вам сумку: "}} {
+			line := fmt.Sprintf(`{"t":"bag","id":%q,"dir":%q,"ok":true,"items":%s}`, n.ID, c[0], items)
+			if got := newTextsShown(t, func() { onBagReply([]byte(line)) }); !strings.HasSuffix(got, "| "+c[1]+want) {
+				t.Errorf("%s %s shows %q, want %q", c[0], items, got, want)
+			}
+		}
+	}
+	brands := []string{"Arras Bullhead", "Arras Flasher", "Coil Shocker"}
+	for _, name := range moreArms {
+		got := newTextsShown(t, func() { uiNote("people", "ViceNet", n.Name+" has your "+name+" now") }, append(brands, "ViceNet")...)
+		if !strings.Contains(got, "Рэй Рейес теперь носит ваше оружие: ") || slices.Contains(brands, name) != strings.HasSuffix(got, name) {
+			t.Errorf("%s shows %q", name, got)
+		}
+	}
+}
+
+func Test_I18N_46_OwnPlaceHiresInRussian(t *testing.T) {
+	purchaseAskGame(t, "ru", false, false)
+	companionMenuUnqueue()
+	p, b := biz236Setup(t, "Coral Text Hardware", 7100, 7100)
+	if _, _, err := setBusinessOwner(p.ID, b.ID, "player", "dashboard"); err != nil {
+		t.Fatal(err)
+	}
+	pick := b.Name + placeYours
+	if !slices.Contains(placeOptions(""), pick) {
+		t.Fatalf("no %q among %q", pick, placeOptions(""))
+	}
+	var work string
+	shown, f := newTextsForm(t, &formDef{Title: "Hire", Fields: []formField{{Key: "work", Label: "Work location", Kind: "place", Value: pick}},
+		Places: placeOptions, OnDone: func(_ int, f *formDef) { work, _, _, _, _ = resolveWork(f.val("work")) }})
+	if !slices.ContainsFunc(shown, func(s string) bool { return strings.Contains(s, "Coral Text Hardware (ваше)") }) {
+		t.Errorf("shown %q", shown)
+	}
+	f.OnDone(0, f)
+	if work != b.Name {
+		t.Errorf("works at %q, want %q", work, b.Name)
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}
+
+func Test_I18N_47_OwnPlaceLabelIsItsName(t *testing.T) {
+	purchaseAskGame(t, "ru", false, false)
+	companionMenuUnqueue()
+	updateConfig(func(c *Config) { c.WorkplaceBlips = true })
+	const name = "Coral Text Hardware"
+	p, b := biz236Setup(t, name, 7100, 7100)
+	if _, _, err := setBusinessOwner(p.ID, b.ID, "player", "dashboard"); err != nil {
+		t.Fatal(err)
+	}
+	for _, somebody := range []bool{false, true} {
+		if somebody {
+			staffMu.Lock()
+			staff.Employees["newtexts-clerk"] = &Employee{Key: "newtexts-clerk", Name: "Nick Star", Status: "active", WorkName: name, WorkX: p.X, WorkY: p.Y}
+			staffMu.Unlock()
+			t.Cleanup(func() { staffMu.Lock(); delete(staff.Employees, "newtexts-clerk"); staffMu.Unlock() })
+		}
+		if got := wantedPlaceBlips()["wp:"+strings.ToLower(name)].label; got != name {
+			t.Errorf("somebody works there %v: the label is %q", somebody, got)
+		}
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}
+
+func Test_I18N_50_RentInRussian(t *testing.T) {
+	purchaseAskGame(t, "ru", false, false)
+	companionMenuUnqueue()
+	updateConfig(func(c *Config) { c.GameNotices, c.NoticeInfo = true, "card" })
+	old := giveToPlayer
+	giveToPlayer = func(int) int { return payDone }
+	t.Cleanup(func() { giveToPlayer = old })
+	var ids []string
+	for i := range 3 {
+		p, _ := biz236Setup(t, fmt.Sprintf("Rent Text House %d", i), 7300+float64(i)*300, 7300)
+		if _, err := setBuildingOwner(p.ID, "player", "dashboard"); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, p.ID)
+	}
+	for _, c := range []struct {
+		tenants []int
+		want    string
+	}{
+		{[]int{1}, "Аренда | Получена аренда: $1,250. Арендаторов: 1, зданий: 1."},
+		{[]int{3}, "Аренда | Получена аренда: $1,250. Арендаторов: 3, зданий: 1."},
+		{[]int{1, 1}, "Аренда | Получена аренда: $2,500. Арендаторов: 2, зданий: 2."},
+		{[]int{2, 2, 1}, "Аренда | Получена аренда: $3,750. Арендаторов: 5, зданий: 3."},
+	} {
+		wrMu.Lock()
+		for i, n := range c.tenants {
+			b := wr.Props[ids[i]]
+			b.RentPending, b.RentLog = 1250, []WRRentDay{{Day: "2026-10-02", Amount: 1250, Tenants: n}}
+		}
+		wrMu.Unlock()
+		if got := newTextsShown(t, func() { payRent("2026-10-02") }); got != c.want {
+			t.Errorf("shown %q, want %q", got, c.want)
+		}
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}
+
+func Test_I18N_50_ClubIsYoursInRussian(t *testing.T) {
+	purchaseAskGame(t, "ru", false, false)
+	companionMenuUnqueue()
+	updateConfig(func(c *Config) { c.WorldRegistry, c.OwnedPlaceClearStaff = true, true })
+	const name = "Coral Text Cabaret"
+	p, b := biz236Setup(t, name, 7500, 7100)
+	if _, _, err := setBusinessOwner(p.ID, b.ID, "player", "dashboard"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ownedClearMu.Lock()
+		delete(ownedClearSaid, p.ID)
+		ownedClearIn = ""
+		ownedClearMu.Unlock()
+	})
+	want := name + ": теперь ваш клуб. Весь персонал остаётся и знает, что вы начальство. Зарплату платите не вы, а сторонняя кадровая фирма."
+	got := newTextsShown(t, func() { ownedStaffTick(&Snapshot{Player: Player{ID: "player", X: p.X, Y: p.Y, Z: p.Z}}) }, name)
+	if !strings.HasSuffix(got, "| "+want) {
+		t.Errorf("shown %q, want %q", got, want)
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}
+
+func Test_I18N_51_PropertyJobsInRussian(t *testing.T) {
+	newTextsStart(t)
+	i := slices.IndexFunc(worldEventTpls, func(e worldEventTpl) bool { return e.Name == "Overdue Rent" })
+	j := slices.IndexFunc(worldEventTpls, func(e worldEventTpl) bool { return e.Name == "Property Manager Meeting" })
+	if i < 0 || j-i+1 != 19 {
+		t.Fatalf("the jobs of property_events.go are at %d to %d", i, j)
+	}
+	for _, e := range worldEventTpls[i : j+1] {
+		questTextNoLatin(t, hudText(e.Name))
+	}
+}
+
+func newTextsPage(t *testing.T, s string, names ...string) {
+	t.Helper()
+	key := i18nNum.ReplaceAllString(s, "#")
+	named := key
+	for _, n := range names {
+		named = strings.ReplaceAll(named, i18nNum.ReplaceAllString(n, "#"), "{0}")
+	}
+	if ru := firstNonEmpty(forkRu[key], forkRu["\x00page:"+named]); !strings.ContainsFunc(ru, isCyrillic) {
+		t.Errorf("%q has no Russian text: %q", s, ru)
+	}
+}
+
+func Test_I18N_52_PremisesInRussian(t *testing.T) {
+	purchaseAskGame(t, "ru", false, false)
+	nativeTestStore(t)
+	const x, y, z, in, name, room = 7700, 7100, 15.0, 777, "Coral Text Bistro", "Upstairs bar"
+	t.Cleanup(func() {
+		staffMu.Lock()
+		delete(staff.Inner, strings.ToLower(name))
+		staffMu.Unlock()
+	})
+	p, b := biz236Setup(t, name, x, y)
+	if _, _, err := setBusinessOwner(p.ID, b.ID, "player", "dashboard"); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := false
+	move := premTestGame(t, x, y, z, in, func(q WorkPosition) (WorkPosition, int64, bool) {
+		if elsewhere {
+			return WorkPosition{q.X, q.Y, 4}, 0, true
+		}
+		return q, in, true
+	})
+	at := func(dx, dy, h float64) { move(x+dx, y+dy, h, in) }
+	step := func(action, label, want string) {
+		t.Helper()
+		msg, _, err := premisesCapture(name, action, label)
+		if err != nil {
+			msg = err.Error()
+		}
+		if !strings.Contains(msg, want) {
+			t.Fatalf("%s: %q, want %q", action, msg, want)
+		}
+		newTextsPage(t, msg, "Floor 1", room)
+	}
+	native := func(action, want string) {
+		t.Helper()
+		msg, err := nativeAction(name, action)
+		if err != nil {
+			msg = err.Error()
+		}
+		if !strings.Contains(msg, want) {
+			t.Fatalf("%s: %q, want %q", action, msg, want)
+		}
+		newTextsPage(t, msg, name)
+	}
+	status := func(want string) {
+		t.Helper()
+		raw, _ := premisesRawByKey(premisesKey(name))
+		got, _ := nativeStatus(raw)["status"].(string)
+		if !strings.Contains(got, want) {
+			t.Fatalf("state %q, want %q", got, want)
+		}
+		newTextsPage(t, got)
+	}
+	corners := func(points ...[2]float64) {
+		t.Helper()
+		for _, c := range points {
+			at(c[0], c[1], z)
+			step("boundary_point", "", "recorded")
+		}
+	}
+
+	status("no positions yet")
+	native("auto", "nothing recorded for")
+	worldMu.Lock()
+	connected = false
+	worldMu.Unlock()
+	step("add_floor", "", "the game isn't running")
+	native("record", "the game isn't running")
+	worldMu.Lock()
+	connected = true
+	world.Player.Veh = true
+	worldMu.Unlock()
+	step("add_floor", "", "get out of the vehicle")
+	move(x, y, z, 0)
+	step("use_current_interior", "", "not inside an interior")
+	move(x+4000, y+4000, z, in)
+	native("record", "a place of yours")
+
+	at(3, 2, z)
+	step("boundary_point", "", "start a floor first")
+	step("complete_boundary", "", "no outline")
+	step("stair_start", "", "at the top or bottom")
+	step("stair_end", "", "press Record stair")
+	step("primary_entrance", "", "by its main entrance")
+	elsewhere = true
+	step("use_current_interior", "", "somewhere else")
+	elsewhere = false
+	step("use_current_interior", "", "Floor 1 started")
+	step("use_current_interior", "", "recorded already")
+	step("add_floor", "", "finish the outline")
+	step("complete_boundary", "", "at least 3 corners")
+	at(3, 2, 40)
+	step("boundary_point", "", "you're not on Floor 1")
+	corners([2]float64{0, 0}, [2]float64{6, 5}, [2]float64{6, 0}, [2]float64{0, 3})
+	step("boundary_point", "", "the corner you just recorded")
+	step("complete_boundary", "", "edges cross")
+	draft := func(points ...WorkPoint2D) {
+		t.Helper()
+		if _, err := premisesEdit(name, func(p *WorkplacePremises) error { p.DraftPts = points; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	draft(sq2(0, 0, 0.5, 0.5)...)
+	step("complete_boundary", "", "square metre")
+	draft(WorkPoint2D{1e8, 0}, WorkPoint2D{1, 0}, WorkPoint2D{1, 1})
+	step("complete_boundary", "", "isn't a real position")
+	draft(make([]WorkPoint2D, 24)...)
+	step("boundary_point", "", "24 corners")
+	draft()
+	corners([2]float64{0, 0}, [2]float64{6, 0}, [2]float64{6, 5}, [2]float64{0, 5})
+	step("complete_boundary", "", "Floor 1's outline is kept (4 corners)")
+	at(3, 2, z)
+	step("add_floor", "", "you're in Floor 1 already")
+	step("stair_start", "", "Walk up or down")
+	step("stair_end", "", "finish on the other")
+	step("primary_entrance", "", "Primary entrance set")
+
+	at(3, 2, z+5)
+	step("add_interior", room, room+" started")
+	at(3, 2, z)
+	step("boundary_point", "", "you're not on "+room)
+	if _, err := premisesEdit(name, func(p *WorkplacePremises) error {
+		p.DraftPts = sq2(x, y, x+6, y+5)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	step("complete_boundary", "", room+"'s outline is kept")
+	at(3, 2, z+5)
+	step("add_interior", "", "you're in "+room+" already")
+	step("stair_end", "", "Stair connection recorded")
+	for i := range 4 {
+		at(3, 2, z+10+float64(i)*5)
+		step("add_floor", "", "started")
+		if _, err := premisesEdit(name, func(p *WorkplacePremises) error { p.Draft = ""; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at(3, 2, z+40)
+	step("add_floor", "", "6 floors")
+	step("revalidate", "", "checked again")
+	step("reset", "", "Premises cleared.")
+
+	at(0, 0, z)
+	native("record", "new position(s) kept")
+	if !recordNativeWorkAnchor(premisesKey(name), name, p.ID, NativeWorkAnchor{X: x + 1, Y: y + 2, Z: z, InteriorID: in}) {
+		t.Fatal("no position kept")
+	}
+	status("automatic placement")
+	native("revalidate", "checked again")
+	native("manual", "Manual boundaries: only")
+	status("Manual boundaries is chosen")
+	native("auto", "Automatic placement: the positions")
+	native("clear", "learned again")
+	for _, label := range []string{"Floor 1", "Room 2"} {
+		newTextsPage(t, label)
 	}
 }

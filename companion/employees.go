@@ -32,26 +32,29 @@ import (
 // wearing it (the person is swapped for a copy of themselves in it, as ChangeOutfit does); others keep their own.
 
 type Employee struct {
-	Key       string    `json:"key"`
-	Name      string    `json:"name"`
-	Role      string    `json:"role"`
-	Desc      string    `json:"desc"`
-	Pay       int       `json:"pay"`
-	Start     float64   `json:"start"`
-	End       float64   `json:"end"`
-	AllDay    bool      `json:"all_day"`
-	Armed     bool      `json:"armed"`
-	Outfit    string    `json:"outfit"`                // none | role | like:<npc key> | custom (2.2.6: Pieces, their own uniform)
-	Pieces    []string  `json:"pieces,omitempty"`      // (2.2.6) a custom uniform (a manager's, say), as clothing pieces
-	PiecesM   bool      `json:"pieces_male,omitempty"` // whose sex those pieces were read from
-	WorkName  string    `json:"work_name"`
-	WorkX     float64   `json:"work_x"`
-	WorkY     float64   `json:"work_y"`
-	WorkZ     float64   `json:"work_z"`
-	HiredAt   time.Time `json:"hired_at"`
-	Status    string    `json:"status"` // active | fired | dead
-	PaidTotal int       `json:"paid_total"`
-	LastPaid  string    `json:"last_paid,omitempty"`
+	Key      string   `json:"key"`
+	Name     string   `json:"name"`
+	Role     string   `json:"role"`
+	Desc     string   `json:"desc"`
+	Pay      int      `json:"pay"`
+	Start    float64  `json:"start"`
+	End      float64  `json:"end"`
+	AllDay   bool     `json:"all_day"`
+	Armed    bool     `json:"armed"`
+	Outfit   string   `json:"outfit"`                // none | role | like:<npc key> | custom (2.2.6: Pieces, their own uniform)
+	Pieces   []string `json:"pieces,omitempty"`      // (2.2.6) a custom uniform (a manager's, say), as clothing pieces
+	PiecesM  bool     `json:"pieces_male,omitempty"` // whose sex those pieces were read from
+	WorkName string   `json:"work_name"`
+	WorkX    float64  `json:"work_x"`
+	WorkY    float64  `json:"work_y"`
+	WorkZ    float64  `json:"work_z"`
+	// (2.4.5) the business they work for (World Registry ID) and the floor of its premises they're kept to ("": all)
+	BusinessID   string    `json:"business_id,omitempty"`
+	WorkRegionID string    `json:"work_region_id,omitempty"`
+	HiredAt      time.Time `json:"hired_at"`
+	Status       string    `json:"status"` // active | fired | dead
+	PaidTotal    int       `json:"paid_total"`
+	LastPaid     string    `json:"last_paid,omitempty"`
 	// (2.1.60) terms: employed (the daily pay; they make money), partner (a cut of what they make, no daily pay),
 	// sworn (the daily pay; they make nothing: butlers, maids, janitors)
 	Terms   string `json:"terms"`
@@ -110,6 +113,11 @@ type staffStore struct {
 	Station map[string]string     `json:"station,omitempty"`
 	Inner   map[string]*innerSpot `json:"inner,omitempty"`
 	NoInner map[string]time.Time  `json:"no_inner,omitempty"` // looked for near the place, none found
+	// (2.4.5) each business's recorded premises (by its World Registry business ID, else "place:<name>")
+	Premises map[string]*WorkplacePremises `json:"premises,omitempty"`
+	// (2.4.6) places whose stationing the player chose on the dashboard (the rest go Interior only by themselves
+	// once an inside is found there)
+	StationSet map[string]bool `json:"station_set,omitempty"`
 }
 
 var (
@@ -142,6 +150,7 @@ func loadStaff() {
 			staff = st
 		}
 	}
+	premisesCacheLocked() // (2.4.5)
 	// (2.1.64) preset roles, there from the start (Left/Right on the Role field): never overwrites one you edited
 	for _, r := range presetRoles {
 		if _, ok := staff.Roles[strings.ToLower(r.Name)]; !ok && !staff.RemovedRoles[strings.ToLower(r.Name)] {
@@ -322,12 +331,43 @@ func workplaces() []struct {
 }
 
 const placeHere = "Here (where you are)"
+const placeYours = " (yours)"
+
+// ownedPlaceSpots (2.4.2): the businesses in Enterprises and the buildings the player owns, where they are.
+func ownedPlaceSpots() []severBusinessLocation {
+	var out []severBusinessLocation
+	seen := map[string]bool{}
+	for _, r := range registeredSeverBusinesses() {
+		if r.coords[0] == 0 && r.coords[1] == 0 || seen[strings.ToLower(r.name)] {
+			continue
+		}
+		seen[strings.ToLower(r.name)] = true
+		out = append(out, r)
+	}
+	for _, h := range playerHoldings() {
+		if !h.building || seen[strings.ToLower(h.name)] {
+			continue
+		}
+		if p, ok := propertyByID(h.propID); ok && (p.X != 0 || p.Y != 0) {
+			seen[strings.ToLower(h.name)] = true
+			out = append(out, severBusinessLocation{h.name, [3]float64{p.X, p.Y, p.Z}})
+		}
+	}
+	return out
+}
 
 // placeOptions: Here, the workplaces in use (with how many are stationed), then places matching the search.
 func placeOptions(q string) []string {
 	out := []string{placeHere}
+	have := map[string]bool{}
 	for _, w := range workplaces() {
 		out = append(out, fmt.Sprintf("%s (%d stationed)", w.Name, w.N))
+		have[strings.ToLower(w.Name)] = true
+	}
+	for _, o := range ownedPlaceSpots() { // (2.4.2) the places you own, before anyone works there
+		if !have[strings.ToLower(o.name)] {
+			out = append(out, o.name+placeYours)
+		}
 	}
 	q = strings.ToLower(strings.TrimSpace(q))
 	if q != "" {
@@ -369,6 +409,14 @@ func resolveWork(opt string) (string, float64, float64, float64, bool) {
 	for _, w := range workplaces() {
 		if strings.HasPrefix(opt, w.Name+" (") {
 			return w.Name, w.X, w.Y, w.Z, true
+		}
+	}
+	if strings.HasSuffix(opt, placeYours) {
+		n := strings.TrimSuffix(opt, placeYours)
+		for _, o := range ownedPlaceSpots() {
+			if strings.EqualFold(o.name, n) {
+				return o.name, o.coords[0], o.coords[1], o.coords[2], true
+			}
 		}
 	}
 	name := opt
@@ -1341,7 +1389,8 @@ func staffWorld(s *Snapshot) {
 		}
 		ensureInner(e.WorkName, e.WorkX, e.WorkY, e.WorkZ, s) // (2.2.55)
 		stc, stz, stin := stationArgs(e.WorkName)
-		line := fmt.Sprintf("%s %s %s %.1f,%.1f,%.1f 15 %s %s %s", n.ID, mode, armed, e.WorkX, e.WorkY, e.WorkZ, stc, stz, stin)
+		workZ := placeFloorZ(e.WorkName, e.WorkZ) // (2.4.5) the place's own floor (upstairs businesses)
+		line := fmt.Sprintf("%s %s %s %.1f,%.1f,%.1f 15 %s %s %s %d", n.ID, mode, armed, e.WorkX, e.WorkY, workZ, stc, stz, stin, innerIDArg(e.WorkName))
 		staffMu.Lock()
 		resend := staffSent[e.Key] != line || time.Since(staffSentAt[e.Key]) > 30*time.Second
 		if resend {
@@ -1350,8 +1399,12 @@ func staffWorld(s *Snapshot) {
 		homeSent := staffHomeSent[e.Key]
 		staffMu.Unlock()
 		if resend {
-			sendCmd("STAFF", n.ID, mode, armed, fmt.Sprintf("%.1f,%.1f,%.1f", e.WorkX, e.WorkY, e.WorkZ), "15", stc, stz, stin)
+			sendCmd("STAFF", n.ID, mode, armed, fmt.Sprintf("%.1f,%.1f,%.1f", e.WorkX, e.WorkY, workZ), "15", stc, stz, stin, fmt.Sprint(innerIDArg(e.WorkName)))
+			zoneMu.Lock()
+			delete(zoneAssign, n.ID) // the premises assignment goes with it again
+			zoneMu.Unlock()
 		}
+		zoneStaff(e, n.ID, mode == "1") // (2.4.5) kept to the business's recorded premises (inside only)
 		// (2.2.11) on the clock and here, they wear the work outfit: at the start of the game too (they stood around
 		// in their own clothes until they'd been a companion once). Once per body.
 		if duty && !comp && e.Outfit != "" && e.Outfit != "none" {
@@ -1425,7 +1478,30 @@ func bringBack(e Employee, x, y, z float64, atWork bool) {
 	// (2.2.11) somewhere around the place, not all on one spot: 4 to 25 m out in a random direction, on the game's
 	// own safe ground (pavement, a real floor); the old fixed offset stacked the whole crew on top of each other
 	sx, sy, sz := x+2, y+2, z+0.5
-	if atWork {
+	// (2.4.6) an inside-only place, in this order: where the game's own staff worked (a free one, out of sight
+	// first, or right beside one), the recorded premises' checked spots, the inside spot. None: not brought back yet,
+	// never out on the street.
+	heading := rand.Float64() * 360
+	var reserved *WorkPosition
+	if atWork && stationOf(e.WorkName) == stationInterior {
+		s := currentWorld()
+		if pos, h, ok := pickNativeWorkAnchor(e, s); ok {
+			sx, sy, sz, heading = pos.X, pos.Y, pos.Z+0.25, h
+			reserved = &pos
+		} else if prem, ok := confinedPremises(e); ok {
+			a, found := pickWorkSpawnAnchor(prem, e, s)
+			if !found {
+				docWrite("staff", n.Name+": no free checked spot inside "+e.WorkName+" right now: brought back later")
+				return
+			}
+			sx, sy, sz = a.X, a.Y, a.Z+0.25
+		} else if sp, ok := innerOf(e.WorkName); ok {
+			sx, sy, sz = sp.X, sp.Y, sp.Z+0.3 // (2.4.5) the inside spot (on the place's own floor)
+		} else {
+			docWrite("staff", n.Name+": no known spot inside "+e.WorkName+" yet (inside only): brought back once one is found, never on the street")
+			return
+		}
+	} else if atWork {
 		for try := 0; try < 3; try++ {
 			a, d := rand.Float64()*2*math.Pi, 4+rand.Float64()*21
 			if px, py, pz, _, ok := pedSafeSpot(x+d*math.Cos(a), y+d*math.Sin(a), z); ok && math.Hypot(px-x, py-y) < 35 {
@@ -1434,7 +1510,10 @@ func bringBack(e Employee, x, y, z float64, atWork bool) {
 			}
 		}
 	}
-	id, err := spawnPersonAt(n, sx, sy, sz, rand.Float64()*360)
+	if reserved != nil {
+		defer releaseNativeWorkAnchor(*reserved)
+	}
+	id, err := spawnPersonAt(n, sx, sy, sz, heading)
 	if err != nil {
 		docWrite("staff", n.Name+": couldn't be brought back to "+where+" ("+err.Error()+")")
 		return
@@ -1806,7 +1885,7 @@ func staffAPI(mux *http.ServeMux) {
 		}
 		for i := range placesOut {
 			placesOut[i].Coords = severWorkCoords(placesOut[i].Place, registered)
-			placesOut[i].Info = placeInfo(placesOut[i].Place)
+			placesOut[i].Info = placeInfoRaw(placesOut[i].Place)
 			placesOut[i].Station = stationStatus(placesOut[i].Place)
 			if bv, ok := playerBusinessView(placesOut[i].Place); ok {
 				placesOut[i].Business = bv
@@ -2341,7 +2420,20 @@ func jobSection(n NPC) string {
 //
 // (2.2.38) "About the Place" is authoritative for the place itself, found by its identity, not only its exact name:
 // by name first, then by where it is (any place written about within 60 m of this one).
+// placeInfo (2.4.4): what the player wrote about the place, with the World Registry's facts (its designation,
+// owner, who runs it, access, district) after it. The dashboard's editable text is placeInfoRaw.
 func placeInfo(place string) string {
+	t := placeInfoRaw(place)
+	if rf := registryPlaceInfo(place); rf != "" {
+		if t != "" {
+			return t + " (" + rf + ")"
+		}
+		return rf
+	}
+	return t
+}
+
+func placeInfoRaw(place string) string {
 	k := strings.ToLower(strings.TrimSpace(place))
 	staffMu.Lock()
 	t := staff.PlaceInfo[k]

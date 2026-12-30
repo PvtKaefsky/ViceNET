@@ -367,8 +367,8 @@ func placePoint(stored []string) (Place, bool) {
 }
 
 // placeInText returns the place that text names, in any language: by a whole stored or Russian name, the latter in any
-// grammatical case, else by the first two words of one, else the district or town it names. Streets have no point and
-// don't count.
+// grammatical case, else by the first two words of one, else the district or town it names. A street has no point
+// and counts only where it shares its Russian name with a place.
 func placeInText(text string) (Place, bool) {
 	whole, part := namedIn(text)
 	var area Place
@@ -407,7 +407,8 @@ func namesPlace(text string) bool {
 }
 
 // placeByName returns the place called name, in any language: by its whole stored name first, then by its Russian name in
-// any grammatical case, the nearest of several.
+// any grammatical case, the nearest of several. A stored name without a point, such as one that only an earlier save holds,
+// leads to the nearest place with the same Russian name.
 func placeByName(name string) (Place, bool) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -415,6 +416,10 @@ func placeByName(name string) (Place, bool) {
 	}
 	if p, ok := placePoint([]string{name}); ok {
 		return p, true
+	}
+	var same []string
+	if ru, ok := placeRu(name); ok {
+		name, same = ru, []string{ru}
 	}
 	names, words := placeNames(), nameWords(name)
 	if len(words) == 0 {
@@ -426,9 +431,9 @@ func placeByName(name string) (Place, bool) {
 			continue
 		}
 		if n.spelled(words, 0) {
-			return placePoint(n.stored)
+			return placePoint(append(same, n.stored...))
 		}
 		stored = append(stored, n.stored...)
 	}
-	return placePoint(stored)
+	return placePoint(append(same, stored...))
 }

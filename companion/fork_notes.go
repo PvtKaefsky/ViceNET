@@ -290,7 +290,7 @@ func spokenBy(waits bool, msgs []Msg, who string, say func(string), ask func([]M
 				return
 			}
 			var early string
-			if early, ready = lineReady(stripThinking(sofar)); ready && !holdsNotes(early, who) {
+			if early, ready = lineReady(noLabelEcho(stripThinking(sofar))); ready && !holdsNotes(early, who) {
 				said = true
 				say(early)
 			}

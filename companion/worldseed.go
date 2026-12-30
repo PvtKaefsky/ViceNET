@@ -113,7 +113,9 @@ func seedWorld() {
 		n := len(wr.Props) + len(wr.Orgs)
 		seedGovPropertiesLocked()
 		seedNativeGangsLocked()
-		if repairPartyOfficesLocked() > 0 || len(wr.Props)+len(wr.Orgs) != n {
+		da := seedJusticeLocked()                    // (2.4.2) the courts and the District Attorneys' offices, added to older saves
+		res := seedResidentialPropertiesLocked() > 0 // (2.4.6) the catalogue's homes
+		if repairPartyOfficesLocked() > 0 || da || res || len(wr.Props)+len(wr.Orgs) != n {
 			saveWorldLocked()
 		}
 		return
@@ -187,7 +189,9 @@ func seedWorld() {
 	}
 	seedGovPropertiesLocked()
 	seedNativeGangsLocked()
+	seedJusticeLocked() // (2.4.2)
 	repairPartyOfficesLocked()
+	seedResidentialPropertiesLocked() // (2.4.6)
 	wr.Seeded = worldSeedVersion
 	saveWorldLocked()
 }
@@ -766,7 +770,10 @@ func syncPlayerProperties() {
 
 func wrSortedPropIDsLocked() []string {
 	ids := make([]string, 0, len(wr.Props))
-	for id := range wr.Props {
+	for id, p := range wr.Props {
+		if p != nil && p.AliasOf != "" && wr.Props[p.AliasOf] != nil { // (2.4.9) the same place as another one
+			continue
+		}
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)

@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-var workRoleEvidence = regexp.MustCompile("(?i)\\b(bartender|barista|bellhop|concierge|receptionist|cashier|shopkeeper|clerk|server|waiter|waitress|cook|chef|bouncer|security guard|doorman|front desk|housekeep\\w*|deli worker|store manager|works? at|on (?:the )?shift|on duty)\\b")
+var workRoleEvidence = regexp.MustCompile("(?i)\\b(bartender|barista|bellhop|concierge|receptionist|cashier|shopkeeper|clerk|server|waiter|waitress|cook|chef|baker|pastry chef|bouncer|security guard|doorman|front desk|housekeep\\w*|deli worker|store manager|shop assistant|sales ?(?:clerk|assistant|associate)|counter (?:staff|worker)|attendant|works? at|on (?:the )?shift|on duty)\\b")
 var ownerMeetingAsk = regexp.MustCompile("(?i)\\b(?:introduce|meet|see|speak (?:to|with)|talk (?:to|with)|bring|call|set up|arrange|connect)\\b.{0,65}\\b(?:owner|landlord|boss|proprietor)\\b")
 
 // (2.3.6) asking for the manager / the owner of the business ("can I speak to your manager?", "who's in charge
@@ -105,14 +105,24 @@ func observedWorkMarker(s *Snapshot, n NPC) (Place, string, bool) {
 	}
 	role := currentRole(n)
 	sc := scenarioName(ped.Scnt)
-	if !workRoleEvidence.MatchString(role) && !workRoleEvidence.MatchString(strings.ReplaceAll(sc, "_", " ")) {
+	// (2.4.2) the game's service staff at their post (REL_SERVICE, in a scenario) work there too, whatever their
+	// generated job says (Felipe Moreno at a desk in Vice Vinyl was "a car salesperson": no workplace, so he made
+	// himself the manager)
+	staffAtPost := groupName(uint32(ped.Grp)) == "REL_SERVICE"
+	if !staffAtPost && !workRoleEvidence.MatchString(role) && !workRoleEvidence.MatchString(strings.ReplaceAll(sc, "_", " ")) {
 		return Place{}, "", false
 	}
 	kind := lobbyBusinessKind(firstNonEmpty(role, sc))
 	var best Place
 	score := 65.0
+	// (2.3.8) the place they're standing in wins: a bartender in the bar of a hotel works at the bar, not at the
+	// hotel tower down the street (the hotel bonus picked Aida Towers for Champanhe Hotel Bello's bartender)
+	here, hd := nearestPlace(ped.X, ped.Y)
 	for _, p := range nearestPlaces(ped.X, ped.Y, 30, nil) {
 		d := math.Hypot(p.X-ped.X, p.Y-ped.Y)
+		if p.Name == here.Name && hd <= 25 {
+			d -= 40
+		}
 		if p.Z != 0 && math.Abs(p.Z-ped.Z) > 12 {
 			continue
 		}
@@ -121,7 +131,10 @@ func observedWorkMarker(s *Snapshot, n NPC) (Place, string, bool) {
 			d -= 16
 		} else if kind != "" && strings.Contains(category, strings.ToLower(kind)) {
 			d -= 12
-		} else if !strings.Contains(category, "hotel") && !strings.Contains(category, "restaurant") && !strings.Contains(category, "shop") && !strings.Contains(category, "bar") && !strings.Contains(category, "business") && !strings.Contains(category, "apartments") {
+		} else if !strings.Contains(category, "hotel") && !strings.Contains(category, "restaurant") && !strings.Contains(category, "shop") && !strings.Contains(category, "bar") && !strings.Contains(category, "business") && !strings.Contains(category, "apartments") &&
+			!strings.Contains(category, "food") && !strings.Contains(category, "drink") && !strings.Contains(category, "gas station") && !strings.Contains(category, "services") && !strings.Contains(category, "entertainment") {
+			// (2.3.6) cafés, bakeries and restaurants ("Food & Drink"), gas stations, services and venues are
+			// workplaces too: a shopkeeper behind The Baker's Rack's counter wasn't recognised as working there
 			continue
 		}
 		if d < score {
@@ -265,7 +278,21 @@ var namedOwnerInviteAsk = regexp.MustCompile(`(?i)\b(ask|bring|call|get|introduc
 // agrees and no action chosen (or the generic BringFriend / MeetPlayer): the dedicated action, so the call really
 // happens (its own checks: a dead or missing leader isn't "called"). Never when they refuse or put it off.
 func routeWorkOwnerReply(s *Snapshot, speaker NPC, request, speech, action string, params map[string]string) (string, map[string]string) {
-	if s == nil || !C().ActionsEnabled || npcRefuses(speech) || ownerInviteLater.MatchString(request+" "+speech) {
+	if s == nil || !C().ActionsEnabled {
+		return action, params
+	}
+	// (2.4.2) asked for their manager, someone who works there (not the manager or the owner) always gets them,
+	// grumbling or not, unless they're already doing something else for the player
+	if managerAsk.MatchString(request) && (action == "" || strings.EqualFold(action, "MeetPlayer") || strings.EqualFold(action, "BringFriend") || strings.EqualFold(action, "WalkAway")) {
+		if _, _, _, leads := bizRoleOf(speaker); !leads {
+			if ped, here := s.ped(speaker.ID); here {
+				if a := actionByName("CallWorkplaceManager"); a != nil && actionEnabled("CallWorkplaceManager") && a.eligible(ped, speaker, s) {
+					return "CallWorkplaceManager", map[string]string{}
+				}
+			}
+		}
+	}
+	if npcRefuses(speech) || ownerInviteLater.MatchString(request+" "+speech) {
 		return action, params
 	}
 	if action != "" && !strings.EqualFold(action, "MeetPlayer") && !strings.EqualFold(action, "BringFriend") {

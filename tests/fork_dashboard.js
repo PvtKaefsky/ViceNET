@@ -230,6 +230,19 @@ const S = {
     });
     await Promise.all([calls, pack, plugin]);
   },
+  async 'DASH-12 tabs'() {
+    const held = [], pg = await open('quests');
+    const tab = name => pg.evaluate(name => { sessionStorage.setItem('vn-q-tab', name); tabRender().then(() => { window.ended = (window.ended || 0) + 1; }); }, name);
+    await pg.route('**/api/v1/quests?**', async r => { const response = await r.fetch(); held.push(() => r.fulfill({response})); });
+    await pg.evaluate(() => GETCACHE.clear());
+    await tab('offers'); await until(() => held.length === 1); await tab('history'); await until(() => held.length === 2);
+    await held[1](); await until(() => pg.evaluate(() => window.ended === 2), 3000);
+    const seen = () => pg.evaluate(() => [TABMODE, window.ended, document.querySelector('#main').innerHTML]);
+    const [mode, ended, page] = await seen();
+    check(mode === 0 && ended === 2, `DASH-12: after two quick clicks on tabs both page loads end (${ended}), and requests go to the companion again (${mode})`);
+    await held[0](); await sleep(500);
+    check((await seen())[2] === page && page.includes('class="on" onclick="sessionStorage.setItem(\'vn-q-tab\',\'history\')'), 'DASH-12: the answer to the first click draws nothing over the second tab');
+  },
   async 'DASH-14'() {
     const voices = ['Maria', 'Mario', 'Anna', 'Boris'].map(name => ({id: name, name, kind: 'cloned', deletable: true}));
     const pg = await open('voices', {routes: {'**/api/voices/account?**': r => r.fulfill({json: voices}), '**/api/voices/account/delete': r => r.fulfill({json: {deleted: 1}}), '**/api/voices/account/describe?**': r => r.fulfill({json: {running: false}})}});
@@ -314,7 +327,7 @@ const S = {
     await Promise.all(pages.map(pg => pg.context().close()));
   },
   async 'DASH-19'() {
-    const pg = await open('overview', {routes: {'**/api/fw/npclist*': async r => { await sleep(1500); await r.fallback(); }}});
+    const pg = await open('overview', {routes: {'**/api/settings': async r => { await sleep(1500); await r.fallback(); }}});
     await pg.click('nav a[href="#npcs"]'); await sleep(200); await pg.click('nav a[href="#log"]');
     const state = () => pg.evaluate(() => [curHash(), document.querySelector('nav a.on').getAttribute('href'), document.querySelector('#main h1').textContent].join());
     await sleep(700); const first = await state(); await sleep(3000);
@@ -399,7 +412,7 @@ const S = {
   async 'DASH-86'() {
     await post('/api/language', {code: 'ru'});
     try {
-      const pg = await open('overview', {routes: {'**/api/fw/npclist*': async r => { await sleep(1500); await r.fallback(); }}});
+      const pg = await open('overview', {routes: {'**/api/settings': async r => { await sleep(1500); await r.fallback(); }}});
       const waits = () => pg.evaluate(() => !!document.querySelector('#main .loading-page'));
       await pg.click('nav a[href="#npcs"]'); await sleep(600); const slow = await waits();
       await pg.click('nav a[href="#log"]'); await sleep(2500); await pg.click('nav a[href="#npcs"]'); await sleep(30);

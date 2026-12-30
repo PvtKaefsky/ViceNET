@@ -57,7 +57,7 @@ func loadRuntimeExtras() {
 				if e1 != nil || e2 != nil {
 					return
 				}
-				n := enName(c[0])
+				n := gameName(c[0])
 				if kind != "" && !strings.Contains(strings.ToLower(n), strings.ToLower(kind)) {
 					n = kind
 				}

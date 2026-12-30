@@ -90,7 +90,40 @@ func closeSeverBusiness(place string) (int, error) {
 
 	wrMu.Lock()
 	changed := false
+	var handedBack []string
 	for _, p := range wr.Props {
+		// (2.4.1) a business that was someone else's before (bought, or taken on the dashboard) goes back to them,
+		// and so does the building when it came with it; one that was only ever the player's is removed
+		for i := range p.Businesses {
+			b := &p.Businesses[i]
+			if b.Operator != "player" || !matches(b.Name) || b.PrevOwnerID == "" || b.PrevOwnerID == "player" || !actorAliveLocked(b.PrevOwnerID) {
+				continue
+			}
+			prev := b.PrevOwnerID
+			if b.IncludesProperty && p.OwnerID == "player" {
+				back := p.PrevOwnerID
+				if a := wr.Acquisitions[b.AcquisitionID]; a != nil && a.BuildingOwnerID != "" {
+					back = a.BuildingOwnerID
+				}
+				if back != "" && back != "player" {
+					p.PrevOwnerID, p.PrevOwnerType = "player", "player"
+					p.OwnerID, p.OwnerType, p.OwnershipSource = back, ownerTypeFor(back), "returned"
+				}
+			}
+			b.PrevOwnerID, b.OwnerID, b.Operator = "player", prev, ""
+			b.ManagerID = prev
+			for j := len(b.PrevManagerIDs) - 1; j >= 0; j-- { // their manager before, when still around
+				if m := b.PrevManagerIDs[j]; m != "player" && actorAliveLocked(m) {
+					b.ManagerID = m
+					break
+				}
+			}
+			b.ManagerSource = "returned"
+			b.AcquisitionID, b.AcquiredTxID, b.AcquiredGameDate, b.PurchasePrice, b.IncludesProperty = "", "", "", 0, false
+			p.Revision++
+			changed = true
+			handedBack = append(handedBack, b.Name+" → "+ownerNameLocked(prev))
+		}
 		for _, b := range p.Businesses {
 			if b.Operator == "player" && matches(b.Name) {
 				if p.BusinessID == b.ID {
@@ -115,6 +148,10 @@ func closeSeverBusiness(place string) (int, error) {
 		saveWorldLocked()
 	}
 	wrMu.Unlock()
+	for _, h := range handedBack {
+		docWrite("world", "back to its previous owner: "+h)
+		worldEvent("business.owner_changed", map[string]any{"how": "returned", "business": h}, h)
+	}
 
 	for _, e := range fired {
 		finishSeverRemoval(e, "the business at "+e.WorkName+" closed down")

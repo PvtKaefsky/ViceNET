@@ -127,6 +127,13 @@ var questTextParts = map[string]string{
 	"at {1}: {2} game minutes to go":                            "на месте: {1}, осталось игровых минут: {2}",
 	"be at {1} by {2}":                                          "будьте на месте: {1}, срок: {2}",
 	"talk to {1} ({2} of {3})":                                  "поговорите: {1} ({2} из {3})",
+	"Listen to {1}":                                             "Выслушайте: {1}",
+	"Talk to {1} about {2}":                                     "Поговорите: {1}, тема: {2}",
+	"{1}: let {2} talk to you in person ({3} of 2 lines)":       "{1}. Дайте высказаться при встрече: {2} (реплик: {3} из 2)",
+	"{1}: bring it up with {2}":                                 "{1}. Начните разговор об этом: {2}",
+	"{1}: ask {2} about it yourself":                            "{1}. Спросите об этом сами: {2}",
+	"{1}: wait for {2}'s answer":                                "{1}. Дождитесь ответа: {2}",
+	"{1}: bring up the money with {2}":                          "{1}. Заговорите о деньгах: {2}",
 	"go back to {1}":                                            "вернитесь: {1}",
 	"text {1} how it went":                                      "напишите, как всё прошло: {1}",
 	"tell {1} in person":                                        "расскажите при встрече: {1}",
@@ -217,8 +224,8 @@ func questTextStep(q Quest, o *QuestObjective) string {
 }
 
 // questTextStored returns the words of the step o of q in Russian where the language is ru, else what objWords gives.
-// Places keep their stored names. A step's own description is looked up in the dictionary only. People have their display
-// names, and what a person or the AI wrote stays as it is.
+// Places keep their stored names. A step's own description is looked up in the dictionary only, apart from "Listen to" and
+// a person's name. People have their display names, and what a person or the AI wrote stays as it is.
 func questTextStored(q Quest, o *QuestObjective) string {
 	w := objWords(q, o)
 	if o == nil || curLang().Code != "ru" {
@@ -232,6 +239,9 @@ func questTextStored(q Quest, o *QuestObjective) string {
 	if o.Description != "" && !worded && w != objWords(q, &bare) && !questTextJoins(q, o) {
 		if i := questTextInCar.FindStringIndex(w); i != nil && o.Type == "AcquireVehicle" {
 			return firstNonEmpty(hudText(w[:i[0]]), questTextStored(q, &bare)) + questTextInCar.ReplaceAllString(w[i[0]:], " (внутри: $1)")
+		}
+		if strings.HasPrefix(w, "Listen to ") {
+			return questTextOf(w)
 		}
 		return hudText(w)
 	}
@@ -274,7 +284,7 @@ func questTextStored(q Quest, o *QuestObjective) string {
 		"{goal}", pStr(o, "goal"),
 		"{info}", pStr(o, "info"),
 		"{item}", pStr(o, "item"),
-		"{options}", strings.Join(decisionOptions(o), " или "),
+		"{options}", landlordOptionsShown(q, o),
 		"{amount}", commas(int(pNum(o, "amount", 0))),
 		"{said}", said,
 	).Replace(t)
@@ -369,7 +379,7 @@ func questTextNames(s string) string {
 
 // questTextQuotes matches the templates of questTextParts that hold a goal, a question, options, an item or a purpose, which
 // the companion did not word.
-var questTextQuotes = regexp.MustCompile(`^[^{]*\{1\}: \{2\}$|gave|have \{1\}|turned up`)
+var questTextQuotes = regexp.MustCompile(`^[^{]*\{1\}: \{2\}$|gave|have \{1\}|turned up|about \{2\}`)
 
 // questTextPerson returns the longest name of a person that s starts with, or an empty string.
 func questTextPerson(s string) string {
@@ -392,7 +402,7 @@ func questTextFill(s string) (string, bool) {
 			continue
 		}
 		switch t.key {
-		case "{1} died", "{1} is dead":
+		case "{1} died", "{1} is dead", "Listen to {1}", "Talk to {1} about {2}":
 			if questTextPerson(m[1]) != m[1] {
 				continue
 			}
@@ -525,7 +535,7 @@ func questTextPublic(q Quest) map[string]string {
 	}
 	for _, o := range q.Objectives {
 		keep(objWords(q, o), questTextStored(q, o))
-		keep(o.Progress, questTextOf(o.Progress))
+		keep(o.Progress, questTextOf(landlordProgress(q, o)))
 	}
 	keep(q.EndReason, questTextOf(q.EndReason))
 	return known

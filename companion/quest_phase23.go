@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,8 @@ import (
 type qSig struct {
 	PlayerLines int  // lines you said to them, in person, since the step started
 	Replies     int  // their answers to you, in person
+	NPCLines    int  // (2.4.2) every line they said to you in person since the step started (answered or not)
+	NPCChars    int  // (2.4.2) how much they said in those lines
 	Texted      bool // you texted them since the step started
 	Agreed      bool // PersuadeNPC: they said yes
 	Told        bool // ObtainInformation: they told you
@@ -42,6 +45,7 @@ type qSig struct {
 	Epoch        int             // bumped by sigReset: a judgement that finishes after the step moved on is dropped
 	Outcomes     map[string]bool // TopicIntroduced, TopicAcknowledged, QuestionAsked, InformationProvided, OfferMade, AgreementReached, OfferRejected, PaymentRequested, PaymentAgreed, PaymentRefused, MessageDelivered
 	RaisedBy     string          // who brought the topic up first: "player" or "npc"
+	PlayerRaised bool            // (2.3.9) the player brought it up at some point (they may not have been first)
 	Evidence     []string        // the lines that counted, with who said them
 	topicJudging bool
 }
@@ -179,6 +183,8 @@ func questHeard(speaker, target, text string) {
 				noteTxnLine(q, o, n.ID, text)
 				qSigMu.Lock()
 				sg := sigOfLocked(k)
+				sg.NPCLines++
+				sg.NPCChars += len(strings.TrimSpace(text))
 				answered := sg.PlayerLines > 0
 				if answered {
 					sg.Replies++
@@ -271,6 +277,38 @@ func judgeStep(q Quest, o QuestObjective, line, who string) {
 		qSigMu.Unlock()
 	}()
 	n, _ := apiPerson(stepActor(&q, &o))
+	// (2.4.4) a decision between accepting and refusing (a business visit's "accept / refuse / end"): a clear yes
+	// or no is read from the line itself. "sure *signs* This is great" was asked of the model, which answered
+	// "refuse" and sent the mission down the wrong branch. Only an unclear line is asked about (and then with what
+	// each option means).
+	if o.Type == "MakeDecision" {
+		opts := decisionOptions(&o)
+		acc, ref := -1, -1
+		for i, op := range opts {
+			switch strings.ToLower(strings.TrimSpace(op)) {
+			case "accept", "agree", "yes", "accept the deal", "join the deal":
+				acc = i
+			case "refuse", "decline", "no", "refuse the deal", "decline the deal":
+				ref = i
+			}
+		}
+		if acc >= 0 && ref >= 0 {
+			pick := 0
+			switch {
+			case bizSaysYes(line) && !gunNegRe.MatchString(line):
+				pick = acc + 1
+			case bizRefusalRe.MatchString(line) || bizSaysNo(line):
+				pick = ref + 1
+			}
+			if pick > 0 {
+				qSigMu.Lock()
+				sigOfLocked(k).Chosen = pick
+				qSigMu.Unlock()
+				docWrite("quests", fmt.Sprintf("%s (%s): %q -> %s (read from the line)", q.Title, o.Type, truncate(line, 80), opts[pick-1]))
+				return
+			}
+		}
+	}
 	var question string
 	switch o.Type {
 	case "PersuadeNPC":
@@ -283,7 +321,7 @@ func judgeStep(q Quest, o QuestObjective, line, who string) {
 		for i, op := range opts {
 			fmt.Fprintf(&b, "%d. %s\n", i+1, op)
 		}
-		question = fmt.Sprintf("%s had to choose, and tell %s, one of these:\n%s%s just said to %s: %q\nWhich option did %s clearly choose in that line? Answer only the number, or 0 if none was clearly chosen.", playerName(), n.Name, b.String(), playerName(), n.Name, line, playerName())
+		question = fmt.Sprintf("%s had to choose, and tell %s, one of these:\n%s%s just said to %s: %q\nWhich option did %s clearly choose in that line? (accept = said yes / agreed / signed / took the offer; refuse = said no / turned it down; end = sent them away without an answer.) Answer only the number, or 0 if none was clearly chosen.", playerName(), n.Name, b.String(), playerName(), n.Name, line, playerName())
 	default:
 		return
 	}
@@ -403,6 +441,13 @@ func questPersonNote(n NPC) []string {
 
 // ---------------------------------------------------------------- the steps
 
+// listenStep (2.4.2): a SpeakToNPC step where the player hears someone out (its description says so).
+var listenStepRe = regexp.MustCompile(`(?i)^\W*(listen|hear|let \w+ (explain|talk|pitch|tell))\b|\b(listen to|hear (out|him|her|them|the)|hear \w+'?s? (pitch|offer|proposal|story|side|plan)|let (him|her|them) (explain|pitch|talk))\b`)
+
+func listenStep(o *QuestObjective) bool {
+	return o.Type == "SpeakToNPC" && !pBoolDef(o, "requirePlayerInitiation", false) && listenStepRe.MatchString(o.Description)
+}
+
 func init() {
 	speakParams := []objParam{{"actorId", "string", "their ViceNet ID (default: the giver)", false}, {"exchanges", "number", "your lines they answer (default 2)", false},
 		{"topic", "string", "(2.2.36) what the talk has to be about (\"Ray's $500 debt\"): a greeting or small talk doesn't count", false},
@@ -422,11 +467,27 @@ func init() {
 			if need < 1 {
 				need = 1
 			}
+			// (2.4.2) a listening step ("Listen to Jimmy's pitch", "Hear her out"): done once they've said their piece
+			// to you in person: two lines, or one long one, since the step started. No judging of who raised what (a
+			// pitch with "no cash needed" waited forever on the money being "brought up")
+			if listenStep(o) {
+				if sg.NPCLines >= 2 || sg.NPCLines >= 1 && sg.NPCChars >= 160 {
+					return objResult{Done: true}
+				}
+				return objResult{Progress: fmt.Sprintf("%s: let %s talk to you in person (%d of 2 lines)", firstNonEmpty(o.Description, "Listen to "+n.Name), n.Name, sg.NPCLines)}
+			}
 			if topic := stepTopic(o); topic != "" { // (2.2.36) the talk has to be about the thing
 				if ok, why := topicStepDone(o, sg); ok && sg.Replies >= 1 {
 					return objResult{Done: true}
 				} else {
-					return objResult{Progress: fmt.Sprintf("talk to %s about %s (%s)", n.Name, topic, why)}
+					// (2.3.9) in plain words: the step's own description, then what's left to do
+					hint := map[string]string{
+						"not brought up yet":               "bring it up with " + n.Name,
+						"you have to bring it up":          "ask " + n.Name + " about it yourself",
+						"they haven't answered to it yet":  "wait for " + n.Name + "'s answer",
+						"the money hasn't been brought up": "bring up the money with " + n.Name,
+					}[why]
+					return objResult{Progress: fmt.Sprintf("%s: %s", firstNonEmpty(o.Description, "Talk to "+n.Name+" about "+topic), firstNonEmpty(hint, why))}
 				}
 			}
 			if sg.Replies >= need {

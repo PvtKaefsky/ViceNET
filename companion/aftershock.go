@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -87,4 +88,30 @@ func vibeCounts(id, trigger string, vibe int) int {
 	}
 	docWrite("mood", fmt.Sprintf("%s: %+d after a fright on the road, nothing the player said: not held against them", npcName(id), vibe))
 	return 0
+}
+
+// strainedText: somebody who has known the player for long, with less liking than none. "Close: you like them and it
+// shows", "acquaintance, you don't like them" and "enemy" could stand in one prompt for the same person. A companion or
+// an employee is never an enemy for it: they're still with the player, sore or cool. "" when it isn't that.
+func strainedText(key string, r Relation) string {
+	if (r.A != "player" && r.B != "player") || r.Affinity >= 0 || r.Familiarity < 2*C().FriendAt {
+		return ""
+	}
+	_, staff := employeeByKey(key)
+	if relationLevel(r) == "enemy" && !staff && !isCompanionKey(key) {
+		return "" // a real enemy
+	}
+	if r.Affinity > -15 {
+		return "you know them very well and you're on their side, but it has been a bit cool between you lately"
+	}
+	return "you know them very well and you're still with them, but you're sore at them over things they did: it can show (short, dry, a complaint), it isn't hostility"
+}
+
+// playerRelation: strainedText for a person by id or key.
+func playerRelation(id string) string {
+	k := relKey(id)
+	if k == "" || k == "player" {
+		return ""
+	}
+	return strings.TrimSpace(strainedText(k, getRelation(k, "player")))
 }

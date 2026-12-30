@@ -48,6 +48,7 @@
 | Name writer | companion | The companion code that sends a person's name to the `meta` role and asks for its Cyrillic form, at most three times per name. | `askNameForm`, `namePrompt` | name translator |
 | Name form | companion | The Cyrillic form of a name that the name writer received and accepted, kept in `i18n\ru.json` under the key `\x00name:<name>`, shown for the name and matched in Russian text. | `nameFormKey`, `nameFormAnswer` | transliteration |
 | Stored name | companion | The name of a place in ViceNet's game data, used in saves, actions, searches and `/api/v1` replies. | `Place.Name` | English name, original name |
+| Old place name | companion | A name that a place had in an earlier version of the game data and that only texts and jobs of earlier saves hold. | `tools/fork_place_old_names.tsv` | |
 | Russian name | companion | The words of the Russian game that ViceNet keeps for a place's stored name, shown on the phone with the language `ru`. | `placeRu`, `companion/fork_places_ru.json` | translated name, name form |
 | Placeholder text | companion | A description of a game line's kind that `speechContexts` holds after `viConvLabels` is merged into it, shown in parentheses over the speaker until the line's words are written down. | `speechContexts`, `onVanillaSpeech` | game-line label |
 | Save chain | companion | A named set of save files, one of which is current, that keeps its own people, memories, relations, phone, staff and jobs. | `cfg.SaveChain`, `chainDir` | save slot, profile |
@@ -90,4 +91,7 @@
 | Importance of a line | companion | A number from 0 to 9 that a spoken line gets from its words, which counts towards whether it becomes a memory. | `lineImportance` | priority |
 | Outing | companion | A job of the category `hangout`, in which the player spends time with one or more people and no money is paid, `встреча` in Russian. | `HangoutInfo` | party, meeting |
 | World Registry | companion | The records of a save chain on who owns, runs and belongs to what: properties, organizations, offices, gang territory and official vehicles, `Реестр мира` in Russian. | `companion/worldreg.go`, `world_registry.json` | Living World |
+| Own place | companion | A property or business of the World Registry that belongs to the player and can be named by words such as `your office` or `твой офис`. | `playerPropertyPlace`, `ownPlaceWords` | |
+| Landlord job | companion | A job about property, such as overdue rent or an offer to buy a building, whose template fixes the options of the player's decision. | `landlordOptions` | rent quest |
 | Question about an earlier save | companion | The question whether to wipe what ViceNet recorded after the point an earlier save goes back to, asked in the game and on the dashboard. | `rollbackAsk`, `saveAskShow` | rollback prompt |
+| Purchase question | companion | The question whether to buy a business at the agreed price, asked in the game when a price is named and when the player agrees to it. | `purchasePopup`, `purchaseAsk` | purchase popup |

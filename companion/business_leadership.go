@@ -494,6 +494,14 @@ func bizStatementLocked(b WRBusinessRef, p WRProperty, role string, n NPC) strin
 	owner, ownerUp := bizPersonLocked(b.OwnerID)
 	mgr, mgrUp := bizPersonLocked(b.ManagerID)
 	bowner := ownerWordsLocked(p)
+	for _, nm := range []string{owner, mgr, bowner} { // (2.3.8) names they're given as facts: never masked
+		toldName(n.Key, nm)
+	}
+	for _, id := range append([]string{b.PrevOwnerID}, b.PrevManagerIDs...) {
+		if nm, _ := bizPersonLocked(id); nm != "" {
+			toldName(n.Key, nm)
+		}
+	}
 	where := b.Name
 	if !strings.EqualFold(b.Name, p.Name) {
 		where += " (in " + p.Name + ")"
@@ -511,7 +519,11 @@ func bizStatementLocked(b WRBusinessRef, p WRProperty, role string, n NPC) strin
 		if p.OwnerID == b.OwnerID || sameVNLocked(p.OwnerID, n.VNID) {
 			s.WriteString(" You own the building too.")
 		} else {
-			fmt.Fprintf(&s, " The building belongs to %s: you rent.", bowner)
+			if wr.Orgs[p.OwnerID] != nil || p.OwnerID == "player" {
+				fmt.Fprintf(&s, " The building belongs to %s: you rent.", bowner)
+			} else {
+				fmt.Fprintf(&s, " The building belongs to %s, your landlord: you rent from them and know them personally (their full name too).", bowner)
+			}
 		}
 	case "manager":
 		fmt.Fprintf(&s, "[YOUR WORKPLACE] You manage %s.", where)
@@ -526,12 +538,17 @@ func bizStatementLocked(b WRBusinessRef, p WRProperty, role string, n NPC) strin
 			}
 		}
 		if p.OwnerID != b.OwnerID {
-			fmt.Fprintf(&s, " The building belongs to %s (the landlord).", bowner)
+			if wr.Orgs[p.OwnerID] != nil || p.OwnerID == "player" {
+				fmt.Fprintf(&s, " The building belongs to %s (the landlord).", bowner)
+			} else {
+				fmt.Fprintf(&s, " The building belongs to %s, the landlord: you know them personally (their full name too) and deal with them about the place.", bowner)
+			}
 		}
 	default:
 		fmt.Fprintf(&s, "[YOUR WORKPLACE] You work at %s.", where)
 		if b.OwnerID == "player" {
-			fmt.Fprintf(&s, " %s owns it: you work for %s.", pl, pl)
+			// (2.4.4) the place's own staff (a club keeps them, 2.4.5): employed through an outside staffing firm
+			fmt.Fprintf(&s, " %s owns it: %s is your boss, and you treat him that way. You're employed through an outside staffing firm that runs the staff here, not on %s's own payroll.", pl, pl, pl)
 		} else if owner != "" {
 			fmt.Fprintf(&s, " The owner is %s%s.", owner, map[bool]string{true: "", false: " (who died)"}[ownerUp])
 		}
@@ -579,12 +596,28 @@ func bizStatementLocked(b WRBusinessRef, p WRProperty, role string, n NPC) strin
 		if a := openSaleLocked(b.ID); a != nil {
 			fmt.Fprintf(&s, " [SALE] You offered %s %s for $%s (%s).", pl, b.Name, commas(a.AgreedPrice), map[bool]string{true: "with the building", false: "the business only"}[a.IncludesProperty])
 			if a.PlayerAccepted {
-				s.WriteString(" They accepted: close it with SellBusiness when the money's to change hands.")
+				s.WriteString(" They accepted.")
 			} else {
 				s.WriteString(" They haven't said yes yet.")
 			}
+			s.WriteString(" The purchase is confirmed by them on the spot (a purchase confirmation in front of them): nobody needs to be called, and no papers or lawyers are needed. They have the money: never say you can't see it, never doubt it, and never call them crazy, unwell or a threat for saying so.")
 		} else if role == "owner" || b.ManagerCanSell {
 			fmt.Fprintf(&s, " If %s wants to buy it: name a price with OfferBusinessForSale, or turn it down.", pl)
+		}
+	}
+	// (2.4.2) who they are to it, never another role
+	switch role {
+	case "owner":
+		s.WriteString(" You ARE the owner yourself: never say you're the owner's lawyer, employee, assistant or representative, or that you need to ask the owner.")
+	case "manager":
+		s.WriteString(" You're the manager, not the owner: never claim to own it.")
+	}
+	// (2.4.2) a buyer is taken seriously: helpful, not stand-offish
+	if b.OwnerID != "player" {
+		if role == "worker" {
+			fmt.Fprintf(&s, " If %s wants to buy the place: take it seriously and be helpful (a buyer could be your next boss): say who owns and who runs it, and offer to get them. Never brush them off, laugh it off, or ask them to prove they can pay.", pl)
+		} else {
+			fmt.Fprintf(&s, " A buyer is good news: if %s wants to buy, be accommodating and businesslike: no stalling, no lectures, no asking for proof of funds, papers or lawyers. Name your price, or say plainly why not.", pl)
 		}
 	}
 	return s.String()
@@ -634,6 +667,14 @@ func bizContactsOf(n NPC) []vipContact {
 	}
 	if w.role != "manager" {
 		add(b.ManagerID, "manager of "+b.Name, "manager")
+	}
+	// (2.4.0) the building's owner: the business's owner rents from them and the manager deals with them, so both
+	// know them personally, by their full name (an organization owning it isn't a person: not listed)
+	if (w.role == "owner" || w.role == "manager") && b.OwnerID != "player" {
+		var q WRProperty
+		if effectiveLocked("property", w.property.ID, &q) && q.OwnerID != "" && q.OwnerID != b.OwnerID && wr.Orgs[q.OwnerID] == nil {
+			add(q.OwnerID, "owns the building "+b.Name+" is in (the landlord)", "landlord")
+		}
 	}
 	return out
 }
@@ -685,8 +726,17 @@ func inviteWorkplaceLeader(s *Snapshot, speaker NPC, role string) (string, error
 	if visiting(leader.Key) { // a repeated ask: the same visit, nobody new
 		return leader.Name + " is already on the way", nil
 	}
-	reason := fmt.Sprintf("%s called you (the %s of %s) to come and see %s there", speaker.Name, role, b.Name, playerName())
-	return startVisit(leader, speaker.ID, false, reason)
+	// (2.4.4) they come for the customer, on business: not to see the employee as a friend
+	who := "a customer"
+	if leader.KnowsName {
+		who = playerName()
+	}
+	asked := ""
+	if t, at := lastPlayerLineTo(speaker.ID); t != "" && time.Since(at) < 10*time.Minute {
+		asked = fmt.Sprintf(" (they said: %q)", truncate(t, 140))
+	}
+	reason := fmt.Sprintf("you're the %s of %s, at work: your employee %s called you over because %s there asked for the %s%s. Go straight to them and deal with it, businesslike: you came on business, not to visit a friend (a nod to %s at most)", role, b.Name, speaker.Name, who, role, asked, firstNonEmpty(speaker.First, speaker.Name))
+	return startVisit(leader, "player", false, reason)
 }
 
 // bizLeaderNear: someone the player might mean (for the dashboard and tests): the business within r of (x, y).
@@ -776,4 +826,44 @@ func playerBusinessView(name string) (map[string]any, bool) {
 		}
 	}
 	return nil, false
+}
+
+// workplaceLeaderNamed: "owner" or "manager" when name is (the first name of) the owner or the manager of the
+// business n works at, owns or manages, and they can be called; "" otherwise.
+func workplaceLeaderNamed(n NPC, name string) string {
+	name = strings.ToLower(strings.TrimSpace(latinNames(name)))
+	if name == "" || !C().WorldRegistry {
+		return ""
+	}
+	b, _, _, ok := bizRoleOf(n)
+	if !ok {
+		if w, ok2 := npcWorkplaceOwner(n, nil); ok2 && w.business.ID != "" {
+			b, ok = w.business, true
+		}
+	}
+	if !ok {
+		return ""
+	}
+	s := currentWorld()
+	for _, role := range []string{"owner", "manager"} {
+		id := b.OwnerID
+		if role == "manager" {
+			id = b.ManagerID
+		}
+		if id == "" || id == "player" {
+			continue
+		}
+		v, ok := actorView(id)
+		if !ok || v.Name == "" {
+			continue
+		}
+		full := strings.ToLower(v.Name)
+		first := strings.Fields(full)[0]
+		if name == full || name == first || strings.HasPrefix(full, name+" ") {
+			if workplaceLeaderCallable(n, s, role) {
+				return role
+			}
+		}
+	}
+	return ""
 }

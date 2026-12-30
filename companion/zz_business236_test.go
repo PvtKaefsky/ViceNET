@@ -501,3 +501,137 @@ func TestHeartsVoiceAnswer236(t *testing.T) {
 		t.Fatal("a spoken yes answers it")
 	}
 }
+
+func TestPriceParse236(t *testing.T) {
+	for in, want := range map[string]int{"2400000": 2400000, "2.4e+06": 2400000, "2,400,000": 2400000, "$85,000": 85000, "85k": 85000, "$2.4 million": 2400000} {
+		if got := parsePrice(in); got != want {
+			t.Fatalf("%q: %d", in, got)
+		}
+	}
+}
+
+// accepting with more money than asked and the money right there closes the sale at the agreed price
+func TestAcceptWithCash236(t *testing.T) {
+	worldTestReset(t)
+	loadStaff()
+	p, b := biz236Setup(t, "Rack Test Bakery", 5600, 5600)
+	ps := biz236People(t, '>', "Tara Seller")
+	biz236Bind(t, b.OwnerID, ps[0])
+	seller := npcSnapshot(ps[0].Key)
+	v := businessValue(b, p, false)
+	a, err := offerBusinessForSale(seller, v, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pm := biz236Money(t, payDone)
+	if bizOfferHeard(seller.Key, "how about $1,000?") {
+		t.Fatal("a lower counter-offer is no yes")
+	}
+	if !bizOfferHeard(seller.Key, "deal, we have the 4 million in cash right here.") {
+		t.Fatal("a yes with the money")
+	}
+	// (2.4.2) the pop-up's Purchase closes it at the agreed price; no money taken for now
+	if err := purchaseConfirmed(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	done := biz236Wait(t, a.ID, func(x WRAcquisition) bool { return x.Status == "completed" && x.Notified })
+	if pm.calls.Load() != 0 || done.Transaction.Amount != v || !done.OnScreen {
+		t.Fatalf("confirmed on screen at the agreed price, no money moved: %d calls, $%d", pm.calls.Load(), done.Transaction.Amount)
+	}
+	if bb, _, _ := businessByID(b.ID); bb.OwnerID != "player" {
+		t.Fatal("the player's now")
+	}
+}
+
+// the people on someone's World list keep their names in what they say
+func TestWorldListNamesKept236(t *testing.T) {
+	worldTestReset(t)
+	_, b := biz236Setup(t, "Name Test Cafe", 5700, 5700)
+	ps := biz236People(t, '?', "Tom Manager", "Shanelle")
+	biz236Bind(t, b.ManagerID, ps[0])
+	own, _ := resolveBusinessOwner(b)
+	first := strings.Fields(own.Name)[0]
+	withNPC(ps[1].Key, func(n *NPC) { n.Name = first }) // someone else around with the owner's first name
+	worldNamesMu.Lock()
+	worldNamesBy = map[string]worldNames{}
+	worldNamesMu.Unlock()
+	line := own.Name + " owns it. " + first + " lets me sell it."
+	if got := naturalizeRefs(ps[0].Key, "player", line, false); got != line {
+		t.Fatalf("the owner's name stays: %q", got)
+	}
+}
+
+func TestPriceWords239(t *testing.T) {
+	for in, want := range map[string]int{"The asking price is four million. Cash.": 4000000, "two point four million, lock, stock": 2400000,
+		"eighty-five thousand and it's yours": 85000, "half a million": 500000, "$4 million": 4000000, "no number here": 0} {
+		if got := priceSaid(in); got != want {
+			t.Fatalf("%q: %d", in, got)
+		}
+	}
+}
+
+// a price said for the business (no action) is the offer, and "I have the cash" closes it
+func TestSpokenOffer239(t *testing.T) {
+	worldTestReset(t)
+	loadStaff()
+	p, b := biz236Setup(t, "Spoken Test Cafe", 5800, 5800)
+	ps := biz236People(t, '@', "Randy Seller")
+	biz236Bind(t, b.OwnerID, ps[0])
+	seller := npcSnapshot(ps[0].Key)
+	v := businessValue(b, p, false) * 12 // well over its value: theirs to ask
+	noteSaleOffer(seller, "im ready to purchase", "Fine. The asking price is "+commas(v)+" dollars, cash.")
+	noteSaleOffer(seller, "im ready to purchase", "The asking price is $"+commas(v)+". Cash. No contingencies.")
+	if !businessOfferOpen(seller) {
+		t.Fatal("the spoken price is an offer")
+	}
+	pm := biz236Money(t, payDone)
+	if !bizOfferHeard(seller.Key, "i have the full cash. $"+commas(v)) {
+		t.Fatal("yes with the money")
+	}
+	wrMu.Lock()
+	var id string
+	for k, a := range wr.Acquisitions {
+		if a.BusinessID == b.ID {
+			id = k
+		}
+	}
+	wrMu.Unlock()
+	if err := purchaseConfirmed(id); err != nil { // (2.4.2) Purchase on the pop-up
+		t.Fatal(err)
+	}
+	biz236Wait(t, id, func(x WRAcquisition) bool { return x.Status == "completed" })
+	if pm.calls.Load() != 0 {
+		t.Fatal("no money moved for now")
+	}
+}
+
+// (2.4.2) Cancel on the pop-up turns the offer down
+func TestPurchaseCancel242(t *testing.T) {
+	worldTestReset(t)
+	p, b := biz236Setup(t, "Cancel Test Shop", 5900, 5900)
+	ps := biz236People(t, '#', "Cara Seller")
+	biz236Bind(t, b.OwnerID, ps[0])
+	a, err := offerBusinessForSale(npcSnapshot(ps[0].Key), businessValue(b, p, false), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	purchaseCancelled(a.ID)
+	if businessOfferOpen(npcSnapshot(ps[0].Key)) {
+		t.Fatal("cancelled: no offer open")
+	}
+	if err := purchaseConfirmed(a.ID); err == nil {
+		t.Fatal("a cancelled offer can't be bought")
+	}
+}
+
+func TestTopicPlayerRaisedLater239(t *testing.T) {
+	o := &QuestObjective{Type: "SpeakToNPC", Params: map[string]any{"topic": "the zoning request", "requirePlayerInitiation": true, "requiredIntent": "request_payment"}}
+	sg := qSig{Outcomes: map[string]bool{"TopicIntroduced": true, "TopicAcknowledged": true}, RaisedBy: "npc"}
+	if ok, _ := topicStepDone(o, sg); ok {
+		t.Fatal("they raised it, you never did")
+	}
+	sg.PlayerRaised = true
+	if ok, why := topicStepDone(o, sg); !ok {
+		t.Fatal("you asked about it later: done", why)
+	}
+}

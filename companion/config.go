@@ -204,9 +204,10 @@ type Config struct {
 	QuestNotifications            bool             `json:"quest_notifications_enabled"`
 	QuestAllowMultipleActive      bool             `json:"quest_allow_multiple_active"`
 	QuestDebug                    bool             `json:"quest_debug_enabled"`
-	QuestIntel                    bool             `json:"quest_intel_enabled"` // (2.2.7) IntelEngine writes jobs your contacts offer you
-	QuestIntelMinutes             int              `json:"quest_intel_minutes"` // (2.2.7) real minutes between IntelEngine's job offers (at least)
-	QuestInPerson                 bool             `json:"quest_in_person"`     // (2.2.38) people you know ask you for help face to face
+	QuestIntel                    bool             `json:"quest_intel_enabled"`      // (2.2.7) IntelEngine writes jobs your contacts offer you
+	QuestIntelMinutes             int              `json:"quest_intel_minutes"`      // (2.2.7) real minutes between IntelEngine's job offers (at least)
+	QuestMaxDeliveryShare         int              `json:"quest_max_delivery_share"` // (2.4.9) of the last 6 jobs contacts texted, at most this share (%) pickups and deliveries (100: no limit)
+	QuestInPerson                 bool             `json:"quest_in_person"`          // (2.2.38) people you know ask you for help face to face
 	QuestInPersonCooldownMin      int              `json:"quest_in_person_cooldown_min"`
 	CompanionCasualQuests         bool             `json:"companion_casual_quests"`     // (2.2.39) companions can ask for small things in person and be part of jobs (never receiving)
 	HangoutInvites                bool             `json:"hangout_invites"`             // (2.2.41) friends text hangout invitations now and then
@@ -327,6 +328,12 @@ type Config struct {
 	StaffSandbox                bool                `json:"staff_sandbox"`                  // (2.2.29) occupation-based staff activity at work
 	WorkMaxHeightM              float64             `json:"work_max_height_m"`              // (2.2.55) how far above / below the work spot still counts as at work
 	WorldRegistry               bool                `json:"world_registry"`                 // (2.2.56) the World Registry's knowledge in prompts and IntelEngine
+	OwnedPlaceClearStaff        bool                `json:"owned_place_clear_staff"`        // (2.4.0) the game's own staff taken out of places the player owns (no trespass warnings there)
+	FameReactions               bool                `json:"fame_reactions"`                 // (2.4.1) officials with the player are recognised: bystanders react, nobody asks them for ID
+	OwnedPlaceSecurity          string              `json:"owned_place_security"`           // (2.4.4) "full": no wanted level inside a place the player owns; "off"
+	NativeAnchorMax             int                 `json:"native_anchor_max"`              // (2.4.6) the most automatic workplace positions kept per place (1-30)
+	BuildingFallback            bool                `json:"building_fallback"`              // (2.4.8) buildings nobody registered become private residences with a street address
+	BuildingFallbackSpacing     float64             `json:"building_fallback_spacing_m"`    // (2.4.8) no building registered within this of another property or catalogued place (8-80 m)
 	WorldPartySplit             int                 `json:"world_party_split"`              // (2.2.56) % of partisan office holders in the Republican Party (the rest Democratic)
 	WorldIndependentShare       int                 `json:"world_independent_share"`        // (2.2.56) % of partisan office holders who are independent
 	WorldEventChance            int                 `json:"world_event_chance"`             // (2.2.56) % of IntelEngine jobs that are a political, government, property or gang event
@@ -671,6 +678,7 @@ func defaultConfig() *Config {
 		QuestAllowMultipleActive:      true,
 		QuestIntel:                    true, // (2.2.7)
 		QuestIntelMinutes:             40,   // (2.2.7)
+		QuestMaxDeliveryShare:         35,   // (2.4.9)
 		QuestInPerson:                 true, // (2.2.38)
 		QuestInPersonCooldownMin:      45,
 		CompanionCasualQuests:         true,
@@ -816,6 +824,12 @@ func defaultConfig() *Config {
 		StaffSandbox:                  true,
 		WorkMaxHeightM:                8,
 		WorldRegistry:                 true,
+		OwnedPlaceClearStaff:          true,
+		FameReactions:                 true,
+		OwnedPlaceSecurity:            "full",
+		NativeAnchorMax:               10,
+		BuildingFallback:              true,
+		BuildingFallbackSpacing:       20,
 		WorldPartySplit:               50,
 		WorldIndependentShare:         8,
 		WorldEventChance:              15,
@@ -1588,6 +1602,8 @@ func loadConfig(dir string) {
 	if versionLess(c.ConfigVersion, "2.1.58") { // (2.1.58: PR #6 lands here; it only changes lines still as they came)
 		c.PairedAnims = fixPairedList(c.PairedAnims) // the game's own hug, kiss and handshake
 	}
+	// the gang greeting is a dap (pairedanim.go)
+	c.PairedAnims = dapUpName(c.PairedAnims)
 	if c.PocketTTSPort == 0 { // (2.1.14) Pocket-TTS's settings
 		c.PocketTTSPort, c.PocketTTSClone, c.PocketTTSThreads = 8891, true, 2
 	}

@@ -37,6 +37,15 @@ func init() {
 	carWordsRe = orRussian(carWordsRe, `(?:его|е[её]|их|эт(?:а|у|ой|от)|т(?:а|у|ой|от)) (?:\pL+(?:ую|ый|ая) )?`+
 		`(?:машин[аыеу]|тачк[аиеу]|авто|автомобил(?:ь|я|ю|е|ем)|(?:грузовик|фургон|внедорожник|пикап|седан|байк|мотоцикл)(?:а|у|е|ом)?)|`+
 		`(?:угон|угна|отгон|отог|пригон|пригна|перегон|перегна|прив[её]з|отв[её]з|укра|забер|забра|достав|верн|припарк)\pL* (?:\pL+ )?(?:машину|тачку|авто|автомобиль|грузовик|фургон|внедорожник|пикап|седан|байк|мотоцикл)|припаркуй(?:те)? (?:его|е[её])`, "")
+
+	bring := builtinByName("BringFriend")
+	run := bring.run
+	bring.run = func(s *Snapshot, n NPC, prm map[string]string) string {
+		if workplaceLeaderNamed(n, prm["name"]) == "" {
+			prm["name"] = questWordFriend(n.Key, prm["name"])
+		}
+		return run(s, n, prm)
+	}
 }
 
 // questWordLine returns a pattern for a whole spoken line: core, with nothing before it but the words of lead and
@@ -76,4 +85,65 @@ func questWordName(word, text string, ids map[string]bool) string {
 		}
 	}
 	return strings.ToLower(word)
+}
+
+var questGroupRe = regexp.MustCompile(`(?i)\s*(?:[,&]|\s(?:и|плюс|and|plus)\s)\s*`)
+
+// questWordGroup returns a list of people that holds Cyrillic with commas between them. Other lists stay.
+func questWordGroup(list string) string {
+	if curLang().Code != "ru" || !strings.ContainsFunc(list, isCyrillic) {
+		return list
+	}
+	return strings.Join(questGroupRe.Split(list, -1), ", ")
+}
+
+// questWordFriend returns the stored name of the person that ask names in Cyrillic, one ViceNet keeps before anybody else and
+// never the one with the key self. Where people with one stored first name fit alike, it returns that first name. Where
+// people with different ones do, or nobody does, it returns ask.
+func questWordFriend(self, ask string) string {
+	if curLang().Code != "ru" || !strings.ContainsFunc(ask, isCyrillic) {
+		return ask
+	}
+	for _, people := range [][]NPC{personasAll(), allNPCs()} {
+		names := questWordNamed(slices.DeleteFunc(people, func(n NPC) bool { return n.Key == self }), strings.Fields(nameFold(ask)))
+		if len(names) == 0 {
+			continue
+		}
+		if len(names) == 1 {
+			return names[0]
+		}
+		first := strings.Fields(names[0])[0]
+		if slices.ContainsFunc(names, func(n string) bool { return strings.Fields(n)[0] != first }) {
+			return ask
+		}
+		return first
+	}
+	return ask
+}
+
+// questWordNamed returns the stored names, each once, of the people whom words, folded, name by the cached Russian form of the
+// whole name, or else by that of the first name at its start, each in the nominative before any other singular case form.
+func questWordNamed(people []NPC, words []string) []string {
+	for _, whole := range []bool{true, false} {
+		for _, cased := range []bool{false, true} {
+			var names []string
+			for _, n := range people {
+				known, said := pplForms(n.Name), words
+				form := strings.Fields(nameFold(known[len(known)-1]))
+				if len(form) == 0 {
+					continue
+				}
+				if !whole || len(words) == 1 {
+					said, form = words[:1], form[:1]
+				}
+				if slices.EqualFunc(said, form, func(w, f string) bool { return w == f || cased && slices.Contains(nameCases(f), w) }) {
+					names = append(names, n.Name)
+				}
+			}
+			if slices.Sort(names); len(names) > 0 {
+				return slices.Compact(names)
+			}
+		}
+	}
+	return nil
 }

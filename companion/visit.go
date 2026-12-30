@@ -66,6 +66,7 @@ type Visit struct {
 	crewAt                             time.Time // when
 	CrewIDs                            []string  // the crew's people, as they're made
 	carTries                           int       // (2.1.28) times they were sent to their car and didn't get in
+	carRescues                         int       // (2.4.2) times their car was set down behind the player (after 2: on foot)
 	awayAt                             time.Time // (2.2.1) last time they were caught driving away
 	awayN                              int
 	destSet                            bool
@@ -279,12 +280,12 @@ func visitorEntityFull(n NPC, s *Snapshot, by string, hostile bool) (string, str
 					s = w
 				}
 			}
-			// (2.0.59) on foot a few hundred metres off, their car brought next to them, in, and drive over (the
-			// way a companion leaving you goes); the old "spawned at the wheel" only when that can't be done
-			id, how, err := spawnVisitorOnFootFar(n, s, hostile)
+			// (2.3.8) at the wheel of their car out of sight, driving straight over (walking a few hundred metres
+			// to a car first took minutes); on foot by their car only when that can't be done
+			id, how, err := spawnVisitorInCarD(n, s, hostile)
 			if err != nil {
-				docWrite("visit", n.Name+": not on foot by their car ("+err.Error()+"); spawned at the wheel instead")
-				id, how, err = spawnVisitorInCarD(n, s, hostile)
+				docWrite("visit", n.Name+": not at the wheel ("+err.Error()+"); on foot by their car instead")
+				id, how, err = spawnVisitorOnFootFar(n, s, hostile)
 			}
 			if err == nil {
 				linkEntity(n.Key, id)
@@ -377,7 +378,8 @@ func runVisit(v *Visit) {
 			}
 		}
 	}()
-	var seenAt, lastTry, bestAt, lastSeen, lastRecovery time.Time
+	var seenAt, lastTry, bestAt, lastSeen, lastRecovery, recBestAt, farCheckAt, statusAt time.Time
+	recBest := math.MaxFloat64
 	best := math.MaxFloat64
 	tries := 0
 	respawn := func(s *Snapshot, why string) {
@@ -478,9 +480,9 @@ func runVisit(v *Visit) {
 		carNow := false
 		if s.Player.Interior == 0 && !v.Hostile && tries <= 2 {
 			// (2.0.31) outside: in their car again (the one they came in, if it's still there)
-			if cid, _, cerr := spawnVisitorOnFootFar(pn, s, false); cerr == nil { // (2.0.59) on foot by their car
+			if cid, _, cerr := spawnVisitorInCarD(pn, s, false); cerr == nil { // (2.3.8) at the wheel first
 				id, carNow = cid, true
-			} else if cid, _, cerr := spawnVisitorInCarD(pn, s, false); cerr == nil {
+			} else if cid, _, cerr := spawnVisitorOnFootFar(pn, s, false); cerr == nil {
 				id, carNow = cid, true
 			}
 		}
@@ -516,14 +518,8 @@ func runVisit(v *Visit) {
 		time.Sleep(1500 * time.Millisecond)
 		bounded := !v.Hostile
 		elapsed := time.Since(v.Started)
-		if bounded && elapsed >= visitArrivalLimit {
-			failWhy = "no arrival could be confirmed within three minutes"
-			visitOnWay.Delete(v.Ent)
-			if v.Ent != "" && !v.companion {
-				sendCmd("ACT", "release", v.Ent, noID, "")
-			}
-			return
-		}
+		// (2.3.8) a visit never ends on a timer (it used to give up after three minutes, with the visitor still
+		// on the way): only arriving, dying, or you calling it off ends it
 		s := currentWorld()
 		if s == nil || !isConnected() {
 			continue
@@ -546,9 +542,33 @@ func runVisit(v *Visit) {
 			}
 			return
 		}
-		if bounded && elapsed >= visitRecoveryDelay && elapsed < visitArrivalLimit-15*time.Second && time.Since(lastRecovery) >= 12*time.Second {
+		// (2.3.8) progress for the recovery: a visitor still getting closer (driving over) is left to it; one who
+		// stopped getting closer for 15 s (parked short, walk refused, stuck) is brought the rest of the way
+		if lp, ok := s.ped(v.Ent); ok {
+			if dd := s.distToPlayer(lp); dd < recBest-5 {
+				recBest, recBestAt = dd, time.Now()
+			}
+		} else if v.Ent != "" && time.Since(farCheckAt) >= 5*time.Second {
+			// (2.4.2) driving over from beyond what the game reports around you: their progress from where their
+			// body is (Yaneisy, 773 m off, counted as stuck: told to leave her car every 12 s while told to drive)
+			farCheckAt = time.Now()
+			if e, ok := entityInfo(v.Ent); ok && e.Exists {
+				if dd := math.Hypot(e.X-s.Player.X, e.Y-s.Player.Y); dd < recBest-5 {
+					recBest, recBestAt = dd, time.Now()
+				}
+			}
+		}
+		if recBestAt.IsZero() {
+			recBestAt = time.Now()
+		}
+		if time.Since(statusAt) >= 2*time.Minute && recBest < math.MaxFloat64 { // (2.4.2) a visit on its way says so in the log
+			statusAt = time.Now()
+			docWrite("visit", fmt.Sprintf("%s: still on the way (closest %.1f mi; %s since they set off)", v.Name, recBest/1609.34, elapsed.Round(time.Second)))
+		}
+		if bounded && elapsed >= visitRecoveryDelay && time.Since(recBestAt) >= 15*time.Second && time.Since(lastRecovery) >= 12*time.Second {
 			lastRecovery = time.Now()
 			if recoverVisitArrival(v, n, s) {
+				recBest, recBestAt = math.MaxFloat64, time.Now()
 				continue
 			}
 		}
@@ -1064,6 +1084,9 @@ func visitReason(v *Visit) string {
 
 // arrivalLine: right there with them: the first thing they say in person.
 func arrivalTrig(v *Visit) string {
+	if strings.HasPrefix(v.Why, "you're the ") { // (2.4.4) a business's owner or manager called over at work
+		return "(You just walked up in person: " + v.Why + ". Say what you'd say right now, to them.)"
+	}
 	own := ""
 	if v.Reason != "" { // (2.1.31) a Director visit: their own idea, for a reason
 		own = ". You came on your own: nobody called or invited you. Why you came: " + v.Reason + ". Open with that, in your own words (say why you're here), don't ask them what's going on or act like they called you"

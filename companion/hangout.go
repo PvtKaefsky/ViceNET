@@ -111,7 +111,7 @@ var (
 	// the ask already says go
 	hangoutGoRe = regexp.MustCompile(`(?i)\b(and )?(let'?s go|let'?s do it|we'?re going|go now|right now)\b`)
 	// agreeing to a plan
-	hangoutYesRe = regexp.MustCompile(`(?i)\b(sounds (good|great|fun|like a plan)|let'?s do (it|that|this)|i'?m in|count me in|let'?s go|deal|sure,? (let'?s|why not)|ok(ay)?,? let'?s|perfect|i'?m down|why not|(let'?s )?make it (a|an) (hangout|outing|plan|thing)|it'?s a (plan|date)|go for it|works for me|let'?s make it happen)\b`)
+	hangoutYesRe = regexp.MustCompile(`(?i)\b(sounds (good|great|fun|like a plan)|let'?s do (it|that|this)|i'?m in|count me in|let'?s go|deal|sure,? (let'?s|why not)|ok(ay)?,? let'?s|perfect|i'?m down|why not|(let'?s )?make it (a|an) (hangout|outing|plan|thing)|it'?s a (plan|date)|go for it|works for me|let'?s make it happen|set (it|that|this|them|something) up|go ahead( and (set|plan|call|text)\w*)?|(sounds|that'?s) (perfect|great|awesome|good)|make it happen|book it|arrange it|we'?re going (there|together)|let'?s go there|yes,? let'?s)\b`)
 	hangoutNoRe  = regexp.MustCompile(`(?i)\b(not (today|now|tonight)|maybe (later|another time)|i'?ll pass|rain check|can'?t (today|tonight)|let'?s not|never ?mind|forget (it|that))\b`)
 )
 
@@ -1662,7 +1662,7 @@ var hangoutPlanRe = regexp.MustCompile(`(?i)\b(make|come up with|think of|plan) 
 // he's answering says go), else it waits for his yes.
 func phonePlanHangout(n NPC, prm map[string]string) string {
 	var people []string
-	for _, w := range strings.Split(prm["participants"], ",") {
+	for _, w := range strings.Split(questWordGroup(prm["participants"]), ",") {
 		if w = strings.TrimSpace(w); w == "" {
 			continue
 		}
@@ -1726,7 +1726,9 @@ func hangoutActions() []*ActionDef {
 			},
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
 				var people []string
-				for _, w := range strings.Split(prm["participants"], ",") {
+				// (2.3.8) "Marlene and Rosalind" is two people (it was looked up as one name, and nobody was added)
+				parts := regexp.MustCompile(`(?i)\s*(?:,|&|\band\b|\bplus\b)\s*`).Split(questWordGroup(prm["participants"]), -1)
+				for _, w := range parts {
 					if w = strings.TrimSpace(w); w == "" {
 						continue
 					}
@@ -1736,9 +1738,12 @@ func hangoutActions() []*ActionDef {
 				}
 				said := firstNonEmpty(prm["_line"], prm["activity"])
 				p := newHangoutPlan(n, said, prm["activity"], strings.Join(nonEmpty(prm["place"], prm["preferences"]), "; "), people, prm)
-				// the ask already said go: started now (written in the background)
-				if pl, at := lastPlayerLineTo(n.ID); p.GuestCount < 2 && (hangoutPreAgreed(n.Key) || (time.Since(at) < 2*time.Minute && hangoutAskRe.MatchString(pl) && hangoutGoRe.MatchString(pl))) {
+				// the ask already said go, or (2.3.8) the player already said yes to what they proposed ("yeah that
+				// sounds perfect, let's do that" came before the plan was written down): started now
+				if pl, at := lastPlayerLineTo(n.ID); hangoutPreAgreed(n.Key) || (time.Since(at) < 2*time.Minute && !hangoutSaysNo(pl) &&
+					((hangoutAskRe.MatchString(pl) && hangoutGoRe.MatchString(pl)) || hangoutYesRe.MatchString(pl) || agreedToGroup(pl))) {
 					go buildHangoutQuest(p.ID, true)
+					uiToast(n.Name + " is setting up the outing")
 					return n.Name + " is planning the outing"
 				}
 				return ""

@@ -3,7 +3,7 @@ set -uo pipefail
 
 OUT=${CHECKS_OUT:-/results/checks.jsonl}
 WORK=${CHECKS_WORK:-/work}
-LIMIT=1200
+LIMIT=1800
 : > "$OUT"
 
 record() {
@@ -370,6 +370,17 @@ scenarios second-answer ENG 26
 scenarios new-texts I18N {31..39}
 scenarios menu-texts MENU 10 11
 scenarios woman-voice SPCH 18
+scenarios spoken-prices RUORD 94 95 96 98
+scenarios talk-words RUORD 101 102 103 104
+scenarios new-actions TALK 51 52 53
+scenarios russian-names TALK 54 55 56 57
+scenarios purchase-question PAD {20..27}
+scenarios trade-texts I18N {40..46}
+scenarios dance-menu MENU 12
+scenarios old-place-names PHONE 45
+scenarios own-places TALK 58 59 60
+scenarios property-jobs TALK 61 62 63
+scenarios property-texts I18N 49 50 51 52
 rm -rf -- "$scratch"
 
 start=$EPOCHREALTIME

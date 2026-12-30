@@ -45,6 +45,10 @@ func setStation(place, mode string) error {
 	if staff.Station == nil {
 		staff.Station = map[string]string{}
 	}
+	if staff.StationSet == nil {
+		staff.StationSet = map[string]bool{}
+	}
+	staff.StationSet[k] = true // (2.4.6) the player's choice: never changed by itself
 	if mode == stationBoth {
 		delete(staff.Station, k)
 	} else {
@@ -108,6 +112,56 @@ func innerOf(place string) (innerSpot, bool) {
 	return *v, true
 }
 
+// placeFloorZ (2.4.5): the height of the place's own floor: its World Registry record's (learned where the player
+// stood inside it, or its primary entrance) when that's on another floor than z; otherwise z. Mezzasega is upstairs:
+// its staff were put at the door downstairs.
+func placeFloorZ(place string, z float64) float64 {
+	if !C().WorldRegistry || place == "" {
+		return z
+	}
+	x, y, _ := bizPlaceXY(place)
+	worldEnsure()
+	wrMu.Lock()
+	defer wrMu.Unlock()
+	if p, ok := propertyNamedLocked(place, x, y); ok && p.Z != 0 && math.Abs(p.Z-z) > 2.5 {
+		return p.Z
+	}
+	return z
+}
+
+// learnInnerFromPlayer (2.4.5): the player stood 10 s inside a place of theirs: that's its inside spot (on that
+// floor, in that interior) for each of its names, unless one on that floor in that interior is saved already.
+func learnInnerFromPlayer(names []string, x, y, z float64, interior int64) {
+	if interior <= 0 {
+		return
+	}
+	sp := innerSpot{X: x, Y: y, Z: z - 1.0, Interior: int(interior), At: time.Now()}
+	staffMu.Lock()
+	defer staffMu.Unlock()
+	changed := false
+	for _, n := range names {
+		k := strings.ToLower(strings.TrimSpace(n))
+		if k == "" {
+			continue
+		}
+		if old := staff.Inner[k]; old != nil && old.Interior == sp.Interior && math.Abs(old.Z-sp.Z) < 2.5 {
+			continue
+		}
+		if staff.Inner == nil {
+			staff.Inner = map[string]*innerSpot{}
+		}
+		c := sp
+		staff.Inner[k] = &c
+		delete(staff.NoInner, k)
+		stationAutoInteriorLocked(n) // (2.4.6)
+		changed = true
+	}
+	if changed {
+		saveStaffLocked()
+		go docWrite("staff", fmt.Sprintf("%s: inside spot from where %s stood (%.0f, %.0f, %.0f), interior %d", strings.Join(names, " / "), playerName(), x, y, z, interior))
+	}
+}
+
 // findInner: a walkable spot inside the building at (x,y,z): points around it, nearest first, on the game's
 // ped navmesh and in an interior, on the work spot's floors. ok=false: none (no interior here, or not loaded).
 func findInner(x, y, z float64) (innerSpot, bool) {
@@ -136,7 +190,9 @@ func findInner(x, y, z float64) (innerSpot, bool) {
 					Int     float64 `json:"int"`
 				}
 				_ = json.Unmarshal(b, &rr)
-				if rr.OK && rr.Int > 0 && math.Hypot(rr.X-x, rr.Y-y) <= 35 && atWorkHeight(rr.Z, z) {
+				// (2.4.5) on the place's own floor (2.5 m), not just within the floor range: a shop downstairs is
+				// an interior too
+				if rr.OK && rr.Int > 0 && math.Hypot(rr.X-x, rr.Y-y) <= 35 && math.Abs(rr.Z-z) <= 2.5 {
 					return innerSpot{rr.X, rr.Y, rr.Z, int(rr.Int), time.Now()}, true
 				}
 			}
@@ -150,8 +206,16 @@ func findInner(x, y, z float64) (innerSpot, bool) {
 // place needs one to put the staff in, and the dashboard warns about a place the game has no interior for. Looked
 // for once a minute until found; "none" is only recorded when you're close (100 m), so the game had it loaded.
 func ensureInner(place string, x, y, z float64, s *Snapshot) {
-	if _, ok := innerOf(place); ok {
-		return
+	z = placeFloorZ(place, z) // (2.4.5) the place's own floor
+	if sp, ok := innerOf(place); ok {
+		if math.Abs(sp.Z-z) <= 3.5 {
+			return
+		}
+		// (2.4.5) saved on another floor (the shop downstairs): looked for again on the place's own floor
+		staffMu.Lock()
+		delete(staff.Inner, strings.ToLower(strings.TrimSpace(place)))
+		saveStaffLocked()
+		staffMu.Unlock()
 	}
 	if s == nil {
 		return
@@ -201,6 +265,7 @@ func ensureInner(place string, x, y, z float64, s *Snapshot) {
 		}
 		staff.Inner[k] = &sp
 		delete(staff.NoInner, k)
+		stationAutoInteriorLocked(place) // (2.4.6) an inside found: Interior only, unless the player chose
 		saveStaffLocked()
 		go func() {
 			wplMu.Lock()
@@ -217,11 +282,23 @@ func stationArgs(place string) (string, string, string) {
 	if mode == stationInterior {
 		if sp, ok := innerOf(place); ok {
 			in = fmt.Sprintf("%.1f,%.1f,%.1f", sp.X, sp.Y, sp.Z)
-		} else {
-			mode = stationBoth // no inside (yet): they're left where they can be, not sent looking for a door
 		}
+		// (2.4.4) no inside spot found (yet): still inside only. The asi keeps them in the work spot's own interior
+		// when the spot is indoors (it used to be "both" here, and an inside-only worker walked out into the street)
 	}
 	return fmt.Sprint(stationCode(mode)), fmt.Sprintf("%.0f", workMaxDz()), in
+}
+
+// innerIDArg (2.4.4): the game's interior of the inside spot (0: not known): the asi keeps an inside-only worker in
+// that interior, not just indoors (the shop next door is indoors too).
+func innerIDArg(place string) int {
+	if stationOf(place) != stationInterior {
+		return 0
+	}
+	if sp, ok := innerOf(place); ok && sp.Interior > 0 {
+		return sp.Interior
+	}
+	return 0
 }
 
 // spotFits: a learned activity spot suits the place's station and floors.
@@ -250,4 +327,22 @@ func stationStatus(place string) map[string]any {
 		m["no_interior"] = none
 	}
 	return m
+}
+
+// stationAutoInterior (2.4.6): an inside was found for the place (the game's own staff worked there, or an inside
+// spot): it's Interior only from now on, unless the player chose its stationing on the dashboard. staffMu held.
+func stationAutoInteriorLocked(place string) bool {
+	k := strings.ToLower(strings.TrimSpace(place))
+	if k == "" || staff.StationSet[k] {
+		return false
+	}
+	if staff.Station == nil {
+		staff.Station = map[string]string{}
+	}
+	if staff.Station[k] == stationInterior {
+		return false
+	}
+	staff.Station[k] = stationInterior
+	go docWrite("staff", place+": an inside was found there: its staff are stationed Interior only (change it under Enterprises → Locations)")
+	return true
 }

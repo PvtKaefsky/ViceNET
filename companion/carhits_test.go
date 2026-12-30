@@ -226,6 +226,38 @@ func TestCrashSeenNote(t *testing.T) {
 	}
 }
 
+// "That's the third wall today!" about another vehicle, after his own "second wall today" twelve minutes before.
+func TestCrashSeenNoteNamesIt(t *testing.T) {
+	const rule = "count it as one more of those"
+	light := ""
+	for k := range carHitProps() {
+		light = k
+		break
+	}
+	if light == "" {
+		t.Fatal("no named objects")
+	}
+	for _, c := range []struct {
+		hit   CarHit
+		named bool
+	}{
+		{CarHit{N: 1, K: "v", Sp: 19.7, F: 12000}, true},
+		{CarHit{N: 1, K: "o", MK: light, Sp: 20, F: 50000}, true},
+		{CarHit{N: 1, K: "o", MK: "0x00000001", Sp: 20, F: 50000}, false}, // "some object"
+		{CarHit{N: 1, K: "f", Sp: 20, F: 50000}, false},                   // "something solid": may be a wall
+	} {
+		s := carWith(c.hit)
+		w := c.hit.what(s)
+		n := crashSeenNote(s, "Jason crashed their vehicle into "+w+" at 44 mph")
+		if !strings.Contains(n, "("+w+")") {
+			t.Errorf("%s: not told what it was: %q", w, n)
+		}
+		if got := strings.Contains(n, "it has to be that") && strings.Contains(n, rule); got != c.named {
+			t.Errorf("%s: told to name it = %v, want %v: %q", w, got, c.named, n)
+		}
+	}
+}
+
 // A trash can hit on the bike: gasping for breath, told she was frightened.
 func TestSmallCarHit(t *testing.T) {
 	can := strings.ToLower(modelKeyOf("prop_am_bin_15a"))

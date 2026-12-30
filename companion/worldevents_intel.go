@@ -333,7 +333,15 @@ func wevCandidates(t worldEventTpl, e *wevEnv) []wevCand {
 		return ""
 	}
 	kind := worldEventKind[t.ID]
+	var hostVenue *WRProperty
 	switch {
+	case kind == "tenant" || kind == "tenant_expansion" || kind == "prospect" || kind == "buyer" || kind == "investor_known" || strings.HasPrefix(kind, "host:"):
+		// (2.4.5) the player's own property: tenants, buyers, meetings held there
+		pcs, venue := propertyEventCandidatesLocked(t, kind)
+		for _, x := range pcs {
+			rs = append(rs, raw{x.c, x.x, x.y})
+		}
+		hostVenue = venue
 	case len(t.Offices) > 0:
 		for _, oid := range t.Offices {
 			var o WROffice
@@ -388,7 +396,9 @@ func wevCandidates(t worldEventTpl, e *wevEnv) []wevCand {
 		for _, id := range wcNearbyPropsLocked(e.gx, e.gy, 2500, 30, "") {
 			var p WRProperty
 			effectiveLocked("property", id, &p)
-			if p.OwnerID == "player" || p.PublicKnownOwner || p.Place == "" || p.Access == "private_residence" || (kind == "commercial_owner" && !commercial(p)) || playerRunsBusinessIn(p) {
+			// (2.4.6) a home nobody lives in can be shown to the player too (a viewing, never as a business)
+			homeForSale := kind == "property_owner" && p.Type == "residence" && len(p.OccupantIDs) == 0 && p.CatalogueFlags == ""
+			if p.OwnerID == "player" || p.PublicKnownOwner || p.Place == "" || (p.Access == "private_residence" && !homeForSale) || (kind == "commercial_owner" && !commercial(p)) || playerRunsBusinessIn(p) {
 				continue
 			}
 			who := ownerPerson(p.OwnerID)
@@ -494,6 +504,11 @@ func wevCandidates(t worldEventTpl, e *wevEnv) []wevCand {
 		}
 	}
 	wrMu.Unlock()
+	if hostVenue != nil { // (2.4.5) and the player's own people, for a meeting at their place
+		for _, x := range propertyEventPeople(kind, *hostVenue) {
+			rs = append(rs, raw{x.c, x.x, x.y})
+		}
+	}
 	switch kind {
 	case "business_person": // and the people the player knows who run a business
 		for _, n := range personas() {
@@ -541,6 +556,13 @@ func wevCandidates(t worldEventTpl, e *wevEnv) []wevCand {
 	var out []wevCand
 	seen := map[string]bool{}
 	for _, r := range rs {
+		if r.c.Actor == "" && kind == "prospect" { // (2.4.5) a new person for an empty building: one per building
+			if len(r.c.Props) > 0 && !seen["prop:"+r.c.Props[0]] {
+				seen["prop:"+r.c.Props[0]] = true
+				out = append(out, r.c)
+			}
+			continue
+		}
 		if seen[r.c.Actor] {
 			continue
 		}
@@ -746,7 +768,7 @@ func planOne(t worldEventTpl, o worldEventOpts) (worldEventPlan, error) {
 			return worldEventPlan{}, fmt.Errorf("%s", why)
 		}
 		g = n
-	} else if !t.Encounter {
+	} else if !t.Encounter && !wevGiverIsTarget[t.ID] { // (2.4.5) a tenant or a buyer gets in touch themselves
 		gs := intelGivers()
 		if len(gs) == 0 {
 			return worldEventPlan{}, fmt.Errorf("no contact to give a job")
@@ -928,6 +950,17 @@ func runWorldEventOpts(o worldEventOpts) (string, error) {
 		giverKey = "vn:" + vn
 		sh.Hint = "You are writing it for " + p.Target + ", who is the giver and comes in person. Reward: 0 (an official visit)."
 		sh.BoundActorIDs = nil
+	} else if wevGiverIsTarget[t.ID] { // (2.4.5) the tenant or the buyer gets in touch about it themselves
+		if p.TargetID == "" {
+			return "", fmt.Errorf("%s: nobody to get in touch", t.Name)
+		}
+		vn, err := wrResolveActor(p.TargetID, t.Name)
+		if err != nil {
+			return "", err
+		}
+		giverKey = "vn:" + vn
+		sh.Hint = p.Hint + " You are writing it for " + p.Target + ", who is the giver: they got in touch with " + playerName() + " about it themselves (the person met is them)."
+		sh.BoundActorIDs = nil
 	}
 	worldEventUsed(t.ID, p.TargetID)
 	id, err := intelQuestShaped(giverKey, sh)
@@ -944,7 +977,7 @@ func runWorldEventOpts(o worldEventOpts) (string, error) {
 		if q := questByID[id]; q != nil && q.WorldCtx != nil {
 			if o.Agreement != nil {
 				q.WorldCtx.Agreement, q.WorldCtx.AgreedPrice, q.WorldCtx.AgreedUntil = o.Agreement.Agreement, o.Agreement.AgreedPrice, o.Agreement.AgreedUntil
-			} else if worldEventKind[t.ID] == "commercial_owner" {
+			} else if worldEventKind[t.ID] == "commercial_owner" || worldEventKind[t.ID] == "buyer" {
 				q.WorldCtx.AgreedPrice = p.Price // the asking price the viewing names
 			}
 			saveQuestsLocked()

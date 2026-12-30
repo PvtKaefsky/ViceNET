@@ -136,7 +136,7 @@ func TestKissFaces(t *testing.T) {
 func TestFixPairedList(t *testing.T) {
 	old := "# mine\n" + stalePaired["hug"] + "\n" + stalePaired["kiss"] + "\nslap | x | y | x | z\n" + stalePaired["handshake"]
 	got := fixPairedList(old)
-	for _, n := range []string{"hug", "kiss", "handshake", "long kiss", "fist bump"} {
+	for _, n := range []string{"hug", "kiss", "dap up", "long kiss", "fist bump"} {
 		if strings.Count("\n"+got, "\n"+n+" | ") != 1 {
 			t.Errorf("%s: %s", n, got)
 		}
@@ -150,5 +150,24 @@ func TestFixPairedList(t *testing.T) {
 	mine := "hug | a | b | a | c | 1 | 0 | 180 | 0 | 0"
 	if got := fixPairedList(mine); got != mine {
 		t.Errorf("yours: %s", got)
+	}
+}
+
+// the gang greeting is called a dap: as it came it is renamed once, a line of your own stays, the default has it
+func TestDapUpName(t *testing.T) {
+	cur := "hug | a | b | a | c | 1 | 0 | 180 | 0 | 0\n" + handshakeDap
+	got := dapUpName(cur)
+	if !strings.Contains(got, "\ndap up | scripted@non_interactive_events@gang@greet_handshake") || strings.Contains(got, "\nhandshake |") {
+		t.Errorf("not renamed: %s", got)
+	}
+	if again := dapUpName(got); again != got {
+		t.Errorf("a second time changes it: %s", again)
+	}
+	mine := strings.Replace(handshakeDap, "| 0.46 |", "| 0.50 |", 1)
+	if dapUpName(mine) != mine {
+		t.Error("a changed line is the user's own")
+	}
+	if !strings.Contains(defaultPairedAnims, "\ndap up | ") || strings.Contains(defaultPairedAnims, "\nhandshake | scripted") {
+		t.Error("the default list still calls it a handshake")
 	}
 }

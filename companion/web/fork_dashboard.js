@@ -4,7 +4,7 @@ const NEEDS_NUMBER='This field needs a number. The stored value stays.';
 const NEEDS_MODEL='This role needs a model. The stored one stays.';
 const FIELD='input:not([type=file]),textarea,select',SETTING='[data-s],[data-n],[data-t],[data-w],[data-we]';
 const main=$('#main'),never=new Promise(()=>{}),startTimer=window.setTimeout;
-let turn=0,loading=0,keep=false,again=false,late=null,full=false,timer=0,callsAt=0,held=[];
+let turn=0,loading=0,keep=false,again=false,late=null,full=false,timer=0,callsAt=0,held=[],replaced=()=>{};
 
 const valueOf=x=>x.type==='checkbox'||x.type==='radio'?x.checked:x.value;
 const setValue=(x,v)=>{if(typeof v==='boolean')x.checked=v;else x.value=v};
@@ -42,13 +42,14 @@ window.setTimeout=(f,ms,...args)=>{const at=curHash();
  return startTimer(typeof f!=='function'?f:(...a)=>{late=at;try{f(...a)}finally{late=null}},ms,...args)};
 const soon=ms=>{clearTimeout(timer);timer=startTimer(tick,ms)};
 function tick(){if(mouseDown||String(getSelection())||$('#modal.show'))soon(1000);else if(full){full=false;late=curHash();try{render()}finally{late=null}}else softRender()}
-async function run(load){const n=loading=++turn;again=full=false;clearTimeout(timer);
- try{await load()}finally{if(loading===n){loading=0;if(again)soon(1000)}}}
+async function run(load){const n=loading=++turn;again=full=false;clearTimeout(timer);replaced();
+ try{await Promise.race([load(),new Promise(end=>{replaced=end})])}finally{if(loading===n){loading=0;if(again)soon(1000)}}
+ return n===turn}
 
 const baseRender=render,baseSoftRender=softRender;
-render=async()=>{const delayed=late!==null;
+render=async opt=>{const delayed=late!==null;
  if(delayed){if(late!==curHash())return;if(document.hidden||loading){again=full=true;return}}
- keep=delayed;await run(baseRender);if(delayed)restore(held)};
+ keep=delayed;if(await run(()=>baseRender(opt))&&delayed)restore(held)};
 softRender=async()=>{
  if(late!==null&&late!==curHash())return;
  if(document.hidden||loading){again=true;return}

@@ -57,7 +57,9 @@ func topicStepDone(o *QuestObjective, sg qSig) (bool, string) {
 	if !raised {
 		return false, "not brought up yet"
 	}
-	if pBoolDef(o, "requirePlayerInitiation", false) && sg.RaisedBy != "player" {
+	// (2.3.9) the player asking about it counts even when the person mentioned it first ("Brandi sent you, about
+	// the zoning?"): before, the step could never finish once they spoke first
+	if pBoolDef(o, "requirePlayerInitiation", false) && sg.RaisedBy != "player" && !sg.PlayerRaised {
 		return false, "you have to bring it up"
 	}
 	if pBoolDef(o, "requireAcknowledgement", true) {
@@ -168,6 +170,9 @@ func judgeTopic(q Quest, o QuestObjective, line, who string) {
 		any = true
 		if (g == "TopicIntroduced" || g == "PaymentRequested" || g == "QuestionAsked") && sg.RaisedBy == "" {
 			sg.RaisedBy = who
+		}
+		if (g == "TopicIntroduced" || g == "PaymentRequested" || g == "QuestionAsked") && who == "player" {
+			sg.PlayerRaised = true
 		}
 	}
 	if any {
