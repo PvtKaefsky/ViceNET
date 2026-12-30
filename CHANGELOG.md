@@ -1,5 +1,54 @@
 # ViceNet changelog
 
+## 2.5.3
+
+### Companion orders
+- **New Companion menu layout.** Main page: Give Item | Give... | Take... | Orders | Social....
+  - Orders: Loot & Bags | Vehicles | Driving | Come Back to Me.
+  - Social: Handhold / Let Go | Animations.
+  - Orders are offered in a fight too; Social follows the same rules as before.
+- **F3 > Companion Orders** lists every companion, near or far, with:
+  - the order they're on and how far it got;
+  - where they are;
+  - every order, with the reason any of them can't be done right now.
+- **Orders that work** (each reuses what ViceNet already has):
+  - **Follow Me by Car**: their own car, as Follow In Car did.
+  - **Come Back to Me**: ends any order, gets them out of their car, and has them follow you again. If their body is gone, the guarded restore brings them back.
+  - **Bring My Car**: they walk to the car you were last in (up to 1/4 mi, nobody at its wheel), drive that exact car to you and park it. No spawned car and no theft memory.
+  - **Take the Wheel**: if they're riding with you, you swap seats once the car has stopped and they drive to your waypoint. If you're on foot, they get in at the wheel of your car first. With no waypoint set, they wait for one.
+- **Orders the game can't do for a companion in this build** are listed with the reason and do nothing: Grab the Loot, Store the Bags, Drive to the Fence, Car to Sell, Order My Car (Scooter Bros). Your own car, and companions' own cars, are refused for sale whatever the situation.
+- How orders run:
+  - One order per companion, and one order per car.
+  - An order is a ViceNet_CompanionOrderPackage. The companion stays your companion throughout and comes back afterwards.
+  - Orders pause during a fight and end with a reason if the companion dies, leaves you, or their body is replaced.
+  - Orders are saved to companion_orders.json. An order still running when ViceNet.exe stopped ends with that run, and the companion is let go of it.
+- New AI actions: CompanionBringMyCar, CompanionTakeWheel, CompanionComeBack, and the refusing ones. FollowInCar now runs as the Follow Me by Car order.
+- New events: companion_order_started / progress / paused / completed / failed / cancelled, companion_returned and companion_vehicle_delivered. Each fires once.
+- New API: GET and POST /api/v1/companion-orders, and POST /api/v1/companion-orders/{id}/cancel.
+
+### One person, one record, one body
+- Sandra Fernandez and Courtney Holloway were checked first. They are two real people who share a model (two bodies alive at the same time, met 13 s apart), so nothing merges or removes either of them.
+- **Spawned bodies stay with their person.** A body ViceNet spawned for a persistent person in this game session never becomes a stranger with a new name: it is bound back to them, or, if they already have a body, it gets no record of its own.
+- **No new people during the handshake.** While the game's hello is being matched up (20 s at most), no new people are recorded, and none are recorded from a game that went away.
+- **Existence checks.** A missing or malformed answer from the game is "unknown". Unknown never counts as gone, so nobody is respawned or marked despawned because of it.
+- **Spawns.** A spawn whose body can't be bound to the person is no longer reported as a success. A spawn the game hasn't answered stays reserved until the game says what happened (or the game restarts), instead of being freed after 2 minutes.
+- **Restores.** A restore whose body changed while it was being brought in is not set following.
+- **Duplicates.** Duplicate removal needs both model keys to be known.
+- **Reconnects.** People are no longer wiped on a reconnect, only when the game starts.
+- **Outfit check.** After someone is brought in with their saved outfit, the outfit they actually wear is read back from the game and logged.
+- **Diagnostics:** GET /api/v1/identity/diagnostics shows the connection state, the duplicate classes (confirmed identity duplicate, confirmed duplicate body, possible visual duplicate, which is never removed) and the outfit checks.
+- **Diagnostics in the logs:**
+  - The plugin logs the Windows error and whether ViceNet.exe is still running when the pipe drops.
+  - The plugin never starts a second ViceNet.exe while the one it started is still running.
+  - ViceNet.exe logs the result of its wait on the game process.
+
+### Family
+- Someone's family can be removed on the dashboard (NPC > World > Connections), either all at once (Remove all family) or one relative at a time.
+  - Relatives not made yet are deleted.
+  - Relatives who are real people stay; only the family bond goes, on both sides.
+  - Once any relative is removed, ViceNet no longer gives that person new relatives. A link turns this back on.
+- New API: DELETE /api/v1/actors/{id}/family, DELETE /api/v1/actors/{id}/family/{member} and POST /api/v1/actors/{id}/family/auto.
+
 ## 2.5.2
 
 Includes the merged pull requests #167 (Fish Audio voices and the Voices & Cloning page) and #169 (faster dashboard and NPC replies on large saves).

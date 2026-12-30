@@ -129,6 +129,8 @@ func listMenuRows() ([]string, int) {
 			rows = append(rows, fmt.Sprintf("%s (%.0f m)", npcName(p.ID), d))
 		}
 		return rows, cursor[pgNPCs]
+	case pgOrders, pgOrderPick: // (2.5.3)
+		return orderRowsText(cur()), cursor[cur()]
 	}
 	return nil, 0
 }

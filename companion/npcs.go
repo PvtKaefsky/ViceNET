@@ -61,8 +61,9 @@ type NPC struct {
 	Car                    *Car              `json:"car,omitempty"`       // 1.16.2: their own car (cars.go)
 	CarEnt                 string            `json:"car_ent,omitempty"`   // 2.0.2: the game entity of their car once it was spawned or tagged as theirs
 	CarEntAt               time.Time         `json:"car_ent_at,omitempty"`
-	ScooterAt              time.Time         `json:"scooter_at,omitempty"` // (2.1.50) when Scooter Bros last dropped their car off
-	Deceased               bool              `json:"deceased,omitempty"`   // 2.0.5: died for good (persist after death)
+	ScooterAt              time.Time         `json:"scooter_at,omitempty"`     // (2.1.50) when Scooter Bros last dropped their car off
+	Deceased               bool              `json:"deceased,omitempty"`       // 2.0.5: died for good (persist after death)
+	NoAutoFamily           bool              `json:"no_auto_family,omitempty"` // (2.5.3) family removed on the dashboard: none thought up again
 	DiedAt                 time.Time         `json:"died_at,omitempty"`
 	DiedHow                string            `json:"died_how,omitempty"`
 	KnownDeaths            []string          `json:"known_deaths,omitempty"`        // 2.1.40: people they know are dead ("Name: how, when"), always in their prompt
@@ -212,8 +213,18 @@ func observeNPCs(s *Snapshot) {
 			n = nil
 		}
 		if n == nil {
-			n = newNPC(p)
-			npcs[k] = n
+			// (2.5.3) a body ViceNet spawned for a persistent person, or one still being bound after a restart:
+			// theirs, never a stranger with a new name (identity253.go)
+			o, blocked := resolveEntityIdentityLocked(p)
+			if blocked {
+				continue
+			}
+			if o != nil {
+				k, n = o.Key, o
+			} else {
+				n = newNPC(p)
+				npcs[k] = n
+			}
 		}
 		if old, ok := byEntity[p.ID]; ok && old != k {
 			if o := npcs[old]; o != nil && !o.Persistent {
@@ -332,9 +343,17 @@ func getNPC(id string) *NPC {
 	if n == nil {
 		if s := currentWorld(); s != nil {
 			if p, ok := s.ped(id); ok {
-				n = newNPC(p)
-				npcs[n.Key] = n
-				byEntity[id] = n.Key
+				// (2.5.3) the same check as observeNPCs: a persistent person's body is theirs; none made meanwhile
+				o, blocked := resolveEntityIdentityLocked(p)
+				switch {
+				case blocked:
+				case o != nil:
+					n = o
+				default:
+					n = newNPC(p)
+					npcs[n.Key] = n
+					byEntity[id] = n.Key
+				}
 			}
 		}
 	}
