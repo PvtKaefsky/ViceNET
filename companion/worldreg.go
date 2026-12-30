@@ -647,6 +647,30 @@ func effectiveLocked(typ, id string, out any) bool {
 	return true
 }
 
+// effectivePropLocked: effectiveLocked for a property that is only looked at under wrMu. Without overrides it is
+// the record itself, not a copy through JSON (looks through every property did that for each one): never change it.
+func effectivePropLocked(id string) (*WRProperty, bool) {
+	id = canonicalPropertyIDLocked(id) // an old ID is the property it's now part of, as in effectiveLocked
+	base := wr.Props[id]
+	if base == nil {
+		return nil, false
+	}
+	ck := "property:" + id
+	c, ok := wrCache[ck]
+	if !ok && len(overridesForLocked("property", id)) == 0 {
+		c = base
+		wrCache[ck] = base
+	}
+	if p, ok := c.(*WRProperty); ok {
+		return p, true
+	}
+	var e WRProperty
+	if !effectiveLocked("property", id, &e) {
+		return nil, false
+	}
+	return &e, true
+}
+
 // recordFieldsOK: the fields an override names all exist on the record (and aren't its ID): a mod can't add or
 // rename fields by accident.
 func recordFieldsOK(typ string, base any, fields map[string]any) error {

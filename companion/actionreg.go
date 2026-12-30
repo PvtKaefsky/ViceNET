@@ -551,6 +551,17 @@ func compare(v any, op string, want any) bool {
 // evalRules: SkyrimNet semantics: all required rules must pass; each rule combines its conditions with
 // its logicalOperator; required: false rules are ignored.
 func evalRules(rules []EligibilityRule, actor string) (bool, [][]CondResult) {
+	return evalRulesUntil(rules, actor, false)
+}
+
+// rulesPass: evalRules' answer without the details: it stops at the condition that settles it (most conditions
+// put together the NPC's whole record, and every action is asked about for everyone nearby).
+func rulesPass(rules []EligibilityRule, actor string) bool {
+	ok, _ := evalRulesUntil(rules, actor, true)
+	return ok
+}
+
+func evalRulesUntil(rules []EligibilityRule, actor string, settled bool) (bool, [][]CondResult) {
 	ok := true
 	var detail [][]CondResult
 	for _, r := range rules {
@@ -558,7 +569,8 @@ func evalRules(rules []EligibilityRule, actor string) (bool, [][]CondResult) {
 			continue
 		}
 		var res []CondResult
-		pass := strings.EqualFold(r.LogicalOperator, "OR") == false
+		or := strings.EqualFold(r.LogicalOperator, "OR")
+		pass := !or
 		anyPass := false
 		for _, c := range r.Conditions {
 			args := make([]any, len(c.Arguments))
@@ -578,14 +590,20 @@ func evalRules(rules []EligibilityRule, actor string) (bool, [][]CondResult) {
 				pass = false
 			}
 			res = append(res, cr)
+			if settled && cr.Pass == or {
+				break
+			}
 		}
-		if strings.EqualFold(r.LogicalOperator, "OR") {
+		if or {
 			pass = anyPass || len(r.Conditions) == 0
 		}
 		if !pass {
 			ok = false
 		}
 		detail = append(detail, res)
+		if settled && !ok {
+			break
+		}
 	}
 	return ok, detail
 }
@@ -601,7 +619,7 @@ func eligibleFor(actor string) []*ActionDef {
 		if !actionEnabled(a.Name) {
 			continue
 		}
-		if pass, _ := evalRules(a.File.EligibilityRules, actor); pass {
+		if rulesPass(a.File.EligibilityRules, actor) {
 			// plugin actions (pluginhub.go) carry their own check too
 			if strings.HasPrefix(a.Source, "plugin:") && a.eligible != nil {
 				n := npcSnapshot(actor)
@@ -645,7 +663,7 @@ func autoEvent(a *ActionDef) string {
 // actionEligibleNow (1.31): the YAML rules and, for plugin actions, their own check (what the dashboard shows
 // under "who can call it now" is what the AI is really offered).
 func actionEligibleNow(a *ActionDef, actor string) bool {
-	if pass, _ := evalRules(a.File.EligibilityRules, actor); !pass {
+	if !rulesPass(a.File.EligibilityRules, actor) {
 		return false
 	}
 	if strings.HasPrefix(a.Source, "plugin:") && a.eligible != nil {
