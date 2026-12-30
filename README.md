@@ -1,553 +1,597 @@
-![Cover Image](assets/cover.png)
-<p align="center">
-  <a href="https://aviary.at/open/?mod=vicenet"><img src="https://aviary.at/img/install-badge.svg" alt="Install with aVIary" height="36"></a>
-</p>
+![ViceNet](assets/cover.png)
 
-[![Version](https://img.shields.io/github/v/release/trevaun23/ViceNET?style=for-the-badge&label=Version&color=0078D4)](https://github.com/trevaun23/ViceNET/releases/latest)
-[![Total Downloads](https://img.shields.io/github/downloads/trevaun23/ViceNET/total?style=for-the-badge&label=Downloads&color=brightgreen)](https://github.com/trevaun23/ViceNET/releases)
-[![Join Community](https://img.shields.io/badge/Fluxer-Join%20Community-8557D3?style=for-the-badge)](https://fluxer.gg/3O0Ld3NX)
+<div align="center">
 
-<h2 align="center">Gameplay Showcase</h2>
+# ViceNet
 
-<p align="center">
-  <a href="https://youtu.be/fKSPGksc2Ko">
-    <img src="https://img.youtube.com/vi/fKSPGksc2Ko/maxresdefault.jpg" alt="ViceNET Gameplay Showcase" width="800">
-  </a>
-</p>
+**Give the people of Leonida a life of their own.**
 
-<p align="center">
-  <a href="https://youtu.be/fKSPGksc2Ko">
-    <img src="https://img.shields.io/badge/YouTube-Watch%20Showcase-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch Showcase">
-  </a>
-</p>
-**AI NPCs for GTA VI story mode.** Talk to anyone in Vice City by typing or with your microphone, and they answer
-out loud, remember you, text you, come over and get on with their own lives.
+AI-powered NPC conversations, persistent relationships, companions, missions, businesses and a living world for GTA VI story mode.
 
-[**⬇ Download the latest release**](../../releases/latest) · [Changelog](CHANGELOG.md) · [Actions](docs/ACTIONS.md) · [Triggers](docs/TRIGGERS.md) · [API](docs/API.md)
+[![Latest release](https://img.shields.io/github/v/release/trevaun23/ViceNET?style=for-the-badge&label=Version&color=0078D4)](https://github.com/trevaun23/ViceNET/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/trevaun23/ViceNET/total?style=for-the-badge&label=Downloads&color=brightgreen)](https://github.com/trevaun23/ViceNET/releases)
+[![Community](https://img.shields.io/badge/Fluxer-Join%20Community-8557D3?style=for-the-badge)](https://fluxer.gg/3O0Ld3NX)
 
-Current version: **2.3.4**
+<a href="https://aviary.at/open/?mod=vicenet"><img src="https://aviary.at/img/install-badge.svg" alt="Install with aVIary" height="36"></a>
+
+**[Download ViceNet](https://github.com/trevaun23/ViceNET/releases/latest) · [Setup](#quick-start) · [Gameplay guide](#gameplay-features) · [Dashboard guide](#where-to-find-everything) · [API](docs/API.md) · [Changelog](CHANGELOG.md)**
+
+</div>
 
 ---
 
 ## What is ViceNet?
 
-ViceNet gives every person in GTA VI's story mode a mind of their own. Walk up to anyone and talk: they work out
-that you're talking to them, answer in a voice that fits who they are, and act on what they say. They follow you,
-give you a ride, call the cops, throw hands, hand you their number. The people you get to know become persistent
-characters with a name, a bio, a daily schedule, memories and relationships that carry over between sessions.
-They text you on ViceNet's phone, show up where you'd expect them, and talk among themselves while you're around.
+This guide reflects the **2.5.2** codebase. The latest downloadable build is shown by the release badge above.
 
-ViceNet follows the design of [SkyrimNet](https://github.com/FatelessAI/SkyrimNet-GamePlugin): LLM roles,
-Jinja prompts, YAML actions and triggers, decorators, an event bus and a memory system. It brings that design to
-GTA VI through the VISE plugin loader. Everything is visible and editable on a local dashboard, and other mods
-can extend it through an HTTP API.
+ViceNet turns ordinary NPCs into characters you can get to know, work with and build a history with. Walk up to almost anyone, type or speak naturally, and they respond in a fitting voice. Their personality, surroundings, relationships and experiences influence what they say and what they actually do in the game.
 
-> Story mode only. ViceNet never touches GTA Online, never decrypts game archives and never extracts keys.
-> Everything it does in the game goes through VISE's public plugin API and the game's own natives.
+Make a friend at the beach. Text them to pick you up later. Hire an employee, buy a business from its owner, manage a property portfolio, arrange meetings at your headquarters or take on a mission from a contact. Those interactions carry forward between sessions through persistent characters, memories, relationships and world records.
 
----
+ViceNet is also an extensible **AI gameplay framework**. Other mods can register actions, events, triggers and NPC packages, or use the local HTTP API.
+
+> [!IMPORTANT]
+> ViceNet is an unofficial, experimental **story-mode mod**, not an online mod. Gameplay features depend on the game build, VISE, installed plugins, AI providers and native game capabilities.
+
+<details>
+<summary><b>Watch the gameplay showcase</b></summary>
+
+[![ViceNet gameplay showcase](https://img.youtube.com/vi/fKSPGksc2Ko/maxresdefault.jpg)](https://youtu.be/fKSPGksc2Ko)
+
+[Watch on YouTube](https://youtu.be/fKSPGksc2Ko)
+
+</details>
 
 ## Contents
 
-- [Get started](#get-started)
-  - [Install](#install)
-  - [Choosing an AI](#choosing-an-ai)
-- [Highlights](#highlights)
-- [How it works](#how-it-works)
-- [What leaves your computer (privacy)](#what-leaves-your-computer-privacy)
-- [Documentation](#documentation)
-- [Requirements](#requirements)
-- [The Setup Wizard in detail](#the-setup-wizard-in-detail)
+- [Quick start](#quick-start)
 - [Controls](#controls)
-- [The dashboard](#the-dashboard)
-- [AI providers (LLMs)](#ai-providers-llms)
-- [Voices (text-to-speech) and speech-to-text](#voices-text-to-speech-and-speech-to-text)
-- [Game voice banks (npc_refs.rar)](#game-voice-banks-npc_refsrar)
-- [Bundled voice library](#bundled-voice-library)
-- [Settings](#settings)
-- [Gameplay systems](#gameplay-systems)
-- [Content](#content)
-- [For mod authors: the ViceNet API](#for-mod-authors-the-vicenet-api)
-- [Files and folders](#files-and-folders)
-- [How it's built](#how-its-built)
-- [Building from source](#building-from-source)
-- [Limits: what isn't possible](#limits-what-isnt-possible)
+- [Gameplay features](#gameplay-features)
+  - [Conversations, memories & personality](#conversations-memories--personality)
+  - [Companions, activities & movement](#companions-activities--movement)
+  - [Vehicles, rides & directions](#vehicles-rides--directions)
+  - [Phone, contacts & visits](#phone-contacts--visits)
+  - [Missions & hangouts](#missions--hangouts)
+  - [Relationships & Vice Hearts](#relationships--vice-hearts)
+  - [World Registry & real estate](#world-registry--real-estate)
+  - [Business ownership & employees](#business-ownership--employees)
+  - [Outfits, items & money](#outfits-items--money)
+  - [World activity, events & integrations](#world-activity-events--integrations)
+- [Where to find everything](#where-to-find-everything)
+- [AI models & voices](#ai-models--voices)
+- [Save chains, updates & privacy](#save-chains-updates--privacy)
 - [Troubleshooting](#troubleshooting)
-- [Contributing and support](#contributing-and-support)
-- [Credits and licences](#credits-and-licences)
-- [Licence](#licence)
+- [For mod developers](#for-mod-developers)
+- [Credits & licence](#credits--licence)
 
----
+## Quick start
 
-## Get started
+### Requirements
 
-### Install
+| Requirement | Details |
+| --- | --- |
+| GTA VI story mode | Supported game build: **1.0.2.1**. |
+| VIctory-based build + VISE | VISE **0.3.2+** for the Game UI bridge; native phone/settings support requires a compatible newer VISE version (0.4.0+). |
+| Windows 10/11 (64-bit) | ViceNet runs alongside the game. |
+| Language model (LLM) | OpenRouter is the easiest starting point. Other hosted or compatible local providers work too. |
+| Optional: voice engine | Cloud TTS or free local TTS. Without it, NPCs use subtitles. |
+| Optional: microphone | For push-to-talk using Whisper. |
+| Borderless/windowed mode | Required when using ViceNet's external overlay. |
 
-You need GTA VI (story mode) on any **VIctory-based build** (larp, Ignition or another) with **VISE** installed in it (see [Requirements](#requirements)). **Where ViceNet goes:** find `vise_core.dll` in your build. The `plugins` folder next to it is where mods go, and where ViceNet goes. In most builds now `vise_core.dll` and `plugins` sit in the build folder itself (`<build folder>\plugins\`); in others they're in `bin` (`<build folder>\bin\plugins\`) or a fork folder such as `vodka\bin`. The installer finds all of these.
+### Install in five steps
 
-1. **Download** `ViceNet-2.3.4-vise.zip` from the [Releases](../../releases/latest) page and unzip it anywhere.
-2. **Close the game and run `install.bat`** from the unzipped folder. It looks for `vise_core.dll` (in the build folder, its `bin`, or a fork folder) and installs into the `plugins` folder next to it. It searches next to the zip, the running game, your usual folders, the top of each drive. If it can't find it, drag the build folder onto the window or paste its path.
-3. **Start your game** the way you always do.
-4. **Open [http://localhost:8080](http://localhost:8080)** in your browser and follow the Setup Wizard.
-5. **In game, press F3** and type to whoever is in front of you (or hold **N** and speak).
+1. Download the ZIP from [**Releases**](https://github.com/trevaun23/ViceNET/releases/latest), or use [aVIary](https://aviary.at/open/?mod=vicenet).
+2. **Close the game**, extract the ZIP and run `install.bat`. If the installer cannot detect your build, drag the game/build folder onto its window or enter the path.
+3. Start GTA VI the way you normally do.
+4. Open **[http://localhost:8080](http://localhost:8080)** and complete the Setup Wizard. Choose your language model, API key, voices and microphone options.
+5. Walk up to an NPC, press **F3**, and say something. Alternatively, hold **N** to speak and release to send.
 
-That's it. To update, do the same with the new release: your settings, keys, saves and voices are kept.
+> [!TIP]
+> For the simplest first session, use OpenRouter for dialogue, enable subtitles and choose either a configured cloud voice engine or a free local one. You can change providers later without restarting your playthrough. If port 8080 is occupied, open the F3 menu to find the actual dashboard address.
 
 <details>
-<summary>What the installer does, and installing by hand</summary>
+<summary>Manual installation and updating</summary>
 
-`install.bat` copies `ViceNet.asi` (the in-game part) and the `ViceNet` folder (the companion `ViceNet.exe`,
-prompts, actions, triggers, voices and data) into the `plugins` folder next to `vise_core.dll` (or the folder
-`plugins_dir` names in `vise.ini`). The local Whisper (about 150 MB, for push-to-talk) is installed and removed
-on the dashboard's Whisper page, and ViceNet is uninstalled on the dashboard's Uninstall page.
+Find `vise_core.dll` in your game/build folder. The `plugins` directory next to it is the target, whether it is in the build root, `bin`, a fork directory, or a custom location in `vise.ini`.
 
-By hand: copy what's inside the zip's `bin\plugins` folder (`ViceNet.asi` and the `ViceNet` folder) into the
-`plugins` folder next to your `vise_core.dll` (merge, replace files), so you get `<plugins folder>\ViceNet.asi`
-and `<plugins folder>\ViceNet\`. If there's no `plugins` folder next to `vise_core.dll` yet, create it. Your
-settings and saves there are kept. Or paste one line, with your two folders filled in:
+Copy the contents of the release archive's `bin\plugins\` into that directory:
 
-```bat
-xcopy /e /i /y "C:\Downloads\ViceNet-2.3.4-vise\bin\plugins" "C:\Games\MyBuild\plugins"
+```text
+<plugins folder>/
+  ViceNet.asi
+  ViceNet/
+    ViceNet.exe
+    prompts/
+    actions/
+    triggers/
+    ...
 ```
 
-```powershell
-Copy-Item -Recurse -Force "C:\Downloads\ViceNet-2.3.4-vise\bin\plugins\*" "C:\Games\MyBuild\plugins\"
-```
+For updates, close the game and run the new installer again. The installer retains configuration, API keys, save chains and voices. Back up your save chain before any major update. To remove ViceNet, use **System → Uninstall** in the dashboard.
 
-The first path is the unzipped folder that has `install.bat` in it, then `\bin\plugins`; the second is the
-`plugins` folder next to your `vise_core.dll` (`C:\Games\MyBuild\bin\plugins` if it's in `bin`).
 </details>
 
-### Choosing an AI
+### First conversation
 
-ViceNet needs a language model to write what people say. The Setup Wizard asks which one; you can change it any
-time on the dashboard.
+Start with a simple greeting, then ask about the person's day, job or name. If the conversation goes well, ask for their phone number. You can then contact them again, meet them later or invite them to join you.
 
-- **OpenRouter (easiest).** One key covers every role with ViceNet's tuned defaults and hundreds of models. Pay as
-  you go; what a session costs depends on the models (every call's cost is shown on the dashboard). Make a key at openrouter.ai and paste it into the wizard.
-- **Your own cloud account.** OpenAI, DeepSeek, Groq, NanoGPT, or any OpenAI-compatible service: enter its key and
-  one model name, used for every role (fine-tune each role later).
-- **Run it locally.** LM Studio, Ollama, KoboldCpp or a llama.cpp server on your own PC (or another PC on your
-  network): your prompts never leave your computer. You need a GPU that can run a capable model next to the game; smaller
-  models make simpler NPCs.
-
-Voices work the same way: **Inworld** (recommended) or ElevenLabs in the cloud, or free local voices (Piper,
-Kokoro, Windows voices). Push-to-talk uses a local Whisper by default.
-
----
-
-## Highlights
-
-- **Talk to anyone.** Press a key and type, or hold push-to-talk and speak. ViceNet works out who you mean
-  from who you're facing, what was just said, and any name you use. The person stops, turns to you and answers
-  out loud from where they stand.
-- **People who are somebody.** Each person gets a name, age, job, income, home and speech style from their
-  ped model, the district and their look. How they talk follows who they are: a corporate lawyer is concise
-  and educated, a line cook swears and talks about the shift.
-- **Traits.** 54 opposing traits on a -100 to +100 scale, including Cautious/Reckless Driver, Law-Abiding/Crime-Loving,
-  Calm/Hot-Tempered, Introverted/Extroverted, Patient/Impatient, Proper/Crude and Faithful/Unfaithful. They're
-  written with each person's quick bio and are the lens for how they talk, what they say, what they think and how they
-  remember things. You can drag them on the NPC page's Traits tab.
-- **They know where they are.** Each person knows the place, street, time, weather (and whether they're
-  sheltered from it), the cars and people around them, what those people are doing, who is armed, and what
-  just happened within sight.
-- **They act on what they say.** These are SkyrimNet-style embedded actions: follow you, walk away, flee,
-  fight (a fist brawl that stops at half health), hand over money or items, give you a ride, drive somewhere,
-  sit down or join an activity nearby, bring a friend, share a phone number, and more.
-- **They remember.** Conversations become memories with embeddings and weighted recall. Characters keep
-  diaries, bios and relationships across sessions in your save chain.
-- **The phone.** NPCs who give you their number become contacts with real-looking numbers (Leonida area
-  codes by where they live). You can text them, make group chats with @ mentions, add a contact by number,
-  plan meetings for later, and get visits or pickups.
-- **A living world.** A Game Master starts conversations between NPCs, and the Intel Director has
-  persistent people turn up at home, at work and at their usual spots. Big events are narrated and
-  witnesses react to them.
-- **Relationships.** The Vice Hearts plugin covers dating, exclusivity, affairs that can be caught, proposals,
-  marriage, breakups and divorce, between you and NPCs and between NPCs.
-- **The game's own UI.** Notices appear as the game's HUD cards, toasts and choices through VISE's Game UI
-  bridge, with ViceNet's own overlay as a fallback. Subtitles can show above heads, along the bottom, only for
-  NPCs, or not at all.
-- **A dashboard for everything** at `http://localhost:8080`. Every setting, prompt, action, trigger, memory,
-  voice and AI call can be seen and edited there.
-
-Everything is described in detail below, and every action and trigger is listed in [docs/ACTIONS.md](docs/ACTIONS.md) and [docs/TRIGGERS.md](docs/TRIGGERS.md).
-
----
-
-## How it works
-
-1. **The game side.** `ViceNet.asi` is a VISE plugin. Several times a second it reads the world through the
-   game's own natives: you, the people and cars around you, weather, time, wanted level, what just happened.
-   It sends that snapshot to the companion over a local pipe (`\\.\pipe\ViceNet`) and carries out what the
-   companion asks: make a ped walk, follow, drive, sit, fight, face someone, spawn a persistent NPC, play a
-   facial clip.
-2. **The companion.** `ViceNet.exe` runs next to the game. When you talk (text box or push-to-talk), it works out
-   who you mean and builds a prompt for that person: who they are (bio, traits, mood), where they are, what they
-   saw, what they remember about you, your relationship and the conversation so far. Prompts are editable Jinja
-   templates.
-3. **The AI.** The prompt goes to the language model you chose for that role (dialogue, decisions, memory,
-   vision...). The reply is a line, sometimes with a tone, a short `*roleplay*` beat and one action.
-4. **Back in the game.** The line is voiced by your TTS engine (the `*roleplay*` part is never spoken; the tone
-   drives the delivery), shown as a subtitle, and the action runs through the plugin. What happened becomes an
-   event other people can react to, and a memory for the people involved.
-5. **Between conversations.** The Game Master starts conversations between NPCs, the Intel Director brings
-   persistent people back around their usual places, contacts text you, and plugins (all experimental) add
-   relationships, debts and more.
-
-Everything is visible and editable on the dashboard: every AI call (request, reply, tokens, cost; also by clicking
-a line in the Live Feed), every prompt, action, trigger and setting.
-
-## What leaves your computer (privacy)
-
-ViceNet has no server, no account, no analytics and no telemetry. It only sends data to the services **you**
-configure, with **your** keys, and only while the game is running and in focus:
-
-| What | Sent to | When |
-|---|---|---|
-| Prompts: the NPC's bio and memories, the conversation, the scene as text (place, time, people nearby, events), your player name and bio | Your LLM provider(s) (OpenRouter, OpenAI, DeepSeek, Groq, NanoGPT, or any OpenAI-compatible server; a local server keeps it on your PC) | Every AI call (dialogue, decisions, memories, diaries, bios, plugins) |
-| The text of each NPC line, its tone, and a voice description when a voice is designed | Your TTS provider (Inworld, ElevenLabs, OpenAI). Piper, Kokoro and Windows voices are local | Each spoken line; voice design once per NPC |
-| Your microphone audio while you hold push-to-talk | Your speech-to-text service (local Whisper by default; OpenAI or Groq Whisper if you pick them) | Only while the key is held |
-| Game screenshots (the game window only) | The vision model you set for the vision role | Only with Omnisight or emote checking switched on |
-| Memory text, for embeddings | Your embedding provider, only if you set one (the default embedder is offline) | When memories are saved or searched |
-| Downloads of whisper.cpp, Piper and their models | GitHub and Hugging Face | Only when you click install |
-
-Your keys stay in `config.json` on your PC. Saves, memories, phone threads and logs stay in
-`bin\plugins\ViceNet\`. The dashboard and the API listen on `localhost` only. What a provider does with what it
-receives is up to its own privacy policy.
-
-## Documentation
-
-- [docs/ACTIONS.md](docs/ACTIONS.md): every action NPCs can take (in person, by phone, and plugin actions),
-  with parameters and eligibility rules.
-- [docs/TRIGGERS.md](docs/TRIGGERS.md): the trigger format, operators, response types, every event type and the
-  triggers that ship.
-- [docs/API.md](docs/API.md): the HTTP API for mod authors and tools.
-- [CHANGELOG.md](CHANGELOG.md): what changed in each version.
-- [docs/GAME_FILES.md](docs/GAME_FILES.md): which game data ViceNet uses.
-
-## Requirements
-
-| Need | Notes |
-|---|---|
-| GTA VI build **1.0.2.1**, story mode | |
-| **A VIctory-based build** (larp, Ignition, ...) with **VISE 0.3.2+** | Run `Install-VISE.cmd` from the bundle. VISE loads `bin\plugins\*.asi`; the Game UI bridge needs the `bin\scripts` folder VISE creates. |
-| Windows 10/11, 64-bit | The companion is a Windows program. |
-| Borderless or windowed mode | Only for ViceNet's own overlay (text box, subtitles, phone); VISE has no drawing API for plugins. |
-| An LLM | An OpenRouter key is the easiest route. Any OpenAI-compatible provider or local server works too. |
-| Optional: a voice service | Inworld (recommended) or ElevenLabs. Free local options are Piper, Kokoro and Windows voices. |
-| Optional: a microphone | For push-to-talk, using a local Whisper (one click) or a hosted Whisper. |
-
-No other runtime is needed. The companion is a single Go executable with no dependencies.
-
-## The Setup Wizard in detail
-
-The first time you open **http://localhost:8080** the Setup Wizard appears (if 8080 is busy, the F3 menu in game
-shows the real address):
-
-1. **Welcome.** Choose *Set up ViceNet* or *Skip*. Once you finish or skip, it won't show again on its own;
-   it stays under **System → Setup Wizard** in the side menu.
-2. **Language models.** Pick the AI that writes dialogue, memories and decisions. **OpenRouter is recommended**
-   because one key covers every role with ViceNet's tuned defaults. With another provider you enter one model
-   name, used for every role (fine-tune each role later on *LLM Roles & Providers*). Local servers ask for
-   their address instead of a key.
-3. **Voices.** Choose text-to-speech for NPCs (**Inworld is recommended**; ElevenLabs, OpenAI/Kokoro, Piper,
-   Windows voices or off) and speech-to-text for your microphone (bundled local Whisper with a one-click
-   install, OpenAI Whisper, Groq Whisper, or another Whisper server).
-4. **Keybinds.** Click a key button, then press the key or combination you want (for example `F3`,
-   `Ctrl+Shift+T`, `Alt+N`). Esc cancels and ✕ clears the bind.
-
-Then, in game: press the text-box key (F3 by default) and type, or hold push-to-talk (N) and speak.
+NPCs are **not command-line tools**. Your words are interpreted in context, and an action only happens if the NPC agrees or it is appropriate, the action is enabled and the game supports it.
 
 ## Controls
 
-All keys can be changed in the Setup Wizard or under **Settings → Keys**. Any key works, with or without
-Ctrl / Shift / Alt.
+| Default control | Function |
+| --- | --- |
+| `F3` | Open the conversation textbox; type and press Enter to send. |
+| Arrow keys: `Down`, then `Left` / `Right` | Select the intended listener from people nearby. **Auto** selects based on conversational context. |
+| `Up` | Open the ViceNet menu from the textbox. |
+| `Backspace` / `Esc` | Go back / close the menu or textbox. |
+| Hold `N` | Push-to-talk. Release the key to submit your speech. |
+| In-game Companion / Interact menu | Context-sensitive interactions with nearby NPCs when enabled and supported. |
+| ViceNet app on the in-game phone | Text contacts, respond to mission offers, manage group chats and arrange meetings. |
+| `Enter` / `Esc` in the phone | Open or send / go back. Use `@` to address someone in a group chat. |
 
-| Default | What |
-|---|---|
-| **F3** | Text box at the bottom of the screen. Type and press Enter. Everyone nearby is listed under it: press Down, then Left/Right to pick who hears you (teal; they still get it after walking off, *Auto* lets ViceNet decide). Up opens the menu above it (settings, instructions); Backspace goes back and Esc closes. Commands: `/buck 50`, `/give sunglasses`. |
-| **N** (hold) | Push-to-talk. Speak, then release to send. |
-| **ViceNet app (phone)** | The ViceNet phone, opened from the ViceNet app on the game's phone (no F2 key since 2.1.65): contacts, texts, group chats, add a contact by number. Enter opens or sends, Esc goes back, `@` mentions someone in a group. |
-| *(none)* | Extra text-box key. |
-| *(none)* | Continue the scene: the next person in the conversation says their line. |
+Every key can be rebound under **System → Settings → Keys** or in the Setup Wizard. Incompatible native UI functions may fall back to ViceNet's own overlay.
 
-AI calls and voices pause while the game is paused, minimised or closed. Your build may use other F keys itself (larp uses F6, F7, F9 and F10).
+---
 
-## The dashboard
+## Gameplay features
 
-`http://localhost:8080` (local only). Pages:
+All examples below are ordinary sentences you can **type with F3 or speak with push-to-talk** unless labelled **Phone**. They are not fixed commands. Replace names, places and prices with the ones in your own save, and confirm any in-game forms before a transaction or employment change is final.
 
-| Section | Pages |
-|---|---|
-| **Overview** | Dashboard (status, latest screenshot, nearby people, events, recent AI calls), Live Feed |
-| **People** | NPCs (you and everyone met, searchable, with filters and portraits). Each NPC page has tabs: Meta Data, Voices, Character Bios, Memories & Thoughts (with diaries), Traits (draggable sliders), Actions. *Design Bio with AI* is available for NPCs and for your own character. |
-| **AI** | LLM Roles & Providers, API Keys, Prompts (every template, with a live preview), Actions (YAML, toggles, who's eligible now), Triggers, NPC Packages |
-| **World** | Memory and World Knowledge, Game Assets (events, decorators, emotes, weather, groups, places, voices, scripts), Event Bus, Phone |
-| **Voices** | Voices & Cloning, the designed-voice library, the sample harvester, Whisper, Piper |
-| **System** | Settings (searchable, with a description under every setting), Plugins, ViceNet API, Log, **Setup Wizard** |
+### Conversations, memories & personality
 
-Every AI request is logged with its full prompt, reply, timing and cached tokens (`logs\ai_calls-DATE.jsonl`,
-and in the dashboard).
+Every NPC can have a generated identity, occupation, speaking style, traits, mood and personal history. They react to the situation: where they are, nearby people and vehicles, the time of day, what they witnessed, their relationship with you and what they remember.
 
-## AI providers (LLMs)
+- Talk one-on-one or with a group. ViceNet determines who is being addressed, who can hear you and who should answer.
+- NPCs can remember conversations and important events, develop opinions, use nicknames, write diaries and become persistent contacts.
+- Persistent NPCs have schedules, homes, workplaces and relationships. You can encounter them again or bring them back through visits.
+- The Game Master can initiate natural NPC-to-NPC conversations. Background activity, events and inner thoughts can be configured.
+- Edit characters and their biographies, personality traits, memories and schedules if you want to build a particular roleplay world.
 
-ViceNet uses SkyrimNet's **LLM roles**. Each role has its own provider, models (a rotation with temperatures),
-token limit and timeout:
+| What to say | What can happen |
+| --- | --- |
+| “Hey, what's your name? What do you do for work?” | Learn who the NPC is. |
+| “How's work been going lately?” | Conversation grounded in their job and history. |
+| “Do you remember when we went to the beach?” | Recall relevant shared memories, if recorded. |
+| “Can I get your number? I'd like to keep in touch.” | An agreeable NPC becomes a persistent contact. |
+| “Everyone, what do you think about this?” | Address the group rather than one person. |
 
-| Role | Used for |
-|---|---|
-| default | Dialogue (what NPCs say) |
-| combat | Lines during fights |
-| meta | Names, quick bios, schedules, speech styles |
-| action_evaluation | Picking actions after a line |
-| gamemaster_evaluation | NPC-to-NPC scenes and the Intel Director |
-| memory | Turning conversations into memories |
-| CharacterProfileGeneration | Full bios |
-| vision | Omnisight (screenshots of the game) |
-| decisions | Who you're talking to, and yes/no checks |
-| Universal Translator | The optional speech-style pass (off by default; its own dashboard page; default model `google/gemini-3-flash-preview`) |
-| Diary Generation | NPC diaries (default: `qwen/qwen3-235b-a22b-2507`) |
+**Find it:** **World → NPCs** (Identity, Character Bios, Memories & Thoughts, Traits, Usual day, Conversation, Texts and World) · **World → Memory** · **Monitor → Conversations**.
 
-Supported providers. Anything OpenAI-compatible can be added as *Custom*:
+### Companions, activities & movement
 
-| Provider | Kind |
-|---|---|
-| **OpenRouter** (recommended) | Hosted, one key for hundreds of models; also the Decisions API |
-| NanoGPT | Hosted, pay as you go |
-| OpenAI | Hosted |
-| DeepSeek | Hosted |
-| Groq | Hosted, fast |
-| LM Studio | Local |
-| Ollama | Local |
-| KoboldCpp | Local |
-| llama.cpp server | Local |
-| Custom | Any OpenAI-compatible endpoint |
+![ViceNet companion system](assets/companions.png)
 
-Prompts are Jinja templates in `bin\plugins\ViceNet\prompts\`. They are editable on disk or on the Prompts page,
-and SkyrimNet's cache layout keeps hosted prompt caching effective.
+Invite people to travel with you, hang out, protect you or join your crew for a job. Companions follow on foot or in vehicles, can wait, use formations, ride along and defend their group depending on configuration. They retain their own memories and personalities, rather than becoming interchangeable followers.
 
-## Voices (text-to-speech) and speech-to-text
+NPCs can also approach someone, go to a nearby point of interest, sit down or perform a supported gesture or activity. Different actions require different situations and some animations/pathing are experimental.
 
-**Text-to-speech engines**
+| What to say | What can happen |
+| --- | --- |
+| “Come with me, let's spend the day together.” | Recruit a companion. |
+| “Wait right here until I come back.” | Stay at the current spot. |
+| “Wait in the car for me.” | Return to the last vehicle and wait. |
+| “Come along, we're leaving.” | Resume following after waiting. |
+| “Everyone, single file behind me.” | Set the group's formation. |
+| “Spread out a little and keep close.” | Adjust formation and spacing. |
+| “Relax, guys. We're good now, stand down.” | Companions stop fighting and resume following. |
+| “Go over to that person and check on them.” | Approach a nearby person. |
+| “Let's sit down for a minute.” | Use a compatible nearby seat or activity. |
+| “Give me a hug.” | Perform a supported paired animation if appropriate. |
+| “That's all for today. You can head home.” | Dismiss a companion back to their own life. |
 
-| Engine | Notes |
-|---|---|
-| **Inworld** (recommended) | Designs a voice for each person from their speech style. People who sound alike share a voice. Can also clone from game-voice samples. |
-| ElevenLabs | Designed and cloned voices. |
-| OpenAI-compatible | OpenAI's voices, or **Kokoro** running locally. |
-| Piper | Free and offline; one-click install with voice downloads. |
-| Windows voices | Free and offline, built into Windows. |
-| Off | Subtitles only. |
+**Find it:** **System → Settings** (search for companion, formation, bodyguard, combat or pathing) · **Framework → Actions** · **World → NPCs → Actions / Packages**. See [Pathing](docs/PATHING.md) for native navigation details.
 
-Audio plays through Windows, positioned in stereo from where the speaker stands, and re-aimed as you move.
-Vanilla ambient speech of nearby people can be muted so it doesn't talk over them.
+### Vehicles, rides & directions
 
-**Speech-to-text (push-to-talk):** bundled local Whisper (whisper.cpp, one-click install, optional GPU), OpenAI
-Whisper, Groq Whisper, or any OpenAI-compatible Whisper server. Names of people nearby can be sent as hints.
+NPCs can drive their own vehicles, pick you up, take you somewhere, follow your vehicle or join you in a passenger seat. They can also drive your car or follow a destination you set, depending on the situation. Persistent vehicle information allows familiar characters to use their recorded vehicles where supported.
 
-**Voice samples:** reference WAVs go in `voices\npc\<character>.wav` (one person) or `voices\game\<VOICE HASH>\`
-(everyone with that game voice). The **Voice Sample Harvester** can record NPCs' own lines while you play.
+| What to say | What can happen |
+| --- | --- |
+| “Get in my car, you're coming with me.” | Companion enters as a passenger. |
+| “Follow me in your own car.” | Companion escorts you using their own vehicle. |
+| “Park here and let's walk.” | Return to following on foot. |
+| “Can you give me a ride to Ocean Beach?” | NPC offers a ride to a recognised destination. |
+| “Can you take the wheel? You drive.” | NPC drives your car when the driving task is available. |
+| “Take me to my waypoint.” | Set a ride destination using your map marker. |
+| “Come pick me up and take me to the beach.” **(Phone)** | A contact drives to you. |
+| “Put Ocean Beach on my GPS.” **(Phone)** | Mark a recognised destination on the map. |
 
-## Game voice banks (npc_refs.rar)
+Use an exact recognised place name, or set a waypoint. Wait for the driver to arrive and enter their car; not every NPC or vehicle has a valid route or usable seat.
 
-The game's own recording of each of its voice banks: 704 WAVs, about 200 MB, in one archive on Google Drive.
-**Download: [npc_refs.rar on Google Drive](https://drive.google.com/file/d/1Aobajk8TGGW1MHp78_T8xdUSaqUsRTEP/view?usp=sharing)**
+**Find it:** **World → Phone & Texts** · **World → World Registry → Vehicle profiles** · **Framework → Actions** · **System → Settings**.
 
-ViceNet learns which voice bank each person speaks with while they talk. With the recordings installed, Qwen3-TTS,
-Pocket-TTS, Inworld and ElevenLabs clone each person from their voice bank's recording, so they sound the way they do
-in the game. The same file works for every voice engine.
+### Phone, contacts & visits
 
-Installing it: dashboard > **LLM Roles & Providers** > **Text-to-speech** > **Game voice banks** (shown for every
-voice engine).
+The ViceNet phone connects you with persistent people even when they are not standing beside you. Chat privately or in groups, share numbers, request someone's location, arrange a visit, plan a pickup or organise a future meeting.
 
-1. **Download and install**: ViceNet downloads the archive from the Google Drive link and unpacks it.
-2. Or download it in your browser from the link above, then press **Choose the file…** and pick it.
-3. Or by hand: put `npc_refs.rar` in `plugins\ViceNet\voices\bank` (ViceNet unpacks it there), or unpack its .wav files
-   into `plugins\ViceNet\voices\bank\refs`. Don't rename them.
+Contacts remember past encounters and can act on texts, so a visit or pickup is more than a simulated chat message. A friend may introduce you to another person. Group meetings depend on the participants agreeing to who is coming, where and when.
 
-**Delete the recordings** removes them from your PC and forgets the clones made from them, for every engine.
-They aren't downloaded again by themselves after that until you install them again.
+| What to say | What can happen |
+| --- | --- |
+| “Drop me a pin. Where are you right now?” **(Phone)** | Show the contact's location on your map. |
+| “Can you come over to where I am now?” **(Phone)** | Arrange a visit. |
+| “Meet me at the café at 5 PM.” **(Phone)** | Schedule a meeting for a game time. |
+| “Bring one of your friends with you.” **(Phone)** | Ask a visiting contact to bring someone. |
+| “Can you give me your friend's number?” | Obtain a contact another NPC is willing to share. |
+| “Introduce me to one of your friends.” | Invite a friend over for an introduction. |
+| “@Everyone, shall we all meet at the club tonight?” **(Group chat)** | Start planning a group meetup. |
 
-## Bundled voice library
+**Find it:** In-game **ViceNet phone app** · **World → Phone & Texts** · **World → NPCs → Texts**.
 
-ViceNet ships the voices designed for it in Inworld (24 voices, 16 with sample recordings) in
-`voices\bundled\`. They're added to your voice library on first start and matched to people by speech style.
+### Missions & hangouts
 
-Inworld's designed voices belong to the workspace that made them. On another Inworld account ViceNet
-recreates a bundled voice by cloning its sample the first time it's needed. A voice without a sample is dropped
-from your library, and the person gets a newly designed voice instead.
+The IntelEngine builds missions from the people you know, their circumstances, your reputation and your previous choices. Missions have actual objectives, locations, participants and outcomes, not just a line of dialogue. They may involve requests for help, business visits, transport, meetings and other jobs.
 
-## Settings
+- Contact offers arrive by phone with **Accept**, **Deny** and **Deny (Silent)**. Accept starts the mission when appropriate; Deny declines the offer.
+- Active missions track the current objective and can direct you to its location.
+- Friends can propose hangouts such as food, drinks, a day at the beach or meeting friends. **Hangouts do not pay** and are intended for social roleplay.
+- Offers take prior mission outcomes, familiarity, business ownership and staff into account. The pickup/delivery cap is configurable to keep mission types varied.
+- Use the Mission maker and test tools to create or troubleshoot scenarios. World events can generate property-based business or tenant missions.
 
-Everything is configurable on the dashboard's **Settings** page. Each setting has a short description under its
-name, and the search box filters across all of them. Sections:
+| What to say | What can happen |
+| --- | --- |
+| “Is there anything you need help with?” | An NPC may propose a context-appropriate favor. |
+| “Sure, I'll help you with that.” | Accept an open face-to-face request. |
+| “Let's grab something to eat. Pick a place.” | A friend proposes a hangout with a location and plan. |
+| “Sounds good, let's do it.” | Accept a proposed outing. |
+| “Can we do that later and bring your friend?” | Modify an open hangout plan. |
+| “Remind me what I need to do next.” | Clarify the current objective and mark its location. |
+| “Who's supposed to be here?” | Identify participants for the current objective. |
+| “Can you call them again? They haven't arrived.” | Recover missing participants when the quest permits it. |
 
-- **Keys:** every bind, with combinations.
-- **Subtitles:** above heads, bottom of the screen, *only NPC lines (above heads)*, or **off**.
-- **Game audio / Nearby / Stealth:** muting vanilla speech, hearing range, who notices you.
-- **Conversations, Talk & thoughts, Game Master, Dialogue:** follower check-ins (10 to 300 s, default 45 s),
-  NPC-to-NPC frequency, inner thoughts, line length.
-- **Events & narration, World events:** what's detected, who reacts, what gets narrated.
-- **Memory, bios, vision / Memory (SkyrimNet memory system):** recall weights, World Knowledge, Omnisight.
-- **Voices, Voice cloning & Whisper:** tone, cloning, the sample harvester.
-- **The game's own UI, Notices & phone, Game lines:** VISE Game UI bridge, notice styles, the game's TALK prompt.
-- **Persistent NPCs & relationships, Combat & activities:** follower detour time (default 2 minutes), map blips,
-  brawls.
-- **Framework, Game safety, Dashboard:** natives that faulted, ports, and the rest.
+**Find it:** **World → Missions & Hangouts** (Active, Offers, Hangouts, Business visits, History, Mission maker, Offer a test mission, Objective types, Settings, Debugger) · **Framework → Plugin Hub → Intel Engine**.
 
-Plugins (Intel Engine, Vice Hearts...) have their own options on the Plugins page.
+### Relationships & Vice Hearts
 
-Settings live in `bin\plugins\ViceNet\config.json` and are kept across updates.
+With the optional Vice Hearts plugin enabled, NPCs can build friendships and romantic relationships that persist. Dating, exclusivity, moving in together, engagements, marriage, disagreements, separations and breakups are handled through conversation and tracked in the relationship system. NPC-to-NPC relationships can also exist in the world.
 
-## Gameplay systems
-![Companion System](assets/companions.png)
-- **Who you're talking to.** A Decisions call combines who you face, distance, the conversation so far and names
-  said. The text-box menu can also pick someone directly.
-- **Traits and demeanour.** Most people are calm, friendly and decent, city locals especially. Hard cases come from
-  their traits. Friends of your friends are extremely nice to you. Followers speak up at a check-in by chance, and
-  talkative people more often. People in your car talk louder over the radio.
-- **Nicknames.** Friends use first names, short forms and nicknames. A nickname someone gives is remembered,
-  with the reason.
-- **Persistent NPCs.** Ask for someone's number and they become a persistent character in your save chain,
-  with an ID, a name that fits their look, a date of birth, a bio, a schedule, memories and relationships.
-  Up to 16 are kept from despawning while you play, and the Intel Director brings them back around their usual
-  places.
-- **Continuity.** Followers and bodyguards come back next to you when the game is restarted, and pick up where they left off.
-- **Save chains.** The game doesn't tell plugins which save is loaded, so you pick a chain per playthrough.
-- **Followers and companions.** Followers can be named and get a map blip. They check in with you, leave for a
-  local interaction and come back, ride with you, and can quit.
-- **Rides and travel.** NPCs use their own car (model, colour and plate on record) for trips over 250 m. Rides
-  include *GiveRide*, *PickUpPlayer* (texted) and *GiveRideToPerson*, to the destination you named or your
-  waypoint.
-- **Phone.** Numbers follow the format `(XXX) XXX-XXXX` with area codes from where people live (visitors get
-  out-of-state or foreign codes). Contacts can be shared in person, friends know each other's numbers, and
-  meetings can be planned for later with a reminder in the HUD 30 game minutes before. Encounters are
-  summarised into the text thread.
-- **Groups.** People out together (couples, friends, family) know each other. Your followers are your crew.
-- **Diaries and bios.** NPCs write diaries; a new entry refreshes their public profile.
-- **Events and narration.** Gunfire, crashes, fights, deaths, police and robberies are detected from the
-  world; witnesses react and big moments are narrated.
-- **Guardrails.** Lines that repeat what was just said are rewritten or dropped, filler words are capped, and
-  animals never talk.
+Character feelings, history and trust matter. A stranger does not automatically become a partner because you ask, and an NPC can decline.
 
-## Content
+| What to say | What can happen |
+| --- | --- |
+| “Would you like to go out for dinner with me?” | Propose a date. |
+| “I really like you. Would you like to be together?” | Discuss or establish a relationship if mutual. |
+| “I'd like us to be exclusive.” | Agree on exclusivity if both parties want it. |
+| “Would you like to move in with me?” | Discuss sharing a home. |
+| “I want to talk about what happened between us.” | Work through a relationship issue. |
+| “I think we need some time apart.” | Discuss a separation or change in the relationship. |
 
-ViceNet's prompts are written for a gritty, adult crime setting: swearing, violence and NSFW talk are allowed;
-slurs are not. Every prompt can be edited. What your LLM provider allows is up to the provider.
+**Find it:** **Framework → Plugin Hub → Vice Hearts** · **World → NPCs** for relevant personal records and history.
 
-## For mod authors: the ViceNet API
+### World Registry & real estate
 
-A local HTTP API at `http://localhost:8080/api/v1`, modelled on SkyrimNet's Papyrus API. It can:
+The World Registry maintains a persistent simulation of properties, businesses, owners, tenants, people, organisations, governments, politics, gangs, crews, territories and vehicle profiles. These facts influence NPC conversations and the kinds of events they can generate.
 
-- register decorators, actions (YAML), event schemas, events, triggers and NPC packages;
-- send custom prompts, narrate and make NPCs speak;
-- read and write actors, bios, memories, relationships, persistent NPCs and the phone;
-- list persistent NPCs by place (`/persistent-places`, `/persistent-near`), and read rides and hotkeys.
+**Building ownership and business ownership are separate.** You can own the building without owning the shop inside it, acquire the business without its building, or own both. Properties can have different uses: a residence, private office, corporate headquarters, warehouse, investment property or entertainment venue.
 
-The full reference is [docs/API.md](docs/API.md), also on the dashboard's *ViceNet API* page
-with a request tester. ViceNet's own plugins (Intel Engine, Vice Hearts...) use the same framework.
+- Acquire and sell property through supported dialogue, missions and ownership management.
+- Receive daily rent from eligible tenants in owned buildings. Configure rent, inspect estimated valuation and acquisition history, and check what your properties earn.
+- NPC tenants and staff recognise the landlord or owner where relevant. Property descriptions and designations influence conversations, customer activity and missions.
+- Discover previously unregistered residences. Verify premises and correct property records in the dashboard.
+- Since 2.5.0, alternate names and old IDs point to the same property. Conflicting records wait for your decision rather than silently changing ownership.
 
-## Files and folders
+| What to say | What can happen |
+| --- | --- |
+| “Who owns this building?” | Learn who owns the property if known. |
+| “Who owns the business operating here?” | Distinguish the business owner from the landlord. |
+| “I'd like to buy this property. Is the owner available?” | Start an ownership discussion or acquisition opportunity. |
+| “I'm interested in selling my building. Would you make an offer?” | Negotiate a sale with an eligible buyer. |
+| “Meet me at my office at 3 PM and bring the property manager.” | Arrange a meeting at a recognised owned property. |
+| “This is your new home, you can live here now.” | Update a companion's home to your current location. |
 
-Everything lives in the `plugins` folder next to `vise_core.dll` (`<build folder>\plugins\` or `<build folder>\bin\plugins\`):
+**Find it:** **World → World Registry → Properties** (search, filters, ownership, designations, duplicate review) · **World → Enterprises, Debt, Extortion → Ownership** (your portfolio, occupancy, valuation, rent and staff) · **World Registry → Events & history**.
 
+Use the Registry's **Review duplicate properties** button for uncertain matches and unmatched employee workplaces.
+
+### Business ownership & employees
+
+Approach a worker, ask about the business and request a meeting with its manager or owner. Negotiate a purchase, then review the actual **Purchase / Cancel** popup. Confirming it updates ownership in ViceNet. A business and its building are identified separately.
+
+Once a business is yours, create a workforce. Hiring, role changes, pay, dismissal and training have dedicated forms. Employees occupy workplace locations, carry out applicable work tasks, can serve customers, and may generate revenue based on their workplace and roles. Managers can report and release business earnings.
+
+#### Example: buy a coffee shop and hire a manager
+
+1. Ask a worker: **“Which business do you work for, and who owns it?”**
+2. Ask: **“Can you call the owner over? I'd like to make an offer to buy the business.”**
+3. When the owner or authorised manager arrives: **“I'm interested in buying this business. What's your asking price? Does the building come with it?”**
+4. Review the purchase popup. Select **Purchase** to confirm the transaction, or **Cancel**.
+5. Approach someone you want to employ: **“I want you to work for me as the manager of this coffee shop.”**
+6. Complete the hiring form (role, workplace, pay, hours). The employee is assigned to that business.
+7. Return later and ask your manager: **“How much have we made? I'd like to collect the earnings.”**
+
+| Other things to say | What can happen |
+| --- | --- |
+| “I'd like you on security here.” | Open a hiring or role-change form. |
+| “You're working the night shift from now on.” | Update an employee's job or schedule. |
+| “I'm raising your pay to $300 per day.” | Open the wage-change form. |
+| “I'm sending you for training.” | Open employee training. |
+| “Fix your uniform and get back to work.” | Restore the assigned role outfit when available. |
+| “Make this outfit the uniform for everyone in your role.” | Save the current look as the appropriate role uniform. |
+| “You don't work for me anymore.” | Open dismissal confirmation. |
+
+**Employee placement:** ViceNet records original workplace staff positions, floors and interiors, assigns available spots, and keeps interior-only employees within their premises. Large owned buildings may be recognised by their native interior. If automatic detection is insufficient, record entrances, boundaries, floors and stair connections yourself.
+
+**Find it:** **World → Enterprises, Debt, Extortion**:
+
+| Tab | Use it for |
+| --- | --- |
+| Employees | Staff assignments, duties, pay, training and dismissal. |
+| Locations & ledger | Locations, stationing, interior/premises, daily activity and finances. |
+| Ownership | Property and business portfolio, owners, purchases, rent and designations. |
+| Roles | Role definitions and employee uniforms. |
+| Work log | Track workplace activity. |
+| Settings & actions | Configure the enterprise system, debt and associated actions. |
+
+For a business's indoor staff, open **Locations & ledger → Interior and premises…**. Use automatic placement by default, record manual boundaries only when needed, and set the primary entrance for better placement priority. Some locations and actions remain subject to the game's accessible interiors.
+
+> [!NOTE]
+> These are ViceNet's simulated ownership and economy systems. In 2.5.2, the business purchase popup records the agreed price on the books; it does **not** deduct it from the player's native balance. Other transfers affect native money only where supported. Check confirmations and ledgers rather than assuming every transaction changes the original game's balance.
+
+### Outfits, items & money
+
+NPCs can use supported in-game animations to change outfits, put on clothing, restore their previous clothes, exchange certain items and interact with money. Role uniforms support appropriate male/female clothing rigs. The game catalogue determines which clothing pieces can actually be applied.
+
+Money can be sent through BuckMe and tracked in ViceNet's ledger. The optional **Enterprises, Debt, Extortion** plugin enables loans, obligations, debt repayments and related encounters. Item transfers use ViceNet's inventory and, for applicable native handovers, supported game mechanics.
+
+| What to say | What can happen |
+| --- | --- |
+| “Wear something formal and black for the meeting.” | Choose and apply a supported outfit. |
+| “Put on a white shirt and black trousers.” | Find compatible catalogue clothing. |
+| “Put your own clothes back on.” | Restore their previous outfit. |
+| “Here, take my sunglasses.” | Offer an item from the player's inventory. |
+| “Can you give me my bag back?” | Request the carried item if the NPC has it. |
+| “Can you lend me $100? I'll pay you back.” | Request a loan when the debt plugin is enabled. |
+| “Can you send me $50 on BuckMe?” | Request a transfer, if the NPC agrees and can afford it. |
+
+Direct commands such as `/buck 50` and `/give sunglasses` are also available in the conversation textbox. Use the game's own handover and companion menus where appropriate. NPCs can respond to gifts differently depending on your relationship.
+
+**Find it:** **World → NPCs → Outfit** · **Framework → Actions** · **World → Enterprises, Debt, Extortion → Roles / Settings & actions** · **Framework → Game Assets**.
+
+### World activity, events & integrations
+
+ViceNet reads the local game state and generates context-aware reactions to major events, such as crashes, fights, nearby gunfire, police activity, robberies and deaths. NPC behaviours, memories and dialogue can reflect what they witnessed. Environmental context includes nearby people, vehicles, places, weather and the time of day.
+
+- **World Registry:** persistent organisations, public officials, governments, territories and relationships between people and groups provide context to conversations and events.
+- **Intel Engine:** persistent visits, NPC-to-NPC activities, missions and world events.
+- **Vice Hearts:** relationship progression and related events.
+- **Enterprises, Debt, Extortion:** businesses, employees, property, finances and debt encounters.
+- **Omnisight:** optional visual context from game screenshots, using your configured vision provider.
+- **Actions & triggers:** configure the actions NPCs can perform and their reactions to specific events. Optional integrations depend on the installed mod and build.
+
+**Find it:** **World → World Registry / World Knowledge / Omnisight** · **Framework → Plugin Hub / Actions / Triggers** · **Monitor → Event Bus / Live Feed**.
+
+---
+
+## Where to find everything
+
+The local dashboard is ViceNet's control centre: **[http://localhost:8080](http://localhost:8080)**. If the address differs, look in the F3 menu.
+
+| Sidebar section | Page | What you'll find |
+| --- | --- | --- |
+| Monitor | **Dashboard / Live Feed** | Connection status, nearby people, conversations, recent activity and save chain. |
+| Monitor | **AI Requests** | AI prompts, replies, timings, token usage, errors and estimated costs. |
+| Monitor | **Conversations / Event Bus / Short-lived Events** | Dialogue history and game events. |
+| World | **NPCs** | Searchable character records; bios, traits, memories, outfits, voices, contacts, schedules and actions. |
+| World | **Phone & Texts** | Contact list and phone threads. |
+| World | **Missions & Hangouts** | Offers, active objectives, social outings, business visits, settings and testing. |
+| World | **NPC Packages** | NPC behaviour packages. |
+| World | **Memory / World Knowledge** | Memory management, recall and world information used by prompts. |
+| World | **World Registry** | Properties, Organizations, Government, Politics, Gangs & Crews, Territories, People, Vehicle profiles, External providers, Events & history. |
+| World | **Enterprises, Debt, Extortion** | Employees, roles, businesses, premises, income, property ownership and debt options. |
+| World | **Omnisight** | Visual context and screenshot analysis. |
+| Framework | **Actions / Triggers / Prompts** | Edit behaviour rules, event responses and AI prompt templates. |
+| Framework | **Plugin Hub** | Enable and configure optional ViceNet gameplay plugins. |
+| Framework | **Game Assets / Debug / Emote Searches / Game Scripts** | Browse game data and tools for advanced testing. |
+| Framework | **ViceNet API** | API reference and request tester for integrations. |
+| AI & Voice | **LLM Roles & Providers / API Keys** | Models, provider settings, TTS, model presets and credentials. |
+| AI & Voice | **Universal Translator** | Optional speech-style/translation pass. |
+| AI & Voice | **Voices & Cloning** | Game voice mapping, designed voices, cloning providers and voice references. |
+| AI & Voice | **Whisper (speech-to-text)** | Local microphone recognition and diagnostics. |
+| System | **Settings / Setup Wizard** | Controls, gameplay, audio/voice, world simulation, setup. |
+| System | **Log / Uninstall** | Diagnostics and removal. |
+
+### Useful settings to search for
+
+- **Keys:** rebind conversation, microphone and secondary controls.
+- **Companions, formation, bodyguard:** behaviour, spacing and combat.
+- **Subtitles, nearby, stealth:** display and audibility of speech.
+- **World Registry:** automatic residence discovery, native staff removal and owned-property security.
+- **Memory, diaries, bios, Game Master:** NPC context, autonomous conversation and background generation.
+- **Voice cloning, lip sync, game audio:** voice delivery and experimental animation.
+
+Use **Missions & Hangouts → Settings** for invitation frequency, mission generation and the pickup/delivery limit. Use the plugin's own settings for optional gameplay systems instead of searching global Settings for every feature.
+
+---
+
+## AI models & voices
+
+### Choosing a language model
+
+ViceNet requires an LLM to produce dialogue and interpret intent. OpenRouter is recommended for a first-time setup because a single API key can cover the different roles. Other supported options include OpenAI, DeepSeek, Groq, NVIDIA NIM, NanoGPT and OpenAI-compatible custom endpoints. The Decisions role can use a normal chat provider or a compatible structured Decisions API. Local servers such as LM Studio, Ollama, KoboldCpp and llama.cpp can be used instead.
+
+**AI & Voice → LLM Roles & Providers** lets advanced users select different models, limits and timeouts per role.
+
+| LLM role | Function |
+| --- | --- |
+| default | NPC dialogue. |
+| combat | Combat dialogue. |
+| meta | Identity, quick bios, schedules and speech styles. |
+| action_evaluation / decisions | Evaluate eligible actions, address selection and yes/no decisions. |
+| gamemaster_evaluation | NPC scenes and Intel Director activity. |
+| memory / Diary Generation | Memories and personal diaries. |
+| CharacterProfileGeneration | Full character profiles. |
+| vision | Optional Omnisight screenshot context. |
+| Universal Translator | Optional additional speech-style pass. |
+
+Use **Monitor → AI Requests** to identify slow models, errors and token usage before switching providers. Hosted AI and TTS may incur costs; local models need suitable hardware.
+
+### Voice engines
+
+NPC voices use positional playback, including VISE spatial audio where supported and Windows stereo positioning as a fallback. Subtitles are available independently. Options include:
+
+| Engine | What it offers |
+| --- | --- |
+| **Inworld / ElevenLabs** | Hosted expressive voices, designed voices and game voice-reference cloning. |
+| **Fish Audio** | S3 Pro (default), S2 Pro, S1 and Speech models; expressive audio cues, cached cloning and public voice fallback. |
+| **Google Gemini TTS** | Hosted multi-voice synthesis with tone-based instructions. |
+| **OpenAI-compatible TTS / Kokoro** | Configurable hosted or local synthesis. |
+| **Piper / Windows voices** | Free offline speech options. |
+| **Pocket-TTS** | Local CPU synthesis, including cloning where enabled and available. |
+| **Qwen3-TTS** | Local synthesis/cloning with compatible hardware. |
+| **Off** | Subtitles only. |
+
+To configure: **AI & Voice → LLM Roles & Providers → Text-to-speech**. Enter any required key under **API Keys**. Voice diagnostics, mappings and cloning controls are also under **Voices & Cloning**.
+
+### Game voice references and cloning
+
+ViceNet can map compatible TTS voices to the NPC's native game voice bank, using reference WAV files. Where a voice engine supports cloning, a voice can be reused by NPCs sharing that bank.
+
+- Open **LLM Roles & Providers → Text-to-speech → Game voice banks**.
+- Use the download/install or local-file option with authorised references, and choose a supported cloning engine. For manual installation, put an authorised `npc_refs.rar` in `ViceNet\voices\bank` or unpack its WAVs into `ViceNet\voices\bank\refs`; retain the original filenames.
+- Review voice assignments in **Voices & Cloning** (including the new Fish Audio tab). Existing designed voices and harvested references may also be used.
+- Reference audio sent to a hosted cloning service is subject to that provider's policies. Only use recordings and voices you have permission to use.
+
+Cloning is optional. A supported public, designed or local voice can be used when a clone is unavailable. ViceNet also includes a bundled designed-voice library and supports harvesting reference samples where permitted.
+
+### Push-to-talk
+
+Open **AI & Voice → Whisper (speech-to-text)** to install local Whisper or configure an available hosted speech-to-text provider, such as OpenAI Whisper, Groq Whisper or an OpenAI-compatible service. Hold the assigned PTT key (default **N**), speak naturally and release to submit.
+
+---
+
+## Save chains, updates & privacy
+
+ViceNet stores persistent people, histories, contacts, relationships and world records in a **save chain**. The game does not expose which save is loaded, so select the appropriate chain for each playthrough under **Monitor → Dashboard → Save chain**.
+
+Everything is stored beneath the plugin directory next to `vise_core.dll`:
+
+```text
+plugins/
+  ViceNet.asi
+  ViceNet/
+    ViceNet.exe
+    config.json
+    prompts/
+    actions/
+    triggers/
+    saves/<chain>/
+    voices/
+    logs/
+    whisper/
+    piper/
 ```
-ViceNet.asi                     in-game plugin (VISE)
-ViceNet\
-  ViceNet.exe                   companion: AI, voices, dashboard
-  config.json                   all settings and keys
-  prompts\                      Jinja prompt templates (editable)
-  actions\  triggers\           YAML actions and triggers (editable)
-  saves\<chain>\                persistent NPCs, relationships, phone, memories per playthrough
-  voices\                       samples, clones, designed voices, bundled\ library
-  whisper\  piper\              local speech-to-text / text-to-speech (after install)
-  logos\                        optional provider logos for the Setup Wizard
-  logs\                         AI call logs
-..\scripts\vicenet_ui.luau      (the scripts folder next to plugins) written by ViceNet.asi at start: the Game UI bridge
+
+Session logs are also available in `Documents\GTA VI Mods\ViceNet-logs`. The native UI bridge is written to the adjacent `scripts\vicenet_ui.luau` location when supported.
+
+**Privacy:** The dashboard and framework API are local by default. ViceNet sends the information needed by the AI services you configure: conversation text and context to LLMs, speech text/reference audio to applicable TTS services, microphone input to your chosen STT engine, and game screenshots only for enabled vision functions. Configured cloud providers have their own privacy and billing policies. Local inference and speech engines can reduce external data sharing. Review logs before sharing them publicly; they may contain dialogue, personalisation or configuration details.
+
+**Updates:** Close the game and install the latest version over the existing installation. Keep a backup of the save chain. Version 2.5.0 and later automatically backs up records before property migration; unresolved duplicates can be reviewed in the World Registry.
+
+## Troubleshooting
+
+| Problem | What to check |
+| --- | --- |
+| F3 does nothing | Ensure ViceNet.asi is loaded by VISE and ViceNet.exe is running. Check `vise.log`, then **System → Log**. |
+| Dashboard will not open | Check the dashboard address from the F3 menu. Ensure the companion is running. |
+| NPCs don't answer | Check the AI switch, provider/key, game focus, **AI Requests**, target selection and error log. |
+| NPCs reply but are silent | Check **LLM Roles & Providers → Text-to-speech** and **Voices & Cloning**. Enable subtitles while debugging. |
+| Push-to-talk does not work | Check the microphone, PTT key and Whisper installation/server. |
+| A requested action doesn't happen | Check the NPC's eligibility on **Framework → Actions**, relationship, location, combat state and that the necessary plugin is enabled. |
+| A quest participant hasn't arrived | Ask the quest contact to recall missing participants; check **Missions & Hangouts → Debugger**. |
+| Staff appear in the wrong location | Use **Enterprises → Locations & ledger → Interior and premises…**; check recorded spots, floors and primary entrance. |
+| A duplicate property or unknown workplace appears | Review **World Registry → Properties → Review duplicate properties**. |
+| UI notices are missing | Check VISE compatibility and whether the scripts folder exists; try borderless/windowed mode for the overlay fallback. |
+
+### Known limitations
+
+- Some native actions, vehicle navigation, interiors, animation combinations and outfit pieces are experimental or depend on the game build. NPCs can refuse or fail actions.
+- External AI voices use VISE spatial audio where available or Windows playback. Lip-sync support is experimental, not guaranteed to match external audio exactly.
+- ViceNet's inventory, ownership and economy are not a complete replacement for game-native inventories, ownership or money. Native money/weapon interactions only work where supported.
+- The game doesn't identify the loaded save to the mod. Choose the correct save chain yourself.
+- In-game overlays, native UI and other mod integrations depend on VISE compatibility. Story and mission characters are protected where possible by ViceNet's own staff-handling logic, but use backups.
+- ViceNet supports mature crime-fiction roleplay. AI providers can apply their own content rules; individual models may behave differently.
+
+Report bugs and feature requests in [GitHub Issues](https://github.com/trevaun23/ViceNET/issues), or join the [community](https://fluxer.gg/3O0Ld3NX). Include your ViceNet version, game/VISE build, steps to reproduce and relevant logs with credentials removed.
+
+---
+
+## For mod developers
+
+ViceNet implements a SkyrimNet-inspired framework: LLM roles, editable Jinja prompts, YAML actions and triggers, decorators, an event bus, memory and per-save persistence. It gives external mods a way to interact with the existing AI world instead of building their own dialogue engine.
+
+The local HTTP API is available at:
+
+```text
+http://localhost:8080/api/v1
 ```
 
-Session logs also go to `Documents\GTA VI Mods\ViceNet-logs`.
+External mods can:
 
-## How it's built
+- Register or inspect actions, decorators, events, triggers and NPC packages.
+- Read and update supported actor records, bios, memories, relationships and phone data.
+- Send custom prompts, request dialogue or narration and interact with persistent NPCs.
+- Read properties, businesses, leadership, ownership, organisations and other registry records.
+- Resolve old property/business IDs to canonical identities and review potential duplicates through the documented identity endpoints.
 
+The **Framework → ViceNet API** page provides an interactive reference and request tester. Use the full API documentation for payloads, permissions/eligibility constraints and endpoint details.
+
+| Documentation | Purpose |
+| --- | --- |
+| [API.md](docs/API.md) | HTTP endpoints, request formats and developer integration. |
+| [ACTIONS.md](docs/ACTIONS.md) | NPC actions, parameters, experimental actions and eligibility rules. |
+| [TRIGGERS.md](docs/TRIGGERS.md) | Event types, conditions and NPC responses. |
+| [GAME_FILES.md](docs/GAME_FILES.md) | Game data used by ViceNet. |
+| [PATHING.md](docs/PATHING.md) | NPC navigation and pathing details. |
+| [NATIVE_EVENT_COVERAGE.md](docs/NATIVE_EVENT_COVERAGE.md) | Native event coverage. |
+| [CHANGELOG.md](CHANGELOG.md) | Complete version history, migration and fixes. |
+
+<details>
+<summary>Architecture and building from source</summary>
+
+```text
+GTA VI → VISE → ViceNet.asi ⇄ local named pipe ⇄ ViceNet.exe
+                                                     ├─ NPC simulation / memory
+                                                     ├─ LLM / TTS / STT providers
+                                                     └─ Local dashboard / HTTP API
 ```
-GTA VI ── VISE ── ViceNet.asi ─── \\.\pipe\ViceNet ─── ViceNet.exe ─── http://localhost:8080
-                  (in the game)     JSON lines up,       (companion)     dashboard + API
-                  reads the world   commands down        AI, voices,     AI providers
-                  runs actions                           memory, UI
-          └─ vicenet_ui.luau (VISE Game UI bridge, written by ViceNet.asi)
-```
 
-- **`plugin/`: ViceNet.asi** (C++, freestanding, no CRT). It does only what must run inside the game: world
-  snapshots several times a second (player, peds, vehicles, weather, events), hotkeys, actions through game
-  natives, spawning (adapted from ViceHook's spawner, MIT), vanilla speech muting, and the Luau bridge mailbox.
-  A native that faults is switched off and remembered instead of taking the game down.
-- **`companion/`: ViceNet.exe** (Go, standard library only). It runs the template engine, decorators, event bus,
-  actions, triggers, memory, prompts, LLM roles, TTS/STT, the phone, plugins, the dashboard and the API.
-- **`tests/`**: `integration.py` runs a simulated game on the real pipe protocol plus a mock LLM, end to end.
-- **`package/`**: installer scripts, INSTALL.txt, licences and the bundled voice library.
+- `plugin/`: C++ game-side plugin, reads game state and carries out supported native tasks.
+- `companion/`: Go companion, AI roles, action/trigger execution, memory, world simulation, dashboard and API.
+- `tests/`: end-to-end simulated game and mock LLM integration tests.
+- `package/`: installer and distribution files, licences and bundled voices.
 
-## Building from source
-
-On Linux (CI-style):
+On Linux, with Go 1.22+, clang, lld and Python 3:
 
 ```sh
 bash build.sh
 ```
 
-This needs Go 1.22+, clang and lld (the plugin is cross-compiled with `clang` + `lld-link` against
-`plugin/defs/*.def`, with no Windows SDK), and Python 3. The script runs the Go unit tests, builds
-`ViceNet.exe` (Windows) and a Linux test build, runs the end-to-end integration test, and writes
-`build/ViceNet-<version>-vise.zip`.
+The build runs unit/integration checks, cross-compiles the Windows companion and plugin, and packages the release ZIP.
 
-- Plugin only: `sh plugin/build.sh`
-- Companion only: `cd companion && GOOS=windows GOARCH=amd64 go build -o ViceNet.exe`
+For plugin-only builds: `sh plugin/build.sh`. For companion-only Windows builds: `cd companion && GOOS=windows GOARCH=amd64 go build -o ViceNet.exe`.
 
-## Limits: what isn't possible
+</details>
 
-ViceNet only does what the game and VISE actually allow:
+## Credits & licence
 
-- AI voices can't play through GTA VI's own audio engine; they play through Windows, positioned in stereo.
-- There's no true lip sync for external audio. The mouth moves with a silent game line under the AI voice, and
-  a talking facial clip (`PLAY_FACIAL_ANIM`, experimental) fills in when that doesn't play.
-- Clothing can't be read or re-applied, so a returning persistent NPC may wear a different outfit.
-- NPCs can't be given real game weapons. Items they receive live in ViceNet's own inventory.
-- Money you send on BuckMe leaves your bank, then your wallet (game build 1.0.2.1 only). Money you receive is only tracked by ViceNet.
-- The game doesn't expose which save is loaded, so you pick a save chain.
-- VISE has no drawing API for plugins, so the text box, phone and subtitles are a see-through overlay window
-  (borderless or windowed mode).
-- There's no temperature native; temperature is estimated from weather and time.
+- **Trevaun Solomon / [@trevaun23](https://github.com/trevaun23)** — project creator and development.
+- **[@oj92](https://github.com/oj92)** — Fish Audio TTS, cloning, public voice fallback and dashboard integration ([#167](https://github.com/trevaun23/ViceNET/pull/167)).
+- **[@shyncf-source](https://github.com/shyncf-source)** — large-save performance and listener-resolution improvements ([#169](https://github.com/trevaun23/ViceNET/pull/169)).
+- [SkyrimNet](https://github.com/FatelessAI/SkyrimNet-GamePlugin) — inspiration for the framework, architecture, LLM roles, prompts and API design.
+- **VISE** — plugin loader and APIs.
+- **ViceHook** — native headers and adapted spawner (MIT; natives database CC BY 4.0).
+- **Kerosene** — weather names, locations and nearby-ped scanning approach (MIT).
+- The developers of whisper.cpp, Piper, Kokoro and other optional speech engines, and all of ViceNet's [contributors](https://github.com/trevaun23/ViceNET/graphs/contributors), testers and bug reporters.
 
-## Troubleshooting
+ViceNet is open source under the [MIT licence](LICENSE). Third-party components retain their own licences; see [package/licenses](package/licenses/).
 
-- **Nothing happens on F3:** check `bin\vise.log` for "ViceNet loaded", and that `ViceNet.exe` is running.
-  The Log page on the dashboard shows the companion's side.
-- **No game-UI notices:** VISE 0.3.2+ and a `bin\scripts` folder are needed. Otherwise ViceNet falls back to its
-  own cards.
-- **NPCs are silent:** the TTS engine and key are under *LLM Roles & Providers → Text-to-speech*. Run the
-  Setup Wizard again from the side menu.
-- **Push-to-talk does nothing:** the Whisper page shows whether the local server is installed and running.
-- **A provider fails:** every AI call and its error is on the Dashboard and in `logs\`.
+Grand Theft Auto VI and GTA VI are trademarks of Take-Two Interactive / Rockstar Games. ViceNet is an unofficial fan project and is not affiliated with or endorsed by them.
 
-## Contributing and support
+---
 
-- **Bugs and ideas:** open an issue on this repository's Issues page. The dashboard's Log page and `logs\` folder
-  (AI calls, dialogue, the session log) help a lot; check them for keys before you attach them.
-- **Pull requests:** welcome. `bash build.sh` runs every test, including a simulated game end to end.
-- **Mods on top of ViceNet:** see [docs/API.md](docs/API.md), [docs/ACTIONS.md](docs/ACTIONS.md) and
-  [docs/TRIGGERS.md](docs/TRIGGERS.md).
+<div align="center">
 
-## Credits and licences
+**[Download](https://github.com/trevaun23/ViceNET/releases/latest) · [Community](https://fluxer.gg/3O0Ld3NX) · [Report an issue](https://github.com/trevaun23/ViceNET/issues) · [Developer API](docs/API.md)**
 
-- Design after **SkyrimNet** (the framework, roles, prompts and API shape).
-- **VISE**: the plugin loader and APIs. **ViceHook** (MIT; natives database CC BY 4.0): the spawner and SDK
-  headers. **Kerosene** (MIT): weather names, locations and the nearby-ped scan approach. Licence texts are in
-  `package/licenses/`.
-- whisper.cpp, Piper and Kokoro are downloaded on request from their own projects under their own licences.
-- GTA VI is a trademark of Take-Two Interactive / Rockstar Games. ViceNet is an unofficial fan mod, not
-  affiliated with or endorsed by them.
-
-## Licence
-
-ViceNet is open source under the [MIT licence](LICENSE). Third-party parts keep their own licences
-(`package/licenses/`).
+</div>
