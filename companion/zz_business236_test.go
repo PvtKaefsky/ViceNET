@@ -235,8 +235,9 @@ func TestBusinessAcquisition236(t *testing.T) {
 	withNPC(ps[1].Key, func(n *NPC) { n.ObservedWorkProperty, n.ObservedWorkSite = p.ID, b.Name })
 	seller := npcSnapshot(ps[0].Key)
 	value := businessValue(b, p, false)
-	if _, err := offerBusinessForSale(seller, value/10, false); err == nil {
-		t.Fatal("an unbelievable price is refused")
+	// (2.5.2) any price named stands (the player decides on the pop-up)
+	if lo, err := offerBusinessForSale(seller, value/10, false); err != nil || lo.AgreedPrice != value/10 {
+		t.Fatalf("a low price refused: %v", err)
 	}
 	if p.OwnerID != b.OwnerID {
 		if _, err := offerBusinessForSale(seller, value, true); err == nil {
@@ -437,8 +438,9 @@ func TestBusinessManagerAuthority236(t *testing.T) {
 	biz236Bind(t, b.ManagerID, ps[0])
 	mgr := npcSnapshot(ps[0].Key)
 	v := businessValue(b, p, false)
-	if _, err := offerBusinessForSale(mgr, v*6/10, false); err == nil {
-		t.Fatal("a manager without the mandate can't sell cheap")
+	// (2.5.2) the price named stands: the owner agrees to it (the player decides on the pop-up)
+	if lo, err := offerBusinessForSale(mgr, v*6/10, false); err != nil || lo.AuthorizedBy != "owner_approved" {
+		t.Fatalf("a manager's low price: %v", err)
 	}
 	a, err := offerBusinessForSale(mgr, v, false)
 	if err != nil || a.AuthorizedBy != "owner_approved" || a.SellerID != b.OwnerID {

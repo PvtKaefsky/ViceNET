@@ -376,6 +376,11 @@ func dispatchEvent(e Event) {
 		go notePurchase(e)
 		go giftFromEvent(e)  // (2.2.59) who got what from the player, known to the people there
 		go drunkFromEvent(e) // (2.2.62) a drink handed over: they drink it
+		if e.Type == "item_handed" {
+			go handReactFromEvent(e) // (2.5.2) someone not with the player says something about it
+		}
+	case "gun_given":
+		go handReactFromEvent(e) // (2.5.2)
 	case "dialogue", "dialogue_player":
 		bizNoteDialogue(e) // (2.2.44) a business visit's lines, by any of them
 	}

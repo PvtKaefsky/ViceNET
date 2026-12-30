@@ -104,19 +104,29 @@ func observedWorkMarker(s *Snapshot, n NPC) (Place, string, bool) {
 		return Place{}, "", false
 	}
 	ped, live := s.ped(n.ID)
-	if !live || ped.Dead || ped.Veh || !ped.Scen || s.distToPlayer(ped) > 35 {
+	if !live || ped.Dead || ped.Veh || s.distToPlayer(ped) > 35 {
 		return Place{}, "", false
 	}
 	role := currentRole(n)
 	sc := scenarioName(ped.Scnt)
 	// (2.4.2) the game's service staff at their post (REL_SERVICE, in a scenario) work there too, whatever their
 	// generated job says (Felipe Moreno at a desk in Vice Vinyl was "a car salesperson": no workplace, so he made
-	// himself the manager)
+	// himself the manager). (2.5.2) The game's service staff work there in or out of a scenario (a receptionist
+	// standing behind the desk can be asked what business they work for); anyone else needs a work scenario.
 	staffAtPost := groupName(uint32(ped.Grp)) == "REL_SERVICE"
-	if !staffAtPost && !workRoleEvidence.MatchString(role) && !workRoleEvidence.MatchString(strings.ReplaceAll(sc, "_", " ")) {
+	if !staffAtPost && (!ped.Scen || (!workRoleEvidence.MatchString(role) && !workRoleEvidence.MatchString(strings.ReplaceAll(sc, "_", " ")))) {
 		return Place{}, "", false
 	}
 	kind := lobbyBusinessKind(firstNonEmpty(role, sc))
+	// (2.5.2) inside an interior a registered property is known by (its interior recorded): that property
+	if ped.Int != nil && *ped.Int > 0 {
+		if pl, ok := propertyPlaceForInterior(*ped.Int, ped.X, ped.Y); ok {
+			if kind == "" || strings.Contains(strings.ToLower(role), "bellhop") || !isLodging(pl) {
+				return pl, "", true
+			}
+			return pl, kind, true
+		}
+	}
 	var best Place
 	score := 65.0
 	// (2.3.8) the place they're standing in wins: a bartender in the bar of a hotel works at the bar, not at the
@@ -364,4 +374,34 @@ func inviteWorkplaceOwner(s *Snapshot, speaker NPC, contact vipContact) (string,
 		return "", errors.New("nobody to call")
 	}
 	return inviteWorkplaceLeader(s, speaker, "owner")
+}
+
+// propertyPlaceForInterior (2.5.2): the registered property with that interior recorded (the nearest one, if
+// several), as a place: its name as the World Registry lists it.
+func propertyPlaceForInterior(in int64, x, y float64) (Place, bool) {
+	if !C().WorldRegistry {
+		return Place{}, false
+	}
+	worldEnsure()
+	wrMu.Lock()
+	var best *WRProperty
+	bd := math.Inf(1)
+	for _, id := range propertyIdentityIndexLocked().ByInterior[in] {
+		if p := wr.Props[id]; p != nil {
+			if d := math.Hypot(p.X-x, p.Y-y); d < bd {
+				best, bd = p, d
+			}
+		}
+	}
+	var pl Place
+	if best != nil {
+		pl = Place{Name: best.Name, X: best.X, Y: best.Y, Z: best.Z, District: best.District}
+	}
+	wrMu.Unlock()
+	if best == nil || bd > 250 {
+		return Place{}, false
+	}
+	_, _, cat, _ := placeEvidence(pl.Name, pl.X, pl.Y)
+	pl.Category = cat
+	return pl, true
 }

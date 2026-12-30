@@ -507,9 +507,18 @@ func pickNativeWorkAnchor(e Employee, s *Snapshot) (WorkPosition, float64, bool)
 		return true
 	}
 	rand.Shuffle(len(anchors), func(i, j int) { anchors[i], anchors[j] = anchors[j], anchors[i] })
+	// (2.5.2) the spots nearest the door (where the player comes in) first: at the Fleeca bank most recorded
+	// positions are in back rooms behind locked doors, and the tellers' spots by the entrance were picked last
+	rx, ry, hasRef := nativeDoorRef(e)
 	sort.SliceStable(anchors, func(i, j int) bool {
 		if anchors[i].Valid != anchors[j].Valid {
 			return anchors[i].Valid
+		}
+		if hasRef {
+			di, dj := math.Hypot(anchors[i].X-rx, anchors[i].Y-ry), math.Hypot(anchors[j].X-rx, anchors[j].Y-ry)
+			if math.Abs(di-dj) > 0.5 {
+				return di < dj
+			}
 		}
 		return s != nil && !onScreen(s, anchors[i].X, anchors[i].Y) && onScreen(s, anchors[j].X, anchors[j].Y)
 	})
@@ -779,4 +788,27 @@ func innerFromNativeLocked(place string, p *WorkplacePremises) {
 	}
 	staff.Inner[k] = &innerSpot{X: best.X, Y: best.Y, Z: fz, Interior: int(best.InteriorID), At: time.Now()}
 	delete(staff.NoInner, k)
+}
+
+// nativeDoorRef (2.5.2): where the player comes into an employee's workplace: the premises' recorded entrance, the
+// door they walked in by (learned from inside), else the business's registered spot (the game's own marker for it,
+// at its front), else the workplace's own spot.
+func nativeDoorRef(e Employee) (float64, float64, bool) {
+	if raw, ok := premisesRawByKey(employeePremisesKey(e)); ok && raw.Entrance != nil {
+		return raw.Entrance.X, raw.Entrance.Y, true
+	}
+	if r := employeeWorkplaceRef(e); r.PropertyID != "" {
+		if p, ok := propertyByID(r.PropertyID); ok {
+			if p.DoorX != 0 || p.DoorY != 0 {
+				return p.DoorX, p.DoorY, true
+			}
+			if p.X != 0 || p.Y != 0 {
+				return p.X, p.Y, true
+			}
+		}
+	}
+	if e.WorkX != 0 || e.WorkY != 0 {
+		return e.WorkX, e.WorkY, true
+	}
+	return 0, 0, false
 }

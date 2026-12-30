@@ -1539,6 +1539,9 @@ func bringBack(e Employee, x, y, z float64, atWork bool) {
 	}
 	linkEntity(n.Key, id)
 	keepAlive(id)
+	if atWork { // (2.5.2) kept on their exact spot until the floor under it is loaded (never dropped on the road)
+		sendCmd("STAFFHOLD", id, fmt.Sprintf("%.2f,%.2f,%.2f", sx, sy, sz+0.75), fmt.Sprintf("%.1f", heading))
+	}
 	withNPC(n.Key, func(x *NPC) { x.Despawned = false })
 	staffForget(n.Key)
 	staffMu.Lock()

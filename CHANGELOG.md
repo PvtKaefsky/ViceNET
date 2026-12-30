@@ -1,5 +1,21 @@
 # ViceNet changelog
 
+## 2.5.2
+
+Includes the merged pull requests #167 (Fish Audio voices and the Voices & Cloning page) and #169 (faster dashboard and NPC replies on large saves).
+
+- **Buying a business no longer stops at "not a believable price".** Whatever price the owner or manager names, the in-game purchase pop-up comes up and you decide there. A manager's price is no longer turned down by the owner either. If the building isn't theirs to sell, the sale goes ahead for the business only instead of failing.
+- **People who aren't with you react when you hand them something.** Hand an item, a drink or a gun to someone who isn't your companion and they say something about it nearly every time (95%). Before, only an 80% trigger with a 30-second cooldown for everyone could fire, and strangers often said nothing. What they say depends on who you are to them:
+  - a stranger is surprised, wary or pleased;
+  - a friend takes it the way a friend would;
+  - a gun from a stranger is a big deal.
+
+  Companions keep their own trigger, and nobody says two lines for one hand-over.
+- **Employee spots nearest the door are used first.** Staff are placed on the game's recorded staff positions nearest the entrance before the others. The entrance is the one you recorded on the dashboard, else the door you walked in by, else the business's registered spot (the game's marker for it, at the front). At the Fleeca bank this puts staff at the tellers' spots by the entrance before the back rooms behind the locked doors.
+- **Employees are no longer dropped on the road.** A brought-back employee could be put by the game in the middle of the nearest road (when the floor at their spot wasn't loaded yet), then walk back over it, or drop through the floor. Brandi Sanders was found under the café's floor and died. Now an employee who's brought back is put on their exact spot and held there, frozen, until the floor under them is loaded, and then let go. One found 5 m or more below their place's lowest floor (fallen through) is put back on their spot inside and held the same way.
+- **"Enterprises, Debt, Extortion" is in the dashboard's side menu** under World, not only in the Plugin Hub.
+- **You can always ask someone at work which business they work for.** They answer with its name exactly as the World Registry lists it, and the building it's in, so you know what to buy. The game's service staff count as working there even when they're standing at their post rather than in a work animation. Someone inside a building whose interior is on record works for that property.
+
 ## 2.5.1
 
 - **Your big buildings are recognised from inside.** The Sumerian's listed spot is about 200 ft from its lobby, beyond the 115 ft a place of yours covers. Inside the lobby, ViceNet never knew you were in it: the game's staff stayed, no notice showed, and the marker sat at the listed spot. Now, whenever you're inside an interior within 500 ft of a place of yours whose interior isn't known yet, ViceNet asks the game which interior that place's listed spot is in, and also checks the game's own map label of the same name nearby. If the game says it's the interior you're standing in, that interior is the place's from then on:
