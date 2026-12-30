@@ -12,4 +12,5 @@
 | [API.md](API.md) | Upstream's HTTP API reference, copied from `companion/web/API.md` by `bash build.sh` |
 | [GAME_FILES.md](GAME_FILES.md) | Upstream's notes on what the GTA VI files show |
 | [NATIVE_EVENT_COVERAGE.md](NATIVE_EVENT_COVERAGE.md) | Upstream's table of game natives and events, with what ViceNet uses and what it does not |
+| [PATHING.md](PATHING.md) | Upstream's rules of how people walk and drive boats |
 | [TRAIT-BEHAVIOR-PLAN.md](TRAIT-BEHAVIOR-PLAN.md) | Upstream's plan of how each personality slider changes what a person does |

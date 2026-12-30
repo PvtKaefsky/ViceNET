@@ -378,6 +378,9 @@ scenarios purchase-question PAD {20..27}
 scenarios trade-texts I18N {40..46}
 scenarios dance-menu MENU 12
 scenarios old-place-names PHONE 45
+scenarios own-places TALK 58 59 60
+scenarios property-jobs TALK 61 62 63
+scenarios property-texts I18N 49 50 51 52
 rm -rf -- "$scratch"
 
 start=$EPOCHREALTIME
