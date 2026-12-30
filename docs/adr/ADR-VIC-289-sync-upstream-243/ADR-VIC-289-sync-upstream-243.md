@@ -114,8 +114,9 @@ Upstream слит двумя коммитами, у каждого два род
 | `post()` | Не очищает `GETCACHE`, и после смены вкладки прежнее значение видно до 30 секунд |
 | `payForBusiness`, `sellBusiness` | В самой программе не вызываются |
 | `quirkFor` и `pairedAgeOK`, `registerPackage` и `setFollowing` | Гонка данных в `go test -race` |
+| `TestV230StallSequential` в `companion/v230_test.go` | Результат теста зависит от времени выполнения, и иногда он не проходит |
 
-Источники: чтение кода и запуски тестов в частях [#292](https://github.com/PvtKaefsky/ViceNET/pull/292), [#294](https://github.com/PvtKaefsky/ViceNET/pull/294), [#301](https://github.com/PvtKaefsky/ViceNET/pull/301), [#302](https://github.com/PvtKaefsky/ViceNET/pull/302) и [#303](https://github.com/PvtKaefsky/ViceNET/pull/303). В игре эти ошибки не воспроизводились.
+Источники: чтение кода и запуски тестов в частях [#292](https://github.com/PvtKaefsky/ViceNET/pull/292), [#294](https://github.com/PvtKaefsky/ViceNET/pull/294), [#301](https://github.com/PvtKaefsky/ViceNET/pull/301), [#302](https://github.com/PvtKaefsky/ViceNET/pull/302) и [#303](https://github.com/PvtKaefsky/ViceNET/pull/303), для `TestV230StallSequential` второй запуск A/B-пробы. В игре эти ошибки не воспроизводились.
 
 ## Последствия
 
@@ -143,8 +144,10 @@ Upstream слит двумя коммитами, у каждого два род
 | Оставить две прежние ошибки с суммами и именами задачами на будущее | отклонён | Решение от 2026-12-29: обе исправляются здесь |
 | Исправить двойную запись переименованного места | отклонён | Решение от 2026-12-29: ошибка принадлежит upstream |
 | Взять из upstream 2.5.1 строки теста `TestNativeAnchors246` | принят | Строки не зависят от остального в 2.5.x, и с ними тест прошёл 60 раз из 60 ([#307](https://github.com/PvtKaefsky/ViceNET/pull/307)) |
-| Оставить `TestNativeAnchors246` как есть | отклонён | A/B-проба осталась бы заблокированной |
+| Оставить `TestNativeAnchors246` как есть | отклонён | Его случайный сбой заблокировал первый запуск A/B-пробы |
 | Исправить `TestNativeAnchors246` переходом всей синхронизации на 2.5.2 | отклонён | Для исправления хватает строк одного теста, цель остаётся `5e49a1e` |
+| Провести третий запуск A/B-пробы | отклонён | Решение от 2026-12-30: сравнение в этой синхронизации больше не проводится. Начатый запуск остановлен без результата |
+| Изменить в форке тест upstream `TestV230StallSequential` | отклонён | Решение от 2026-12-30: форк не исправляет ошибки upstream |
 
 ## Изменения в ходе работы
 
@@ -155,6 +158,7 @@ Upstream слит двумя коммитами, у каждого два род
 | Цель перенесена с 2.4.3 на 2.4.9, вместе с последним коммитом о `README.md` | Добавлены [#299](https://github.com/PvtKaefsky/ViceNET/issues/299), второе слияние и части [#300](https://github.com/PvtKaefsky/ViceNET/pull/300), [#301](https://github.com/PvtKaefsky/ViceNET/pull/301), [#303](https://github.com/PvtKaefsky/ViceNET/pull/303) и [#304](https://github.com/PvtKaefsky/ViceNET/pull/304) |
 | После второго слияния два теста субтитров форка не проходили, если предыдущий тест оставлял открытое окно покупки | Добавлено исправление тестов [#302](https://github.com/PvtKaefsky/ViceNET/pull/302), у него нет своего решения |
 | A/B-проба `1322b27` против `f31fd1d` заблокирована: код 1, `regressions=1`, `shown=11`. В `quickstart` не прошёл `TestNativeAnchors246` | Строки этого теста взяты из upstream 2.5.1 ([#307](https://github.com/PvtKaefsky/ViceNET/pull/307)), у исправления нет своего решения |
+| Второй запуск A/B-пробы, `1322b27` против `f1b7f3f`, тоже заблокирован. В `quickstart` не прошёл `TestV230StallSequential` | 2026-12-30 решено отказаться от третьего запуска и не менять тест upstream. Уже начатый третий запуск остановлен без результата. Синхронизация заканчивается без пройденной A/B-пробы |
 
 ## Итоги
 
@@ -173,12 +177,17 @@ Upstream слит двумя коммитами, у каждого два род
 | Тесты панели управления, пройденные проверки | `fork_dashboard_i18n.js` останавливался с ошибкой после слияния 2.4.9 | `fork_dashboard.js` 100, `fork_dashboard_translate.js` 44, `fork_panels.js` 82, `fork_dashboard_i18n.js` 313, все с кодом 0. Одна проверка, CHOICE-9, пропущена: ей нужны данные игры | `node tests/<имя>`, Linux. Было: [#301](https://github.com/PvtKaefsky/ViceNET/pull/301). Стало: [#304](https://github.com/PvtKaefsky/ViceNET/pull/304) |
 | Файлы upstream, которые меняет форк | 163 с документами сборки | 171 с двумя документами сборки, 169 без них | `git diff --name-only`, только пути upstream. Было: `35a9191` против `1322b27`. Стало: `5e49a1e` против ветки [#307](https://github.com/PvtKaefsky/ViceNET/pull/307) |
 | Из них без строки в [fork.md](../../fork.md) | 7 из 170 | 0 из 171 | Было: `0a7776c` ([ADR-VIC-305](nested/ADR-VIC-305-sync-249-docs.md)). Стало: ветка [#307](https://github.com/PvtKaefsky/ViceNET/pull/307) |
-| Проверки `probe/checks.sh` | 39 | 50 из 50 проходят, из них 11 новых | Было: число проверок на `1322b27`. Стало: `a0eb04a` ([#305](https://github.com/PvtKaefsky/ViceNET/pull/305)) в образе пробы, без сравнения с `main` |
+| Проверки `probe/checks.sh` | 39 | 50 из 50 прошли на `a0eb04a`, из них 11 новых. На следующих коммитах ветки прошли 49 из 50, см. строки об A/B-пробе | Было: число проверок на `1322b27`. Стало: `a0eb04a` ([#305](https://github.com/PvtKaefsky/ViceNET/pull/305)) в образе пробы, без сравнения с `main` |
+| A/B-проба, первый запуск | 39 из 50 проверок | 49 из 50, код 1, `verdict -> blocked, regressions=1 shown=11 failing=0`. В `quickstart` не прошёл `TestNativeAnchors246` | `1322b27` против `f31fd1d`, Docker на компьютере с Windows |
+| A/B-проба, второй запуск | 39 из 50 проверок | 49 из 50, код 1, `verdict -> blocked, regressions=1 shown=11 failing=0`. В `quickstart` не прошёл `TestV230StallSequential`: `v230_test.go:351: calls 2, at once 2, first closed true` | `1322b27` против `f1b7f3f`, Docker на компьютере с Windows |
+
+Ни один запуск A/B-пробы не пройден. В обоих 11 новых проверок не проходят на `main` и проходят на ветке, ещё 38 проходят на обоих коммитах.
 
 ## Риски и непроверенное
 
 - В игре не проверено ничего. Проверки перечислены в разделе `Развёртывание`.
-- A/B-проба против `main` не запускалась, поэтому отсутствие регрессий она пока не подтверждает.
+- A/B-проба против `main` запускалась дважды, и оба раза её заблокировали тесты upstream, которые не проходят случайно. Поэтому она не подтверждает, что в синхронизации нет регрессий. Проверка `quickstart` на ветке не пройдена ни в одном из этих запусков, а третий запуск остановлен без результата.
+- Вне A/B-пробы `bash build.sh` прошёл в контейнере на `a0eb04a`, а полный запуск тестов Go прошёл на `749710e` за 895 с в Docker на компьютере с Windows. Сравнения с `main` эти запуски не дают.
 - Тесты панели управления в пробу не входят: в её образе нет Node.js. Проверка DASH-18 из `tests/fork_dashboard.js` не прошла в Docker на компьютере с Windows в обоих запусках: на `76113f4` ([#301](https://github.com/PvtKaefsky/ViceNET/pull/301)) и на `eb9d651` ([#304](https://github.com/PvtKaefsky/ViceNET/pull/304)). На `main` в этой синхронизации её не запускали. Прежние наблюдения записаны в [ADR-VIC-176](../ADR-VIC-176-sync-upstream-2210/ADR-VIC-176-sync-upstream-2210.md) и [ADR-VIC-250](../ADR-VIC-250-sync-upstream-2233/ADR-VIC-250-sync-upstream-2233.md). В Linux без Docker DASH-18 проходит.
 - Upstream уже выпустил 2.5.2 (`1c96dd8`), это на 13 коммитов дальше цели.
 - Списки русских слов конечны. Остальные ограничения перечислены в [fork.md](../../fork.md#known-limits).
@@ -188,14 +197,14 @@ Upstream слит двумя коммитами, у каждого два род
 | Тест | Сколько раз не прошёл | Что известно |
 | --- | --- | --- |
 | `TestNativeAnchors246` | До исправления 3 из 36 и 16 из 60 отдельных запусков в Linux, 6 из 20 в Docker на компьютере с Windows. После исправления 0 из 60 в Linux | Написан в upstream. Ждал место на одном этаже, а оно выбирается случайно на трёх. Исправлен строками upstream 2.5.1 ([#307](https://github.com/PvtKaefsky/ViceNET/pull/307)). На самом `5e49a1e` не прошёл 3 раза из 30 ([#302](https://github.com/PvtKaefsky/ViceNET/pull/302)) |
-| `TestV230StallSequential` | 0 из 30 отдельных запусков ([#302](https://github.com/PvtKaefsky/ViceNET/pull/302)) | Написан в upstream, не проходит под нагрузкой |
+| `TestV230StallSequential` | 0 из 30 отдельных запусков ([#302](https://github.com/PvtKaefsky/ViceNET/pull/302)). В образе из `probe/Dockerfile` на компьютере с Windows 2 из 20 отдельных запусков на `f1b7f3f` и 4 из 20 на `1322b27` | Написан в upstream и не менялся с 2.3.0 до `1c96dd8`. Вероятная причина по чтению кода: сервер теста считает первый запрос активным, пока HTTP-сервер Go не заметит закрытое соединение, а это может случиться уже после прихода повторного запроса. Запуском она не подтверждена |
 | `Test_RUORD_26_HiredAgainUnder18` | 1 из 2 полных запусков, 0 из 8 отдельных | Причина не установлена |
 
 После второго слияния, до [#302](https://github.com/PvtKaefsky/ViceNET/pull/302), при проверке [#301](https://github.com/PvtKaefsky/ViceNET/pull/301) в Docker на компьютере с Windows прошли 6 полных запусков тестов Go из 10, а до него 4 из 4. Не проходили только тесты из этой таблицы и два теста субтитров, исправленные в [#302](https://github.com/PvtKaefsky/ViceNET/pull/302).
 
 ## Развёртывание
 
-1. `PvtKaefsky` сливает [#289](https://github.com/PvtKaefsky/ViceNET/pull/289) в `main` кнопкой **Create a merge commit** и берёт пакет форка версии 2.4.9. Пакет собирается после A/B-пробы и передаётся `PvtKaefsky` отдельно от репозитория. Кнопка `Install with aVIary` в `README.md` ведёт к пакету upstream, а не форка.
+1. `PvtKaefsky` сливает [#289](https://github.com/PvtKaefsky/ViceNET/pull/289) в `main` кнопкой **Create a merge commit** и берёт пакет форка версии 2.4.9. Пакет собирается после утверждения этого решения из того коммита, который вливается в `main`, и передаётся `PvtKaefsky` отдельно от репозитория. Кнопка `Install with aVIary` в `README.md` ведёт к пакету upstream, а не форка.
 2. `PvtKaefsky` закрывает игру и ViceNet, копирует папку `plugins\ViceNet` в надёжное место и запускает `install.bat`. Строка `enable_overlay = false` в `vise.ini` остаётся.
 3. `PvtKaefsky` проверяет в игре на русском языке и с контроллером:
    1. Покупка. После `Сколько вы хотите за бар?` и `Беру` видны карточка и выбор, `Купить` покупает. С другим бизнесом `Отмена` отклоняет сделку. С третьим выбор через минуту исчезает, а новое `Беру` возвращает его. Пока вопрос на экране, кнопка разговора работает. Один раз вопрос проверяется рядом со своим компаньоном, когда видна подсказка `Manage`.
