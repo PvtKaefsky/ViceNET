@@ -106,6 +106,8 @@ func voiceClass(engine, v string) string {
 		if in(inworldFemale) {
 			return "female"
 		}
+	case "fishaudio":
+		return fishAudioVoiceClass(v)
 	case "gemini":
 		for _, g := range geminiVoices {
 			if strings.EqualFold(g.Name, v) {

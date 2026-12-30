@@ -181,7 +181,7 @@ type ttsIn struct {
 
 func saveTTS(in ttsIn) error {
 	switch in.Engine {
-	case "windows", "openai", "elevenlabs", "inworld", "gemini", "piper", "qwen3tts", "pockettts", "off":
+	case "windows", "openai", "elevenlabs", "inworld", "fishaudio", "gemini", "piper", "qwen3tts", "pockettts", "off":
 	default:
 		return fmt.Errorf("unknown voice engine %q", in.Engine)
 	}
@@ -194,6 +194,11 @@ func saveTTS(in ttsIn) error {
 			c.TTSProvider = "inworld"
 			if model != "" {
 				c.InworldModel = model
+			}
+		case "fishaudio":
+			c.TTSProvider = "fishaudio"
+			if model != "" {
+				c.FishAudioModel = model
 			}
 		case "elevenlabs":
 			c.TTSProvider = "elevenlabs"

@@ -20,7 +20,7 @@ func bridgeLine(n NPC, p Ped, s *Snapshot) {
 		return
 	}
 	matches := c.TTSEngine == "off"
-	if !matches && (c.TTSEngine == "inworld" || c.TTSEngine == "elevenlabs") && c.VoiceCloning {
+	if !matches && (c.TTSEngine == "inworld" || c.TTSEngine == "elevenlabs" || c.TTSEngine == "fishaudio") && c.VoiceCloning {
 		matches = clonedVoiceReady(c.TTSEngine, n) != ""
 	}
 	if !matches && (c.TTSEngine == "qwen3tts" || (c.TTSEngine == "pockettts" && pocketCloneOn())) { // (2.0.71) their clone sounds like the game voice

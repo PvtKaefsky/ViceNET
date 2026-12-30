@@ -182,10 +182,14 @@ func enqueue(u *utterance) {
 			u.audio <- pp
 			return
 		}
+		spokenForTTS := spokenPart(u.text)
+		if c.TTSEngine == "fishaudio" {
+			spokenForTTS = fishAudioSpokenText(u.text)
+		}
 		if u.npc != nil {
-			pcm, err = synthesizeNPCOpt(spokenPart(u.text), *u.npc, u.voice, u.tone, !u.groan) // (1.30) *roleplay* isn't said; (2.1.65) streamed when it can be
+			pcm, err = synthesizeNPCOpt(spokenForTTS, *u.npc, u.voice, u.tone, !u.groan) // (1.30) *roleplay* isn't said; (2.1.65) streamed when it can be
 		} else {
-			pcm, err = synthesize(spokenPart(u.text), u.voice)
+			pcm, err = synthesize(spokenForTTS, u.voice)
 		}
 		if errors.Is(err, errNoVerifiedVoice) {
 			docWrite("voice", u.name+": no voice could be verified for them: the line is shown, not voiced")
