@@ -284,7 +284,7 @@ func questTextStored(q Quest, o *QuestObjective) string {
 		"{goal}", pStr(o, "goal"),
 		"{info}", pStr(o, "info"),
 		"{item}", pStr(o, "item"),
-		"{options}", strings.Join(decisionOptions(o), " или "),
+		"{options}", landlordOptionsShown(q, o),
 		"{amount}", commas(int(pNum(o, "amount", 0))),
 		"{said}", said,
 	).Replace(t)
@@ -535,7 +535,7 @@ func questTextPublic(q Quest) map[string]string {
 	}
 	for _, o := range q.Objectives {
 		keep(objWords(q, o), questTextStored(q, o))
-		keep(o.Progress, questTextOf(o.Progress))
+		keep(o.Progress, questTextOf(landlordProgress(q, o)))
 	}
 	keep(q.EndReason, questTextOf(q.EndReason))
 	return known

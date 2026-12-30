@@ -566,7 +566,7 @@ func init() {
 					price, _ = strconv.Atoi(strings.NewReplacer(",", "", ".", "").Replace(m))
 				}
 			}
-			mode := strings.ToLower(strings.TrimSpace(prm["what"]))
+			mode := soldWhat(strings.ToLower(strings.TrimSpace(prm["what"])))
 			if mode != "building" && mode != "business" && mode != "both" {
 				mode = ""
 				if parseBoolWord(prm["includesBuilding"]) {

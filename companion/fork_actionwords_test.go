@@ -321,3 +321,20 @@ func Test_TALK_53_SlowDance(t *testing.T) {
 		t.Errorf("any dance gives %q", got)
 	}
 }
+
+func Test_TALK_60_MeetingAtAnOwnPlace(t *testing.T) {
+	withLanguage(t, "ru", nil)
+	const english = "meet the player at my office"
+	for _, said := range []string{"Давай обсудим это в моём клубе", "Жду тебя в штабе вечером", "Привези Майка на мой склад", "Собери всех в моём клубе", "Поговорим у меня дома", "Встретимся в моём офисе",
+		"В моём другом доме поговорим"} {
+		rep, text := actRequest(t, said, registeredActions())
+		if !strings.Contains(actHeard(said), english) || !strings.Contains(text, "\n- ArrangeMeeting(") {
+			t.Errorf("%q: %q, offered %v", said, actHeard(said), rep.Selected)
+		}
+	}
+	for _, said := range []string{"Вчера в моём доме был пожар", "Пойдём в бар", "Нарисуй мне дом", "Встретимся в модном клубе", "Встретимся у нашего друга дома"} {
+		if got := actHeard(said); strings.Contains(got, english) {
+			t.Errorf("%q gives %q", said, got)
+		}
+	}
+}

@@ -662,3 +662,46 @@ func Test_I18N_45_TalkStepsInRussian(t *testing.T) {
 		t.Errorf("queued for the AI translator: %q", q)
 	}
 }
+
+func Test_I18N_49_LandlordOptionsInRussian(t *testing.T) {
+	giver := questTextCast(t, "ru")
+	seen := map[string]bool{}
+	for template, list := range propertyJobTemplates {
+		exact := strings.Split(list, "|")
+		var russian []string
+		for _, o := range exact {
+			ru := landlordOptionsRu[o]
+			if ru == "" || regexp.MustCompile(`[A-Za-z]`).MatchString(ru) {
+				t.Errorf("%q shows as %q", o, ru)
+			}
+			seen[o] = true
+			russian = append(russian, ru)
+		}
+		q := *propertyWordsJob(giver, template, exact...)
+		o := q.Objectives[0]
+		o.Params["actorId"] = giver.VNID
+		o.Progress = "decide and tell Ray Reyes: " + strings.Join(exact, " or ")
+		shown := strings.Join(russian, " или ")
+		if got, want := questTextStep(q, o), "Решить ("+shown+") и сообщить: Рэй Рейес"; got != want {
+			t.Errorf("%s: the card shows %q, want %q", template, got, want)
+		}
+		if got, want := questTextPublic(q)[o.Progress], "решите и сообщите: Рэй Рейес, варианты: "+shown; got != want {
+			t.Errorf("%s: the page shows %q, want %q", template, got, want)
+		}
+		if !slices.Equal(decisionOptions(o), exact) {
+			t.Errorf("%s: stored %q", template, decisionOptions(o))
+		}
+	}
+	if len(seen) != 23 || len(landlordOptionsRu) != 23 {
+		t.Errorf("%d options in the templates, %d with Russian", len(seen), len(landlordOptionsRu))
+	}
+	for _, s := range []string{"in", "out", "interested"} {
+		if got := hudText(s); got == landlordOptionsRu[s] {
+			t.Errorf("%q alone shows as %q", s, got)
+		}
+	}
+	q := *propertyWordsJob(giver, "donor_meeting", "in", "out")
+	if got := questTextStep(q, q.Objectives[0]); !strings.Contains(got, "(in или out)") {
+		t.Errorf("another job shows %q", got)
+	}
+}

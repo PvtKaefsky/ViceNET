@@ -500,7 +500,7 @@ func holdingsNote(n NPC) []string {
 	if e, ok := employeeByKey(n.Key); ok && e.Status == "active" {
 		work = strings.ToLower(workplaceName(e.WorkName))
 	}
-	occ := strings.ToLower(n.Occupation)
+	occ := strings.ToLower(propertyJob(n.Occupation))
 	for _, pid := range wrSortedPropIDsLocked() {
 		var e WRProperty
 		if !effectiveLocked("property", pid, &e) || e.OwnerID != "player" {
