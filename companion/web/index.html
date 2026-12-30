@@ -149,6 +149,7 @@ tr.picked td{background:rgba(80,160,255,.10)} .selbar{margin:8px 0 10px;padding:
   <a href="#memory">Memory</a>
   <a href="#knowledge">World Knowledge</a>
   <a href="#world">World Registry</a>
+  <a href="#plugins/sever">Enterprises, Debt, Extortion</a>
   <a href="#omnisight">Omnisight</a>
   <div class="nh">Framework</div>
   <a href="#actions">Actions</a>
@@ -1596,7 +1597,9 @@ async function render(opt){
   PLUGINSEL=''; if(page.startsWith('plugins/')){ PLUGINSEL=decodeURIComponent(page.slice(8).split('/')[0]); page='plugins'; }
   if(page.startsWith('apimod/')){ APIMOD=decodeURIComponent(page.slice(7)); page='apimod'; }
   if(!pages[page]) page='overview';
-  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+(page==='npc'||page==='player'?'npcs':page)));
+  {const cur='#'+(page==='npc'||page==='player'?'npcs':page), sub=(page==='plugins'&&typeof PLUGINSEL!=='undefined'&&PLUGINSEL)?'#plugins/'+PLUGINSEL:'';
+   const hasSub=sub&&document.querySelector('nav a[href="'+sub+'"]'); // (2.5.2) a plugin with its own menu entry
+   document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')===(hasSub?sub:cur)))}
   const navPage=page==='npc'||page==='player'?'npcs':page;
   document.title=pageTitle(page==='npc'?'npc':navPage)+' · ViceNet';
   // (2.2.51) a heavy page says it's loading instead of showing the last one for seconds

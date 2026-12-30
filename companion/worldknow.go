@@ -64,6 +64,15 @@ func worldNotes(n NPC, target string) []string {
 	work, hasWork := npcWorkplaceOwner(n, currentWorld())
 	if hasWork {
 		out = append(out, work.statement)
+		// (2.5.2) asked what business they work for: its name exactly as it's on record (the player buys it by it)
+		bn := firstNonEmpty(work.business.Name, work.site, work.property.Name)
+		if bn != "" {
+			where := ""
+			if work.property.Name != "" && !strings.EqualFold(work.property.Name, bn) {
+				where = " (in " + work.property.Name + ")"
+			}
+			out = append(out, fmt.Sprintf("[WHERE YOU WORK] Asked what business you work for, or what this place is: always say it plainly, by its name exactly as: \"%s\"%s. Never another name for it.", bn, where))
+		}
 	}
 	// (2.4.2) nobody claims a business that isn't theirs on record, or invents its people
 	if said != "" && bizTalkRe.MatchString(said) {

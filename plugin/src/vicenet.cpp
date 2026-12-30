@@ -30,7 +30,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.5.1"
+#define VN_VERSION "2.5.2"
 
 namespace {
 
@@ -2140,9 +2140,56 @@ void zoneStaffTick(Staff& f, const Vector3& pc, const Vector3& mc, uint64_t now)
     f.hasZGoal = true; f.zGoalAt = now;
     staffNavTo(f.ped, f.zGoal);
 }
+// (2.5.2) an employee just brought back at their spot inside a building: the game puts a new person whose spot has
+// no floor loaded yet somewhere it can stand (the middle of the nearest road), or lets them drop through the floor;
+// then they walk back over the road (Brandi Sanders, killed). Held: put on their exact spot, frozen there (they
+// can't fall or be moved), the floor's collision asked for, and let go only once it's loaded under them (or the
+// interior is ready); 90 s at most, then let go on their spot.
+constexpr uint64_t N_HAS_COLL_ENT = 0xAD4630A3414E9FF6ull, N_REQ_COLL_AT = 0x9D5FCC36F5C8DF0Eull, N_INT_READY = 0x2BA240376BEA9F2Dull;
+struct StaffHold { Entity p; Vector3 at{}; float h = 0.f; uint64_t since = 0, setAt = 0; int in = 0; };
+StaffHold g_staffHold[12];
+void staffHoldStart(const Entity& p, Vector3 at, float h) {
+    if (!p.valid() || !ENTITY::DOES_ENTITY_EXIST(p)) return;
+    StaffHold* slot = nullptr;
+    for (auto& x : g_staffHold) if (x.p.valid() && x.p == p) slot = &x;
+    if (!slot) for (auto& x : g_staffHold) if (!x.p.valid()) { slot = &x; break; }
+    if (!slot) return;
+    *slot = StaffHold{};
+    slot->p = p; slot->at = at; slot->h = h; slot->since = nowMs();
+    if (nativeOk(0xA3B96F8F322C9361ull)) slot->in = INTERIOR::GET_INTERIOR_AT_COORDS(at);
+    ENTITY::SET_ENTITY_COORDS(p, at, FALSE, FALSE, FALSE, FALSE, 0.f);
+    if (nativeOk(0xBA3B9AE430D463F9ull)) vh::invoke<void>(0xBA3B9AE430D463F9ull, p, h * 0.0174532925f);  // SET_ENTITY_HEADING (radians here; h in degrees)
+    ENTITY::FREEZE_ENTITY_POSITION(p, TRUE);
+    slot->setAt = nowMs();
+}
+void staffHoldTick(uint64_t now) {
+    for (auto& x : g_staffHold) {
+        if (!x.p.valid()) continue;
+        if (!ENTITY::DOES_ENTITY_EXIST(x.p) || PED::IS_PED_DEAD_OR_DYING(x.p, TRUE)) { x = StaffHold{}; continue; }
+        if (nativeOk(N_REQ_COLL_AT)) vh::invoke<void>(N_REQ_COLL_AT, x.at);
+        bool coll = nativeOk(N_HAS_COLL_ENT) && vh::invoke<bool>(N_HAS_COLL_ENT, x.p);
+        bool ready = x.in <= 0 || !nativeOk(N_INT_READY) || vh::invoke<bool>(N_INT_READY, x.in);
+        Vector3 c = ENTITY::GET_ENTITY_COORDS(x.p, FALSE);
+        float dx = c.x - x.at.x, dy = c.y - x.at.y, dz = c.z - x.at.z;
+        if (dx * dx + dy * dy > 1.f || dz > 1.5f || dz < -1.5f) {  // moved off it (the game's own placement): back on it
+            if (now - x.setAt > 400) {
+                ENTITY::SET_ENTITY_COORDS(x.p, x.at, FALSE, FALSE, FALSE, FALSE, 0.f);
+                if (nativeOk(0xBA3B9AE430D463F9ull)) vh::invoke<void>(0xBA3B9AE430D463F9ull, x.p, x.h * 0.0174532925f);
+                ENTITY::FREEZE_ENTITY_POSITION(x.p, TRUE);
+                x.setAt = now;
+            }
+            continue;
+        }
+        if ((coll && ready && now - x.since > 1200) || now - x.since > 90000) {
+            ENTITY::FREEZE_ENTITY_POSITION(x.p, FALSE);
+            x = StaffHold{};
+        }
+    }
+}
 void staffTick() {
     Entity me = PLAYER::PLAYER_PED_ID();
     if (!me.valid()) return;
+    staffHoldTick(nowMs());  // (2.5.2)
     uint64_t now = nowMs();
     Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
     bool fight = PED::IS_PED_IN_COMBAT(me, Entity{}) != FALSE;
@@ -12396,6 +12443,13 @@ void handleLine(char* line) {
         }
         o.ch(']'); o.ch('}');
         sendLine();
+    } else if (sstarts(cmd, "STAFFHOLD")) {
+        // (2.5.2) STAFFHOLD <ped> <x,y,z> <heading>: an employee just brought back: kept on that exact spot until the
+        // floor under it is loaded (staffHoldStart)
+        Entity e = parseId(nextField(s));
+        Vector3 at = parseXYZ(nextField(s));
+        float h = parseF(nextField(s));
+        if (e.valid() && ENTITY::DOES_ENTITY_EXIST(e) && ENTITY::IS_ENTITY_A_PED(e) && !(e == PLAYER::PLAYER_PED_ID()) && !findComp(e)) staffHoldStart(e, at, h);
     } else if (sstarts(cmd, "STAFF")) {
         // STAFF <ped> <mode 0 off | 1 at work | 2 on their own time> <armed 0|1> <x,y,z> <radius>: (2.1.60) an employee
         Entity e = parseId(nextField(s));
