@@ -111,6 +111,23 @@ func effectiveMapLocked(typ, id string) map[string]any {
 		if o := wr.Orgs[e.OccupyingOrgID]; o != nil {
 			m["occupyingOrganizationName"] = o.Name
 		}
+		// (2.5.4) the people behind a company owner, and who owns and runs each business in it (derived, read-only)
+		if o := wr.Orgs[e.OwnerID]; o != nil {
+			m["ownerKind"] = "organization"
+			var co []map[string]any
+			for _, x := range commercialIndexLocked().OrgOwners[o.ID] {
+				av, _ := actorViewLocked(x.ActorID)
+				co = append(co, map[string]any{"actorId": x.ActorID, "name": av.Name, "vnId": av.VN, "ownershipBasisPoints": x.OwnershipBPS, "percentageUnspecified": x.Unspecified})
+			}
+			m["corporateOwners"] = orEmptyMaps(co)
+		}
+		var bl []map[string]any
+		for _, b := range e.Businesses {
+			ov, _ := actorViewLocked(b.OwnerID)
+			mv, _ := actorViewLocked(b.ManagerID)
+			bl = append(bl, map[string]any{"businessId": b.ID, "name": b.Name, "ownerId": b.OwnerID, "ownerName": ov.Name, "managerId": b.ManagerID, "managerName": mv.Name})
+		}
+		m["businessLeadership"] = orEmptyMaps(bl)
 		v = m
 	case "organization":
 		var e WROrg
@@ -121,6 +138,47 @@ func effectiveMapLocked(typ, id string) map[string]any {
 		}
 		if p := wr.Orgs[e.ParentID]; p != nil {
 			m["parentName"] = p.Name
+		}
+		// (2.5.4) its owners now (with names and shares), its buildings, the businesses in them and their people,
+		// and the other companies its owners own part of
+		cx := commercialIndexLocked()
+		var own []map[string]any
+		others := map[string]bool{}
+		for _, x := range activeOrganizationOwnersLocked(id) {
+			av, _ := actorViewLocked(x.ActorID)
+			own = append(own, map[string]any{"actorId": x.ActorID, "name": av.Name, "vnId": av.VN, "ownershipBasisPoints": x.OwnershipBPS, "percentageUnspecified": x.Unspecified, "role": x.Role, "since": x.AcquiredAt})
+			for _, o := range cx.Owns[commercialCanonLocked(x.ActorID)] {
+				if o != id {
+					others[o] = true
+				}
+			}
+		}
+		m["activeOwners"] = orEmptyMaps(own)
+		var props, tenants []map[string]any
+		for _, pid := range cx.OrgProps[id] {
+			pp, ok := effectivePropLocked(pid)
+			if !ok {
+				continue
+			}
+			props = append(props, map[string]any{"propertyId": pid, "name": pp.Name, "district": pp.District})
+			for _, b := range pp.Businesses {
+				ov, _ := actorViewLocked(b.OwnerID)
+				mv, _ := actorViewLocked(b.ManagerID)
+				tenants = append(tenants, map[string]any{"businessId": b.ID, "name": b.Name, "propertyId": pid, "ownerId": b.OwnerID, "ownerName": ov.Name, "managerId": b.ManagerID, "managerName": mv.Name})
+			}
+		}
+		m["ownedProperties"] = orEmptyMaps(props)
+		m["tenantBusinesses"] = orEmptyMaps(tenants)
+		var sh []map[string]any
+		for o := range others {
+			sh = append(sh, map[string]any{"organizationId": o, "name": orgNameLocked(o)})
+		}
+		sort.Slice(sh, func(i, j int) bool { return sh[i]["organizationId"].(string) < sh[j]["organizationId"].(string) })
+		m["sharedOwnerCompanies"] = orEmptyMaps(sh)
+		if err := validateOrganizationOwnershipLocked(id); err != nil {
+			m["ownershipProblem"] = err.Error()
+		} else if orgPrivateCommercial(e.Type) && len(cx.OrgProps[id]) > 0 && len(own) < corpOwnersMin {
+			m["ownershipProblem"] = fmt.Sprintf("owns buildings but has %d active owner(s) (3 are needed)", len(own))
 		}
 		v = m
 	case "government_office":
@@ -1527,7 +1585,8 @@ func actorWorld(id string) map[string]any {
 	if know == nil {
 		know = []colPerson{}
 	}
-	return map[string]any{"actorRef": ref, "affiliations": actorAffiliations(id), "formerAffiliations": former, "colleagues": know, "offices": offs, "party": party, "properties": actorProperties(id)}
+	return map[string]any{"actorRef": ref, "affiliations": actorAffiliations(id), "formerAffiliations": former, "colleagues": know, "offices": offs, "party": party, "properties": actorProperties(id),
+		"ownership": actorOwnership(ref)} // (2.5.4)
 }
 
 // orgHierarchy: an organization, its members by role, and the organizations under it.
@@ -1629,4 +1688,50 @@ func worldConflicts() []map[string]any {
 	}
 	sort.Slice(out, func(i, j int) bool { return fmt.Sprint(out[i]["recordId"]) < fmt.Sprint(out[j]["recordId"]) })
 	return orEmptyMaps(out)
+}
+
+// actorOwnership (2.5.4): the companies someone owns part of, their stake, the buildings through them, the
+// businesses they own or manage, and the people they know through all of it (with why).
+func actorOwnership(ref string) map[string]any {
+	n, _ := wrPerson(ref)
+	wrMu.Lock()
+	cx := commercialIndexLocked()
+	me := commercialCanonLocked(ref)
+	var comps []map[string]any
+	for _, org := range cx.Owns[me] {
+		for _, x := range cx.OrgOwners[org] {
+			if commercialCanonLocked(x.ActorID) == me {
+				comps = append(comps, map[string]any{"organizationId": org, "name": orgNameLocked(org), "ownershipBasisPoints": x.OwnershipBPS,
+					"percentageUnspecified": x.Unspecified, "buildings": len(cx.OrgProps[org])})
+			}
+		}
+	}
+	var biz []map[string]any
+	ids := []string{ref}
+	if strings.HasPrefix(ref, "vn-") {
+		ids = actorIDsForVNLocked(ref)
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		for _, r := range businessRolesOfActorLocked(id, seen) {
+			var ll []map[string]any
+			for _, l := range businessLandlordContactsLocked(r.Business.ID) {
+				ll = append(ll, map[string]any{"actorId": l.ActorID, "name": l.Name, "role": l.Role, "organizationId": l.OrganizationID})
+			}
+			biz = append(biz, map[string]any{"businessId": r.Business.ID, "name": r.Business.Name, "role": r.Role, "propertyId": r.Property.ID, "landlords": orEmptyMaps(ll)})
+		}
+	}
+	wrMu.Unlock()
+	var contacts []vipContact
+	if n.Key != "" {
+		contacts = bizContactsOf(n)
+	} else {
+		wrMu.Lock()
+		contacts = commercialPartiesForActorLocked(ref)
+		wrMu.Unlock()
+	}
+	if contacts == nil {
+		contacts = []vipContact{}
+	}
+	return map[string]any{"companies": orEmptyMaps(comps), "businesses": orEmptyMaps(biz), "commercialContacts": contacts}
 }

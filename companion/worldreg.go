@@ -166,6 +166,32 @@ type WROrg struct {
 	Vacant         bool              `json:"leadershipVacant"`
 	Description    string            `json:"description"`
 	Revision       int               `json:"revision"`
+	// (2.5.4) who owns it (shareholders), apart from who leads it (LeaderID) and who's in it (Roles)
+	Owners []WROrganizationOwner `json:"owners,omitempty"`
+}
+
+// WROrganizationOwner (2.5.4): one person's stake in an organization. OwnershipBPS in basis points (10000 = 100%);
+// Unspecified: a record that says they own part of it without saying how much (not the same as 0).
+type WROrganizationOwner struct {
+	ActorID       string `json:"actorId"`
+	OwnershipBPS  int    `json:"ownershipBasisPoints"`
+	Unspecified   bool   `json:"percentageUnspecified,omitempty"`
+	Role          string `json:"role"`   // shareholder, founding_partner, managing_partner, heir...
+	Source        string `json:"source"` // procedural, player, mod:<name>, succession
+	AcquiredAt    string `json:"acquiredAt"`
+	EndedAt       string `json:"endedAt,omitempty"`
+	EndedWhy      string `json:"endedWhy,omitempty"`
+	PubliclyKnown bool   `json:"publiclyKnown"`
+}
+
+// WRCommercialLink (2.5.4): a persisted acquaintance the ownership network made (an investor and an official,
+// two investors): chosen once, deterministically, kept.
+type WRCommercialLink struct {
+	A      string `json:"a"`
+	B      string `json:"b"`
+	Kind   string `json:"kind"` // political_business_contact, district_investor
+	Reason string `json:"reason"`
+	Since  string `json:"since"`
 }
 
 // WROffice: a persistent position (one holder at a time when Unique).
@@ -326,6 +352,11 @@ type worldStore struct {
 	// (2.5.0) properties found to be the same place whose records disagree (two purchases, two authoritative
 	// owners...): waiting for the player on the dashboard
 	PropertyConflicts map[string]*PropertyConflict `json:"propertyConflicts,omitempty"`
+	// (2.5.4) corporate ownership: the migration applied, and the acquaintances the network made
+	CorporateOwnershipVersion int                `json:"corporateOwnershipVersion,omitempty"`
+	CommercialLinks           []WRCommercialLink `json:"commercialLinks,omitempty"`
+	// (2.5.4) commercial acquaintances that ended (a sale, a new manager): "a|b" -> how they knew each other
+	FormerCommercial map[string]string `json:"formerCommercial,omitempty"`
 }
 
 var (
@@ -362,7 +393,7 @@ func loadWorld() {
 	reconcileAcqs(st) // (2.3.6) a purchase payment cut off by a crash: uncertain, never paid twice
 	resume := acqUnfinished(st)
 	wr, wrPath, wrCache, bizIdx, accessIdx = st, p, map[string]any{}, nil, nil
-	propIdx = nil
+	propIdx, comIdx = nil, nil
 	rebuildIdentitySnapshotLocked() // (2.5.0)
 	rebuildGangCacheLocked()
 	wrMu.Unlock()
@@ -371,6 +402,7 @@ func loadWorld() {
 	// included); the staff's references follow (identityStaffPass: at start from main, else in the background)
 	wrMu.Lock()
 	identityRegistryPassLocked()
+	corporateOwnershipMigrationLocked() // (2.5.4) after the identities: every company that owns a building has its owners
 	wrMu.Unlock()
 	if identityStarted.Load() {
 		go identityStaffPass() // (quick when there's nothing to do)
@@ -438,6 +470,9 @@ func fixMaps(st *worldStore) {
 	if st.PropertyConflicts == nil {
 		st.PropertyConflicts = map[string]*PropertyConflict{}
 	}
+	if st.FormerCommercial == nil { // (2.5.4)
+		st.FormerCommercial = map[string]string{}
+	}
 }
 
 // worldLocked: the store, loaded (caller holds wrMu after this returns).
@@ -456,6 +491,7 @@ func saveWorldLocked() {
 	wrCache = map[string]any{}
 	bizIdx, accessIdx = nil, nil // (2.3.6) who leads which business: rebuilt on the next look
 	propIdx = nil                // (2.5.0) the identity index: rebuilt on the next look
+	comIdx = nil                 // (2.5.4) the commercial network: rebuilt on the next look
 	rebuildIdentitySnapshotLocked()
 	invalidateListCache() // (2.4.6) the dashboard's paged lists
 	rebuildGangCacheLocked()
@@ -841,6 +877,11 @@ func wrValidateRefsLocked(typ string, fields map[string]any) error {
 	prop := func(s string) bool { return wr.Props[s] != nil }
 	act := func(s string) bool { return actorExistsLocked(s) }
 	owner := func(s string) bool { return actorExistsLocked(s) || org(s) }
+	if typ == "organization" { // (2.5.4) its owners: real people, each once, sensible shares
+		if err := validateOwnersFieldLocked(fields["owners"]); err != nil {
+			return err
+		}
+	}
 	for k, f := range map[string]func(string) bool{"ownerId": owner, "managedBy": org, "responsibleActorId": act, "propertyManagerId": act,
 		"occupyingOrganizationId": org, "leaderId": act, "parentOrganizationId": org, "organizationId": org, "holderId": act,
 		"officePropertyId": prop, "actorId": act} {

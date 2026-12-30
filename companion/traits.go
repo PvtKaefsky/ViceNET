@@ -252,7 +252,11 @@ func traitsOf(n NPC) map[string]int {
 	if n.TraitsByHand {
 		return traitsOfRaw(n)
 	}
-	return alignTraits(n, traitsOfRaw(n)) // (2.0.14) inside what their ped type allows
+	t := alignTraits(n, traitsOfRaw(n)) // (2.0.14) inside what their ped type allows
+	if expOn() && C().ExpDevelopment {
+		t = effectiveTraitsOf(n, t) // (2.5.4) who they've become through what happened (bounded; the base kept)
+	}
+	return t
 }
 
 func traitsOfRaw(n NPC) map[string]int {

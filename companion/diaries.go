@@ -168,7 +168,8 @@ func diaryNews(n NPC) (sig []Memory, weight float64, urgent bool) {
 		}
 		tag := strings.Join(m.Tags, " ")
 		strong := diaryTagRe.MatchString(m.Content + " " + tag)
-		if m.Importance < 0.6 && !strong {
+		lived := m.Source == "experience" && m.EpisodeID != "" && m.Importance >= 0.45 // (2.5.4) something they lived through
+		if m.Importance < 0.6 && !strong && !lived {
 			continue // routine: walking around, greetings, the weather
 		}
 		w := m.Importance
@@ -242,6 +243,13 @@ func diaryFor(n NPC) {
 		}
 	})
 	clearDiaryNotes(n.Key, notesUpTo)
+	if expOn() { // (2.5.4) the episodes this entry covered are reflected on
+		for _, m := range sig {
+			if m.EpisodeID != "" {
+				markExperienceReflected(n.Key, m.EpisodeID, 1)
+			}
+		}
+	}
 }
 
 // (2.2.38) refreshPublic is retired: it was a second AI call after every diary entry to rewrite the public profile.

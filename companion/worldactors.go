@@ -657,7 +657,8 @@ func worldOnDeath(vn, how string) {
 		changes = append(changes, change{o.ID, v.Name, next})
 	}
 	bizChanges := businessOnDeathLocked(ids, how) // (2.3.6) a business owner or manager who died: replaced (never revived)
-	if len(vacated) > 0 || len(changes) > 0 || left || len(bizChanges) > 0 {
+	owned := corporateOwnersOnDeathLocked(ids)    // (2.5.4) a shareholder who died: their share goes on to others
+	if len(vacated) > 0 || len(changes) > 0 || left || len(bizChanges) > 0 || owned {
 		saveWorldLocked()
 	}
 	wrMu.Unlock()
@@ -947,6 +948,8 @@ func corporationForLocked(district, seed, kind string) string {
 		dir := newLazyActorLocked("director:"+id, "Corporate Director", id, "", "wealthy")
 		wr.Orgs[id].LeaderID = dir.ID
 		wr.Orgs[id].Roles[dir.ID] = "director"
+		// (2.5.4) its owners, now and once: the director and two or more of the district's investors
+		_, _ = ensureOwnersLocked(wr.Orgs[id], district, 1)
 		go worldEvent("organization.created", map[string]any{"organizationId": id, "type": typ, "source": "procedural"}, "")
 	}
 	return id

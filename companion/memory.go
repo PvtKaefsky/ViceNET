@@ -54,6 +54,26 @@ type Memory struct {
 	Events  []int64     `json:"events,omitempty"`
 	Facts   []EventFact `json:"facts,omitempty"`
 	Invalid string      `json:"invalid,omitempty"` // a summary that contradicted its events: why it's no longer used
+	// (2.5.4) what it was, durably: the episode and the occurrences it's of, how they were there, when and where
+	// it really happened (not when it was written), how it hit them, and whether it was ever talked about
+	EpisodeID           string    `json:"episode_id,omitempty"`
+	OccurrenceIDs       []string  `json:"occurrence_ids,omitempty"`
+	ActorKeys           []string  `json:"actor_keys,omitempty"`
+	WitnessRole         string    `json:"witness_role,omitempty"`
+	Perception          string    `json:"perception,omitempty"`
+	Confidence          float64   `json:"confidence,omitempty"`
+	Category            string    `json:"category,omitempty"`
+	Subcategory         string    `json:"subcategory,omitempty"`
+	Outcome             string    `json:"outcome,omitempty"`
+	OccurredAt          time.Time `json:"occurred_at,omitempty"`
+	PlaceID             string    `json:"place_id,omitempty"`
+	District            string    `json:"district,omitempty"`
+	EmotionalImpact     float64   `json:"emotional_impact,omitempty"`
+	PersonalMeaning     string    `json:"personal_meaning,omitempty"`
+	RecallExposureCount int       `json:"recall_exposure_count,omitempty"`
+	LastDiscussedAt     time.Time `json:"last_discussed_at,omitempty"`
+	DiscussedCount      int       `json:"discussed_count,omitempty"`
+	SchemaVersion       int       `json:"schema_version,omitempty"`
 }
 
 type Observation struct {
@@ -68,6 +88,9 @@ type Observation struct {
 	// (2.2.40) how much it mattered to this person (0-10) and how they were there (participant, witness, overheard)
 	Importance int    `json:"importance,omitempty"`
 	Role       string `json:"role,omitempty"`
+	// (2.5.4) the occurrence it is (durable), and how they perceived it when it happened
+	OccurrenceID string `json:"occurrence_id,omitempty"`
+	Perception   string `json:"perception,omitempty"`
 }
 
 type Segment struct {
@@ -86,6 +109,19 @@ type MemoryOpts struct {
 	Events      []int64
 	Facts       []EventFact
 	SegmentSize int
+	// (2.5.4) captured when it happened (preferred over the world as it is when the memory is written)
+	EpisodeID     string
+	OccurrenceIDs []string
+	Perception    string
+	Confidence    float64
+	Category      string
+	Subcategory   string
+	Outcome       string
+	OccurredAt    time.Time
+	PlaceID       string
+	District      string
+	Location      string
+	GameTime      string
 }
 
 var (
@@ -194,17 +230,29 @@ func memoryObserve(e Event) {
 		return
 	}
 	where := describeLocation(s.Player.X, s.Player.Y, s.Player.Interior)
+	if e.X != 0 || e.Y != 0 { // (2.5.4) where it happened, not where the player is by now
+		where = describeLocation(e.X, e.Y, s.Player.Interior)
+	}
 	r := C().HearingRadius
 	seen := map[string]bool{}
 	var who []string
-	for _, a := range []string{e.Originator, e.Target} {
-		if a != "" && a != "player" && a != noID {
-			who = append(who, a)
+	perc := map[string]string{}
+	if e.Perceivers != nil && expOn() {
+		// (2.5.4) who perceived it when it happened (captured then): nobody who walked up since
+		for _, p := range e.Perceivers {
+			who = append(who, p.Entity)
+			perc[p.Entity] = p.Perception
 		}
-	}
-	for _, p := range s.Peds {
-		if p.Human && !p.Dead && dist(p.X, p.Y, p.Z, e.X, e.Y, e.Z) <= r {
-			who = append(who, p.ID)
+	} else {
+		for _, a := range []string{e.Originator, e.Target} {
+			if a != "" && a != "player" && a != noID {
+				who = append(who, a)
+			}
+		}
+		for _, p := range s.Peds {
+			if p.Human && !p.Dead && dist(p.X, p.Y, p.Z, e.X, e.Y, e.Z) <= r {
+				who = append(who, p.ID)
+			}
 		}
 	}
 	actors := []string{}
@@ -245,7 +293,8 @@ func memoryObserve(e Event) {
 			obsText = renderFact(*f, id)
 		}
 		memMu.Lock()
-		pending[key] = append(pending[key], Observation{Time: e.Time, Text: obsText, Type: e.Type, Actors: actors, Where: where, EventID: e.ID, Fact: f, Importance: imp, Role: role})
+		pending[key] = append(pending[key], Observation{Time: e.Time, Text: obsText, Type: e.Type, Actors: actors, Where: where, EventID: e.ID, Fact: f, Importance: imp, Role: role,
+			OccurrenceID: e.OccurrenceID, Perception: perc[id]})
 		memMu.Unlock()
 		dec.Accepted++
 		top = max(top, imp)
@@ -482,7 +531,7 @@ func generateMemory(sg Segment) {
 	}
 	// (2.3.0) stored with its events and facts in one step: nothing sees it before its attribution is on it
 	m := storeMemory(sg.Actor, r.Content, MemoryOpts{Importance: r.Importance, Emotion: r.Emotion, Tags: r.Tags, Source: "segment", Actors: actors,
-		Events: evIDs, Facts: facts, SegmentSize: len(sg.Obs)})
+		Events: evIDs, Facts: facts, SegmentSize: len(sg.Obs), OccurrenceIDs: segmentOccurrences(sg.Obs), OccurredAt: segmentStart(sg.Obs), Location: segmentWhere(sg.Obs)})
 	memMu.Lock()
 	segStats.Generated++
 	memMu.Unlock()
@@ -524,7 +573,7 @@ func keepPlainRecord(sg Segment) {
 	sort.Strings(actors)
 	ids := segmentEvents(keep)
 	m := storeMemory(sg.Actor, plainRecord(keep), MemoryOpts{Importance: float64(top) / 10, Source: "witnessed", Tags: []string{"witnessed"}, Actors: actors,
-		Events: ids, Facts: facts, SegmentSize: len(keep)})
+		Events: ids, Facts: facts, SegmentSize: len(keep), OccurrenceIDs: segmentOccurrences(keep), OccurredAt: segmentStart(keep), Location: segmentWhere(keep)})
 	mfCount(func(s *memFilterStats) { s.PlainRecords++; s.CallsAvoided++ })
 	mfUpdate(ids, func(d *memDecision) {
 		if d.Decision != "memory" {
@@ -576,10 +625,22 @@ func storeMemory(id, content string, o MemoryOpts) *Memory {
 	n := npcSnapshot(key)
 	s := currentWorld()
 	m := &Memory{Actor: key, ActorName: n.Name, Content: strings.TrimSpace(content), Importance: o.Importance, Emotion: strings.ToLower(o.Emotion),
-		Tags: o.Tags, Actors: o.Actors, Time: time.Now(), Source: o.Source, Events: o.Events, Facts: o.Facts, SegmentSize: o.SegmentSize}
+		Tags: o.Tags, Actors: o.Actors, Time: time.Now(), Source: o.Source, Events: o.Events, Facts: o.Facts, SegmentSize: o.SegmentSize,
+		EpisodeID: o.EpisodeID, OccurrenceIDs: o.OccurrenceIDs, Perception: o.Perception, WitnessRole: o.Perception, Confidence: o.Confidence,
+		Category: o.Category, Subcategory: o.Subcategory, Outcome: o.Outcome, OccurredAt: o.OccurredAt, PlaceID: o.PlaceID, District: o.District,
+		SchemaVersion: 2}
+	// (2.5.4) where and when it happened, as captured then; the world now only for what wasn't captured
+	m.Location, m.GameTime = o.Location, o.GameTime
 	if s != nil {
-		m.Location = describeLocation(s.Player.X, s.Player.Y, s.Player.Interior)
-		m.GameTime = clockText(s)
+		if m.Location == "" {
+			m.Location = describeLocation(s.Player.X, s.Player.Y, s.Player.Interior)
+		}
+		if m.GameTime == "" {
+			m.GameTime = clockText(s)
+		}
+	}
+	if m.OccurredAt.IsZero() {
+		m.OccurredAt = m.Time
 	}
 	// (2.3.0) a duplicate is caught before anything is embedded: the same words already kept for this person (or a
 	// memory of exactly the same events with nothing more to it) isn't stored again
@@ -591,6 +652,12 @@ func storeMemory(id, content string, o MemoryOpts) *Memory {
 	var later bool
 	m.Embedding, m.EmbedModel, later = embedFor(m)
 	memMu.Lock()
+	// (2.5.4) the final check and the insert together: two writers of one occurrence never both get in
+	if dup := duplicateMemoryLocked(key, m); dup != nil {
+		memMu.Unlock()
+		mfCount(func(s *memFilterStats) { s.Duplicates++ })
+		return dup
+	}
 	memID++
 	m.ID = memID
 	memories[key] = append(memories[key], m)

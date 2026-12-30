@@ -321,6 +321,7 @@ func emitEvent(typ string, data map[string]any, originator, target string, o Emi
 			e.Actors = append(e.Actors, a)
 		}
 	}
+	ensureEventIdentity(&e, currentWorld()) // (2.5.4)
 	if o.ShortLived {
 		evMu.Lock()
 		events = append(events, e)
@@ -383,6 +384,9 @@ func dispatchEvent(e Event) {
 		go handReactFromEvent(e) // (2.5.2)
 	case "dialogue", "dialogue_player":
 		bizNoteDialogue(e) // (2.2.44) a business visit's lines, by any of them
+		if e.Type == "dialogue" {
+			go experienceOnDialogue(e) // (2.5.4) a line that came out: what it was about was talked about
+		}
 	}
 	go relationsFromEvent(e)
 	go romObserve(e) // (2.2.66) Vice Hearts: a romantic moment, who saw it

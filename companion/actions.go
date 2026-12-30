@@ -773,7 +773,7 @@ var actionDefs = []*ActionDef{
 
 	// --- Social & places (1.3)
 	{Name: "GiveContactToPlayer", Category: "Social", DefaultOn: true,
-		Description: "Give {{ player.name }} your phone number: they asked for it and you're willing, you offered and they said yes, or you two are making plans to meet up. Someone you already know and get on with gives it when asked; a stranger who just walked up might not. If you say yes out loud, pick this action too (saying the number isn't enough).",
+		Description: "Give {{ player.name }} your phone number: they asked for it and you're willing, you offered and they said yes, or you two are making plans to meet up. Someone you already know and get on with gives it when asked; a stranger who just walked up might not. If you say yes out loud, pick this action too (saying the number isn't enough). This is YOUR OWN number: never say it belongs to someone else (for someone else's number, use ShareNumber if you have it, or say you don't have it).",
 		Effect:      "you become a persistent character (ViceNet ID, name, look, bio) in this save chain", When: "they don't have your number yet, you've talked, and numbers or plans came up",
 		// (2.0.61) only offered at all after a real conversation where numbers or plans came up, never to someone
 		// fighting you, against you, or who attacked you in the last 2 hours (checked again in run)

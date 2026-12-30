@@ -47,6 +47,9 @@ func worldNotes(n NPC, target string) []string {
 	}
 	var out []string
 	out = append(out, worldSelfNotes(n)...)
+	if said == "" || !commercialTalkRe.MatchString(said) { // (2.5.4) a shareholder's companies (in full when asked)
+		out = append(out, corporateOwnershipNote(n)...)
+	}
 	if ps := policeSwayNote(n); ps != "" { // (2.3.9) an official who can call the police off
 		out = append(out, ps)
 	}
@@ -97,7 +100,8 @@ func worldNotes(n NPC, target string) []string {
 		if gangTopicRe.MatchString(said) {
 			out = append(out, worldGangNote(n)...)
 		}
-		out = append(out, vipNote(n, said)...) // (2.2.61) the people in power they know personally
+		out = append(out, vipNote(n, said)...)                // (2.2.61) the people in power they know personally
+		out = append(out, commercialContactsNote(n, said)...) // (2.5.4) their companies and business network, asked about
 	}
 	// (2.2.58) real opportunities they could bring up: when asked, and now and then otherwise (one in eight lines)
 	if target == "player" {

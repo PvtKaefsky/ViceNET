@@ -880,6 +880,10 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		"Familiarity": familiarityText(speaker, target), "PlaceMood": placeMood(p), "TalkingToSelf": selfTalk && !onPhone, "OnPhone": onPhone,
 		"Today": todayText(s), "Usual": scheduleText(n, s), "Unfamiliar": unfamiliarText(n, p), "TargetPublic": targetPublicText(speaker, target), "CarsAround": carsAroundText(speaker),
 	}
+	// (2.5.4) what they lived through that fits now (experience_recall.go): the compiler gives it its own share
+	if lines, ids := buildExperienceContext(n, s, speaker, target, trigger, combat && !fightTalk); len(lines) > 0 {
+		data["Experience"], data["ExperienceEpisodes"] = lines, ids
+	}
 	if !c.Thoughts {
 		data["RecentThoughts"] = []string{}
 	}
@@ -1303,7 +1307,8 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		speech = dialectPass(n, speaker, speech, tone)
 	}
 	speech = varyOpener(n, tameSpanish(n, tameFillers(n, speech)))
-	speech = stripSpokenNumber(n, speech, action) // (2.0.61) numbers only through the contact actions
+	speech, action, params = fixNumberOwnership(n, speech, action, params) // (2.5.4) their own number, said as theirs
+	speech = stripSpokenNumber(n, speech, action)                          // (2.0.61) numbers only through the contact actions
 	speech = activeGuestSpeech(n, speech)
 	if target == "player" {
 		if said, at := lastPlayerLineTo(firstNonEmpty(n.ID, n.Key)); time.Since(at) <= time.Minute {
@@ -1446,7 +1451,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	// (2.1.28) you asked for their number and they said it out loud: that IS giving it (the AI often skipped the
 	// action and only spoke the digits). The number they said becomes theirs.
-	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && playerAskedNumber() && !hasContact(speaker) && spokenNumberRe.MatchString(speech) && !soundsLikeDecline(speech) {
+	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && playerAskedNumber() && !hasContact(speaker) && spokenNumberRe.MatchString(speech) && !soundsLikeDecline(speech) && numberOwnerInLine(n, speech) == "" {
 		if d := phoneDigits(speech); len(d) == 7 || len(d) == 10 {
 			if len(d) == 7 {
 				d = areaCodeFor(n) + d

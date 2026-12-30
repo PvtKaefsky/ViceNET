@@ -28,6 +28,12 @@ type Event struct {
 	Target     string         `json:"target,omitempty"`
 	ShortLived bool           `json:"short_lived"`
 	Source     string         `json:"source,omitempty"` // builtin or the mod that sent it
+	// (2.5.4) a durable identity for this one occurrence (the numeric ID starts again with every run), and who
+	// perceived it, captured when it happened (experience.go)
+	OccurrenceID   string                 `json:"occurrence_id,omitempty"`
+	SessionID      string                 `json:"session_id,omitempty"`
+	GameOccurredAt string                 `json:"game_occurred_at,omitempty"`
+	Perceivers     []ExperiencePerception `json:"-"`
 }
 
 // public is the event as templates and the API see it.
@@ -147,6 +153,7 @@ func addEventData(s *Snapshot, kind, key string, cooldown time.Duration, importa
 			e.Witnesses = keep
 		}
 	}
+	ensureEventIdentity(&e, s) // (2.5.4)
 	events = append(events, e)
 	if len(events) > 300 {
 		events = events[len(events)-300:]
@@ -430,10 +437,11 @@ func detectEvents(prev, cur *Snapshot) {
 		aimStart = map[string]time.Time{}
 	}
 
-	detectDriving(prev, cur)       // (2.0.9) drivers crashing over and over
-	detectPlayerState(prev, cur)   // (2.0.6) carrying, busted, wasted, guns pointed between NPCs
-	detectPlayerActions(prev, cur) // (2.2.9) buying, ATMs: small events those who see it know
-	detectStandingClose(cur)       // (2.2.10) someone standing within 10 m of a person
+	detectDriving(prev, cur)            // (2.0.9) drivers crashing over and over
+	observeDrivingExperience(prev, cur) // (2.5.4) journeys as the passengers lived them
+	detectPlayerState(prev, cur)        // (2.0.6) carrying, busted, wasted, guns pointed between NPCs
+	detectPlayerActions(prev, cur)      // (2.2.9) buying, ATMs: small events those who see it know
+	detectStandingClose(cur)            // (2.2.10) someone standing within 10 m of a person
 
 	// Peds
 	for _, p := range cur.Peds {

@@ -30,7 +30,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.5.3"
+#define VN_VERSION "2.5.4"
 
 namespace {
 
@@ -1059,6 +1059,7 @@ bool warpedRecently(Entity p) {
     return false;
 }
 
+int playerSeatFor(const Entity& veh, int prefer);  // (2.5.4) below: the player's seat, never outside while the cabin has room
 Companion* findComp(const Entity& p) {
     for (auto& c : g_comp) if (c.ped.valid() && c.ped == p) return &c;
     return nullptr;
@@ -7162,7 +7163,10 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             for (int seat = 0; seat < 8; ++seat) if (vh::invoke<Entity>(N_SEAT_PED, veh, seat) == p) { npcSeat = seat; break; }
             if (npcSeat < 0) return;
             vh::invoke<void>(N_INTO_VEH, p, veh, -1);
-            vh::invoke<void>(N_INTO_VEH, me, veh, npcSeat);
+            // (2.5.4) the player into the cabin: the driver's old seat if it's inside, else a free one inside, else
+            // the seat of someone of ours in the back (they move out), never left outside while there's room
+            int ps = playerSeatFor(veh, npcSeat);
+            vh::invoke<void>(N_INTO_VEH, me, veh, ps == -3 ? npcSeat : ps);
         }
         if (nativeOk(N_GO_ANY_MEANS)) {
             TASK::TASK_GO_TO_COORD_ANY_MEANS(p, d, kCalmSpeed, veh, TRUE, kCalm, -1.f);
@@ -7593,6 +7597,18 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             leaveGroup(p);
         }
         TASK::TASK_LEAVE_ANY_VEHICLE(p, 0, 0);
+    } else if (sstarts(name, "wheel_in")) {
+        // (2.5.4) a companion told to take the wheel who stands right by the car but the game's get-in didn't take
+        // (a scenario prop in hand, the door animation refused): into the driver's seat (a car seat, as allowed for
+        // getting in), only within 12 m of the car, the seat free, the car standing
+        if (!target.valid() || !ENTITY::DOES_ENTITY_EXIST(target) || !nativeOk(N_INTO_VEH) || !nativeOk(N_SEAT_PED)) return;
+        if (PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) || PED::IS_PED_DEAD_OR_DYING(p, TRUE)) return;
+        if (dist3(ENTITY::GET_ENTITY_COORDS(p, FALSE), ENTITY::GET_ENTITY_COORDS(target, FALSE)) > 12.f) return;
+        if (vh::invoke<Entity>(N_SEAT_PED, target, -1).valid() || ENTITY::GET_ENTITY_SPEED(target) > 1.f) return;
+        emoteHoldClear(p);
+        TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+        vh::invoke<void>(N_INTO_VEH, p, target, -1);
+        logLine("wheel_in: the get-in didn't take: seated at the wheel");
     } else if (sstarts(name, "seat_in_car")) {
         // (2.1.28) someone far from you (out of sight) who twice couldn't walk to their own car: put in its driver's
         // seat so they can drive over (a seat placement, nothing near you)
@@ -13589,13 +13605,40 @@ void passengerRadioTick() {
         sendLine();
     }
 }
-int freePassengerSeat(const Entity& veh) {
+// playerSeatFor (2.5.4): the player's seat in a car: never one on the outside (the hood, the back of an SUV) while
+// the cabin (passenger seats 0-2 of a car; every seat of a boat, helicopter or plane) has room. The cabin full:
+// one of ViceNet's people sitting in the back (rear right, rear left, then the front) moves out to the free seat
+// and the player takes theirs. prefer: the seat the player would get (the driver's old seat in a swap), -3 none.
+int playerSeatFor(const Entity& veh, int prefer) {
     int maxp = nativeOk(N_MAX_PASS) ? vh::invoke<int>(N_MAX_PASS, veh) : 1;
     if (maxp < 1 || maxp > 15) maxp = 1;
-    for (int i = 0; i < maxp; ++i)
-        if (nativeOk(N_SEAT_FREE) ? vh::invoke<bool>(N_SEAT_FREE, veh, i) : !vh::invoke<Entity>(N_SEAT_PED, veh, i).valid()) return i;
-    return -3;
+    int cls = nativeOk(N_VEH_CLASS_E) ? vh::invoke<int>(N_VEH_CLASS_E, veh) : -1;
+    int cabin = (cls != 14 && cls != 15 && cls != 16 && maxp > 3) ? 3 : maxp;
+    auto freeAt = [&](int i) -> bool {
+        return nativeOk(N_SEAT_FREE) ? vh::invoke<bool>(N_SEAT_FREE, veh, i) : !vh::invoke<Entity>(N_SEAT_PED, veh, i).valid();
+    };
+    if (prefer >= 0 && prefer < cabin && freeAt(prefer)) return prefer;
+    for (int i = 0; i < cabin; ++i)
+        if (freeAt(i)) return i;
+    int out = (prefer >= cabin && prefer < maxp && freeAt(prefer)) ? prefer : -3;
+    for (int i = cabin; out == -3 && i < maxp; ++i)
+        if (freeAt(i)) out = i;
+    if (out != -3 && nativeOk(N_INTO_VEH) && nativeOk(N_SEAT_PED)) {
+        const int order[3] = {2, 1, 0};
+        for (int k = 0; k < 3; ++k) {
+            int i = order[k];
+            if (i >= cabin) continue;
+            Entity o = vh::invoke<Entity>(N_SEAT_PED, veh, i);
+            if (o.valid() && findComp(o) && !PED::IS_PED_DEAD_OR_DYING(o, TRUE)) {
+                vh::invoke<void>(N_INTO_VEH, o, veh, out);
+                logLine("seats: the cabin was full: a companion moved to the outside seat, you take theirs");
+                return i;
+            }
+        }
+    }
+    return out;  // nobody of ours to swap with: the free seat there is
 }
+int freePassengerSeat(const Entity& veh) { return playerSeatFor(veh, -3); }
 #include "doorseat.h"
 // hopSeatFor: the seat for you in a car they drive, by the door you're at. Only a car with a back seat; else the first free
 // one as before. Nobody at the wheel to measure from (passengerkey.h): where the companions' own doors are taken to be.

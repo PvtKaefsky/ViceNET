@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -22,7 +23,13 @@ type vipContact struct {
 	ActorID string `json:"actorId"` // the World Registry person
 	Name    string `json:"name"`
 	What    string `json:"what"` // "Mayor of Vice City", "owns the Marina Lofts"
-	Kind    string `json:"kind"` // official | owner
+	Kind    string `json:"kind"` // official | owner | landlord | business | manager
+	// (2.5.4) why they know each other, and through what (the ownership network)
+	Roles               []string `json:"roles,omitempty"`
+	OrganizationIDs     []string `json:"organizationIds,omitempty"`
+	PropertyIDs         []string `json:"propertyIds,omitempty"`
+	BusinessIDs         []string `json:"businessIds,omitempty"`
+	RelationshipReasons []string `json:"relationshipReasons,omitempty"`
 }
 
 var (
@@ -83,17 +90,18 @@ func vipContactsOf(n NPC) []vipContact {
 	}
 	worldEnsure()
 	// (2.3.6) the business they work at, own or manage: its owner and its manager (whoever they are now)
-	out := bizContactsOf(n)
-	work := map[string]bool{}
-	for _, c := range out {
-		work[c.ActorID] = true
-	}
+	out := bizContactsOf(n) // (2.5.4) first, and all of them: the business, the landlord's people, the network
 	wrMu.Lock()
 	defer wrMu.Unlock()
+	work := map[string]bool{}
+	for _, c := range out {
+		work[commercialCanonLocked(c.ActorID)] = true
+	}
 	for _, c := range l {
-		if work[c.ActorID] {
+		if work[commercialCanonLocked(c.ActorID)] {
 			continue
 		}
+		work[commercialCanonLocked(c.ActorID)] = true
 		var a WRActor
 		if !effectiveLocked("actor", c.ActorID, &a) || a.Status == "dead" || a.Status == "left" {
 			continue
@@ -148,6 +156,41 @@ func vipChoose(n NPC) []vipContact {
 			continue
 		}
 		pool = append(pool, vipContact{ActorID: p.OwnerID, Name: v.Name, What: "owns " + firstNonEmpty(p.Name, p.Place), Kind: "owner"})
+	}
+	// (2.5.4) the owners of the companies that own buildings are property owners too
+	x := commercialIndexLocked()
+	var orgs []string
+	for id := range x.OrgOwners {
+		orgs = append(orgs, id)
+	}
+	sort.Strings(orgs)
+	for _, org := range orgs {
+		if len(x.OrgProps[org]) == 0 {
+			continue
+		}
+		for _, o := range x.OrgOwners[org] {
+			if self[o.ActorID] || !strings.HasPrefix(o.ActorID, "wa_") {
+				continue
+			}
+			v, ok := actorViewLocked(o.ActorID)
+			if !ok || v.Dead {
+				continue
+			}
+			pool = append(pool, vipContact{ActorID: o.ActorID, Name: v.Name, What: fmt.Sprintf("co-owner of %s (%d building%s)", orgNameLocked(org), len(x.OrgProps[org]), map[bool]string{true: "", false: "s"}[len(x.OrgProps[org]) == 1]), Kind: "owner"})
+		}
+	}
+	// (2.5.4) one entry per person: someone who owns fifty buildings is one person to know, not fifty
+	{
+		uniq := pool[:0]
+		at := map[string]bool{}
+		for _, c := range pool {
+			k := commercialCanonLocked(c.ActorID)
+			if !at[k] {
+				at[k] = true
+				uniq = append(uniq, c)
+			}
+		}
+		pool = uniq
 	}
 	if len(pool) == 0 {
 		return []vipContact{}

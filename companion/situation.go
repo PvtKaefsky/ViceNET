@@ -817,6 +817,94 @@ func sitConsolidate(st Situation, knowers []string) {
 		addMemory(entOf(k), b.String())
 	}
 	docWrite("memory", fmt.Sprintf("situation %s (%s) over: one memory each for %d people", st.ID, st.Type, len(knowers)))
+	experienceFromSituation(st, knowers) // (2.5.4) and the one searchable memory each of it (it absorbed the events)
+}
+
+// experienceFromSituation (2.5.4): the situation as an episode: its confirmed facts (likely ones kept as likely),
+// each knower's part, one structured memory each (the one writer for it: not for someone the Fight Summaries
+// already wrote this fight up for).
+func experienceFromSituation(st Situation, knowers []string) {
+	if !expOn() || len(st.Facts) == 0 {
+		return
+	}
+	ep := &ExperienceEpisode{ID: "ep-sit-" + st.ID, Category: "danger", Subcategory: st.Type, StartedAt: st.Started, EndedAt: st.LastAt,
+		PlaceName: st.Place, District: districtAt(st.X, st.Y), SituationID: st.ID, QuestID: st.QuestID, Subject: "player",
+		Factors: map[string]bool{}, ParticipantRoles: map[string]string{}, OutcomeConfidence: st.Confidence}
+	var parts []string
+	for i, f := range st.Facts {
+		conf := map[string]float64{"confirmed": 1, "likely": 0.6}[f.Level]
+		if conf == 0 {
+			continue
+		}
+		ep.Facts = append(ep.Facts, ExperienceFact{ID: fmt.Sprintf("f%d", i+1), Type: f.Key, Text: f.Text, Confidence: conf, Source: "situation", WitnessKeys: f.Scope})
+		switch {
+		case f.Key == "safe":
+			ep.Factors["safe"] = true
+		case f.Key == "police":
+			ep.Factors["police"] = true
+		case f.Key == "pursuit", f.Key == "drove":
+			ep.Factors["escaped"] = true
+		case strings.HasPrefix(f.Key, "hit"):
+			ep.Factors["they_were_hurt"] = true
+		}
+		if f.Key == "together" || strings.HasPrefix(f.Key, "hit") || f.Key == "start" || f.Key == "drove" || f.Key == "pursuit" || f.Key == "interrupted" || f.Key == "police" || f.Key == "safe" {
+			t := f.Text
+			if f.Level == "likely" {
+				t = "probably " + strings.TrimSuffix(t, ".")
+			}
+			parts = append(parts, strings.TrimSuffix(t, "."))
+		}
+	}
+	if len(parts) == 0 {
+		return
+	}
+	what := strings.ToUpper(st.Type[:1]) + st.Type[1:]
+	if st.Place != "" {
+		what += " near " + st.Place
+	}
+	ep.Summary = what + ": " + strings.Join(parts, ". ") + "."
+	ep.Importance = map[bool]float64{true: 0.65, false: 0.45}[st.danger()]
+	if st.danger() {
+		ep.Outcome = map[bool]string{true: "got away", false: "over"}[ep.Factors["escaped"] || ep.Factors["safe"]]
+	}
+	side := map[string]string{}
+	for _, p := range st.Parts {
+		if p.Key != "" {
+			side[p.Key] = p.Side
+		} else if k := memKey(p.ID); k != "" && p.ID != "player" {
+			side[k] = p.Side
+		}
+	}
+	var people []PersonalExperience
+	for _, k := range knowers {
+		n, ok := personaByKey(k)
+		if !ok || n.Deceased || n.VNID == "" {
+			continue
+		}
+		if fsWroteSince(k, st.Started) {
+			continue // the Fight Summaries memory is theirs for this fight
+		}
+		perc, role := "direct_witness", "witness"
+		if side[k] == "A" || side[k] == "B" {
+			perc, role = "participant", "participant"
+		}
+		ep.ParticipantRoles[k] = role
+		ep.ActorKeys = append(ep.ActorKeys, k)
+		people = append(people, PersonalExperience{NPCKey: k, Role: role, Perception: perc, Confidence: max(0.6, st.Confidence)})
+	}
+	commitEpisode(ep, people)
+}
+
+// fsWroteSince: the Fight Summaries already wrote this person a memory of a fight since t.
+func fsWroteSince(key string, t time.Time) bool {
+	memMu.Lock()
+	defer memMu.Unlock()
+	for _, m := range memories[key] {
+		if m.Source == "Fight Summaries" && m.Time.After(t.Add(-time.Minute)) {
+			return true
+		}
+	}
+	return false
 }
 
 // ---------------------------------------------------------------- what each person is told

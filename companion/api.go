@@ -88,6 +88,7 @@ func apiV1(mux *http.ServeMux) {
 	apiVision(h)      // (2.2.61) OmniSight's cached perception (never a picture or a request)
 	apiRomance(h)     // (2.2.66) who's with whom, on ViceNet's own bonds
 	apiConnections(h) // (2.2.61) an NPC's connections, thought-up contacts
+	apiExperiences(h) // (2.5.4) what someone lived through
 	apiLife(h)        // (2.2.2 apilife.go) schedules, homes, work, tourists, households, and 2.1.47-2.2.1's features
 	apiQuests(h)      // (2.2.5 quest_api.go) quests
 	apiHangouts(h)    // (2.2.41 hangouttpl.go) hangouts from the dashboard
