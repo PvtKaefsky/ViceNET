@@ -703,6 +703,13 @@ var actionDefs = []*ActionDef{
 			if z == 0 {
 				z = s.Player.Z
 			}
+			if drivesPlayer(s, n.ID) { // at the wheel already
+				pl.Z = z
+				if rideTo(n, pl) != nil {
+					return ""
+				}
+				return n.Name + " is driving you to " + pl.Name
+			}
 			if s.Player.Speed > 4 {
 				notify(n.Name + " will take the wheel: stop the car")
 				id := n.ID
@@ -711,6 +718,7 @@ var actionDefs = []*ActionDef{
 						time.Sleep(500 * time.Millisecond)
 						if w := currentWorld(); w != nil && w.Player.Speed <= 4 {
 							act("drive_us", npcSnapshot(id), "", fmt.Sprintf("%.1f,%.1f,%.1f", pl.X, pl.Y, z))
+							driveOnAsRide(id, pl, z)
 							return
 						}
 					}
@@ -718,6 +726,7 @@ var actionDefs = []*ActionDef{
 				return n.Name + " is taking the wheel to " + pl.Name
 			}
 			act("drive_us", n, "", fmt.Sprintf("%.1f,%.1f,%.1f", pl.X, pl.Y, z))
+			go driveOnAsRide(n.ID, pl, z)
 			return n.Name + " is driving you to " + pl.Name
 		}},
 	{Name: "TakeOffAccessory", Category: "Items & money", DefaultOn: true, Experimental: true, Params: `{"item": "e.g. sunglasses, cap"}`,
@@ -1371,6 +1380,13 @@ var importantActions = map[string]bool{
 
 // runActionLLM: an action the Actions LLM chose from a line.
 func runActionLLM(s *Snapshot, n NPC, name string, params map[string]string) {
+	if params == nil {
+		params = map[string]string{}
+	}
+	if floorKeeps(n, name, params) { // floorhold.go
+		publish("action", n.Name, n.Name+" chose "+name+" by themselves while driving you: left out", nil)
+		return
+	}
 	runAction(s, n, name, params)
 	if a := actionByName(name); a != nil && importantActions[strings.ToLower(a.Name)] && actionEnabled(a.Name) {
 		noteActorAction(n.ID, renderDescription(a, n.ID))

@@ -181,6 +181,11 @@ type Snapshot struct {
 	Vehs      []VehInfo   `json:"vehs"`    // 1.15: vehicles within 60 m, closest 12
 	Buddies   [][2]string `json:"buddies"` // 1.16: pairs the game put in one buddy group
 	At        time.Time   `json:"-"`
+	Nose      bool        `json:"nose"`  // the car you're in stands with something solid right ahead, not a car
+	Light     bool        `json:"light"` // standing, and your car or one ahead of it is waiting at a traffic light
+	Queue     bool        `json:"queue"` // standing, with somebody in a car right ahead in the lane
+	CarBy     bool        `json:"carby"` // hardly moving, with another car right at the bumper
+	Pol       []PolVeh    `json:"pol"`   // police vehicles, only in a chase
 }
 
 type VehInfo struct {
@@ -676,6 +681,20 @@ func handleGameLine(line []byte) {
 		onBagFill(line)
 	case "handhold":
 		onHandhold(line)
+	case "wheel_taken":
+		// E at your own car: you got in as the passenger and a companion took the wheel (passengerkey.h)
+		var h struct {
+			ID   string `json:"id"`
+			Dead string `json:"dead"`
+		}
+		if json.Unmarshal(line, &h) == nil {
+			if h.Dead != "" && h.Dead != noID {
+				go onDeadWheel(h.ID, h.Dead) // deadwheel.go
+				break
+			}
+			docWrite("vehicle", npcName(h.ID)+" took the wheel of the car you're in")
+			go onHopIn(h.ID)
+		}
 	case "prompt2":
 		onPrompt2(line)
 	case "prompt_yield":

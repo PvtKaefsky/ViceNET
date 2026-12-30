@@ -379,6 +379,8 @@ void OnKeyboard(DWORD key, WORD, BYTE scanCode, BOOL, BOOL isWithAlt, BOOL wasDo
 
 // ---------------------------------------------------------------- pipe to ViceNet.exe
 HANDLE g_pipe = INVALID_HANDLE_VALUE;
+bool g_ePassenger = true;  // passengerkey.h
+bool g_curbPark = true;    // carstop.h
 bool g_outsideSeats;  // (2.1.81) companions may use a car's outside seats (the hood, the back): SEATS 1
 volatile long g_pauseClose;  // (2.1.81) PAUSEPAGE 0 came: the pause menu gets its focus back (pausePageTick)
 uint64_t g_nextConnect, g_launchedAt;
@@ -1935,6 +1937,22 @@ Entity foeOfPlayer(const Entity& me, const Vector3& mc, const Vector3& from, con
 }
 int freeSeatN(const Entity& veh, int n);
 int freeSeatCount(const Entity& veh);  // (2.1.85)
+int seatOfComp(const Entity& veh, int slot);  // carseat.h
+unsigned char carSeatOf(const Entity& p);
+void carSeatsSet(char* list);
+bool takingWheel(const Entity& p);  // passengerkey.h
+void wheelAhead(const Entity& p, const Entity& veh);
+extern Entity g_knownCar;
+void carStop(const Entity& p, bool here);  // carstop.h
+bool curbPlaceOf(const Entity& veh, Vector3& to, float& heading, float& off, int& gap, const char** why, const Vector3* avoid = nullptr, char* note = nullptr, size_t noteCap = 0, bool looseOk = true);
+void parkAt(const Entity& p, const Entity& veh, const Vector3& to, float heading);
+
+void driveIn(const Entity& p, const char* arg);
+void giveWheel(const Entity& p, bool now);
+void carStopOrder(const Entity& p);
+bool stopNewOrder(const char* name, const Entity& p);
+void driveEngine(const char* name, const Entity& p, bool any = false);  // carstop.h
+void stopOver(const Entity& p);
 bool scriptRide(const Entity& veh);
 // (2.1) which free seat a companion takes: their place among the companions NOT yet in that vehicle (lowest slot
 // first), so the free seats fill in order - front passenger, rear left, rear right, then any others - with no gaps.
@@ -2763,7 +2781,7 @@ void maintainComps() {
         // way nothing touches the IntelEngine crew in their car. No follow, no boarding your car, no catch-up, no
         // fight handling (which cleared their driving task and their hold), no ped group (the group AI pulls a
         // member out of their car to follow you).
-        if (c.ofCar || handHeld(c.ped)) { ++slot; continue; }  // holding hands: companionmenu.h
+        if (c.ofCar || handHeld(c.ped) || takingWheel(c.ped)) { ++slot; continue; }  // holding hands: companionmenu.h; on their way to your wheel: passengerkey.h
         // (2.1.78) holding a gun on someone (AimAt): nothing here touches them (no follow, no combat positioning,
         // no burst of fire), or the aim and those took turns every couple of seconds. You getting in a car ends it.
         if (aimingNow(c.ped)) {
@@ -3092,7 +3110,7 @@ void maintainComps() {
                 // last one (a boat, a helicopter or a plane keeps the old way)
                 if (seat >= 0) {
                     int wc = nativeOk(N_VEH_CLASS_E) ? vh::invoke<int>(N_VEH_CLASS_E, veh) : -1;
-                    if (wc != 14 && wc != 15 && wc != 16 && wr >= freeSeatCount(veh)) seat = -1;
+                    if (wc != 14 && wc != 15 && wc != 16) { seat = seatOfComp(veh, int(&c - g_comp)); if (seat < 0) seat = -1; }  // their place
                 }
                 Vector3 to = v3(0.f, 0.f, 0.f);
                 if (seat >= 0 && nativeOk(N_INTO_VEH)) {
@@ -3163,7 +3181,7 @@ void maintainComps() {
             // (2.1.85) a car: the ones ranked past its free seats don't fit, and are told so now (car_full below:
             // the other car after you). They used to be sent to the last free seat too and only learned the car was
             // full once the others had sat down (7.6 s after you got in, 11:18:35-11:18:43).
-            if (vcls != 14 && vcls != 15 && vcls != 16 && rank >= freeSeatCount(veh)) seat = -3;
+            if (vcls != 14 && vcls != 15 && vcls != 16) seat = seatOfComp(veh, int(&c - g_comp));  // their place in your car
             // (2.1.21) a boat with no seat left for them: wherever they are (on the dock, far behind, in the water),
             // they're brought aboard and ride standing on the deck - near you, between you and the middle of the
             // boat, each a little further along - held there (attached to the boat) until you get off
@@ -3385,16 +3403,12 @@ void boardTick() {
     for (int s2 = -1; s2 < 4 && !meSeated; ++s2) meSeated = vh::invoke<Entity>(N_SEAT_PED, veh, s2) == me;
     if (!meSeated) return;
     uint64_t now = nowMs();
-    int slot = 0;
     for (auto& c : g_comp) {
         if (!c.ped.valid()) continue;
         if (!ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;  // not counted, as in maintainComps
-        int mySlot = slot++;
         if (c.ofCar || c.waiting || c.boat.valid() || (c.busyUntil && now < c.busyUntil) || c.outUntil || c.freeUntil) continue;
         if (PED::IS_PED_IN_COMBAT(c.ped, Entity{}) || PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) || aimingNow(c.ped)) continue;
-        int rank = boardRank(veh, mySlot);
-        if (rank >= freeSeatCount(veh)) continue;
-        int seat = freeSeatN(veh, rank);
+        int seat = seatOfComp(veh, int(&c - g_comp));  // carseat.h: their place, else what's free
         if (seat < 0) continue;
         Vector3 vp = ENTITY::GET_ENTITY_COORDS(veh, FALSE);
         float vh_ = ENTITY::GET_ENTITY_HEADING(veh);
@@ -5196,6 +5210,10 @@ void compBlips() {
     }
 }
 
+// how many cars there are in the array GET_PED_NEARBY_VEHICLES gives: the number at 0x08. The one at 0x10 is 16, the size of one entry
+uint64_t carCount(const uint64_t* q) { return q[2] == 16 ? q[1] & 0xFFFFFFFFull : q[2]; }
+#include "getaway.h"
+bool noseIn(const Entity& veh); bool carBy(const Entity& veh); bool atLight(const Entity& veh, bool* queue);  // with the driving, below
 #include "carhit.h"  // what the player's car hit
 void aidSnapKeys(Out& o);  // aidmenu.h
 void sendSnapshot() {
@@ -5549,6 +5567,15 @@ void sendSnapshot() {
         }
         o.ch(']');
     }
+    chaseCars(o, me, pc);  // getaway.h
+    if (const Entity v = PED::GET_VEHICLE_PED_IS_USING(me, FALSE); v.valid() && ENTITY::GET_ENTITY_SPEED(v) < 1.f && noseIn(v)) o.kb("nose", true);  // jam.go
+    if (const Entity v = PED::GET_VEHICLE_PED_IS_USING(me, FALSE); v.valid()) {  // the same
+        const float sp = ENTITY::GET_ENTITY_SPEED(v);
+        bool queue = false;
+        if (sp < 1.f && atLight(v, &queue)) o.kb("light", true);
+        if (queue) o.kb("queue", true);
+        if (sp < 3.f && carBy(v)) o.kb("carby", true);
+    }
  o.ch('}');
     sendLine();
 }
@@ -5589,6 +5616,20 @@ Chaser g_chase[8];
 // way) at town speeds. The old chase style (round traffic, through lights, wrong way, 70 m/s, aggression 1.0)
 // and the "fast" hurry style were the chaos.
 constexpr uint32_t kCalm = 786603u;
+// driving around with no destination: what the game itself gives TASK_VEHICLE_DRIVE_WANDER (0x01B7E18C: 1 stop for
+// vehicles, 2 stop for peds, 128 stop at lights, 0x4000, 0x100000 change lanes); no short-cut links, as in kCalm
+constexpr uint32_t kCruise = 0x00104083u;
+// the same with the police on you: round vehicles (4), empty ones (8), people (16) and things (32) instead of stopping for them or the lights
+// and braking for the cars they can't get round (1): without it they never braked for one
+constexpr uint32_t kFlee = (kCruise & ~(2u | 128u)) | 4u | 8u | 16u | 32u;
+// out of a traffic jam (companion/jam.go): round the cars instead of queuing, lights or not, still stopping for people (2)
+// The bits here aren't all GTA V's (named by their hashes in the game's own list, 1.0.2.1): from about 15 on they're one further. Changing lanes is
+// 0x100000 (DF_ChangeLanes, V's 0x80000); 0x80000 is short-cut links here, 0x40000 has no known name.
+constexpr uint32_t kAround = 2u | 4u | 8u | 32u | 0x100000u;
+// ",nolights" in a drive_car or cruise order: told to ignore the traffic lights (companion/runlights.go)
+bool noLights(const char* q) { for (; q && *q; ++q) if (q[0] == ',' && q[1] == 'n' && q[2] == 'o' && q[3] == 'l') return true; return false; }
+// whoever drives you, told to hurry: round the cars, braking (1) where there's no way round, and lanes changed for real (0x100000, see kAround)
+constexpr uint32_t kRushYou = 1u | 4u | 8u | 16u | 32u | 0x100000u;
 constexpr float kCalmSpeed = 15.f;      // m/s (~34 mph): to a place
 constexpr float kCalmFollowSpeed = 20.f;  // m/s (~45 mph): after your car, so they keep up a little
 constexpr uint32_t kChase = kCalm;
@@ -5616,6 +5657,119 @@ constexpr uint32_t kRush = 4u | 8u | 16u | 32u | 262144u | 524288u;
 //  - the driver seat is checked (GET_PED_IN_VEHICLE_SEAT): not at the wheel, it says so (need_driver) and does nothing
 //  - a state line goes to ViceNet.exe every second (carfol): mode, speeds, gap, closing speed, braking need,
 //    cruise speed asked, task reissues
+#include "curb.h"
+#include "wallout.h"
+// wallout.h. Something solid within that many metres of the middle of the car, straight ahead or behind (three rays, bumper wide)
+bool solidBy(const Entity& veh, float far, bool behind, int what) {
+    constexpr uint64_t RAY = 0x5CE1AA79C886F927ull, RESULT = 0xAEF704E212175383ull;
+    if (!nativeOk(RAY) || !nativeOk(RESULT)) return false;
+    const Vector3 c = ENTITY::GET_ENTITY_COORDS(veh, FALSE);
+    const float h = ENTITY::GET_ENTITY_HEADING(veh), ax = -fsin(h), ay = fsin(h + 1.5707963f), s = behind ? -far : far;
+    for (int i = -1; i <= 1; ++i) {
+        const float x = c.x + ay * 0.7f * float(i), y = c.y - ax * 0.7f * float(i), z = c.z + 0.15f;
+        const int id = vh::invoke<int>(RAY, v3(x, y, z), v3(x + ax * s, y + ay * s, z), what, veh, 7);
+        if (!id) continue;
+        alignas(16) uint64_t hit[2] = {0, 0}; alignas(16) float at[8] = {0}, nrm[8] = {0}; alignas(16) Entity ent;
+        if (vh::invoke<int>(RESULT, id, reinterpret_cast<Any>(hit), reinterpret_cast<Any>(at), reinterpret_cast<Any>(nrm), reinterpret_cast<Any>(&ent), FALSE) != 2 || !(hit[0] & 0xFF)) continue;
+        if (nrm[2] > 0.6f) continue;  // the ground: a ramp, a slope
+        return true;
+    }
+    return false;
+}
+bool noseIn(const Entity& veh) {  // a wall, a post: 1 map, 16 objects, 64 glass (as in GTA V, not seen here). A car ahead is a queue
+    const int cls = nativeOk(N_VEH_CLASS_E) ? vh::invoke<int>(N_VEH_CLASS_E, veh) : -1;
+    return cls >= 0 && cls != 14 && cls != 15 && cls != 16 && cls != 21 && solidBy(veh, kBumper, false, 1 | 16 | 64);
+}
+bool carBy(const Entity& veh) { return solidBy(veh, kCarBy, false, 2); }
+struct BackOut { Entity p, veh; BackRun run; int push = 0; bool pushed = false; uint64_t pushEnd = 0; } g_back[4];
+bool backingOut(const Entity& veh) { for (auto& b : g_back) if (b.p.valid() && b.veh == veh) return true; return false; }
+void backStart(const Entity& p, const Entity& veh, float metres, uint64_t ms) {
+    if (!nativeOk(N_TEMP_ACTION)) return;
+    BackOut* b = &g_back[0];
+    for (auto& x : g_back) if (x.p.valid() && x.p == p) { b = &x; break; } else if (!x.p.valid()) b = &x;
+    const Vector3 c = ENTITY::GET_ENTITY_COORDS(veh, FALSE); const uint64_t now = nowMs();
+    *b = BackOut{}; b->p = p; b->veh = veh; b->run.x = c.x; b->run.y = c.y; b->run.far = metres; b->run.at = now; b->run.until = now + ms;
+    vh::invoke<void>(N_TEMP_ACTION, p, veh, 3, int(ms));
+}
+void backStop(const Entity& p) { for (auto& b : g_back) if (b.p.valid() && b.p == p) b = BackOut{}; }
+// what it was like when the car didn't move: for the log
+void backWhy(const Entity& p, const Entity& veh) {
+    constexpr uint64_t ENGINE = 0xD33613CFE552CF8Aull, WHEELS = 0xD69AB11FF2A2EE6Aull;
+    char m[240] = "backing up, not moving:";
+    auto yes = [&](const char* w, bool b) { appendS(m, sizeof m, w); appendS(m, sizeof m, b ? "yes" : "no"); };
+    if (nativeOk(ENGINE)) yes(" engine ", vh::invoke<bool>(ENGINE, veh));
+    if (nativeOk(N_ENGINE_HP)) { const float h = vh::invoke<float>(N_ENGINE_HP, veh); appendS(m, sizeof m, ", its health % "); appendU(m, sizeof m, h > 0.f && h < 1.1f ? uint64_t(h * 100.f) : h > 0.f ? uint64_t(h) : 0); }
+    if (nativeOk(WHEELS)) yes(", all wheels down ", vh::invoke<bool>(WHEELS, veh));
+    yes(", driver fighting ", PED::IS_PED_IN_COMBAT(p, Entity{}) != FALSE);
+    yes(" | ahead: map ", solidBy(veh, 4.2f, false, 1)); yes(" car ", solidBy(veh, 4.2f, false, 2)); yes(" thing ", solidBy(veh, 4.2f, false, 16)); yes(" tree ", solidBy(veh, 4.2f, false, 256));  // 256: plants in GTA V, not known here
+    yes(" | behind: map ", solidBy(veh, 4.2f, true, 1)); yes(" car ", solidBy(veh, 4.2f, true, 2)); yes(" thing ", solidBy(veh, 4.2f, true, 16));
+    logLine(m);
+}
+void backOutTick() {
+    static uint64_t next = 0; const uint64_t now = nowMs();
+    if (now < next) return;
+    next = now + 100;
+    for (auto& b : g_back) {
+        if (!b.p.valid()) continue;
+        if (!ENTITY::DOES_ENTITY_EXIST(b.p) || !ENTITY::DOES_ENTITY_EXIST(b.veh) || PED::IS_PED_DEAD_OR_DYING(b.p, TRUE) || vh::invoke<Entity>(N_SEAT_PED, b.veh, -1) != b.p) { b = BackOut{}; continue; }
+        const Vector3 c = ENTITY::GET_ENTITY_COORDS(b.veh, FALSE); const float v = ENTITY::GET_ENTITY_SPEED(b.veh);
+        constexpr uint64_t FORWARD = 0x60ED09180606D50Bull, ENGINE_ON = 0x3465D18749B305EBull, HANDBRAKE = 0x3B1668EF6E41AE51ull;
+        const float came = dist3(c, v3(b.run.x, b.run.y, c.z));
+        if (b.push && (now >= b.pushEnd || solidBy(b.veh, kBumper + 0.6f, b.push < 0, 1 | 2 | 16))) {
+            if (b.push > 0) {  // forward: that was it. The reversing still going on would take it back into whoever is behind
+                char m[96] = "backing up, pushed forwards, cm: "; appendU(m, sizeof m, uint64_t(came * 100.f)); logLine(m);
+                vh::invoke<void>(N_TEMP_ACTION, b.p, b.veh, 6, 200);
+                b = BackOut{}; continue;
+            }
+            b.push = 0;
+        }
+        if (b.push) VEHICLE::SET_VEHICLE_FORWARD_SPEED(b.veh, kPush * float(b.push), FALSE);
+        const int w = backRun(b.run, c.x, c.y, v, b.push <= 0 && solidBy(b.veh, kBumper + v * 0.6f, true, 1 | 2 | 16), now);
+        if (!w) continue;
+        if (heldIn(w, came, b.pushed)) {
+            b.pushed = true;
+            backWhy(b.p, b.veh);
+            const int way = pushWay(solidBy(b.veh, kBumper + 0.6f, true, 1 | 2 | 16), solidBy(b.veh, kBumper + 0.6f, false, 1 | 2 | 16));
+            if (way && nativeOk(FORWARD)) {
+                if (nativeOk(ENGINE_ON)) VEHICLE::SET_VEHICLE_ENGINE_ON(b.veh, TRUE, TRUE, FALSE);
+                if (nativeOk(HANDBRAKE)) VEHICLE::SET_VEHICLE_HANDBRAKE(b.veh, FALSE);
+                if (way < 0) vh::invoke<void>(N_TEMP_ACTION, b.p, b.veh, 3, 2000);
+                b.push = way; b.pushEnd = now + kPushMs; b.run.at = now; b.run.moved = 0; b.run.until = now + kPushMs + 900;
+                logLine(way < 0 ? "backing up, not moving: pushed free, backwards" : "backing up, not moving: pushed free, forwards");
+                continue;
+            }
+        }
+        char m[160] = "backing up: "; appendS(m, sizeof m, backRunWord(w)); appendS(m, sizeof m, ", cm: "); appendU(m, sizeof m, uint64_t(dist3(c, v3(b.run.x, b.run.y, c.z)) * 100.f)); logLine(m);
+        vh::invoke<void>(N_TEMP_ACTION, b.p, b.veh, 6, 700);  // brake; the next order takes them on
+        b = BackOut{};
+    }
+}
+// brakeMs: to a stop, and no longer
+void brakeStop(const Entity& p, const Entity& veh, int most) {
+    if (nativeOk(N_TEMP_ACTION)) vh::invoke<void>(N_TEMP_ACTION, p, veh, 6, brakeMs(ENTITY::GET_ENTITY_SPEED(veh), most));
+}
+// is it the car you are in? The reading of the road is for whoever drives you, nobody else
+bool yourRide(const Entity& veh) { return veh.valid() && PED::GET_VEHICLE_PED_IS_USING(PLAYER::PLAYER_PED_ID(), FALSE) == veh; }
+#include "overtake.h"
+#include "corner.h"
+// your car, or one by it going your way, waits at a traffic light, as the game itself has it (the car's own state; it
+// comes and goes with the light). queue: somebody in a car right ahead
+bool atLight(const Entity& veh, bool* queue) {
+    constexpr uint64_t LIGHTS = 0xA6F8F9EADD35F464ull;  // IS_VEHICLE_STOPPED_AT_TRAFFIC_LIGHTS
+    const bool can = nativeOk(LIGHTS), seats = nativeOk(N_SEAT_PED);
+    bool lit = can && vh::invoke<bool>(LIGHTS, veh);
+    const Vector3 c = ENTITY::GET_ENTITY_COORDS(veh, FALSE);
+    const float h = ENTITY::GET_ENTITY_HEADING(veh), ux = -fsin(h), uy = fsin(h + 1.5707963f);
+    pass::Car cars[48]; Entity ids[48];
+    const int n = passCars(veh, Entity{}, c, ux, uy, cars, ids, 48);
+    for (int i = 0; i < n; ++i) {
+        const float ih = ENTITY::GET_ENTITY_HEADING(ids[i]);
+        const float along = -fsin(ih) * ux + fsin(ih + 1.5707963f) * uy;
+        if (!*queue && seats && queueNear(cars[i].ahead, cars[i].right, along)) *queue = vh::invoke<Entity>(N_SEAT_PED, ids[i], -1).valid();
+        if (!lit && can && lightNear(cars[i].ahead, cars[i].right, along)) lit = vh::invoke<bool>(LIGHTS, ids[i]);
+    }
+    return lit;
+}
 struct CarFol { Entity p, veh, target; int gen = 0, slot = 0, task = 0, reissues = 0, mode = 0; float maxS = 24.f; bool rush = false;
                 uint64_t next = 0, issuedAt = 0, stillSince = 0, moveSince = 0, stuckSince = 0, report = 0; float lastCruise = -1.f; Vector3 dest{}; bool parked = false; };
 CarFol g_carfol[8];
@@ -5786,6 +5940,7 @@ void chaseDrop(const Entity& p) {
     if (Companion* k = findComp(p)) if (!k->guard && ENTITY::DOES_ENTITY_EXIST(p)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, FALSE);
 }
 void driveAfter(const Entity& p, const char* arg = "") {
+    stopOver(p);  // carstop.h
     Chaser* c = nullptr;
     for (auto& x : g_chase) if (x.ped == p) { c = &x; break; }
     if (!c) for (auto& x : g_chase) if (!x.ped.valid()) { c = &x; break; }
@@ -6535,14 +6690,30 @@ void compCalm(const Entity& p, const char* arg, const Entity& me) {
         }
         logLine("ViceNet: Calm Down: a companion stops fighting");
 }
+// A companion of yours at a wheel takes car orders even when protected. Someone taken on at a business is a mission entity of that place's script, so with a
+// story character within 30 m they count as protected, and every order (cruise, round the cars, back up, to the sides) stopped at "no tasks from ViceNet"
+// below: they sat at your wheel for minutes. Only driving orders, only in a car, never a story character; everything else keeps the protection as it was.
+bool companionCarOrder(const char* name, const Entity& p) {
+    static const char* const k[] = {"drive_car", "drive_to", "drive_us", "drive_in", "drive_pace", "cruise", "unstick", "back_out", "park", nullptr};
+    bool car = false;
+    for (const char* const* q = k; *q && !car; ++q) car = sstarts(name, *q);
+    if (!car || !findComp(p) || persCharOf(p) != 0 || !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) return false;
+    static Entity said;
+    if (!(said == p)) { said = p; char m[160] = "ViceNet: a companion the place's script owns takes car orders: "; appendS(m, sizeof m, name); appendS(m, sizeof m, " #"); appendU(m, sizeof m, p.b & 0xFFFF); logLine(m); }
+    return true;
+}
 void runAction(const char* name, const Entity& p, const Entity& target, const char* arg) {
     Entity me = PLAYER::PLAYER_PED_ID();
     if (handHeld(p) && !holdMakesWay(name, p)) return;  // the hand is let go for another task, before that task begins
+    if (sstarts(name, "park") && arg && sstarts(arg, "out")) { carStopOrder(p); return; }  // carstop.h: you got out
+    if (stopNewOrder(name, p)) return;
+    driveEngine(name, p);  // an engine left off keeps every driving task standing
     // (2.0.39) anything that gives a follower-in-their-car another job ends the chasing
-    if (sstarts(name, "park") || sstarts(name, "leave_vehicle") || sstarts(name, "drive_car") || sstarts(name, "board_last_car") ||
+    if (sstarts(name, "park") || sstarts(name, "leave_vehicle") || sstarts(name, "drive_car") || sstarts(name, "cruise") || sstarts(name, "board_last_car") ||
         sstarts(name, "stop_following") || sstarts(name, "dismiss") || sstarts(name, "unbusy") || sstarts(name, "clear"))
         chaseDrop(p);
     // Player-level actions don't need a living NPC.
+    if (sstarts(name, "my_car")) { g_knownCar = target; return; }  // passengerkey.h
     if (sstarts(name, "clear_wanted")) { PLAYER::CLEAR_PLAYER_WANTED_LEVEL(me); return; }
     if (sstarts(name, "raise_wanted")) {
         int cur = PLAYER::GET_PLAYER_WANTED_LEVEL(me), want = int(parseI(arg));
@@ -6663,7 +6834,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         return;
     }
     if (!p.valid() || !ENTITY::DOES_ENTITY_EXIST(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE)) return;
-    if (pedProtected(p)) return;  // story characters and mission peds: no tasks from ViceNet
+    if (pedProtected(p) && !companionCarOrder(name, p)) return;  // story characters and mission peds: no tasks from ViceNet, but your companions' car orders
     Entity t = target.valid() ? target : me;
     if (pairing(p)) {  // mid two-person animation: turning, waiting and emotes don't break it up, the rest ends it
         static const char* const kSoft[] = {"face", "headlook", "activity_cancel", "approach", "wait", "stand", "scenario", "use_near", "sit", "come_along", "unblock"};
@@ -7095,6 +7266,13 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         }
     } else if (sstarts(name, "drive_after")) {
         driveAfter(p, arg);
+    } else if (sstarts(name, "back_out")) {
+        // back_out <metres>,<ms at most>: wallout.h
+        Entity veh = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
+        const char* a = arg ? arg : "";
+        float metres = float(parseI(a)); while (*a && *a != ',') ++a;
+        int ms = *a ? int(parseI(a + 1)) : 0;
+        if (veh.valid() && PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) backStart(p, veh, metres < 2.f || metres > 15.f ? 5.f : metres, uint64_t(ms < 500 || ms > 8000 ? 4000 : ms));
     } else if (sstarts(name, "unstick")) {
         // (2.0.36) crashed / wedged: back up for a moment (temp action 3 = brake and reverse, as in GTA V's list;
         // the arg is how long, ms), then the next drive order takes them on
@@ -7152,7 +7330,8 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         Entity mv = PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE) ? PED::GET_VEHICLE_PED_IS_USING(me, FALSE) : Entity{};
         if (mv.valid() && PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) && PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == mv) return;  // already with you
         int slot = int(c - g_comp);
-        int seat = mv.valid() ? freeSeatN(mv, boardRank(mv, slot)) : -1;
+        int mcls = mv.valid() && nativeOk(N_VEH_CLASS_E) ? vh::invoke<int>(N_VEH_CLASS_E, mv) : -1;
+        int seat = !mv.valid() ? -1 : mcls == 14 || mcls == 15 || mcls == 16 ? freeSeatN(mv, boardRank(mv, slot)) : seatOfComp(mv, slot);
         TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
         markWarped(p);
         if (seat >= 0 && nativeOk(N_INTO_VEH)) {
@@ -7327,6 +7506,8 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         else TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
     } else if (sstarts(name, "clear") || sstarts(name, "stop_emote")) {
         TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+    } else if (sstarts(name, "my_wheel")) {
+        wheelAhead(p, target);  // passengerkey.h
     } else if (sstarts(name, "switch_seat") || sstarts(name, "to_driver")) {
         // (2.0.6) move within the car they're in: another free passenger seat, or the driver's seat (when free)
         Entity veh = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
@@ -7444,9 +7625,10 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
     } else if (sstarts(name, "park")) {
         // (2.0.9) pull over and stop: brake until stopped (temp action 6 = brake until the time runs out), so a
         // driver who's arrived stops on the street instead of rolling on into the place
+        if (arg && (sstarts(arg, "stay") || sstarts(arg, "here"))) { carStop(p, sstarts(arg, "here")); return; }  // you're in it: at the curb, and it stays stopped
         Entity veh = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
         if (veh.valid() && nativeOk(N_TEMP_ACTION)) {
-            vh::invoke<void>(N_TEMP_ACTION, p, veh, 6, 6000);
+            brakeStop(p, veh, 6000);
             PED::SET_PED_KEEP_TASK(p, TRUE);
         }
     } else if (sstarts(name, "relocate_car")) {
@@ -7461,6 +7643,10 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         constexpr uint64_t kHeadingSet = 0xBA3B9AE430D463F9ull;  // SET_ENTITY_HEADING (radians in this build)
         if (nativeOk(kHeadingSet)) vh::invoke<void>(kHeadingSet, veh, hdg);
         for (auto& c : g_chase) if (c.ped == p) { c.mode = 0; c.next = nowMs() + 800; }  // (2.0.42) a fresh drive order once set down
+    } else if (sstarts(name, "drive_in")) {
+        driveIn(p, arg);  // carstop.h: into a workshop
+    } else if (sstarts(name, "give_wheel")) {
+        giveWheel(p, arg && sstarts(arg, "now"));  // carstop.h
     } else if (sstarts(name, "drive_car")) {
         // (1.21) "x,y,z[,stop m]": drive the car they're in there and stop at the wheel (no getting out to walk
         // the last bit, like the any-means task does); not in a car: walk there
@@ -7476,18 +7662,64 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         { int cm = 0; for (const char* q = arg; *q; ++q) if (*q == ',' && ++cm == 5) { speed = parseF(q + 1); break; } }
         bool rush = false;
         for (const char* q = arg; *q; ++q) if (q[0] == 'r' && q[1] == 'u' && q[2] == 's' && q[3] == 'h') { rush = true; break; }
+        bool around = false;  // kAround
+        for (const char* q = arg; *q; ++q) if (q[0] == ',' && q[1] == 'a' && q[2] == 'r') { around = true; break; }
         if (speed < 5.f || speed > 60.f) speed = 0.f;
+        const uint32_t lights = noLights(arg) ? ~128u : ~0u;  // ",nolights": 128 is stopping at them
         Entity veh = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
         if (veh.valid() && nativeOk(N_DRIVE_TO_COORD)) {
             // (2.0.40) ",fast": on their way to you right now (a pick-up, a visit) - quicker, round traffic, through
             // lights, shortcuts, lane changes (no wrong way); else the calm everyday driving (with you aboard)
             // (2.0.60) ",fast" is only a little quicker now, in the same normal driving style
             if (nativeOk(N_DRIVER_ABILITY)) vh::invoke<void>(N_DRIVER_ABILITY, p, 1.0f);
-            vh::invoke<void>(N_DRIVE_TO_COORD, p, veh, d, speed > 0.f ? speed : (fast ? 18.f : kCalmSpeed), 1, 0u, int(rush ? kRush : kCalm), stop < 2.f ? 2.f : stop, -1.f);
+            const float v = speed > 0.f ? speed : (fast ? 18.f : kCalmSpeed), near = stop < 2.f ? 2.f : stop;
+            if (!yourRide(veh)) {  // a companion in another car: as before
+                vh::invoke<void>(N_DRIVE_TO_COORD, p, veh, d, v, 1, 0u, int(rush ? kRush : kCalm), near, -1.f);
+            } else if (!rush || around) {
+                vh::invoke<void>(N_DRIVE_TO_COORD, p, veh, d, v, 1, 0u, int(around ? kAround : kCalm & lights), near, -1.f);
+                rushDrop(p); backStop(p);
+                if (around) { aroundSet(p, veh, v); cornerDrop(p); } else { aroundDrop(p); cornerSet(p, veh, v); }
+            } else {  // overtake.h
+                const bool game = dashFor(p, veh, false, v);
+                aroundDrop(p); cornerDrop(p);
+                if (!rushBacks(p)) rushOrder(p, veh, false, d, near, v, game);
+                rushSet(p, veh, false, d, near, v, game);
+                rushArg(arg);
+            }
             PED::SET_PED_KEEP_TASK(p, TRUE);
         } else if (nativeOk(N_GO_ANY_MEANS)) {
             TASK::TASK_GO_TO_COORD_ANY_MEANS(p, d, veh.valid() ? kCalmSpeed : 1.2f, veh, veh.valid(), kCalm, -1.f);
         }
+    } else if (sstarts(name, "cruise")) {
+        // driving you around, nowhere in particular (yourwheel.go): only from the driver's seat
+        Entity veh = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
+        if (!veh.valid() || !nativeOk(N_DRIVE_WANDER) || !nativeOk(N_SEAT_PED) || vh::invoke<Entity>(N_SEAT_PED, veh, -1) != p) return;
+        if (nativeOk(N_DRIVER_ABILITY)) vh::invoke<void>(N_DRIVER_ABILITY, p, 1.0f);
+        float v = parseF(arg);  // "<m/s>[,rush]"
+        bool rush = false;
+        for (const char* q = arg; q && *q; ++q) if (*q == ',' && q[1] == 'r') { rush = true; break; }
+        bool around = false;
+        for (const char* q = arg; q && *q; ++q) if (*q == ',' && q[1] == 'a') { around = true; break; }
+        if (!(v >= 5.f && v <= 45.f)) v = kCalmSpeed;
+        if (!rush || around) {
+            TASK::TASK_VEHICLE_DRIVE_WANDER(p, veh, v, around ? kAround : noLights(arg) ? kCruise & ~128u : kCruise, FALSE);
+            rushDrop(p); backStop(p);
+            if (around) { aroundSet(p, veh, v); cornerDrop(p); } else { aroundDrop(p); cornerSet(p, veh, v); }
+        } else {  // overtake.h
+            const bool game = dashFor(p, veh, true, v);
+            aroundDrop(p); cornerDrop(p);
+            if (!rushBacks(p)) rushOrder(p, veh, true, Vector3{}, 0.f, v, game);
+            rushSet(p, veh, true, Vector3{}, 0.f, v, game);
+            rushArg(arg);
+        }
+        PED::SET_PED_KEEP_TASK(p, TRUE);
+    } else if (sstarts(name, "drive_pace")) {
+        // "<m/s>": faster or slower, on the driving task going on (as the follow-in-car supervisor sets it)
+        Entity veh = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
+        float v = parseF(arg);
+        if (!veh.valid() || !(v >= 5.f && v <= 45.f) || !nativeOk(N_CRUISE_SPEED) || !nativeOk(N_SEAT_PED) || vh::invoke<Entity>(N_SEAT_PED, veh, -1) != p) return;
+        v = cornerPace(p, v);
+        vh::invoke<void>(N_CRUISE_SPEED, p, rushPace(p, v)); aroundPace(p, v);
     } else if (sstarts(name, "ride_in")) {
         // (1.21) get in a car as a passenger: the target is the vehicle; "run" hurries
         if (!target.valid() || !ENTITY::DOES_ENTITY_EXIST(target) || !nativeOk(N_ENTER_VEHICLE)) return;
@@ -12534,10 +12766,16 @@ void handleLine(char* line) {
         // BACKGUN <0|1>: companions' put-away long guns on their backs (backgun.h)
         char* v = nextField(s);
         backgun::g_on = v && *v == '1';
+    } else if (sstarts(cmd, "CARSEATS")) {
+        carSeatsSet(nextField(s));  // <ped>:<1 driver, 2 front, 3 back>,...
     } else if (sstarts(cmd, "SEATS")) {
-        // SEATS <0|1>: (2.1.81) companions may use a car's outside seats
+        // SEATS <0|1> <0|1> <0|1>: (2.1.81) companions may use a car's outside seats; E beside your car: you ride; they stop at the curb
         char* v = nextField(s);
         g_outsideSeats = v && *v == '1';
+        v = nextField(s);
+        g_ePassenger = !v || *v != '0';  // E at your car, nobody at the wheel: passenger, and a companion drives
+        v = nextField(s);
+        g_curbPark = !v || *v != '0';    // whoever drives you stops at the curb
     } else if (sstarts(cmd, "PAUSEPAGE")) {
         // PAUSEPAGE 0: (2.1.81) ViceNet's menu closed: the pause menu gets its focus back on our row
         char* v = nextField(s);
@@ -13225,6 +13463,7 @@ volatile bool g_nearOurCar;  // (2.0.6) on foot next to a car ViceNet's people d
 volatile uint64_t g_eBlockUntil;
 volatile uint64_t g_exitKeyAt;  // (2.0.72) when F (get out) was last pressed
 volatile uint64_t g_wheelKeyAt; // (2.0.72) when E (take the wheel) was last pressed as a passenger of theirs
+volatile int g_swapCan, g_swapAsk; volatile uint64_t g_swapSeen, g_swapAskAt;  // seatswap_rules.h, swapKey
 volatile bool g_paxOurs;        // (2.0.72) you're a passenger in a car one of ViceNet's people drives
 Entity g_paxVeh, g_paxDriver; int g_paxSeat = -3; uint64_t g_paxSeen, g_paxFixAt, g_paxFixWin; int g_paxFixes;
 // keepPassengerSeat (2.0.72): you lost the game's struggle for the wheel (the quick-time prompt after E as a
@@ -13331,6 +13570,23 @@ int freePassengerSeat(const Entity& veh) {
         if (nativeOk(N_SEAT_FREE) ? vh::invoke<bool>(N_SEAT_FREE, veh, i) : !vh::invoke<Entity>(N_SEAT_PED, veh, i).valid()) return i;
     return -3;
 }
+#include "doorseat.h"
+// hopSeatFor: the seat for you in a car they drive, by the door you're at. Only a car with a back seat; else the first free
+// one as before. Nobody at the wheel to measure from (passengerkey.h): where the companions' own doors are taken to be.
+int hopSeatFor(const Entity& me, const Entity& veh) {
+    int maxp = nativeOk(N_MAX_PASS) ? vh::invoke<int>(N_MAX_PASS, veh) : 1, cls = nativeOk(N_VEH_CLASS_E) ? vh::invoke<int>(N_VEH_CLASS_E, veh) : -1;
+    Entity drv = vh::invoke<Entity>(N_SEAT_PED, veh, -1);
+    if (maxp < 3 || maxp > 15 || cls < 0 || cls == 8 || cls == 13 || cls == 14 || cls == 15 || cls == 16 || drv == me) return freePassengerSeat(veh);
+    bool fr[3];
+    for (int i = 0; i < 3; ++i) fr[i] = nativeOk(N_SEAT_FREE) ? vh::invoke<bool>(N_SEAT_FREE, veh, i) : !vh::invoke<Entity>(N_SEAT_PED, veh, i).valid();
+    Vector3 c = ENTITY::GET_ENTITY_COORDS(veh, FALSE), m = ENTITY::GET_ENTITY_COORDS(me, FALSE), d = drv.valid() ? ENTITY::GET_ENTITY_COORDS(drv, FALSE) : c;
+    float h = ENTITY::GET_ENTITY_HEADING(veh), sn = fsin(h), cs = fsin(h + 1.5707963f);  // radians, 0 north, counter-clockwise
+    float x = (m.x - c.x) * cs + (m.y - c.y) * sn, y = (m.y - c.y) * cs - (m.x - c.x) * sn, dy = (d.y - c.y) * cs - (d.x - c.x) * sn;
+    if (!drv.valid()) dy = 0.2f;
+    if (!(dy > -3.f && dy < 3.f)) return freePassengerSeat(veh);
+    int s = doorSeat(x, y, dy, fr);
+    return s == -3 ? freePassengerSeat(veh) : s;
+}
 // freeSeatN (2.0.15): the n-th free passenger seat (each companion its own), else the last free one, else -3
 // (2.1.41) a ride the game runs (a RydeMe, a taxi): driven by someone who isn't you or one of your companions, in
 // a vehicle a game script owns. Your companions don't get in: the first RydeMe of your last session stopped as
@@ -13373,6 +13629,7 @@ int freeSeatCount(const Entity& veh) {
         if (nativeOk(N_SEAT_FREE) ? vh::invoke<bool>(N_SEAT_FREE, veh, i) : !vh::invoke<Entity>(N_SEAT_PED, veh, i).valid()) ++k;
     return k;
 }
+#include "carseat.h"
 // (2.0.40) resume if interrupted + don't jack anyone (GTA V's enter flag 1<<19): with the passenger door blocked
 // the game took you in through the driver's door and pulled your companion out from behind the wheel
 constexpr int kHopFlags = 1;  // (2.0.41) back to plain "resume": 2.0.40's GTA V "don't jack" bit didn't stop it
@@ -13416,6 +13673,8 @@ bool stopJackOfOurs(const Entity& me, uint64_t now) {
     for (auto& f : g_staff) if (check(f.ped)) return true;  // your employees too; anyone else can still be jacked
     return false;
 }
+#include "passengerkey.h"
+#include "carstop.h"
 void hopInNotJack() {
     if (!nativeOk(N_ENTER_VEHICLE) || !nativeOk(N_SEAT_PED)) return;
     Entity me = PLAYER::PLAYER_PED_ID();
@@ -13446,6 +13705,7 @@ void hopInNotJack() {
         if (meIn && near && (atWheel == me || !drvIn)) {
             if (atWheel == me) {
                 int ps = freePassengerSeat(g_guardVeh);
+                if (g_guardVeh == g_hopVeh && g_hopSeat >= 0 && !vh::invoke<Entity>(N_SEAT_PED, g_guardVeh, g_hopSeat).valid()) ps = g_hopSeat;  // the one you chose
                 if (ps != -3) vh::invoke<void>(N_INTO_VEH, me, g_guardVeh, ps);
             }
             if (!vh::invoke<Entity>(N_SEAT_PED, g_guardVeh, -1).valid()) {
@@ -13469,12 +13729,12 @@ void hopInNotJack() {
     if (now >= g_hopScanAt) {
         g_hopScanAt = now + 100;
         Entity oc = nearestOurCar(me);
-        g_nearOurCar = oc.valid();  // (2.0.52) no group join for just standing by their car: only E or getting in does it
+        g_nearOurCar = oc.valid() || passengerCar(me).valid();  // (2.0.52) no group join for just standing by their car: only E or getting in does it
     }
     if (key && !g_hopKeyWas) {
         Entity veh = nearestOurCar(me);
         if (ourDriven(veh)) {
-            g_hopVeh = veh; g_hopSeat = freePassengerSeat(veh); g_hopUntil = now + 1500; g_hopFixed = false;
+            g_hopVeh = veh; g_hopSeat = hopSeatFor(me, veh); g_hopUntil = now + 1500; g_hopFixed = false;
             joinGroupNow(vh::invoke<Entity>(N_SEAT_PED, veh, -1));  // (2.0.48) riding with them, not jacking them
             // (2.0.59) and they stay in your group the whole way to the door: 2.0.55 took companions out of your group
             // again 1.5 s after E (the hop window), before you'd even reached the car - getting into the car of
@@ -13491,6 +13751,10 @@ void hopInNotJack() {
                 g_eBlockUntil = GetTickCount64() + 2000;  // (2.0.64) this E (and E held) stays away from the game
                 hopSend(veh);
             } else { TASK::TASK_ENTER_VEHICLE(me, veh, -1, g_hopSeat, 1.0f, kHopFlags); hopSend(veh); }
+        } else if (Entity own = passengerCar(me); own.valid()) {
+            passengerIn(me, own);
+        } else {
+            passengerNot(me);
         }
     }
     g_hopKeyWas = key;
@@ -13507,7 +13771,7 @@ void hopInNotJack() {
         bool seatKnown = nativeOk(N_SEAT_TRYING);
         bool fresh = !(veh == g_hopVeh && g_hopUntil && now < g_hopUntil && g_hopFixed);
         if (ours && seatKnown && seat == -1 && fresh) {
-            int ps = (veh == g_hopVeh && g_hopSeat != -3) ? g_hopSeat : freePassengerSeat(veh);
+            int ps = (veh == g_hopVeh && g_hopSeat != -3) ? g_hopSeat : hopSeatFor(me, veh);
             TASK::CLEAR_PED_TASKS(me, TRUE, FALSE);
             if (ps == -3) { if (now > g_hopUntil) showNotification("No free seat in there"); g_hopUntil = now + 1500; g_hopVeh = veh; g_hopSeat = -3; return; }
             // (2.0.62) straight into the passenger seat instead of another walk round to its door
@@ -13641,6 +13905,8 @@ void frameTick() {
             if (ready && g_quiet) {
                 // (2.0.14) pause menu / map / phone: a slow snapshot only
                 if (now >= nextSnap) { nextSnap = now + (g_gtSame >= 3 ? 2500 : 500); uint64_t t0 = nowMs(); sendSnapshot(); tSnap = nowMs() - t0; }
+                // phone out (not paused): whoever drives you still looks where they go
+                if (g_gtSame < 3) { carStopTick(); backOutTick(); rushTick(nowMs()); aroundTick(nowMs()); cornerTick(nowMs()); }
                 // phone out (not paused): vanilla lines stay muted, every 4th tick
                 if (g_gtSame < 3 && (g_frame & 3) == 0 && g_muteSpeech && nativeOk(N_STOP_AMBIENT_SPEECH))
                     for (int i = 0; i < g_pedCount; ++i) if (!isSampling(g_peds[i]) && !g_pedProt[i] && !voiceNeeded(i) && shouldMute(i)) AUDIO::STOP_CURRENT_PLAYING_AMBIENT_SPEECH(g_peds[i], 0);
@@ -13649,7 +13915,7 @@ void frameTick() {
             }
             if (ready && now >= nextSnap) { nextSnap = now + 250; uint64_t t0 = nowMs(); sendSnapshot(); tSnap = nowMs() - t0; }
             else if (ready && now >= nextSpos) { nextSpos = now + 40; sendSpeakerPos(); }
-            if (ready) { hopInNotJack(); settleTick(); passengerRadioTick(); vsTick(); warpTick(); drawWithMeTick(); putAwayTick(nowMs()); stowTick(nowMs()); backgun::tick(); backside::tick(nowMs()); }
+            if (ready) { hopInNotJack(); emptyWheelTick(); wheelTick(); swapTick(); carStopTick(); backOutTick(); rushTick(nowMs()); aroundTick(nowMs()); cornerTick(nowMs()); settleTick(); passengerRadioTick(); vsTick(); warpTick(); drawWithMeTick(); putAwayTick(nowMs()); stowTick(nowMs()); backgun::tick(); backside::tick(nowMs()); }
             if (ready && now >= nextScripts) { nextScripts = now + 1000; sendScripts(); }
             if (ready && g_reshow.valid() && now < g_reshowUntil && (g_frame & 15) == 0 && ENTITY::DOES_ENTITY_EXIST(g_reshow)) {
                 ENTITY::SET_ENTITY_VISIBLE(g_reshow, TRUE);  // the game can hide a ped it just made for a moment
@@ -13820,6 +14086,9 @@ intptr_t WINAPI llKeyProc(int code, uintptr_t wp, intptr_t lp) {
             // E press, or E held, reached the game once you were sitting there, and in a car E is "take the
             // wheel" - the carjack from the passenger seat
             if (vk == 0x46 && down) g_exitKeyAt = GetTickCount64();  // (2.0.72) F: you getting out yourself
+            // E in a companion's car takes the wheel, Shift+E at your own gives it: this E, and E held, stays away from the game
+            const int swap = vk == 0x45 && down ? swapKey(g_swapCan, g_shift, was, g_capture, GetTickCount64() < g_eBlockUntil, GetTickCount64() - g_swapSeen < 300) : 0;
+            if (swap) { g_swapAskAt = GetTickCount64(); g_swapAsk = swap; g_eBlockUntil = GetTickCount64() + 600; return 1; }
             if (vk == 0x45 && down && g_paxOurs) g_wheelKeyAt = GetTickCount64();  // (2.0.72) E: the struggle starts
             if (vk == 0x45 && !g_capture && (g_nearOurCar || GetTickCount64() < g_eBlockUntil)) {
                 if (GetTickCount64() < g_eBlockUntil) g_eBlockUntil = GetTickCount64() + 600;  // held: still kept

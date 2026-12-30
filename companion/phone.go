@@ -1009,7 +1009,7 @@ func scheduleMeeting(n NPC, place string) (*Meeting, error) {
 	// 1.14: a map waypoint straight there
 	go func(x, y, z float64) {
 		if C().MeetingWaypoint && !atPlayer && !meetBlipsOn() { // (2.0.86) with blips: the blip, not the waypoint
-			if err := setWaypoint(x, y, z); err != nil {
+			if err := autoWaypoint(x, y, z); err != nil {
 				logf("meeting waypoint: %v", err)
 			}
 		}

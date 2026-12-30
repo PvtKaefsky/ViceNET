@@ -136,6 +136,7 @@ func main() {
 	go runOmnisight()
 	go runMemory()
 	go runPackages()
+	go runCarSeats() // each companion's place in your car
 	go runWhisper()
 	go runAutoSpeech()
 	go runQwen()        // (2.1) the local Qwen3-TTS server while it is the voice engine

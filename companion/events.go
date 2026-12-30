@@ -154,7 +154,7 @@ func addEventData(s *Snapshot, kind, key string, cooldown time.Duration, importa
 	evMu.Unlock()
 	for _, w := range e.Witnesses {
 		if importance >= 3 {
-			addMemory(w, "witnessed: "+text)
+			addMemory(w, "witnessed: "+forDriver(w, text))
 		}
 	}
 	publish("event", "", text, map[string]any{"kind": kind, "importance": importance, "witnesses": len(e.Witnesses)})
@@ -285,6 +285,7 @@ func detectEvents(prev, cur *Snapshot) {
 	observePlayer(prev, cur) // (2.2.29)
 	actsTick(prev, cur)
 	wpObserve(cur)
+	noteWay(cur)                               // workshop.go
 	detectCarStops(cur)                        // (2.0.90) gas, repairs, resprays
 	noteLateVehMarks(prev, cur)                // vehmarks.go
 	for _, l := range unnamedHits(prev, cur) { // carhits.go
@@ -349,6 +350,8 @@ func detectEvents(prev, cur *Snapshot) {
 		// (2.1) losing the stars: watchWanted (the wanted_lost event, a companion's reaction)
 	}
 	watchWanted(prev, cur)
+	watchGetaway(cur)
+	watchChase(cur)
 	watchArea(cur)   // (2.1.2) county / town / district crossings
 	noteHeldGun(cur) // which gun the player means when it is put away
 	rearmGiven(cur)  // (2.1.3) given guns back to people who reappear
@@ -468,12 +471,12 @@ func detectEvents(prev, cur *Snapshot) {
 			// (2.1.32) damage from a car (a crash with them riding along, their car hit, run into) isn't the player
 			// attacking them: unless there's shooting, it's told as what it was
 			if (p.Veh || cur.Player.Veh || p.Hitv) && !shotAt(cur, p.ID) {
-				txt := who + " was hit by " + playerName() + "'s car"
+				txt := who + " was hit by " + playersCar(cur)
 				switch {
 				case p.Inpv:
-					txt = who + " got knocked around riding in " + playerName() + "'s car (it crashed or hit something)"
+					txt = who + " got knocked around riding in " + playersCar(cur) + " (it crashed or hit something)"
 				case p.Veh:
-					txt = who + "'s car was hit by " + playerName() + "'s car"
+					txt = who + "'s car was hit by " + playersCar(cur)
 				}
 				addEvent(cur, "car_hit", "dmg-"+p.ID, 2*time.Minute, 3, txt, p.X, p.Y, p.Z, []string{"player", p.ID}, true)
 			} else {

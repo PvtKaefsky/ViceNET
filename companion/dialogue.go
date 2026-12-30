@@ -361,6 +361,9 @@ func playerSays(target, text, source string) {
 	if text == "" {
 		return
 	}
+	if seatOrdersSaid(target, text) { // "you drive from now on", /seat, /shop
+		return
+	}
 	stealthOrder(text)               // (2.2.31) "keep quiet" / "talk normally"
 	offersOnPlayerLine(target, text) // (2.2.29) an answer to something asked, or a question that may lead to one
 	if formationCommand(text) {      // (2.0.19) /formation wedge, /pace walk
@@ -1345,6 +1348,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		whyNoLine(speaker, target, chain, "a guardrail dropped it")
 		finishRest()
 		keepThought(speaker, thought, "", target)
+		doUnsaid(n, speaker, target, chain, action, speech, params, turn) // the words are dropped, what they do isn't
 		return
 	}
 	if tctx.Err() != nil && !cameOver { // (2.3.0) called off while the line was checked: not said
@@ -1383,6 +1387,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		whyNoLine(speaker, target, chain, "a guardrail dropped it")
 		finishRest()
 		keepThought(speaker, thought, "", target)
+		doUnsaid(n, speaker, target, chain, action, speech, params, turn) // the words are dropped, what they do isn't
 		return
 	}
 	tr.mark("voice_requested")
@@ -1546,6 +1551,38 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 					docWrite("paired", n.Name+" does it in their line without an ACTION: "+an)
 					action, params = x.Name, map[string]string{"anim": an}
 				}
+			}
+		}
+	}
+	if said := playerJustSaid(trigger); (action == "" || strings.EqualFold(action, "NONE") || insteadOfPark(said, action)) && target == "player" && !onPhone && !selfTalk && !combat {
+		if want := wheelAsked(said, speech); want != "" && (want == "PullOver" || !insteadOfPark(said, action)) {
+			for _, x := range acts {
+				if x.Name == want {
+					docWrite("ride", n.Name+" agreed to it ("+firstNonEmpty(action, "no ACTION")+" in the answer): "+want)
+					action, params = want, map[string]string{}
+				}
+			}
+		}
+	}
+	if said := playerJustSaid(trigger); target == "player" && !onPhone && !selfTalk && !combat {
+		kind := shopRide(said, speech, action, params["place"])
+		none := action == "" || strings.EqualFold(action, "NONE")
+		for _, x := range acts {
+			switch {
+			case kind != "" && x.Name == "SetRideDestination":
+				docWrite("ride", n.Name+" is asked for a repair shop ("+firstNonEmpty(params["place"], firstNonEmpty(action, "no ACTION"))+" in the answer): "+kind)
+				action, params = x.Name, map[string]string{"place": kind}
+			case kind == "" && none && x.Name == "GiveWheel" && wheelWanted(n.Key, said) && !soundsLikeDecline(speech):
+				docWrite("ride", n.Name+" agreed to it (no ACTION in the answer): GiveWheel")
+				action, params = x.Name, map[string]string{}
+			}
+		}
+	}
+	if target == "player" && !onPhone && !selfTalk && insteadOfMine[strings.ToLower(strings.TrimSpace(action))] && driveMineAsked(playerJustSaid(trigger), speech) {
+		for _, x := range acts { // driveyours.go: "you drive" beside your car
+			if x.Name == "DriveTheirCar" {
+				docWrite("ride", n.Name+" is asked to drive your car ("+firstNonEmpty(action, "no ACTION")+" in the answer): DriveTheirCar")
+				action, params = x.Name, map[string]string{"destination": params["destination"]}
 			}
 		}
 	}
@@ -2027,7 +2064,7 @@ func witnessReact(e Event) {
 		return
 	}
 	defer release(best.ID)
-	reactAs(s, best, e.Text, false)
+	reactAs(s, best, forDriver(best.ID, e.Text), false)
 }
 
 // reactAs (2.0.66): best says one short line reacting to what happened (the witness reaction; a fighter's own
@@ -2465,6 +2502,7 @@ func promptExtras(n NPC, speaker, target string) []string {
 	out = append(out, backNote(n)...)
 	out = append(out, fixationNote(n)...)
 	out = append(out, playerKnownNote(n, target)...) // (2.0.16)
+	out = append(out, parkedCarNote(n)...)
 	out = append(out, carOwnNote(speaker)...)        // (2.0.16) their own car or not
 	out = append(out, playerCarNote(n)...)           // (2.0.56) the player's car stolen or not
 	out = append(out, textsNote(n)...)               // (2.0.78) what you just texted about (a meeting's reason)

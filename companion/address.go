@@ -327,6 +327,11 @@ func dobFor(n NPC, fromBio string) string {
 // setWaypoint: the in-game map waypoint (the player's GPS route) to a point. For something the player asked for
 // (directions, tracking a mission, a shared location): it replaces whatever is there.
 func setWaypoint(x, y, z float64) error {
+	ownMark(x, y)
+	return sendWaypoint(x, y, z)
+}
+
+func sendWaypoint(x, y, z float64) error {
 	req, ch := newReq()
 	sendCmd("WAYPOINT", req, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z))
 	b, err := awaitReply(req, ch, 3*time.Second)
@@ -339,6 +344,7 @@ func setWaypoint(x, y, z float64) error {
 	gpsMu.Lock()
 	gpsLast, gpsHave = [3]float64{x, y, z}, true
 	gpsMu.Unlock()
+	noteOwnMark(x, y)
 	return nil
 }
 
@@ -371,5 +377,5 @@ func setWaypointSoft(x, y, z float64) error {
 			return nil
 		}
 	}
-	return setWaypoint(x, y, z)
+	return autoWaypoint(x, y, z)
 }

@@ -41,12 +41,23 @@ func sayToGroup(text, source string) bool {
 		names = append(names, npcName(c.ID))
 	}
 	// who answers: someone named in the line, else the closest
-	first := comps[0]
+	first, named := comps[0], false
 	low := strings.ToLower(text)
 	for _, c := range comps {
 		if fn := strings.ToLower(strings.Fields(npcName(c.ID) + " x")[0]); len(fn) > 2 && strings.Contains(low, fn) {
-			first = c
+			first, named = c, true
 			break
+		}
+	}
+	var ids []string
+	for _, c := range comps {
+		ids = append(ids, c.ID)
+	}
+	if who := driverFirst(ids, playersDriver(s, ids), text, named); !named { // about the driving: the driver
+		for _, c := range comps {
+			if c.ID == who[0] {
+				first = c
+			}
 		}
 	}
 	heard := strings.TrimSpace(text)
