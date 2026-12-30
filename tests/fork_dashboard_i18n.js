@@ -713,12 +713,15 @@ function newPages() {
       const under = await pg.evaluate(s => document.querySelector(s).parentNode.querySelector('.wname').textContent, sel);
       check(options[0] === NORA && options[1].startsWith(`${OFFICE} · 1`) && options[1].endsWith(' фт') && options[2] === HOME_AT && (options[3] ?? '') === (sel.includes('ownerId') ? `${ANNEX} (организация)` : '') && under === `= ${NORA}`, `${id}: ${what} finds names as stored ${JSON.stringify([options, under])}`);
     };
+    const ends = ['failed', 'abandoned', 'expired'].map(x => `the job ${x}: no positive follow-up`).concat('the player was interested at the asking price', 'not a meaningful job (nothing much happened in it)', 'no follow-up this time (the roll)', 'nobody else was in it to follow up with', 'the agreement expired');
+    await pg.route('**/api/v1/world/followups*', r => r.fulfill({json: ends.map((why, i) => ({parentQuestId: `quest_${i}`, templateId: '', status: ['none', 'dropped', 'eligible', 'offered'][i % 4], why}))}));
     for (const [group, name] of [['', 'Все события'], ['landlord', 'Арендодатель'], ['meeting', 'Встречи в ваших местах']]) {
       await pg.evaluate(g => sessionStorage.setItem('vn-wev-f', g), group); await open('#world', ['vn-wtab', 'events']);
       check((await see('#main .pill.good')) === name, `DASH-99: the group ${group}: ${await see('#main .pill.good')}`);
       const left = (await english('#main')).filter(t => !NEW.OK.test(t) && !UNKNOWN.includes(t));
-      check(!left.length, `DASH-99: the events ${group} in Russian ${JSON.stringify(left)}`);
+      check(!left.length && (await see('#main')).includes(dict['the agreement expired']), `DASH-99: the events ${group} in Russian ${JSON.stringify(left)}`);
     }
+    await pg.unroute('**/api/v1/world/followups*');
     await pg.evaluate(() => sessionStorage.removeItem('vn-wev-f'));
     for (const sel of ['#wev-a', '#wev-p']) await picksOne(`the field ${sel}`, sel, 'DASH-99');
     const events = await see('#main'), secured = await pg.evaluate(() => [...document.querySelector('[onchange*="owned_place_security"]').options].map(o => o.textContent));
