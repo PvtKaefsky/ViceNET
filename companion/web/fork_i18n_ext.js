@@ -25,9 +25,12 @@ const FORK_WHOLE='#modal,#emp-box,#sever-dialog,#in-now,.in-pane[data-tab="log"]
 const FORK_WHOLE_ON={'#world':'#main','#quests':'#main','#spawn':'#main','#bus':'#main','#calls':'#main','#memory':'#main','#prompts':'#main','#feed':'#main','#npc':'div[style="max-width:820px"]'};
 const FORK_STAGES='tr:has(>td>b.noi18n)>:is(td:nth-child(3),td:nth-child(4)),td[colspan="7"] .kv>div:nth-child(6)';
 const FORK_OPEN={'#bus':'.card,.row,p,.kv>div,td[colspan]','#calls':'.card,.row','#memory':'.card,.row,p,td[colspan]','#prompts':'.card,.row,p,.pg','#conversations':'td[colspan]','#feed':'.row'};
-const FORK_NAME='\u0000name:',FORK_PAGE='\u0000page:',FORK_HOLE=/(\{\d\}|#)/;
+const FORK_NAME='\u0000name:',FORK_PAGE='\u0000page:',FORK_HOLE=/(\{\d\}|#)/,FORK_KEEP='{0}';
 const FORK_PROSE=/\s(?!(?:of|the|and|de|del|la|las|los|da|di|du|van|von|der|y) )\p{Ll}|^(?!the )\p{Ll}\S*\s/u;
 const FORK_SAID='.fi,[data-dt],.mitem,.fork-say,.plist a>.muted:last-child,.dead>td:last-child';
+const FORK_STORED='#own-box td:is(:nth-child(3),:nth-child(8)),#own-box td:first-child>b,#wprop-list td:first-child>b,#wpe-list td:first-child>b,.prem-emp option[value]:not([value=""]),#modal td:first-child:has(+td>.prem-emp),datalist:not(#wdl-places) option:not([value="player"])';
+const FORK_GIVEN=/^(Floor|Room) \d+$/,FORK_NOT_NAME=/^(?:someone nobody seems to know|the player)$| · [\d.,\u00A0\u202F]+ ft$/;
+const FORK_NAMED_JOB=/(?:^|[\s(])at\s/;
 const FORK_DATA=new Map(),FORK_TRIES=new Map(),FORK_STEPS=new Map();
 const forkBaseText=i18nText,forkBaseQ=i18nQ,forkBaseFlush=i18nFlush,forkBaseGet=get;
 
@@ -38,14 +41,14 @@ function forkDict(k){const nums=k.match(FORK_NUM)||[];const v=I18N.dict[nums.len
 
 const forkFills=new Map();
 function forkFillsFor(prefix){let f=forkFills.get(prefix);if(f?.dict===I18N.dict)return f.list;
- const list=Object.keys(I18N.dict).filter(k=>k.includes('{1}')&&(prefix?k.startsWith(prefix):!k.startsWith('\u0000'))).sort((a,b)=>b.length-a.length).map(key=>{
+ const list=Object.keys(I18N.dict).filter(k=>/\{[01]\}/.test(k)&&(prefix?k.startsWith(prefix):!k.startsWith('\u0000'))).sort((a,b)=>b.length-a.length).map(key=>{
   const parts=key.slice(prefix.length).split(FORK_HOLE),words=parts.filter((_,i)=>i%2===0);
   return {key,holes:parts.filter((_,i)=>i%2),word:words.reduce((a,b)=>b.length>a.length?b:a),loose:words.join('').replace(/\P{L}/gu,'').length<6,
    re:new RegExp('^'+parts.map((p,i)=>i%2?(p==='#'?'('+FORK_NUM.source+')':'(.+?)'):p.replace(/[\\^$.*+?()[\]{}|]/g,'\\$&')).join('')+'$','s')}});
  forkFills.set(prefix,{dict:I18N.dict,list});return list}
-function forkFill(s,prefix,inner){for(const f of forkFillsFor(prefix)){const m=s.includes(f.word)&&s.match(f.re);if(!m||prefix&&f.loose&&m.slice(1).some(p=>FORK_PROSE.test(p)&&inner(p)===p))continue;
+function forkFill(s,prefix,inner){for(const f of forkFillsFor(prefix)){const m=s.includes(f.word)&&s.match(f.re);if(!m||prefix&&f.loose&&m.slice(1).some((p,i)=>f.holes[i]!==FORK_KEEP&&FORK_PROSE.test(p)&&inner(p)===p))continue;
   const nums=m.slice(1).filter((_,i)=>f.holes[i]==='#');
-  return I18N.dict[f.key].replace(/\{\d\}|#/g,h=>{if(h==='#')return nums.shift();const p=m[f.holes.indexOf(h)+1];return I18N.dict[FORK_NAME+p]||inner(p)})}}
+  return I18N.dict[f.key].replace(/\{\d\}|#/g,h=>{if(h==='#')return nums.shift();const p=m[f.holes.indexOf(h)+1];return h===FORK_KEEP?p:I18N.dict[FORK_NAME+p]||inner(p)})}}
 function forkPage(k){return forkDict(k)??(I18N.lang==='ru'?forkFill(k,FORK_PAGE,forkWords):undefined)}
 function forkWords(p){const v=forkPage(p);if(v!==undefined)return v;const parts=p.split(/(\s*[(),;·]\s*)/),out=parts.map((w,i)=>i%2?w:I18N.dict[FORK_NAME+w]||(forkPage(w)??w));
  return out.some((w,i)=>w===parts[i]&&FORK_PROSE.test(w))?p:out.join('')}
@@ -62,7 +65,7 @@ function forkLookOnly(el){if(!el)return false;if(forkWhole(el))return true;const
  if(!el.closest(list))return false;return !el.closest(el.closest('#emp-box')?'button':'button,.pill,.ts,.mmeta')}
 function forkMark(root){if(forkRoute()==='#overview')root.querySelectorAll('.two td:last-child>.pill').forEach(p=>{if(FORK_SPEECH.test(p.textContent))p.parentElement.previousElementSibling?.classList.add('fork-say')})}
 function forkPart(p,look){if(!/\p{L}/u.test(p)||I18N.out.has(p)||FORK_IDENT.test(p)||I18N_RAWTXT.test(p))return p;
- const v=look==='words'?forkWords(p):(look&&!FORK_COUNT.test(p))||p.startsWith('to ')?forkDict(p):i18nLook(p);if(v===undefined||v===p)return p;I18N.out.add(v);return v}
+ const v=look==='words'?forkWords(p):(look&&!FORK_COUNT.test(p))||p.startsWith('to ')||FORK_NAMED_JOB.test(p)?forkDict(p):i18nLook(p);if(v===undefined||v===p)return p;I18N.out.add(v);return v}
 function forkSplit(t,k,look){const s=k.split(FORK_PARTS).map((p,i)=>i%2?p:forkPart(p,look)).join('');if(s!==k)t.nodeValue=t.nodeValue.replace(k,()=>s)}
 
 function forkHardSkip(el){return !el||!el.closest||!!el.closest('script,style,textarea,code,pre,input,.noi18n,[contenteditable],#sv-model,.mtx,.bio-t,.fork-mem')||(I18N.lang!=='ru'&&!!el.closest('#sp-model'))||
@@ -76,8 +79,8 @@ function forkName(t){const k=(t.nodeValue||'').trim(),v=k&&I18N.dict[FORK_NAME+k
  const s=t.parentElement.closest('.card.detail h2')?v+' ('+k+')':v;I18N.out.add(s);t.nodeValue=t.nodeValue.replace(k,()=>s);return true}
 
 i18nText=function(t){const o=t.parentElement;if(o&&o.tagName==='OPTION'&&!o.hasAttribute('value'))o.setAttribute('value',o.value);if(forkName(t))return;
- if(I18N.lang==='ru'&&o?.matches('#modal option,[id$="-org"] option,#own-box .muted.small')){const s=t.nodeValue.split(/(\s*[(),;·]\s*)/).map(forkValue).join('');if(s!==t.nodeValue)t.nodeValue=s}
- const raw=t.nodeValue,k=raw.trim();if(FORK_IDENT.test(k))return;
+ const stored=I18N.lang==='ru'&&o?.matches(FORK_STORED);if(I18N.lang==='ru'&&o?.matches('#modal option,[id$="-org"] option,#own-box .muted.small,#own-box td:nth-child(2),#wprop-list .muted.small,#wpe-list td:nth-child(4)')){const s=t.nodeValue.split(/(\s*[(),;·]\s*)/).map(p=>stored&&p!=='organization'?p:forkValue(p)).join('');if(s!==t.nodeValue)t.nodeValue=s}
+ const raw=t.nodeValue,k=raw.trim();if(FORK_IDENT.test(k)||stored&&!FORK_GIVEN.test(k)&&!FORK_NOT_NAME.test(k))return;
  if(!/\p{L}/u.test(k)||I18N.out.has(k)||i18nSkip(o))return;
  const stage=forkStage(o),b=stage?FORK_STEPS.get(k):o.closest('button')&&I18N.dict[FORK_BUTTON+k];if(b){I18N.out.add(b);t.nodeValue=raw.replace(k,()=>b);return}
  const said=o.closest(FORK_SAID),v=stage||said||I18N_RAWTXT.test(k)?forkDict(k):forkPage(k);if(v!==undefined){if(v!==k){I18N.out.add(v);t.nodeValue=raw.replace(k,()=>v)}return}
@@ -105,6 +108,11 @@ i18nWalk=function(root){if(root?.nodeType===1)forkMark(root);forkBaseWalk(root);
  root.querySelectorAll('optgroup[label]').forEach(g=>{const v=forkPage(g.label);if(v)g.label=v});
  const title=document.title,shown=forkDict(title)??title.replace(/(?<= · )[^·]+(?= · )/,p=>forkDict(p)??p);if(shown!==title)document.title=shown;
  forkData(root).catch(()=>{})};
+
+const forkPremDraw=premDraw,forkPremSave=premSave;
+function forkLabels(shown){if(I18N.lang==='ru')document.querySelectorAll('#modal .prem-lab').forEach(x=>{const own=x.defaultValue,v=FORK_GIVEN.test(own)&&forkDict(own);if(v&&x.value===(shown?own:v))x.value=shown?v:own})}
+premDraw=()=>{forkPremDraw();forkLabels(true)};
+premSave=()=>{forkLabels(false);const saved=forkPremSave();forkLabels(true);return saved};
 
 function forkDialogText(m){return I18N.lang==='en'||typeof m!=='string'?m:(forkPage(m.trim())??m)}
 const forkConfirm=window.confirm.bind(window),forkPrompt=window.prompt.bind(window);

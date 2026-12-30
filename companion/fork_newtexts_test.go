@@ -842,3 +842,249 @@ func Test_I18N_47_OwnPlaceLabelIsItsName(t *testing.T) {
 		t.Errorf("queued for the AI translator: %q", q)
 	}
 }
+
+func Test_I18N_50_RentInRussian(t *testing.T) {
+	purchaseAskGame(t, "ru", false, false)
+	companionMenuUnqueue()
+	updateConfig(func(c *Config) { c.GameNotices, c.NoticeInfo = true, "card" })
+	old := giveToPlayer
+	giveToPlayer = func(int) int { return payDone }
+	t.Cleanup(func() { giveToPlayer = old })
+	var ids []string
+	for i := range 3 {
+		p, _ := biz236Setup(t, fmt.Sprintf("Rent Text House %d", i), 7300+float64(i)*300, 7300)
+		if _, err := setBuildingOwner(p.ID, "player", "dashboard"); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, p.ID)
+	}
+	for _, c := range []struct {
+		tenants []int
+		want    string
+	}{
+		{[]int{1}, "Аренда | Получена аренда: $1,250. Арендаторов: 1, зданий: 1."},
+		{[]int{3}, "Аренда | Получена аренда: $1,250. Арендаторов: 3, зданий: 1."},
+		{[]int{1, 1}, "Аренда | Получена аренда: $2,500. Арендаторов: 2, зданий: 2."},
+		{[]int{2, 2, 1}, "Аренда | Получена аренда: $3,750. Арендаторов: 5, зданий: 3."},
+	} {
+		wrMu.Lock()
+		for i, n := range c.tenants {
+			b := wr.Props[ids[i]]
+			b.RentPending, b.RentLog = 1250, []WRRentDay{{Day: "2026-10-02", Amount: 1250, Tenants: n}}
+		}
+		wrMu.Unlock()
+		if got := newTextsShown(t, func() { payRent("2026-10-02") }); got != c.want {
+			t.Errorf("shown %q, want %q", got, c.want)
+		}
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}
+
+func Test_I18N_50_ClubIsYoursInRussian(t *testing.T) {
+	purchaseAskGame(t, "ru", false, false)
+	companionMenuUnqueue()
+	updateConfig(func(c *Config) { c.WorldRegistry, c.OwnedPlaceClearStaff = true, true })
+	const name = "Coral Text Cabaret"
+	p, b := biz236Setup(t, name, 7500, 7100)
+	if _, _, err := setBusinessOwner(p.ID, b.ID, "player", "dashboard"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ownedClearMu.Lock()
+		delete(ownedClearSaid, p.ID)
+		ownedClearIn = ""
+		ownedClearMu.Unlock()
+	})
+	want := name + ": теперь ваш клуб. Весь персонал остаётся и знает, что вы начальство. Зарплату платите не вы, а сторонняя кадровая фирма."
+	got := newTextsShown(t, func() { ownedStaffTick(&Snapshot{Player: Player{ID: "player", X: p.X, Y: p.Y, Z: p.Z}}) }, name)
+	if !strings.HasSuffix(got, "| "+want) {
+		t.Errorf("shown %q, want %q", got, want)
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}
+
+func Test_I18N_51_PropertyJobsInRussian(t *testing.T) {
+	newTextsStart(t)
+	i := slices.IndexFunc(worldEventTpls, func(e worldEventTpl) bool { return e.Name == "Overdue Rent" })
+	j := slices.IndexFunc(worldEventTpls, func(e worldEventTpl) bool { return e.Name == "Property Manager Meeting" })
+	if i < 0 || j-i+1 != 19 {
+		t.Fatalf("the jobs of property_events.go are at %d to %d", i, j)
+	}
+	for _, e := range worldEventTpls[i : j+1] {
+		questTextNoLatin(t, hudText(e.Name))
+	}
+}
+
+func newTextsPage(t *testing.T, s string, names ...string) {
+	t.Helper()
+	key := i18nNum.ReplaceAllString(s, "#")
+	named := key
+	for _, n := range names {
+		named = strings.ReplaceAll(named, i18nNum.ReplaceAllString(n, "#"), "{0}")
+	}
+	if ru := firstNonEmpty(forkRu[key], forkRu["\x00page:"+named]); !strings.ContainsFunc(ru, isCyrillic) {
+		t.Errorf("%q has no Russian text: %q", s, ru)
+	}
+}
+
+func Test_I18N_52_PremisesInRussian(t *testing.T) {
+	purchaseAskGame(t, "ru", false, false)
+	nativeTestStore(t)
+	const x, y, z, in, name, room = 7700, 7100, 15.0, 777, "Coral Text Bistro", "Upstairs bar"
+	t.Cleanup(func() {
+		staffMu.Lock()
+		delete(staff.Inner, strings.ToLower(name))
+		staffMu.Unlock()
+	})
+	p, b := biz236Setup(t, name, x, y)
+	if _, _, err := setBusinessOwner(p.ID, b.ID, "player", "dashboard"); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := false
+	move := premTestGame(t, x, y, z, in, func(q WorkPosition) (WorkPosition, int64, bool) {
+		if elsewhere {
+			return WorkPosition{q.X, q.Y, 4}, 0, true
+		}
+		return q, in, true
+	})
+	at := func(dx, dy, h float64) { move(x+dx, y+dy, h, in) }
+	step := func(action, label, want string) {
+		t.Helper()
+		msg, _, err := premisesCapture(name, action, label)
+		if err != nil {
+			msg = err.Error()
+		}
+		if !strings.Contains(msg, want) {
+			t.Fatalf("%s: %q, want %q", action, msg, want)
+		}
+		newTextsPage(t, msg, "Floor 1", room)
+	}
+	native := func(action, want string) {
+		t.Helper()
+		msg, err := nativeAction(name, action)
+		if err != nil {
+			msg = err.Error()
+		}
+		if !strings.Contains(msg, want) {
+			t.Fatalf("%s: %q, want %q", action, msg, want)
+		}
+		newTextsPage(t, msg, name)
+	}
+	status := func(want string) {
+		t.Helper()
+		raw, _ := premisesRawByKey(premisesKey(name))
+		got, _ := nativeStatus(raw)["status"].(string)
+		if !strings.Contains(got, want) {
+			t.Fatalf("state %q, want %q", got, want)
+		}
+		newTextsPage(t, got)
+	}
+	corners := func(points ...[2]float64) {
+		t.Helper()
+		for _, c := range points {
+			at(c[0], c[1], z)
+			step("boundary_point", "", "recorded")
+		}
+	}
+
+	status("no positions yet")
+	native("auto", "nothing recorded for")
+	worldMu.Lock()
+	connected = false
+	worldMu.Unlock()
+	step("add_floor", "", "the game isn't running")
+	native("record", "the game isn't running")
+	worldMu.Lock()
+	connected = true
+	world.Player.Veh = true
+	worldMu.Unlock()
+	step("add_floor", "", "get out of the vehicle")
+	move(x, y, z, 0)
+	step("use_current_interior", "", "not inside an interior")
+	move(x+4000, y+4000, z, in)
+	native("record", "a place of yours")
+
+	at(3, 2, z)
+	step("boundary_point", "", "start a floor first")
+	step("complete_boundary", "", "no outline")
+	step("stair_start", "", "at the top or bottom")
+	step("stair_end", "", "press Record stair")
+	step("primary_entrance", "", "by its main entrance")
+	elsewhere = true
+	step("use_current_interior", "", "somewhere else")
+	elsewhere = false
+	step("use_current_interior", "", "Floor 1 started")
+	step("use_current_interior", "", "recorded already")
+	step("add_floor", "", "finish the outline")
+	step("complete_boundary", "", "at least 3 corners")
+	at(3, 2, 40)
+	step("boundary_point", "", "you're not on Floor 1")
+	corners([2]float64{0, 0}, [2]float64{6, 5}, [2]float64{6, 0}, [2]float64{0, 3})
+	step("boundary_point", "", "the corner you just recorded")
+	step("complete_boundary", "", "edges cross")
+	draft := func(points ...WorkPoint2D) {
+		t.Helper()
+		if _, err := premisesEdit(name, func(p *WorkplacePremises) error { p.DraftPts = points; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	draft(sq2(0, 0, 0.5, 0.5)...)
+	step("complete_boundary", "", "square metre")
+	draft(WorkPoint2D{1e8, 0}, WorkPoint2D{1, 0}, WorkPoint2D{1, 1})
+	step("complete_boundary", "", "isn't a real position")
+	draft(make([]WorkPoint2D, 24)...)
+	step("boundary_point", "", "24 corners")
+	draft()
+	corners([2]float64{0, 0}, [2]float64{6, 0}, [2]float64{6, 5}, [2]float64{0, 5})
+	step("complete_boundary", "", "Floor 1's outline is kept (4 corners)")
+	at(3, 2, z)
+	step("add_floor", "", "you're in Floor 1 already")
+	step("stair_start", "", "Walk up or down")
+	step("stair_end", "", "finish on the other")
+	step("primary_entrance", "", "Primary entrance set")
+
+	at(3, 2, z+5)
+	step("add_interior", room, room+" started")
+	at(3, 2, z)
+	step("boundary_point", "", "you're not on "+room)
+	if _, err := premisesEdit(name, func(p *WorkplacePremises) error {
+		p.DraftPts = sq2(x, y, x+6, y+5)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	step("complete_boundary", "", room+"'s outline is kept")
+	at(3, 2, z+5)
+	step("add_interior", "", "you're in "+room+" already")
+	step("stair_end", "", "Stair connection recorded")
+	for i := range 4 {
+		at(3, 2, z+10+float64(i)*5)
+		step("add_floor", "", "started")
+		if _, err := premisesEdit(name, func(p *WorkplacePremises) error { p.Draft = ""; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at(3, 2, z+40)
+	step("add_floor", "", "6 floors")
+	step("revalidate", "", "checked again")
+	step("reset", "", "Premises cleared.")
+
+	at(0, 0, z)
+	native("record", "new position(s) kept")
+	if !recordNativeWorkAnchor(premisesKey(name), name, p.ID, NativeWorkAnchor{X: x + 1, Y: y + 2, Z: z, InteriorID: in}) {
+		t.Fatal("no position kept")
+	}
+	status("automatic placement")
+	native("revalidate", "checked again")
+	native("manual", "Manual boundaries: only")
+	status("Manual boundaries is chosen")
+	native("auto", "Automatic placement: the positions")
+	native("clear", "learned again")
+	for _, label := range []string{"Floor 1", "Room 2"} {
+		newTextsPage(t, label)
+	}
+}

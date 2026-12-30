@@ -364,6 +364,37 @@ async function registry(b) {
   await pg.close();
 }
 
+async function pages249(b) {
+  const {pg, go, sentWith} = await open(b);
+  const [OWNER, TENANT, CLERK, BOSS, HOME, SHOP, OFFICE, FIRM] = ['Dex Marlow', 'Tina Voss', 'Nora Quill', 'Vera Stone', 'Harbor Flats Seven', 'Pier Lantern', 'Kestrel Wharf', 'Vance Holdings'], NAMES = [OWNER, TENANT, CLERK, BOSS, HOME, SHOP, OFFICE, FIRM];
+  const paged = items => ({items, total: items.length, page: 1, pageSize: 50, totalPages: 1, hasNext: false, hasPrevious: false});
+  const property = {propertyId: 'prop_9', name: HOME, propertyType: 'commercial', typeLabel: 'Commercial', ownerType: 'individual', ownerName: OWNER, ownerConfirmed: true, managedByName: CLERK, responsibleName: BOSS, occupyingOrganizationName: FIRM, access: 'public', source: 'core', district: 'Ocean Beach', designation: 'Warehouse', distanceFt: 1234, x: 1, y: 2, z: 3};
+  const actor = {actorId: 'wa_9', name: OWNER, occupation: `Clerk at ${SHOP}`, status: 'active', source: 'core', organizations: [FIRM]};
+  const owned = x => ({propertyId: 'prop_9', district: 'Ocean Beach', businesses: [], ownsBuilding: true, kind: 'commercial', owner: OWNER, paid: 4000, value: 5000, unrealized: 1000, tenants: [], occupants: [], employees: [], ...x});
+  const JSONS = {'/api/fw/npclist': paged([{key: 'k9', uuid: 'u9', name: CLERK, occupation: `Clerk at ${SHOP}`, distance: 3, last_seen: now}, {key: 'k8', uuid: 'u8', name: BOSS, occupation: `Cashier for ${OWNER} (at ${SHOP})`, distance: 4, last_seen: now}]), '/api/v1/properties': paged([property]), '/api/v1/world/actors': paged([actor]),
+    '/api/v1/ownership/portfolio/summary': {items: [owned({name: HOME, occupants: [TENANT]}), owned({name: OFFICE, businesses: [SHOP], tenants: [FIRM], manager: BOSS, employees: [`${CLERK} (Cashier girl)`]})], totals: {}},
+    '/api/fw/employees': {...EMPLOYEES, places: [{...EMPLOYEES.places[0], place: SHOP, manager: BOSS}]},
+    '/api/v1/world/premises': {key: 'place:x', recorded: true, ready: true, regions: [{id: 'r1', label: 'Floor 1', interiorId: 777, minZ: 13, maxZ: 16, polygon: [{x: 0, y: 0}, {x: 6, y: 0}, {x: 6, y: 5}], corners: 3, anchors: [], scenarioPoints: []}], premises: {mode: 'interior'}, employees: [{key: 'a', name: CLERK, role: 'Cashier girl', region: 'r1', now: 'r1'}]},
+    '/api/v1/world/choices/search': [{id: 'wa_9', name: OWNER}, {id: 'prop_9', name: HOME, distanceFt: 1234}, {id: 'biz_9', name: SHOP}, {id: 'org_9', name: FIRM}]};
+  await pg.route(u => u.pathname in JSONS && (!['/api/v1/properties', '/api/v1/world/actors'].includes(u.pathname) || u.searchParams.has('paginate')), async r => { await sleep(300); await r.fulfill({json: JSONS[new globalThis.URL(r.request().url()).pathname]}); });
+  const shown = async (what, sel, names) => { await pg.waitForTimeout(2500); const t = await pg.evaluate(s => [...document.querySelectorAll(s)].map(e => e.textContent).join(' '), sel); const lost = names.filter(n => !t.includes(n)); check(!lost.length, `DASH-100: ${what} shows the names as stored ${JSON.stringify(lost)}`); };
+  const tab = async (hash, key, value) => { await go('overview', 500); await pg.evaluate(([k, v]) => sessionStorage.setItem(k, v), [key, value]); await go(hash, 1000); };
+  await go('npcs', 500); await shown('the page NPCs', '#npclist', [CLERK, BOSS, OWNER, SHOP]);
+  await tab('world', 'vn-wtab', 'properties'); await shown('the tab Properties', '#wprop-list', [HOME, OWNER, CLERK, BOSS, FIRM]);
+  await tab('world', 'vn-wtab', 'people'); await shown('the tab People', '#wpe-list', [OWNER]);
+  await tab('plugins/sever', 'vn-emp-tab', 'own'); await shown('the portfolio', '#own-box', [HOME, OFFICE, SHOP, OWNER, TENANT, CLERK, BOSS, FIRM]);
+  await tab('plugins/sever', 'vn-emp-tab', 'places'); await pg.evaluate(p => premOpen(p), SHOP); await shown('the window of premises', '#modal', [SHOP, CLERK]);
+  await tab('world', 'vn-wtab', 'events');
+  const search = async (what, sel) => {
+    await pg.fill(sel, 'Quill'); await shown(what, `#${await pg.getAttribute(sel, 'list')} option`, [OWNER, HOME, SHOP, FIRM]);
+    await pg.fill(sel, 'wa_9'); await shown(`${what}, under it,`, `:has(>${sel})>.wname`, [OWNER]);
+  };
+  for (const sel of ['#wev-a', '#wev-p']) await search(`the field ${sel}`, sel);
+  await pg.evaluate("wNew('property')"); await pg.waitForTimeout(1000); await search('the owner in a form', '[data-wk=ownerId]');
+  check(!sentWith(NAMES).length, `DASH-100: with a paid provider no name is sent ${JSON.stringify([...new Set(sentWith(NAMES))])}`);
+  await pg.close();
+}
+
 (async () => {
   try { await fetch(URL + '/api/i18n'); console.error(`port ${PORT} is in use`); process.exit(2); } catch { }
   await new Promise((r, j) => llm.once('error', j).listen(LLM, r));
@@ -373,7 +404,7 @@ async function registry(b) {
     for (const m of [MEMORY, RU_MEMORY]) await remember(m);
     b = await chromium.launch();
     await translations(b);
-    await Promise.all([keyButton, jobs, dashboard, people, windows, names, lead, hidden, warning, registry].map(f => f(b)));
+    await Promise.all([keyButton, jobs, dashboard, people, windows, names, lead, hidden, warning, registry, pages249].map(f => f(b)));
   } finally {
     if (b) await b.close();
     if (proc) proc.kill();
