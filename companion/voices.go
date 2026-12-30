@@ -775,8 +775,10 @@ pick:
 		case second != "":
 			voice, src = second, ss
 		}
-		if designed == "" && cloned == "" {
+		if designed == "" && cloned == "" && c.TTSEngine != "fishaudio" {
 			// (1.21.1) their own voice isn't ready yet: the closest voice in the library, not a stock one
+			// (skip for fishaudio: Fish Audio has no voice-design API, so its library only holds 1-2 bank clones;
+			// falling back to the 40-voice public pool gives each uncloned NPC a distinct voice until their bank is learned)
 			if v := interimVoice(c.TTSEngine, n); v != "" {
 				voice, src = v, "library"
 			}
