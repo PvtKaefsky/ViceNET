@@ -1,6 +1,6 @@
 # ADR-VIC-301: слияние upstream 2.4.9 в форк
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-29
 - Pull request: [#301](https://github.com/PvtKaefsky/ViceNET/pull/301)
 - Задачи: #285, #299
