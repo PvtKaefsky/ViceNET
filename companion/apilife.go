@@ -1178,6 +1178,7 @@ func apiLife(h func(string, func(http.ResponseWriter, *http.Request))) {
 			if n.Following || n.Guard {
 				m := personRef(n)
 				m["guard"] = n.Guard
+				m["car_seat"] = n.CarSeat
 				m["since"] = n.CompSince
 				m["together"] = togetherText(n)
 				m["mood"] = n.Mood
@@ -1217,6 +1218,24 @@ func apiLife(h func(string, func(http.ResponseWriter, *http.Request))) {
 			}
 		}
 		ok2(w, map[string]any{"result": giveAllGun(ids)})
+	})
+	h("POST /api/v1/actors/{id}/car-seat", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Seat string `json:"seat"`
+		}
+		_ = readJSON(r, &in)
+		n, ok := person(w, r.PathValue("id"))
+		if !ok {
+			return
+		}
+		if in.Seat == "any" {
+			in.Seat = ""
+		}
+		if err := setCarSeat(n.Key, in.Seat); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		ok2(w, map[string]any{"person": personRef(n), "car_seat": in.Seat})
 	})
 	h("GET /api/v1/actors/{id}/ordeal", func(w http.ResponseWriter, r *http.Request) {
 		n, ok := person(w, r.PathValue("id"))

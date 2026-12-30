@@ -288,7 +288,7 @@ func memoryObserve(e Event) {
 		}
 		// (2.2.39) the line written for this person: who did what to whom stays as it happened, from where they
 		// stood (did it, had it done to them, or saw / overheard it), with only the names they know
-		obsText := text
+		obsText := forDriver(id, text)
 		if f != nil {
 			obsText = renderFact(*f, id)
 		}

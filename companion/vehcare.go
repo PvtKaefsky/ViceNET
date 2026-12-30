@@ -96,6 +96,9 @@ func detectCarStops(cur *Snapshot) {
 		}
 	}
 	carCareMu.Unlock()
+	if repair || respray {
+		learnShopWay(cur) // the way you drove in is one a companion can take
+	}
 	who := playerName()
 	switch {
 	case respray:

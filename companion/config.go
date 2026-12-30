@@ -283,6 +283,7 @@ type Config struct {
 	STTProvider    string   `json:"stt_provider"`
 	STTModel       string   `json:"stt_model"`
 	STTLanguage    string   `json:"stt_language"`
+	AutoSpeech     bool     `json:"auto_speech"`
 
 	// SkyrimNet-style systems
 	UseDecisions      bool              `json:"use_decisions"`        // Decisions LLM picks who you talk to / who speaks next
@@ -495,6 +496,9 @@ type Config struct {
 	CompanionsFight         bool              `json:"companions_fight"`          // 2.0.72: every companion (not only bodyguards) joins your fights
 	KeepPassengerSeat       bool              `json:"keep_passenger_seat"`       // 2.0.72: lose the struggle for the wheel as their passenger: kept in your seat
 	OverflowCars            bool              `json:"overflow_cars"`             // 2.1.81: your car is full: the rest follow in one of their cars
+	CurbPark                bool              `json:"curb_park"`                 // driving you, they stop at the curb; off: they just brake
+	EPassenger              bool              `json:"e_passenger"`               // E at your car, nobody at the wheel: you ride, a companion drives
+	CompGetaway             bool              `json:"comp_getaway"`              // a companion driving you gets away from the police and attackers
 	OutsideSeats            bool              `json:"outside_seats"`             // 2.1.81: companions may ride on a car's outside seats (hood, back)
 	CompanionMenu           bool              `json:"companion_menu"`            // "Companion" beside the game's Greet / Taunt on your companions
 	InteractMenu            bool              `json:"interact_menu"`             // "Interact" in the same place on everybody else
@@ -778,6 +782,9 @@ func defaultConfig() *Config {
 		OverflowCars:                  true,
 		CompanionCarMPH:               55, // (2.2.31) a ceiling now, not the speed they try to hold
 		CompanionCarRush:              true,
+		CurbPark:                      true,
+		CompGetaway:                   true,
+		EPassenger:                    true,
 		CrouchSilence:                 true,
 		CrouchHearPct:                 45,
 		HostilesInvestigate:           true,

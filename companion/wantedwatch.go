@@ -210,6 +210,9 @@ func layingLowNote(n NPC) []string {
 	case s.Player.Wanted > 0:
 		out = append(out, fmt.Sprintf("The police are on %s right now (%d star%s) and can see you.", playerName(), s.Player.Wanted, plural(s.Player.Wanted)))
 	}
+	if t := chaseSees(s).text(); t != "" && !drivesPlayer(s, n.ID) { // the driver has it with the driving (driverknows.go)
+		out = append(out, "Around the car right now: "+t+".")
+	}
 	if t := policeSawText(s); t != "" {
 		if s.Player.Wanted == 0 {
 			t = strings.Replace(t, "this chase", "in the chase that just ended", 1)

@@ -158,6 +158,7 @@ type NPC struct {
 	OccFitted bool   `json:"occ_fitted,omitempty"` // 1.15.2: the guessed job was picked from the ped model   // readable: ambient civilian, male, middle-aged, corporate, wealth high
 	PopType   int    `json:"pop_type,omitempty"`   // the game's population type (ambient, scenario, mission...)
 	KnowsName bool   `json:"knows_name,omitempty"` // 1.15: has heard the player's name (namesknown.go)
+	CarSeat   string `json:"car_seat,omitempty"`   // their place in your car: driver, front, back ("" any)
 }
 
 type Line struct {
@@ -419,6 +420,7 @@ var dismissedAt sync.Map
 
 func markDismissed(id string) {
 	dismissedAt.Store(id, time.Now())
+	withNPC(id, func(n *NPC) { n.CarSeat = "" }) // let go: their place in your car too
 	if k := npcSnapshot(id).Key; k != "" {
 		dismissedAt.Store(k, time.Now())
 	}

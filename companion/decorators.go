@@ -321,6 +321,8 @@ func actorInfo(id string) map[string]any {
 		m["speechStyle"] = n.Bio.SpeechStyle
 	}
 	m["numberTalkOK"] = numberTalkOK(*n) && !attackedPlayerRecently(n.Key) // (2.0.61) GiveContactToPlayer
+	m["canDriveTheirs"] = theirCarNear(p, *n, currentWorld()) != ""
+	m["drivesPlayer"] = drivesPlayer(currentWorld(), p.ID)
 	m["custAt"] = customerAt(id) != nil                                    // (2.2.11) ServeCustomer / TurnAwayCustomer
 	cuSelf := customerOf(id)
 	m["custSelf"] = cuSelf != nil && cuSelf.Stage == "talking" // CustomerDone
@@ -496,6 +498,8 @@ func init() {
 	boolDeco("asked_along", "(2.2.34) The player (or one of their companions) asked them to come along in the last 2 minutes.", func(m map[string]any) bool { return jTruthy(m["askedAlong"]) })
 	boolDeco("with_player_or_asked", "(2.2.34) Already with the player, or asked to come along in the last 2 minutes.", func(m map[string]any) bool { return jTruthy(m["joinOK"]) })
 	boolDeco("knows_numbers", "Has other people's phone numbers (1.23).", func(m map[string]any) bool { return jTruthy(m["knowsNumbers"]) })
+	boolDeco("can_drive_player_car", "On foot with the player, whose own car is parked close by with nobody at the wheel.", func(m map[string]any) bool { return jTruthy(m["canDriveTheirs"]) })
+	boolDeco("drives_player", "At the wheel of the car the player is in.", func(m map[string]any) bool { return jTruthy(m["drivesPlayer"]) })
 	boolDeco("customer_at_counter", "(2.2.11) At work with a walk-in customer in front of them (ServeCustomer / TurnAwayCustomer).", func(m map[string]any) bool { return jTruthy(m["custAt"]) })
 	boolDeco("is_customer", "(2.2.11) A walk-in customer talking to the staff (CustomerDone).", func(m map[string]any) bool { return jTruthy(m["custSelf"]) })
 	boolDeco("mission_handover", "(2.2.11) Hands the player something for a mission step they're in (AcquireItem).", func(m map[string]any) bool { return jTruthy(m["questHandover"]) })
