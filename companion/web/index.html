@@ -231,7 +231,7 @@ async function voiceBulk(body,what){try{const r=await post('/api/voices/bulk-del
  const parts=Object.entries(d).filter(([k,v])=>v).map(([k,v])=>v+' '+({recordings:'recording sets',clones:'clones forgotten',account:'deleted from the account',library:'removed from the library',overrides:'overrides cleared',people:'people get a new voice',piper:'Piper voices'}[k]||k));
  toast((parts.join(', ')||'Nothing to delete')+((r.errors||[]).length?' · '+r.errors.length+' failed':''),!!(r.errors||[]).length);
  if((r.errors||[]).length)console.warn(r.errors);return true}catch(e){toast(e.message,true);return false}}
-let feed=[], page='overview', state={}, refreshTimer=null;
+let feed=[], page='overview', state={}, refreshTimer=null, softBusy=false;
 // (1.30) *roleplay* in a line: italic, light pink (a line that's only roleplay: the name too)
 const rp = t => esc(t).replace(/\*([^*]{1,240})\*/g,'<em class="rp">$1</em>');
 const rpOnly = t => /\*/.test(t||'') && !String(t).replace(/\*[^*]{1,240}\*/g,'').replace(/[\s.,!?-]/g,'');
@@ -1614,7 +1614,7 @@ async function render(opt){
   if(page==='settings') get('/api/state').then(st=>{const e=$('#vt-st');if(e)e.innerHTML='Writing down game lines: <b>'+esc(st.vanilla_text||'')+'</b><br>Game dialogue loudness (AI voices follow it): <b>'+esc(st.speech_curve||'')+'</b>'}).catch(()=>{});
   if(page==='providers'&&$('#tts-e')) ttsEngineChanged(true);
   clearInterval(refreshTimer);
-  if(['overview','npcs','events','scripts','conversations','bus','packages','whisper','phone'].includes(page)) refreshTimer=setInterval(()=>{ if(mouseDown||String(window.getSelection&&window.getSelection())!==''||$('#modal.show'))return; if(!document.activeElement||!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)) softRender(); },5000);
+  if(['overview','npcs','events','scripts','conversations','bus','packages','whisper','phone'].includes(page)) refreshTimer=setInterval(()=>{ if(mouseDown||String(window.getSelection&&window.getSelection())!==''||$('#modal.show'))return; if(!document.activeElement||!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)){ if(softBusy)return; softBusy=true; softRender().finally(()=>softBusy=false); } },5000);
 }
 async function softRender(){ const y=scrollY; const keep={}; document.querySelectorAll('#main input[id],#main textarea[id],#main select[id]').forEach(x=>{if(x.type!=='checkbox'&&x.value)keep[x.id]=x.value}); try{const h=await pages[page](); if(h===window._lastHTML) return; window._lastHTML=h; const ok=openKeys($('#main')); $('#main').innerHTML=h; reopen($('#main'),ok); decorate(); autoTabs(); for(const [k,v] of Object.entries(keep)){const x=document.getElementById(k); if(x&&!x.value) x.value=v;}}catch(e){} scrollTo(0,y); }
 window.addEventListener('hashchange',()=>{if(location.hash.length>1)history.replaceState(null,'','/'+location.hash.slice(1));render().then(()=>window.scrollTo(0,0))});

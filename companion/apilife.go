@@ -29,10 +29,8 @@ func apiPerson(id string) (NPC, bool) {
 	if id == "" || id == "player" {
 		return NPC{}, false
 	}
-	for _, n := range personas() {
-		if n.ID == id || n.Key == id || (n.VNID != "" && n.VNID == id) || (n.UUID != "" && n.UUID == id) {
-			return n, true
-		}
+	if n, ok := personaWhere(func(n *NPC) bool { return n.ID == id || n.Key == id || n.VNID == id || n.UUID == id }); ok {
+		return n, true
 	}
 	if n, err := personaFor(id); err == nil && n.Key != "" {
 		return n, true

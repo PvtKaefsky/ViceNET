@@ -408,8 +408,8 @@ func playerHoldings() []holding {
 	defer wrMu.Unlock()
 	var out []holding
 	for _, id := range wrSortedPropIDsLocked() {
-		var p WRProperty
-		if !effectiveLocked("property", id, &p) {
+		p, ok := effectivePropLocked(id)
+		if !ok {
 			continue
 		}
 		if p.OwnerID == "player" {

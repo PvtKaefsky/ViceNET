@@ -37,11 +37,11 @@ func knownWorkProperty(name string, x, y float64) (WRProperty, bool) {
 	worldEnsure()
 	wrMu.Lock()
 	defer wrMu.Unlock()
-	var out WRProperty
+	found := ""
 	best := math.Inf(1)
 	for _, id := range wrSortedPropIDsLocked() {
-		var p WRProperty
-		if !effectiveLocked("property", id, &p) || (workplaceName(p.Name) != workplaceName(name) && workplaceName(p.Place) != workplaceName(name)) {
+		p, ok := effectivePropLocked(id)
+		if !ok || (workplaceName(p.Name) != workplaceName(name) && workplaceName(p.Place) != workplaceName(name)) {
 			continue
 		}
 		d := math.Hypot(p.X-x, p.Y-y)
@@ -49,8 +49,12 @@ func knownWorkProperty(name string, x, y float64) (WRProperty, bool) {
 			continue
 		}
 		if d < best {
-			best, out = d, p
+			best, found = d, id
 		}
+	}
+	var out WRProperty
+	if found != "" {
+		effectiveLocked("property", found, &out)
 	}
 	return out, out.ID != ""
 }

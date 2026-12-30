@@ -914,6 +914,24 @@ func personas() []NPC {
 	return out
 }
 
+// personaWhere: the first of personas() that fits, without copying and sorting everyone in the save for it.
+// match runs under npcMu: it must not take it again, nor keep the pointer.
+func personaWhere(match func(*NPC) bool) (NPC, bool) {
+	npcMu.Lock()
+	defer npcMu.Unlock()
+	var best *NPC
+	for _, n := range npcs {
+		if n.VNID == "" || n.Deceased || best != nil && n.VNID >= best.VNID || !match(n) {
+			continue
+		}
+		best = n
+	}
+	if best == nil {
+		return NPC{}, false
+	}
+	return *best, true
+}
+
 // personasAll (2.0.5): the persistent NPCs, the dead included.
 func personasAll() []NPC {
 	var out []NPC
