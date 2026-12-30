@@ -582,7 +582,7 @@ It worked when the command exits 0 and its last line reads `Built build/ViceNet-
 | Own places | `мой штаб банды` finds the corporate headquarters where the player owns both, as `my crew headquarters` does. |
 | Tests | `TestRolesAndMigration` fails under `go test -count=2`, on `main` too. |
 | Tests | `TestHangoutGenContacts259` fails when it runs alone. |
-| Tests | `TestV230StallSequential` fails now and then under load. |
+| Tests | `TestV230StallSequential` fails now and then. Alone, in the probe's image on a Windows computer, it failed in 2 of 20 runs on the branch of the sync to 2.4.9 and in 4 of 20 on the `main` before it. |
 | Tests | `Test_RUORD_26_HiredAgainUnder18` failed in 1 of 2 full runs. The cause is not known. |
 | Tests | `TestCompanionNeverReceivesInQuest` fails now and then: a background pass lets the test's companion go while it runs. |
 | Tests | Under `go test -race`, several of upstream's tests report a data race between test code and an earlier test's background task. |
