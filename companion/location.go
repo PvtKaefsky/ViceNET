@@ -208,6 +208,9 @@ func resolvePlace(name, actor string) (Place, bool) {
 	if pl, _, ok := playerPropertyPlace(q, false); ok {
 		return pl, true
 	}
+	if p, ok := kindPlace(q, true, s); ok { // "the closest mechanic"
+		return p, true
+	}
 	best, bs := Place{}, 0.0
 	qt := tokens(q)
 	for _, p := range places {

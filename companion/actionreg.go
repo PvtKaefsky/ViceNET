@@ -89,7 +89,7 @@ var builtinRules = map[string]string{
 	"HijackNearestCar":      "is_in_vehicle == false; driven_car_nearby == true",
 	"WaitHere":              "is_follower == true; is_waiting == false",
 	"ComeAlong":             "is_waiting == true",
-	"GiveRide":              "is_in_combat == false",
+	"GiveRide":              "is_in_combat == false; drives_player == false",
 	"GiveRideToPerson":      "is_in_combat == false; others_nearby == true",
 	"GetInCar":              "is_in_vehicle == false; is_in_combat == false; car_nearby == true",
 	"FindSeat":              "is_in_vehicle == false; is_in_combat == false",
@@ -119,7 +119,17 @@ var builtinRules = map[string]string{
 	"SetRideDestination":    "is_in_vehicle == true; in_player_vehicle == true; player_in_vehicle() == true",
 	"GoSeePerson":           "is_in_combat == false; in_player_vehicle == false",
 	"GoOver":                "is_in_vehicle == false; is_in_combat == false",
-	"DriveUsThere":          "in_player_vehicle == true; player_in_vehicle == true; is_in_combat == false",
+	"DriveUsThere":          "in_player_vehicle == true; player_in_vehicle == true; is_in_combat == false; drives_player == false",
+	"DriveTheirCar":        "can_drive_player_car == true",
+	"SetCarSeat":           "is_follower == true",
+	"CruiseAround":         "drives_player == true; is_in_combat == false",
+	"PullOver":             "drives_player == true",
+	"GiveWheel":            "drives_player == true",
+	"DriveFaster":          "drives_player == true",
+	"DriveSlower":          "drives_player == true",
+	"FloorIt":              "drives_player == true",
+	"IgnoreLights":         "drives_player == true",
+	"ObeyLights":           "drives_player == true",
 	"BecomeCompanion":       "is_bodyguard == false; with_player_or_asked == true",
 	"StopFollowing":         "is_follower == true",
 	"SetFormation":          "is_follower == true",
@@ -133,8 +143,8 @@ var builtinRules = map[string]string{
 	"WalkAway":              "is_in_vehicle == false; is_follower == false",
 	"ApproachPlayer":        "is_in_vehicle == false; distance_to_player > 3",
 	"LeaveVehicle":          "is_in_vehicle == true",
-	"SwitchSeat":            "is_in_vehicle == true",
-	"TakeDriverSeat":        "is_in_vehicle == true",
+	"SwitchSeat":            "is_in_vehicle == true; drives_player == false",
+	"TakeDriverSeat":        "is_in_vehicle == true; drives_player == false",
 	"StopEmote":             "is_using_scenario == true",
 	"Flee":                  "is_bodyguard == false",
 	"HandsUp":               "is_in_vehicle == false",
@@ -597,8 +607,13 @@ func eligibleFor(actor string) []*ActionDef {
 		return nil
 	}
 	var out []*ActionDef
+	floored, _, _ := floorRide()
+	who, drives := NPC{}, drivesPlayer(currentWorld(), actor)
+	if floored != "" || drives {
+		who = npcSnapshot(actor)
+	}
 	for _, a := range registeredActions() {
-		if !actionEnabled(a.Name) {
+		if !actionEnabled(a.Name) || (floored != "" || drives) && floorKeeps(who, a.Name, nil) {
 			continue
 		}
 		if pass, _ := evalRules(a.File.EligibilityRules, actor); pass {
