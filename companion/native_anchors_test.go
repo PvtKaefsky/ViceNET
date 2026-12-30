@@ -123,7 +123,11 @@ func TestNativeAnchors246(t *testing.T) {
 	// spawning: a free spot; one taken by someone standing there is skipped; all taken: beside one
 	s := &Snapshot{Player: Player{ID: "player", X: 8200, Y: 8200, Z: up, Interior: 900}}
 	pos, h, ok := pickNativeWorkAnchor(e, s)
-	if !ok || math.Abs(pos.Z-(up-pedRootUp)) > 0.01 || h < 0 {
+	onSpot := false // (any recorded position, on its own floor: they're picked at random, the floor below too)
+	for _, a := range nativeWorkAnchors(e) {
+		onSpot = onSpot || (a.X == pos.X && a.Y == pos.Y && math.Abs(pos.Z-a.FloorZ) < 0.01)
+	}
+	if !ok || !onSpot || h < 0 {
 		t.Fatalf("a spot: %+v %v", pos, ok)
 	}
 	releaseNativeWorkAnchor(pos)

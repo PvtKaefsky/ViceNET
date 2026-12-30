@@ -287,6 +287,7 @@ It worked when the command exits 0 and its last line reads `Built build/ViceNet-
 | `companion/names.go` | `cleanNamePart` cuts with `cutBytes` | [ADR-VIC-18](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-18-russian-text-companion.md) |
 | `companion/namesknown.go` | Names in a line are read through `latinNames` and `ruNamesSelf` | [ADR-VIC-75](adr/ADR-VIC-70-audit-fixes-russian-phone/nested/ADR-VIC-75-russian-dialogue-names.md) |
 | `companion/namesnpc.go` | Names in a line are read through `latinNames`. `bossOut` writes the first letter of any script as a capital after it cuts a form of address | [ADR-VIC-75](adr/ADR-VIC-70-audit-fixes-russian-phone/nested/ADR-VIC-75-russian-dialogue-names.md), [ADR-VIC-274](adr/ADR-VIC-267-sync-upstream-236/nested/ADR-VIC-274-russian-answers-sums.md) |
+| `companion/native_anchors_test.go` | `TestNativeAnchors246` accepts any recorded position, each on its own floor. The lines are upstream's from 2.5.1. This row leaves the table with the next sync | [ADR-VIC-289](adr/ADR-VIC-289-sync-upstream-243/ADR-VIC-289-sync-upstream-243.md) |
 | `companion/nativeui.go` | Menu rows, settings rows and `BLIP` labels pass through `hudText`, and `promptLabel` calls `talkLabel` | [ADR-VIC-19](adr/ADR-VIC-15-russian-ui-controller-bindings/nested/ADR-VIC-19-russian-dictionary-controller-ui.md), [ADR-VIC-39](adr/ADR-VIC-32-russian-followup/nested/ADR-VIC-39-russian-companion-phone-pad.md) |
 | `companion/nicknames.go` | A nickname's length counts characters, and `GiveNickname` reads Russian names through `pplLatin` and `pplInCase` | [ADR-VIC-75](adr/ADR-VIC-70-audit-fixes-russian-phone/nested/ADR-VIC-75-russian-dialogue-names.md), [ADR-VIC-94](adr/ADR-VIC-70-audit-fixes-russian-phone/nested/ADR-VIC-94-russian-names-clothing.md) |
 | `companion/npcfamily.go` | `bioWords` returns the text through `answFamily` | [ADR-VIC-274](adr/ADR-VIC-267-sync-upstream-236/nested/ADR-VIC-274-russian-answers-sums.md) |
@@ -582,7 +583,6 @@ It worked when the command exits 0 and its last line reads `Built build/ViceNet-
 | Tests | `TestRolesAndMigration` fails under `go test -count=2`, on `main` too. |
 | Tests | `TestHangoutGenContacts259` fails when it runs alone. |
 | Tests | `TestV230StallSequential` fails now and then under load. |
-| Tests | `TestNativeAnchors246` fails now and then, in 3 of 36 runs alone. |
 | Tests | `Test_RUORD_26_HiredAgainUnder18` failed in 1 of 2 full runs. The cause is not known. |
 | Tests | `TestCompanionNeverReceivesInQuest` fails now and then: a background pass lets the test's companion go while it runs. |
 | Tests | Under `go test -race`, several of upstream's tests report a data race between test code and an earlier test's background task. |
