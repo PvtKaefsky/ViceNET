@@ -85,9 +85,13 @@ type WRProperty struct {
 	Aliases         []string `json:"aliases,omitempty"`
 	SourceKeys      []string `json:"sourceKeys,omitempty"`
 	DiscoverySource string   `json:"discoverySource,omitempty"`
-	RentDaily       int      `json:"rentDaily,omitempty"`  // per game day from each tenant business (0: worked out)
-	RentEarned      int      `json:"rentEarned,omitempty"` // lifetime
-	RentPaidDay     string   `json:"rentPaidDay,omitempty"`
+	// (2.5.1) where the player walked in (learned when its interior was found from inside): its map marker
+	DoorX       float64 `json:"doorX,omitempty"`
+	DoorY       float64 `json:"doorY,omitempty"`
+	DoorZ       float64 `json:"doorZ,omitempty"`
+	RentDaily   int     `json:"rentDaily,omitempty"`  // per game day from each tenant business (0: worked out)
+	RentEarned  int     `json:"rentEarned,omitempty"` // lifetime
+	RentPaidDay string  `json:"rentPaidDay,omitempty"`
 	// (2.4.5) rent waiting to be paid in (the game didn't take it yet), the payment under way, the last days paid
 	RentPending  int         `json:"rentPending,omitempty"`
 	RentInFlight int         `json:"rentInFlight,omitempty"`

@@ -1,5 +1,16 @@
 # ViceNet changelog
 
+## 2.5.1
+
+- **Your big buildings are recognised from inside.** The Sumerian's listed spot is about 200 ft from its lobby, beyond the 115 ft a place of yours covers. Inside the lobby, ViceNet never knew you were in it: the game's staff stayed, no notice showed, and the marker sat at the listed spot. Now, whenever you're inside an interior within 500 ft of a place of yours whose interior isn't known yet, ViceNet asks the game which interior that place's listed spot is in, and also checks the game's own map label of the same name nearby. If the game says it's the interior you're standing in, that interior is the place's from then on:
+  - the game's staff there are sent home;
+  - the notice shows;
+  - the staff positions are recorded;
+  - the place's marker moves to the door you came in by.
+
+  Only the game's answer decides; nothing is guessed from distance. If the listed spot isn't inside the building, nothing changes: you can still record the premises on the dashboard (World Registry > the business > Interior and premises).
+- **The "staff have gone home, don't rob it" notice** now also shows once per visit when there was nobody of the game's to send home. Before, it only showed when someone was sent home.
+
 ## 2.5.0
 
 **One building is one property, and one business is one business, whatever it's called.** Places listed under two names (the place list's "Mezzasega Espresso" and the game's "Mezzasega Espresso - Tequesta"; an older "Bar of Champanhe Hotel Bello" and the game's "Hotel Bello Champagne Bar") used to become two properties, each with its own owner, business and boss. People at the same bar then named different owners.

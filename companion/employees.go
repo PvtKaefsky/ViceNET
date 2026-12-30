@@ -372,7 +372,7 @@ func ownedPlaceSpots() []severBusinessLocation {
 				continue
 			}
 			seen[strings.ToLower(h.name)], seen["property:"+p.ID] = true, true
-			out = append(out, severBusinessLocation{h.name, [3]float64{p.X, p.Y, p.Z}})
+			out = append(out, severBusinessLocation{h.name, propMarkerXYZ(&p)})
 		}
 	}
 	return out

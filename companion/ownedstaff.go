@@ -24,15 +24,16 @@ import (
 )
 
 var (
-	ownedClearMu   sync.Mutex
-	ownedClearGone = map[string]time.Time{}  // ped id -> when it was removed (not asked again)
-	ownedClearHard = map[string]bool{}       // ped id -> asked a second time
-	ownedClearAt   = map[string]accessSpot{} // ped id -> the place they were asked out of
-	ownedClearIn   string                    // the place the player is in ("" = none)
-	ownedClearLeft time.Time                 // when they left it
-	ownedClearSaid = map[string]bool{}       // place -> the notice was shown this visit
-	ownedZFrom     float64                   // (2.4.2) the height the player has stood at inside
-	ownedZSince    time.Time
+	ownedClearMu    sync.Mutex
+	ownedClearGone  = map[string]time.Time{}  // ped id -> when it was removed (not asked again)
+	ownedClearHard  = map[string]bool{}       // ped id -> asked a second time
+	ownedClearAt    = map[string]accessSpot{} // ped id -> the place they were asked out of
+	ownedClearIn    string                    // the place the player is in ("" = none)
+	ownedClearLeft  time.Time                 // when they left it
+	ownedClearSaid  = map[string]bool{}       // place -> the notice was shown this visit
+	ownedClearSince time.Time                 // (2.5.1) when the player came into the place they're in
+	ownedZFrom      float64                   // (2.4.2) the height the player has stood at inside
+	ownedZSince     time.Time
 )
 
 // (2.4.5) clubs keep the game's staff (they're the place): these by name, and any nightclub, cabaret or strip club
@@ -131,6 +132,8 @@ func ownedStaffTick(s *Snapshot) {
 	// they're sent home or stay (a club, or the clearing turned off), and read before anyone is sent home
 	if ok {
 		observeNativeStaff(s, a)
+	} else {
+		ownedInteriorLearn(s) // (2.5.1) a big building of yours whose listed spot is far from its door
 	}
 	if !C().OwnedPlaceClearStaff {
 		return
@@ -150,6 +153,7 @@ func ownedStaffTick(s *Snapshot) {
 	if ownedClearIn != a.propID {
 		docWrite("staff", playerName()+" is in "+a.name+" (theirs): the game's own staff there are asked out")
 		ownedZFrom, ownedZSince = 0, time.Time{}
+		ownedClearSince = time.Now()
 	}
 	// (2.4.2) the floor it's on: where the player stands inside it for 10 s (Mezzasega is upstairs; its record said
 	// the ground), so its map blip is at the right height
@@ -211,6 +215,23 @@ func ownedStaffTick(s *Snapshot) {
 		ownedClearMu.Unlock()
 		sendCmd("ACT", "despawn_staff", p.ID, noID, "")
 		docWrite("staff", firstNonEmpty(n.Name, "a worker")+" (the game's staff) asked out of "+a.name+": it's "+playerName()+"'s")
+	}
+	// (2.5.1) the visit's one notice, also when nobody the game runs was there to send home (it came only with
+	// someone sent home): after 6 s inside with nobody waiting on an answer
+	ownedClearMu.Lock()
+	waiting := false
+	for _, w := range ownedClearAt {
+		waiting = waiting || w.propID == a.propID
+	}
+	said := ownedClearSaid[a.propID]
+	if !said && !waiting && !ownedClearSince.IsZero() && time.Since(ownedClearSince) > 6*time.Second {
+		ownedClearSaid[a.propID] = true
+	} else {
+		said = true
+	}
+	ownedClearMu.Unlock()
+	if !said {
+		uiToast(a.name + " is yours: the game's own staff there have gone home, so nobody warns you off the back. Don't rob it: robbing your own store makes the game close it down.")
 	}
 }
 
@@ -289,4 +310,83 @@ type staffOrig struct {
 	Group      uint32
 	Scen, Busy bool
 	Speed      float64
+}
+
+// propMarkerXYZ (2.5.1): where a property's map marker goes: the door the player walked in by, when learned, else
+// its registered spot.
+func propMarkerXYZ(p *WRProperty) [3]float64 {
+	if p.DoorX != 0 || p.DoorY != 0 {
+		return [3]float64{p.DoorX, p.DoorY, p.DoorZ}
+	}
+	return [3]float64{p.X, p.Y, p.Z}
+}
+
+var (
+	ownedLearnMu sync.Mutex
+	ownedLearnAt = map[int64]time.Time{} // interior -> last asked
+)
+
+// ownedInteriorLearn (2.5.1): inside an interior near a place of the player's whose interior isn't known (a big
+// building: The Sumerian's listed spot is 200 ft from its lobby, outside the 115 ft it covers, so ViceNet never knew
+// you were in it). The game is asked which interior its listed spot (and the game's own label of the same name close
+// by) is in, at the player's height: the one they're standing in, and it's that place's from then on, with the door
+// they came in by as its marker. Only the game's answer decides; nothing is guessed from distance.
+func ownedInteriorLearn(s *Snapshot) {
+	in := s.Player.Interior
+	if in <= 0 || s.Player.Veh {
+		return
+	}
+	ownedLearnMu.Lock()
+	if t, ok := ownedLearnAt[in]; ok && time.Since(t) < 30*time.Second {
+		ownedLearnMu.Unlock()
+		return
+	}
+	ownedLearnAt[in] = time.Now()
+	ownedLearnMu.Unlock()
+	type probe struct {
+		propID, name string
+		x, y, z      float64
+	}
+	var probes []probe
+	worldEnsure()
+	wrMu.Lock()
+	for _, a := range accessIndexLocked() {
+		if a.interior != 0 || math.Hypot(a.x-s.Player.X, a.y-s.Player.Y) > 150 {
+			continue
+		}
+		probes = append(probes, probe{a.propID, a.name, a.x, a.y, a.z})
+		sig := placeNameTokens(a.name)
+		for _, pl := range nearestPlaces(a.x, a.y, 8, nil) { // the game's own label of the same name, close by
+			if math.Hypot(pl.X-a.x, pl.Y-a.y) <= 150 && sig != "" && placeNameTokens(pl.Name) == sig {
+				probes = append(probes, probe{a.propID, a.name, pl.X, pl.Y, pl.Z})
+			}
+		}
+	}
+	wrMu.Unlock()
+	for _, p := range probes {
+		hit := false
+		for _, z := range []float64{s.Player.Z, p.z} {
+			if z == 0 {
+				continue
+			}
+			if id := interiorAt(p.x, p.y, z); id > 0 && int64(id) == in {
+				hit = true
+				break
+			}
+		}
+		if !hit {
+			continue
+		}
+		wrMu.Lock()
+		if pr := canonicalPropertyLocked(p.propID); pr != nil && pr.InteriorID == 0 {
+			pr.InteriorID = in
+			pr.DoorX, pr.DoorY, pr.DoorZ = s.Player.X, s.Player.Y, s.Player.Z
+			pr.Revision++
+			saveWorldLocked()
+			accessIdx = nil
+		}
+		wrMu.Unlock()
+		docWrite("staff", fmt.Sprintf("%s: its interior is %d (the game puts its listed spot in the interior %s is standing in); its marker is the door they came in by", p.name, in, playerName()))
+		return
+	}
 }
