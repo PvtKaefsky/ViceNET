@@ -170,13 +170,13 @@ Upstream слит двумя коммитами, у каждого два род
 | Тесты панели управления, пройденные проверки | `fork_dashboard_i18n.js` останавливался с ошибкой после слияния 2.4.9 | `fork_dashboard.js` 100, `fork_dashboard_translate.js` 44, `fork_panels.js` 82, `fork_dashboard_i18n.js` 313, все с кодом 0. Одна проверка, CHOICE-9, пропущена: ей нужны данные игры | `node tests/<имя>`, Linux. Было: [#301](https://github.com/PvtKaefsky/ViceNET/pull/301). Стало: [#304](https://github.com/PvtKaefsky/ViceNET/pull/304) |
 | Файлы upstream, которые меняет форк | 163 с документами сборки | 170 с двумя документами сборки, 168 без них | `git diff --name-only`, только пути upstream. Было: `35a9191` против `1322b27`. Стало: `5e49a1e` против `fb08e16` |
 | Из них без строки в [fork.md](../../fork.md) | 7 из 170 | 0 из 170 | [ADR-VIC-305](nested/ADR-VIC-305-sync-249-docs.md): `0a7776c` против ветки [#305](https://github.com/PvtKaefsky/ViceNET/pull/305) |
-| Проверки `probe/checks.sh` | 39 | 50 из 50 проходят, из них 11 новых | Было: число проверок на `1322b27`. Стало: ветка [#305](https://github.com/PvtKaefsky/ViceNET/pull/305) в образе пробы, без сравнения с `main` |
+| Проверки `probe/checks.sh` | 39 | 50 из 50 проходят, из них 11 новых | Было: число проверок на `1322b27`. Стало: `a0eb04a` ([#305](https://github.com/PvtKaefsky/ViceNET/pull/305)) в образе пробы, без сравнения с `main` |
 
 ## Риски и непроверенное
 
 - В игре не проверено ничего. Проверки перечислены в разделе `Развёртывание`.
 - A/B-проба против `main` не запускалась, поэтому отсутствие регрессий она пока не подтверждает.
-- Тесты панели управления в пробу не входят: в её образе нет Node.js. Проверка DASH-18 из `tests/fork_dashboard.js` не проходит в Docker на компьютере с Windows, на `main` тоже, а в Linux без Docker проходит.
+- Тесты панели управления в пробу не входят: в её образе нет Node.js. Проверка DASH-18 из `tests/fork_dashboard.js` не прошла в Docker на компьютере с Windows в обоих запусках: на `76113f4` ([#301](https://github.com/PvtKaefsky/ViceNET/pull/301)) и на `eb9d651` ([#304](https://github.com/PvtKaefsky/ViceNET/pull/304)). На `main` в этой синхронизации её не запускали. Прежние наблюдения записаны в [ADR-VIC-176](../ADR-VIC-176-sync-upstream-2210/ADR-VIC-176-sync-upstream-2210.md) и [ADR-VIC-250](../ADR-VIC-250-sync-upstream-2233/ADR-VIC-250-sync-upstream-2233.md). В Linux без Docker DASH-18 проходит.
 - Upstream уже выпустил 2.5.2 (`1c96dd8`), это на 13 коммитов дальше цели.
 - Списки русских слов конечны. Остальные ограничения перечислены в [fork.md](../../fork.md#known-limits).
 
