@@ -239,6 +239,17 @@ func normMem(s string) string {
 // duplicateMemory (2.3.0): an existing memory of this person that m adds nothing to: the same words, or exactly
 // the same source events with no more to it. Manual and API memories are always kept as given.
 func duplicateMemory(key string, m *Memory) *Memory {
+	memMu.Lock()
+	defer memMu.Unlock()
+	return duplicateMemoryLocked(key, m)
+}
+
+// duplicateMemoryLocked (2.5.4): the same memory already kept for this person (caller holds memMu):
+//   - the same episode (one memory per person per episode), or the same set of occurrences: a duplicate;
+//   - the same words of a DIFFERENT occurrence (two strangers who died in front of you, hours apart): two memories;
+//   - nothing to tell occurrences apart (a thought, a legacy record): the same words are a duplicate, as before;
+//   - by hand or from the API: never.
+func duplicateMemoryLocked(key string, m *Memory) *Memory {
 	if m.Source == "manual" || m.Source == "api" {
 		return nil
 	}
@@ -246,20 +257,60 @@ func duplicateMemory(key string, m *Memory) *Memory {
 	if nc == "" {
 		return nil
 	}
-	memMu.Lock()
-	defer memMu.Unlock()
 	for _, x := range memories[key] {
 		if x.Invalid != "" {
 			continue
 		}
+		if m.EpisodeID != "" && x.EpisodeID == m.EpisodeID {
+			return x
+		}
+		if len(m.OccurrenceIDs) > 0 && sameOccurrenceSet(x.OccurrenceIDs, m.OccurrenceIDs) {
+			return x
+		}
+		distinct := (len(m.OccurrenceIDs) > 0 || m.EpisodeID != "") && (len(x.OccurrenceIDs) > 0 || x.EpisodeID != "")
+		if distinct {
+			continue // both know which occurrence they are, and they aren't the same one
+		}
 		if normMem(x.Content) == nc {
 			return x
 		}
-		if len(m.Events) > 0 && sameEvents(x.Events, m.Events) && len(nc) <= len(normMem(x.Content))+20 {
+		// the event numbers start again with every run: they only tell one run's events apart
+		if len(m.Events) > 0 && len(m.OccurrenceIDs) == 0 && len(x.OccurrenceIDs) == 0 && x.Time.After(processStart) &&
+			sameEvents(x.Events, m.Events) && len(nc) <= len(normMem(x.Content))+20 {
 			return x
 		}
 	}
 	return nil
+}
+
+// sameOccurrenceSet: the same occurrences, all of them.
+func sameOccurrenceSet(a, b []string) bool {
+	if len(a) == 0 || len(a) != len(b) {
+		return false
+	}
+	set := map[string]bool{}
+	for _, x := range a {
+		set[x] = true
+	}
+	for _, x := range b {
+		if !set[x] {
+			return false
+		}
+	}
+	return true
+}
+
+// memoryOccurrencesKnown: the occurrences this person already has a memory of.
+func memoryOccurrencesKnown(key string) map[string]bool {
+	memMu.Lock()
+	defer memMu.Unlock()
+	out := map[string]bool{}
+	for _, m := range memories[key] {
+		for _, o := range m.OccurrenceIDs {
+			out[o] = true
+		}
+	}
+	return out
 }
 
 func sameEvents(a, b []int64) bool {

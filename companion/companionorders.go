@@ -393,6 +393,9 @@ func validateCompanionOrder(n NPC, typ string, prm OrderParameters) error {
 			}
 			return nil
 		}
+		if p.Veh && p.Drv && p.Vid != "" && p.Vid == playerLastCar() {
+			return nil // (2.5.4) already at the wheel of your car (they brought it): get in beside them
+		}
 		if p.Veh {
 			return errors.New(n.Name + " is in a car: get in with them, or have them come back first")
 		}
@@ -447,7 +450,9 @@ func startCompanionOrder(who, typ string, prm OrderParameters) (CompanionOrder, 
 		o.Deadline = time.Now().Add(10 * time.Minute)
 		if s := currentWorld(); s != nil && !s.Player.Veh {
 			if p, ok := s.ped(n.ID); ok {
-				if v, ok := playerCarNear(s, p, carNearWheelM); ok {
+				if p.Veh && p.Drv && p.Vid != "" && p.Vid == playerLastCar() {
+					o.TargetVehicle = p.Vid // already at the wheel of your car
+				} else if v, ok := playerCarNear(s, p, carNearWheelM); ok {
 					o.TargetVehicle = v.ID
 				}
 			}
@@ -798,7 +803,8 @@ func execBringMyCar(id, key string) {
 	orderBusy(n, o.Deadline)
 	orderPhase(id, key, OrdAcquiring, "going to your car")
 	driving, paused := false, false
-	var lastDrive time.Time
+	var lastDrive, nearSince time.Time
+	retryAt := time.Now()
 	for {
 		time.Sleep(orderTick)
 		n, o, ok := orderAlive(id, key)
@@ -851,6 +857,22 @@ func execBringMyCar(id, key string) {
 				orderUndo(n, o)
 				return
 			}
+			// (2.5.4) the get-in asked again now and then; right by the car and still not in: seated at the wheel
+			if here && !p.Veh && known && e.Drv == "" && math.Hypot(p.X-e.X, p.Y-e.Y) <= 12 {
+				if nearSince.IsZero() {
+					nearSince = time.Now()
+				} else if time.Since(nearSince) > 12*time.Second {
+					sendCmd("ACT", "wheel_in", n.ID, veh, "")
+					nearSince = time.Now()
+				}
+			} else {
+				nearSince = time.Time{}
+			}
+			if time.Since(retryAt) > 15*time.Second {
+				retryAt = time.Now()
+				act("take_car", n, veh, "run")
+				orderBusy(n, o.Deadline)
+			}
 			continue
 		}
 		if !driving {
@@ -869,14 +891,67 @@ func execBringMyCar(id, key string) {
 				completeCompanionOrder(id, key, false, "isn't at the wheel of your car any more")
 				return
 			}
-			sendCmd("ACT", "unbusy", n.ID, noID, "")
-			completeCompanionOrder(id, key, true, "brought your car and parked it next to you")
+			// (2.5.4) they stay at the wheel, waiting (as WaitInCar), until told to follow again (Come Back to Me,
+			// ComeAlong) or you get in beside them
+			sendCmd("ACT", "board_last_car", n.ID, noID, "")
+			withNPC(key, func(x *NPC) { x.Waiting = true })
+			registerPackage(n.ID, WaitPackage, 35, 0, true, "none", "player", "BringMyCar")
+			completeCompanionOrder(id, key, true, "brought your car: waiting at the wheel")
 			return
 		}
 		if time.Since(lastDrive) > 6*time.Second {
 			lastDrive = time.Now()
 			sendCmd("ACT", "drive_car", n.ID, noID, fmt.Sprintf("%.1f,%.1f,%.1f,10,fast", s.Player.X, s.Player.Y, s.Player.Z))
 			orderBusy(n, o.Deadline)
+		}
+	}
+}
+
+// acquireWheel (2.5.4): wait for them to be at the wheel of veh. The get-in is asked again every 10 s; standing
+// right by the car (12 m) for a while and still not in (a cigarette in hand, a refused door animation): seated at
+// the wheel (getting into a car is the one placement allowed). false: the order ended (failed or otherwise).
+func acquireWheel(id, key, veh string, limit time.Duration) bool {
+	t0, again, near := time.Now(), time.Now(), time.Time{}
+	for {
+		time.Sleep(orderTick)
+		n, o, ok := orderAlive(id, key)
+		if !ok {
+			return false
+		}
+		atWheel, wrong := verifyVehicleDriver(n, veh)
+		if atWheel {
+			return true
+		}
+		if wrong {
+			sendCmd("ACT", "leave_vehicle", n.ID, noID, "")
+			completeCompanionOrder(id, key, false, "got into another car than yours")
+			return false
+		}
+		close := false
+		if s := currentWorld(); s != nil {
+			if p, here := s.ped(n.ID); here && !p.Veh {
+				if e, ok := entityInfo(veh); ok && e.Exists && e.Drv == "" {
+					close = math.Hypot(p.X-e.X, p.Y-e.Y) <= 12
+				}
+			}
+		}
+		switch {
+		case close && near.IsZero():
+			near = time.Now()
+		case !close:
+			near = time.Time{}
+		}
+		if !near.IsZero() && time.Since(near) > 12*time.Second {
+			sendCmd("ACT", "wheel_in", n.ID, veh, "")
+			near = time.Now() // once more after another 12 s at most
+		} else if time.Since(again) > 10*time.Second {
+			again = time.Now()
+			act("take_car", n, veh, "walk")
+		}
+		if time.Since(t0) > limit {
+			completeCompanionOrder(id, key, false, "couldn't get in at the wheel of your car")
+			orderUndo(n, o)
+			return false
 		}
 	}
 }
@@ -890,26 +965,17 @@ func execTakeWheel(id, key string) {
 	}
 	veh := o.TargetVehicle
 	s := currentWorld()
+	if n.Waiting { // (2.5.4) waiting at the wheel after bringing the car: that wait is over, the order goes on
+		withNPC(key, func(x *NPC) { x.Waiting = false })
+		unregisterPackage(n.ID, WaitPackage)
+	}
 	if s != nil && !s.Player.Veh && veh != "" {
-		// on foot: into the driver's seat of your car first (DrivePlayerCar)
-		releaseForAction(n.ID, 90*time.Second)
-		act("take_car", n, veh, "walk")
-		orderPhase(id, key, OrdAcquiring, "getting in at the wheel of your car")
-		for t0 := time.Now(); ; time.Sleep(orderTick) {
-			n, o, ok = orderAlive(id, key)
-			if !ok {
-				return
-			}
-			if atWheel, wrong := verifyVehicleDriver(n, veh); atWheel {
-				break
-			} else if wrong {
-				sendCmd("ACT", "leave_vehicle", n.ID, noID, "")
-				completeCompanionOrder(id, key, false, "got into another car than yours")
-				return
-			}
-			if time.Since(t0) > 60*time.Second {
-				completeCompanionOrder(id, key, false, "couldn't get in at the wheel of your car")
-				orderUndo(n, o)
+		if atWheel, _ := verifyVehicleDriver(n, veh); !atWheel {
+			// on foot: into the driver's seat of your car first (DrivePlayerCar)
+			releaseForAction(n.ID, 90*time.Second)
+			act("take_car", n, veh, "walk")
+			orderPhase(id, key, OrdAcquiring, "getting in at the wheel of your car")
+			if !acquireWheel(id, key, veh, 60*time.Second) {
 				return
 			}
 		}

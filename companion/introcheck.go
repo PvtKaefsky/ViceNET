@@ -15,6 +15,11 @@ import (
 
 // knowEachOther: a and b (ViceNet IDs or keys) already know each other, and how.
 func knowEachOther(a, b string) (bool, string) {
+	// (2.5.4) a business's owner or manager and its landlord's owners (and co-owners, an investor's officials)
+	// know each other, characters yet or not
+	if ok, why := commercialAcquainted(a, b); ok {
+		return true, why
+	}
 	ka, kb := questActorKey(a), questActorKey(b)
 	if ka == "" || kb == "" || ka == kb || ka == "player" || kb == "player" {
 		return false, ""

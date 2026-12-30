@@ -282,6 +282,7 @@ func setBuildingOwner(propID, owner, how string) (string, error) {
 		wrMu.Unlock()
 		return ownerNameLocked(owner), nil
 	}
+	noteFormerCommercialLocked(p.ID) // (2.5.4) who knew whom through it: still acquaintances after the sale
 	p.PrevOwnerID, p.PrevOwnerType = cur, eff.OwnerType
 	p.OwnerID, p.OwnerType, p.OwnerConfirmed, p.OwnershipSource = owner, ownerTypeFor(owner), true, how
 	if !strings.HasPrefix(how, "sale:") && !strings.HasPrefix(how, "purchase:") { // (2.4.5) sales note their own, with the price
@@ -342,6 +343,7 @@ func setBusinessOwner(propID, bizID, owner, how string) (string, string, error) 
 		wrMu.Unlock()
 		return n, b.Name, nil
 	}
+	noteFormerCommercialLocked(p.ID) // (2.5.4)
 	b.PrevOwnerID = cur
 	if b.ManagerID != "" && b.ManagerID == cur { // the owner who ran it themselves goes with it
 		b.PrevManagerIDs = appendUniq(b.PrevManagerIDs, cur)

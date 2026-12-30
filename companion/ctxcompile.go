@@ -52,31 +52,40 @@ const (
 
 // ctxReport: what the compiler did for one call (the AI call log and Debug → Context show it).
 type ctxReport struct {
-	At           time.Time        `json:"at"`
-	Speaker      string           `json:"speaker"`
-	Target       string           `json:"target"`
-	Profile      ctxProfile       `json:"profile"`
-	Budget       int              `json:"budget_tokens"`
-	Sections     map[string]int   `json:"section_tokens"`
-	Estimated    int              `json:"estimated_tokens"`
-	Eligible     int              `json:"eligible_actions"`
-	Selected     []string         `json:"selected_actions"`
-	Excluded     int              `json:"excluded_actions"`
-	Memories     int              `json:"memories"`
-	Events       int              `json:"events"`
-	Evicted      []string         `json:"evicted,omitempty"`
-	Retrieval    *retrievalReport `json:"action_retrieval,omitempty"` // (2.2.38) why these actions
-	CompileMS    float64          `json:"compile_ms"`
-	ActualTokens int              `json:"actual_input_tokens,omitempty"`
-	CachedTokens int              `json:"cached_input_tokens,omitempty"`
-	FirstTokenMS int64            `json:"first_token_ms,omitempty"`
-	FirstAudioMS int64            `json:"first_audio_ms,omitempty"`
-	TotalMS      int64            `json:"total_ms,omitempty"`
-	Prompt       string           `json:"prompt,omitempty"`        // with Context debug logging on
-	LegacyPrompt string           `json:"legacy_prompt,omitempty"` // the old layout, for comparison
-	LegacyTokens int              `json:"legacy_tokens,omitempty"`
-	excludedActs []*ActionDef
-	selectedActs []*ActionDef
+	At        time.Time      `json:"at"`
+	Speaker   string         `json:"speaker"`
+	Target    string         `json:"target"`
+	Profile   ctxProfile     `json:"profile"`
+	Budget    int            `json:"budget_tokens"`
+	Sections  map[string]int `json:"section_tokens"`
+	Estimated int            `json:"estimated_tokens"`
+	Eligible  int            `json:"eligible_actions"`
+	Selected  []string       `json:"selected_actions"`
+	Excluded  int            `json:"excluded_actions"`
+	Memories  int            `json:"memories"`
+	Events    int            `json:"events"`
+	Evicted   []string       `json:"evicted,omitempty"`
+	// (2.5.4) the memories as they really went: found, picked, in the prompt after trimming, cut; the experience
+	// section; why the budget was overrun when it was
+	MemoryCandidates     int              `json:"memory_candidates"`
+	MemoriesSelected     int              `json:"memories_selected"`
+	MemoriesIncluded     int              `json:"memories_included"`
+	MemoriesEvicted      int              `json:"memories_evicted"`
+	ExperienceTokens     int              `json:"experience_tokens"`
+	ExperienceLines      int              `json:"experience_lines"`
+	BudgetOverflowReason string           `json:"budget_overflow_reason,omitempty"`
+	Retrieval            *retrievalReport `json:"action_retrieval,omitempty"` // (2.2.38) why these actions
+	CompileMS            float64          `json:"compile_ms"`
+	ActualTokens         int              `json:"actual_input_tokens,omitempty"`
+	CachedTokens         int              `json:"cached_input_tokens,omitempty"`
+	FirstTokenMS         int64            `json:"first_token_ms,omitempty"`
+	FirstAudioMS         int64            `json:"first_audio_ms,omitempty"`
+	TotalMS              int64            `json:"total_ms,omitempty"`
+	Prompt               string           `json:"prompt,omitempty"`        // with Context debug logging on
+	LegacyPrompt         string           `json:"legacy_prompt,omitempty"` // the old layout, for comparison
+	LegacyTokens         int              `json:"legacy_tokens,omitempty"`
+	excludedActs         []*ActionDef
+	selectedActs         []*ActionDef
 }
 
 var (
@@ -718,6 +727,7 @@ func compileDialogueContext(n NPC, s *Snapshot, speaker, target, trigger string,
 	}
 	var mems []string
 	if rc, ok := data["Recalled"].([]Recalled); ok {
+		rep.MemoryCandidates = len(rc)
 		for _, m := range rc {
 			if len(mems) >= maxMem {
 				break
@@ -725,7 +735,14 @@ func compileDialogueContext(n NPC, s *Snapshot, speaker, target, trigger string,
 			mems = append(mems, m.Content+" ("+m.Ago+")")
 		}
 	}
-	rep.Memories = len(mems)
+	rep.Memories, rep.MemoriesSelected = len(mems), len(mems)
+	// (2.5.4) what they lived through that fits now: its own share (never more), evicted last
+	var expSec *ctxSection
+	if xl, ok := data["Experience"].([]string); ok && len(xl) > 0 {
+		expSec = &ctxSection{key: "experience", title: "YOUR RELEVANT EXPERIENCES (what you really lived through, or were told; it may colour how you are, and you may bring one up if it fits: never invent others, never repeat old stories just because they're here)",
+			items: compactExperienceContext(xl, experienceContextBudget(prof)), evict: 8, minItems: 1}
+		secs = append(secs, expSec)
+	}
 	if d := diaryForLine(n, said, mems); d != "" && prof != profSimple && prof != profAmbient { // (2.2.38)
 		secs = append(secs, &ctxSection{key: "diary", title: "WHAT YOU WROTE IN YOUR DIARY LATELY (how you feel about it; private)", text: d, evict: 6})
 	}
@@ -916,6 +933,20 @@ func compileDialogueContext(n NPC, s *Snapshot, speaker, target, trigger string,
 			b.WriteString("\n")
 			rep.Sections[s.key] = estTokens(r)
 		}
+		if s.key == "memories" { // (2.5.4) counted after the trimming: what really reached the model
+			rep.MemoriesIncluded = len(s.items)
+			rep.MemoriesEvicted = rep.MemoriesSelected - len(s.items)
+			rep.Memories = len(s.items)
+		}
+	}
+	if expSec != nil && len(expSec.items) > 0 {
+		rep.ExperienceTokens, rep.ExperienceLines = estTokens(expSec.render()), len(expSec.items)
+		if ids, ok := data["ExperienceEpisodes"].([]string); ok {
+			go markExperienceExposed(n.Key, ids)
+		}
+	}
+	if t := total(); t > rep.Budget {
+		rep.BudgetOverflowReason = fmt.Sprintf("%d tokens over: only critical sections (never cut) are left", t-rep.Budget)
 	}
 	data["Compiled"] = strings.TrimSpace(b.String())
 	data["CtxProfile"] = string(prof)

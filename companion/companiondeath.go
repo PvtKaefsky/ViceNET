@@ -149,6 +149,7 @@ func flushCompanionDeaths() {
 		}
 		return strings.Join(names, " and "), pl
 	}
+	living := expOn()
 	for _, c := range comps {
 		n := npcSnapshot(c.ID)
 		what, plain := whatFor(c.ID)
@@ -157,18 +158,23 @@ func flushCompanionDeaths() {
 		}
 		mem := fmt.Sprintf("%s %s right in front of you while you were out with %s.", what, verb, playerName())
 		addMemory(c.ID, mem)
-		if n.Key != "" {
+		if n.Key != "" && !living {
 			storeMemory(n.Key, mem, MemoryOpts{Importance: imp, Emotion: map[bool]string{true: "grief", false: "shaken"}[anyCompanion], Tags: []string{"death", "witnessed"}, Source: "death", Actors: dead})
 		}
 	}
-	// one of them says it out loud, now (the closest to the player)
-	best := comps[0]
-	for _, c := range comps[1:] {
-		if s.distToPlayer(c) < s.distToPlayer(best) {
-			best = c
+	if living { // (2.5.4) each death its own episode; each witness their own appraisal and memory of it
+		go recordDeathAftermath(dead, comps, verb)
+	}
+	// one of them says it out loud, now: (2.5.4) the one it means most to (who knew them best), else the closest
+	best := selectDeathReactionSpeaker(s, dead, comps)
+	what, _ = whatFor(best.ID)
+	if living {
+		if n := npcSnapshot(best.ID); n.Key != "" {
+			if prior := deathExposureFor(n.Key); prior >= 2 && !anyCompanion {
+				what += fmt.Sprintf(" (you've seen %d deaths up close lately: react as that leaves you, which may not be shock any more)", prior)
+			}
 		}
 	}
-	what, _ = whatFor(best.ID)
 	trig := fmt.Sprintf("(%s %s right next to you. React out loud NOW, in your own way: shock, grief, anger, fear, a curse, their name if you knew it - whatever you really feel. One or two short sentences.)", what, verb)
 	if anyCompanion {
 		trig = fmt.Sprintf("(%s %s right next to you - someone who was with you and %s. This hits hard. React out loud NOW: shock, grief, rage, saying their name. One or two short sentences.)", what, verb, playerName())
@@ -176,4 +182,81 @@ func flushCompanionDeaths() {
 	id := best.ID
 	requestSpeak(P1Directed, "companion-death", trig, 0, func(t *SpeechTurn) { npcRespondT(id, "player", trig, 1, t) })
 	docWrite("death", fmt.Sprintf("companions react: %s %s (%d companion(s) saw it)", what, verb, len(comps)))
+}
+
+// (2.5.4) deaths as experiences
+
+// deathExposureFor: how many deaths they saw up close in the last 30 days.
+func deathExposureFor(key string) int { return priorSimilar(key, "death", "") }
+
+// deathRelationshipImpact: how close they were to the dead (0 stranger .. 1 family), and as what.
+func deathRelationshipImpact(key, deadKey string) (float64, string) { return closenessTo(key, deadKey) }
+
+// selectDeathReactionSpeaker: the companion it means most to (a much closer bond outranks standing nearest); a
+// tie: the closest to the player.
+func selectDeathReactionSpeaker(s *Snapshot, dead []string, comps []Ped) Ped {
+	best, bestScore := comps[0], -1.0
+	for _, c := range comps {
+		n := npcSnapshot(c.ID)
+		sc := 0.0
+		for _, d := range dead {
+			if v, _ := closenessTo(n.Key, npcSnapshot(d).Key); v > sc {
+				sc = v
+			}
+		}
+		sc -= s.distToPlayer(c) / 1000 // a hair: the closest wins a tie
+		if sc > bestScore {
+			best, bestScore = c, sc
+		}
+	}
+	return best
+}
+
+// planDeathReaction is the trigger above; the reaction later (after a fight) is a pending reaction
+// (experience_topics.go).
+
+// recordDeathAftermath: an episode per death: the witnesses here, and the crew who weren't (told later).
+func recordDeathAftermath(dead []string, comps []Ped, verb string) {
+	for _, d := range dead {
+		dn := npcSnapshot(d)
+		ep := &ExperienceEpisode{Category: "death", Subcategory: "stranger", Factors: map[string]bool{"violent": gunfireLately()},
+			ParticipantRoles: map[string]string{"dead": dn.Key}, Importance: 0.7, OutcomeConfidence: 1}
+		if dn.Key != "" {
+			ep.ActorKeys = []string{dn.Key}
+			if dn.Following || dn.Guard || wasCompanionRecently(d) {
+				ep.Subcategory, ep.Importance = "companion", 0.95
+			} else if dn.Persistent {
+				ep.Subcategory = "known"
+			}
+		}
+		if s := currentWorld(); s != nil {
+			ep.PlaceName = describeLocation(s.Player.X, s.Player.Y, s.Player.Interior)
+			ep.District, ep.GameEndedAt = districtAt(s.Player.X, s.Player.Y), clockText(s)
+		}
+		var people []PersonalExperience
+		allKnow := dn.Name != ""
+		for _, c := range comps {
+			n, ok := experienceKeyOf(c.ID)
+			if !ok {
+				continue
+			}
+			if dn.Name != "" && !knowsNameOf(c.ID, d) && !knowsNameOf(c.ID, dn.Key) {
+				allKnow = false
+			}
+			people = append(people, PersonalExperience{NPCKey: n.Key, Role: "witness", Perception: "direct_witness", Confidence: 1})
+		}
+		if len(people) == 0 {
+			continue
+		}
+		// the facts in words everyone there can have: the name only when they all knew it
+		who := "Someone you didn't know"
+		if allKnow {
+			who = dn.Name
+		}
+		if ep.Subcategory == "companion" {
+			who += " (one of the crew)"
+		}
+		ep.Summary = fmt.Sprintf("%s %s right in front of you while you were out with %s.", who, verb, playerName())
+		commitEpisode(ep, people)
+	}
 }

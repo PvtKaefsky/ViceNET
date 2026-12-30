@@ -376,6 +376,9 @@ func alreadyRemembered(key string) map[int64]bool {
 	defer memMu.Unlock()
 	out := map[int64]bool{}
 	for _, m := range memories[key] {
+		if !m.Time.After(processStart) { // (2.5.4) an earlier run's event numbers are other events
+			continue
+		}
 		for _, id := range m.Events {
 			out[id] = true
 		}
@@ -383,10 +386,41 @@ func alreadyRemembered(key string) map[int64]bool {
 	return out
 }
 
+// segmentOccurrences / segmentStart / segmentWhere (2.5.4): a stretch's occurrences, when it began, where.
+func segmentOccurrences(obs []Observation) []string {
+	var out []string
+	for _, o := range obs {
+		if o.OccurrenceID != "" {
+			out = append(out, o.OccurrenceID)
+		}
+	}
+	return out
+}
+
+func segmentStart(obs []Observation) time.Time {
+	var t time.Time
+	for _, o := range obs {
+		if o.Type != "thought" && (t.IsZero() || o.Time.Before(t)) {
+			t = o.Time
+		}
+	}
+	return t
+}
+
+func segmentWhere(obs []Observation) string {
+	for _, o := range obs {
+		if o.Where != "" {
+			return o.Where
+		}
+	}
+	return ""
+}
+
 // worthKeeping: the observations of a stretch that matter (diary-note tier and up), the ones already remembered
 // left out.
 func worthKeeping(key string, obs []Observation) []Observation {
 	had := alreadyRemembered(key)
+	hadOcc := memoryOccurrencesKnown(key) // (2.5.4)
 	var out []Observation
 	dup := 0
 	for _, o := range obs {
@@ -397,7 +431,7 @@ func worthKeeping(key string, obs []Observation) []Observation {
 		if o.Importance < memDiaryMin() {
 			continue
 		}
-		if o.EventID != 0 && had[o.EventID] {
+		if o.OccurrenceID != "" && hadOcc[o.OccurrenceID] || o.OccurrenceID == "" && o.EventID != 0 && had[o.EventID] {
 			dup++
 			continue
 		}

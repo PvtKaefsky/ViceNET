@@ -295,6 +295,9 @@ func actEndLocked(a *ActivitySession, status string) {
 		typ = "activity_abandoned"
 	}
 	go actEmit(typ, *a)
+	if a.Type == "suspected_robbery" { // (2.5.4) remembered whatever came of it: done, given up, out of hand
+		go experienceFromActivity(*a)
+	}
 	if status == "completed" && a.Confidence >= 0.6 {
 		go actFinish(*a)
 	}

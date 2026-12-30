@@ -678,6 +678,24 @@ func runGMFollowers() {
 				continue
 			}
 		}
+		// (2.5.4) something they lived through that's still worth a word (after a fight, a crash, a death), or now
+		// and then a shared experience: grounded topics first, through the same speech queue
+		if tp, a, b := planExperienceTopic(comps, freeIDs, s); tp != nil {
+			if !happening {
+				gmIdleTalkAt = time.Now()
+			}
+			markExperienceTopicDiscussed(tp)
+			trig := experienceTopicTrigger(tp)
+			publish("gm", "Game Master", npcName(a)+": "+tp.TopicDirection+" ("+strings.Join(tp.EpisodeIDs, ",")+")", nil)
+			expLog("experience-topic", npcName(a)+" offered "+tp.ID)
+			requestSpeak(P1Directed, "gmf", trig, 0, func(t *SpeechTurn) {
+				if unpromptedHeld(a, "check-in") {
+					return
+				}
+				npcRespondT(a, b, trig, 1, t)
+			})
+			continue
+		}
 		// (2.1.35) Agency lined something up in the background: this check-in uses it (a topic one of them
 		// raises, or two of them talking), instead of the Game Master's own guess and its decision call
 		{

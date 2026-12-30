@@ -1,5 +1,39 @@
 # ViceNet changelog
 
+## 2.5.4
+
+### Corporate ownership
+- Every company that owns property now has at least three named owners, with shares that add up to exactly 100%. The district's director comes first, then a shareholder of another local company, then a local investor. Companies with more buildings get more owners.
+- Saves from 2.5.3 are migrated once. A backup is written first: `world_registry.json.before-2.5.4.bak`.
+- Co-owners know each other. A company's owners know the owners and managers of the businesses in their buildings, and those people know who their landlords are. Workers know their landlord's name but don't know them personally.
+- These ties are used for introductions, colleagues, VIP contacts, what people know about each other, and the prompt notes [YOUR COMPANY], [BUSINESSES IN YOUR PROPERTIES], [YOUR CORPORATE LANDLORD] and [YOUR BUSINESS NETWORK].
+- When an owner dies, their shares pass on. When ownership or management changes, the old owner or manager is remembered as a former business contact.
+- Dashboard: the organization window shows owners and shares, owned properties, tenant businesses, companies with shared owners, and any ownership problem. Each person's World tab has a "Companies and businesses" section.
+- API: properties, organizations and actors now include ownership fields (see API.md).
+
+### Living experiences
+- What people really go through becomes one structured memory each, from their own point of view: drives with you or with a companion at the wheel, suspected robberies, situations (fights, chases), and deaths they saw. They are marked as participant, witness, passenger or told later.
+- Duplicate memories are matched by occurrence, not by wording. Two different events with the same words are both kept; the same event seen twice is stored once, including when it arrives at the same moment from several places.
+- Driving: collisions are counted once each from the plugin's collision telemetry, and a restart of the counter is handled. A companion's driving is never blamed on you.
+- Robberies never count as a success unless the game showed it. An unclear ending is recorded as unknown.
+- Each person appraises what happened for themselves. A friend or crewmate dying hits harder than a stranger. Repeated exposure can harden or sensitize them, depending on their traits.
+- Learning: people form beliefs from evidence (for example, how safely you drive or how robberies with you tend to go). One bad drive doesn't settle it; many careful drives weigh against it. Things said in conversation are not counted as evidence.
+- Lingering feelings: stress, grief, anxiety and confidence fade over hours of real time.
+- Personality development: small, bounded trait changes after repeated experiences (25 points at most by default). The original traits are kept, and traits set by hand are never changed.
+- Recall: the situation brings back memories, not just the words said. Riding in your car brings back past drives with you, a robbery brings back earlier ones, being somewhere again brings back what happened there, and the person in front of them brings back what they went through together. Experiences get their own small share of the prompt and are left out during fights.
+- Afterwards: a companion may bring up something big once things are calm (never during a fight, a chase, gunfire or a wanted level). Something is only marked as talked about when they actually talk about it.
+- The companion who speaks after a death is now the one closest to the person who died, not just the one standing nearest.
+- Diaries cover these experiences.
+- The Context & tokens report shows memories found, selected, included and cut after trimming, plus the experience share.
+- Dashboard: new settings under Living experiences, and an "Experiences & Development" tab for each person (episodes, beliefs, feelings, set traits vs current traits, what's on their mind, and a reset).
+- API: `GET /api/v1/actors/{id}/experiences` and `POST /api/v1/actors/{id}/experiences/reset`.
+
+### Fixes
+- Bring My Car: the companion now stays at the wheel after bringing the car, until you tell them to follow you again.
+- Seats: you are never put in an outside seat (such as the back of an SUV) while there is room inside. If the cabin is full, a back-seat companion moves to the outside seat and you take theirs.
+- Take the Wheel: a companion who stood still by the car (for example, while smoking) now gets in. Getting in is retried, and if the game's get-in doesn't happen they are placed at the wheel once they're right next to the stopped car.
+- Phone numbers: someone giving their own number can no longer say it belongs to someone else. If they actually have that person's number, that person's number is shared instead. If they don't, nothing is handed over and the line says so.
+
 ## 2.5.3
 
 ### Companion orders
