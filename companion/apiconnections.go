@@ -69,7 +69,7 @@ func actorConnections(n NPC) map[string]any {
 	if vips == nil {
 		vips = []map[string]any{}
 	}
-	return map[string]any{"person": personRef(n), "bonds": bonds, "relations": rels, "notMetYet": notMet, "peopleInPower": vips}
+	return map[string]any{"person": personRef(n), "bonds": bonds, "relations": rels, "notMetYet": notMet, "peopleInPower": vips, "noAutoFamily": n.NoAutoFamily}
 }
 
 // bondMirrorKind: a bond seen from B's side (A is B's parent: B is A's child).
@@ -292,6 +292,7 @@ func apiConnections(h func(string, func(http.ResponseWriter, *http.Request))) {
 		}
 		ok2(w, map[string]any{"vnId": vn, "materialized": true})
 	})
+	apiFamilyRemove(h, person) // (2.5.3)
 	h("DELETE /api/v1/actors/{id}/contacts/{cid}", func(w http.ResponseWriter, r *http.Request) {
 		n, ok := person(w, r.PathValue("id"))
 		if !ok {

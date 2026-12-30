@@ -284,15 +284,10 @@ func init() {
 			When:        "following the player, not fighting",
 			eligible:    func(p Ped, n NPC, s *Snapshot) bool { return (n.Following || p.Follower) && !p.Combat },
 			run: func(s *Snapshot, n NPC, _ map[string]string) string {
-				if r := activeRide(n.Key); r != nil { // (2.0.53) following you now, not driving you
-					rideMu.Lock()
-					r.State = "failed"
-					r.Note = "follows you in their car instead"
-					rideMu.Unlock()
+				// (2.5.3) the Follow Me by Car order (companionorders.go): the same start as before, tracked
+				if _, err := startCompanionOrder(n.Key, OrderFollowByCar, OrderParameters{Source: "ai"}); err != nil && !carFollowing(n.Key) {
+					followInCarStart(n)
 				}
-				forgetOverflow(n.Key) // (2.1.81) asked for: theirs to keep, not an overflow car that stops when you get out
-				startCarFollow(n)
-				addMemory(n.Key, "You're following "+playerName()+" in your own car.")
 				return n.Name + " follows you in their car"
 			}},
 		&ActionDef{Name: "FollowOnFoot", Category: "Companion", DefaultOn: true,

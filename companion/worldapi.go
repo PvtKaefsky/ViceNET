@@ -546,6 +546,7 @@ func qf(r *http.Request, k string) float64 {
 // apiWorld: every World Registry endpoint.
 func apiWorld(h func(string, func(http.ResponseWriter, *http.Request))) {
 	apiPropertyIdentity(h) // (2.5.0) the duplicate review
+	apiCompanionOrders(h)  // (2.5.3) companion orders
 	// ---- properties
 	h("GET /api/v1/properties/nearby", func(w http.ResponseWriter, r *http.Request) {
 		x, y, rad := qf(r, "x"), qf(r, "y"), qf(r, "r")

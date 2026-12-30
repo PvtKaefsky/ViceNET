@@ -96,6 +96,7 @@ func runWeb() {
 	apiUninstall(mux)    // (2.2.61) uninstall from the dashboard
 	playerBioAPI(mux)
 	npcClearAPI(mux)  // (2.1.12)
+	webIdentity253(mux) // (2.5.3) identity diagnostics
 	npcForgetAPI(mux) // (2.2.65)
 	translatorAPI(mux)
 	traitsAPI(mux)

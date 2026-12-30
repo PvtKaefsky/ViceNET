@@ -273,6 +273,35 @@ func persistNPC(id, reason string) (string, error) {
 			return v, nil
 		}
 	}
+	// (2.5.3) a body ViceNet spawned for a persistent person this game session is that person: their ID, and the
+	// throwaway record made for the body meanwhile goes (they keep everything of theirs). Their own other body
+	// still bound to them: not decided here, nothing is persisted.
+	if key := spawnOwnerLocked(n.ID); key != "" && key != n.Key {
+		o := npcs[key]
+		ent := n.ID
+		switch {
+		case o.ID == "" && !modelDiffers(o.ModelKey, n.ModelKey) || o.ID == ent:
+			if byEntity[ent] == n.Key {
+				delete(npcs, n.Key)
+			}
+			o.ID = ent
+			byEntity[ent] = key
+			v := o.VNID
+			npcMu.Unlock()
+			persistMu.Unlock()
+			docWrite("lifecycle", fmt.Sprintf("persist %s: that body is %s (%s), spawned for them this session: their record is used", ent, o.Name, v))
+			return v, nil
+		case !modelDiffers(o.ModelKey, n.ModelKey):
+			npcMu.Unlock()
+			persistMu.Unlock()
+			return "", fmt.Errorf("that body was spawned for %s, who has another body: not made a second person", o.Name)
+		}
+	}
+	if !identityReconciliationReady() && n.VNID == "" && n.PersistedAt.IsZero() && time.Since(n.FirstSeen) < identWaitMax {
+		npcMu.Unlock()
+		persistMu.Unlock()
+		return "", errors.New("the game connection is still being matched up with who is who: try again in a moment")
+	}
 	chainMu.Lock()
 	if chainState.Next < 1 {
 		chainState.Next = 1
@@ -844,6 +873,13 @@ func linkEntityTx(key, ent string, replace bool) bool {
 		return false
 	}
 	if n.ID == ent {
+		// (2.5.3) and that body isn't somebody else's persistent body in the reverse map
+		if old, ok := byEntity[ent]; ok && old != key {
+			if o := npcs[old]; o != nil && o.VNID != "" && o.ID == ent && !o.Deceased {
+				docWrite("lifecycle", fmt.Sprintf("%s: entity %s is %s's body (%s): not linked", n.Name, ent, o.Name, o.VNID))
+				return false
+			}
+		}
 		byEntity[ent] = key
 		return true
 	}
@@ -959,17 +995,9 @@ func watchPersonas() {
 			if _, ok := s.ped(n.ID); ok {
 				continue
 			}
-			req, ch := newReq()
-			sendCmd("EXISTS", req, n.ID)
-			b, err := awaitReply(req, ch, 3*time.Second)
-			if err != nil {
-				continue
-			}
-			var ex struct {
-				Exists bool `json:"exists"`
-			}
-			_ = json.Unmarshal(b, &ex)
-			if !ex.Exists {
+			// (2.5.3) only the game saying so: no answer, a bad answer or their body replaced meanwhile is unknown
+			st, _ := queryEntityExistence(n.Key, n.ID, entityGenOf(n.Key))
+			if st == EntityAbsent {
 				withNPC(n.Key, func(x *NPC) { x.Despawned = true })
 				logf("persistent NPC %s (%s) despawned", n.VNID, n.Name)
 			}

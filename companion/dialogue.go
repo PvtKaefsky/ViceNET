@@ -2449,6 +2449,7 @@ func answersOwnLine(speaker, trigger string) bool {
 // they said lately (variety), and what was just said in their group chats.
 func promptExtras(n NPC, speaker, target string) []string {
 	out := append(holdNote(speaker), pluginContextFor(speaker)...) // hand in hand with the player right now
+	out = append(out, orderNote(speaker)...)                       // (2.5.3) an order they're on
 	out = append(out, runInFor(speaker, target)...)
 	out = append(out, varietyNote(n)...)
 	out = append(out, repeatedTopicNote(n)...) // (2.0.31)

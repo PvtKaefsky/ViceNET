@@ -33,19 +33,25 @@ func init() {
 }
 
 // companionPackages: apply or remove the follow / bodyguard package with the follower state.
+var compPkgMu sync.Mutex // (2.5.3) one switch at a time: two at once could leave neither package on (and let them go)
+
 func companionPackages(id string, on, guard bool) {
+	compPkgMu.Lock()
+	defer compPkgMu.Unlock()
 	if !on {
 		for _, p := range []string{FollowPackage, BodyguardPackage, WaitPackage, BusyPackage, StepOutPackage, DetourPackage} {
 			unregisterPackage(id, p)
 		}
 		return
 	}
+	// (2.5.3) the new one first: taking the old one off then isn't "stopped following" (switching the companion
+	// script between bodyguard and plain follow let them go)
 	if guard {
-		unregisterPackage(id, FollowPackage)
 		registerPackage(id, BodyguardPackage, 25, 0, true, "none", "player", "builtin")
+		unregisterPackage(id, FollowPackage)
 	} else {
-		unregisterPackage(id, BodyguardPackage)
 		registerPackage(id, FollowPackage, 20, 0, true, "none", "player", "builtin")
+		unregisterPackage(id, BodyguardPackage)
 	}
 }
 
@@ -172,7 +178,11 @@ func syncCompanionPackages(s *Snapshot) {
 func onPackageRemoved(actor, name string) {
 	switch name {
 	case FollowPackage, BodyguardPackage:
-		// (1.31) removed by hand (dashboard, API): they stop following / guarding for real
+		// (1.31) removed by hand (dashboard, API): they stop following / guarding for real. (2.5.3) Not when the
+		// other of the two is on them now (the bodyguard / plain follow switch).
+		if hasPackage(actor, FollowPackage) || hasPackage(actor, BodyguardPackage) {
+			break
+		}
 		if n := npcSnapshot(actor); n.Following || n.Guard {
 			sendCmd("ACT", "stop_following", actor, noID, "")
 			setFollowing(actor, false, false)

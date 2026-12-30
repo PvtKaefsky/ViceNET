@@ -518,6 +518,8 @@ func handleGameLine(line []byte) {
 			GS   string `json:"gs"` // (2.3.1) the game process's session id
 		}
 		_ = json.Unmarshal(line, &h)
+		setIdentState(IdentHandshaking) // (2.5.3) nobody new is recorded until the session check has bound the bodies kept
+		newGame := h.GS == "" || h.GS != lastKnownGameSession()
 		if h.Exe != "" {
 			setGameExe(h.Exe)
 		}
@@ -527,7 +529,9 @@ func handleGameLine(line []byte) {
 		resetPlaceBlips() // (2.2.6) workplaces and missions
 		resetWorkZones()  // (2.4.5) premises sent again
 		resetAreaWatch()  // (2.1.2) no area-change event for where a new game starts
-		go wipeOnStart()  // (2.1.12) a share of the non-persistent people wiped at every game start
+		if newGame {
+			go wipeOnStart() // (2.1.12) a share of the non-persistent people wiped at every game start; (2.5.3) not on a reconnect
+		}
 		if h.Pid != 0 && h.Pid != gamePID {
 			gamePID = h.Pid // the voice harvester records this process's audio only
 			if loopbackRunning() {
@@ -555,7 +559,8 @@ func handleGameLine(line []byte) {
 		onGameSession(h.GS)
 		go func() {
 			lifecycleStartup()
-			restoreCompanions() // (1.29) followers and bodyguards from before come back
+			restoreCompanions()      // (1.29) followers and bodyguards from before come back
+			recoverCompanionOrders() // (2.5.3) orders from before a ViceNet.exe restart
 		}()
 	case "radiomenu":
 		// (2.0.8) the real radio-wheel hotkey, pressed as a passenger: open ViceNet's own car-control menu
@@ -955,6 +960,7 @@ func handleGameLine(line []byte) {
 }
 
 func onGameDisconnected() {
+	setIdentState(IdentDisconnected) // (2.5.3)
 	worldMu.Lock()
 	connected = false
 	worldMu.Unlock()

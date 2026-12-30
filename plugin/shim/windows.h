@@ -91,6 +91,10 @@ WINIMPORT UINT   WINAPI GetWindowsDirectoryA(char*, UINT);
 WINIMPORT BOOL   WINAPI CopyFileA(LPCSTR, LPCSTR, BOOL);
 WINIMPORT BOOL   WINAPI CreateProcessA(LPCSTR, LPSTR, void*, void*, BOOL, DWORD, void*, LPCSTR, STARTUPINFOA*, PROCESS_INFORMATION*);
 WINIMPORT DWORD  WINAPI GetCurrentProcessId(void);
+WINIMPORT DWORD  WINAPI WaitForSingleObject(HANDLE, DWORD);   // (2.5.3) whether the ViceNet.exe it started still runs
+WINIMPORT BOOL   WINAPI GetExitCodeProcess(HANDLE, DWORD*);
+#define WAIT_OBJECT_0 0x00000000UL
+#define WAIT_TIMEOUT  0x00000102UL
 WINIMPORT uint64_t WINAPI GetTickCount64(void);
 extern "C" unsigned long long __readgsqword(unsigned long);
 WINIMPORT SIZE_T WINAPI VirtualQuery(LPCVOID, MEMORY_BASIC_INFORMATION*, SIZE_T);

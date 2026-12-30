@@ -44,14 +44,35 @@ func TestCompanionMenuPages(t *testing.T) {
 	}
 	walk(menuNext("", "Companion"))
 	walk(menuNext("", menuOthers))
-	if len(seen) != 10 || played != 18 { // with the page of dances
+	if len(seen) != 15 || played != 18 { // with the page of dances; (2.5.3) Orders (4 pages) and Social
 		t.Errorf("%d pages, %d animations", len(seen), played)
 	}
-	if got := strings.Join(menuPage("Companion", true, false, all), ","); got != "Give Item,Give...,Take...,Handhold,Anims" {
+	if got := strings.Join(menuPage("Companion", true, false, all), ","); got != "Give Item,Give...,Take...,Orders,Social..." {
 		t.Error(got)
 	}
-	if menuPage("Companion", true, true, all)[3] != "Let Go" {
+	if got := strings.Join(menuPage(menuSocial, true, false, all), ","); got != "Handhold,Animations,,,Back" {
+		t.Error(got)
+	}
+	if menuPage(menuSocial, true, true, all)[0] != "Let Go" {
 		t.Error("no way to let go")
+	}
+	for page, want := range map[string]string{
+		menuOrders:   "Loot & Bags,Vehicles,Driving,Come Back to Me,Back",
+		menuLoot:     "Grab the Loot,Store the Bags,Drive to the Fence,,Back",
+		menuVehicles: "Bring My Car,Order My Car,Car to Sell,,Back",
+		menuDriving:  "Follow Me by Car,Take the Wheel,,,Back",
+	} {
+		if got := strings.Join(menuPage(page, true, false, all), ","); got != want {
+			t.Errorf("%s: %s", page, got)
+		}
+		if got := strings.Join(menuPage(page, false, false, all), ","); got != want {
+			t.Errorf("%s in a fight / not an adult: %s", page, got) // orders aren't paired animations
+		}
+	}
+	if menuNext(menuSocial, menuAnimations) != menuAnim || menuNext(menuSocial, menuBack) != menuTop || menuNext(menuLoot, menuBack) != menuOrders ||
+		menuNext(menuOrders, menuBack) != menuTop || menuNext(menuOrders, "Come Back to Me") != "" || menuOrderOf(menuOrders, "Come Back to Me") != OrderComeBack ||
+		menuOrderOf(menuVehicles, "Car to Sell") != OrderSellCar || menuOrderOf(menuDriving, "Bring My Car") != "" {
+		t.Error("the Orders and Social pages lead the wrong way")
 	}
 	if strings.Join(menuPage("Give...", false, false, all), ",") != "Give Weapon,Give Bag,,,Back" || strings.Join(menuPage("Take...", false, false, all), ",") != "Take Weapon,Take Bag,,,Back" {
 		t.Error("the weapon and the bag, in a fight too")
@@ -69,10 +90,10 @@ func TestCompanionMenuPages(t *testing.T) {
 // Nobody who isn't an adult gets hands or animations, on any page (a fight asks the same way).
 func TestCompanionMenuAdultsOnly(t *testing.T) {
 	all := func(string) bool { return true }
-	if got := strings.Join(menuPage("Companion", false, true, all), ","); got != "Give Item,Give...,Take..." {
+	if got := strings.Join(menuPage("Companion", false, true, all), ","); got != "Give Item,Give...,Take...,Orders" {
 		t.Error(got)
 	}
-	for _, p := range []string{"Anims", "Hugs", "Kisses", "Greetings", "Fun"} {
+	for _, p := range []string{"Anims", "Hugs", "Kisses", "Greetings", "Fun", menuSocial} {
 		if l := menuPage(p, false, false, all); l != nil {
 			t.Errorf("%s: %v", p, l)
 		}

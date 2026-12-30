@@ -28,7 +28,35 @@ const (
 	menuFree    = "Let Go"
 	menuAnim    = "Anims"
 	menuBack    = "Back"
+
+	// (2.5.3) the Orders and Social pages (companionorders.go)
+	menuOrders     = "Orders"
+	menuSocial     = "Social..."
+	menuLoot       = "Loot & Bags"
+	menuVehicles   = "Vehicles"
+	menuDriving    = "Driving"
+	menuAnimations = "Animations" // Social's way into the page of animations (menuAnim)
 )
+
+// menuOrderPages (2.5.3): what each Orders page holds (labels from orderLabel), in order.
+var menuOrderPages = map[string][]string{
+	menuLoot:     {OrderGrabLoot, OrderStoreBags, OrderDriveToFence},
+	menuVehicles: {OrderBringMyCar, OrderOrderMyCar, OrderSellCar},
+	menuDriving:  {OrderFollowByCar, OrderTakeWheel},
+}
+
+// menuOrderOf: the order a menu choice on that page is ("" none).
+func menuOrderOf(page, pick string) string {
+	if page == menuOrders && pick == orderLabel[OrderComeBack] {
+		return OrderComeBack
+	}
+	for _, t := range menuOrderPages[page] {
+		if orderLabel[t] == pick {
+			return t
+		}
+	}
+	return ""
+}
 
 // the pages of Anims: what is read on the screen, and the animation it plays
 var menuAnims = map[string][][2]string{
@@ -142,15 +170,25 @@ func menuPage(page string, adult, holding bool, has func(string) bool) []string 
 		return append(l, menuBack)
 	}
 	switch {
-	case page == menuTop:
-		l := []string{menuItem, menuGives, menuTakes}
+	case page == menuTop: // (2.5.3) Give Item | Give... | Take... | Orders | Social...
+		l := []string{menuItem, menuGives, menuTakes, menuOrders}
 		if !adult {
 			return l
 		}
+		return append(l, menuSocial)
+	case page == menuSocial && adult:
 		if holding {
-			return append(l, menuFree, menuAnim)
+			return pad([]string{menuFree, menuAnimations})
 		}
-		return append(l, menuHold, menuAnim)
+		return pad([]string{menuHold, menuAnimations})
+	case page == menuOrders:
+		return []string{menuLoot, menuVehicles, menuDriving, orderLabel[OrderComeBack], menuBack}
+	case menuOrderPages[page] != nil:
+		var l []string
+		for _, t := range menuOrderPages[page] {
+			l = append(l, orderLabel[t])
+		}
+		return pad(l)
 	case page == menuOthers: // Anims on the same button as in the other one
 		if !adult {
 			return []string{menuItem}
@@ -183,10 +221,16 @@ func menuNext(page, pick string) string {
 		return menuOthers
 	case page == "" && pick == aidPage:
 		return aidPage
-	case page == "" && pick == menuTop, pick == menuBack && (page == menuAnim || page == menuGives || page == menuTakes):
+	case page == "" && pick == menuTop, pick == menuBack && (page == menuAnim || page == menuGives || page == menuTakes || page == menuOrders || page == menuSocial):
 		return menuTop
-	case page == menuTop && (pick == menuGives || pick == menuTakes):
+	case page == menuTop && (pick == menuGives || pick == menuTakes || pick == menuOrders || pick == menuSocial):
 		return pick
+	case page == menuOrders && menuOrderPages[pick] != nil:
+		return pick
+	case pick == menuBack && menuOrderPages[page] != nil:
+		return menuOrders
+	case page == menuSocial && pick == menuAnimations:
+		return menuAnim
 	case pick == menuBack && page == menuGive:
 		return menuGives
 	case pick == menuBack && page == menuTake:
@@ -262,6 +306,9 @@ func onCompanionMenu(line []byte) {
 		if next == menuTop || next == menuOthers { // as they are now: they may have joined or left meanwhile
 			next = root
 		}
+		if next == menuTop && m.Page == menuAnim { // (2.5.3) a companion's animations are on Social: Back goes there
+			next = menuSocial
+		}
 		cmMu.Lock()
 		holding := cmHand == m.ID
 		cmMu.Unlock()
@@ -299,6 +346,10 @@ func menuDo(id, page, pick string) {
 	}
 	if page == menuTake || page == menuGive {
 		menuMoveGun(n, page, menuGunPicked(id, page, pick))
+		return
+	}
+	if t := menuOrderOf(page, pick); t != "" {
+		menuExecuteCompanionOrder(n, id, t)
 		return
 	}
 	switch pick {
@@ -489,3 +540,31 @@ func holdActions() []*ActionDef {
 }
 
 func init() { actionDefs = append(actionDefs, holdActions()...) }
+
+// menuExecuteCompanionOrder (2.5.3): an order picked in the menu, for the very person it was picked on (their record
+// still has that body: a handle the game gave to someone else meanwhile is nobody's order).
+func menuExecuteCompanionOrder(n NPC, id, typ string) {
+	if n.ID != id || n.Key == "" {
+		docWrite("ui", "The menu's order "+orderLabel[typ]+": that person's body changed meanwhile: not done")
+		return
+	}
+	if _, err := startCompanionOrder(n.Key, typ, OrderParameters{Source: "menu"}); err != nil {
+		docWrite("ui", "The menu on "+n.Name+": "+orderLabel[typ]+": not done: "+err.Error())
+		uiToast(orderLabel[typ] + ": " + shortWhy(err.Error()))
+	}
+}
+
+// shortWhy: the first part of a reason, short enough for a notice (the whole of it is on F3 and the dashboard).
+func shortWhy(why string) string {
+	if strings.HasPrefix(why, "not possible") {
+		if i := strings.Index(why, ":"); i > 0 {
+			return why[:i]
+		}
+	}
+	if len(why) > 110 {
+		if i := strings.LastIndex(why[:110], " "); i > 40 {
+			return why[:i] + "..."
+		}
+	}
+	return why
+}

@@ -131,7 +131,7 @@ func ensureFamily(l []NPC) int {
 	var work []todo
 	short := familyShort(l)
 	for _, n := range l {
-		if n.Key == "" || strings.TrimSpace(n.Name) == "" || !short[n.Key] {
+		if n.Key == "" || strings.TrimSpace(n.Name) == "" || !short[n.Key] || n.NoAutoFamily { // (2.5.3) removed by hand: not refilled
 			continue
 		}
 		t := todo{n: n, bonds: familyBonds(n.Key), roles: bondsOf(n.Key)}

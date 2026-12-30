@@ -27,3 +27,5 @@ EXPORTS
     CreateDirectoryA
     GetWindowsDirectoryA
     CopyFileA
+    WaitForSingleObject
+    GetExitCodeProcess

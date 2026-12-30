@@ -30,7 +30,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.5.2"
+#define VN_VERSION "2.5.3"
 
 namespace {
 
@@ -399,10 +399,31 @@ uint64_t g_dropped;
 bool g_tellAgain;
 
 uint64_t g_discSince;  // when the pipe last went down (0 = never connected yet)
+void appendHex(char* d, size_t cap, uint64_t v, int digits);
+void appendS(char* d, size_t cap, const char* s);
+HANDLE g_compProc;     // (2.5.3) the ViceNet.exe this plugin started (kept to tell a broken pipe from the process ending)
+// compState (2.5.3): what became of the ViceNet.exe this plugin started: "running", "exited (code N)", "unknown".
+void compState(char* b, size_t bn) {
+    if (!g_compProc) { scpy(b, "unknown", bn); return; }
+    DWORD w = WaitForSingleObject(g_compProc, 0);
+    if (w == WAIT_TIMEOUT) { scpy(b, "running", bn); return; }
+    if (w == WAIT_OBJECT_0) {
+        DWORD code = 0; GetExitCodeProcess(g_compProc, &code);
+        scpy(b, "exited (code 0x", bn); appendHex(b, bn, code, 8); appendS(b, bn, ")");
+        return;
+    }
+    scpy(b, "unknown (wait failed)", bn);
+}
 void closePipe(const char* why = nullptr) {
     if (g_pipe != INVALID_HANDLE_VALUE) {
+        DWORD le = GetLastError();  // (2.5.3) the Windows error that took it down
         CloseHandle(g_pipe);
-        if (why) { char m[160]; scpy(m, "ViceNet: lost ViceNet.exe (", sizeof(m)); size_t n = slen(m); scpy(m + n, why, sizeof(m) - n); n = slen(m); scpy(m + n, "), reconnecting", sizeof(m) - n); logLine(m); }
+        if (why) {
+            char m[220]; scpy(m, "ViceNet: lost ViceNet.exe (", sizeof(m)); appendS(m, sizeof(m), why);
+            appendS(m, sizeof(m), ", error 0x"); appendHex(m, sizeof(m), le, 8);
+            char st[64]; compState(st, sizeof(st)); appendS(m, sizeof(m), ", process "); appendS(m, sizeof(m), st);
+            appendS(m, sizeof(m), "), reconnecting"); logLine(m);
+        }
         g_discSince = nowMs();
     }
     g_pipe = INVALID_HANDLE_VALUE;
@@ -457,8 +478,13 @@ void launchCompanion() {
     scpy(wd, g_dir, sizeof(wd)); n = slen(wd); scpy(wd + n, "ViceNet", sizeof(wd) - n);
     STARTUPINFOA si; memset(&si, 0, sizeof(si)); si.cb = sizeof(si);
     PROCESS_INFORMATION pi; memset(&pi, 0, sizeof(pi));
+    if (g_compProc) {  // (2.5.3) the one this plugin started is still running (its pipe just isn't up yet): never a second
+        char st[64]; compState(st, sizeof(st));
+        if (sstarts(st, "running")) { g_launchedAt = nowMs(); return; }
+        CloseHandle(g_compProc); g_compProc = nullptr;
+    }
     if (CreateProcessA(exe, cmd, nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, nullptr, wd, &si, &pi)) {
-        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread); g_compProc = pi.hProcess;
         logLine("ViceNet: started ViceNet.exe");
     } else {
         logLine("ViceNet: couldn't start ViceNet.exe");
