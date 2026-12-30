@@ -454,9 +454,12 @@ func playerSays(target, text, source string) {
 			histLine = "(whispering, too quiet to make out)"
 		}
 		addHistory(target, speakerLabel, histLine)
+		// (2.1.50) said to more than one person ("Hi Johnathan and Frederick", "you two"): each of them answers,
+		// in turn, after the first. Worked out once: it can be an AI question, and the reply waits for it.
+		others := extraAddressees(text, target)
 		if histLine == heard { // (2.3.9) the others in the conversation hear it too
 			others0 := map[string]bool{}
-			for _, o := range extraAddressees(text, target) {
+			for _, o := range others {
 				others0[o] = true
 			}
 			for _, o := range overhearers(currentWorld(), "player", target) {
@@ -473,9 +476,6 @@ func playerSays(target, text, source string) {
 		tg := target
 		replyToID.Store(tg)
 		held = false // released once their reply is out (below), not when this goroutine ends
-		// (2.1.50) said to more than one person ("Hi Johnathan and Frederick", "you two"): each of them answers,
-		// in turn, after the first
-		others := extraAddressees(text, tg)
 		if len(others) > 0 {
 			var names []string
 			for _, o := range others {
