@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Nobody leaves the wheel on their own on an ordinary drive either: a LeaveVehicle or FollowOnFoot that comes with a line about something else would
@@ -70,7 +71,7 @@ func calmKeeps(n NPC, action string) bool {
 		if saysSo(kind, l.said) || kind == holdOut && calmOutRe.MatchString(l.said) && !holdNotRe.MatchString(l.said) {
 			return false
 		}
-		if i == len(lines)-1 && len(l.said) < 40 && yesRe.MatchString(l.said) && offeredIt(n, kind) {
+		if i == len(lines)-1 && utf8.RuneCountInString(l.said) < 40 && yesRe.MatchString(l.said) && offeredIt(n, kind) {
 			return false
 		}
 	}

@@ -126,6 +126,7 @@ func seatOrdersNow(said string, people map[string]string, to string) (map[string
 	out, now, wheel := map[string]string{}, map[string]string{}, ""
 	forGood := seatStandRe.MatchString(said)
 	for _, part := range seatCutRe.Split(said, -1) {
+		part = ruNamesSaid(part, people)
 		at := len(part)
 		for name, key := range people {
 			if m := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(name) + `\b`).FindStringIndex(part); m != nil && m[0] < at {

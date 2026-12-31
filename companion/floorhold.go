@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // "Floor it" holds until the player says otherwise. While their foot is down, the actions that end or turn the drive (PullOver, LeaveVehicle,
@@ -169,7 +170,7 @@ func floorKeeps(n NPC, action string, params map[string]string) bool {
 		if kind == holdPlace && params == nil && !floorAsked(l.said) { // it may be a place's name alone: judged by what they choose
 			return false
 		}
-		if i == len(lines)-1 && len(l.said) < 40 && yesRe.MatchString(l.said) && !floorAsked(l.said) && offeredIt(n, kind) {
+		if i == len(lines)-1 && utf8.RuneCountInString(l.said) < 40 && yesRe.MatchString(l.said) && !floorAsked(l.said) && offeredIt(n, kind) {
 			return false
 		}
 	}

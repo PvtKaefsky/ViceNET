@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // "Drive to a paint n spray": whoever drives you takes the car inside.
@@ -448,7 +449,7 @@ func wheelWanted(key, said string) bool {
 	rideMu.Lock()
 	at := wheelOffered[key]
 	rideMu.Unlock()
-	return giveWheelRe.MatchString(said) || time.Since(at) < 90*time.Second && !servedSince(at) && len(said) < 40 && yesRe.MatchString(said)
+	return giveWheelRe.MatchString(said) || time.Since(at) < 90*time.Second && !servedSince(at) && utf8.RuneCountInString(said) < 40 && yesRe.MatchString(said)
 }
 
 // giveWheel: you change places in the standing car.
