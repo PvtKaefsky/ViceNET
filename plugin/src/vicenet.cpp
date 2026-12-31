@@ -30,7 +30,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.5.5"
+#define VN_VERSION "2.5.6"
 
 namespace {
 
@@ -3064,7 +3064,9 @@ void maintainComps() {
             // out of a car. Back to following when it's over, a fight starts, or you're further than the leash.
             uint64_t now = nowMs();
             bool far = dist3(ENTITY::GET_ENTITY_COORDS(c.ped, FALSE), mc) > c.leash;
-            if (now < c.busyUntil && !(inCombat && c.guard) && !far) {
+            // (2.5.5) a companion told to break off (Calm Down, or sent for your car in a fight) stays on the job in a
+            // fight too, for as long as the break lasts
+            if (now < c.busyUntil && (!(inCombat && c.guard) || (c.breakUntil && now < c.breakUntil)) && !far) {
                 // (2.0.52) busy (following you in their own car, a ride...): out of your ped group unless you share a
                 // car with them or you're getting into theirs. In the group, the game's group AI pulled a companion
                 // who was following you in her car out of it to run over and sit in yours (Marisol, 15:06-15:12)

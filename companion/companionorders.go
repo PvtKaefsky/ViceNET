@@ -368,7 +368,7 @@ func validateCompanionOrder(n NPC, typ string, prm OrderParameters) error {
 	if p.Dead {
 		return errors.New(n.Name + " is down")
 	}
-	if p.Combat {
+	if p.Combat && typ != OrderBringMyCar { // (2.5.5) bringing your car is exactly what a fight can call for
 		return errors.New("not in a fight")
 	}
 	if o, ok := getCompanionOrder(n.Key); ok && o.Type == typ {
@@ -799,11 +799,16 @@ func execBringMyCar(id, key string) {
 		return
 	}
 	veh := o.TargetVehicle
+	if s := currentWorld(); s != nil {
+		if p, ok := s.ped(n.ID); ok && (p.Combat || fightAroundNow(s)) {
+			bringCarBreakOff(n) // (2.5.5) out of the fight first: the car is the job
+		}
+	}
 	act("take_car", n, veh, "run")
 	orderBusy(n, o.Deadline)
 	orderPhase(id, key, OrdAcquiring, "going to your car")
-	driving, paused := false, false
-	var lastDrive, nearSince time.Time
+	driving := false
+	var lastDrive, nearSince, lastCalm time.Time
 	retryAt := time.Now()
 	for {
 		time.Sleep(orderTick)
@@ -826,22 +831,17 @@ func execBringMyCar(id, key string) {
 			completeCompanionOrder(id, key, false, "they went down")
 			return
 		}
-		if here && p.Combat {
-			if !paused {
-				paused = true
-				orderPhase(id, key, OrdPaused, "paused: a fight")
-			}
-			continue
-		}
-		if paused { // the fight is over: the step they were on, again
-			paused = false
+		// (2.5.5) a fight doesn't stop it: they break off (no joining in, no reacting to threats for a while) and keep
+		// going for the car; the step they were on is asked again right after
+		if here && (p.Combat || fightAroundNow(s)) && time.Since(lastCalm) > 12*time.Second {
+			lastCalm = time.Now()
+			bringCarBreakOff(n)
 			if driving {
-				orderPhase(id, key, OrdExecuting, "driving your car to you")
 				lastDrive = time.Time{}
 			} else {
 				act("take_car", n, veh, "run")
 				orderBusy(n, o.Deadline)
-				orderPhase(id, key, OrdAcquiring, "going to your car")
+				retryAt = time.Now()
 			}
 		}
 		atWheel, wrong := verifyVehicleDriver(n, veh)
@@ -1189,6 +1189,7 @@ func init() {
 		memTypeImportance[e[0]] = 0 // the order's memory is written once by the order itself
 	}
 	elig := func(p Ped, n NPC, s *Snapshot) bool { return (n.Following || p.Follower) && !p.Combat }
+	eligAny := func(p Ped, n NPC, s *Snapshot) bool { return n.Following || p.Follower } // (2.5.5) Bring My Car: in a fight too
 	orderAct := func(name, typ, desc, effect string) *ActionDef {
 		return &ActionDef{Name: name, Category: "Companion", DefaultOn: true, Description: desc, Effect: effect,
 			When: "following the player, not fighting", eligible: elig,
@@ -1212,9 +1213,10 @@ func init() {
 				return ""
 			}}
 	}
-	actionDefs = append(actionDefs,
-		orderAct("CompanionBringMyCar", OrderBringMyCar, "The player asked you to go and get THEIR car and bring it to them (\"go get my car\", \"bring the car here\"): you walk to the car they last drove, drive it to them and park it next to them.",
-			"walks to the player's last car (within 1/4 mi, nobody at its wheel), drives it to them and parks; never another car, never a spawned one"),
+	bring := orderAct("CompanionBringMyCar", OrderBringMyCar, "The player asked you to go and get THEIR car and bring it to them (\"go get my car\", \"bring the car here\"): you walk to the car they last drove, drive it to them and park it next to them.",
+		"walks to the player's last car (within 1/4 mi, nobody at its wheel), drives it to them and parks; never another car, never a spawned one; in a fight they break off and go for it")
+	bring.eligible, bring.When = eligAny, "following the player (in a fight too)"
+	actionDefs = append(actionDefs, bring,
 		orderAct("CompanionTakeWheel", OrderTakeWheel, "The player wants you to drive their car with them riding (\"take the wheel\", \"you drive\"): riding with them, you swap seats once the car has stopped and drive to their waypoint; on foot, you get in at the wheel of their car first.",
 			"the seat swap only with the car stopped (as DriveUsThere), then drives to the map waypoint; no waypoint: waits for one"),
 		orderAct("CompanionComeBack", OrderComeBack, "The player told you to drop what you're doing and come back to them (\"come back\", \"get back here\", \"forget it, come with me\"): any order ends, you get out of your car and come to them.",
@@ -1225,8 +1227,16 @@ func init() {
 		cant("CompanionSellStolenCar", OrderSellCar, "sell a stolen car"),
 		cant("CompanionOrderMyCar", OrderOrderMyCar, "order their car through Scooter Bros"),
 	)
-	for _, a := range []string{"CompanionBringMyCar", "CompanionTakeWheel", "CompanionGrabLoot", "CompanionStoreBags", "CompanionDriveToFence", "CompanionSellStolenCar", "CompanionOrderMyCar"} {
+	builtinRules["CompanionBringMyCar"] = "is_follower == true" // (2.5.5) in a fight too
+	for _, a := range []string{"CompanionTakeWheel", "CompanionGrabLoot", "CompanionStoreBags", "CompanionDriveToFence", "CompanionSellStolenCar", "CompanionOrderMyCar"} {
 		builtinRules[a] = "is_follower == true; is_in_combat == false"
 	}
 	builtinRules["CompanionComeBack"] = "is_follower == true; is_in_combat == false"
+}
+
+// bringCarBreakOff (2.5.5): a companion sent for your car in a fight stops fighting for 40 s (they don't join in or
+// react to threats meanwhile; the order's busy hold keeps them on the job instead of pulled back to you).
+func bringCarBreakOff(n NPC) {
+	sendCmd("ACT", "calm_down", n.ID, noID, "40")
+	docWrite("order", n.Name+": breaking off from the fight to bring your car")
 }
