@@ -207,12 +207,18 @@ func Test_EVT_25_PlayersOwnWordWins(t *testing.T) {
 	if r := activeRide(n.Key); r == nil || r.DestName == "Vice Beach" || !kindOf("beach").has(Place{Name: r.DestName}) || !strings.Contains(g.markerAt(), "true") {
 		t.Errorf("the ride %+v, marker %s", r, g.markerAt())
 	}
-	rideMu.Lock()
-	r := rides[n.Key]
-	if r != nil {
+	r := activeRide(n.Key)
+	end := func(from string) bool {
+		rideMu.Lock()
+		defer rideMu.Unlock()
+		if r == nil || from != "" && r.State != from {
+			return false
+		}
 		r.State = "failed"
+		return true
 	}
-	rideMu.Unlock()
+	t.Cleanup(func() { end("") })
+	lookupsWait(t, "the ride pulls off", func() bool { return end("driving") })
 	lookupsWait(t, "the ride ends", func() bool { return !hasPackage(driver.ID, BusyPackage) })
 }
 
