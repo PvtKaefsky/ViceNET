@@ -388,7 +388,7 @@ scenarios order-actions TALK 64 65
 scenarios companion-guns GUN 12
 scenarios auto-speech SPCH 19
 scenarios game-date-age RUORD 121
-scenarios activity-menu MENU 13_14 15 16
+scenarios activity-menu MENU 13 15 16
 scenarios order-texts I18N {53..56}
 scenarios snapshot-restore STORE 36
 rm -rf -- "$scratch"
