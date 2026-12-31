@@ -286,7 +286,10 @@ func npcTextsN(key, text, action, source string, quiet bool) {
 		if !ok {
 			return
 		}
-		text = t2
+		text = noModName(t2) // (2.5.7) never the mod's name
+		if strings.TrimSpace(text) == "" {
+			return
+		}
 	}
 	noteAskedPlayer(key, text)       // (2.0.16)
 	go questTexted(key, text, false) // (2.2.6)

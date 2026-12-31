@@ -683,7 +683,13 @@ func eventLines(evs []Event) string {
 	}
 	var b strings.Builder
 	for _, e := range evs {
+		if e.Type == "package_apply" || e.Type == "package_remove" || e.Type == "package_add" || modNameRe.MatchString(e.Text) {
+			continue // (2.5.7) the mod's own bookkeeping ("got package ViceNet_TalkPackage"): not something that happened in Vice City
+		}
 		fmt.Fprintf(&b, "- %s (%s)\n", e.Text, ago(e.Time))
+	}
+	if b.Len() == 0 {
+		return "nothing notable"
 	}
 	return strings.TrimSpace(b.String())
 }

@@ -29,6 +29,10 @@ const (
 	menuAnim    = "Anims"
 	menuBack    = "Back"
 
+	// (2.5.7) on somebody who isn't with the player (Interact)
+	menuFollow  = "Follow Me"
+	menuContact = "Get Contact"
+
 	// (2.5.3) the Orders and Social pages (companionorders.go)
 	menuOrders     = "Orders"
 	menuSocial     = "Social..."
@@ -106,10 +110,11 @@ func onCompanionMenuUp(line []byte) {
 	}
 }
 
-// companionMenuPeople: who has the option: those with the player, near, on foot. In a fight too, theirs or the player's:
-// then the menu holds the hand-overs only (the plugin says so with each choice, "fight").
+// companionMenuPeople: who has the option: those with the player, near. In a fight too, theirs or the player's:
+// then the menu holds the hand-overs only (the plugin says so with each choice, "fight"). (2.5.7) In a car too, theirs
+// or the player's: then only what can be done from a car (menuInCar).
 func companionMenuPeople(s *Snapshot) []string {
-	if s == nil || s.Player.Veh {
+	if s == nil {
 		return nil
 	}
 	var l []string
@@ -124,9 +129,44 @@ func companionMenuPeople(s *Snapshot) []string {
 	return append(l, aidDownPeople(s, 8-len(l))...) // down or dead: "Revive" (aidmenu.go)
 }
 
-// menuReach: near, on foot, and nobody the story needs.
+// menuReach: near, and nobody the story needs. (2.5.7) Sitting in a car counts (the plugin opens the menu on someone
+// in a car when he aims at them with the focus button held).
 func menuReach(s *Snapshot, p Ped) bool {
-	return !p.Dead && !p.Veh && !p.Prot && p.Human && p.PC == 0 && s.distToPlayer(p) <= companionMenuRange
+	return !p.Dead && !p.Prot && p.Human && p.PC == 0 && s.distToPlayer(p) <= companionMenuRange
+}
+
+// menuInCar (2.5.7): they or the player are in a vehicle: hand-overs, holding hands and the two-person animations
+// can't be done through a car, so those buttons stay empty; orders, Follow Me and Get Contact stay.
+func menuInCar(s *Snapshot, id string) bool {
+	if s == nil {
+		return false
+	}
+	p, ok := s.ped(id)
+	return s.Player.Veh || (ok && p.Veh)
+}
+
+var menuNotInCar = map[string]bool{menuItem: true, menuGives: true, menuTakes: true, menuSocial: true, menuAnim: true, menuAnimations: true,
+	menuHold: true, menuFree: true, aidZombix: true}
+
+func menuCarPage(l []string) []string { return menuCarPageFor("", l) }
+
+// menuCarPageFor: the page as it is in a car (nil: nothing on it can be done from there).
+func menuCarPageFor(page string, l []string) []string {
+	if page == menuAnim || menuAnims[page] != nil || page == menuGives || page == menuTakes || page == menuSocial {
+		return nil
+	}
+	out := make([]string, len(l))
+	any := false
+	for i, x := range l {
+		if !menuNotInCar[x] {
+			out[i] = x
+			any = any || (x != "" && x != menuBack)
+		}
+	}
+	if !any {
+		return nil
+	}
+	return out
 }
 
 // syncCompanionMenu: with every snapshot; said again every 10 s, for a plugin that was loaded anew.
@@ -189,11 +229,11 @@ func menuPage(page string, adult, holding bool, has func(string) bool) []string 
 			l = append(l, orderLabel[t])
 		}
 		return pad(l)
-	case page == menuOthers: // Anims on the same button as in the other one
+	case page == menuOthers: // Anims on the same button as in the other one; (2.5.7) Follow Me and Get Contact
 		if !adult {
 			return []string{menuItem}
 		}
-		return []string{menuItem, "", "", "", menuAnim}
+		return []string{menuItem, menuFollow, menuContact, "", menuAnim}
 	case page == aidPage: // somebody down or dead (aidmenu.go)
 		return []string{aidAdrenaline}
 	case page == menuGives:
@@ -313,7 +353,11 @@ func onCompanionMenu(line []byte) {
 		holding := cmHand == m.ID
 		cmMu.Unlock()
 		has := func(name string) bool { _, ok := menuAnimation(name); return ok }
-		if l := aidPageFor(currentWorld(), next, menuPage(next, !m.Fight && pairedAgeOK(m.ID) == "", holding, has)); l != nil {
+		l := aidPageFor(currentWorld(), next, menuPage(next, !m.Fight && pairedAgeOK(m.ID) == "", holding, has))
+		if l != nil && menuInCar(currentWorld(), m.ID) {
+			l = menuCarPageFor(next, l) // (2.5.7) only what works through a car
+		}
+		if l != nil {
 			sendCmd("PMPAGE", m.ID, next, strings.Join(l, "|"))
 			if root == menuOthers {
 				sendCmd("ACT", "face", m.ID, noID, "") // a passer-by stops and turns to the player; who sits or leans only looks

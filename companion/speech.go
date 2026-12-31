@@ -255,7 +255,10 @@ func sayToneVU(id, name, text, tone string, n NPC, vol string, urgent bool) *utt
 				tone = tn
 			}
 		}
-		text = stripSpeechLabel(strings.TrimSpace(text))
+		text = noModName(stripSpeechLabel(strings.TrimSpace(text))) // (2.5.7) never the mod's name
+		if strings.TrimSpace(text) == "" {
+			return droppedUtterance(&utterance{id: id, name: name, text: "", npc: &n})
+		}
 		// (2.5.5) last safety net for the player's banned words: whatever path made the line (scenes, reactions,
 		// barks, Agency), nothing prohibited reaches the voice or the subtitle
 		task := "npc_dialogue"
