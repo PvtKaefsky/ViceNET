@@ -1,5 +1,16 @@
 # ViceNet changelog
 
+## 2.5.7
+
+- **The Companion and Interact menus work on people sitting in a car.** It doesn't matter whether they're in a car, you are, or both. The game doesn't put people inside vehicles in focus, so ViceNet opens the menu itself when you hold the focus button and aim at someone on the list who is sitting in a car (within about 26 ft, within 25° of where the camera points). In a car the menu only offers what can be done through a car: orders, Follow Me and Get Contact. It leaves out giving or taking items, Social, Anims, holding hands and Zombix. On foot the menus are unchanged.
+- **Interact menu: "Follow Me" and "Get Contact".**
+  - **Follow Me:** they become your companion, the same as running FollowPlayer from the dashboard. Someone who came to hurt you still never joins.
+  - **Get Contact:** they give you their number, the same as running it from the dashboard. If you already have it, a notice says so.
+  - Both options are for adults only. Under-18s still only get Give Item.
+- **The NPC voice volume slider now works.** VISE's volume value was capped at 1.25, so above 125% the setting only made voices carry further: 130% and 300% sounded the same up close. Now the setting is applied to the voice itself. Below 100% the voice is turned down; above it, the voice is made louder through a soft limiter so it doesn't clip. VISE then plays every line at its own volume of 1.0. The carry above 125% stays as before.
+- **No more "ViceNet" in the game.** The mod's own bookkeeping ("got package ViceNet_TalkPackage") was reaching people's memory of what just happened, and Reggie said "ViceNet talkin' 'bout some new traffic cams". Those events no longer reach people's prompts, event lists or scenes. As a last safety net, a sentence that names ViceNet, or one of its IDs (vn-0807), is left out of anything an NPC says or texts.
+- **Not changed:** the game's own label on the person in focus ("DRIVER", "PEDESTRIAN"). The game's native list has no documented call to rename it, and an undocumented call could crash the game.
+
 ## 2.5.6
 
 ### Bring My Car in a fight

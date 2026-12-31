@@ -79,7 +79,7 @@ func interactCan(s *Snapshot, p Ped) bool {
 // interactPeople: the nearest max of them, "~" before the id; in the order of their ids, so that a step taken doesn't make it
 // another list.
 func interactPeople(s *Snapshot, max int) []string {
-	if s == nil || s.Player.Veh || max <= 0 {
+	if s == nil || max <= 0 { // (2.5.7) in a car too, theirs or the player's
 		return nil
 	}
 	var near []Ped
@@ -110,6 +110,24 @@ func interactDo(s *Snapshot, id, page, pick string) {
 		return
 	}
 	n := npcSnapshot(id)
+	switch { // (2.5.7) Follow Me: they become a companion; Get Contact: their number in the player's phone
+	case page == menuOthers && pick == menuFollow:
+		if pairedAgeOK(id) != "" {
+			return
+		}
+		runAction(s, n, "FollowPlayer", map[string]string{"_byuser": "1"}) // as asked; someone who came to hurt him still never joins
+		return
+	case page == menuOthers && pick == menuContact:
+		if pairedAgeOK(id) != "" {
+			return
+		}
+		if hasContact(id) {
+			menuSay(n, "you already have their number")
+			return
+		}
+		runAction(s, n, "GiveContactToPlayer", map[string]string{"_forced": "1"}) // his choice in the menu: as from the dashboard (interactCan already left out anyone against him)
+		return
+	}
 	if page == menuOthers && pick == menuItem {
 		sendCmd("ACT", "face", id, noID, "")
 		if err := gameHandover(n, true, "item", nil, ""); err != nil {

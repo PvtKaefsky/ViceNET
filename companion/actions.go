@@ -1244,7 +1244,24 @@ func cleanSpeech(s string) string {
 	}
 	s = strings.Join(keep, " ")
 	s = strings.Trim(s, "\"“” ")
-	return noConspiracy(strings.Join(strings.Fields(s), " "))
+	return noModName(noConspiracy(strings.Join(strings.Fields(s), " ")))
+}
+
+// noModName (2.5.7): the mod isn't part of Vice City: a sentence that names it (or one of its IDs, "vn-0807") is left
+// out of anything a person says or texts. "ViceNet talkin' 'bout some new traffic cams" came from a package name.
+var modNameRe = regexp.MustCompile(`(?i)\bvicenet\w*|\bvn-\d{3,}\b`)
+
+func noModName(s string) string {
+	if !modNameRe.MatchString(s) {
+		return s
+	}
+	var keep []string
+	for _, sen := range sentenceRe.FindAllString(s, -1) {
+		if !modNameRe.MatchString(sen) {
+			keep = append(keep, strings.TrimSpace(sen))
+		}
+	}
+	return strings.Join(keep, " ")
 }
 
 // noConspiracy (1.16.2): sentences about conspiracy theories are dropped, whatever the model writes.

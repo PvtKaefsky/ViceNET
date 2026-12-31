@@ -107,9 +107,9 @@ func TestCompanionMenuPeople(t *testing.T) {
 	if got := strings.Join(companionMenuPeople(s), ","); got != "a,b" { // in a fight too: the hand-overs
 		t.Error(got)
 	}
-	s.Player.Veh = true
-	if l := companionMenuPeople(s); l != nil {
-		t.Error("in a car", l)
+	s.Player.Veh = true // (2.5.7) in a car too: then only what works through a car (menuCarPageFor)
+	if got := strings.Join(companionMenuPeople(s), ","); got != "a,b" {
+		t.Error("in a car", got)
 	}
 }
 

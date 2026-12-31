@@ -54,7 +54,7 @@ var (
 // wmSkip: event types that aren't developments (talk is in the dialogue history; movement noise)
 func wmSkip(typ string) bool {
 	switch typ {
-	case "dialogue", "standing_close", "player_said", "package_add", "package_remove", "npc_name_learned", "action":
+	case "dialogue", "standing_close", "player_said", "package_add", "package_apply", "package_remove", "npc_name_learned", "action": // (2.5.7) package_apply: the real name of the event ("got package ViceNet_TalkPackage" reached people's prompts)
 		return true
 	}
 	return strings.HasPrefix(typ, "locomotion_")
