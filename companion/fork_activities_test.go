@@ -136,8 +136,8 @@ func Test_RUORD_116_AgreementWithNo(t *testing.T) {
 
 func Test_RUORD_116_PutOffs(t *testing.T) {
 	for _, l := range []string{"Давай позже", "Давай попозже", "Давай чуть позже", "Давай завтра", "Ладно, позже", "Давай без меня", "Можно я тут посижу?"} {
-		if activityAgreed(l) {
-			t.Errorf("%q agrees", l)
+		if activityAgreed(l) || !activityNoRe.MatchString(l) {
+			t.Errorf("%q is no put-off", l)
 		}
 	}
 }
