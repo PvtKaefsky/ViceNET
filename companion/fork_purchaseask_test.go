@@ -380,12 +380,15 @@ func Test_PAD_24_GameWithoutChoices(t *testing.T) {
 				}
 				formMu.Lock()
 				f := formCur
+				done, onDone := make(chan struct{}), f.OnDone
+				f.OnDone = func(b int, d *formDef) { onDone(b, d); close(done) }
 				formMu.Unlock()
 				if f.val("biz") != "Ocean Bar" || f.val("from") != "Ray Reyes (the owner)" || f.val("price") != "$4,000,000" || strings.Join(f.Buttons, "|") != "Purchase|Cancel" {
 					t.Errorf("window %+v", f)
 				}
 				finishForm(btn)
-				biz236Wait(t, id, func(x WRAcquisition) bool { return x.Status == status })
+				saveAskEnds(t, done)
+				biz236Wait(t, id, func(x WRAcquisition) bool { return x.Status == status && (status != "completed" || x.Notified) })
 			})
 		}
 	}
