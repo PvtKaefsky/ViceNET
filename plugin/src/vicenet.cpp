@@ -10931,6 +10931,7 @@ void pairTick(uint64_t now) {
 #include "baghandover.h"
 #include "handeditems.h"
 #include "companionmenu.h"
+#include "focusname.h"  // the name under Greet / Taunt
 #include "aidmenu.h"  // Zombix and Adrenaline from the menu, after it
 #include "backside.h"
 #include "stow.h"
@@ -13024,6 +13025,11 @@ void handleLine(char* line) {
         // AID <req> <ped> <zombix|adrenaline>: one of the player's own used on somebody (aidmenu.h)
         char* req = nextField(s); Entity p = parseId(nextField(s));
         aidStart(req, p, nextField(s));
+    } else if (sstarts(cmd, "FNAMES")) {
+        // FNAMES <id=name|...>: names for the game's focus menu; FNLOOK <id>: who is in the middle of the screen (focusname.h)
+        fnPeople(nextField(s));
+    } else if (sstarts(cmd, "FNLOOK")) {
+        g_fnLook = parseId(nextField(s));
     } else if (sstarts(cmd, "PMENU")) {
         // PMENU <id,~id,...>: who has "Companion" ("~": "Interact") in the game's focus menu (companionmenu.h)
         fmPeople(nextField(s));
@@ -13905,11 +13911,12 @@ void hopInNotJack() {
 }
 
 extern "C" void pausePageTick();  // (2.1.81) the ViceNet Settings row in the pause menu (below)
-// the new ViceNet.exe starts from nothing: no TALK prompt, nobody with the Companion menu, until it says so
+// the new ViceNet.exe starts from nothing: no TALK prompt, nobody with the Companion menu or a name in the focus menu, until it says so
 void tellAgain() {
     g_tellAgain = false;
     promptClear();
     g_fmForN = 0;
+    fnForget();
     if (g_namesLooked) uiTell();
 }
 // ---------------------------------------------------------------- (2.4.4) your own place: no wanted level
@@ -14054,6 +14061,7 @@ void frameTick() {
             }
         }
         if (g_pipe != INVALID_HANDLE_VALUE) { if (g_tellAgain) tellAgain(); lookNames(); promptPoll(); prompt2Poll(); lmenuPoll(); }  // decorTest(): off (1.16.1, too risky for what it gives)
+        focusNameTick(now, ready && g_pipe != INVALID_HANDLE_VALUE);
         vbankMatch();              // (2.1.65)
         if (ready) infightTick();  // (2.1.20) every frame
         if (ready) aimTick();      // (2.1.50) AimAt
