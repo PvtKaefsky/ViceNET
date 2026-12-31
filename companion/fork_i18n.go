@@ -211,6 +211,9 @@ func hudText(s string) string {
 	if len(whole) > 4 && strings.HasPrefix(whole, "< ") && strings.HasSuffix(whole, " >") {
 		return strings.Replace(s, whole, "< "+hudText(whole[2:len(whole)-2])+" >", 1)
 	}
+	if label, why, ok := strings.Cut(whole, "  (can't: "); ok && strings.HasSuffix(why, ")") {
+		return strings.Replace(s, whole, hudText(label)+"  (нельзя: "+hudText(strings.TrimSuffix(why, ")"))+")", 1)
+	}
 	tmpl, keys := hudKeyTemplate(whole)
 	nums := i18nNum.FindAllString(tmpl, -1)
 	key := i18nNum.ReplaceAllString(tmpl, "#")

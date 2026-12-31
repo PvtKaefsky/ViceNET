@@ -479,3 +479,108 @@ func Test_MENU_11_GestureInRussian(t *testing.T) {
 		}
 	}
 }
+
+func Test_MENU_3_EveryPageOnFootAndInACar(t *testing.T) {
+	questTextCast(t, "ru")
+	all := func(string) bool { return true }
+	for _, page := range []string{menuTop, menuSocial, menuOrders, menuActivities, menuVehicles, menuDriving, menuOthers, aidPage, menuGives, menuTakes, menuAnim, "Hugs", "Kisses", "Greetings", "Fun", menuDance} {
+		for _, who := range [][2]bool{{true, false}, {true, true}, {false, false}} {
+			foot := menuPage(page, who[0], who[1], all)
+			for _, l := range [][]string{foot, menuCarPageFor(page, foot)} {
+				if l == nil {
+					continue
+				}
+				shown, seen := strings.Split(companionMenuLabels(page, l), "|"), map[string]bool{}
+				for i, s := range shown {
+					if l[i] == "" {
+						continue
+					}
+					if s == l[i] || len(s) > 39 || seen[s] {
+						t.Errorf("%s: %q shows as %q (%d bytes, twice: %v)", page, l[i], s, len(s), seen[s])
+					}
+					if got := companionMenuPick(page, s); got != l[i] {
+						t.Errorf("%s: %q is read as %q, want %q", page, s, got, l[i])
+					}
+					seen[s] = true
+				}
+			}
+		}
+	}
+}
+
+func Test_MENU_13_14_OrdersPagesOpenAndGoBack(t *testing.T) {
+	g, n := newCompanionMenuGame(t, "ru")
+	companionMenuUnqueue()
+	for _, car := range []bool{false, true} {
+		w := *currentWorld()
+		w.Player.Veh = car
+		setWorld(&w)
+		activities := "Пообщайся с людьми|Займись своим|Придумай план|Позови друга|Назад"
+		if car {
+			activities = "||Придумай план|Позови друга|Назад"
+		}
+		for _, c := range [][4]string{
+			{menuTop, "Приказы", menuOrders, "Занятия...|Машины|Вождение|Вернись ко мне|Назад"},
+			{menuOrders, "Занятия...", menuActivities, activities},
+			{menuActivities, "Назад", menuOrders, ""},
+			{menuOrders, "Машины", menuVehicles, "Пригони мою машину|Закажи мою машину|Машина на продажу||Назад"},
+			{menuVehicles, "Назад", menuOrders, ""},
+			{menuOrders, "Вождение", menuDriving, "Следуй на машине|Садись за руль|||Назад"},
+			{menuDriving, "Назад", menuOrders, ""},
+			{menuOrders, "Назад", menuTop, ""},
+		} {
+			if f := g.pick(t, n.ID, c[0], c[1]); f[2] != c[2] || c[3] != "" && f[3] != c[3] {
+				t.Errorf("in a car %v: %s / %s opens %q, want %s %q", car, c[0], c[1], f, c[2], c[3])
+			}
+		}
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}
+
+func Test_MENU_15_GunAndBagFromASeat(t *testing.T) {
+	g, n := newCompanionMenuGame(t, "ru")
+	uiConnected(t)
+	updateConfig(func(c *Config) { c.NoticeAction = "card" })
+	t.Cleanup(func() {
+		bagQueueMu.Lock()
+		clear(bagQueue)
+		bagQueueMu.Unlock()
+	})
+	w := *currentWorld()
+	w.Player.Veh = true
+	setWorld(&w)
+	worldMu.Lock()
+	moved := lastGTMove
+	lastGTMove = time.Now()
+	worldMu.Unlock()
+	t.Cleanup(func() {
+		worldMu.Lock()
+		lastGTMove = moved
+		worldMu.Unlock()
+	})
+	companionMenuUnqueue()
+	if f := g.pick(t, n.ID, menuTakes, "Взять оружие"); f[2] != menuTake || !strings.Contains(f[3], "Gun 2|||Назад") {
+		t.Errorf("the gun page: %q", f)
+	}
+	line, _ := json.Marshal(map[string]any{"t": "pmenu", "id": n.ID, "page": menuTake, "pick": "Gun 2"})
+	onCompanionMenu(line)
+	g.wait(t, "the gun straight across", func(f []string) bool { return f[0] == "ACT" && f[1] == "drop_weapon" && f[len(f)-1] == "6" })
+	line, _ = json.Marshal(map[string]any{"t": "pmenu", "id": n.ID, "page": menuTakes, "pick": "Взять сумку"})
+	onCompanionMenu(line)
+	g.wait(t, "the notice in Russian", func(f []string) bool {
+		return f[0] == "UI" && len(f) > 3 && f[3] == "Рэй Рейес отдаст вам сумку, когда вы выйдете из машины"
+	})
+	companionMenuDone(t)
+	w.Player.Veh = false
+	setWorld(&w)
+	worldMu.Lock()
+	lastSnapAt, lastGTMove = time.Now(), time.Now()
+	worldMu.Unlock()
+	bagQueueTick(&w)
+	g.wait(t, "the bag once both are out", func(f []string) bool { return f[0] == "ACT" && f[1] == "bag_handover" })
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}

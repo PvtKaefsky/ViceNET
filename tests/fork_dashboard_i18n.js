@@ -56,7 +56,21 @@ function newPages() {
     mineOf({name: ANNEX, designation: 'Investment Property', tenants: [PIER, OFFICE], unrealized: -1000, rentDaily: 300, rentEarned: 900, rentPending: 1250}), mineOf({name: OFFICE, vacant: true, owner: 'the player'}),
     mineOf({name: PIER, ownsBuilding: false, businesses: [OFFICE], manager: NORA, employees: [`${TINA} (Кассир)`], wagesDaily: 90})],
     totals: {properties: 4, value: 15000, cost: 16000, unrealized: -1000, rentDaily: 300, rentEarned: 900, wagesDaily: 90}};
-  return {NAMES, HEARTS, OK: /^(Inworld|Gemini|inworld-tts-2-flash|(Microsoft (David|Zira) Desktop(@pitch=(low|high))?\n?)+|[\w.-]+\/[\w.,/ -]+|UUID|ID|Harbor Office|Jason|Tina|investor2|prop_1 · Ocean Beach|MR|name|isValid|true|type|access|district|kind|radius|models|colors|jurisdiction|designation|tenant|prospect|buyer|host:[a-z]+|[a-z]+([A-Z][a-z]+)+|[\w :·]*\bmymod\b[\w :·]*|oldmod|official|properties|kuruma,|stretch|dashboard \(FR\)|[A-Z][a-z]+[A-Z]\w+( → [A-Z]\w+)*|\d: MeetNPC → GoToLocation|[\w:]+_[\w: →]+|\(\w+_\w+\)|name: "x")$/, GET: {'/api/v1/ownership/portfolio/summary':PORTFOLIO,
+  const SNAP = {chain:'chain_1', every:10, keep:5, pending:'s_2', snapshots:['auto','manual','before_restore'].map((kind,i)=>({id:'s_'+(i+1),at:t,kind,persistent:3,size:2e6})),
+    notices:["phone.json can't be read (bad): kept as phone.json.bad","phone.json has a value that can't be read (bad) and can't be copied (no): kept as phone.json","phone.json has a value that can't be read (bad): the rest is loaded, a copy is kept as phone.json.bad","phone.json couldn't be written, it is tried again: disk","phone.json couldn't be written, the one before stays: disk","phone.json was damaged (kept as phone.json.bad) and no snapshot has it: it starts empty","phone.json was damaged (kept as phone.json.bad): the copy from the snapshot of 2026-12-28 20:00 is used","phone.json is damaged: it isn't in the snapshot","no snapshot made: disk","nothing was restored, the save is as it was: the state before couldn't be kept (disk)","the restore failed (disk) and so did going back (disk): the state before is in backup","nothing was restored, the save is as it was: disk","restored the snapshot of 2026-12-28 20:00: 3 persistent people"].map((text,i)=>({at:t,bad:i<12,text}))};
+  const EXP = {enabled:false, mood:'still shaken, a bit lonely', affect:{stress:.1,grief:.2,resentment:.3,anxiety:.1,confidence:.5,emotionalFatigue:.2,violenceFamiliarity:.1,dangerSensitivity:.4},
+    episodes:[{category:'robbery',subcategory:'betrayal',summary:'Ограбление на пирсе.',meaning:'Not the first time in that car (2 bad ones before this).',endedAt:t,place:PIER,role:'witness',perception:'direct_witness',emotion:'shaken',impact:.5,timesDiscussed:2},{category:'social',summary:`${NORA} didn't follow through.`,role:'told',perception:'told_later',impact:.2},{category:'social',summary:'Разговор.',meaning:`You expected better from ${NORA}.`,role:'told',perception:'told_later',impact:.2}],
+    beliefs:[{subject:NORA,dimension:'driving_safety',value:.5,confidence:.7,positive:3,negative:0,text:`you've learned ${NORA} drives safely (from 3 times you were there for yourself)`},{subject:DEX,dimension:'loyalty',value:-.5,confidence:.5,positive:0,negative:1,text:`you've come to feel ${DEX} isn't loyal (from 1 time you were there for yourself)`}],
+    traits:{setByHand:true,original:{reckless_driver:40},effective:{reckless_driver:45},development:{reckless_driver:5}},
+    pending:[{reactionType:'aftermath',summary:'Ограбление на пирсе.'}], concerns:[{description:`you're still bothered that ${NORA} let you down`,theme:'disappointment',priority:.5}],
+    commitments:[{text:'Позвонить',byOther:true,withKey:'p:nora'},{text:'Заехать',byOther:false,withKey:'p:nora'}],
+    worldview:[{theme:'people_trustworthy',interpretation:'people mostly come through for you',attitude:.5,confidence:.5,sources:['a']}],
+    associations:[{entityType:'place',entityId:'x',name:PIER,theme:'danger',valence:-.5,count:2},{entityType:'person',entityId:'p:nora',name:NORA,theme:'loyalty',valence:.5,count:1}],
+    autobiography:{lifeChapters:[{summary:'Глава',episodeIds:['1']}],personalMilestones:[{text:'Веха'}],coreLessons:[{interpretation:'your life is in a good place',confidence:.5},{interpretation:`you've learned ${NORA} drives safely (from 3 times you were there for yourself)`,confidence:.7}]}};
+  const dupe = (id,name) => ({propertyId:id,name,owner:DEX,x:1,y:2,z:3,catalogueId:'12',bought:true,ownershipSource:'bought',aliases:[ANNEX],sourceKeys:['k_1'],businesses:[{name:PIER,owner:DEX,manager:NORA,acquired:true}],transactions:[{}]});
+  const DUPES = {review:[{reason:'Одно здание?',distanceM:12,conflicts:['Два владельца'],a:dupe('prop_1',ANNEX),b:dupe('prop_2',PIER)}],archived:[{record:{name:PIER,propertyId:'prop_3',owner:DEX},nowName:ANNEX,now:'prop_1'}],unresolvedEmployees:[{name:NORA,workplace:PIER}]};
+  const FISH = {active:false,has_key:true,model:'s3-pro',models:['s3-pro'],cloning:true,prefer_bank:true,male:[],female:[],public_male:3,public_female:4,clones:[{sample:'npc/a_1',voice_id:'abc_1'}]};
+  return {NAMES, HEARTS, OK: /^(Inworld|Gemini|inworld-tts-2-flash|(Microsoft (David|Zira) Desktop(@pitch=(low|high))?\n?)+|[\w.-]+\/[\w.,/ -]+|UUID|ID|Harbor Office|Jason|Tina|investor2|prop_1 · Ocean Beach|MR|name|isValid|true|type|access|district|kind|radius|models|colors|jurisdiction|designation|tenant|prospect|buyer|host:[a-z]+|[a-z]+([A-Z][a-z]+)+|[\w :·]*\bmymod\b[\w :·]*|oldmod|official|properties|kuruma,|stretch|dashboard \(FR\)|[A-Z][a-z]+[A-Z]\w+( → [A-Z]\w+)*|\d: MeetNPC → GoToLocation|[\w:]+_[\w: →]+|\(\w+_\w+\)|name: "x"|Fish Audio|s3-pro|whisper\.cpp|https?:\/\/[\w.:/]+|[\w-]+\.(bin|prompt)|Florida → Leonida|· npc_say|[\w ]+ didn't follow through\.)$/, GET: {'/api/v1/ownership/portfolio/summary':PORTFOLIO,
     '/api/v1/world/summary':{properties:1,organizations:2,offices:1,actors:1,overrides:2},
     '/api/v1/properties':[{propertyId:'prop_1',name:ANNEX,district:OCEAN,propertyType:'commercial',ownerType:'individual',ownerId:'wa_1',ownerName:DEX,ownerConfirmed:false,managedByName:VANCE,responsibleName:NORA,occupyingOrganizationName:VANCE,access:'public',source:'native_game',x:1,y:2,z:3,_overrides:ov}],
     '/api/v1/organizations':[['corporation',VANCE,'procedural'],['street_gang',REEF,'native_game'],['political_party',PARTY,'core'],['government_department','Harbor Office','mod:mymod']].map(([type,name,source],i)=>({organizationId:'org_'+i,type,name,source,leaderId:i%2?'':'wa_1',leaderName:DEX,leaderSource:'player',leadershipVacant:i===1,parentName:i?VANCE:'',nativeGroupIds:i===1?['GANG_1']:[],nativeModels:['a','b'],_overrides:i?[]:ov})),
@@ -83,20 +97,27 @@ function newPages() {
     '/api/v1/quests':[],
     '/api/fw/npc':NPC,
     '/api/v1/outfit/transactions':{transactions:[{started:t,operation:'change_piece_automatic',original_entity:'0000001234567890',current_entity:'0000001234567899',entity_generation:1,entity_generation_after:2,outfit_revision:3,rig:'MR',source:'dashboard',source_rig:'FR',requested_items:['0x1234ABCD','0x1234ABCE'],applied:['0x1234ABCD'],rejected:['0x1234ABCE'],missing:['0x1234ABCF'],identity_kits_before:5,identity_kits_after:5,result:'partially_applied',note:'already wearing it',rollback:'rolled back to the whole previous outfit',persistence:'permanent',verification_times:['0.5 s','2 s'],late_checks:['15:04:05 5 s after: still on','15:04:15 10 s after: lost 0x1234ABCD'],native:{task_state:'done',collection:3}}]},
+    '/api/fw/snapshots':SNAP, '/api/voices/fishaudio':FISH, '/api/v1/world/property-identity':DUPES,
   }, POST: {
+    '/api/fw/snapshots/create':{persistent:3}, '/api/voices/fishaudio/refresh':{public_male:3,public_female:4}, '/api/voices/test':{seconds:2},
+    '/api/fw/prefixes/preview':{enabled:false,context:{Task:'npc_dialogue',NPCName:RAY,IsCompanion:true},tokens:120,budget:100,report:{over_budget:true},matched:[{order:1,name:'Natural Human Dialogue',text:'Speak plainly.',error:'bad template name'}],
+      excluded:{'Companion Familiarity':'not for reaction','Contextual Memory Recall':'switched off','Emotional Continuity':'memory_consolidation answers in a fixed format: only prefixes that name it apply','Independent NPC Motivations':'not for the default role','Independent NPC Personality':"not one of the people it's for",'Leonida World Consistency':'not in its groups','Natural Social Boundaries':'companions only'},
+      vocabulary:[{text:'Florida',replacement:'Leonida',match_mode:'whole_word',enforcement:'replace'}],messages:[{role:'system',content:"(ViceNet's own instructions for this task)"}]},
     '/api/v1/hangouts/preview':{name:'Meet a friend\'s contact',template:'friend_contact',tier:'casual',eligible:true,organizer:RAY,steps:['CollectParticipants','MeetGroup'],participants:[NORA],newPeopleAllowed:true,notMetYet:[TINA],venues:[{name:PIER,place:'',access:'public',ok:false}],circle:{friends:[NORA],family:[],coworkers:[DEX],organization:[],previous:[TINA],partner:'player',birthday:[NORA]}},
     '/api/v1/business/scenarios/preview':{name:'Returning customer',ok:true,visitors:[RAY],about:DEX,extra:'',noMoneyAtVisit:false},
     '/api/v1/world/events/preview':{ok:true,objectives:3,delivery:'phone offer',plan:{name:'Property viewing',category:'property',giverName:RAY,target:DEX,organizationId:'org_1',agreedPrice:5000,blocks:['MeetNPC','GoToLocation'],candidates:4},properties:[{name:ANNEX,place:'',owner:DEX,access:'private'}]},
   }, LIKE: [
     [/\/npc\/[^/]+\/details$/,{name:RAY,male:true,dob:'1996-02-03',age:33,age_from_dob:30,occupation:'driver'}],[/\/npc\/[^/]+\/history$/,{name:RAY,lines:[{speaker:RAY,text:'Привет',time:t}]}],[/\/npc\/[^/]+\/traits$/,{values:{},written:false,lens:''}],
-    [/\/actors\/[^/]+\/connections$/,{bonds:[{name:NORA,vnId:'vn-0002',key:'p:nora',kind:'sibling',label:'сестра'}],relations:[{name:DEX,vnId:'vn-0003',key:'p:dex',level:'Friend',affinity:3.5,dead:true}],notMetYet:[{first:'Tina',last:'Voss',relation:'cousin',id:'c1',place:PIER},{first:'Tina',kind:'friend',id:'c2'}],peopleInPower:[{name:DEX,what:'the mayor',actorId:'wa_1'}]}],
+    [/\/actors\/[^/]+\/connections$/,{bonds:[{name:NORA,vnId:'vn-0002',key:'p:nora',kind:'sibling',label:'сестра'}],relations:[{name:DEX,vnId:'vn-0003',key:'p:dex',level:'Friend',affinity:3.5,dead:true}],noAutoFamily:true,notMetYet:[{first:'Tina',last:'Voss',relation:'cousin',id:'c1',place:PIER,kind:'family'},{first:'Tina',kind:'friend',id:'c2'}],peopleInPower:[{name:DEX,what:'the mayor',actorId:'wa_1'}]}],
     [/\/actors\/[^/]+\/romance$/,{enabled:true,adult:true,withPlayer:'dating',preferences:{by:'bio'},romances:[{withName:NORA,withVnId:'vn-0002',with:'p:nora',label:'engaged',stage:'engaged',active:true,secret:true,startedAt:t,engagedAt:t,marriedAt:t,concern:'Тревога'}],interestInPlayer:5,affinity:3,trust:2,familiarity:9,level:'Friend',livesWith:[NORA],plannedDates:[{template:'dinner_date',status:'planned'}]}],
-    [/\/actors\/[^/]+\/world$/,{offices:[{title:'Mayor',jurisdiction:'Vice City',officialVehicleProfile:'official'}],party:PARTY,affiliations:[{organizationId:'org_0',kind:'member',role:'treasurer',affiliationId:'a1',source:'player'}],formerAffiliations:[{organizationId:'org_1',kind:'member',ended:t}],colleagues:[{name:NORA,vnId:'vn-0002',role:'City Council Member',organization:VANCE}],properties:{total:2,commercial:1,owned:[{name:ANNEX}],managed:[{name:PIER}],occupies:[{name:PIER}]}}],
-    [/\/organizations\/[^/]+\/hierarchy$/,{organizationId:'org_0',name:VANCE,type:'corporation',source:'core',leaderId:'wa_1',leaderName:DEX,leaderSource:'player',members:[{name:NORA,vnId:'vn-0002',role:'member',source:'player',actorId:'wa_1'},{name:TINA,dead:true,role:'leader',source:'core'}],subsidiaries:[{name:REEF,type:'street_gang',leaderName:RAY}]}],
+    [/\/actors\/[^/]+\/world$/,{offices:[{title:'Mayor',jurisdiction:'Vice City',officialVehicleProfile:'official'}],party:PARTY,affiliations:[{organizationId:'org_0',kind:'member',role:'treasurer',affiliationId:'a1',source:'player'}],formerAffiliations:[{organizationId:'org_1',kind:'member',ended:t}],colleagues:[{name:NORA,vnId:'vn-0002',role:'City Council Member',organization:VANCE}],ownership:{companies:[{organizationId:'org_0',name:VANCE,percentageUnspecified:true,buildings:2}],businesses:[{role:'owner',name:PIER,landlords:[{name:DEX}]},{role:'manager',name:ANNEX}]},properties:{total:2,commercial:1,owned:[{name:ANNEX}],managed:[{name:PIER}],occupies:[{name:PIER}]}}],
+    [/\/organizations\/[^/]+\/hierarchy$/,{organizationId:'org_0',name:VANCE,type:'corporation',source:'core',leaderId:'wa_1',leaderName:DEX,leaderSource:'player',members:[{name:NORA,vnId:'vn-0002',role:'member',source:'player',actorId:'wa_1'},{name:TINA,dead:true,role:'leader',source:'core'}],subsidiaries:[{name:REEF,type:'street_gang',leaderName:RAY}],activeOwners:[{actorId:'wa_1',name:DEX,percentageUnspecified:true,role:'founder'},{actorId:'wa_2',name:TINA,ownershipBasisPoints:2500}],tenantBusinesses:[{name:PIER,ownerId:'player',managerName:NORA}],sharedOwnerCompanies:[{organizationId:'org_1',name:REEF}]}],
     [/\/organizations\/[^/]+\/properties$/,[{name:ANNEX,ownerId:'org_0'},{name:PIER,managedBy:'x'}]],
     [/\/organizations\/[^/]+\/relationships$/,[{sourceOrganizationId:'org_0',targetOrganizationId:'org_1',relationship:'rival',relationshipValue:-20,source:'core'}]],
     [/\/organizations\/[^/]+\/territories$/,[{district:OCEAN,kind:'primary',influenceLevel:40}]],
     [/\/properties\/nearby$/,[{name:ANNEX,distance:20,ownerName:DEX,managedByName:VANCE}]],
+    [/\/actors\/[^/]+\/experiences$/,EXP],
+    [/\/api\/calls\/1$/,{id:1,role:'dialogue',kind:'chat',time:t,provider:'x',model:'m',latency_ms:5,priority:0,request:[],prefix:{task:'npc_dialogue',applied_names:['Natural Human Dialogue'],estimated_tokens:120,revision:3,over_budget:true,errors:['bad template name'],excluded:{'Companion Familiarity':'switched off'}}}],
     [/\/phone\/threads\/[^/]+$/,{contact:'vn-0001',name:NAMES.at(-1),messages:[{from:'npc',text:'Привет',time:t}]}],
   ]};
 }
@@ -205,10 +226,10 @@ function newPages() {
     const listed = (await Promise.all(['world/actors', 'organizations', 'properties'].map(async u => (await fetch(`${URL}/api/v1/${u}`)).json()))).flat().map(x => x.name.trim()).filter(Boolean);
     const NAMES = new RegExp([...[...NEW.NAMES, ...listed].map(n => n.replace(/[.()]/g, '\\$&')).sort((a, b) => b.length - a.length), /Ray Reyes|Ana Cruz|Rusty Anchor(?: \([\w .'-]+\))?|Vice City|ViceNet_\w+|ViceNe[tT]|Intel ?Engine|Vice Hearts|BuckMe|Omnisight|Plugin Hub|NPC|API|Ocean Beach|quest_\d+|vn-\d+/.source].join('|'));
     const english = (sel, page = pg) => page.evaluate(([sel, names]) => {
-      const out = [], root = document.querySelector(sel), w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n;
+      const out = [], roots = [...document.querySelectorAll(sel)]; if (!roots.some(e => e.textContent.trim())) out.push('nothing shown in ' + sel);
       const look = s => { const t = s.trim().replace(new RegExp(names, 'g'), ''); if (/[A-Za-z]{2}/.test(t) && !/[\u0400-\u04FF]/.test(t)) out.push(s.trim()); };
-      while ((n = w.nextNode())) if ((n.parentElement.closest('select') || n.parentElement).checkVisibility() && !n.parentElement.closest('script,style,code,pre,textarea,.noi18n')) look(n.nodeValue);
-      for (const e of root.querySelectorAll('[placeholder],[title],[data-tip]')) for (const a of ['placeholder', 'title', 'data-tip']) if (e.checkVisibility() && !e.closest('.noi18n')) look(e.getAttribute(a) || '');
+      for (const root of roots) { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if ((n.parentElement.closest('select') || n.parentElement).checkVisibility() && !n.parentElement.closest('script,style,code,pre,textarea,.noi18n')) look(n.nodeValue); }
+      for (const root of roots) for (const e of root.querySelectorAll('[placeholder],[title],[data-tip]')) for (const a of ['placeholder', 'title', 'data-tip']) if (e.checkVisibility() && !e.closest('.noi18n')) look(e.getAttribute(a) || '');
       return [...new Set(out)];
     }, [sel, NAMES.source]);
     const open = async (hash, tab) => { await pg.goto(URL + '/#overview'); await pg.evaluate(t => t && sessionStorage.setItem(t[0], t[1]), tab); await pg.goto(URL + '/' + hash); await pg.waitForTimeout(1500); };
@@ -407,19 +428,23 @@ function newPages() {
 
     const tabs = (hash, key, acts) => Object.entries(acts).map(([tab, does]) => [hash, {[key]: tab}, does]);
     const visits = [
-      ...tabs('world', 'vn-wtab', {properties: ["wNew('property')", "closeModal();wEdit('property',0)", 'closeModal();wNearby()'], organizations: ["wNew('organization')", "closeModal();wEdit('organization',0)", "closeModal();wOrg('org_0')"], government: [], politics: ["wAssign('of_1')"], gangs: ['wRel()'], territories: ["wNew('territory')", "closeModal();wDel('territories','ter_1')"], people: ["wResolve('wa_1')"], vehicles: ["wNew('vehicle_profile')"], providers: [], events: ['wevPreview()']}),
+      ...tabs('world', 'vn-wtab', {properties: ["wNew('property')", "closeModal();wEdit('property',0)", 'closeModal();wNearby()', 'wDupOpen()'], organizations: ["wNew('organization')", "closeModal();wEdit('organization',0)", "closeModal();wOrg('org_0')"], government: [], politics: ["wAssign('of_1')"], gangs: ['wRel()'], territories: ["wNew('territory')", "closeModal();wDel('territories','ter_1')"], people: ["wResolve('wa_1')"], vehicles: ["wNew('vehicle_profile')"], providers: [], events: ['wevPreview()']}),
       ...tabs('quests', 'vn-q-tab', {hangouts: ['hgPreview()', 'hgFit()'], business: ["bvDetail('plans',0,document.querySelector('tr.clickrow'))", "bvRun('preview')", "bvRemove('v1',0,false)"], maker: ['qmCheck()'], test: [], settings: [], debug: []}),
       ...tabs('spawn', 'vn-dbg', {status: [], ped: [], veh: [], spawned: [], nav: [], ctx: ['attrLook()', 'memElig()', 'memClean(0)', 'prLook()', 'voiceDiag()'], dlg: [], social: [], sit: [], world: [], drive: [], types: []}),
       ...tabs('plugins/intel', 'vn-intel-tab', {now: ["[1,2,3,4,5,6,7,8,9].forEach(i=>INOPEN.add('st_'+i));intelRefresh(true)"], start: [], stories: [], people: [], rules: [], errands: [], log: ["nemRemove('all')"], actions: []}),
-      ...['identity', 'meta', 'packages', 'day', 'outfit', 'voices', 'bios', 'memories', 'traits', 'actions', 'edit', 'convo', 'texts', 'world'].map(tab => ['npc/u1/' + tab, {}, tab === 'world' ? ["document.querySelector('#cn-p').value='x';connAdd('u1')", "romAdd('u1')"] : tab === 'bios' ? ["designBioModal('u1','Ray Reyes')"] : []]),
+      ...['identity', 'meta', 'packages', 'day', 'outfit', 'voices', 'bios', 'memories', 'traits', 'actions', 'edit', 'convo', 'texts', 'world', 'exp'].map(tab => ['npc/u1/' + tab, {}, tab === 'world' ? ["document.querySelector('#cn-p').value='x';connAdd('u1')", "romAdd('u1')"] : tab === 'bios' ? ["designBioModal('u1','Ray Reyes')"] : []]),
       ...['overview', 'settings', 'plugins', 'plugins/hearts', 'plugins/agency', 'omnisight', 'uninstall', 'setup', 'bus', 'npcs'].map(hash => [hash, {}, hash === 'uninstall' ? ['unDo()'] : []]),
-      ...tabs('voices', 'vn-vt', {game: [], designed: [], elevenlabs: [], inworld: []}), ...tabs('assets', 'vn-at', {groups: [], packages: [], streets: []}),
+      ...tabs('voices', 'vn-vt', {game: [], designed: [], elevenlabs: [], inworld: [], fishaudio: ['faRefresh()', 'faTest()', "toast('Fish Audio is now the voice engine')", "toast('Fish Audio settings saved')"]}), ...tabs('assets', 'vn-at', {groups: [], packages: [], streets: []}),
       ['plugins/sever', {}, [0, 1, 2, 3].map(i => `document.querySelectorAll('.tabs a')[${i}].click()`)],
       ['phone', {}, ["get=(g=>u=>u==='/api/v1/rollback'?Promise.resolve({pending:{game_now:1,now:'5 окт',max:'6 окт',memories:2,diaries:1,quests:1,visits:1}}):g(u))(get);rbCheck()"]],
+      ['snapshots', {}, ["snapshotRestore('s_1','28 дек.')", "snapshotMake(document.querySelector('#main button.primary'))", ...['Restore cancelled', 'Will be restored at the next start', 'this save chain has no files yet', 'no such snapshot', "this snapshot can't be read: unexpected file in it: a.json", "this snapshot can't be read: damaged"].map(m => `toast(${JSON.stringify(m)},true)`)]],
+      ['whisper', {}, []],
+      ['prompts', {}, ['spxEdit(null)', "closeModal();spxEdit(SPX.prefixes[0].id);$('#sx-terms').insertAdjacentHTML('beforeend',spxTermRow())", 'closeModal();spxImportOpen()', "$('#sx-imp').value='x';spxImport()", 'closeModal();spxPreview()', 'spxToggle(SPX.prefixes[0].id,true)', "toast('a prefix needs a name',true)", "toast('Imported 2')"], '', '#spx,#modal'],
+      ['feed', {}, ["$('#main').textContent='';feed=[{id:1,kind:'npc_say',time:'2026-12-28T20:00:00Z',text:'Привет',llm:{id:1,job:'NPC',model:'m',ms:1}}];feedModal(1)"], '', '#modal'],
       ...['bus', 'calls', 'memory', 'prompts', 'feed'].map(hash => [hash, {}, [], 'de']), ['spawn', {'vn-dbg': 'spawned'}, [], 'de'],
     ];
     const unsent = [], left = [], wide = [], broken = [], pages = new Map();
-    const visit = async ([hash, store, does, lang = '']) => {
+    const visit = async ([hash, store, does, lang = '', sel = 'body']) => {
       const what = [hash, ...Object.values(store), lang].join('/'), cx = await b.newContext({viewport: {width: 1366, height: 900}}), p = await cx.newPage();
       p.on('pageerror', e => broken.push(`${what} ${e}`));
       p.on('dialog', d => { if (!cyr(d.message())) left.push(`${what}: ${d.message()}`); d.dismiss(); });
@@ -440,12 +465,16 @@ function newPages() {
       const text = await p.evaluate(() => document.querySelector('.loading-page') ? '' : document.querySelector('#main').innerText.trim());
       if (!text || pages.has(text)) broken.push(`${what} shows ${text ? 'the same as ' + pages.get(text) : 'nothing'}`);
       pages.set(text, what);
+      let shown = false;
       for (const act of lang ? [] : ['', ...does]) {
         if (act) { await p.evaluate(act); await p.waitForTimeout(600); }
-        const seen = await english('body', p); await p.waitForTimeout(200);
+        const seen = await english(sel, p); await p.waitForTimeout(200);
+        shown ||= !seen.includes('nothing shown in ' + sel);
+        if (hash === 'npc/u1/exp') left.push(...await p.evaluate(() => [...document.querySelectorAll('#main div[style="max-width:900px"] :is(td,th)')].map(e => e.textContent.trim()).filter(t => /^[a-z]+(_[a-z]+)+$/.test(t))).then(l => l.map(t => `${what}: ${t}`)));
         left.push(...(await english('body', p)).filter(t => seen.includes(t) && !NEW.OK.test(t)).map(t => `${what}: ${t}`));
         wide.push(...await p.evaluate(() => { const m = document.querySelector('#main'), end = m.getBoundingClientRect().right + 1; return [...m.querySelectorAll('table')].filter(t => t.checkVisibility() && (t.getBoundingClientRect().right > end || m.scrollWidth > m.clientWidth + 1)).map(t => t.innerText.slice(0, 60)); }).then(l => l.map(t => `${what}: ${t}`)));
       }
+      if (!lang && !shown) left.push(`${what}: nothing shown in ${sel}`);
       await cx.close();
     };
     await Promise.all([1, 2, 3, 4, 5].map(async () => { while (visits.length) await visit(visits.shift()); }));
@@ -453,6 +482,30 @@ function newPages() {
     check(!broken.length, `DASH-84: the new pages have no errors ${JSON.stringify(broken)}`);
     check(!unsent.length, `DASH-88: no name on the new pages is sent ${JSON.stringify([...new Set(unsent)])}`);
     check(!wide.length, `DASH-89: no table of the new pages is wider than its page ${JSON.stringify([...new Set(wide)])}`);
+    for (const [id, pages, what] of [['DASH-101', /^snapshots\//, 'Save Snapshots, its dialog and its notices'], ['DASH-102', /^prompts\/[: ]/, 'the System Prefixes box'],
+      ['DASH-103', /^(world\/(properties|organizations)|npc\/u1\/world)\//, 'the duplicate review and the company owners'], ['DASH-104', /^(voices\/fishaudio|npc\/u1\/exp|feed|whisper)\//, 'the other new settings and tabs'], ['DASH-105', /^settings\//, 'the activity settings']]) {
+      const at = s => pages.test(s);
+      check(!left.some(at), `${id}: ${what} in Russian ${JSON.stringify([...new Set(left.filter(at))])}`);
+      check(!unsent.some(at), `${id}: ${what} sends no name ${JSON.stringify([...new Set(unsent.filter(at))])}`);
+    }
+    {
+      const cx = await b.newContext({viewport: {width: 1366, height: 900}}), p = await cx.newPage();
+      await p.route(u => ['/api/fw/snapshots', '/api/fw/prefixes/preview'].includes(u.pathname), r => r.fulfill({json: r.request().url().endsWith('snapshots') ? NEW.GET['/api/fw/snapshots'] : {...NEW.POST['/api/fw/prefixes/preview'], matched: [{order: 1, name: 'Natural Human Dialogue', text: 'Memory'}]}}));
+      await p.goto(`${URL}/#snapshots`); await p.waitForTimeout(1500);
+      const shown = await p.locator('#main').innerText(), english = shown.match(/can't be read|couldn't|was damaged|is damaged|no snapshot made|nothing was restored|the restore failed|restored the snapshot|it's put back/g);
+      check(!english && ['автоматически', 'сделан вами', 'перед восстановлением', 'снимок не сделан', 'восстановлен снимок'].every(x => shown.includes(x)), `DASH-101: each kind of snapshot and each notice reads Russian ${JSON.stringify(english)}`);
+      await p.goto(`${URL}/#prompts`); await p.waitForTimeout(1500);
+      const [terms, text] = await p.evaluate(async () => {
+        const wait = () => new Promise(done => setTimeout(done, 500));
+        spxEdit(null); $('#sx-terms').insertAdjacentHTML('beforeend', spxTermRow({text: 'Vice', match_mode: 'whole_word', enforcement: 'replace'}));
+        await wait();
+        const terms = ['.m', '.e'].map(c => { const o = $('#sx-terms ' + c).selectedOptions[0]; return o.value + '=' + o.text; });
+        closeModal(); await spxPreview(); await wait();
+        return [terms, $('#spx-pv pre').textContent];
+      });
+      check(terms.join() === 'whole_word=слово целиком,replace=замена' && text === 'Memory', `DASH-102: the values read Russian and stay English, the text of a prefix stays ${JSON.stringify([terms, text])}`);
+      await cx.close();
+    }
 
     const at243 = sent.length, [, NORA, DEX, TINA, PIER, , , ANNEX, , , , HOME_AT, OFFICE] = NEW.NAMES;
     const see = (sel, page = pg) => page.evaluate(q => document.querySelector(q).innerText.replace(/\s+/g, ' '), sel);
@@ -623,7 +676,7 @@ function newPages() {
         }
       }
       await cx.close();
-      return {reqs, left: [...new Set(left)], said, cleared};
+      return {reqs: reqs.filter((r, i) => hash !== 'npcs' || r !== reqs[i - 1]), left: [...new Set(left)], said, cleared};
     };
     for (const [l, [ru, en]] of (await Promise.all(LISTS.map(l => Promise.all([list('ru', l), list('en', l)])))).map((r, i) => [LISTS[i], r])) {
       const what = l[2], count = what === '/properties' ? 'Показана недвижимость: 1-50 из 120' : 'Показаны люди: 1-50 из 120';
@@ -750,6 +803,13 @@ function newPages() {
     check((await see('#infh-out')).includes(dict['No calls yet.']), 'DASH-84: the routes with no calls yet are shown');
     const RAW = /^[a-z\d_./:-]+( \$)?$|^openrouter · |^no API key|^semantic |\(Ollama\)$|^OpenAI |^Game Master$/;
     for (const hash of ['calls', 'memory', 'prompts', 'conversations']) { await open('#' + hash); const left = (await english('#main')).filter(t => t !== memText && !RAW.test(t)); check(!left.length, `DASH-84: the page ${hash} in Russian ${JSON.stringify(left)}`); }
+    for (const hash of ['calls', 'memory']) {
+      await open('#' + hash);
+      const from = sent.length, text = `Ray Reyes waits by the ${hash} door`;
+      await pg.evaluate(t => document.querySelector('#main').insertAdjacentHTML('beforeend', `<div class="card">${t}</div>`), text);
+      await pg.waitForTimeout(2000);
+      check(!sent.slice(from).some(s => s.includes(' door')), `DASH-84: on #${hash} a card with a name doesn't go to the translator`);
+    }
 
     await open('#phone', ['vn-ph', 'vn-0001']);
     const SAID = ['at the bar tonight? bring cash', 'Checked: a friend', 'since you left, nothing is the same'];
