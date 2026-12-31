@@ -174,9 +174,9 @@ if [ "$built" = pass ]; then
   radius=$(curl -s "$url/api/settings" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("hearing_radius"))')
   saved=$(curl -s -o /dev/null -w '%{http_code}' -X POST --data '{"hearing_radius":30}' "$url/api/settings")
   halt
-  kept=$(cat "$relations.bad" 2> /dev/null)
+  kept=$(cat "$relations".damaged-* 2> /dev/null)
   echo "dashboard-settings -> POST /api/settings with a wrong volume: ${refused:-none}, hearing_radius 45 after it: ${radius:-none}, POST with a valid radius: ${saved:-none}"
-  echo "saves -> damaged relationships.json kept as relationships.json.bad: ${kept:-none}"
+  echo "saves -> damaged relationships.json kept as relationships.json.damaged-*: ${kept:-none}"
   [ "$refused" = 400 ] && [ "$radius" = 45 ] && [ "$saved" = 200 ] && status=pass
   [ "$kept" = "$damaged" ] && saves=pass
 fi
