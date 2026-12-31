@@ -1,5 +1,13 @@
 # ViceNet changelog
 
+## 2.5.6
+
+### Bring My Car in a fight
+- Bring My Car now works during a fight. You can order it from the menu, the F3 page or by asking.
+- The companion breaks off from the fight: for 40 seconds at a time they don't join in or react to threats. They go for your car and drive it to you.
+- If the fight is still going, the break is renewed and the step they were on (getting in, driving) is given again.
+- Other orders still wait for a fight to end.
+
 ## 2.5.5
 
 ### Fixes
