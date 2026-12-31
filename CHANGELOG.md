@@ -1,5 +1,17 @@
 # ViceNet changelog
 
+## 2.5.9
+
+- **Fixed: a companion driving your car climbing into the passenger seat and leaving it with no driver.**
+  - **What happened:** Santiago had stepped out of the car for 2 minutes (StepOutOfCar), then took the wheel. When the 2 minutes ran out, ViceNet still told him to "get back in" and the game cleared his tasks. He got out of the driver's seat into the passenger's.
+  - **The fix:**
+    - Stepping out ends quietly once they're sitting in a car again, or when an order or a ride takes them.
+    - "Get back in" is never sent to someone already in a seat.
+    - The end of a step-out no longer touches anyone sitting in a car.
+    - Taking the wheel or getting into a car clears an old step-out.
+- **IntelEngine's business visits can use the World Registry.** The visit prompt gets at most 6 short lines (about 100 tokens): the gangs with turf around the business and the businesses nearby, each with its real owner. The visitors may come from one of them, or be sent by its owner, named exactly; otherwise IntelEngine makes up its own as before. Only with the World Registry on, and not when a nemesis already sent them.
+- **Telling a companion to go now makes them leave.** "Fuck off. Leave." got "Pura verga, man. I'm goin'.", with no action, so he said he was going and stayed. Now, when you tell them to go ("leave", "get lost", "fuck off", "you're fired"...; never a bare "go" or "get out", as in "Go! Go!" in a getaway) and their answer agrees ("I'm goin'", "I'm out", "fine, whatever"), StopFollowing runs. It doesn't run on "don't leave", on "get back in the car", or when they refuse.
+
 ## 2.5.8
 
 - **Companion → Orders → Activities...** replaces Loot & Bags. It holds Mingle, Sandbox, Make a Plan and Invite Friend. Grab the Loot, Store the Bags and Drive to the Fence are no longer in the menu; their order IDs stay for F3, the API and saves. Give Bag and Take Bag are unchanged.
