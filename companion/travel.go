@@ -462,6 +462,13 @@ func entityInfo(id string) (entInfo, bool) {
 	if err != nil {
 		return e, false
 	}
+	// (2.5.3) an answer that doesn't parse, or doesn't say whether it exists, is no answer: unknown, never "gone"
+	var chk struct {
+		Exists *bool `json:"exists"`
+	}
+	if json.Unmarshal(b, &chk) != nil || chk.Exists == nil {
+		return entInfo{}, false
+	}
 	_ = json.Unmarshal(b, &e) // exists, x, y, z, mk, drv (field names match case-insensitively)
 	return e, true
 }

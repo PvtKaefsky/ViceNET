@@ -47,6 +47,9 @@ func worldNotes(n NPC, target string) []string {
 	}
 	var out []string
 	out = append(out, worldSelfNotes(n)...)
+	if said == "" || !commercialTalkRe.MatchString(said) { // (2.5.4) a shareholder's companies (in full when asked)
+		out = append(out, corporateOwnershipNote(n)...)
+	}
 	if ps := policeSwayNote(n); ps != "" { // (2.3.9) an official who can call the police off
 		out = append(out, ps)
 	}
@@ -64,6 +67,15 @@ func worldNotes(n NPC, target string) []string {
 	work, hasWork := npcWorkplaceOwner(n, currentWorld())
 	if hasWork {
 		out = append(out, work.statement)
+		// (2.5.2) asked what business they work for: its name exactly as it's on record (the player buys it by it)
+		bn := firstNonEmpty(work.business.Name, work.site, work.property.Name)
+		if bn != "" {
+			where := ""
+			if work.property.Name != "" && !strings.EqualFold(work.property.Name, bn) {
+				where = " (in " + work.property.Name + ")"
+			}
+			out = append(out, fmt.Sprintf("[WHERE YOU WORK] Asked what business you work for, or what this place is: always say it plainly, by its name exactly as: \"%s\"%s. Never another name for it.", bn, where))
+		}
 	}
 	// (2.4.2) nobody claims a business that isn't theirs on record, or invents its people
 	if said != "" && bizTalkRe.MatchString(said) {
@@ -88,7 +100,8 @@ func worldNotes(n NPC, target string) []string {
 		if gangTopicRe.MatchString(said) {
 			out = append(out, worldGangNote(n)...)
 		}
-		out = append(out, vipNote(n, said)...) // (2.2.61) the people in power they know personally
+		out = append(out, vipNote(n, said)...)                // (2.2.61) the people in power they know personally
+		out = append(out, commercialContactsNote(n, said)...) // (2.5.4) their companies and business network, asked about
 	}
 	// (2.2.58) real opportunities they could bring up: when asked, and now and then otherwise (one in eight lines)
 	if target == "player" {
@@ -115,7 +128,7 @@ func worldSelfNotes(n NPC) []string {
 		if o := wr.Orgs[of.OrgID]; o != nil {
 			s += " (" + o.Name + ")"
 		}
-		if p := wr.Props[of.PropertyID]; p != nil {
+		if p := canonicalPropertyLocked(of.PropertyID); p != nil {
 			s += ", office at " + p.Name
 		}
 		parts = append(parts, s)

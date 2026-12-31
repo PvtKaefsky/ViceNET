@@ -470,8 +470,10 @@ func TestV230CancelledTurnNothing(t *testing.T) {
 func TestV230SoftGuardrailsNoCall(t *testing.T) {
 	src, _ := os.ReadFile("dialogue.go")
 	s := string(src)
-	if n := strings.Count(s, "reask(msgs)"); n != 2 {
-		t.Fatalf("guardrails that ask again: %d (want 2)", n)
+	// (2.5.5) 3: the vocabulary rules the player sets to "regenerate" (System Prefixes) ask again too, within the
+	// same turn's budget; nothing asks again unless the player made such a rule
+	if n := strings.Count(s, "reask(msgs)"); n != 3 {
+		t.Fatalf("guardrails that ask again: %d (want 3)", n)
 	}
 	if strings.Contains(s, "aboutPresentThird(speech") || strings.Contains(s, "chatStreamHedged") {
 		t.Fatal("a soft guardrail still asks again, or the parallel re-ask is back")

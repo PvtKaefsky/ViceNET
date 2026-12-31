@@ -69,7 +69,7 @@ func actorConnections(n NPC) map[string]any {
 	if vips == nil {
 		vips = []map[string]any{}
 	}
-	return map[string]any{"person": personRef(n), "bonds": bonds, "relations": rels, "notMetYet": notMet, "peopleInPower": vips}
+	return map[string]any{"person": personRef(n), "bonds": bonds, "relations": rels, "notMetYet": notMet, "peopleInPower": vips, "noAutoFamily": n.NoAutoFamily}
 }
 
 // bondMirrorKind: a bond seen from B's side (A is B's parent: B is A's child).
@@ -292,6 +292,7 @@ func apiConnections(h func(string, func(http.ResponseWriter, *http.Request))) {
 		}
 		ok2(w, map[string]any{"vnId": vn, "materialized": true})
 	})
+	apiFamilyRemove(h, person) // (2.5.3)
 	h("DELETE /api/v1/actors/{id}/contacts/{cid}", func(w http.ResponseWriter, r *http.Request) {
 		n, ok := person(w, r.PathValue("id"))
 		if !ok {
@@ -406,6 +407,7 @@ func worldChoicesMore() map[string]any {
 		Z    float64 `json:"z,omitempty"`
 		D    float64 `json:"distanceFt,omitempty"`
 		Dist string  `json:"district,omitempty"`
+		Aka  string  `json:"aka,omitempty"` // (2.5.0) the other names it's known by (searched too)
 	}
 	set := func(base ...string) map[string]bool {
 		m := map[string]bool{}
@@ -443,13 +445,13 @@ func worldChoicesMore() map[string]any {
 		if p.District != "" {
 			districts[p.District] = true
 		}
-		o := opt{ID: id, Name: p.Name, X: p.X, Y: p.Y, Z: p.Z, Dist: p.District}
+		o := opt{ID: id, Name: p.Name, X: p.X, Y: p.Y, Z: p.Z, Dist: p.District, Aka: strings.Join(p.Aliases, "; ")}
 		if (px != 0 || py != 0) && (p.X != 0 || p.Y != 0) {
 			o.D = math.Round(math.Hypot(p.X-px, p.Y-py) * 3.28084)
 		}
 		props = append(props, o)
 		for _, b := range p.Businesses {
-			biz = append(biz, opt{ID: b.ID, Name: b.Name + " (in " + p.Name + ")"})
+			biz = append(biz, opt{ID: b.ID, Name: b.Name + " (in " + p.Name + ")", Aka: strings.Join(b.Aliases, "; ")})
 		}
 	}
 	for id := range wr.Actors {
@@ -543,6 +545,7 @@ type choiceItem struct {
 	ID    string  `json:"id"`
 	Name  string  `json:"name"`
 	DistF float64 `json:"distanceFt,omitempty"`
+	Aka   string  `json:"aka,omitempty"` // (2.5.0)
 }
 
 func choiceItems(v any) []choiceItem {
@@ -580,6 +583,9 @@ func searchChoices(src, q string, ids []string, limit int) []choiceItem {
 	want := map[string]bool{}
 	for _, id := range ids {
 		want[id] = true
+		if c := canonicalPropertyIDFast(id); c != id { // (2.5.0) an old record's ID: the property it is now
+			want[strings.ToLower(c)] = true
+		}
 	}
 	q = strings.ToLower(strings.TrimSpace(q))
 	out := []choiceItem{}
@@ -591,7 +597,7 @@ func searchChoices(src, q string, ids []string, limit int) []choiceItem {
 		case q == "":
 			hit = true
 		default:
-			hit = strings.Contains(strings.ToLower(x.Name), q) || strings.Contains(strings.ToLower(x.ID), q)
+			hit = strings.Contains(strings.ToLower(x.Name), q) || strings.Contains(strings.ToLower(x.ID), q) || strings.Contains(strings.ToLower(x.Aka), q)
 		}
 		if hit {
 			out = append(out, x)

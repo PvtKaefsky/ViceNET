@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"math"
 	"strings"
 	"time"
 )
@@ -76,35 +75,6 @@ func rideBusyNote(key string) []string {
 		return nil
 	}
 	return []string{playerName() + " is in your car, but you're on a job of your own and can't take them anywhere else. If they ask to go somewhere, say no in one short line. Don't promise to drive there."}
-}
-
-// ridePin puts the map marker at the ride's destination, and remembers it as the ride's own unless the player's marker
-// was there already.
-func ridePin(key string, pl Place) {
-	x, y, _, on := waypointNow()
-	if on && math.Hypot(x-pl.X, y-pl.Y) <= markerMove || setWaypoint(pl.X, pl.Y, pl.Z) != nil {
-		return
-	}
-	rideMu.Lock()
-	if r := rides[key]; r != nil {
-		r.pin = &[2]float64{pl.X, pl.Y}
-	}
-	rideMu.Unlock()
-}
-
-// rideUnpin takes the map marker off where the ride r ended before it arrived and the marker is still its own.
-func rideUnpin(r *Ride) {
-	rideMu.Lock()
-	pin, there := r.pin, r.State == "arrived"
-	rideMu.Unlock()
-	if pin == nil || there || activeRide(r.Key) != nil {
-		return
-	}
-	if x, y, _, on := waypointNow(); on && math.Hypot(x-pin[0], y-pin[1]) <= markerMove {
-		req, ch := newReq()
-		sendCmd("WAYPOINT", req, "off")
-		_, _ = awaitReply(req, ch, 3*time.Second)
-	}
 }
 
 // followLost says why the game no longer has a companion as a follower.

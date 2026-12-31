@@ -131,8 +131,9 @@ func companionMenuHold(id string) {
 }
 
 var companionMenuRu = []struct{ page, en, ru string }{
-	{menuTop, "Give Item|Give...|Take...|Handhold|Anims", "Дать предмет|Дать...|Взять...|Взять за руку|Анимации"},
-	{menuTop, "Give Item|Give...|Take...|Let Go|Anims", "Дать предмет|Дать...|Взять...|Отпустить руку|Анимации"},
+	{menuTop, "Give Item|Give...|Take...|Orders|Social...", "Дать предмет|Дать...|Взять...|Приказы|Общение..."},
+	{menuSocial, "Handhold|Animations|||Back", "Взять за руку|Анимации|||Назад"},
+	{menuSocial, "Let Go|Animations|||Back", "Отпустить руку|Анимации|||Назад"},
 	{menuGives, "Give Weapon|Give Bag|||Back", "Дать оружие|Дать сумку|||Назад"},
 	{menuTakes, "Take Weapon|Take Bag|||Back", "Взять оружие|Взять сумку|||Назад"},
 	{"Anims", "Hugs|Kisses|Greetings|Fun|Back", "Объятия|Поцелуи|Приветствия|Веселье|Назад"},
@@ -145,7 +146,7 @@ var companionMenuRu = []struct{ page, en, ru string }{
 }
 
 // companionMenuFrom holds, for each page, the page and the English label that open it.
-var companionMenuFrom = map[string][2]string{menuTop: {"", menuTop}, "Anims": {menuTop, "Anims"}, menuGives: {menuTop, menuGives},
+var companionMenuFrom = map[string][2]string{menuTop: {"", menuTop}, menuSocial: {menuTop, menuSocial}, "Anims": {menuSocial, menuAnimations}, menuGives: {menuTop, menuGives},
 	menuTakes: {menuTop, menuTakes}, menuGive: {menuGives, menuGive}, menuTake: {menuTakes, menuTake},
 	"Hugs": {"Anims", "Hugs"}, "Kisses": {"Anims", "Kisses"}, "Greetings": {"Anims", "Greetings"}, "Fun": {"Anims", "Fun"}}
 
@@ -194,13 +195,13 @@ func Test_MENU_2_RussianPickDoesWhatTheEnglishDoes(t *testing.T) {
 			}
 		}
 	}
-	for _, page := range []string{menuGives, menuTakes, menuAnim} {
-		if f := g.pick(t, n.ID, page, "Назад"); f[2] != menuTop {
+	for page, back := range map[string]string{menuGives: menuTop, menuTakes: menuTop, menuSocial: menuTop, menuAnim: menuSocial} {
+		if f := g.pick(t, n.ID, page, "Назад"); f[2] != back {
 			t.Errorf("Back of %s: %q", page, f)
 		}
 	}
 	updateConfig(func(c *Config) { c.Language = "en" })
-	if f := g.pick(t, n.ID, menuTop, "Анимации"); f[2] != menuAnim {
+	if f := g.pick(t, n.ID, menuSocial, "Анимации"); f[2] != menuAnim {
 		t.Errorf("a page still in Russian after the switch to English: %q", f)
 	}
 }
@@ -385,7 +386,7 @@ func Test_MENU_10_StrangersAndAidInRussian(t *testing.T) {
 	up, down := menuStrangers(t)
 	companionMenuUnqueue()
 	for _, c := range []struct{ id, from, pick, page, en, ru string }{
-		{up.ID, "", "Interact", menuOthers, "Give Item|Zombix|||Anims", "Дать предмет|Зомбикс|||Анимации"},
+		{up.ID, "", "Interact", menuOthers, "Give Item|Follow Me|Get Contact|Zombix|Anims", "Дать предмет|За мной|Взять номер|Зомбикс|Анимации"},
 		{n.ID, menuTop, "Give...", menuGives, "Give Weapon|Give Bag|Zombix||Back", "Дать оружие|Дать сумку|Зомбикс||Назад"},
 		{down.ID, "", "Revive", aidPage, "Adrenaline", "Адреналин"},
 		{up.ID, menuOthers, "Anims", menuAnim, "Hugs|Kisses|Greetings|Fun|Back", "Объятия|Поцелуи|Приветствия|Веселье|Назад"},
@@ -402,7 +403,10 @@ func Test_MENU_10_StrangersAndAidInRussian(t *testing.T) {
 		}
 		ru := strings.Split(c.ru, "|")
 		for i, en := range strings.Split(c.en, "|") {
-			if en == "" || c.id == n.ID && en != aidZombix {
+			if got := companionMenuPick(c.page, ru[i]); got != en {
+				t.Errorf("%s / %s is read as %q", c.page, ru[i], got)
+			}
+			if en == "" || c.id == n.ID && en != aidZombix || en == menuFollow || en == menuContact {
 				continue
 			}
 			var did [2]string

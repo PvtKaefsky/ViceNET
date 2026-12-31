@@ -39,8 +39,9 @@ func TestOwnedPlaceHireAndBlip242(t *testing.T) {
 	if n, x, y, _, ok := resolveWork(b.Name + placeYours); !ok || n != b.Name || x != p.X || y != p.Y {
 		t.Fatalf("resolves to it: %s %v %v", n, x, y)
 	}
-	if _, ok := wantedPlaceBlips()["wp:"+strings.ToLower(b.Name)]; !ok {
-		t.Fatal("on the map")
+	// (2.5.0) its blip is keyed by the building's identity (the same blip whatever it's called)
+	if _, ok := wantedPlaceBlips()["wp:property:"+p.ID]; !ok {
+		t.Fatalf("on the map: %v", wantedPlaceBlips())
 	}
 }
 

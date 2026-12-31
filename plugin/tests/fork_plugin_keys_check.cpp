@@ -21,7 +21,7 @@ bool key(uint32_t vk, bool down) {
     return passed;
 }
 bool replayed(uint32_t alt, uint32_t vk) {
-    return !key(vk, true) && g_held[alt] && g_held[vk] && g_lastForwarded.vkCode == vk;
+    return !key(vk, true) && g_osKeys[alt] && g_osKeys[vk] && g_lastForwarded.vkCode == vk;
 }
 void tap(uint32_t vk) { key(vk, true); key(vk, false); }
 uint32_t typed(uint32_t vk) {
@@ -51,33 +51,33 @@ void layoutSwitch() {
     CHECK("PLUG-5", spaces(from) == 0);
     CHECK("PLUG-5", typed('A') == 'a');
     CHECK("PLUG-5", typed(SPACE) == ' ');
-    key(LWIN, true); g_held[LWIN] = false;
-    CHECK("PLUG-5", typed(SPACE) == ' ' && !g_held[SPACE]);
+    key(LWIN, true); g_osKeys[LWIN] = false;
+    CHECK("PLUG-5", typed(SPACE) == ' ' && !g_osKeys[SPACE]);
     key(LWIN, false);
     g_capture = false;
 }
 bool sentWith(uint32_t mod, const char* field) {
     forwardKeys(); flushPipe(); g_sentN = 0; g_sent[0] = 0;
     key(mod, true); tap('C'); forwardKeys(); flushPipe();
-    bool ok = sentHas(field) && !g_held[mod];
+    bool ok = sentHas(field) && !g_osKeys[mod];
     key(mod, false);
     return ok;
 }
 void keptFromGame() {
     g_capture = true; g_layoutRu = 0; g_languageHotkey = "3";
     const uint32_t kept[] = {LSHIFT, 0xA1, LCTRL, 0xA3, LALT, 0xA5, SPACE};
-    for (uint32_t vk : kept) CHECK("PLUG-25", !key(vk, true) && !key(vk, true) && !key(vk, false) && !g_held[vk]);
+    for (uint32_t vk : kept) CHECK("PLUG-25", !key(vk, true) && !key(vk, true) && !key(vk, false) && !g_osKeys[vk]);
     key(LSHIFT, true);
-    CHECK("PLUG-25", typed('A') == 'A' && !g_held[LSHIFT]);
+    CHECK("PLUG-25", typed('A') == 'A' && !g_osKeys[LSHIFT]);
     key(LSHIFT, false);
     CHECK("PLUG-25", typed('A') == 'a');
     CHECK("PLUG-25", sentWith(LSHIFT, "\"shift\":true") && sentWith(LCTRL, "\"ctrl\":true") && sentWith(LALT, "\"alt\":true"));
     key(LWIN, true); key(SPACE, true);
-    CHECK("PLUG-25", !g_held[SPACE] && g_lastForwarded.vkCode != LWIN);
+    CHECK("PLUG-25", !g_osKeys[SPACE] && g_lastForwarded.vkCode != LWIN);
     key(SPACE, false);
     CHECK("PLUG-25", key(LWIN, false));
     key(LWIN, true); key(LSHIFT, true);
-    CHECK("PLUG-25", !g_held[LSHIFT] && g_lastForwarded.vkCode != LWIN);
+    CHECK("PLUG-25", !g_osKeys[LSHIFT] && g_lastForwarded.vkCode != LWIN);
     key(LSHIFT, false); key(LWIN, false);
     g_capture = false;
     for (uint32_t vk : kept) CHECK("PLUG-25", key(vk, true) && key(vk, false));
@@ -112,26 +112,26 @@ void configuredHotkey() {
 void altTab() {
     g_capture = true;
     key(LALT, true);
-    CHECK("PLUG-27", !g_held[LALT] && !key('W', true) && !key('W', false));
+    CHECK("PLUG-27", !g_osKeys[LALT] && !key('W', true) && !key('W', false));
     CHECK("PLUG-27", replayed(LALT, TAB) && key(TAB, true));
-    CHECK("PLUG-27", key(TAB, false) && key(LALT, false) && !g_held[LALT] && !g_held[TAB]);
+    CHECK("PLUG-27", key(TAB, false) && key(LALT, false) && !g_osKeys[LALT] && !g_osKeys[TAB]);
     const uint32_t passed[] = {0x1B, 0x70, 0x73, 0x7B};
     for (uint32_t vk : passed) {
         key(LALT, true);
-        CHECK("PLUG-27", replayed(LALT, vk) && key(vk, false) && key(LALT, false) && !g_held[LALT] && !g_held[vk]);
+        CHECK("PLUG-27", replayed(LALT, vk) && key(vk, false) && key(LALT, false) && !g_osKeys[LALT] && !g_osKeys[vk]);
     }
     key(0xA5, true);
-    CHECK("PLUG-27", replayed(0xA5, TAB) && !g_held[LALT] && key(TAB, false) && key(0xA5, false) && !g_held[0xA5]);
+    CHECK("PLUG-27", replayed(0xA5, TAB) && !g_osKeys[LALT] && key(TAB, false) && key(0xA5, false) && !g_osKeys[0xA5]);
     key(LALT, true);
-    CHECK("PLUG-27", replayed(LALT, TAB) && key(LALT, false) && key(TAB, false) && !g_held[LALT] && !g_held[TAB]);
+    CHECK("PLUG-27", replayed(LALT, TAB) && key(LALT, false) && key(TAB, false) && !g_osKeys[LALT] && !g_osKeys[TAB]);
     key(LCTRL, true); key(LALT, true);
-    CHECK("PLUG-27", !key(TAB, true) && !key(TAB, false) && !g_held[LALT]);
+    CHECK("PLUG-27", !key(TAB, true) && !key(TAB, false) && !g_osKeys[LALT]);
     key(LALT, false); key(LCTRL, false);
     key(LALT, true); key(TAB, true);
     g_focus = false; key(TAB, false); key(LALT, false);
-    CHECK("PLUG-27", !g_held[LALT] && !g_held[TAB]);
+    CHECK("PLUG-27", !g_osKeys[LALT] && !g_osKeys[TAB]);
     key(LALT, true); g_focus = true;
-    CHECK("PLUG-27", key(LALT, false) && !g_held[LALT]);
+    CHECK("PLUG-27", key(LALT, false) && !g_osKeys[LALT]);
     g_capture = false;
 }
 void heldModifier() {
@@ -139,10 +139,10 @@ void heldModifier() {
     const uint32_t held[] = {LSHIFT, LCTRL, LALT, SPACE};
     for (uint32_t vk : held) {
         key(vk, true); g_capture = true;
-        CHECK("PLUG-6", !key(vk, true) && key(vk, false) && !g_held[vk]);
+        CHECK("PLUG-6", !key(vk, true) && key(vk, false) && !g_osKeys[vk]);
         key(vk, true); g_capture = false;
         key(vk, false);
-        CHECK("PLUG-6", !g_held[vk] && !g_shift && !g_ctrl && !g_alt);
+        CHECK("PLUG-6", !g_osKeys[vk] && !g_shift && !g_ctrl && !g_alt);
     }
 }
 void heldKey() {

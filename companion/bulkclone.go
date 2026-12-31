@@ -168,8 +168,8 @@ func registerBulkClone(mux *http.ServeMux) {
 			return
 		}
 		p := firstNonEmpty(in.Provider, C().TTSEngine)
-		if p != "inworld" && p != "elevenlabs" {
-			fail(w, 400, "pick Inworld or ElevenLabs as the voice engine first")
+		if p != "inworld" && p != "elevenlabs" && p != "fishaudio" {
+			fail(w, 400, "pick Inworld, ElevenLabs or Fish Audio as the voice engine first")
 			return
 		}
 		if err := bulkCloneStart(p); err != nil {

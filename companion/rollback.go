@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -52,7 +51,7 @@ func tlLoadLocked() {
 		return
 	}
 	tlLoaded, tlSamples = C().SaveChain, nil
-	if b, err := os.ReadFile(tlFile()); err == nil {
+	if b, err := readSave(tlFile()); err == nil {
 		_ = json.Unmarshal(b, &tlSamples)
 	}
 }
@@ -62,8 +61,7 @@ func tlSaveLocked() {
 		tlSamples = tlSamples[len(tlSamples)-20000:]
 	}
 	if b, err := json.Marshal(tlSamples); err == nil {
-		_ = os.WriteFile(tlFile()+".tmp", b, 0o644)
-		_ = os.Rename(tlFile()+".tmp", tlFile())
+		_ = writeSave(tlFile(), b)
 	}
 }
 
@@ -250,6 +248,7 @@ func rollbackAnswer(wipe bool) (rollbackAsk, bool) {
 	memDirty = true
 	memMu.Unlock()
 	saveMemories()
+	rollbackExperiences(cut) // (2.5.5) the experiences after it go, and everything learned from them is rebuilt
 	npcMu.Lock()
 	for _, n := range npcs {
 		var keep []DiaryEntry

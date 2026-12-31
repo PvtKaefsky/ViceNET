@@ -102,7 +102,7 @@ func suggestAskPlace(key string, l []string) []string {
 		if m.From != "npc" {
 			continue
 		}
-		if !namesPlace(m.Text) {
+		if !mentionsPlace(m.Text) {
 			break
 		}
 		where := placeAskWhere

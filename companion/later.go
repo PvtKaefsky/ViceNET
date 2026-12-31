@@ -216,6 +216,7 @@ func planLater(n NPC, kind, place, dest string, at time.Time) (*Meeting, error) 
 	}
 	m := &Meeting{ID: phoneData.NextID, Key: n.Key, VNID: n.VNID, Name: n.Name, Place: place, Created: time.Now(), State: "scheduled", Kind: kind, At: at, Dest: dest}
 	phoneData.NextID++
+	go expectationFromCommitment(m.Key, "player", fmt.Sprintf("meeting:%d", m.ID), "meeting up at "+m.Place, true) // (2.5.5)
 	phoneData.Meetings = append(phoneData.Meetings, m)
 	savePhoneLocked()
 	phoneMu.Unlock()

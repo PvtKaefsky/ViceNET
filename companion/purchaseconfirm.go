@@ -33,7 +33,7 @@ func purchasePopup(acqID string, by NPC) {
 		}
 		acq := *a
 		_, b := businessByIDLocked(a.BusinessID)
-		p := wr.Props[a.PropertyID]
+		p := canonicalPropertyLocked(a.PropertyID)
 		seller := ownerNameLocked(a.SellerID)
 		buildingOwner := ""
 		if p != nil {

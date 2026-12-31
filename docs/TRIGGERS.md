@@ -79,6 +79,14 @@ Every event has `originator`, `originator_name`, `target`, `target_name`, `text`
 | `car_refueled` | Gas stop | The player stopped for gas and filled up their car (2.0.90). | `from` (number): tank before (0-1); `to` (number): tank after (0-1) |
 | `car_repaired` | Car repaired | The player had their car repaired (2.0.90). | none |
 | `car_resprayed` | Car resprayed | The player had their car resprayed, maybe repaired too or to lose the cops (2.0.90). | `repaired` (bool): repaired as well; `lost_cops` (bool): the wanted level dropped with it |
+| `companion_order_cancelled` | Companion order cancelled | A companion's order was cancelled. | `vn_id` (string): ; `order_id` (string): ; `order_type` (string): ; `state` (string): |
+| `companion_order_completed` | Companion order completed | A companion finished an order (checked in the game). | `vn_id` (string): ; `order_id` (string): ; `order_type` (string): ; `state` (string): |
+| `companion_order_failed` | Companion order failed | A companion's order couldn't be done, and why. | `vn_id` (string): ; `order_id` (string): ; `order_type` (string): ; `state` (string): |
+| `companion_order_paused` | Companion order paused | A companion's order waits (a fight). | `vn_id` (string): ; `order_id` (string): ; `order_type` (string): ; `state` (string): |
+| `companion_order_progress` | Companion order progress | A companion's order moved on to its next step. | `vn_id` (string): ; `order_id` (string): ; `order_type` (string): ; `state` (string): |
+| `companion_order_started` | Companion order started | A companion started an order the player gave them (Companion menu, F3, AI, API). | `vn_id` (string): ; `order_id` (string): ; `order_type` (string): ; `state` (string): |
+| `companion_returned` | Companion returned | A companion told to come back is back with the player. | `vn_id` (string): ; `order_id` (string): ; `order_type` (string): ; `state` (string): |
+| `companion_vehicle_delivered` | Companion brought the car | A companion drove the player's car to them (Bring My Car). | `vn_id` (string): ; `order_id` (string): ; `order_type` (string): ; `state` (string): |
 | `county_change` | Entered another county | The player crossed into another county (county lines from the lore pack) (2.1.2). | `from` (string): the county they left; `to` (string): the county they're in now |
 | `death` | Death | Someone died nearby. | none |
 | `dialogue` | NPC dialogue | An NPC said something (AI line). | `speaker` (string): who spoke; `dialogue` (string): the line; `listener` (string): who it was for; `source` (string): ai \| text \| voice \| vanilla |

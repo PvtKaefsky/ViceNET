@@ -30,7 +30,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -295,6 +294,11 @@ func actEndLocked(a *ActivitySession, status string) {
 		typ = "activity_abandoned"
 	}
 	go actEmit(typ, *a)
+	if a.Type == "suspected_robbery" { // (2.5.4) remembered whatever came of it: done, given up, out of hand
+		go experienceFromActivity(*a)
+	} else {
+		go generalExperienceFromActivity(copyActivity(a)) // (2.5.5) every other activity too (dining, drinks, outings, care...)
+	}
 	if status == "completed" && a.Confidence >= 0.6 {
 		go actFinish(*a)
 	}
@@ -1018,18 +1022,33 @@ func sxLoadLoop() {
 		sxMu.Lock()
 		if f != sxPath {
 			sxPath, sxList = f, nil
-			if b, err := os.ReadFile(f); err == nil {
+			if b, err := readSave(f); err == nil {
 				_ = json.Unmarshal(b, &sxList)
 			}
 			sxDirty = false
 		} else if sxDirty {
 			if b, err := json.MarshalIndent(sxList, "", " "); err == nil {
-				_ = os.WriteFile(f+".tmp", b, 0o644)
-				_ = os.Rename(f+".tmp", f)
+				_ = writeSave(f, b)
 			}
 			sxDirty = false
 		}
 		sxMu.Unlock()
 		time.Sleep(time.Minute)
 	}
+}
+
+// copyActivity (2.5.5): a copy safe to read from another goroutine (its maps and slices too).
+func copyActivity(a *ActivitySession) ActivitySession {
+	c := *a
+	c.Involvement, c.Names = map[string]string{}, map[string]string{}
+	for k, v := range a.Involvement {
+		c.Involvement[k] = v
+	}
+	for k, v := range a.Names {
+		c.Names[k] = v
+	}
+	c.Evidence = append([]actEvidence(nil), a.Evidence...)
+	c.Contra = append([]actEvidence(nil), a.Contra...)
+	c.seenKeys = nil
+	return c
 }

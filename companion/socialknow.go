@@ -12,7 +12,6 @@ package main
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -55,7 +54,7 @@ func socialLoadLocked() {
 	}
 	socialPath = f
 	socialData.Learned = map[string]map[string]nameSource{}
-	if b, err := os.ReadFile(f); err == nil {
+	if b, err := readSave(f); err == nil {
 		_ = json.Unmarshal(b, &socialData)
 	}
 	if socialData.Learned == nil {
@@ -68,8 +67,7 @@ func socialSaveLocked() {
 	if err != nil || socialPath == "" {
 		return
 	}
-	_ = os.WriteFile(socialPath+".tmp", b, 0o644)
-	_ = os.Rename(socialPath+".tmp", socialPath)
+	_ = writeSave(socialPath, b)
 }
 
 // noteNameLearned: knower (relation key) learned who's name (relation key) through source. Once per pair: the

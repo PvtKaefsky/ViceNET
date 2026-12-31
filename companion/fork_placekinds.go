@@ -30,7 +30,7 @@ var (
 
 	saidPlaceIn = time.Minute
 
-	placeKinds = []plainKind{
+	plainKinds = []plainKind{
 		townKind: newPlainKind(`city|cities|town|towns`, `город|городок|городк|городишк`, ``, ``),
 		newPlainKind(`beach|beaches|seaside|sea|ocean`, `пляж|мор|океан|берег мор`, `^beach volleyball$|^beach party site$|^crystal beach club$|^bar in beach tipsy|beira-mar|areia suave`, ``),
 		newPlainKind(`hospital|hospitals|clinic|emergency room|medical center`, `больниц|госпитал|клиник|медцентр|травмпункт`, `hospital|medical center|health c`, ``),
@@ -55,7 +55,7 @@ var (
 		newPlainKind(`marina|pier|dock|docks`, `пирс|причал|пристан`, `marina|\bpier\b|\bdocks?\b`, `dry dock`, "Transport"),
 		newPlainKind(`train station|railway station`, `вокзал|железнодорожн станци`, `train station|^ambrosia station$|^tequesta station$`, ``, "Transport"),
 		newPlainKind(`park|parks`, `парк`, `\bpark\b`, `car park|rv park|racetrack|raceway|tennis`, "Entertainment & Leisure", "Nature & Landmarks"),
-		newPlainKind(`mechanic|garage|auto repair|repair shop|body shop`, `автосервис|автомастерск`, `auto repair|pay 'n' spray|customs$`, ``),
+		newPlainKind(`mechanic|garage|auto repair|repair shop|body shop`, `автосервис|автомастерск`, `\b(?:`+repairShops+`)\b`, `abandoned|motorcycle`),
 		newPlainKind(`barber|barbershop|hairdresser|hair salon`, `парикмахерск|барбершоп`, `barber|\bhair\b`, ``, "Services", "Shops"),
 		newPlainKind(`tattoo|tattoo parlor|tattoo shop`, `тату|тату салон|татусалон`, `tattoo`, ``, "Services"),
 		newPlainKind(`pawn shop|pawnshop`, `ломбард`, `pawn`, ``, "Shops"),
@@ -91,9 +91,9 @@ func kindFills(w string) bool { return kindFillRe.MatchString(strings.ToLower(w)
 // kindOf returns the kind of place that a phrase of general words alone names, such as "the nearest beach", or nil.
 func kindOf(phrase string) *plainKind {
 	words := slices.DeleteFunc(kindWords(strings.ReplaceAll(strings.ToLower(phrase), "ё", "е")), kindFillRe.MatchString)
-	for i := range placeKinds {
-		if placeKinds[i].words.MatchString(strings.Join(words, " ")) {
-			return &placeKinds[i]
+	for i := range plainKinds {
+		if plainKinds[i].words.MatchString(strings.Join(words, " ")) {
+			return &plainKinds[i]
 		}
 	}
 	return nil
@@ -135,7 +135,7 @@ func plainPlace(q string, s *Snapshot) (Place, bool) {
 }
 
 func nearestOfKind(k *plainKind, s *Snapshot) (Place, bool) {
-	if k == &placeKinds[townKind] {
+	if k == &plainKinds[townKind] {
 		return nearestTown(s)
 	}
 	near := closestPlace(s.Player.X, s.Player.Y, k.has)
@@ -215,7 +215,7 @@ func districtPoint(name string) (Place, bool) {
 // isOne reports whether name is the name of a place or town of the kind k.
 func (k *plainKind) isOne(name string) bool {
 	return slices.ContainsFunc(places, func(p Place) bool {
-		if k == &placeKinds[townKind] {
+		if k == &plainKinds[townKind] {
 			return strings.EqualFold(townOf(p), name)
 		}
 		return strings.EqualFold(p.Name, name) && k.has(p)

@@ -120,6 +120,24 @@ func applyBehaviour(p *Package) {
 }
 
 // unregisterPackage removes one package now (SkyrimNet UnregisterPackage).
+// unregisterPackageOwned (2.5.8): the package only if it is still the one source put on (an older order's end
+// never takes a newer order's package away).
+func unregisterPackageOwned(actor, name, source string) bool {
+	a := pkgActor(actor)
+	pkgMu.Lock()
+	mine := false
+	for _, x := range pkgs[a] {
+		if x.Name == name {
+			mine = x.Source == source
+		}
+	}
+	pkgMu.Unlock()
+	if !mine {
+		return false
+	}
+	return unregisterPackage(actor, name)
+}
+
 func unregisterPackage(actor, name string) bool {
 	actor = pkgActor(actor)
 	pkgMu.Lock()

@@ -149,6 +149,25 @@ Entity fmDownAimed() {
     }
     return best;
 }
+// (2.5.7) somebody on the list sitting in a car he aims at with the focus button held (8 m, within 25 degrees of the
+// camera's line): the game's own focus doesn't take people inside vehicles, so the menu wouldn't open on them
+Entity fmCarAimed() {
+    if (!fmButton()) return Entity{};
+    Entity me = PLAYER::PLAYER_PED_ID(), best{};
+    Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE), cc = CAM::GET_FINAL_RENDERED_CAM_COORD(), cr = CAM::GET_FINAL_RENDERED_CAM_ROT(2);  // radians
+    float cp = vnCos(cr.x), fx = -vnSin(cr.z) * cp, fy = vnCos(cr.z) * cp, fz = vnSin(cr.x), bc = 0.906f;  // cos 25
+    for (int i = 0; i < g_fmForN; ++i) {
+        const Entity& e = g_fmFor[i];
+        if (g_fmDown[i] || !ENTITY::DOES_ENTITY_EXIST(e) || !PED::IS_PED_IN_ANY_VEHICLE(e, FALSE, FALSE, FALSE)) continue;
+        Vector3 b = ENTITY::GET_ENTITY_COORDS(e, FALSE);
+        if (dist3(mc, b) > 8.0f) continue;
+        float dx = b.x - cc.x, dy = b.y - cc.y, dz = b.z - cc.z, d = dist3(cc, b);
+        if (d < 0.1f) continue;
+        float c = (dx * fx + dy * fy + dz * fz) / d;
+        if (c > bc) { bc = c; best = e; }
+    }
+    return best;
+}
 bool fmHas(const Entity& p) { for (int i = 0; i < g_fmForN; ++i) if (g_fmFor[i] == p) return true; return false; }
 // PMPAGE <id> <page> <a|b|...>: the answer to a choice; no page: it is done, the menu closes
 void fmPage(const Entity& p, const char* page, const char* labels) {
@@ -169,6 +188,7 @@ void fmStep(uint64_t now) {
     Entity p = g_capture || g_phoneOut ? Entity{} : fmFocus();
     if (p.valid() && !fmHas(p)) p = Entity{};
     if (!p.valid() && !g_capture && !g_phoneOut) p = fmDownAimed();  // a body on the ground: the game's focus doesn't take it
+    if (!p.valid() && !g_capture && !g_phoneOut) p = fmCarAimed();   // (2.5.7) nor somebody sitting in a car
     if (p.valid() || (f.on.valid() && fmButton())) f.seenAt = now;
     if (f.on.valid() && (!ENTITY::DOES_ENTITY_EXIST(f.on) || (p.valid() && !(p == f.on)) || now - f.seenAt > FM_LOST_MS)) fmDrop();
     if (f.on.valid() && f.page[0] && f.calm && !f.askedAt && fmFight(f.on)) fmDrop();  // a fight began: back to the option alone

@@ -63,6 +63,9 @@ type wpBoundary struct {
 	Radius float64 `json:"radius"`
 }
 
+// wpHoldAt (2.5.2): when each employee was last put back on their spot after falling through the floor (wplMu)
+var wpHoldAt = map[string]time.Time{}
+
 type staffAct struct {
 	next     time.Time
 	lastScen uint32
@@ -451,6 +454,38 @@ func staffSandboxTick() {
 		}
 		p, ok := s.ped(n.ID)
 		if !ok || p.Dead || p.Combat || p.Veh || s.distToPlayer(p) > 150 {
+			continue
+		}
+		// (2.5.2) fallen through the floor (under their place's floor: the game let the floor go while loading):
+		// put back on their spot inside and held there until the floor's loaded, never left to drop under the map
+		wplMu.Lock()
+		lastHold := wpHoldAt[e.Key]
+		wplMu.Unlock()
+		// (5 m below the lowest floor known there: someone on the street under an upstairs café isn't "fallen")
+		fz := placeFloorZ(e.WorkName, e.WorkZ)
+		low := fz
+		for _, a := range nativeWorkAnchors(e) {
+			if a.FloorZ != 0 && (low == 0 || a.FloorZ < low) {
+				low = a.FloorZ
+			}
+		}
+		if sp, ok := innerOf(e.WorkName); ok && sp.Z != 0 && (low == 0 || sp.Z < low) {
+			low = sp.Z
+		}
+		if fz != 0 && low != 0 && p.Z < low-5 && math.Hypot(p.X-e.WorkX, p.Y-e.WorkY) < 60 && time.Since(lastHold) > 20*time.Second {
+			gx, gy, gz := e.WorkX, e.WorkY, fz
+			if pos, h, ok := pickNativeWorkAnchor(e, s); ok {
+				gx, gy, gz = pos.X, pos.Y, pos.Z
+				releaseNativeWorkAnchor(pos)
+				_ = h
+			} else if sp, ok := innerOf(e.WorkName); ok {
+				gx, gy, gz = sp.X, sp.Y, sp.Z
+			}
+			wplMu.Lock()
+			wpHoldAt[e.Key] = time.Now()
+			wplMu.Unlock()
+			sendCmd("STAFFHOLD", n.ID, fmt.Sprintf("%.2f,%.2f,%.2f", gx, gy, gz+pedRootUp), "0")
+			wpNote(fmt.Sprintf("%s was below %s's floor (fallen through): put back on their spot and held until the floor loads", n.Name, e.WorkName))
 			continue
 		}
 		// (2.4.5) kept to recorded premises: at work means inside them (the asi walks them back otherwise)

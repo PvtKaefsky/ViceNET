@@ -1,5 +1,277 @@
 # ViceNet changelog
 
+## 2.5.8
+
+- **Companion → Orders → Activities...** replaces Loot & Bags. It holds Mingle, Sandbox, Make a Plan and Invite Friend. Grab the Loot, Store the Bags and Drive to the Fence are no longer in the menu; their order IDs stay for F3, the API and saves. Give Bag and Take Bag are unchanged.
+  - **The companion answers each choice out loud.** The choice is treated as you asking them, and they answer in their own words. Only one person answers. Nothing starts until their answer has actually played: an answer that is dropped, refused, unclear or cut by a guardrail starts nothing. Each request runs at most once (retries, a second click and regenerated lines can't repeat it). If they never answer, one notice says nothing was started.
+  - **Mingle:** the companion walks up to people nearby and starts real conversations through the normal dialogue. The other person can answer, ignore them or turn them away. They go to one person at a time and don't go back to the same person for a while. Two companions never go to the same person. Nobody becomes a friend just by being picked.
+  - **Sandbox:** the companion does things the game can really do around them: a seat, what people nearby are doing, asking for something at a counter, or a chat with someone. The choice depends on their traits and mood, and they don't repeat what they just did. It works without the AI. Only what the game confirms is remembered as done.
+  - **Mingle and Sandbox details:**
+    - They are companion orders and AI actions of the same names. The companion stays recruited the whole time.
+    - They end on Come Back to Me, when you get in a car or walk off, in danger, when the time is up, or when they've done what they wanted.
+    - The Game Master and Agency leave them alone meanwhile, and your conversation with them always comes first.
+    - The F3 Companion Orders screen shows what they're doing.
+  - **Make a Plan:** they propose one outing with PlanHangout. Nothing starts until you agree, and a plan that already exists isn't made twice.
+  - **Invite Friend:** they name someone they really know and actually invite them (an outing they're on takes them too). Nobody new is made up in their place, and nobody is said to be "on the way" unless a real visit started.
+  - In a car, only Make a Plan and Invite Friend are offered.
+  - Settings (dashboard → The game's own UI): Mingle and Sandbox durations (real minutes, default 5 and 10), how far they go (50 m), lines per conversation (6), before the same person again (300 s), the idle look-around (15 s), and "companions may start Mingle or Sandbox on their own" (off by default).
+- **Take the Wheel works whether or not someone is in a car.**
+  - They're riding in your car and you got out: they move over to the driver's seat.
+  - They're in another car: they get out and walk to yours.
+  - You're driving and they aren't riding with you: they get out of their car (if they're in one), come aboard, and the seats swap once the car stops.
+- **Give... and Take... in a car:**
+  - Give Weapon and Take Weapon move the gun straight from one loadout to the other (the game's own remove and give, no hand-over animation).
+  - Take Bag happens once you're both out of the car, because the game carries a bag on foot only. You're told so.
+- **In a fight:** if the game refuses the gun hand-over, the gun still changes hands, without the animation. The game's own rules still hold (the only pistol, the same gun twice). Give Bag and Take Bag were never blocked in a fight.
+- **New actions: HolsterWeapon, DrawWeapon.** HolsterWeapon puts away whatever is in their hand; DrawWeapon pulls out their gun and keeps it out. **DropYourGun** now also drops a gun that is put away (it is drawn and dropped). The dropped gun is no longer theirs and isn't given back on their next spawn.
+- **A cop telling you you're under arrest now calls it in.** Lines like "I'm arresting you", "you're still under arrest" or "hands on the car" raise your wanted level, and you get the "called it in" notice. The AI kept choosing nothing, so the arrest was only words. A threat ("or I'll arrest you") doesn't count, and it happens once per cop in 3 minutes.
+- **Fixed: grudges never started.** 2.5.5 added the Nemesis chance without a default, so it was saved as 0% and no grudge ever started. It is 50% again, and a saved 0 is reset once. The longest-stay setting likewise shows its real 90.
+
+## 2.5.7
+
+- **The Companion and Interact menus work on people sitting in a car.** It doesn't matter whether they're in a car, you are, or both. The game doesn't put people inside vehicles in focus, so ViceNet opens the menu itself when you hold the focus button and aim at someone on the list who is sitting in a car (within about 26 ft, within 25° of where the camera points). In a car the menu only offers what can be done through a car: orders, Follow Me and Get Contact. It leaves out giving or taking items, Social, Anims, holding hands and Zombix. On foot the menus are unchanged.
+- **Interact menu: "Follow Me" and "Get Contact".**
+  - **Follow Me:** they become your companion, the same as running FollowPlayer from the dashboard. Someone who came to hurt you still never joins.
+  - **Get Contact:** they give you their number, the same as running it from the dashboard. If you already have it, a notice says so.
+  - Both options are for adults only. Under-18s still only get Give Item.
+- **The NPC voice volume slider now works.** VISE's volume value was capped at 1.25, so above 125% the setting only made voices carry further: 130% and 300% sounded the same up close. Now the setting is applied to the voice itself. Below 100% the voice is turned down; above it, the voice is made louder through a soft limiter so it doesn't clip. VISE then plays every line at its own volume of 1.0. The carry above 125% stays as before.
+- **No more "ViceNet" in the game.** The mod's own bookkeeping ("got package ViceNet_TalkPackage") was reaching people's memory of what just happened, and Reggie said "ViceNet talkin' 'bout some new traffic cams". Those events no longer reach people's prompts, event lists or scenes. As a last safety net, a sentence that names ViceNet, or one of its IDs (vn-0807), is left out of anything an NPC says or texts.
+- **Not changed:** the game's own label on the person in focus ("DRIVER", "PEDESTRIAN"). The game's native list has no documented call to rename it, and an undocumented call could crash the game.
+
+## 2.5.6
+
+### Bring My Car in a fight
+- Bring My Car now works during a fight. You can order it from the menu, the F3 page or by asking.
+- The companion breaks off from the fight: for 40 seconds at a time they don't join in or react to threats. They go for your car and drive it to you.
+- If the fight is still going, the break is renewed and the step they were on (getting in, driving) is given again.
+- Other orders still wait for a fight to end.
+
+## 2.5.5
+
+### Fixes
+- **Automatic bios:** with "Write a character bio the first time you talk to someone" off, ViceNet no longer writes bios on its own. Someone becoming persistent now keeps what their quick bio says, without an AI call. A bio is only rewritten to correct an occupation when automatic bios are on.
+- **Frightened people:** someone who is running, cowering or has a gun on them is no longer pulled into a Game Master small-talk scene. This is checked again right before the scene plays and before every line, so they react to what's happening to them instead.
+- **Slow reactions (driving, gifts):** reactions to what just happened (a crash, a scary ride, a gift) now come before Game Master small talk. A scene that's playing stops when someone has something to react to. No Game Master scene starts among people riding with you at very high speed or right after a crash. Comments made afterwards are phrased in the past tense.
+- **Who's driving:** passengers in your car are told who is at the wheel, so a companion no longer talks as if she's driving while you are.
+- **Visits:** a visitor who already called out a greeting on the way over doesn't greet a second time on arrival; they carry straight on to why they came. The person they came to see now always answers them.
+- **Business visits:** polite refusals ("I'll take my chances", "I'm good, thanks", "no thanks", "I'll pass") now count as a no. If the refusal ending describes violence (smashing, wrecking, attacking), the crew turns hostile and fights, whatever label the plan gave it.
+
+### New settings
+- **Conversations only (all events off)** (Settings → Events & narration, and the in-game settings page): switches off every event system at once. Talking stays. Your own settings are kept and come back when you turn it off.
+- **Longest stay at one place** (Missions & Hangouts → Settings, default 90 game minutes): hangout and job steps that make you stay somewhere never ask for longer than this.
+- **Grudge chance** (Settings → Hostile visitors, default 50%): how often threatening, insulting or attacking someone starts a grudge (nemesis). Someone who already holds one keeps it.
+
+### System Prefixes
+- Your own standing instructions for the AI, under Prompts → System Prefixes.
+- You can create, edit, duplicate, reorder and toggle prefixes, and target everyone, chosen people (by UUID), groups or companions only.
+- Each prefix can apply to all dialogue and writing, or to specific AI tasks. Tasks with a fixed format only get prefixes that name them, plus a reminder to keep the format.
+- Prefixes are added once to the system message of the AI requests they apply to: compact and legacy prompts, customized templates, streaming, any provider and failover. Retries and re-asks of the same turn use the same set of prefixes, and the next turn picks up any edit.
+- Banned words and phrases are enforced on what the AI actually wrote, before it's said, shown, texted or remembered: replaced, asked for again within the turn, or the sentence left out.
+- There's a preview of the effective system prompt (no AI call), import and export, and diagnostics in AI Requests.
+- 16 built-in presets, all switched off.
+- Settings are stored in `system_prefixes.json`; a damaged or newer file is never overwritten.
+- Guide: `SYSTEM_PREFIXES.md` (also in the zip).
+
+### Living experiences (generalized)
+- Everything meaningful can now be an experience, not just driving, robberies, danger and deaths:
+  - gifts, rounds bought, visits, joining the crew, affection, new jobs, betrayals;
+  - commitments kept or broken;
+  - activities (dining, drinks, outings, care, work);
+  - non-dangerous situations;
+  - meaningful moments in conversations.
+- Events are classified deterministically, with themes and semantic dimensions, and judged for each person who perceived them. Ordinary repeats are combined into one aggregate, so they build familiarity without hundreds of separate memories.
+- Words count: insults, compliments, apologies, promises, refusals, concern and the like that were really said (the voice started) become one conversational experience per pair. Claims about a shared past ("remember when we…") are never treated as evidence.
+- Appraisal now covers joy, gratitude, affection, hope, disappointment, embarrassment, loneliness, belonging, nostalgia, satisfaction, frustration and security. It is filtered through who the person is, how close they are to the people involved, and what they expected.
+- New social expectations: honesty, respect, generosity, reliability, loyalty, support, boundary respect and more. They build from evidence on the matching dimension only, counter-evidence included. Relationship scores are not touched.
+- Commitments: meetings are tracked as expectations. A meeting is "kept" when you meet and "broken" only when it's known who didn't come; anything uncertain counts as neither.
+- New per person:
+  - personal associations (places, people, activities);
+  - an autobiography of chapters, milestones and lessons, built only from real episodes;
+  - a slowly changing outlook that needs evidence from several different people;
+  - concerns that Agency and topics can draw on.
+- Recall uses the speaker's own position and situation, and combines shared history, themes (across different kinds of events), associations, expectations, concerns and words into one ranked selection, with no duplicate of anything already in the memories.
+- The prompt separates mood and tone from topics and memories, so people aren't pushed to explain their mood or recite their past. The old and customized prompt paths get this too.
+- Topics: one companion alone, and two ordinary NPCs, can bring up history they really share, as far as both of them know it.
+- Telling someone about an experience passes on only what the teller knows. The listener's version is reported, not firsthand. Witnesses only know the facts they could actually perceive (walls, cars and distance are taken into account).
+- Personality development now includes social growth both ways and can reverse. One person alone can move a global trait only a few points.
+- Diaries reflect on episodes they haven't covered, oldest first, so nothing is skipped. They also get the themes that keep coming back and what's still unresolved.
+- Exposure and recall are only counted for what actually reached the prompt after trimming. A topic counts as discussed only after the line is actually said, NPC-to-NPC lines included.
+- Persistence:
+  - every change has a revision number, so a change made during a save is never lost;
+  - a save chain switch flushes the old chain first, and shutdown flushes too;
+  - loading an earlier save rebuilds everything learned from the remaining experiences;
+  - identity migrations carry experiences over;
+  - retention protects milestones, losses and evidence.
+- Dashboard: an NPC's Experiences tab now shows concerns, commitments, outlook, associations and their life story.
+
+## 2.5.4
+
+### Corporate ownership
+- Every company that owns property now has at least three named owners, with shares that add up to exactly 100%. The district's director comes first, then a shareholder of another local company, then a local investor. Companies with more buildings get more owners.
+- Saves from 2.5.3 are migrated once. A backup is written first: `world_registry.json.before-2.5.4.bak`.
+- Co-owners know each other. A company's owners know the owners and managers of the businesses in their buildings, and those people know who their landlords are. Workers know their landlord's name but don't know them personally.
+- These ties are used for introductions, colleagues, VIP contacts, what people know about each other, and the prompt notes [YOUR COMPANY], [BUSINESSES IN YOUR PROPERTIES], [YOUR CORPORATE LANDLORD] and [YOUR BUSINESS NETWORK].
+- When an owner dies, their shares pass on. When ownership or management changes, the old owner or manager is remembered as a former business contact.
+- Dashboard: the organization window shows owners and shares, owned properties, tenant businesses, companies with shared owners, and any ownership problem. Each person's World tab has a "Companies and businesses" section.
+- API: properties, organizations and actors now include ownership fields (see API.md).
+
+### Living experiences
+- What people really go through becomes one structured memory each, from their own point of view: drives with you or with a companion at the wheel, suspected robberies, situations (fights, chases), and deaths they saw. They are marked as participant, witness, passenger or told later.
+- Duplicate memories are matched by occurrence, not by wording. Two different events with the same words are both kept; the same event seen twice is stored once, including when it arrives at the same moment from several places.
+- Driving: collisions are counted once each from the plugin's collision telemetry, and a restart of the counter is handled. A companion's driving is never blamed on you.
+- Robberies never count as a success unless the game showed it. An unclear ending is recorded as unknown.
+- Each person appraises what happened for themselves. A friend or crewmate dying hits harder than a stranger. Repeated exposure can harden or sensitize them, depending on their traits.
+- Learning: people form beliefs from evidence (for example, how safely you drive or how robberies with you tend to go). One bad drive doesn't settle it; many careful drives weigh against it. Things said in conversation are not counted as evidence.
+- Lingering feelings: stress, grief, anxiety and confidence fade over hours of real time.
+- Personality development: small, bounded trait changes after repeated experiences (25 points at most by default). The original traits are kept, and traits set by hand are never changed.
+- Recall: the situation brings back memories, not just the words said. Riding in your car brings back past drives with you, a robbery brings back earlier ones, being somewhere again brings back what happened there, and the person in front of them brings back what they went through together. Experiences get their own small share of the prompt and are left out during fights.
+- Afterwards: a companion may bring up something big once things are calm (never during a fight, a chase, gunfire or a wanted level). Something is only marked as talked about when they actually talk about it.
+- The companion who speaks after a death is now the one closest to the person who died, not just the one standing nearest.
+- Diaries cover these experiences.
+- The Context & tokens report shows memories found, selected, included and cut after trimming, plus the experience share.
+- Dashboard: new settings under Living experiences, and an "Experiences & Development" tab for each person (episodes, beliefs, feelings, set traits vs current traits, what's on their mind, and a reset).
+- API: `GET /api/v1/actors/{id}/experiences` and `POST /api/v1/actors/{id}/experiences/reset`.
+
+### Fixes
+- Bring My Car: the companion now stays at the wheel after bringing the car, until you tell them to follow you again.
+- Seats: you are never put in an outside seat (such as the back of an SUV) while there is room inside. If the cabin is full, a back-seat companion moves to the outside seat and you take theirs.
+- Take the Wheel: a companion who stood still by the car (for example, while smoking) now gets in. Getting in is retried, and if the game's get-in doesn't happen they are placed at the wheel once they're right next to the stopped car.
+- Phone numbers: someone giving their own number can no longer say it belongs to someone else. If they actually have that person's number, that person's number is shared instead. If they don't, nothing is handed over and the line says so.
+
+## 2.5.3
+
+### Companion orders
+- **New Companion menu layout.** Main page: Give Item | Give... | Take... | Orders | Social....
+  - Orders: Loot & Bags | Vehicles | Driving | Come Back to Me.
+  - Social: Handhold / Let Go | Animations.
+  - Orders are offered in a fight too; Social follows the same rules as before.
+- **F3 > Companion Orders** lists every companion, near or far, with:
+  - the order they're on and how far it got;
+  - where they are;
+  - every order, with the reason any of them can't be done right now.
+- **Orders that work** (each reuses what ViceNet already has):
+  - **Follow Me by Car**: their own car, as Follow In Car did.
+  - **Come Back to Me**: ends any order, gets them out of their car, and has them follow you again. If their body is gone, the guarded restore brings them back.
+  - **Bring My Car**: they walk to the car you were last in (up to 1/4 mi, nobody at its wheel), drive that exact car to you and park it. No spawned car and no theft memory.
+  - **Take the Wheel**: if they're riding with you, you swap seats once the car has stopped and they drive to your waypoint. If you're on foot, they get in at the wheel of your car first. With no waypoint set, they wait for one.
+- **Orders the game can't do for a companion in this build** are listed with the reason and do nothing: Grab the Loot, Store the Bags, Drive to the Fence, Car to Sell, Order My Car (Scooter Bros). Your own car, and companions' own cars, are refused for sale whatever the situation.
+- How orders run:
+  - One order per companion, and one order per car.
+  - An order is a ViceNet_CompanionOrderPackage. The companion stays your companion throughout and comes back afterwards.
+  - Orders pause during a fight and end with a reason if the companion dies, leaves you, or their body is replaced.
+  - Orders are saved to companion_orders.json. An order still running when ViceNet.exe stopped ends with that run, and the companion is let go of it.
+- New AI actions: CompanionBringMyCar, CompanionTakeWheel, CompanionComeBack, and the refusing ones. FollowInCar now runs as the Follow Me by Car order.
+- New events: companion_order_started / progress / paused / completed / failed / cancelled, companion_returned and companion_vehicle_delivered. Each fires once.
+- New API: GET and POST /api/v1/companion-orders, and POST /api/v1/companion-orders/{id}/cancel.
+
+### One person, one record, one body
+- Sandra Fernandez and Courtney Holloway were checked first. They are two real people who share a model (two bodies alive at the same time, met 13 s apart), so nothing merges or removes either of them.
+- **Spawned bodies stay with their person.** A body ViceNet spawned for a persistent person in this game session never becomes a stranger with a new name: it is bound back to them, or, if they already have a body, it gets no record of its own.
+- **No new people during the handshake.** While the game's hello is being matched up (20 s at most), no new people are recorded, and none are recorded from a game that went away.
+- **Existence checks.** A missing or malformed answer from the game is "unknown". Unknown never counts as gone, so nobody is respawned or marked despawned because of it.
+- **Spawns.** A spawn whose body can't be bound to the person is no longer reported as a success. A spawn the game hasn't answered stays reserved until the game says what happened (or the game restarts), instead of being freed after 2 minutes.
+- **Restores.** A restore whose body changed while it was being brought in is not set following.
+- **Duplicates.** Duplicate removal needs both model keys to be known.
+- **Reconnects.** People are no longer wiped on a reconnect, only when the game starts.
+- **Outfit check.** After someone is brought in with their saved outfit, the outfit they actually wear is read back from the game and logged.
+- **Diagnostics:** GET /api/v1/identity/diagnostics shows the connection state, the duplicate classes (confirmed identity duplicate, confirmed duplicate body, possible visual duplicate, which is never removed) and the outfit checks.
+- **Diagnostics in the logs:**
+  - The plugin logs the Windows error and whether ViceNet.exe is still running when the pipe drops.
+  - The plugin never starts a second ViceNet.exe while the one it started is still running.
+  - ViceNet.exe logs the result of its wait on the game process.
+
+### Family
+- Someone's family can be removed on the dashboard (NPC > World > Connections), either all at once (Remove all family) or one relative at a time.
+  - Relatives not made yet are deleted.
+  - Relatives who are real people stay; only the family bond goes, on both sides.
+  - Once any relative is removed, ViceNet no longer gives that person new relatives. A link turns this back on.
+- New API: DELETE /api/v1/actors/{id}/family, DELETE /api/v1/actors/{id}/family/{member} and POST /api/v1/actors/{id}/family/auto.
+
+## 2.5.2
+
+Includes the merged pull requests #167 (Fish Audio voices and the Voices & Cloning page) and #169 (faster dashboard and NPC replies on large saves).
+
+- **Buying a business no longer stops at "not a believable price".** Whatever price the owner or manager names, the in-game purchase pop-up comes up and you decide there. A manager's price is no longer turned down by the owner either. If the building isn't theirs to sell, the sale goes ahead for the business only instead of failing.
+- **People who aren't with you react when you hand them something.** Hand an item, a drink or a gun to someone who isn't your companion and they say something about it nearly every time (95%). Before, only an 80% trigger with a 30-second cooldown for everyone could fire, and strangers often said nothing. What they say depends on who you are to them:
+  - a stranger is surprised, wary or pleased;
+  - a friend takes it the way a friend would;
+  - a gun from a stranger is a big deal.
+
+  Companions keep their own trigger, and nobody says two lines for one hand-over.
+- **Employee spots nearest the door are used first.** Staff are placed on the game's recorded staff positions nearest the entrance before the others. The entrance is the one you recorded on the dashboard, else the door you walked in by, else the business's registered spot (the game's marker for it, at the front). At the Fleeca bank this puts staff at the tellers' spots by the entrance before the back rooms behind the locked doors.
+- **Employees are no longer dropped on the road.** A brought-back employee could be put by the game in the middle of the nearest road (when the floor at their spot wasn't loaded yet), then walk back over it, or drop through the floor. Brandi Sanders was found under the café's floor and died. Now an employee who's brought back is put on their exact spot and held there, frozen, until the floor under them is loaded, and then let go. One found 5 m or more below their place's lowest floor (fallen through) is put back on their spot inside and held the same way.
+- **"Enterprises, Debt, Extortion" is in the dashboard's side menu** under World, not only in the Plugin Hub.
+- **You can always ask someone at work which business they work for.** They answer with its name exactly as the World Registry lists it, and the building it's in, so you know what to buy. The game's service staff count as working there even when they're standing at their post rather than in a work animation. Someone inside a building whose interior is on record works for that property.
+
+## 2.5.1
+
+- **Your big buildings are recognised from inside.** The Sumerian's listed spot is about 200 ft from its lobby, beyond the 115 ft a place of yours covers. Inside the lobby, ViceNet never knew you were in it: the game's staff stayed, no notice showed, and the marker sat at the listed spot. Now, whenever you're inside an interior within 500 ft of a place of yours whose interior isn't known yet, ViceNet asks the game which interior that place's listed spot is in, and also checks the game's own map label of the same name nearby. If the game says it's the interior you're standing in, that interior is the place's from then on:
+  - the game's staff there are sent home;
+  - the notice shows;
+  - the staff positions are recorded;
+  - the place's marker moves to the door you came in by.
+
+  Only the game's answer decides; nothing is guessed from distance. If the listed spot isn't inside the building, nothing changes: you can still record the premises on the dashboard (World Registry > the business > Interior and premises).
+- **The "staff have gone home, don't rob it" notice** now also shows once per visit when there was nobody of the game's to send home. Before, it only showed when someone was sent home.
+
+## 2.5.0
+
+**One building is one property, and one business is one business, whatever it's called.** Places listed under two names (the place list's "Mezzasega Espresso" and the game's "Mezzasega Espresso - Tequesta"; an older "Bar of Champanhe Hotel Bello" and the game's "Hotel Bello Champagne Bar") used to become two properties, each with its own owner, business and boss. People at the same bar then named different owners.
+
+- **Permanent identities**
+  - Property and business IDs never change.
+  - A record found to be the same place as another stays in the save for its history and points at the one kept. Any lookup by its old ID (the dashboard, the API, quests, purchases, rent, access, staff) reaches the one kept.
+  - A retired business ID points at the business it's part of now.
+  - A change made through an old ID (a mod's or the dashboard's) goes to the one kept.
+  - An old record can't be deleted through the API, and the identity fields can't be set through it.
+- **Matching by evidence, not by exact name**
+  - Places are matched in this order:
+    1. the property's own ID;
+    2. the place list's ID;
+    3. the game's own source record;
+    4. a name already registered for it;
+    5. an equivalent name at the same spot (within about 100 ft, at a compatible height, a compatible kind of place);
+    6. with no name, the nearest property.
+  - An equivalent name is the same words in any order, a few known translations ("Champanhe" is "Champagne"), accents ignored, or the district after a dash.
+  - Close but not certain (an equivalent name 100 to 260 ft off): nothing is made or merged, and the pair waits for you on the dashboard.
+  - Never string similarity and never AI. Two branches of one name far apart stay two. A hotel's bar, restaurant and pool stay separate businesses.
+- **Records already registered twice are merged once at start, before anything else runs**
+  - The record kept is the one with the strongest claim, in this order: a purchase, your ownership, your business, dashboard or mod settings, employees, quests, a manager or tenants, the place list, then the oldest record.
+  - Its owner is whoever has the authority to own it. A record with more employees doesn't decide ownership.
+  - Names, place-list IDs, source records, heights, tenants, sales (counted once) and a mod's settings carry over to the kept record.
+  - Rent is never added up twice. Nothing is paid or charged again.
+  - If both records disagree on something that matters (two purchases, two owners set on purpose, rent paid on both, a mod's settings that clash), nothing is merged until you decide.
+  - On your save, 12 records were checked against this: the 4 joined in 2.4.9 and 8 more. Those 8 include Hotel Bello's and Gemini Tower's champagne bars, Súper Friki Inc., NINE1NINE Bar and Parlor Apartments. Nothing needs your review.
+- **Safe migration**
+  - Backups are made first (in the save's backups folder).
+  - The migration is journaled, so a crash halfway resumes where it stopped. Running it again does nothing.
+  - New records registered twice are looked for every 30 minutes, using a spatial index rather than comparing every pair.
+- **Businesses**
+  - A second name never gets a boss of its own. An NPC's procedurally made owner or manager of a merged duplicate is kept as a person and only loses that role.
+  - A set leadership on the old record (yours, a purchase, the dashboard) becomes the business's.
+- **Employees**
+  - Each employee is bound to their business and building by ID: at hiring, when moved, and for everyone already hired. On your save, all three were matched.
+  - A workplace that can't be matched for certain is left as it was and listed on the dashboard. A property is never made just to fit an employee.
+  - Moving to another business clears the old business's floor assignment.
+  - Placement positions and premises are read by the business's ID. Premises recorded under a merged business are moved to the kept one: positions joined without doubles, the kept business's own outline kept.
+  - Two names of one place share one workplace and one manager.
+- **Workplace markers** are keyed by the business's or building's ID, so a marker stays the same whatever the place is called. Expect each marker to be replaced once after updating; its colour may change once.
+- **NPC answers:** an employee's or a seen worker's workplace is kept by business ID, so the same business owner and manager are named every time.
+- **Location lists**
+  - The game's tables are read in a fixed order.
+  - A game row that's another name of a listed place is joined to it rather than added as a separate place.
+  - A row with the same name far from the listed place is now listed as another branch; before, it was dropped.
+- **Unnamed building discovery** (2.4.8)
+  - No residence is made where a named property plausibly covers the spot: a named place within the spacing setting, a large site (a hotel, tower, club or mall) within about 200 ft, the same interior as a registered property, or a recorded workplace's staff positions.
+  - Facade hits from other walls are no longer averaged in.
+  - Residences found this way are marked as automatically discovered.
+- **Search:** the properties list, the pickers and searches find a property by any name it's known by, and by its old records' IDs.
+- **Dashboard:** World Registry > Properties > **Review duplicate properties** shows:
+  - pairs waiting for you, with both records side by side; you can keep either record and its ownership, or mark them as separate places (never suggested again);
+  - records already joined;
+  - employees whose workplace isn't matched.
+- **Not changed:** your staff's money books are still kept by workplace name. On your save no place has two names, so nothing is split.
+
 ## 2.4.9
 
 - **One place, two names, is now one property.** ViceNet's place list and the game's own business list name the same building differently: the game adds the district to every branch ("Mezzasega Espresso - Tequesta"), the place list doesn't ("Mezzasega Espresso"). The two were merged by exact name only, so such a building became two places, and the World Registry gave each its own property and owner.

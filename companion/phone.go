@@ -278,6 +278,16 @@ func npcTextsN(key, text, action, source string, quiet bool) {
 		return
 	}
 	text = strings.TrimSpace(text)
+	if source != "player" { // (2.5.5) the player's banned words, before it's sent, shown or remembered
+		t2, ok := cleanGeneratedLine("phone_message", key, n.Name, text)
+		if !ok {
+			return
+		}
+		text = noModName(t2) // (2.5.7) never the mod's name
+		if strings.TrimSpace(text) == "" {
+			return
+		}
+	}
 	noteAskedPlayer(key, text)       // (2.0.16)
 	go questTexted(key, text, false) // (2.2.6)
 	appendMsg(key, PhoneMsg{From: "npc", Text: text, Time: time.Now(), GameTime: gameClock(), Read: phoneViewing(key), Action: action, Source: source})
@@ -979,6 +989,7 @@ func scheduleMeeting(n NPC, place string) (*Meeting, error) {
 	phoneMu.Lock()
 	m := &Meeting{ID: phoneData.NextID, Key: n.Key, VNID: n.VNID, Name: n.Name, Place: pl.Name, X: pl.X, Y: pl.Y, Z: pl.Z, Created: time.Now(), State: "pending"}
 	phoneData.NextID++
+	go expectationFromCommitment(m.Key, "player", fmt.Sprintf("meeting:%d", m.ID), "meeting up at "+m.Place, true) // (2.5.5)
 	phoneData.Meetings = append(phoneData.Meetings, m)
 	if len(phoneData.Meetings) > 50 {
 		phoneData.Meetings = phoneData.Meetings[len(phoneData.Meetings)-50:]
@@ -1007,7 +1018,7 @@ func scheduleMeeting(n NPC, place string) (*Meeting, error) {
 	// 1.14: a map waypoint straight there
 	go func(x, y, z float64) {
 		if C().MeetingWaypoint && !atPlayer && !meetBlipsOn() { // (2.0.86) with blips: the blip, not the waypoint
-			if err := setWaypoint(x, y, z); err != nil {
+			if err := autoWaypoint(x, y, z); err != nil {
 				logf("meeting waypoint: %v", err)
 			}
 		}
@@ -1049,7 +1060,21 @@ func runMeetings() {
 
 func setMeeting(m *Meeting, state, note string) {
 	phoneMu.Lock()
+	prev := m.State
 	m.State = state
+	// (2.5.5) the meeting is a commitment between them: kept when they met; broken only when it's known who didn't
+	// come (they were there waiting); anything else (called off, nobody knows) is no experience either way
+	id := fmt.Sprintf("meeting:%d", m.ID)
+	switch {
+	case state == "met":
+		go resolveCommitmentExperience(m.Key, id, "kept")
+	case state == "expired" && prev == "waiting":
+		go resolveCommitmentExperience(m.Key, id, "broken")
+	case state == "expired" || state == "cancelled":
+		go resolveCommitmentExperience(m.Key, id, "cancelled")
+	case prev == "" || prev == "scheduled" || prev == "pending":
+		go expectationFromCommitment(m.Key, "player", id, "meeting up at "+m.Place, true)
+	}
 	if note != "" {
 		m.Note = note
 	}

@@ -706,6 +706,13 @@ var actionDefs = []*ActionDef{
 			if z == 0 {
 				z = s.Player.Z
 			}
+			if drivesPlayer(s, n.ID) { // at the wheel already
+				pl.Z = z
+				if rideTo(n, pl) != nil {
+					return ""
+				}
+				return n.Name + " is driving you to " + pl.Name
+			}
 			if s.Player.Speed > 4 {
 				notify(n.Name + " will take the wheel: stop the car")
 				id := n.ID
@@ -714,6 +721,7 @@ var actionDefs = []*ActionDef{
 						time.Sleep(500 * time.Millisecond)
 						if w := currentWorld(); w != nil && w.Player.Speed <= 4 {
 							act("drive_us", npcSnapshot(id), "", fmt.Sprintf("%.1f,%.1f,%.1f", pl.X, pl.Y, z))
+							driveOnAsRide(id, pl, z)
 							return
 						}
 					}
@@ -721,6 +729,7 @@ var actionDefs = []*ActionDef{
 				return n.Name + " is taking the wheel to " + pl.Name
 			}
 			act("drive_us", n, "", fmt.Sprintf("%.1f,%.1f,%.1f", pl.X, pl.Y, z))
+			go driveOnAsRide(n.ID, pl, z)
 			return n.Name + " is driving you to " + pl.Name
 		}},
 	{Name: "TakeOffAccessory", Category: "Items & money", DefaultOn: true, Experimental: true, Params: `{"item": "e.g. sunglasses, cap"}`,
@@ -767,7 +776,7 @@ var actionDefs = []*ActionDef{
 
 	// --- Social & places (1.3)
 	{Name: "GiveContactToPlayer", Category: "Social", DefaultOn: true,
-		Description: "Give {{ player.name }} your phone number: they asked for it and you're willing, you offered and they said yes, or you two are making plans to meet up. Someone you already know and get on with gives it when asked; a stranger who just walked up might not. If you say yes out loud, pick this action too (saying the number isn't enough).",
+		Description: "Give {{ player.name }} your phone number: they asked for it and you're willing, you offered and they said yes, or you two are making plans to meet up. Someone you already know and get on with gives it when asked; a stranger who just walked up might not. If you say yes out loud, pick this action too (saying the number isn't enough). This is YOUR OWN number: never say it belongs to someone else (for someone else's number, use ShareNumber if you have it, or say you don't have it).",
 		Effect:      "you become a persistent character (ViceNet ID, name, look, bio) in this save chain", When: "they don't have your number yet, you've talked, and numbers or plans came up",
 		// (2.0.61) only offered at all after a real conversation where numbers or plans came up, never to someone
 		// fighting you, against you, or who attacked you in the last 2 hours (checked again in run)
@@ -1240,7 +1249,24 @@ func cleanSpeech(s string) string {
 	}
 	s = strings.Join(keep, " ")
 	s = strings.Trim(s, "\"“” ")
-	return noConspiracy(strings.Join(strings.Fields(s), " "))
+	return noModName(noConspiracy(strings.Join(strings.Fields(s), " ")))
+}
+
+// noModName (2.5.7): the mod isn't part of Vice City: a sentence that names it (or one of its IDs, "vn-0807") is left
+// out of anything a person says or texts. "ViceNet talkin' 'bout some new traffic cams" came from a package name.
+var modNameRe = regexp.MustCompile(`(?i)\bvicenet\w*|\bvn-\d{3,}\b`)
+
+func noModName(s string) string {
+	if !modNameRe.MatchString(s) {
+		return s
+	}
+	var keep []string
+	for _, sen := range sentenceRe.FindAllString(s, -1) {
+		if !modNameRe.MatchString(sen) {
+			keep = append(keep, strings.TrimSpace(sen))
+		}
+	}
+	return strings.Join(keep, " ")
 }
 
 // noConspiracy (1.16.2): sentences about conspiracy theories are dropped, whatever the model writes.
@@ -1376,6 +1402,13 @@ var importantActions = map[string]bool{
 
 // runActionLLM: an action the Actions LLM chose from a line.
 func runActionLLM(s *Snapshot, n NPC, name string, params map[string]string) {
+	if params == nil {
+		params = map[string]string{}
+	}
+	if floorKeeps(n, name, params) { // floorhold.go
+		publish("action", n.Name, n.Name+" chose "+name+" by themselves while driving you: left out", nil)
+		return
+	}
 	runAction(s, n, name, params)
 	if a := actionByName(name); a != nil && importantActions[strings.ToLower(a.Name)] && actionEnabled(a.Name) {
 		noteActorAction(n.ID, renderDescription(a, n.ID))
@@ -1384,6 +1417,10 @@ func runActionLLM(s *Snapshot, n NPC, name string, params map[string]string) {
 
 func actionPast(name string) string {
 	switch name {
+	case "Mingle": // (2.5.8) the decision to go, not what came of it (that is told as it happens)
+		return "went off to socialise nearby"
+	case "Sandbox":
+		return "went off to do their own thing nearby"
 	case "FollowPlayer":
 		return "started following the player"
 	case "BecomeCompanion":

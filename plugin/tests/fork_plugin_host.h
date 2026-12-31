@@ -8,7 +8,7 @@ uint64_t (*g_sim)(uint64_t id, const uint64_t* args, uint64_t* returns);
 uint64_t g_clock = 100000;
 char g_log[1 << 16]; size_t g_logN;
 char g_sent[1 << 20]; size_t g_sentN;
-bool g_focus = true, g_capsOn, g_held[256];
+bool g_focus = true, g_capsOn, g_osKeys[256];
 uint32_t g_layoutRu, g_forwarded, g_layoutPosts;
 const char *g_languageHotkey, *g_hotkey;
 KBDLLHOOKSTRUCT g_lastForwarded;
@@ -63,7 +63,7 @@ void* GetForegroundWindow() { return reinterpret_cast<void*>(1); }
 DWORD GetCurrentProcessId() { return 7; }
 DWORD GetWindowThreadProcessId(void*, DWORD* pid) { if (pid) *pid = g_focus ? 7 : 8; return 1; }
 short GetKeyState(int vk) { return vk == 0x14 && g_capsOn ? 1 : 0; }
-short GetAsyncKeyState(int vk) { return g_held[vk & 0xFF] ? short(0x8000) : 0; }
+short GetAsyncKeyState(int vk) { return g_osKeys[vk & 0xFF] ? short(0x8000) : 0; }
 void* GetKeyboardLayout(DWORD) { return reinterpret_cast<void*>(uintptr_t(g_layoutRu ? 0x0419 : 0x0409)); }
 int ToUnicodeEx(UINT vk, UINT, const BYTE* ks, WCHAR* w, int, UINT, void* layout) {
     if (vk == 0x20) { w[0] = L' '; return 1; }
@@ -76,8 +76,8 @@ int ToUnicodeEx(UINT vk, UINT, const BYTE* ks, WCHAR* w, int, UINT, void* layout
 intptr_t_ CallNextHookEx(void*, int, uintptr_t wp, intptr_t_ lp) {
     const KBDLLHOOKSTRUCT* k = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
     bool down = wp == 0x0100 || wp == 0x0104;
-    g_held[k->vkCode & 0xFF] = down;
-    if (down && ((g_held[0xA2] && g_held[0xA0]) || (g_held[0x5B] && k->vkCode == 0x20))) g_layoutRu ^= 1;
+    g_osKeys[k->vkCode & 0xFF] = down;
+    if (down && ((g_osKeys[0xA2] && g_osKeys[0xA0]) || (g_osKeys[0x5B] && k->vkCode == 0x20))) g_layoutRu ^= 1;
     ++g_forwarded; g_lastForwarded = *k;
     return 0;
 }

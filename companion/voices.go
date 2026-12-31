@@ -221,7 +221,7 @@ func clonedVoiceReady(provider string, n NPC) string {
 // is the voice engine, "Game voice banks first" is on and you haven't set a voice for them yourself.
 func bankRefFor(n NPC) string {
 	c := C()
-	if !c.PreferBankVoice || (c.TTSEngine != "inworld" && c.TTSEngine != "elevenlabs") || hasVoiceOverride(n) {
+	if !c.PreferBankVoice || (c.TTSEngine != "inworld" && c.TTSEngine != "elevenlabs" && c.TTSEngine != "fishaudio") || hasVoiceOverride(n) {
 		return ""
 	}
 	if sk, _ := referenceFor(n); strings.HasPrefix(sk, "bank:") {
@@ -344,6 +344,10 @@ func cloneFor(provider, sk string, files []string, who string) (string, error) {
 		}
 	case "elevenlabs":
 		id, err = elevenClone(name, files)
+	case "fishaudio":
+		if id, _ = fishAudioFindVoice(name); id == "" {
+			id, err = fishAudioClone(name, files)
+		}
 	default:
 		err = fmt.Errorf("%s has no voice cloning", provider)
 	}
@@ -763,7 +767,7 @@ pick:
 	}
 	if bankVoice != "" {
 		voice, src = bankVoice, "bank"
-	} else if (c.TTSEngine == "inworld" || c.TTSEngine == "elevenlabs") && !hasVoiceOverride(n) {
+	} else if (c.TTSEngine == "inworld" || c.TTSEngine == "elevenlabs" || c.TTSEngine == "fishaudio") && !hasVoiceOverride(n) {
 		// 1.15.1: a voice designed from their speech style, or a clone of their game voice (whichever comes first
 		// in the settings and is ready; the other is the fallback)
 		// (2.3.0) never waited for: a voice still being designed is used from a later line on (the first line goes
@@ -783,8 +787,10 @@ pick:
 		case second != "":
 			voice, src = second, ss
 		}
-		if designed == "" && cloned == "" {
+		if designed == "" && cloned == "" && c.TTSEngine != "fishaudio" {
 			// (1.21.1) their own voice isn't ready yet: the closest voice in the library, not a stock one
+			// (skip for fishaudio: Fish Audio has no voice-design API, so its library only holds 1-2 bank clones;
+			// falling back to the 40-voice public pool gives each uncloned NPC a distinct voice until their bank is learned)
 			if v := interimVoice(c.TTSEngine, n); v != "" {
 				voice, src = v, "library"
 			}

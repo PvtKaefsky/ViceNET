@@ -66,7 +66,7 @@ func intelPicks(c *Config, picks map[string]any) {
 	c.Plugins["intel"] = PluginState{Settings: picks}
 }
 
-type storedConfig struct {
+type storedChoices struct {
 	DefaultTone       string `json:"default_tone"`
 	SpeakerStrictness string `json:"speaker_strictness"`
 	Plugins           map[string]struct {
@@ -74,13 +74,13 @@ type storedConfig struct {
 	} `json:"plugins"`
 }
 
-func readStored(t *testing.T) storedConfig {
+func readStored(t *testing.T) storedChoices {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(baseDir, "config.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var s storedConfig
+	var s storedChoices
 	if err := json.Unmarshal(b, &s); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func Test_CHOICE_3_StoredLabelsPutBackAtStart(t *testing.T) {
 	h := choiceServer()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/settings", nil))
-	var s storedConfig
+	var s storedChoices
 	if err := json.Unmarshal(rec.Body.Bytes(), &s); err != nil {
 		t.Fatal(err)
 	}

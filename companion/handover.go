@@ -318,8 +318,60 @@ func menuMoveGun(n NPC, page string, g menuGun) {
 	case g.Only:
 		menuSay(n, onlyPistolWhy+": "+g.Name)
 	default:
-		if err := gameHandover(n, page == menuGive, "gun", []uint32{g.Hash}, ""); err != nil {
-			menuSay(n, err.Error())
+		s := currentWorld()
+		give := page == menuGive
+		if menuInCar(s, n.ID) { // (2.5.8) no hand-over animation in a seat: straight from one loadout to the other
+			gunDirect(n, give, g)
+			return
+		}
+		err := gameHandover(n, give, "gun", []uint32{g.Hash}, "")
+		if err == nil {
+			return
+		}
+		if gunDirectAfter(err.Error()) && menuFighting(s, n.ID) {
+			// (2.5.8) in a fight the game's hand-over can be refused: the gun still changes hands, the older way
+			docWrite("action", "the game's hand-over with "+n.Name+" in a fight: "+err.Error()+"; done the older way")
+			gunDirect(n, give, g)
+			return
+		}
+		menuSay(n, err.Error())
+	}
+}
+
+// gunDirect (2.5.8): a gun straight out of one loadout into the other, by ViceNet.asi's drop_weapon (the game's own
+// remove, by the gun's id) and the give into the receiver's inventory that follows it (weaponHanded / givewpn), as
+// when it is said in talk and they can't reach each other. Works in a car and in a fight; no animation.
+func gunDirect(n NPC, give bool, g menuGun) {
+	h := strconv.FormatUint(uint64(g.Hash), 10)
+	if give {
+		pendingWeapon("player", n.ID, g.Name)
+		act("drop_weapon", n, "", "player:"+h)
+	} else {
+		pendingWeapon(n.ID, "player", g.Name)
+		act("drop_weapon", n, "", h)
+	}
+	docWrite("action", fmt.Sprintf("%s's gun, straight across (no hand-over animation): %s %s", n.Name, map[bool]string{true: "give", false: "take"}[give], g.Name))
+}
+
+// gunDirectAfter: the game's hand-over failed in a way the straight move doesn't share (not: no gun, the same gun
+// carried already, the only pistol, another hand-over going on).
+func gunDirectAfter(why string) bool {
+	for _, w := range []string{gameSaysNo, "it didn't change hands", "the gun didn't come out", "not in a vehicle", "too far apart"} {
+		if strings.HasPrefix(why, w) {
+			return true
 		}
 	}
+	return false
+}
+
+// menuFighting: he or they are in a fight now.
+func menuFighting(s *Snapshot, id string) bool {
+	if s == nil {
+		return false
+	}
+	if s.Player.Combat {
+		return true
+	}
+	p, ok := s.ped(id)
+	return ok && p.Combat
 }

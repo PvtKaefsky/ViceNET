@@ -207,11 +207,29 @@ func Test_EVT_25_PlayersOwnWordWins(t *testing.T) {
 	if r := activeRide(n.Key); r == nil || r.DestName == "Vice Beach" || !kindOf("beach").has(Place{Name: r.DestName}) || !strings.Contains(g.markerAt(), "true") {
 		t.Errorf("the ride %+v, marker %s", r, g.markerAt())
 	}
-	rideMu.Lock()
-	r := rides[n.Key]
-	if r != nil {
+	r := activeRide(n.Key)
+	end := func(from string) bool {
+		rideMu.Lock()
+		defer rideMu.Unlock()
+		if r == nil || from != "" && r.State != from {
+			return false
+		}
 		r.State = "failed"
+		return true
 	}
-	rideMu.Unlock()
-	eventually(t, "the marker is taken away", 5*time.Second, func() bool { return strings.Contains(g.markerAt(), "false") })
+	t.Cleanup(func() { end("") })
+	lookupsWait(t, "the ride pulls off", func() bool { return end("driving") })
+	lookupsWait(t, "the ride ends", func() bool { return !hasPackage(driver.ID, BusyPackage) })
+}
+
+func Test_EVT_21_RepairShopByItsOwnName(t *testing.T) {
+	shopWorld(t)
+	before := currentWorld()
+	s := snap()
+	s.Player.X, s.Player.Y = 0, 0
+	setWorld(s)
+	t.Cleanup(func() { setWorld(before) })
+	if p, ok := resolvePlace("ближайший автосервис", ""); !ok || p.Name != "Stockyard Speedshop" {
+		t.Errorf("%q, %v", p.Name, ok)
+	}
 }

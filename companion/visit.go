@@ -1140,6 +1140,11 @@ func arrivalLine(v *Visit) {
 		return
 	}
 	trig := arrivalTrig(v)
+	// (2.5.5) they already called out to them on the way over ("Yo, Felicia?"): one greeting, not two. What's
+	// said now carries on from it: why they came, no second hello.
+	if prev := recentLineTo(ent, tgt, 90*time.Second); prev != "" {
+		trig += " (You already greeted them a moment ago: \"" + truncate(prev, 120) + "\". No second greeting or hello: carry straight on to why you came.)"
+	}
 	requestSpeak(P1Directed, "visit-arrive", trig, 0, func(t *SpeechTurn) { npcRespondT(ent, tgt, trig, 1, t) })
 }
 
@@ -1633,4 +1638,42 @@ func visitInvited(v *Visit) bool {
 		return true
 	}
 	return askedAlong(v.Ent)
+}
+
+// recentLineTo (2.5.5): the last thing ent said to target within d ("" none).
+func recentLineTo(ent, target string, d time.Duration) string {
+	n := npcSnapshot(ent)
+	tn := npcName(target)
+	if target == "player" {
+		tn = playerName()
+	}
+	for i := len(n.History) - 1; i >= 0; i-- {
+		l := n.History[i]
+		if time.Since(l.Time) > d {
+			break
+		}
+		if l.Speaker == n.Name && (strings.Contains(l.Text, "(to "+tn+")") || !strings.Contains(l.Text, "(to ")) {
+			return strings.TrimSpace(strings.Split(l.Text, " (to ")[0])
+		}
+	}
+	return ""
+}
+
+// visitReplied (2.5.5): a host who was greeted by their visitor answers once (entity of the visitor -> done).
+var visitReplied sync.Map
+
+// visitorGreetingFor: speaker is a visitor who came to see target and has just arrived (the line to answer).
+func visitorGreetingFor(speaker, target string) bool {
+	if target == "" || target == "player" {
+		return false
+	}
+	visitMu.Lock()
+	defer visitMu.Unlock()
+	for _, v := range visits {
+		if v.Ent == speaker && v.Target == target && !v.Hostile && (v.State == "arrived" || v.greeted) {
+			_, done := visitReplied.LoadOrStore(v.Ent+"|"+v.Key, true)
+			return !done
+		}
+	}
+	return false
 }

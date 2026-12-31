@@ -182,10 +182,14 @@ func enqueue(u *utterance) {
 			u.audio <- pp
 			return
 		}
+		spokenForTTS := spokenPart(u.text)
+		if c.TTSEngine == "fishaudio" {
+			spokenForTTS = fishAudioSpokenText(u.text)
+		}
 		if u.npc != nil {
-			pcm, err = synthesizeNPCOpt(spokenPart(u.text), *u.npc, u.voice, u.tone, !u.groan) // (1.30) *roleplay* isn't said; (2.1.65) streamed when it can be
+			pcm, err = synthesizeNPCOpt(spokenForTTS, *u.npc, u.voice, u.tone, !u.groan) // (1.30) *roleplay* isn't said; (2.1.65) streamed when it can be
 		} else {
-			pcm, err = synthesize(spokenPart(u.text), u.voice)
+			pcm, err = synthesize(spokenForTTS, u.voice)
 		}
 		if errors.Is(err, errNoVerifiedVoice) {
 			docWrite("voice", u.name+": no voice could be verified for them: the line is shown, not voiced")
@@ -251,7 +255,22 @@ func sayToneVU(id, name, text, tone string, n NPC, vol string, urgent bool) *utt
 				tone = tn
 			}
 		}
-		text = stripSpeechLabel(strings.TrimSpace(text))
+		text = noModName(stripSpeechLabel(strings.TrimSpace(text))) // (2.5.7) never the mod's name
+		if strings.TrimSpace(text) == "" {
+			return droppedUtterance(&utterance{id: id, name: name, text: "", npc: &n})
+		}
+		// (2.5.5) last safety net for the player's banned words: whatever path made the line (scenes, reactions,
+		// barks, Agency), nothing prohibited reaches the voice or the subtitle
+		task := "npc_dialogue"
+		if n.Following || n.Guard || isCompanionKey(n.Key) {
+			task = "companion_dialogue"
+		}
+		if t2, ok := cleanGeneratedLine(task, n.Key, n.Name, text); !ok {
+			u := &utterance{id: id, name: name, text: "", npc: &n}
+			return droppedUtterance(u)
+		} else {
+			text = t2
+		}
 	}
 	nn := n
 	if vol == "whisper" && speakerInVehicle(id) { // (2.2.42) no whispering in a car
