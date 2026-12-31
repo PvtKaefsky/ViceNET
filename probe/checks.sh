@@ -381,6 +381,16 @@ scenarios old-place-names PHONE 45
 scenarios own-places TALK 58 59 60
 scenarios property-jobs TALK 61 62 63
 scenarios property-texts I18N 49 50 51 52
+scenarios drive-words RUORD {105..111}
+scenarios people-words RUORD 112 113 114 115 120
+scenarios activity-words RUORD {116..119}
+scenarios order-actions TALK 64 65
+scenarios companion-guns GUN 12
+scenarios auto-speech SPCH 19
+scenarios game-date-age RUORD 121
+scenarios activity-menu MENU 13_14 15 16
+scenarios order-texts I18N {53..56}
+scenarios snapshot-restore STORE 36
 rm -rf -- "$scratch"
 
 start=$EPOCHREALTIME
@@ -413,6 +423,7 @@ named() {
   if [ "$status" = pass ]; then
     case $script in
       *.luau) bash "$WORK/probe/luau_load.sh" "$WORK/plugin/src/vicenet.cpp" "$WORK/plugin/tests" || status=fail ;;
+      *.cpp) bash "$WORK/plugin/tests/fork_plugin_check.sh" || status=fail ;;
       *) bash "$script" || status=fail ;;
     esac
   fi
@@ -421,3 +432,4 @@ named() {
 named phone-steps fork_phone_letters_test.sh PLUG-31 PLUG-32
 named display-bubbles fork_phone_letters_test.sh PHONE-40 PHONE-43
 named panel-bubbles fork_vicenet_apps_test.luau PHONE-41 PHONE-43
+named passenger-notices fork_plugin_russian_check.cpp PLUG-33
