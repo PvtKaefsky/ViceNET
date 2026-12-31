@@ -3,7 +3,7 @@
 # runs the tests and makes ViceNet-<version>-vise.zip.
 set -e
 cd "$(dirname "$0")"
-VER=2.5.4
+VER=2.5.5
 sh plugin/build.sh
 # (2.3.9) the walking and boat rules (plugin/src/pathing.h), tested on this machine
 if command -v clang++ >/dev/null 2>&1; then
@@ -22,7 +22,7 @@ cp build/ViceNet.exe package/locations.txt "$P/ViceNet/"
 mkdir -p "$D/bin/scripts/lib" && cp plugin/scripts/vicenet_phone_screen.luau "$D/bin/scripts/lib/"
 cp -r gamedata/runtime "$P/ViceNet/gamedata/"
 mkdir -p "$P/ViceNet/voices" && cp -r package/voices/bundled "$P/ViceNet/voices/"
-cp package/install.bat package/INSTALL.txt companion/web/API.md "$D/" # (2.2.61) uninstalling and Whisper are on the dashboard
+cp package/install.bat package/INSTALL.txt companion/web/API.md docs/SYSTEM_PREFIXES.md "$D/" # (2.2.61) uninstalling and Whisper are on the dashboard
 cp package/licenses/* "$D/licenses/" && cp LICENSE "$D/licenses/ViceNet-LICENSE.txt"
 sed -i "s/\r*$/\r/" "$D/install.bat" "$D/INSTALL.txt"
 (cd build && rm -f ViceNet-$VER-vise.zip && python3 -c "

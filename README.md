@@ -22,7 +22,7 @@ AI-powered NPC conversations, persistent relationships, companions, missions, bu
 
 ## What is ViceNet?
 
-This guide reflects the **2.5.4** codebase. The latest downloadable build is shown by the release badge above.
+This guide reflects the **2.5.5** codebase. The latest downloadable build is shown by the release badge above.
 
 ViceNet turns ordinary NPCs into characters you can get to know, work with and build a history with. Walk up to almost anyone, type or speak naturally, and they respond in a fitting voice. Their personality, surroundings, relationships and experiences influence what they say and what they actually do in the game.
 
@@ -401,6 +401,17 @@ The local dashboard is ViceNet's control centre: **[http://localhost:8080](http:
 - **Voice cloning, lip sync, game audio:** voice delivery and experimental animation.
 
 Use **Missions & Hangouts → Settings** for invitation frequency, mission generation and the pickup/delivery limit. Use the plugin's own settings for optional gameplay systems instead of searching global Settings for every feature.
+
+---
+
+### System Prefixes (your own AI instructions)
+
+Dashboard → **Prompts** → **System Prefixes**. Write standing instructions for the AI ("speak more casually", "never say Florida, say Leonida") and choose who and what they apply to:
+
+- everyone, chosen people, groups or companions only;
+- all dialogue and writing, or specific AI tasks.
+
+You can also ban words or phrases (replace, ask again, or leave the sentence out), preview the effective system prompt for anyone, and import or export your list. The built-in presets come switched off. Full guide: `docs/SYSTEM_PREFIXES.md`.
 
 ---
 

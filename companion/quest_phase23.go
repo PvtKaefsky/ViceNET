@@ -727,7 +727,7 @@ func init() {
 				return objResult{Failed: true, Reason: err.Error()}
 			}
 			start := attendStart(o)
-			stay := int64(pNum(o, "minutes", 20))
+			stay := min(int64(pNum(o, "minutes", 20)), int64(maxStayMinutes())) // (2.5.5)
 			if stay < 1 {
 				stay = 1
 			}

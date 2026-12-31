@@ -174,7 +174,7 @@ func worldPersonaFixLoop() {
 		if fixed || bad {
 			docWrite("world", fmt.Sprintf("%s is %s (world registry): occupation put right%s", n.Name, f.Title, map[bool]string{true: "; profile being rewritten", false: ""}[bad]))
 		}
-		if bad {
+		if bad && C().AutoBios { // (2.5.5) the profile is rewritten only when automatic bios are on
 			addMemory(n.Key, "You are "+f.Title+": that's who you are and always have been, whatever you may have said before.")
 			waitPlayerFirst(30 * time.Second)
 			if _, err := generateBio(n.Key, ""); err != nil {

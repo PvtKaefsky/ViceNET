@@ -44,6 +44,24 @@ var beliefWords = map[string][2]string{
 	"protectiveness":           {"doesn't look out for you", "looks out for you"},
 	"concern_for_others":       {"doesn't care who gets hurt", "cares who gets hurt"},
 	"follow_through":           {"doesn't finish what they start", "finishes what they start"},
+	// (2.5.5) social expectations: what they've come to expect of a person from how that person treated them
+	"honesty":                {"isn't honest with you", "is honest with you"},
+	"respectfulness":         {"doesn't respect you", "treats you with respect"},
+	"generosity":             {"is stingy", "is generous with you"},
+	"emotional_availability": {"isn't there for you when it matters", "is there for you when it matters"},
+	"patience":               {"is short with you", "is patient with you"},
+	"competence":             {"doesn't know what they're doing", "knows what they're doing"},
+	"loyalty":                {"isn't loyal", "is loyal"},
+	"consideration":          {"doesn't think of you", "is considerate"},
+	"fairness":               {"doesn't treat you fairly", "treats you fairly"},
+	"dependability":          {"can't be depended on", "can be depended on"},
+	"boundary_respect":       {"pushes past your boundaries", "respects your boundaries"},
+	"discretion":             {"can't keep things to themselves", "is discreet"},
+	"aggression":             {"is calm with you", "gets aggressive with you"},
+	"supportiveness":         {"doesn't back you up", "backs you up"},
+	"sociability":            {"keeps to themselves", "is good company"},
+	"consistency":            {"is all over the place", "is consistent"},
+	"affection":              {"is cold with you", "is affectionate with you"},
 }
 
 // updateLearnedBelief: one piece of evidence (good true/false, weight 0..1) about subject on a dimension.
@@ -190,7 +208,7 @@ func relevantBeliefsForContext(observer, subject, subjectName string, dims ...st
 // learnFromExperience: what this episode teaches the person who lived it (never one who was only told: they
 // can repeat it, it isn't their own evidence).
 func learnFromExperience(key string, ep ExperienceEpisode, pe PersonalExperience) {
-	if pe.Perception == "told_later" || pe.Perception == "unaware" || ep.Subject == "" || ep.Subject == key {
+	if subj := experienceSubjectFor(ep, pe); pe.Perception == "told_later" || pe.Perception == "unaware" || subj == "" || subj == key {
 		return
 	}
 	conf := unit(pe.Confidence * max(0.3, ep.OutcomeConfidence))
@@ -221,6 +239,11 @@ func learnFromExperience(key string, ep ExperienceEpisode, pe PersonalExperience
 		default:
 			updateLearnedBelief(key, ep.Subject, "criminal_risk", true, conf*0.35, ep.ID)
 		}
+	default:
+		// (2.5.5) everything else: what this episode shows about the one whose doing it was (evidence must be about
+		// the dimension it updates: a nice evening isn't proof of reliability)
+		updateSocialExpectations(key, ep, pe, conf)
+		return
 	case "danger":
 		if ep.Factors["escaped"] || ep.Factors["safe"] {
 			updateLearnedBelief(key, ep.Subject, "composure_under_pressure", true, conf*0.4, ep.ID)
@@ -247,4 +270,161 @@ func (e ExperienceEpisode) count(typ string) int {
 		}
 	}
 	return n
+}
+
+// learnedBeliefsAll: all of their beliefs (copies).
+func learnedBeliefsAll(observer string) []LearnedBelief {
+	expMu.Lock()
+	defer expMu.Unlock()
+	loadExperiencesLocked()
+	var out []LearnedBelief
+	for _, b := range expStore.Beliefs[observer] {
+		out = append(out, *b)
+	}
+	return out
+}
+
+// behaviourEvidence: one piece of social evidence: dimension, good or bad, weight.
+type behaviourEvidence struct {
+	Dim    string
+	Good   bool
+	Weight float64
+}
+
+// extractBehavioralEvidence: what an episode shows about subject's behaviour toward this person. Only evidence
+// that's about the dimension: a gift is generosity, a promise kept is reliability, an insult is respect, a
+// refusal they respected is boundary respect.
+func extractBehavioralEvidence(ep ExperienceEpisode, listener, subject string) []behaviourEvidence {
+	var out []behaviourEvidence
+	add := func(d string, good bool, w float64) { out = append(out, behaviourEvidence{d, good, w}) }
+	switch ep.Category {
+	case "gift":
+		add("generosity", true, 0.6)
+		if ep.Subcategory == "gun_given" {
+			add("loyalty", true, 0.4)
+		}
+	case "care":
+		add("supportiveness", true, 0.6)
+		add("emotional_availability", true, 0.4)
+	case "commitment":
+		switch ep.Subcategory {
+		case "kept":
+			add("reliability", true, 0.7)
+			add("dependability", true, 0.4)
+		case "broken":
+			add("reliability", false, 0.8)
+			add("dependability", false, 0.5)
+		}
+	case "conversation":
+		for _, a := range speechEvidenceFor(ep, listener) {
+			switch a.Act {
+			case "insult":
+				add("respectfulness", false, 0.6)
+				add("aggression", true, 0.3)
+			case "compliment":
+				add("respectfulness", true, 0.3)
+				add("affection", true, 0.2)
+			case "apology":
+				add("respectfulness", true, 0.3)
+				add("fairness", true, 0.2)
+			case "reassurance", "concern":
+				add("emotional_availability", true, 0.4)
+				add("supportiveness", true, 0.3)
+			case "disclosure", "confession":
+				add("honesty", true, 0.4)
+			case "invitation":
+				add("sociability", true, 0.3)
+			case "disagreement":
+				add("consistency", true, 0.1) // telling you straight: not agreeing isn't disrespect
+			}
+		}
+	case "affection":
+		if ep.Dimensions.Valence >= 0 {
+			add("affection", true, 0.4)
+		} else {
+			add("respectfulness", false, 0.5)
+		}
+	case "conflict":
+		add("aggression", true, 0.5)
+		add("respectfulness", false, 0.4)
+	case "relationship":
+		if containsStr(ep.Themes, "betrayal") {
+			add("loyalty", false, 0.9)
+			add("honesty", false, 0.7)
+		}
+	case "outing", "visit":
+		add("sociability", true, 0.3)
+		if containsStr(ep.Themes, "reliability") {
+			if ep.Dimensions.ExpectationMatch > 0 {
+				add("reliability", true, 0.5)
+			} else if ep.Dimensions.ExpectationMatch < 0 {
+				add("reliability", false, 0.5)
+			}
+		}
+		if ep.Factors["they_paid"] || containsStr(ep.Themes, "generosity") {
+			add("generosity", true, 0.4)
+		}
+	case "milestone":
+		if containsStr(ep.Themes, "belonging") {
+			add("loyalty", true, 0.3)
+		}
+	}
+	return out
+}
+
+// evaluateSocialEvidence: how much a piece counts for this listener (how sure they could be).
+func evaluateSocialEvidence(ev behaviourEvidence, pe PersonalExperience, conf float64) float64 {
+	return ev.Weight * conf * max(0.3, pe.Confidence)
+}
+
+// updateSocialExpectations: the episode's evidence into their beliefs about the other one (accumulated, with
+// counter-evidence: one good evening is never a settled opinion). Nothing here touches relationship scores.
+func updateSocialExpectations(key string, ep ExperienceEpisode, pe PersonalExperience, conf float64) {
+	subject := experienceSubjectFor(ep, pe)
+	if subject == "" || subject == key {
+		return
+	}
+	for _, ev := range extractBehavioralEvidence(ep, key, subject) {
+		if w := evaluateSocialEvidence(ev, pe, conf); w > 0 {
+			updateLearnedBelief(key, subject, ev.Dim, ev.Good, w, ep.ID)
+		}
+	}
+}
+
+// expectationForPerson: what they expect of someone on a dimension (value, confidence; ok false: no view).
+func expectationForPerson(observer, subject, dim string) (float64, float64, bool) {
+	b, ok := learnedBeliefFor(observer, subject, dim)
+	if !ok {
+		return 0, 0, false
+	}
+	return b.Value, b.Confidence, true
+}
+
+// relevantSocialExpectations: their surest expectations of someone, in words (at most n).
+func relevantSocialExpectations(observer, subject, name string, n int) []string {
+	bl := learnedBeliefsAbout(observer, subject)
+	sort.Slice(bl, func(i, j int) bool {
+		return bl[i].Confidence*math.Abs(bl[i].Value) > bl[j].Confidence*math.Abs(bl[j].Value)
+	})
+	var out []string
+	for _, b := range bl {
+		if t := beliefText(b, name); t != "" {
+			out = append(out, t)
+		}
+		if len(out) >= n {
+			break
+		}
+	}
+	return out
+}
+
+// compareExpectedAndActualOutcome: how an outcome compares with what they expected of someone (-1 worse .. +1
+// better; 0 no expectation).
+func compareExpectedAndActualOutcome(observer, subject, dim string, good bool) float64 {
+	v, c, ok := expectationForPerson(observer, subject, dim)
+	if !ok || c < 0.25 {
+		return 0
+	}
+	actual := map[bool]float64{true: 1, false: -1}[good]
+	return max(-1, min(1, (actual-v)/2))
 }

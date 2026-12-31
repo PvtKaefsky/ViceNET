@@ -117,6 +117,9 @@ func pedState(p Ped) string {
 		} else {
 			st = append(st, "in a vehicle")
 		}
+		if w := whoDrivesFor(p); w != "" { // (2.5.5) a passenger knows who's at the wheel (Shelby thought she was driving)
+			st = append(st, w)
+		}
 	}
 	if p.HP > 0 && p.HP < 120 {
 		st = append(st, "injured")
@@ -445,4 +448,25 @@ func seesSpot(p Ped, x, y float64, in int64) bool {
 		return false
 	}
 	return directionFrom(p.X, p.Y, p.H, x, y) != "behind"
+}
+
+// whoDrivesFor (2.5.5): for someone riding in the player's car (not driving), who is: the player or one of the
+// others in it.
+func whoDrivesFor(p Ped) string {
+	if !p.Inpv || p.Drv {
+		return ""
+	}
+	s := currentWorld()
+	if s == nil {
+		return ""
+	}
+	if s.Player.Veh && s.Player.Drv {
+		return "a passenger: " + playerName() + " is driving, not them"
+	}
+	for _, o := range s.Peds {
+		if o.ID != p.ID && o.Inpv && o.Drv && !o.Dead {
+			return "a passenger: " + npcName(o.ID) + " is driving, not them"
+		}
+	}
+	return "a passenger, not driving"
 }

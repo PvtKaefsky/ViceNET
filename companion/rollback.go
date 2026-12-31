@@ -256,6 +256,7 @@ func rollbackAnswer(wipe bool) (rollbackAsk, bool) {
 	memDirty = true
 	memMu.Unlock()
 	saveMemories()
+	rollbackExperiences(cut) // (2.5.5) the experiences after it go, and everything learned from them is rebuilt
 	npcMu.Lock()
 	for _, n := range npcs {
 		var keep []DiaryEntry

@@ -114,6 +114,7 @@ func switchChain(name string) error {
 	saveNPCStore()
 	saveMemories()
 	saveRelations()
+	flushExperienceStateForChain() // (2.5.5) this chain's experiences written to its own file before the switch; nothing carried over
 	npcMu.Lock()
 	npcs = map[string]*NPC{}
 	byEntity = map[string]string{}
@@ -369,6 +370,7 @@ func persistNPC(id, reason string) (string, error) {
 }
 
 func rekeyMemories(from, to string) {
+	go rekeyExperienceIdentity(from, to) // (2.5.5) their experiences follow them (never under memMu)
 	memMu.Lock()
 	defer memMu.Unlock()
 	if l, ok := memories[from]; ok {
@@ -612,9 +614,14 @@ func enrichPersona(key string) {
 	// (2.2.38) becoming persistent never rewrites who they are: a bio they already have is kept (only the name,
 	// birth date and looks fill in); one is written only if they had none
 	var b *Bio
-	if cur := npcSnapshot(key); cur.Bio != nil {
+	cur := npcSnapshot(key)
+	if cur.Bio != nil {
 		bb := *cur.Bio
 		b = &bb
+	} else if !C().AutoBios || !roleUsable("CharacterProfileGeneration") {
+		// (2.5.5) automatic bios off: becoming persistent writes none (no AI call); what their quick bio says, if
+		// they have one, is carried over
+		b = bioFromQuick(cur.Quick)
 	} else {
 		var err error
 		b, err = generateBio(key, extra)
@@ -1003,4 +1010,15 @@ func watchPersonas() {
 			}
 		}
 	}
+}
+
+// bioFromQuick (2.5.5): a profile from what a quick bio already says (no AI call).
+func bioFromQuick(q *QuickBio) *Bio {
+	b := &Bio{Source: "persist", Generated: time.Now()}
+	if q != nil {
+		b.Occupation, b.Personality, b.Background, b.SpeechStyle = q.Occupation, q.Personality, q.Background, q.SpeechStyle
+		b.Summary = strings.TrimSpace(strings.Trim(q.Occupation+". "+q.Personality, ". "))
+		b.Schedule, b.Address, b.Public = q.Schedule, q.Home, q.Public
+	}
+	return b
 }

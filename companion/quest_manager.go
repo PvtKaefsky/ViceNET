@@ -898,7 +898,7 @@ func objWords(q Quest, o *QuestObjective) string {
 	case "WaitForDuration":
 		return fmt.Sprintf("Wait %d minutes", int(pNum(o, "minutes", 0)))
 	case "RemainInArea":
-		return fmt.Sprintf("Stay at %s for %d minutes", loc(), int(pNum(o, "minutes", 0)))
+		return fmt.Sprintf("Stay at %s for %d minutes", loc(), min(int(pNum(o, "minutes", 0)), maxStayMinutes()))
 	}
 	return o.Type
 }

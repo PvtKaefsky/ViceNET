@@ -256,6 +256,18 @@ func sayToneVU(id, name, text, tone string, n NPC, vol string, urgent bool) *utt
 			}
 		}
 		text = stripSpeechLabel(strings.TrimSpace(text))
+		// (2.5.5) last safety net for the player's banned words: whatever path made the line (scenes, reactions,
+		// barks, Agency), nothing prohibited reaches the voice or the subtitle
+		task := "npc_dialogue"
+		if n.Following || n.Guard || isCompanionKey(n.Key) {
+			task = "companion_dialogue"
+		}
+		if t2, ok := cleanGeneratedLine(task, n.Key, n.Name, text); !ok {
+			u := &utterance{id: id, name: name, text: "", npc: &n}
+			return droppedUtterance(u)
+		} else {
+			text = t2
+		}
 	}
 	nn := n
 	if vol == "whisper" && speakerInVehicle(id) { // (2.2.42) no whispering in a car

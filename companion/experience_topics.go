@@ -12,6 +12,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"math/rand"
 	"sort"
 	"strings"
@@ -171,7 +172,7 @@ func experienceTriggerText(summary, feeling string, ago time.Duration, kind stri
 	case "shared":
 		return fmt.Sprintf("(You and the person with you both went through this %s: %s%s. You may bring it up with them, as you saw it (they may have seen it differently). A line or two, or nothing.)", when, summary, feelingTail(feeling))
 	}
-	return fmt.Sprintf("(It's over now. %s you went through this: %s%s. Now that things have calmed down, say something about it if you want to, in your own way: relief, a question about what happened, what it reminded you of, or nothing at all. One or two short lines. It's over: never react as if it's still happening.)", capFirst(when), summary, feelingTail(feeling))
+	return fmt.Sprintf("(It's over now. %s you went through this: %s%s. Now that things have calmed down, say something about it if you want to, in your own way: relief, a question about what happened, what it reminded you of, or nothing at all. One or two short lines, in the past tense (\"back there\", \"that drive\", \"earlier\"). It's over: never react as if it's still happening.)", capFirst(when), summary, feelingTail(feeling))
 }
 
 func feelingTail(f string) string {
@@ -393,6 +394,16 @@ func planExperienceTopic(comps []Ped, free map[string]bool, s *Snapshot) (*Exper
 			EpisodeIDs: []string{r.EpisodeID}, Priority: r.Priority, TopicDirection: "aftermath",
 			Trigger: experienceTriggerText(r.Summary, r.Feeling, time.Since(r.CreatedAt), "aftermath"), CreatedAt: time.Now(), ExpiresAt: r.ExpiresAt}, p.ID, "player"
 	}
+	if len(comps) >= 1 && rand.Float64() < 0.15 { // (2.5.5) one person alone can bring something up too
+		for _, a := range comps {
+			if !free[a.ID] || !canDeliverExperienceReaction(a, s) {
+				continue
+			}
+			if tp := planPersonalExperienceTopic(npcSnapshot(a.ID), "player"); tp != nil {
+				return tp, a.ID, "player"
+			}
+		}
+	}
 	if !C().ExpSharedRecall || len(comps) < 2 || rand.Float64() > 0.25 {
 		return nil, "", ""
 	}
@@ -469,3 +480,123 @@ func sharedExperienceTopics(a, b string) []ExperienceEpisode { return sharedEpis
 
 // completeExperienceReaction: a reaction had (the line came out and was about it).
 func completeExperienceReaction(key, epID string) { markExperienceDiscussed(key, epID) }
+
+// (2.5.5) topics for anyone (not only companions), each grounded in something real
+
+// planPersonalExperienceTopic: something one person has a reason to bring up with target: a concern about them,
+// what they lived through together, an opinion of them that changed, a place that means something.
+func planPersonalExperienceTopic(n NPC, target string) *ExperienceTopic {
+	if !expOn() || n.Key == "" {
+		return nil
+	}
+	if t := planConcernTopic(n, target); t != nil {
+		return t
+	}
+	if t := planSharedExperienceTopic(n, target); t != nil {
+		return t
+	}
+	if t := planOpinionTopic(n, target); t != nil {
+		return t
+	}
+	return planAssociationTopic(n, target)
+}
+
+func planConcernTopic(n NPC, target string) *ExperienceTopic {
+	cool := time.Duration(max(60, C().ExpTopicCooldownS)) * time.Second
+	for _, c := range relevantConcernsFor(n.Key, target) {
+		if time.Since(c.LastAddressedAt) < cool*6 || c.Priority < 0.45 {
+			continue
+		}
+		go markConcernAddressed(n.Key, c.ID)
+		return &ExperienceTopic{ID: "concern:" + c.ID, SpeakerKey: n.Key, TargetKey: target, Category: "concern", EpisodeIDs: c.SupportingEpisodes,
+			Priority: c.Priority, TopicDirection: "concern", CreatedAt: time.Now(),
+			Trigger: fmt.Sprintf("(Something's been on your mind, from what really happened: %s. If it fits now, bring it up in your own way, a line or two; or let it go.)", c.Description)}
+	}
+	return nil
+}
+
+// planSharedExperienceTopic: something both lived through (target a key or "player"), not talked about lately.
+func planSharedExperienceTopic(n NPC, target string) *ExperienceTopic {
+	cool := time.Duration(max(60, C().ExpTopicCooldownS)) * time.Second
+	var eps []ExperienceEpisode
+	if target == "player" {
+		for _, x := range episodesOf(n.Key) {
+			if x.P.Perception != "told_later" && containsStr(x.E.ActorKeys, "player") {
+				eps = append(eps, x.E)
+			}
+		}
+	} else {
+		eps = sharedEpisodesBetween(n.Key, target)
+	}
+	for _, ep := range eps {
+		if ep.Importance < 0.45 || ep.Routine || time.Since(ep.EndedAt) > 21*24*time.Hour || time.Since(ep.EndedAt) < 10*time.Minute {
+			continue
+		}
+		p, _ := experienceForNPC(n.Key, ep.ID)
+		if time.Since(p.LastDiscussedAt) < cool*6 || time.Since(p.LastExposedAt) < cool {
+			continue
+		}
+		summary := firstNonEmpty(renderPersonalExperienceSummary(n.Key, ep.ID), ep.Summary)
+		if target != "player" {
+			var shared []string
+			for _, f := range knownExperienceFactsIntersection(ep.ID, n.Key, target) {
+				shared = append(shared, strings.TrimSuffix(f.Text, "."))
+			}
+			if len(shared) > 0 {
+				summary = strings.Join(shared, "; ") + "."
+			}
+		}
+		go markExperienceOffered(n.Key, ep.ID)
+		return &ExperienceTopic{ID: "shared:" + ep.ID, SpeakerKey: n.Key, TargetKey: target, Category: ep.Category, EpisodeIDs: []string{ep.ID}, Shared: true,
+			Relevance: ep.Importance, TopicDirection: "shared", CreatedAt: time.Now(),
+			Trigger: experienceTriggerText(summary, p.SubjectiveMeaning, time.Since(ep.EndedAt), "shared")}
+	}
+	return nil
+}
+
+// planOpinionTopic: their view of the other one became sure enough to show (a line about what they've noticed).
+func planOpinionTopic(n NPC, target string) *ExperienceTopic {
+	if rand.Float64() > 0.3 {
+		return nil
+	}
+	name := speakerWords(target)
+	for _, b := range learnedBeliefsAbout(n.Key, target) {
+		if b.Confidence < 0.5 || math.Abs(b.Value) < 0.3 || time.Since(b.LastUpdatedAt) > 3*24*time.Hour {
+			continue
+		}
+		if t := beliefText(b, name); t != "" {
+			return &ExperienceTopic{ID: "opinion:" + target + ":" + b.Dimension, SpeakerKey: n.Key, TargetKey: target, Category: "opinion",
+				EpisodeIDs: b.EvidenceEpisodeIDs, TopicDirection: "opinion", CreatedAt: time.Now(),
+				Trigger: "(From what you've really seen, " + t + ". If it fits, let it show or say it, your way, in a line; you don't have to.)"}
+		}
+	}
+	return nil
+}
+
+// planAssociationTopic: the place they're in means something to them (only with real support).
+func planAssociationTopic(n NPC, target string) *ExperienceTopic {
+	s := currentWorld()
+	if s == nil || rand.Float64() > 0.2 {
+		return nil
+	}
+	p, ok := s.ped(n.ID)
+	if !ok {
+		return nil
+	}
+	place := describeLocation(p.X, p.Y, intOf(p))
+	for _, a := range associationForPlace(n.Key, place) {
+		if a.Confidence < 0.5 || a.Significance < 0.3 || a.Theme == "familiarity" {
+			continue
+		}
+		return &ExperienceTopic{ID: "assoc:" + a.EntityID, SpeakerKey: n.Key, TargetKey: target, Category: "association", EpisodeIDs: a.SupportingEpisodes,
+			TopicDirection: "association", CreatedAt: time.Now(),
+			Trigger: fmt.Sprintf("(Being here (%s) brings things back: it's tied to %s for you, from what happened here. If it fits, mention it, a line; or don't.)", a.Name, strings.ReplaceAll(a.Theme, "_", " "))}
+	}
+	return nil
+}
+
+// planOrdinaryLifeTopic: their own life (work, interests, people they know): no history needed; kept as the
+// default so they don't constantly bring up the past.
+func planOrdinaryLifeTopic(n NPC) string {
+	return "(Talk about your own life if anything: your work, what you're into, people you know. Not the past unless it comes up.)"
+}

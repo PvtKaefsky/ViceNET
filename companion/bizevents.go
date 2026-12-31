@@ -2489,6 +2489,9 @@ func bizOutcomes(p *bizPick) {
 			p.IfNoDo = "leave"
 		}
 	}
+	if p.IfNoDo != "attack" && violentOutcome(p.IfNo) { // (2.5.5) a violent no ending is a fight, whatever label it got
+		p.IfNoDo = "attack"
+	}
 	if p.Payer != "player" && p.Payer != "them" {
 		p.Payer = "none"
 	}
@@ -2565,7 +2568,16 @@ func bizResolve(ev *bizEvent, yes bool, why string) string {
 	return bizResolveNo(ev, s, why)
 }
 
+// violentOutcomeRe (2.5.5): an ending that describes violence or wrecking the place.
+var violentOutcomeRe = regexp.MustCompile(`(?i)\b(attack|assault|beat(s|ing)? (him|you|jason|the|up)|rough(s|ing)? (him|you|up)|smash|wreck|trash(es|ing)? (the|your)|vandali[sz]|break(s|ing)? (the|your|his)|broke|shoot|shot|open fire|fire on|stab|hurt (him|you)|fight|brawl|jump (him|you)|torch|burn (the|it)|destroy|tear (the|it|up)|disarray|violen|pistol.?whip|knock (him|you) out|kick (the|in)|ransack)\w*`)
+
+func violentOutcome(t string) bool { return violentOutcomeRe.MatchString(t) }
+
 func bizResolveNo(ev *bizEvent, s *Snapshot, why string) string {
+	if ev.IfNoDo != "attack" && violentOutcome(ev.IfNo) { // (2.5.5) a violent ending is a fight: they go for him
+		docWrite("intel", fmt.Sprintf("business event at %s: the refusal ending is violent (%q): they fight", ev.Place, truncate(ev.IfNo, 100)))
+		ev.IfNoDo = "attack"
+	}
 	for _, id := range ev.IDs {
 		addMemory(id, fmt.Sprintf("At %s, %s refused you (%s): %s.", ev.Place, playerName(), why, ev.IfNo))
 	}
@@ -2597,7 +2609,7 @@ func bizResolveNo(ev *bizEvent, s *Snapshot, why string) string {
 }
 
 // bizRefusalRe (2.2.10): the player clearly turning them down.
-var bizRefusalRe = regexp.MustCompile(`(?i)\b(fuck (off|you|outta here|out of here)|get (lost|out|the fuck)|beat it|go away|piss off|no deal|hell no|not (paying|giving|gonna pay|gonna give|happening|interested)|i'?m not (paying|giving)|you'?re not getting|ain'?t (paying|giving)|kill me|over my dead body|get off my)\b`)
+var bizRefusalRe = regexp.MustCompile(`(?i)\b(fuck (off|you|outta here|out of here)|get (lost|out|the fuck)|beat it|go away|piss off|no deal|hell no|not (paying|giving|gonna pay|gonna give|happening|interested)|i'?m not (paying|giving)|you'?re not getting|ain'?t (paying|giving)|kill me|over my dead body|get off my|(i'?ll|we'?ll) take (my|our) chances|take my chances|i'?m good|we'?re good|i'?m (fine|ok|okay|all set),? thanks|no,? thank(s| you)|thanks,? but|(i'?ll|i) pass|not today|maybe (another|some other|next) time|don'?t need (it|that|your|any|protection|help)|no need|i'?ll manage|not for me|i'?m all set|keep (it|your (money|offer|deal|protection)))\b`)
 var bizAgreeRe = regexp.MustCompile(`(?i)\b(deal|you got (it|a deal)|i'?ll pay|here'?s (the|your) (money|cash)|fine,? (i'?ll|take it)|okay,? (i'?ll|deal)|we have a deal)\b`)
 
 // bizStaffText (2.2.18): when a visit at one of your places is called, the manager there (else someone working

@@ -218,6 +218,18 @@ func nextTurn() *speakReq {
 		return turnQ[i].at.Before(turnQ[j].at)
 	})
 	r := turnQ[0]
+	// (2.5.5) an ambient Game Master scene waits for reactions to what just happened (a crash, a gift, a fright):
+	// the reaction comes first, the small talk after (companions went on about other things through a crash and
+	// reacted to it minutes later)
+	if r.prio == P1Directed && (r.key == "gm" || r.key == "gmf") {
+		for i, q := range turnQ {
+			if q.prio == P2Urgent || q.prio == P3Reaction {
+				turnQ[0], turnQ[i] = turnQ[i], turnQ[0]
+				r = turnQ[0]
+				break
+			}
+		}
+	}
 	// (2.1.35) the player spoke: their reply comes first, nothing else is prepared meanwhile
 	if holdingForReply() && r.prio > P0Player {
 		return nil
@@ -333,4 +345,17 @@ func turnsStatus() map[string]any {
 func storyTalking() bool {
 	s := currentWorld()
 	return s != nil && s.Player.Conv
+}
+
+// reactionWaiting (2.5.5): a reaction or trigger line is waiting for its turn (an ambient scene playing gives way).
+func reactionWaiting() bool {
+	turnMu.Lock()
+	defer turnMu.Unlock()
+	now := time.Now()
+	for _, r := range turnQ {
+		if (r.prio == P2Urgent || r.prio == P3Reaction) && (r.ttl == 0 || now.Sub(r.at) < r.ttl) {
+			return true
+		}
+	}
+	return false
 }

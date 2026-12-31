@@ -53,7 +53,7 @@ func initDocLog() {
 	docText, docAI, docDlg = open(".log"), open("-ai.jsonl"), open("-dialogue.log")
 	docMu.Unlock()
 	// Settings snapshot without keys.
-	c := C()
+	c := storedConfig()
 	for i := range c.Providers {
 		c.Providers[i].APIKey = mask(c.Providers[i].APIKey)
 	}

@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "2.5.4"
+const version = "2.5.5"
 
 var (
 	baseDir string // ...\mods\ViceNet
@@ -72,6 +72,7 @@ func main() {
 	loadConfig(baseDir)
 	initDocLog()
 	loadPrompts()
+	loadSystemPrefixes() // (2.5.5) the player's System Prefixes (system_prefixes.json)
 	loadGameData()
 	loadRuntimeData()
 	go resolveModelKeys()
@@ -181,6 +182,9 @@ func main() {
 		saveNPCStore()
 		saveMemories()
 		saveRelations()
+		finalizeOpenExperiences(true) // (2.5.5) what was being consolidated, then everything written
+		closeConversations(true)
+		flushExperienceState()
 		stopWhisper()
 		closeDocLog()
 		return

@@ -1,5 +1,63 @@
 # ViceNet changelog
 
+## 2.5.5
+
+### Fixes
+- **Automatic bios:** with "Write a character bio the first time you talk to someone" off, ViceNet no longer writes bios on its own. Someone becoming persistent now keeps what their quick bio says, without an AI call. A bio is only rewritten to correct an occupation when automatic bios are on.
+- **Frightened people:** someone who is running, cowering or has a gun on them is no longer pulled into a Game Master small-talk scene. This is checked again right before the scene plays and before every line, so they react to what's happening to them instead.
+- **Slow reactions (driving, gifts):** reactions to what just happened (a crash, a scary ride, a gift) now come before Game Master small talk. A scene that's playing stops when someone has something to react to. No Game Master scene starts among people riding with you at very high speed or right after a crash. Comments made afterwards are phrased in the past tense.
+- **Who's driving:** passengers in your car are told who is at the wheel, so a companion no longer talks as if she's driving while you are.
+- **Visits:** a visitor who already called out a greeting on the way over doesn't greet a second time on arrival; they carry straight on to why they came. The person they came to see now always answers them.
+- **Business visits:** polite refusals ("I'll take my chances", "I'm good, thanks", "no thanks", "I'll pass") now count as a no. If the refusal ending describes violence (smashing, wrecking, attacking), the crew turns hostile and fights, whatever label the plan gave it.
+
+### New settings
+- **Conversations only (all events off)** (Settings → Events & narration, and the in-game settings page): switches off every event system at once. Talking stays. Your own settings are kept and come back when you turn it off.
+- **Longest stay at one place** (Missions & Hangouts → Settings, default 90 game minutes): hangout and job steps that make you stay somewhere never ask for longer than this.
+- **Grudge chance** (Settings → Hostile visitors, default 50%): how often threatening, insulting or attacking someone starts a grudge (nemesis). Someone who already holds one keeps it.
+
+### System Prefixes
+- Your own standing instructions for the AI, under Prompts → System Prefixes.
+- You can create, edit, duplicate, reorder and toggle prefixes, and target everyone, chosen people (by UUID), groups or companions only.
+- Each prefix can apply to all dialogue and writing, or to specific AI tasks. Tasks with a fixed format only get prefixes that name them, plus a reminder to keep the format.
+- Prefixes are added once to the system message of the AI requests they apply to: compact and legacy prompts, customized templates, streaming, any provider and failover. Retries and re-asks of the same turn use the same set of prefixes, and the next turn picks up any edit.
+- Banned words and phrases are enforced on what the AI actually wrote, before it's said, shown, texted or remembered: replaced, asked for again within the turn, or the sentence left out.
+- There's a preview of the effective system prompt (no AI call), import and export, and diagnostics in AI Requests.
+- 16 built-in presets, all switched off.
+- Settings are stored in `system_prefixes.json`; a damaged or newer file is never overwritten.
+- Guide: `SYSTEM_PREFIXES.md` (also in the zip).
+
+### Living experiences (generalized)
+- Everything meaningful can now be an experience, not just driving, robberies, danger and deaths:
+  - gifts, rounds bought, visits, joining the crew, affection, new jobs, betrayals;
+  - commitments kept or broken;
+  - activities (dining, drinks, outings, care, work);
+  - non-dangerous situations;
+  - meaningful moments in conversations.
+- Events are classified deterministically, with themes and semantic dimensions, and judged for each person who perceived them. Ordinary repeats are combined into one aggregate, so they build familiarity without hundreds of separate memories.
+- Words count: insults, compliments, apologies, promises, refusals, concern and the like that were really said (the voice started) become one conversational experience per pair. Claims about a shared past ("remember when we…") are never treated as evidence.
+- Appraisal now covers joy, gratitude, affection, hope, disappointment, embarrassment, loneliness, belonging, nostalgia, satisfaction, frustration and security. It is filtered through who the person is, how close they are to the people involved, and what they expected.
+- New social expectations: honesty, respect, generosity, reliability, loyalty, support, boundary respect and more. They build from evidence on the matching dimension only, counter-evidence included. Relationship scores are not touched.
+- Commitments: meetings are tracked as expectations. A meeting is "kept" when you meet and "broken" only when it's known who didn't come; anything uncertain counts as neither.
+- New per person:
+  - personal associations (places, people, activities);
+  - an autobiography of chapters, milestones and lessons, built only from real episodes;
+  - a slowly changing outlook that needs evidence from several different people;
+  - concerns that Agency and topics can draw on.
+- Recall uses the speaker's own position and situation, and combines shared history, themes (across different kinds of events), associations, expectations, concerns and words into one ranked selection, with no duplicate of anything already in the memories.
+- The prompt separates mood and tone from topics and memories, so people aren't pushed to explain their mood or recite their past. The old and customized prompt paths get this too.
+- Topics: one companion alone, and two ordinary NPCs, can bring up history they really share, as far as both of them know it.
+- Telling someone about an experience passes on only what the teller knows. The listener's version is reported, not firsthand. Witnesses only know the facts they could actually perceive (walls, cars and distance are taken into account).
+- Personality development now includes social growth both ways and can reverse. One person alone can move a global trait only a few points.
+- Diaries reflect on episodes they haven't covered, oldest first, so nothing is skipped. They also get the themes that keep coming back and what's still unresolved.
+- Exposure and recall are only counted for what actually reached the prompt after trimming. A topic counts as discussed only after the line is actually said, NPC-to-NPC lines included.
+- Persistence:
+  - every change has a revision number, so a change made during a save is never lost;
+  - a save chain switch flushes the old chain first, and shutdown flushes too;
+  - loading an earlier save rebuilds everything learned from the remaining experiences;
+  - identity migrations carry experiences over;
+  - retention protects milestones, losses and evidence.
+- Dashboard: an NPC's Experiences tab now shows concerns, commitments, outlook, associations and their life story.
+
 ## 2.5.4
 
 ### Corporate ownership

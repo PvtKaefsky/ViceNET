@@ -336,6 +336,12 @@ type Config struct {
 	HangoutGenContacts         bool                `json:"hangout_gen_contacts"`           // (2.2.59) friends, family, coworkers and business contacts an organizer has none of on record are thought up (first names), made real when a hangout brings them in
 	SituationAwareness         bool                `json:"situation_awareness"`            // (2.2.59) events joined into ongoing situations (ambush, escape, hangout...) for the people there
 	// (2.5.4) living experiences (experience*.go): what people lived through shapes who they become
+	SystemPrefixesEnabled       bool    `json:"system_prefixes_enabled"`   // (2.5.5) the player's own instructions (Prompts → System Prefixes)
+	SystemPrefixMaxTokens       int     `json:"system_prefix_max_tokens"`  // a warning above this (never cut)
+	StrictVocabularyEnabled     bool    `json:"strict_vocabulary_enabled"` // banned words enforced on what the AI wrote, not only asked for
+	NemesisChancePct            int     `json:"nemesis_chance_pct"`        // (2.5.5) how often a wrong done to someone starts a grudge (nemesis), %
+	MaxStayGameMinutes          int     `json:"max_stay_game_minutes"`     // (2.5.5) the longest a job or outing makes you stay in one place (game minutes)
+	ConversationsOnly           bool    `json:"conversations_only"`        // (2.5.5) every event system off; talking stays (your own settings kept underneath)
 	LivingExperiences           bool    `json:"living_experiences_enabled"`
 	ExpLearning                 bool    `json:"experience_behavioral_learning"`
 	ExpAffect                   bool    `json:"experience_emotional_residue"`
@@ -860,7 +866,8 @@ func defaultConfig() *Config {
 		HangoutNewPeople:              true,
 		HangoutGenContacts:            true,
 		SituationAwareness:            true,
-		LivingExperiences:             true, ExpLearning: true, ExpAffect: true, ExpDevelopment: true, ExpRecall: true, ExpSharedRecall: true,
+		SystemPrefixesEnabled:         true, SystemPrefixMaxTokens: 1500, StrictVocabularyEnabled: true,
+		LivingExperiences: true, ExpLearning: true, ExpAffect: true, ExpDevelopment: true, ExpRecall: true, ExpSharedRecall: true,
 		ExpDeferredReactions: true, ExpGroundedAmbient: true, ExpAffectStrength: 1, ExpDevelopmentStrength: 1, ExpMaxTraitDelta: 25,
 		ExpTopicCooldownS: 600, ExpCandidateLimit: 12, ExpAmbientBudget: 300, ExpStandardBudget: 400, ExpComplexBudget: 700,
 		SituationRecentS:    30,
@@ -1682,8 +1689,36 @@ func saveConfig() {
 // answered HTTP 401.
 func C() Config {
 	cfgMu.RLock()
+	c := cloneConfig(cfg)
+	cfgMu.RUnlock()
+	if c.ConversationsOnly {
+		applyConversationsOnly(&c)
+	}
+	return c
+}
+
+// storedConfig (2.5.5): the settings exactly as saved (what the dashboard shows and edits), without the
+// "conversations only" override.
+func storedConfig() Config {
+	cfgMu.RLock()
 	defer cfgMu.RUnlock()
 	return cloneConfig(cfg)
+}
+
+// conversationsOnlyOff (2.5.5): what "Conversations only" switches off while it's on: every system that makes
+// things happen or makes people react on their own. Talking stays: you and the people you talk to, NPCs talking
+// to each other (Game Master scenes), companions speaking up, texts you exchange. Your own settings for these are
+// kept and come back when it's turned off.
+var conversationsOnlyOff = []string{"gm_reactions", "narration", "witness_reactions", "world_events", "car_stop_events", "player_activities",
+	"combat_chatter", "weather_reactions", "area_events", "area_reactions", "threat_events", "biz_events", "quest_intel_enabled",
+	"quest_in_person", "companion_casual_quests", "hangout_invites", "hangout_new_people", "gm_texts", "group_chatter", "fame_reactions",
+	"customers", "game_moods"}
+
+func applyConversationsOnly(c *Config) {
+	c.GMReactions, c.Narration, c.WitnessReactions, c.WorldEvents, c.CarStopEvents, c.PlayerActivities = false, false, false, false, false, false
+	c.CombatChatter, c.WeatherReactions, c.AreaEvents, c.AreaReactions, c.ThreatEvents, c.BizEvents = false, false, false, false, false, false
+	c.QuestIntel, c.QuestInPerson, c.CompanionCasualQuests, c.HangoutInvites, c.HangoutNewPeople = false, false, false, false, false
+	c.GMTexts, c.GroupChatter, c.FameReactions, c.Customers, c.GameMoods = false, false, false, false, false
 }
 
 func cloneConfig(src *Config) Config {

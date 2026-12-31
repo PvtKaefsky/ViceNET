@@ -412,6 +412,12 @@ func sitTick(s *Snapshot) {
 	sitBizLocked(biz)
 	// resolved: a danger's memory, once
 	for _, st := range sits {
+		if !st.danger() && st.Status == "resolved" && !st.Consolidated && len(st.Facts) > 0 {
+			// (2.5.5) a meaningful situation that wasn't a danger (a hangout, a business visit): an experience, no
+			// danger memory
+			st.Consolidated = true
+			go experienceFromSituation(copySituation(st), st.knowersList())
+		}
 		if st.danger() && st.Status == "resolved" && !st.Consolidated {
 			st.Consolidated = true
 			go sitConsolidate(*st, st.knowersList())
@@ -827,7 +833,11 @@ func experienceFromSituation(st Situation, knowers []string) {
 	if !expOn() || len(st.Facts) == 0 {
 		return
 	}
-	ep := &ExperienceEpisode{ID: "ep-sit-" + st.ID, Category: "danger", Subcategory: st.Type, StartedAt: st.Started, EndedAt: st.LastAt,
+	cat := "danger"
+	if !st.danger() {
+		cat = "social"
+	}
+	ep := &ExperienceEpisode{ID: "ep-sit-" + st.ID, Category: cat, Subcategory: st.Type, StartedAt: st.Started, EndedAt: st.LastAt,
 		PlaceName: st.Place, District: districtAt(st.X, st.Y), SituationID: st.ID, QuestID: st.QuestID, Subject: "player",
 		Factors: map[string]bool{}, ParticipantRoles: map[string]string{}, OutcomeConfidence: st.Confidence}
 	var parts []string
@@ -881,18 +891,43 @@ func experienceFromSituation(st Situation, knowers []string) {
 		if !ok || n.Deceased || n.VNID == "" {
 			continue
 		}
-		if fsWroteSince(k, st.Started) {
-			continue // the Fight Summaries memory is theirs for this fight
-		}
+		// (2.5.5) the Fight Summaries memory they already have of this fight is the episode's memory (linked, not a
+		// second one): they still take it in and learn from it
+		canon := fsMemorySince(k, st.Started)
 		perc, role := "direct_witness", "witness"
 		if side[k] == "A" || side[k] == "B" {
 			perc, role = "participant", "participant"
 		}
 		ep.ParticipantRoles[k] = role
 		ep.ActorKeys = append(ep.ActorKeys, k)
-		people = append(people, PersonalExperience{NPCKey: k, Role: role, Perception: perc, Confidence: max(0.6, st.Confidence)})
+		people = append(people, PersonalExperience{NPCKey: k, Role: role, Perception: perc, Confidence: max(0.6, st.Confidence), MemoryID: canon})
 	}
 	commitEpisode(ep, people)
+}
+
+// fsMemorySince (2.5.5): the Fight Summaries memory written for this person since t (0 none).
+func fsMemorySince(key string, t time.Time) int64 {
+	memMu.Lock()
+	defer memMu.Unlock()
+	for _, m := range memories[key] {
+		if m.Source == "Fight Summaries" && m.Time.After(t.Add(-time.Minute)) {
+			return m.ID
+		}
+	}
+	return 0
+}
+
+// copySituation (2.5.5): a copy safe for another goroutine.
+func copySituation(st *Situation) Situation {
+	c := *st
+	c.Facts = append([]SitFact(nil), st.Facts...)
+	c.Parts = map[string]*SitPart{}
+	for k, v := range st.Parts {
+		pv := *v
+		pv.Roles = append([]string(nil), v.Roles...)
+		c.Parts[k] = &pv
+	}
+	return c
 }
 
 // fsWroteSince: the Fight Summaries already wrote this person a memory of a fight since t.
