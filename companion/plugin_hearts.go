@@ -44,7 +44,7 @@ func hrtLoad() {
 	}
 	hrtChain = chainDir()
 	hrt = hrtState{}
-	if b, err := os.ReadFile(hrtFile()); err == nil {
+	if b, err := readSave(hrtFile()); err == nil {
 		_ = json.Unmarshal(b, &hrt)
 	}
 	if hrt.Desire == nil {
@@ -75,9 +75,7 @@ func hrtSave() {
 	hrtDirty = false
 	b, _ := json.MarshalIndent(hrt, "", " ")
 	_ = os.MkdirAll(chainDir(), 0o755)
-	if os.WriteFile(hrtFile()+".tmp", b, 0o644) == nil {
-		_ = os.Rename(hrtFile()+".tmp", hrtFile())
-	}
+	_ = writeSave(hrtFile(), b)
 }
 
 func hrtName(key string) string {

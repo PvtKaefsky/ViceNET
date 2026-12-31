@@ -9,7 +9,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -153,7 +152,7 @@ func memKey(id string) string {
 func memFile() string { return filepath.Join(chainDir(), "memories.json") }
 
 func loadMemories() {
-	b, err := os.ReadFile(memFile())
+	b, err := readSave(memFile())
 	if err == nil {
 		var m map[string][]*Memory
 		if json.Unmarshal(b, &m) == nil {
@@ -173,7 +172,11 @@ func loadMemories() {
 	loadEmoteFixes()
 }
 
+var memSaveMu sync.Mutex // an older copy never lands on a newer one
+
 func saveMemories() {
+	memSaveMu.Lock()
+	defer memSaveMu.Unlock()
 	memMu.Lock()
 	if !memDirty {
 		memMu.Unlock()
@@ -183,9 +186,10 @@ func saveMemories() {
 	b, err := json.Marshal(memories)
 	memDirty = false
 	memMu.Unlock()
-	if err == nil {
-		_ = os.WriteFile(memFile()+".tmp", b, 0o644)
-		_ = os.Rename(memFile()+".tmp", memFile())
+	if err == nil && writeSave(memFile(), b) != nil {
+		memMu.Lock()
+		memDirty = true // not on the disk: tried again with the next save
+		memMu.Unlock()
 	}
 }
 

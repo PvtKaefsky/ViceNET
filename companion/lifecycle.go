@@ -476,7 +476,7 @@ func onGameSession(gs string) {
 	gameSess.Store(gs)
 	if b, err := json.Marshal(map[string]any{"game_session": gs, "at": time.Now()}); err == nil {
 		_ = os.MkdirAll(chainDir(), 0o755)
-		_ = os.WriteFile(entitySessionFile(), b, 0o644)
+		_ = writeSave(entitySessionFile(), b)
 	}
 	same := gs != "" && (gs == prev.GS || gs == old)
 	savedEntMu.Lock()
@@ -552,7 +552,7 @@ func loadSpawned() {
 		return
 	}
 	spawned = map[string]spawnedRec{}
-	if b, err := os.ReadFile(spawnedFile()); err == nil {
+	if b, err := readSave(spawnedFile()); err == nil {
 		_ = json.Unmarshal(b, &spawned)
 	}
 }
@@ -576,7 +576,7 @@ func saveSpawnedLocked() {
 	}
 	if b, err := json.Marshal(spawned); err == nil {
 		_ = os.MkdirAll(chainDir(), 0o755)
-		_ = os.WriteFile(spawnedFile(), b, 0o644)
+		_ = writeSave(spawnedFile(), b)
 	}
 }
 

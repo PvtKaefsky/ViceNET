@@ -58,7 +58,7 @@ func partsLoadLocked() {
 	}
 	partsDir = chainDir()
 	partsOf = map[string]map[uint32]gunParts{}
-	if b, err := os.ReadFile(partsFile()); err == nil {
+	if b, err := readSave(partsFile()); err == nil {
 		if json.Unmarshal(b, &partsOf) != nil || partsOf == nil {
 			partsOf = map[string]map[uint32]gunParts{}
 		}
@@ -68,10 +68,7 @@ func partsLoadLocked() {
 func partsSaveLocked() {
 	_ = os.MkdirAll(chainDir(), 0o755)
 	b, _ := json.MarshalIndent(partsOf, "", "  ")
-	tmp := partsFile() + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, partsFile())
-	}
+	_ = writeSave(partsFile(), b)
 }
 
 func setParts(key string, h uint32, p gunParts) {

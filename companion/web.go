@@ -104,6 +104,7 @@ func runWeb() {
 	homeWorkAPI(mux) // (2.1.59)
 	staffAPI(mux)    // (2.1.60)
 	setupAPI(mux)
+	snapshotsAPI(mux)
 	base := C().Port
 	for p := base; p < base+10; p++ {
 		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
@@ -815,7 +816,7 @@ func api(mux *http.ServeMux) {
 		}
 		in.Bio.Generated, in.Bio.Source = time.Now(), "edited"
 		withNPC(in.Key, func(n *NPC) {
-			b := in.Bio
+			b, before := in.Bio, npcDOB(*n)
 			if old := n.Bio; old != nil { // fields the editor doesn't show stay
 				if b.Address == nil {
 					b.Address = old.Address
@@ -830,6 +831,7 @@ func api(mux *http.ServeMux) {
 			}
 			n.Bio = &b
 			syncAgeToDOB(n) // (2.2.53)
+			typedDOB(n, before)
 		})
 		saveNPCStore()
 		writeJSON(w, map[string]bool{"ok": true})

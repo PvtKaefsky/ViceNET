@@ -327,7 +327,7 @@ func buildColleagues() *colIndex {
 	pools := colPools(x, people)
 
 	kept := map[string][]string{}
-	if b, err := os.ReadFile(colleaguesFile()); err == nil {
+	if b, err := readSave(colleaguesFile()); err == nil {
 		_ = json.Unmarshal(b, &kept)
 	}
 	link := func(a, b string) {
@@ -422,10 +422,7 @@ func buildColleagues() *colIndex {
 	if b, err := json.Marshal(out); err == nil {
 		if old, _ := os.ReadFile(colleaguesFile()); string(old) != string(b) {
 			_ = os.MkdirAll(chainDir(), 0o755)
-			tmp := colleaguesFile() + ".tmp"
-			if os.WriteFile(tmp, b, 0o644) == nil {
-				_ = os.Rename(tmp, colleaguesFile())
-			}
+			_ = writeSave(colleaguesFile(), b)
 		}
 	}
 	colNow.Store(x)

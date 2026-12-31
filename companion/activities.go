@@ -30,7 +30,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -1023,14 +1022,13 @@ func sxLoadLoop() {
 		sxMu.Lock()
 		if f != sxPath {
 			sxPath, sxList = f, nil
-			if b, err := os.ReadFile(f); err == nil {
+			if b, err := readSave(f); err == nil {
 				_ = json.Unmarshal(b, &sxList)
 			}
 			sxDirty = false
 		} else if sxDirty {
 			if b, err := json.MarshalIndent(sxList, "", " "); err == nil {
-				_ = os.WriteFile(f+".tmp", b, 0o644)
-				_ = os.Rename(f+".tmp", f)
+				_ = writeSave(f, b)
 			}
 			sxDirty = false
 		}

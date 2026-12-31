@@ -69,19 +69,22 @@ func loadRelations() {
 	relMu.Lock()
 	defer relMu.Unlock()
 	rels = map[string]*Relation{}
-	if b, err := os.ReadFile(relFile()); err == nil {
+	if b, err := readSave(relFile()); err == nil {
 		_ = json.Unmarshal(b, &rels)
 	}
 }
 
+var relSaveMu sync.Mutex // an older copy never lands on a newer one
+
 func saveRelations() {
+	relSaveMu.Lock()
+	defer relSaveMu.Unlock()
 	relMu.Lock()
 	b, err := json.Marshal(rels)
 	relMu.Unlock()
 	if err == nil {
 		_ = os.MkdirAll(chainDir(), 0o755)
-		_ = os.WriteFile(relFile()+".tmp", b, 0o644)
-		_ = os.Rename(relFile()+".tmp", relFile())
+		_ = writeSave(relFile(), b)
 	}
 }
 

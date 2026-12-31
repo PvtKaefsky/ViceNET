@@ -72,7 +72,7 @@ func givenLoadLocked() {
 	}
 	givenDir = chainDir()
 	given = map[string][]uint32{}
-	if b, err := os.ReadFile(givenFile()); err == nil {
+	if b, err := readSave(givenFile()); err == nil {
 		_ = json.Unmarshal(b, &given)
 	}
 }
@@ -80,10 +80,7 @@ func givenLoadLocked() {
 func givenSaveLocked() {
 	_ = os.MkdirAll(chainDir(), 0o755)
 	b, _ := json.MarshalIndent(given, "", "  ")
-	tmp := givenFile() + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, givenFile())
-	}
+	_ = writeSave(givenFile(), b)
 }
 
 // rememberGiven: newest (a hand-over the player made) puts a gun they had already at the end again: the list is

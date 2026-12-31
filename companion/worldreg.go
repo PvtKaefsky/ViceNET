@@ -384,7 +384,7 @@ func loadWorld() {
 		return
 	}
 	st := newWorldStore()
-	if b, err := os.ReadFile(p); err == nil {
+	if b, err := readSave(p); err == nil {
 		if json.Unmarshal(b, st) != nil {
 			st = newWorldStore()
 		}
@@ -503,10 +503,7 @@ func saveWorldLocked() {
 		wrPath = worldFile()
 	}
 	_ = os.MkdirAll(filepath.Dir(wrPath), 0o755)
-	tmp := wrPath + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, wrPath)
-	}
+	_ = writeSave(wrPath, b)
 }
 
 func saveWorld() {

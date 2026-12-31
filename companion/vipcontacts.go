@@ -49,7 +49,7 @@ func vipLoadLocked() {
 		return
 	}
 	vipLoaded, vipOf = vipPath(), map[string][]vipContact{}
-	if b, err := os.ReadFile(vipPath()); err == nil {
+	if b, err := readSave(vipPath()); err == nil {
 		_ = json.Unmarshal(b, &vipOf)
 	}
 }
@@ -57,7 +57,7 @@ func vipLoadLocked() {
 func vipSaveLocked() {
 	b, _ := json.MarshalIndent(vipOf, "", "  ")
 	_ = os.MkdirAll(filepath.Dir(vipPath()), 0o755)
-	_ = os.WriteFile(vipPath(), b, 0o644)
+	_ = writeSave(vipPath(), b)
 }
 
 // vipLikely: whether this person's work puts them near people in power.

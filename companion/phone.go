@@ -7,7 +7,6 @@ import (
 	"math"
 	"math/rand"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -83,7 +82,7 @@ func loadPhone() {
 	phoneMu.Lock()
 	defer phoneMu.Unlock()
 	phoneData.Threads, phoneData.Meetings, phoneData.NextID = map[string][]PhoneMsg{}, nil, 1
-	if b, err := os.ReadFile(phoneFile()); err == nil {
+	if b, err := readSave(phoneFile()); err == nil {
 		_ = json.Unmarshal(b, &phoneData)
 	}
 	if phoneData.Threads == nil {
@@ -93,7 +92,7 @@ func loadPhone() {
 
 func savePhoneLocked() {
 	b, _ := json.MarshalIndent(phoneData, "", " ")
-	_ = os.WriteFile(phoneFile(), b, 0o644)
+	_ = writeSave(phoneFile(), b)
 }
 
 // Contact is one entry of the phone's contact list.

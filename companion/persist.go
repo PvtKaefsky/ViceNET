@@ -88,11 +88,12 @@ func loadChain() {
 	}
 	chainMu.Lock()
 	chainState.Next, chainState.Created = 1, time.Now()
-	if b, err := os.ReadFile(chainFile()); err == nil {
+	if b, err := readSave(chainFile()); err == nil {
 		_ = json.Unmarshal(b, &chainState)
 	}
 	chainMu.Unlock()
 	saveChainState()
+	loadGameDate() // ages.go: before the people are read
 	loadPhone()
 	loadQuests() // (2.2.5)
 	logf("save chain %q: %s", C().SaveChain, dir)
@@ -102,7 +103,7 @@ func saveChainState() {
 	chainMu.Lock()
 	b, _ := json.MarshalIndent(chainState, "", "  ")
 	chainMu.Unlock()
-	_ = os.WriteFile(chainFile(), b, 0o644)
+	_ = writeSave(chainFile(), b)
 }
 
 // switchChain saves this chain and loads another (dashboard: Persistent NPCs > Save chain).
@@ -535,14 +536,10 @@ func takenNames() map[string]bool {
 	return t
 }
 
-// enrichPersona: look -> name (Meta role) -> date of birth -> bio, for a freshly persisted NPC.
-func enrichPersona(key string) {
-	ap := describeAppearance(key)
-	n := npcSnapshot(key)
-	s := currentWorld()
-	year := 2026
-	if s != nil && s.Clock.Yr > 1900 {
-		year = s.Clock.Yr
+// personaAge: the age the vision model saw, else the one they have; the date of birth is made from it.
+func personaAge(n NPC, ap Appearance) int {
+	if n.FamilyAgeLocked {
+		return n.Age
 	}
 	age := n.Age
 	if ap.ApparentAge >= 16 && ap.ApparentAge <= 95 {
@@ -551,9 +548,14 @@ func enrichPersona(key string) {
 	if a := clampAge(n, age); a > 0 {
 		age = a // the model's age band wins over a guess from a close-up
 	}
-	if n.FamilyAgeLocked {
-		age = n.Age
-	}
+	return age
+}
+
+// enrichPersona: look -> name (Meta role) -> date of birth -> bio, for a freshly persisted NPC.
+func enrichPersona(key string) {
+	ap := describeAppearance(key)
+	n := npcSnapshot(key)
+	age := personaAge(n, ap)
 	name := n.Name
 	var no nameOut
 	if roleUsable("meta") && (n.GameName == "" || n.KeepFirst) { // (2.0.13) the game named them: no new name; (2.1.6) unless they were given a first name
@@ -581,7 +583,7 @@ func enrichPersona(key string) {
 			}
 		}
 	}
-	dob := time.Date(year-age, time.Month(1+rand.Intn(12)), 1+rand.Intn(28), 0, 0, 0, 0, time.UTC)
+	dob := birthDateFor(age, time.Month(1+rand.Intn(12)), 1+rand.Intn(28)) // on the game's date
 	if n.FamilyAgeLocked {
 		if saved, err := time.Parse("2006-01-02", n.DOB); err == nil {
 			dob = saved

@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -57,7 +56,7 @@ func svLoad() {
 		return
 	}
 	svLoaded = true
-	b, err := os.ReadFile(svFile())
+	b, err := readSave(svFile())
 	if err != nil {
 		return
 	}
@@ -77,7 +76,7 @@ func svLoad() {
 
 func svSave() {
 	b, _ := json.MarshalIndent(map[string]any{"Debts": svDebts, "Bonds": svBonds}, "", " ")
-	_ = os.WriteFile(svFile(), b, 0644)
+	_ = writeSave(svFile(), b)
 	svLastSav = time.Now()
 }
 

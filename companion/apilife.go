@@ -373,7 +373,7 @@ func bondLoadLocked() {
 	}
 	bondChain = chainDir()
 	bondData = bondFile{}
-	if b, err := os.ReadFile(bondPath()); err == nil {
+	if b, err := readSave(bondPath()); err == nil {
 		_ = json.Unmarshal(b, &bondData)
 	}
 }
@@ -381,7 +381,7 @@ func bondLoadLocked() {
 func bondSaveLocked() {
 	b, _ := json.MarshalIndent(bondData, "", "  ")
 	_ = os.MkdirAll(filepath.Dir(bondPath()), 0o755)
-	_ = os.WriteFile(bondPath(), b, 0o644)
+	_ = writeSave(bondPath(), b)
 }
 
 func setBond(a, b NPC, kind, label, note, mod string) (*Bond, error) {

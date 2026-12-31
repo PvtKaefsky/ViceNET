@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -137,7 +136,7 @@ func provLoadLocked() {
 	}
 	provPath = f
 	provData.Items = map[string][]provEntry{}
-	if b, err := os.ReadFile(f); err == nil {
+	if b, err := readSave(f); err == nil {
 		_ = json.Unmarshal(b, &provData)
 	}
 	if provData.Items == nil {
@@ -150,8 +149,7 @@ func provSaveLocked() {
 	if err != nil || provPath == "" {
 		return
 	}
-	_ = os.WriteFile(provPath+".tmp", b, 0o644)
-	_ = os.Rename(provPath+".tmp", provPath)
+	_ = writeSave(provPath, b)
 }
 
 // provNote: holder got item from someone (or somewhere).
