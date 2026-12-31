@@ -11,6 +11,10 @@ func TestFocusNameText(t *testing.T) {
 	for in, want := range map[string]string{
 		"Molly Reyes": "Molly Reyes", "João Conceição": "Joao Conceicao", "Ángela Núñez": "Angela Nunez", "A|B=C~r~": "A B C r",
 		"  Ana\t Lee\n": "Ana Lee", "someone": "", "": "", "李": "", strings.Repeat("n", 90): strings.Repeat("n", focusNameLen),
+		"José Muñoz": "Jose Munoz", "Jürgen Groß": "Jurgen Gross", "Æsa Øst": "Aesa Ost", "Łukasz Wójcik": "Lukasz Wojcik", "Paweł": "Pawel",
+		"Şebnem Yıldız": "Sebnem Yildiz", "İpek": "Ipek", "Dvořák": "Dvorak", "Nguyễn Đức": "Nguyen Duc", "Ștefan": "Stefan", "Þóra": "Thora",
+		"Jose\u0301": "Jose", "Ka\u02bbiulani": "Ka'iulani", "D\u2019Angelo": "D'Angelo", "Ana \U0001F600": "Ana",
+		"Иван Петров": "", "김민준": "", "李 Wei": "", "Ana Петров": "",
 	} {
 		if got := focusNameText(in); got != want {
 			t.Errorf("%q: %q, not %q", in, got, want)

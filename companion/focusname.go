@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // The name in the game's focus menu. Under Greet / Taunt the game writes its own word for a person it has
@@ -32,16 +33,87 @@ func focusNamesReset() {
 	fnMu.Unlock()
 }
 
-var foldAccents = strings.NewReplacer(
-	"à", "a", "â", "a", "ã", "a", "ä", "a", "å", "a", "ç", "c", "è", "e", "ê", "e", "ë", "e", "ì", "i", "î", "i", "ï", "i",
-	"ò", "o", "ô", "o", "õ", "o", "ö", "o", "ø", "o", "ù", "u", "û", "u", "ü", "u", "ý", "y", "ß", "ss", "æ", "ae",
-	"À", "A", "Á", "A", "Â", "A", "Ã", "A", "Ä", "A", "Å", "A", "Ç", "C", "È", "E", "É", "E", "Ê", "E", "Ë", "E",
-	"Ì", "I", "Í", "I", "Î", "I", "Ï", "I", "Ñ", "N", "Ò", "O", "Ó", "O", "Ô", "O", "Õ", "O", "Ö", "O", "Ø", "O",
-	"Ù", "U", "Ú", "U", "Û", "U", "Ü", "U", "Ý", "Y", "Æ", "Ae")
+// foldLetters: the plain letters for each Latin letter with a mark, and the few that are letters of their own.
+var foldLetters = map[string]string{
+	"'":  "\u02bb\u02bc",
+	"A":  "ÀÁÂÃÄÅĀĂĄǍǞǠǺȀȂȦḀẠẢẤẦẨẪẬẮẰẲẴẶ",
+	"a":  "àáâãäåāăąǎǟǡǻȁȃȧḁạảấầẩẫậắằẳẵặ",
+	"Ae": "Æ",
+	"ae": "æ",
+	"B":  "ḂḄḆ",
+	"b":  "ḃḅḇ",
+	"C":  "ÇĆĈĊČḈ",
+	"c":  "çćĉċčḉ",
+	"D":  "ÐĎĐḊḌḎḐḒ",
+	"d":  "ðďđḋḍḏḑḓ",
+	"E":  "ÈÉÊËĒĔĖĘĚƏȄȆȨḔḖḘḚḜẸẺẼẾỀỂỄỆ",
+	"e":  "èéêëēĕėęěȅȇȩḕḗḙḛḝẹẻẽếềểễệə",
+	"F":  "Ḟ",
+	"f":  "ḟ",
+	"G":  "ĜĞĠĢǦǴḠ",
+	"g":  "ĝğġģǧǵḡ",
+	"H":  "ĤĦȞḢḤḦḨḪ",
+	"h":  "ĥħȟḣḥḧḩḫẖ",
+	"I":  "ÌÍÎÏĨĪĬĮİǏȈȊḬḮỈỊ",
+	"i":  "ìíîïĩīĭįıǐȉȋḭḯỉị",
+	"J":  "Ĵ",
+	"j":  "ĵǰ",
+	"K":  "ĶǨḰḲḴ",
+	"k":  "ķǩḱḳḵ",
+	"L":  "ĹĻĽŁḶḸḺḼ",
+	"l":  "ĺļľłḷḹḻḽ",
+	"M":  "ḾṀṂ",
+	"m":  "ḿṁṃ",
+	"N":  "ÑŃŅŇŊǸṄṆṈṊ",
+	"n":  "ñńņňŋǹṅṇṉṋ",
+	"O":  "ÒÓÔÕÖØŌŎŐƠǑǪǬȌȎȪȬȮȰṌṎṐṒỌỎỐỒỔỖỘỚỜỞỠỢ",
+	"o":  "òóôõöøōŏőơǒǫǭȍȏȫȭȯȱṍṏṑṓọỏốồổỗộớờởỡợ",
+	"Oe": "Œ",
+	"oe": "œ",
+	"P":  "ṔṖ",
+	"p":  "ṕṗ",
+	"R":  "ŔŖŘȐȒṘṚṜṞ",
+	"r":  "ŕŗřȑȓṙṛṝṟ",
+	"S":  "ŚŜŞŠȘṠṢṤṦṨ",
+	"s":  "śŝşšșṡṣṥṧṩ",
+	"SS": "ẞ",
+	"ss": "ß",
+	"T":  "ŢŤŦȚṪṬṮṰ",
+	"t":  "ţťŧțṫṭṯṱẗ",
+	"Th": "Þ",
+	"th": "þ",
+	"U":  "ÙÚÛÜŨŪŬŮŰŲƯǓǕǗǙǛȔȖṲṴṶṸṺỤỦỨỪỬỮỰ",
+	"u":  "ùúûüũūŭůűųưǔǖǘǚǜȕȗṳṵṷṹṻụủứừửữự",
+	"V":  "ṼṾ",
+	"v":  "ṽṿ",
+	"W":  "ŴẀẂẄẆẈ",
+	"w":  "ŵẁẃẅẇẉẘ",
+	"X":  "ẊẌ",
+	"x":  "ẋẍ",
+	"Y":  "ÝŶŸȲẎỲỴỶỸ",
+	"y":  "ýÿŷȳẏẙỳỵỷỹ",
+	"Z":  "ŹŻŽẐẒẔ",
+	"z":  "źżžẑẓẕ",
+}
 
-// focusNameText: a name as the game can draw it and the command can carry it ("" if there is none).
+var foldAccents = func() *strings.Replacer {
+	var l []string
+	for plain, marked := range foldLetters {
+		for _, r := range marked {
+			l = append(l, string(r), plain)
+		}
+	}
+	return strings.NewReplacer(l...)
+}()
+
+// focusNameText: a name as the game can draw it and the command can carry it ("" if there is none). A name
+// with letters that have no plain form here (Cyrillic, Chinese ...) is none: better the game's word than half a name.
 func focusNameText(name string) string {
-	name = asciiOnly(foldAccents.Replace(name))
+	name = foldAccents.Replace(name)
+	if strings.ContainsFunc(name, func(r rune) bool { return r > unicode.MaxASCII && unicode.IsLetter(r) }) {
+		return ""
+	}
+	name = asciiOnly(name)
 	name = strings.Map(func(r rune) rune {
 		if r < 0x20 || strings.ContainsRune("|=~<>", r) { // the command's own marks, and the game's text codes
 			return ' '
