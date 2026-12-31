@@ -211,8 +211,17 @@ func hudText(s string) string {
 	if len(whole) > 4 && strings.HasPrefix(whole, "< ") && strings.HasSuffix(whole, " >") {
 		return strings.Replace(s, whole, "< "+hudText(whole[2:len(whole)-2])+" >", 1)
 	}
-	if label, why, ok := strings.Cut(whole, "  (can't: "); ok && strings.HasSuffix(why, ")") {
-		return strings.Replace(s, whole, hudText(label)+"  (нельзя: "+hudText(strings.TrimSuffix(why, ")"))+")", 1)
+	if label, why, ok := strings.Cut(whole, "  (can't: "); ok && forkRu[whole] == "" {
+		end := ")"
+		if head, cut := strings.CutSuffix(why, "…"); cut {
+			why, _, ok = strings.Cut(head, " (")
+			end = "…)"
+		} else {
+			why, ok = strings.CutSuffix(why, ")")
+		}
+		if ok {
+			return strings.Replace(s, whole, hudText(label)+"  (нельзя: "+hudText(why)+end, 1)
+		}
 	}
 	tmpl, keys := hudKeyTemplate(whole)
 	nums := i18nNum.FindAllString(tmpl, -1)

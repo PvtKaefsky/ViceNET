@@ -1161,6 +1161,18 @@ func newTextsCompanion(t *testing.T) NPC {
 	t.Helper()
 	n := newTextsStart(t)
 	nativeTestStore(t)
+	npcMu.Lock()
+	for _, x := range npcs {
+		if following, guard := x.Following, x.Guard; following || guard {
+			x.Following, x.Guard = false, false
+			t.Cleanup(func() {
+				npcMu.Lock()
+				x.Following, x.Guard = following, guard
+				npcMu.Unlock()
+			})
+		}
+	}
+	npcMu.Unlock()
 	return n
 }
 
@@ -1214,6 +1226,15 @@ func Test_I18N_53_OrdersRefusedAndCancelledInRussian(t *testing.T) {
 		}
 		uiToast("Order cancelled")
 	})
+	row := "Follow Me by Car  (can't: Jonathan Castellanos isn't around you right now (Come Back to Me brings them))"
+	want := hudText("Follow Me by Car") + "  (нельзя: Jonathan Castellanos не рядом с вами…)"
+	if got := hudText(truncate(row, 96)); got != want || !strings.ContainsFunc(want[:strings.Index(want, "  (")], isCyrillic) {
+		t.Errorf("a cut row: %q, want %q", got, want)
+	}
+	car := "Bring My Car  (can't: your car isn't in the game any more (wrecked or removed): nothing is spawned in its place)"
+	if got, want := hudText(truncate(car, 96)), "Пригони мою машину  (нельзя: вашей машины в игре больше нет: замена не создаётся)"; got != want {
+		t.Errorf("a cut row with its own entry: %q", got)
+	}
 }
 
 func Test_I18N_54_DrivingSeatsContactsInRussian(t *testing.T) {
