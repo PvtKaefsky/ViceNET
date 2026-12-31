@@ -66,6 +66,9 @@ func (t *SpeechTurn) overriding() bool {
 
 func (t *SpeechTurn) Cancelled() bool { return t != nil && t.cancelled.Load() }
 
+// isMode is false without a turn: npcRespond has none (a bystander's fight shout)
+func (t *SpeechTurn) isMode(m string) bool { return t != nil && t.Mode == m }
+
 func (t *SpeechTurn) vars() map[string]any {
 	if t == nil {
 		return map[string]any{"mode": "player", "merged_count": 1, "conversation_depth": 0, "also_events": []any{}}
