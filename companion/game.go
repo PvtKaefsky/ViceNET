@@ -550,6 +550,7 @@ func handleGameLine(line []byte) {
 		faceHookOn = false // a new game session: asked again
 		faceHookMu.Unlock()
 		companionMenuReset()
+		focusNamesReset()
 		bagsAgain()
 		sendFaceHook()  // (2.1.71)
 		sendFormation() // (2.0.19)
