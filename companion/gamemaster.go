@@ -100,6 +100,9 @@ func eligibleForGM(p Ped, s *Snapshot) bool {
 	if _, vis := bizLive.Load(p.ID); vis {
 		return false // (2.1.96) nor business visitors, who are here for something
 	}
+	if activityEngaged(p.ID) {
+		return false // (2.5.8) a companion mingling (walking up to someone, talking) or the one they're with: no other scene
+	}
 	return p.Human && !p.Dead && !p.Combat && !p.Flee && !p.Ragdoll && !unconscious(p) && !p.Shoot && !p.Prot && s.distToPlayer(p) <= nearbyR() &&
 		!(justPlacedNear(p.ID) && s.distToPlayer(p) > 6) // (2.0.38) someone just put near you: you go to them
 }

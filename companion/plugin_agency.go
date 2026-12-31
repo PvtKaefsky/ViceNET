@@ -596,6 +596,9 @@ func agActivityOK(p *Plugin) bool {
 	if _, inRide := playerRideNow(); inRide {
 		return false
 	}
+	if anyCompanionActivity() { // (2.5.8) a companion is on Mingle or Sandbox: nothing suggested over it
+		return false
+	}
 	if s := currentWorld(); s != nil && (s.Player.Wanted > 0 || s.Player.Combat) {
 		return false
 	}

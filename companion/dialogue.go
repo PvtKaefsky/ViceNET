@@ -353,24 +353,33 @@ func selectTarget(text string) (string, string) {
 
 // playerSays: the player said something (typed or spoken). target "" = ViceNet decides who answers.
 func playerSays(target, text, source string) {
+	playerSaysWithContext(target, text, source, nil)
+}
+
+// playerSaysWithContext: playerSays, with (2.5.8) a companion menu Activities request riding along (nil: an ordinary
+// line). That one is for its companion only (nobody else answers it), is noted as chosen in the menu, and its
+// turn carries the request so the answer can be held to it.
+func playerSaysWithContext(target, text, source string, activity *CompanionActivityRequest) {
 	setPlayerLineAt()
-	if !noteCalmOrder(text) { // (2.1.32) "relax, we're good now": companions stop fighting at once
+	if activity == nil && !noteCalmOrder(text) { // (2.1.32) "relax, we're good now": companions stop fighting at once
 		notePlayerOrder(text) // (2.1.28) an explicit "attack him" for AttackTarget
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return
 	}
-	if seatOrdersSaid(target, text) { // "you drive from now on", /seat, /shop
-		return
-	}
-	stealthOrder(text)               // (2.2.31) "keep quiet" / "talk normally"
-	offersOnPlayerLine(target, text) // (2.2.29) an answer to something asked, or a question that may lead to one
-	if formationCommand(text) {      // (2.0.19) /formation wedge, /pace walk
-		return
-	}
-	if carCommand(text) { // (2.0.6) /windows down, /lights on... (any seat)
-		return
+	if activity == nil {
+		if seatOrdersSaid(target, text) { // "you drive from now on", /seat, /shop
+			return
+		}
+		stealthOrder(text)               // (2.2.31) "keep quiet" / "talk normally"
+		offersOnPlayerLine(target, text) // (2.2.29) an answer to something asked, or a question that may lead to one
+		if formationCommand(text) {      // (2.0.19) /formation wedge, /pace walk
+			return
+		}
+		if carCommand(text) { // (2.0.6) /windows down, /lights on... (any seat)
+			return
+		}
 	}
 	// (2.1.35) the player finished a line: the voice line playing stops now, everything waiting is dropped, and
 	// nothing else is made or said until the one they spoke to has answered (who that is is worked out below)
@@ -382,7 +391,9 @@ func playerSays(target, text, source string) {
 				replyDone()
 			}
 		}()
-		getOutCommand(target, text) // (2.0.49) "get out, we're here": out of the car and on foot, for sure
+		if activity == nil {
+			getOutCommand(target, text) // (2.0.49) "get out, we're here": out of the car and on foot, for sure
+		}
 		how := "chosen in the menu"
 		if target == groupTarget {
 			groupLineAt.Store(time.Now().UnixMilli()) // (2.1.90) for the crouched-quiet check
@@ -405,7 +416,9 @@ func playerSays(target, text, source string) {
 		}
 		markPlayerTalk(target) // (2.0.31) their bio is never held back by the bio budget
 		heard := text
-		if cmd, ok := parseCommand(target, text); ok {
+		if activity != nil {
+			showSubtitle(playerName(), text, 0)
+		} else if cmd, ok := parseCommand(target, text); ok {
 			if cmd == "" {
 				return
 			}
@@ -420,7 +433,7 @@ func playerSays(target, text, source string) {
 		}
 		trigger += provokeNote(target, heard) // (2.1.51) threatened or insulted: they don't let it slide
 		speakerLabel := playerName()
-		if playerHidden() {
+		if playerHidden() && activity == nil {
 			// hidden: the unaware hear a voice from nowhere; someone who can see the player answers first
 			ans, trig := hiddenSpeech(currentWorld(), target, heard, whisper)
 			if ans == "" {
@@ -459,7 +472,10 @@ func playerSays(target, text, source string) {
 		addHistory(target, speakerLabel, histLine)
 		// (2.1.50) said to more than one person ("Hi Johnathan and Frederick", "you two"): each of them answers,
 		// in turn, after the first. Worked out once: it can be an AI question, and the reply waits for it.
-		others := extraAddressees(text, target)
+		var others []string
+		if activity == nil { // (2.5.8) an Activities choice is for its companion only
+			others = extraAddressees(text, target)
+		}
 		if histLine == heard { // (2.3.9) the others in the conversation hear it too
 			others0 := map[string]bool{}
 			for _, o := range others {
@@ -488,9 +504,16 @@ func playerSays(target, text, source string) {
 		}
 		since := time.Now()
 		requestSpeak(P0Player, "", heard, 0, func(t *SpeechTurn) {
+			if activity != nil && t != nil {
+				a := *activity // this turn's own copy
+				t.CompanionActivity = &a
+			}
 			runPlayerReply(tg, trigger, heard, t) // (2.2.40) tracked until answered; once more if it failed for a passing reason
 			replyDone()                           // (2.1.35) their answer is queued first: the others may talk again
 			ensureBio(tg)
+			if activity != nil {
+				go activityNoAnswer(activity)
+			}
 		})
 		for _, o := range others {
 			addHistory(o, speakerLabel, histLine)
@@ -971,6 +994,8 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	if target == "player" && !selfTalk {
 		data["MenuAsk"] = menuAskNote(speaker, trigger, acts) // interactmenu.go
 	}
+	actReq := turn.activityReq(speaker, target) // (2.5.8) a companion menu Activities request this line answers
+	acts = activityTurnSetup(actReq, n, s, acts, data)
 	// (2.2.37) the context compiler: the compact, budgeted dynamic part and the relevant actions only
 	var ctxRep *ctxReport
 	if c.CtxOptimize && !legacyDialogueCustomized() {
@@ -1536,6 +1561,14 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			docWrite("action", n.Name+" took the gun you held out (\""+truncate(speech, 60)+"\"), so AcceptItemFromPlayer runs")
 		}
 	}
+	// (2.5.8) a cop telling the player he's under arrest ("I'm arresting a hit-and-run piece of shit", "you're still
+	// under arrest", "hands on the car") calls it in: the AI kept choosing NONE, so the arrest was only words and the
+	// wanted level never came. Not a companion, not while he's wanted already, not "I'm NOT arresting you".
+	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && n.Police && !isCompanionNPC(n) &&
+		actionEnabled("RaiseWantedLevel") && copArrestLine(speech) && !playerWantedNow() && copCallInOnce(speaker) {
+		action, params = "RaiseWantedLevel", map[string]string{"_forced": "1"}
+		docWrite("action", n.Name+" (a cop) told you you're under arrest (\""+truncate(speech, 60)+"\"), so RaiseWantedLevel runs")
+	}
 	// (2.2.10) a business visit decided in plain words: "fuck off, I'm not paying" is the no ending (they used to
 	// shrug and walk away), "deal, I'll pay" the yes
 	if target == "player" && !onPhone && (action == "" || strings.EqualFold(action, "NONE")) {
@@ -1654,6 +1687,13 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 				action, params = x.Name, map[string]string{"destination": params["destination"]}
 			}
 		}
+	}
+	// (2.5.8) an Activities request: its answer decides (its own action or none), and it runs once that answer is
+	// heard (companionActivityExecute), never through the ordinary dispatch or scaffolding below
+	if actReq != nil {
+		a, prm := activityDecide(actReq, n, speech, action, params)
+		go companionActivityExecute(actReq, u, speaker, a, prm, speech)
+		action, params = "", nil
 	}
 	// (2.0.6) a meet/visit/ride/plan action shouldn't fire on a line that's actually turning it down
 	meetActs := map[string]bool{"meetplayer": true, "visitplayer": true, "pickupplayer": true, "planmeetup": true}

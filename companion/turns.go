@@ -41,6 +41,17 @@ type SpeechTurn struct {
 	AlsoEvents []string // the other merged requests
 	Key        string   // (2.2.6) what asked for it (combat-…, hurt-…, trigger:<name>…)
 	cancelled  atomic.Bool
+
+	// (2.5.8) the companion menu's Activities choice this turn answers (its own copy; nil: none)
+	CompanionActivity *CompanionActivityRequest
+}
+
+// activityReq: the Activities request this turn answers, for that speaker answering the player (else nil).
+func (t *SpeechTurn) activityReq(speaker, target string) *CompanionActivityRequest {
+	if t == nil || t.CompanionActivity == nil || target != "player" || t.CompanionActivity.EntityID != speaker {
+		return nil
+	}
+	return t.CompanionActivity
 }
 
 // overriding (2.2.6): a line that cuts a normal line off: the combat model's, or one asked for by fear, a threat,

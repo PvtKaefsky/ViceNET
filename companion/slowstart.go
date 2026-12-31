@@ -25,6 +25,10 @@ func doUnsaid(n NPC, speaker, target string, chain int, action, speech string, p
 	if turn.Cancelled() || !unsaidActs(target, action, speech) {
 		return
 	}
+	if turn != nil && turn.CompanionActivity != nil { // (2.5.8) an Activities choice needs their answer heard: never without the words
+		docWrite("activity", "[ACTIVITY] "+n.Name+"'s answer was dropped: "+turn.CompanionActivity.Activity+" not started")
+		return
+	}
 	docWrite("action", n.Name+" does it without the words: "+action)
 	runActionLLM(currentWorld(), npcSnapshot(speaker), action, params)
 }
