@@ -56,6 +56,7 @@ func runWeb() {
 	webV2(mux)
 	webV3(mux)
 	webTodo(mux)
+	webSystemPrefixes(mux) // (2.5.5) Prompts → System Prefixes
 	webTTS(mux)
 	webFishAudio(mux)
 	webPocket(mux)        // (2.1.14)
@@ -513,7 +514,7 @@ func api(mux *http.ServeMux) {
 
 	// Settings (everything except providers / roles)
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
-		c := C()
+		c := storedConfig() // (2.5.5) as saved: "conversations only" doesn't show (or save) as everything unticked
 		c.Providers = nil
 		c.ElevenLabsKey = mask(c.ElevenLabsKey)
 		c.HFToken = mask(c.HFToken)

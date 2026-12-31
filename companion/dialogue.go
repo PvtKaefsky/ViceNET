@@ -862,7 +862,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	var recalled []Recalled
 	if !combat || fightTalk {
-		recalled = recallLocal(speaker, trigger, c.MemoryMaxRecall) // (1.16.2) skipped in a fight: quick lines
+		recalled = recallForPrompt(speaker, trigger, c.MemoryMaxRecall) // (1.16.2) skipped in a fight: quick lines; (2.5.5) marked recalled only once really in the prompt
 	}
 	lately := latelyFor(speaker, recalled, 2) // (2.1.12) also in a fight; (2.1.24) 2, as background
 	data := map[string]any{
@@ -881,8 +881,8 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		"Today": todayText(s), "Usual": scheduleText(n, s), "Unfamiliar": unfamiliarText(n, p), "TargetPublic": targetPublicText(speaker, target), "CarsAround": carsAroundText(speaker),
 	}
 	// (2.5.4) what they lived through that fits now (experience_recall.go): the compiler gives it its own share
-	if lines, ids := buildExperienceContext(n, s, speaker, target, trigger, combat && !fightTalk); len(lines) > 0 {
-		data["Experience"], data["ExperienceEpisodes"] = lines, ids
+	if lines, refs := buildExperienceContext(n, s, speaker, target, trigger, combat && !fightTalk); len(lines) > 0 {
+		data["Experience"], data["ExperienceRefs"] = lines, refs
 	}
 	if !c.Thoughts {
 		data["RecentThoughts"] = []string{}
@@ -991,9 +991,25 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 		}
 		keepCtxReport(ctxRep)
 		pendingCtx.Store(n.Name, ctxRep)
-	} else if embedded {
-		data["Actions"] = actionListText(acts, speaker)
-		data["ActionNames"] = actionNames(acts)
+	} else {
+		if embedded {
+			data["Actions"] = actionListText(acts, speaker)
+			data["ActionNames"] = actionNames(acts)
+		}
+		// (2.5.5) the old (or customized) prompts get who they've become too: within the standard share, as context
+		// lines (never forced into what they say); the memories in the prompt are the ones marked recalled
+		if xl, ok := data["Experience"].([]string); ok && len(xl) > 0 {
+			kept := compactExperienceContext(xl, experienceContextBudget(profStandard))
+			pc, _ := data["PluginContext"].([]string)
+			data["PluginContext"] = append(pc, compilePersonalContinuity(kept)...)
+			refs, _ := data["ExperienceRefs"].([]string)
+			go markExperienceExposed(n.Key, refsOfKept(xl, refs, kept))
+		}
+		var ids []int64
+		for _, r := range recalled {
+			ids = append(ids, r.ID)
+		}
+		go markMemoriesRecalled(n.Key, ids)
 	}
 	role := "default"
 	if combat && !fightTalk && !(n.Following || n.Guard || p.Follower || p.Guard) {
@@ -1022,6 +1038,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	defer tcancel()
 	dturn := newDlgTurn(tctx, prio <= PrioImportant)
 	defer dturn.cancel()
+	dturn.Task, dturn.NPCKey = dialogueTaskFor(n, p, target, role), n.Key // (2.5.5) System Prefix scope
 	tr.setTurn(dturn.ID)
 	go func() {
 		sent := false
@@ -1081,7 +1098,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	reasked := false
 	// (2.3.0) a guardrail asking again uses the same turn: its budget and deadline (no retry cycle of its own)
 	reask := func(msgs []Msg) (string, error) {
-		rt := &dlgTurn{ID: dturn.ID, Deadline: dturn.Deadline, Budget: dturn.Budget, ctx: dturn.ctx, cancel: func() {}}
+		rt := &dlgTurn{ID: dturn.ID, Deadline: dturn.Deadline, Budget: dturn.Budget, ctx: dturn.ctx, cancel: func() {}, Task: dturn.Task, NPCKey: dturn.NPCKey}
 		rt.used.Store(dturn.used.Load())
 		out, err := dialogueInfer(rt, prio, role, withLang(maskPlayerName(speaker, msgs)), n.Name, nil)
 		dturn.used.Store(rt.used.Load())
@@ -1328,8 +1345,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	speech = naturalizeKeeping(speaker, target, speech, keepName) // (2.1.94) no names of people they don't know; (2.2.35) aware of who it's said to
 	custNoteLine(speaker)                                         // (2.2.14) a walk-in customer's talk is still going
-	noteIntroExchange(speaker, target, speech)                    // (2.2.35) introductions between people who do not know each other
-	written := speech                                             // with every beat still in it
+	written := speech // with every beat still in it
 	speech = capRoleplay(n, speech)                               // (1.31) balanced asterisks; a beat only now and then
 	if strings.TrimSpace(speech) == "" {
 		return
@@ -1347,6 +1363,52 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	if vol == "shout" && !strings.HasSuffix(speech, "!") {
 		speech = strings.TrimRight(speech, ".?, ") + "!"
+	}
+	// (2.5.5) the player's banned words, on the line as it will really be said (after every change above), before
+	// it's said, shown or remembered: replaced; asked for again within this turn; or the sentence left out
+	if rules := vocabularyRulesFor(dturn.Task, n.Key); len(rules) > 0 {
+		out, vr := validateGeneratedSpeech(speech, rules)
+		if vr.NeedRegen && !combat {
+			docWrite("vocabulary", n.Name+": prohibited phrase in the line; asked again within the turn: "+truncate(speech, 100))
+			msgs := dialogueMessages(n, data)
+			msgs = append(msgs, Msg{Role: "assistant", Content: speech}, Msg{Role: "user", Content: buildVocabularyRetryInstruction(vr)})
+			if again, err := reask(msgs); err == nil {
+				again, th2 := splitThought(again)
+				again, _, _ = splitVibe(again)
+				again, t2 := splitTone(again)
+				again, em2 := splitEmote(again)
+				s2, a2, p2 := splitAction(again)
+				s2 = naturalizeKeeping(speaker, target, capRoleplay(n, strings.TrimSpace(s2)), keepName)
+				// the whole reply is the new one: its thought, emote and action, never the old one's
+				speech, tone, emote, reasked = s2, firstNonEmpty(t2, tone), em2, true
+				thought = maskUnknownNames(speaker, th2)
+				action, params = "", nil
+				if embedded {
+					action, params = a2, p2
+				}
+				out, vr = validateGeneratedText(speech, rules, false)
+				vr.NeedRegen = false
+				docWrite("vocabulary", n.Name+": response regenerated within the turn")
+			} else {
+				out, vr = validateGeneratedText(speech, rules, false)
+			}
+		} else if vr.NeedRegen {
+			out, vr = validateGeneratedText(speech, rules, false) // mid-fight: no time to ask again
+		}
+		if len(vr.Hits) > 0 {
+			docWrite("vocabulary", fmt.Sprintf("%s: %d prohibited term(s); %d replaced, %d sentence(s) left out", n.Name, len(vr.Hits), vr.Replaced, vr.Dropped))
+		}
+		if written == speech {
+			written = out
+		}
+		speech = out
+		if strings.TrimSpace(speech) == "" {
+			whyNoLine(speaker, target, chain, "only prohibited words were left (System Prefixes)")
+			finishRest()
+			keepThought(speaker, thought, "", target)
+			doUnsaid(n, speaker, target, chain, action, "", params, turn) // what they do still follows its own rules
+			return
+		}
 	}
 	if prev := tooLikeOthers(speaker, speech); prev != "" { // (2.1.53) the same answer someone just gave; (2.2.40) checked before it's recorded: a line not said isn't kept as said
 		docWrite("guardrail", n.Name+" would have said much the same as was just said ("+truncate(prev, 60)+"): stayed quiet")
@@ -1367,7 +1429,8 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			params["_guest_request"] = introduction.detail
 		}
 	}
-	lineSaid = true // (2.2.61)
+	lineSaid = true                            // (2.2.61)
+	noteIntroExchange(speaker, target, speech) // (2.2.35) introductions; (2.5.5) only for a line that's really said
 	addHistory(speaker, n.Name, speech)
 	noteWordsUsed(speaker, speech) // (2.0.6) words everyone's using
 	go seedHotWordMemories()
@@ -1401,6 +1464,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	}
 	u := sayToneVU(speaker, n.Name, speech, tone, n, vol, combat || turn.overriding()) // (2.2.6) a combat / fear line cuts a normal one off
 	go intentWatch(speaker, target, speech, u)                                         // (2.2.36) what they came to say counts as said only once it's played and carries the reason
+	go whenDelivered(u, func() { experienceLineDelivered(speaker, tgtID, speech, nil) }) // (2.5.5) an experience (and a topic talked about) only once really said
 	finishRest()                                                                       // (2.2.17) the rest of the reply, now the line is under way
 	keepThought(speaker, thought, speech, target)
 	if hasVibe && target == "player" && !combat {
@@ -1647,6 +1711,16 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 				npcRespondT(target, speaker, fmt.Sprintf("%s just whispered to you: \"%s\"", n.Name, speech), chain+1, t)
 			})
 		}
+		return
+	}
+	// (2.5.5) someone came to see them and spoke to them: the host answers (Felicia stood there saying nothing to
+	// the friend who came to see her: the visitor's line was the end of the chain)
+	if tgtID != "" && tgtID != "player" && chain < maxQuestionChain && visitorGreetingFor(speaker, tgtID) {
+		talkRouteNote(fmt.Sprintf("%s came to see %s and spoke to them: %s answers", n.Name, npcName(tgtID), npcName(tgtID)))
+		line := speech
+		go requestSpeak(P3Reaction, "visit-reply", speech, chain+1, func(t *SpeechTurn) {
+			npcRespondT(tgtID, speaker, fmt.Sprintf("%s came to see you and just said to you: \"%s\" Answer them, in your own voice.", n.Name, line), chain+1, t)
+		})
 		return
 	}
 	// (2.2.6) a question put to someone else always gets an answer from them: past the follow-up and chain limits
@@ -2014,6 +2088,11 @@ func narrate(e Event, facts string) {
 		return
 	}
 	line = cleanSpeech(line)
+	if l2, ok := cleanGeneratedLine("narration", "", "Narrator", line); !ok { // (2.5.5)
+		return
+	} else {
+		line = l2
+	}
 	publish("narration", "Narrator", line, map[string]any{"event": e.Text})
 	docDialogue("[narration] " + line)
 	if C().NarrationSpoken {
@@ -2134,6 +2213,12 @@ func reactAs(s *Snapshot, best Ped, eventText string, fight bool) {
 	}
 	if role != "combat" && c.DialectPass {
 		line = dialectPass(n, best.ID, line, tone)
+	}
+	if l2, ok := cleanGeneratedLine("reaction", n.Key, n.Name, line); !ok { // (2.5.5) before it's remembered or said
+		keepThought(best.ID, thought, "", "")
+		return
+	} else {
+		line = l2
 	}
 	keepThought(best.ID, thought, line, "")
 	addHistory(best.ID, n.Name, line)
@@ -2705,4 +2790,17 @@ func playerWordsIn(trigger string) string {
 		return rest
 	}
 	return t
+}
+
+// dialogueTaskFor (2.5.5): the inference task of a dialogue line (System Prefix scope; the model is chosen apart).
+func dialogueTaskFor(n NPC, p Ped, target, role string) string {
+	switch {
+	case role == "combat":
+		return "reaction"
+	case n.Following || n.Guard || p.Follower || p.Guard || isCompanionKey(n.Key):
+		return "companion_dialogue"
+	case target == "player":
+		return "npc_dialogue"
+	}
+	return "ambient_dialogue"
 }

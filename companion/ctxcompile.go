@@ -739,9 +739,38 @@ func compileDialogueContext(n NPC, s *Snapshot, speaker, target, trigger string,
 	// (2.5.4) what they lived through that fits now: its own share (never more), evicted last
 	var expSec *ctxSection
 	if xl, ok := data["Experience"].([]string); ok && len(xl) > 0 {
-		expSec = &ctxSection{key: "experience", title: "YOUR RELEVANT EXPERIENCES (what you really lived through, or were told; it may colour how you are, and you may bring one up if it fits: never invent others, never repeat old stories just because they're here)",
-			items: compactExperienceContext(xl, experienceContextBudget(prof)), evict: 8, minItems: 1}
+		expSec = &ctxSection{key: "experience", title: "WHO YOU'VE BECOME AND WHAT FITS NOW (from what you really lived through, or were told: it colours how you are; you may bring one thing up if it fits, but you never have to explain your mood or mention the past; never invent other memories)",
+			items: compilePersonalContinuity(compactExperienceContext(xl, experienceContextBudget(prof))), evict: 8, minItems: 1}
 		secs = append(secs, expSec)
+		// (2.5.5) one selection: a memory the experience section already carries isn't in the memories twice
+		if refs, ok := data["ExperienceRefs"].([]string); ok {
+			if rc, ok := data["Recalled"].([]Recalled); ok {
+				inExp := map[string]bool{}
+				for i, r := range refs {
+					if r != "" && i < len(xl) && containsStr(expSec.items, compilePersonalContinuity([]string{xl[i]})[0]) {
+						inExp[r] = true
+					}
+				}
+				for _, sec := range secs {
+					if sec.key != "memories" {
+						continue
+					}
+					var items []string
+					for _, it := range sec.items {
+						dup := false
+						for _, m := range rc {
+							if m.EpisodeID != "" && inExp[m.EpisodeID] && strings.Contains(it, memSnippet(m.Content)) {
+								dup = true
+							}
+						}
+						if !dup {
+							items = append(items, it)
+						}
+					}
+					sec.items = items
+				}
+			}
+		}
 	}
 	if d := diaryForLine(n, said, mems); d != "" && prof != profSimple && prof != profAmbient { // (2.2.38)
 		secs = append(secs, &ctxSection{key: "diary", title: "WHAT YOU WROTE IN YOUR DIARY LATELY (how you feel about it; private)", text: d, evict: 6})
@@ -941,9 +970,27 @@ func compileDialogueContext(n NPC, s *Snapshot, speaker, target, trigger string,
 	}
 	if expSec != nil && len(expSec.items) > 0 {
 		rep.ExperienceTokens, rep.ExperienceLines = estTokens(expSec.render()), len(expSec.items)
-		if ids, ok := data["ExperienceEpisodes"].([]string); ok {
-			go markExperienceExposed(n.Key, ids)
+		// (2.5.5) only the episodes whose lines are still there after trimming count as exposed
+		xl, _ := data["Experience"].([]string)
+		refs, _ := data["ExperienceRefs"].([]string)
+		go markExperienceExposed(n.Key, refsOfKept(compilePersonalContinuity(xl), refs, expSec.items))
+	}
+	// (2.5.5) the memories that really went out are the ones marked recalled
+	if rc, ok := data["Recalled"].([]Recalled); ok {
+		var ids []int64
+		for _, sec := range secs {
+			if sec.key != "memories" {
+				continue
+			}
+			for _, it := range sec.items {
+				for _, m := range rc {
+					if strings.Contains(it, memSnippet(m.Content)) && !containsInt64(ids, m.ID) {
+						ids = append(ids, m.ID)
+					}
+				}
+			}
 		}
+		go markMemoriesRecalled(n.Key, ids)
 	}
 	if t := total(); t > rep.Budget {
 		rep.BudgetOverflowReason = fmt.Sprintf("%d tokens over: only critical sections (never cut) are left", t-rep.Budget)
@@ -1343,4 +1390,37 @@ func diaryForLine(n NPC, said string, mems []string) string {
 		out += " (What I want now: " + truncate(g, 120) + ")"
 	}
 	return out
+}
+
+// refsOfKept (2.5.5): the episode refs of the lines that were kept (lines and refs aligned; kept is a subset).
+func refsOfKept(lines, refs, kept []string) []string {
+	set := map[string]bool{}
+	for _, k := range kept {
+		set[k] = true
+	}
+	var out []string
+	for i, l := range lines {
+		if i < len(refs) && refs[i] != "" && set[l] && !containsStr(out, refs[i]) {
+			out = append(out, refs[i])
+		}
+	}
+	return out
+}
+
+func containsInt64(l []int64, v int64) bool {
+	for _, x := range l {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// memSnippet: the start of a memory's text (to find it in a compiled section).
+func memSnippet(s string) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) > 50 {
+		r = r[:50]
+	}
+	return string(r)
 }

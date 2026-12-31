@@ -387,6 +387,9 @@ func agAsk(p *Plugin, l agLens, comps []Ped) {
 		if tg := togetherNote(n); len(tg) > 0 { // (2.1.90) how long with the player, and what happened together
 			l += "\n  " + strings.ReplaceAll(strings.Join(tg, "\n"), "\n", "\n  ")
 		}
+		if mv := experienceAgencyContext(n.Key); len(mv) > 0 { // (2.5.5) what their experiences make them want or worry about
+			l += "\n  On their mind (from what really happened): " + strings.Join(mv, " ")
+		}
 		people = append(people, l)
 		byName[strings.ToLower(n.Name)] = c.ID
 	}
@@ -665,6 +668,12 @@ func agContext(p *Plugin, id string) []string {
 	for _, t := range agOpen {
 		if t.NPC == id {
 			out = append(out, "You suggested this earlier and "+playerName()+" has NOT agreed to it: "+truncate(t.Direction, 200)+". Don't act as if they did, and don't bring it up again unless they do.")
+		}
+	}
+	// (2.5.5) what their experiences give them reason to want (concerns, commitments): motivation, never an action
+	if k := memKey(id); k != "" {
+		for _, l := range experienceAgencyContext(k) {
+			out = append(out, "(your own concern, from what really happened) "+l)
 		}
 	}
 	return out

@@ -537,6 +537,7 @@ func generateMemory(sg Segment) {
 	memMu.Unlock()
 	mfCount(func(s *memFilterStats) { s.Generated++ })
 	if m != nil {
+		go experienceFromMemorySegment(firstNonEmpty(memKey(sg.Actor), sg.Actor), r.Content, r.Importance, segmentOccurrences(sg.Obs), m.ID) // (2.5.5) its themes, when meaningful
 		mfUpdate(evIDs, func(d *memDecision) { d.Memories++ })
 	}
 }
@@ -892,6 +893,7 @@ type Recalled struct {
 	Score      float64            `json:"score"`
 	Parts      map[string]float64 `json:"parts"`
 	Source     string             `json:"source"`
+	EpisodeID  string             `json:"episode_id,omitempty"` // (2.5.5) the experience it records (one ranked selection with the episodes)
 }
 
 func effectiveImportance(m *Memory) float64 {
@@ -936,7 +938,40 @@ func recallExplain(id, query string, max int, all bool) []Recalled {
 	return recallExplainOpt(id, query, max, all, true)
 }
 
+// recallForPrompt (2.5.5): the recall for a line's prompt: nothing is marked recalled here; only the memories that
+// really reach the model are (markMemoriesRecalled, once the prompt is compiled).
+func recallForPrompt(id, query string, max int) []Recalled {
+	return recallCore(id, query, max, false, C().MemorySearchQueryDialogue, false)
+}
+
+// markMemoriesRecalled (2.5.5): these memories were in a prompt that went out.
+func markMemoriesRecalled(id string, ids []int64) {
+	if len(ids) == 0 {
+		return
+	}
+	key := memKey(id)
+	if key == "" {
+		key = id
+	}
+	set := map[int64]bool{}
+	for _, x := range ids {
+		set[x] = true
+	}
+	memMu.Lock()
+	for _, m := range memories[key] {
+		if set[m.ID] {
+			m.Recalled++
+			m.LastRecall = time.Now()
+		}
+	}
+	memMu.Unlock()
+}
+
 func recallExplainOpt(id, query string, max int, all, rewrite bool) []Recalled {
+	return recallCore(id, query, max, all, rewrite, true)
+}
+
+func recallCore(id, query string, max int, all, rewrite, mark bool) []Recalled {
 	key := memKey(id)
 	if key == "" {
 		key = id
@@ -1034,7 +1069,7 @@ func recallExplainOpt(id, query string, max int, all, rewrite bool) []Recalled {
 				continue
 			}
 		}
-		r := Recalled{ID: m.ID, Content: m.Content, Emotion: m.Emotion, Importance: m.Importance, Ago: humanAgo(m.Time), Time: m.Time, Score: math.Round(score*1000) / 1000, Source: m.Source,
+		r := Recalled{ID: m.ID, Content: m.Content, Emotion: m.Emotion, Importance: m.Importance, Ago: humanAgo(m.Time), Time: m.Time, Score: math.Round(score*1000) / 1000, Source: m.Source, EpisodeID: m.EpisodeID,
 			Parts: map[string]float64{"semantic": round3(sem), "temporal": round3(tmp), "actor": act, "emotional": emo, "location": loc, "keyword": round3(kw), "importance": round3(effectiveImportance(m))}}
 		if !all && (query != "" && sem < c.MemSimilarityThreshold || score < c.MemMinRelevance) {
 			continue
@@ -1045,7 +1080,7 @@ func recallExplainOpt(id, query string, max int, all, rewrite bool) []Recalled {
 	if len(out) > max {
 		out = out[:max]
 	}
-	if !all {
+	if !all && mark {
 		memMu.Lock()
 		for _, r := range out {
 			for _, m := range memories[key] {

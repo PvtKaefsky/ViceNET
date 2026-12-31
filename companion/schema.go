@@ -382,12 +382,17 @@ func dispatchEvent(e Event) {
 		}
 	case "gun_given":
 		go handReactFromEvent(e) // (2.5.2)
-	case "dialogue", "dialogue_player":
-		bizNoteDialogue(e) // (2.2.44) a business visit's lines, by any of them
-		if e.Type == "dialogue" {
-			go experienceOnDialogue(e) // (2.5.4) a line that came out: what it was about was talked about
+	case "dialogue", "dialogue_player", "dialogue_background":
+		if e.Type != "dialogue_background" {
+			bizNoteDialogue(e) // (2.2.44) a business visit's lines, by any of them
 		}
+		if e.Type == "dialogue_player" {
+			go playerSpeechExperience(e) // (2.5.5) what the player says to someone is an experience for them (said: delivered)
+		}
+		// (2.5.4) a line that came out: what it was about was talked about. (2.5.5) NPC-to-NPC lines too
+		// (dialogue_background), and only once the line is really being said (experienceOnDialogue waits for it)
 	}
+	go experienceObserveEvent(e) // (2.5.5) every eligible occurrence is an experience candidate
 	go relationsFromEvent(e)
 	go romObserve(e) // (2.2.66) Vice Hearts: a romantic moment, who saw it
 	go fireTriggers(e)

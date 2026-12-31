@@ -297,6 +297,8 @@ func actEndLocked(a *ActivitySession, status string) {
 	go actEmit(typ, *a)
 	if a.Type == "suspected_robbery" { // (2.5.4) remembered whatever came of it: done, given up, out of hand
 		go experienceFromActivity(*a)
+	} else {
+		go generalExperienceFromActivity(copyActivity(a)) // (2.5.5) every other activity too (dining, drinks, outings, care...)
 	}
 	if status == "completed" && a.Confidence >= 0.6 {
 		go actFinish(*a)
@@ -1035,4 +1037,20 @@ func sxLoadLoop() {
 		sxMu.Unlock()
 		time.Sleep(time.Minute)
 	}
+}
+
+// copyActivity (2.5.5): a copy safe to read from another goroutine (its maps and slices too).
+func copyActivity(a *ActivitySession) ActivitySession {
+	c := *a
+	c.Involvement, c.Names = map[string]string{}, map[string]string{}
+	for k, v := range a.Involvement {
+		c.Involvement[k] = v
+	}
+	for k, v := range a.Names {
+		c.Names[k] = v
+	}
+	c.Evidence = append([]actEvidence(nil), a.Evidence...)
+	c.Contra = append([]actEvidence(nil), a.Contra...)
+	c.seenKeys = nil
+	return c
 }

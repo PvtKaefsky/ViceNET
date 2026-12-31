@@ -32,6 +32,20 @@ type ExperienceAppraisal struct {
 	Surprise          float64 `json:"surprise"`
 	PersonalRelevance float64 `json:"personalRelevance"`
 	SubjectiveMeaning string  `json:"subjectiveMeaning"`
+	// (2.5.5) the wider range of what something can mean to someone
+	Joy              float64 `json:"joy,omitempty"`
+	Gratitude        float64 `json:"gratitude,omitempty"`
+	Affection        float64 `json:"affection,omitempty"`
+	Hope             float64 `json:"hope,omitempty"`
+	Disappointment   float64 `json:"disappointment,omitempty"`
+	Embarrassment    float64 `json:"embarrassment,omitempty"`
+	Loneliness       float64 `json:"loneliness,omitempty"`
+	Belonging        float64 `json:"belonging,omitempty"`
+	Nostalgia        float64 `json:"nostalgia,omitempty"`
+	Satisfaction     float64 `json:"satisfaction,omitempty"`
+	Frustration      float64 `json:"frustration,omitempty"`
+	Security         float64 `json:"security,omitempty"`
+	ExpectationShift float64 `json:"expectationShift,omitempty"` // -1 worse than they expected of them .. +1 better
 }
 
 // trait: -1..1 from their own baseline traits (never the developed ones: no feedback loop).
@@ -97,7 +111,7 @@ func appraiseExperience(n NPC, ep ExperienceEpisode, pe PersonalExperience) Expe
 	case "danger", "robbery":
 		return appraiseConflictExperience(n, ep, pe)
 	}
-	return appraiseSocialExperience(n, ep, pe)
+	return appraiseGeneralExperience(n, ep, pe) // (2.5.5) everything else: from its themes, through who they are
 }
 
 func perceptionWeight(p string) float64 {
@@ -228,7 +242,9 @@ func dominantExperienceEmotion(ap ExperienceAppraisal) string {
 		k string
 		v float64
 	}
-	l := []kv{{"afraid", ap.Fear}, {"angry", ap.Anger}, {"grief", ap.Sadness}, {"relieved", ap.Relief}, {"disgusted", ap.Disgust}, {"guilty", ap.Guilt}, {"proud", ap.Pride}}
+	l := []kv{{"afraid", ap.Fear}, {"angry", ap.Anger}, {"grief", ap.Sadness}, {"relieved", ap.Relief}, {"disgusted", ap.Disgust}, {"guilty", ap.Guilt}, {"proud", ap.Pride},
+		{"happy", ap.Joy}, {"grateful", ap.Gratitude}, {"warm", ap.Affection}, {"hopeful", ap.Hope}, {"disappointed", ap.Disappointment}, {"embarrassed", ap.Embarrassment},
+		{"lonely", ap.Loneliness}, {"included", ap.Belonging}, {"nostalgic", ap.Nostalgia}, {"satisfied", ap.Satisfaction}, {"frustrated", ap.Frustration}, {"safe", ap.Security}}
 	sort.SliceStable(l, func(i, j int) bool { return l[i].v > l[j].v })
 	if l[0].v < 0.2 {
 		return ""
@@ -252,6 +268,8 @@ type ExperienceAffectState struct {
 	EmotionalFatigue     float64   `json:"emotionalFatigue"`
 	ViolenceFamiliarity  float64   `json:"violenceFamiliarity"`
 	DangerSensitivity    float64   `json:"dangerSensitivity"`
+	Contentment          float64   `json:"contentment,omitempty"` // (2.5.5) warmth left from good times with people
+	Loneliness           float64   `json:"loneliness,omitempty"`
 	LastUpdatedAt        time.Time `json:"lastUpdatedAt"`
 	ContributingEpisodes []string  `json:"contributingEpisodes,omitempty"`
 }
@@ -273,6 +291,7 @@ func decayAffect(a ExperienceAffectState, now time.Time) ExperienceAffectState {
 	a.Grief, a.Resentment = f(a.Grief, 24), f(a.Resentment, 12)
 	a.EmotionalFatigue = f(a.EmotionalFatigue, 6)
 	a.Confidence = f(a.Confidence, 12)
+	a.Contentment, a.Loneliness = f(a.Contentment, 18), f(a.Loneliness, 24) // (2.5.5)
 	a.ViolenceFamiliarity, a.DangerSensitivity = f(a.ViolenceFamiliarity, 24*14), f(a.DangerSensitivity, 24*10)
 	a.LastUpdatedAt = a.LastUpdatedAt.Add(time.Duration(dt * float64(time.Hour)))
 	if a.LastUpdatedAt.After(now) {
@@ -327,7 +346,13 @@ func applyExperienceAffect(n NPC, ep ExperienceEpisode, ap ExperienceAppraisal) 
 	add(&cur.Grief, ap.Sadness*0.7)
 	add(&cur.Resentment, ap.Anger*0.3)
 	add(&cur.EmotionalFatigue, ap.Significance*0.25)
-	add(&cur.Confidence, ap.Pride*0.4+ap.Relief*0.15)
+	add(&cur.Confidence, ap.Pride*0.4+ap.Relief*0.15+ap.Satisfaction*0.2)
+	add(&cur.Contentment, ap.Joy*0.3+ap.Belonging*0.25+ap.Affection*0.2+ap.Gratitude*0.15) // (2.5.5)
+	add(&cur.Loneliness, ap.Loneliness*0.4)
+	add(&cur.Resentment, ap.Disappointment*0.15+ap.Frustration*0.1)
+	if ap.Belonging+ap.Affection > 0.6 {
+		cur.Loneliness *= 0.7 // company eases it
+	}
 	if ep.Category == "death" || ep.Category == "danger" || ep.Category == "robbery" {
 		thrill := traitF(n, "thrill_seeker")
 		if thrill < -0.2 || cur.DangerSensitivity > 0.4 {
@@ -362,8 +387,14 @@ func effectiveEmotionalState(key string) string {
 	if a.Resentment >= 0.35 {
 		l = append(l, "carrying some resentment")
 	}
+	if a.Loneliness >= 0.35 {
+		l = append(l, "a bit lonely")
+	}
 	if a.Confidence >= 0.4 && len(l) == 0 {
 		l = append(l, "feeling confident")
+	}
+	if a.Contentment >= 0.35 && len(l) == 0 {
+		l = append(l, "in a good place lately")
 	}
 	return strings.Join(l, ", ")
 }
@@ -380,10 +411,11 @@ func experienceMoodNote(key string) string {
 // ---------------------------------------------------------------- development
 
 type PersonalityDevelopment struct {
-	TraitDeltas        map[string]float64 `json:"traitDeltas"`
-	EvidenceCounts     map[string]int     `json:"evidenceCounts"`
-	LastChangedAt      time.Time          `json:"lastChangedAt"`
-	SupportingEpisodes []string           `json:"supportingEpisodes,omitempty"`
+	TraitDeltas        map[string]float64  `json:"traitDeltas"`
+	EvidenceCounts     map[string]int      `json:"evidenceCounts"`
+	LastChangedAt      time.Time           `json:"lastChangedAt"`
+	SupportingEpisodes []string            `json:"supportingEpisodes,omitempty"`
+	Sources            map[string][]string `json:"sources,omitempty"` // (2.5.5) per trait: the different people / kinds it rests on
 }
 
 // experienceTraitDelta: what one appraised episode pushes, per trait (only traits that exist).
@@ -411,6 +443,38 @@ func experienceTraitDelta(n NPC, ep ExperienceEpisode, ap ExperienceAppraisal) m
 	if ap.Guilt >= 0.4 {
 		d["empathetic"] = 0.6
 	}
+	// (2.5.5) social experiences shape people too, both ways (and can undo each other): warmth, belonging and
+	// kindness make people more open, trusting, friendly and hopeful; rejection, humiliation and betrayal the
+	// opposite. A belief about one person changes first: global traits only move once the evidence comes from
+	// several different people (assessTraitDevelopmentEvidence).
+	if ap.Belonging >= 0.4 || ap.Affection >= 0.4 || ap.Gratitude >= 0.5 {
+		d["friendly"] += 0.5
+		d["affectionate"] += 0.4
+		d["extroverted"] += 0.3
+		d["optimistic"] += 0.3
+		if ap.Gratitude >= 0.5 {
+			d["trusting"] += 0.4
+		}
+	}
+	if ap.Satisfaction >= 0.5 && ap.Security >= 0.3 {
+		d["trusting"] += 0.4
+		d["patient"] += 0.2
+	}
+	if ap.Embarrassment >= 0.45 || ap.Disappointment >= 0.5 {
+		d["trusting"] -= 0.6
+		d["sensitive"] += 0.3
+		if ap.Anger >= 0.4 {
+			d["confrontational"] += 0.4
+			d["patient"] -= 0.3
+		}
+	}
+	if ap.Loneliness >= 0.4 {
+		d["extroverted"] -= 0.3
+		d["optimistic"] -= 0.3
+	}
+	if ap.Pride >= 0.5 && ap.Significance >= 0.5 {
+		d["dominant"] += 0.3 // confidence and assertiveness
+	}
 	for k := range d { // only the traits ViceNet has, and at most 3 points an episode
 		if !traitExists(k) {
 			delete(d, k)
@@ -436,7 +500,7 @@ func updatePersonalityDevelopment(n NPC, ep ExperienceEpisode, ap ExperienceAppr
 	if n.TraitsByHand {
 		return
 	}
-	d := experienceTraitDelta(n, ep, ap)
+	d := aggregateTraitDevelopment(n, ep, experienceTraitDelta(n, ep, ap))
 	if len(d) == 0 {
 		return
 	}
@@ -456,8 +520,23 @@ func updatePersonalityDevelopment(n NPC, ep ExperienceEpisode, ap ExperienceAppr
 		expStore.Development[n.Key] = pd
 	}
 	for t, v := range d {
-		pd.TraitDeltas[t] = math.Max(-lim, math.Min(lim, pd.TraitDeltas[t]+v*str))
+		cur := pd.TraitDeltas[t]
+		if cur != 0 && (cur > 0) != (v > 0) {
+			v *= 1.3 // (2.5.5) recovery: going back toward who they were comes a little easier than drifting further
+		}
+		pd.TraitDeltas[t] = math.Max(-lim, math.Min(lim, cur+v*str))
 		pd.EvidenceCounts[t]++
+	}
+	if pd.Sources == nil {
+		pd.Sources = map[string][]string{}
+	}
+	for t := range d {
+		if src := traitEvidenceSource(ep); src != "" && !containsStr(pd.Sources[t], src) {
+			pd.Sources[t] = append(pd.Sources[t], src)
+			if len(pd.Sources[t]) > 12 {
+				pd.Sources[t] = pd.Sources[t][len(pd.Sources[t])-12:]
+			}
+		}
 	}
 	pd.LastChangedAt = time.Now()
 	pd.SupportingEpisodes = append(pd.SupportingEpisodes, ep.ID)
@@ -523,3 +602,100 @@ func personalityDevelopmentNote(n NPC) string {
 	}
 	return "What you've been through lately has made you " + strings.Join(l, ", ") + " than you used to be (you don't remark on it)."
 }
+
+// traitEvidenceSource (2.5.5): what a piece of development rests on (the other person, or the kind of event).
+func traitEvidenceSource(ep ExperienceEpisode) string {
+	if ep.Subject != "" {
+		return ep.Subject
+	}
+	if len(ep.ActorKeys) > 0 {
+		return ep.ActorKeys[0]
+	}
+	return ep.Category
+}
+
+// assessTraitDevelopmentEvidence (2.5.5): how far a trait may move on the evidence so far: a few points on one
+// source, more with two, the full range only with three or more different sources (a bad time with one person
+// is a belief about them, not a new personality).
+func assessTraitDevelopmentEvidence(pd *PersonalityDevelopment, trait, newSource string) float64 {
+	n := 0
+	if pd != nil {
+		n = len(pd.Sources[trait])
+		if !containsStr(pd.Sources[trait], newSource) {
+			n++
+		}
+	} else {
+		n = 1
+	}
+	switch {
+	case n >= 3:
+		return 1
+	case n == 2:
+		return 0.5
+	}
+	return 0.2
+}
+
+// aggregateTraitDevelopment (2.5.5): the episode's push, scaled by how diverse the evidence is, and capped so one
+// source alone moves a trait at most a few points in all.
+func aggregateTraitDevelopment(n NPC, ep ExperienceEpisode, d map[string]float64) map[string]float64 {
+	if len(d) == 0 {
+		return d
+	}
+	expMu.Lock()
+	loadExperiencesLocked()
+	pd := expStore.Development[n.Key]
+	var cp *PersonalityDevelopment
+	if pd != nil {
+		c := *pd
+		c.Sources = map[string][]string{}
+		for k, v := range pd.Sources {
+			c.Sources[k] = append([]string(nil), v...)
+		}
+		c.TraitDeltas = map[string]float64{}
+		for k, v := range pd.TraitDeltas {
+			c.TraitDeltas[k] = v
+		}
+		cp = &c
+	}
+	expMu.Unlock()
+	src := traitEvidenceSource(ep)
+	out := map[string]float64{}
+	for t, v := range d {
+		f := assessTraitDevelopmentEvidence(cp, t, src)
+		v *= f
+		if cp != nil && f < 1 {
+			cap := 10.0 // two sources: at most 10 points
+			if f <= 0.2 {
+				cap = 4 // one source: at most 4
+			}
+			cur := cp.TraitDeltas[t]
+			if (v > 0 && cur+v > cap) || (v < 0 && cur+v < -cap) {
+				v = math.Max(-cap, math.Min(cap, cur+v)) - cur
+			}
+		}
+		if math.Abs(v) > 0.01 {
+			out[t] = v
+		}
+	}
+	return out
+}
+
+// reviseTraitDevelopment / recoverPersonalityDevelopment (2.5.5): with nothing new for a long time, development
+// eases a little back toward who they were (once a game week has passed without evidence for a trait).
+func recoverPersonalityDevelopment(key string) {
+	expMu.Lock()
+	defer expMu.Unlock()
+	loadExperiencesLocked()
+	pd := expStore.Development[key]
+	if pd == nil || time.Since(pd.LastChangedAt) < 7*24*time.Hour {
+		return
+	}
+	for t, v := range pd.TraitDeltas {
+		pd.TraitDeltas[t] = v * 0.9
+	}
+	pd.LastChangedAt = time.Now()
+	saveExperiencesLocked()
+}
+
+func reviseTraitDevelopment(key string) { recoverPersonalityDevelopment(key) }

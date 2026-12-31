@@ -56,6 +56,17 @@ func actorExperiences(n NPC) map[string]any {
 		base = traitsOfRaw(n)
 	}
 	out["traits"] = map[string]any{"original": base, "effective": effectiveTraitsOf(n, base), "development": developmentOf(n.Key), "setByHand": n.TraitsByHand}
+	// (2.5.5) the generalized layer
+	out["autobiography"] = autobiographicalStateFor(n.Key)
+	assoc := associationsFor(n.Key)
+	if len(assoc) > 30 {
+		assoc = assoc[:30]
+	}
+	out["associations"] = assoc
+	out["worldview"] = worldviewOf(n.Key)
+	out["concerns"] = relevantConcernsFor(n.Key, "")
+	out["commitments"] = openCommitmentsFor(n.Key)
+	out["now"] = summarizeCurrentPersonalityState(n)
 	return out
 }
 
