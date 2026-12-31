@@ -524,8 +524,12 @@ func activityDecide(req *CompanionActivityRequest, n NPC, speech, action string,
 			// no ACTION: the friend they name in the line, only someone they really know
 			for _, o := range hostFriends(n, currentWorld()) {
 				first := firstNonEmpty(o.First, strings.Fields(o.Name + " x")[0])
-				if len(first) > 1 && regexp.MustCompile(`(?i)\b`+regexp.QuoteMeta(first)+`\b`).MatchString(speech) && friendCallRe.MatchString(speech) {
+				said := ruNamesSaid(speech, map[string]string{strings.ToLower(first): first})
+				if len(first) > 1 && regexp.MustCompile(`(?i)\b`+regexp.QuoteMeta(first)+`\b`).MatchString(said) && friendCallRe.MatchString(speech) {
 					name = o.Name
+					if said != speech {
+						name = first
+					}
 					break
 				}
 			}
@@ -635,6 +639,7 @@ func inviteKnownFriend(s *Snapshot, host NPC, name, requestID string) (string, e
 	if name == "" {
 		return "", errors.New("no friend named")
 	}
+	name = questWordFriend(host.Key, name)
 	low := strings.ToLower(name)
 	var hits []NPC
 	for _, o := range hostFriends(host, s) {

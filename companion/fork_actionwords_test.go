@@ -338,3 +338,67 @@ func Test_TALK_60_MeetingAtAnOwnPlace(t *testing.T) {
 		}
 	}
 }
+
+func Test_TALK_64_NewOrdersOffered(t *testing.T) {
+	withLanguage(t, "ru", nil)
+	for said, want := range map[string]string{
+		"Садись вперёд": "SetCarSeat", "Садись назад": "SetCarSeat", "Просто покатаемся": "CruiseAround", "Езжай быстрее": "DriveFaster",
+		"Помедленнее": "DriveSlower", "Отвези нас на своей машине": "DriveTheirCar", "Газу!": "FloorIt", "Дай я поведу": "GiveWheel",
+		"Езжай на красный": "IgnoreLights", "Соблюдай светофоры": "ObeyLights", "Останови здесь": "PullOver", "Пригони мою машину": "CompanionBringMyCar",
+		"Садись за руль": "CompanionTakeWheel", "Вернись ко мне": "CompanionComeBack", "Пообщайся с людьми": "Mingle", "Займись своими делами": "Sandbox",
+	} {
+		if rep, text := actRequest(t, said, registeredActions()); !strings.Contains(text, "\n- "+want+"(") {
+			t.Errorf("%q: want %s, got %v", said, want, rep.Selected)
+		}
+	}
+}
+
+func Test_TALK_65_GunOrdersOffered(t *testing.T) {
+	withLanguage(t, "ru", nil)
+	for said, want := range map[string][]string{"Убери пушку": {"HolsterWeapon"}, "Достань пушку": {"DrawWeapon", "ShowWeapon"}, "Брось пушку": {"DropYourGun"}} {
+		rep, text := actRequest(t, said, registeredActions())
+		for _, a := range want {
+			if !strings.Contains(text, "\n- "+a+"(") {
+				t.Errorf("%q: want %s, got %v", said, a, rep.Selected)
+			}
+		}
+	}
+}
+
+func Test_GUN_12_HolsterAndDraw(t *testing.T) {
+	withLanguage(t, "ru", nil)
+	p, _ := gunScene(t, "7", true)
+	n := npcSnapshot(p.ID)
+	if _, err := metaSet(n.Key, weaponGameField, "Pistol", true); err != nil {
+		t.Fatal(err)
+	}
+	offered := func(said, action string) bool {
+		_, text := actRequest(t, said, eligibleFor(p.ID))
+		return strings.Contains(text, "\n- "+action+"(")
+	}
+	change := func(armed, combat bool) {
+		s := *currentWorld()
+		s.Peds = slices.Clone(s.Peds)
+		for i := range s.Peds {
+			if s.Peds[i].ID == p.ID {
+				s.Peds[i].Armed, s.Peds[i].Combat = armed, combat
+			}
+		}
+		setWorld(&s)
+	}
+	for _, order := range []string{"Nice weather", "Стреляй в него!"} {
+		notePlayerOrder(order)
+		change(true, false)
+		if !offered("Убери пушку", "HolsterWeapon") {
+			t.Errorf("after %q: no HolsterWeapon", order)
+		}
+		change(false, false)
+		if !offered("Достань пушку", "DrawWeapon") {
+			t.Errorf("after %q: no DrawWeapon", order)
+		}
+	}
+	change(true, true)
+	if offered("Убери пушку", "HolsterWeapon") {
+		t.Error("a fighting companion is offered HolsterWeapon")
+	}
+}

@@ -95,9 +95,9 @@ func numberOwnerInLine(n NPC, speech string) string {
 	for _, w := range strings.Fields(strings.ToLower(n.Name + " " + playerName())) {
 		own[w] = true
 	}
-	for _, re := range []*regexp.Regexp{numberPossRe, numberOfRe, numberForRe} {
+	for _, re := range []*regexp.Regexp{numberPossRe, numberOfRe, numberForRe, ruNumberOfRe} {
 		for _, m := range re.FindAllStringSubmatch(speech, -1) {
-			name := strings.TrimSpace(m[1])
+			name := questWordFriend("", strings.TrimSpace(m[1]))
 			first := strings.ToLower(strings.Fields(name)[0])
 			if own[first] || notAPersonRes[first] {
 				continue
@@ -139,7 +139,7 @@ func fixNumberOwnership(n NPC, speech, action string, params map[string]string) 
 	if strings.TrimSpace(out) != "" && !strings.ContainsAny(out[len(out)-1:], ".!?") {
 		out += "."
 	}
-	out = strings.TrimSpace(out + " Actually, I don't have " + strings.Fields(who)[0] + "'s number on me.") // so the words match: nothing was given
+	out = noNumberLine(out, who) // so the words match: nothing was given
 	docWrite("guardrail", n.Name+": said they were giving "+who+"'s number but they don't have it: nothing was handed over")
 	addMemory(n.ID, "You don't have "+who+"'s number, and you didn't give "+playerName()+" any number.")
 	return out, "", nil

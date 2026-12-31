@@ -3,6 +3,7 @@ package main
 import (
 	"regexp"
 	"time"
+	"unicode/utf8"
 )
 
 // A quick way to change places with the one driving you: E in the car (plugin/src/carstop.h, swapTick), or said in plain words. At once, moving or
@@ -12,7 +13,7 @@ import (
 var swapLaterRe = regexp.MustCompile(`(?i)\b(when|after|later|next|if|once|tomorrow|tonight|then|until|till)\b|\?`)
 
 func swapSaid(said string) bool {
-	return len(said) <= 60 && giveWheelRe.MatchString(said) && !askNotRe.MatchString(said) && !swapLaterRe.MatchString(said)
+	return utf8.RuneCountInString(said) <= 60 && giveWheelRe.MatchString(said) && !askNotRe.MatchString(said) && !swapLaterRe.MatchString(said)
 }
 
 func swapNow(n NPC) string {
