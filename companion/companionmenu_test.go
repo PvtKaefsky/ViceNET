@@ -57,10 +57,10 @@ func TestCompanionMenuPages(t *testing.T) {
 		t.Error("no way to let go")
 	}
 	for page, want := range map[string]string{
-		menuOrders:   "Loot & Bags,Vehicles,Driving,Come Back to Me,Back",
-		menuLoot:     "Grab the Loot,Store the Bags,Drive to the Fence,,Back",
-		menuVehicles: "Bring My Car,Order My Car,Car to Sell,,Back",
-		menuDriving:  "Follow Me by Car,Take the Wheel,,,Back",
+		menuOrders:     "Activities...,Vehicles,Driving,Come Back to Me,Back", // (2.5.8) Activities... in place of Loot & Bags
+		menuActivities: "Mingle,Sandbox,Make a Plan,Invite Friend,Back",
+		menuVehicles:   "Bring My Car,Order My Car,Car to Sell,,Back",
+		menuDriving:    "Follow Me by Car,Take the Wheel,,,Back",
 	} {
 		if got := strings.Join(menuPage(page, true, false, all), ","); got != want {
 			t.Errorf("%s: %s", page, got)
@@ -69,7 +69,7 @@ func TestCompanionMenuPages(t *testing.T) {
 			t.Errorf("%s in a fight / not an adult: %s", page, got) // orders aren't paired animations
 		}
 	}
-	if menuNext(menuSocial, menuAnimations) != menuAnim || menuNext(menuSocial, menuBack) != menuTop || menuNext(menuLoot, menuBack) != menuOrders ||
+	if menuNext(menuSocial, menuAnimations) != menuAnim || menuNext(menuSocial, menuBack) != menuTop || menuNext(menuActivities, menuBack) != menuOrders || menuNext(menuOrders, menuActivities) != menuActivities ||
 		menuNext(menuOrders, menuBack) != menuTop || menuNext(menuOrders, "Come Back to Me") != "" || menuOrderOf(menuOrders, "Come Back to Me") != OrderComeBack ||
 		menuOrderOf(menuVehicles, "Car to Sell") != OrderSellCar || menuOrderOf(menuDriving, "Bring My Car") != "" {
 		t.Error("the Orders and Social pages lead the wrong way")

@@ -748,6 +748,8 @@ func handleGameLine(line []byte) {
 		onGiveWpn(line)
 	case "gunparts": // what's on the gun they were given
 		onGunParts(line)
+	case "dropped": // (2.5.8) DropYourGun: what went on the ground (weaponacts.go)
+		onDropped(line)
 	case "weapon":
 		var w struct {
 			From  string `json:"from"`

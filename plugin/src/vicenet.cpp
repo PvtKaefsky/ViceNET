@@ -30,7 +30,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.5.7"
+#define VN_VERSION "2.5.8"
 
 namespace {
 
@@ -7484,6 +7484,53 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
                 slot->ped = p; slot->at = nowMs() + 8000;
             }
         }
+    } else if (sstarts(name, "draw_weapon")) {
+        // (2.5.8) DrawWeapon: their gun out and kept in hand (the normal, animated draw, as ShowWeapon), no putting
+        // away after; arg: the gun they named, if they have it, else their best
+        if (ENTITY::DOES_ENTITY_EXIST(p) && !PED::IS_PED_DEAD_OR_DYING(p, TRUE) && nativeOk(N_SET_CUR_WEAPON) && nativeOk(N_BEST_WEAPON)) {
+            uint32_t named = uint32_t(parseI(arg)), gun = 0;
+            if (isGun(named) && nativeOk(N_HAS_WEAPON) && vh::invoke<bool>(N_HAS_WEAPON, p, named, 0, FALSE)) gun = named;
+            if (!gun) gun = gunOf(p);
+            if (gun) {
+                for (auto& hz : g_pendHolster) if (hz.ped == p) hz = PendHolster{};  // not put away again by ShowWeapon
+                putAwayStop(p);
+                vh::invoke<void>(N_SET_CUR_WEAPON, p, gun, FALSE, 0, FALSE, FALSE, 4);
+            }
+        }
+    } else if (sstarts(name, "holster_weapon")) {
+        // (2.5.8) HolsterWeapon: whatever is in their hand is put away (the game's own stow, as after ShowWeapon)
+        if (ENTITY::DOES_ENTITY_EXIST(p) && !PED::IS_PED_DEAD_OR_DYING(p, TRUE) && nativeOk(N_SET_CUR_WEAPON)) {
+            for (auto& hz : g_pendHolster) if (hz.ped == p) hz = PendHolster{};
+            if (PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) vh::invoke<void>(N_SET_CUR_WEAPON, p, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
+            else putAway(p);
+        }
+    } else if (sstarts(name, "drop_held")) {
+        // (2.5.8) DropWeapon: the weapon in their hand goes on the ground (the game's own DROP_PED_WEAPON, as when they
+        // hand the player a gun); nothing in hand: their gun is drawn and dropped a moment later. Not from a car seat.
+        // Replies {"t":"dropped","id":p,"hash":..,"ok":..,"why":..}
+        uint32_t wh = 0; bool ok = false; const char* why = "";
+        if (!ENTITY::DOES_ENTITY_EXIST(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE) || !nativeOk(N_DROP_WEAPON) || !nativeOk(N_CUR_WEAPON)) why = "they can't";
+        else if (PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) why = "not from a car seat";
+        else {
+            alignas(16) uint64_t hb[2] = {0, 0};
+            vh::invoke<bool>(N_CUR_WEAPON, p, reinterpret_cast<Any>(hb), 0, FALSE);
+            wh = uint32_t(hb[0]);
+            for (auto& hz : g_pendHolster) if (hz.ped == p) hz = PendHolster{};
+            if (wh && wh != W_UNARMED) {
+                lentNote(p, wh, false);
+                vh::invoke<void>(N_DROP_WEAPON, p, FALSE, FALSE);
+                ok = true;
+            } else if (nativeOk(N_SET_CUR_WEAPON) && nativeOk(N_BEST_WEAPON) && (wh = gunOf(p)) != 0) {
+                putAwayStop(p);
+                vh::invoke<void>(N_SET_CUR_WEAPON, p, wh, TRUE, 0, FALSE, FALSE, 4);  // in hand at once
+                g_pendDrop.ped = p; g_pendDrop.at = nowMs() + 700;
+                lentNote(p, wh, false);
+                ok = true;
+            } else { wh = 0; why = "nothing to drop"; }
+        }
+        Out& o = g_out; o.reset();
+        o.ch('{'); o.key("t"); o.str("dropped"); o.key("id"); o.id(p); o.ki("hash", int64_t(wh)); o.kb("ok", ok); o.key("why"); o.str(why); o.ch('}');
+        sendLine();
     } else if (sstarts(name, "arm_if_unarmed")) {
         // (2.1.64) a Guard hired with no gun of their own: the police-officer loadout (as Give Gun); with one, nothing
         if (ENTITY::DOES_ENTITY_EXIST(p) && !PED::IS_PED_DEAD_OR_DYING(p, TRUE) && !gunOf(p) && nativeOk(N_GIVE_WPN_COLL)) {

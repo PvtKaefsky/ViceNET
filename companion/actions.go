@@ -1412,6 +1412,10 @@ func runActionLLM(s *Snapshot, n NPC, name string, params map[string]string) {
 
 func actionPast(name string) string {
 	switch name {
+	case "Mingle": // (2.5.8) the decision to go, not what came of it (that is told as it happens)
+		return "went off to socialise nearby"
+	case "Sandbox":
+		return "went off to do their own thing nearby"
 	case "FollowPlayer":
 		return "started following the player"
 	case "BecomeCompanion":

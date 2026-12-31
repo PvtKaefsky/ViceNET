@@ -1,5 +1,32 @@
 # ViceNet changelog
 
+## 2.5.8
+
+- **Companion → Orders → Activities...** replaces Loot & Bags. It holds Mingle, Sandbox, Make a Plan and Invite Friend. Grab the Loot, Store the Bags and Drive to the Fence are no longer in the menu; their order IDs stay for F3, the API and saves. Give Bag and Take Bag are unchanged.
+  - **The companion answers each choice out loud.** The choice is treated as you asking them, and they answer in their own words. Only one person answers. Nothing starts until their answer has actually played: an answer that is dropped, refused, unclear or cut by a guardrail starts nothing. Each request runs at most once (retries, a second click and regenerated lines can't repeat it). If they never answer, one notice says nothing was started.
+  - **Mingle:** the companion walks up to people nearby and starts real conversations through the normal dialogue. The other person can answer, ignore them or turn them away. They go to one person at a time and don't go back to the same person for a while. Two companions never go to the same person. Nobody becomes a friend just by being picked.
+  - **Sandbox:** the companion does things the game can really do around them: a seat, what people nearby are doing, asking for something at a counter, or a chat with someone. The choice depends on their traits and mood, and they don't repeat what they just did. It works without the AI. Only what the game confirms is remembered as done.
+  - **Mingle and Sandbox details:**
+    - They are companion orders and AI actions of the same names. The companion stays recruited the whole time.
+    - They end on Come Back to Me, when you get in a car or walk off, in danger, when the time is up, or when they've done what they wanted.
+    - The Game Master and Agency leave them alone meanwhile, and your conversation with them always comes first.
+    - The F3 Companion Orders screen shows what they're doing.
+  - **Make a Plan:** they propose one outing with PlanHangout. Nothing starts until you agree, and a plan that already exists isn't made twice.
+  - **Invite Friend:** they name someone they really know and actually invite them (an outing they're on takes them too). Nobody new is made up in their place, and nobody is said to be "on the way" unless a real visit started.
+  - In a car, only Make a Plan and Invite Friend are offered.
+  - Settings (dashboard → The game's own UI): Mingle and Sandbox durations (real minutes, default 5 and 10), how far they go (50 m), lines per conversation (6), before the same person again (300 s), the idle look-around (15 s), and "companions may start Mingle or Sandbox on their own" (off by default).
+- **Take the Wheel works whether or not someone is in a car.**
+  - They're riding in your car and you got out: they move over to the driver's seat.
+  - They're in another car: they get out and walk to yours.
+  - You're driving and they aren't riding with you: they get out of their car (if they're in one), come aboard, and the seats swap once the car stops.
+- **Give... and Take... in a car:**
+  - Give Weapon and Take Weapon move the gun straight from one loadout to the other (the game's own remove and give, no hand-over animation).
+  - Take Bag happens once you're both out of the car, because the game carries a bag on foot only. You're told so.
+- **In a fight:** if the game refuses the gun hand-over, the gun still changes hands, without the animation. The game's own rules still hold (the only pistol, the same gun twice). Give Bag and Take Bag were never blocked in a fight.
+- **New actions: HolsterWeapon, DrawWeapon.** HolsterWeapon puts away whatever is in their hand; DrawWeapon pulls out their gun and keeps it out. **DropYourGun** now also drops a gun that is put away (it is drawn and dropped). The dropped gun is no longer theirs and isn't given back on their next spawn.
+- **A cop telling you you're under arrest now calls it in.** Lines like "I'm arresting you", "you're still under arrest" or "hands on the car" raise your wanted level, and you get the "called it in" notice. The AI kept choosing nothing, so the arrest was only words. A threat ("or I'll arrest you") doesn't count, and it happens once per cop in 3 minutes.
+- **Fixed: grudges never started.** 2.5.5 added the Nemesis chance without a default, so it was saved as 0% and no grudge ever started. It is 50% again, and a saved 0 is reset once. The longest-stay setting likewise shows its real 90.
+
 ## 2.5.7
 
 - **The Companion and Interact menus work on people sitting in a car.** It doesn't matter whether they're in a car, you are, or both. The game doesn't put people inside vehicles in focus, so ViceNet opens the menu itself when you hold the focus button and aim at someone on the list who is sitting in a car (within about 26 ft, within 25° of where the camera points). In a car the menu only offers what can be done through a car: orders, Follow Me and Get Contact. It leaves out giving or taking items, Social, Anims, holding hands and Zombix. On foot the menus are unchanged.

@@ -334,6 +334,9 @@ func actorInfo(id string) map[string]any {
 		m["bizOpen"] = false
 	}
 	m["holdsBag"] = holdsBag(*n)        // (2.2.45) they hold the player's bag: they can give it back
+	m["hasGun"] = hasGameWeapon(*n)     // (2.5.8) DrawWeapon / DropYourGun
+	m["mingleOK"] = activityAllowedFor(p, *n, currentWorld(), OrderMingle)
+	m["sandboxOK"] = activityAllowedFor(p, *n, currentWorld(), OrderSandbox)
 	_, lapsed := revivableQuest(n.VNID) // (2.2.47) an offer of theirs ran out lately
 	m["lapsedQuest"] = lapsed
 	_, onHangout := activeHangoutOf(n.Key) // (2.2.41) the hangout actions
@@ -539,6 +542,10 @@ func init() {
 	boolDeco("others_nearby", "Someone other than the player close by (1.21).", func(m map[string]any) bool { return jTruthy(m["othersNearby"]) })
 	boolDeco("is_at_work", "Staff at work here, not a customer (1.17).", func(m map[string]any) bool { return jTruthy(m["atWork"]) })
 	boolDeco("is_armed", "Holding a weapon.", func(m map[string]any) bool { return jTruthy(m["isArmed"]) })
+	boolDeco("has_gun", "(2.5.8) Has a gun on them (in hand or put away: given by ViceNet, or seen on them).", func(m map[string]any) bool { return jTruthy(m["hasGun"]) })
+	boolDeco("armed_or_has_gun", "(2.5.8) Holding a weapon, or has a gun put away.", func(m map[string]any) bool { return jTruthy(m["isArmed"]) || jTruthy(m["hasGun"]) })
+	boolDeco("can_mingle", "(2.5.8) A companion who may go off on Mingle now (on foot, calm, nothing else needs them; asked to, or Settings allow it on their own).", func(m map[string]any) bool { return jTruthy(m["mingleOK"]) })
+	boolDeco("can_sandbox", "(2.5.8) A companion who may go off on Sandbox now (as Mingle).", func(m map[string]any) bool { return jTruthy(m["sandboxOK"]) })
 	boolDeco("is_fleeing", "Running away in fear.", func(m map[string]any) bool { return jTruthy(m["isFleeing"]) })
 	boolDeco("can_hear_player", "The game says they can hear the player right now (its own hearing check, within 40 m; 2.2.4).", func(m map[string]any) bool { return jTruthy(m["canHearPlayer"]) })
 	boolDeco("is_knocked_down", "Ragdolled / on the ground.", func(m map[string]any) bool { return jTruthy(m["isKnockedDown"]) })

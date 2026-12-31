@@ -1736,8 +1736,16 @@ func hangoutActions() []*ActionDef {
 						people = append(people, firstNonEmpty(f.VNID, f.Key))
 					}
 				}
+				menuAsk := prm["_menu_make_plan"] == "1" // (2.5.8) Activities → Make a Plan: a proposal only
+				if menuAsk && latestPlan(n.Key) != nil {
+					prm["_failed"] = "a plan is already proposed (not made twice)"
+					return ""
+				}
 				said := firstNonEmpty(prm["_line"], prm["activity"])
 				p := newHangoutPlan(n, said, prm["activity"], strings.Join(nonEmpty(prm["place"], prm["preferences"]), "; "), people, prm)
+				if menuAsk { // the menu's "make a plan" is no yes: it waits for the player's answer (CreateHangoutQuest)
+					return ""
+				}
 				// the ask already said go, or (2.3.8) the player already said yes to what they proposed ("yeah that
 				// sounds perfect, let's do that" came before the plan was written down): started now
 				if pl, at := lastPlayerLineTo(n.ID); hangoutPreAgreed(n.Key) || (time.Since(at) < 2*time.Minute && !hangoutSaysNo(pl) &&

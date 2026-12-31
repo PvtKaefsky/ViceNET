@@ -336,35 +336,43 @@ type Config struct {
 	HangoutGenContacts         bool                `json:"hangout_gen_contacts"`           // (2.2.59) friends, family, coworkers and business contacts an organizer has none of on record are thought up (first names), made real when a hangout brings them in
 	SituationAwareness         bool                `json:"situation_awareness"`            // (2.2.59) events joined into ongoing situations (ambush, escape, hangout...) for the people there
 	// (2.5.4) living experiences (experience*.go): what people lived through shapes who they become
-	SystemPrefixesEnabled       bool    `json:"system_prefixes_enabled"`   // (2.5.5) the player's own instructions (Prompts → System Prefixes)
-	SystemPrefixMaxTokens       int     `json:"system_prefix_max_tokens"`  // a warning above this (never cut)
-	StrictVocabularyEnabled     bool    `json:"strict_vocabulary_enabled"` // banned words enforced on what the AI wrote, not only asked for
-	NemesisChancePct            int     `json:"nemesis_chance_pct"`        // (2.5.5) how often a wrong done to someone starts a grudge (nemesis), %
-	MaxStayGameMinutes          int     `json:"max_stay_game_minutes"`     // (2.5.5) the longest a job or outing makes you stay in one place (game minutes)
-	ConversationsOnly           bool    `json:"conversations_only"`        // (2.5.5) every event system off; talking stays (your own settings kept underneath)
-	LivingExperiences           bool    `json:"living_experiences_enabled"`
-	ExpLearning                 bool    `json:"experience_behavioral_learning"`
-	ExpAffect                   bool    `json:"experience_emotional_residue"`
-	ExpDevelopment              bool    `json:"experience_personality_development"`
-	ExpRecall                   bool    `json:"experience_contextual_recall"`
-	ExpSharedRecall             bool    `json:"experience_shared_recall"`
-	ExpDeferredReactions        bool    `json:"experience_deferred_reactions"`
-	ExpGroundedAmbient          bool    `json:"experience_grounded_ambient"`
-	ExpAffectStrength           float64 `json:"experience_affect_strength"`
-	ExpDevelopmentStrength      float64 `json:"experience_development_strength"`
-	ExpMaxTraitDelta            int     `json:"experience_max_trait_delta"`
-	ExpTopicCooldownS           int     `json:"experience_topic_cooldown_s"`
-	ExpCandidateLimit           int     `json:"experience_candidate_limit"`
-	ExpAmbientBudget            int     `json:"experience_ambient_budget_tokens"`
-	ExpStandardBudget           int     `json:"experience_standard_budget_tokens"`
-	ExpComplexBudget            int     `json:"experience_complex_budget_tokens"`
-	ExpDebug                    bool    `json:"experience_debug"`
-	SituationRecentS            int     `json:"situation_recent_s"`             // (2.2.59) seconds a threat counts as just now
-	SituationAftermathS         int     `json:"situation_aftermath_s"`          // (2.2.59) seconds of aftermath after the last threat before a danger is over
-	CompanionStealth            bool    `json:"companion_stealth"`              // (2.2.31) party stealth: whispering, fewer lines, crouch-follow
-	CarFollowSupervisor         bool    `json:"car_follow_supervisor"`          // (2.2.31) FollowInCar driven by ViceNet.asi's supervisor (off: the old 6 s orders)
-	CarFollowTask               string  `json:"car_follow_task"`                // (2.2.31) coord (default) | follow | escort
-	CarFollowSupervisorOverflow bool    `json:"car_follow_supervisor_overflow"` // (2.2.31) the overflow car on the supervisor too (off until proven)
+	SystemPrefixesEnabled   bool `json:"system_prefixes_enabled"`   // (2.5.5) the player's own instructions (Prompts → System Prefixes)
+	SystemPrefixMaxTokens   int  `json:"system_prefix_max_tokens"`  // a warning above this (never cut)
+	StrictVocabularyEnabled bool `json:"strict_vocabulary_enabled"` // banned words enforced on what the AI wrote, not only asked for
+	NemesisChancePct        int  `json:"nemesis_chance_pct"`        // (2.5.5) how often a wrong done to someone starts a grudge (nemesis), %
+	MaxStayGameMinutes      int  `json:"max_stay_game_minutes"`     // (2.5.5) the longest a job or outing makes you stay in one place (game minutes)
+	ConversationsOnly       bool `json:"conversations_only"`        // (2.5.5) every event system off; talking stays (your own settings kept underneath)
+	// (2.5.8) Companion Activities (companionactivities*.go): Mingle and Sandbox. Durations are REAL minutes.
+	CompanionMingleDurationMin            int     `json:"companion_mingle_duration_min"`             // longest Mingle (real minutes)
+	CompanionSandboxDurationMin           int     `json:"companion_sandbox_duration_min"`            // longest Sandbox (real minutes)
+	CompanionActivityRadiusM              int     `json:"companion_activity_radius_m"`               // how far from where it started (and from you) they go
+	CompanionActivityMaxConversationLines int     `json:"companion_activity_max_conversation_lines"` // lines in one Mingle conversation, at most
+	CompanionActivityTargetCooldownS      int     `json:"companion_activity_target_cooldown_s"`      // before the same person is approached again
+	CompanionActivityDecisionIntervalS    int     `json:"companion_activity_decision_interval_s"`    // a look for something else to do when idle
+	CompanionActivityAutoInitiate         bool    `json:"companion_activity_auto_initiate"`          // the AI may start Mingle / Sandbox on its own (off: only when you ask)
+	LivingExperiences                     bool    `json:"living_experiences_enabled"`
+	ExpLearning                           bool    `json:"experience_behavioral_learning"`
+	ExpAffect                             bool    `json:"experience_emotional_residue"`
+	ExpDevelopment                        bool    `json:"experience_personality_development"`
+	ExpRecall                             bool    `json:"experience_contextual_recall"`
+	ExpSharedRecall                       bool    `json:"experience_shared_recall"`
+	ExpDeferredReactions                  bool    `json:"experience_deferred_reactions"`
+	ExpGroundedAmbient                    bool    `json:"experience_grounded_ambient"`
+	ExpAffectStrength                     float64 `json:"experience_affect_strength"`
+	ExpDevelopmentStrength                float64 `json:"experience_development_strength"`
+	ExpMaxTraitDelta                      int     `json:"experience_max_trait_delta"`
+	ExpTopicCooldownS                     int     `json:"experience_topic_cooldown_s"`
+	ExpCandidateLimit                     int     `json:"experience_candidate_limit"`
+	ExpAmbientBudget                      int     `json:"experience_ambient_budget_tokens"`
+	ExpStandardBudget                     int     `json:"experience_standard_budget_tokens"`
+	ExpComplexBudget                      int     `json:"experience_complex_budget_tokens"`
+	ExpDebug                              bool    `json:"experience_debug"`
+	SituationRecentS                      int     `json:"situation_recent_s"`             // (2.2.59) seconds a threat counts as just now
+	SituationAftermathS                   int     `json:"situation_aftermath_s"`          // (2.2.59) seconds of aftermath after the last threat before a danger is over
+	CompanionStealth                      bool    `json:"companion_stealth"`              // (2.2.31) party stealth: whispering, fewer lines, crouch-follow
+	CarFollowSupervisor                   bool    `json:"car_follow_supervisor"`          // (2.2.31) FollowInCar driven by ViceNet.asi's supervisor (off: the old 6 s orders)
+	CarFollowTask                         string  `json:"car_follow_task"`                // (2.2.31) coord (default) | follow | escort
+	CarFollowSupervisorOverflow           bool    `json:"car_follow_supervisor_overflow"` // (2.2.31) the overflow car on the supervisor too (off until proven)
 	// (2.2.37) the dialogue context compiler (ctxcompile.go)
 	CtxOptimize       bool `json:"ctx_optimize"`        // compact, budgeted dialogue context (off: the old prompts, unchanged)
 	CtxBudgetDefault  int  `json:"ctx_budget_default"`  // standard line (tokens)
@@ -867,6 +875,9 @@ func defaultConfig() *Config {
 		HangoutGenContacts:            true,
 		SituationAwareness:            true,
 		SystemPrefixesEnabled:         true, SystemPrefixMaxTokens: 1500, StrictVocabularyEnabled: true,
+		NemesisChancePct: 50, MaxStayGameMinutes: 90, // (2.5.8) these two had no default (0: no grudge ever)
+		CompanionMingleDurationMin: 5, CompanionSandboxDurationMin: 10, CompanionActivityRadiusM: 50,
+		CompanionActivityMaxConversationLines: 6, CompanionActivityTargetCooldownS: 300, CompanionActivityDecisionIntervalS: 15,
 		LivingExperiences: true, ExpLearning: true, ExpAffect: true, ExpDevelopment: true, ExpRecall: true, ExpSharedRecall: true,
 		ExpDeferredReactions: true, ExpGroundedAmbient: true, ExpAffectStrength: 1, ExpDevelopmentStrength: 1, ExpMaxTraitDelta: 25,
 		ExpTopicCooldownS: 600, ExpCandidateLimit: 12, ExpAmbientBudget: 300, ExpStandardBudget: 400, ExpComplexBudget: 700,
@@ -1247,6 +1258,18 @@ func loadConfig(dir string) {
 			c.Plugins = map[string]PluginState{}
 		}
 
+	}
+	if versionLess(c.ConfigVersion, "2.5.8") {
+		// (2.5.8) 2.5.5 to 2.5.7 saved 0 for these (they had no default): 0 meant a grudge never happened
+		if c.NemesisChancePct == 0 {
+			c.NemesisChancePct = 50
+		}
+		if c.MaxStayGameMinutes == 0 {
+			c.MaxStayGameMinutes = 90
+		}
+		d := defaultConfig()
+		c.CompanionMingleDurationMin, c.CompanionSandboxDurationMin, c.CompanionActivityRadiusM = d.CompanionMingleDurationMin, d.CompanionSandboxDurationMin, d.CompanionActivityRadiusM
+		c.CompanionActivityMaxConversationLines, c.CompanionActivityTargetCooldownS, c.CompanionActivityDecisionIntervalS = d.CompanionActivityMaxConversationLines, d.CompanionActivityTargetCooldownS, d.CompanionActivityDecisionIntervalS
 	}
 	if versionLess(c.ConfigVersion, "2.3.0") && c.DialogueHedgeS > 0 {
 		// (2.3.0) the parallel re-ask is gone: its wait becomes the first-words timeout of the one request

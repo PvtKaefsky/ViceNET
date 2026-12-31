@@ -34,9 +34,15 @@ const (
 	menuContact = "Get Contact"
 
 	// (2.5.3) the Orders and Social pages (companionorders.go)
-	menuOrders     = "Orders"
-	menuSocial     = "Social..."
-	menuLoot       = "Loot & Bags"
+	menuOrders = "Orders"
+	menuSocial = "Social..."
+	menuLoot   = "Loot & Bags" // (2.5.8) no longer in the menu (its orders stay for F3 and the API)
+	// (2.5.8) Orders → Activities... (companionactivities.go): answered out loud by the companion
+	menuActivities = "Activities..."
+	menuMingle     = "Mingle"
+	menuSandbox    = "Sandbox"
+	menuMakePlan   = "Make a Plan"
+	menuInvite     = "Invite Friend"
 	menuVehicles   = "Vehicles"
 	menuDriving    = "Driving"
 	menuAnimations = "Animations" // Social's way into the page of animations (menuAnim)
@@ -44,7 +50,6 @@ const (
 
 // menuOrderPages (2.5.3): what each Orders page holds (labels from orderLabel), in order.
 var menuOrderPages = map[string][]string{
-	menuLoot:     {OrderGrabLoot, OrderStoreBags, OrderDriveToFence},
 	menuVehicles: {OrderBringMyCar, OrderOrderMyCar, OrderSellCar},
 	menuDriving:  {OrderFollowByCar, OrderTakeWheel},
 }
@@ -145,14 +150,17 @@ func menuInCar(s *Snapshot, id string) bool {
 	return s.Player.Veh || (ok && p.Veh)
 }
 
-var menuNotInCar = map[string]bool{menuItem: true, menuGives: true, menuTakes: true, menuSocial: true, menuAnim: true, menuAnimations: true,
-	menuHold: true, menuFree: true, aidZombix: true}
+// (2.5.8) Give... and Take... stay in a car: a gun changes hands without the hand-over animation (menuMoveGun), and
+// Take Bag waits until you're both out of the car (the bag is a carried object: the game carries it on foot only).
+var menuNotInCar = map[string]bool{menuItem: true, menuSocial: true, menuAnim: true, menuAnimations: true,
+	menuHold: true, menuFree: true, aidZombix: true, menuGiveBag: true,
+	menuMingle: true, menuSandbox: true} // (2.5.8) on foot only; Make a Plan and Invite Friend work from a seat
 
 func menuCarPage(l []string) []string { return menuCarPageFor("", l) }
 
 // menuCarPageFor: the page as it is in a car (nil: nothing on it can be done from there).
 func menuCarPageFor(page string, l []string) []string {
-	if page == menuAnim || menuAnims[page] != nil || page == menuGives || page == menuTakes || page == menuSocial {
+	if page == menuAnim || menuAnims[page] != nil || page == menuSocial {
 		return nil
 	}
 	out := make([]string, len(l))
@@ -171,7 +179,8 @@ func menuCarPageFor(page string, l []string) []string {
 
 // syncCompanionMenu: with every snapshot; said again every 10 s, for a plugin that was loaded anew.
 func syncCompanionMenu(s *Snapshot) {
-	aidTrack(s) // who is with him, and since when anybody is down (aidmenu.go)
+	aidTrack(s)     // who is with him, and since when anybody is down (aidmenu.go)
+	bagQueueTick(s) // (2.5.8) a Take Bag asked for in a car
 	var l []string
 	if C().CompanionMenu {
 		l = companionMenuPeople(s)
@@ -221,8 +230,10 @@ func menuPage(page string, adult, holding bool, has func(string) bool) []string 
 			return pad([]string{menuFree, menuAnimations})
 		}
 		return pad([]string{menuHold, menuAnimations})
-	case page == menuOrders:
-		return []string{menuLoot, menuVehicles, menuDriving, orderLabel[OrderComeBack], menuBack}
+	case page == menuOrders: // (2.5.8) Activities... in place of Loot & Bags
+		return []string{menuActivities, menuVehicles, menuDriving, orderLabel[OrderComeBack], menuBack}
+	case page == menuActivities: // (2.5.8) requests answered in words, not plain orders
+		return []string{menuMingle, menuSandbox, menuMakePlan, menuInvite, menuBack}
 	case menuOrderPages[page] != nil:
 		var l []string
 		for _, t := range menuOrderPages[page] {
@@ -267,6 +278,10 @@ func menuNext(page, pick string) string {
 		return pick
 	case page == menuOrders && menuOrderPages[pick] != nil:
 		return pick
+	case page == menuOrders && pick == menuActivities: // (2.5.8)
+		return menuActivities
+	case page == menuActivities && pick == menuBack:
+		return menuOrders
 	case pick == menuBack && menuOrderPages[page] != nil:
 		return menuOrders
 	case page == menuSocial && pick == menuAnimations:
@@ -384,12 +399,25 @@ func menuDo(id, page, pick string) {
 	if s == nil || n.Key == "" {
 		return
 	}
+	if page == menuActivities { // (2.5.8) asked of them in words: they answer, and only a heard yes starts it
+		if isCompanionActivityPick(pick) {
+			if !isCompanionNow(s, id) || n.ID != id {
+				return // a reused handle: never someone else
+			}
+			requestCompanionActivity(n, pick)
+		}
+		return
+	}
 	if a := menuPicked(page, pick); a != "" {
 		menuPlay(s, n, a)
 		return
 	}
 	if page == menuTake || page == menuGive {
 		menuMoveGun(n, page, menuGunPicked(id, page, pick))
+		return
+	}
+	if pick == menuTakeBag && menuInCar(s, id) { // (2.5.8) in a car: once you're both out
+		queueBagBack(n)
 		return
 	}
 	if t := menuOrderOf(page, pick); t != "" {

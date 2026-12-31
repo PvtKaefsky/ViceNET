@@ -39,6 +39,8 @@ const (
 	OrderSellCar      = "SellStolenCar"
 	OrderTakeWheel    = "TakeTheWheel"
 	OrderComeBack     = "ComeBackToMe"
+	OrderMingle       = "Mingle"  // (2.5.8) companionactivities_mingle.go
+	OrderSandbox      = "Sandbox" // (2.5.8) companionactivities_sandbox.go
 
 	OrdQueued    = "Queued"
 	OrdAcquiring = "Acquiring"
@@ -61,13 +63,14 @@ const (
 )
 
 var orderTypes = []string{OrderGrabLoot, OrderStoreBags, OrderDriveToFence, OrderBringMyCar, OrderOrderMyCar, OrderSellCar,
-	OrderFollowByCar, OrderTakeWheel, OrderComeBack}
+	OrderFollowByCar, OrderTakeWheel, OrderComeBack, OrderMingle, OrderSandbox}
 
 // orderLabel: the menu's words for each.
 var orderLabel = map[string]string{
 	OrderGrabLoot: "Grab the Loot", OrderStoreBags: "Store the Bags", OrderDriveToFence: "Drive to the Fence",
 	OrderBringMyCar: "Bring My Car", OrderOrderMyCar: "Order My Car", OrderSellCar: "Car to Sell",
 	OrderFollowByCar: "Follow Me by Car", OrderTakeWheel: "Take the Wheel", OrderComeBack: "Come Back to Me",
+	OrderMingle: "Mingle", OrderSandbox: "Sandbox",
 }
 
 // unsupportedWhy: the orders the game can't do for a companion in this build, and why (shown as it is).
@@ -101,12 +104,19 @@ type CompanionOrder struct {
 	Deadline         time.Time   `json:"deadline,omitempty"`
 	FailureReason    string      `json:"failure_reason,omitempty"`
 	Result           string      `json:"result,omitempty"`
+	// (2.5.8) Mingle / Sandbox: how long at most (real time), what they're at now, and what they really did
+	ActivityDuration time.Duration `json:"activity_duration,omitempty"`
+	ActivityUntil    time.Time     `json:"activity_until,omitempty"`
+	ActivityKind     string        `json:"activity_kind,omitempty"`
+	ActivityTarget   string        `json:"activity_target,omitempty"`
+	ActivityCount    int           `json:"activity_count,omitempty"`
 }
 
 type OrderParameters struct {
-	Vehicle   string
-	Source    string
-	RequestID string
+	Vehicle          string
+	Source           string
+	RequestID        string
+	ActivityDuration time.Duration // (2.5.8) Mingle / Sandbox: at most this long (real time)
 }
 
 var (
@@ -368,6 +378,9 @@ func validateCompanionOrder(n NPC, typ string, prm OrderParameters) error {
 	if p.Combat && typ != OrderBringMyCar { // (2.5.5) bringing your car is exactly what a fight can call for
 		return errors.New("not in a fight")
 	}
+	if typ == OrderMingle || typ == OrderSandbox { // (2.5.8) every check of its own (companionactivities.go)
+		return canStartCompanionActivity(s, n, typ)
+	}
 	if o, ok := getCompanionOrder(n.Key); ok && o.Type == typ {
 		return errors.New(n.Name + " is already on it")
 	}
@@ -385,17 +398,19 @@ func validateCompanionOrder(n NPC, typ string, prm OrderParameters) error {
 			if !s.Player.Drv {
 				return errors.New("you aren't the one driving")
 			}
-			if !p.Inpv || p.Drv {
-				return errors.New(n.Name + " needs to be riding in your car with you")
+			if p.Inpv && p.Drv {
+				return errors.New(n.Name + " is already driving")
 			}
+			// (2.5.8) riding with you, or not yet (on foot, or in another car): they come aboard first, and the seats
+			// are swapped once the car stands
 			return nil
 		}
-		if p.Veh && p.Drv && p.Vid != "" && p.Vid == playerLastCar() {
-			return nil // (2.5.4) already at the wheel of your car (they brought it): get in beside them
+		if p.Veh && p.Vid != "" && p.Vid == playerLastCar() {
+			// (2.5.4) already at the wheel of your car (they brought it): get in beside them; (2.5.8) or sitting in it
+			// as a passenger after you got out: over to the driver's seat
+			return nil
 		}
-		if p.Veh {
-			return errors.New(n.Name + " is in a car: get in with them, or have them come back first")
-		}
+		// (2.5.8) in another car: they get out of it and walk to yours (it has to be close by, as on foot)
 		if _, ok := playerCarNear(s, p, carNearWheelM); !ok {
 			return errors.New("your car isn't close by (or somebody is at its wheel)")
 		}
@@ -458,6 +473,13 @@ func startCompanionOrder(who, typ string, prm OrderParameters) (CompanionOrder, 
 		}
 	case OrderComeBack:
 		o.Deadline = time.Now().Add(4 * time.Minute)
+	case OrderMingle, OrderSandbox: // (2.5.8) an upper limit, not a wait: they may come back sooner
+		d := prm.ActivityDuration
+		if d <= 0 {
+			d = requestedActivityDuration("", typ)
+		}
+		o.ActivityDuration, o.ActivityUntil = d, time.Now().Add(d)
+		o.Deadline = o.ActivityUntil.Add(2 * time.Minute) // the executor ends it at ActivityUntil; this only catches a stuck one
 	}
 	if o.TargetVehicle != "" && !reserveOrderResource(o.ID, "veh:"+o.TargetVehicle) {
 		return CompanionOrder{}, errors.New("another companion is already on an order with that car")
@@ -473,7 +495,7 @@ func startCompanionOrder(who, typ string, prm OrderParameters) (CompanionOrder, 
 	}
 	what := orderStartWords(n, typ)
 	orderEvent("companion_order_started", snap, n.Name+" "+what)
-	if o.Source == "menu" || o.Source == "f3" { // the AI's and the API's actions say it their own way
+	if (o.Source == "menu" || o.Source == "f3") && !(o.Source == "menu" && (typ == OrderMingle || typ == OrderSandbox)) { // the AI's and the API's actions say it their own way; (2.5.8) an Activities choice is answered out loud
 		uiToast(n.Name + " " + what)
 	}
 	go runCompanionOrder(o.ID, n.Key)
@@ -486,6 +508,8 @@ func orderStartWords(n NPC, typ string) string {
 		OrderComeBack:    "is coming back to you",
 		OrderBringMyCar:  "goes to get your car",
 		OrderTakeWheel:   "takes the wheel",
+		OrderMingle:      "is socializing nearby",
+		OrderSandbox:     "is spending time independently",
 	}[typ]
 }
 
@@ -553,7 +577,10 @@ func completeCompanionOrder(id, key string, ok bool, result string) {
 	snap := *o
 	ordMu.Unlock()
 	n, _ := personaByKey(key)
-	unregisterPackage(n.ID, CompanionOrderPackage)
+	unregisterPackageOwned(n.ID, CompanionOrderPackage, id) // (2.5.8) only this order's (never a newer one's)
+	if snap.Type == OrderMingle || snap.Type == OrderSandbox {
+		releaseCompanionActivity(n, snap)
+	}
 	if ok {
 		orderEvent("companion_order_completed", snap, n.Name+": "+result)
 		switch snap.Type {
@@ -594,7 +621,7 @@ func cancelCompanionOrder(who, reason string) bool {
 	ordSaveLocked()
 	snap := *o
 	ordMu.Unlock()
-	unregisterPackage(n.ID, CompanionOrderPackage)
+	unregisterPackageOwned(n.ID, CompanionOrderPackage, snap.ID) // (2.5.8) only this order's
 	orderUndo(n, snap)
 	orderEvent("companion_order_cancelled", snap, n.Name+": "+orderLabel[snap.Type]+" cancelled ("+reason+")")
 	return true
@@ -610,6 +637,8 @@ func orderUndo(n NPC, o CompanionOrder) {
 		if carFollowing(n.Key) {
 			followOnFoot(n, "order cancelled")
 		}
+	case OrderMingle, OrderSandbox: // (2.5.8) their movement and conversation stop; following comes back
+		releaseCompanionActivity(n, o)
 	case OrderBringMyCar, OrderTakeWheel:
 		if s := currentWorld(); s != nil {
 			if p, ok := s.ped(n.ID); ok && p.Veh && p.Drv && !p.Inpv {
@@ -650,7 +679,21 @@ func runCompanionOrder(id, key string) {
 		execBringMyCar(id, key)
 	case OrderTakeWheel:
 		execTakeWheel(id, key)
+	case OrderMingle:
+		execMingle(id, key)
+	case OrderSandbox:
+		execSandbox(id, key)
 	}
+}
+
+// orderBusyWithin (2.5.8): the companion loop's own "busy" with a short leash (Mingle, Sandbox): free within
+// leashM of you, pulled back past it. Not the 5 km of the car orders.
+func orderBusyWithin(n NPC, until time.Time, leashM int) {
+	ms := time.Until(until).Milliseconds()
+	if ms < 5000 {
+		ms = 5000
+	}
+	sendCmd("ACT", "busy", n.ID, noID, fmt.Sprintf("%d,%d", ms, max(10, leashM)))
 }
 
 // orderAlive: the order is still running, and its companion still with you and alive. Otherwise it is ended.
@@ -967,6 +1010,9 @@ func execTakeWheel(id, key string) {
 		unregisterPackage(n.ID, WaitPackage)
 	}
 	if s != nil && !s.Player.Veh && veh != "" {
+		if p, here := s.ped(n.ID); here && p.Veh && !(p.Drv && p.Vid == veh) {
+			takeWheelOutOfSeat(id, key, n, p, veh) // (2.5.8) sitting in a car: over to the wheel of yours, or out of theirs
+		}
 		if atWheel, _ := verifyVehicleDriver(n, veh); !atWheel {
 			// on foot: into the driver's seat of your car first (DrivePlayerCar)
 			releaseForAction(n.ID, 90*time.Second)
@@ -980,6 +1026,7 @@ func execTakeWheel(id, key string) {
 		orderPhase(id, key, OrdExecuting, "at the wheel: get in beside them")
 	}
 	said := ""
+	var boardAsked time.Time
 	for {
 		time.Sleep(orderTick)
 		n, o, ok = orderAlive(id, key)
@@ -999,6 +1046,14 @@ func execTakeWheel(id, key string) {
 			continue
 		}
 		together := s.Player.Veh && p.Veh && p.Inpv
+		if s.Player.Veh && p.Veh && !p.Inpv && time.Since(boardAsked) > 12*time.Second {
+			// (2.5.8) you drive, they sit in another car: out of it, and the follow loop seats them with you
+			boardAsked = time.Now()
+			stopCarFollow(key)
+			sendCmd("ACT", "leave_vehicle", n.ID, noID, "")
+			orderPhase(id, key, OrdAcquiring, "getting out to ride with you")
+			continue
+		}
 		if !together {
 			orderPhase(id, key, OrdExecuting, "waiting for you to get in the car with them")
 			continue
@@ -1042,6 +1097,42 @@ func execTakeWheel(id, key string) {
 	}
 }
 
+// takeWheelOutOfSeat (2.5.8): Take the Wheel with you on foot and them sitting in a car. In your car as a passenger:
+// over to the driver's seat (the game's own seat change, as SwitchSeat); in another car: out of it first, so the
+// walk to yours (take_car) can start. Waits up to 10 s; acquireWheel goes on from wherever they are then.
+func takeWheelOutOfSeat(id, key string, n NPC, p Ped, veh string) {
+	inYours := p.Vid == veh
+	stopCarFollow(key) // not their own car's follow loop putting them back in at its wheel meanwhile
+	if inYours {
+		sendCmd("ACT", "to_driver", n.ID, noID, "")
+		orderPhase(id, key, OrdAcquiring, "moving over to the wheel of your car")
+	} else {
+		sendCmd("ACT", "leave_vehicle", n.ID, noID, "")
+		orderPhase(id, key, OrdAcquiring, "getting out to take the wheel of your car")
+	}
+	for i := 0; i < 10; i++ {
+		time.Sleep(time.Second)
+		if _, _, ok := orderAlive(id, key); !ok {
+			return
+		}
+		w := currentWorld()
+		if w == nil {
+			continue
+		}
+		q, ok := w.ped(n.ID)
+		if !ok {
+			continue
+		}
+		if inYours && q.Veh && q.Drv && q.Vid == veh || !inYours && !q.Veh {
+			return
+		}
+	}
+	if inYours { // the seat change didn't take (the driver's door side blocked): out, and in at the wheel from outside
+		sendCmd("ACT", "leave_vehicle", n.ID, noID, "")
+		time.Sleep(3 * time.Second)
+	}
+}
+
 // recoverCompanionOrders: at the game's hello: orders from before ViceNet.exe restarted ended with it (none
 // can have sold, paid or delivered anything); their companions are let go of the order's hold.
 func recoverCompanionOrders() {
@@ -1055,7 +1146,7 @@ func recoverCompanionOrders() {
 		if !ok || n.ID == "" || !(n.Following || n.Guard) {
 			continue
 		}
-		if o.Type == OrderBringMyCar || o.Type == OrderTakeWheel {
+		if o.Type == OrderBringMyCar || o.Type == OrderTakeWheel || o.Type == OrderMingle || o.Type == OrderSandbox {
 			sendCmd("ACT", "unbusy", n.ID, noID, "")
 		}
 		docWrite("companion", fmt.Sprintf("%s: %s ended when ViceNet.exe stopped (nothing was lost)", n.Name, orderLabel[o.Type]))
@@ -1077,6 +1168,9 @@ func orderNote(id string) []string {
 	ordMu.Unlock()
 	if o == nil {
 		return nil
+	}
+	if snap.Type == OrderMingle || snap.Type == OrderSandbox { // (2.5.8)
+		return companionActivityNote(snap)
 	}
 	l := "RIGHT NOW you're on an order " + playerName() + " gave you: " + strings.ToLower(orderLabel[snap.Type])
 	if snap.Phase != "" {

@@ -137,7 +137,9 @@ var builtinRules = map[string]string{
 	"PairedAnimWithPlayer":  "is_in_vehicle == false; player_in_vehicle == false; is_in_combat == false; is_customer == false | asked_in_menu == true; customer_at_counter == false | asked_in_menu == true",
 	"PairedAnimWithPerson":  "is_in_vehicle == false; is_in_combat == false",
 	"HoldHands":             "is_follower == true; is_in_vehicle == false; player_in_vehicle == false; is_in_combat == false",
-	"DropYourGun":           "is_armed == true",
+	"DropYourGun":           "is_in_vehicle == false; armed_or_has_gun == true", // (2.5.8) a put-away gun too
+	"HolsterWeapon":         "is_armed == true; is_in_combat == false",         // (2.5.8)
+	"DrawWeapon":            "is_in_vehicle == false; is_armed == false; has_gun == true",
 	"GetInPlayerVehicle":    "player_in_vehicle() == true; is_in_vehicle == false",
 	"Wait":                  "is_in_vehicle == false",
 	"WalkAway":              "is_in_vehicle == false; is_follower == false",

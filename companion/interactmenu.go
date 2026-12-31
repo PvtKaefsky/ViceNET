@@ -189,7 +189,10 @@ func menuAskNote(id, trigger string, acts []*ActionDef) string {
 // withMenuAsk: the user part of the prompt with that note at its end; not in a fight.
 func withMenuAsk(data map[string]any, last string) string {
 	if note, _ := data["MenuAsk"].(string); note != "" && data["Combat"] != true {
-		return last + "\n\n" + note
+		last += "\n\n" + note
+	}
+	if note, _ := data["ActivityAsk"].(string); note != "" { // (2.5.8) a companion menu Activities request (companionactivities.go)
+		last += "\n\n" + note
 	}
 	return last
 }
