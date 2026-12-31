@@ -174,7 +174,7 @@ void passengerIn(const Entity& me, const Entity& veh) {
     Companion* c = wheelNow(veh, wheelBody(veh).valid());
     int seat = hopSeatFor(me, veh);
     if (!c) return;
-    if (seat == -3) { showNotification("No free seat in there"); return; }
+    if (seat == -3) { showNotification(tr("No free seat in there", "Там нет свободных мест")); return; }
     TASK::CLEAR_PED_TASKS(me, TRUE, FALSE);
     vh::invoke<void>(N_INTO_VEH, me, veh, seat);
     g_eBlockUntil = GetTickCount64() + 2000;  // this E, and E held
@@ -194,7 +194,7 @@ void passengerNot(const Entity& me) {
     appendS(b, sizeof b, ": not in as the passenger: "); appendS(b, sizeof b, why);
     logLine(b);
     if (why != kNoDriver) return;
-    for (auto& c : g_comp) if (c.ped.valid()) { showNotification("Nobody with you is free to drive"); return; }
+    for (auto& c : g_comp) if (c.ped.valid()) { showNotification(tr("Nobody with you is free to drive", "Никто из спутников сейчас не может сесть за руль")); return; }
 }
 
 // a body at the wheel: one step of deadwheel.h
