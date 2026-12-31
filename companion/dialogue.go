@@ -1031,7 +1031,7 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 	switch {
 	case answeringPlayer:
 		prio = PrioPlayer
-	case cameOver || (chain == 0 && target == "player") || turn.Mode == "directed" || (isCompanionID(speaker) && turn.Mode == "urgent"):
+	case cameOver || (chain == 0 && target == "player") || turn.isMode("directed") || (isCompanionID(speaker) && turn.isMode("urgent")):
 		prio = PrioImportant
 	}
 	tctx, tcancel := turnContextFor(turn, speaker, cameOver, answeringPlayer)
