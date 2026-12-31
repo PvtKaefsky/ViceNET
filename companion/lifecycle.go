@@ -90,11 +90,10 @@ func lifeOf(key string) lifeRec {
 
 // spawnBlocked: a spawn of theirs is still being made or resolved (SPAWNING / INITIALIZING with an open operation).
 func spawnBlocked(key string) (lifeRec, bool) {
+	// (2.5.3) a timed-out spawn is unresolved, not failed: reserved until the game says what became of it (or the
+	// game itself restarts, which clears every lifecycle), never just because two minutes went by
 	l := lifeOf(key)
-	if l.Pending && time.Since(l.Since) < pendingOpLimit {
-		return l, true
-	}
-	return l, false
+	return l, l.Pending
 }
 
 var helloAt atomic.Int64 // unix ms of the last game connection
@@ -243,7 +242,7 @@ func spawnPersonGuarded(n NPC, x, y, z, h float64, caller string, fromRecall boo
 			spawnLog(cur, caller, cur.ID, "no answer", "", "", "", "", true)
 			lifeSet(cur.Key, LifeUnavail, cur.ID, "", caller, false)
 			return "", errBodyUnknown
-		case e.Exists && sameModel(e.MK, cur.ModelKey):
+		case e.Exists && !modelDiffers(e.MK, cur.ModelKey): // (2.5.3) an unknown model key isn't "another model"
 			if (cur.Following || cur.Guard) && !fromRecall {
 				spawnLog(cur, caller, cur.ID, "exists (with you)", "", "", "", "", true)
 				return "", errWithPlayer
@@ -283,10 +282,20 @@ func spawnPersonGuarded(n NPC, x, y, z, h float64, caller string, fromRecall boo
 		spawnLog(cur, caller, cur.ID, "", op, "", reason, "failed: "+err.Error(), false)
 		return "", err
 	}
+	noteSpawned(id, cur.Key, op) // (2.5.3) first: the body is theirs by provenance even before it is bound
+	// checked above, under their lock: the old body is gone (or being replaced on purpose)
+	if !linkReplace(cur.Key, id) {
+		// (2.5.3) refused (someone else's body, or theirs is still there): not a success. The new body stays theirs
+		// by its spawn record (it never gets a record of its own) and is left as it is.
+		lifeSet(cur.Key, LifeUnavail, cur.ID, op, caller, false)
+		spawnLog(cur, caller, cur.ID, "", op, id, reason, "the game made them but the body couldn't be bound to them", true)
+		return "", fmt.Errorf("%s: the new body couldn't be bound to them", cur.Name)
+	}
 	lifeSet(cur.Key, LifeInit, id, op, caller, false)
-	linkReplace(cur.Key, id) // checked above, under their lock: the old body is gone (or being replaced on purpose)
 	spawnLog(cur, caller, cur.ID, "", op, id, reason, "", false)
-	noteSpawned(id, cur.Key, op)
+	if o := outfitFor(cur); o != "" {
+		go verifyRestoredOutfit(cur.Key, id, o) // (2.5.3) what they really wear now, logged
+	}
 	return id, nil
 }
 
@@ -356,15 +365,39 @@ func spawnOpState(op string) (string, string, string) {
 // resolveLateSpawn: a spawn whose answer didn't come in time. Made after all: theirs if they still have no body,
 // otherwise removed (ViceNet's own extra copy). Never made: their lifecycle is free again.
 func resolveLateSpawn(n NPC, op, caller string) {
+	gs0, _ := gameSess.Load().(string)
+	resolved := false
 	defer func() {
+		if !resolved {
+			return // (2.5.3) still unresolved: stays reserved (a new game session clears it)
+		}
 		lifeMu.Lock()
 		if l := lives[n.Key]; l != nil && l.Op == op {
 			l.Pending = false
 		}
 		lifeMu.Unlock()
 	}()
-	for t0 := time.Now(); time.Since(t0) < pendingOpLimit; time.Sleep(2 * time.Second) {
+	said := false
+	for t0 := time.Now(); ; {
+		wait := 2 * time.Second
+		if time.Since(t0) > pendingOpLimit {
+			wait = 10 * time.Second
+			if !said {
+				said = true
+				spawnLog(n, caller, "", "", op, "", "", "still unresolved after 2 minutes: kept reserved until the game says what became of it", false)
+			}
+		}
+		time.Sleep(wait)
+		if gs, _ := gameSess.Load().(string); gs != gs0 {
+			return // the game itself restarted: that world is gone (onGameSession cleared their lifecycle)
+		}
+		if l := lifeOf(n.Key); l.Op != op {
+			return // their lifecycle moved on (cleared, dead, a new operation)
+		}
 		st, id, why := lcSpawnOp(op)
+		if st == "unknown" || st == "done" {
+			resolved = true
+		}
 		switch st {
 		case "unknown":
 			lifeSet(n.Key, LifeDespawned, "", "", caller, false)
@@ -381,14 +414,20 @@ func resolveLateSpawn(n NPC, op, caller string) {
 			cur, _ := personaByKey(n.Key)
 			keep := cur.ID == "" || cur.ID == id
 			if !keep {
-				if e, ok := lcExists(cur.ID); ok && !(e.Exists && sameModel(e.MK, cur.ModelKey)) {
-					keep = true // their bound body is gone: the late one is them
+				if st, _ := queryEntityExistence(cur.Key, cur.ID, entityGenOf(cur.Key)); st == EntityAbsent {
+					keep = true // (2.5.3) the game says their bound body is gone: the late one is them
 				}
 			}
-			if keep {
-				linkReplace(n.Key, id) // checked: no other body of theirs
+			noteSpawned(id, n.Key, op)
+			if cur.Deceased || cur.VNID == "" {
+				// (2.5.3) died or let go meanwhile: the late body isn't bound to anyone
+				despawnPed(id)
+				spawnLog(n, caller, cur.ID, "", op, id, "", "the spawn that timed out worked after all, but they are dead or no longer kept: removed", true)
+			} else if keep && !linkReplace(n.Key, id) { // checked: no other body of theirs
+				lifeSet(n.Key, LifeUnavail, cur.ID, "", caller, false)
+				spawnLog(n, caller, cur.ID, "", op, id, "", "the spawn that timed out worked after all, but the body couldn't be bound to them: left as it is", false)
+			} else if keep {
 				keepAlive(id)
-				noteSpawned(id, n.Key, op)
 				lifeSet(n.Key, LifeInit, id, op, caller, false)
 				spawnLog(n, caller, "", "", op, id, "the spawn that timed out worked after all", "", false)
 			} else {
@@ -399,7 +438,6 @@ func resolveLateSpawn(n NPC, op, caller string) {
 			return
 		}
 	}
-	spawnLog(n, caller, "", "", op, "", "", "still unresolved after 2 minutes", false)
 }
 
 // ---------------------------------------------------------------- the game session
@@ -426,6 +464,8 @@ func stashSavedEntity(key, ent string) {
 // onGameSession: hello's session id. The same game process as when ViceNet.exe last ran: everyone keeps the body
 // they had. Another one (the game restarted): last session's entities mean nothing, as before.
 func onGameSession(gs string) {
+	beginIdentityReconciliation() // (2.5.3) identity253.go
+	defer completeIdentityReconciliation()
 	prevB, _ := os.ReadFile(entitySessionFile())
 	var prev struct {
 		GS string `json:"game_session"`
@@ -436,7 +476,7 @@ func onGameSession(gs string) {
 	gameSess.Store(gs)
 	if b, err := json.Marshal(map[string]any{"game_session": gs, "at": time.Now()}); err == nil {
 		_ = os.MkdirAll(chainDir(), 0o755)
-		_ = os.WriteFile(entitySessionFile(), b, 0o644)
+		_ = writeSave(entitySessionFile(), b)
 	}
 	same := gs != "" && (gs == prev.GS || gs == old)
 	savedEntMu.Lock()
@@ -512,7 +552,7 @@ func loadSpawned() {
 		return
 	}
 	spawned = map[string]spawnedRec{}
-	if b, err := os.ReadFile(spawnedFile()); err == nil {
+	if b, err := readSave(spawnedFile()); err == nil {
 		_ = json.Unmarshal(b, &spawned)
 	}
 }
@@ -536,7 +576,7 @@ func saveSpawnedLocked() {
 	}
 	if b, err := json.Marshal(spawned); err == nil {
 		_ = os.MkdirAll(chainDir(), 0o755)
-		_ = os.WriteFile(spawnedFile(), b, 0o644)
+		_ = writeSave(spawnedFile(), b)
 	}
 }
 
@@ -642,7 +682,7 @@ func findDuplicates() []dupFound {
 			continue
 		}
 		owner, ok := byKey[r.Key]
-		if !ok || !sameModel(owner.ModelKey, n.ModelKey) || (owner.ID != "" && owner.ID == ent) {
+		if !ok || !sameVerifiedModel(owner.ModelKey, n.ModelKey) || (owner.ID != "" && owner.ID == ent) { // (2.5.3) both models known
 			continue
 		}
 		if !n.FirstSeen.IsZero() && !r.At.IsZero() && r.GS != "" && n.FirstSeen.Before(r.At.Add(-time.Minute)) {

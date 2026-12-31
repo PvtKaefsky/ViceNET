@@ -291,7 +291,25 @@ func premisesKey(place string) string {
 				continue
 			}
 			for _, b := range e.Businesses {
-				if b.ID == "" || !strings.EqualFold(workplaceName(b.Name), k) {
+				if b.ID == "" {
+					continue
+				}
+				// (2.5.0) the business by its name or any it's known by ("Mezzasega Espresso - Tequesta" is the
+				// business "Mezzasega Espresso" when that's what the two records became)
+				named := false
+				for _, n := range businessNamesOf(&b) {
+					named = named || strings.EqualFold(workplaceName(n), k)
+				}
+				if !named && !(x != 0 || y != 0) {
+					continue
+				}
+				if !named {
+					named = equivalentPlaceName(b.Name, place, e.District) && math.Hypot(e.X-x, e.Y-y) <= 30
+					for _, n := range b.Aliases {
+						named = named || (equivalentPlaceName(n, place, e.District) && math.Hypot(e.X-x, e.Y-y) <= 30)
+					}
+				}
+				if !named {
 					continue
 				}
 				d := 0.0
@@ -333,7 +351,7 @@ func confinedPremises(e Employee) (WorkplacePremises, bool) {
 	if e.WorkName == "" || stationOf(e.WorkName) != stationInterior {
 		return WorkplacePremises{}, false
 	}
-	p, ok := premisesOf(e.WorkName)
+	p, ok := premisesByKey(employeePremisesKey(e)) // (2.5.0) their business's, by its ID
 	if !ok || !premisesReady(&p) {
 		return WorkplacePremises{}, false
 	}
@@ -814,7 +832,7 @@ func premisesMarker(p WorkplacePremises) {
 	wrMu.Lock()
 	defer wrMu.Unlock()
 	for _, pid := range wrSortedPropIDsLocked() {
-		pr := wr.Props[pid]
+		pr := canonicalPropertyLocked(pid)
 		if pr == nil {
 			continue
 		}
@@ -954,7 +972,7 @@ func zoneStaff(e Employee, ped string, atWork bool) {
 		}
 		return
 	}
-	key := premisesKey(e.WorkName)
+	key := employeePremisesKey(e) // (2.5.0)
 	z, live := sendZone(key, p)
 	if !live {
 		return // assigned once the asi has the premises
@@ -1091,7 +1109,7 @@ func premisesStatus(key string) map[string]any {
 	s := currentWorld()
 	var emps []map[string]any
 	for _, e := range activeEmployees() {
-		if premisesKey(e.WorkName) != key {
+		if employeePremisesKey(e) != key { // (2.5.0)
 			continue
 		}
 		row := map[string]any{"key": e.Key, "name": e.Name, "role": e.Role, "region": e.WorkRegionID}
@@ -1120,7 +1138,7 @@ func premisesAssign(key, empKey, region string) error {
 		return errors.New("no such floor")
 	}
 	cur, ok := employeeByKey(empKey)
-	if !ok || premisesKey(cur.WorkName) != key { // (no staff lock held here: premisesKey reads the staff)
+	if !ok || employeePremisesKey(cur) != key { // (no staff lock held here: premisesKey reads the staff)
 		return errors.New("they don't work there")
 	}
 	staffMu.Lock()

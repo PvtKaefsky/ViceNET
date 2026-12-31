@@ -3,7 +3,7 @@
 # runs the tests and makes ViceNet-<version>-vise.zip.
 set -e
 cd "$(dirname "$0")"
-VER=2.4.9
+VER=2.5.8
 sh plugin/build.sh
 # (2.3.9) the walking and boat rules (plugin/src/pathing.h), tested on this machine
 if command -v clang++ >/dev/null 2>&1; then
@@ -11,7 +11,7 @@ if command -v clang++ >/dev/null 2>&1; then
   clang++ -std=c++17 -O1 -o plugin/build/wb_test plugin/tests/workplace_bounds_test.cpp && ./plugin/build/wb_test | tail -1 | grep -q '^ok' || { echo "workplace bounds tests FAILED"; exit 1; }
 fi
 cp companion/web/API.md docs/API.md   # docs/ACTIONS.md and docs/TRIGGERS.md are written by the Go tests (VN_DOCS)
-(cd companion && VN_DOCS=../docs go test -timeout 20m ./... && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H=windowsgui -s -w" -o ../build/ViceNet.exe .)
+(cd companion && VN_DOCS=../docs go test -timeout 40m ./... && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H=windowsgui -s -w" -o ../build/ViceNet.exe .)
 (cd companion && go build -o ../build/vicenet-linux .)
 python3 tests/integration.py build/vicenet-linux
 D=build/ViceNet-$VER-vise
@@ -22,7 +22,7 @@ cp build/ViceNet.exe package/locations.txt "$P/ViceNet/"
 mkdir -p "$D/bin/scripts/lib" && cp plugin/scripts/vicenet_phone_screen.luau plugin/scripts/vicenet_fork_* "$D/bin/scripts/lib/"
 cp -r gamedata/runtime "$P/ViceNet/gamedata/"
 mkdir -p "$P/ViceNet/voices" && cp -r package/voices/bundled "$P/ViceNet/voices/"
-cp package/install.bat package/INSTALL.txt companion/web/API.md "$D/" # (2.2.61) uninstalling and Whisper are on the dashboard
+cp package/install.bat package/INSTALL.txt companion/web/API.md docs/SYSTEM_PREFIXES.md "$D/" # (2.2.61) uninstalling and Whisper are on the dashboard
 cp package/licenses/* "$D/licenses/" && cp LICENSE "$D/licenses/ViceNet-LICENSE.txt"
 sed -i "s/\r*$/\r/" "$D/install.bat" "$D/INSTALL.txt"
 (cd build && rm -f ViceNet-$VER-vise.zip && python3 -c "

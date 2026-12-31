@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"regexp"
 	"strings"
 	"sync"
@@ -69,7 +70,9 @@ var (
 
 // playerSpeech transcribes a clip of the player in the chosen language, ahead of game lines on local Whisper. The text
 // is empty where Whisper wrote only a junk phrase.
-func playerSpeech(p *PCM) (string, error) {
+func playerSpeech(p *PCM) (string, error) { return playerSpeechContext(context.Background(), p) }
+
+func playerSpeechContext(ctx context.Context, p *PCM) (string, error) {
 	sttMu.Lock()
 	playerClips++
 	sttMu.Unlock()
@@ -78,7 +81,7 @@ func playerSpeech(p *PCM) (string, error) {
 		playerClips--
 		sttMu.Unlock()
 	}()
-	text, err := transcribeHint(p, nameHints(), C().STTLanguage)
+	text, err := transcribeContext(ctx, p, nameHints(), C().STTLanguage)
 	if err != nil || ruJunk(text) {
 		return "", err
 	}
@@ -96,7 +99,7 @@ func referenceText(sk string, p *PCM) (string, error) {
 			lang = "auto"
 		}
 	}
-	return transcribeHint(resample(p, 16000), "", lang)
+	return transcribeContext(context.Background(), resample(p, 16000), "", lang)
 }
 
 // localGameSlot takes the one slot local Whisper has for game lines. It is free while no game line holds it and no

@@ -288,6 +288,7 @@ type Config struct {
 	STTProvider    string   `json:"stt_provider"`
 	STTModel       string   `json:"stt_model"`
 	STTLanguage    string   `json:"stt_language"`
+	AutoSpeech     bool     `json:"auto_speech"`
 
 	// SkyrimNet-style systems
 	UseDecisions      bool              `json:"use_decisions"`        // Decisions LLM picks who you talk to / who speaks next
@@ -311,42 +312,74 @@ type Config struct {
 	PlayerBios map[string]map[string]string `json:"player_bios"`
 
 	// v1.2 framework
-	ConfigVersion               string              `json:"config_version"`
-	PromptCaching               bool                `json:"prompt_caching"` // SkyrimNet cache layout + cache_control breakpoints
-	TriggersEnabled             bool                `json:"triggers_enabled"`
-	TriggerStates               map[string]bool     `json:"trigger_states"`      // trigger name -> enabled (overrides the file)
-	TalkPackage                 bool                `json:"talk_package"`        // NPCs stop, face and follow who they talk to
-	TalkPackageIdleS            int                 `json:"talk_package_idle_s"` // removed after this many seconds without a line
-	CausalContext               bool                `json:"causal_context"`      // (2.2.28) a line's prompt has what they saw happen (15 min) and where their things came from
-	GMDevelopments              bool                `json:"gm_developments"`
-	SituationalAwareness        bool                `json:"situational_awareness"`          // (2.2.29) activity recognition, involvement, situation in prompts
-	RelProgression              bool                `json:"relationship_progression"`       // (2.2.29) trust, respect, loyalty and the reward ledger
-	RelRewards                  map[string]RelDelta `json:"relationship_rewards,omitempty"` // (2.2.29) overrides of the reward table, by kind
-	NPCNeeds                    bool                `json:"npc_needs"`                      // (2.2.29) companions' hunger, boredom, stress... (deterministic)
-	ConversationOffers          bool                `json:"conversation_offers"`            // (2.2.29) invitations and favors asked and answered in conversation
-	ActivitySuggestCooldownMin  int                 `json:"activity_suggest_cooldown_min"`  // (2.2.29) minutes between a companion's suggestions
-	StaffSandbox                bool                `json:"staff_sandbox"`                  // (2.2.29) occupation-based staff activity at work
-	WorkMaxHeightM              float64             `json:"work_max_height_m"`              // (2.2.55) how far above / below the work spot still counts as at work
-	WorldRegistry               bool                `json:"world_registry"`                 // (2.2.56) the World Registry's knowledge in prompts and IntelEngine
-	OwnedPlaceClearStaff        bool                `json:"owned_place_clear_staff"`        // (2.4.0) the game's own staff taken out of places the player owns (no trespass warnings there)
-	FameReactions               bool                `json:"fame_reactions"`                 // (2.4.1) officials with the player are recognised: bystanders react, nobody asks them for ID
-	OwnedPlaceSecurity          string              `json:"owned_place_security"`           // (2.4.4) "full": no wanted level inside a place the player owns; "off"
-	NativeAnchorMax             int                 `json:"native_anchor_max"`              // (2.4.6) the most automatic workplace positions kept per place (1-30)
-	BuildingFallback            bool                `json:"building_fallback"`              // (2.4.8) buildings nobody registered become private residences with a street address
-	BuildingFallbackSpacing     float64             `json:"building_fallback_spacing_m"`    // (2.4.8) no building registered within this of another property or catalogued place (8-80 m)
-	WorldPartySplit             int                 `json:"world_party_split"`              // (2.2.56) % of partisan office holders in the Republican Party (the rest Democratic)
-	WorldIndependentShare       int                 `json:"world_independent_share"`        // (2.2.56) % of partisan office holders who are independent
-	WorldEventChance            int                 `json:"world_event_chance"`             // (2.2.56) % of IntelEngine jobs that are a political, government, property or gang event
-	QuestFollowUpChance         int                 `json:"quest_followup_chance"`          // (2.2.58) % of meaningful finished jobs that lead to a related opportunity later
-	HangoutNewPeople            bool                `json:"hangout_new_people"`             // (2.2.58) a hangout may bring in someone new when nobody the organizer knows fits
-	HangoutGenContacts          bool                `json:"hangout_gen_contacts"`           // (2.2.59) friends, family, coworkers and business contacts an organizer has none of on record are thought up (first names), made real when a hangout brings them in
-	SituationAwareness          bool                `json:"situation_awareness"`            // (2.2.59) events joined into ongoing situations (ambush, escape, hangout...) for the people there
-	SituationRecentS            int                 `json:"situation_recent_s"`             // (2.2.59) seconds a threat counts as just now
-	SituationAftermathS         int                 `json:"situation_aftermath_s"`          // (2.2.59) seconds of aftermath after the last threat before a danger is over
-	CompanionStealth            bool                `json:"companion_stealth"`              // (2.2.31) party stealth: whispering, fewer lines, crouch-follow
-	CarFollowSupervisor         bool                `json:"car_follow_supervisor"`          // (2.2.31) FollowInCar driven by ViceNet.asi's supervisor (off: the old 6 s orders)
-	CarFollowTask               string              `json:"car_follow_task"`                // (2.2.31) coord (default) | follow | escort
-	CarFollowSupervisorOverflow bool                `json:"car_follow_supervisor_overflow"` // (2.2.31) the overflow car on the supervisor too (off until proven)
+	ConfigVersion              string              `json:"config_version"`
+	PromptCaching              bool                `json:"prompt_caching"` // SkyrimNet cache layout + cache_control breakpoints
+	TriggersEnabled            bool                `json:"triggers_enabled"`
+	TriggerStates              map[string]bool     `json:"trigger_states"`      // trigger name -> enabled (overrides the file)
+	TalkPackage                bool                `json:"talk_package"`        // NPCs stop, face and follow who they talk to
+	TalkPackageIdleS           int                 `json:"talk_package_idle_s"` // removed after this many seconds without a line
+	CausalContext              bool                `json:"causal_context"`      // (2.2.28) a line's prompt has what they saw happen (15 min) and where their things came from
+	GMDevelopments             bool                `json:"gm_developments"`
+	SituationalAwareness       bool                `json:"situational_awareness"`          // (2.2.29) activity recognition, involvement, situation in prompts
+	RelProgression             bool                `json:"relationship_progression"`       // (2.2.29) trust, respect, loyalty and the reward ledger
+	RelRewards                 map[string]RelDelta `json:"relationship_rewards,omitempty"` // (2.2.29) overrides of the reward table, by kind
+	NPCNeeds                   bool                `json:"npc_needs"`                      // (2.2.29) companions' hunger, boredom, stress... (deterministic)
+	ConversationOffers         bool                `json:"conversation_offers"`            // (2.2.29) invitations and favors asked and answered in conversation
+	ActivitySuggestCooldownMin int                 `json:"activity_suggest_cooldown_min"`  // (2.2.29) minutes between a companion's suggestions
+	StaffSandbox               bool                `json:"staff_sandbox"`                  // (2.2.29) occupation-based staff activity at work
+	WorkMaxHeightM             float64             `json:"work_max_height_m"`              // (2.2.55) how far above / below the work spot still counts as at work
+	WorldRegistry              bool                `json:"world_registry"`                 // (2.2.56) the World Registry's knowledge in prompts and IntelEngine
+	OwnedPlaceClearStaff       bool                `json:"owned_place_clear_staff"`        // (2.4.0) the game's own staff taken out of places the player owns (no trespass warnings there)
+	FameReactions              bool                `json:"fame_reactions"`                 // (2.4.1) officials with the player are recognised: bystanders react, nobody asks them for ID
+	OwnedPlaceSecurity         string              `json:"owned_place_security"`           // (2.4.4) "full": no wanted level inside a place the player owns; "off"
+	NativeAnchorMax            int                 `json:"native_anchor_max"`              // (2.4.6) the most automatic workplace positions kept per place (1-30)
+	BuildingFallback           bool                `json:"building_fallback"`              // (2.4.8) buildings nobody registered become private residences with a street address
+	BuildingFallbackSpacing    float64             `json:"building_fallback_spacing_m"`    // (2.4.8) no building registered within this of another property or catalogued place (8-80 m)
+	WorldPartySplit            int                 `json:"world_party_split"`              // (2.2.56) % of partisan office holders in the Republican Party (the rest Democratic)
+	WorldIndependentShare      int                 `json:"world_independent_share"`        // (2.2.56) % of partisan office holders who are independent
+	WorldEventChance           int                 `json:"world_event_chance"`             // (2.2.56) % of IntelEngine jobs that are a political, government, property or gang event
+	QuestFollowUpChance        int                 `json:"quest_followup_chance"`          // (2.2.58) % of meaningful finished jobs that lead to a related opportunity later
+	HangoutNewPeople           bool                `json:"hangout_new_people"`             // (2.2.58) a hangout may bring in someone new when nobody the organizer knows fits
+	HangoutGenContacts         bool                `json:"hangout_gen_contacts"`           // (2.2.59) friends, family, coworkers and business contacts an organizer has none of on record are thought up (first names), made real when a hangout brings them in
+	SituationAwareness         bool                `json:"situation_awareness"`            // (2.2.59) events joined into ongoing situations (ambush, escape, hangout...) for the people there
+	// (2.5.4) living experiences (experience*.go): what people lived through shapes who they become
+	SystemPrefixesEnabled   bool `json:"system_prefixes_enabled"`   // (2.5.5) the player's own instructions (Prompts → System Prefixes)
+	SystemPrefixMaxTokens   int  `json:"system_prefix_max_tokens"`  // a warning above this (never cut)
+	StrictVocabularyEnabled bool `json:"strict_vocabulary_enabled"` // banned words enforced on what the AI wrote, not only asked for
+	NemesisChancePct        int  `json:"nemesis_chance_pct"`        // (2.5.5) how often a wrong done to someone starts a grudge (nemesis), %
+	MaxStayGameMinutes      int  `json:"max_stay_game_minutes"`     // (2.5.5) the longest a job or outing makes you stay in one place (game minutes)
+	ConversationsOnly       bool `json:"conversations_only"`        // (2.5.5) every event system off; talking stays (your own settings kept underneath)
+	// (2.5.8) Companion Activities (companionactivities*.go): Mingle and Sandbox. Durations are REAL minutes.
+	CompanionMingleDurationMin            int     `json:"companion_mingle_duration_min"`             // longest Mingle (real minutes)
+	CompanionSandboxDurationMin           int     `json:"companion_sandbox_duration_min"`            // longest Sandbox (real minutes)
+	CompanionActivityRadiusM              int     `json:"companion_activity_radius_m"`               // how far from where it started (and from you) they go
+	CompanionActivityMaxConversationLines int     `json:"companion_activity_max_conversation_lines"` // lines in one Mingle conversation, at most
+	CompanionActivityTargetCooldownS      int     `json:"companion_activity_target_cooldown_s"`      // before the same person is approached again
+	CompanionActivityDecisionIntervalS    int     `json:"companion_activity_decision_interval_s"`    // a look for something else to do when idle
+	CompanionActivityAutoInitiate         bool    `json:"companion_activity_auto_initiate"`          // the AI may start Mingle / Sandbox on its own (off: only when you ask)
+	LivingExperiences                     bool    `json:"living_experiences_enabled"`
+	ExpLearning                           bool    `json:"experience_behavioral_learning"`
+	ExpAffect                             bool    `json:"experience_emotional_residue"`
+	ExpDevelopment                        bool    `json:"experience_personality_development"`
+	ExpRecall                             bool    `json:"experience_contextual_recall"`
+	ExpSharedRecall                       bool    `json:"experience_shared_recall"`
+	ExpDeferredReactions                  bool    `json:"experience_deferred_reactions"`
+	ExpGroundedAmbient                    bool    `json:"experience_grounded_ambient"`
+	ExpAffectStrength                     float64 `json:"experience_affect_strength"`
+	ExpDevelopmentStrength                float64 `json:"experience_development_strength"`
+	ExpMaxTraitDelta                      int     `json:"experience_max_trait_delta"`
+	ExpTopicCooldownS                     int     `json:"experience_topic_cooldown_s"`
+	ExpCandidateLimit                     int     `json:"experience_candidate_limit"`
+	ExpAmbientBudget                      int     `json:"experience_ambient_budget_tokens"`
+	ExpStandardBudget                     int     `json:"experience_standard_budget_tokens"`
+	ExpComplexBudget                      int     `json:"experience_complex_budget_tokens"`
+	ExpDebug                              bool    `json:"experience_debug"`
+	SituationRecentS                      int     `json:"situation_recent_s"`             // (2.2.59) seconds a threat counts as just now
+	SituationAftermathS                   int     `json:"situation_aftermath_s"`          // (2.2.59) seconds of aftermath after the last threat before a danger is over
+	CompanionStealth                      bool    `json:"companion_stealth"`              // (2.2.31) party stealth: whispering, fewer lines, crouch-follow
+	CarFollowSupervisor                   bool    `json:"car_follow_supervisor"`          // (2.2.31) FollowInCar driven by ViceNet.asi's supervisor (off: the old 6 s orders)
+	CarFollowTask                         string  `json:"car_follow_task"`                // (2.2.31) coord (default) | follow | escort
+	CarFollowSupervisorOverflow           bool    `json:"car_follow_supervisor_overflow"` // (2.2.31) the overflow car on the supervisor too (off until proven)
 	// (2.2.37) the dialogue context compiler (ctxcompile.go)
 	CtxOptimize       bool `json:"ctx_optimize"`        // compact, budgeted dialogue context (off: the old prompts, unchanged)
 	CtxBudgetDefault  int  `json:"ctx_budget_default"`  // standard line (tokens)
@@ -418,6 +451,9 @@ type Config struct {
 	GameNotices               bool     `json:"game_notices"`    // game-style help box and phone notifications      // ask NPCs to say a few of their own lines to clone their voice
 	GameVoiceFX               bool     `json:"game_voice_fx"`   // AI voices treated to sound like the game's dialogue
 	InworldModel              string   `json:"inworld_model"`
+	FishAudioModel            string   `json:"fishaudio_model"`
+	FishAudioMaleVoices       []string `json:"fishaudio_male_voices"`
+	FishAudioFemaleVoices     []string `json:"fishaudio_female_voices"`
 	GeminiTTSModel            string   `json:"gemini_tts_model"`     // 2.0.49: Gemini TTS model
 	GeminiTTSLang             string   `json:"gemini_tts_lang"`      // language code ("" = the model works it out)
 	GeminiTTSStyle            string   `json:"gemini_tts_style"`     // base spoken style for every line
@@ -481,6 +517,9 @@ type Config struct {
 	CompanionsFight         bool              `json:"companions_fight"`          // 2.0.72: every companion (not only bodyguards) joins your fights
 	KeepPassengerSeat       bool              `json:"keep_passenger_seat"`       // 2.0.72: lose the struggle for the wheel as their passenger: kept in your seat
 	OverflowCars            bool              `json:"overflow_cars"`             // 2.1.81: your car is full: the rest follow in one of their cars
+	CurbPark                bool              `json:"curb_park"`                 // driving you, they stop at the curb; off: they just brake
+	EPassenger              bool              `json:"e_passenger"`               // E at your car, nobody at the wheel: you ride, a companion drives
+	CompGetaway             bool              `json:"comp_getaway"`              // a companion driving you gets away from the police and attackers
 	OutsideSeats            bool              `json:"outside_seats"`             // 2.1.81: companions may ride on a car's outside seats (hood, back)
 	CompanionMenu           bool              `json:"companion_menu"`            // "Companion" beside the game's Greet / Taunt on your companions
 	InteractMenu            bool              `json:"interact_menu"`             // "Interact" in the same place on everybody else
@@ -561,6 +600,8 @@ func defaultProviders() []Provider {
 			Notes: "Voice cloning from each NPC's reference WAV (Instant Voice Clone), very natural speech."},
 		{ID: "inworld", Name: "Inworld TTS", BaseURL: "https://api.inworld.ai", NeedKey: true, TTS: true,
 			Notes: "Paste the Base64 API key from platform.inworld.ai. Instant voice cloning from 5-15 s of an NPC's voice."},
+		{ID: "fishaudio", Name: "Fish Audio", BaseURL: "https://api.fish.audio", NeedKey: true, TTS: true,
+			Notes: "Fish Audio S3 Pro / S2 Pro TTS with instant WAV cloning, public voice library, and [laugh]/[giggle]/[moan] audio tags."},
 		{ID: "gemini_tts", Name: "Gemini TTS (Google)", BaseURL: "https://generativelanguage.googleapis.com/v1beta", NeedKey: true, TTS: true,
 			Notes: "A Gemini API key from aistudio.google.com/apikey. 30 voices; each line's tone becomes how it's spoken."},
 		{ID: "custom", Name: "Custom (OpenAI-compatible)", BaseURL: "http://localhost:5000/v1", Chat: true, STT: true, TTS: true},
@@ -762,6 +803,9 @@ func defaultConfig() *Config {
 		OverflowCars:                  true,
 		CompanionCarMPH:               55, // (2.2.31) a ceiling now, not the speed they try to hold
 		CompanionCarRush:              true,
+		CurbPark:                      true,
+		CompGetaway:                   true,
+		EPassenger:                    true,
 		CrouchSilence:                 true,
 		CrouchHearPct:                 45,
 		HostilesInvestigate:           true,
@@ -837,11 +881,18 @@ func defaultConfig() *Config {
 		HangoutNewPeople:              true,
 		HangoutGenContacts:            true,
 		SituationAwareness:            true,
-		SituationRecentS:              30,
-		SituationAftermathS:           180,
-		CompanionStealth:              true,
-		CarFollowSupervisor:           true,
-		CtxOptimize:                   true, CtxBudgetDefault: 2000, CtxBudgetSimple: 800, CtxBudgetAmbient: 1200, CtxBudgetTask: 3000, CtxBudgetComplex: 4500,
+		SystemPrefixesEnabled:         true, SystemPrefixMaxTokens: 1500, StrictVocabularyEnabled: true,
+		NemesisChancePct: 50, MaxStayGameMinutes: 90, // (2.5.8) these two had no default (0: no grudge ever)
+		CompanionMingleDurationMin: 5, CompanionSandboxDurationMin: 10, CompanionActivityRadiusM: 50,
+		CompanionActivityMaxConversationLines: 6, CompanionActivityTargetCooldownS: 300, CompanionActivityDecisionIntervalS: 15,
+		LivingExperiences: true, ExpLearning: true, ExpAffect: true, ExpDevelopment: true, ExpRecall: true, ExpSharedRecall: true,
+		ExpDeferredReactions: true, ExpGroundedAmbient: true, ExpAffectStrength: 1, ExpDevelopmentStrength: 1, ExpMaxTraitDelta: 25,
+		ExpTopicCooldownS: 600, ExpCandidateLimit: 12, ExpAmbientBudget: 300, ExpStandardBudget: 400, ExpComplexBudget: 700,
+		SituationRecentS:    30,
+		SituationAftermathS: 180,
+		CompanionStealth:    true,
+		CarFollowSupervisor: true,
+		CtxOptimize:         true, CtxBudgetDefault: 2000, CtxBudgetSimple: 800, CtxBudgetAmbient: 1200, CtxBudgetTask: 3000, CtxBudgetComplex: 4500,
 		RetrWExplicit: 3.5, RetrWRequest: 2.5, RetrWConversation: 2.0, RetrWEntity: 1.0, RetrWCommitment: 0.7, RetrWState: 0.3, // (2.2.39)
 		RetrConvoLines: 8, RetrRequiredAt: 2.5, RetrMinScore: 2.5, RetrRelativeCut: 0.4,
 		RetrCapSimple: 3, RetrCapAmbient: 4, RetrCapStandard: 6, RetrCapTask: 10, RetrCapComplex: 12,
@@ -883,6 +934,7 @@ func defaultConfig() *Config {
 		GameNotices:              true,
 		GameVoiceFX:              true,
 		InworldModel:             "inworld-tts-2-flash",
+		FishAudioModel:           "s3-pro",
 		GeminiTTSModel:           "gemini-3.8-flash-tts",
 		GeminiTTSLang:            "en-US",
 		GeminiTTSStyle:           "A street-level Vice City local talking, not performing; natural, unscripted",
@@ -1010,7 +1062,7 @@ func setConfigAside(path string) error {
 	}
 	if err != nil {
 		err = os.Rename(path, to)
-	} else if err = writeSynced(to, b); err != nil {
+	} else if err = writePrivate(to, b); err != nil {
 		_ = os.Remove(to)
 	}
 	if err == nil {
@@ -1019,7 +1071,7 @@ func setConfigAside(path string) error {
 	return err
 }
 
-func writeSynced(path string, b []byte) error {
+func writePrivate(path string, b []byte) error {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
@@ -1295,6 +1347,18 @@ func loadConfig(dir string) {
 			c.Plugins = map[string]PluginState{}
 		}
 
+	}
+	if versionLess(c.ConfigVersion, "2.5.8") {
+		// (2.5.8) 2.5.5 to 2.5.7 saved 0 for these (they had no default): 0 meant a grudge never happened
+		if c.NemesisChancePct == 0 {
+			c.NemesisChancePct = 50
+		}
+		if c.MaxStayGameMinutes == 0 {
+			c.MaxStayGameMinutes = 90
+		}
+		d := defaultConfig()
+		c.CompanionMingleDurationMin, c.CompanionSandboxDurationMin, c.CompanionActivityRadiusM = d.CompanionMingleDurationMin, d.CompanionSandboxDurationMin, d.CompanionActivityRadiusM
+		c.CompanionActivityMaxConversationLines, c.CompanionActivityTargetCooldownS, c.CompanionActivityDecisionIntervalS = d.CompanionActivityMaxConversationLines, d.CompanionActivityTargetCooldownS, d.CompanionActivityDecisionIntervalS
 	}
 	if versionLess(c.ConfigVersion, "2.3.0") && c.DialogueHedgeS > 0 {
 		// (2.3.0) the parallel re-ask is gone: its wait becomes the first-words timeout of the one request
@@ -1725,7 +1789,7 @@ func saveConfig() {
 		cfgDamaged = cfgDamaged[1:]
 	}
 	tmp := cfgPath + ".tmp"
-	if err := writeSynced(tmp, b); err != nil {
+	if err := writePrivate(tmp, b); err != nil {
 		logf("config: can't write %s: %v", tmp, err)
 		return
 	}
@@ -1733,7 +1797,7 @@ func saveConfig() {
 		// Windows refuses to replace a file another program has open (an editor, an antivirus scan): write it
 		// in place instead, so nothing is lost.
 		_ = os.Rename(tmp, cfgPath+".bak")
-		if err2 := writeSynced(cfgPath, b); err2 != nil {
+		if err2 := writePrivate(cfgPath, b); err2 != nil {
 			logf("config: can't save %s: %v / %v", cfgPath, err, err2)
 			return
 		}
@@ -1749,8 +1813,36 @@ func saveConfig() {
 // answered HTTP 401.
 func C() Config {
 	cfgMu.RLock()
+	c := cloneConfig(cfg)
+	cfgMu.RUnlock()
+	if c.ConversationsOnly {
+		applyConversationsOnly(&c)
+	}
+	return c
+}
+
+// storedConfig (2.5.5): the settings exactly as saved (what the dashboard shows and edits), without the
+// "conversations only" override.
+func storedConfig() Config {
+	cfgMu.RLock()
 	defer cfgMu.RUnlock()
 	return cloneConfig(cfg)
+}
+
+// conversationsOnlyOff (2.5.5): what "Conversations only" switches off while it's on: every system that makes
+// things happen or makes people react on their own. Talking stays: you and the people you talk to, NPCs talking
+// to each other (Game Master scenes), companions speaking up, texts you exchange. Your own settings for these are
+// kept and come back when it's turned off.
+var conversationsOnlyOff = []string{"gm_reactions", "narration", "witness_reactions", "world_events", "car_stop_events", "player_activities",
+	"combat_chatter", "weather_reactions", "area_events", "area_reactions", "threat_events", "biz_events", "quest_intel_enabled",
+	"quest_in_person", "companion_casual_quests", "hangout_invites", "hangout_new_people", "gm_texts", "group_chatter", "fame_reactions",
+	"customers", "game_moods"}
+
+func applyConversationsOnly(c *Config) {
+	c.GMReactions, c.Narration, c.WitnessReactions, c.WorldEvents, c.CarStopEvents, c.PlayerActivities = false, false, false, false, false, false
+	c.CombatChatter, c.WeatherReactions, c.AreaEvents, c.AreaReactions, c.ThreatEvents, c.BizEvents = false, false, false, false, false, false
+	c.QuestIntel, c.QuestInPerson, c.CompanionCasualQuests, c.HangoutInvites, c.HangoutNewPeople = false, false, false, false, false
+	c.GMTexts, c.GroupChatter, c.FameReactions, c.Customers, c.GameMoods = false, false, false, false, false
 }
 
 func cloneConfig(src *Config) Config {
@@ -1791,6 +1883,7 @@ func cloneConfig(src *Config) Config {
 	c.MemoryPrefills, c.DiaryPrefills = slices.Clone(src.MemoryPrefills), slices.Clone(src.DiaryPrefills)
 	c.RetrBias = maps.Clone(src.RetrBias)
 	c.GeminiMaleVoices, c.GeminiFemaleVoices = slices.Clone(src.GeminiMaleVoices), slices.Clone(src.GeminiFemaleVoices)
+	c.FishAudioMaleVoices, c.FishAudioFemaleVoices = slices.Clone(src.FishAudioMaleVoices), slices.Clone(src.FishAudioFemaleVoices)
 	c.FaceMoods, c.PlayerBio = cp(src.FaceMoods), cp(src.PlayerBio)
 	c.PlayerBios = maps.Clone(src.PlayerBios)
 	for k, v := range c.PlayerBios {

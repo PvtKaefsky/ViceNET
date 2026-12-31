@@ -181,6 +181,11 @@ type Snapshot struct {
 	Vehs      []VehInfo   `json:"vehs"`    // 1.15: vehicles within 60 m, closest 12
 	Buddies   [][2]string `json:"buddies"` // 1.16: pairs the game put in one buddy group
 	At        time.Time   `json:"-"`
+	Nose      bool        `json:"nose"`  // the car you're in stands with something solid right ahead, not a car
+	Light     bool        `json:"light"` // standing, and your car or one ahead of it is waiting at a traffic light
+	Queue     bool        `json:"queue"` // standing, with somebody in a car right ahead in the lane
+	CarBy     bool        `json:"carby"` // hardly moving, with another car right at the bumper
+	Pol       []PolVeh    `json:"pol"`   // police vehicles, only in a chase
 }
 
 type VehInfo struct {
@@ -514,6 +519,8 @@ func handleGameLine(line []byte) {
 			GS   string `json:"gs"` // (2.3.1) the game process's session id
 		}
 		_ = json.Unmarshal(line, &h)
+		setIdentState(IdentHandshaking) // (2.5.3) nobody new is recorded until the session check has bound the bodies kept
+		newGame := h.GS == "" || h.GS != lastKnownGameSession()
 		if h.Exe != "" {
 			setGameExe(h.Exe)
 		}
@@ -523,7 +530,9 @@ func handleGameLine(line []byte) {
 		resetPlaceBlips() // (2.2.6) workplaces and missions
 		resetWorkZones()  // (2.4.5) premises sent again
 		resetAreaWatch()  // (2.1.2) no area-change event for where a new game starts
-		go wipeOnStart()  // (2.1.12) a share of the non-persistent people wiped at every game start
+		if newGame {
+			go wipeOnStart() // (2.1.12) a share of the non-persistent people wiped at every game start; (2.5.3) not on a reconnect
+		}
 		if h.Pid != 0 && h.Pid != gamePID {
 			gamePID = h.Pid // the voice harvester records this process's audio only
 			if loopbackRunning() {
@@ -551,7 +560,8 @@ func handleGameLine(line []byte) {
 		onGameSession(h.GS)
 		go func() {
 			lifecycleStartup()
-			restoreCompanions() // (1.29) followers and bodyguards from before come back
+			restoreCompanions()      // (1.29) followers and bodyguards from before come back
+			recoverCompanionOrders() // (2.5.3) orders from before a ViceNet.exe restart
 		}()
 	case "radiomenu":
 		// (2.0.8) the real radio-wheel hotkey, pressed as a passenger: open ViceNet's own car-control menu
@@ -611,6 +621,7 @@ func handleGameLine(line []byte) {
 		lastSnapAt = s.At
 		connected = true
 		worldMu.Unlock()
+		noteGameDate(&s) // ages.go
 		observeNPCs(&s)
 		trackTogether(&s)
 		detectEvents(prev, &s)
@@ -677,6 +688,20 @@ func handleGameLine(line []byte) {
 		onBagFill(line)
 	case "handhold":
 		onHandhold(line)
+	case "wheel_taken":
+		// E at your own car: you got in as the passenger and a companion took the wheel (passengerkey.h)
+		var h struct {
+			ID   string `json:"id"`
+			Dead string `json:"dead"`
+		}
+		if json.Unmarshal(line, &h) == nil {
+			if h.Dead != "" && h.Dead != noID {
+				go onDeadWheel(h.ID, h.Dead) // deadwheel.go
+				break
+			}
+			docWrite("vehicle", npcName(h.ID)+" took the wheel of the car you're in")
+			go onHopIn(h.ID)
+		}
 	case "prompt2":
 		onPrompt2(line)
 	case "prompt_yield":
@@ -724,6 +749,8 @@ func handleGameLine(line []byte) {
 		onGiveWpn(line)
 	case "gunparts": // what's on the gun they were given
 		onGunParts(line)
+	case "dropped": // (2.5.8) DropYourGun: what went on the ground (weaponacts.go)
+		onDropped(line)
 	case "weapon":
 		var w struct {
 			From  string `json:"from"`
@@ -939,6 +966,7 @@ func handleGameLine(line []byte) {
 }
 
 func onGameDisconnected() {
+	setIdentState(IdentDisconnected) // (2.5.3)
 	worldMu.Lock()
 	connected = false
 	worldMu.Unlock()

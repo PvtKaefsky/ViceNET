@@ -67,9 +67,9 @@ type placeStamp struct {
 }
 
 var (
-	placeNamesMu sync.Mutex
-	placeOf      placeStamp
-	placeIndex   map[string][]*placeName
+	placeNamesMu   sync.Mutex
+	placeOf        placeStamp
+	placeNameIndex map[string][]*placeName
 )
 
 // nameWords returns the words of s. A word's key is the same in every grammatical case of a Russian word.
@@ -96,8 +96,8 @@ func placeNames() map[string][]*placeName {
 	if len(places) > 0 {
 		now.first = &places[0]
 	}
-	if placeIndex != nil && placeOf == now {
-		return placeIndex
+	if placeNameIndex != nil && placeOf == now {
+		return placeNameIndex
 	}
 	ix, russian, seen := map[string][]*placeName{}, map[string]*placeName{}, map[string]bool{}
 	add := func(n *placeName) {
@@ -134,7 +134,7 @@ func placeNames() map[string][]*placeName {
 	for _, s := range slices.Concat(rtSpots, rtDistricts) {
 		stored(s.Name)
 	}
-	placeOf, placeIndex = now, ix
+	placeOf, placeNameIndex = now, ix
 	return ix
 }
 
@@ -387,8 +387,8 @@ func placeInText(text string) (Place, bool) {
 	return area, area.Name != ""
 }
 
-// namesPlace reports whether text names a place, a street included, or holds a general word for one after a preposition.
-func namesPlace(text string) bool {
+// mentionsPlace reports whether text names a place, a street included, or holds a general word for one after a preposition.
+func mentionsPlace(text string) bool {
 	if whole, part := namedIn(text); len(whole)+len(part) > 0 {
 		return true
 	}

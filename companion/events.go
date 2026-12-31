@@ -28,6 +28,12 @@ type Event struct {
 	Target     string         `json:"target,omitempty"`
 	ShortLived bool           `json:"short_lived"`
 	Source     string         `json:"source,omitempty"` // builtin or the mod that sent it
+	// (2.5.4) a durable identity for this one occurrence (the numeric ID starts again with every run), and who
+	// perceived it, captured when it happened (experience.go)
+	OccurrenceID   string                 `json:"occurrence_id,omitempty"`
+	SessionID      string                 `json:"session_id,omitempty"`
+	GameOccurredAt string                 `json:"game_occurred_at,omitempty"`
+	Perceivers     []ExperiencePerception `json:"-"`
 }
 
 // public is the event as templates and the API see it.
@@ -147,6 +153,7 @@ func addEventData(s *Snapshot, kind, key string, cooldown time.Duration, importa
 			e.Witnesses = keep
 		}
 	}
+	ensureEventIdentity(&e, s) // (2.5.4)
 	events = append(events, e)
 	if len(events) > 300 {
 		events = events[len(events)-300:]
@@ -154,7 +161,7 @@ func addEventData(s *Snapshot, kind, key string, cooldown time.Duration, importa
 	evMu.Unlock()
 	for _, w := range e.Witnesses {
 		if importance >= 3 {
-			addMemory(w, "witnessed: "+text)
+			addMemory(w, "witnessed: "+forDriver(w, text))
 		}
 	}
 	publish("event", "", text, map[string]any{"kind": kind, "importance": importance, "witnesses": len(e.Witnesses)})
@@ -285,6 +292,7 @@ func detectEvents(prev, cur *Snapshot) {
 	observePlayer(prev, cur) // (2.2.29)
 	actsTick(prev, cur)
 	wpObserve(cur)
+	noteWay(cur)                               // workshop.go
 	detectCarStops(cur)                        // (2.0.90) gas, repairs, resprays
 	noteLateVehMarks(prev, cur)                // vehmarks.go
 	for _, l := range unnamedHits(prev, cur) { // carhits.go
@@ -349,6 +357,8 @@ func detectEvents(prev, cur *Snapshot) {
 		// (2.1) losing the stars: watchWanted (the wanted_lost event, a companion's reaction)
 	}
 	watchWanted(prev, cur)
+	watchGetaway(cur)
+	watchChase(cur)
 	watchArea(cur)   // (2.1.2) county / town / district crossings
 	noteHeldGun(cur) // which gun the player means when it is put away
 	rearmGiven(cur)  // (2.1.3) given guns back to people who reappear
@@ -428,10 +438,11 @@ func detectEvents(prev, cur *Snapshot) {
 		}
 	}
 
-	detectDriving(prev, cur)       // (2.0.9) drivers crashing over and over
-	detectPlayerState(prev, cur)   // (2.0.6) carrying, busted, wasted, guns pointed between NPCs
-	detectPlayerActions(prev, cur) // (2.2.9) buying, ATMs: small events those who see it know
-	detectStandingClose(cur)       // (2.2.10) someone standing within 10 m of a person
+	detectDriving(prev, cur)            // (2.0.9) drivers crashing over and over
+	observeDrivingExperience(prev, cur) // (2.5.4) journeys as the passengers lived them
+	detectPlayerState(prev, cur)        // (2.0.6) carrying, busted, wasted, guns pointed between NPCs
+	detectPlayerActions(prev, cur)      // (2.2.9) buying, ATMs: small events those who see it know
+	detectStandingClose(cur)            // (2.2.10) someone standing within 10 m of a person
 
 	// Peds
 	for _, p := range cur.Peds {
@@ -469,12 +480,12 @@ func detectEvents(prev, cur *Snapshot) {
 			// (2.1.32) damage from a car (a crash with them riding along, their car hit, run into) isn't the player
 			// attacking them: unless there's shooting, it's told as what it was
 			if (p.Veh || cur.Player.Veh || p.Hitv) && !shotAt(cur, p.ID) {
-				txt := who + " was hit by " + playerName() + "'s car"
+				txt := who + " was hit by " + playersCar(cur)
 				switch {
 				case p.Inpv:
-					txt = who + " got knocked around riding in " + playerName() + "'s car (it crashed or hit something)"
+					txt = who + " got knocked around riding in " + playersCar(cur) + " (it crashed or hit something)"
 				case p.Veh:
-					txt = who + "'s car was hit by " + playerName() + "'s car"
+					txt = who + "'s car was hit by " + playersCar(cur)
 				}
 				addEvent(cur, "car_hit", "dmg-"+p.ID, 0, 3, txt, p.X, p.Y, p.Z, []string{"player", p.ID}, true)
 			} else {
@@ -673,7 +684,13 @@ func eventLines(evs []Event) string {
 	}
 	var b strings.Builder
 	for _, e := range evs {
+		if e.Type == "package_apply" || e.Type == "package_remove" || e.Type == "package_add" || modNameRe.MatchString(e.Text) {
+			continue // (2.5.7) the mod's own bookkeeping ("got package ViceNet_TalkPackage"): not something that happened in Vice City
+		}
 		fmt.Fprintf(&b, "- %s (%s)\n", e.Text, ago(e.Time))
+	}
+	if b.Len() == 0 {
+		return "nothing notable"
 	}
 	return strings.TrimSpace(b.String())
 }

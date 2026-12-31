@@ -49,7 +49,7 @@ func youthRefused(pedID string) string {
 	return errYouthClothes.Error()
 }
 
-// youthBornUnder18 reports whether a birth date in the record or the bio makes a person under 18 today. A date in another form than YYYY-MM-DD counts as one.
+// youthBornUnder18 reports whether a birth date in the record or the bio makes a person under 18 today or on the game's date, taken as the start of the game's year while it is not known. A date in another form than YYYY-MM-DD counts as one.
 func youthBornUnder18(n NPC) bool {
 	born := []string{n.DOB}
 	if n.Bio != nil {
@@ -58,7 +58,8 @@ func youthBornUnder18(n NPC) bool {
 	return slices.ContainsFunc(born, func(d string) bool {
 		d = strings.TrimSpace(d)
 		t, err := time.Parse("2006-01-02", d)
-		return d != "" && (err != nil || t.AddDate(18, 0, 0).After(time.Now()))
+		adult := t.AddDate(18, 0, 0)
+		return d != "" && (err != nil || adult.After(time.Now()) || adult.After(gameDateOrStart()))
 	})
 }
 

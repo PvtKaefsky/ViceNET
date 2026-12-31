@@ -25,7 +25,7 @@ func TestAidGivePage(t *testing.T) {
 			t.Error("without Zombix: ", got)
 		}
 	}
-	if got := strings.Join(aidPageFor(s, menuOthers, menuPage(menuOthers, true, false, aidAll)), "|"); got != "Give Item|Zombix|||Anims" {
+	if got := strings.Join(aidPageFor(s, menuOthers, menuPage(menuOthers, true, false, aidAll)), "|"); got != "Give Item|Follow Me|Get Contact|Zombix|Anims" { // (2.5.7)
 		t.Error("Interact: ", got)
 	}
 	if got := strings.Join(aidPageFor(s, menuOthers, menuPage(menuOthers, false, false, aidAll)), "|"); got != "Give Item|Zombix" {

@@ -103,6 +103,9 @@ func assignOverflow() {
 			ofReleaseAll(keys)
 			return
 		}
+		if keys = takeFreeWheel(keys, s); len(keys) == 0 { // the wheel of the car you're in is free
+			continue
+		}
 		// carpool first: a car already after you with a seat left
 		ofMu.Lock()
 		var left []string

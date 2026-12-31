@@ -44,7 +44,7 @@ func bagsLoadLocked() {
 		return
 	}
 	bagsDir, bagsHeld = chainDir(), map[string]heldBag{}
-	if b, err := os.ReadFile(bagsFile()); err == nil {
+	if b, err := readSave(bagsFile()); err == nil {
 		if json.Unmarshal(b, &bagsHeld) != nil || bagsHeld == nil {
 			bagsHeld = map[string]heldBag{}
 		}
@@ -78,10 +78,7 @@ func setBag(key string, h *heldBag) {
 	bagSentAt = time.Time{}
 	_ = os.MkdirAll(chainDir(), 0o755)
 	b, _ := json.MarshalIndent(bagsHeld, "", "  ")
-	tmp := bagsFile() + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, bagsFile())
-	}
+	_ = writeSave(bagsFile(), b)
 }
 
 func holdsBag(n NPC) bool {
@@ -276,4 +273,55 @@ func wantsBagBack(said string) bool {
 		return false // "take my bag", "hold the bag": them holding it, not giving it back
 	}
 	return bagBackRe.MatchString(said)
+}
+
+// ---- (2.5.8) Take Bag in a car: the game carries a bag on foot only, so it is handed over once you're both out
+
+var (
+	bagQueueMu sync.Mutex
+	bagQueue   = map[string]time.Time{} // NPC key -> asked at
+)
+
+const bagQueueFor = 10 * time.Minute
+
+func queueBagBack(n NPC) {
+	bagQueueMu.Lock()
+	bagQueue[n.Key] = time.Now()
+	bagQueueMu.Unlock()
+	docWrite("ui", "The menu on "+n.Name+": Take Bag: once you're both out of the car")
+	uiToast(n.Name + " hands you the bag once you're both out of the car")
+}
+
+// bagQueueTick: with every snapshot (syncCompanionMenu): both on foot and close: the hand-over starts (once).
+func bagQueueTick(s *Snapshot) {
+	if s == nil {
+		return
+	}
+	bagQueueMu.Lock()
+	if len(bagQueue) == 0 {
+		bagQueueMu.Unlock()
+		return
+	}
+	var due []string
+	for k, at := range bagQueue {
+		if time.Since(at) > bagQueueFor {
+			delete(bagQueue, k)
+			continue
+		}
+		n := npcSnapshot(k)
+		p, ok := s.ped(n.ID)
+		if n.Key == "" || n.Deceased || !(n.Following || n.Guard) {
+			delete(bagQueue, k)
+			continue
+		}
+		if !ok || s.Player.Veh || p.Veh || p.Dead || !onFoot(p) || s.distToPlayer(p) > 3.5 {
+			continue
+		}
+		delete(bagQueue, k)
+		due = append(due, k)
+	}
+	bagQueueMu.Unlock()
+	for _, k := range due {
+		startBag(npcSnapshot(k), false)
+	}
 }

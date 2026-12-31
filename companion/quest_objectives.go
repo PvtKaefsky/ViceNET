@@ -194,7 +194,7 @@ func init() {
 			if o.InSince == 0 {
 				o.InSince = gm
 			}
-			left := int64(pNum(o, "minutes", 0)) - (gm - o.InSince)
+			left := min(int64(pNum(o, "minutes", 0)), int64(maxStayMinutes())) - (gm - o.InSince) // (2.5.5) at most the set maximum
 			if left <= 0 {
 				return objResult{Done: true}
 			}
@@ -223,4 +223,14 @@ func distWords(m float64) string {
 		return fmt.Sprintf("%.1f mi", m/1609.34)
 	}
 	return fmt.Sprintf("%.0f ft", m*3.281)
+}
+
+// maxStayMinutes (2.5.5): the longest any job or outing keeps you at one place, in game minutes (Settings:
+// default 90, 10 to 720).
+func maxStayMinutes() int {
+	m := C().MaxStayGameMinutes
+	if m <= 0 {
+		return 90
+	}
+	return max(10, min(m, 720))
 }

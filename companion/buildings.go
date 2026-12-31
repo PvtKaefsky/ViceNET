@@ -15,6 +15,8 @@ package main
 import (
 	"fmt"
 	"math"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -70,12 +72,13 @@ func buildingFallbackTick(s *Snapshot, now time.Time) {
 	}
 	pl := s.Player
 	var cand *bldSample
+	candIn := int64(0)
 	// inside an interior a while: the building is where they stand
 	if pl.Interior > 0 {
 		if bldInID != pl.Interior {
 			bldInID, bldInSince = pl.Interior, now
 		} else if now.Sub(bldInSince) >= 5*time.Second {
-			cand = &bldSample{x: pl.X, y: pl.Y, z: pl.Z}
+			cand, candIn = &bldSample{x: pl.X, y: pl.Y, z: pl.Z}, pl.Interior
 		}
 	} else {
 		bldInID, bldInSince = 0, time.Time{}
@@ -113,7 +116,7 @@ func buildingFallbackTick(s *Snapshot, now time.Time) {
 	bldLastAt = now
 	bldSamples = bldSamples[:0]
 	bldMu.Unlock()
-	registerBuildingFallback(cand.x, cand.y, cand.z, uint32(pl.Street))
+	registerBuildingFallbackIn(cand.x, cand.y, cand.z, uint32(pl.Street), candIn)
 }
 
 // facadeOf: five or more hits in the last 10 s on world geometry rising 2 m or more at much the same distance
@@ -122,6 +125,25 @@ func facadeOf(l []bldSample) (bldSample, bool) {
 	if len(l) < 5 {
 		return bldSample{}, false
 	}
+	// (2.5.0) one facade: the hits around the middle one (within 10 m of it); walls of other buildings the camera
+	// swept over aren't averaged in
+	xs, ys := make([]float64, len(l)), make([]float64, len(l))
+	for i, b := range l {
+		xs[i], ys[i] = b.x, b.y
+	}
+	sort.Float64s(xs)
+	sort.Float64s(ys)
+	mx, my := xs[len(xs)/2], ys[len(ys)/2]
+	var near []bldSample
+	for _, b := range l {
+		if math.Hypot(b.x-mx, b.y-my) <= 10 {
+			near = append(near, b)
+		}
+	}
+	if len(near) < 5 {
+		return bldSample{}, false
+	}
+	l = near
 	minZ, maxZ, minD, maxD := math.Inf(1), math.Inf(-1), math.Inf(1), math.Inf(-1)
 	var sx, sy float64
 	for _, b := range l {
@@ -138,19 +160,67 @@ func facadeOf(l []bldSample) (bldSample, bool) {
 
 // registerBuildingFallback: the building as a private residence, unless something is registered or catalogued there.
 func registerBuildingFallback(x, y, z float64, street uint32) (string, bool) {
+	return registerBuildingFallbackIn(x, y, z, street, 0)
+}
+
+// bigPlaceRe (2.5.0): kinds of named place that cover a large site (a hotel's tower, a club, a mall): an
+// observation within 60 m of one could be part of it.
+var bigPlaceRe = regexp.MustCompile(`(?i)\b(hotel|resort|tower|towers|mall|plaza|club|country club|stadium|arena|hospital|casino|marina|condos|apartments|center|centre|campus|airport|port)\b`)
+
+// namedPlaceCovers (2.5.0): a named place or recorded workplace plausibly covers the spot: the 20 m setting for
+// any place, 60 m for a large site; a workplace's recorded staff positions (within 25 m, or the same interior).
+// A candidate search, not a merge: nothing is joined, only no new residence is made there.
+func namedPlaceCovers(x, y float64, in int64) bool {
 	sp := buildingFallbackSpacing()
-	for _, p := range nearestPlaces(x, y, 1, nil) {
-		if math.Hypot(p.X-x, p.Y-y) < sp {
-			return "", false // a catalogued place: it's that
+	for _, p := range nearestPlaces(x, y, 12, nil) {
+		d := math.Hypot(p.X-x, p.Y-y)
+		if d < sp {
+			return true // a catalogued place: it's that
 		}
+		if d <= 60 && placeKindGroup(p.Category) != "home" && (bigPlaceRe.MatchString(p.Name) || strings.Contains(strings.ToLower(p.Category), "hotel")) {
+			return true
+		}
+	}
+	loadStaff()
+	staffMu.Lock()
+	defer staffMu.Unlock()
+	for _, prem := range staff.Premises {
+		if prem == nil {
+			continue
+		}
+		for _, a := range prem.Native {
+			if (in > 0 && a.InteriorID == in) || math.Hypot(a.X-x, a.Y-y) <= 25 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// findNamedPropertyForObservationLocked (2.5.0): a property already registered there: its interior (the same
+// one), the nearest within the spacing, or an equivalent record. Verified or Possible both stop a new residence.
+func findNamedPropertyForObservationLocked(x, y, z float64, interiorID int64) PlaceIdentityMatch {
+	if interiorID > 0 {
+		for _, id := range propertyIdentityIndexLocked().ByInterior[interiorID] {
+			return PlaceIdentityMatch{Confidence: PlaceMatchVerified, PropertyID: id, Reason: "the same interior"}
+		}
+	}
+	return resolvePropertyLocked(PropertyLookup{X: x, Y: y, Z: z, Near: buildingFallbackSpacing()})
+}
+
+func registerBuildingFallbackIn(x, y, z float64, street uint32, interiorID int64) (string, bool) {
+	sp := buildingFallbackSpacing()
+	if namedPlaceCovers(x, y, interiorID) {
+		return "", false
 	}
 	road := strings.TrimSpace(streetName(street, x, y))
 	worldEnsure()
 	wrMu.Lock()
 	defer wrMu.Unlock()
-	if matchPropertyLocked(x, y, z, "", sp) != nil {
+	if m := findNamedPropertyForObservationLocked(x, y, z, interiorID); m.Confidence != PlaceMatchNone {
 		return "", false
 	}
+	_ = sp
 	district := districtAt(x, y)
 	if road == "" {
 		road = district
@@ -174,7 +244,7 @@ func registerBuildingFallback(x, y, z float64, street uint32) (string, bool) {
 	}
 	id := wrNewIDLocked("prop")
 	p := &WRProperty{ID: id, Name: name, Type: "residence", Access: "private_residence", X: x, Y: y, Z: z, District: district, Place: name,
-		Source: "procedural", Persistent: true, CreatedAt: wrNow(), OwnershipSource: "procedural"}
+		Source: "procedural", Persistent: true, CreatedAt: wrNow(), OwnershipSource: "procedural", DiscoverySource: "automatic_building", InteriorID: interiorID}
 	proceduralOwnerLocked(p)
 	wr.Props[id] = p
 	saveWorldLocked()

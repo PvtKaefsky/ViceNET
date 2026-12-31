@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -197,66 +196,6 @@ func Test_EVT_19_EndedRideIsExplainedOnce(t *testing.T) {
 			}
 			if len(why) != 1 || rideCalledOff(r) {
 				t.Errorf("reasons %q among %q, called off %v", why, said(), rideCalledOff(r))
-			}
-		})
-	}
-}
-
-func Test_EVT_20_EndedRideTakesItsMarkerAway(t *testing.T) {
-	lookupsPlaces(t)
-	summaries := C().MemorySummaries
-	updateConfig(func(c *Config) { c.MemorySummaries = false })
-	t.Cleanup(func() { updateConfig(func(c *Config) { c.MemorySummaries = summaries }) })
-	driver := driverPed("74")
-	s := rideWorld(t, driver)
-	observeNPCs(s)
-	g := withFakeGame(t, s)
-	n := npcSnapshot(driver.ID)
-	dest, _ := resolvePlace("Vice City Hospital", driver.ID)
-	at := fmt.Sprintf("%f", dest.X)
-	for name, tc := range map[string]struct {
-		before, after, arrives bool
-		want                   string
-	}{
-		"called off":                    {false, false, false, `"active":false`},
-		"arrived":                       {false, false, true, at},
-		"the player moved the marker":   {false, true, false, "500.0"},
-		"the player's marker was there": {true, false, false, at},
-	} {
-		t.Run(name, func(t *testing.T) {
-			rideTurns(t)
-			setWorld(s)
-			_ = setWaypoint(-3000, 0, 0)
-			if tc.before {
-				g.setMarker(dest.X, dest.Y)
-			}
-			r := &Ride{Key: n.Key, Driver: driver.ID, Name: n.Name, Passenger: "player", PassName: "you", State: "driving", Started: time.Now()}
-			done := startedRide(t, r)
-			actionByName("SetRideDestination").run(s, n, map[string]string{"place": "Vice City Hospital"})
-			if got := g.markerAt(); !strings.Contains(got, at) {
-				t.Fatalf("on the way the marker is %s, want %s", got, at)
-			}
-			if tc.after {
-				g.setMarker(500, 0)
-			}
-			if tc.arrives {
-				there := driver
-				there.X, there.Y = dest.X, dest.Y
-				w := snap(there)
-				w.Player.Veh, w.Player.X, w.Player.Y = true, dest.X, dest.Y
-				setWorld(w)
-			} else {
-				rideMu.Lock()
-				r.State = "failed"
-				rideMu.Unlock()
-			}
-			select {
-			case <-done:
-			case <-time.After(15 * time.Second):
-				t.Fatal("the ride never ended")
-			}
-			if got := g.markerAt(); !strings.Contains(got, tc.want) {
-				t.Errorf("the marker is %s, want %s", got, tc.want)
 			}
 		})
 	}

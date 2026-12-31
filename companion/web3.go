@@ -148,9 +148,11 @@ func webV3(mux *http.ServeMux) {
 				applyName(x)
 			}
 			x.Nickname = in.Nickname
+			before := npcDOB(*x)
 			if in.DOB != "" {
 				x.DOB = in.DOB
 			}
+			typedDOB(x, before)
 			if x.Bio != nil {
 				x.Bio.FullName, x.Bio.DateOfBirth = x.Name, x.DOB
 			}

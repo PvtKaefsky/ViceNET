@@ -117,7 +117,15 @@ func propertyListSummary() []propSummary {
 				s.Rent += rentPerTenant(e, t)
 			}
 		}
-		s.hay = strings.ToLower(strings.Join(append([]string{s.Name, s.ID, s.OwnerName, s.OwnerID, s.District, s.Place, s.Manager, s.Designation, s.Description}, s.Businesses...), " "))
+		terms := append([]string{s.Name, s.ID, s.OwnerName, s.OwnerID, s.District, s.Place, s.Manager, s.Designation, s.Description}, s.Businesses...)
+		terms = append(terms, e.Aliases...) // (2.5.0) every name it's known by, and its old records' IDs
+		for _, b := range e.Businesses {
+			terms = append(terms, b.Aliases...)
+		}
+		for _, a := range aliasIDsOfLocked(id) {
+			terms = append(terms, a)
+		}
+		s.hay = strings.ToLower(strings.Join(terms, " "))
 		out = append(out, s)
 	}
 	wrMu.Unlock()
@@ -406,6 +414,9 @@ func npcListSummary() []map[string]any {
 		return ""
 	}
 	for _, p := range wr.Props {
+		if p.AliasOf != "" { // (2.5.0) an old record of a place that's one property now
+			continue
+		}
 		if vn := vnOf(p.OwnerID); vn != "" {
 			propOwn[vn] = true
 		}

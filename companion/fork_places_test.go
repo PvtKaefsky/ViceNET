@@ -309,7 +309,7 @@ func Test_NamesPlace(t *testing.T) {
 		"Как дела?":                       false,
 		"Она дома, со мной всё в порядке": false,
 	} {
-		if got := namesPlace(text); got != want {
+		if got := mentionsPlace(text); got != want {
 			t.Errorf("%q names a place: %v, want %v", text, got, want)
 		}
 	}

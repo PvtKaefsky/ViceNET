@@ -73,6 +73,8 @@ func loadRelations() {
 	dropStrangerRelations(known)
 }
 
+var relSaveMu sync.Mutex // an older copy never lands on a newer one
+
 func saveRelations() {
 	storeSaveMu.Lock()
 	defer storeSaveMu.Unlock()
@@ -80,6 +82,8 @@ func saveRelations() {
 }
 
 func writeRelations(path string) {
+	relSaveMu.Lock()
+	defer relSaveMu.Unlock()
 	relMu.Lock()
 	b, err := json.Marshal(rels)
 	relMu.Unlock()

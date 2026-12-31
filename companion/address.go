@@ -307,9 +307,8 @@ func pickAddress(opts []addrOption, choice string) *Address {
 
 // dobFor: a date of birth that fits the age (the bio's if it's a valid date that fits).
 func dobFor(n NPC, fromBio string) string {
-	year := time.Now().Year()
 	if t, err := time.Parse("2006-01-02", strings.TrimSpace(fromBio)); err == nil {
-		if age := year - t.Year(); age >= 16 && age <= 100 && (n.Age == 0 || math.Abs(float64(age-n.Age)) <= 6) && clampAge(n, age) == age {
+		if age := ageOnDate(fromBio, gameDateOrStart()); age >= 16 && age <= 100 && (n.Age == 0 || math.Abs(float64(age-n.Age)) <= 6) && clampAge(n, age) == age {
 			return t.Format("2006-01-02")
 		}
 	}
@@ -321,12 +320,17 @@ func dobFor(n NPC, fromBio string) string {
 		age = 30
 	}
 	r := seeded(n.Key, "dob")
-	return time.Date(year-age, time.Month(1+r%12), 1+int((r>>4)%28), 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+	return birthDateFor(age, time.Month(1+r%12), 1+int((r>>4)%28)).Format("2006-01-02") // on the game's date
 }
 
 // setWaypoint: the in-game map waypoint (the player's GPS route) to a point. For something the player asked for
 // (directions, tracking a mission, a shared location): it replaces whatever is there.
 func setWaypoint(x, y, z float64) error {
+	ownMark(x, y)
+	return sendWaypoint(x, y, z)
+}
+
+func sendWaypoint(x, y, z float64) error {
 	req, ch := newReq()
 	sendCmd("WAYPOINT", req, fmt.Sprintf("%.2f,%.2f,%.2f", x, y, z))
 	b, err := awaitReply(req, ch, 3*time.Second)
@@ -339,6 +343,7 @@ func setWaypoint(x, y, z float64) error {
 	gpsMu.Lock()
 	gpsLast, gpsHave = [3]float64{x, y, z}, true
 	gpsMu.Unlock()
+	noteOwnMark(x, y)
 	return nil
 }
 
@@ -371,5 +376,5 @@ func setWaypointSoft(x, y, z float64) error {
 			return nil
 		}
 	}
-	return setWaypoint(x, y, z)
+	return autoWaypoint(x, y, z)
 }

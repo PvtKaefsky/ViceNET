@@ -170,6 +170,15 @@ func sceneInterrupted(a, b string, hp map[string]int, since time.Time) (bool, st
 		if h, ok := hp[id]; ok && p.HP < h-5 {
 			return true, npcName(id) + " got hurt"
 		}
+		if why, ch := moodChangedSince(id, since); ch { // (2.5.5) something happened to them: they react to it instead
+			return true, npcName(id) + " is suddenly " + why
+		}
+		if s0 := currentWorld(); s0 != nil && recklessRideNow(s0, p) {
+			return true, npcName(id) + " is in a wild ride"
+		}
+		if why, af := afraidState(id); af { // (2.5.5) frightened (running, cowering, a gun on them): no small talk
+			return true, npcName(id) + " is frightened (" + why + ")"
+		}
 	}
 	return false, ""
 }

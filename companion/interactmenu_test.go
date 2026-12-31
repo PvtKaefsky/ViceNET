@@ -16,7 +16,7 @@ func TestInteractWho(t *testing.T) {
 		with(ok("im-car", 1), func(p *Ped) { p.Veh = true }), with(ok("im-flee", 1), func(p *Ped) { p.Flee = true }),
 		with(ok("im-fight", 1), func(p *Ped) { p.Combat = true }), with(ok("im-after-him", 1), func(p *Ped) { p.Tgt = "player" }),
 		with(ok("im-down", 1), func(p *Ped) { p.Down = true }), with(ok("im-named", 1), func(p *Ped) { p.PC = 5 }))
-	if got := strings.Join(interactPeople(s, menuPeopleMax), ","); got != "~im-near" {
+	if got := strings.Join(interactPeople(s, menuPeopleMax), ","); got != "~im-car,~im-near" { // (2.5.7) in a car too
 		t.Error(got)
 	}
 	if got := strings.Join(companionMenuPeople(s), ","); got != "im-crew" {
@@ -39,7 +39,7 @@ func TestInteractWho(t *testing.T) {
 // Nothing of a companion's beyond Give Item and Anims; no Anims for somebody under 18.
 func TestInteractPages(t *testing.T) {
 	all := func(string) bool { return true }
-	if got := strings.Join(menuPage(menuOthers, true, false, all), "|"); got != "Give Item||||Anims" {
+	if got := strings.Join(menuPage(menuOthers, true, false, all), "|"); got != "Give Item|Follow Me|Get Contact||Anims" { // (2.5.7)
 		t.Error(got)
 	}
 	if got := strings.Join(menuPage(menuOthers, false, false, all), "|"); got != "Give Item" {
@@ -194,5 +194,26 @@ func TestInteractAtTheCounter(t *testing.T) {
 		if open(id) {
 			t.Error(id, "still open long after")
 		}
+	}
+}
+
+// (2.5.7) in a car: the menu is there, with only what works through a car
+func TestMenuInCar256(t *testing.T) {
+	s := snap(Ped{ID: "car-a", Human: true, Veh: true, X: 3}, Ped{ID: "car-b", Human: true, Guard: true, Veh: true, X: 3})
+	if !menuReach(s, s.Peds[0]) {
+		t.Fatal("someone in a car out of reach")
+	}
+	all := func(string) bool { return true }
+	if got := strings.Join(menuCarPage(menuPage(menuOthers, true, false, all)), "|"); got != "|Follow Me|Get Contact||" {
+		t.Error(got)
+	}
+	if got := strings.Join(menuCarPage(menuPage(menuTop, true, false, all)), "|"); !strings.Contains(got, menuOrders) || strings.Contains(got, menuItem) || strings.Contains(got, menuSocial) {
+		t.Error(got)
+	}
+	if menuCarPageFor(menuAnim, menuPage(menuAnim, true, false, all)) != nil {
+		t.Error("animations offered in a car")
+	}
+	if !menuInCar(s, "car-a") {
+		t.Error("not seen as in a car")
 	}
 }

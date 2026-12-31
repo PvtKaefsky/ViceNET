@@ -583,6 +583,7 @@ func Test_RUORD_24_BirthDateUnder18(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := youthWorld(t, id, 20, map[string][]string{id: worn})
+			setGameDate(t, time.Now().Format("2006-01-02"))
 			withNPC(id, c.set)
 			_, err := dressInStyle(id, "something sexy")
 			if errors.Is(err, errYouthClothes) != c.refused || (g.sets == 0) != c.refused {
@@ -676,4 +677,49 @@ func Test_RUORD_44_WorkOutfitNoteUnder18(t *testing.T) {
 		})
 	}
 	time.Sleep(3 * time.Second)
+}
+
+func Test_RUORD_121_GameDateAndTodayDisagree(t *testing.T) {
+	youthCatalogue(t)
+	id := strings.Repeat("7", 32)
+	worn := []string{youthPiece(t, "T-shirts & shirts", "T-Shirt"), youthPiece(t, "Pants & jeans", "Jeans")}
+	aged := func(years int) string { return time.Now().AddDate(-years, 0, -30).Format("2006-01-02") }
+	for name, c := range map[string]struct{ born, atLoad, after string }{
+		"under 18 in the game":                      {aged(21), "2019-06-01", "2019-06-01"},
+		"under 18 in the game, date learned later":  {aged(21), "", "2019-06-01"},
+		"under 18 in the game, date not known":      {aged(21), "", ""},
+		"under 18 today, adult on a later game day": {aged(16), "2040-06-01", "2040-06-01"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := youthWorld(t, id, 20, map[string][]string{id: worn})
+			ageChain(t, "youth121")
+			b, err := json.Marshal(map[string]*NPC{id: {Key: id, ID: id, Name: "Youth Loaded", Persistent: true, Age: 30, DOB: c.born, LastSeen: time.Now()}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(npcStorePath(), b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			setGameDate(t, c.atLoad)
+			loadNPCStore()
+			setGameDate(t, c.after)
+			_, err = dressInStyle(id, "something sexy")
+			if !errors.Is(err, errYouthClothes) || g.sets != 0 {
+				t.Errorf("%v, %d changes", err, g.sets)
+			}
+			time.Sleep(3 * time.Second)
+		})
+	}
+}
+
+func Test_RUORD_121_FirstGameDateKeepsAMinorsBirthDate(t *testing.T) {
+	ageChain(t, "youth121date")
+	setGameDate(t, "")
+	born := time.Now().AddDate(-16, 0, -30).Format("2006-01-02")
+	addPerson(&NPC{Key: "vn:vn-0121", VNID: "vn-0121", Persistent: true, Age: 30, DOB: born})
+	noteGameDate(snapOn(2019, 5, 1))
+	noteGameDate(snapOn(2019, 5, 1))
+	if n := npcSnapshot("vn:vn-0121"); npcDOB(n) != born || !youthBornUnder18(n) {
+		t.Errorf("born %s became %s", born, npcDOB(n))
+	}
 }

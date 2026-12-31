@@ -131,16 +131,13 @@ func rekeySever(from, to string) {
 // storedPeople returns the keys of everyone loaded from the chain's npcs.json, nil where that file is missing or was
 // ever damaged.
 func storedPeople() map[string]bool {
-	if _, err := os.Stat(npcStorePath()); err != nil {
+	if b, err := os.ReadFile(npcStorePath()); err != nil || !goodSave(b) {
 		return nil
 	}
 	if _, err := os.Stat(npcStorePath() + ".bad"); err == nil {
 		return nil
 	}
-	storeMu.Lock()
-	damaged := storeDamaged[npcStorePath()]
-	storeMu.Unlock()
-	if damaged {
+	if len(storeCopies(npcStorePath())) > 0 {
 		return nil
 	}
 	npcMu.Lock()

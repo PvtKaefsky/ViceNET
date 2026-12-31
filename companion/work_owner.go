@@ -37,11 +37,11 @@ func knownWorkProperty(name string, x, y float64) (WRProperty, bool) {
 	worldEnsure()
 	wrMu.Lock()
 	defer wrMu.Unlock()
-	var out WRProperty
+	found := ""
 	best := math.Inf(1)
 	for _, id := range wrSortedPropIDsLocked() {
-		var p WRProperty
-		if !effectiveLocked("property", id, &p) || (workplaceName(p.Name) != workplaceName(name) && workplaceName(p.Place) != workplaceName(name)) {
+		p, ok := effectivePropLocked(id)
+		if !ok || (workplaceName(p.Name) != workplaceName(name) && workplaceName(p.Place) != workplaceName(name)) {
 			continue
 		}
 		d := math.Hypot(p.X-x, p.Y-y)
@@ -49,8 +49,12 @@ func knownWorkProperty(name string, x, y float64) (WRProperty, bool) {
 			continue
 		}
 		if d < best {
-			best, out = d, p
+			best, found = d, id
 		}
+	}
+	var out WRProperty
+	if found != "" {
+		effectiveLocked("property", found, &out)
 	}
 	return out, out.ID != ""
 }
@@ -100,19 +104,29 @@ func observedWorkMarker(s *Snapshot, n NPC) (Place, string, bool) {
 		return Place{}, "", false
 	}
 	ped, live := s.ped(n.ID)
-	if !live || ped.Dead || ped.Veh || !ped.Scen || s.distToPlayer(ped) > 35 {
+	if !live || ped.Dead || ped.Veh || s.distToPlayer(ped) > 35 {
 		return Place{}, "", false
 	}
 	role := currentRole(n)
 	sc := scenarioName(ped.Scnt)
 	// (2.4.2) the game's service staff at their post (REL_SERVICE, in a scenario) work there too, whatever their
 	// generated job says (Felipe Moreno at a desk in Vice Vinyl was "a car salesperson": no workplace, so he made
-	// himself the manager)
+	// himself the manager). (2.5.2) The game's service staff work there in or out of a scenario (a receptionist
+	// standing behind the desk can be asked what business they work for); anyone else needs a work scenario.
 	staffAtPost := groupName(uint32(ped.Grp)) == "REL_SERVICE"
-	if !staffAtPost && !workRoleEvidence.MatchString(role) && !workRoleEvidence.MatchString(strings.ReplaceAll(sc, "_", " ")) {
+	if !staffAtPost && (!ped.Scen || (!workRoleEvidence.MatchString(role) && !workRoleEvidence.MatchString(strings.ReplaceAll(sc, "_", " ")))) {
 		return Place{}, "", false
 	}
 	kind := lobbyBusinessKind(firstNonEmpty(role, sc))
+	// (2.5.2) inside an interior a registered property is known by (its interior recorded): that property
+	if ped.Int != nil && *ped.Int > 0 {
+		if pl, ok := propertyPlaceForInterior(*ped.Int, ped.X, ped.Y); ok {
+			if kind == "" || strings.Contains(strings.ToLower(role), "bellhop") || !isLodging(pl) {
+				return pl, "", true
+			}
+			return pl, kind, true
+		}
+	}
 	var best Place
 	score := 65.0
 	// (2.3.8) the place they're standing in wins: a bartender in the bar of a hotel works at the bar, not at the
@@ -157,6 +171,24 @@ func npcWorkplaceOwner(n NPC, s *Snapshot) (workplaceOwner, bool) {
 	if b, p, role, ok := bizRoleOf(n); ok { // (2.3.6) the owner or the manager of a business: theirs first
 		return describeWorkOwner(p, b.Name, n, role), true
 	}
+	// (2.5.0) a workplace already established by identity: the player's employee's business or building, or the
+	// business they were seen working for (not worked out again from a name each time they speak)
+	if e, ok := employeeByKey(n.Key); ok && e.Status == "active" {
+		if e.BusinessID != "" {
+			if b, p, ok := businessByID(e.BusinessID); ok {
+				return describeWorkOwner(p, b.Name, n, "worker"), true
+			}
+		}
+		if e.PropertyID != "" {
+			if p, ok := propertyByID(e.PropertyID); ok {
+				return describeWorkOwner(p, firstNonEmpty(e.WorkName, p.Name), n, "worker"), true
+			}
+		}
+	} else if n.ObservedWorkBusinessID != "" {
+		if b, p, ok := businessByID(n.ObservedWorkBusinessID); ok {
+			return describeWorkOwner(p, b.Name, n, "worker"), true
+		}
+	}
 	var name, kind string
 	var x, y, z float64
 	if e, ok := employeeByKey(n.Key); ok && e.Status == "active" {
@@ -193,9 +225,13 @@ func npcWorkplaceOwner(n NPC, s *Snapshot) (workplaceOwner, bool) {
 	if kind != "" {
 		site = workBusinessInside(p, kind)
 	}
-	if observed && (n.ObservedWorkProperty != p.ID || n.ObservedWorkSite != site) {
+	if observed && (n.ObservedWorkProperty != p.ID || n.ObservedWorkSite != site || n.ObservedWorkBusinessID == "") {
+		bid := ""
+		if b, ok := ensureBusinessLeadership(p.ID, site); ok { // (2.5.0) the business itself, by its ID
+			bid = b.ID
+		}
 		withNPC(n.Key, func(n *NPC) {
-			n.ObservedWorkProperty, n.ObservedWorkSite = p.ID, site
+			n.ObservedWorkProperty, n.ObservedWorkSite, n.ObservedWorkBusinessID = p.ID, site, bid
 		})
 		saveNPCStore()
 	}
@@ -338,4 +374,34 @@ func inviteWorkplaceOwner(s *Snapshot, speaker NPC, contact vipContact) (string,
 		return "", errors.New("nobody to call")
 	}
 	return inviteWorkplaceLeader(s, speaker, "owner")
+}
+
+// propertyPlaceForInterior (2.5.2): the registered property with that interior recorded (the nearest one, if
+// several), as a place: its name as the World Registry lists it.
+func propertyPlaceForInterior(in int64, x, y float64) (Place, bool) {
+	if !C().WorldRegistry {
+		return Place{}, false
+	}
+	worldEnsure()
+	wrMu.Lock()
+	var best *WRProperty
+	bd := math.Inf(1)
+	for _, id := range propertyIdentityIndexLocked().ByInterior[in] {
+		if p := wr.Props[id]; p != nil {
+			if d := math.Hypot(p.X-x, p.Y-y); d < bd {
+				best, bd = p, d
+			}
+		}
+	}
+	var pl Place
+	if best != nil {
+		pl = Place{Name: best.Name, X: best.X, Y: best.Y, Z: best.Z, District: best.District}
+	}
+	wrMu.Unlock()
+	if best == nil || bd > 250 {
+		return Place{}, false
+	}
+	_, _, cat, _ := placeEvidence(pl.Name, pl.X, pl.Y)
+	pl.Category = cat
+	return pl, true
 }

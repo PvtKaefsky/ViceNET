@@ -834,8 +834,14 @@ func Test_I18N_47_OwnPlaceLabelIsItsName(t *testing.T) {
 			staffMu.Unlock()
 			t.Cleanup(func() { staffMu.Lock(); delete(staff.Employees, "newtexts-clerk"); staffMu.Unlock() })
 		}
-		if got := wantedPlaceBlips()["wp:"+strings.ToLower(name)].label; got != name {
-			t.Errorf("somebody works there %v: the label is %q", somebody, got)
+		var labels []string
+		for key, blip := range wantedPlaceBlips() {
+			if strings.HasPrefix(key, "wp:") {
+				labels = append(labels, blip.label)
+			}
+		}
+		if !slices.Equal(labels, []string{name}) {
+			t.Errorf("somebody works there %v: the labels are %q", somebody, labels)
 		}
 	}
 	if q := queued(); len(q) != 0 {

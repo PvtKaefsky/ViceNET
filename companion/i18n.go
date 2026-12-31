@@ -9,6 +9,7 @@ package main
 // English needs nothing: no requests, no file.
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -388,4 +389,9 @@ func registerI18n(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]any{"ok": true, "lang": curLang().Code})
 	})
+}
+
+// chatLTask (2.5.5): chatL with its inference task said (System Prefix scope; the model is chosen by the role).
+func chatLTask(task, role string, msgs []Msg, who string) (string, error) {
+	return chatMinCtx(withPrefixTask(context.Background(), task, ""), role, withLang(msgs), who, 0)
 }

@@ -39,8 +39,13 @@ func ageOnDate(dob string, t time.Time) int {
 	return a
 }
 
-// todayInGame: the date ages are counted on (the same one dates of birth are made from, dobFor).
-func todayInGame() time.Time { return time.Now() }
+// todayInGame: the date ages are counted on (the same one dates of birth are made from, dobFor). The
+// game's own date, not the PC's; zero while it isn't known (ages.go).
+func todayInGame() time.Time {
+	gameDateMu.Lock()
+	defer gameDateMu.Unlock()
+	return gameDateNow
+}
 
 // syncAgeToDOB: an age that doesn't fit their date of birth follows the date (Bio and record disagreed).
 func syncAgeToDOB(n *NPC) bool {
@@ -124,6 +129,7 @@ func editNPCDetails(key string, in detailsIn) error {
 		case "female":
 			x.Male = false
 		}
+		before := npcDOB(*x)
 		if in.DOB != "" {
 			x.DOB = in.DOB
 		}
@@ -135,6 +141,7 @@ func editNPCDetails(key string, in detailsIn) error {
 				x.Age = a
 			}
 		}
+		typedDOB(x, before)
 		if occ := strings.TrimSpace(in.Occupation); occ != "" || in.Occupation != "" {
 			x.Occupation = occ
 			if x.Bio != nil {

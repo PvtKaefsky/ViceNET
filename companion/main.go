@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "2.4.9"
+const version = "2.5.8"
 
 var (
 	baseDir string // ...\mods\ViceNet
@@ -72,9 +72,11 @@ func main() {
 	loadConfig(baseDir)
 	initDocLog()
 	loadPrompts()
+	loadSystemPrefixes() // (2.5.5) the player's System Prefixes (system_prefixes.json)
 	loadGameData()
 	loadRuntimeData()
 	go resolveModelKeys()
+	applyPendingRestore() // snapshots.go: before anything of the save chain is read
 	loadChain()
 	loadNPCStore()
 	repairCars() // (1.27) the stored car model keys were broken
@@ -84,8 +86,14 @@ func main() {
 	loadActions()
 	loadTriggers()
 	loadVoiceClones()
+	// (2.5.0) permanent property identities: records registered twice made one, and the staff's workplaces bound
+	// to them, before the web API and the game-facing loops can use the registry
+	if err := initializePropertyIdentity(); err != nil {
+		logf("Property identity initialization failed: %v", err)
+	}
 
 	go runWeb()
+	go runSnapshots()
 	go runGameLink()
 	go runSpeech()
 	go runGameMaster()
@@ -96,7 +104,7 @@ func main() {
 	go staffSandboxLoop()
 	go ownedStaffLoop()       // (2.4.0) no game staff left to warn the player off in their own place
 	go buildingFallbackLoop() // (2.4.8) buildings nobody registered: private residences with a street address
-	go samePlaceLoop()        // (2.4.9) one place registered under two names counts as one
+	go identityRecheckLoop()  // (2.5.0) new records registered twice (shouldn't happen): every 30 minutes
 	go fameLoop()             // (2.4.1) officials with the player are recognised
 	go sxLoadLoop()
 	go runProtection() // (2.2.39) friendly contact protection, fear and fight state
@@ -131,7 +139,9 @@ func main() {
 	go runOmnisight()
 	go runMemory()
 	go runPackages()
+	go runCarSeats() // each companion's place in your car
 	go runWhisper()
+	go runAutoSpeech()
 	go runQwen()        // (2.1) the local Qwen3-TTS server while it is the voice engine
 	go autoVoiceBanks() // (2.1.67) the voice-bank recordings, once, when they're missing
 	go runOutfits()     // (2.1.74) companions keep their outfit and dress for the place
@@ -174,6 +184,9 @@ func main() {
 		saveNPCStore()
 		saveMemories()
 		saveRelations()
+		finalizeOpenExperiences(true) // (2.5.5) what was being consolidated, then everything written
+		closeConversations(true)
+		flushExperienceState()
 		stopWhisper()
 		closeDocLog()
 		return

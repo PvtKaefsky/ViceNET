@@ -243,10 +243,11 @@ func dropOwnerOverridesLocked(propID string) {
 // ensureOwnProperty: the registry's building at a game place (made now when it isn't registered yet).
 func ensureOwnProperty(propID, name string, x, y float64) (string, error) {
 	if propID != "" {
-		if _, ok := propertyByID(propID); !ok {
+		p, ok := propertyByID(propID)
+		if !ok {
 			return "", errors.New("no such property")
 		}
-		return propID, nil
+		return p.ID, nil // (2.5.0) the property it is now (an old record's ID gives the one it's part of)
 	}
 	if strings.TrimSpace(name) == "" || x == 0 && y == 0 {
 		return "", errors.New("a place (its name and where it is) is needed")
@@ -262,7 +263,7 @@ func ensureOwnProperty(propID, name string, x, y float64) (string, error) {
 func setBuildingOwner(propID, owner, how string) (string, error) {
 	worldEnsure()
 	wrMu.Lock()
-	p := wr.Props[propID]
+	p := canonicalPropertyLocked(propID)
 	if p == nil {
 		wrMu.Unlock()
 		return "", errors.New("no such property")
@@ -281,6 +282,7 @@ func setBuildingOwner(propID, owner, how string) (string, error) {
 		wrMu.Unlock()
 		return ownerNameLocked(owner), nil
 	}
+	noteFormerCommercialLocked(p.ID) // (2.5.4) who knew whom through it: still acquaintances after the sale
 	p.PrevOwnerID, p.PrevOwnerType = cur, eff.OwnerType
 	p.OwnerID, p.OwnerType, p.OwnerConfirmed, p.OwnershipSource = owner, ownerTypeFor(owner), true, how
 	if !strings.HasPrefix(how, "sale:") && !strings.HasPrefix(how, "purchase:") { // (2.4.5) sales note their own, with the price
@@ -341,6 +343,7 @@ func setBusinessOwner(propID, bizID, owner, how string) (string, string, error) 
 		wrMu.Unlock()
 		return n, b.Name, nil
 	}
+	noteFormerCommercialLocked(p.ID) // (2.5.4)
 	b.PrevOwnerID = cur
 	if b.ManagerID != "" && b.ManagerID == cur { // the owner who ran it themselves goes with it
 		b.PrevManagerIDs = appendUniq(b.PrevManagerIDs, cur)
@@ -407,8 +410,8 @@ func playerHoldings() []holding {
 	defer wrMu.Unlock()
 	var out []holding
 	for _, id := range wrSortedPropIDsLocked() {
-		var p WRProperty
-		if !effectiveLocked("property", id, &p) {
+		p, ok := effectivePropLocked(id)
+		if !ok {
 			continue
 		}
 		if p.OwnerID == "player" {
@@ -509,7 +512,7 @@ func sellToNPCWhat(n NPC, place string, price int, what string) (string, error) 
 	}
 	addMemory(n.Key, fmt.Sprintf("You bought %s from %s for $%s: it's yours now.", sold, playerName(), commas(price)))
 	wrMu.Lock() // (2.4.5) the sale on the building's record (what was sold, to whom, for how much)
-	if b := wr.Props[h.propID]; b != nil {
+	if b := canonicalPropertyLocked(h.propID); b != nil {
 		kind := "business"
 		if h.bizID == "" {
 			kind = "building"
@@ -691,6 +694,9 @@ func closeSeverBooksIfNotYours(name string) {
 	wrMu.Lock()
 	still := false
 	for _, p := range wr.Props {
+		if p.AliasOf != "" { // (2.5.0) an old record of a place that's one property now
+			continue
+		}
 		for _, b := range p.Businesses {
 			still = still || b.Operator == "player" && strings.EqualFold(b.Name, name)
 		}

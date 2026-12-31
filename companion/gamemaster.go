@@ -91,11 +91,17 @@ func eligibleForGM(p Ped, s *Snapshot) bool {
 	if (p.Follower || p.Guard) && C().CrouchSilence && s.Player.Stealth {
 		return false // (2.1.90) you're crouched: your companions keep quiet
 	}
+	if recklessRideNow(s, p) {
+		return false // (2.5.5) a wild ride or a crash: they react to that (mood reactions), no scene about something else
+	}
 	if _, agg := aggressorOf(p.ID); agg {
 		return false // (2.1.96) people who came to hurt someone don't stop for a chat about the weather
 	}
 	if _, vis := bizLive.Load(p.ID); vis {
 		return false // (2.1.96) nor business visitors, who are here for something
+	}
+	if activityEngaged(p.ID) {
+		return false // (2.5.8) a companion mingling (walking up to someone, talking) or the one they're with: no other scene
 	}
 	return p.Human && !p.Dead && !p.Combat && !p.Flee && !p.Ragdoll && !unconscious(p) && !p.Shoot && !p.Prot && s.distToPlayer(p) <= nearbyR() &&
 		!(justPlacedNear(p.ID) && s.distToPlayer(p) > 6) // (2.0.38) someone just put near you: you go to them
@@ -322,6 +328,14 @@ func gmConversation() bool {
 		publish("gm", "Game Master", "No scene between "+na.Name+" and "+nb.Name+": \""+topic+"\" is about what "+playerName()+" just said, and "+playerName()+" is right here", nil)
 		return true
 	}
+	// (2.5.5) checked again now: someone who got frightened while the scene was being planned (Kendra ran off in a
+	// panic, then had a gun on her, and still chatted about fast food) reacts to that instead: no scene
+	for _, id := range []string{pr.a.ID, pr.b.ID} {
+		if why, af := afraidState(id); af {
+			publish("gm", "Game Master", "No scene between "+na.Name+" and "+nb.Name+": "+npcName(id)+" is frightened ("+why+")", nil)
+			return true
+		}
+	}
 	publish("gm", "Game Master", "Scene: "+na.Name+" and "+nb.Name+map[bool]string{true: " — " + topic, false: ""}[topic != ""], nil)
 	maskID := pr.a.ID // neither of them knows the player's name: the scene doesn't either
 	if knowsPlayerName(pr.a.ID) || knowsPlayerName(pr.b.ID) {
@@ -337,6 +351,9 @@ func gmConversation() bool {
 	}
 	// people neither of them knows: by their look, not their name
 	gmEvents := devText + eventLines(planEvents)
+	if tp := gmSharedHistoryTopic(na, nb); tp != "" { // (2.5.5) two people with real history may talk about it
+		scene += "\n" + tp
+	}
 	if sit := gmSituationText(pr.a.ID, pr.b.ID); sit != "" { // (2.2.29) the situation as each of them knows it
 		scene += "\n(What's going on, as each of them knows it:\n" + sit + ")"
 	}
@@ -355,7 +372,7 @@ func gmConversation() bool {
 		heard = mb(ma(heard))
 		topic = mb(ma(topic)) // (2.1.94) the topic named people too ("Renee Pierce's horn honking")
 	}
-	out, err := chatL("default", maskPlayerName(maskID, []Msg{{Role: "user", Content: renderPrompt("gm_conversation.tmpl", map[string]any{
+	out, err := chatLTask("gamemaster_dialogue", "default", maskPlayerName(maskID, []Msg{{Role: "user", Content: renderPrompt("gm_conversation.tmpl", map[string]any{
 		"Setting": renderPrompt("setting.tmpl", nil), "Player": playerName(), "World": worldContext(s), "Scene": scene,
 		"Events": gmEvents, "Heard": heard, "A": bioA, "B": bioB, "Topic": topic,
 		"MannerA": mannerFor(na, pr.a.ID), "MannerB": mannerFor(nb, pr.b.ID),
@@ -365,6 +382,12 @@ func gmConversation() bool {
 	if err != nil {
 		publish("system", "", "Game Master AI error: "+err.Error(), nil)
 		return true
+	}
+	for _, id := range []string{pr.a.ID, pr.b.ID} { // (2.5.5) and once the lines are written
+		if why, af := afraidState(id); af {
+			publish("gm", "Game Master", "Scene between "+na.Name+" and "+nb.Name+" not played: "+npcName(id)+" is frightened ("+why+")", nil)
+			return true
+		}
 	}
 	gmCall := lastCallFor(na.Name + " & " + nb.Name)
 	lines := parseGMLines(out, maxLines)
@@ -441,6 +464,10 @@ func gmConversation() bool {
 		if p0Active.Load() > 0 {
 			break // the player started talking: the overheard scene stops
 		}
+		if !fromAgency && reactionWaiting() { // (2.5.5) someone has something to react to: the scene gives way
+			publish("gm", "Game Master", "Scene between "+na.Name+" and "+nb.Name+" stopped: a reaction is waiting", nil)
+			break
+		}
 		if stop, why := sceneInterrupted(pr.a.ID, pr.b.ID, startHP, sceneAt); stop { // (2.1.40) not carrying on through it
 			publish("gm", "Game Master", "Scene between "+na.Name+" and "+nb.Name+" stopped: "+why, nil)
 			break
@@ -460,6 +487,11 @@ func gmConversation() bool {
 		}
 		l.text = naturalizeUnknownReferences(id, to, l.text)                                                                                              // (2.1.94) no names of people they don't know
 		l.text = capRoleplay(npcSnapshot(id), stripSpokenNumber(npcSnapshot(id), tameSpanish(npcSnapshot(id), tameFillers(npcSnapshot(id), l.text)), "")) // (1.25) the same filler limits as one-on-one talk; (2.0.61) no phone numbers
+		if t2, ok := cleanGeneratedLine("gamemaster_dialogue", n.Key, n.Name, l.text); ok {                                                               // (2.5.5) before it's remembered
+			l.text = t2
+		} else {
+			l.text = ""
+		}
 		if l.text == "" {
 			continue
 		}
@@ -483,6 +515,7 @@ func gmConversation() bool {
 			go shoutHeard(id, other, l.text)
 		}
 		sayToneAndWait(id, n.Name, l.text, l.tone, n)
+		go experienceLineDelivered(id, other, l.text, nil) // (2.5.5) a scene line said is a social experience too
 	}
 	gmPairMu.Lock()
 	if len(gmPairHistory[key]) > 16 {
@@ -678,6 +711,24 @@ func runGMFollowers() {
 				continue
 			}
 		}
+		// (2.5.4) something they lived through that's still worth a word (after a fight, a crash, a death), or now
+		// and then a shared experience: grounded topics first, through the same speech queue
+		if tp, a, b := planExperienceTopic(comps, freeIDs, s); tp != nil {
+			if !happening {
+				gmIdleTalkAt = time.Now()
+			}
+			markExperienceTopicDiscussed(tp)
+			trig := experienceTopicTrigger(tp)
+			publish("gm", "Game Master", npcName(a)+": "+tp.TopicDirection+" ("+strings.Join(tp.EpisodeIDs, ",")+")", nil)
+			expLog("experience-topic", npcName(a)+" offered "+tp.ID)
+			requestSpeak(P1Directed, "gmf", trig, 0, func(t *SpeechTurn) {
+				if unpromptedHeld(a, "check-in") {
+					return
+				}
+				npcRespondT(a, b, trig, 1, t)
+			})
+			continue
+		}
 		// (2.1.35) Agency lined something up in the background: this check-in uses it (a topic one of them
 		// raises, or two of them talking), instead of the Game Master's own guess and its decision call
 		{
@@ -854,4 +905,26 @@ func gmPairLines(key string) []string {
 	gmPairMu.Lock()
 	defer gmPairMu.Unlock()
 	return append([]string(nil), gmPairHistory[key]...)
+}
+
+// gmSharedHistoryTopic (2.5.5): something the pair really lived through together (only what both know of it),
+// offered now and then: they may bring it up, or talk about anything else.
+func gmSharedHistoryTopic(a, b NPC) string {
+	if !expOn() || !C().ExpSharedRecall || a.Key == "" || b.Key == "" || rand.Float64() > 0.35 {
+		return ""
+	}
+	tp := planSharedExperienceTopic(a, b.Key)
+	if tp == nil {
+		return ""
+	}
+	var facts []string
+	for _, id := range tp.EpisodeIDs {
+		for _, f := range knownExperienceFactsIntersection(id, a.Key, b.Key) {
+			facts = append(facts, strings.TrimSuffix(f.Text, "."))
+		}
+	}
+	if len(facts) == 0 {
+		return ""
+	}
+	return "(Something " + a.Name + " and " + b.Name + " both lived through, as both know it: " + strings.Join(facts, "; ") + ". They may bring it up if it fits; otherwise anything else. Never invent more of it.)"
 }

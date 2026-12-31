@@ -28,7 +28,44 @@ const (
 	menuFree    = "Let Go"
 	menuAnim    = "Anims"
 	menuBack    = "Back"
+
+	// (2.5.7) on somebody who isn't with the player (Interact)
+	menuFollow  = "Follow Me"
+	menuContact = "Get Contact"
+
+	// (2.5.3) the Orders and Social pages (companionorders.go)
+	menuOrders = "Orders"
+	menuSocial = "Social..."
+	menuLoot   = "Loot & Bags" // (2.5.8) no longer in the menu (its orders stay for F3 and the API)
+	// (2.5.8) Orders → Activities... (companionactivities.go): answered out loud by the companion
+	menuActivities = "Activities..."
+	menuMingle     = "Mingle"
+	menuSandbox    = "Sandbox"
+	menuMakePlan   = "Make a Plan"
+	menuInvite     = "Invite Friend"
+	menuVehicles   = "Vehicles"
+	menuDriving    = "Driving"
+	menuAnimations = "Animations" // Social's way into the page of animations (menuAnim)
 )
+
+// menuOrderPages (2.5.3): what each Orders page holds (labels from orderLabel), in order.
+var menuOrderPages = map[string][]string{
+	menuVehicles: {OrderBringMyCar, OrderOrderMyCar, OrderSellCar},
+	menuDriving:  {OrderFollowByCar, OrderTakeWheel},
+}
+
+// menuOrderOf: the order a menu choice on that page is ("" none).
+func menuOrderOf(page, pick string) string {
+	if page == menuOrders && pick == orderLabel[OrderComeBack] {
+		return OrderComeBack
+	}
+	for _, t := range menuOrderPages[page] {
+		if orderLabel[t] == pick {
+			return t
+		}
+	}
+	return ""
+}
 
 // the pages of Anims: what is read on the screen, and the animation it plays
 var menuAnims = map[string][][2]string{
@@ -78,10 +115,11 @@ func onCompanionMenuUp(line []byte) {
 	}
 }
 
-// companionMenuPeople: who has the option: those with the player, near, on foot. In a fight too, theirs or the player's:
-// then the menu holds the hand-overs only (the plugin says so with each choice, "fight").
+// companionMenuPeople: who has the option: those with the player, near. In a fight too, theirs or the player's:
+// then the menu holds the hand-overs only (the plugin says so with each choice, "fight"). (2.5.7) In a car too, theirs
+// or the player's: then only what can be done from a car (menuInCar).
 func companionMenuPeople(s *Snapshot) []string {
-	if s == nil || s.Player.Veh {
+	if s == nil {
 		return nil
 	}
 	var l []string
@@ -96,14 +134,53 @@ func companionMenuPeople(s *Snapshot) []string {
 	return append(l, aidDownPeople(s, 8-len(l))...) // down or dead: "Revive" (aidmenu.go)
 }
 
-// menuReach: near, on foot, and nobody the story needs.
+// menuReach: near, and nobody the story needs. (2.5.7) Sitting in a car counts (the plugin opens the menu on someone
+// in a car when he aims at them with the focus button held).
 func menuReach(s *Snapshot, p Ped) bool {
-	return !p.Dead && !p.Veh && !p.Prot && p.Human && p.PC == 0 && s.distToPlayer(p) <= companionMenuRange
+	return !p.Dead && !p.Prot && p.Human && p.PC == 0 && s.distToPlayer(p) <= companionMenuRange
+}
+
+// menuInCar (2.5.7): they or the player are in a vehicle: hand-overs, holding hands and the two-person animations
+// can't be done through a car, so those buttons stay empty; orders, Follow Me and Get Contact stay.
+func menuInCar(s *Snapshot, id string) bool {
+	if s == nil {
+		return false
+	}
+	p, ok := s.ped(id)
+	return s.Player.Veh || (ok && p.Veh)
+}
+
+// (2.5.8) Give... and Take... stay in a car: a gun changes hands without the hand-over animation (menuMoveGun), and
+// Take Bag waits until you're both out of the car (the bag is a carried object: the game carries it on foot only).
+var menuNotInCar = map[string]bool{menuItem: true, menuSocial: true, menuAnim: true, menuAnimations: true,
+	menuHold: true, menuFree: true, aidZombix: true, menuGiveBag: true,
+	menuMingle: true, menuSandbox: true} // (2.5.8) on foot only; Make a Plan and Invite Friend work from a seat
+
+func menuCarPage(l []string) []string { return menuCarPageFor("", l) }
+
+// menuCarPageFor: the page as it is in a car (nil: nothing on it can be done from there).
+func menuCarPageFor(page string, l []string) []string {
+	if page == menuAnim || menuAnims[page] != nil || page == menuSocial {
+		return nil
+	}
+	out := make([]string, len(l))
+	any := false
+	for i, x := range l {
+		if !menuNotInCar[x] {
+			out[i] = x
+			any = any || (x != "" && x != menuBack)
+		}
+	}
+	if !any {
+		return nil
+	}
+	return out
 }
 
 // syncCompanionMenu: with every snapshot; said again every 10 s, for a plugin that was loaded anew.
 func syncCompanionMenu(s *Snapshot) {
-	aidTrack(s) // who is with him, and since when anybody is down (aidmenu.go)
+	aidTrack(s)     // who is with him, and since when anybody is down (aidmenu.go)
+	bagQueueTick(s) // (2.5.8) a Take Bag asked for in a car
 	var l []string
 	if C().CompanionMenu {
 		l = companionMenuPeople(s)
@@ -142,20 +219,32 @@ func menuPage(page string, adult, holding bool, has func(string) bool) []string 
 		return append(l, menuBack)
 	}
 	switch {
-	case page == menuTop:
-		l := []string{menuItem, menuGives, menuTakes}
+	case page == menuTop: // (2.5.3) Give Item | Give... | Take... | Orders | Social...
+		l := []string{menuItem, menuGives, menuTakes, menuOrders}
 		if !adult {
 			return l
 		}
+		return append(l, menuSocial)
+	case page == menuSocial && adult:
 		if holding {
-			return append(l, menuFree, menuAnim)
+			return pad([]string{menuFree, menuAnimations})
 		}
-		return append(l, menuHold, menuAnim)
-	case page == menuOthers: // Anims on the same button as in the other one
+		return pad([]string{menuHold, menuAnimations})
+	case page == menuOrders: // (2.5.8) Activities... in place of Loot & Bags
+		return []string{menuActivities, menuVehicles, menuDriving, orderLabel[OrderComeBack], menuBack}
+	case page == menuActivities: // (2.5.8) requests answered in words, not plain orders
+		return []string{menuMingle, menuSandbox, menuMakePlan, menuInvite, menuBack}
+	case menuOrderPages[page] != nil:
+		var l []string
+		for _, t := range menuOrderPages[page] {
+			l = append(l, orderLabel[t])
+		}
+		return pad(l)
+	case page == menuOthers: // Anims on the same button as in the other one; (2.5.7) Follow Me and Get Contact
 		if !adult {
 			return []string{menuItem}
 		}
-		return []string{menuItem, "", "", "", menuAnim}
+		return []string{menuItem, menuFollow, menuContact, "", menuAnim}
 	case page == aidPage: // somebody down or dead (aidmenu.go)
 		return []string{aidAdrenaline}
 	case page == menuGives:
@@ -183,10 +272,20 @@ func menuNext(page, pick string) string {
 		return menuOthers
 	case page == "" && pick == aidPage:
 		return aidPage
-	case page == "" && pick == menuTop, pick == menuBack && (page == menuAnim || page == menuGives || page == menuTakes):
+	case page == "" && pick == menuTop, pick == menuBack && (page == menuAnim || page == menuGives || page == menuTakes || page == menuOrders || page == menuSocial):
 		return menuTop
-	case page == menuTop && (pick == menuGives || pick == menuTakes):
+	case page == menuTop && (pick == menuGives || pick == menuTakes || pick == menuOrders || pick == menuSocial):
 		return pick
+	case page == menuOrders && menuOrderPages[pick] != nil:
+		return pick
+	case page == menuOrders && pick == menuActivities: // (2.5.8)
+		return menuActivities
+	case page == menuActivities && pick == menuBack:
+		return menuOrders
+	case pick == menuBack && menuOrderPages[page] != nil:
+		return menuOrders
+	case page == menuSocial && pick == menuAnimations:
+		return menuAnim
 	case pick == menuBack && page == menuGive:
 		return menuGives
 	case pick == menuBack && page == menuTake:
@@ -263,11 +362,18 @@ func onCompanionMenu(line []byte) {
 		if next == menuTop || next == menuOthers { // as they are now: they may have joined or left meanwhile
 			next = root
 		}
+		if next == menuTop && m.Page == menuAnim { // (2.5.3) a companion's animations are on Social: Back goes there
+			next = menuSocial
+		}
 		cmMu.Lock()
 		holding := cmHand == m.ID
 		cmMu.Unlock()
 		has := func(name string) bool { _, ok := menuAnimation(name); return ok }
-		if l := aidPageFor(currentWorld(), next, menuPage(next, !m.Fight && pairedAgeOK(m.ID) == "", holding, has)); l != nil {
+		l := aidPageFor(currentWorld(), next, menuPage(next, !m.Fight && pairedAgeOK(m.ID) == "", holding, has))
+		if l != nil && menuInCar(currentWorld(), m.ID) {
+			l = menuCarPageFor(next, l) // (2.5.7) only what works through a car
+		}
+		if l != nil {
 			sendCmd("PMPAGE", m.ID, next, companionMenuLabels(next, l))
 			if root == menuOthers {
 				sendCmd("ACT", "face", m.ID, noID, "") // a passer-by stops and turns to the player; who sits or leans only looks
@@ -294,12 +400,29 @@ func menuDo(id, page, pick string) {
 	if s == nil || n.Key == "" {
 		return
 	}
+	if page == menuActivities { // (2.5.8) asked of them in words: they answer, and only a heard yes starts it
+		if isCompanionActivityPick(pick) {
+			if !isCompanionNow(s, id) || n.ID != id {
+				return // a reused handle: never someone else
+			}
+			requestCompanionActivity(n, pick)
+		}
+		return
+	}
 	if a := menuPicked(page, pick); a != "" {
 		menuPlay(s, n, a)
 		return
 	}
 	if page == menuTake || page == menuGive {
 		menuMoveGun(n, page, menuGunPicked(id, page, pick))
+		return
+	}
+	if pick == menuTakeBag && menuInCar(s, id) { // (2.5.8) in a car: once you're both out
+		queueBagBack(n)
+		return
+	}
+	if t := menuOrderOf(page, pick); t != "" {
+		menuExecuteCompanionOrder(n, id, t)
 		return
 	}
 	switch pick {
@@ -490,3 +613,31 @@ func holdActions() []*ActionDef {
 }
 
 func init() { actionDefs = append(actionDefs, holdActions()...) }
+
+// menuExecuteCompanionOrder (2.5.3): an order picked in the menu, for the very person it was picked on (their record
+// still has that body: a handle the game gave to someone else meanwhile is nobody's order).
+func menuExecuteCompanionOrder(n NPC, id, typ string) {
+	if n.ID != id || n.Key == "" {
+		docWrite("ui", "The menu's order "+orderLabel[typ]+": that person's body changed meanwhile: not done")
+		return
+	}
+	if _, err := startCompanionOrder(n.Key, typ, OrderParameters{Source: "menu"}); err != nil {
+		docWrite("ui", "The menu on "+n.Name+": "+orderLabel[typ]+": not done: "+err.Error())
+		uiToast(orderLabel[typ] + ": " + shortWhy(err.Error()))
+	}
+}
+
+// shortWhy: the first part of a reason, short enough for a notice (the whole of it is on F3 and the dashboard).
+func shortWhy(why string) string {
+	if strings.HasPrefix(why, "not possible") {
+		if i := strings.Index(why, ":"); i > 0 {
+			return why[:i]
+		}
+	}
+	if len(why) > 110 {
+		if i := strings.LastIndex(why[:110], " "); i > 40 {
+			return why[:i] + "..."
+		}
+	}
+	return why
+}

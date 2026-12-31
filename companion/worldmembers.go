@@ -327,7 +327,7 @@ func buildColleagues() *colIndex {
 	pools := colPools(x, people)
 
 	kept := map[string][]string{}
-	if b, err := os.ReadFile(colleaguesFile()); err == nil {
+	if b, err := readSave(colleaguesFile()); err == nil {
 		_ = json.Unmarshal(b, &kept)
 	}
 	link := func(a, b string) {
@@ -393,6 +393,23 @@ func buildColleagues() *colIndex {
 			}
 		}
 	}
+	// (2.5.4) the ownership network: co-owners, landlords' people and their tenants' leaders, officials and fellow
+	// investors. Every pair, both ways (no colleaguesMin limit), across organizations; kept in colleagues.json like
+	// the rest (they still know each other after a sale), shown as current only while it is
+	for _, ce := range commercialColleagueEdges() {
+		a, b := canon(strings.TrimPrefix(ce.From, "vn:")), canon(firstNonEmpty(ce.Other.VN, ce.Other.ID))
+		if a == "" || b == "" || a == b {
+			continue
+		}
+		link(a, b)
+		dup := false
+		for _, y := range x.know[a] {
+			dup = dup || canon(firstNonEmpty(y.VN, y.ID)) == b
+		}
+		if !dup {
+			x.know[a] = append(x.know[a], ce.Other)
+		}
+	}
 	out := map[string][]string{}
 	for a, m := range x.edges {
 		for b := range m {
@@ -405,10 +422,7 @@ func buildColleagues() *colIndex {
 	if b, err := json.Marshal(out); err == nil {
 		if old, _ := os.ReadFile(colleaguesFile()); string(old) != string(b) {
 			_ = os.MkdirAll(chainDir(), 0o755)
-			tmp := colleaguesFile() + ".tmp"
-			if os.WriteFile(tmp, b, 0o644) == nil {
-				_ = os.Rename(tmp, colleaguesFile())
-			}
+			_ = writeSave(colleaguesFile(), b)
 		}
 	}
 	colNow.Store(x)
@@ -645,7 +659,7 @@ func colleagueNote(n NPC, said string) string {
 	if len(named) > colleaguesShown {
 		named = named[:colleaguesShown]
 	}
-	return "[PEOPLE YOU KNOW IN IT] " + colleagueText(named) + ". You know them by name and what they do, through it: that alone doesn't make them friends. " +
+	return "[PEOPLE YOU KNOW IN IT] " + colleagueText(named) + ". You know them by name and what they do, through it (your organization, your business or your buildings): that alone doesn't make them friends. " +
 		"Name only these (or people you know otherwise) when asked who you know in it; never make a name up."
 }
 

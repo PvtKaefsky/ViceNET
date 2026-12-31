@@ -138,5 +138,24 @@ func waitForProcessExit(pid int) {
 			}
 		}
 	}
-	procWaitForSingleObj.Call(h, 0xFFFFFFFF)
+	// (2.5.3) the wait's own result: only WAIT_OBJECT_0 is the game ending. A failed wait (WAIT_FAILED, anything
+	// else) isn't: then the pipe going quiet for a minute decides, as when the process can't be opened.
+	for {
+		r, _, e := procWaitForSingleObj.Call(h, 0xFFFFFFFF)
+		if r == 0 { // WAIT_OBJECT_0
+			logf("the game process %d ended", pid)
+			return
+		}
+		logf("watching the game process %d: wait returned 0x%X (%v); watching the pipe instead", pid, r, e)
+		for {
+			time.Sleep(10 * time.Second)
+			worldMu.RLock()
+			gone := !connected && time.Since(lastSnapAt) > 60*time.Second && !lastSnapAt.IsZero()
+			worldMu.RUnlock()
+			if gone {
+				logf("the game process %d: no connection for a minute: treated as closed", pid)
+				return
+			}
+		}
+	}
 }

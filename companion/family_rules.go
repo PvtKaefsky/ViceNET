@@ -191,10 +191,7 @@ func assignFamilyAge(n NPC, age int) (NPC, error) {
 			return n, fmt.Errorf("no suitable adult model for age %d", age)
 		}
 	}
-	now := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
-	if s := currentWorld(); s != nil && s.Clock.Yr > 1900 {
-		now = time.Date(s.Clock.Yr, time.Month(s.Clock.Mon), s.Clock.Day, 0, 0, 0, 0, time.UTC)
-	}
+	now := gameDateOrStart() // ages.go
 	n.Age, n.DOB, n.FamilyAgeLocked = age, now.AddDate(-age, 0, 0).Format("2006-01-02"), true
 	n.ModelName, n.ModelKey = model, modelKeyOf(model)
 	return n, nil

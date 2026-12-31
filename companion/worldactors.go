@@ -9,7 +9,6 @@ package main
 
 import (
 	"fmt"
-	"math"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -658,7 +657,8 @@ func worldOnDeath(vn, how string) {
 		changes = append(changes, change{o.ID, v.Name, next})
 	}
 	bizChanges := businessOnDeathLocked(ids, how) // (2.3.6) a business owner or manager who died: replaced (never revived)
-	if len(vacated) > 0 || len(changes) > 0 || left || len(bizChanges) > 0 {
+	owned := corporateOwnersOnDeathLocked(ids)    // (2.5.4) a shareholder who died: their share goes on to others
+	if len(vacated) > 0 || len(changes) > 0 || left || len(bizChanges) > 0 || owned {
 		saveWorldLocked()
 	}
 	wrMu.Unlock()
@@ -803,28 +803,37 @@ func propertyAtZ(x, y, z float64, name string, near float64) (WRProperty, bool) 
 	worldEnsure()
 	wrMu.Lock()
 	defer wrMu.Unlock()
-	if p := matchPropertyLocked(x, y, z, name, near); p != nil {
+	// (2.5.0) by identity: found for certain, or made (with everything known about it); an uncertain match
+	// (an equivalent name close by) is neither: no second owner made over a doubt
+	m := resolvePropertyLocked(PropertyLookup{Name: name, X: x, Y: y, Z: z, Near: near})
+	switch m.Confidence {
+	case PlaceMatchVerified:
 		var e WRProperty
-		effectiveLocked("property", p.ID, &e)
-		return e, true
+		ok := effectiveLocked("property", m.PropertyID, &e)
+		return e, ok
+	case PlaceMatchPossible:
+		return WRProperty{}, false
 	}
 	if name == "" {
 		return WRProperty{}, false
 	}
-	p := newPropertyLocked(name, x, y)
-	if z != 0 {
-		p.Z = z
+	p := createCanonicalPropertyLocked(PropertyLookup{Name: name, X: x, Y: y, Z: z})
+	if p == nil {
+		return WRProperty{}, false
 	}
 	var e WRProperty
-	effectiveLocked("property", p.ID, &e)
-	return e, true
+	ok := effectiveLocked("property", p.ID, &e)
+	return e, ok
 }
 
-// propertyByID: one property as it is now (overrides applied).
+// propertyByID: one property as it is now (overrides applied). (2.5.0) An old ID gives the property it's part of.
 func propertyByID(id string) (WRProperty, bool) {
 	worldEnsure()
 	wrMu.Lock()
 	defer wrMu.Unlock()
+	if id = canonicalPropertyIDLocked(id); id == "" {
+		return WRProperty{}, false
+	}
 	var e WRProperty
 	ok := effectiveLocked("property", id, &e)
 	return e, ok
@@ -832,62 +841,31 @@ func propertyByID(id string) (WRProperty, bool) {
 
 // matchPropertyLocked: the registered property this is (see propertyAt), or nil.
 func matchPropertyLocked(x, y, z float64, name string, near float64) *WRProperty {
-	ids := make([]string, 0, len(wr.Props))
-	for id := range wr.Props {
-		ids = append(ids, id)
+	// (2.5.0) by identity (see property_identity.go): the property's place-list ID, source record, a name it's
+	// registered under, an equivalent name at the same spot; with no name, the nearest within `near`. An uncertain
+	// match (an equivalent name close by) is returned too, so nothing new is made over it.
+	m := resolvePropertyLocked(PropertyLookup{Name: name, X: x, Y: y, Z: z, Near: near})
+	if m.Confidence == PlaceMatchNone {
+		return nil
 	}
-	sort.Strings(ids) // deterministic: the lower ID wins a tie
-	heightOK := func(p *WRProperty) bool { return z == 0 || p.Z == 0 || math.Abs(p.Z-z) <= 8 }
-	// (2.4.9) a record that's the same place as another counts as that one
-	alias := func(p *WRProperty) bool { return p.AliasOf != "" && wr.Props[p.AliasOf] != nil }
-	if name != "" {
-		var best *WRProperty
-		bd := 80.0
-		for _, id := range ids {
-			p := wr.Props[id]
-			if alias(p) {
-				continue
-			}
-			same := strings.EqualFold(p.Place, name) || strings.EqualFold(p.Name, name)
-			d := wrDist(p.X, p.Y, x, y)
-			// (2.4.9) or the same place under the game's name / the place list's name ("Fleeca - Tequesta",
-			// "Fleeca"), close by
-			if !same && d <= samePlaceM && (samePlaceNames(p.Name, name, p.District) || samePlaceNames(p.Place, name, p.District)) {
-				same = true
-			}
-			if !same {
-				continue
-			}
-			if p.X == 0 && p.Y == 0 {
-				continue
-			}
-			if d < bd && heightOK(p) {
-				best, bd = p, d
-			}
-		}
-		return best // a named place: only a record of that name (nothing else nearby is it)
-	}
-	var best *WRProperty
-	bd := near
-	for _, id := range ids {
-		p := wr.Props[id]
-		if p.X == 0 && p.Y == 0 || !heightOK(p) || alias(p) {
-			continue
-		}
-		if d := wrDist(p.X, p.Y, x, y); d < bd {
-			best, bd = p, d
-		}
-	}
-	return best
+	return wr.Props[m.PropertyID]
 }
 
 // newPropertyLocked: a property for a place nobody registered: an owner from its kind and district (an investor
 // who owns several in the district gets them all: a portfolio), never a government by guesswork.
 func newPropertyLocked(name string, x, y float64) *WRProperty {
+	return newPropertyAtLocked(name, x, y, 0)
+}
+
+// newPropertyAtLocked (2.5.0): with its height, set before it's first saved.
+func newPropertyAtLocked(name string, x, y, z float64) *WRProperty {
+	if p := createCanonicalPropertyLocked(PropertyLookup{Name: name, X: x, Y: y, Z: z}); p != nil {
+		return p
+	}
 	id := wrNewIDLocked("prop")
 	district := districtAt(x, y)
 	typ := propertyTypeOf(name)
-	p := &WRProperty{ID: id, Name: name, Type: typ, Access: "public", X: x, Y: y, District: district, Place: name,
+	p := &WRProperty{ID: id, Name: name, Type: typ, Access: "public", X: x, Y: y, Z: z, District: district, Place: name,
 		Source: "procedural", Persistent: true, CreatedAt: wrNow(), OwnershipSource: "procedural"}
 	if typ == "residence" {
 		p.Access = "private_residence"
@@ -970,6 +948,8 @@ func corporationForLocked(district, seed, kind string) string {
 		dir := newLazyActorLocked("director:"+id, "Corporate Director", id, "", "wealthy")
 		wr.Orgs[id].LeaderID = dir.ID
 		wr.Orgs[id].Roles[dir.ID] = "director"
+		// (2.5.4) its owners, now and once: the director and two or more of the district's investors
+		_, _ = ensureOwnersLocked(wr.Orgs[id], district, 1)
 		go worldEvent("organization.created", map[string]any{"organizationId": id, "type": typ, "source": "procedural"}, "")
 	}
 	return id

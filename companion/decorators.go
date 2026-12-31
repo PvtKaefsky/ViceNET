@@ -321,6 +321,8 @@ func actorInfo(id string) map[string]any {
 		m["speechStyle"] = n.Bio.SpeechStyle
 	}
 	m["numberTalkOK"] = numberTalkOK(*n) && !attackedPlayerRecently(n.Key) // (2.0.61) GiveContactToPlayer
+	m["canDriveTheirs"] = theirCarNear(p, *n, currentWorld()) != ""
+	m["drivesPlayer"] = drivesPlayer(currentWorld(), p.ID)
 	m["custAt"] = customerAt(id) != nil                                    // (2.2.11) ServeCustomer / TurnAwayCustomer
 	cuSelf := customerOf(id)
 	m["custSelf"] = cuSelf != nil && cuSelf.Stage == "talking" // CustomerDone
@@ -332,6 +334,9 @@ func actorInfo(id string) map[string]any {
 		m["bizOpen"] = false
 	}
 	m["holdsBag"] = holdsBag(*n)        // (2.2.45) they hold the player's bag: they can give it back
+	m["hasGun"] = hasGameWeapon(*n)     // (2.5.8) DrawWeapon / DropYourGun
+	m["mingleOK"] = activityAllowedFor(p, *n, currentWorld(), OrderMingle)
+	m["sandboxOK"] = activityAllowedFor(p, *n, currentWorld(), OrderSandbox)
 	_, lapsed := revivableQuest(n.VNID) // (2.2.47) an offer of theirs ran out lately
 	m["lapsedQuest"] = lapsed
 	_, onHangout := activeHangoutOf(n.Key) // (2.2.41) the hangout actions
@@ -496,6 +501,8 @@ func init() {
 	boolDeco("asked_along", "(2.2.34) The player (or one of their companions) asked them to come along in the last 2 minutes.", func(m map[string]any) bool { return jTruthy(m["askedAlong"]) })
 	boolDeco("with_player_or_asked", "(2.2.34) Already with the player, or asked to come along in the last 2 minutes.", func(m map[string]any) bool { return jTruthy(m["joinOK"]) })
 	boolDeco("knows_numbers", "Has other people's phone numbers (1.23).", func(m map[string]any) bool { return jTruthy(m["knowsNumbers"]) })
+	boolDeco("can_drive_player_car", "On foot with the player, whose own car is parked close by with nobody at the wheel.", func(m map[string]any) bool { return jTruthy(m["canDriveTheirs"]) })
+	boolDeco("drives_player", "At the wheel of the car the player is in.", func(m map[string]any) bool { return jTruthy(m["drivesPlayer"]) })
 	boolDeco("customer_at_counter", "(2.2.11) At work with a walk-in customer in front of them (ServeCustomer / TurnAwayCustomer).", func(m map[string]any) bool { return jTruthy(m["custAt"]) })
 	boolDeco("is_customer", "(2.2.11) A walk-in customer talking to the staff (CustomerDone).", func(m map[string]any) bool { return jTruthy(m["custSelf"]) })
 	boolDeco("mission_handover", "(2.2.11) Hands the player something for a mission step they're in (AcquireItem).", func(m map[string]any) bool { return jTruthy(m["questHandover"]) })
@@ -535,6 +542,10 @@ func init() {
 	boolDeco("others_nearby", "Someone other than the player close by (1.21).", func(m map[string]any) bool { return jTruthy(m["othersNearby"]) })
 	boolDeco("is_at_work", "Staff at work here, not a customer (1.17).", func(m map[string]any) bool { return jTruthy(m["atWork"]) })
 	boolDeco("is_armed", "Holding a weapon.", func(m map[string]any) bool { return jTruthy(m["isArmed"]) })
+	boolDeco("has_gun", "(2.5.8) Has a gun on them (in hand or put away: given by ViceNet, or seen on them).", func(m map[string]any) bool { return jTruthy(m["hasGun"]) })
+	boolDeco("armed_or_has_gun", "(2.5.8) Holding a weapon, or has a gun put away.", func(m map[string]any) bool { return jTruthy(m["isArmed"]) || jTruthy(m["hasGun"]) })
+	boolDeco("can_mingle", "(2.5.8) A companion who may go off on Mingle now (on foot, calm, nothing else needs them; asked to, or Settings allow it on their own).", func(m map[string]any) bool { return jTruthy(m["mingleOK"]) })
+	boolDeco("can_sandbox", "(2.5.8) A companion who may go off on Sandbox now (as Mingle).", func(m map[string]any) bool { return jTruthy(m["sandboxOK"]) })
 	boolDeco("is_fleeing", "Running away in fear.", func(m map[string]any) bool { return jTruthy(m["isFleeing"]) })
 	boolDeco("can_hear_player", "The game says they can hear the player right now (its own hearing check, within 40 m; 2.2.4).", func(m map[string]any) bool { return jTruthy(m["canHearPlayer"]) })
 	boolDeco("is_knocked_down", "Ragdolled / on the ground.", func(m map[string]any) bool { return jTruthy(m["isKnockedDown"]) })

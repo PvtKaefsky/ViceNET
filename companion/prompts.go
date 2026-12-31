@@ -185,6 +185,8 @@ func promptGroup(name string) string {
 	switch {
 	case strings.HasPrefix(name, "submodules/"):
 		return "Submodules"
+	case strings.HasPrefix(name, "prefixes/"):
+		return "System Prefixes" // (2.5.5) templates a System Prefix can use (never active by being here)
 	case strings.HasPrefix(name, "dialogue"), name == "setting", name == "reaction", name == "narration":
 		return "Dialogue"
 	case strings.HasPrefix(name, "decision"), name == "action_select", name == "action_scaffold", name == "emote_pick":

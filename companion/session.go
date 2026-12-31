@@ -184,9 +184,14 @@ func restoreOne(n NPC) bool {
 	if id == "" {
 		return false
 	}
+	gen := entityGenOf(n.Key)
 	time.Sleep(1500 * time.Millisecond)
 	// (2.3.1) dismissed (or killed) while they were being brought in: not made a companion again
 	if again, ok := personaByKey(n.Key); !ok || again.Deceased || !(again.Following || again.Guard) {
+		return false
+	} else if again.ID != id || entityGenOf(n.Key) != gen {
+		// (2.5.3) their body changed meanwhile (replaced, re-bound): that handle isn't theirs to set following
+		docWrite("lifecycle", fmt.Sprintf("restore %s: their body changed while being brought in (%s -> %s): not set following on the old one", n.Name, id, again.ID))
 		return false
 	}
 	x := npcSnapshot(id)
@@ -206,6 +211,9 @@ func restoreOne(n NPC) bool {
 func companionDropped(id string) bool {
 	n := npcSnapshot(id)
 	if n.VNID == "" || !(n.Following || n.Guard) {
+		return false
+	}
+	if isCompanionOnOrder(n.VNID) { // (2.5.3) away on an order you gave them: the order brings them back
 		return false
 	}
 	if s := currentWorld(); s != nil {

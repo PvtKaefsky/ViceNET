@@ -213,5 +213,17 @@ func Test_EVT_25_PlayersOwnWordWins(t *testing.T) {
 		r.State = "failed"
 	}
 	rideMu.Unlock()
-	eventually(t, "the marker is taken away", 5*time.Second, func() bool { return strings.Contains(g.markerAt(), "false") })
+	lookupsWait(t, "the ride ends", func() bool { return !hasPackage(driver.ID, BusyPackage) })
+}
+
+func Test_EVT_21_RepairShopByItsOwnName(t *testing.T) {
+	shopWorld(t)
+	before := currentWorld()
+	s := snap()
+	s.Player.X, s.Player.Y = 0, 0
+	setWorld(s)
+	t.Cleanup(func() { setWorld(before) })
+	if p, ok := resolvePlace("ближайший автосервис", ""); !ok || p.Name != "Stockyard Speedshop" {
+		t.Errorf("%q, %v", p.Name, ok)
+	}
 }

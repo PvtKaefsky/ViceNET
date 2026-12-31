@@ -157,7 +157,7 @@ func bizDecisionOK(ev *bizEvent, yes bool, forced bool) (bool, string) {
 		if yes && bizSaysYes(said) && !gunNegRe.MatchString(said) {
 			return true, ""
 		}
-		if !yes && bizRefusalRe.MatchString(said) {
+		if !yes && (bizRefusalRe.MatchString(said) || bizSaysNo(said)) { // (2.5.5) "nah", "no thanks", "I'll take my chances" too
 			return true, ""
 		}
 	}

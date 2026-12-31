@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -167,7 +168,7 @@ func Test_SPCH_9_HintsInTheClipsLanguage(t *testing.T) {
 	}
 	_, _ = playerSpeech(speechClip())
 	updateConfig(func(c *Config) { c.Language, c.STTLanguage = "en", "en" })
-	_, _ = transcribeHint(speechClip(), "Lucia", "en")
+	_, _ = transcribeContext(context.Background(), speechClip(), "Lucia", "en")
 	if want := []string{"Имена: Лусия.", "Names: Lucia."}; !slices.Equal(s.prompts, want) {
 		t.Errorf("prompts %q, want %q", s.prompts, want)
 	}
@@ -282,5 +283,50 @@ func Test_ENG_11_SpeechProviderAddress(t *testing.T) {
 		if err := call(); err == nil || !strings.Contains(err.Error(), "invalid character") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func Test_SPCH_19_AutomaticSpeechIsHeardInRussian(t *testing.T) {
+	s := withSTT(t, "stt_stub", "ru")
+	worldMu.Lock()
+	prev, wasConnected, stamp, move := world, connected, lastSnapAt, lastGTMove
+	focus := true
+	world, connected, lastSnapAt, lastGTMove = &Snapshot{FG: &focus}, true, time.Now(), time.Now()
+	worldMu.Unlock()
+	uiMu.Lock()
+	wasOpen := menuOpen
+	menuOpen = false
+	uiMu.Unlock()
+	mute := autoMuteUntil.Swap(0)
+	t.Cleanup(func() {
+		autoMuteUntil.Store(mute)
+		worldMu.Lock()
+		world, connected, lastSnapAt, lastGTMove = prev, wasConnected, stamp, move
+		worldMu.Unlock()
+		uiMu.Lock()
+		menuOpen = wasOpen
+		uiMu.Unlock()
+	})
+	updateConfig(func(c *Config) {
+		c.AutoSpeech, c.AIOn = true, true
+		for i := range c.Providers {
+			c.Providers[i].STT = c.Providers[i].STT || c.Providers[i].ID == "stt_stub"
+		}
+	})
+	s.reply = ""
+	m := autoMic{ctx: context.Background()}
+	for range 25 {
+		m.frame(micFrame(4000))
+	}
+	for range endSilence {
+		m.frame(micFrame(0))
+	}
+	for deadline := time.Now().Add(3 * time.Second); m.busy.Load() && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if want := []string{"ru"}; !slices.Equal(s.langs, want) {
+		t.Errorf("languages %q, want %q", s.langs, want)
 	}
 }

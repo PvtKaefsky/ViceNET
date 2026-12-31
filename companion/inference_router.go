@@ -55,6 +55,8 @@ type inferInfo struct {
 	Model      string
 	Ignore     []string // OpenRouter upstream slugs to skip for this call
 	Reason     string   // why this attempt was made (failover reason)
+	Task       string   // (2.5.5) the inference task (System Prefix scope; never the model routing)
+	NPCKey     string   // (2.5.5) the person it's for
 	firstAt    atomic.Int64
 	lastAt     atomic.Int64
 	chars      atomic.Int64
@@ -536,6 +538,8 @@ type dlgTurn struct {
 	Budget   int
 	used     atomic.Int32
 	spoken   atomic.Bool // words of this turn are committed to speech: never started over
+	Task     string      // (2.5.5) the inference task and the person (System Prefixes)
+	NPCKey   string
 	ctx      context.Context
 	cancel   context.CancelFunc
 }
@@ -692,7 +696,7 @@ func dialogueInfer(t *dlgTurn, prio int, role string, msgs []Msg, who string, on
 		if attempt > 1 && len(plan) > 1 && routeState(plan[1].provider, plan[1].model.Name, "") != "cooldown" {
 			rt = plan[1]
 		}
-		in := &inferInfo{Prio: prio, TurnID: t.ID, Attempt: attempt, Foreground: foreground, Provider: rt.provider, Model: rt.model.Name, Reason: rt.why}
+		in := &inferInfo{Prio: prio, TurnID: t.ID, Attempt: attempt, Foreground: foreground, Provider: rt.provider, Model: rt.model.Name, Reason: rt.why, Task: t.Task, NPCKey: t.NPCKey}
 		if attempt > 1 && rt.why == "" {
 			in.Reason = fmt.Sprint(lastErr)
 		}

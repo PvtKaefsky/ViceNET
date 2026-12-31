@@ -78,10 +78,20 @@ type WRProperty struct {
 	CatalogueFlags string `json:"catalogueFlags,omitempty"`
 	// (2.4.9) the same place registered twice under the game's name and the place list's name ("Mezzasega
 	// Espresso - Tequesta" and "Mezzasega Espresso"): this one is kept as it was, but counts as the other one
-	AliasOf     string `json:"aliasOf,omitempty"`
-	RentDaily   int    `json:"rentDaily,omitempty"`  // per game day from each tenant business (0: worked out)
-	RentEarned  int    `json:"rentEarned,omitempty"` // lifetime
-	RentPaidDay string `json:"rentPaidDay,omitempty"`
+	AliasOf string `json:"aliasOf,omitempty"`
+	// (2.5.0) its permanent identity: the other names it's known by, the source records it was matched to
+	// ("catalogue:L4868", "runtime:restaurants_and_bars:287D8848") and how ViceNet first came to know it (catalogue,
+	// native_runtime, automatic_building, dashboard, external_mod, existing_legacy: not who owns it)
+	Aliases         []string `json:"aliases,omitempty"`
+	SourceKeys      []string `json:"sourceKeys,omitempty"`
+	DiscoverySource string   `json:"discoverySource,omitempty"`
+	// (2.5.1) where the player walked in (learned when its interior was found from inside): its map marker
+	DoorX       float64 `json:"doorX,omitempty"`
+	DoorY       float64 `json:"doorY,omitempty"`
+	DoorZ       float64 `json:"doorZ,omitempty"`
+	RentDaily   int     `json:"rentDaily,omitempty"`  // per game day from each tenant business (0: worked out)
+	RentEarned  int     `json:"rentEarned,omitempty"` // lifetime
+	RentPaidDay string  `json:"rentPaidDay,omitempty"`
 	// (2.4.5) rent waiting to be paid in (the game didn't take it yet), the payment under way, the last days paid
 	RentPending  int         `json:"rentPending,omitempty"`
 	RentInFlight int         `json:"rentInFlight,omitempty"`
@@ -132,6 +142,9 @@ type WRBusinessRef struct {
 	AcquiredTxID     string `json:"acquisitionTransactionId,omitempty"`
 	PurchasePrice    int    `json:"purchasePrice,omitempty"`
 	IncludesProperty bool   `json:"includesProperty,omitempty"`
+	// (2.5.0) the other names this business is known by, and the source records it was matched to
+	Aliases    []string `json:"aliases,omitempty"`
+	SourceKeys []string `json:"sourceKeys,omitempty"`
 }
 
 // WROrg: any organization: government, department, party, campaign, corporation, gang, crew, institution.
@@ -153,6 +166,32 @@ type WROrg struct {
 	Vacant         bool              `json:"leadershipVacant"`
 	Description    string            `json:"description"`
 	Revision       int               `json:"revision"`
+	// (2.5.4) who owns it (shareholders), apart from who leads it (LeaderID) and who's in it (Roles)
+	Owners []WROrganizationOwner `json:"owners,omitempty"`
+}
+
+// WROrganizationOwner (2.5.4): one person's stake in an organization. OwnershipBPS in basis points (10000 = 100%);
+// Unspecified: a record that says they own part of it without saying how much (not the same as 0).
+type WROrganizationOwner struct {
+	ActorID       string `json:"actorId"`
+	OwnershipBPS  int    `json:"ownershipBasisPoints"`
+	Unspecified   bool   `json:"percentageUnspecified,omitempty"`
+	Role          string `json:"role"`   // shareholder, founding_partner, managing_partner, heir...
+	Source        string `json:"source"` // procedural, player, mod:<name>, succession
+	AcquiredAt    string `json:"acquiredAt"`
+	EndedAt       string `json:"endedAt,omitempty"`
+	EndedWhy      string `json:"endedWhy,omitempty"`
+	PubliclyKnown bool   `json:"publiclyKnown"`
+}
+
+// WRCommercialLink (2.5.4): a persisted acquaintance the ownership network made (an investor and an official,
+// two investors): chosen once, deterministically, kept.
+type WRCommercialLink struct {
+	A      string `json:"a"`
+	B      string `json:"b"`
+	Kind   string `json:"kind"` // political_business_contact, district_investor
+	Reason string `json:"reason"`
+	Since  string `json:"since"`
 }
 
 // WROffice: a persistent position (one holder at a time when Unique).
@@ -305,6 +344,19 @@ type worldStore struct {
 	MemoryKeys map[string]string `json:"memoryKeys"`
 	// (2.4.6) the location catalogue's homes registered for this revision of the catalogue (once per save chain)
 	ResidentialSeeded string `json:"residentialSeeded,omitempty"`
+	// (2.5.0) permanent identities: the identity migration applied, retired business IDs -> the business they are
+	// now, and pairs of properties the player said are different places ("prop_a|prop_b", the lower ID first)
+	PropertyIdentityVersion int               `json:"propertyIdentityVersion,omitempty"`
+	BusinessAliases         map[string]string `json:"businessAliases,omitempty"`
+	RejectedPropertyMatches map[string]bool   `json:"rejectedPropertyMatches,omitempty"`
+	// (2.5.0) properties found to be the same place whose records disagree (two purchases, two authoritative
+	// owners...): waiting for the player on the dashboard
+	PropertyConflicts map[string]*PropertyConflict `json:"propertyConflicts,omitempty"`
+	// (2.5.4) corporate ownership: the migration applied, and the acquaintances the network made
+	CorporateOwnershipVersion int                `json:"corporateOwnershipVersion,omitempty"`
+	CommercialLinks           []WRCommercialLink `json:"commercialLinks,omitempty"`
+	// (2.5.4) commercial acquaintances that ended (a sale, a new manager): "a|b" -> how they knew each other
+	FormerCommercial map[string]string `json:"formerCommercial,omitempty"`
 }
 
 var (
@@ -332,7 +384,7 @@ func loadWorld() {
 		return
 	}
 	st := newWorldStore()
-	if b, err := os.ReadFile(p); err == nil {
+	if b, err := readSave(p); err == nil {
 		if json.Unmarshal(b, st) != nil {
 			st = newWorldStore()
 		}
@@ -341,9 +393,20 @@ func loadWorld() {
 	reconcileAcqs(st) // (2.3.6) a purchase payment cut off by a crash: uncertain, never paid twice
 	resume := acqUnfinished(st)
 	wr, wrPath, wrCache, bizIdx, accessIdx = st, p, map[string]any{}, nil, nil
+	propIdx, comIdx = nil, nil
+	rebuildIdentitySnapshotLocked() // (2.5.0)
 	rebuildGangCacheLocked()
 	wrMu.Unlock()
 	seedWorld()
+	// (2.5.0) records registered twice made one, before anything else uses the registry (purchases resumed below
+	// included); the staff's references follow (identityStaffPass: at start from main, else in the background)
+	wrMu.Lock()
+	identityRegistryPassLocked()
+	corporateOwnershipMigrationLocked() // (2.5.4) after the identities: every company that owns a building has its owners
+	wrMu.Unlock()
+	if identityStarted.Load() {
+		go identityStaffPass() // (quick when there's nothing to do)
+	}
 	if resume {
 		go resumeAcquisitions() // (2.3.6) paid and not finished (a crash between): finished now, no new payment
 	}
@@ -398,6 +461,18 @@ func fixMaps(st *worldStore) {
 	if st.MemoryKeys == nil {
 		st.MemoryKeys = map[string]string{}
 	}
+	if st.BusinessAliases == nil { // (2.5.0)
+		st.BusinessAliases = map[string]string{}
+	}
+	if st.RejectedPropertyMatches == nil {
+		st.RejectedPropertyMatches = map[string]bool{}
+	}
+	if st.PropertyConflicts == nil {
+		st.PropertyConflicts = map[string]*PropertyConflict{}
+	}
+	if st.FormerCommercial == nil { // (2.5.4)
+		st.FormerCommercial = map[string]string{}
+	}
 }
 
 // worldLocked: the store, loaded (caller holds wrMu after this returns).
@@ -415,7 +490,10 @@ func saveWorldLocked() {
 	colDirty.Store(true) // (2.2.65) who knows whom through their organizations
 	wrCache = map[string]any{}
 	bizIdx, accessIdx = nil, nil // (2.3.6) who leads which business: rebuilt on the next look
-	invalidateListCache()        // (2.4.6) the dashboard's paged lists
+	propIdx = nil                // (2.5.0) the identity index: rebuilt on the next look
+	comIdx = nil                 // (2.5.4) the commercial network: rebuilt on the next look
+	rebuildIdentitySnapshotLocked()
+	invalidateListCache() // (2.4.6) the dashboard's paged lists
 	rebuildGangCacheLocked()
 	b, err := json.MarshalIndent(wr, "", " ")
 	if err != nil {
@@ -425,10 +503,7 @@ func saveWorldLocked() {
 		wrPath = worldFile()
 	}
 	_ = os.MkdirAll(filepath.Dir(wrPath), 0o755)
-	tmp := wrPath + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, wrPath)
-	}
+	_ = writeSave(wrPath, b)
 }
 
 func saveWorld() {
@@ -573,6 +648,11 @@ func overridesForLocked(typ, id string) []*WROverride {
 
 // effectiveLocked: the record with its overrides applied, into out (a pointer to the record's type).
 func effectiveLocked(typ, id string, out any) bool {
+	if typ == "property" { // (2.5.0) an old ID is the property it's now part of: one record, one cache entry
+		if id = canonicalPropertyIDLocked(id); id == "" {
+			return false
+		}
+	}
 	base := wrBaseLocked(typ, id)
 	if base == nil {
 		return false
@@ -604,6 +684,30 @@ func effectiveLocked(typ, id string, out any) bool {
 	return true
 }
 
+// effectivePropLocked: effectiveLocked for a property that is only looked at under wrMu. Without overrides it is
+// the record itself, not a copy through JSON (looks through every property did that for each one): never change it.
+func effectivePropLocked(id string) (*WRProperty, bool) {
+	id = canonicalPropertyIDLocked(id) // an old ID is the property it's now part of, as in effectiveLocked
+	base := wr.Props[id]
+	if base == nil {
+		return nil, false
+	}
+	ck := "property:" + id
+	c, ok := wrCache[ck]
+	if !ok && len(overridesForLocked("property", id)) == 0 {
+		c = base
+		wrCache[ck] = base
+	}
+	if p, ok := c.(*WRProperty); ok {
+		return p, true
+	}
+	var e WRProperty
+	if !effectiveLocked("property", id, &e) {
+		return nil, false
+	}
+	return &e, true
+}
+
 // recordFieldsOK: the fields an override names all exist on the record (and aren't its ID): a mod can't add or
 // rename fields by accident.
 func recordFieldsOK(typ string, base any, fields map[string]any) error {
@@ -614,7 +718,7 @@ func recordFieldsOK(typ string, base any, fields map[string]any) error {
 		return fmt.Errorf("no fields")
 	}
 	for k := range fields {
-		if k == idKey || k == "revision" {
+		if k == idKey || k == "revision" || (typ == "property" && propertyIdentityField[k]) {
 			return fmt.Errorf("%s can't be overridden", k)
 		}
 		if _, ok := m[k]; !ok && !structHasJSONField(base, k) { // (2.4.4) a field left out when empty is still a field
@@ -647,6 +751,11 @@ func wrSetOverride(modID, typ, id string, fields map[string]any, priority int, p
 	}
 	wrMu.Lock()
 	defer wrMu.Unlock()
+	if typ == "property" { // (2.5.0) a change through an old ID goes to the property it's now part of
+		if c := canonicalPropertyIDLocked(id); c != "" {
+			id = c
+		}
+	}
 	base := wrBaseLocked(typ, id)
 	if base == nil {
 		return nil, fmt.Errorf("no %s %q", typ, id)
@@ -704,6 +813,11 @@ func wrRemoveOverride(modID, typ, id string) bool {
 	worldEnsure()
 	wrMu.Lock()
 	defer wrMu.Unlock()
+	if typ == "property" { // (2.5.0)
+		if c := canonicalPropertyIDLocked(id); c != "" {
+			id = c
+		}
+	}
 	oid := strings.ToLower(modID) + "|" + typ + "|" + id
 	if wr.Overrides[oid] == nil {
 		return false
@@ -760,6 +874,11 @@ func wrValidateRefsLocked(typ string, fields map[string]any) error {
 	prop := func(s string) bool { return wr.Props[s] != nil }
 	act := func(s string) bool { return actorExistsLocked(s) }
 	owner := func(s string) bool { return actorExistsLocked(s) || org(s) }
+	if typ == "organization" { // (2.5.4) its owners: real people, each once, sensible shares
+		if err := validateOwnersFieldLocked(fields["owners"]); err != nil {
+			return err
+		}
+	}
 	for k, f := range map[string]func(string) bool{"ownerId": owner, "managedBy": org, "responsibleActorId": act, "propertyManagerId": act,
 		"occupyingOrganizationId": org, "leaderId": act, "parentOrganizationId": org, "organizationId": org, "holderId": act,
 		"officePropertyId": prop, "actorId": act} {

@@ -321,6 +321,7 @@ func emitEvent(typ string, data map[string]any, originator, target string, o Emi
 			e.Actors = append(e.Actors, a)
 		}
 	}
+	ensureEventIdentity(&e, currentWorld()) // (2.5.4)
 	if o.ShortLived {
 		evMu.Lock()
 		events = append(events, e)
@@ -376,9 +377,22 @@ func dispatchEvent(e Event) {
 		go notePurchase(e)
 		go giftFromEvent(e)  // (2.2.59) who got what from the player, known to the people there
 		go drunkFromEvent(e) // (2.2.62) a drink handed over: they drink it
-	case "dialogue", "dialogue_player":
-		bizNoteDialogue(e) // (2.2.44) a business visit's lines, by any of them
+		if e.Type == "item_handed" {
+			go handReactFromEvent(e) // (2.5.2) someone not with the player says something about it
+		}
+	case "gun_given":
+		go handReactFromEvent(e) // (2.5.2)
+	case "dialogue", "dialogue_player", "dialogue_background":
+		if e.Type != "dialogue_background" {
+			bizNoteDialogue(e) // (2.2.44) a business visit's lines, by any of them
+		}
+		if e.Type == "dialogue_player" {
+			go playerSpeechExperience(e) // (2.5.5) what the player says to someone is an experience for them (said: delivered)
+		}
+		// (2.5.4) a line that came out: what it was about was talked about. (2.5.5) NPC-to-NPC lines too
+		// (dialogue_background), and only once the line is really being said (experienceOnDialogue waits for it)
 	}
+	go experienceObserveEvent(e) // (2.5.5) every eligible occurrence is an experience candidate
 	go relationsFromEvent(e)
 	go romObserve(e) // (2.2.66) Vice Hearts: a romantic moment, who saw it
 	go fireTriggers(e)

@@ -727,3 +727,37 @@ func downWitnessed(who, viewer string) (bool, time.Duration) {
 	t, ok := downAt[who]
 	return ok && downSeen[who][viewer], time.Since(t)
 }
+
+// moodChangedSince (2.5.5): their mood from the game changed after t (something happened to them: a scene about
+// something else stops so they can react to it).
+func moodChangedSince(id string, t time.Time) (string, bool) {
+	gmoodMu.Lock()
+	defer gmoodMu.Unlock()
+	st := gmoods[id]
+	if st == nil || st.mood == "" || !st.since.After(t) {
+		return "", false
+	}
+	switch st.mood { // the ones that call for a reaction (tipsy, relaxed, bored don't stop a conversation)
+	case "alarmed", "angry", "excited", "furious", "hurt", "in pain", "panicked", "scared", "shaken", "terrified", "threatened":
+	default:
+		return "", false
+	}
+	return st.mood + " (" + st.why + ")", true
+}
+
+// recklessRideNow (2.5.5): riding in the player's car while it goes very fast or just hit something: what they
+// talk about is that, not a Game Master topic.
+func recklessRideNow(s *Snapshot, p Ped) bool {
+	if s == nil || !p.Inpv {
+		return false
+	}
+	if s.Player.Speed > 30 { // about 67 mph
+		return true
+	}
+	gmoodMu.Lock()
+	defer gmoodMu.Unlock()
+	if st := gmoods[p.ID]; st != nil && time.Since(st.vcAt) < 20*time.Second {
+		return true
+	}
+	return false
+}

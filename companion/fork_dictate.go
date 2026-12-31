@@ -6,12 +6,28 @@ import (
 )
 
 var (
-	dictStart     = micStart
-	dictStop      = micStop
+	dictStart     = dictMicStart
+	dictStop      = dictMicStop
 	dictRecognize = playerSpeech
 	dictHeld      bool
 	dictKey       string
 )
+
+func dictMicStart() error {
+	inputMu.Lock()
+	defer inputMu.Unlock()
+	stopAutoMic()
+	return micStart(nil)
+}
+
+func dictMicStop() *PCM {
+	inputMu.Lock()
+	defer inputMu.Unlock()
+	if micCur == nil || micCur.auto != nil {
+		return nil
+	}
+	return micStop()
+}
 
 // dictateKey works push-to-talk in a conversation: held, it records, and released, it puts the recognized text into
 // the message field. It takes only a key that types no character, so typing works as before, and reports whether it
