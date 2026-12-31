@@ -174,6 +174,18 @@ func propertyNamesOf(p *WRProperty) []string {
 	return append(l, p.Aliases...)
 }
 
+// propertyNamesLocked: propertyNamesOf, and the name the player gave it in the dashboard (kept as a change on
+// top of the record).
+func propertyNamesLocked(p *WRProperty) []string {
+	l := propertyNamesOf(p)
+	if o := wr.Overrides["dashboard|property|"+p.ID]; o != nil {
+		if n, _ := o.Fields["name"].(string); strings.TrimSpace(n) != "" {
+			l = append(l, n)
+		}
+	}
+	return l
+}
+
 func propertyHasName(p *WRProperty, name string) bool {
 	for _, n := range propertyNamesOf(p) {
 		if strings.EqualFold(strings.TrimSpace(n), strings.TrimSpace(name)) {
@@ -184,8 +196,12 @@ func propertyHasName(p *WRProperty, name string) bool {
 }
 
 func propertyEquivalentName(p *WRProperty, name string) bool {
-	for _, n := range propertyNamesOf(p) {
-		if equivalentPlaceName(n, name, p.District) {
+	return anyEquivalentName(propertyNamesOf(p), name, p.District)
+}
+
+func anyEquivalentName(names []string, name, district string) bool {
+	for _, n := range names {
+		if equivalentPlaceName(n, name, district) {
 			return true
 		}
 	}
@@ -403,7 +419,7 @@ func propertyIdentityIndexLocked() *PropertyIdentityIndex {
 		if cid != id {
 			continue
 		}
-		for _, n := range propertyNamesOf(p) {
+		for _, n := range propertyNamesLocked(p) {
 			k := strings.ToLower(strings.TrimSpace(n))
 			if k != "" {
 				ix.ByName[k] = appendUniq(ix.ByName[k], id)
@@ -525,7 +541,7 @@ func resolvePropertyLocked(q PropertyLookup) PlaceIdentityMatch {
 		var poss *WRProperty
 		bd = math.Inf(1)
 		for _, p := range propsNearLocked(q.X, q.Y, 80) {
-			if !propertyEquivalentName(p, q.Name) {
+			if !anyEquivalentName(propertyNamesLocked(p), q.Name, p.District) {
 				continue
 			}
 			d := wrDist(p.X, p.Y, q.X, q.Y)
@@ -773,6 +789,21 @@ func propAuthoritativeLocked(p *WRProperty) bool {
 	return false
 }
 
+// propOwnerSetLocked: the owner somebody set on purpose (a purchase, the player, the dashboard, a mod), or "".
+// A change that leaves the owner blank sets nobody.
+func propOwnerSetLocked(p *WRProperty) string {
+	own := ""
+	if p.OwnerConfirmed || (p.OwnershipSource != "" && p.OwnershipSource != "procedural") {
+		own = p.OwnerID
+	}
+	for _, o := range overridesForLocked("property", p.ID) {
+		if v, _ := o.Fields["ownerId"].(string); v != "" {
+			own = v
+		}
+	}
+	return own
+}
+
 // survivorRank: the claim a record has to be the one kept (plan order: purchase, player ownership, the player's
 // business, dashboard/mod settings, employees, quests, manager/tenants, the place list, age, ID).
 func survivorRankLocked(p *WRProperty, ev identityEvidence) []int {
@@ -822,8 +853,8 @@ func verifiedSamePlaceLocked(a, b *WRProperty) (PlaceMatchConfidence, string) {
 		return PlaceMatchVerified, "the same place-list entry (" + a.CatalogueID + ")"
 	}
 	equiv := false
-	for _, n := range propertyNamesOf(a) {
-		if propertyEquivalentName(b, n) {
+	for _, n := range propertyNamesLocked(a) {
+		if anyEquivalentName(propertyNamesLocked(b), n, b.District) {
 			equiv = true
 			break
 		}
@@ -850,6 +881,9 @@ func planMergeLocked(a, b *WRProperty, why string, ev identityEvidence) Property
 	return planMergeRolesLocked(keep, drop, why)
 }
 
+// propOwnerFields: the changes on a record that say whose it is.
+var propOwnerFields = map[string]bool{"ownerId": true, "ownerType": true, "ownerConfirmed": true}
+
 // planMergeRolesLocked: the plan with the record kept already chosen.
 func planMergeRolesLocked(keep, drop *WRProperty, why string) PropertyMergePlan {
 	plan := PropertyMergePlan{KeepID: keep.ID, RetireID: drop.ID, Reason: why, BusinessRedirects: map[string]string{}}
@@ -857,8 +891,8 @@ func planMergeRolesLocked(keep, drop *WRProperty, why string) PropertyMergePlan 
 	if propBought(keep) && propBought(drop) {
 		plan.Conflicts = append(plan.Conflicts, "both were bought (two purchases)")
 	}
-	if propAuthoritativeLocked(keep) && propAuthoritativeLocked(drop) && keep.OwnerID != drop.OwnerID && (keep.OwnerConfirmed || keep.OwnershipSource != "procedural") && (drop.OwnerConfirmed || drop.OwnershipSource != "procedural") {
-		plan.Conflicts = append(plan.Conflicts, fmt.Sprintf("two owners were set on purpose (%s, %s)", keep.OwnerID, drop.OwnerID))
+	if ko, do := propOwnerSetLocked(keep), propOwnerSetLocked(drop); ko != "" && do != "" && ko != do {
+		plan.Conflicts = append(plan.Conflicts, fmt.Sprintf("two owners were set on purpose (%s, %s)", ko, do))
 	}
 	if keep.RentEarned > 0 && drop.RentEarned > 0 {
 		plan.Conflicts = append(plan.Conflicts, "rent was paid on both")
@@ -873,6 +907,9 @@ func planMergeRolesLocked(keep, drop *WRProperty, why string) PropertyMergePlan 
 		}
 		if k := wr.Overrides[strings.ToLower(o.ModID)+"|property|"+keep.ID]; k != nil {
 			for f, v := range o.Fields {
+				if propOwnerFields[f] { // compared above, blank ones left out
+					continue
+				}
 				if kv, ok := k.Fields[f]; ok && fmt.Sprint(kv) != fmt.Sprint(v) {
 					plan.Conflicts = append(plan.Conflicts, fmt.Sprintf("%s set %s differently on each", o.ModID, f))
 				}
@@ -922,8 +959,10 @@ func mergePropertyRecordsLocked(plan PropertyMergePlan) error {
 	if drop.AliasOf != "" || keep.AliasOf != "" {
 		return fmt.Errorf("not kept records")
 	}
+	keepSet, dropSet := propOwnerSetLocked(keep), propOwnerSetLocked(drop)
+	keepNames := propertyNamesLocked(keep)
 	// names, sources, place-list ID, height, interior
-	for _, n := range propertyNamesOf(drop) {
+	for _, n := range propertyNamesLocked(drop) {
 		if n != "" && !propertyHasName(keep, n) {
 			keep.Aliases = append(keep.Aliases, n)
 		}
@@ -944,7 +983,16 @@ func mergePropertyRecordsLocked(plan PropertyMergePlan) error {
 		keep.DiscoverySource = firstNonEmpty(drop.DiscoverySource, "existing_legacy")
 	}
 	// ownership: the old record's only where it has authority and the kept one has none
-	if !propAuthoritativeLocked(keep) && !propBought(keep) && (propAuthoritativeLocked(drop) || propBought(drop)) {
+	if keepSet == "" && !propBought(keep) && (dropSet != "" || propBought(drop)) {
+		for _, o := range overridesForLocked("property", keep.ID) { // its blank owner would hide this one
+			for f := range propOwnerFields {
+				delete(o.Fields, f)
+				delete(o.Original, f)
+			}
+			if len(o.Fields) == 0 {
+				delete(wr.Overrides, o.ID)
+			}
+		}
 		keep.OwnerID, keep.OwnerType, keep.OwnershipSource, keep.OwnerConfirmed = drop.OwnerID, drop.OwnerType, drop.OwnershipSource, drop.OwnerConfirmed
 		keep.PrevOwnerID, keep.PrevOwnerType = drop.PrevOwnerID, drop.PrevOwnerType
 		keep.PublicKnownOwner = drop.PublicKnownOwner
@@ -1031,9 +1079,25 @@ func mergePropertyRecordsLocked(plan PropertyMergePlan) error {
 		}
 	}
 	// a mod's or the dashboard's settings on the old record: on the kept one (each kept as it was: who, priority,
-	// persistence, original values)
+	// persistence, original values), except what would undo the kept one: a blank owner, an owner where it has one
+	// set already, and a name for it that it goes by already
 	for oid, o := range wr.Overrides {
 		if o.RecordType != "property" || o.RecordID != drop.ID {
+			continue
+		}
+		own, _ := o.Fields["ownerId"].(string)
+		if own == "" || keepSet != "" {
+			for f := range propOwnerFields {
+				delete(o.Fields, f)
+				delete(o.Original, f)
+			}
+		}
+		if n, _ := o.Fields["name"].(string); n != "" && anyEquivalentName(keepNames, n, keep.District) {
+			delete(o.Fields, "name")
+			delete(o.Original, "name")
+		}
+		if len(o.Fields) == 0 {
+			delete(wr.Overrides, oid)
 			continue
 		}
 		nid := strings.ToLower(o.ModID) + "|property|" + keep.ID
