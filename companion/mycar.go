@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -48,7 +47,7 @@ func myCarsLoad() {
 		return
 	}
 	myCarsOf, myCars = dir, nil
-	if b, err := os.ReadFile(myCarsFile(dir)); err == nil {
+	if b, err := readSave(myCarsFile(dir)); err == nil {
 		_ = json.Unmarshal(b, &myCars)
 	}
 }
@@ -64,7 +63,7 @@ func noteMyCar(s *Snapshot) {
 		if myCarIn && !s.Player.Veh {
 			myCarIn = false
 			b, _ := json.Marshal(myCars)
-			_ = os.WriteFile(myCarsFile(myCarsOf), b, 0o644)
+			_ = writeSave(myCarsFile(myCarsOf), b)
 		}
 		myCarMu.Unlock()
 		return

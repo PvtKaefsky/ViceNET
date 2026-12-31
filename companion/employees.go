@@ -6,7 +6,6 @@ import (
 	"math"
 	"math/rand"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -138,7 +137,7 @@ func loadStaff() {
 		return
 	}
 	staffOK = true
-	if b, err := os.ReadFile(staffPath()); err == nil {
+	if b, err := readSave(staffPath()); err == nil {
 		var st staffStore
 		if json.Unmarshal(b, &st) == nil {
 			if st.Employees == nil {
@@ -173,10 +172,7 @@ func saveStaffLocked() {
 	if err != nil {
 		return
 	}
-	tmp := staffPath() + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, staffPath())
-	}
+	_ = writeSave(staffPath(), b)
 }
 
 func saveStaff() {

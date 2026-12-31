@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -84,7 +83,7 @@ func raLoadLocked() {
 	}
 	raPath = f
 	raData.Attrs, raData.Ledger = map[string]*relAttrs{}, nil
-	if b, err := os.ReadFile(f); err == nil {
+	if b, err := readSave(f); err == nil {
 		_ = json.Unmarshal(b, &raData)
 	}
 	if raData.Attrs == nil {
@@ -100,8 +99,7 @@ func raSaveLocked() {
 	if err != nil || raPath == "" {
 		return
 	}
-	_ = os.WriteFile(raPath+".tmp", b, 0o644)
-	_ = os.Rename(raPath+".tmp", raPath)
+	_ = writeSave(raPath, b)
 }
 
 // defaultRelRewards: the spec's tables (quest activities and recognised organic experiences), and the penalties.

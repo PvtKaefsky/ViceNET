@@ -620,6 +620,7 @@ func handleGameLine(line []byte) {
 		lastSnapAt = s.At
 		connected = true
 		worldMu.Unlock()
+		noteGameDate(&s) // ages.go
 		observeNPCs(&s)
 		trackTogether(&s)
 		detectEvents(prev, &s)

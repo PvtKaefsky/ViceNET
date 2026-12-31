@@ -1148,10 +1148,7 @@ func readIdentityJournal() *identityJournal {
 
 func writeIdentityJournal(j *identityJournal) {
 	b, _ := json.MarshalIndent(j, "", " ")
-	tmp := identityJournalPath() + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, identityJournalPath())
-	}
+	_ = writeSave(identityJournalPath(), b)
 }
 
 // identityBackup: the files the migration touches, copied once before it changes anything.

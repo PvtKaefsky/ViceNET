@@ -132,7 +132,7 @@ func ordLoadLocked() {
 		Active  []CompanionOrder `json:"active"`
 		History []CompanionOrder `json:"history"`
 	}
-	if b, err := os.ReadFile(ordersFile()); err == nil && json.Unmarshal(b, &f) == nil {
+	if b, err := readSave(ordersFile()); err == nil && json.Unmarshal(b, &f) == nil {
 		ordHistory = f.History
 		for _, o := range f.Active {
 			// an order still running when ViceNet.exe stopped: none of these sells, pays or hands anything over, so
@@ -164,10 +164,7 @@ func ordSaveLocked() {
 		return
 	}
 	_ = os.MkdirAll(chainDir(), 0o755)
-	tmp := ordersFile() + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, ordersFile())
-	}
+	_ = writeSave(ordersFile(), b)
 }
 
 // orderCompanion: the companion by key, VNID or entity, as their record is now.

@@ -331,7 +331,7 @@ func romAdult(n NPC) bool {
 	if n.Age > 0 && n.Age < 18 {
 		return false
 	}
-	if a := ageOnDate(npcDOB(n), time.Now()); a >= 0 && a < 18 {
+	if underageByBirth(n) { // on the game's date (ages.go)
 		return false
 	}
 	return ageOf(n) >= 18

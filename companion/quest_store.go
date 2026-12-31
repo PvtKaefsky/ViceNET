@@ -36,7 +36,7 @@ func loadQuests() {
 	questMu.Lock()
 	defer questMu.Unlock()
 	questByID, questNext, msgNext = map[string]*Quest{}, 1, 1
-	b, err := os.ReadFile(questFile())
+	b, err := readSave(questFile())
 	if err != nil {
 		return
 	}
@@ -73,10 +73,7 @@ func saveQuestsLocked() {
 		return
 	}
 	_ = os.MkdirAll(questDir(), 0o755)
-	tmp := questFile() + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, questFile())
-	}
+	_ = writeSave(questFile(), b)
 }
 
 func questsSortedLocked() []*Quest {

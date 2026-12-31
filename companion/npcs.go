@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -691,7 +690,7 @@ func allNPCs() []NPC {
 func npcStorePath() string { return filepath.Join(chainDir(), "npcs.json") }
 
 func loadNPCStore() {
-	if b, err := os.ReadFile(npcStorePath()); err == nil {
+	if b, err := readSave(npcStorePath()); err == nil {
 		var m map[string]*NPC
 		if json.Unmarshal(b, &m) == nil {
 			npcMu.Lock()
@@ -749,10 +748,7 @@ func saveNPCStore() {
 	b, err := json.Marshal(keep)
 	npcMu.Unlock()
 	if err == nil {
-		tmp := npcStorePath() + ".tmp"
-		if os.WriteFile(tmp, b, 0o644) == nil {
-			_ = os.Rename(tmp, npcStorePath())
-		}
+		_ = writeSave(npcStorePath(), b)
 	}
 }
 

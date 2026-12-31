@@ -44,7 +44,7 @@ func bagsLoadLocked() {
 		return
 	}
 	bagsDir, bagsHeld = chainDir(), map[string]heldBag{}
-	if b, err := os.ReadFile(bagsFile()); err == nil {
+	if b, err := readSave(bagsFile()); err == nil {
 		if json.Unmarshal(b, &bagsHeld) != nil || bagsHeld == nil {
 			bagsHeld = map[string]heldBag{}
 		}
@@ -78,10 +78,7 @@ func setBag(key string, h *heldBag) {
 	bagSentAt = time.Time{}
 	_ = os.MkdirAll(chainDir(), 0o755)
 	b, _ := json.MarshalIndent(bagsHeld, "", "  ")
-	tmp := bagsFile() + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, bagsFile())
-	}
+	_ = writeSave(bagsFile(), b)
 }
 
 func holdsBag(n NPC) bool {

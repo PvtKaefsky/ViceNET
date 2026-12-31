@@ -76,6 +76,7 @@ func main() {
 	loadGameData()
 	loadRuntimeData()
 	go resolveModelKeys()
+	applyPendingRestore() // snapshots.go: before anything of the save chain is read
 	loadChain()
 	loadNPCStore()
 	repairCars() // (1.27) the stored car model keys were broken
@@ -92,6 +93,7 @@ func main() {
 	}
 
 	go runWeb()
+	go runSnapshots()
 	go runGameLink()
 	go runSpeech()
 	go runGameMaster()

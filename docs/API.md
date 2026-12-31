@@ -224,6 +224,8 @@ One ped never gets two IDs.
   Returns `{"how": "nearby" | "moved" | "respawned", "entity": id}`. The base for NPC visits and phone meet-ups.
 - Events: `npc_persisted`, `npc_respawned`.
 - `GET /savechain`, `POST /savechain {"name": "Playthrough 2"}` - switch save chain (persistent NPCs, memories, relationships).
+- `GET /snapshots`, `POST /snapshots/create`, `POST /snapshots/restore {"id": "<from the list>"}`, `POST /snapshots/cancel` - up to five
+  snapshots of the save chain. A restore is done the next time ViceNet starts; the state before it is kept as a snapshot.
 
 ## Relationships (1.3)
 

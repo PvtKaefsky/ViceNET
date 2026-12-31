@@ -174,6 +174,7 @@ tr.picked td{background:rgba(80,160,255,.10)} .selbar{margin:8px 0 10px;padding:
   <a href="#whisper">Whisper (speech-to-text)</a>
   <div class="nh">System</div>
   <a href="#settings">Settings</a>
+  <a href="#snapshots">Save Snapshots</a>
   <a href="#log">Log</a>
   <a href="#setup">Setup Wizard</a>
   <a href="#uninstall">Uninstall</a>
@@ -201,6 +202,21 @@ async function voiceDiagTest(){const id=$('#vdiag-id').value.trim();const o=$('#
 async function prLook(){const o=$('#pr-out');try{const r=await get('/api/v1/dialogue/player_replies');const c=r.counts||{};o.innerHTML=`<p class="muted small">${Object.entries(c).map(x=>esc(x[0])+' '+x[1]).join(' · ')||'Nothing said yet.'}</p><table class="tbl"><tr><th>When</th><th>To</th><th>You said</th><th>Status</th><th>Why</th><th>Tries</th><th>Took</th></tr>${(r.recent||[]).map(x=>`<tr><td>${esc(new Date(x.time).toLocaleTimeString())}</td><td>${esc(x.name)}</td><td>${esc(x.line)}</td><td>${esc(x.status)}</td><td class="muted small">${esc(x.reason||'')}</td><td>${x.attempts}</td><td>${x.took_ms?(x.took_ms/1000).toFixed(1)+' s':''}</td></tr>`).join('')}</table>`}catch(e){o.innerHTML='<p class="err">'+esc(e.message)+'</p>'}}
 async function attrLook(){const q=$('#attr-q').value.trim();const o=$('#attr-out');try{const r=await get('/api/v1/memory/attribution'+(q?'?npc='+encodeURIComponent(q):''));o.innerHTML=`${(r.fixes||[]).length?`<h4>Replaced summaries</h4><table class="mini">${r.fixes.slice().reverse().map(f=>`<tr><td>${esc(new Date(f.time).toLocaleTimeString())}</td><td>${esc(f.who)}</td><td class="muted small">${esc(f.why)}<br><s>${esc(f.written)}</s></td></tr>`).join('')}</table>`:'<p class="muted">No replaced summaries.</p>'}${(r.memories||[]).map(m=>`<details><summary>${esc(new Date(m.time).toLocaleString())}: ${esc(m.summary)}${m.invalid?' <span class="pill warn">set aside: '+esc(m.invalid)+'</span>':''}</summary><table class="mini"><tr><th>Event</th><th>Initiator</th><th>Recipient</th><th>Subject</th><th>Said / did</th><th>As given to them</th></tr>${(m.facts||[]).map(f=>`<tr><td>#${f.event_id} ${esc(f.type)}</td><td>${esc(f.initiator||'')}</td><td>${esc(f.recipient||'')}</td><td>${esc(f.subject||'')}</td><td>${esc(f.said||f.text||'')}${f.outcome?' <span class="pill">'+esc(f.outcome)+'</span>':''}</td><td class="muted small">${esc(f.as_given)}</td></tr>`).join('')}</table></details>`).join('')}${r.context?`<h4>What a line of theirs is given</h4><ul>${r.context.map(c=>`<li>${esc(c.content||c.Content||'')}</li>`).join('')}</ul>`:''}`}catch(e){o.innerHTML='<p class="err">'+esc(e.message)+'</p>'}}
 async function post(u,b,ms){const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),ms||90000);let r;try{r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{}),signal:ac.signal})}catch(e){clearTimeout(tm);throw new Error(e.name==='AbortError'?'No answer after '+Math.round((ms||90000)/1000)+' s (is ViceNet.exe running? see the Log page)':'ViceNet.exe isn\'t answering: '+e.message)}clearTimeout(tm);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.statusText);return j}
+const snapKinds={auto:'automatic',manual:'made by you',before_restore:'before a restore'};
+function snapshotPage(d){
+  const when=t=>new Date(t).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});
+  const p=d.pending&&d.snapshots.find(s=>s.id===d.pending);
+  return `<h1>Save Snapshots</h1><p class="lead">What ViceNet remembers in the save chain <b>${esc(d.chain)}</b>, as it was at one moment: people, relationships, memories, messages, the world. Made when ViceNet starts, every ${d.every} minutes of play and with the button. Up to ${d.keep} stay: the last ones, one from some hours before and one from an earlier day. Not in them: portraits, settings, voices and GTA's own save.</p>
+   <div class="row"><button class="primary" onclick="snapshotMake(this)">Create snapshot</button></div>
+   ${d.pending?`<div class="card"><span class="pill warn">Restore waiting</span> ${p?esc(when(p.at)):esc(d.pending)}: it's put back the next time ViceNet starts. Close the game and open it again. <button onclick="post('/api/fw/snapshots/cancel').then(()=>{toast('Restore cancelled');render()}).catch(e=>toast(e.message,true))">Cancel restore</button></div>`:''}
+   ${d.notices.map(x=>`<p style="margin:4px 0;color:var(--${x.bad?'bad':'good'})">${esc(when(x.at))}: ${esc(x.text)}</p>`).join('')}
+   ${d.snapshots.length?`<table><tr><th>When</th><th>Made</th><th>Persistent people</th><th>Size</th><th></th></tr>${d.snapshots.map(s=>`<tr><td>${esc(when(s.at))}</td><td class="muted">${esc(snapKinds[s.kind]||s.kind)}</td><td>${s.persistent.toLocaleString()}</td><td>${(s.size/1e6).toFixed(0)} MB</td><td><button ${s.id===d.pending?'disabled':''} onclick="snapshotRestore('${esc(s.id)}','${esc(when(s.at))}')">Restore</button></td></tr>`).join('')}</table>`:'<p class="muted">None yet.</p>'}`;
+}
+function snapshotMake(b){b.disabled=true;b.textContent='Creating...';post('/api/fw/snapshots/create').then(s=>{toast('Snapshot created: '+s.persistent+' persistent people');render()}).catch(e=>{toast(e.message,true);render()})}
+function snapshotRestore(id,when){
+  if(!confirm('Go back to the snapshot of '+when+'?\n\nEverything ViceNet recorded after it is undone. How it is now is kept as a snapshot first. GTA\'s own save does not change.\n\nIt happens the next time ViceNet starts: close the game and open it again.'))return;
+  post('/api/fw/snapshots/restore',{id}).then(()=>{toast('Will be restored at the next start');render()}).catch(e=>toast(e.message,true));
+}
 function toast(t,bad){const e=$('#toast');e.textContent=t;e.style.borderColor=bad?'var(--bad)':'var(--line)';e.style.pointerEvents=bad?'auto':'none';e.title=bad?'click to close':'';e.onclick=()=>e.classList.remove('show');e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),bad?Math.min(15000,4000+t.length*40):2600)}
 const time = t => {const d=new Date(t);if(isNaN(d)||String(t).startsWith('0001'))return '';return d.toDateString()===new Date().toDateString()?d.toLocaleTimeString():d.toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})}; // (2.1.15) the date too when it isn't today
 // (2.1.15) a full timestamp: date and time, and how long ago (hover for the exact time); '' when there's none
@@ -1391,6 +1407,7 @@ async apimod(){
    <h2>Event types</h2>${(d.schemas||[]).length?`<table class="mini"><tr><th>Type</th><th>What</th><th>Fields</th></tr>${d.schemas.map(x=>`<tr><td><code>${esc(x.type)}</code></td><td>${esc(x.description||x.name||'')}</td><td>${esc((x.fields||[]).map(f=>f.name+(f.type?':'+f.type:'')).join(', '))}</td></tr>`).join('')}</table>`:'<p class="muted">None.</p>'}
    <h2>Fields it keeps on people</h2>${(d.fields||[]).length?`<table class="mini"><tr><th>Field</th><th>Type</th><th>What</th></tr>${d.fields.map(x=>`<tr><td><code>${esc(x.plugin+'.'+x.key)}</code></td><td>${esc(x.type)}</td><td>${esc(x.description||'')}</td></tr>`).join('')}</table><p class="muted">Each person's values show on their NPC page (Plugin data), with this mod's name and when it set them.</p>`:'<p class="muted">None. Mods add them with <code>POST /api/v1/actors/{id}/meta</code>.</p>'}`;
 },
+async snapshots(){return snapshotPage(await get('/api/fw/snapshots'))},
 async persistent(){navTo('#npcs');sessionStorage.setItem('vn-nf','persistent');return ''},
 async characters(){navTo('#npcs');return ''},
 });

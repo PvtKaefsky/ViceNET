@@ -294,7 +294,7 @@ func loadExperiencesLocked() {
 		return
 	}
 	st := &expStoreT{}
-	if b, err := os.ReadFile(p); err == nil {
+	if b, err := readSave(p); err == nil {
 		_ = json.Unmarshal(b, st)
 	}
 	migrateExperienceState(st)
@@ -401,8 +401,11 @@ func flushExperienceState() {
 	}
 	tmp := f.Name()
 	_, werr := f.Write(b)
+	if werr == nil {
+		werr = f.Sync() // savesafe.go
+	}
 	f.Close()
-	if werr != nil || os.Rename(tmp, p) != nil {
+	if werr != nil || renameOver(tmp, p) != nil {
 		os.Remove(tmp)
 		return // kept dirty: tried again on the next change or flush
 	}
