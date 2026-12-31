@@ -1561,6 +1561,13 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			docWrite("action", n.Name+" took the gun you held out (\""+truncate(speech, 60)+"\"), so AcceptItemFromPlayer runs")
 		}
 	}
+	// (2.5.9) told to go ("Fuck off. Leave.") and they said they're going ("I'm goin'"): they leave (StopFollowing)
+	if (action == "" || strings.EqualFold(action, "NONE")) && target == "player" && !onPhone && (n.Following || n.Guard) && actionEnabled("StopFollowing") {
+		if said := playerJustSaid(trigger); dismissedAndAgreed(said, speech) {
+			action, params = "StopFollowing", map[string]string{"_told": said, "_said": speech}
+			docWrite("action", n.Name+" was told to go and said they're going (\""+truncate(speech, 60)+"\"), so StopFollowing runs")
+		}
+	}
 	// (2.5.8) a cop telling the player he's under arrest ("I'm arresting a hit-and-run piece of shit", "you're still
 	// under arrest", "hands on the car") calls it in: the AI kept choosing NONE, so the arrest was only words and the
 	// wanted level never came. Not a companion, not while he's wanted already, not "I'm NOT arresting you".
