@@ -133,14 +133,20 @@ Upstream слит коммитом слияния `98f7b27` ([ADR-VIC-330](neste
 
 ## Итоги
 
+Здесь и в разделе `Проверка` Docker означает Linux-контейнеры из `probe/Dockerfile` с Go 1.24 на 20 ядрах без учётных данных.
+
 | Результат | Подтверждение | Источник |
 | --- | --- | --- |
 | Сводная ветка содержит весь upstream 2.5.9 | `git rev-list --count 2fde54d..166cdcb` даёт 0 | Запуск на `2fde54d` |
 | `README.md` и `CHANGELOG.md` совпадают с upstream | `git diff 166cdcb 2fde54d -- README.md CHANGELOG.md` ничего не выводит | Запуск на `2fde54d` |
 | Новых правок форка в `plugin/src/vicenet.cpp` и `plugin/src/focusname.h` нет | Отличие `vicenet.cpp` от upstream остаётся 444 добавленными и 59 удалёнными строками, `focusname.h` не отличается | `git diff --numstat 4e10d0a e6900f8` против `git diff --numstat 166cdcb 2fde54d` для этих файлов |
 | Каждый изменённый файл upstream назван в `docs/fork.md` | 181 файл и 181 строка | [ADR-VIC-334](nested/ADR-VIC-334-sync-259-docs.md) |
-| 57 из 63 проверок `probe/checks.sh` проходят вне Docker, `quickstart` с `bash build.sh` в их числе, а скрипты остальных 6 завершаются с кодом 0 | 57 проверок на `b2e34ea`. Скрипты 6 проверок, которым нужен Luau, на `219a6a4`, вне `probe/checks.sh` | Прогон части документации, Linux без Docker, Luau той ревизии, что в `probe/Dockerfile` |
-| Новые тесты меню фокуса и ухода компаньона проходят с детектором гонок | 11 тестов пройдены, отчётов о гонках нет | `go test -race -count=1 -run 'CYRNAME_1[5-9]\|RUORD_122\|FocusName\|DismissedAndAgreed' .` в `companion/` на `2fde54d`, Linux, Go 1.27.5 |
+| `bash build.sh` собирает пакет | Код выхода 0, тесты Go проходят за 988 с, `tests/integration.py` выводит `ALL PASSED`, собран `ViceNet-2.5.9-vise.zip`, после сборки `git status` чист | `e62782c`, Docker |
+| Сборка, `go vet` и тесты компаньона проходят | `go build ./...`, `go vet ./...` и `go test -timeout 40m ./...` в `companion/` завершаются с кодом 0: за 1028 с на `b9b7e55`, за 1058 с на `a657c92` (изменения [#331](https://github.com/PvtKaefsky/ViceNET/pull/331) и [#332](https://github.com/PvtKaefsky/ViceNET/pull/332) вместе) и за 1046 с на `ab99419`, дерево которого совпадает с деревом `fb18460` | Docker |
+| Все 63 проверки `probe/checks.sh` проходят, `leave-words`, `focus-names` и `spec-trace` в их числе | `quickstart` занимает 1182 с на `8b5f6d2` и 1141 с на `219a6a4` при пределе 3000 с | Docker, образ пробы без сети |
+| Новые тесты меню фокуса и ухода компаньона проходят с детектором гонок | 11 тестов пройдены, отчётов о гонках нет. В полных прогонах на `fb18460` ни один отчёт не называет `fork_focusname.go`, `focusname.go`, `fork_partywords.go` и `companionleave.go` | `go test -race -count=1 -run 'CYRNAME_1[5-9]\|RUORD_122\|FocusName\|DismissedAndAgreed' .` в `companion/` на `2fde54d`, Linux, Go 1.27.5. Полные прогоны описаны в разделе `Проверка` |
+| Проход deslop не находит замечаний | 0 имеющихся замечаний в коде Python и JavaScript на `e6900f8` и 0 новых на `fb18460`. Изменений по нему нет | `deslop-please --language python` и `--language javascript` на Linux |
+| Проходы ponytail одобрили изменение без замечаний | По одному проходу на каждый вложенный pull request с [#329](https://github.com/PvtKaefsky/ViceNET/pull/329) по [#337](https://github.com/PvtKaefsky/ViceNET/pull/337) и один на сводной ветке | `ponytail:ponytail-review`, сводная ветка на `fb18460` |
 
 ## Проверка
 
@@ -148,14 +154,32 @@ Upstream слит коммитом слияния `98f7b27` ([ADR-VIC-330](neste
 | --- | --- | --- | --- |
 | `leave-words` и `focus-names` | не проходят обе | проходят обе | `e6900f8` и `a657c92`, `probe/checks.sh` из `4d4418b`, Linux без Docker ([ADR-VIC-333](nested/ADR-VIC-333-sync-259-probe.md)) |
 | `Test_RUORD_122_DismissedAndAgreed`, `Test_RUORD_122_CompanionLeaves`, `Test_RUORD_8_CompanionWords/quitToldRe` | не проходят все три | проходят все три | `companion/fork_partywords.go` из `9cd90a1` и новый, `go test`, Linux ([ADR-VIC-332](nested/ADR-VIC-332-russian-leave-words.md)) |
-| `tests/fork_dashboard_i18n.js`, пройдено и не пройдено | 325 и 6 | 331 и 0 | Без шести новых строк словаря и с ними, `610e125`, Linux, Go 1.27.5 ([ADR-VIC-330](nested/ADR-VIC-330-sync-259-merge.md)). На `cfbc85d` снова 331 и 0 ([#335](https://github.com/PvtKaefsky/ViceNET/pull/335)) |
+| `tests/fork_dashboard_i18n.js`, пройдено и не пройдено | 325 и 6 | 331 и 0 | Без шести новых строк словаря и с ними, `610e125`, Linux, Go 1.27.5 ([ADR-VIC-330](nested/ADR-VIC-330-sync-259-merge.md)). На `e62782c` и `cfbc85d` снова 331 и 0, Linux |
 | Файлы upstream без строки в `docs/fork.md` | 1 | 0 | `165a676` и `b2e34ea` против `166cdcb` ([ADR-VIC-334](nested/ADR-VIC-334-sync-259-docs.md)) |
+| Полный прогон с детектором гонок: отчёты и упавшие тесты в первом и втором запуске, оба завершаются с кодом 1 | 64 и 14, затем 64 и 17 | 81 и 25, затем 82 и 22 | `go test -race -count=1 -timeout 170m ./...` в `companion/`, по два запуска на `e6900f8` и `fb18460`, Docker |
+| Пары функций в отчётах о гонках во втором запуске | 27 | 30 | Те же прогоны |
+
+Набор упавших тестов меняется между запусками одного коммита: отчёт засчитывается тесту, который идёт в момент, когда фоновая горутина поймана.
+
+Из 30 пар второго запуска на `fb18460` 24 есть и во втором запуске на `e6900f8`. Остальных шести там нет, и ни одну функцию из них это слияние не меняло:
+
+| Пара | Где лежат функции |
+| --- | --- |
+| `seedGovPropertiesLocked` и `worldTestReset` | `worldseed.go` и `worldreg256_test.go` из upstream |
+| `seedResidentialPropertiesLocked` и `worldTestReset` | `residential.go` и `worldreg256_test.go` из upstream |
+| `runtime.slicecopy` и `seedGovPropertiesLocked` | `worldseed.go` из upstream |
+| `newMark` и `noteMark` в `TestStopGoesBeforeTheMap` | `yourwheel.go` из upstream |
+| `chainDir` и `shopWorld.func1` | `persist.go` и `workshop_test.go` из upstream |
+| `describeLocation` и `placesAsMain.func1` | `data.go` из upstream и `fork_places_test.go` форка |
+
+Похожие пары, `placeEvidence` и `placeIndex` с `worldTestReset`, во втором запуске есть только на `e6900f8`.
 
 ## Риски и непроверенное
 
 - В игре не проверено ничего. Проверки перечислены в разделе `Развёртывание`.
-- Полный прогон `go test -race` в проверки этой записи не входит.
-- A/B-проба в Docker и проход deslop идут после этой записи. Новый предел `quickstart` в Docker не проверялся.
+- Полный прогон `go test -race` не проходит ни на `e6900f8`, ни на `fb18460`: причины лежат вне этого изменения.
+- `bash build.sh` (проверкой `quickstart`) и все 63 проверки пробы в последний раз запускались на `219a6a4`. После этого изменились `companion/focusname.go`, `companion/fork_focusname.go`, его тесты и `tests/fork_dashboard_i18n.js`.
+- Вердикт A/B-пробы записывается в описание [#328](https://github.com/PvtKaefsky/ViceNET/pull/328).
 - `Вали!`, крикнутое в бою как приказ стрелять, отпускает компаньона, если тот отвечает, что уходит, и ИИ не выбирает действие.
 - Список имён меню фокуса строится при обработке снимка мира и ждёт `i18nMu`, пока словарь записывается на диск. `npcMu` в это время свободен.
 - Идентификатор места не вида `prop_N` задаёт мод. Если такой идентификатор совпадает со словом словаря, например `office`, он переводится в подписи кнопки и в отказе. Если в названии такого места есть ` (`, подпись кнопки делит строку по первому вхождению.
