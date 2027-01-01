@@ -69,6 +69,7 @@ func runWeb() {
 	webMemEdit(mux)       // (2.2.51) memories and diary entries edited or removed by hand
 	webPlayerReplies(mux) // (2.2.40) every line you said to someone, answered or why not
 	webVoiceDiag(mux)     // (2.3.0) which voice each person got, and why
+	webNativeSpeech(mux)  // (2.5.10) Native Speech Recognition: status, recent lines, conversations
 	webInference(mux)     // (2.3.0) route health, the scheduler
 	webClothRigs(mux)     // (2.2.41) clothing rig compatibility
 	webOutfitTx(mux)      // (2.2.41) outfit transaction records

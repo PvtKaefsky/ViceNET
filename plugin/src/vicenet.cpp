@@ -30,8 +30,9 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.5.9"
+#define VN_VERSION "2.5.10"
 
+void nsrConfigure(bool speech, bool subs, bool cutscene, bool diag);  // (2.5.10) native_speech_hooks.h (after VISE's hook API)
 namespace {
 
 // ---------------------------------------------------------------- small helpers
@@ -4294,6 +4295,9 @@ void vbankMatch() {
 }
 
 // ---------------------------------------------------------------- vanilla speech (logged, then muted)
+void nsrObserveLegacySpeechStart(const Entity& p);  // (2.5.10) native_speech.h
+void nsrObserveLegacySpeechEnd(const Entity& p);
+void nsrTick(uint64_t now);
 struct SpeechTrack { Entity ped; bool on = false; uint32_t seen = 0; };
 SpeechTrack g_track[48];
 uint32_t g_frame;
@@ -4310,12 +4314,14 @@ void trackSpeech(const Entity& p, bool isPlayer) {
     t->seen = g_frame;
     if (on && !t->on) {
         vbankStart(p, isPlayer);  // (2.1.65) which voice bank said it: paired with the line function's speaker id
+        nsrObserveLegacySpeechStart(p);  // (2.5.10) a native line now playing on them is heard
         Out& o = g_out; o.reset();
         o.ch('{'); o.key("t"); o.str("vspeech"); o.key("id"); o.id(p);
         o.ki("h", nativeOk(N_LAST_SPEECH) ? int64_t(uint32_t(AUDIO::_GET_LAST_PLAYED_SPEECH_FOR_PED(p))) : 0);
         o.kb("player", isPlayer); o.ch('}');
         sendLine();
     } else if (!on && t->on) {
+        nsrObserveLegacySpeechEnd(p);
         Out& o = g_out; o.reset();
         o.ch('{'); o.key("t"); o.str("vspeechend"); o.key("id"); o.id(p); o.ch('}');
         sendLine();
@@ -4797,6 +4803,7 @@ constexpr uint64_t N_REG_INTERACTION = 0x80354D9FD1E3C19Full, N_GRANT_INTERACTIO
                    N_BLIP_REMOVE = 0xB8555AB50D3C3625ull;
 const vise_host_api_v1* g_host;
 uint64_t g_nSetLabel, g_nClearLabel, g_nPromptText;  // VISE:: natives, by name
+uint64_t g_nGetLabel;  // (2.5.10) VISE::_GET_TEXT_LABEL, for Native Speech Recognition (native_speech.h)
 bool g_namesLooked;
 uint64_t resolveName(const char* name) {
     if (!g_host || !g_host->resolve_native_name) return 0;
@@ -4811,6 +4818,7 @@ void lookNames() {
     g_nSetLabel = resolveName("VISE::_SET_TEXT_LABEL");
     g_nClearLabel = resolveName("VISE::_CLEAR_TEXT_LABEL");
     g_nPromptText = resolveName("VISE::_SET_INTERACTION_PROMPT_TEXT");
+    g_nGetLabel = resolveName("VISE::_GET_TEXT_LABEL");
     uiTell();
 }
 void uiTell() {
@@ -12914,6 +12922,10 @@ void handleLine(char* line) {
     } else if (sstarts(cmd, "XPRHOOK")) {
         // XPRHOOK: (2.1.71) lip sync through FaceEngine (the crExpressions::ProcessAll hook); answers {"t":"facehook",...}
         faceHookOn();
+    } else if (sstarts(cmd, "NSRCFG")) {
+        // NSRCFG <speech> <subtitles> <cutscenes> <diagnostics>: (2.5.10) Native Speech Recognition on/off
+        bool a = parseI(nextField(s)) != 0, b = parseI(nextField(s)) != 0, c = parseI(nextField(s)) != 0, d = parseI(nextField(s)) != 0;
+        nsrConfigure(a, b, c, d);
     } else if (sstarts(cmd, "VBANK")) {
         // VBANK <1|0>: (2.1.65) learn which voice bank each ped speaks with (the speech line hook)
         vbankHook(parseI(nextField(s)) != 0);
@@ -14072,6 +14084,7 @@ void frameTick() {
         if (g_pipe != INVALID_HANDLE_VALUE) { if (g_tellAgain) tellAgain(); lookNames(); promptPoll(); prompt2Poll(); lmenuPoll(); }  // decorTest(): off (1.16.1, too risky for what it gives)
         focusNameTick(now, ready && g_pipe != INVALID_HANDLE_VALUE);
         vbankMatch();              // (2.1.65)
+        nsrTick(now);              // (2.5.10) Native Speech Recognition: the hooks' records out to ViceNet.exe
         if (ready) infightTick();  // (2.1.20) every frame
         if (ready) aimTick();      // (2.1.50) AimAt
         {
@@ -14172,6 +14185,8 @@ void purgeEnt(const Entity& p) {
     for (auto& x : g_settle) if (same(x.e)) x = Settle{};
 }
 
+// (2.5.10) Native Speech Recognition (issue #183): layout, guarded reads, capture ring, the tick side
+#include "native_speech.h"
 }  // namespace
 
 // ================================================================ VISE host (1.15)
@@ -14442,6 +14457,8 @@ extern "C" void vbankHook(bool on) {
     o.ch('{'); o.key("t"); o.str("vbankhook"); o.kb("on", g_spkOn); o.key("why"); o.str(why); o.ch('}');
     sendLine();
 }
+// (2.5.10) Native Speech Recognition: the two game functions hooked (VISE's hook API, above)
+#include "native_speech_hooks.h"
 vise_handle_t g_pauseEntry;
 bool g_pauseOn;
 // (2.1.81) Selected in the pause menu: ViceNet's settings open right there, over the paused game. It used to only

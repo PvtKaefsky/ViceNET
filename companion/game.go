@@ -453,6 +453,7 @@ func sendGameSettings() {
 	for _, n := range c.DisabledNatives {
 		sendCmd("NATOFF", n)
 	}
+	sendNativeSpeechSettings() // (2.5.10) Native Speech Recognition on/off in ViceNet.asi
 }
 
 func b01(b bool) string {
@@ -523,12 +524,13 @@ func handleGameLine(line []byte) {
 		if h.Exe != "" {
 			setGameExe(h.Exe)
 		}
-		onAppHello()      // (2.0.28) the settings page and the phone app's blocks are empty
-		lastCompBlip = "" // a fresh ViceNet.asi: send the companions' icon look again
-		resetMeetBlips()  // (2.0.86) and the meet-up blips
-		resetPlaceBlips() // (2.2.6) workplaces and missions
-		resetWorkZones()  // (2.4.5) premises sent again
-		resetAreaWatch()  // (2.1.2) no area-change event for where a new game starts
+		onAppHello()               // (2.0.28) the settings page and the phone app's blocks are empty
+		lastCompBlip = ""          // a fresh ViceNet.asi: send the companions' icon look again
+		resetMeetBlips()           // (2.0.86) and the meet-up blips
+		resetPlaceBlips()          // (2.2.6) workplaces and missions
+		resetWorkZones()           // (2.4.5) premises sent again
+		resetNativeSpeechSession() // (2.5.10) no native line of before carries over
+		resetAreaWatch()           // (2.1.2) no area-change event for where a new game starts
 		if newGame {
 			go wipeOnStart() // (2.1.12) a share of the non-persistent people wiped at every game start; (2.5.3) not on a reconnect
 		}
@@ -644,6 +646,10 @@ func handleGameLine(line []byte) {
 			onVanillaSpeech(v.ID, uint32(v.H), v.Player)
 			harvestStart(v.ID, v.Player)
 		}
+	case "nspeech": // (2.5.10) Native Speech Recognition: a line the game is speaking, in its own words
+		handleNativeSpeechLine(line)
+	case "nspeechstatus":
+		handleNativeSpeechStatus(line)
 	case "vbank": // (2.1.65)
 		handleVoiceBankLine(line)
 	case "vbankhook":
@@ -970,6 +976,7 @@ func onGameDisconnected() {
 	worldMu.Unlock()
 	publish("system", "", "Game disconnected", nil)
 	logf("game disconnected")
+	resetNativeSpeechSession() // (2.5.10)
 }
 
 // Peds in front of the player, for "who am I talking to".
@@ -1053,7 +1060,11 @@ func queueGameLine(line []byte) {
 	case gameLines <- line:
 	default:
 		// full (the handler is stuck): snapshots can go, everything else waits briefly
-		if bytes.Contains(line[:min(len(line), 20)], []byte(`"snap"`)) || bytes.Contains(line[:min(len(line), 20)], []byte(`"spos"`)) {
+		if bytes.Contains(line[:min(len(line), 20)], []byte(`"snap"`)) || bytes.Contains(line[:min(len(line), 20)], []byte(`"spos"`)) ||
+			bytes.Contains(line[:min(len(line), 24)], []byte(`"nspeech`)) { // (2.5.10) native lines never hold up the rest
+			if bytes.Contains(line[:min(len(line), 24)], []byte(`"nspeech`)) {
+				nsrDiag.queueDropped.Add(1)
+			}
 			return
 		}
 		select {

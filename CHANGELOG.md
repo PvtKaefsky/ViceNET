@@ -1,5 +1,35 @@
 # ViceNet changelog
 
+## 2.5.10
+
+- **Native Speech Recognition: ViceNet reads what the game's NPCs say from the game itself** (issue #183), instead of running the game's audio through Whisper.
+  - **How it works:** while a line plays, the game keeps its exact words in memory, along with who says it and (often) who it's said to. ViceNet.asi reads them there through two game functions, hooked only if their first 24 bytes are exactly what issue #183 gives for build 1.0.2.1. On another build, or if VISE has no game function hooks, nothing is hooked, nothing changes, and the dashboard says why. Every read is guarded. If a hook reads bad memory 16 times, it switches itself off for the session and the other hook carries on. The hooks only copy into a fixed buffer. The rest happens on the script tick (at most 48 lines a frame) and in ViceNet.exe on its own worker.
+  - **Who said it:** the speaker is the person the game names, matched to someone around you. It is never guessed from who is closest. A speaker the game names but ViceNet can't match is not made up: that line gets no speaker, no memories and no relationship changes.
+  - **Who it was said to:** the game's own listener first. Without one, the person the speaker is in a conversation with, and then (only if they're the only one right next to the speaker) that person, marked as a guess. Hearing a line doesn't make you its listener. A guessed listener never changes anything lasting.
+  - **One line, one entry:** the spoken line and its subtitle are merged into one occurrence. It is shown as the line plays and written to the dialogue log once, when it ends. Two people talking at once stay apart, and a greeting said twice counts twice.
+  - **Only about 3 in 10 game lines have words.** The rest are grunts, mumbling and police radio. Those get no words: nothing is made up for them.
+  - **Subtitles:** the game's own words over the speaker's head, in ViceNet's subtitles, with their name (and, if you want, who it's said to). Lines ViceNet mutes aren't shown. You can skip the lines the game already shows as its own subtitle.
+  - **Who heard it:** the people in earshot are recorded when the line is said. So someone who walks up later doesn't know what was said before they arrived, wherever they stand now. Lines without a recorded audience work as before.
+  - **Conversations:** lines back and forth between the same people become one exchange. An exchange ends after 15 seconds of quiet (30 for scripted scenes). Talk a few yards away stays its own.
+  - **What people keep:**
+    - Every line goes into the dialogue log, and into the speaker's own history.
+    - An insult, a threat or thanks between two known people the game itself paired becomes an episode in Living Experiences.
+    - A pattern (the same kind of thing three times in a day) becomes a memory, marked as a pattern, never as a fact.
+    - A meaningful conversation a companion only overheard becomes a memory, marked as something they heard.
+    - Relationships move only a little, at most once every 10 minutes per pair, and never from a guessed listener, an interrupted line or a scripted scene.
+  - **Reactions:** each line is published once, as the vanilla line event the Game Master always reacted to. Its chance and gap still decide. On top of that, only someone who heard the line may answer, and not while the game has them, or a scene close by, talking. Nobody answers twice in 45 seconds, and the answer is dropped if the game's own people answer first. Scripted scenes, cutscenes, TV and radio, greetings and ViceNet's own lines are never answered.
+  - **No loops:** ViceNet's lip-sync lines and the game lines it asks for are recognised and never written down or answered. Your character's own game lines are logged as yours, but never taken as something you typed or said into the microphone.
+  - **Whisper:** in Native mode no game audio goes to speech-to-text. Hybrid uses it only for a line the game held no words for, and never over the game's words. Legacy Whisper works exactly as before. Voice harvesting, your microphone, push-to-talk, lip sync and ducking are unchanged. Harvested voice clips get a text file next to them with the game's words for that line.
+  - **Settings** (dashboard → Settings → Game audio):
+    - Game dialogue recognition: Native (the default), Hybrid, Legacy Whisper or Disabled. If you had "Write down what game lines say" or "Log the game's own NPC lines" off, it starts as Disabled.
+    - Native NPC subtitles, speaker names and who a line is said to (off by default).
+    - Skipping lines the game shows as its own subtitle.
+    - Recording native conversations, reactions, and Living Experiences.
+    - Scripted dialogue in context: Conservative, Full or Off.
+    - Story cutscene subtitles (off by default) and diagnostics (off by default).
+  - **API:** `/api/v1/native-speech/status`, `recent`, `conversations`, `conversations/{id}`, `diagnostics` and `voice-examples/{npcId}`.
+  - **Not included:** the voice-line function's third argument (issue #183 says it holds the words) isn't read, because nobody has run it. The cutscene range is approximate. The save-chain bug reported in issue #183 is not part of this.
+
 ## 2.5.9
 
 - **Fixed: a companion driving your car climbing into the passenger seat and leaving it with no driver.**

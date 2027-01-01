@@ -2349,7 +2349,7 @@ func sinceLastSpoke(id string, max int) string {
 	if p, ok := s.ped(id); ok {
 		x, y, z = p.X, p.Y, p.Z
 	}
-	lines := heardAround(x, y, z, 40, 10*time.Minute)
+	lines := heardAroundFor(id, x, y, z, 40, 10*time.Minute) // (2.5.10) native lines: only what they really heard
 	var since []DLine
 	for _, d := range lines {
 		if d.SpeakerID == id {

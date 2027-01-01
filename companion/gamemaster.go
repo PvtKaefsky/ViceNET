@@ -265,7 +265,7 @@ func gmConversation() bool {
 	}
 	bioA += extraFor(na, pr.a, pr.b)
 	bioB += extraFor(nb, pr.b, pr.a)
-	heardLines := heardAround(pr.a.X, pr.a.Y, pr.a.Z, 8, 10*time.Minute)
+	heardLines := heardAroundFor(pr.a.ID, pr.a.X, pr.a.Y, pr.a.Z, 8, 10*time.Minute) // (2.5.10) what A really heard
 	heard := dialogueText(heardLines)
 	// (2.1.74) the player within earshot: the scene isn't about them (the plan gets it too, so no topic like "the
 	// stranger's spending habits" is picked while you stand there)
@@ -587,6 +587,9 @@ func runGMReactions() {
 		if !vanilla && !(e.Source == "builtin" && e.ShortLived && !e.Narrate && e.Importance >= 2) {
 			continue
 		}
+		if r, ok := e.Data["react"].(bool); vanilla && ok && !r {
+			continue // (2.5.10) a native line that's context only (scripted, trivial, reactions off)
+		}
 		minGap := time.Duration(c.GMReactGapS) * time.Second
 		if time.Since(gmReactLast) < minGap || speechBusy() || rand.Float64() > c.GMReactChance {
 			continue
@@ -615,6 +618,9 @@ func runGMReactions() {
 		for _, p := range s.Peds {
 			if !eligibleForGM(p, s) || p.ID == e.Originator || p.ID == e.Target {
 				continue
+			}
+			if vanilla && !evaluateNativeSpeechReaction(p.ID, e) {
+				continue // (2.5.10) didn't hear it, or the game has them (or a scene nearby) talking, or just answered one
 			}
 			if !bigEvent && (isolated(p, x, y, z, evIn) || (origOK && isolatedFromPedSense(p, orig))) {
 				continue
@@ -650,7 +656,11 @@ func runGMReactions() {
 			trigger = e.Text + " (said near you; answer or comment only if you'd naturally do so, briefly)"
 		}
 		id := best.ID
+		scheduleNativeSpeechReaction(e, id) // (2.5.10)
 		requestSpeak(P3Reaction, "", e.Text, 1, func(t *SpeechTurn) {
+			if cancelNativeSpeechReaction(e, id) {
+				return // (2.5.10) the game's own people answered first
+			}
 			getNPC(id)
 			npcRespondT(id, to, trigger, 1, t)
 		})
