@@ -10,6 +10,10 @@ import (
 	"testing"
 )
 
+func init() {
+	npcSaverOnce.Do(func() {})
+}
+
 func placesAsMain(t *testing.T) *Snapshot {
 	t.Helper()
 	dir, prev := baseDir, currentWorld()
