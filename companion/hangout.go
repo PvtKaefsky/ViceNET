@@ -270,7 +270,7 @@ Recent hangouts (pick something different): %s.
 - Steps from: %s. The hangout steps:
   - CollectParticipants: pick up one or more people (params: participantIds [list of vn-... ids], locationKey where they are, radius). Several people are ONE step.
   - MeetGroup: meet several people at a place (participantIds, locationKey).
-  - SpendTimeTogether: time together at a place (locationKey, participantIds, durationGameMinutes 30-480, minimumParticipants, radius, activity: dining|drinks|nightlife|beach|shopping|scenic|relax|coffee|time).
+  - SpendTimeTogether: time together at a place (locationKey, participantIds, durationGameMinutes 30 up to the maximum stay (`+fmt.Sprint(maxStayMinutes())+` game minutes), minimumParticipants, radius, activity: dining|drinks|nightlife|beach|shopping|scenic|relax|coffee|time).
   - PurchaseRefreshments: buy food or drinks there (locationKey): the purchase itself is checked by the game.
   - DropOffParticipants: take everyone home (participantIds).
 - Only real places from PLACES (bars, restaurants, cafés, beaches, viewpoints, shops, clubs) that a person can walk into or stand at; never an inaccessible interior or a made-up place.
@@ -766,7 +766,7 @@ func init() {
 			return objResult{Progress: fmt.Sprintf("at %s: %d of %d here", l.Label, len(here), len(need))}
 		}})
 	regObj(&objHandler{Name: "SpendTimeTogether", Phase: 1, Hangout: true, Desc: "Time together at a place: it counts only while you and enough of them are there (a short absence pauses it).",
-		Params: []objParam{{"locationKey", "string", "the place", true}, {"durationGameMinutes", "number", "game minutes (usually 30-480; 10-720 accepted)", true}, {"participantIds", "list", "who (default: everyone on the outing)", false},
+		Params: []objParam{{"locationKey", "string", "the place", true}, {"durationGameMinutes", "number", "game minutes (30 up to the maximum stay set on the dashboard; longer is shortened to it)", true}, {"participantIds", "list", "who (default: everyone on the outing)", false},
 			{"minimumParticipants", "number", "how many of them must be there (default all, at least 1)", false}, {"radius", "number", "metres (at least 75)", false},
 			{"activity", "string", "dining | drinks | nightlife | beach | shopping | scenic | relax | coffee | time", false}},
 		Validate: func(q *Quest, o *QuestObjective) error {
@@ -783,7 +783,7 @@ func init() {
 			if err != nil {
 				return objResult{Failed: true, Reason: err.Error()}
 			}
-			want := pNum(o, "durationGameMinutes", 60)
+			want := math.Min(pNum(o, "durationGameMinutes", 60), float64(maxStayMinutes())) // (2.5.5) never longer than the set maximum
 			acc := pNum(o, "accumulated", 0)
 			last := int64(pNum(o, "lastGameMinute", float64(gm)))
 			if o.Params == nil {
@@ -1736,8 +1736,16 @@ func hangoutActions() []*ActionDef {
 						people = append(people, firstNonEmpty(f.VNID, f.Key))
 					}
 				}
+				menuAsk := prm["_menu_make_plan"] == "1" // (2.5.8) Activities → Make a Plan: a proposal only
+				if menuAsk && latestPlan(n.Key) != nil {
+					prm["_failed"] = "a plan is already proposed (not made twice)"
+					return ""
+				}
 				said := firstNonEmpty(prm["_line"], prm["activity"])
 				p := newHangoutPlan(n, said, prm["activity"], strings.Join(nonEmpty(prm["place"], prm["preferences"]), "; "), people, prm)
+				if menuAsk { // the menu's "make a plan" is no yes: it waits for the player's answer (CreateHangoutQuest)
+					return ""
+				}
 				// the ask already said go, or (2.3.8) the player already said yes to what they proposed ("yeah that
 				// sounds perfect, let's do that" came before the plan was written down): started now
 				if pl, at := lastPlayerLineTo(n.ID); hangoutPreAgreed(n.Key) || (time.Since(at) < 2*time.Minute && !hangoutSaysNo(pl) &&

@@ -117,15 +117,16 @@ func personaFor(idOrName string) (NPC, error) {
 		return NPC{}, errors.New("nobody named")
 	}
 	low := strings.ToLower(idOrName)
-	for _, n := range personas() {
-		if n.ID == idOrName || n.Key == idOrName || strings.EqualFold(n.Name, idOrName) {
-			return n, nil
-		}
+	if n, ok := personaWhere(func(n *NPC) bool {
+		return n.ID == idOrName || n.Key == idOrName || strings.EqualFold(n.Name, idOrName)
+	}); ok {
+		return n, nil
 	}
-	for _, n := range personas() {
-		if f := strings.ToLower(strings.Fields(n.Name + " x")[0]); len(f) > 2 && (f == low || strings.HasPrefix(low, f+" ")) {
-			return n, nil
-		}
+	if n, ok := personaWhere(func(n *NPC) bool {
+		f := strings.ToLower(strings.Fields(n.Name + " x")[0])
+		return len(f) > 2 && (f == low || strings.HasPrefix(low, f+" "))
+	}); ok {
+		return n, nil
 	}
 	// someone in the world right now (by entity, or by name nearby)
 	id := idOrName

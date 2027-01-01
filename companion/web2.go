@@ -284,6 +284,9 @@ func webV2(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/fw/npcs", func(w http.ResponseWriter, r *http.Request) {
 		out := []map[string]any{}
 		for _, p := range nearbyIDs(40) {
+			if r.Context().Err() != nil {
+				return // the page gave up on it
+			}
 			m := actorInfo(p.ID)
 			var el []string
 			for _, a := range eligibleFor(p.ID) {
@@ -375,6 +378,9 @@ func webV2(mux *http.ServeMux) {
 		}
 		out := []row{}
 		for _, a := range registeredActions() {
+			if r.Context().Err() != nil {
+				return // the page gave up on it
+			}
 			rw := row{Name: a.Name, Category: a.Category, Description: a.Description, Effect: a.Effect, Params: a.Params, Enabled: actionEnabled(a.Name),
 				Source: a.Source, File: a.FileName, Executor: a.File.Executor, Rules: ruleText(a.File.EligibilityRules), Tags: a.File.Tags,
 				Priority: a.File.DefaultPriority, Experimental: a.Experimental || strings.HasPrefix(a.Source, "plugin:"), Eligible: []map[string]string{}}

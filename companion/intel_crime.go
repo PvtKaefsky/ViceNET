@@ -120,6 +120,11 @@ func recordNemesis(p Ped, what string, delta int) {
 		nemLoadLocked()
 		nm := nemData.Nemeses[key]
 		if nm == nil {
+			// (2.5.5) not everyone holds a grudge: a new one starts only this often (Settings, default 50%)
+			if rand.Intn(100) >= nemesisChancePct() {
+				docWrite("nemesis", fmt.Sprintf("%s lets it go (%s): no grudge this time (%d%% chance)", x.Name, what, nemesisChancePct()))
+				return
+			}
 			nm = &Nemesis{Key: key}
 			nemData.Nemeses[key] = nm
 		}
@@ -1366,4 +1371,13 @@ func nemesisGotPlayer(prev *Snapshot) {
 		addMemory(k, "You got even with "+playerName()+": they went down. As far as you're concerned, the score is settled.")
 	}
 	docWrite("nemesis", fmt.Sprintf("%s went down in a fight with a nemesis (or their people): %d off the nemesis record (score settled)", playerName(), n))
+}
+
+// nemesisChancePct (2.5.5): how often something done to someone starts a grudge (0-100; default 50).
+func nemesisChancePct() int {
+	v := C().NemesisChancePct
+	if v < 0 {
+		return 0
+	}
+	return min(v, 100)
 }

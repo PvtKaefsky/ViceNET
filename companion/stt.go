@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -33,7 +35,7 @@ func makeWAV(p *PCM) []byte {
 }
 
 // transcribe sends audio to an OpenAI-compatible /audio/transcriptions endpoint.
-func transcribe(p *PCM) (string, error) { return transcribeHint(p, "", "en") }
+func transcribe(p *PCM) (string, error) { return transcribeContext(context.Background(), p, "", "en") }
 
 // nameHints: the names around (the player's and nearby NPCs'), sent as Whisper's prompt so it spells them.
 func nameHints() string {
@@ -48,9 +50,12 @@ func nameHints() string {
 	return strings.Join(names, ", ")
 }
 
-// transcribeHint: speech-to-text with an optional prompt of names. Local Whisper gets it only when its own
+// transcribeContext: speech-to-text with an optional prompt of names. Local Whisper gets it only when its own
 // toggle is on: with names sent it could turn a whole message into a stray word such as "3.".
-func transcribeHint(p *PCM, hints, lang string) (string, error) {
+func transcribeContext(ctx context.Context, p *PCM, hints, lang string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if err := aiGate(""); err != nil {
 		return "", err
 	}
@@ -83,7 +88,7 @@ func transcribeHint(p *PCM, hints, lang string) (string, error) {
 	mw.Close()
 	url := strings.TrimRight(prov.BaseURL, "/") + "/audio/transcriptions"
 	rec.URL = url
-	req, err := http.NewRequest("POST", url, &body)
+	req, err := http.NewRequestWithContext(ctx, "POST", url, &body)
 	if err != nil {
 		rec.Error = err.Error()
 		recordCall(rec)
@@ -121,11 +126,37 @@ func transcribeHint(p *PCM, hints, lang string) (string, error) {
 	return strings.TrimSpace(out.Text), nil
 }
 
-// Push-to-talk: key down starts the microphone, key up sends the audio; the Decisions LLM works out who
-// you were talking to.
+type micRec struct {
+	auto *autoMic // nil for push-to-talk
+	stop chan struct{}
+	done chan []int16
+}
+
+var (
+	inputMu sync.Mutex // serializes changes to micCur through device teardown
+	micCur  *micRec
+)
+
+func micStop() *PCM {
+	m := micCur
+	micCur = nil
+	if m == nil {
+		return nil
+	}
+	close(m.stop)
+	select {
+	case data := <-m.done:
+		return &PCM{Rate: micRate, Data: data}
+	case <-time.After(5 * time.Second):
+		return nil
+	}
+}
 
 func pttDown() {
-	if err := micStart(); err != nil {
+	inputMu.Lock()
+	defer inputMu.Unlock()
+	stopAutoMic()
+	if err := micStart(nil); err != nil {
 		notify("ViceNet: " + err.Error())
 		return
 	}
@@ -133,24 +164,33 @@ func pttDown() {
 }
 
 func pttUp() {
+	inputMu.Lock()
+	if micCur == nil || micCur.auto != nil {
+		inputMu.Unlock()
+		return
+	}
 	p := micStop()
+	inputMu.Unlock()
 	setStatus("", 0)
 	if p == nil || p.Duration() < 400*time.Millisecond {
 		return
 	}
 	setStatus("Transcribing…", 15*time.Second)
 	go func() {
-		text, err := playerSpeech(p)
+		ctx := context.Background()
+		text, err := playerSpeechContext(ctx, p)
 		setStatus("", 0)
-		if err != nil {
-			notify("ViceNet speech-to-text: " + truncate(err.Error(), 80))
-			return
-		}
-		if text == "" {
-			return
-		}
-		// Who it's for is decided from what was said (Decisions LLM), not from the crosshair; (2.0.92) unless TALK
-		// (F) picked someone for voice chat: then it's for them while they're close and the talk goes on
-		playerSays(voicePicked(), text, "voice")
+		deliverVoice(ctx, text, err)
 	}()
+}
+
+func deliverVoice(ctx context.Context, text string, err error) {
+	if err != nil {
+		notify("ViceNet speech-to-text: " + truncate(err.Error(), 80))
+		return
+	}
+	if text != "" && ctx.Err() == nil {
+		// Honor an explicit TALK target. Otherwise Decisions picks the listener.
+		playerSays(voicePicked(), text, "voice")
+	}
 }

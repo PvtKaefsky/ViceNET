@@ -40,6 +40,8 @@ func defaultVoicePool(male bool) []string {
 			return inworldMale
 		}
 		return inworldFemale
+	case "fishaudio":
+		return fishAudioPool(male)
 	case "gemini":
 		return geminiPool(male)
 	case "piper":
@@ -151,6 +153,13 @@ func synthesizeTS(text, voice, tone string, useTone, stream bool, sex int) (*PCM
 		pcm, err = inworldSpeech(c, text, voice, t)
 		if err != nil && voiceGoneErr(err) {
 			go forgetVoiceID("inworld", voice) // (2.2.4) deleted from the account: made again
+		}
+	case "fishaudio":
+		rec.Provider = "fishaudio"
+		rec.Model = fishAudioModel(c) + " / " + voice
+		pcm, err = fishAudioSpeech(c, text, voice, t)
+		if err != nil && voiceGoneErr(err) {
+			go forgetVoiceID("fishaudio", voice)
 		}
 	case "gemini":
 		rec.Provider = "gemini_tts"

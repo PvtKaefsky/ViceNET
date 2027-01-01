@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -21,52 +21,55 @@ var (
 	storeSaveMu  sync.Mutex
 	storeMu      sync.Mutex
 	storeUnsaved = map[string]*storeFailure{}
-	storeDamaged = map[string]bool{}
+	storeUnkept  = map[string]bool{}
 )
 
-// storeRead returns the bytes of a store file, or those a failed save still holds for it. A file that exists and
-// cannot be read is tried again for a second, then set aside.
+// storeRead returns the bytes a failed save still holds for a store file, or else what readSave gives for it. A file
+// that holds something else afterwards is moved before the next write of path.
 func storeRead(path string) ([]byte, error) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 	if f := storeUnsaved[path]; f != nil {
 		return f.data, nil
 	}
-	b, err := os.ReadFile(path)
-	for i := 0; i < 10 && err != nil && !errors.Is(err, fs.ErrNotExist); i++ {
-		time.Sleep(100 * time.Millisecond)
-		b, err = os.ReadFile(path)
-	}
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		storeSetAside(path, err)
+	b, err := readSave(path)
+	if now, e := os.ReadFile(path); !errors.Is(e, fs.ErrNotExist) && (e != nil || err != nil || !bytes.Equal(now, b)) {
+		storeUnkept[path] = true
 	}
 	return b, err
 }
 
-// storeDecode reports whether b, read from path, was decoded into v. A damaged file is set aside. Where only the type
-// of some value is wrong, the rest is decoded and the file stays in place, with a copy set aside.
+// storeAside sets the file at path aside and returns the name readers see in the notice. A file that could not be moved
+// is moved before the next write of path.
+func storeAside(path string) string {
+	name := setAside(path)
+	if _, err := os.Lstat(path); err == nil {
+		storeMu.Lock()
+		defer storeMu.Unlock()
+		storeUnkept[path] = true
+	}
+	return name
+}
+
+// storeDecode reports whether b, read from path, was decoded into v. Where only the type of some value is wrong, the
+// rest is decoded, the file stays in place and a copy is kept. Any other file that does not decode is set aside.
 func storeDecode(path string, b []byte, v any) bool {
 	err := json.Unmarshal(b, v)
 	if err == nil {
 		return true
 	}
-	storeMu.Lock()
-	defer storeMu.Unlock()
+	name := filepath.Base(path)
 	var wrongType *json.UnmarshalTypeError
 	if !errors.As(err, &wrongType) {
-		storeSetAside(path, err)
+		noteSave(true, "%s can't be read (%v): kept as %s", name, err, storeAside(path))
 		return false
 	}
-	bad, kerr := storeBadName(path, b)
-	if kerr == nil {
-		kerr = storePut(bad, b)
-	}
+	kept, kerr := storeKeepCopy(path, b)
 	if kerr != nil {
-		storeDamaged[path] = true
-		storeTell("store: %s has a value that can't be read (%v) and can't be copied: %v", path, err, kerr)
+		noteSave(true, "%s has a value that can't be read (%v) and can't be copied (%v): kept as %s", name, err, kerr, storeAside(path))
 		return true
 	}
-	storeTell("store: %s has a value that can't be read (%v): the rest is loaded, a copy is in %s", path, err, bad)
+	noteSave(true, "%s has a value that can't be read (%v): the rest is loaded, a copy is kept as %s", name, err, kept)
 	return true
 }
 
@@ -76,48 +79,28 @@ func storeLoad(path string, v any) bool {
 	return err == nil && storeDecode(path, b, v)
 }
 
-func storeSetAside(path string, why error) {
-	storeDamaged[path] = true
-	if err := storeMoveDamaged(path); err != nil {
-		storeTell("store: %s can't be read (%v) and can't be kept aside: %v", path, why, err)
-		return
-	}
-	storeTell("store: %s can't be read (%v): kept beside it with .bad in its name", path, why)
-}
-
-// storeTell writes a line to the log and to the Live Feed.
-func storeTell(format string, a ...any) {
-	line := fmt.Sprintf(format, a...)
-	logf("%s", line)
-	publish("system", "", line, nil)
-}
-
-// storeBadName returns the first .bad name of path that is free or already holds b.
-func storeBadName(path string, b []byte) (string, error) {
-	bad := path + ".bad"
-	for i := 2; ; i++ {
-		if _, err := os.Lstat(bad); errors.Is(err, fs.ErrNotExist) {
-			return bad, nil
-		} else if err != nil {
-			return "", err
+// storeCopies returns the files kept beside path under a .damaged- name.
+func storeCopies(path string) []string {
+	entries, _ := os.ReadDir(filepath.Dir(path))
+	var out []string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), filepath.Base(path)+".damaged-") {
+			out = append(out, filepath.Join(filepath.Dir(path), e.Name()))
 		}
-		if old, err := os.ReadFile(bad); b != nil && err == nil && bytes.Equal(old, b) {
-			return bad, nil
-		}
-		bad = fmt.Sprintf("%s.bad-%d", path, i)
 	}
+	return out
 }
 
-func storeMoveDamaged(path string) error {
-	bad, err := storeBadName(path, nil)
-	if err != nil {
-		return err
+// storeKeepCopy keeps b beside path under a .damaged- name, once: a copy that already holds b is reused. It returns
+// the copy's file name.
+func storeKeepCopy(path string, b []byte) (string, error) {
+	for _, f := range storeCopies(path) {
+		if old, err := os.ReadFile(f); err == nil && bytes.Equal(old, b) {
+			return filepath.Base(f), nil
+		}
 	}
-	if err := os.Rename(path, bad); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	delete(storeDamaged, path)
-	return nil
+	to := path + ".damaged-" + time.Now().Format("20060102-150405.000")
+	return filepath.Base(to), writeSave(to, b)
 }
 
 // storeWrite replaces the store file at path with b, or logs why it could not and returns the error. err is the one of
@@ -145,6 +128,7 @@ func storeWrite(path string, b []byte, err error) error {
 		if err.Error() != u.why {
 			u.why = err.Error()
 			logf("store: %s not saved, will be tried again: %v", p, err)
+			noteSave(true, "%s couldn't be written, it is tried again: %v", filepath.Base(p), err)
 		}
 		if p == path {
 			failed = err
@@ -153,37 +137,25 @@ func storeWrite(path string, b []byte, err error) error {
 	return failed
 }
 
+// storePut writes b to path. A file there that is damaged, or was not moved when it was set aside, is moved first and
+// is not written over where it cannot be.
 func storePut(path string, b []byte) error {
-	if storeDamaged[path] {
-		if err := storeMoveDamaged(path); err != nil {
-			return err
-		}
-	}
-	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, b) {
+	old, err := os.ReadFile(path)
+	if err == nil && bytes.Equal(old, b) {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+	missing := errors.Is(err, fs.ErrNotExist)
+	if storeUnkept[path] || !missing && (err != nil || !goodSave(old)) {
+		to := path + ".damaged-" + time.Now().Format("20060102-150405.000")
+		if err := renameOver(path, to); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		delete(storeUnkept, path)
 	}
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		_ = os.Remove(tmp)
-	}
-	return err
+	m := saveLock(path)
+	m.Lock()
+	defer m.Unlock()
+	return writeSynced(path, b)
 }
 
 func (f *knowledgeFileT) UnmarshalJSON(b []byte) error {

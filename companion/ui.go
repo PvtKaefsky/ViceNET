@@ -52,12 +52,14 @@ const (
 	pgType
 	pgSettings
 	pgHelp
-	pgPhone  // the ViceNet phone: contacts
-	pgThread // a text conversation
-	pgAsk    // 1.23: a yes/no question in the text box (a follower asking permission)
-	pgGroup  // 1.23: a group chat's settings (name, members) / a new group
-	pgAddNum // 1.23: add a contact by typing their number
-	pgForm   // 2.1.60: a form (hire, fire, role, raise)
+	pgPhone     // the ViceNet phone: contacts
+	pgThread    // a text conversation
+	pgAsk       // 1.23: a yes/no question in the text box (a follower asking permission)
+	pgGroup     // 1.23: a group chat's settings (name, members) / a new group
+	pgAddNum    // 1.23: add a contact by typing their number
+	pgForm      // 2.1.60: a form (hire, fire, role, raise)
+	pgOrders    // (2.5.3) Companion Orders: every companion, near or far
+	pgOrderPick // (2.5.3) one companion's orders
 )
 
 type subtitle struct {
@@ -543,6 +545,9 @@ func uiOnSnapshot() {
 		refreshNPCRows(false)
 		uiDirty()
 	}
+	if open && (p == pgOrders || p == pgOrderPick) { // (2.5.3) where everyone is and what they're on
+		refreshOrderRowsSoon()
+	}
 }
 
 // ---------------------------------------------------------------- settings rows
@@ -688,7 +693,7 @@ func ttsLabel(e string) string {
 }
 
 // The menu (Up from the text box): two actions, then the settings.
-var menuActions = []string{"Talk to someone specific  >", "Phone: Messages  >", "Start an NPC conversation now (Game Master)", "Continue the scene (the next person speaks)"}
+var menuActions = []string{"Talk to someone specific  >", "Phone: Messages  >", "Start an NPC conversation now (Game Master)", "Continue the scene (the next person speaks)", "Companion Orders  >"}
 
 func menuLen() int { return len(menuActions) + len(settingRows) }
 
@@ -837,10 +842,15 @@ func uiKey(vk int, down bool, ch rune) {
 			case i == 3:
 				closeMenu()
 				go continueScene()
+			case i == 4: // (2.5.3)
+				refreshOrderRows()
+				push(pgOrders)
 			default:
 				updateConfig(func(c *Config) { settingRows[i-len(menuActions)].step(c, 1) })
 			}
 		})
+	case pgOrders, pgOrderPick: // (2.5.3) companionorders_ui.go
+		keyOrders(p, vk)
 	case pgNPCs:
 		uiMu.Lock()
 		n := len(npcRows)
@@ -1433,6 +1443,11 @@ func render() string {
 				f.text(hx, ly, smallS, l.col, 0, l.s)
 				ly += lh
 			}
+		case pgOrders, pgOrderPick: // (2.5.3)
+			if C().NativeMenu && nativeMenuReady() {
+				break
+			}
+			panelTop = drawOrders(&f, cur(), bx, bw, by)
 		case pgNPCs:
 			if C().NativeMenu && nativeMenuReady() {
 				break

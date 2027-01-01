@@ -555,7 +555,7 @@ func storyLoadLocked() {
 	fresh := storyChain == ""
 	storyChain = chainDir()
 	var l []*StoryRec
-	if b, err := os.ReadFile(storyFile()); err == nil {
+	if b, err := readSave(storyFile()); err == nil {
 		_ = json.Unmarshal(b, &l)
 	}
 	if fresh {
@@ -603,9 +603,7 @@ func storySave() {
 	}
 	if b, err := json.Marshal(out); err == nil {
 		_ = os.MkdirAll(filepath.Dir(path), 0o755)
-		if os.WriteFile(path+".tmp", b, 0o644) == nil {
-			_ = os.Rename(path+".tmp", path)
-		}
+		_ = writeSave(path, b)
 	}
 }
 

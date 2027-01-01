@@ -49,12 +49,15 @@ type Employee struct {
 	WorkY    float64  `json:"work_y"`
 	WorkZ    float64  `json:"work_z"`
 	// (2.4.5) the business they work for (World Registry ID) and the floor of its premises they're kept to ("": all)
-	BusinessID   string    `json:"business_id,omitempty"`
-	WorkRegionID string    `json:"work_region_id,omitempty"`
-	HiredAt      time.Time `json:"hired_at"`
-	Status       string    `json:"status"` // active | fired | dead
-	PaidTotal    int       `json:"paid_total"`
-	LastPaid     string    `json:"last_paid,omitempty"`
+	BusinessID   string `json:"business_id,omitempty"`
+	WorkRegionID string `json:"work_region_id,omitempty"`
+	// (2.5.0) the building they work in (World Registry ID): kept with the business, and alone for a building
+	// with no business (a residence)
+	PropertyID string    `json:"property_id,omitempty"`
+	HiredAt    time.Time `json:"hired_at"`
+	Status     string    `json:"status"` // active | fired | dead
+	PaidTotal  int       `json:"paid_total"`
+	LastPaid   string    `json:"last_paid,omitempty"`
 	// (2.1.60) terms: employed (the daily pay; they make money), partner (a cut of what they make, no daily pay),
 	// sworn (the daily pay; they make nothing: butlers, maids, janitors)
 	Terms   string `json:"terms"`
@@ -301,20 +304,23 @@ func workplaces() []struct {
 	Name    string
 	X, Y, Z float64
 	N       int
+	Key     string // (2.5.0) the workplace's identity ("business:<id>", "property:<id>", "name:<name>")
 } {
 	m := map[string]*struct {
 		Name    string
 		X, Y, Z float64
 		N       int
+		Key     string
 	}{}
 	for _, e := range activeEmployees() {
-		k := strings.ToLower(e.WorkName)
+		k := employeeWorkKey(e) // (2.5.0) by the workplace's identity (two names of one place: one workplace)
 		if m[k] == nil {
 			m[k] = &struct {
 				Name    string
 				X, Y, Z float64
 				N       int
-			}{e.WorkName, e.WorkX, e.WorkY, e.WorkZ, 0}
+				Key     string
+			}{e.WorkName, e.WorkX, e.WorkY, e.WorkZ, 0, k}
 		}
 		m[k].N++
 	}
@@ -322,6 +328,7 @@ func workplaces() []struct {
 		Name    string
 		X, Y, Z float64
 		N       int
+		Key     string
 	}
 	for _, v := range m {
 		out = append(out, *v)
@@ -342,6 +349,12 @@ func ownedPlaceSpots() []severBusinessLocation {
 			continue
 		}
 		seen[strings.ToLower(r.name)] = true
+		if pid := resolveWorkplaceRef(r.name, r.coords[0], r.coords[1], r.coords[2]).PropertyID; pid != "" { // (2.5.0)
+			if seen["property:"+pid] {
+				continue
+			}
+			seen["property:"+pid] = true
+		}
 		out = append(out, r)
 	}
 	for _, h := range playerHoldings() {
@@ -349,8 +362,11 @@ func ownedPlaceSpots() []severBusinessLocation {
 			continue
 		}
 		if p, ok := propertyByID(h.propID); ok && (p.X != 0 || p.Y != 0) {
-			seen[strings.ToLower(h.name)] = true
-			out = append(out, severBusinessLocation{h.name, [3]float64{p.X, p.Y, p.Z}})
+			if seen["property:"+p.ID] { // (2.5.0) one building, by its identity (another name of it counts)
+				continue
+			}
+			seen[strings.ToLower(h.name)], seen["property:"+p.ID] = true, true
+			out = append(out, severBusinessLocation{h.name, propMarkerXYZ(&p)})
 		}
 	}
 	return out
@@ -581,6 +597,10 @@ func hireDone(btn int, f *formDef) {
 	allDay := f.val("allday") == "yes"
 	armed := f.val("armed") == "yes"
 	wn, wx, wy, wz, ok := resolveWork(f.val("work"))
+	wref := WorkplaceRef{}
+	if ok { // (2.5.0) the workplace's identity, found before the staff are locked (never a record made for it)
+		wref = resolveWorkplaceRef(wn, wx, wy, wz)
+	}
 	if !ok {
 		noticeInfo("", "Hire", "That work location couldn't be found: nobody was hired.")
 		return
@@ -632,7 +652,8 @@ func hireDone(btn int, f *formDef) {
 		}
 		e := &Employee{Key: n.Key, Name: n.Name, Role: role, Desc: desc, Pay: pay, Start: start, End: end, AllDay: allDay,
 			Armed: armed, Outfit: outfit, WorkName: wn, WorkX: wx, WorkY: wy, WorkZ: wz, HiredAt: time.Now(), Status: "active",
-			Terms: terms, Cut: cut, Level: 1, PrevJob: jobOf(n), PrevOutfit: n.Outfit, PrevOutfitMK: n.OutfitMK}
+			Terms: terms, Cut: cut, Level: 1, PrevJob: jobOf(n), PrevOutfit: n.Outfit, PrevOutfitMK: n.OutfitMK,
+			BusinessID: wref.BusinessID, PropertyID: wref.PropertyID}
 		if old, had := employeeRecord(n.Key); had && old.Status != "active" && old.PrevJob != "" {
 			e.PrevJob = old.PrevJob // hired again: what they did before the first time
 		}
@@ -820,6 +841,10 @@ func editJob(e Employee, j jobEdit) {
 		if strings.TrimSpace(j.Work) != "" {
 			wn, wx, wy, wz, okW = resolveWork(j.Work)
 		}
+		wref := WorkplaceRef{}
+		if okW { // (2.5.0) found before the staff are locked
+			wref = resolveWorkplaceRef(wn, wx, wy, wz)
+		}
 		staffMu.Lock()
 		x := staff.Employees[e.Key]
 		if x == nil {
@@ -848,6 +873,7 @@ func editJob(e Employee, j jobEdit) {
 		}
 		if okW {
 			x.WorkName, x.WorkX, x.WorkY, x.WorkZ = wn, wx, wy, wz
+			bindEmployeeWorkplace(x, wref) // (2.5.0) its IDs (another business's floor isn't carried over)
 		}
 		if j.Manager {
 			setManagerLocked(x.Key)
@@ -1520,6 +1546,9 @@ func bringBack(e Employee, x, y, z float64, atWork bool) {
 	}
 	linkEntity(n.Key, id)
 	keepAlive(id)
+	if atWork { // (2.5.2) kept on their exact spot until the floor under it is loaded (never dropped on the road)
+		sendCmd("STAFFHOLD", id, fmt.Sprintf("%.2f,%.2f,%.2f", sx, sy, sz+0.75), fmt.Sprintf("%.1f", heading))
+	}
 	withNPC(n.Key, func(x *NPC) { x.Despawned = false })
 	staffForget(n.Key)
 	staffMu.Lock()

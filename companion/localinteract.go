@@ -148,8 +148,27 @@ func localThingsText(id string) string {
 	return strings.TrimSpace(b.String())
 }
 
+// LocalInteractionOptions (2.5.8): how a local interaction is run. ManageDetour: a companion is let go of the
+// follow loop for it (the action's own way); off when an order already holds them (Sandbox), so no second detour
+// with its own end runs. OnDone: told once how it ended (completed: the scenario ran its time, or the service was
+// asked for); never told when it didn't start (the error says why).
+type LocalInteractionOptions struct {
+	OwnerID      string
+	ManageDetour bool
+	OnDone       func(completed bool)
+}
+
 // localInteraction carries out LocalInteraction {id, what}.
 func localInteraction(s *Snapshot, n NPC, id, what string) (string, error) {
+	return localInteractionWithOptions(s, n, id, what, LocalInteractionOptions{ManageDetour: true})
+}
+
+func localInteractionWithOptions(s *Snapshot, n NPC, id, what string, opts LocalInteractionOptions) (string, error) {
+	done := func(ok bool) {
+		if opts.OnDone != nil {
+			opts.OnDone(ok)
+		}
+	}
 	if s == nil { return "", fmt.Errorf("no live world") }
 	p, ok := s.ped(n.ID)
 	if !ok || p.Dead || p.Combat || p.Flee || p.Veh || carFollowing(n.Key) {
@@ -175,7 +194,7 @@ func localInteraction(s *Snapshot, n NPC, id, what string) (string, error) {
 	stay := time.Duration(60+rand.Intn(31))*time.Second
 	allow := stay+20*time.Second+time.Duration(t.D/1.4)*time.Second
 	releaseForAction(n.ID, allow)
-	follower := isCompanionNPC(n)
+	follower := isCompanionNPC(n) && opts.ManageDetour
 	if follower { startDetour(n, allow, "LocalInteraction") }
 	success := false
 	defer func() {
@@ -217,6 +236,7 @@ func localInteraction(s *Snapshot, n NPC, id, what string) (string, error) {
 			unregisterPackage(n.ID,InteractionPackage)
 			if follower { endDetour(n.Key,n.ID,"arrived at service provider") }
 			success = true
+			done(true)
 			return "LocalInteraction: requested service at "+place,nil
 		}
 		return "", fmt.Errorf("no verified scenario type for %s",t.Label)
@@ -251,6 +271,7 @@ func localInteraction(s *Snapshot, n NPC, id, what string) (string, error) {
 		if completed { localDone(n.Key,t.Label) }
 		unregisterPackage(n.ID,InteractionPackage)
 		if follower { endDetour(n.Key,n.ID,"local interaction ended") }
+		done(completed)
 		docWrite("action",n.Name+": LocalInteraction ended: "+t.Label)
 	}()
 	return "LocalInteraction started: "+t.Label,nil

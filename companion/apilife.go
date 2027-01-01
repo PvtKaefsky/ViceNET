@@ -29,10 +29,8 @@ func apiPerson(id string) (NPC, bool) {
 	if id == "" || id == "player" {
 		return NPC{}, false
 	}
-	for _, n := range personas() {
-		if n.ID == id || n.Key == id || (n.VNID != "" && n.VNID == id) || (n.UUID != "" && n.UUID == id) {
-			return n, true
-		}
+	if n, ok := personaWhere(func(n *NPC) bool { return n.ID == id || n.Key == id || n.VNID == id || n.UUID == id }); ok {
+		return n, true
 	}
 	if n, err := personaFor(id); err == nil && n.Key != "" {
 		return n, true
@@ -375,7 +373,7 @@ func bondLoadLocked() {
 	}
 	bondChain = chainDir()
 	bondData = bondFile{}
-	if b, err := os.ReadFile(bondPath()); err == nil {
+	if b, err := readSave(bondPath()); err == nil {
 		_ = json.Unmarshal(b, &bondData)
 	}
 }
@@ -383,7 +381,7 @@ func bondLoadLocked() {
 func bondSaveLocked() {
 	b, _ := json.MarshalIndent(bondData, "", "  ")
 	_ = os.MkdirAll(filepath.Dir(bondPath()), 0o755)
-	_ = os.WriteFile(bondPath(), b, 0o644)
+	_ = writeSave(bondPath(), b)
 }
 
 func setBond(a, b NPC, kind, label, note, mod string) (*Bond, error) {
@@ -1180,6 +1178,7 @@ func apiLife(h func(string, func(http.ResponseWriter, *http.Request))) {
 			if n.Following || n.Guard {
 				m := personRef(n)
 				m["guard"] = n.Guard
+				m["car_seat"] = n.CarSeat
 				m["since"] = n.CompSince
 				m["together"] = togetherText(n)
 				m["mood"] = n.Mood
@@ -1219,6 +1218,24 @@ func apiLife(h func(string, func(http.ResponseWriter, *http.Request))) {
 			}
 		}
 		ok2(w, map[string]any{"result": giveAllGun(ids)})
+	})
+	h("POST /api/v1/actors/{id}/car-seat", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Seat string `json:"seat"`
+		}
+		_ = readJSON(r, &in)
+		n, ok := person(w, r.PathValue("id"))
+		if !ok {
+			return
+		}
+		if in.Seat == "any" {
+			in.Seat = ""
+		}
+		if err := setCarSeat(n.Key, in.Seat); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		ok2(w, map[string]any{"person": personRef(n), "car_seat": in.Seat})
 	})
 	h("GET /api/v1/actors/{id}/ordeal", func(w http.ResponseWriter, r *http.Request) {
 		n, ok := person(w, r.PathValue("id"))

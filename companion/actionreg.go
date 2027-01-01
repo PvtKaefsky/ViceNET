@@ -89,7 +89,7 @@ var builtinRules = map[string]string{
 	"HijackNearestCar":      "is_in_vehicle == false; driven_car_nearby == true",
 	"WaitHere":              "is_follower == true; is_waiting == false",
 	"ComeAlong":             "is_waiting == true",
-	"GiveRide":              "is_in_combat == false",
+	"GiveRide":              "is_in_combat == false; drives_player == false",
 	"GiveRideToPerson":      "is_in_combat == false; others_nearby == true",
 	"GetInCar":              "is_in_vehicle == false; is_in_combat == false; car_nearby == true",
 	"FindSeat":              "is_in_vehicle == false; is_in_combat == false",
@@ -119,7 +119,17 @@ var builtinRules = map[string]string{
 	"SetRideDestination":    "is_in_vehicle == true; in_player_vehicle == true; player_in_vehicle() == true",
 	"GoSeePerson":           "is_in_combat == false; in_player_vehicle == false",
 	"GoOver":                "is_in_vehicle == false; is_in_combat == false",
-	"DriveUsThere":          "in_player_vehicle == true; player_in_vehicle == true; is_in_combat == false",
+	"DriveUsThere":          "in_player_vehicle == true; player_in_vehicle == true; is_in_combat == false; drives_player == false",
+	"DriveTheirCar":        "can_drive_player_car == true",
+	"SetCarSeat":           "is_follower == true",
+	"CruiseAround":         "drives_player == true; is_in_combat == false",
+	"PullOver":             "drives_player == true",
+	"GiveWheel":            "drives_player == true",
+	"DriveFaster":          "drives_player == true",
+	"DriveSlower":          "drives_player == true",
+	"FloorIt":              "drives_player == true",
+	"IgnoreLights":         "drives_player == true",
+	"ObeyLights":           "drives_player == true",
 	"BecomeCompanion":       "is_bodyguard == false; with_player_or_asked == true",
 	"StopFollowing":         "is_follower == true",
 	"SetFormation":          "is_follower == true",
@@ -127,14 +137,16 @@ var builtinRules = map[string]string{
 	"PairedAnimWithPlayer":  "is_in_vehicle == false; player_in_vehicle == false; is_in_combat == false; is_customer == false | asked_in_menu == true; customer_at_counter == false | asked_in_menu == true",
 	"PairedAnimWithPerson":  "is_in_vehicle == false; is_in_combat == false",
 	"HoldHands":             "is_follower == true; is_in_vehicle == false; player_in_vehicle == false; is_in_combat == false",
-	"DropYourGun":           "is_armed == true",
+	"DropYourGun":           "is_in_vehicle == false; armed_or_has_gun == true", // (2.5.8) a put-away gun too
+	"HolsterWeapon":         "is_armed == true; is_in_combat == false",         // (2.5.8)
+	"DrawWeapon":            "is_in_vehicle == false; is_armed == false; has_gun == true",
 	"GetInPlayerVehicle":    "player_in_vehicle() == true; is_in_vehicle == false",
 	"Wait":                  "is_in_vehicle == false",
 	"WalkAway":              "is_in_vehicle == false; is_follower == false",
 	"ApproachPlayer":        "is_in_vehicle == false; distance_to_player > 3",
 	"LeaveVehicle":          "is_in_vehicle == true",
-	"SwitchSeat":            "is_in_vehicle == true",
-	"TakeDriverSeat":        "is_in_vehicle == true",
+	"SwitchSeat":            "is_in_vehicle == true; drives_player == false",
+	"TakeDriverSeat":        "is_in_vehicle == true; drives_player == false",
 	"StopEmote":             "is_using_scenario == true",
 	"Flee":                  "is_bodyguard == false",
 	"HandsUp":               "is_in_vehicle == false",
@@ -551,6 +563,17 @@ func compare(v any, op string, want any) bool {
 // evalRules: SkyrimNet semantics: all required rules must pass; each rule combines its conditions with
 // its logicalOperator; required: false rules are ignored.
 func evalRules(rules []EligibilityRule, actor string) (bool, [][]CondResult) {
+	return evalRulesUntil(rules, actor, false)
+}
+
+// rulesPass: evalRules' answer without the details: it stops at the condition that settles it (most conditions
+// put together the NPC's whole record, and every action is asked about for everyone nearby).
+func rulesPass(rules []EligibilityRule, actor string) bool {
+	ok, _ := evalRulesUntil(rules, actor, true)
+	return ok
+}
+
+func evalRulesUntil(rules []EligibilityRule, actor string, settled bool) (bool, [][]CondResult) {
 	ok := true
 	var detail [][]CondResult
 	for _, r := range rules {
@@ -558,7 +581,8 @@ func evalRules(rules []EligibilityRule, actor string) (bool, [][]CondResult) {
 			continue
 		}
 		var res []CondResult
-		pass := strings.EqualFold(r.LogicalOperator, "OR") == false
+		or := strings.EqualFold(r.LogicalOperator, "OR")
+		pass := !or
 		anyPass := false
 		for _, c := range r.Conditions {
 			args := make([]any, len(c.Arguments))
@@ -578,14 +602,20 @@ func evalRules(rules []EligibilityRule, actor string) (bool, [][]CondResult) {
 				pass = false
 			}
 			res = append(res, cr)
+			if settled && cr.Pass == or {
+				break
+			}
 		}
-		if strings.EqualFold(r.LogicalOperator, "OR") {
+		if or {
 			pass = anyPass || len(r.Conditions) == 0
 		}
 		if !pass {
 			ok = false
 		}
 		detail = append(detail, res)
+		if settled && !ok {
+			break
+		}
 	}
 	return ok, detail
 }
@@ -597,11 +627,16 @@ func eligibleFor(actor string) []*ActionDef {
 		return nil
 	}
 	var out []*ActionDef
+	floored, _, _ := floorRide()
+	who, drives := NPC{}, drivesPlayer(currentWorld(), actor)
+	if floored != "" || drives {
+		who = npcSnapshot(actor)
+	}
 	for _, a := range registeredActions() {
-		if !actionEnabled(a.Name) {
+		if !actionEnabled(a.Name) || (floored != "" || drives) && floorKeeps(who, a.Name, nil) {
 			continue
 		}
-		if pass, _ := evalRules(a.File.EligibilityRules, actor); pass {
+		if rulesPass(a.File.EligibilityRules, actor) {
 			// plugin actions (pluginhub.go) carry their own check too
 			if strings.HasPrefix(a.Source, "plugin:") && a.eligible != nil {
 				n := npcSnapshot(actor)
@@ -645,7 +680,7 @@ func autoEvent(a *ActionDef) string {
 // actionEligibleNow (1.31): the YAML rules and, for plugin actions, their own check (what the dashboard shows
 // under "who can call it now" is what the AI is really offered).
 func actionEligibleNow(a *ActionDef, actor string) bool {
-	if pass, _ := evalRules(a.File.EligibilityRules, actor); !pass {
+	if !rulesPass(a.File.EligibilityRules, actor) {
 		return false
 	}
 	if strings.HasPrefix(a.Source, "plugin:") && a.eligible != nil {

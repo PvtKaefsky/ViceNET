@@ -40,12 +40,13 @@ func TestSamePlace248(t *testing.T) {
 	u2 := &WRProperty{ID: "prop_t3", Name: "Test Slinger - Testdistrict", X: 8803, Y: 8800, District: "Testdistrict", OccupantIDs: []string{"x"}}
 	wr.Props[u1.ID], wr.Props[u2.ID] = u1, u2
 	wrMu.Unlock()
-	if n := mergeSamePlaceProps(); n != 1 {
+	// (2.5.0) both in use and agreeing: one property too (the player's kept, the tenants carried over)
+	if n := mergeSamePlaceProps(); n != 2 {
 		t.Fatalf("merged %d", n)
 	}
 	wrMu.Lock()
 	defer wrMu.Unlock()
-	if plain.AliasOf != "prop_t1" || used.AliasOf != "" || used.CatalogueID != "L1" || u1.AliasOf != "" || u2.AliasOf != "" {
+	if plain.AliasOf != "prop_t1" || used.AliasOf != "" || used.CatalogueID != "L1" || u2.AliasOf != "prop_t2" || u1.AliasOf != "" || len(u1.OccupantIDs) != 1 {
 		t.Fatalf("%+v / %+v / %q %q", plain, used, u1.AliasOf, u2.AliasOf)
 	}
 	if wr.Props["prop_t0"] == nil {

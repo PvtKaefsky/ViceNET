@@ -387,15 +387,18 @@ func agAsk(p *Plugin, l agLens, comps []Ped) {
 		if tg := togetherNote(n); len(tg) > 0 { // (2.1.90) how long with the player, and what happened together
 			l += "\n  " + strings.ReplaceAll(strings.Join(tg, "\n"), "\n", "\n  ")
 		}
+		if mv := experienceAgencyContext(n.Key); len(mv) > 0 { // (2.5.5) what their experiences make them want or worry about
+			l += "\n  On their mind (from what really happened): " + strings.Join(mv, " ")
+		}
 		people = append(people, l)
 		byName[strings.ToLower(n.Name)] = c.ID
 	}
-	rideTo, inRide := playerRideNow()
+	ride, inRide := playerRideNow()
 	committed := ""
 	if inRide {
 		what := "driving " + playerName() + " somewhere right now"
-		if rideTo != "" {
-			what = "driving " + playerName() + " to " + rideTo + " right now"
+		if ride.DestName != "" {
+			what = "driving " + playerName() + " to " + ride.DestName + " right now"
 		}
 		committed = "\nAlready in progress: " + what + ". Whatever comes up should fit that (conversation, catching up, something on their mind), not compete with it - don't propose a different activity or destination; that can wait until this trip's over."
 	}
@@ -594,6 +597,9 @@ func agActivityOK(p *Plugin) bool {
 	if _, inRide := playerRideNow(); inRide {
 		return false
 	}
+	if anyCompanionActivity() { // (2.5.8) a companion is on Mingle or Sandbox: nothing suggested over it
+		return false
+	}
 	if s := currentWorld(); s != nil && (s.Player.Wanted > 0 || s.Player.Combat) {
 		return false
 	}
@@ -662,6 +668,12 @@ func agContext(p *Plugin, id string) []string {
 	for _, t := range agOpen {
 		if t.NPC == id {
 			out = append(out, "You suggested this earlier and "+playerName()+" has NOT agreed to it: "+truncate(t.Direction, 200)+". Don't act as if they did, and don't bring it up again unless they do.")
+		}
+	}
+	// (2.5.5) what their experiences give them reason to want (concerns, commitments): motivation, never an action
+	if k := memKey(id); k != "" {
+		for _, l := range experienceAgencyContext(k) {
+			out = append(out, "(your own concern, from what really happened) "+l)
 		}
 	}
 	return out

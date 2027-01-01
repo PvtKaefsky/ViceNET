@@ -170,6 +170,7 @@ func Test_STORE_15_LoveAndDebtMoveAlong(t *testing.T) {
 
 func Test_STORE_16_BioStays(t *testing.T) {
 	withChain(t, "store16")
+	setGameDate(t, "2031-06-15")
 	withAI(t, func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "down", http.StatusInternalServerError) })
 	bio := Bio{FullName: "Ana Maria Ruiz", DateOfBirth: "1990-02-03", Summary: "A florist.", Occupation: "florist", Clothing: "green apron"}
 	stored := bio
@@ -179,7 +180,7 @@ func Test_STORE_16_BioStays(t *testing.T) {
 	if n.Bio == nil || n.Bio.FullName != bio.FullName || n.Bio.DateOfBirth != bio.DateOfBirth || n.Bio.Summary != bio.Summary || n.Bio.Occupation != bio.Occupation || n.Bio.Clothing != bio.Clothing {
 		t.Errorf("bio: %+v", n.Bio)
 	}
-	if n.DOB != bio.DateOfBirth || n.Age != 36 {
+	if n.DOB != bio.DateOfBirth || n.Age != 41 {
 		t.Errorf("born %s, aged %d, the bio says %s", n.DOB, n.Age, bio.DateOfBirth)
 	}
 }
@@ -220,14 +221,25 @@ func Test_STORE_17_StrangersDropOut(t *testing.T) {
 		t.Errorf("%d relations left after npcs.json was damaged, want 3", len(rels))
 	}
 	locked(&storeSaveMu, func() {
-		_ = os.Remove(npcStorePath() + ".bad")
+		for _, f := range storeCopies(npcStorePath()) {
+			_ = os.Remove(f)
+		}
 		putFile(t, npcStorePath(), "{}")
-		locked(&storeMu, func() { storeDamaged[npcStorePath()] = true })()
+		putFile(t, npcStorePath()+".damaged-20000101-000000.000", "kept")
 		loadRelations()
-		locked(&storeMu, func() { delete(storeDamaged, npcStorePath()) })()
 	})()
 	if len(rels) != 3 {
 		t.Errorf("%d relations left while npcs.json can't be read, want 3", len(rels))
+	}
+	locked(&storeSaveMu, func() {
+		for _, f := range storeCopies(npcStorePath()) {
+			_ = os.Remove(f)
+		}
+		putFile(t, npcStorePath()+".bad", "kept")
+		loadRelations()
+	})()
+	if len(rels) != 3 {
+		t.Errorf("%d relations left while npcs.json.bad is there, want 3", len(rels))
 	}
 }
 

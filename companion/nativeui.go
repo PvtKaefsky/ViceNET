@@ -87,7 +87,12 @@ func promptPressed(id string) {
 		typeTarget = id
 		uiMu.Unlock()
 		pickForVoice(id)
-		uiTip("talkpick", "Voice chat: talking to "+npcName(id)+" (hold "+keyName(C().KeyPTT)+" and speak)", 4)
+		c := C()
+		hint := " (hold " + keyName(c.KeyPTT) + " and speak)"
+		if c.AutoSpeech {
+			hint = " (speak, then pause to send)"
+		}
+		uiTip("talkpick", "Voice chat: talking to "+npcName(id)+hint, 4)
 	}
 	docWrite("ui", "TALK prompt pressed on "+npcName(id))
 }
@@ -131,6 +136,8 @@ func listMenuRows() ([]string, int) {
 			rows = append(rows, fmt.Sprintf("%s (%.0f m)", npcName(p.ID), d))
 		}
 		return rows, cursor[pgNPCs]
+	case pgOrders, pgOrderPick: // (2.5.3)
+		return orderRowsText(cur()), cursor[cur()]
 	}
 	return nil, 0
 }

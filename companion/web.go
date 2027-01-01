@@ -56,7 +56,9 @@ func runWeb() {
 	webV2(mux)
 	webV3(mux)
 	webTodo(mux)
+	webSystemPrefixes(mux) // (2.5.5) Prompts → System Prefixes
 	webTTS(mux)
+	webFishAudio(mux)
 	webPocket(mux)        // (2.1.14)
 	webVoiceDelete(mux)   // (2.1.15)
 	webPairedCatalog(mux) // (2.1.16)
@@ -95,12 +97,14 @@ func runWeb() {
 	apiUninstall(mux)    // (2.2.61) uninstall from the dashboard
 	playerBioAPI(mux)
 	npcClearAPI(mux)  // (2.1.12)
+	webIdentity253(mux) // (2.5.3) identity diagnostics
 	npcForgetAPI(mux) // (2.2.65)
 	translatorAPI(mux)
 	traitsAPI(mux)
 	homeWorkAPI(mux) // (2.1.59)
 	staffAPI(mux)    // (2.1.60)
 	setupAPI(mux)
+	snapshotsAPI(mux)
 	base := C().Port
 	for p := base; p < base+10; p++ {
 		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
@@ -367,8 +371,8 @@ func api(mux *http.ServeMux) {
 		writeJSON(w, map[string]any{"providers": ps, "used": used, "stats": providerStats(), "roles": roles,
 			"stt": map[string]string{"provider": c.STTProvider, "model": c.STTModel, "language": c.STTLanguage},
 			"tts": map[string]any{"engine": c.TTSEngine, "provider": c.TTSProvider, "model": c.TTSModel,
-				"inworld_model": c.InworldModel, "elevenlabs_model": c.ElevenLabsModel, "gemini_model": geminiModel(c), "cloning": c.VoiceCloning, "prefer_bank": c.PreferBankVoice, "qwen3tts_language": c.Qwen3TTSLanguage, "qwen3tts_model": c.Qwen3TTSModel,
-				"has_key": map[string]bool{"inworld": ttsKey("inworld") != "", "elevenlabs": ttsKey("elevenlabs") != "", "openai": ttsKey("openai") != "", "gemini": geminiKey() != ""}},
+				"inworld_model": c.InworldModel, "fishaudio_model": fishAudioModel(c), "elevenlabs_model": c.ElevenLabsModel, "gemini_model": geminiModel(c), "cloning": c.VoiceCloning, "prefer_bank": c.PreferBankVoice, "qwen3tts_language": c.Qwen3TTSLanguage, "qwen3tts_model": c.Qwen3TTSModel,
+				"has_key": map[string]bool{"inworld": ttsKey("inworld") != "", "fishaudio": ttsKey("fishaudio") != "", "elevenlabs": ttsKey("elevenlabs") != "", "openai": ttsKey("openai") != "", "gemini": geminiKey() != ""}},
 			"elevenlabs_key": mask(c.ElevenLabsKey)})
 	})
 	mux.HandleFunc("POST /api/providers/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -512,7 +516,7 @@ func api(mux *http.ServeMux) {
 
 	// Settings (everything except providers / roles)
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
-		c := C()
+		c := storedConfig() // (2.5.5) as saved: "conversations only" doesn't show (or save) as everything unticked
 		c.Providers = nil
 		c.ElevenLabsKey = mask(c.ElevenLabsKey)
 		c.HFToken = mask(c.HFToken)
@@ -818,7 +822,7 @@ func api(mux *http.ServeMux) {
 		}
 		in.Bio.Generated, in.Bio.Source = time.Now(), "edited"
 		withNPC(in.Key, func(n *NPC) {
-			b := in.Bio
+			b, before := in.Bio, npcDOB(*n)
 			if old := n.Bio; old != nil { // fields the editor doesn't show stay
 				if b.Address == nil {
 					b.Address = old.Address
@@ -839,6 +843,7 @@ func api(mux *http.ServeMux) {
 			}
 			n.Bio = &b
 			syncAgeToDOB(n) // (2.2.53)
+			typedDOB(n, before)
 		})
 		saveNPCStore()
 		writeJSON(w, map[string]bool{"ok": true})

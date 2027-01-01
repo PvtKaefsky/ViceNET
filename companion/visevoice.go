@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -41,7 +42,11 @@ func playVISE(pcm *PCM, id string, vol float64, kind string) bool {
 	if vol > 4 {
 		vol = 4
 	}
-	if err := os.WriteFile(filepath.Join(dir, name), makeWAV(pcm), 0o644); err != nil {
+	// (2.5.7) the volume setting is put into the samples (down: plain scaling; up: through a soft limiter, so a levelled
+	// voice gets fuller and louder instead of clipping) and VISE plays every line at its volume 1.0. Before this,
+	// VISE's volume was held at 1.25 and 130% to 300% sounded the same close by (only the carry changed); this way
+	// the slider works whatever VISE does with its own volume value.
+	if err := os.WriteFile(filepath.Join(dir, name), makeWAV(scaledPCM(pcm, vol)), 0o644); err != nil {
 		return false
 	}
 	near, far := 2.0, 40.0
@@ -60,8 +65,8 @@ func playVISE(pcm *PCM, id string, vol float64, kind string) bool {
 		scale := vol / 1.25
 		near *= scale
 		far *= 1 + (scale-1)*0.6
-		vol = 1.25
 	}
+	vol = 1 // (2.5.7) the loudness is in the samples
 	slot := n % 4
 	sendCmd("VPLAY", fmt.Sprint(slot), id, "vicenet_voice/"+name, fmt.Sprintf("%.1f", near), fmt.Sprintf("%.1f", far), fmt.Sprintf("%.2f", vol))
 	end := time.Now().Add(pcm.Duration())
@@ -80,4 +85,36 @@ func playVISE(pcm *PCM, id string, vol float64, kind string) bool {
 		time.Sleep(50 * time.Millisecond)
 	}
 	return true
+}
+
+// scaledPCM (2.5.7): the samples times g; above 1 soft-limited past 60% of full scale (smooth, never past full scale).
+func scaledPCM(p *PCM, g float64) *PCM {
+	if p == nil || len(p.Data) == 0 || math.Abs(g-1) < 0.001 || g <= 0 {
+		return p
+	}
+	if g < 1 {
+		out := make([]int16, len(p.Data))
+		for i, v := range p.Data {
+			out[i] = int16(float64(v) * g)
+		}
+		q := *p
+		q.Data = out
+		return &q
+	}
+	const t = 0.6
+	out := make([]int16, len(p.Data))
+	for i, v := range p.Data {
+		x := float64(v) / 32768 * g
+		a := math.Abs(x)
+		if a > t {
+			a = t + (1-t)*math.Tanh((a-t)/(1-t))
+		}
+		if x < 0 {
+			a = -a
+		}
+		out[i] = int16(math.Max(-32768, math.Min(32767, a*32767)))
+	}
+	q := *p
+	q.Data = out
+	return &q
 }

@@ -32,6 +32,11 @@ type Place struct {
 	Category                     string
 	Flags                        string // unconfirmed, may-not-exist, closed, demolished, under-construction; "nickname" for quoted names
 	CatalogueID                  string // (2.4.6) the place's own ID in locations.txt (its first column): its stable identity
+	// (2.5.0) the source records that are this place ("catalogue:L4868", "runtime:food:FAF10E3F"), the other names
+	// it's known by, and, for an entry that's another name of a place already listed, that place ("catalogue:L4868")
+	SourceKeys []string
+	Aliases    []string
+	AliasOf    string
 }
 
 var places []Place
@@ -78,6 +83,9 @@ func loadPlaces(path string) bool {
 			CatalogueID: strings.TrimSpace(f[0])}
 		if len(f) > 9 {
 			p.Area = strings.TrimSpace(f[9])
+		}
+		if p.CatalogueID != "" { // (2.5.0)
+			p.SourceKeys = []string{"catalogue:" + p.CatalogueID}
 		}
 		p.Flags = strings.TrimSpace(f[7])
 		if strings.HasPrefix(strings.TrimSpace(f[8]), "\"") {

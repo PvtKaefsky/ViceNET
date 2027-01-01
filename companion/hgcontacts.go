@@ -53,7 +53,7 @@ func gcLoadLocked() {
 	}
 	gcLoaded = gcPath()
 	gcList, gcSeq = nil, 0
-	b, err := os.ReadFile(gcPath())
+	b, err := readSave(gcPath())
 	if err != nil {
 		return
 	}
@@ -69,7 +69,7 @@ func gcLoadLocked() {
 func gcSaveLocked() {
 	b, _ := json.Marshal(map[string]any{"seq": gcSeq, "contacts": gcList}) // (2.2.67) thousands of relatives: compact
 	_ = os.MkdirAll(filepath.Dir(gcPath()), 0o755)
-	_ = os.WriteFile(gcPath(), b, 0o644)
+	_ = writeSave(gcPath(), b)
 }
 
 // gcHomeXY: where the organiser's life is (home, else work, else where they were last seen).

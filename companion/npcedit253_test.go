@@ -7,6 +7,7 @@ import (
 
 // (2.2.53) details, history and texts edited by hand; an age that doesn't fit the date of birth follows it.
 func TestNPCEdit253(t *testing.T) {
+	setGameDate(t, "2019-11-20") // ages follow the game's date
 	if a := ageOnDate("1990-06-15", time.Date(2026, 6, 14, 0, 0, 0, 0, time.UTC)); a != 35 {
 		t.Fatalf("age the day before the birthday: %d", a)
 	}
@@ -15,7 +16,7 @@ func TestNPCEdit253(t *testing.T) {
 	}
 	n := NPC{DOB: "1990-01-01", Age: 22, Bio: &Bio{DateOfBirth: "1985-01-01"}}
 	syncAgeToDOB(&n)
-	if n.Age != ageOnDate("1990-01-01", time.Now()) || n.Bio.DateOfBirth != "1990-01-01" {
+	if n.Age != 29 || n.Bio.DateOfBirth != "1990-01-01" {
 		t.Fatalf("synced: age %d, bio dob %s", n.Age, n.Bio.DateOfBirth)
 	}
 	_, p := questTestWorld(t)
@@ -23,7 +24,7 @@ func TestNPCEdit253(t *testing.T) {
 		t.Fatal(err)
 	}
 	x := npcSnapshot(p.ID)
-	if x.DOB != "1980-03-02" || x.Age != ageOnDate("1980-03-02", time.Now()) || x.Occupation != "Electrician" || x.Male {
+	if x.DOB != "1980-03-02" || x.Age != 39 || x.Occupation != "Electrician" || x.Male {
 		t.Fatalf("details: %+v", npcDetails(x))
 	}
 	if editNPCDetails(p.Key, detailsIn{DOB: "03/02/1980"}) == nil {

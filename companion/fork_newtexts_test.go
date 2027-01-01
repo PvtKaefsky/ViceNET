@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 )
 
 // newTextsShown returns what f shows, one line per notice, and checks that each is whole and in Russian apart from names.
@@ -557,7 +558,7 @@ func Test_MENU_12_DancesInRussian(t *testing.T) {
 	}
 	paMu.Unlock()
 	en := []string{"Twirl and Drop", "Show Off", "Sway and Embrace", "Slow Dance", "Back"}
-	ru := []string{"Кружение и прогиб", "Показать себя", "Покачивание в объятиях", "Медленный танец", "Назад"}
+	ru := []string{"Кружение и прогиб", "Показать себя", "Танец в обнимку", "Медленный танец", "Назад"}
 	for code, want := range map[string][]string{"en": en, "ru": ru} {
 		updateConfig(func(c *Config) { c.Language = code })
 		if f := menuPickDoes(t, g, up.ID, "Fun", hudText("Dance")); f[0] != "PMPAGE" || f[2] != menuDance || f[3] != strings.Join(want, "|") {
@@ -834,8 +835,14 @@ func Test_I18N_47_OwnPlaceLabelIsItsName(t *testing.T) {
 			staffMu.Unlock()
 			t.Cleanup(func() { staffMu.Lock(); delete(staff.Employees, "newtexts-clerk"); staffMu.Unlock() })
 		}
-		if got := wantedPlaceBlips()["wp:"+strings.ToLower(name)].label; got != name {
-			t.Errorf("somebody works there %v: the label is %q", somebody, got)
+		var labels []string
+		for key, blip := range wantedPlaceBlips() {
+			if strings.HasPrefix(key, "wp:") {
+				labels = append(labels, blip.label)
+			}
+		}
+		if !slices.Equal(labels, []string{name}) {
+			t.Errorf("somebody works there %v: the labels are %q", somebody, labels)
 		}
 	}
 	if q := queued(); len(q) != 0 {
@@ -1086,5 +1093,266 @@ func Test_I18N_52_PremisesInRussian(t *testing.T) {
 	native("clear", "learned again")
 	for _, label := range []string{"Floor 1", "Room 2"} {
 		newTextsPage(t, label)
+	}
+}
+
+func newTextsFrame(t *testing.T, p page, names ...string) string {
+	t.Helper()
+	uiMu.Lock()
+	menuOpen, stack, typeTarget, pickOn, optsOn, npcRows = true, []page{pgType, p}, "", false, false, nil
+	uiMu.Unlock()
+	out := render()
+	closeMenu()
+	var shown []string
+	for _, l := range strings.Split(out, "\n") {
+		if f := strings.Split(l, "\t"); len(f) >= 7 && f[0] == "T" {
+			shown = append(shown, strings.Join(f[6:], "\t"))
+		}
+	}
+	all := strings.Join(shown, "\n")
+	closed := map[string]bool{}
+	uiMu.Lock()
+	menuOpen, stack = true, []page{pgType}
+	uiMu.Unlock()
+	for _, l := range strings.Split(render(), "\n") {
+		if f := strings.Split(l, "\t"); len(f) >= 7 && f[0] == "T" {
+			closed[strings.Join(f[6:], "\t")] = true
+		}
+	}
+	closeMenu()
+	var own []string
+	for _, s := range strings.Split(all, "\n") {
+		if !closed[s] && strings.ContainsFunc(s, unicode.IsLetter) {
+			own = append(own, s)
+		}
+	}
+	got := strings.Join(own, "\n")
+	for _, s := range own {
+		if len(questTextLatin.FindString(newTextsWithout(s, names))) > 0 {
+			t.Errorf("not in Russian: %q", s)
+		}
+	}
+	return got
+}
+
+func newTextsWithout(s string, names []string) string {
+	for _, n := range append([]string{"Up/Down", "Left/Right/Enter", "Backspace", "Tab", "Esc", "Enter"}, names...) {
+		s = strings.ReplaceAll(s, n, "")
+	}
+	return s
+}
+
+func newTextsOrder(t *testing.T, n NPC, typ, phase string) string {
+	t.Helper()
+	id := "text-" + typ
+	ordMu.Lock()
+	ordLoadLocked()
+	ordActive[n.Key] = &CompanionOrder{ID: id, CompanionKey: n.Key, Type: typ, State: OrdExecuting, Phase: phase, Deadline: time.Now().Add(time.Hour)}
+	ordMu.Unlock()
+	t.Cleanup(func() {
+		ordMu.Lock()
+		delete(ordActive, n.Key)
+		ordMu.Unlock()
+	})
+	return id
+}
+
+func newTextsCompanion(t *testing.T) NPC {
+	t.Helper()
+	n := newTextsStart(t)
+	nativeTestStore(t)
+	npcMu.Lock()
+	for _, x := range npcs {
+		if following, guard := x.Following, x.Guard; following || guard {
+			x.Following, x.Guard = false, false
+			t.Cleanup(func() {
+				npcMu.Lock()
+				x.Following, x.Guard = following, guard
+				npcMu.Unlock()
+			})
+		}
+	}
+	npcMu.Unlock()
+	return n
+}
+
+func Test_I18N_53_OrdersRefusedAndCancelledInRussian(t *testing.T) {
+	n := newTextsCompanion(t)
+	refreshOrderRows()
+	if got := newTextsFrame(t, pgOrders); !strings.Contains(got, "Сейчас с вами никого нет") {
+		t.Errorf("the form with nobody: %q", got)
+	}
+	withNPC(n.Key, func(x *NPC) { x.Following = true })
+	ru := npcName(n.ID)
+	newTextsOrder(t, n, OrderTakeWheel, "")
+	uiMu.Lock()
+	ordUIPickKey = n.Key
+	uiMu.Unlock()
+	t.Cleanup(func() {
+		uiMu.Lock()
+		ordUIPickKey, ordUIRows, ordUIText, ordUIPick, ordUIPickText = "", nil, nil, nil, nil
+		uiMu.Unlock()
+	})
+	refreshOrderRows()
+	newTextsFrame(t, pgOrders, "Ray Reyes", ru)
+	if got := newTextsFrame(t, pgOrderPick, "Ray Reyes", ru, "ViceNet", "Scooter Bros", "F3"); !strings.Contains(got, "нельзя:") {
+		t.Errorf("the orders of a companion: %q", got)
+	}
+	reasons := []string{"no such order", "nobody like that", n.Name + " is dead", n.Name + " isn't with you", "the game isn't connected",
+		n.Name + " isn't around you right now (Come Back to Me brings them)", n.Name + " is down", n.Name + " is out cold", "not in a fight", n.Name + " is already on it",
+		n.Name + " is already following you in their car", "you aren't the one driving", n.Name + " is already driving",
+		"your car isn't close by (or somebody is at its wheel)", "another companion is already on an order with that car",
+		"no car named to sell", "that's your own car: it's never sold", "that's one of your companions' own cars: it's never sold",
+		"ViceNet doesn't know your car yet (drive it once this session)", "you're in a car right now", "the game didn't say where your car is",
+		"your car isn't in the game any more (wrecked or removed): nothing is spawned in its place", "somebody is at the wheel of your car",
+		"your car is right here", "your car is 0.4 mi away: they walk up to 1/4 mi for it"}
+	for _, why := range unsupportedWhy {
+		reasons = append(reasons, why)
+	}
+	for typ, label := range orderLabel {
+		if words := orderStartWords(n, typ); words != "" {
+			newTextsShown(t, func() { uiToast(n.Name + " " + words) }, "Ray Reyes", ru)
+		}
+		for _, why := range reasons {
+			newTextsShown(t, func() { uiToast(label + ": " + shortWhy(why)) }, "Ray Reyes", ru, "ViceNet", "Scooter Bros")
+		}
+	}
+	if got := newTextsShown(t, func() { uiToast(orderLabel[OrderGrabLoot] + ": " + shortWhy(unsupportedWhy[OrderGrabLoot])) }); !strings.Contains(got, questTextOwn("not possible in this game build")) {
+		t.Errorf("a refusal with a colon shows %q", got)
+	}
+	newTextsShown(t, func() {
+		if !cancelCompanionOrder(n.Key, "cancelled from the F3 menu") {
+			t.Error("nothing cancelled")
+		}
+		uiToast("Order cancelled")
+	})
+	row := "Follow Me by Car  (can't: Jonathan Castellanos isn't around you right now (Come Back to Me brings them))"
+	want := hudText("Follow Me by Car") + "  (нельзя: Jonathan Castellanos не рядом с вами…)"
+	if got := hudText(truncate(row, 96)); got != want || !strings.ContainsFunc(want[:strings.Index(want, "  (")], isCyrillic) {
+		t.Errorf("a cut row: %q, want %q", got, want)
+	}
+	car := "Bring My Car  (can't: your car isn't in the game any more (wrecked or removed): nothing is spawned in its place)"
+	if got, want := hudText(truncate(car, 96)), "Пригони мою машину  (нельзя: вашей машины в игре больше нет: замена не создаётся)"; got != want {
+		t.Errorf("a cut row with its own entry: %q", got)
+	}
+}
+
+func Test_I18N_54_DrivingSeatsContactsInRussian(t *testing.T) {
+	n := newTextsCompanion(t)
+	withNPC(n.Key, func(x *NPC) { x.Following = true })
+	ru := npcName(n.ID)
+	for what, show := range map[string]func(){
+		"auto mic on":  func() { uiTip("auto-mic", "Auto mic on", 3) },
+		"voice chat":   func() { uiTip("talkpick", "Voice chat: talking to "+ru+" (speak, then pause to send)", 4) },
+		"hold to talk": func() { uiTip("talkpick", "Voice chat: talking to "+ru+" (hold V and speak)", 4) },
+		"auto mic":     func() { notify("ViceNet auto mic: WASAPI") },
+		"way in":       func() { uiHintMsg("The way into Pay N Spray is known now: whoever drives you can take the car in.") },
+		"driver":       func() { _ = setCarSeat(n.Key, "driver") },
+		"front":        func() { _ = setCarSeat(n.Key, "front") },
+		"back":         func() { _ = setCarSeat(n.Key, "back") },
+		"any": func() {
+			withNPC(n.Key, func(x *NPC) { x.CarSeat = "back" })
+			_ = setCarSeat(n.Key, "")
+		},
+		"now":           func() { uiToast(n.Name + " will take the wheel: stop the car") },
+		"next stop":     func() { uiHintMsg(n.Name + " takes the wheel when the car stops") },
+		"next waypoint": func() { uiToast(n.Name + " takes the wheel once you set a waypoint") },
+		"number":        func() { menuSay(n, "you already have their number") },
+		"/seat":         func() { seatOrdersSaid(n.ID, "/seat") },
+		"no shop":       func() { seatOrdersSaid(n.ID, "/shop") },
+	} {
+		if got := newTextsShown(t, show, "Ray Reyes", ru, "Pay N Spray", "WASAPI", "ViceNet", "V", "/seat", "name", "driver", "front", "back", "any", "/shop"); got == "" {
+			t.Errorf("%s: nothing shown", what)
+		}
+	}
+	wayMu.Lock()
+	loadShopWays()
+	shopWays["Pay N Spray"], shopWays["Downtown Motors"] = [][3]float64{{1, 1, 1}, {2, 2, 2}}, [][3]float64{{9000, 9000, 1}, {9001, 9000, 1}}
+	err := saveShopWays()
+	wayMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, said := range []string{"/shop", "/shop forget nowhere", "/shop forget o", "/shop forget downtown", "/shop forget"} {
+		if got := newTextsShown(t, func() { seatOrdersSaid(n.ID, said) }, "Pay N Spray", "Downtown Motors", "nowhere", "downtown", "ViceNet", "/shop", "forget", "name"); got == "" {
+			t.Errorf("%s: nothing shown", said)
+		}
+	}
+}
+
+func Test_I18N_55_ActivitiesRefusedInRussian(t *testing.T) {
+	n := newTextsCompanion(t)
+	ru := npcName(n.ID)
+	t.Cleanup(func() {
+		bagQueueMu.Lock()
+		clear(bagQueue)
+		bagQueueMu.Unlock()
+	})
+	shown := []func(){
+		func() { queueBagBack(n) },
+		func() { uiToast(n.Name + " didn't answer: nothing was started") },
+		func() { uiToast("Ann Lee is invited to your outing") },
+		func() { uiToast(n.Name + " goes to get Ann Lee") },
+		func() { uiToast("Ann Lee is on the way (Ann Lee is on the way)") },
+		func() { uiToast("Ann Lee is on the way (Ann Lee is already on the way)") },
+	}
+	for _, why := range []string{"they aren't here", n.Name + " isn't close enough to hear you", n.Name + " is down", n.Name + " is out cold",
+		"they're gone", "not the same person any more", "their body was replaced in the game meanwhile", "the game restarted meanwhile",
+		"another save was loaded meanwhile", "they're no longer with you", "nobody like that", n.Name + " isn't with you", "the game isn't connected",
+		n.Name + " isn't around you right now", "not with a fight or the police going on", n.Name + " is hurt", "not from a car: on foot only",
+		n.Name + " is driving (following you in their car, or a ride)", n.Name + " is waiting where you told them", "you're holding " + n.Name + "'s hand",
+		n.Name + " is scared right now", n.Name + " is needed for a job step right now", n.Name + " is here on business", n.Name + " is already doing that",
+		n.Name + " is on another order of yours (" + orderLabel[OrderTakeWheel] + ")", "nobody was invited: no friend named",
+		"nobody was invited: " + n.Name + " doesn't know anyone called Ann that ViceNet has on record", aiOffWhy} {
+		shown = append(shown, func() { menuSay(n, why) })
+	}
+	for i, show := range shown {
+		if got := newTextsShown(t, show, "Ray Reyes", ru, "Ann Lee", "ViceNet"); got == "" {
+			t.Errorf("%d: nothing shown", i)
+		}
+	}
+}
+
+func Test_I18N_56_OrderStatesAndResultsInRussian(t *testing.T) {
+	n := newTextsCompanion(t)
+	withNPC(n.Key, func(x *NPC) { x.Following = true })
+	ru := npcName(n.ID)
+	t.Cleanup(func() {
+		uiMu.Lock()
+		ordUIRows, ordUIText = nil, nil
+		uiMu.Unlock()
+	})
+	for _, phase := range []string{phPreparing, phSeeking, phApproaching, phConversing, phEvaluating, phRelaxing, phLooking, phReturning, phDanger, "talking with you",
+		"following you in their car", "being brought back to you", "on the way back to you", "going to your car", "driving your car to you", "parking",
+		"getting in at the wheel of your car", "at the wheel: get in beside them", "paused: a fight", "getting out to ride with you",
+		"waiting for you to get in the car with them", "waiting for you to stop the car", "waiting for a destination: set a waypoint", "swapping seats",
+		"moving over to the wheel of your car", "getting out to take the wheel of your car"} {
+		newTextsOrder(t, n, OrderMingle, phase)
+		refreshOrderRows()
+		if got := newTextsFrame(t, pgOrders, "Ray Reyes", ru); strings.Count(got, "  -  ") < 3 {
+			t.Errorf("phase %q draws no row: %q", phase, got)
+		}
+	}
+	results := []string{"they're dead", "they're no longer with you", "their body was replaced in the game meanwhile", "it didn't work out in time",
+		"stopped following you in their car", "couldn't be brought back right now", "the game didn't say where they are: try again in a moment",
+		"back with you", "they went down", "got into another car than yours", "isn't at the wheel of your car any more", "brought your car: waiting at the wheel",
+		"couldn't get in at the wheel of your car", "the game or their body changed meanwhile"}
+	for _, why := range []string{"out of sight", "down", "you got in a car", "they got in a car", "the time was up", phDanger, "you took their hand",
+		"you walked off (more than 40 m)", "nobody else around to talk to", "nobody around to talk to", "talked with 2 people", "nothing more to do around here",
+		"nothing to do around here", "they've had their time"} {
+		results = append(results, "back with you ("+why+")")
+	}
+	results = append(results, "back with you (talked with 2 people): talked with Ann Lee; tried talking to Bo, who didn't really answer",
+		"back with you (the time was up): went up to Coral Bar and asked for something; took a seat for a while; spent a while leaning")
+	for _, res := range results {
+		newTextsShown(t, func() { uiToast(n.Name + ": " + res) }, "Ray Reyes", ru, "Ann Lee", "Bo", "Coral Bar", "leaning")
+	}
+	id := newTextsOrder(t, n, OrderBringMyCar, "parking")
+	newTextsShown(t, func() { completeCompanionOrder(id, n.Key, true, "brought your car: waiting at the wheel") }, "Ray Reyes", ru)
+	ordMu.Lock()
+	last := ordHistory[len(ordHistory)-1]
+	ordMu.Unlock()
+	if last.Result != "brought your car: waiting at the wheel" || strings.ContainsFunc(fmt.Sprint(npcSnapshot(n.Key).Memories), isCyrillic) {
+		t.Errorf("the notes for the AI: %q, %q", last.Result, fmt.Sprint(npcSnapshot(n.Key).Memories))
 	}
 }

@@ -1,12 +1,17 @@
 #include "fork_plugin_host.h"
 
 const Entity me = ent(1), friendA = ent(10), friendB = ent(11), visitor = ent(12), car = ent(2);
-bool g_inCar;
+bool g_inCar, g_beside;
 char g_named[1000][160];
 uint8_t g_blipObj[1000][400];
 
 uint64_t sim(uint64_t id, const uint64_t* a, uint64_t* r) {
     static int nextBlip = 100;
+    if (g_beside) switch (id) {
+    case 0xD1F0E9882BD42914ull: case 0xA03313B33C26950Bull: return 1;
+    case 0x6C660BB25792A0F9ull: { float at[2] = {isEnt(a, me) ? 1.5f : 0.f, 0.f}; uint64_t cell; memcpy(&cell, at, 8); r[1] = 0; return cell; }
+    case N_SEAT_PED: return 0;
+    }
     switch (id) {
     case 0x6471F11FF69D8A77ull: r[1] = me.b; return me.a;
     case 0xD1F0E9882BD42914ull: return a[0] != 0;
@@ -98,6 +103,22 @@ void notices() {
     showNotification("only the log");
     CHECK("PLUG-13", logHas("only the log") && g_callN == 0 && g_sentN == 0);
 }
+bool passengerNotice(bool full, const char* want) {
+    g_clock += 60000; g_logN = 0; g_beside = true;
+    g_comp[0].ped = friendA; g_comp[0].waiting = !full; g_comp[1].ped = Entity{};
+    g_wheelPed = full ? friendA : Entity{}; g_wheelVeh = car;
+    if (full) passengerIn(me, car); else passengerNot(me);
+    g_beside = false; g_wheelPed = g_wheelVeh = Entity{};
+    return logHas(want);
+}
+void passengerNotices() {
+    line("PAUSELABEL\tНастройки ViceNet");
+    CHECK("PLUG-33", passengerNotice(true, "Там нет свободных мест\n"));
+    CHECK("PLUG-33", passengerNotice(false, "Никто из спутников сейчас не может сесть за руль\n"));
+    line("PAUSELABEL\tViceNet Settings");
+    CHECK("PLUG-33", passengerNotice(true, "No free seat in there\n"));
+    CHECK("PLUG-33", passengerNotice(false, "Nobody with you is free to drive\n"));
+}
 void longNames() {
     const char* name = "аАлександра-Екатерина Константинопольская-Преображенская Младшая Вторая и её попугай Иннокентий Первый";
     for (int shift = 0; shift < 2; ++shift) {
@@ -121,5 +142,6 @@ extern "C" int main() {
     iconWords();
     notices();
     longNames();
+    passengerNotices();
     return g_failures != 0;
 }

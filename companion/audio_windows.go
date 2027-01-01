@@ -98,6 +98,9 @@ func playTest(pcm *PCM, volume float64) {
 // playWave plays the audio; with pausable, it pauses while the game is paused or in the background and
 // resumes where it stopped (and gives up if the game is gone for a minute).
 func playWave(pcm *PCM, gains func() (float64, float64, float64), pausable bool) error {
+	// Keep speaker output (including its tail) out of hands-free recognition.
+	autoMuteUntil.Store(1<<63 - 1)
+	defer func() { autoMuteUntil.Store(time.Now().Add(350 * time.Millisecond).UnixNano()) }()
 	if pcm == nil || (len(pcm.Data) == 0 && pcm.Stream == nil) {
 		return nil
 	}
@@ -230,23 +233,7 @@ func playWave(pcm *PCM, gains func() (float64, float64, float64), pausable bool)
 
 // ---------------------------------------------------------------- microphone
 
-type micRec struct {
-	h    uintptr
-	mem  uintptr
-	stop chan struct{}
-	done chan []int16
-}
-
-var (
-	micMu  sync.Mutex
-	micCur *micRec
-)
-
-const micRate = 16000
-
-func micStart() error {
-	micMu.Lock()
-	defer micMu.Unlock()
+func micStart(auto *autoMic) error {
 	if micCur != nil {
 		return nil
 	}
@@ -255,18 +242,39 @@ func micStart() error {
 	if r, _, _ := pWaveInOpen.Call(uintptr(unsafe.Pointer(&h)), waveMapper, uintptr(unsafe.Pointer(&f)), 0, 0, 0); r != 0 {
 		return errors.New("no microphone (waveInOpen failed)")
 	}
-	const nbuf = 8
+	nbuf := 8
 	chunk := micRate / 4 // 250 ms
+	if auto != nil {
+		nbuf, chunk = 16, speechFrame
+	}
 	mem := valloc(nbuf*int(hdrSize) + nbuf*chunk*2)
+	if mem == 0 {
+		pWaveInClose.Call(h)
+		return errors.New("could not allocate microphone buffers")
+	}
+	queue := func(hd *waveHdr) {
+		pWaveInPrepare.Call(h, uintptr(unsafe.Pointer(hd)), uintptr(hdrSize))
+		pWaveInAddBuffer.Call(h, uintptr(unsafe.Pointer(hd)), uintptr(hdrSize))
+	}
+	release := func() {
+		for i := 0; i < nbuf; i++ {
+			pWaveInUnprepare.Call(h, uintptr(unsafe.Pointer(hdrAt(mem, i))), uintptr(hdrSize))
+		}
+		pWaveInClose.Call(h)
+		vfree(mem)
+	}
 	bufBase := mem + uintptr(nbuf)*uintptr(hdrSize)
 	for i := 0; i < nbuf; i++ {
 		hd := hdrAt(mem, i)
 		*hd = waveHdr{Data: bufBase + uintptr(i*chunk*2), BufferLength: uint32(chunk * 2)}
-		pWaveInPrepare.Call(h, uintptr(unsafe.Pointer(hd)), uintptr(hdrSize))
-		pWaveInAddBuffer.Call(h, uintptr(unsafe.Pointer(hd)), uintptr(hdrSize))
+		queue(hd)
 	}
-	pWaveInStart.Call(h)
-	m := &micRec{h: h, mem: mem, stop: make(chan struct{}), done: make(chan []int16, 1)}
+	if r, _, _ := pWaveInStart.Call(h); r != 0 {
+		pWaveInReset.Call(h)
+		release()
+		return errors.New("could not start microphone")
+	}
+	m := &micRec{auto: auto, stop: make(chan struct{}), done: make(chan []int16, 1)}
 	micCur = m
 	go func() {
 		var all []int16
@@ -278,19 +286,22 @@ func micStart() error {
 					return
 				}
 				n := int(hd.BytesRecorded / 2)
-				all = append(all, i16slice(hd.Data, n)...)
+				if auto == nil {
+					all = append(all, i16slice(hd.Data, n)...)
+				} else if requeue && n == speechFrame {
+					auto.frame(i16slice(hd.Data, n))
+				}
 				pWaveInUnprepare.Call(h, uintptr(unsafe.Pointer(hd)), uintptr(hdrSize))
 				if requeue {
 					hd.Flags, hd.BytesRecorded = 0, 0
-					pWaveInPrepare.Call(h, uintptr(unsafe.Pointer(hd)), uintptr(hdrSize))
-					pWaveInAddBuffer.Call(h, uintptr(unsafe.Pointer(hd)), uintptr(hdrSize))
+					queue(hd)
 				}
 				next = (next + 1) % nbuf
 			}
 		}
 		limit := time.Now().Add(30 * time.Second)
 	loop:
-		for time.Now().Before(limit) {
+		for auto != nil || time.Now().Before(limit) {
 			select {
 			case <-m.stop:
 				break loop
@@ -300,29 +311,8 @@ func micStart() error {
 		}
 		pWaveInReset.Call(h) // marks pending buffers done
 		collect(false)
-		for i := 0; i < nbuf; i++ {
-			pWaveInUnprepare.Call(h, uintptr(unsafe.Pointer(hdrAt(mem, i))), uintptr(hdrSize))
-		}
-		pWaveInClose.Call(h)
-		vfree(mem)
+		release()
 		m.done <- all
 	}()
 	return nil
-}
-
-func micStop() *PCM {
-	micMu.Lock()
-	m := micCur
-	micCur = nil
-	micMu.Unlock()
-	if m == nil {
-		return nil
-	}
-	close(m.stop)
-	select {
-	case data := <-m.done:
-		return &PCM{Rate: micRate, Data: data}
-	case <-time.After(5 * time.Second):
-		return nil
-	}
 }

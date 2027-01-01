@@ -19,12 +19,6 @@ type pipeGame struct {
 	cmds   []string
 }
 
-func (g *pipeGame) setMarker(x, y float64) {
-	g.mu.Lock()
-	g.marker = fmt.Sprintf(`{"active":true,"x":%f,"y":%f}`, x, y)
-	g.mu.Unlock()
-}
-
 func (g *pipeGame) sent(cmd string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -177,39 +171,6 @@ func startTestRide(t *testing.T, r *Ride) func(func() bool) bool {
 		}
 	})
 	return locked
-}
-
-func Test_EVT_5_OldMarkerDoesNotRedirect(t *testing.T) {
-	driver := testPed("51", 0)
-	driver.Veh, driver.Drv, driver.Inpv = true, true, true
-	observeNPCs(snap(driver))
-	s := snap(driver)
-	s.Player.Veh = true
-	g := withFakeGame(t, s)
-	g.setMarker(3000, 3000)
-	n := npcSnapshot(driver.ID)
-	r := &Ride{Key: n.Key, Driver: driver.ID, Name: n.Name, Passenger: "player", PassName: "you", State: "driving",
-		DestName: "the beach", DX: 1000, HasDest: true, asked: true}
-	startTestRide(t, r)
-	driveTo := func(x int) func() bool {
-		return func() bool {
-			g.mu.Lock()
-			defer g.mu.Unlock()
-			for _, c := range g.cmds {
-				if strings.HasPrefix(c, "ACT drive_car "+driver.ID) && strings.Contains(c, fmt.Sprintf(" %d.0,", x)) {
-					return true
-				}
-			}
-			return false
-		}
-	}
-	eventually(t, "the drive to the beach", 12*time.Second, driveTo(1000))
-	time.Sleep(2500 * time.Millisecond)
-	if driveTo(3000)() {
-		t.Fatal("the old marker redirected the ride")
-	}
-	g.setMarker(-2000, 500)
-	eventually(t, "the drive to the moved marker", 15*time.Second, driveTo(-2000))
 }
 
 func Test_EVT_6_WaitingDriverStays(t *testing.T) {

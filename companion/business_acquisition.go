@@ -154,19 +154,14 @@ func offerBusinessForSale(n NPC, price int, includesProperty bool) (*WRAcquisiti
 	if price <= 0 {
 		return nil, errors.New("no price named")
 	}
-	if price < value*3/10 || price > value*100 || price > 100000000 { // (2.3.9) a high asking price is theirs to ask
-		return nil, fmt.Errorf("$%s isn't a believable price for %s (it's worth about $%s)", commas(price), b.Name, commas(value))
-	}
+	// (2.5.2) whatever price they named stands: no "not a believable price", no owner refusing a manager's price.
+	// Once it comes to a price, the purchase pop-up comes up (the player decides there)
+	_ = value
 	auth := "owner"
 	if role == "manager" {
-		switch {
-		case b.ManagerCanSell:
+		auth = "owner_approved"
+		if b.ManagerCanSell {
 			auth = "manager_mandate"
-		case price >= value*9/10:
-			auth = "owner_approved" // they call the owner, who takes a fair price
-		default:
-			ov, _ := actorViewLocked(b.OwnerID)
-			return nil, fmt.Errorf("%s (the owner) won't sell for $%s", ov.Name, commas(price))
 		}
 	}
 	if a := openSaleLocked(b.ID); a != nil { // the same deal again: the one offer, its price now
@@ -676,7 +671,14 @@ func businessActions() []*ActionDef {
 			eligible: func(p Ped, n NPC, s *Snapshot) bool { return !p.Combat && businessSaleOpen(n) },
 			run: func(s *Snapshot, n NPC, prm map[string]string) string {
 				price := parsePrice(prm["price"])
-				a, err := offerBusinessForSale(n, price, parseBoolWord(prm["includesProperty"]))
+				if price <= 0 { // (2.5.2) the price in their line when the parameter didn't have it
+					price = priceSaid(prm["_line"])
+				}
+				withB := parseBoolWord(prm["includesProperty"])
+				a, err := offerBusinessForSale(n, price, withB)
+				if err != nil && withB { // a building that isn't theirs to sell: the business only
+					a, err = offerBusinessForSale(n, price, false)
+				}
 				if err != nil {
 					prm["_failed"] = err.Error()
 					uiToast("Business purchase: " + err.Error())

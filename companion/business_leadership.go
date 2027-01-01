@@ -121,16 +121,15 @@ func ensureBizLeadershipLocked(p *WRProperty, site string, playerPlaces map[stri
 	if p == nil {
 		return nil, false
 	}
+	if c := canonicalPropertyLocked(p.ID); c != nil && c != p { // (2.5.0) an old record: the property it's part of
+		p = c
+	}
 	site = strings.TrimSpace(firstNonEmpty(site, p.Name))
 	changed := false
-	var b *WRBusinessRef
-	for i := range p.Businesses {
-		if strings.EqualFold(p.Businesses[i].Name, site) {
-			b = &p.Businesses[i]
-			break
-		}
-	}
-	if b == nil && strings.EqualFold(site, p.Name) && len(p.Businesses) == 1 && !strings.HasPrefix(p.Businesses[0].ID, "business:service:") {
+	// (2.5.0) the business by identity: its name or one it's known by, an equivalent name, the building's own
+	// name for its main business; an alias never gets a boss of its own
+	b, _ := findCanonicalBusinessLocked(p, site)
+	if b == nil && (strings.EqualFold(site, p.Name) || propertyHasName(p, site)) && len(p.Businesses) == 1 && !strings.HasPrefix(p.Businesses[0].ID, "business:service:") {
 		b = &p.Businesses[0] // the building's one business, whatever it was called
 	}
 	if b == nil {
@@ -214,6 +213,9 @@ func ensureBusinessLeadership(propID, site string) (WRBusinessRef, bool) {
 	worldEnsure()
 	wrMu.Lock()
 	defer wrMu.Unlock()
+	if c := canonicalPropertyIDLocked(propID); c != "" { // (2.5.0)
+		propID = c
+	}
 	p := wr.Props[propID]
 	if p == nil {
 		return WRBusinessRef{}, false
@@ -225,6 +227,9 @@ func ensureBusinessLeadership(propID, site string) (WRBusinessRef, bool) {
 			if strings.EqualFold(b.Name, firstNonEmpty(site, e.Name)) || len(e.Businesses) == 1 {
 				return b, true
 			}
+		}
+		if b, ok := findCanonicalBusinessLocked(&e, site); ok { // (2.5.0) by another name it's known by
+			return *b, true
 		}
 		return WRBusinessRef{}, false
 	}
@@ -260,7 +265,7 @@ func propertyOwnerOverriddenLocked(propID string) string {
 
 // businessByIDLocked: the live (base) records.
 func businessByIDLocked(id string) (*WRProperty, *WRBusinessRef) {
-	if id == "" {
+	if id = canonicalBusinessIDLocked(id); id == "" { // (2.5.0) a retired ID: the business it's part of now
 		return nil, nil
 	}
 	for _, pid := range wrSortedPropIDsLocked() {
@@ -283,6 +288,7 @@ func businessByID(id string) (WRBusinessRef, WRProperty, bool) {
 }
 
 func businessByIDEffLocked(id string) (WRBusinessRef, WRProperty, bool) {
+	id = canonicalBusinessIDLocked(id) // (2.5.0)
 	p, _ := businessByIDLocked(id)
 	if p == nil {
 		return WRBusinessRef{}, WRProperty{}, false
@@ -390,6 +396,7 @@ func setBusinessManager(bid, actorID, source string) error {
 	if prev != "" {
 		b.PrevManagerIDs = appendUniq(b.PrevManagerIDs, prev)
 	}
+	noteFormerCommercialLocked(p.ID) // (2.5.4) the old manager still knows the landlord's people
 	b.ManagerID, b.ManagerSource = actorID, source
 	p.Revision++
 	saveWorldLocked()
@@ -422,7 +429,7 @@ type bizSuccession struct {
 func businessOnDeathLocked(ids map[string]bool, how string) []bizSuccession {
 	var out []bizSuccession
 	for _, pid := range wrSortedPropIDsLocked() {
-		p := wr.Props[pid]
+		p := canonicalPropertyLocked(pid)
 		for i := range p.Businesses {
 			b := &p.Businesses[i]
 			if ids[b.OwnerID] && b.OwnerID != "player" {
@@ -518,6 +525,8 @@ func bizStatementLocked(b WRBusinessRef, p WRProperty, role string, n NPC) strin
 		}
 		if p.OwnerID == b.OwnerID || sameVNLocked(p.OwnerID, n.VNID) {
 			s.WriteString(" You own the building too.")
+		} else if cl := corporateLandlordLineLocked(b, p, n, "owner"); cl != "" {
+			s.WriteString(" " + cl)
 		} else {
 			if wr.Orgs[p.OwnerID] != nil || p.OwnerID == "player" {
 				fmt.Fprintf(&s, " The building belongs to %s: you rent.", bowner)
@@ -537,7 +546,9 @@ func bizStatementLocked(b WRBusinessRef, p WRProperty, role string, n NPC) strin
 				fmt.Fprintf(&s, " Selling it is %s's decision: you'd have to ask them.", owner)
 			}
 		}
-		if p.OwnerID != b.OwnerID {
+		if cl := corporateLandlordLineLocked(b, p, n, "manager"); p.OwnerID != b.OwnerID && cl != "" {
+			s.WriteString(" " + cl)
+		} else if p.OwnerID != b.OwnerID {
 			if wr.Orgs[p.OwnerID] != nil || p.OwnerID == "player" {
 				fmt.Fprintf(&s, " The building belongs to %s (the landlord).", bowner)
 			} else {
@@ -562,6 +573,15 @@ func bizStatementLocked(b WRBusinessRef, p WRProperty, role string, n NPC) strin
 		}
 		if p.OwnerID != b.OwnerID {
 			fmt.Fprintf(&s, " The building belongs to %s (the landlord: not your boss; you don't know them personally).", bowner)
+			if o := wr.Orgs[p.OwnerID]; o != nil {
+				if l := resolvePropertyLandlordsLocked(p.ID); len(l) > 0 { // (2.5.4) known of, by name, not personally
+					var names []string
+					for _, x := range l {
+						names = append(names, x.Name)
+					}
+					fmt.Fprintf(&s, " You've heard its owners are %s, but you don't know them.", joinAnd(names))
+				}
+			}
 		}
 	}
 	if b.AcquiredGameDate != "" || b.AcquisitionID != "" {
@@ -638,45 +658,142 @@ func sameVNLocked(actorID, vn string) bool {
 
 // bizContactsOf: the business people this person knows through work: a worker knows the owner and the manager,
 // the manager knows the owner, the owner knows the manager (for vipContactsOf: people in power they know).
+// (2.5.4) An owner or manager (of every business they own or manage, not only the first) knows every owner of
+// their building's owner (a company's co-owners, or the person who owns it), the player's businesses included.
+// A shareholder or landlord knows the owners and managers of the businesses in their buildings and their
+// co-owners; investors know the officials and investors the network made them acquainted with. All of it,
+// with no limit. A worker gets none of the landlord's people.
 func bizContactsOf(n NPC) []vipContact {
-	w, ok := npcWorkplaceOwner(n, currentWorld())
-	if !ok || w.business.ID == "" {
-		return nil
-	}
-	b := w.business
+	w, hasWork := npcWorkplaceOwner(n, currentWorld())
 	wrMu.Lock()
 	defer wrMu.Unlock()
 	var out []vipContact
-	add := func(id, what, kind string) {
-		if id == "" || id == "player" || sameVNLocked(id, n.VNID) {
+	at := map[string]int{}
+	merge := func(c vipContact) {
+		if c.ActorID == "" || c.ActorID == "player" || sameVNLocked(c.ActorID, n.VNID) || n.VNID != "" && sameCommercialActorLocked(c.ActorID, n.VNID) {
 			return
 		}
-		v, ok := actorViewLocked(id)
+		v, ok := actorViewLocked(c.ActorID)
 		if !ok || v.Dead {
 			return
 		}
-		for _, c := range out {
-			if c.ActorID == id {
-				return
+		c.Name = v.Name
+		k := commercialCanonLocked(c.ActorID)
+		if i, ok := at[k]; ok {
+			x := &out[i]
+			for _, r := range c.RelationshipReasons {
+				x.RelationshipReasons = appendUniq(x.RelationshipReasons, r)
 			}
+			for _, r := range c.Roles {
+				x.Roles = appendUniq(x.Roles, r)
+			}
+			for _, r := range c.OrganizationIDs {
+				x.OrganizationIDs = appendUniq(x.OrganizationIDs, r)
+			}
+			for _, r := range c.PropertyIDs {
+				x.PropertyIDs = appendUniq(x.PropertyIDs, r)
+			}
+			for _, r := range c.BusinessIDs {
+				x.BusinessIDs = appendUniq(x.BusinessIDs, r)
+			}
+			if !strings.Contains(x.What, c.What) {
+				x.What += "; " + c.What
+			}
+			return
 		}
-		out = append(out, vipContact{ActorID: id, Name: v.Name, What: what, Kind: kind})
+		if len(c.RelationshipReasons) == 0 {
+			c.RelationshipReasons = []string{c.What}
+		}
+		at[k] = len(out)
+		out = append(out, c)
 	}
-	if w.role != "owner" {
-		add(b.OwnerID, "owner of "+b.Name, "owner")
+	add := func(id, what, kind, bid string) {
+		merge(vipContact{ActorID: id, What: what, Kind: kind, BusinessIDs: oneIfAny(bid), Roles: []string{kind}})
 	}
-	if w.role != "manager" {
-		add(b.ManagerID, "manager of "+b.Name, "manager")
+	if hasWork && w.business.ID != "" {
+		b := w.business
+		if w.role != "owner" {
+			add(b.OwnerID, "owner of "+b.Name, "owner", b.ID)
+		}
+		if w.role != "manager" {
+			add(b.ManagerID, "manager of "+b.Name, "manager", b.ID)
+		}
 	}
-	// (2.4.0) the building's owner: the business's owner rents from them and the manager deals with them, so both
-	// know them personally, by their full name (an organization owning it isn't a person: not listed)
-	if (w.role == "owner" || w.role == "manager") && b.OwnerID != "player" {
-		var q WRProperty
-		if effectiveLocked("property", w.property.ID, &q) && q.OwnerID != "" && q.OwnerID != b.OwnerID && wr.Orgs[q.OwnerID] == nil {
-			add(q.OwnerID, "owns the building "+b.Name+" is in (the landlord)", "landlord")
+	// every business they own or manage on record, and the landlord's people of each
+	for _, r := range allBusinessRolesOfLocked(n) {
+		b := r.Business
+		if r.Role != "owner" {
+			add(b.OwnerID, "owner of "+b.Name, "owner", b.ID)
+		}
+		if r.Role != "manager" {
+			add(b.ManagerID, "manager of "+b.Name, "manager", b.ID)
+		}
+		for _, ll := range businessLandlordContactsLocked(b.ID) {
+			merge(vipContact{ActorID: ll.ActorID, What: describeCommercialPartyLocked(ll, b), Kind: "landlord",
+				OrganizationIDs: oneIfAny(ll.OrganizationID), PropertyIDs: oneIfAny(ll.PropertyID), BusinessIDs: []string{b.ID},
+				Roles: []string{edgeKindFor("business_" + r.Role)}})
+		}
+	}
+	// the network, from their side (co-owners, tenants, officials, fellow investors)
+	if n.VNID != "" {
+		for _, c := range commercialPartiesForActorLocked(n.VNID) {
+			merge(c)
 		}
 	}
 	return out
+}
+
+func oneIfAny(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return []string{s}
+}
+
+// ActiveBusinessRole (2.5.4): one business someone owns or manages.
+type ActiveBusinessRole struct {
+	Business WRBusinessRef
+	Property WRProperty
+	Role     string // owner | manager
+}
+
+// allBusinessRolesOfLocked: every business this person (an actor ID or a character's VNID) owns or manages.
+func allBusinessRolesOfLocked(n NPC) []ActiveBusinessRole {
+	if n.VNID == "" {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []ActiveBusinessRole
+	for _, id := range actorIDsForVNLocked(n.VNID) {
+		out = append(out, businessRolesOfActorLocked(id, seen)...)
+	}
+	return out
+}
+
+func businessRolesOfActorLocked(actorID string, seen map[string]bool) []ActiveBusinessRole {
+	var out []ActiveBusinessRole
+	for _, r := range bizIndexLocked()[actorID] {
+		k := r.BusinessID + "|" + r.Role
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		if b, p, ok := businessByIDEffLocked(r.BusinessID); ok {
+			out = append(out, ActiveBusinessRole{Business: b, Property: p, Role: r.Role})
+		}
+	}
+	return out
+}
+
+// allBusinessRolesOf: the same, from outside the lock.
+func allBusinessRolesOf(n NPC) []ActiveBusinessRole {
+	if !C().WorldRegistry {
+		return nil
+	}
+	worldEnsure()
+	wrMu.Lock()
+	defer wrMu.Unlock()
+	return allBusinessRolesOfLocked(n)
 }
 
 // ---------------------------------------------------------------- calling the manager or the owner
@@ -866,4 +983,33 @@ func workplaceLeaderNamed(n NPC, name string) string {
 		}
 	}
 	return ""
+}
+
+// corporateLandlordLineLocked (2.5.4): [YOUR CORPORATE LANDLORD] for the owner or manager of a business in a
+// building a company owns: the company, and every one of its owners, whom they know personally. "" when the
+// building isn't a company's (the old line is kept for a person who owns it).
+func corporateLandlordLineLocked(b WRBusinessRef, p WRProperty, n NPC, role string) string {
+	o := wr.Orgs[p.OwnerID]
+	if o == nil {
+		return ""
+	}
+	l := resolvePropertyLandlordsLocked(p.ID)
+	if len(l) == 0 {
+		return ""
+	}
+	var names []string
+	for _, x := range l {
+		if n.VNID != "" && sameCommercialActorLocked(x.ActorID, n.VNID) {
+			names = append(names, "you")
+			continue
+		}
+		names = append(names, x.Name)
+		toldName(n.Key, x.Name)
+	}
+	how := "through the business and the premises"
+	if role == "manager" {
+		how = "through your work: you deal with them about the premises"
+	}
+	return fmt.Sprintf("[YOUR CORPORATE LANDLORD] %s operates in a building owned by %s. You personally know its owners: %s (%s). These are established business acquaintances: you can offer to introduce %s to them. Name only these as its owners: never anyone else.",
+		b.Name, o.Name, joinAnd(names), how, playerName())
 }

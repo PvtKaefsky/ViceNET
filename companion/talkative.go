@@ -72,6 +72,15 @@ func selfNow(p Ped) string {
 			car = "a vehicle"
 		}
 		parts = append(parts, "sitting in "+car+" as "+seat+" (you are IN the car, not standing outside it)")
+		if note := drivingYouNote(p, currentWorld()); note != "" {
+			parts = append(parts, note)
+		}
+		if note := notMyCarNote(p, currentWorld()); note != "" {
+			parts = append(parts, note)
+		}
+		if note := carSeatNote(npcSnapshot(p.ID)); note != "" {
+			parts = append(parts, note)
+		}
 		if p.Open != nil && !*p.Open {
 			parts = append(parts, "inside a vehicle with the windows up: you barely hear what's said outside")
 		}

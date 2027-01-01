@@ -104,8 +104,17 @@ func (l *Ledger) add(day, kind string, amt int, note string) {
 // placeManager: the manager of a place (the one marked; else the first hired there).
 func placeManager(place string) (Employee, bool) {
 	var first *Employee
-	for _, e := range activeEmployees() {
-		if !strings.EqualFold(e.WorkName, place) {
+	// (2.5.0) the staff of that workplace by its identity: two names of one place have one manager
+	emps := activeEmployees()
+	key := ""
+	for _, e := range emps {
+		if strings.EqualFold(e.WorkName, place) {
+			key = employeeWorkKey(e)
+			break
+		}
+	}
+	for _, e := range emps {
+		if !strings.EqualFold(e.WorkName, place) && (key == "" || employeeWorkKey(e) != key) {
 			continue
 		}
 		if e.Manager {

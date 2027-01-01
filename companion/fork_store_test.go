@@ -1,7 +1,10 @@
 package main
 
 import (
+	"archive/zip"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -108,6 +111,29 @@ func allStores() []storeCase {
 	}
 }
 
+func noticed(words ...string) bool {
+	saveNoticeMu.Lock()
+	defer saveNoticeMu.Unlock()
+	return slices.ContainsFunc(saveNotices, func(n saveNotice) bool {
+		return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(n.Text, w) })
+	})
+}
+
+func newCopy(t *testing.T, path, content string) string {
+	t.Helper()
+	var found []string
+	for _, f := range storeCopies(path) {
+		if readFile(t, f) == content {
+			found = append(found, filepath.Base(f))
+		}
+	}
+	if len(found) != 1 {
+		t.Errorf("%s: damaged bytes not kept once, kept: %v", filepath.Base(path), storeCopies(path))
+		return "nothing kept"
+	}
+	return found[0]
+}
+
 func Test_STORE_6_DamagedFileIsKept(t *testing.T) {
 	withChain(t, "store6")
 	knowledgeBefore := readFile(t, knowledgeFile())
@@ -115,40 +141,60 @@ func Test_STORE_6_DamagedFileIsKept(t *testing.T) {
 		putFile(t, knowledgeFile(), knowledgeBefore)
 		loadKnowledge()
 	})
-	check := func(c storeCase, damaged string) {
+	check := func(c storeCase, damaged string, snapshot bool) {
 		name := filepath.Base(c.path)
-		old, _ := filepath.Glob(c.path + ".bad*")
-		for _, f := range old {
+		for _, f := range storeCopies(c.path) {
 			_ = os.Remove(f)
 		}
-		putFile(t, c.path+".bad", "earlier")
+		_ = os.RemoveAll(snapDir(chainDir()))
+		good := ""
+		if snapshot {
+			c.load()
+			c.save()
+			locked(&storeSaveMu, func() {
+				good = readFile(t, c.path)
+				locked(&snapsMu, func() {
+					if _, err := makeSnapshot(chainDir(), snapManual, ""); err != nil {
+						t.Fatal(err)
+					}
+				})()
+			})()
+		}
+		earlier := c.path + ".damaged-20000101-000000.000"
+		putFile(t, earlier, "earlier")
 		locked(&storeSaveMu, func() {
 			putFile(t, c.path, damaged)
 			c.load()
+			got, err := os.ReadFile(c.path)
+			switch {
+			case snapshot && string(got) != good:
+				t.Errorf("%s: holds %.60q, not the snapshot's copy", name, got)
+			case !snapshot && c.path != knowledgeFile() && err == nil && string(got) == damaged:
+				t.Errorf("%s: the damaged file is still in place", name)
+			}
 		})()
 		c.save()
-		if got := readFile(t, c.path+".bad"); got != "earlier" {
-			t.Errorf("%s: the earlier .bad file now holds %q", name, got)
+		if got := readFile(t, earlier); got != "earlier" {
+			t.Errorf("%s: the earlier copy now holds %q", name, got)
 		}
-		kept, _ := filepath.Glob(c.path + ".bad-*")
-		if len(kept) != 1 || readFile(t, kept[0]) != damaged {
-			t.Errorf("%s: damaged bytes not kept, .bad files: %v", name, kept)
-		}
+		kept := newCopy(t, c.path, damaged)
 		if !json.Valid([]byte(readFile(t, c.path))) {
 			t.Errorf("%s: not saved anew", name)
 		}
-		if !logHas(c.path, ".bad") {
-			t.Errorf("%s: not named in the log", name)
+		if !logHas(name, kept) || !noticed(name, kept) {
+			t.Errorf("%s: the log or the notices do not name the file", name)
 		}
 	}
 	for _, c := range allStores() {
-		check(c, `{"a":{"x":1},"b":{"y`)
-	}
-	for _, c := range allStores() {
-		if c.path == knowledgeFile() {
-			check(c, `{"entries":[{"id":"mine","title":"Mine","enabled":true},]}`)
+		check(c, `{"a":{"x":1},"b":{"y`, false)
+		if rel, err := filepath.Rel(chainDir(), c.path); err == nil && snapFileRe.MatchString(filepath.ToSlash(rel)) {
+			check(c, `{"a":{"x":1},"b":{"y`, true)
+		} else if c.path != knowledgeFile() {
+			t.Errorf("%s: snapshots do not hold it", c.path)
 		}
 	}
+	check(storeCase{knowledgeFile(), loadKnowledge, locked(&knowMu, writeKnowledgeLocked)},
+		`{"entries":[{"id":"mine","title":"Mine","enabled":true},]}`, false)
 }
 
 func Test_STORE_6_WrongTypeKeepsTheRest(t *testing.T) {
@@ -164,9 +210,7 @@ func Test_STORE_6_WrongTypeKeepsTheRest(t *testing.T) {
 	if r == nil || r.Familiarity != 7 {
 		t.Errorf("the good relation is lost: %+v", r)
 	}
-	if got := readFile(t, relFile()+".bad"); got != file {
-		t.Errorf("kept %q", got)
-	}
+	newCopy(t, relFile(), file)
 	loadRelations()
 	relMu.Lock()
 	r = rels["player|vn:a"]
@@ -174,26 +218,23 @@ func Test_STORE_6_WrongTypeKeepsTheRest(t *testing.T) {
 	if r == nil {
 		t.Error("the good relation is lost at the second start")
 	}
-	if kept, _ := filepath.Glob(relFile() + ".bad*"); len(kept) != 1 {
+	if kept := storeCopies(relFile()); len(kept) != 1 {
 		t.Errorf("one file was kept as %v", kept)
 	}
 }
 
-func Test_STORE_6_LiveFeedNamesTheFile(t *testing.T) {
+func Test_STORE_6_NoticesNameTheFile(t *testing.T) {
 	withChain(t, "store6feed")
+	for _, f := range storeCopies(relFile()) {
+		_ = os.Remove(f)
+	}
 	for _, content := range []string{`{"a|player":{"a`, `{"b|player":{"a":"b","b":"player","familiarity":"lots"}}`} {
-		last := int64(0)
-		for _, it := range feedSnapshot() {
-			last = it.ID
-		}
 		locked(&storeSaveMu, func() {
 			putFile(t, relFile(), content)
 			loadRelations()
 		})()
-		if !slices.ContainsFunc(feedSnapshot(), func(it FeedItem) bool {
-			return it.ID > last && it.Kind == "system" && strings.Contains(it.Text, relFile()) && strings.Contains(it.Text, ".bad")
-		}) {
-			t.Errorf("the Live Feed does not name the file that held %s", content)
+		if !noticed("relationships.json", newCopy(t, relFile(), content)) {
+			t.Errorf("the notices do not name the file that held %s", content)
 		}
 	}
 }
@@ -204,12 +245,13 @@ func Test_STORE_6_OldKnowledgeListLoads(t *testing.T) {
 		putFile(t, knowledgeFile(), before)
 		loadKnowledge()
 	})
+	copies := len(storeCopies(knowledgeFile()))
 	putFile(t, knowledgeFile(), ` [{"id":"mine","title":"Mine","content":"old list","enabled":true}]`)
 	loadKnowledge()
 	if !slices.ContainsFunc(knowledgeList(), func(k *Knowledge) bool { return k.ID == "mine" && k.Content == "old list" }) {
 		t.Error("the entry of a bare list is lost")
 	}
-	if _, err := os.Stat(knowledgeFile() + ".bad"); err == nil && strings.Contains(readFile(t, knowledgeFile()+".bad"), "old list") {
+	if len(storeCopies(knowledgeFile())) != copies {
 		t.Error("a bare list was taken for damage")
 	}
 }
@@ -326,17 +368,16 @@ func Test_STORE_7_NotANumberIsRefused(t *testing.T) {
 func Test_STORE_6_BusyFileIsReadLater(t *testing.T) {
 	withChain(t, "store6c")
 	path := filepath.Join(chainDir(), "busy.json")
-	if err := os.Mkdir(path, 0o755); err != nil {
-		t.Fatal(err)
+	if err := os.Symlink(t.TempDir(), path); err != nil {
+		t.Skip("no symlinks here:", err)
 	}
-	time.AfterFunc(150*time.Millisecond, func() {
-		_ = os.Remove(path)
-		_ = os.WriteFile(path, []byte("{}"), 0o644)
-	})
+	ready := filepath.Join(chainDir(), "busy.ready")
+	putFile(t, ready, "{}")
+	time.AfterFunc(120*time.Millisecond, func() { _ = os.Rename(ready, path) })
 	if b, err := storeRead(path); err != nil || string(b) != "{}" {
 		t.Errorf("got %q, %v", b, err)
 	}
-	if kept, _ := filepath.Glob(path + ".bad*"); len(kept) != 0 {
+	if kept := storeCopies(path); len(kept) != 0 {
 		t.Errorf("a busy file was set aside: %v", kept)
 	}
 }
@@ -385,5 +426,118 @@ func Test_STORE_6_JobNumbersFollowTheJobs(t *testing.T) {
 	}
 	if jobs := savedJobs(t, "store6jobs"); len(jobs) != 2 || jobs[0].Title != "Zoya one" {
 		t.Errorf("the file holds %+v", jobs)
+	}
+}
+
+func Test_STORE_36_SnapshotRestoredAtTheNextStart(t *testing.T) {
+	withChain(t, "store36")
+	dir := chainDir()
+	_ = os.RemoveAll(snapDir(dir))
+	then := `{"player|vn:a":{"a":"player","b":"vn:a","familiarity":7}}`
+	later := `{"player|vn:a":{"a":"player","b":"vn:a","familiarity":9}}`
+	locked(&storeSaveMu, func() {
+		putFile(t, relFile(), then)
+		var in snapInfo
+		locked(&snapsMu, func() {
+			var err error
+			if in, err = makeSnapshot(dir, snapManual, ""); err != nil {
+				t.Fatal(err)
+			}
+		})()
+		putFile(t, relFile(), later)
+		mux := http.NewServeMux()
+		snapshotsAPI(mux)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/fw/snapshots/restore", strings.NewReader(`{"id":"`+in.ID+`"}`)))
+		if got := readFile(t, relFile()); w.Code != 200 || got != later {
+			t.Fatalf("before the restart: status %d, the file %s", w.Code, got)
+		}
+		applyPendingRestore()
+		if got := readFile(t, relFile()); got != then {
+			t.Errorf("at the start the file is %s", got)
+		}
+		var kept []byte
+		for _, s := range listSnapshots(dir) {
+			if s.Kind != snapUndo {
+				continue
+			}
+			z, err := zip.OpenReader(filepath.Join(snapDir(dir), s.ID))
+			if err != nil {
+				t.Fatal(err)
+			}
+			kept, err = readZipped(&z.Reader, "relationships.json")
+			_ = z.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if string(kept) != later {
+			t.Errorf("the state before is kept as %q", kept)
+		}
+		loadRelations()
+		relMu.Lock()
+		r := rels["player|vn:a"]
+		relMu.Unlock()
+		if r == nil || r.Familiarity != 7 {
+			t.Errorf("loaded after the restore: %+v", r)
+		}
+	})()
+}
+
+func Test_STORE_6_DamagedFileStillThereIsNotWrittenOver(t *testing.T) {
+	withChain(t, "store6left")
+	damaged := `{"a":`
+	locked(&storeSaveMu, func() {
+		putFile(t, relFile(), damaged)
+		if err := storeWrite(relFile(), []byte(`{}`), nil); err != nil {
+			t.Fatal(err)
+		}
+	})()
+	copies := storeCopies(relFile())
+	if len(copies) != 1 || readFile(t, copies[0]) != damaged {
+		t.Errorf("the damaged bytes are in %v", copies)
+	}
+	if got := readFile(t, relFile()); got != `{}` {
+		t.Errorf("the file holds %q", got)
+	}
+}
+
+func Test_STORE_6_FileThatCouldNotBeReadOrMovedIsNotWrittenOver(t *testing.T) {
+	path := filepath.Join(t.TempDir(), strings.Repeat("x", 245)+".json")
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(locked(&storeMu, func() {
+		delete(storeUnsaved, path)
+		delete(storeUnkept, path)
+	}))
+	if _, err := storeRead(path); err == nil {
+		t.Fatal("a directory was read")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	putFile(t, path, `{"kept":1}`)
+	if err := storeWrite(path, []byte(`{}`), nil); err == nil {
+		t.Error("the save went through")
+	}
+	if got := readFile(t, path); got != `{"kept":1}` {
+		t.Errorf("the file holds %q", got)
+	}
+}
+
+func Test_STORE_6_FileThatCouldNotBeSetAsideIsKeptOnTheNextSave(t *testing.T) {
+	withChain(t, "store6unkept")
+	held := `{"a":"not a relation"}`
+	locked(&storeSaveMu, func() {
+		putFile(t, relFile(), held)
+		locked(&storeMu, func() { storeUnkept[relFile()] = true })()
+		if err := storeWrite(relFile(), []byte(`{}`), nil); err != nil {
+			t.Fatal(err)
+		}
+	})()
+	copies := storeCopies(relFile())
+	if len(copies) != 1 || readFile(t, copies[0]) != held {
+		t.Errorf("the kept bytes are in %v", copies)
 	}
 }

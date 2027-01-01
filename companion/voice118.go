@@ -162,7 +162,7 @@ func effectiveVoice(n NPC) (string, string) {
 	if hasVoiceOverride(n) {
 		return stock, "override"
 	}
-	if c.TTSEngine != "inworld" && c.TTSEngine != "elevenlabs" {
+	if c.TTSEngine != "inworld" && c.TTSEngine != "elevenlabs" && c.TTSEngine != "fishaudio" {
 		return stock, "stock"
 	}
 	designed := ""
@@ -211,7 +211,7 @@ func runVoiceSamples() {
 	for {
 		time.Sleep(20 * time.Second)
 		c := C()
-		if c.TTSEngine != "inworld" && c.TTSEngine != "elevenlabs" {
+		if c.TTSEngine != "inworld" && c.TTSEngine != "elevenlabs" && c.TTSEngine != "fishaudio" {
 			continue
 		}
 		dvMu.Lock()

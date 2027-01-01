@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -109,5 +110,27 @@ func TestDictationStopsAfterPhoneCloses(t *testing.T) {
 	pad(vkTriangle, false)
 	if dictHeld || pttHeld {
 		t.Fatalf("dictation held %v, push-to-talk held %v", dictHeld, pttHeld)
+	}
+}
+
+func Test_PHONE_10_AutomaticRecorderGivesWayToDictation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	rec := &micRec{auto: &autoMic{ctx: ctx, cancel: cancel}, stop: make(chan struct{}), done: make(chan []int16, 1)}
+	rec.done <- nil
+	inputMu.Lock()
+	old := micCur
+	micCur = rec
+	inputMu.Unlock()
+	t.Cleanup(func() {
+		inputMu.Lock()
+		micCur = old
+		inputMu.Unlock()
+	})
+	if p := dictMicStop(); p != nil || ctx.Err() != nil || micCur != rec {
+		t.Error("a key release stopped automatic detection")
+	}
+	_ = dictMicStart()
+	if ctx.Err() == nil || micCur == rec {
+		t.Error("automatic detection keeps the microphone while the key is held")
 	}
 }

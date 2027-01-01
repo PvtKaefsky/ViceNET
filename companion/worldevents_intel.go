@@ -303,7 +303,7 @@ func wevCandidates(t worldEventTpl, e *wevEnv) []wevCand {
 	worldEnsure()
 	wrMu.Lock()
 	propXY := func(id string) (float64, float64) {
-		if p := wr.Props[id]; p != nil {
+		if p := canonicalPropertyLocked(id); p != nil {
 			return p.X, p.Y
 		}
 		return 0, 0

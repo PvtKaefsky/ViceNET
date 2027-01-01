@@ -2,6 +2,7 @@ package main
 
 import (
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -162,13 +163,25 @@ var diaryTagRe = regexp.MustCompile(`(?i)\b(died|dead|killed|shot|fight|fought|a
 // diaryNews: the significant memories since their last processed one (never re-sent), how much they weigh, and
 // whether one of them is the kind that can't wait (a death, a fight, being hurt).
 func diaryNews(n NPC) (sig []Memory, weight float64, urgent bool) {
+	unref := map[string]bool{}
+	if expOn() {
+		for _, id := range unreflectedExperiencesFor(n.Key) {
+			unref[id] = true
+		}
+	}
 	for _, m := range memoriesOf(n.Key) {
-		if m.ID <= n.DiaryUpTo || m.Source == "diary" || m.Source == "thought" {
+		if m.Source == "diary" || m.Source == "thought" {
+			continue
+		}
+		// (2.5.5) an experience their diary hasn't reflected on (at its current version) counts, whatever its
+		// memory's number: a revised episode, or one an earlier entry skipped
+		if m.ID <= n.DiaryUpTo && !(m.EpisodeID != "" && unref[m.EpisodeID]) {
 			continue
 		}
 		tag := strings.Join(m.Tags, " ")
 		strong := diaryTagRe.MatchString(m.Content + " " + tag)
-		if m.Importance < 0.6 && !strong {
+		lived := m.Source == "experience" && m.EpisodeID != "" && m.Importance >= 0.45 // (2.5.4) something they lived through
+		if m.Importance < 0.6 && !strong && !lived {
 			continue // routine: walking around, greetings, the weather
 		}
 		w := m.Importance
@@ -192,9 +205,7 @@ func diaryFor(n NPC) {
 	if len(sig) == 0 {
 		return
 	}
-	if len(sig) > 8 {
-		sig = sig[len(sig)-8:]
-	}
+	sig = selectReflectionExperiences(sig, 8) // (2.5.5) the oldest unreflected first: nothing is skipped for good
 	var lines []string
 	upto := n.DiaryUpTo
 	for _, m := range sig {
@@ -208,6 +219,11 @@ func diaryFor(n NPC) {
 		prev = truncate(n.Diary[len(n.Diary)-1].Text, 500)
 	}
 	situation := "What happened since their last entry (their own memories):\n" + strings.Join(lines, "\n")
+	if expOn() { // (2.5.5) what it meant: themes coming back, beliefs settling, what's unresolved (their records, not invented)
+		if r := reflectOnLifeChanges(n.Key); len(r) > 0 {
+			situation += "\n\nAbout their life lately (from what really happened; reflect on what it meant to them, whether it fit or went against what came before, whether it changed how they see someone or their situation; never invent events):\n- " + strings.Join(r, "\n- ")
+		}
+	}
 	// (2.2.40) the smaller things kept since (diary notes, no memory of their own): background for the entry.
 	// (2.3.0) only the notes read here are cleared afterwards: one that arrives while the entry is written waits
 	notesUpTo := time.Now()
@@ -242,6 +258,13 @@ func diaryFor(n NPC) {
 		}
 	})
 	clearDiaryNotes(n.Key, notesUpTo)
+	if expOn() { // (2.5.4) the episodes this entry covered are reflected on; (2.5.5) at their current version
+		for _, m := range sig {
+			if m.EpisodeID != "" {
+				markExperienceReflected(n.Key, m.EpisodeID, episodeVersion(m.EpisodeID))
+			}
+		}
+	}
 }
 
 // (2.2.38) refreshPublic is retired: it was a second AI call after every diary entry to rewrite the public profile.
@@ -308,4 +331,68 @@ func compactWhere() string {
 		return ""
 	}
 	return clockText(s) + ", " + describeLocation(s.Player.X, s.Player.Y, s.Player.Interior)
+}
+
+// unreflectedExperiencesFor (2.5.5): their episodes their diary hasn't covered at the current version
+// (significant ones only).
+func unreflectedExperiencesFor(key string) []string {
+	var out []string
+	for _, x := range episodesOf(key) {
+		if x.P.PersonalImportance >= 0.45 && x.P.ReflectedRevision < max(1, x.E.Version) && !x.E.Routine {
+			out = append(out, x.E.ID)
+		}
+	}
+	return out
+}
+
+// selectReflectionExperiences (2.5.5): at most n, oldest first (the rest wait for the next entry; never skipped).
+func selectReflectionExperiences(sig []Memory, n int) []Memory {
+	sort.SliceStable(sig, func(i, j int) bool { return sig[i].ID < sig[j].ID })
+	if len(sig) > n {
+		sig = sig[:n]
+	}
+	return sig
+}
+
+// consolidateRecurringThemes / reflectOnLifeChanges (2.5.5): what the diary entry is told about their life lately:
+// themes that keep coming back and how their beliefs changed (from the records, for the existing diary call).
+func reflectOnLifeChanges(key string) []string {
+	var out []string
+	a := autobiographicalStateFor(key)
+	type kv struct {
+		k string
+		v float64
+	}
+	var l []kv
+	for k, v := range a.RecurringThemes {
+		if v >= 0.3 {
+			l = append(l, kv{k, v})
+		}
+	}
+	sort.Slice(l, func(i, j int) bool { return l[i].v > l[j].v })
+	if len(l) > 0 {
+		var t []string
+		for _, x := range l[:min(3, len(l))] {
+			t = append(t, strings.ReplaceAll(x.k, "_", " "))
+		}
+		out = append(out, "Themes that keep coming back in your life lately: "+strings.Join(t, ", ")+".")
+	}
+	for _, c := range relevantConcernsFor(key, "") {
+		out = append(out, "Still unresolved: "+c.Description+".")
+		break
+	}
+	return out
+}
+
+func consolidateRecurringThemes(key string) []string { return reflectOnLifeChanges(key) }
+
+// episodeVersion: an episode's current version (1 when unknown).
+func episodeVersion(id string) int {
+	expMu.Lock()
+	defer expMu.Unlock()
+	loadExperiencesLocked()
+	if e := expStore.Episodes[id]; e != nil && e.Version > 0 {
+		return e.Version
+	}
+	return 1
 }

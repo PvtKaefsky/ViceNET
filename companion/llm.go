@@ -107,15 +107,16 @@ type AICall struct {
 	Cut       bool         `json:"cut,omitempty"`
 	Context   *ctxCallInfo `json:"context,omitempty"` // (2.2.37) how the dialogue context was compiled
 	// (2.3.0) how the call was scheduled and routed
-	Prio      int            `json:"priority"`
-	TurnID    string         `json:"turn_id,omitempty"`
-	Attempt   int            `json:"attempt,omitempty"`
-	Failover  string         `json:"failover_reason,omitempty"`
-	Upstream  string         `json:"upstream,omitempty"` // the OpenRouter provider that served it (when OpenRouter says)
-	QueueMS   int64          `json:"queue_ms,omitempty"`
-	TTFTMS    int64          `json:"ttft_ms,omitempty"`
-	Cancelled string         `json:"cancelled,omitempty"`
-	Routing   map[string]any `json:"routing,omitempty"`
+	Prio      int                      `json:"priority"`
+	TurnID    string                   `json:"turn_id,omitempty"`
+	Attempt   int                      `json:"attempt,omitempty"`
+	Failover  string                   `json:"failover_reason,omitempty"`
+	Upstream  string                   `json:"upstream,omitempty"` // the OpenRouter provider that served it (when OpenRouter says)
+	QueueMS   int64                    `json:"queue_ms,omitempty"`
+	TTFTMS    int64                    `json:"ttft_ms,omitempty"`
+	Cancelled string                   `json:"cancelled,omitempty"`
+	Routing   map[string]any           `json:"routing,omitempty"`
+	Prefix    *PrefixApplicationReport `json:"prefix,omitempty"` // (2.5.5) System Prefixes applied, left out and why, the task
 }
 
 var (
@@ -418,8 +419,13 @@ func chatWithSCtx(ctx context.Context, role, provider string, m ModelParam, maxT
 		}
 		msgs = maskPlayerName(id, msgs)
 	}
+	// (2.5.5) the player's System Prefixes, once, into the system message (the turn's snapshot on every attempt)
+	msgs, prep := prefixesForRequest(ctx, role, who, msgs)
 	p, ok := providerByID(provider)
 	rec := &AICall{Time: time.Now(), Kind: "chat", Role: role, Provider: provider, Model: m.Name, Request: forLog(msgs), Who: who}
+	if len(prep.AppliedPrefixIDs) > 0 || len(prep.Errors) > 0 || prep.Task != "" {
+		rec.Prefix = &prep
+	}
 	if dialogueRole(role) {
 		rec.ID = reserveCallID(role, who) // (2.3.6) its number now: the line shown mid-stream links to it
 	}
