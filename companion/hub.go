@@ -93,7 +93,14 @@ func callNames(w string) []string {
 func feedLLMText(kind, who, text string, data any) *FeedLLM {
 	var id int64
 	if m, ok := data.(map[string]any); ok {
-		id, _ = m["call"].(int64)
+		switch v := m["call"].(type) { // (2.5.14) whatever integer type the caller used
+		case int64:
+			id = v
+		case int:
+			id = int64(v)
+		case float64:
+			id = int64(v)
+		}
 	}
 	callMu.Lock()
 	defer callMu.Unlock()
@@ -138,54 +145,35 @@ func feedLLMText(kind, who, text string, data any) *FeedLLM {
 			return &FeedLLM{ID: c.ID, Job: jobLabel(c.Role, c.Kind), Provider: providerLabel(c.Provider), Model: c.Model, Role: c.Role, MS: c.LatencyMS, Cost: c.Cost, Tok: c.PromptTok + c.OutTok}
 		}
 	}
+	// (2.5.14) still streaming (the line is shown from its first sentence): the role it was started with. It showed "AI".
+	if r, ok := reservedRole[id]; ok {
+		return &FeedLLM{ID: id, Job: jobLabel(r, "chat"), Role: r}
+	}
 	return nil
 }
 
-// jobLabel: an AI role in plain words for the Live Feed.
+// jobLabel: the LLM role a call was made under, by the name the LLM Roles page gives it (without its note in brackets:
+// "Dialogue (default)" is Dialogue). (2.5.14) Nothing else: a call of no LLM role (voice, speech-to-text) gets no tag,
+// where a made-up or vague word ("AI", "Voice", "Narration") was shown before.
 func jobLabel(role, kind string) string {
-	switch role {
-	case "default", "dialogue":
-		return "Dialogue"
-	case "combat":
-		return "Combat lines"
-	case "meta":
-		return "Meta"
-	case "action_evaluation", "actions":
-		return "Action"
-	case "gamemaster_evaluation", "gamemaster":
-		return "Game Master"
-	case "memory":
-		return "Memory"
-	case "CharacterProfileGeneration":
-		return "Character bio"
-	case "vision":
-		return "Vision"
-	case "listening":
-		return "Listening"
-	case "decisions":
-		return "Decision"
-	case "DiaryGeneration":
-		return "Diary"
-	case "UniversalTranslator":
-		return "Speech style"
-	case "IntelEngine":
-		return "IntelEngine"
-	case "narration":
-		return "Narration"
-	case "tts":
-		return "Voice"
-	case "stt":
-		return "Speech-to-text"
+	switch role { // older names for the same roles
+	case "dialogue":
+		role = "default"
+	case "gamemaster":
+		role = "gamemaster_evaluation"
+	case "actions":
+		role = "action_evaluation"
 	}
 	for _, d := range roleDefs {
 		if d.Name == role {
-			return d.Label
+			l := d.Label
+			if i := strings.Index(l, " ("); i > 0 {
+				l = l[:i]
+			}
+			return l
 		}
 	}
-	if role == "" && kind != "" {
-		return strings.ToUpper(kind[:1]) + kind[1:]
-	}
-	return role
+	return ""
 }
 
 func providerLabel(p string) string {

@@ -115,8 +115,9 @@ void fmPeople(char* s) {
     }
 }
 const char* fmTitle(const Entity& p) {
-    for (int i = 0; i < g_fmForN; ++i) if (g_fmFor[i] == p && (g_fmOther[i] || g_fmDown[i])) return g_fmDown[i] ? "Revive" : "Interact";
-    return "Companion";
+    // (2.5.14) each opens ViceNet's own page of options: the dots say so (ViceNet.exe reads the choice without them)
+    for (int i = 0; i < g_fmForN; ++i) if (g_fmFor[i] == p && (g_fmOther[i] || g_fmDown[i])) return g_fmDown[i] ? "Revive..." : "Interact...";
+    return "Companion...";
 }
 // somebody down or dead he aims at with the focus button held (3 m, within 25 degrees of the camera's line), for
 // "Revive": with a body on the ground the game shows only its own Pick up / Loot and never focuses on it

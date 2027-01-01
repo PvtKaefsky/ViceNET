@@ -30,7 +30,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.5.13"
+#define VN_VERSION "2.5.14"
 
 void nsrConfigure(bool speech, bool subs, bool cutscene, bool diag);  // (2.5.10) native_speech_hooks.h (after VISE's hook API)
 namespace {
@@ -1287,10 +1287,17 @@ bool addComp(const Entity& p, bool guard) {
 
 // (2.1.9) no infighting: a companion of yours is never set on you or on another of your companions (whatever
 // asked: an action, a brawl, fighting "alongside" with the wrong target)
+struct Staff;
+Staff* findStaff(const Entity& p);
 bool noInfighting(const Entity& p, const Entity& t) {
     Entity me = PLAYER::PLAYER_PED_ID();
-    if (!findComp(p) || !t.valid()) return false;
-    if (t == me || findComp(t)) { logLine("ViceNet: a companion was told to fight you or another companion: ignored"); return true; }
+    if (!t.valid()) return false;
+    if (findComp(p)) {
+        if (t == me || findComp(t)) { logLine("ViceNet: a companion was told to fight you or another companion: ignored"); return true; }
+        return false;
+    }
+    // (2.5.14) nor one of your employees: never you, a companion or another of your staff
+    if (findStaff(p) && (t == me || findComp(t) || findStaff(t))) { logLine("ViceNet: one of your employees was told to fight you or your crew: ignored"); return true; }
     return false;
 }
 
@@ -2030,7 +2037,10 @@ struct Staff { Entity ped; Vector3 work; float radius; int mode; bool armed; uin
     int wz = -1, wzRegion = -1; uint32_t wzRev = 0; char wzBiz[48] = {0}; uint64_t zOutSince = 0; int zAt = -1;
     Vector3 zGoal{}; bool hasZGoal = false; uint64_t zGoalAt = 0; bool zGoalScen = false;
     // (2.4.8) put into the room the player is in (they stood in the interior's rooms without being part of them)
-    bool roomForced = false; };
+    bool roomForced = false;
+    // (2.5.14) never against you: when the game last set them on you (put back on your enemy), and the game's own
+    // reactions held off while a fight or shots are near (that's where its turning on you and calling the police come from)
+    uint64_t offMeAt = 0, calmUntil = 0; bool calmed = false; };
 // (2.4.5) the premises ViceNet.exe sent (WORKZONE_*): one per business, shared by its staff; the one being sent
 wz::Zone g_wz[wz::MAX_ZONES];
 wz::Zone g_wzStage;
@@ -2499,6 +2509,61 @@ void friendlyFireOff() {
     for (int k = 0; k < g_ffN; ++k) if (me.valid()) ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(me, TRUE, g_ffGroups[k]);
     g_ffN = 0;
 }
+// (2.5.14) Your employees never turn on you and always fight on your side. Lisa Sanders (Fleeca) was put on you by the
+// game when you fired inside the bank during a robbery there, drew her gun and was fought by your companion; the staff code
+// only ever took them out of fights with each other and with companions. Every frame now:
+//  - one in a fight with you (or facing you and shooting) is put straight onto whoever is really after you, as a companion
+//    is; with nobody after you, taken out of it and held back 2 s
+//  - while you fight or shoot within 80 m of them, the game's own reactions are held off for them
+//    (SET_BLOCKING_OF_NON_TEMPORARY_EVENTS): being set on you, fleeing and phoning it in all come from those. Their orders
+//    from ViceNet (joining your fight, going back to work) aren't events and still happen. Given back 10 s after.
+void staffNeverOnYou(const Entity& me, uint64_t t) {
+    bool any = false;
+    for (auto& f : g_staff) any = any || f.ped.valid();
+    if (!any) return;
+    const Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+    static uint64_t s_hotAt; static bool s_foe;  // who's fighting you, looked at 4 times a second (not every frame)
+    if (t - s_hotAt > 250) { s_hotAt = t; s_foe = foeOfPlayerNear(me, mc); }
+    const bool hot = PED::IS_PED_SHOOTING(me) || s_foe;
+    static uint64_t s_logAt;
+    for (auto& f : g_staff) {
+        if (!f.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(f.ped) || findComp(f.ped)) continue;
+        if (PED::IS_PED_DEAD_OR_DYING(f.ped, TRUE)) { f.calmed = false; continue; }
+        const Vector3 pc = ENTITY::GET_ENTITY_COORDS(f.ped, FALSE);
+        if (nativeOk(N_BLOCK_EVENTS)) {
+            if (hot && dist3(pc, mc) < 80.f) {
+                f.calmUntil = t + 10000;
+                if (!f.calmed) { PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(f.ped, TRUE); f.calmed = true; }
+            } else if (f.calmed && t > f.calmUntil) {
+                PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(f.ped, FALSE);
+                f.calmed = false;
+            }
+        }
+        bool onMe = PED::IS_PED_IN_COMBAT(f.ped, me) != FALSE;
+        if (!onMe && nativeOk(N_FACING_PED)) onMe = PED::IS_PED_FACING_PED(f.ped, me, 30.f) && PED::IS_PED_SHOOTING(f.ped);
+        if (!onMe || t < f.offMeAt) continue;
+        f.offMeAt = t + 1500;
+        Entity real = foeOfPlayer(me, mc, pc, f.ped);
+        if (real.valid() && real != me && !findComp(real) && !findStaff(real)) {
+            TASK::CLEAR_PED_TASKS(f.ped, FALSE, FALSE);
+            TASK::TASK_COMBAT_PED(f.ped, real, 0, 16, 0, 0);
+            PED::SET_PED_KEEP_TASK(f.ped, TRUE);
+        } else {
+            TASK::CLEAR_PED_TASKS(f.ped, FALSE, FALSE);
+            if (!PED::IS_PED_IN_ANY_VEHICLE(f.ped, FALSE, FALSE, FALSE)) WEAPON::SET_CURRENT_PED_WEAPON(f.ped, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
+            if (nativeOk(N_BLOCK_EVENTS) && !f.calmed) { PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(f.ped, TRUE); f.calmed = true; }
+            if (f.calmUntil < t + 2000) f.calmUntil = t + 2000;
+        }
+        if (t - s_logAt > 3000) {
+            s_logAt = t;
+            logLine(real.valid() ? "ViceNet: one of your employees was set on you by the game: put on whoever is after you"
+                                 : "ViceNet: one of your employees was set on you by the game: stopped");
+            Out& o = g_out; o.reset();
+            o.ch('{'); o.key("t"); o.str("infight_stopped"); o.key("id"); o.id(f.ped); o.kb("staff", true); o.ch('}');
+            sendLine();
+        }
+    }
+}
 void infightTick() {
     Entity me = PLAYER::PLAYER_PED_ID();
     if (!me.valid()) return;
@@ -2522,6 +2587,7 @@ void infightTick() {
     }
     friendlyFireTick(me);
     staffTick();  // (2.1.60)
+    staffNeverOnYou(me, t);  // (2.5.14)
     for (auto& c : g_comp) {
         if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
         if (!PED::IS_PED_IN_COMBAT(c.ped, Entity{})) continue;
@@ -12815,7 +12881,13 @@ void handleLine(char* line) {
         if (e.valid() && ENTITY::DOES_ENTITY_EXIST(e) && ENTITY::IS_ENTITY_A_PED(e) && e != me) {
             Staff* f = findStaff(e);
             if (mode == 0) {
-                if (f) { if (!findComp(e)) staffSide(e, me, false, f->origGroup); *f = Staff{}; }
+                if (f) {
+                    if (!findComp(e)) {
+                        staffSide(e, me, false, f->origGroup);
+                        if (f->calmed && nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(e, FALSE);  // (2.5.14) their own reactions back
+                    }
+                    *f = Staff{};
+                }
             } else {
                 if (!f) for (auto& x : g_staff) if (!x.ped.valid()) { f = &x; *f = Staff{}; f->ped = e; f->origGroup = nativeOk(N_GROUP_HASH) ? uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(e)) : 0; break; }
                 if (f) {

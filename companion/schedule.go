@@ -102,6 +102,9 @@ func scheduleOptions(n NPC, x, y float64, cash int64, withHome bool) schedOpts {
 		return catIn(p, "Business", "Shops", "Food", "Services", "Gas", "Hotel", "Industrial", "Emergency", "Entertainment", "Transport", "Nature") && jobFits(kind, p)
 	}
 	for _, p := range nearestPlaces(x, y, 80, fit) {
+		if !C().AutoAssignWorkplaces { // (2.5.14) switched off: only the named or found-working place above
+			break
+		}
 		if wk >= 6 || math.Hypot(p.X-x, p.Y-y) > 8000 || p.Name == "" || strings.Contains(p.Flags, "may-not-exist") {
 			continue
 		}
@@ -110,7 +113,7 @@ func scheduleOptions(n NPC, x, y float64, cash int64, withHome bool) schedOpts {
 		o.Place[id] = p
 		fmt.Fprintf(&b, "- %s: %s (%s, %.1f km)\n", id, p.Name, strings.ToLower(p.Category), math.Hypot(p.X-x, p.Y-y)/1000)
 	}
-	if wk == 0 && kind == "construction" {
+	if wk == 0 && kind == "construction" && C().AutoAssignWorkplaces {
 		p := Place{X: x, Y: y, Name: "construction job sites around " + describeLocation(x, y, 0), Category: "Industrial & Utilities"}
 		o.Place["W1"] = p
 		fmt.Fprintf(&b, "- W1: %s\n", p.Name)

@@ -311,6 +311,33 @@ func menuNext(page, pick string) string {
 	return ""
 }
 
+// menuShown (2.5.14): a button that opens another page ends in "..." (Orders..., Vehicles..., Driving..., Animations...,
+// Anims..., Hugs..., Dance...), so the player knows more options follow. The pages keep their own names.
+func menuShown(page string, l []string) []string {
+	out := make([]string, len(l))
+	for i, x := range l {
+		out[i] = x
+		if x != "" && x != menuBack && !strings.HasSuffix(x, "...") && menuNext(page, x) != "" {
+			out[i] = x + "..."
+		}
+	}
+	return out
+}
+
+// menuUnshown (2.5.14): the button's text back to the choice it stands for. "Give...", "Social..." and the like have the
+// dots in their own names and stay as they are; "Companion...", "Interact..." and "Revive..." are the game focus menu's
+// options (companionmenu.h).
+func menuUnshown(page, pick string) string {
+	t, ok := strings.CutSuffix(pick, "...")
+	if !ok || menuNext(page, pick) != "" {
+		return pick
+	}
+	if menuNext(page, t) != "" {
+		return t
+	}
+	return pick
+}
+
 func menuPicked(page, pick string) string {
 	for _, x := range menuAnims[page] {
 		if x[0] == pick {
@@ -361,6 +388,7 @@ func onCompanionMenu(line []byte) {
 	if json.Unmarshal(line, &m) != nil || m.ID == "" {
 		return
 	}
+	m.Pick = menuUnshown(m.Page, m.Pick) // (2.5.14) "Orders..." on the button is Orders
 	if m.Page == menuTakes && m.Pick == menuTake || m.Page == menuGives && m.Pick == menuGive {
 		go menuGuns(m.ID, m.Pick) // handover.go: which of the guns; the plugin waits for the page
 		return
@@ -385,6 +413,7 @@ func onCompanionMenu(line []byte) {
 			}
 		}
 		if l != nil {
+			l = menuShown(next, l) // (2.5.14) what opens more options says so
 			sendCmd("PMPAGE", m.ID, next, strings.Join(l, "|"))
 			docWrite("ui", root+" menu on "+shortName(m.ID)+": page "+next+" ["+strings.Join(l, " | ")+"]") // (2.5.11) what each button held
 			if root == menuOthers {

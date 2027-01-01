@@ -1,5 +1,32 @@
 # ViceNet changelog
 
+## 2.5.14
+
+**Companion menu**
+- **"..." on everything that opens more options.** Orders..., Vehicles..., Driving..., Animations..., Anims..., Hugs..., Dance... and the rest, plus the game focus menu's Companion..., Interact... and Revive.... Give..., Take..., Social... and Activities... already had it.
+- **Bring My Car with your car right there does Take the Wheel.** When your car is within 20 m, they take its wheel instead of telling you it's right here. This also works from F3, the AI and the API.
+
+**Your employees**
+- **They never turn on you.** When the game puts one of your employees into a fight with you (Lisa Sanders at Fleeca when shots were fired in the bank), ViceNet now sends them after whoever is really after you, as it already did for companions. With nobody after you, they're taken out of the fight.
+- **The game's own reactions are held off while there's a fight or shooting near them (80 m).** Turning on you, fleeing and phoning it in all come from these reactions. ViceNet still sends them into your fight. Their reactions come back 10 s after it's over.
+- **ViceNet never has them call the police, report you or attack you.** The same rule already covered companions.
+
+**Live Feed**
+- **Tags are only the LLM role's own name** (as on LLM Roles), GAME for the game's own lines and EMOTE SEARCH for emote picks. A line shown while its AI call was still streaming showed "AI". It now shows the role the call was made under. A call of no LLM role gets no tag.
+
+**Conversations**
+- **A story someone told is theirs.** In a two-person scene, each person's own recent words are marked as theirs. Kristy Olson told you a story in a game conversation, and the scene after it had her asking the man beside her about it as if he had told it.
+- **A visitor says what they came for.** The retries of a visitor's reason were held back as "a line before their arrival line", so Felicia Freeman said one line and walked off. The retries now go through. A line made on the way that isn't about why they came is also replaced with a fresh one.
+
+**Workplaces**
+- **A workplace never goes against the occupation.** A workplace from someone's usual day, their bio, or where they were once seen working is theirs only when it fits their job (a mechanic isn't told he works at a café). It also counts when they're at work there right now, when you hired them, or when you gave them that workplace. Hiring changes their job and workplace; firing restores both.
+- **Other people's workplaces don't spread.** A bio's story that names another person's workplace no longer becomes this person's workplace. Someone made into a "coworker" contact at a place their job doesn't fit becomes a friend instead.
+- **New setting: Give new bios a workplace automatically** (Settings, Memory, bios, vision). It's on by default. Off: only a workplace their job names, the place you found them working, or one you give them.
+- **Identity tab** now shows occupation, relationship to you, phone, home address and work address (with where it came from). It's the same workplace their dialogue is told about.
+
+**Logs**
+- **The Log page lists every log file on your PC:** ViceNet.log, vise.log and each session's logs. Each file can be read in the browser, downloaded or shown in its folder. There are also buttons to open the session logs folder and ViceNet's folder.
+
 ## 2.5.13
 
 **Game lines and subtitles**

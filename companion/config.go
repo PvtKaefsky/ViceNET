@@ -347,6 +347,7 @@ type Config struct {
 	CompanionSandboxDurationMin           int  `json:"companion_sandbox_duration_min"`            // longest Sandbox (real minutes)
 	CompanionActivityRadiusM              int  `json:"companion_activity_radius_m"`               // how far from where it started (and from you) they go
 	CompanionSandboxReturnFt              int  `json:"companion_sandbox_return_ft"`               // (2.5.12) Sandbox lasts until you're this far from where it started
+	AutoAssignWorkplaces                  bool `json:"auto_assign_workplaces"`                    // (2.5.14) a new bio's usual day gets a nearby workplace that fits the job
 	CompanionActivityMaxConversationLines int  `json:"companion_activity_max_conversation_lines"` // lines in one Mingle conversation, at most
 	CompanionActivityTargetCooldownS      int  `json:"companion_activity_target_cooldown_s"`      // before the same person is approached again
 	CompanionActivityDecisionIntervalS    int  `json:"companion_activity_decision_interval_s"`    // a look for something else to do when idle
@@ -859,6 +860,7 @@ func defaultConfig() *Config {
 		OmnisightItems:                true,
 		OmnisightInterval:             180,
 		AutoBios:                      true,
+		AutoAssignWorkplaces:          true,
 		MemorySummaries:               true,
 		LogVanillaSpeech:              true,
 		PlayerItems:                   []string{"phone", "wallet", "sunglasses", "car keys"},
@@ -1287,6 +1289,9 @@ func loadConfig(dir string) {
 		d := defaultConfig()
 		c.CompanionMingleDurationMin, c.CompanionSandboxDurationMin, c.CompanionActivityRadiusM = d.CompanionMingleDurationMin, d.CompanionSandboxDurationMin, d.CompanionActivityRadiusM
 		c.CompanionActivityMaxConversationLines, c.CompanionActivityTargetCooldownS, c.CompanionActivityDecisionIntervalS = d.CompanionActivityMaxConversationLines, d.CompanionActivityTargetCooldownS, d.CompanionActivityDecisionIntervalS
+	}
+	if versionLess(c.ConfigVersion, "2.5.14") {
+		c.AutoAssignWorkplaces = true // (2.5.14) new: on, as before it existed
 	}
 	if versionLess(c.ConfigVersion, "2.5.12") && c.CompanionSandboxReturnFt <= 0 {
 		c.CompanionSandboxReturnFt = 1640 // (2.5.12) about 500 m

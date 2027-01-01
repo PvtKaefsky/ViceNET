@@ -357,6 +357,9 @@ func gmConversation() bool {
 	if sit := gmSituationText(pr.a.ID, pr.b.ID); sit != "" { // (2.2.29) the situation as each of them knows it
 		scene += "\n(What's going on, as each of them knows it:\n" + sit + ")"
 	}
+	if own := gmOwnWordsNote(na, nb); own != "" { // (2.5.14) whose words are whose
+		scene += "\n" + own
+	}
 	gmMarkDiscussed(pr.a.ID, pr.b.ID, devBoth) // (2.2.28) not offered to these two again for an hour
 	if s != nil {                              // (2.1.32) he or she for both of them, you, and the people around
 		pa := map[bool]string{true: "he/him", false: "she/her"}
@@ -937,4 +940,32 @@ func gmSharedHistoryTopic(a, b NPC) string {
 		return ""
 	}
 	return "(Something " + a.Name + " and " + b.Name + " both lived through, as both know it: " + strings.Join(facts, "; ") + ". They may bring it up if it fits; otherwise anything else. Never invent more of it.)"
+}
+
+// gmOwnWordsNote (2.5.14): what each of the two said themselves in the last 10 minutes (to the player or anyone), told
+// as their own. Kristy Olson told the player a story in a game conversation (a party, piles of drugs, a guy doing
+// pushups for an hour); the scene right after had her ask the homeless man beside her "so you're telling me you watched a
+// dude do pushups for an hour?", as if he had told it: the events only said "Kristy Olson said to the stranger ...".
+func gmOwnWordsNote(a, b NPC) string {
+	var out []string
+	for _, p := range [][2]NPC{{a, b}, {b, a}} {
+		n, other := p[0], p[1]
+		var said []string
+		for i := len(n.History) - 1; i >= 0 && len(said) < 5; i-- {
+			h := n.History[i]
+			if h.Speaker != n.Name || time.Since(h.Time) > 10*time.Minute {
+				continue
+			}
+			if t := strings.TrimSpace(spokenPart(h.Text)); t != "" {
+				said = append([]string{"\"" + truncate(t, 140) + "\""}, said...)
+			}
+		}
+		if len(said) == 0 {
+			continue
+		}
+		out = append(out, "(What "+n.Name+" said themselves lately, in their own words: "+strings.Join(said, " ")+
+			" Those are "+n.Name+"'s own words: a story in them is "+n.Name+"'s to tell, nobody told it to them. "+
+			other.Name+" knows it only if the events above say they saw or heard it, and never as the one who told it.)")
+	}
+	return strings.Join(out, "\n")
 }
