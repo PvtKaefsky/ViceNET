@@ -157,7 +157,7 @@ func focusNames(s *Snapshot) string {
 		if n == nil {
 			continue
 		}
-		if name := focusNameText(n.Name); name != "" {
+		if name := forkFocusName(n.Name, p.id, s); name != "" {
 			if out = append(out, p.id+"="+name); len(out) == focusNamesMax {
 				break
 			}
