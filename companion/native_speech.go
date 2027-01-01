@@ -247,7 +247,10 @@ func newNativeSpeech(id string, it nativeSpeechItem) *NativeSpeech {
 		StartedAt: it.at, UpdatedAt: it.at, Muted: w.Muted, IsViceNETGenerated: w.ViceNet, FallbackSpeaker: w.Fallback, instance: w.Instance,
 		SpeakerTag: strings.TrimSpace(w.Name)}
 	sp.IsScripted = w.Cat == "scripted"
-	sp.IsMedia = w.Cat == "media"
+	sp.IsMedia = w.Cat == "media" || nativeLooksLikeMedia(w)
+	if sp.IsMedia {
+		sp.IsScripted, sp.Category = false, "media"
+	}
 	sp.IsCutscene = w.Cat == "cutscene"
 	sp.SubtitleSeen = w.Src == "subtitle"
 	resolveNativeSpeaker(sp, w)
@@ -264,6 +267,15 @@ func newNativeSpeech(id string, it nativeSpeechItem) *NativeSpeech {
 		sp.AudienceIDs = captureNativeSpeechAudience(sp, s)
 	}
 	return sp
+}
+
+// nativeLooksLikeMedia (2.5.13): a subtitle from a timed scene or an unknown caller with no speaker id is TV,
+// radio, a song or an ad (the game names their speakers, so a name alone doesn't make someone there); and a sung line
+func nativeLooksLikeMedia(w nativeSpeechWire) bool {
+	if strings.Contains(w.Text, "♪") {
+		return true
+	}
+	return w.Src == "subtitle" && w.RawSpk == 0 && w.Speaker == "" && !w.Player && (w.Cat == "scripted" || w.Cat == "unknown")
 }
 
 // ---------------------------------------------------------------- text
@@ -303,6 +315,12 @@ func shouldPresentNativeSubtitle(sp *NativeSpeech) bool {
 	if !c.NativeSubtitles || sp.Text == "" || sp.IsPlayer || sp.IsMedia || sp.IsCutscene {
 		return false
 	}
+	// (2.5.13) only what you can hear: a person ViceNet has placed, with you in earshot of them (the audience taken
+	// when the line started). TV shows, lines from someone nobody can place, and people too far off or shut away
+	// (another building, car windows up) aren't shown; they're still in the log and the Live Feed.
+	if !sp.SpeakerResolved || !containsStr(sp.AudienceIDs, "player") {
+		return false
+	}
 	if sp.Muted || !sp.Audible {
 		return false // silenced by ViceNet: nobody heard it
 	}
@@ -318,20 +336,11 @@ func shouldPresentNativeSubtitle(sp *NativeSpeech) bool {
 // viceNetGameLine: a game line ViceNet asked this person to say (expectGameLine), not a silent lip-sync line
 func (sp *NativeSpeech) viceNetGameLine() bool { return sp.markerHit }
 
-// nativeUnplacedLabel (2.5.12): the game's name for a speaker ViceNet couldn't place, else "Someone nearby"
-func nativeUnplacedLabel(sp *NativeSpeech) string {
-	if !C().NativeSpeakerNames {
-		return ""
-	}
-	if sp.SpeakerTag != "" {
-		return sp.SpeakerTag
-	}
-	return "Someone nearby"
-}
-
 // nativeWho: who said it, for the log and the Live Feed
 func nativeWho(sp *NativeSpeech) string {
 	switch {
+	case sp.IsMedia:
+		return "TV / radio"
 	case sp.IsPlayer:
 		return playerName()
 	case sp.SpeakerResolved:
@@ -367,13 +376,7 @@ func showNativeSpeechSubtitle(sp *NativeSpeech) {
 	if sp == nil || !shouldPresentNativeSubtitle(sp) {
 		return
 	}
-	if sp.SpeakerResolved {
-		showSubtitleFor(sp.SpeakerID, nativeSpeakerLabel(sp), sp.Text, 0xE6E6E6FF)
-	} else {
-		// (2.5.12) a speaker the game names but who isn't among the people ViceNet follows (it follows the nearest
-		// 32): no head to put it over, so at the bottom, with the game's own name for them when it gives one
-		showSubtitleFor("", nativeUnplacedLabel(sp), sp.Text, 0xE6E6E6FF)
-	}
+	showSubtitleFor(sp.SpeakerID, nativeSpeakerLabel(sp), sp.Text, 0xE6E6E6FF)
 	bindSubtitleToSpeech(sp.ID, sp.SpeakerID)
 	if !sp.Presented {
 		nsrDiag.presented.Add(1)

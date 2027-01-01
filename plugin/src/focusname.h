@@ -51,6 +51,7 @@ uint32_t g_fnOwn[FN_OWN]; bool g_fnIn[FN_WORDS_N + FN_OWN];  // in which texts: 
 Entity g_fnTold; uint32_t g_fnBy; int g_fnTurn;      // who has a text of ours chosen for them, which, and where in FN_WORDS to look for the next
 Entity g_fnNot;                                      // N_WORD didn't give it back for them: not again
 uint32_t g_fnSaid[48]; int g_fnSaidN;               // already in the log
+Entity g_fnKeepE; uint32_t g_fnKeep[FN_OWN];          // (2.5.13) the last word and name text the game gave for this person
 
 const char* fnNameOf(const Entity& e) {
     if (e.valid()) for (int i = 0; i < g_fnN; ++i) if (g_fnFor[i].e == e) return g_fnFor[i].name;
@@ -101,7 +102,7 @@ void fnClear() {  // the game's own words again
     for (uint32_t& o : g_fnOwn) o = 0;
     g_fnOn = g_fnNot = Entity{}; g_fnWord[0] = 0; g_fnAt = 0;
 }
-void fnForget() { fnClear(); g_fnN = 0; g_fnLook = g_fnFocus = Entity{}; }
+void fnForget() { fnClear(); g_fnN = 0; g_fnLook = g_fnFocus = g_fnKeepE = Entity{}; g_fnKeep[0] = g_fnKeep[1] = 0; }
 // FNAMES <id=name|id=name|...>
 void fnPeople(char* s) {
     g_fnN = 0;
@@ -139,7 +140,10 @@ void focusNameTick(uint64_t now, bool playing) {
         if (f.valid()) g_fnFocus = f;
         else if (g_fnFocus.valid() && !fmButton()) g_fnFocus = Entity{};
     }
-    Entity e = g_fnFocus.valid() ? g_fnFocus : g_fnLook;
+    // (2.5.13) the game's focus never takes a body on the ground or somebody in a car: then ViceNet opens its menu on them
+    // itself (companionmenu.h), and the name goes to whoever that menu is on
+    const Entity menuOn = fmMenuOn();
+    Entity e = g_fnFocus.valid() ? g_fnFocus : menuOn.valid() ? menuOn : g_fnLook;
     const char* name = fnNameOf(e);
     if (!name || goneEnt(e) || !ENTITY::DOES_ENTITY_EXIST(e) || pedProtected(e)) {
         if (g_fnFocus.valid()) {
@@ -154,7 +158,15 @@ void focusNameTick(uint64_t now, bool playing) {
     alignas(16) uint64_t type[8] = {};
     const uint32_t word = nativeOk(N_WORD) ? vh::invoke<uint32_t>(N_WORD, e) : 0;
     const uint32_t gave = nativeOk(N_NAME_LABEL) ? vh::invoke<uint32_t>(N_NAME_LABEL, e, reinterpret_cast<Any>(type)) : 0;
-    uint32_t own[FN_OWN] = {word, gave == word ? 0 : gave};
+    // (2.5.13) down, the game can stop giving their word while the menu still shows it ("TOURIST"): the last one it gave for
+    // this person keeps the name
+    uint32_t w0 = word, g0 = gave;
+    // (only when it gives neither: a word that changes to another, or a name text that goes, is the game's change to follow)
+    if (!(g_fnKeepE == e)) { g_fnKeepE = e; g_fnKeep[0] = g_fnKeep[1] = 0; }
+    const uint32_t theirs = g_fnTold == e && word == g_fnBy ? 0 : word;  // the text we chose for them isn't the game's word
+    if (theirs || gave) { g_fnKeep[0] = theirs; g_fnKeep[1] = gave; }
+    else { if (g_fnKeep[0]) w0 = g_fnKeep[0]; g0 = g_fnKeep[1]; }
+    uint32_t own[FN_OWN] = {w0, g0 == w0 ? 0 : g0};
     for (uint32_t w : FN_WORDS) for (uint32_t& o : own) if (w == o) o = 0;  // has its place already
     for (int k = 0; k < FN_OWN; ++k) if (own[k] != g_fnOwn[k]) fnBack(FN_WORDS_N + k);  // both back before either is set
     for (int k = 0; k < FN_OWN; ++k) g_fnOwn[k] = own[k];

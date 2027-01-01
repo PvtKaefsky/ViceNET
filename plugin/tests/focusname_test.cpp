@@ -16,7 +16,7 @@ std::map<uint32_t, std::string> texts; std::map<uint64_t, uint32_t> kind, word, 
 bool deaf; int tells, untells; bool there[10], story[10], refuse, noLocals, focusing, button, ready_ = true, haveNative = true; Entity target; int asked, sets, logs;
 namespace vh {
 template <class R> R invoke(uint64_t n, const Entity& e, Any t) { ++asked; if (t % 16) abort(); *reinterpret_cast<uint32_t*>(t) = 3; (void)n; return R(kind[e.a]); }
-template <class R> R invoke(uint64_t, uint32_t l, Any w) { ++sets; if (refuse || (noLocals && l == LOCALS) || !(l == DANCER || l == LOCALS || l == TOURIST || l == M7 || l == LPN || l == STRANGERS || l == HOMELESS)) return R(0); texts[l] = reinterpret_cast<const char*>(w); return R(1); }
+template <class R> R invoke(uint64_t, uint32_t l, Any w) { ++sets; if (refuse || (noLocals && l == LOCALS) || !(l == DANCER || l == LOCALS || l == TOURIST || l == M7 || l == LPN || l == STRANGERS || l == HOMELESS || l == 0x73)) return R(0); texts[l] = reinterpret_cast<const char*>(w); return R(1); }
 template <class R> R invoke(uint64_t n, const Entity& e, uint32_t l) { if (n != TELL_ || !there[e.a] || !texts.count(l)) abort(); ++tells; if (!deaf) chosen[e.a] = l; }
 template <class R> R invoke(uint64_t n, const Entity& e) {
     if (!there[e.a]) abort();
@@ -25,7 +25,7 @@ template <class R> R invoke(uint64_t n, const Entity& e) {
 }
 template <class R> R invoke(uint64_t, uint32_t l) { texts.erase(l); return R(1); }
 }
-bool nativeOk(uint64_t) { return haveNative; } bool fmReady() { return ready_; } bool fmButton() { return button; } Entity fmFocus() { return focusing ? target : Entity{}; }
+bool nativeOk(uint64_t) { return haveNative; } bool fmReady() { return ready_; } bool fmButton() { return button; } Entity fmFocus() { return focusing ? target : Entity{}; } Entity menuOn; Entity fmMenuOn() { return menuOn; }
 bool goneEnt(const Entity&) { return false; } bool pedProtected(const Entity& e) { return story[e.a]; }
 namespace ENTITY { bool DOES_ENTITY_EXIST(const Entity& e) { return there[e.a]; } }
 Entity parseId(const char* s) { Entity e; e.a = uint64_t(atoi(s)); return e; }
@@ -81,6 +81,14 @@ int main() {
     word[3] = STRANGERS; kind[3] = 0; clk += 300; tick(); check("  their word changes: that one, the others back", says(STRANGERS) == "Joe" && says(TOURIST) == "-" && says(HOMELESS) == "-");
     word[3] = DANCER; clk += 300; tick(); check("  one of the known words: no second place for it", says(DANCER) == "Joe" && says(STRANGERS) == "-" && !g_fnOwn[0]);
     g_fnLook = Entity{}; tick(); check("  nobody: all back", texts.empty());
+    // (2.5.13) down, the game gives no word any more while its menu still shows the last one; in a car or on the ground the
+    // game's focus doesn't take them, and the menu is ViceNet's own
+    g_fnLook = parseId("3"); word[3] = 0x73; kind[3] = 0; clk += 300; tick(); check("down: their word", says(0x73) == "Joe");
+    word[3] = 0; clk += 300; tick(); check("  the game gives none now: the name stays in it", says(0x73) == "Joe");
+    g_fnLook = Entity{}; tick(); check("  nobody: back", texts.empty());
+    menuOn = parseId("3"); tick(); check("ViceNet's own menu on somebody the game's focus doesn't take: their name", says(0x73) == "Joe");
+    g_fnLook = parseId("2"); tick(); check("  before whoever is looked at", says(0x73) == "Joe" && says(HOMELESS) == "-");
+    menuOn = Entity{}; g_fnLook = Entity{}; tick(); word.erase(3);
     // the text chosen for one person
     auto title = [](uint64_t a) { return chosen.count(a) ? says(chosen[a]) : std::string("-"); };
     fnForget(); kind.clear(); word.clear(); chosen.clear(); tells = untells = 0; names("1=Molly|2=Ana|3=Joe"); g_fnLook = parseId("1"); tick();

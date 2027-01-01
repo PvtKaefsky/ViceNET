@@ -1,5 +1,15 @@
 # ViceNet changelog
 
+## 2.5.13
+
+**Game lines and subtitles**
+- **Subtitles only for what you can hear.** A game line gets a subtitle above a head only when ViceNet has placed the speaker and you are in earshot of them. Lines from people far away no longer get a subtitle, and lines whose speaker isn't placed no longer get one at the bottom of the screen.
+- **TV, radio, songs and ads aren't treated as people.** A subtitle with a speaker name but no speaker id (a TV show host, an ad), or with ♪ (a song), is now counted as TV or radio, not as a scene. It gets no subtitle and stays in the session log and the Live Feed labelled "TV / radio".
+
+**Companion menu**
+- **Your companion's name shows when she's down or in a car.** The game doesn't put a body on the ground or somebody in a car in focus, so ViceNet opens its own menu on them. The name now goes to whoever that menu is on, instead of the game's word ("TOURIST"). When the game stops giving a downed person's word while the menu still shows it, the last word it gave keeps the name.
+- **Zombix in a car.** Give... offers Zombix when your companion sits in your car. It works from the seat: there's nothing to hand over. Give Bag and the other hand-overs still need you both on foot.
+
 ## 2.5.12
 
 - **Native game lines: the reason almost none reached you is fixed.** Your last session's log showed 1020 game lines and 462 with words, but only 1 subtitle shown. There were two causes:

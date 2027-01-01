@@ -41,6 +41,7 @@ bool fmReady() {
 }
 int fmPlayer() { return vh::invoke<int>(g_fmN.me); }
 bool fmInside() { return g_fm.on.valid() && g_fm.page[0]; }
+Entity fmMenuOn() { return g_fm.on; }  // (2.5.13) whoever ViceNet's own menu is open on (a body on the ground, somebody in a car)
 bool fmButton() { return !g_capture && !g_phoneOut && vh::invoke<bool>(g_fmN.pressed, 0, joaat("input_interact_lockon")); }
 // who the game has in focus: the person its own Greet / Taunt is on
 Entity fmFocus() {

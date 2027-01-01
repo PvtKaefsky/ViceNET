@@ -30,7 +30,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.5.12"
+#define VN_VERSION "2.5.13"
 
 void nsrConfigure(bool speech, bool subs, bool cutscene, bool diag);  // (2.5.10) native_speech_hooks.h (after VISE's hook API)
 namespace {

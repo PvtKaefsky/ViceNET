@@ -384,3 +384,33 @@ func TestNativeUnplacedLine(t *testing.T) {
 		}
 	}
 }
+
+// (2.5.13) subtitles only for what you can hear: TV shows (named speakers, no speaker id) and far-off people aren't
+// shown; someone next to you is
+func TestNativeSubtitleOnlyWhatYouHear(t *testing.T) {
+	nsrWorld(t)
+	shown := nsrDiag.presented.Load()
+	nsrLine(81, "", "", "That's it for tonight! See you next time!", func(w *nativeSpeechWire) {
+		w.Src, w.Cat, w.TextSrc, w.Name = "subtitle", "scripted", "subtitle", "Host"
+	})
+	nsrLine(82, "", "", "♪ go and get a bag ♪", func(w *nativeSpeechWire) { w.Src, w.TextSrc = "subtitle", "subtitle" })
+	nsrLine(83, nsE, "", "Yo, over here!", nil) // placed, but 400 m off
+	if got := nsrDiag.presented.Load() - shown; got != 0 {
+		t.Fatalf("%d subtitles shown for lines you couldn't hear", got)
+	}
+	nsm.mu.RLock()
+	var tv *NativeSpeech
+	for _, sp := range nsm.recent {
+		if sp.instance == 81 {
+			tv = sp
+		}
+	}
+	nsm.mu.RUnlock()
+	if tv == nil || !tv.IsMedia || tv.IsScripted {
+		t.Fatalf("a TV line with a named speaker and no speaker id isn't TV: %+v", tv)
+	}
+	nsrLine(84, nsA, "player", "You're looking good, socio!", nil)
+	if got := nsrDiag.presented.Load() - shown; got != 1 {
+		t.Fatalf("%d subtitles for the person next to you, want 1", got)
+	}
+}

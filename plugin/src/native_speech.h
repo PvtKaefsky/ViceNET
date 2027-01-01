@@ -198,7 +198,8 @@ int nsrCaptureSubtitle(NsrReadCtx& c, uint64_t rec, uint64_t rsp, uint64_t base,
     nsrReadU32(c, rec + g_nsrLayout.subDurationOffset, &r->durationRaw);
     if (nsrIsValidRawEntityId(r->rawSpeakerId)) r->flags |= 1; else r->rawSpeakerId = 0;
     if (nsrIsValidRawEntityId(r->rawListenerId)) r->flags |= 2; else r->rawListenerId = 0;
-    r->category = nsrClassifySubtitleCaller(c, rsp, (r->flags & 1) || r->nameKey != 0, &r->caller, base, end);
+    // (2.5.13) only a speaker id makes a timed scene someone's line: TV shows, songs and ads come with speaker names
+    r->category = nsrClassifySubtitleCaller(c, rsp, (r->flags & 1) != 0, &r->caller, base, end);
     if (nsrIsViceNETSubtitle(nsr::Category(r->category))) return 0;
     nsrCopyGameString(c, rec + g_nsrLayout.subTextOffset, r->text, nsr::kTextMax);
     nsr::cleanText(r->text);

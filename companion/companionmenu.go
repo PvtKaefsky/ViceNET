@@ -150,6 +150,15 @@ func menuInCar(s *Snapshot, id string) bool {
 	return s.Player.Veh || (ok && p.Veh)
 }
 
+// menuRidingTogether (2.5.13): they sit in the car the player is in (Zombix works from a seat: nothing changes hands)
+func menuRidingTogether(s *Snapshot, id string) bool {
+	if s == nil || !s.Player.Veh {
+		return false
+	}
+	p, ok := s.ped(id)
+	return ok && p.Veh && p.Inpv
+}
+
 // (2.5.8) Give... and Take... stay in a car: a gun changes hands without the hand-over animation (menuMoveGun), and
 // Take Bag waits until you're both out of the car (the bag is a carried object: the game carries it on foot only).
 var menuNotInCar = map[string]bool{menuItem: true, menuSocial: true, menuAnim: true, menuAnimations: true,
@@ -371,6 +380,9 @@ func onCompanionMenu(line []byte) {
 		l := aidPageFor(currentWorld(), next, menuPage(next, !m.Fight && pairedAgeOK(m.ID) == "", holding, has))
 		if l != nil && menuInCar(currentWorld(), m.ID) {
 			l = menuCarPageFor(next, l) // (2.5.7) only what works through a car
+			if l != nil && next == menuGives && menuRidingTogether(currentWorld(), m.ID) {
+				l = aidPageFor(currentWorld(), next, l) // (2.5.13) Zombix in the same car: no hand-over to do
+			}
 		}
 		if l != nil {
 			sendCmd("PMPAGE", m.ID, next, strings.Join(l, "|"))

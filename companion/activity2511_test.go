@@ -54,3 +54,19 @@ func TestActivityYesIdioms(t *testing.T) {
 		}
 	}
 }
+
+// (2.5.13) Zombix on Give... from a seat of the player's car; not for somebody in another car
+func TestMenuZombixRidingTogether(t *testing.T) {
+	z := 3
+	s := &Snapshot{Player: Player{Veh: true, Zbx: &z}, Peds: []Ped{{ID: "a", Veh: true, Inpv: true}, {ID: "b", Veh: true}}}
+	if !menuRidingTogether(s, "a") || menuRidingTogether(s, "b") {
+		t.Fatal("riding together is wrong")
+	}
+	l := menuCarPageFor(menuGives, aidPageFor(s, menuGives, menuPage(menuGives, true, false, func(string) bool { return true })))
+	if containsStr(l, aidZombix) {
+		t.Fatal("the car page keeps Zombix by itself")
+	}
+	if l = aidPageFor(s, menuGives, l); !containsStr(l, aidZombix) || !containsStr(l, menuGive) || containsStr(l, menuGiveBag) {
+		t.Fatalf("riding together: %v", l)
+	}
+}
