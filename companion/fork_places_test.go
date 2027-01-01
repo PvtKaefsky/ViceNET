@@ -1,12 +1,18 @@
 package main
 
 import (
+	"encoding/json"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 )
+
+func init() {
+	npcSaverOnce.Do(func() {})
+}
 
 func placesAsMain(t *testing.T) *Snapshot {
 	t.Helper()
@@ -322,5 +328,76 @@ func Test_StreetHasNoPoint(t *testing.T) {
 	}
 	if got, ok := placeByName("Port Gellhorn"); !ok || got.Category != "district" || math.Hypot(got.X, got.Y) == 0 {
 		t.Errorf("a town leads to %+v", got)
+	}
+}
+
+func Test_TALK_59_RussianNameSurvivesTheMergeOfDuplicates(t *testing.T) {
+	placesAsMain(t)
+	worldTestReset(t)
+	identityStaff(t)
+	withLanguage(t, "ru", nil)
+	save := map[string]string{
+		"world_registry.json": `{"version":1,"seeded":1,"next":1000,"properties":{
+			"prop_00901":{"propertyId":"prop_00901","name":"Mezzasega Espresso","propertyType":"commercial","ownerType":"business","ownerId":"corp_tequesta_0",
+				"access":"public","x":-901.9,"y":-1089.2,"z":0,"district":"Tequesta","place":"Mezzasega Espresso","source":"procedural","persistent":true,
+				"createdAt":"2026-12-01T00:00:00Z","revision":1,"ownershipSource":"procedural"},
+			"prop_00902":{"propertyId":"prop_00902","name":"Mezzasega Espresso - Tequesta","propertyType":"commercial","ownerType":"player","ownerId":"player",
+				"access":"public","x":-899,"y":-1087.4,"z":0,"district":"Tequesta","place":"Mezzasega Espresso - Tequesta","source":"procedural","persistent":true,
+				"ownerConfirmed":true,"createdAt":"2026-12-02T00:00:00Z","revision":1,"ownershipSource":"dashboard","previousOwnerId":"corp_tequesta_0"}}}`,
+		"employees.json":     `{}`,
+		"npcs.json":          `{}`,
+		"quests/quests.json": `[]`,
+	}
+	for name, body := range save {
+		path := filepath.Join(chainDir(), filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wrMu.Lock()
+	wr, wrPath = newWorldStore(), ""
+	wrMu.Unlock()
+	loadWorld()
+	identityStaffPassForce()
+
+	if got := canonicalPropertyID("prop_00901"); got != "prop_00902" {
+		t.Fatalf("the duplicate is %q now, want the owned prop_00902", got)
+	}
+	const stored, shown = "Mezzasega Espresso - Tequesta", "Mezzasega Espresso – Текеста"
+	if got := ownPlaceName(shown); got != stored {
+		t.Errorf("ownPlaceName(%q) = %q, want %q", shown, got, stored)
+	}
+	if _, p, ok := playerPropertyByName(shown); !ok || p.ID != "prop_00902" {
+		t.Errorf("%q finds %q (%v), want prop_00902", shown, p.ID, ok)
+	}
+
+	backups, err := filepath.Glob(filepath.Join(chainDir(), "backups", "identity-*"))
+	if err != nil || len(backups) != 1 {
+		t.Fatalf("identity backups %v (%v), want one", backups, err)
+	}
+	for name, body := range save {
+		got, err := os.ReadFile(filepath.Join(backups[0], filepath.Base(name)))
+		if err != nil {
+			t.Errorf("no backup of %s: %v", name, err)
+			continue
+		}
+		if name != "world_registry.json" {
+			if string(got) != body {
+				t.Errorf("the backup of %s holds %s", name, got)
+			}
+			continue
+		}
+		var before worldStore
+		if err := json.Unmarshal(got, &before); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"prop_00901", "prop_00902"} {
+			if p := before.Props[id]; p == nil || p.AliasOf != "" {
+				t.Errorf("the backup of the registry holds %s as %+v, want it unmerged", id, p)
+			}
+		}
 	}
 }
