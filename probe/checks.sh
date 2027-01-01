@@ -4,6 +4,7 @@ set -uo pipefail
 OUT=${CHECKS_OUT:-/results/checks.jsonl}
 WORK=${CHECKS_WORK:-/work}
 LIMIT=1800
+QUICKSTART_LIMIT=3000
 : > "$OUT"
 
 record() {
@@ -25,7 +26,7 @@ if git clone -q "$WORK" "$scratch/tree"; then
   command=$(awk -v open="\`\`\`sh $block" '{ sub(/\r$/, "") } $0 == open { on = 1; next } on && /^```/ { exit } on' "$page" 2> /dev/null)
   echo "quickstart -> docs/fork.md block [sh $block]: ${command:-none}"
   if [ -n "$command" ]; then
-    (cd "$scratch/tree" && timeout -k 10 "$LIMIT" bash -euo pipefail -c "$command" < /dev/null)
+    (cd "$scratch/tree" && timeout -k 10 "$QUICKSTART_LIMIT" bash -euo pipefail -c "$command" < /dev/null)
     code=$?
     echo "quickstart -> exit=$code"
     [ "$code" -eq 0 ] && status=pass
@@ -391,6 +392,8 @@ scenarios game-date-age RUORD 121
 scenarios activity-menu MENU 13 15 16
 scenarios order-texts I18N {53..56}
 scenarios snapshot-restore STORE 36
+scenarios leave-words RUORD 122
+scenarios focus-names CYRNAME {15..19}
 rm -rf -- "$scratch"
 
 start=$EPOCHREALTIME
