@@ -1,6 +1,6 @@
 # ADR-VIC-320: проверки A/B-пробы для upstream 2.5.8
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-31
 - Pull request: [#320](https://github.com/PvtKaefsky/ViceNET/pull/320)
 - Задачи: #310, #311, #312

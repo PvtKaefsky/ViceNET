@@ -1,6 +1,6 @@
 # ADR-VIC-318: новые тексты upstream 2.5.8 на русском
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2026-12-31
 - Pull request: [#318](https://github.com/PvtKaefsky/ViceNET/pull/318)
 - Задачи: #311, #314
