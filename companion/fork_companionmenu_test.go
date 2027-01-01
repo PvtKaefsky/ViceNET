@@ -508,7 +508,7 @@ func Test_MENU_3_EveryPageOnFootAndInACar(t *testing.T) {
 	}
 }
 
-func Test_MENU_13_14_OrdersPagesOpenAndGoBack(t *testing.T) {
+func Test_MENU_13_MENU_14_OrdersPagesOpenAndGoBack(t *testing.T) {
 	g, n := newCompanionMenuGame(t, "ru")
 	companionMenuUnqueue()
 	for _, car := range []bool{false, true} {
