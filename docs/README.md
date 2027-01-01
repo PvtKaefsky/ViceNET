@@ -13,4 +13,5 @@
 | [GAME_FILES.md](GAME_FILES.md) | Upstream's notes on what the GTA VI files show |
 | [NATIVE_EVENT_COVERAGE.md](NATIVE_EVENT_COVERAGE.md) | Upstream's table of game natives and events, with what ViceNet uses and what it does not |
 | [PATHING.md](PATHING.md) | Upstream's rules of how people walk and drive boats |
+| [SYSTEM_PREFIXES.md](SYSTEM_PREFIXES.md) | Upstream's guide to System Prefixes, the user's standing instructions for the AI |
 | [TRAIT-BEHAVIOR-PLAN.md](TRAIT-BEHAVIOR-PLAN.md) | Upstream's plan of how each personality slider changes what a person does |
