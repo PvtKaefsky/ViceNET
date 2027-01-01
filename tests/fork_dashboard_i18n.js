@@ -847,22 +847,22 @@ function newPages() {
       check(setting[0] === dict[FOCUS[0]] && setting[1] === dict[FOCUS_HELP] && setting.every(cyr), `DASH-106: the setting and its help ${JSON.stringify(setting)}`);
 
       const pair = (propertyId, name) => ({propertyId, name, x: 1, y: 2, z: 3});
-      await pg.route('**/api/v1/world/property-identity', r => r.fulfill({json: {review: [{reason: 'Одно здание?', distanceM: 12, a: pair('prop_1', 'Harbor Annex'), b: pair('prop_00002', 'Tequesta Pier (Annex 2)')}]}}));
+      await pg.route('**/api/v1/world/property-identity', r => r.fulfill({json: {review: [{reason: 'Одно здание?', distanceM: 12, a: pair('mod_dock', 'Warehouse'), b: pair('prop_00002', 'Tequesta Pier (Annex 2)')}]}}));
       await open('#world', ['vn-wtab', 'properties']);
       await pg.evaluate('wDupOpen()'); await pg.waitForTimeout(700);
       const keep = await pg.evaluate(() => [...document.querySelectorAll('#modal button[onclick*="same"]')].map(e => e.textContent));
-      check(keep.join('|') === 'Одно место: оставить запись и владение «Harbor Annex» (prop_1)|Одно место: оставить запись и владение «Tequesta Pier (Annex 2)» (prop_00002)', `DASH-106: the buttons that keep one record ${JSON.stringify(keep)}`);
+      check(keep.join('|') === 'Одно место: оставить запись и владение «Warehouse» (mod_dock)|Одно место: оставить запись и владение «Tequesta Pier (Annex 2)» (prop_00002)', `DASH-106: the buttons that keep one record ${JSON.stringify(keep)}`);
 
       const add = async () => {
         await pg.evaluate(() => wNew('property')); await pg.waitForTimeout(700);
-        await pg.evaluate(() => { for (const [k, v] of [['name', 'Kestrel on the wharf'], ['x', 900], ['y', 900]]) document.querySelector(`#modal [data-wk=${k}]`).value = v; return wCreate('property'); });
+        await pg.evaluate(() => { for (const [k, v] of [['name', 'Warehouse'], ['x', 900], ['y', 900]]) document.querySelector(`#modal [data-wk=${k}]`).value = v; return wCreate('property'); });
         await pg.waitForTimeout(700);
         return pg.locator('#toast').textContent();
       };
       await add();
-      const registered = (await get('/api/v1/properties')).filter(x => x.name === 'Kestrel on the wharf');
+      const registered = (await get('/api/v1/properties')).filter(x => x.name === 'Warehouse');
       const refusal = await add();
-      check(registered.length === 1 && refusal === `Это место уже в реестре: «Kestrel on the wharf» (${registered[0].propertyId}). Измените эту запись в списке`, `DASH-106: the refusal to add a registered place again ${JSON.stringify(refusal)}`);
+      check(registered.length === 1 && refusal === `Это место уже в реестре: «Warehouse» (${registered[0].propertyId}). Измените эту запись в списке`, `DASH-106: the refusal to add a registered place again ${JSON.stringify(refusal)}`);
     }
   } finally {
     if (b) await b.close();
