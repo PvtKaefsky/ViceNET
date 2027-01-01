@@ -84,6 +84,7 @@
 | Customer-facing role | companion | A role of employees marked so that walk-in customers come to everyone in it, `Работа с клиентами?` in Russian, which is a different thing from the LLM use called a role. | `CustomerFacing`, `roleCustomerFacing` | |
 | Companion menu | game | The option beside the game's `Greet` and `Taunt` on a person who is with the player, with choices for handing over items, bags and guns, holding hands and animations, `Компаньон` in Russian, which is a different thing from the program `ViceNet.exe`. | `onCompanionMenu`, `PMENU`, `PMPAGE` | partner menu |
 | Interact menu | game | The option beside the game's `Greet` and `Taunt` on a calm person who is not with the player, with choices for giving an item and for greetings, hugs and kisses, `Взаимодействие` in Russian. | `interactPeople`, `interactDo` | companion menu |
+| Focus menu | game | The list the game shows at a person in the middle of the screen, where ViceNet writes the person's name under `Greet` and `Taunt`. | `focusNames`, `plugin/src/focusname.h` | |
 | Streamed reply | companion | A reply that the provider sends in pieces while the model writes it. | `chatStream` | |
 | Early line | companion | The spoken line of a streamed reply, taken from the pieces that have arrived and spoken before the reply has ended. | `lineReady`, `spokenBy` | |
 | Invitation | companion | A companion's or another person's proposal to do something together, such as a meal, a drink or a ride, which the player accepts, declines or postpones in words. | `Offer`, `newOffer` | job offer |
