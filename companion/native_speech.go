@@ -163,6 +163,14 @@ func handleNativeSpeechStatus(line []byte) {
 	if st.SpeechTripped && !prev.SpeechTripped || st.SubtitleTripped && !prev.SubtitleTripped {
 		logf("native speech recognition: %s", st.Why)
 	}
+	// (2.5.11) one line in the session log whenever the counts moved (ViceNet.asi reports every 60 s)
+	if st.Starts != prev.Starts || st.Dropped != prev.Dropped || st.ReadFailures != prev.ReadFailures {
+		d := nsrDiag
+		docWrite("nsr", fmt.Sprintf("game lines %d (with words %d, subtitles %d), speakers matched %d / not %d, dropped %d, read faults %d; "+
+			"occurrences %d, shown %d, written %d, no words %d, muted %d, ViceNet's own %d, queue drops %d",
+			st.Starts, st.WithText, st.Subtitles, st.Resolved, st.Unresolved, st.Dropped, st.ReadFailures,
+			d.occurrences.Load(), d.presented.Load(), d.committed.Load(), d.noText.Load(), d.mutedNotCommitted.Load(), d.viceNetSuppressed.Load(), d.queueDropped.Load()))
+	}
 }
 
 func enqueueNativeSpeech(it nativeSpeechItem) {

@@ -13,9 +13,20 @@ static int fails;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++fails; } } while (0)
 
 static nsr::Ring<1024> ring;
+static nsr::Ring<64> fresh;  // zero-filled like the plugin's global: never reset
 static nsr::SeenTable<8> seen;
 
 int main() {
+    // a zero-filled ring works without reset (2.5.10 dropped every line after the first)
+    {
+        nsr::Record a{}, b{};
+        for (int round = 0; round < 3; ++round) {
+            for (uint32_t i = 0; i < 64; ++i) { a.instance = i; CHECK(fresh.push(a)); }
+            CHECK(!fresh.push(a));
+            for (uint32_t i = 0; i < 64; ++i) { CHECK(fresh.pop(&b)); CHECK(b.instance == i); }
+            CHECK(!fresh.pop(&b));
+        }
+    }
     // ring: 4 writers x 200, one reader; every record arrives once, none torn
     ring.reset();
     std::vector<std::thread> w;

@@ -1,5 +1,12 @@
 # ViceNet changelog
 
+## 2.5.11
+
+- **Fixed: no subtitles for the game's own lines (Native Speech Recognition).** The buffer the game's lines go through (between the game's code and ViceNet) started out unusable: after the very first line, every line was dropped. So nothing was shown or written down. It now works from the start; a new test checks exactly that case. ViceNet.asi now also reports its counts every minute, and the session log gets one line whenever they move: game lines seen, with words, speakers matched, shown, written down, dropped. So if anything still stops lines, the log shows where.
+- **Come Back to Me now also calls off a Mingle or Sandbox that is still being asked.** A "sure" that comes after it starts nothing. It already ended a running Mingle or Sandbox; now it also stops the walk over to someone that the activity started, and the wait that walk put on their following.
+- **Sandbox and Mingle no longer chase people walking by.** Imani kept stopping every few steps because she was walking after Reyes, who was walking away: each time he moved on, her walk was planned again. Now only people who are standing or sitting are picked. If the person walks off anyway, she stops following after about 4 seconds without getting closer and does something else.
+- **Mingle on Imani:** no Mingle choice reached ViceNet in today's logs: not the menu, not a voice line, nothing. Both Sandbox choices are there. ViceNet.asi now writes every menu press to vise.log, and ViceNet.exe writes each page it opens (and what each button holds) to the session log, so next time the log shows where the choice stops.
+
 ## 2.5.10
 
 - **Native Speech Recognition: ViceNet reads what the game's NPCs say from the game itself** (issue #183), instead of running the game's audio through Whisper.

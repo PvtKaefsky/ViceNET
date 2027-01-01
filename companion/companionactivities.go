@@ -126,6 +126,20 @@ func requestCompanionActivity(n NPC, pick string) {
 	playerSaysWithContext(n.ID, words, "menu_activity", &req)
 }
 
+// cancelCompanionActivityRequests (2.5.11): Come Back to Me: a Mingle or Sandbox still being asked is called off,
+// so a "sure" that comes after it starts nothing (the request counts as used).
+func cancelCompanionActivityRequests(key string) {
+	actReqMu.Lock()
+	defer actReqMu.Unlock()
+	for k, r := range actReqPending {
+		if r.NPCKey == key && (r.Activity == menuMingle || r.Activity == menuSandbox) {
+			delete(actReqPending, k)
+			actReqClaimed[r.ID] = time.Now()
+			docWrite("activity", fmt.Sprintf("[ACTIVITY] %s asked of %s: called off (Come Back to Me, request %s)", r.Activity, npcName(r.EntityID), r.ID))
+		}
+	}
+}
+
 func activityRequestDone(req *CompanionActivityRequest) {
 	if req == nil {
 		return
@@ -954,6 +968,8 @@ func releaseCompanionActivity(n NPC, o CompanionOrder) {
 	if n.ID == "" {
 		return
 	}
+	sendCmd("ACT", "approach_cancel", n.ID, noID, "") // (2.5.11) a walk over to someone it started ends with it,
+	sendCmd("ACT", "talk_hold", n.ID, noID, "0")      // and so does the wait it put on their follow
 	if cur, ok := personaByKey(n.Key); ok && (cur.Following || cur.Guard) && !hasNewerOrder(n.Key, o.ID) {
 		sendCmd("ACT", "unbusy", n.ID, noID, "")
 		sendCmd("ACT", "come_along", n.ID, noID, "")

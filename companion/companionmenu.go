@@ -374,6 +374,7 @@ func onCompanionMenu(line []byte) {
 		}
 		if l != nil {
 			sendCmd("PMPAGE", m.ID, next, strings.Join(l, "|"))
+			docWrite("ui", root+" menu on "+shortName(m.ID)+": page "+next+" ["+strings.Join(l, " | ")+"]") // (2.5.11) what each button held
 			if root == menuOthers {
 				sendCmd("ACT", "face", m.ID, noID, "") // a passer-by stops and turns to the player; who sits or leans only looks
 			}

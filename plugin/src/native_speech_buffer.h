@@ -44,16 +44,19 @@ struct Record {
 };
 
 // Bounded multi-producer / single-consumer ring (per-slot sequence numbers, D. Vyukov's bounded queue): a full ring
-// drops the record and counts it; nobody ever waits.
+// drops the record and counts it; nobody ever waits. A slot's sequence is stored relative to its index (stored =
+// seq - index), so the zero-filled global is already a valid empty ring: no reset is needed before the hooks run
+// (2.5.10 needed one it never got, and dropped every line after the first).
 template <uint32_t N>
 struct Ring {
     static_assert((N & (N - 1)) == 0, "power of two");
-    struct Slot { volatile uint32_t seq; Record r; };
+    struct Slot { volatile uint32_t rel; Record r; };
     Slot slots[N];
     volatile uint32_t w, r;
     volatile uint64_t dropped, pushed;
+    // only while nothing pushes (tests)
     void reset() {
-        for (uint32_t i = 0; i < N; ++i) __atomic_store_n(&slots[i].seq, i, __ATOMIC_RELAXED);
+        for (uint32_t i = 0; i < N; ++i) __atomic_store_n(&slots[i].rel, 0u, __ATOMIC_RELAXED);
         __atomic_store_n(&w, 0u, __ATOMIC_RELAXED);
         __atomic_store_n(&r, 0u, __ATOMIC_RELAXED);
         __atomic_thread_fence(__ATOMIC_RELEASE);
@@ -61,13 +64,14 @@ struct Ring {
     bool push(const Record& x) {
         uint32_t pos = __atomic_load_n(&w, __ATOMIC_RELAXED);
         for (int guard = 0; guard < 64; ++guard) {
-            Slot& s = slots[pos & (N - 1)];
-            uint32_t seq = __atomic_load_n(&s.seq, __ATOMIC_ACQUIRE);
+            uint32_t idx = pos & (N - 1);
+            Slot& s = slots[idx];
+            uint32_t seq = __atomic_load_n(&s.rel, __ATOMIC_ACQUIRE) + idx;
             int32_t dif = int32_t(seq - pos);
             if (dif == 0) {
                 if (__atomic_compare_exchange_n(&w, &pos, pos + 1, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
                     std::memcpy(&s.r, &x, sizeof(Record));
-                    __atomic_store_n(&s.seq, pos + 1, __ATOMIC_RELEASE);
+                    __atomic_store_n(&s.rel, pos + 1 - idx, __ATOMIC_RELEASE);
                     __atomic_fetch_add(&pushed, 1ull, __ATOMIC_RELAXED);
                     return true;
                 }
@@ -82,11 +86,12 @@ struct Ring {
     }
     bool pop(Record* out) {
         uint32_t pos = r;
-        Slot& s = slots[pos & (N - 1)];
-        uint32_t seq = __atomic_load_n(&s.seq, __ATOMIC_ACQUIRE);
+        uint32_t idx = pos & (N - 1);
+        Slot& s = slots[idx];
+        uint32_t seq = __atomic_load_n(&s.rel, __ATOMIC_ACQUIRE) + idx;
         if (int32_t(seq - (pos + 1)) != 0) return false;
         std::memcpy(out, &s.r, sizeof(Record));
-        __atomic_store_n(&s.seq, pos + N, __ATOMIC_RELEASE);
+        __atomic_store_n(&s.rel, pos + N - idx, __ATOMIC_RELEASE);
         r = pos + 1;
         return true;
     }

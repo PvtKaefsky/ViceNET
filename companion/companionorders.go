@@ -444,6 +444,9 @@ func startCompanionOrder(who, typ string, prm OrderParameters) (CompanionOrder, 
 		return CompanionOrder{}, err
 	}
 	dropStepOutQuietly(n.ID) // (2.5.9) an order has them now: stepping out of the car is over, without its "get back in"
+	if typ == OrderComeBack {
+		cancelCompanionActivityRequests(n.Key) // (2.5.11) a Mingle or Sandbox still being asked is called off too
+	}
 	if _, ok := getCompanionOrder(n.Key); ok { // the order they're on ends first (its own tasks only)
 		cancelCompanionOrder(n.Key, "replaced by "+orderLabel[typ])
 	}

@@ -193,7 +193,10 @@ void fmStep(uint64_t now) {
         g_prompt2FiredAt = now;  // that press wasn't for TALK
         Out& o = g_out; o.reset();
         o.ch('{'); o.key("t"); o.str("pmenu"); o.key("id"); o.id(f.on); o.key("page"); o.str(f.page); o.key("pick"); o.str(f.text[i]); o.kb("fight", fmFight(f.on)); o.ch('}');
-        sendLine();
+        bool sent = sendLine();
+        char m[120]; scpy(m, "ViceNet: menu choice: ", sizeof m); appendS(m, sizeof m, f.page); appendS(m, sizeof m, " > "); appendS(m, sizeof m, f.text[i]);
+        if (!sent) appendS(m, sizeof m, " (not sent to ViceNet.exe)");
+        logLine(m);  // (2.5.11) every press that reached the menu, for when a choice seems to do nothing
         return;
     }
 }

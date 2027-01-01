@@ -526,7 +526,8 @@ void nsrTick(uint64_t now) {
     nsrDrainRecords(now);
     nsrExpireSpeech(now);
     nsrValidateRuntimeHealth();
-    if (g_nsrDiag && now >= g_nsrStatusAt) { g_nsrStatusAt = now + 10000; nsrSendStatus(); }
+    // (2.5.11) the counters every 60 s (every 10 s with diagnostics on): ViceNet.exe logs a line when they moved
+    if (now >= g_nsrStatusAt) { g_nsrStatusAt = now + (g_nsrDiag ? 10000 : 60000); nsrSendStatus(); }
 }
 // the pipe dropped or ViceNet.exe reconnected: nothing of the old session carries over
 void nsrResetSession() {
