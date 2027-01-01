@@ -1,6 +1,6 @@
 # ADR-VIC-330: слияние upstream 2.5.9 и русские тексты
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2027-01-01
 - Pull request: [#330](https://github.com/PvtKaefsky/ViceNET/pull/330)
 - Задачи: #325, #327

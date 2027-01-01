@@ -1,6 +1,6 @@
 # ADR-VIC-333: проверки пробы для upstream 2.5.9
 
-- Статус: На рассмотрении
+- Статус: Принято
 - Дата: 2027-01-01
 - Pull request: [#333](https://github.com/PvtKaefsky/ViceNET/pull/333)
 - Задачи: #326, #327
