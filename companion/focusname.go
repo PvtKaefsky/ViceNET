@@ -151,9 +151,9 @@ func focusNames(s *Snapshot) string {
 	}
 	sort.Slice(l, func(i, j int) bool { return l[i].d < l[j].d })
 	var out []string
-	npcMu.Lock()
+	names := forkStoredNames(s)
 	for _, p := range l {
-		n := lookup(p.id)
+		n := names[p.id]
 		if n == nil {
 			continue
 		}
@@ -163,7 +163,6 @@ func focusNames(s *Snapshot) string {
 			}
 		}
 	}
-	npcMu.Unlock()
 	sort.Strings(out) // the same people in any order: nothing new to send
 	return strings.Join(out, "|")
 }
