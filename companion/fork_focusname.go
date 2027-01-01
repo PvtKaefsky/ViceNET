@@ -8,9 +8,23 @@ import (
 
 const focusNameBytes = 47
 
+// forkStoredNames returns, for each person of s that ViceNet knows, a copy that holds only the stored name. It takes
+// npcMu.
+func forkStoredNames(s *Snapshot) map[string]*NPC {
+	npcMu.Lock()
+	defer npcMu.Unlock()
+	names := map[string]*NPC{}
+	for _, p := range s.Peds {
+		if n := lookup(p.ID); n != nil {
+			names[p.ID] = &NPC{Name: n.Name}
+		}
+	}
+	return names
+}
+
 // forkFocusName returns the text the focus menu gets for the person id, whose stored name is n. With the language ru it
 // is the stored name where that holds a Cyrillic letter, or the cached name form, asking for a missing one only for the
-// person lookingAt gives. Everything else is what focusNameText returns. The caller holds npcMu.
+// person lookingAt gives. Everything else is what focusNameText returns. The caller does not hold npcMu.
 func forkFocusName(n, id string, s *Snapshot) string {
 	if curLang().Code != "ru" || strings.EqualFold(focusClean(n), "someone") {
 		return focusNameText(n)

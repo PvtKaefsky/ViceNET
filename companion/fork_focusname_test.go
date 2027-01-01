@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type focusPerson struct{ id, name string }
@@ -136,6 +137,42 @@ func Test_CYRNAME_19_OtherLanguagesAsUpstream(t *testing.T) {
 			if namesAsked() != 0 || st.calls() != 0 {
 				t.Error("meta was asked")
 			}
+		})
+	}
+}
+
+func Test_CYRNAME_15_FocusNamesLeaveNpcMuFree(t *testing.T) {
+	for _, c := range []struct{ name, aim string }{{"cached form", ""}, {"person looked at", "a"}} {
+		t.Run(c.name, func(t *testing.T) {
+			withNames(t, "ru")
+			withNameAI(t, "x", 0)
+			withForm(t, "Ray Reyes", "Рэй Рейес")
+			s := focusScene(t, focusPerson{"a", "Ray Reyes"})
+			s.Player.Aim = c.aim
+			i18nMu.Lock()
+			release := sync.OnceFunc(i18nMu.Unlock)
+			defer release()
+			got, free := make(chan string, 1), make(chan struct{})
+			go func() { got <- focusNames(s) }()
+			time.Sleep(100 * time.Millisecond)
+			go func() {
+				npcMu.Lock()
+				defer npcMu.Unlock()
+				close(free)
+			}()
+			select {
+			case <-free:
+			case <-time.After(5 * time.Second):
+				t.Error("npcMu is held while focusNames waits for the name cache")
+			}
+			if len(got) != 0 {
+				t.Error("focusNames did not wait for the name cache")
+			}
+			release()
+			if names := <-got; names != "a=Рэй Рейес" {
+				t.Error(names)
+			}
+			<-free
 		})
 	}
 }
