@@ -126,7 +126,7 @@ It worked when the command exits 0 and its last line reads `Built build/ViceNet-
 - Install a build with `install.bat` from the built zip, with the game closed, as upstream's `INSTALL.txt` in the zip describes.
 - Unit tests: `go test -timeout 40m ./...` in `companion/`. The run takes longer than Go's default limit of 10 minutes.
 - End-to-end test after a build: `python3 tests/integration.py build/vicenet-linux`.
-- Headless dashboard check, with Node and Playwright, which `build.sh` does not run: `go build -o <bin> .` in `companion/`, then `node tests/fork_dashboard_i18n.js <bin>` from the root. It exits 0 on pass, 1 on fail and 2 on a setup failure. It uses ports 18093 and 18095, and a port already taken is a setup failure. On Windows it exits 2 at `I18N-57`, because the companion's game link there is a named pipe.
+- Headless dashboard check, with Node and Playwright, which `build.sh` does not run: `go build -o <bin> .` in `companion/`, then `node tests/fork_dashboard_i18n.js <bin>` from the root. It exits 0 on pass, 1 on fail and 2 on a setup failure. It uses ports 18093 and 18095, and a port already taken is a setup failure. On Windows it skips `I18N-57` and does not use port 18095, because the companion's game link there is a named pipe.
 - The other headless dashboard checks take the same `<bin>` and give the same exit codes:
 
   | Command | Ports |
