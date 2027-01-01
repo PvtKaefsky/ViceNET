@@ -102,7 +102,7 @@ func noteNPCNamesHeard(speaker, text string) {
 	}
 	heardNameMu.Lock()
 	defer heardNameMu.Unlock()
-	for _, l := range earshot(s, 8, speaker) {
+	for _, l := range nameHearers(s, speaker) {
 		lk := relKey(l.ID)
 		if heardName[lk] == nil {
 			heardName[lk] = map[string]time.Time{}
@@ -809,4 +809,49 @@ func naturalizeKeeping(speaker, recipient, text, keep string) string {
 	const tok = "\x01KEEPNAME\x01"
 	out := naturalizeUnknownReferences(speaker, recipient, re.ReplaceAllString(text, tok))
 	return strings.ReplaceAll(out, tok, keep)
+}
+
+// nameHearers (2.5.15): who hears a name said: within speaking range of the one who said it (it was measured from the
+// player, wherever the speaker stood), in the same space, and not shut in a car (windows up) unless the speaker is in
+// that car. The nearest 8.
+func nameHearers(s *Snapshot, speaker string) []Ped {
+	x, y, z := s.Player.X, s.Player.Y, s.Player.Z
+	var sp Ped
+	hasSp := false
+	if speaker != "player" {
+		if p, ok := s.ped(speaker); ok {
+			x, y, z, sp, hasSp = p.X, p.Y, p.Z, p, true
+		} else {
+			return nil
+		}
+	}
+	r := speechRadius()
+	type hp struct {
+		p Ped
+		d float64
+	}
+	var out []hp
+	for _, p := range s.Peds {
+		if p.Dead || !p.Human || p.ID == speaker || !sameSpace(s, p) || (p.Conv && p.PC != 0) {
+			continue
+		}
+		d := dist3(p.X, p.Y, p.Z, x, y, z)
+		if d > r {
+			continue
+		}
+		sameCar := (speaker == "player" && s.Player.Veh && p.Inpv) || (hasSp && sp.Veh && p.Veh && p.Inpv == sp.Inpv && p.Inpv && d < 4)
+		if sealedIn(p) && !sameCar {
+			continue
+		}
+		out = append(out, hp{p, d})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].d < out[j].d })
+	if len(out) > 8 {
+		out = out[:8]
+	}
+	res := make([]Ped, len(out))
+	for i, h := range out {
+		res[i] = h.p
+	}
+	return res
 }

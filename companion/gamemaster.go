@@ -139,6 +139,11 @@ func gmConversation() bool {
 			if d > 9 || isolatedFromPed(a, b) { // (2.2.61) in a car: only with someone in the same car
 				continue
 			}
+			// (2.5.15) two people shut in a car that isn't yours (windows up, or driving by) can't be overheard: Emilio and
+			// Diaz, driving past in a V-STR, were given a scene "standing near each other"
+			if gmCarShut(s, a) || gmCarShut(s, b) {
+				continue
+			}
 			// (2.2.21) someone still in a conversation with the player (one of the last 3 they talked with, still
 			// in earshot) waits for the player: no side scene with another stranger (Amanda and Julie were pulled
 			// into one about the job he was pitching them, right in front of him). One of the player's companions
@@ -968,4 +973,13 @@ func gmOwnWordsNote(a, b NPC) string {
 			other.Name+" knows it only if the events above say they saw or heard it, and never as the one who told it.)")
 	}
 	return strings.Join(out, "\n")
+}
+
+// gmCarShut (2.5.15): someone in a car the player can't hear into: windows up (sealedIn), or moving, and not the
+// player's own car (the people riding with you talk where you hear it).
+func gmCarShut(s *Snapshot, p Ped) bool {
+	if !p.Veh || p.Follower || p.Guard || (s.Player.Veh && p.Inpv) {
+		return false
+	}
+	return sealedIn(p) || p.Vs > 1.5
 }

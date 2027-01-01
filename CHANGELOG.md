@@ -1,5 +1,13 @@
 # ViceNet changelog
 
+## 2.5.15
+
+**Overheard scenes and names**
+- **Nobody overhears two people shut in a car that isn't yours.** That means windows up, or driving by. Two men driving past in a V-STR were given a scene "standing near each other", and one said "who the hell is Nathan and why is he suddenly everyone's favorite topic?". People riding in your car still talk where you hear them.
+- **A scene's events no longer include "X learned Nathan's name (heard it said)".** That's ViceNet keeping track of who knows whose name, not something that happened. Five of these were that scene's whole event list, and the topic became "Nathan's sudden presence".
+- **A name said out loud is heard around the person who said it.** It used to be measured from where you stood, and it counted people shut in cars.
+- **When someone who was also spoken to never gets their turn to answer, the session log now says so.** Nathan, named in what you said to Molly, was to answer after her and didn't, with nothing in the log.
+
 ## 2.5.14
 
 **Companion menu**

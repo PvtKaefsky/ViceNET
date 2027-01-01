@@ -63,6 +63,8 @@ func answerInTurn(first string, ids []string, lead, heard string, since time.Tim
 			select { // the next one waits for this one (or 40 s)
 			case <-done:
 			case <-time.After(40 * time.Second):
+				// (2.5.15) say so: Nathan, named in "wanna ditch nathan", was to answer after Molly and never did, with nothing in the log
+				docWrite("turn", npcName(o)+": their turn to answer too never came (40 s)")
 			}
 			answerMu.Lock()
 			delete(followPrior, o)

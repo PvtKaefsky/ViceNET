@@ -83,3 +83,32 @@ func TestWorkFitsJob(t *testing.T) {
 		t.Fatal("a job that can't be read isn't held against them")
 	}
 }
+
+// (2.5.15) nobody overhears two people shut in a car driving by; a scene's events don't include name bookkeeping;
+// a name said is heard around the one who said it, not from inside a shut car
+func TestCarShutAndNameHearers(t *testing.T) {
+	up, down := false, true
+	s := &Snapshot{Player: Player{ID: "player"}}
+	if !gmCarShut(s, Ped{Veh: true, Open: &up}) || !gmCarShut(s, Ped{Veh: true, Open: &down, Vs: 8}) || gmCarShut(s, Ped{Veh: true, Open: &down}) || gmCarShut(s, Ped{}) {
+		t.Fatal("car shut")
+	}
+	s.Player.Veh = true
+	if gmCarShut(s, Ped{Veh: true, Open: &up, Inpv: true}) {
+		t.Fatal("riding with you is heard")
+	}
+	evs := heardEvents([]Event{{Type: "npc_name_learned", Text: "Emilio learned Nathan's name"}, {Type: "fight", Text: "a fight"}}, Ped{}, Ped{})
+	if len(evs) != 1 || evs[0].Type != "fight" {
+		t.Fatalf("events: %+v", evs)
+	}
+	in := int64(0)
+	w := &Snapshot{Player: Player{ID: "player", X: 0, Y: 0}, Peds: []Ped{
+		{ID: "sp", Human: true, HP: 150, X: 100, Int: &in}, {ID: "near", Human: true, HP: 150, X: 103, Int: &in},
+		{ID: "car", Human: true, HP: 150, X: 102, Veh: true, Open: &up, Int: &in}, {ID: "byme", Human: true, HP: 150, X: 1, Int: &in}}}
+	var got []string
+	for _, p := range nameHearers(w, "sp") {
+		got = append(got, p.ID)
+	}
+	if strings.Join(got, ",") != "near" {
+		t.Fatalf("hearers: %v", got)
+	}
+}
