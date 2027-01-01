@@ -95,6 +95,19 @@ struct NativeSpeechPiece { uint32_t index; char text[nsr::kTextMax]; };
 bool nsrReadSpeechPiece(NsrReadCtx& c, uint64_t pieces, uint32_t i, char* out, int cap) {
     return nsrCopyGameString(c, pieces + uint64_t(i) * g_nsrLayout.pieceStride, out, cap);
 }
+// (2.5.12) any of the first pieces holds text yet (16 bytes of each read, guarded; the heap text's first byte)
+bool nsrPiecesHaveText(NsrReadCtx& c, uint64_t pieces, uint16_t n) {
+    for (uint32_t i = 0; i < n && i < 4; ++i) {
+        uint8_t hdr[16];
+        if (!nsrCopyBytes(c, hdr, pieces + uint64_t(i) * g_nsrLayout.pieceStride, 16)) return false;
+        nsr::GameStr g = nsr::decodeGameString(hdr);
+        if (g.inl) { if (g.len > 0) return true; continue; }
+        if (!g.ptr || g.len <= 0) continue;
+        uint8_t first = 0;
+        if (nsrCopyBytes(c, &first, g.ptr, 1) && first) return true;
+    }
+    return false;
+}
 // every piece in order, into one text (pieces may be empty; at most 32)
 bool nsrReadSpeechPieces(NsrReadCtx& c, uint64_t line, nsr::Record* r) {
     uint64_t pieces = 0;
@@ -289,7 +302,7 @@ struct NSRTrackedSpeech {
     uint32_t rawSpeakerId, rawListenerId, voiceHash, textKey;
     Entity speaker, listener;
     bool speakerPlayer, listenerPlayer;
-    bool active, textPublished, subtitleOnly, legacyOn, muted, vicenet, fallback;
+    bool active, textPublished, subtitleOnly, legacyOn, muted, vicenet, fallback, unresolvedCounted;
     uint8_t category;
     uint32_t textHash;
 };
@@ -363,7 +376,7 @@ void nsrFillIdentity(NSRTrackedSpeech& t, const nsr::Record& r) {
             t.vicenet = t.vicenet || nsrIsViceNetSpeaker(e->ped);
             t.muted = t.muted || nsrMarkSpeechMuted(e);
             ++g_nsrResolved;
-        } else ++g_nsrUnresolved;  // kept as a raw id (diagnostics); never made into a person
+        } else if (!t.unresolvedCounted) { t.unresolvedCounted = true; ++g_nsrUnresolved; }  // kept as a raw id; never made into a person
     }
     if (r.rawListenerId && (!t.listener.valid() || t.rawListenerId != r.rawListenerId)) {
         t.rawListenerId = r.rawListenerId;

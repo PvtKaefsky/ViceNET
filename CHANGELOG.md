@@ -1,5 +1,22 @@
 # ViceNet changelog
 
+## 2.5.12
+
+- **Native game lines: the reason almost none reached you is fixed.** Your last session's log showed 1020 game lines and 462 with words, but only 1 subtitle shown. There were two causes:
+  - **Words held by the speech itself were missed.** The game sets a line up before it fills in the words. ViceNet took the set-up for the words, so the update that carried the real words never came. Only subtitle text got through. Now it checks for actual words.
+  - **Lines from people ViceNet doesn't follow went nowhere.** ViceNet follows the 32 nearest people, and about 3 in 4 lines came from someone outside that group. Those lines were dropped silently. Now every game line with words goes to the session log (`[nsr] line: ...`) and the Live Feed, whoever said it. A speaker ViceNet can't place gets a subtitle at the bottom of the screen, with the game's own name for them when it gives one. Their line still isn't written into anyone's dialogue, since ViceNet can't say who it was.
+  - Lines from the same speaker, as the game identifies them, now merge into one even when ViceNet can't place that person.
+- **Sandbox:**
+  - **Her "yes" was read as a "no".** Imani answered "You know I can't resist a good eavesdrop, I'm gonna go see...". The "can't" read as a refusal, so Sandbox never started and she went off talking on her own. Yes phrases like "can't resist", "can't wait" and "won't be long" now count as yes.
+  - **No time limit.** She keeps at it around where you were when you asked, until you're about 1640 ft (500 m) from that spot (set on the dashboard), you call her back, she gets in a car, or there's danger. Getting in your car doesn't end it; driving off that far does. Having nothing to do for a while doesn't end it either: she stays and looks again.
+- **Fixed: a companion put right behind you after talking to someone.** The time she spent talking counted as being stuck for 20 seconds. So the moment the talk ended, the stuck rule moved her onto your path. Time spent talking, walking over to someone, in a car, fighting or in an emote no longer counts as stuck.
+- **A companion back at your side doesn't keep talking to someone over there.** A line to a person more than about 40 ft away isn't said.
+- **Mingle doesn't chase people walking by.** Who is moving is now worked out from where people are, snapshot to snapshot (the game's own movement field is often empty). So only people standing or sitting are picked. If someone walks off anyway, she gives up after about 4 seconds without getting closer and picks someone else.
+- **Mood words in front of lines are gone** ("Excited. Right?", "Defensive. I didn't say that."). They're taken out of the line and used as how it's said. More mood words are recognised (defensive, skeptical, concerned, confused, embarrassed and others). The prompts now also tell the model to keep the mood on the TONE line only.
+- **Enterprises, Debt, Extortion:** the tabs show how many are in each: Employees (on the payroll), Locations, Ownership, Work log and Roles.
+- **Missions & Hangouts:** Offers and Active now list missions, hangouts and business visits together, each labelled (Mission, Hangout, Business Visit). A mission or hangout opens its steps. A business visit opens how it can end and what each ending leads to. Business visits are never offers: they appear under Active until they're over. How past visits went stays on the Business visits tab.
+- **LLM Roles & Providers:** each role is now a card with every setting labelled. "Timeout s" is now **Timeout / Context Deadline**, with an explanation of what it does: how long ViceNet waits before it cancels the call, what happens when it runs out, and the 75 s default. Retries and JSON output now describe what they really do: a retry is the same call again with the same model.
+
 ## 2.5.11
 
 - **Fixed: no subtitles for the game's own lines (Native Speech Recognition).** The buffer the game's lines go through (between the game's code and ViceNet) started out unusable: after the very first line, every line was dropped. So nothing was shown or written down. It now works from the start; a new test checks exactly that case. ViceNet.asi now also reports its counts every minute, and the session log gets one line whenever they move: game lines seen, with words, speakers matched, shown, written down, dropped. So if anything still stops lines, the log shows where.

@@ -346,6 +346,7 @@ type Config struct {
 	CompanionMingleDurationMin            int  `json:"companion_mingle_duration_min"`             // longest Mingle (real minutes)
 	CompanionSandboxDurationMin           int  `json:"companion_sandbox_duration_min"`            // longest Sandbox (real minutes)
 	CompanionActivityRadiusM              int  `json:"companion_activity_radius_m"`               // how far from where it started (and from you) they go
+	CompanionSandboxReturnFt              int  `json:"companion_sandbox_return_ft"`               // (2.5.12) Sandbox lasts until you're this far from where it started
 	CompanionActivityMaxConversationLines int  `json:"companion_activity_max_conversation_lines"` // lines in one Mingle conversation, at most
 	CompanionActivityTargetCooldownS      int  `json:"companion_activity_target_cooldown_s"`      // before the same person is approached again
 	CompanionActivityDecisionIntervalS    int  `json:"companion_activity_decision_interval_s"`    // a look for something else to do when idle
@@ -890,7 +891,7 @@ func defaultConfig() *Config {
 		SituationAwareness:            true,
 		SystemPrefixesEnabled:         true, SystemPrefixMaxTokens: 1500, StrictVocabularyEnabled: true,
 		NemesisChancePct: 50, MaxStayGameMinutes: 90, // (2.5.8) these two had no default (0: no grudge ever)
-		CompanionMingleDurationMin: 5, CompanionSandboxDurationMin: 10, CompanionActivityRadiusM: 50,
+		CompanionMingleDurationMin: 5, CompanionSandboxDurationMin: 10, CompanionActivityRadiusM: 50, CompanionSandboxReturnFt: 1640,
 		CompanionActivityMaxConversationLines: 6, CompanionActivityTargetCooldownS: 300, CompanionActivityDecisionIntervalS: 15,
 		GameSpeechRecognitionMode: "native", NativeSubtitles: true, NativeSpeakerNames: true, NativeRecordConversations: true, // (2.5.10)
 		NativeReactions: true, NativeLivingExperience: true, NativeScriptedContext: "conservative",
@@ -1286,6 +1287,9 @@ func loadConfig(dir string) {
 		d := defaultConfig()
 		c.CompanionMingleDurationMin, c.CompanionSandboxDurationMin, c.CompanionActivityRadiusM = d.CompanionMingleDurationMin, d.CompanionSandboxDurationMin, d.CompanionActivityRadiusM
 		c.CompanionActivityMaxConversationLines, c.CompanionActivityTargetCooldownS, c.CompanionActivityDecisionIntervalS = d.CompanionActivityMaxConversationLines, d.CompanionActivityTargetCooldownS, d.CompanionActivityDecisionIntervalS
+	}
+	if versionLess(c.ConfigVersion, "2.5.12") && c.CompanionSandboxReturnFt <= 0 {
+		c.CompanionSandboxReturnFt = 1640 // (2.5.12) about 500 m
 	}
 	if versionLess(c.ConfigVersion, "2.5.10") {
 		// (2.5.10) Native Speech Recognition: new settings at their defaults. Someone who had switched off writing

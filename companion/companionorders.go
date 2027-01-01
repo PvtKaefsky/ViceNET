@@ -482,6 +482,9 @@ func startCompanionOrder(who, typ string, prm OrderParameters) (CompanionOrder, 
 		if d <= 0 {
 			d = requestedActivityDuration("", typ)
 		}
+		if typ == OrderSandbox {
+			d = sandboxNoLimit // (2.5.12) until you're far away (sandboxReturnM), Come Back to Me, or danger: no clock
+		}
 		o.ActivityDuration, o.ActivityUntil = d, time.Now().Add(d)
 		o.Deadline = o.ActivityUntil.Add(2 * time.Minute) // the executor ends it at ActivityUntil; this only catches a stuck one
 	}

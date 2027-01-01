@@ -25,7 +25,7 @@ type nsrCounters struct {
 	noText, media, viceNetSuppressed, mutedNotCommitted, unresolvedSpeakers                     atomic.Int64
 	confirmedRecipients, unknownRecipients, fallbackCalls, fallbackMerged                       atomic.Int64
 	experiences, promoted, conversationMemories, relationshipSignals, voiceExamples             atomic.Int64
-	voiceBankVotes                                                                              atomic.Int64
+	voiceBankVotes, lines                                                                       atomic.Int64
 
 	latMu             sync.Mutex
 	latN, subN        int64
@@ -135,7 +135,7 @@ func nativeSpeechDiagnostics() map[string]any {
 			"unresolved_speakers": d.unresolvedSpeakers.Load(), "confirmed_recipients": d.confirmedRecipients.Load(), "unknown_recipients": d.unknownRecipients.Load(),
 			"whisper_fallback_calls": d.fallbackCalls.Load(), "whisper_fallback_merged": d.fallbackMerged.Load(), "experiences": d.experiences.Load(),
 			"memories_promoted": d.promoted.Load(), "conversation_memories": d.conversationMemories.Load(), "relationship_signals": d.relationshipSignals.Load(),
-			"voice_examples": d.voiceExamples.Load(), "voice_bank_votes": d.voiceBankVotes.Load(),
+			"voice_examples": d.voiceExamples.Load(), "voice_bank_votes": d.voiceBankVotes.Load(), "lines_with_words": d.lines.Load(),
 			"processing_latency_ms": lat, "subtitle_latency_ms": sub, "active": active, "recent": recent, "conversations": convs},
 	}
 }

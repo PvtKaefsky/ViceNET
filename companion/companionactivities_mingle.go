@@ -241,11 +241,14 @@ func chooseMingleTarget(st *CompanionActivityState, l []MingleCandidate) (Mingle
 	return best, ok
 }
 
-// mingleMoving (2.5.11): walking, running or the like (the snapshot's movement); standing, sitting or not reported: no
+// mingleMoving (2.5.11): walking, running or the like: the snapshot's movement, or (2.5.12) having covered a metre or
+// more in the last 2 s (the movement field is often empty)
 func mingleMoving(q Ped) bool {
 	switch q.Mv {
-	case "", "still":
+	case "still":
 		return false
+	case "":
+		return pedMovingNow(q.ID)
 	}
 	return true
 }

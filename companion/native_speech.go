@@ -167,9 +167,9 @@ func handleNativeSpeechStatus(line []byte) {
 	if st.Starts != prev.Starts || st.Dropped != prev.Dropped || st.ReadFailures != prev.ReadFailures {
 		d := nsrDiag
 		docWrite("nsr", fmt.Sprintf("game lines %d (with words %d, subtitles %d), speakers matched %d / not %d, dropped %d, read faults %d; "+
-			"occurrences %d, shown %d, written %d, no words %d, muted %d, ViceNet's own %d, queue drops %d",
+			"occurrences %d, with words %d, shown %d, written %d, no words %d, muted %d, ViceNet's own %d, queue drops %d",
 			st.Starts, st.WithText, st.Subtitles, st.Resolved, st.Unresolved, st.Dropped, st.ReadFailures,
-			d.occurrences.Load(), d.presented.Load(), d.committed.Load(), d.noText.Load(), d.mutedNotCommitted.Load(), d.viceNetSuppressed.Load(), d.queueDropped.Load()))
+			d.occurrences.Load(), d.lines.Load(), d.presented.Load(), d.committed.Load(), d.noText.Load(), d.mutedNotCommitted.Load(), d.viceNetSuppressed.Load(), d.queueDropped.Load()))
 	}
 }
 
@@ -300,7 +300,7 @@ var (
 
 func shouldPresentNativeSubtitle(sp *NativeSpeech) bool {
 	c := C()
-	if !c.NativeSubtitles || sp.Text == "" || !sp.SpeakerResolved || sp.IsPlayer || sp.IsMedia || sp.IsCutscene {
+	if !c.NativeSubtitles || sp.Text == "" || sp.IsPlayer || sp.IsMedia || sp.IsCutscene {
 		return false
 	}
 	if sp.Muted || !sp.Audible {
@@ -317,6 +317,30 @@ func shouldPresentNativeSubtitle(sp *NativeSpeech) bool {
 
 // viceNetGameLine: a game line ViceNet asked this person to say (expectGameLine), not a silent lip-sync line
 func (sp *NativeSpeech) viceNetGameLine() bool { return sp.markerHit }
+
+// nativeUnplacedLabel (2.5.12): the game's name for a speaker ViceNet couldn't place, else "Someone nearby"
+func nativeUnplacedLabel(sp *NativeSpeech) string {
+	if !C().NativeSpeakerNames {
+		return ""
+	}
+	if sp.SpeakerTag != "" {
+		return sp.SpeakerTag
+	}
+	return "Someone nearby"
+}
+
+// nativeWho: who said it, for the log and the Live Feed
+func nativeWho(sp *NativeSpeech) string {
+	switch {
+	case sp.IsPlayer:
+		return playerName()
+	case sp.SpeakerResolved:
+		return npcName(sp.SpeakerID)
+	case sp.SpeakerTag != "":
+		return sp.SpeakerTag + " (not placed)"
+	}
+	return "someone (not placed)"
+}
 
 func nativeSpeakerLabel(sp *NativeSpeech) string {
 	c := C()
@@ -343,7 +367,13 @@ func showNativeSpeechSubtitle(sp *NativeSpeech) {
 	if sp == nil || !shouldPresentNativeSubtitle(sp) {
 		return
 	}
-	showSubtitleFor(sp.SpeakerID, nativeSpeakerLabel(sp), sp.Text, 0xE6E6E6FF)
+	if sp.SpeakerResolved {
+		showSubtitleFor(sp.SpeakerID, nativeSpeakerLabel(sp), sp.Text, 0xE6E6E6FF)
+	} else {
+		// (2.5.12) a speaker the game names but who isn't among the people ViceNet follows (it follows the nearest
+		// 32): no head to put it over, so at the bottom, with the game's own name for them when it gives one
+		showSubtitleFor("", nativeUnplacedLabel(sp), sp.Text, 0xE6E6E6FF)
+	}
 	bindSubtitleToSpeech(sp.ID, sp.SpeakerID)
 	if !sp.Presented {
 		nsrDiag.presented.Add(1)

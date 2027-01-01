@@ -626,6 +626,7 @@ func handleGameLine(line []byte) {
 		noteGameDate(&s) // ages.go
 		observeNPCs(&s)
 		trackTogether(&s)
+		notePedMotion(&s) // (2.5.12) who is on the move (Mingle / Sandbox walk up only to people standing or sitting)
 		detectEvents(prev, &s)
 		awOnSnapshot(&s) // 1.23: cars pulling up, people getting out, new activities
 		uiOnSnapshot()

@@ -17,6 +17,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -271,6 +272,25 @@ func requestedActivityDuration(param, kind string) time.Duration {
 	return time.Duration(maxMin) * time.Minute
 }
 
+// (2.5.12) Sandbox has no time limit: they keep at it until you're this far from where it started
+const sandboxNoLimit = 12 * time.Hour
+
+// sandboxReturnM: the setting (feet) in metres, 330 ft to 2 mi
+func sandboxReturnM() float64 {
+	ft := C().CompanionSandboxReturnFt
+	if ft <= 0 {
+		ft = 1640
+	}
+	return float64(max(330, min(ft, 10560))) * 0.3048
+}
+
+// sandboxBusy: ViceNet.asi's "busy" (no following) for the next 25 minutes with a leash past the return distance;
+// renewed while Sandbox runs (ViceNet.asi holds a busy for 30 minutes at most)
+func sandboxBusy(st *CompanionActivityState, n NPC) {
+	orderBusyWithin(n, time.Now().Add(25*time.Minute), int(sandboxReturnM())+60)
+	st.busyAt = time.Now()
+}
+
 func activityRadius() float64 {
 	r := C().CompanionActivityRadiusM
 	if r <= 0 {
@@ -481,7 +501,17 @@ var (
 
 // activityAgreed: the answer clearly goes along with it (no "yes" needed; a "no", or doubt, is no).
 func activityAgreed(speech string) bool {
-	return speech != "" && !soundsLikeDecline(speech) && !activityNoRe.MatchString(speech) && activityYesRe.MatchString(speech)
+	return speech != "" && !activityDeclined(speech) && activityYesRe.MatchString(speech)
+}
+
+// (2.5.12) "can't" and "won't" that say yes: "I can't resist a good eavesdrop, I'm gonna go see..." was taken for a
+// no, Sandbox never started, and Imani went off talking on her own anyway
+var activityYesIdiomRe = regexp.MustCompile(`(?i)\b(can'?t|cannot) (resist|wait|say no|complain|hurt|stay away|pass (that|this|it) up)\b|\bwon'?t (be long|take long|go far|be far|keep you)\b|\bwouldn'?t miss\b`)
+
+// activityDeclined: a "no" (their words, with the "can't wait" kind of yes taken out first)
+func activityDeclined(speech string) bool {
+	s := activityYesIdiomRe.ReplaceAllString(speech, " ")
+	return activityNoRe.MatchString(s) || soundsLikeDecline(s)
 }
 
 var friendCallRe = regexp.MustCompile(`(?i)\b(call|text|hit up|ring|invite|ask|see if|message|get .{0,12} (over|down|here))\b`)
@@ -505,7 +535,7 @@ func activityDecide(req *CompanionActivityRequest, n NPC, speech, action string,
 			say("answered with " + action + ", not " + req.ExpectedAction + ": nothing else is done for this request")
 			action, none = "", true
 		}
-		if activityNoRe.MatchString(speech) || soundsLikeDecline(speech) {
+		if activityDeclined(speech) {
 			if !none {
 				say("chose " + req.ExpectedAction + " but said no: not started")
 			}
@@ -707,6 +737,7 @@ func inviteKnownFriend(s *Snapshot, host NPC, name, requestID string) (string, e
 // CompanionActivityState: what one running Mingle or Sandbox is at. Kept by order ID while the order runs; the
 // order registry says whether it runs (never a flag of its own that could outlive the order).
 type CompanionActivityState struct {
+	busyAt       time.Time // (2.5.12) Sandbox: when ViceNet.asi's busy was last renewed
 	OrderID      string
 	CompanionKey string
 	EntityID     string
@@ -757,9 +788,13 @@ func beginCompanionActivity(id, key, mode string) (*CompanionActivityState, erro
 	if !here {
 		return nil, errors.New(n.Name + " isn't around you right now")
 	}
+	ax, ay, az := p.X, p.Y, p.Z
+	if mode == "Sandbox" {
+		ax, ay, az = s.Player.X, s.Player.Y, s.Player.Z // (2.5.12) around where you were, not where they stood
+	}
 	gs, _ := gameSess.Load().(string)
 	st := &CompanionActivityState{OrderID: id, CompanionKey: key, EntityID: n.ID, EntityGen: o.EntityGeneration, GameSession: gs, SaveChain: o.SaveChain,
-		Mode: mode, AnchorX: p.X, AnchorY: p.Y, AnchorZ: p.Z, StartedAt: time.Now(), Deadline: o.ActivityUntil, LastProgress: time.Now(),
+		Mode: mode, AnchorX: ax, AnchorY: ay, AnchorZ: az, StartedAt: time.Now(), Deadline: o.ActivityUntil, LastProgress: time.Now(),
 		RecentTargets: map[string]time.Time{}, RecentActions: map[string]time.Time{}, stop: make(chan struct{})}
 	actStMu.Lock()
 	for oid, other := range actStates {
@@ -775,6 +810,11 @@ func beginCompanionActivity(id, key, mode string) (*CompanionActivityState, erro
 		if !activitySleep(st, time.Second) {
 			break
 		}
+	}
+	if mode == "Sandbox" {
+		sandboxBusy(st, n)
+		docWrite("activity", fmt.Sprintf("[ACTIVITY] %s started Sandbox (order %s, %s, entity %s gen %d, until you're %.0f ft from here)", n.Name, id, key, n.ID, st.EntityGen, sandboxReturnM()/0.3048))
+		return st, nil
 	}
 	orderBusyWithin(n, o.ActivityUntil.Add(30*time.Second), int(activityRadius()))
 	docWrite("activity", fmt.Sprintf("[ACTIVITY] %s started %s (order %s, %s, entity %s gen %d, until %s)", n.Name, mode, id, key, n.ID, st.EntityGen, o.ActivityUntil.Format("15:04:05")))
@@ -926,6 +966,34 @@ func activityShouldReturn(s *Snapshot, n NPC, st *CompanionActivityState) string
 		return ""
 	}
 	p, ok := s.ped(n.ID)
+	if st.Mode == "Sandbox" {
+		// (2.5.12) Sandbox goes on until you're far from where it started (your car doesn't end it: driving off does,
+		// once you're that far), they're down, or there's danger
+		ret := sandboxReturnM()
+		far := math.Hypot(s.Player.X-st.AnchorX, s.Player.Y-st.AnchorY) > ret
+		switch {
+		case !ok && far:
+			return fmt.Sprintf("you're more than %.0f ft away", ret/0.3048)
+		case !ok:
+			return "" // past what the snapshot covers (it sends people within about 300 m), still within the distance
+		case p.Dead || unconscious(p):
+			return "down"
+		case p.Veh:
+			return "they got in a car"
+		case time.Now().After(st.Deadline):
+			return "the time was up"
+		case s.Player.Combat || s.Player.Wanted > 0 || p.Combat || p.Flee:
+			return phDanger
+		case handHeldNow() == n.ID:
+			return "you took their hand"
+		case far:
+			return fmt.Sprintf("you're more than %.0f ft away", ret/0.3048)
+		}
+		if _, af := afraidState(n.ID); af {
+			return phDanger
+		}
+		return ""
+	}
 	switch {
 	case !ok:
 		return "out of sight"

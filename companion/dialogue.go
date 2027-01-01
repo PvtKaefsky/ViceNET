@@ -1454,6 +1454,20 @@ func npcRespondT(speaker, target, trigger string, chain int, turn *SpeechTurn) {
 			params["_guest_request"] = introduction.detail
 		}
 	}
+	// (2.5.12) a companion back at your side (their talk hold ran out, or they came back to you) doesn't go on
+	// talking to someone over there: Imani stood next to Jason answering Alexis from 20 m away
+	if target != "player" && target != "" && !selfTalk && !combat && isCompanionID(speaker) {
+		if w := currentWorld(); w != nil {
+			if q, ok := w.ped(speaker); ok {
+				if t, ok := w.ped(target); ok && math.Hypot(q.X-t.X, q.Y-t.Y) > 12 {
+					docWrite("turn", fmt.Sprintf("%s is %.0f m from %s now: the line isn't said from there", n.Name, math.Hypot(q.X-t.X, q.Y-t.Y), npcName(target)))
+					whyNoLine(speaker, target, chain, "they're no longer near each other")
+					finishRest()
+					return
+				}
+			}
+		}
+	}
 	lineSaid = true                            // (2.2.61)
 	noteIntroExchange(speaker, target, speech) // (2.2.35) introductions; (2.5.5) only for a line that's really said
 	addHistory(speaker, n.Name, speech)

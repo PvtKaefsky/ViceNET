@@ -89,8 +89,7 @@ func commitNativeSpeechDialogue(sp *NativeSpeech) {
 			addHistory(id, name, sp.Text+to)
 		}
 	}
-	publish("vanilla", name, fmt.Sprintf("%q [native %s]", sp.Text, sp.Category), nil)
-	docWrite("nsr", nativeSpeechContextText(ctx))
+	docWrite("nsr", "written down: "+nativeSpeechContextText(ctx))
 }
 
 // addNativeDialogue: the dialogue log entry, with the audience recorded and none of a player line's side effects

@@ -358,3 +358,29 @@ func TestNativeDecode(t *testing.T) {
 		t.Fatal("no instance accepted")
 	}
 }
+
+// (2.5.12) a line whose speaker ViceNet couldn't place still reaches the log and the Live Feed (and its subtitle
+// goes to the bottom), and the speech object's words arriving later are one occurrence with its subtitle
+func TestNativeUnplacedLine(t *testing.T) {
+	nsrWorld(t)
+	before := nsrDiag.lines.Load()
+	processNativeSpeech(nsrItem("start", 71, "", "", "", func(w *nativeSpeechWire) { w.RawSpk = 393300 }))
+	processNativeSpeech(nsrItem("update", 71, "", "", "Watch where you're going!", func(w *nativeSpeechWire) { w.RawSpk = 393300 }))
+	processNativeSpeech(nsrItem("start", 0x80000071, "", "", "Watch where you're going!", func(w *nativeSpeechWire) { w.RawSpk, w.Src, w.TextSrc = 393300, "subtitle", "subtitle" }))
+	nsm.mu.RLock()
+	n := len(nsm.active)
+	nsm.mu.RUnlock()
+	if n != 1 {
+		t.Fatalf("%d occurrences, want 1 (same game id)", n)
+	}
+	processNativeSpeech(nsrItem("end", 0x80000071, "", "", "", nil))
+	processNativeSpeech(nsrItem("end", 71, "", "", "", nil))
+	if got := nsrDiag.lines.Load() - before; got != 1 {
+		t.Fatalf("%d lines noted, want 1", got)
+	}
+	for _, d := range dialogueLog() {
+		if d.Text == "Watch where you're going!" {
+			t.Fatal("an unplaced speaker's line was written as someone's dialogue")
+		}
+	}
+}

@@ -7,6 +7,7 @@ package main
 // words alone never decide.
 
 import (
+	"fmt"
 	"strings"
 	"time"
 )
@@ -38,7 +39,7 @@ func nativeSpeechMatchScore(a, b NativeSpeech) float64 {
 	if a.ID != "" && a.ID == b.ID {
 		score += 10
 	}
-	if a.SpeakerID != "" && a.SpeakerID == b.SpeakerID {
+	if a.SpeakerID != "" && a.SpeakerID == b.SpeakerID || a.RawSpeakerID != 0 && a.RawSpeakerID == b.RawSpeakerID {
 		score += 3
 	}
 	if a.TextKey != 0 && a.TextKey == b.TextKey {
@@ -70,7 +71,8 @@ func findNativeSpeechMatch(sp *NativeSpeech) *NativeSpeech {
 		}
 		sameSpeaker := sp.SpeakerResolved && o.SpeakerResolved && sp.SpeakerID == o.SpeakerID
 		sameKey := sp.TextKey != 0 && sp.TextKey == o.TextKey
-		if !sameSpeaker && !sameKey {
+		sameRaw := sp.RawSpeakerID != 0 && sp.RawSpeakerID == o.RawSpeakerID // (2.5.12) the game's own id, placed or not
+		if !sameSpeaker && !sameKey && !sameRaw {
 			continue
 		}
 		if o.Text != "" && sp.Text != "" && normalizeNativeText(o.Text) != normalizeNativeText(sp.Text) {
@@ -296,6 +298,7 @@ func completeNativeSpeech(sp *NativeSpeech) {
 		}
 		return
 	}
+	noteNativeLine(sp)
 	if sp.IsMedia {
 		noteNativeMediaLine(sp)
 		return
@@ -318,6 +321,22 @@ func completeNativeSpeech(sp *NativeSpeech) {
 		}
 		publishNativeSpeechEvent(sp)
 	}
+}
+
+// noteNativeLine (2.5.12): every game line with words, once, in the session log and the Live Feed, whoever said it
+// (placed or not), so it can be seen that they arrive and what came of them
+func noteNativeLine(sp *NativeSpeech) {
+	to := ""
+	if sp.RecipientID != "" && confirmedRecipient(sp.RecipientConfidence) {
+		to = " → " + npcNameOrPlayer(sp.RecipientID)
+	}
+	src := sp.Category
+	if sp.SubtitleSeen {
+		src += ", subtitle"
+	}
+	docWrite("nsr", fmt.Sprintf("line: %s%s (%s): %q", nativeWho(sp), to, src, sp.Text))
+	publish("vanilla", nativeWho(sp)+to, fmt.Sprintf("%q [game line, %s]", sp.Text, sp.Category), nil)
+	nsrDiag.lines.Add(1)
 }
 
 // expireNativeSpeech: lines whose end never came (lost) end after 25 s; a line waiting for its transcription

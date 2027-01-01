@@ -39,3 +39,18 @@ func TestMingleSkipsPeopleWalkingBy(t *testing.T) {
 		}
 	}
 }
+
+// (2.5.12) a "can't resist" yes starts it; a real no doesn't
+func TestActivityYesIdioms(t *testing.T) {
+	for s, want := range map[string]bool{
+		"You know I can't resist a good eavesdrop. I'm gonna go see if that couple's fightin'.": true,
+		"Can't wait. I'll go see who's around.":                                                 true,
+		"I won't be long, I'll go check out the bar.":                                           true,
+		"I can't right now, I'd rather stay with you.":                                          false,
+		"Nah, I'm good here.":                                                                   false,
+	} {
+		if got := activityAgreed(s); got != want {
+			t.Fatalf("%q: agreed %v, want %v", s, got, want)
+		}
+	}
+}

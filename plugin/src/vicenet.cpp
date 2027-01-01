@@ -30,7 +30,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.5.11"
+#define VN_VERSION "2.5.12"
 
 void nsrConfigure(bool speech, bool subs, bool cutscene, bool diag);  // (2.5.10) native_speech_hooks.h (after VISE's hook API)
 namespace {
@@ -3787,11 +3787,14 @@ void maintainFootFollow(uint64_t now) {
     // who's walking with you, and how far to your right each of them is
     Companion* list[8]; float lat[8]; int n = 0;
     for (auto& c : g_comp) {
-        if (!c.ped.valid() || !c.footOk || n >= 8 || handHeld(c.ped)) continue;  // footOk may be from before the hands joined
-        if (c.talkUntil) continue;  // (2.2.26) off talking to someone: maintainComps ends it when it's over
-        if (locoBusy(c.ped)) continue;  // (2.2.26) the locomotion controller is walking them somewhere: following waits
+        // (2.5.12) whoever isn't following right now (off talking, walked somewhere, in a car, fighting, in an emote,
+        // off on their own) starts the "stuck for 20 s" count afresh when they follow again: the time they spent
+        // talking to someone counted as being stuck, and the moment the talk ended they were put behind you (Imani)
+        if (!c.ped.valid() || !c.footOk || n >= 8 || handHeld(c.ped)) { c.goodAt = 0; continue; }  // footOk may be from before the hands joined
+        if (c.talkUntil) { c.goodAt = 0; continue; }  // (2.2.26) off talking to someone: maintainComps ends it when it's over
+        if (locoBusy(c.ped)) { c.goodAt = 0; continue; }  // (2.2.26) the locomotion controller is walking them somewhere: following waits
         if (!ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
-        if (PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) || PED::IS_PED_IN_COMBAT(c.ped, Entity{}) || emoting(c.ped)) continue;
+        if (PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) || PED::IS_PED_IN_COMBAT(c.ped, Entity{}) || emoting(c.ped)) { c.goodAt = 0; continue; }
         Vector3 pc = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
         list[n] = &c; lat[n] = (pc.x - mc.x) * rx + (pc.y - mc.y) * ry; ++n;
     }

@@ -44,8 +44,11 @@ extern "C" void nsrOnSpeech(uint64_t sp) {
     nsrReadPointer(c, line + g_nsrLayout.linePiecesOffset, &pieces);
     nsrReadU16(c, line + g_nsrLayout.linePieceCountOffset, &n);
     if (c.faults) { nsrRecordReadFailure(false, c.faults); return; }
+    // (2.5.12) words really there (not just the pieces set up: the game fills them in a moment later, and 2.5.10/11
+    // took the set-up for words, so the update with the real words never came)
+    bool words = pieces && n && nsrPiecesHaveText(c, pieces, n);
     uint32_t inst = 0;
-    int st = g_nsrSeen.observe(sp, voice, key, pieces && n, now, &inst);
+    int st = g_nsrSeen.observe(sp, voice, key, words, now, &inst);
     if (st <= 0) return;  // known, nothing new (or the table is full)
     nsr::Record r;
     memset(&r, 0, sizeof r);
