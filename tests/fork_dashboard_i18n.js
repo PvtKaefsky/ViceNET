@@ -1,7 +1,7 @@
 'use strict';
 const {chromium} = require('playwright');
 const {spawn} = require('child_process');
-const fs = require('fs'), os = require('os'), path = require('path');
+const fs = require('fs'), net = require('net'), os = require('os'), path = require('path');
 
 const BIN = path.resolve(process.argv[2]);
 const PORT = 18093, URL = `http://127.0.0.1:${PORT}`;
@@ -124,6 +124,7 @@ function newPages() {
 
 (async () => {
   try { await fetch(URL + '/api/i18n'); console.error(`port ${PORT} is in use`); process.exit(2); } catch { }
+  await new Promise(done => net.connect(18095, '127.0.0.1').on('connect', () => { console.error('port 18095 is in use'); process.exit(2); }).on('error', done));
   let b;
   const proc = spawn(BIN, ['--dir', work], {stdio: 'ignore', env: {...process.env, VICENET_DOCS: docs}});
   try {
@@ -823,6 +824,46 @@ function newPages() {
     await pg.goto(URL + '/#plugins'); await pg.waitForTimeout(2500);
     const body = await pg.evaluate('document.body.innerText');
     check(!body.includes(longKey) && !sent.some(s => s.includes(longKey)), 'text over 600 characters translated from the dictionary only');
+
+    {
+      const FOCUS = ['Names in the focus menu', "Under Greet and Taunt, the name ViceNet has for them instead of the game's own word (Dancer)."];
+      const FOCUS_HELP = "Under Greet and Taunt the game writes its own word for people it has no name for, such as Dancer. With this on, it is the name ViceNet gave them, whether or not they have told you. Characters of the story keep the game's own.";
+      const rows = await new Promise((done, fail) => {
+        let buf = '';
+        const end = rows => { clearTimeout(limit); game.destroy(); done(rows); };
+        const game = net.connect(18095, '127.0.0.1', () => game.write('{"t":"hello"}\n'));
+        const limit = setTimeout(end, 10000, []);
+        game.setEncoding('utf8').on('error', fail).on('data', d => {
+          const line = (buf += d).split('\n').slice(0, -1).find(l => l.startsWith('APPSET\t'));
+          if (line) end(line.slice(7).split('\x1D').map(r => r.split('\x1F')));
+        });
+      });
+      const [, tab, , label, , , , , , , desc] = rows.find(r => r[0] === 'focus_names') || [];
+      check(tab === dict.Companions && label === dict[FOCUS[0]] && desc === dict[FOCUS[1]] && [tab, label, desc].every(cyr),
+        `I18N-57: the setting for names in the focus menu in the game ${JSON.stringify([tab, label, desc])}`);
+
+      await open('#settings');
+      const setting = await pg.evaluate(() => { const row = document.querySelector('[data-s=focus_names]').closest('.sctl').previousElementSibling; return [row.firstChild.textContent.trim(), row.querySelector('.sdesc').textContent.trim()]; });
+      check(setting[0] === dict[FOCUS[0]] && setting[1] === dict[FOCUS_HELP] && setting.every(cyr), `DASH-106: the setting and its help ${JSON.stringify(setting)}`);
+
+      const pair = (propertyId, name) => ({propertyId, name, x: 1, y: 2, z: 3});
+      await pg.route('**/api/v1/world/property-identity', r => r.fulfill({json: {review: [{reason: 'Одно здание?', distanceM: 12, a: pair('mod_dock', 'Warehouse'), b: pair('prop_00002', 'Tequesta Pier (Annex 2)')}]}}));
+      await open('#world', ['vn-wtab', 'properties']);
+      await pg.evaluate('wDupOpen()'); await pg.waitForTimeout(700);
+      const keep = await pg.evaluate(() => [...document.querySelectorAll('#modal button[onclick*="same"]')].map(e => e.textContent));
+      check(keep.join('|') === 'Одно место: оставить запись и владение «Warehouse» (mod_dock)|Одно место: оставить запись и владение «Tequesta Pier (Annex 2)» (prop_00002)', `DASH-106: the buttons that keep one record ${JSON.stringify(keep)}`);
+
+      const add = async () => {
+        await pg.evaluate(() => wNew('property')); await pg.waitForTimeout(700);
+        await pg.evaluate(() => { for (const [k, v] of [['name', 'Warehouse'], ['x', 900], ['y', 900]]) document.querySelector(`#modal [data-wk=${k}]`).value = v; return wCreate('property'); });
+        await pg.waitForTimeout(700);
+        return pg.locator('#toast').textContent();
+      };
+      await add();
+      const registered = (await get('/api/v1/properties')).filter(x => x.name === 'Warehouse');
+      const refusal = await add();
+      check(registered.length === 1 && refusal === `Это место уже в реестре: «Warehouse» (${registered[0].propertyId}). Измените эту запись в списке`, `DASH-106: the refusal to add a registered place again ${JSON.stringify(refusal)}`);
+    }
   } finally {
     if (b) await b.close();
     proc.kill();

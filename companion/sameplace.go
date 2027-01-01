@@ -10,20 +10,25 @@ import (
 
 const samePlaceM = 60.0
 
-// placeNameSplit: "mezzasega espresso", "tequesta" for "Mezzasega Espresso - Tequesta".
-func placeNameSplit(s string) (string, string) {
+// placeNameSplit: "mezzasega espresso", "tequesta" for "Mezzasega Espresso - Tequesta" (sep " - ") or
+// "Mezzasega Espresso, Tequesta" (sep ", ").
+func placeNameSplit(s, sep string) (string, string) {
 	s = strings.ToLower(strings.TrimSpace(s))
-	if i := strings.LastIndex(s, " - "); i > 0 {
-		return strings.TrimSpace(s[:i]), strings.TrimSpace(s[i+3:])
+	if i := strings.LastIndex(s, sep); i > 0 {
+		return strings.TrimSpace(s[:i]), strings.TrimSpace(s[i+len(sep):])
 	}
 	return s, ""
 }
 
-// samePlaceNames: one name is the other with " - <district>" after it (the district the record is in, or one of
-// the game's districts). Two different suffixes, or the same name twice, aren't this.
+// samePlaceNames: one name is the other with " - <district>" or ", <district>" after it (the district the record
+// is in, or one of the game's districts). Two different suffixes, or the same name twice, aren't this.
 func samePlaceNames(a, b, district string) bool {
-	ba, sa := placeNameSplit(a)
-	bb, sb := placeNameSplit(b)
+	return sameNameButDistrict(a, b, district, " - ") || sameNameButDistrict(a, b, district, ", ")
+}
+
+func sameNameButDistrict(a, b, district, sep string) bool {
+	ba, sa := placeNameSplit(a, sep)
+	bb, sb := placeNameSplit(b, sep)
 	if ba == "" || ba != bb || (sa == "") == (sb == "") {
 		return false
 	}

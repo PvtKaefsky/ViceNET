@@ -132,6 +132,7 @@ func syncCompanionPackages(s *Snapshot) {
 		return
 	}
 	noteFights(s)
+	endStepOutWhenBackIn(s)   // (2.5.9)
 	switchCompanionScripts(s) // (2.0.57) bodyguard or plain follow, as Settings says
 	for _, p := range s.Peds {
 		if p.Dead {
@@ -190,11 +191,17 @@ func onPackageRemoved(actor, name string) {
 			markDismissed(actor)
 			publish("action", n.Name, n.Name+" stopped following (package removed)", nil)
 		}
-	case BusyPackage, StepOutPackage, DetourPackage:
-		sendCmd("ACT", "unbusy", actor, noID, "")
-		if name == StepOutPackage {
-			sendCmd("ACT", "enter_vehicle", actor, noID, "")
+	case StepOutPackage:
+		// (2.5.9) they're already back in a car (at its wheel, even: Take the Wheel, a ride), or another order or
+		// ride took them since: nothing to undo. Santiago, driving, was told "get back in" when his 2 minutes of
+		// stepping out ran out, climbed out of the driver's seat into the passenger's and left the car driverless.
+		if stepOutQuiet(actor) || inAnyVehicleNow(actor) {
+			break
 		}
+		sendCmd("ACT", "unbusy", actor, noID, "")
+		sendCmd("ACT", "enter_vehicle", actor, noID, "")
+	case BusyPackage, DetourPackage:
+		sendCmd("ACT", "unbusy", actor, noID, "")
 	case WaitPackage:
 		if n := npcSnapshot(actor); n.Waiting {
 			sendCmd("ACT", "unbusy", actor, noID, "")
@@ -248,4 +255,52 @@ func placePed(id, at string) bool {
 	}
 	sendCmd("ACT", "place", id, noID, at)
 	return true
+}
+
+// ---- (2.5.9) stepping out of the car ends when they're back in
+
+var (
+	stepOutQuietMu sync.Mutex
+	stepOutQuietAt = map[string]time.Time{}
+)
+
+// dropStepOutQuietly: the step-out package goes without its "get back in" (another order or a ride has them).
+func dropStepOutQuietly(actor string) {
+	if !hasPackage(actor, StepOutPackage) {
+		return
+	}
+	stepOutQuietMu.Lock()
+	stepOutQuietAt[pkgActor(actor)] = time.Now()
+	stepOutQuietMu.Unlock()
+	unregisterPackage(actor, StepOutPackage)
+}
+
+func stepOutQuiet(actor string) bool {
+	stepOutQuietMu.Lock()
+	defer stepOutQuietMu.Unlock()
+	t, ok := stepOutQuietAt[pkgActor(actor)]
+	delete(stepOutQuietAt, pkgActor(actor))
+	return ok && time.Since(t) < 5*time.Second
+}
+
+func inAnyVehicleNow(actor string) bool {
+	s := currentWorld()
+	if s == nil {
+		return false
+	}
+	p, ok := s.ped(pkgActor(actor))
+	return ok && p.Veh
+}
+
+// endStepOutWhenBackIn: someone who stepped out and is sitting in a car again (8 s after stepping out, so the
+// getting-out itself isn't taken for it) has the package taken off, quietly: they're back in.
+func endStepOutWhenBackIn(s *Snapshot) {
+	for _, p := range s.Peds {
+		if !p.Veh || p.Dead {
+			continue
+		}
+		if pk := packageOf(p.ID, StepOutPackage); pk != nil && time.Since(pk.Added) > 8*time.Second {
+			dropStepOutQuietly(p.ID)
+		}
+	}
 }
