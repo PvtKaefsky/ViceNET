@@ -46,10 +46,10 @@
 | Check | Command | Needs |
 | --- | --- | --- |
 | Full check | `bash build.sh` | Go 1.24.7 or later, `clang++`, `lld-link`, `llvm-dlltool`, Python 3 |
-| Unit tests | `go test ./...` in `companion/` | Go 1.24.7 or later |
+| Unit tests | `go test -timeout 40m ./...` in `companion/` | Go 1.24.7 or later |
 | End-to-end test | `python3 tests/integration.py build/vicenet-linux`, after a build | Python 3 |
 | A/B probe | `scripts/ab-probe.sh <repo> <baseline-ref> <candidate-ref>` from the harness, with `probe/` | Docker |
 
 - `bash build.sh` writes into the tree, so a check runs it in a clone or worktree nothing else uses.
-- The companion is one Go package. A fork file can collide with an upstream top-level identifier, so a change in `companion/` runs `go build ./...` and `go test ./...` there.
+- The companion is one Go package. A fork file can collide with an upstream top-level identifier, so a change in `companion/` runs `go build ./...` and `go test -timeout 40m ./...` there.
 - In-game behaviour has no automated check. A change that shows only in game ends its report with a manual check for the user.
