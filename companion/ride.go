@@ -137,6 +137,7 @@ func startRide(n NPC, passenger string, dest *Place, why string, bring ...string
 	if rideProtected(n) {
 		return "", errRideProtected
 	}
+	dropStepOutQuietly(n.ID) // (2.5.9) driving now: stepping out of the car is over, without its "get back in"
 	if passenger == "player" {
 		encounterHow(n.Key, "ride")
 	}

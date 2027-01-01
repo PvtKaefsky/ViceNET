@@ -685,8 +685,9 @@ func syncPlayerProperties() {
 			found = newPropertyAtLocked(w.Name, w.X, w.Y, w.Z)
 			changed = true
 		}
-		if found.Source == "player" && found.OwnerID == "player" && found.OwnershipSource == "" {
-			// 2.2.56's automatic ownership: back to the building's procedural owner
+		if found.Source == "player" && found.OwnerID == "player" && found.OwnershipSource == "" && found.Place != "" {
+			// 2.2.56's automatic ownership: back to the building's procedural owner. Those records always had Place
+			// (the workplace's name); one the player made in the dashboard has none, and its owner is their choice
 			if found.X == 0 && found.Y == 0 {
 				found.X, found.Y = w.X, w.Y
 			}

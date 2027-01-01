@@ -443,6 +443,7 @@ func startCompanionOrder(who, typ string, prm OrderParameters) (CompanionOrder, 
 	if err := validateCompanionOrder(n, typ, prm); err != nil {
 		return CompanionOrder{}, err
 	}
+	dropStepOutQuietly(n.ID) // (2.5.9) an order has them now: stepping out of the car is over, without its "get back in"
 	if _, ok := getCompanionOrder(n.Key); ok { // the order they're on ends first (its own tasks only)
 		cancelCompanionOrder(n.Key, "replaced by "+orderLabel[typ])
 	}
