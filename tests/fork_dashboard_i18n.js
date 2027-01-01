@@ -4,7 +4,7 @@ const {spawn} = require('child_process');
 const fs = require('fs'), net = require('net'), os = require('os'), path = require('path');
 
 const BIN = path.resolve(process.argv[2]);
-const PORT = 18093, URL = `http://127.0.0.1:${PORT}`;
+const PORT = 18093, URL = `http://127.0.0.1:${PORT}`, WINDOWS = process.platform === 'win32';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vn-')), docs = fs.mkdtempSync(path.join(os.tmpdir(), 'vnd-'));
 fs.mkdirSync(path.join(docs, 'GTA VI Mods'));
 fs.writeFileSync(path.join(work, 'config.json'), JSON.stringify({
@@ -124,7 +124,7 @@ function newPages() {
 
 (async () => {
   try { await fetch(URL + '/api/i18n'); console.error(`port ${PORT} is in use`); process.exit(2); } catch { }
-  await new Promise(done => net.connect(18095, '127.0.0.1').on('connect', () => { console.error('port 18095 is in use'); process.exit(2); }).on('error', done));
+  if (!WINDOWS) await new Promise(done => net.connect(18095, '127.0.0.1').on('connect', () => { console.error('port 18095 is in use'); process.exit(2); }).on('error', done));
   let b;
   const proc = spawn(BIN, ['--dir', work], {stdio: 'ignore', env: {...process.env, VICENET_DOCS: docs}});
   try {
@@ -828,19 +828,22 @@ function newPages() {
     {
       const FOCUS = ['Names in the focus menu', "Under Greet and Taunt, the name ViceNet has for them instead of the game's own word (Dancer)."];
       const FOCUS_HELP = "Under Greet and Taunt the game writes its own word for people it has no name for, such as Dancer. With this on, it is the name ViceNet gave them, whether or not they have told you. Characters of the story keep the game's own.";
-      const rows = await new Promise((done, fail) => {
-        let buf = '';
-        const end = rows => { clearTimeout(limit); game.destroy(); done(rows); };
-        const game = net.connect(18095, '127.0.0.1', () => game.write('{"t":"hello"}\n'));
-        const limit = setTimeout(end, 10000, []);
-        game.setEncoding('utf8').on('error', fail).on('data', d => {
-          const line = (buf += d).split('\n').slice(0, -1).find(l => l.startsWith('APPSET\t'));
-          if (line) end(line.slice(7).split('\x1D').map(r => r.split('\x1F')));
+      if (WINDOWS) console.log('skip I18N-57: on Windows the game link is a named pipe, which a running game uses');
+      else {
+        const rows = await new Promise((done, fail) => {
+          let buf = '';
+          const end = rows => { clearTimeout(limit); game.destroy(); done(rows); };
+          const game = net.connect(18095, '127.0.0.1', () => game.write('{"t":"hello"}\n'));
+          const limit = setTimeout(end, 10000, []);
+          game.setEncoding('utf8').on('error', fail).on('data', d => {
+            const line = (buf += d).split('\n').slice(0, -1).find(l => l.startsWith('APPSET\t'));
+            if (line) end(line.slice(7).split('\x1D').map(r => r.split('\x1F')));
+          });
         });
-      });
-      const [, tab, , label, , , , , , , desc] = rows.find(r => r[0] === 'focus_names') || [];
-      check(tab === dict.Companions && label === dict[FOCUS[0]] && desc === dict[FOCUS[1]] && [tab, label, desc].every(cyr),
-        `I18N-57: the setting for names in the focus menu in the game ${JSON.stringify([tab, label, desc])}`);
+        const [, tab, , label, , , , , , , desc] = rows.find(r => r[0] === 'focus_names') || [];
+        check(tab === dict.Companions && label === dict[FOCUS[0]] && desc === dict[FOCUS[1]] && [tab, label, desc].every(cyr),
+          `I18N-57: the setting for names in the focus menu in the game ${JSON.stringify([tab, label, desc])}`);
+      }
 
       await open('#settings');
       const setting = await pg.evaluate(() => { const row = document.querySelector('[data-s=focus_names]').closest('.sctl').previousElementSibling; return [row.firstChild.textContent.trim(), row.querySelector('.sdesc').textContent.trim()]; });
