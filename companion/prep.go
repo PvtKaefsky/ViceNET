@@ -176,6 +176,16 @@ func speakPrepped(id, target string) bool {
 			docWrite("prep", npcName(id)+": the line made ahead was for another encounter; a fresh one is made")
 		}
 	}
+	// (2.5.14) a line made on the way that isn't about why they came isn't their arrival line: Felicia Freeman's was about
+	// the player's driving ("you almost took out that whole valet line"), not the Moreland she came to ask about. A fresh one,
+	// with the reason in front of it, is made instead.
+	if ok {
+		if ci, ok2 := openIntent(id); ok2 && ci.DeliveredAt.IsZero() && ci.Topic != "" && !topicCarried(ci.Topic, pl.line) {
+			delete(prepLines, id)
+			ok = false
+			docWrite("prep", npcName(id)+": the line made ahead isn't about why they came ("+truncate(ci.Topic, 60)+"); a fresh one is made")
+		}
+	}
 	if ok {
 		delete(prepLines, id)
 	} else {

@@ -72,6 +72,7 @@ func expectGameLine(id string) {
 	glMu.Lock()
 	glPending[id] = time.Now()
 	glMu.Unlock()
+	registerViceNETSpeechOccurrence(id, "") // (2.5.10) its native capture is ViceNet's line, not a new one
 }
 
 // wasGameLine: the vanilla line from this ped is one ViceNet had it say (shown as its subtitle).

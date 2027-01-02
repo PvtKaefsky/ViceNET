@@ -59,6 +59,17 @@ var toneSyn = map[string]string{
 	"flat": "neutral", "casual": "neutral", "indifferent": "bored", "exhausted": "tired", "sleepy": "tired", "shocked": "surprised",
 	"hushed": "whispering", "quiet": "whispering", "cocky": "confident", "smug": "confident", "begging": "pleading", "desperate": "pleading",
 	"tipsy": "drunk", "high": "drunk", "grossed out": "disgusted",
+	// (2.5.12) the labels models put in front of a line ("Defensive. I didn't say that."): known, so they're taken out
+	// of what's said and used as how it's said
+	"defensive": "suspicious", "skeptical": "suspicious", "sceptical": "suspicious", "doubtful": "suspicious", "cautious": "suspicious",
+	"concerned": "nervous", "worried": "nervous", "embarrassed": "nervous", "awkward": "nervous", "hesitant": "nervous", "shy": "nervous",
+	"sheepish": "nervous", "uneasy": "nervous", "confused": "surprised", "incredulous": "surprised", "impressed": "surprised",
+	"startled": "surprised", "stunned": "surprised", "intrigued": "amused", "curious": "neutral", "serious": "neutral", "thoughtful": "neutral",
+	"matter-of-fact": "neutral", "resigned": "tired", "weary": "tired", "wistful": "sad", "bitter": "annoyed", "offended": "annoyed",
+	"exasperated": "annoyed", "disappointed": "sad", "hurt": "sad", "relieved": "happy", "grateful": "happy", "sympathetic": "sad",
+	"apologetic": "sad", "proud": "confident", "defiant": "confident", "bold": "confident", "enthusiastic": "excited", "eager": "excited",
+	"giddy": "excited", "sultry": "flirty", "coy": "flirty", "jokey": "amused", "joking": "amused", "sly": "amused", "snarky": "sarcastic",
+	"condescending": "sarcastic", "deadpan": "sarcastic", "shaky": "nervous", "tense": "nervous",
 }
 
 // normTone: a tone word from the model (or a setting) as one of the known tones, "" if not recognised.
@@ -114,6 +125,9 @@ var (
 var (
 	loneToneRe  = regexp.MustCompile(`^\s*[\[(*_]*\s*([A-Za-z]+)\s*[\])*_]*\s*[.:!…-]*\s*$`)
 	spaceToneRe = regexp.MustCompile(`^\s*([A-Za-z]+)\s+(["“”'‘’]|[A-Z])`)
+	// (2.5.12) "Excited. Right? I got a clip." / "Nervous, you ain't lyin'": a tone word as its own little sentence
+	// in front of the line
+	dotToneRe = regexp.MustCompile(`^\s*([A-Za-z]+)\s*[.,!]\s+(\S)`)
 )
 
 func unquoteLine(s string) string {
@@ -140,6 +154,15 @@ func stripToneWords(line string) (string, string) {
 		lower := w[0] >= 'a' && w[0] <= 'z'
 		if t := normTone(w); t != "" && (lower || (lw != "happy" && lw != "sad" && w[0] >= 'A' && w[0] <= 'Z')) {
 			if rest := unquoteLine(line[m[3]:]); rest != "" {
+				return rest, t
+			}
+		}
+	}
+	if m := dotToneRe.FindStringSubmatchIndex(line); m != nil {
+		w := line[m[2]:m[3]]
+		lw := strings.ToLower(w)
+		if t := normTone(w); t != "" && lw != "happy" && lw != "sad" && lw != "high" && lw != "cold" && lw != "bold" && lw != "hurt" {
+			if rest := unquoteLine(line[m[4]:]); rest != "" {
 				return rest, t
 			}
 		}

@@ -343,36 +343,50 @@ type Config struct {
 	MaxStayGameMinutes      int  `json:"max_stay_game_minutes"`     // (2.5.5) the longest a job or outing makes you stay in one place (game minutes)
 	ConversationsOnly       bool `json:"conversations_only"`        // (2.5.5) every event system off; talking stays (your own settings kept underneath)
 	// (2.5.8) Companion Activities (companionactivities*.go): Mingle and Sandbox. Durations are REAL minutes.
-	CompanionMingleDurationMin            int     `json:"companion_mingle_duration_min"`             // longest Mingle (real minutes)
-	CompanionSandboxDurationMin           int     `json:"companion_sandbox_duration_min"`            // longest Sandbox (real minutes)
-	CompanionActivityRadiusM              int     `json:"companion_activity_radius_m"`               // how far from where it started (and from you) they go
-	CompanionActivityMaxConversationLines int     `json:"companion_activity_max_conversation_lines"` // lines in one Mingle conversation, at most
-	CompanionActivityTargetCooldownS      int     `json:"companion_activity_target_cooldown_s"`      // before the same person is approached again
-	CompanionActivityDecisionIntervalS    int     `json:"companion_activity_decision_interval_s"`    // a look for something else to do when idle
-	CompanionActivityAutoInitiate         bool    `json:"companion_activity_auto_initiate"`          // the AI may start Mingle / Sandbox on its own (off: only when you ask)
-	LivingExperiences                     bool    `json:"living_experiences_enabled"`
-	ExpLearning                           bool    `json:"experience_behavioral_learning"`
-	ExpAffect                             bool    `json:"experience_emotional_residue"`
-	ExpDevelopment                        bool    `json:"experience_personality_development"`
-	ExpRecall                             bool    `json:"experience_contextual_recall"`
-	ExpSharedRecall                       bool    `json:"experience_shared_recall"`
-	ExpDeferredReactions                  bool    `json:"experience_deferred_reactions"`
-	ExpGroundedAmbient                    bool    `json:"experience_grounded_ambient"`
-	ExpAffectStrength                     float64 `json:"experience_affect_strength"`
-	ExpDevelopmentStrength                float64 `json:"experience_development_strength"`
-	ExpMaxTraitDelta                      int     `json:"experience_max_trait_delta"`
-	ExpTopicCooldownS                     int     `json:"experience_topic_cooldown_s"`
-	ExpCandidateLimit                     int     `json:"experience_candidate_limit"`
-	ExpAmbientBudget                      int     `json:"experience_ambient_budget_tokens"`
-	ExpStandardBudget                     int     `json:"experience_standard_budget_tokens"`
-	ExpComplexBudget                      int     `json:"experience_complex_budget_tokens"`
-	ExpDebug                              bool    `json:"experience_debug"`
-	SituationRecentS                      int     `json:"situation_recent_s"`             // (2.2.59) seconds a threat counts as just now
-	SituationAftermathS                   int     `json:"situation_aftermath_s"`          // (2.2.59) seconds of aftermath after the last threat before a danger is over
-	CompanionStealth                      bool    `json:"companion_stealth"`              // (2.2.31) party stealth: whispering, fewer lines, crouch-follow
-	CarFollowSupervisor                   bool    `json:"car_follow_supervisor"`          // (2.2.31) FollowInCar driven by ViceNet.asi's supervisor (off: the old 6 s orders)
-	CarFollowTask                         string  `json:"car_follow_task"`                // (2.2.31) coord (default) | follow | escort
-	CarFollowSupervisorOverflow           bool    `json:"car_follow_supervisor_overflow"` // (2.2.31) the overflow car on the supervisor too (off until proven)
+	CompanionMingleDurationMin            int  `json:"companion_mingle_duration_min"`             // longest Mingle (real minutes)
+	CompanionSandboxDurationMin           int  `json:"companion_sandbox_duration_min"`            // longest Sandbox (real minutes)
+	CompanionActivityRadiusM              int  `json:"companion_activity_radius_m"`               // how far from where it started (and from you) they go
+	CompanionSandboxReturnFt              int  `json:"companion_sandbox_return_ft"`               // (2.5.12) Sandbox lasts until you're this far from where it started
+	AutoAssignWorkplaces                  bool `json:"auto_assign_workplaces"`                    // (2.5.14) a new bio's usual day gets a nearby workplace that fits the job
+	CompanionActivityMaxConversationLines int  `json:"companion_activity_max_conversation_lines"` // lines in one Mingle conversation, at most
+	CompanionActivityTargetCooldownS      int  `json:"companion_activity_target_cooldown_s"`      // before the same person is approached again
+	CompanionActivityDecisionIntervalS    int  `json:"companion_activity_decision_interval_s"`    // a look for something else to do when idle
+	CompanionActivityAutoInitiate         bool `json:"companion_activity_auto_initiate"`          // the AI may start Mingle / Sandbox on its own (off: only when you ask)
+	// (2.5.10) Native Speech Recognition (native_speech*.go): the game's own words for its NPCs' lines
+	GameSpeechRecognitionMode    string  `json:"game_speech_recognition_mode"`      // native, hybrid, legacy_stt, off
+	NativeSubtitles              bool    `json:"native_speech_subtitles"`           // show native lines as ViceNet subtitles
+	NativeSubtitlesSkipGameShown bool    `json:"native_speech_skip_game_subtitled"` // not the lines the game shows as a subtitle itself
+	NativeSpeakerNames           bool    `json:"native_speech_speaker_names"`       // the speaker's name with the line
+	NativeShowRecipients         bool    `json:"native_speech_show_recipients"`     // "A → B" when the game names who it's said to
+	NativeRecordConversations    bool    `json:"native_speech_record_conversations"`
+	NativeReactions              bool    `json:"native_speech_reactions"`         // people may answer native lines (Game Master reactions)
+	NativeLivingExperience       bool    `json:"native_speech_living_experience"` // episodes, patterns, relationships from native lines
+	NativeScriptedContext        string  `json:"native_speech_scripted_context"`  // off, conservative (logged only), full
+	NativeCutsceneContext        bool    `json:"native_speech_cutscene_context"`  // story cutscene subtitles into the dialogue log
+	NativeSpeechDiagnostics      bool    `json:"native_speech_diagnostics"`       // ViceNet.asi reports its counters every 10 s
+	LivingExperiences            bool    `json:"living_experiences_enabled"`
+	ExpLearning                  bool    `json:"experience_behavioral_learning"`
+	ExpAffect                    bool    `json:"experience_emotional_residue"`
+	ExpDevelopment               bool    `json:"experience_personality_development"`
+	ExpRecall                    bool    `json:"experience_contextual_recall"`
+	ExpSharedRecall              bool    `json:"experience_shared_recall"`
+	ExpDeferredReactions         bool    `json:"experience_deferred_reactions"`
+	ExpGroundedAmbient           bool    `json:"experience_grounded_ambient"`
+	ExpAffectStrength            float64 `json:"experience_affect_strength"`
+	ExpDevelopmentStrength       float64 `json:"experience_development_strength"`
+	ExpMaxTraitDelta             int     `json:"experience_max_trait_delta"`
+	ExpTopicCooldownS            int     `json:"experience_topic_cooldown_s"`
+	ExpCandidateLimit            int     `json:"experience_candidate_limit"`
+	ExpAmbientBudget             int     `json:"experience_ambient_budget_tokens"`
+	ExpStandardBudget            int     `json:"experience_standard_budget_tokens"`
+	ExpComplexBudget             int     `json:"experience_complex_budget_tokens"`
+	ExpDebug                     bool    `json:"experience_debug"`
+	SituationRecentS             int     `json:"situation_recent_s"`             // (2.2.59) seconds a threat counts as just now
+	SituationAftermathS          int     `json:"situation_aftermath_s"`          // (2.2.59) seconds of aftermath after the last threat before a danger is over
+	CompanionStealth             bool    `json:"companion_stealth"`              // (2.2.31) party stealth: whispering, fewer lines, crouch-follow
+	CarFollowSupervisor          bool    `json:"car_follow_supervisor"`          // (2.2.31) FollowInCar driven by ViceNet.asi's supervisor (off: the old 6 s orders)
+	CarFollowTask                string  `json:"car_follow_task"`                // (2.2.31) coord (default) | follow | escort
+	CarFollowSupervisorOverflow  bool    `json:"car_follow_supervisor_overflow"` // (2.2.31) the overflow car on the supervisor too (off until proven)
 	// (2.2.37) the dialogue context compiler (ctxcompile.go)
 	CtxOptimize       bool `json:"ctx_optimize"`        // compact, budgeted dialogue context (off: the old prompts, unchanged)
 	CtxBudgetDefault  int  `json:"ctx_budget_default"`  // standard line (tokens)
@@ -846,6 +860,7 @@ func defaultConfig() *Config {
 		OmnisightItems:                true,
 		OmnisightInterval:             180,
 		AutoBios:                      true,
+		AutoAssignWorkplaces:          true,
 		MemorySummaries:               true,
 		LogVanillaSpeech:              true,
 		PlayerItems:                   []string{"phone", "wallet", "sunglasses", "car keys"},
@@ -878,8 +893,10 @@ func defaultConfig() *Config {
 		SituationAwareness:            true,
 		SystemPrefixesEnabled:         true, SystemPrefixMaxTokens: 1500, StrictVocabularyEnabled: true,
 		NemesisChancePct: 50, MaxStayGameMinutes: 90, // (2.5.8) these two had no default (0: no grudge ever)
-		CompanionMingleDurationMin: 5, CompanionSandboxDurationMin: 10, CompanionActivityRadiusM: 50,
+		CompanionMingleDurationMin: 5, CompanionSandboxDurationMin: 10, CompanionActivityRadiusM: 50, CompanionSandboxReturnFt: 1640,
 		CompanionActivityMaxConversationLines: 6, CompanionActivityTargetCooldownS: 300, CompanionActivityDecisionIntervalS: 15,
+		GameSpeechRecognitionMode: "native", NativeSubtitles: true, NativeSpeakerNames: true, NativeRecordConversations: true, // (2.5.10)
+		NativeReactions: true, NativeLivingExperience: true, NativeScriptedContext: "conservative",
 		LivingExperiences: true, ExpLearning: true, ExpAffect: true, ExpDevelopment: true, ExpRecall: true, ExpSharedRecall: true,
 		ExpDeferredReactions: true, ExpGroundedAmbient: true, ExpAffectStrength: 1, ExpDevelopmentStrength: 1, ExpMaxTraitDelta: 25,
 		ExpTopicCooldownS: 600, ExpCandidateLimit: 12, ExpAmbientBudget: 300, ExpStandardBudget: 400, ExpComplexBudget: 700,
@@ -1272,6 +1289,33 @@ func loadConfig(dir string) {
 		d := defaultConfig()
 		c.CompanionMingleDurationMin, c.CompanionSandboxDurationMin, c.CompanionActivityRadiusM = d.CompanionMingleDurationMin, d.CompanionSandboxDurationMin, d.CompanionActivityRadiusM
 		c.CompanionActivityMaxConversationLines, c.CompanionActivityTargetCooldownS, c.CompanionActivityDecisionIntervalS = d.CompanionActivityMaxConversationLines, d.CompanionActivityTargetCooldownS, d.CompanionActivityDecisionIntervalS
+	}
+	if versionLess(c.ConfigVersion, "2.5.14") {
+		c.AutoAssignWorkplaces = true // (2.5.14) new: on, as before it existed
+	}
+	if versionLess(c.ConfigVersion, "2.5.12") && c.CompanionSandboxReturnFt <= 0 {
+		c.CompanionSandboxReturnFt = 1640 // (2.5.12) about 500 m
+	}
+	if versionLess(c.ConfigVersion, "2.5.10") {
+		// (2.5.10) Native Speech Recognition: new settings at their defaults. Someone who had switched off writing
+		// down the game's lines (or logging them) keeps it off: the new backend starts off for them.
+		d := defaultConfig()
+		c.NativeSubtitles, c.NativeSpeakerNames, c.NativeRecordConversations = d.NativeSubtitles, d.NativeSpeakerNames, d.NativeRecordConversations
+		c.NativeReactions, c.NativeLivingExperience, c.NativeScriptedContext = d.NativeReactions, d.NativeLivingExperience, d.NativeScriptedContext
+		c.GameSpeechRecognitionMode = "native"
+		if !c.TranscribeVanilla || !c.LogVanillaSpeech {
+			c.GameSpeechRecognitionMode = "off"
+		}
+	}
+	switch c.GameSpeechRecognitionMode {
+	case "native", "hybrid", "legacy_stt", "off":
+	default:
+		c.GameSpeechRecognitionMode = "native"
+	}
+	switch c.NativeScriptedContext {
+	case "off", "conservative", "full":
+	default:
+		c.NativeScriptedContext = "conservative"
 	}
 	if versionLess(c.ConfigVersion, "2.3.0") && c.DialogueHedgeS > 0 {
 		// (2.3.0) the parallel re-ask is gone: its wait becomes the first-words timeout of the one request

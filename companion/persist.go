@@ -126,6 +126,7 @@ func switchChain(name string) error {
 	pending = map[string][]Observation{}
 	memMu.Unlock()
 	updateConfig(func(c *Config) { c.SaveChain = name })
+	resetNativeSpeechChain() // (2.5.10) native dialogue of the old chain never reaches the new one
 	loadChain()
 	loadNPCStore()
 	repairCars()

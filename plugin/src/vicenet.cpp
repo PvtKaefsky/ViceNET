@@ -30,8 +30,9 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.5.9"
+#define VN_VERSION "2.5.15"
 
+void nsrConfigure(bool speech, bool subs, bool cutscene, bool diag);  // (2.5.10) native_speech_hooks.h (after VISE's hook API)
 namespace {
 
 // ---------------------------------------------------------------- small helpers
@@ -1286,10 +1287,17 @@ bool addComp(const Entity& p, bool guard) {
 
 // (2.1.9) no infighting: a companion of yours is never set on you or on another of your companions (whatever
 // asked: an action, a brawl, fighting "alongside" with the wrong target)
+struct Staff;
+Staff* findStaff(const Entity& p);
 bool noInfighting(const Entity& p, const Entity& t) {
     Entity me = PLAYER::PLAYER_PED_ID();
-    if (!findComp(p) || !t.valid()) return false;
-    if (t == me || findComp(t)) { logLine("ViceNet: a companion was told to fight you or another companion: ignored"); return true; }
+    if (!t.valid()) return false;
+    if (findComp(p)) {
+        if (t == me || findComp(t)) { logLine("ViceNet: a companion was told to fight you or another companion: ignored"); return true; }
+        return false;
+    }
+    // (2.5.14) nor one of your employees: never you, a companion or another of your staff
+    if (findStaff(p) && (t == me || findComp(t) || findStaff(t))) { logLine("ViceNet: one of your employees was told to fight you or your crew: ignored"); return true; }
     return false;
 }
 
@@ -2029,7 +2037,10 @@ struct Staff { Entity ped; Vector3 work; float radius; int mode; bool armed; uin
     int wz = -1, wzRegion = -1; uint32_t wzRev = 0; char wzBiz[48] = {0}; uint64_t zOutSince = 0; int zAt = -1;
     Vector3 zGoal{}; bool hasZGoal = false; uint64_t zGoalAt = 0; bool zGoalScen = false;
     // (2.4.8) put into the room the player is in (they stood in the interior's rooms without being part of them)
-    bool roomForced = false; };
+    bool roomForced = false;
+    // (2.5.14) never against you: when the game last set them on you (put back on your enemy), and the game's own
+    // reactions held off while a fight or shots are near (that's where its turning on you and calling the police come from)
+    uint64_t offMeAt = 0, calmUntil = 0; bool calmed = false; };
 // (2.4.5) the premises ViceNet.exe sent (WORKZONE_*): one per business, shared by its staff; the one being sent
 wz::Zone g_wz[wz::MAX_ZONES];
 wz::Zone g_wzStage;
@@ -2498,6 +2509,61 @@ void friendlyFireOff() {
     for (int k = 0; k < g_ffN; ++k) if (me.valid()) ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(me, TRUE, g_ffGroups[k]);
     g_ffN = 0;
 }
+// (2.5.14) Your employees never turn on you and always fight on your side. Lisa Sanders (Fleeca) was put on you by the
+// game when you fired inside the bank during a robbery there, drew her gun and was fought by your companion; the staff code
+// only ever took them out of fights with each other and with companions. Every frame now:
+//  - one in a fight with you (or facing you and shooting) is put straight onto whoever is really after you, as a companion
+//    is; with nobody after you, taken out of it and held back 2 s
+//  - while you fight or shoot within 80 m of them, the game's own reactions are held off for them
+//    (SET_BLOCKING_OF_NON_TEMPORARY_EVENTS): being set on you, fleeing and phoning it in all come from those. Their orders
+//    from ViceNet (joining your fight, going back to work) aren't events and still happen. Given back 10 s after.
+void staffNeverOnYou(const Entity& me, uint64_t t) {
+    bool any = false;
+    for (auto& f : g_staff) any = any || f.ped.valid();
+    if (!any) return;
+    const Vector3 mc = ENTITY::GET_ENTITY_COORDS(me, FALSE);
+    static uint64_t s_hotAt; static bool s_foe;  // who's fighting you, looked at 4 times a second (not every frame)
+    if (t - s_hotAt > 250) { s_hotAt = t; s_foe = foeOfPlayerNear(me, mc); }
+    const bool hot = PED::IS_PED_SHOOTING(me) || s_foe;
+    static uint64_t s_logAt;
+    for (auto& f : g_staff) {
+        if (!f.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(f.ped) || findComp(f.ped)) continue;
+        if (PED::IS_PED_DEAD_OR_DYING(f.ped, TRUE)) { f.calmed = false; continue; }
+        const Vector3 pc = ENTITY::GET_ENTITY_COORDS(f.ped, FALSE);
+        if (nativeOk(N_BLOCK_EVENTS)) {
+            if (hot && dist3(pc, mc) < 80.f) {
+                f.calmUntil = t + 10000;
+                if (!f.calmed) { PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(f.ped, TRUE); f.calmed = true; }
+            } else if (f.calmed && t > f.calmUntil) {
+                PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(f.ped, FALSE);
+                f.calmed = false;
+            }
+        }
+        bool onMe = PED::IS_PED_IN_COMBAT(f.ped, me) != FALSE;
+        if (!onMe && nativeOk(N_FACING_PED)) onMe = PED::IS_PED_FACING_PED(f.ped, me, 30.f) && PED::IS_PED_SHOOTING(f.ped);
+        if (!onMe || t < f.offMeAt) continue;
+        f.offMeAt = t + 1500;
+        Entity real = foeOfPlayer(me, mc, pc, f.ped);
+        if (real.valid() && real != me && !findComp(real) && !findStaff(real)) {
+            TASK::CLEAR_PED_TASKS(f.ped, FALSE, FALSE);
+            TASK::TASK_COMBAT_PED(f.ped, real, 0, 16, 0, 0);
+            PED::SET_PED_KEEP_TASK(f.ped, TRUE);
+        } else {
+            TASK::CLEAR_PED_TASKS(f.ped, FALSE, FALSE);
+            if (!PED::IS_PED_IN_ANY_VEHICLE(f.ped, FALSE, FALSE, FALSE)) WEAPON::SET_CURRENT_PED_WEAPON(f.ped, W_UNARMED, TRUE, 0, FALSE, FALSE, 4);
+            if (nativeOk(N_BLOCK_EVENTS) && !f.calmed) { PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(f.ped, TRUE); f.calmed = true; }
+            if (f.calmUntil < t + 2000) f.calmUntil = t + 2000;
+        }
+        if (t - s_logAt > 3000) {
+            s_logAt = t;
+            logLine(real.valid() ? "ViceNet: one of your employees was set on you by the game: put on whoever is after you"
+                                 : "ViceNet: one of your employees was set on you by the game: stopped");
+            Out& o = g_out; o.reset();
+            o.ch('{'); o.key("t"); o.str("infight_stopped"); o.key("id"); o.id(f.ped); o.kb("staff", true); o.ch('}');
+            sendLine();
+        }
+    }
+}
 void infightTick() {
     Entity me = PLAYER::PLAYER_PED_ID();
     if (!me.valid()) return;
@@ -2521,6 +2587,7 @@ void infightTick() {
     }
     friendlyFireTick(me);
     staffTick();  // (2.1.60)
+    staffNeverOnYou(me, t);  // (2.5.14)
     for (auto& c : g_comp) {
         if (!c.ped.valid() || !ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
         if (!PED::IS_PED_IN_COMBAT(c.ped, Entity{})) continue;
@@ -3786,11 +3853,14 @@ void maintainFootFollow(uint64_t now) {
     // who's walking with you, and how far to your right each of them is
     Companion* list[8]; float lat[8]; int n = 0;
     for (auto& c : g_comp) {
-        if (!c.ped.valid() || !c.footOk || n >= 8 || handHeld(c.ped)) continue;  // footOk may be from before the hands joined
-        if (c.talkUntil) continue;  // (2.2.26) off talking to someone: maintainComps ends it when it's over
-        if (locoBusy(c.ped)) continue;  // (2.2.26) the locomotion controller is walking them somewhere: following waits
+        // (2.5.12) whoever isn't following right now (off talking, walked somewhere, in a car, fighting, in an emote,
+        // off on their own) starts the "stuck for 20 s" count afresh when they follow again: the time they spent
+        // talking to someone counted as being stuck, and the moment the talk ended they were put behind you (Imani)
+        if (!c.ped.valid() || !c.footOk || n >= 8 || handHeld(c.ped)) { c.goodAt = 0; continue; }  // footOk may be from before the hands joined
+        if (c.talkUntil) { c.goodAt = 0; continue; }  // (2.2.26) off talking to someone: maintainComps ends it when it's over
+        if (locoBusy(c.ped)) { c.goodAt = 0; continue; }  // (2.2.26) the locomotion controller is walking them somewhere: following waits
         if (!ENTITY::DOES_ENTITY_EXIST(c.ped) || PED::IS_PED_DEAD_OR_DYING(c.ped, TRUE)) continue;
-        if (PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) || PED::IS_PED_IN_COMBAT(c.ped, Entity{}) || emoting(c.ped)) continue;
+        if (PED::IS_PED_IN_ANY_VEHICLE(c.ped, FALSE, FALSE, FALSE) || PED::IS_PED_IN_COMBAT(c.ped, Entity{}) || emoting(c.ped)) { c.goodAt = 0; continue; }
         Vector3 pc = ENTITY::GET_ENTITY_COORDS(c.ped, FALSE);
         list[n] = &c; lat[n] = (pc.x - mc.x) * rx + (pc.y - mc.y) * ry; ++n;
     }
@@ -4294,6 +4364,9 @@ void vbankMatch() {
 }
 
 // ---------------------------------------------------------------- vanilla speech (logged, then muted)
+void nsrObserveLegacySpeechStart(const Entity& p);  // (2.5.10) native_speech.h
+void nsrObserveLegacySpeechEnd(const Entity& p);
+void nsrTick(uint64_t now);
 struct SpeechTrack { Entity ped; bool on = false; uint32_t seen = 0; };
 SpeechTrack g_track[48];
 uint32_t g_frame;
@@ -4310,12 +4383,14 @@ void trackSpeech(const Entity& p, bool isPlayer) {
     t->seen = g_frame;
     if (on && !t->on) {
         vbankStart(p, isPlayer);  // (2.1.65) which voice bank said it: paired with the line function's speaker id
+        nsrObserveLegacySpeechStart(p);  // (2.5.10) a native line now playing on them is heard
         Out& o = g_out; o.reset();
         o.ch('{'); o.key("t"); o.str("vspeech"); o.key("id"); o.id(p);
         o.ki("h", nativeOk(N_LAST_SPEECH) ? int64_t(uint32_t(AUDIO::_GET_LAST_PLAYED_SPEECH_FOR_PED(p))) : 0);
         o.kb("player", isPlayer); o.ch('}');
         sendLine();
     } else if (!on && t->on) {
+        nsrObserveLegacySpeechEnd(p);
         Out& o = g_out; o.reset();
         o.ch('{'); o.key("t"); o.str("vspeechend"); o.key("id"); o.id(p); o.ch('}');
         sendLine();
@@ -4797,6 +4872,7 @@ constexpr uint64_t N_REG_INTERACTION = 0x80354D9FD1E3C19Full, N_GRANT_INTERACTIO
                    N_BLIP_REMOVE = 0xB8555AB50D3C3625ull;
 const vise_host_api_v1* g_host;
 uint64_t g_nSetLabel, g_nClearLabel, g_nPromptText;  // VISE:: natives, by name
+uint64_t g_nGetLabel;  // (2.5.10) VISE::_GET_TEXT_LABEL, for Native Speech Recognition (native_speech.h)
 bool g_namesLooked;
 uint64_t resolveName(const char* name) {
     if (!g_host || !g_host->resolve_native_name) return 0;
@@ -4811,6 +4887,7 @@ void lookNames() {
     g_nSetLabel = resolveName("VISE::_SET_TEXT_LABEL");
     g_nClearLabel = resolveName("VISE::_CLEAR_TEXT_LABEL");
     g_nPromptText = resolveName("VISE::_SET_INTERACTION_PROMPT_TEXT");
+    g_nGetLabel = resolveName("VISE::_GET_TEXT_LABEL");
     uiTell();
 }
 void uiTell() {
@@ -12804,7 +12881,13 @@ void handleLine(char* line) {
         if (e.valid() && ENTITY::DOES_ENTITY_EXIST(e) && ENTITY::IS_ENTITY_A_PED(e) && e != me) {
             Staff* f = findStaff(e);
             if (mode == 0) {
-                if (f) { if (!findComp(e)) staffSide(e, me, false, f->origGroup); *f = Staff{}; }
+                if (f) {
+                    if (!findComp(e)) {
+                        staffSide(e, me, false, f->origGroup);
+                        if (f->calmed && nativeOk(N_BLOCK_EVENTS)) PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(e, FALSE);  // (2.5.14) their own reactions back
+                    }
+                    *f = Staff{};
+                }
             } else {
                 if (!f) for (auto& x : g_staff) if (!x.ped.valid()) { f = &x; *f = Staff{}; f->ped = e; f->origGroup = nativeOk(N_GROUP_HASH) ? uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(e)) : 0; break; }
                 if (f) {
@@ -12914,6 +12997,10 @@ void handleLine(char* line) {
     } else if (sstarts(cmd, "XPRHOOK")) {
         // XPRHOOK: (2.1.71) lip sync through FaceEngine (the crExpressions::ProcessAll hook); answers {"t":"facehook",...}
         faceHookOn();
+    } else if (sstarts(cmd, "NSRCFG")) {
+        // NSRCFG <speech> <subtitles> <cutscenes> <diagnostics>: (2.5.10) Native Speech Recognition on/off
+        bool a = parseI(nextField(s)) != 0, b = parseI(nextField(s)) != 0, c = parseI(nextField(s)) != 0, d = parseI(nextField(s)) != 0;
+        nsrConfigure(a, b, c, d);
     } else if (sstarts(cmd, "VBANK")) {
         // VBANK <1|0>: (2.1.65) learn which voice bank each ped speaks with (the speech line hook)
         vbankHook(parseI(nextField(s)) != 0);
@@ -14072,6 +14159,7 @@ void frameTick() {
         if (g_pipe != INVALID_HANDLE_VALUE) { if (g_tellAgain) tellAgain(); lookNames(); promptPoll(); prompt2Poll(); lmenuPoll(); }  // decorTest(): off (1.16.1, too risky for what it gives)
         focusNameTick(now, ready && g_pipe != INVALID_HANDLE_VALUE);
         vbankMatch();              // (2.1.65)
+        nsrTick(now);              // (2.5.10) Native Speech Recognition: the hooks' records out to ViceNet.exe
         if (ready) infightTick();  // (2.1.20) every frame
         if (ready) aimTick();      // (2.1.50) AimAt
         {
@@ -14172,6 +14260,8 @@ void purgeEnt(const Entity& p) {
     for (auto& x : g_settle) if (same(x.e)) x = Settle{};
 }
 
+// (2.5.10) Native Speech Recognition (issue #183): layout, guarded reads, capture ring, the tick side
+#include "native_speech.h"
 }  // namespace
 
 // ================================================================ VISE host (1.15)
@@ -14442,6 +14532,8 @@ extern "C" void vbankHook(bool on) {
     o.ch('{'); o.key("t"); o.str("vbankhook"); o.kb("on", g_spkOn); o.key("why"); o.str(why); o.ch('}');
     sendLine();
 }
+// (2.5.10) Native Speech Recognition: the two game functions hooked (VISE's hook API, above)
+#include "native_speech_hooks.h"
 vise_handle_t g_pauseEntry;
 bool g_pauseOn;
 // (2.1.81) Selected in the pause menu: ViceNet's settings open right there, over the paused game. It used to only

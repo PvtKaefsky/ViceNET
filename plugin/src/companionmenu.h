@@ -41,6 +41,7 @@ bool fmReady() {
 }
 int fmPlayer() { return vh::invoke<int>(g_fmN.me); }
 bool fmInside() { return g_fm.on.valid() && g_fm.page[0]; }
+Entity fmMenuOn() { return g_fm.on; }  // (2.5.13) whoever ViceNet's own menu is open on (a body on the ground, somebody in a car)
 bool fmButton() { return !g_capture && !g_phoneOut && vh::invoke<bool>(g_fmN.pressed, 0, joaat("input_interact_lockon")); }
 // who the game has in focus: the person its own Greet / Taunt is on
 Entity fmFocus() {
@@ -114,8 +115,9 @@ void fmPeople(char* s) {
     }
 }
 const char* fmTitle(const Entity& p) {
-    for (int i = 0; i < g_fmForN; ++i) if (g_fmFor[i] == p && (g_fmOther[i] || g_fmDown[i])) return g_fmDown[i] ? "Revive" : "Interact";
-    return "Companion";
+    // (2.5.14) each opens ViceNet's own page of options: the dots say so (ViceNet.exe reads the choice without them)
+    for (int i = 0; i < g_fmForN; ++i) if (g_fmFor[i] == p && (g_fmOther[i] || g_fmDown[i])) return g_fmDown[i] ? "Revive..." : "Interact...";
+    return "Companion...";
 }
 // somebody down or dead he aims at with the focus button held (3 m, within 25 degrees of the camera's line), for
 // "Revive": with a body on the ground the game shows only its own Pick up / Loot and never focuses on it
@@ -193,7 +195,10 @@ void fmStep(uint64_t now) {
         g_prompt2FiredAt = now;  // that press wasn't for TALK
         Out& o = g_out; o.reset();
         o.ch('{'); o.key("t"); o.str("pmenu"); o.key("id"); o.id(f.on); o.key("page"); o.str(f.page); o.key("pick"); o.str(f.text[i]); o.kb("fight", fmFight(f.on)); o.ch('}');
-        sendLine();
+        bool sent = sendLine();
+        char m[120]; scpy(m, "ViceNet: menu choice: ", sizeof m); appendS(m, sizeof m, f.page); appendS(m, sizeof m, " > "); appendS(m, sizeof m, f.text[i]);
+        if (!sent) appendS(m, sizeof m, " (not sent to ViceNet.exe)");
+        logLine(m);  // (2.5.11) every press that reached the menu, for when a choice seems to do nothing
         return;
     }
 }

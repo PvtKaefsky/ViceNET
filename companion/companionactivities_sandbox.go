@@ -62,13 +62,16 @@ func execSandbox(id, key string) {
 			}
 			continue
 		}
+		if time.Since(st.busyAt) > 5*time.Minute {
+			sandboxBusy(st, n) // (2.5.12) still on their own: no following, however long it goes on
+		}
 		activityPhase(st, phLooking)
 		chosen, found := chooseSandboxOpportunity(n, st, collectSandboxOpportunities(s, n, st))
 		if !found {
+			// (2.5.12) nothing to do right now isn't a reason to come back: they stay where they are and look again
 			empty++
-			if empty >= 3 {
-				returnCompanionActivity(st, map[bool]string{true: "nothing more to do around here", false: "nothing to do around here"}[st.Completed > 0])
-				return
+			if empty == 3 {
+				docWrite("activity", fmt.Sprintf("[ACTIVITY] %s: nothing to do right here for now; staying around (order %s)", n.Name, st.OrderID))
 			}
 			if !activitySleep(st, activityDecisionInterval()) {
 				return
@@ -78,10 +81,6 @@ func execSandbox(id, key string) {
 		empty = 0
 		ok, what := executeSandboxOpportunity(st, n, chosen)
 		finishSandboxOpportunity(st, chosen, ok, what)
-		if st.Completed >= sandboxMaxDone {
-			returnCompanionActivity(st, "they've had their time")
-			return
-		}
 		if _, o, live := activityLive(st); !live || time.Now().After(o.ActivityUntil) {
 			if live {
 				returnCompanionActivity(st, "the time was up")
