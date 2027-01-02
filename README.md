@@ -10,7 +10,7 @@ AI-powered NPC conversations, persistent relationships, companions, missions, bu
 
 [![Latest release](https://img.shields.io/github/v/release/trevaun23/ViceNET?style=for-the-badge&label=Version&color=0078D4)](https://github.com/trevaun23/ViceNET/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/trevaun23/ViceNET/total?style=for-the-badge&label=Downloads&color=brightgreen)](https://github.com/trevaun23/ViceNET/releases)
-[![Community](https://img.shields.io/badge/Fluxer-Join%20Community-8557D3?style=for-the-badge)](https://fluxer.gg/3O0Ld3NX)
+[![Community](https://img.shields.io/badge/Fluxer-Join%20Community-8557D3?style=for-the-badge)](https://fluxer.gg/49hlHnbi)
 
 <a href="https://aviary.at/open/?mod=vicenet"><img src="https://aviary.at/img/install-badge.svg" alt="Install with aVIary" height="36"></a>
 
