@@ -1505,7 +1505,10 @@ func visitorHolding(id, trigger string) bool {
 		return false // the player spoke to them: they answer
 	}
 	// (2.1.85) calling out to you from a way off is let through too (their piece still waits until they're with you)
-	return !strings.HasPrefix(trigger, "(You just walked up") && !strings.HasPrefix(trigger, "(You came here to hurt") && !strings.HasPrefix(trigger, "(You've just arrived to see")
+	// (2.5.14) nor the retry of why they came (convintent.go): Felicia Freeman's three retries were all held back here,
+	// as "a line before their arrival line", so her reason never came out and she walked off after one line
+	return !strings.HasPrefix(trigger, "(You just walked up") && !strings.HasPrefix(trigger, "(You came here to hurt") && !strings.HasPrefix(trigger, "(You've just arrived to see") &&
+		!strings.HasPrefix(trigger, intentRetryPrefix)
 }
 
 // hostileVisitor (2.1.74): id is on (or just made) a visit to hurt someone.

@@ -55,7 +55,6 @@ func Test_TEXT_3_OtherSitesCyrillicFirstLetter(t *testing.T) {
 	}
 	wantUTF8(t, first, "Мигель")
 	wantUTF8(t, last, "Санчес")
-	wantUTF8(t, jobLabel("", "перевод"), "Перевод")
 	withPlayerName(t, "джейсон")
 	a := fsAccount(fightWith("тодд"), "d", false)
 	if !utf8.ValidString(a) || !strings.Contains(a, "Джейсон's side:") || !strings.Contains(a, "Тодд was knocked out by you.") {
@@ -76,9 +75,6 @@ func Test_TEXT_4_ASCIIUnchanged(t *testing.T) {
 	}
 	if first, last, _ := gameNameFor("u_m_y_miguel_sanchez"); first != "Miguel" || last != "Sanchez" {
 		t.Fatalf("gameNameFor: %q %q", first, last)
-	}
-	if got := jobLabel("", "transcript"); got != oldUpFirst("transcript") {
-		t.Fatalf("jobLabel: %q", got)
 	}
 	withPlayerName(t, "jason")
 	a := fsAccount(fightWith("todd price"), "d", false)

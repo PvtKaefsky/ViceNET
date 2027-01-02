@@ -24,6 +24,23 @@ type DLine struct {
 	Source    string    `json:"source"`            // typed, voice, ai, gm, reaction, vanilla
 	Whisper   bool      `json:"whisper,omitempty"` // (2.2.31) heard only within 4 m
 	X, Y, Z   float64   `json:"-"`
+	// (2.5.10) native game dialogue: its occurrence, conversation, how sure the listener is, and who really heard
+	// it (recorded when it was said: heardAroundFor goes by this, not by where people are now)
+	Origin              string   `json:"origin,omitempty"`
+	NativeSpeechID      string   `json:"native_speech_id,omitempty"`
+	ConversationID      string   `json:"conversation_id,omitempty"`
+	AudienceIDs         []string `json:"audience,omitempty"`
+	RecipientConfidence string   `json:"recipient_confidence,omitempty"`
+	HasAudience         bool     `json:"-"`
+}
+
+// dlineExtra (2.5.10): what a native line adds to its dialogue entry
+type dlineExtra struct {
+	NativeSpeechID, ConversationID, RecipientConfidence string
+	Audience                                            []string
+	HasAudience                                         bool
+	X, Y, Z                                             float64
+	HasPos                                              bool
 }
 
 var (
@@ -37,12 +54,25 @@ var (
 )
 
 func addDialogue(speakerID, targetID, text, source string, vanilla bool, ctx string) DLine {
+	return addDialogueWith(DialogueLegacy, speakerID, targetID, text, source, vanilla, ctx, nil)
+}
+
+// addDialogueWith (2.5.10): addDialogue with where the line came from. A native line (the game's own words) is
+// knowledge and context only: none of a spoken or typed line's side effects (attraction, an answer an opening
+// waited for, the player's words to someone, a hangout yes/no, names learned), even when the speaker is the
+// player character.
+func addDialogueWith(origin DialogueOrigin, speakerID, targetID, text, source string, vanilla bool, ctx string, ex *dlineExtra) DLine {
 	s := currentWorld()
-	d := DLine{Time: time.Now(), SpeakerID: speakerID, Speaker: npcName(speakerID), TargetID: targetID, Text: text, Vanilla: vanilla, Context: ctx, Source: source, Whisper: ctx == "whisper"}
+	native := origin == DialogueNative || origin == DialogueFallbackSTT
+	d := DLine{Time: time.Now(), SpeakerID: speakerID, Speaker: npcName(speakerID), TargetID: targetID, Text: text, Vanilla: vanilla, Context: ctx, Source: source, Whisper: ctx == "whisper", Origin: string(origin)}
+	if ex != nil {
+		d.NativeSpeechID, d.ConversationID, d.RecipientConfidence = ex.NativeSpeechID, ex.ConversationID, ex.RecipientConfidence
+		d.AudienceIDs, d.HasAudience = append([]string(nil), ex.Audience...), ex.HasAudience
+	}
 	if speakerID != "" && speakerID != "player" && strings.TrimSpace(text) != "" {
 		defer noteSpoke(speakerID) // 1.18: the second line shows their full name
 	}
-	if speakerID != "" && targetID != "" && speakerID != targetID {
+	if speakerID != "" && targetID != "" && speakerID != targetID && !native {
 		go hrtDesireFromLine(speakerID, targetID, text) // (2.1.28) flirting raises attraction
 	}
 	if !vanilla {
@@ -57,14 +87,16 @@ func addDialogue(speakerID, targetID, text, source string, vanilla bool, ctx str
 		}
 		go questHeard(speakerID, targetID, text) // (2.2.6) quest steps that need a conversation
 	}
-	if speakerID == "player" && targetID != "" {
+	if speakerID == "player" && targetID != "" && !native {
 		go intentHeardReply("player", targetID) // (2.2.36) the answer an opening was waiting for
 		notePlayerLineTo(targetID, text)        // (2.2.36) what you really said (a decision an NPC reports is checked against it)
 		go hangoutHeard(targetID, text)         // (2.2.41) yes / no to an outing, or to an idea suggested on one
 	}
-	go noteNameHeard(speakerID, text)
-	if ctx != "whisper" { // (2.2.31) a whisper names nobody to the people around
-		go noteNPCNamesHeard(speakerID, text) // (2.1.29)
+	if !native {
+		go noteNameHeard(speakerID, text)
+		if ctx != "whisper" { // (2.2.31) a whisper names nobody to the people around
+			go noteNPCNamesHeard(speakerID, text) // (2.1.29)
+		}
 	}
 	if targetID == "phone" {
 		d.Target = "someone on the phone"
@@ -77,6 +109,9 @@ func addDialogue(speakerID, targetID, text, source string, vanilla bool, ctx str
 		d.X, d.Y, d.Z = s.Player.X, s.Player.Y, s.Player.Z
 		if p, ok := s.ped(speakerID); ok {
 			d.X, d.Y, d.Z = p.X, p.Y, p.Z
+		}
+		if ex != nil && ex.HasPos {
+			d.X, d.Y, d.Z = ex.X, ex.Y, ex.Z // where it was said, not where the speaker is now
 		}
 		// (2.1.90) you or a companion talking: hostiles in earshot who can't see you come to look
 		if !vanilla && strings.TrimSpace(text) != "" && targetID != "phone" && (speakerID == "player" || isCompanionNPC(npcSnapshot(speakerID))) {
@@ -147,6 +182,14 @@ func dialogueLog() []DLine {
 
 // heardAround: the recent lines said within earshot of a position (newest last).
 func heardAround(x, y, z float64, max int, within time.Duration) []DLine {
+	return heardAroundFor("", x, y, z, max, within)
+}
+
+// heardAroundFor (2.5.10): the same for one listener. A line whose audience was recorded when it was said (a
+// native game line) counts only for the people who really heard it, said it or were its listener: someone who
+// arrives later never has it, wherever they stand now. Lines without a recorded audience, and a listener of ""
+// (a spot, not a person), use the distance as before.
+func heardAroundFor(listener string, x, y, z float64, max int, within time.Duration) []DLine {
 	r := C().HearingRadius
 	if r < 10 {
 		r = 10
@@ -158,6 +201,12 @@ func heardAround(x, y, z float64, max int, within time.Duration) []DLine {
 		d := dlg[i]
 		if time.Since(d.Time) > within {
 			break
+		}
+		if d.HasAudience && listener != "" {
+			if npcHeardNativeLine(listener, d) {
+				out = append(out, d)
+			}
+			continue
 		}
 		rr := r * 1.5
 		if d.Whisper {
@@ -198,7 +247,11 @@ func heardBy(id string, max int) string {
 	if p, ok := s.ped(id); ok {
 		x, y, z = p.X, p.Y, p.Z
 	}
-	return dialogueText(heardAround(x, y, z, max, 10*time.Minute))
+	out := dialogueText(heardAroundFor(id, x, y, z, max, 10*time.Minute))
+	if note := nativeHeardNote(id, 10*time.Minute, time.Hour, 3); note != "" {
+		out += "\n" + note // (2.5.10) game conversations they heard earlier (10-60 min ago), as observations
+	}
+	return out
 }
 
 // ---------------------------------------------------------------- vanilla lines
@@ -271,6 +324,9 @@ func onVanillaSpeech(id string, h uint32, isPlayer bool) {
 		showSubtitleFor(id, npcName(id), text, 0xBFBFBFFF)
 	}
 	noteVanillaTextStatus()
+	if nativeSpeechWanted() && !transcribeWanted() {
+		return // (2.5.10) the words come from the game itself (native_speech.go), or the line has none
+	}
 	if transcribeWanted() {
 		// the actual words come from the game's audio when the line ends; the placeholder is only logged if they don't
 		vanillaPend(id, p)

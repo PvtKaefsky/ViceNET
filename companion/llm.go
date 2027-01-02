@@ -192,8 +192,19 @@ func reserveCallID(role, who string) int64 {
 	if who != "" && dialogueRole(role) {
 		lastDialogueCallBy[who] = callID
 	}
+	reservedRole[callID] = role // (2.5.14) a line shown while its call still streams is tagged with the call's role
+	if len(reservedRole) > 200 {
+		for k := range reservedRole {
+			if k < callID-100 {
+				delete(reservedRole, k)
+			}
+		}
+	}
 	return callID
 }
+
+// reservedRole (2.5.14): the role of each call that has its number but may not be recorded yet (callMu)
+var reservedRole = map[int64]string{}
 
 // lastDialogueCallFor: the dialogue call that wrote this person's latest line (0: none yet).
 func lastDialogueCallFor(who string) int64 {

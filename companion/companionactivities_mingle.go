@@ -153,6 +153,9 @@ func mingleCandidates(s *Snapshot, n NPC, st *CompanionActivityState) []MingleCa
 		if isCompanionNow(s, q.ID) || pairedAgeOK(q.ID) != "" { // never another companion, never a minor
 			continue
 		}
+		if mingleMoving(q) { // (2.5.11) someone walking by isn't someone to go up to: following them was a stop-and-go chase
+			continue
+		}
 		d := pedDist(me, q)
 		if d > mingleSearchM || math.Abs(q.Z-me.Z) > 3 || math.Hypot(q.X-st.AnchorX, q.Y-st.AnchorY) > r {
 			continue
@@ -238,14 +241,40 @@ func chooseMingleTarget(st *CompanionActivityState, l []MingleCandidate) (Mingle
 	return best, ok
 }
 
+// mingleMoving (2.5.11): walking, running or the like: the snapshot's movement, or (2.5.12) having covered a metre or
+// more in the last 2 s (the movement field is often empty)
+func mingleMoving(q Ped) bool {
+	switch q.Mv {
+	case "still":
+		return false
+	case "":
+		return pedMovingNow(q.ID)
+	}
+	return true
+}
+
 // approachMingleTarget: the locomotion controller's approach, owned by this activity: true once they're really
-// next to the person (the controller's own new request, never an older one, and where both are now).
+// next to the person (the controller's own new request, never an older one, and where both are now). (2.5.11) Someone
+// who walks off isn't followed: after 4 s without getting closer while they're on the move, the walk over ends
+// (approach_cancel: only that walk; a companion's own follow takes over).
 func approachMingleTarget(st *CompanionActivityState, n NPC, target string) bool {
+	ok := approachMingleTargetRun(st, n, target)
+	if !ok {
+		sendCmd("ACT", "approach_cancel", n.ID, target, "")
+		sendCmd("ACT", "talk_hold", n.ID, target, "0")
+	}
+	return ok
+}
+
+func approachMingleTargetRun(st *CompanionActivityState, n NPC, target string) bool {
 	activityPhase(st, phApproaching)
 	old := locoNow(n.ID)
 	sendCmd("ACT", "approach", n.ID, target, "walk")
 	docWrite("activity", fmt.Sprintf("[ACTIVITY] %s: locomotion request started toward %s (order %s)", n.Name, npcName(target), st.OrderID))
 	deadline := time.Now().Add(mingleApproachTime)
+	started := time.Now()
+	best := -1.0
+	bestAt := time.Now()
 	for time.Now().Before(deadline) {
 		if !activitySleep(st, 500*time.Millisecond) {
 			return false
@@ -268,6 +297,13 @@ func approachMingleTarget(st *CompanionActivityState, n NPC, target string) bool
 		if pedDist(p, q) <= mingleArriveM {
 			docWrite("activity", fmt.Sprintf("[ACTIVITY] %s: arrival verified next to %s", n.Name, npcName(target)))
 			return true
+		}
+		if d := pedDist(p, q); best < 0 || d < best-1 {
+			best, bestAt = d, time.Now()
+		}
+		if mingleMoving(q) && time.Since(started) > 4*time.Second && time.Since(bestAt) > 4*time.Second {
+			docWrite("activity", fmt.Sprintf("[ACTIVITY] %s: %s is walking away: not followed", n.Name, npcName(target)))
+			return false
 		}
 		if ls := locoNow(n.ID); ls.Req != old.Req && (ls.State == "failed" || ls.State == "cancelled" || ls.State == "refused") {
 			docWrite("activity", fmt.Sprintf("[ACTIVITY] %s: the walk to %s %s (%s)", n.Name, npcName(target), ls.State, ls.Why))

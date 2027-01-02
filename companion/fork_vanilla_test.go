@@ -77,6 +77,7 @@ func Test_VANILLA_4_EachDropLogsItsReason(t *testing.T) {
 	}
 	updateConfig(func(c *Config) {
 		c.LogVanillaSpeech, c.OverheadVanilla, c.TranscribeVanilla, c.STTProvider = true, false, false, "groq"
+		c.GameSpeechRecognitionMode = "legacy_stt"
 	})
 	onVanillaSpeech("vn-test-4", joaat("GENERIC_HI"), false)
 	if l := lastLog(); !strings.Contains(l, "[GENERIC_HI]: speech-to-text off") {
@@ -127,6 +128,53 @@ func Test_VANILLA_4_EachDropLogsItsReason(t *testing.T) {
 		vanillaPend("vn-test-4", p)
 		vanillaUnheard("vn-test-4", c.got)
 		check(c.want)
+	}
+	mode := func(m string) { updateConfig(func(c *Config) { c.GameSpeechRecognitionMode = m }) }
+	mode("off")
+	onVanillaSpeech("vn-test-4", joaat("GENERIC_HI"), false)
+	if l := lastLog(); !strings.Contains(l, "[GENERIC_HI]: speech-to-text off") {
+		t.Errorf("mode off: log line %q", l)
+	}
+	harvMu.Lock()
+	harvActive["vn-test-4"] = &harvestTrack{start: time.Now().Add(-2 * time.Second)}
+	harvMu.Unlock()
+	vanillaPend("vn-test-4", p)
+	harvestEnd("vn-test-4")
+	check("speech-to-text off")
+	for _, m := range []string{"native", "hybrid"} {
+		mode(m)
+		logf("marker %s", m)
+		vanillaPend("vn-test-4", p)
+		vanillaUnheard("vn-test-4", "too far")
+		if l := lastLog(); !strings.HasSuffix(l, "marker "+m) {
+			t.Errorf("mode %s: log line %q", m, l)
+		}
+	}
+}
+
+func Test_VANILLA_4_TheClipIsAskedAfterTheChecks(t *testing.T) {
+	withNames(t, "en")
+	yes := func() bool { return true }
+	for _, c := range []struct {
+		mode          string
+		wanted, clip  bool
+		d             time.Duration
+		want          string
+		asked, slotUp bool
+	}{
+		{"legacy_stt", true, true, 5 * time.Second, "", true, true},
+		{"legacy_stt", true, true, 300 * time.Millisecond, "too short (0.3 s)", false, false},
+		{"legacy_stt", false, true, 5 * time.Second, "speech-to-text off", false, false},
+		{"off", true, false, 5 * time.Second, "speech-to-text off", true, false},
+		{"hybrid", true, false, 5 * time.Second, "the game's own words are read", true, false},
+		{"native", false, true, 5 * time.Second, "the game's own words are read", false, false},
+	} {
+		updateConfig(func(x *Config) { x.LogVanillaSpeech, x.GameSpeechRecognitionMode = true, c.mode })
+		asked, slotUp := false, false
+		got := vanillaTextWhy(c.wanted, c.d, time.Minute, yes, func() bool { asked = true; return c.clip }, func() bool { slotUp = true; return true })
+		if got != c.want || asked != c.asked || slotUp != c.slotUp {
+			t.Errorf("%s wanted %v clip %v %v: %q, asked %v, slot %v", c.mode, c.wanted, c.clip, c.d, got, asked, slotUp)
+		}
 	}
 }
 

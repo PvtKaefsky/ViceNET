@@ -186,6 +186,7 @@ struct AidJob {
     int tries, takes;
     int64_t had;
     bool knelt, wasDead;
+    bool car;  // (2.5.13) Zombix given from a seat of the same car
 };
 AidJob g_aid;
 int aidState(const Entity& p) { return nativeOk(N_DEATH_STATE) ? vh::invoke<int>(N_DEATH_STATE, p) : -1; }  // 0 alive, 4 downed, 5 dying, 6 dead
@@ -215,6 +216,12 @@ void aidReply(bool ok, const char* why, bool taken) {
     j = AidJob{};
     aidHaveNow(nowMs(), true);
 }
+// (2.5.13) both sitting in the same vehicle
+bool aidSameCar(const Entity& me, const Entity& p) {
+    if (!PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE) || !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) return false;
+    const Entity v = PED::GET_VEHICLE_PED_IS_USING(me, FALSE);
+    return v.valid() && PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == v;
+}
 // AID <req> <npc> <zombix|adrenaline>
 void aidStart(const char* req, const Entity& p, const char* what) {
     if (g_aid.phase) {  // one is under way: this one is refused, that one goes on
@@ -229,9 +236,10 @@ void aidStart(const char* req, const Entity& p, const char* what) {
     bool zbx = j.item == AID_ZOMBIX;
     if (!aidBase()) { aidReply(false, "this game build is not known", false); return; }
     if (!p.valid() || p == me || !ENTITY::DOES_ENTITY_EXIST(p) || pedProtected(p)) { aidReply(false, "they can't", false); return; }
-    if (PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE) || PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) { aidReply(false, "not in a vehicle", false); return; }
+    j.car = zbx && aidSameCar(me, p);  // (2.5.13) Zombix from a seat of the same car: nothing to kneel for or hand over
+    if (!j.car && (PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE) || PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE))) { aidReply(false, "not in a vehicle", false); return; }
     if (PED::IS_PED_DEAD_OR_DYING(me, TRUE)) { aidReply(false, "the player is down", false); return; }
-    if (dist3(ENTITY::GET_ENTITY_COORDS(me, TRUE), ENTITY::GET_ENTITY_COORDS(p, FALSE)) > AID_NEAR_M) { aidReply(false, "too far apart", false); return; }
+    if (!j.car && dist3(ENTITY::GET_ENTITY_COORDS(me, TRUE), ENTITY::GET_ENTITY_COORDS(p, FALSE)) > AID_NEAR_M) { aidReply(false, "too far apart", false); return; }
     if (g_hand.phase || g_bag.active || g_pair.active) { aidReply(false, "busy", false); return; }
     j.had = aidCarried(j.item);
     if (j.had < 0) { aidReply(false, "this game build is not known", false); return; }
@@ -280,8 +288,12 @@ void aidTick(uint64_t now) {
     if (now - j.at > AID_MAX_MS) { aidReply(false, "it took too long", j.phase >= 3); return; }
     if (j.phase <= 2) {  // nothing spent yet: anything in the way ends it
         if (!ENTITY::DOES_ENTITY_EXIST(j.npc)) { aidReply(false, "they are gone", false); return; }
-        if (PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE) || PED::IS_PED_DEAD_OR_DYING(me, TRUE)) { aidReply(false, "the player moved away", false); return; }
-        if (dist3(ENTITY::GET_ENTITY_COORDS(me, TRUE), ENTITY::GET_ENTITY_COORDS(j.npc, FALSE)) > AID_NEAR_M + 1.0f) { aidReply(false, "too far apart", false); return; }
+        if (j.car) {  // (2.5.13) still in that car together
+            if (!aidSameCar(me, j.npc) || PED::IS_PED_DEAD_OR_DYING(me, TRUE)) { aidReply(false, "the player moved away", false); return; }
+        } else {
+            if (PED::IS_PED_IN_ANY_VEHICLE(me, FALSE, FALSE, FALSE) || PED::IS_PED_DEAD_OR_DYING(me, TRUE)) { aidReply(false, "the player moved away", false); return; }
+            if (dist3(ENTITY::GET_ENTITY_COORDS(me, TRUE), ENTITY::GET_ENTITY_COORDS(j.npc, FALSE)) > AID_NEAR_M + 1.0f) { aidReply(false, "too far apart", false); return; }
+        }
     }
     switch (j.phase) {
     case 1:

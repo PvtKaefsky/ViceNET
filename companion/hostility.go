@@ -78,6 +78,9 @@ func canActorAttackTarget(actor, target, reason string) (bool, string) {
 	if isCompanionNPC(n) || n.Following || n.Guard {
 		return false, "a companion never turns on you"
 	}
+	if isEmployee(actor) { // (2.5.14) nor anyone who works for you
+		return false, "your employees never turn on you"
+	}
 	if prot, why := friendlyProtected(actor); prot {
 		return false, "friendly contact protection: " + why
 	}

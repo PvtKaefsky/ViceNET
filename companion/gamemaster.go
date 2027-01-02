@@ -139,6 +139,11 @@ func gmConversation() bool {
 			if d > 9 || isolatedFromPed(a, b) { // (2.2.61) in a car: only with someone in the same car
 				continue
 			}
+			// (2.5.15) two people shut in a car that isn't yours (windows up, or driving by) can't be overheard: Emilio and
+			// Diaz, driving past in a V-STR, were given a scene "standing near each other"
+			if gmCarShut(s, a) || gmCarShut(s, b) {
+				continue
+			}
 			// (2.2.21) someone still in a conversation with the player (one of the last 3 they talked with, still
 			// in earshot) waits for the player: no side scene with another stranger (Amanda and Julie were pulled
 			// into one about the job he was pitching them, right in front of him). One of the player's companions
@@ -265,7 +270,7 @@ func gmConversation() bool {
 	}
 	bioA += extraFor(na, pr.a, pr.b)
 	bioB += extraFor(nb, pr.b, pr.a)
-	heardLines := heardAround(pr.a.X, pr.a.Y, pr.a.Z, 8, 10*time.Minute)
+	heardLines := heardAroundFor(pr.a.ID, pr.a.X, pr.a.Y, pr.a.Z, 8, 10*time.Minute) // (2.5.10) what A really heard
 	heard := dialogueText(heardLines)
 	// (2.1.74) the player within earshot: the scene isn't about them (the plan gets it too, so no topic like "the
 	// stranger's spending habits" is picked while you stand there)
@@ -356,6 +361,9 @@ func gmConversation() bool {
 	}
 	if sit := gmSituationText(pr.a.ID, pr.b.ID); sit != "" { // (2.2.29) the situation as each of them knows it
 		scene += "\n(What's going on, as each of them knows it:\n" + sit + ")"
+	}
+	if own := gmOwnWordsNote(na, nb); own != "" { // (2.5.14) whose words are whose
+		scene += "\n" + own
 	}
 	gmMarkDiscussed(pr.a.ID, pr.b.ID, devBoth) // (2.2.28) not offered to these two again for an hour
 	if s != nil {                              // (2.1.32) he or she for both of them, you, and the people around
@@ -587,6 +595,9 @@ func runGMReactions() {
 		if !vanilla && !(e.Source == "builtin" && e.ShortLived && !e.Narrate && e.Importance >= 2) {
 			continue
 		}
+		if r, ok := e.Data["react"].(bool); vanilla && ok && !r {
+			continue // (2.5.10) a native line that's context only (scripted, trivial, reactions off)
+		}
 		minGap := time.Duration(c.GMReactGapS) * time.Second
 		if time.Since(gmReactLast) < minGap || speechBusy() || rand.Float64() > c.GMReactChance {
 			continue
@@ -615,6 +626,9 @@ func runGMReactions() {
 		for _, p := range s.Peds {
 			if !eligibleForGM(p, s) || p.ID == e.Originator || p.ID == e.Target {
 				continue
+			}
+			if vanilla && !evaluateNativeSpeechReaction(p.ID, e) {
+				continue // (2.5.10) didn't hear it, or the game has them (or a scene nearby) talking, or just answered one
 			}
 			if !bigEvent && (isolated(p, x, y, z, evIn) || (origOK && isolatedFromPedSense(p, orig))) {
 				continue
@@ -650,7 +664,11 @@ func runGMReactions() {
 			trigger = e.Text + " (said near you; answer or comment only if you'd naturally do so, briefly)"
 		}
 		id := best.ID
+		scheduleNativeSpeechReaction(e, id) // (2.5.10)
 		requestSpeak(P3Reaction, "", e.Text, 1, func(t *SpeechTurn) {
+			if cancelNativeSpeechReaction(e, id) {
+				return // (2.5.10) the game's own people answered first
+			}
 			getNPC(id)
 			npcRespondT(id, to, trigger, 1, t)
 		})
@@ -927,4 +945,41 @@ func gmSharedHistoryTopic(a, b NPC) string {
 		return ""
 	}
 	return "(Something " + a.Name + " and " + b.Name + " both lived through, as both know it: " + strings.Join(facts, "; ") + ". They may bring it up if it fits; otherwise anything else. Never invent more of it.)"
+}
+
+// gmOwnWordsNote (2.5.14): what each of the two said themselves in the last 10 minutes (to the player or anyone), told
+// as their own. Kristy Olson told the player a story in a game conversation (a party, piles of drugs, a guy doing
+// pushups for an hour); the scene right after had her ask the homeless man beside her "so you're telling me you watched a
+// dude do pushups for an hour?", as if he had told it: the events only said "Kristy Olson said to the stranger ...".
+func gmOwnWordsNote(a, b NPC) string {
+	var out []string
+	for _, p := range [][2]NPC{{a, b}, {b, a}} {
+		n, other := p[0], p[1]
+		var said []string
+		for i := len(n.History) - 1; i >= 0 && len(said) < 5; i-- {
+			h := n.History[i]
+			if h.Speaker != n.Name || time.Since(h.Time) > 10*time.Minute {
+				continue
+			}
+			if t := strings.TrimSpace(spokenPart(h.Text)); t != "" {
+				said = append([]string{"\"" + truncate(t, 140) + "\""}, said...)
+			}
+		}
+		if len(said) == 0 {
+			continue
+		}
+		out = append(out, "(What "+n.Name+" said themselves lately, in their own words: "+strings.Join(said, " ")+
+			" Those are "+n.Name+"'s own words: a story in them is "+n.Name+"'s to tell, nobody told it to them. "+
+			other.Name+" knows it only if the events above say they saw or heard it, and never as the one who told it.)")
+	}
+	return strings.Join(out, "\n")
+}
+
+// gmCarShut (2.5.15): someone in a car the player can't hear into: windows up (sealedIn), or moving, and not the
+// player's own car (the people riding with you talk where you hear it).
+func gmCarShut(s *Snapshot, p Ped) bool {
+	if !p.Veh || p.Follower || p.Guard || (s.Player.Veh && p.Inpv) {
+		return false
+	}
+	return sealedIn(p) || p.Vs > 1.5
 }

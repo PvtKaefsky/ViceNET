@@ -252,7 +252,7 @@ func playEmote(npcID, who, line, query string, male bool, dur time.Duration) boo
 	emoteMu.Unlock()
 	docWrite("emote", fmt.Sprintf("%s searched %q -> %s (%s, %d candidates, %d ms)", who, query, chosen, rec.Method, len(rec.Candidates), rec.MS))
 	broadcast("emote", rec)
-	publish("emote", who, fmt.Sprintf("emote %q → %s (started: %t)", query, chosen, started), nil)
+	publish("emote", who, fmt.Sprintf("emote %q → %s (started: %t)", query, chosen, started), map[string]any{"search": true}) // (2.5.14) tagged EMOTE SEARCH on the Live Feed
 	return started
 }
 
