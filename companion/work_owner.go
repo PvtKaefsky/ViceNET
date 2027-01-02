@@ -60,9 +60,11 @@ func knownWorkProperty(name string, x, y float64) (WRProperty, bool) {
 }
 
 func explicitWorkMarker(n NPC) (Place, bool) {
+	// (2.5.14) their occupation only: a bio's story names other people's places too ("her cousin works at Aleja's
+	// Cafe"), and any place named there became their own workplace
 	text := n.Occupation
 	if n.Bio != nil {
-		text += " " + n.Bio.Occupation + " " + n.Bio.Summary + " " + n.Bio.Background
+		text += " " + n.Bio.Occupation
 	}
 	if !workRoleEvidence.MatchString(text) {
 		return Place{}, false
@@ -185,21 +187,28 @@ func npcWorkplaceOwner(n NPC, s *Snapshot) (workplaceOwner, bool) {
 			}
 		}
 	} else if n.ObservedWorkBusinessID != "" {
-		if b, p, ok := businessByID(n.ObservedWorkBusinessID); ok {
+		// (2.5.14) where they were once seen working, only while it fits their occupation or they're there now
+		if b, p, ok := businessByID(n.ObservedWorkBusinessID); ok && (workFitsJob(n, b.Name, p.X, p.Y) || seenWorkingAt(s, n, p.X, p.Y)) {
 			return describeWorkOwner(p, b.Name, n, "worker"), true
 		}
 	}
 	var name, kind string
 	var x, y, z float64
+	employed := false
 	if e, ok := employeeByKey(n.Key); ok && e.Status == "active" {
-		name, x, y, z = e.WorkName, e.WorkX, e.WorkY, e.WorkZ
+		name, x, y, z, employed = e.WorkName, e.WorkX, e.WorkY, e.WorkZ, true
 	} else if p, ok := explicitWorkMarker(n); ok {
 		name, x, y, z = p.Name, p.X, p.Y, p.Z
 	} else if wp, ok := workplaceOf(n); ok && wp.LocationName != "" && (wp.LocationCoords[0] != 0 || wp.LocationCoords[1] != 0) {
 		name, x, y, z = wp.LocationName, wp.LocationCoords[0], wp.LocationCoords[1], wp.LocationCoords[2]
 	}
+	// (2.5.14) a workplace from their usual day or a marker that goes against their occupation isn't theirs (a mechanic
+	// isn't told he works at a café): only the player's own hiring, or being seen at work there now, overrides that
+	if name != "" && !employed && !n.WorkSet && !workFitsJob(n, name, x, y) && !seenWorkingAt(s, n, x, y) { // WorkSet: the player gave them this workplace
+		name = ""
+	}
 	if name == "" && n.ObservedWorkProperty != "" {
-		if p, ok := propertyByID(n.ObservedWorkProperty); ok {
+		if p, ok := propertyByID(n.ObservedWorkProperty); ok && (workFitsJob(n, firstNonEmpty(n.ObservedWorkSite, p.Name), p.X, p.Y) || seenWorkingAt(s, n, p.X, p.Y)) {
 			return describeWorkOwner(p, n.ObservedWorkSite, n, "worker"), true
 		}
 	}
@@ -404,4 +413,78 @@ func propertyPlaceForInterior(in int64, x, y float64) (Place, bool) {
 	_, _, cat, _ := placeEvidence(pl.Name, pl.X, pl.Y)
 	pl.Category = cat
 	return pl, true
+}
+
+// workFitsJob (2.5.14): could someone with their occupation work at this place? A job that names its place ("bartender
+// at The Vault") works there only; otherwise the place's kind has to fit the kind of job (jobfit.go). A place ViceNet
+// can't look up, or a job it can't read, isn't held against them.
+func workFitsJob(n NPC, name string, x, y float64) bool {
+	if name == "" {
+		return true
+	}
+	if vp, ok := jobVenue(n, x, y); ok {
+		vk, nk := venueKey(vp.Name), venueKey(workplaceName(name))
+		return nk == vk || strings.HasPrefix(nk, vk) || strings.HasPrefix(vk, nk)
+	}
+	kind := jobKind(n)
+	if kind == "" {
+		return true
+	}
+	if strings.Contains(name, "where you were found working") {
+		return true
+	}
+	p, ok := placeNamed(name)
+	if !ok && (x != 0 || y != 0) {
+		for _, q := range nearestPlaces(x, y, 6, nil) {
+			if math.Hypot(q.X-x, q.Y-y) <= 60 && (strings.EqualFold(workplaceName(q.Name), workplaceName(name)) || strings.Contains(strings.ToLower(name), strings.ToLower(q.Name))) {
+				p, ok = q, true
+				break
+			}
+		}
+	}
+	if !ok {
+		return true
+	}
+	return jobFits(kind, p)
+}
+
+// seenWorkingAt (2.5.14): they're at work at that spot right now (the game has them on the job there, 80 m).
+func seenWorkingAt(s *Snapshot, n NPC, x, y float64) bool {
+	if s == nil || (x == 0 && y == 0) {
+		return false
+	}
+	p, ok := s.ped(n.ID)
+	if !ok || p.Dead || math.Hypot(p.X-x, p.Y-y) > 80 {
+		return false
+	}
+	_, working := foundWorking(n)
+	return working
+}
+
+// workInfoOf (2.5.14): their workplace for the dashboard's Identity tab: the same one their [YOUR WORKPLACE] line names,
+// else the work entry of their usual day when it fits their occupation. nil: none.
+func workInfoOf(n NPC) map[string]any {
+	s := currentWorld()
+	if w, ok := npcWorkplaceOwner(n, s); ok {
+		name := firstNonEmpty(w.business.Name, w.site, w.property.Name)
+		src := "seen working there"
+		if e, ok := employeeByKey(n.Key); ok && e.Status == "active" {
+			src = "works for you"
+		} else if w.role == "owner" || w.role == "manager" {
+			src = "the " + w.role
+		} else if wp, ok := workplaceOf(n); ok && strings.EqualFold(workplaceName(wp.LocationName), workplaceName(name)) {
+			src = "their usual day"
+		}
+		addr := describeLocation(w.property.X, w.property.Y, 0)
+		if w.property.Name != "" && !strings.EqualFold(w.property.Name, name) {
+			addr = w.property.Name + ", " + addr
+		}
+		return map[string]any{"name": name, "address": addr, "role": w.role, "source": src, "x": w.property.X, "y": w.property.Y, "z": w.property.Z}
+	}
+	if wp, ok := workplaceOf(n); ok && (wp.LocationCoords[0] != 0 || wp.LocationCoords[1] != 0) &&
+		(n.WorkSet || workFitsJob(n, wp.LocationName, wp.LocationCoords[0], wp.LocationCoords[1])) {
+		return map[string]any{"name": wp.LocationName, "address": describeLocation(wp.LocationCoords[0], wp.LocationCoords[1], 0), "role": "worker", "source": map[bool]string{true: "you gave them this workplace", false: "their usual day"}[n.WorkSet],
+			"x": wp.LocationCoords[0], "y": wp.LocationCoords[1], "z": wp.LocationCoords[2]}
+	}
+	return nil
 }

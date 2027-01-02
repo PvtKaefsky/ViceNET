@@ -500,8 +500,11 @@ func intentRetryTrig(ci convIntent) string {
 	if ci.Intro {
 		intro = " You haven't told them who you are yet: your first name first."
 	}
-	return "(You came over to " + playerName() + " for a reason and it hasn't come across yet: " + what + "." + intro + " Say it now, to them, in one or two lines in your own words. Not just a greeting.)"
+	return intentRetryPrefix + playerName() + " for a reason and it hasn't come across yet: " + what + "." + intro + " Say it now, to them, in one or two lines in your own words. Not just a greeting.)"
 }
+
+// intentRetryPrefix: how every retry of an opening starts (a visitor's hold lets it through: visitorHolding)
+const intentRetryPrefix = "(You came over to "
 
 // noteIntentTry: an owner asked for the opening (the first try).
 func noteIntentTry(id string) {

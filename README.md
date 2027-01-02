@@ -10,7 +10,7 @@ AI-powered NPC conversations, persistent relationships, companions, missions, bu
 
 [![Latest release](https://img.shields.io/github/v/release/trevaun23/ViceNET?style=for-the-badge&label=Version&color=0078D4)](https://github.com/trevaun23/ViceNET/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/trevaun23/ViceNET/total?style=for-the-badge&label=Downloads&color=brightgreen)](https://github.com/trevaun23/ViceNET/releases)
-[![Community](https://img.shields.io/badge/Fluxer-Join%20Community-8557D3?style=for-the-badge)](https://fluxer.gg/3O0Ld3NX)
+[![Community](https://img.shields.io/badge/Fluxer-Join%20Community-8557D3?style=for-the-badge)](https://fluxer.gg/49hlHnbi)
 
 <a href="https://aviary.at/open/?mod=vicenet"><img src="https://aviary.at/img/install-badge.svg" alt="Install with aVIary" height="36"></a>
 
@@ -22,7 +22,7 @@ AI-powered NPC conversations, persistent relationships, companions, missions, bu
 
 ## What is ViceNet?
 
-This guide reflects the **2.5.9** codebase. The latest downloadable build is shown by the release badge above.
+This guide reflects the **2.5.15** codebase. The latest downloadable build is shown by the release badge above.
 
 ViceNet turns ordinary NPCs into characters you can get to know, work with and build a history with. Walk up to almost anyone, type or speak naturally, and they respond in a fitting voice. Their personality, surroundings, relationships and experiences influence what they say and what they actually do in the game.
 

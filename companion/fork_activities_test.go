@@ -178,3 +178,18 @@ func Test_RUORD_116_PutOffAfterAFollower(t *testing.T) {
 		}
 	}
 }
+
+func Test_RUORD_126_YesThatStartsWithNo(t *testing.T) {
+	for _, l := range []string{"Ни за что не пропущу.", "Ни за что бы не пропустила!", "Нет, не могу устоять.",
+		"Нет, ни за что не пропущу.", "Да ни за что не откажусь!", "Не пропущу ни за что.", "Нет, не могу дождаться!", "Нет, не откажусь.",
+		"Ни за что в жизни не пропущу!", "Не пропущу это ни за что.", "Мы бы ни за что не пропустили."} {
+		if activityDeclined(l) {
+			t.Errorf("%q is a refusal", l)
+		}
+	}
+	for _, l := range []string{"Ни за что.", "Не могу.", "Не хочу.", "Нет, не могу.", "Ни за что не пойду."} {
+		if !activityDeclined(l) {
+			t.Errorf("%q is no refusal", l)
+		}
+	}
+}

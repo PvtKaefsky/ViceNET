@@ -42,6 +42,7 @@ bool fmReady() {
 }
 int fmPlayer() { return vh::invoke<int>(g_fmN.me); }
 bool fmInside() { return g_fm.on.valid() && g_fm.page[0]; }
+Entity fmMenuOn() { return g_fm.on; }  // (2.5.13) whoever ViceNet's own menu is open on (a body on the ground, somebody in a car)
 bool fmButton() { return !g_capture && !g_phoneOut && vh::invoke<bool>(g_fmN.pressed, 0, joaat("input_interact_lockon")); }
 // who the game has in focus: the person its own Greet / Taunt is on
 Entity fmFocus() {
@@ -103,7 +104,7 @@ bool fmTalkLater(const Entity& p, const char* text) {
 // PMENU <id,~id,...>: who gets the option; ~: somebody who isn't a companion
 void fmPeople(char* s) {
     g_fmForN = 0;
-    const char* plain[3] = {"Companion", "Interact", "Revive"};
+    const char* plain[3] = {"Companion...", "Interact...", "Revive..."};
     char* next = s;
     while (*next && *next != '|') ++next;
     for (int k = 0; k < 3; ++k) {
@@ -128,6 +129,7 @@ void fmPeople(char* s) {
     }
 }
 const char* fmTitle(const Entity& p) {
+    // (2.5.14) each opens ViceNet's own page of options: the dots say so (ViceNet.exe reads the choice without them)
     for (int i = 0; i < g_fmForN; ++i) if (g_fmFor[i] == p && (g_fmOther[i] || g_fmDown[i])) return g_fmWords[g_fmDown[i] ? 2 : 1];
     return g_fmWords[0];
 }
@@ -207,7 +209,10 @@ void fmStep(uint64_t now) {
         g_prompt2FiredAt = now;  // that press wasn't for TALK
         Out& o = g_out; o.reset();
         o.ch('{'); o.key("t"); o.str("pmenu"); o.key("id"); o.id(f.on); o.key("page"); o.str(f.page); o.key("pick"); o.str(f.text[i]); o.kb("fight", fmFight(f.on)); o.ch('}');
-        sendLine();
+        bool sent = sendLine();
+        char m[120]; scpy(m, "ViceNet: menu choice: ", sizeof m); appendS(m, sizeof m, f.page); appendS(m, sizeof m, " > "); appendS(m, sizeof m, f.text[i]);
+        if (!sent) appendS(m, sizeof m, " (not sent to ViceNet.exe)");
+        logLine(m);  // (2.5.11) every press that reached the menu, for when a choice seems to do nothing
         return;
     }
 }

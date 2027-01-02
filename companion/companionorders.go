@@ -314,6 +314,24 @@ func validateStolenVehicleSale(veh string) error {
 }
 
 // bringCarTarget: your car for Bring My Car: the car you were last in, with nobody at its wheel, near enough.
+// errCarRightHere: nothing to bring. (2.5.14) Bring My Car then does Take the Wheel instead (bringAsWheel).
+var errCarRightHere = errors.New("your car is right here")
+
+// bringAsWheel (2.5.14): Bring My Car with your car right there (20 m) is Take the Wheel, when that can be done now.
+func bringAsWheel(n NPC, typ string, prm OrderParameters) string {
+	if typ != OrderBringMyCar {
+		return typ
+	}
+	s := currentWorld()
+	if s == nil {
+		return typ
+	}
+	if _, _, err := bringCarTarget(s); errors.Is(err, errCarRightHere) && validateCompanionOrder(n, OrderTakeWheel, prm) == nil {
+		return OrderTakeWheel
+	}
+	return typ
+}
+
 func bringCarTarget(s *Snapshot) (string, [3]float64, error) {
 	id := playerLastCar()
 	if id == "" {
@@ -334,7 +352,7 @@ func bringCarTarget(s *Snapshot) (string, [3]float64, error) {
 	case e.Drv != "":
 		return "", [3]float64{}, errors.New("somebody is at the wheel of your car")
 	case d <= 20:
-		return "", [3]float64{}, errors.New("your car is right here")
+		return "", [3]float64{}, errCarRightHere
 	case d > bringCarMaxM:
 		return "", [3]float64{}, fmt.Errorf("your car is %.1f mi away: they walk up to 1/4 mi for it", d/1609.34)
 	}
@@ -390,7 +408,9 @@ func validateCompanionOrder(n NPC, typ string, prm OrderParameters) error {
 			return errors.New(n.Name + " is already following you in their car")
 		}
 	case OrderBringMyCar:
-		if _, _, err := bringCarTarget(s); err != nil {
+		if _, _, err := bringCarTarget(s); errors.Is(err, errCarRightHere) {
+			return validateCompanionOrder(n, OrderTakeWheel, prm) // (2.5.14) done as Take the Wheel
+		} else if err != nil {
 			return err
 		}
 	case OrderTakeWheel:
@@ -443,7 +463,14 @@ func startCompanionOrder(who, typ string, prm OrderParameters) (CompanionOrder, 
 	if err := validateCompanionOrder(n, typ, prm); err != nil {
 		return CompanionOrder{}, err
 	}
+	if t := bringAsWheel(n, typ, prm); t != typ { // (2.5.14) your car is right there: they take the wheel of it
+		docWrite("orders", n.Name+": Bring My Car with your car right here: Take the Wheel instead")
+		typ = t
+	}
 	dropStepOutQuietly(n.ID) // (2.5.9) an order has them now: stepping out of the car is over, without its "get back in"
+	if typ == OrderComeBack {
+		cancelCompanionActivityRequests(n.Key) // (2.5.11) a Mingle or Sandbox still being asked is called off too
+	}
 	if _, ok := getCompanionOrder(n.Key); ok { // the order they're on ends first (its own tasks only)
 		cancelCompanionOrder(n.Key, "replaced by "+orderLabel[typ])
 	}
@@ -478,6 +505,9 @@ func startCompanionOrder(who, typ string, prm OrderParameters) (CompanionOrder, 
 		d := prm.ActivityDuration
 		if d <= 0 {
 			d = requestedActivityDuration("", typ)
+		}
+		if typ == OrderSandbox {
+			d = sandboxNoLimit // (2.5.12) until you're far away (sandboxReturnM), Come Back to Me, or danger: no clock
 		}
 		o.ActivityDuration, o.ActivityUntil = d, time.Now().Add(d)
 		o.Deadline = o.ActivityUntil.Add(2 * time.Minute) // the executor ends it at ActivityUntil; this only catches a stuck one

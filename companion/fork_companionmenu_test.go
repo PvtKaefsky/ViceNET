@@ -131,12 +131,12 @@ func companionMenuHold(id string) {
 }
 
 var companionMenuRu = []struct{ page, en, ru string }{
-	{menuTop, "Give Item|Give...|Take...|Orders|Social...", "Дать предмет|Дать...|Взять...|Приказы|Общение..."},
-	{menuSocial, "Handhold|Animations|||Back", "Взять за руку|Анимации|||Назад"},
-	{menuSocial, "Let Go|Animations|||Back", "Отпустить руку|Анимации|||Назад"},
+	{menuTop, "Give Item|Give...|Take...|Orders...|Social...", "Дать предмет|Дать...|Взять...|Приказы...|Общение..."},
+	{menuSocial, "Handhold|Animations...|||Back", "Взять за руку|Анимации...|||Назад"},
+	{menuSocial, "Let Go|Animations...|||Back", "Отпустить руку|Анимации...|||Назад"},
 	{menuGives, "Give Weapon|Give Bag|||Back", "Дать оружие|Дать сумку|||Назад"},
 	{menuTakes, "Take Weapon|Take Bag|||Back", "Взять оружие|Взять сумку|||Назад"},
-	{"Anims", "Hugs|Kisses|Greetings|Fun|Back", "Объятия|Поцелуи|Приветствия|Веселье|Назад"},
+	{"Anims", "Hugs...|Kisses...|Greetings...|Fun...|Back", "Объятия...|Поцелуи...|Приветствия...|Веселье...|Назад"},
 	{"Hugs", "Hug|Supportive Hug|Playful Hug|Holding Hug|Back", "Объятие|Ободряющее объятие|Шутливое объятие|Крепкое объятие|Назад"},
 	{"Kisses", "Kiss|Passionate Kiss|Long Kiss|Cheek Kiss|Back", "Поцелуй|Страстный поцелуй|Долгий поцелуй|Поцелуй в щёку|Назад"},
 	{"Greetings", "Fist Bump|Long Fist Bump|Dap Up||Back", "Кулак о кулак|Кулак о кулак долго|Рукопожатие||Назад"},
@@ -208,8 +208,10 @@ func Test_MENU_2_RussianPickDoesWhatTheEnglishDoes(t *testing.T) {
 
 func Test_MENU_3_LabelsFitThePlugin(t *testing.T) {
 	g, n := newCompanionMenuGame(t, "ru")
-	if w := questTextOwn(menuTop); w != "Компаньон" || len(w) > 39 {
-		t.Errorf("first word %q", w)
+	for _, en := range []string{menuTop, menuOthers, aidPage} {
+		if w := companionMenuWord(en + "..."); !strings.HasSuffix(w, "...") || len(w) > 39 {
+			t.Errorf("first word %q has %d bytes", w, len(w))
+		}
 	}
 	for _, p := range companionMenuRu {
 		companionMenuHold(map[bool]string{true: n.ID}[strings.Contains(p.en, menuFree)])
@@ -256,7 +258,7 @@ func Test_MENU_5_FirstWordSent(t *testing.T) {
 	w.Peds = append(slices.Clone(w.Peds), stranger, wounded)
 	setWorld(&w)
 	t.Cleanup(func() { aidTrack(nil) })
-	for _, c := range []struct{ code, words string }{{"ru", "Компаньон|Взаимодействие|Реанимация"}, {"en", "Companion|Interact|Revive"}} {
+	for _, c := range []struct{ code, words string }{{"ru", "Компаньон...|Взаимодействие...|Реанимация..."}, {"en", "Companion...|Interact...|Revive..."}} {
 		updateConfig(func(x *Config) { x.Language = c.code })
 		syncCompanionMenu(currentWorld())
 		want := n.ID + ",!" + wounded.ID + ",~" + stranger.ID + "|" + c.words
@@ -268,7 +270,7 @@ func Test_MENU_5_FirstWordSent(t *testing.T) {
 
 func Test_MENU_6_FirstWordPicked(t *testing.T) {
 	g, n := newCompanionMenuGame(t, "ru")
-	if f := g.pick(t, n.ID, "", "Компаньон"); f[2] != menuTop || f[3] != companionMenuRu[0].ru {
+	if f := g.pick(t, n.ID, "", "Компаньон..."); f[2] != menuTop || f[3] != companionMenuRu[0].ru {
 		t.Errorf("%q", f)
 	}
 }
@@ -386,18 +388,18 @@ func Test_MENU_10_StrangersAndAidInRussian(t *testing.T) {
 	up, down := menuStrangers(t)
 	companionMenuUnqueue()
 	for _, c := range []struct{ id, from, pick, page, en, ru string }{
-		{up.ID, "", "Interact", menuOthers, "Give Item|Follow Me|Get Contact|Zombix|Anims", "Дать предмет|За мной|Взять номер|Зомбикс|Анимации"},
+		{up.ID, "", "Interact...", menuOthers, "Give Item|Follow Me|Get Contact|Zombix|Anims...", "Дать предмет|За мной|Взять номер|Зомбикс|Анимации..."},
 		{n.ID, menuTop, "Give...", menuGives, "Give Weapon|Give Bag|Zombix||Back", "Дать оружие|Дать сумку|Зомбикс||Назад"},
-		{down.ID, "", "Revive", aidPage, "Adrenaline", "Адреналин"},
-		{up.ID, menuOthers, "Anims", menuAnim, "Hugs|Kisses|Greetings|Fun|Back", "Объятия|Поцелуи|Приветствия|Веселье|Назад"},
-		{up.ID, menuAnim, "Hugs", "Hugs", "Hug|Supportive Hug|Playful Hug|Holding Hug|Back", "Объятие|Ободряющее объятие|Шутливое объятие|Крепкое объятие|Назад"},
-		{up.ID, menuAnim, "Kisses", "Kisses", "Kiss|Passionate Kiss|Long Kiss|Cheek Kiss|Back", "Поцелуй|Страстный поцелуй|Долгий поцелуй|Поцелуй в щёку|Назад"},
-		{up.ID, menuAnim, "Greetings", "Greetings", "Fist Bump|Long Fist Bump|Dap Up||Back", "Кулак о кулак|Кулак о кулак долго|Рукопожатие||Назад"},
-		{up.ID, menuAnim, "Fun", "Fun", "Celebrate|Play Around|Playful Touch||Back", "Праздновать|Подурачиться|Игривое касание||Назад"},
+		{down.ID, "", "Revive...", aidPage, "Adrenaline", "Адреналин"},
+		{up.ID, menuOthers, "Anims...", menuAnim, "Hugs...|Kisses...|Greetings...|Fun...|Back", "Объятия...|Поцелуи...|Приветствия...|Веселье...|Назад"},
+		{up.ID, menuAnim, "Hugs...", "Hugs", "Hug|Supportive Hug|Playful Hug|Holding Hug|Back", "Объятие|Ободряющее объятие|Шутливое объятие|Крепкое объятие|Назад"},
+		{up.ID, menuAnim, "Kisses...", "Kisses", "Kiss|Passionate Kiss|Long Kiss|Cheek Kiss|Back", "Поцелуй|Страстный поцелуй|Долгий поцелуй|Поцелуй в щёку|Назад"},
+		{up.ID, menuAnim, "Greetings...", "Greetings", "Fist Bump|Long Fist Bump|Dap Up||Back", "Кулак о кулак|Кулак о кулак долго|Рукопожатие||Назад"},
+		{up.ID, menuAnim, "Fun...", "Fun", "Celebrate|Play Around|Playful Touch||Back", "Праздновать|Подурачиться|Игривое касание||Назад"},
 	} {
 		for code, want := range map[string]string{"en": c.en, "ru": c.ru} {
 			updateConfig(func(x *Config) { x.Language = code })
-			if f := menuPickDoes(t, g, c.id, c.from, questTextOwn(c.pick)); f[0] != "PMPAGE" || f[2] != c.page || f[3] != want {
+			if f := menuPickDoes(t, g, c.id, c.from, companionMenuWord(c.pick)); f[0] != "PMPAGE" || f[2] != c.page || f[3] != want {
 				t.Errorf("%s: %s / %s opens %q, want %q", code, c.from, c.pick, f, want)
 			}
 		}
@@ -520,12 +522,12 @@ func Test_MENU_13_MENU_14_OrdersPagesOpenAndGoBack(t *testing.T) {
 			activities = "||Придумай план|Позови друга|Назад"
 		}
 		for _, c := range [][4]string{
-			{menuTop, "Приказы", menuOrders, "Занятия...|Машины|Вождение|Вернись ко мне|Назад"},
+			{menuTop, "Приказы...", menuOrders, "Занятия...|Машины...|Вождение...|Вернись ко мне|Назад"},
 			{menuOrders, "Занятия...", menuActivities, activities},
 			{menuActivities, "Назад", menuOrders, ""},
-			{menuOrders, "Машины", menuVehicles, "Пригони мою машину|Закажи мою машину|Машина на продажу||Назад"},
+			{menuOrders, "Машины...", menuVehicles, "Пригони мою машину|Закажи мою машину|Машина на продажу||Назад"},
 			{menuVehicles, "Назад", menuOrders, ""},
-			{menuOrders, "Вождение", menuDriving, "Следуй на машине|Садись за руль|||Назад"},
+			{menuOrders, "Вождение...", menuDriving, "Следуй на машине|Садись за руль|||Назад"},
 			{menuDriving, "Назад", menuOrders, ""},
 			{menuOrders, "Назад", menuTop, ""},
 		} {
@@ -582,5 +584,76 @@ func Test_MENU_15_GunAndBagFromASeat(t *testing.T) {
 	g.wait(t, "the bag once both are out", func(f []string) bool { return f[0] == "ACT" && f[1] == "bag_handover" })
 	if q := queued(); len(q) != 0 {
 		t.Errorf("queued for the AI translator: %q", q)
+	}
+}
+
+// menuDottedWorld is menuStrangers with n still a companion and a game that has the couple dances.
+func menuDottedWorld(t *testing.T, n NPC) (up, down NPC) {
+	t.Helper()
+	up, down = menuStrangers(t)
+	withNPC(n.Key, func(x *NPC) { x.Following = true })
+	paMu.Lock()
+	for _, l := range coupleDances {
+		a := l[0].anim("")
+		paHave[animHash(a.DictA)], paHave[animHash(a.DictB)] = true, true
+	}
+	paMu.Unlock()
+	return up, down
+}
+
+func Test_MENU_17_ButtonsThatOpenAPageEndInDots(t *testing.T) {
+	g, n := newCompanionMenuGame(t, "ru")
+	updateConfig(func(c *Config) { c.CompanionMenu, c.InteractMenu = true, true })
+	up, _ := menuDottedWorld(t, n)
+	companionMenuUnqueue()
+	for _, c := range []struct{ id, from, pick, en, ru string }{
+		{n.ID, "", menuTop, "Give Item|Give...|Take...|Orders...|Social...", "Дать предмет|Дать...|Взять...|Приказы...|Общение..."},
+		{up.ID, "", menuOthers, "Give Item|Follow Me|Get Contact|Zombix|Anims...", "Дать предмет|За мной|Взять номер|Зомбикс|Анимации..."},
+		{n.ID, menuTop, menuOrders, "Activities...|Vehicles...|Driving...|Come Back to Me|Back", "Занятия...|Машины...|Вождение...|Вернись ко мне|Назад"},
+		{n.ID, menuTop, menuSocial, "Handhold|Animations...|||Back", "Взять за руку|Анимации...|||Назад"},
+		{up.ID, menuOthers, menuAnim, "Hugs...|Kisses...|Greetings...|Fun...|Back", "Объятия...|Поцелуи...|Приветствия...|Веселье...|Назад"},
+		{up.ID, menuAnim, "Fun", "Celebrate|Play Around|Playful Touch|Dance...|Back", "Праздновать|Подурачиться|Игривое касание|Танец...|Назад"},
+	} {
+		for code, want := range map[string]string{"en": c.en, "ru": c.ru} {
+			updateConfig(func(x *Config) { x.Language = code })
+			if f := menuPickDoes(t, g, c.id, c.from, c.pick); f[3] != want {
+				t.Errorf("%s: %s / %s shows %q, want %q", code, c.from, c.pick, f[3], want)
+			}
+		}
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("queued for the AI translator: %q", q)
+	}
+}
+
+func Test_MENU_18_ADottedButtonOpensItsPage(t *testing.T) {
+	g, n := newCompanionMenuGame(t, "ru")
+	updateConfig(func(c *Config) { c.CompanionMenu, c.InteractMenu = true, true })
+	up, down := menuDottedWorld(t, n)
+	for _, c := range []struct{ id, from, en, ru, page string }{
+		{n.ID, "", "Companion...", "Компаньон...", menuTop},
+		{up.ID, "", "Interact...", "Взаимодействие...", menuOthers},
+		{down.ID, "", "Revive...", "Реанимация...", aidPage},
+		{n.ID, menuTop, "Give...", "Дать...", menuGives},
+		{n.ID, menuTop, "Take...", "Взять...", menuTakes},
+		{n.ID, menuTop, "Orders...", "Приказы...", menuOrders},
+		{n.ID, menuTop, "Social...", "Общение...", menuSocial},
+		{n.ID, menuOrders, "Activities...", "Занятия...", menuActivities},
+		{n.ID, menuOrders, "Vehicles...", "Машины...", menuVehicles},
+		{n.ID, menuOrders, "Driving...", "Вождение...", menuDriving},
+		{n.ID, menuSocial, "Animations...", "Анимации...", menuAnim},
+		{up.ID, menuOthers, "Anims...", "Анимации...", menuAnim},
+		{up.ID, menuAnim, "Hugs...", "Объятия...", "Hugs"},
+		{up.ID, menuAnim, "Kisses...", "Поцелуи...", "Kisses"},
+		{up.ID, menuAnim, "Greetings...", "Приветствия...", "Greetings"},
+		{up.ID, menuAnim, "Fun...", "Веселье...", "Fun"},
+		{up.ID, "Fun", "Dance...", "Танец...", menuDance},
+	} {
+		for code, label := range map[string]string{"en": c.en, "ru": c.ru} {
+			updateConfig(func(x *Config) { x.Language = code })
+			if f := menuPickDoes(t, g, c.id, c.from, label); f[0] != "PMPAGE" || f[2] != c.page {
+				t.Errorf("%s: %s / %s opens %q, want %q", code, c.from, label, f, c.page)
+			}
+		}
 	}
 }

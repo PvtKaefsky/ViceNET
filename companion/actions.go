@@ -284,9 +284,9 @@ var actionDefs = []*ActionDef{
 	{Name: "RaiseWantedLevel", Category: "Police", DefaultOn: true, Params: `{"stars": "1-5 (optional)"}`,
 		Description: "As a cop: the player is irritating you, resisting, lying or committed a crime: call it in and make them wanted (or more wanted).",
 		Effect:      "VI_RAISE_PLAYER_WANTED_LEVEL", When: "you're police",
-		eligible: func(p Ped, n NPC, s *Snapshot) bool { return n.Police && !isCompanionNPC(n) },
+		eligible: func(p Ped, n NPC, s *Snapshot) bool { return n.Police && !isCompanionNPC(n) && !isEmployee(n.ID) },
 		run: func(s *Snapshot, n NPC, prm map[string]string) string {
-			if isCompanionNPC(n) { // (2.0.72) a cop who is your companion doesn't call it in on you
+			if isCompanionNPC(n) || isEmployee(n.ID) { // (2.0.72) a cop who is your companion doesn't call it in on you; (2.5.14) nor one who works for you
 				publish("action", n.Name, n.Name+" won't call it in on you: they're with you", nil)
 				return ""
 			}
@@ -296,10 +296,13 @@ var actionDefs = []*ActionDef{
 		}},
 	{Name: "CallPolice", Category: "Police", DefaultOn: true, Experimental: true, Description: "As a civilian: call the cops on the player. Only for real crimes.",
 		Effect: "VI_RAISE_PLAYER_WANTED_LEVEL to 1", When: "not police, player not wanted",
-		eligible: func(p Ped, n NPC, s *Snapshot) bool { return !n.Police && !wanted(s) && !isCompanionNPC(n) },
+		eligible: func(p Ped, n NPC, s *Snapshot) bool {
+			return !n.Police && !wanted(s) && !isCompanionNPC(n) && !isEmployee(n.ID)
+		},
 		run: func(s *Snapshot, n NPC, _ map[string]string) string {
-			// (2.0.72) never your own companion (follower or bodyguard), also with an older action file's rules
-			if isCompanionNPC(n) {
+			// (2.0.72) never your own companion (follower or bodyguard), also with an older action file's rules;
+			// (2.5.14) nor anyone who works for you
+			if isCompanionNPC(n) || isEmployee(n.ID) {
 				publish("action", n.Name, n.Name+" won't call the police on you: they're with you", nil)
 				return ""
 			}
@@ -320,7 +323,7 @@ var actionDefs = []*ActionDef{
 				if wanted(w) {
 					return
 				}
-				if cur := getNPC(id); cur != nil && isCompanionNPC(*cur) {
+				if cur := getNPC(id); cur != nil && (isCompanionNPC(*cur) || isEmployee(id)) {
 					publish("action", name, name+" hung up: they're with you now", nil) // (2.0.72) joined you mid-call
 					return
 				}

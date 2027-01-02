@@ -251,7 +251,7 @@ function newPages() {
     const card = await pg.evaluate("document.querySelector('#ph-th .noi18n').closest('div').innerText");
     check(['Задание: Доставка', 'Награда: $500', 'дом (Рэй Рейес)', 'Истекает: Пн 3:04 после полудня'].every(p => card.includes(p)), `DASH-68: the job card's parts ${JSON.stringify(card)}`);
     await open('#plugins/sever');
-    for (const tab of ['people', 'places', 'roles']) { await pg.evaluate(t => { severGo(t); empLoad(); }, tab); await pg.waitForTimeout(800); if (tab === 'people') { await pg.evaluate("EMP_EDIT='p:ana';empDraw()"); await pg.waitForTimeout(500); } await russian('employees ' + tab, '#emp-box', ['guard']); }
+    for (const tab of ['people', 'places', 'roles']) { await pg.evaluate(t => { severGo(t); empLoad(); }, tab); await pg.waitForTimeout(800); if (tab === 'people') { await pg.evaluate("EMP_EDIT='p:ana';empDraw()"); await pg.waitForTimeout(500); } await russian('employees ' + tab, '#emp-box', ['guard', 'business:prop_00120']); }
     await open('#settings'); await russian('#settings');
     const DRIVE = 'Отвезти: Рэй Рейес, место: дом (Рэй Рейес)', HOME = 'дом (Рэй Рейес)';
     for (const [tab, n, steps] of [
@@ -866,6 +866,104 @@ function newPages() {
       const registered = (await get('/api/v1/properties')).filter(x => x.name === 'Warehouse');
       const refusal = await add();
       check(registered.length === 1 && refusal === `Это место уже в реестре: «Warehouse» (${registered[0].propertyId}). Измените эту запись в списке`, `DASH-106: the refusal to add a registered place again ${JSON.stringify(refusal)}`);
+    }
+    {
+      const now = new Date().toISOString(), NORA = NEW.NAMES[1], PIER = NEW.NAMES[4], ME = NEW.GET['/api/fw/npc'];
+      const get = async u => (await fetch(URL + u)).json();
+      const look = async (hash, gets, {store = {}, acts = [''], sel = '#main', ok = []} = {}) => {
+        const cx = await b.newContext({viewport: {width: 1366, height: 900}}), p = await cx.newPage(), left = [], asked = [];
+        p.on('pageerror', e => errs.push(`${hash} ${e}`));
+        p.on('request', r => { if (r.url().endsWith('/api/i18n/translate')) asked.push(...JSON.parse(r.postData()).strings); });
+        await p.route('**/api/**', r => { const u = new globalThis.URL(r.request().url()).pathname, json = r.request().method() === 'GET' ? gets[u] ?? NEW.LIKE.find(([re]) => re.test(u))?.[1] : undefined; return json === undefined ? r.continue() : r.fulfill({json}); });
+        await cx.addInitScript(s => { for (const k in s) sessionStorage.setItem(k, s[k]); }, store);
+        await p.goto(`${URL}/#${hash}`); await p.waitForTimeout(2000);
+        for (const act of acts) { if (act) { await p.evaluate(act); await p.waitForTimeout(900); } left.push(...await english(sel, p)); }
+        const text = await p.evaluate(q => document.querySelector(q).innerText, sel);
+        await cx.close();
+        return {left: [...new Set(left)].filter(t => !ok.includes(t)), asked, text};
+      };
+      const clean = (id, what, r, kept = []) => {
+        const paid = r.asked.filter(s => kept.some(k => s.includes(k)));
+        check(!r.left.length && !paid.length, `${id}: ${what} in Russian ${JSON.stringify(r.left)}, names sent ${JSON.stringify(paid)}`);
+      };
+
+      await open('#settings');
+      const KEYS = ['game_speech_recognition_mode', 'native_speech_subtitles', 'native_speech_speaker_names', 'native_speech_show_recipients', 'native_speech_skip_game_subtitled', 'native_speech_record_conversations', 'native_speech_reactions', 'native_speech_living_experience', 'native_speech_scripted_context', 'native_speech_cutscene_context', 'native_speech_diagnostics', 'transcribe_vanilla', 'auto_assign_workplaces', 'companion_sandbox_return_ft', 'companion_mingle_duration_min', 'companion_activity_radius_m', 'companion_activity_max_conversation_lines', 'companion_activity_target_cooldown_s', 'companion_activity_decision_interval_s', 'companion_activity_auto_initiate'];
+      const rows = await pg.evaluate(keys => keys.map(k => { const c = document.querySelector(`[data-t=${k}],[data-n=${k}],[data-s=${k}]`), d = c.closest('.kv>*').previousElementSibling; return [k, d.firstChild.nodeValue.trim(), d.querySelector('.sdesc')?.textContent.trim() ?? '', ...[...c.options ?? []].map(o => o.text)]; }), KEYS);
+      const plain = rows.flatMap(([k, ...texts]) => texts.filter(t => t && !cyr(t)).map(t => `${k}: ${t}`));
+      check(!plain.length && rows.find(r => r[0] === KEYS[0]).length === 7 && rows.find(r => r[0] === 'native_speech_scripted_context').length === 6, `DASH-107: the settings for game speech and people in Russian ${JSON.stringify(plain)}`);
+
+      const mode = async () => (await get('/api/settings')).game_speech_recognition_mode;
+      const before = await mode();
+      await pg.evaluate(v => { document.querySelector('[data-t=game_speech_recognition_mode]').value = v; return saveSettings(); }, 'hybrid'); await pg.waitForTimeout(700);
+      const saved = await mode();
+      check(saved === 'hybrid', `DASH-107: a save on the Russian page keeps the value hybrid ${JSON.stringify(saved)}`);
+      await pg.evaluate(v => { document.querySelector('[data-t=game_speech_recognition_mode]').value = v; return saveSettings(); }, before); await pg.waitForTimeout(700);
+
+      const WHY = ["the game module wasn't found", "the game module's header isn't readable", 'the game module is smaller than expected', 'not game build 1.0.2.1', 'VISE is older than ABI 1.6 (no game function hooks)', 'VISE reports no hooks capability', "switched off in ViceNet's settings", 'not available',
+        ...['the speech function', 'the subtitle function'].flatMap(f => [`${f} doesn't start with the expected bytes (another game build?)`, `${f} can't be hooked (VISE refused it)`, `${f} is already hooked by another plugin`, `${f} couldn't be hooked by VISE`])];
+      const STATES = ['off', "off (Log the game's own NPC lines is off)", 'off (Settings → Game audio → Game dialogue recognition)',
+        ...['native', 'hybrid'].flatMap(m => [`${m}: waiting for the game`, `${m}: waiting for ViceNet.asi (an older ViceNet.asi doesn't support it)`, `${m}: on (spoken lines)`, `${m}: on (subtitles)`, `${m}: on (spoken lines + subtitles)`, `${m}: on (subtitles); the speech hook read bad memory 16 times and switched itself off`, `${m}: on (spoken lines); the subtitle hook read bad memory 16 times and switched itself off`]),
+        ...WHY.map(w => `native: not available: ${w} (choose Legacy Whisper to write lines down from the audio instead)`),
+        ...['off (Settings → Game audio → Write down what game lines say)', "off (Log the game's own NPC lines is off)", 'needs Windows', 'no speech-to-text provider (Voice input page / Whisper page)', "local Whisper isn't running (Whisper page)", 'the speech-to-text provider has no API key', "game audio capture isn't running (it needs Windows 10 2004+; see the log)", 'on'].map(w => `legacy speech-to-text (${w})`)];
+      const state = await get('/api/state'), status = [];
+      const cx = await b.newContext({viewport: {width: 1366, height: 900}}), sp = await cx.newPage();
+      sp.on('pageerror', e => errs.push(`settings ${e}`));
+      let vanilla_text = STATES[0];
+      await sp.route('**/api/state', r => r.fulfill({json: {...state, vanilla_text}}));
+      await sp.goto(`${URL}/#settings`); await sp.waitForTimeout(2000);
+      for (vanilla_text of STATES) {
+        await sp.evaluate(() => { document.querySelector('#vt-st').textContent = ''; render(); });
+        await sp.waitForFunction(() => document.querySelector('#vt-st')?.textContent, null, {timeout: 8000}).catch(() => {});
+        await sp.waitForTimeout(100);
+        await sp.evaluate(() => { for (let e = document.querySelector('#vt-st'); e && e !== document.body; e = e.parentElement) e.style.display = 'block'; });
+        status.push(...(await english('#vt-st', sp)).map(t => `${vanilla_text} -> ${t}`));
+        const words = (await sp.evaluate(() => document.querySelector('#vt-st').textContent)).replace(/ViceNet(\.asi)?|VISE|ABI|Whisper|Windows|NPC|API|dBFS/g, '').match(/\b[A-Za-z]{2,}\b/g);
+        if (words) status.push(`${vanilla_text} -> left ${words.join(' ')}`);
+      }
+      await cx.close();
+      check(!status.length, `DASH-107: the status line of recognition in each state in Russian ${JSON.stringify(status)}`);
+
+      clean('DASH-108', 'the role cards', await look('providers', {}, {ok: ['OpenRouter', 'OpenAI', 'Groq', 'DeepSeek', 'NVIDIA NIM', 'NanoGPT', 'Meta', 'Game Master', 'OpenRouter Decisions API', ...await pg.evaluate(async () => { location.hash = '#providers'; await new Promise(r => setTimeout(r, 1500)); return [...document.querySelectorAll('#main [placeholder^="{"]')].map(e => e.getAttribute('placeholder').trim()); })]}));
+
+      const WALK = 'Walk the boardwalk', CREW = 'Kestrel Crew';
+      const hangouts = {templates: [], plans: [{name: 'Ray Reyes', text: WALK, status: 'proposed', when: '21:00', by_text: true, created: now}, {name: NORA, activity: '', status: 'planning', when: '22:00', created: now}]};
+      const visit = {Place: PIER, Day: '2026-10-05', Time: '21:00', Visitors: ['Ray Reyes'], UID: 'v1', State: 'planned', Live: {stage: 'Spawning Visitors', elapsed_s: 5, spawned: 1, required: 2, vehicles_made: 0, vehicles_wanted: 1, selected_outcome: 'accept'}};
+      const STOCK = {Group: 'two plainclothes detectives', Purpose: `they got a tip about what goes on at ${PIER} and want to ask some questions`};
+      const WAITS = ["the game isn't sending its state (paused, loading, or in a cutscene)", "the leader isn't in the game (not streamed in yet)", 'the leader is down', 'no visitor could be made yet', 'their walk to you stopped (no walk): asked again', "not interactive after 60 s: the visitors haven't reached you", 'not interactive after 60 s: the leader is 12 m away (walk: none )'];
+      const visits = {places: [PIER], history: [{day: '2026-10-04', place: PIER, group: 'a rival crew', kind: 'rival_crew', purpose: `a routine inspection of ${PIER}`, outcome: '(going on now)', uid: 'h1'}], consequences: [], visits: [], plans: [{...visit, Group: CREW, Scenario: 'returning_customer', State: 'called'}, {...visit, Visitors: [], UID: 'v2', Live: null},
+        ...WAITS.map((waiting, i) => ({...visit, ...STOCK, UID: `w${i}`, State: 'going on', Live: {...visit.Live, waiting}}))]};
+      const mission = (n, status) => ({...job(n, status), objectives: []});
+      const offered = {'/api/v1/hangouts': hangouts, '/api/v1/business/visit-log': visits, '/api/v1/quests': [mission(8, 'pending'), mission(9, 'in_progress')]};
+      const none = {'/api/v1/quests': [], '/api/v1/hangouts': {templates: [], plans: []}, '/api/v1/business/visit-log': {plans: [], history: [], consequences: []}};
+      for (const tab of ['active', 'offers', 'business']) {
+        const full = await look('quests', offered, {store: {'vn-q-tab': tab}, ok: [WALK, '(rival_crew)']});
+        if (tab === 'active') check(!/\b(no walk|none)\b/.test(full.text), `DASH-109: no English walk state is left ${JSON.stringify(full.text)}`);
+        if (tab !== 'business') check(full.text.includes('Задание'), `DASH-109: the tab ${tab} marks a mission ${JSON.stringify(full.text)}`);
+        clean('DASH-109', `the tab ${tab} with one of each`, full, [WALK, CREW, PIER]);
+        if (tab === 'active') check(full.text.includes(`${CREW} в ${PIER}`) && full.text.includes(`Гости в ${PIER}`) && full.text.includes(`двое детективов в штатском в ${PIER}`), `DASH-109: visitors and their place keep their names ${JSON.stringify(full.text)}`);
+        if (tab === 'offers') check(full.text.includes(WALK), `DASH-109: an offer keeps its title ${JSON.stringify(full.text)}`);
+        clean('DASH-109', `the tab ${tab} with nothing`, await look('quests', none, {store: {'vn-q-tab': tab}}));
+      }
+
+      clean('DASH-110', 'a person with no phone and no workplace', await look('npc/u1/identity', {'/api/fw/npc': ME}, {ok: ['UUID']}), ['Ray Reyes']);
+      const STREET = 'Reef Street 12', AT_STREET = {...ME.record, bio: {...ME.record.bio, address: {...ME.record.bio.address, text: STREET}}};
+      const JOB = `bartender at ${NEW.NAMES[5]}`;
+      for (const [role, source] of [['worker', 'their usual day'], ['worker', 'works for you'], ['worker', 'seen working there'], ['worker', 'you gave them this workplace'], ['owner', 'the owner'], ['manager', 'the manager']])
+        clean('DASH-110', `a workplace from "${source}"`, await look('npc/u1/identity', {'/api/fw/npc': {...ME, record: AT_STREET, info: {...ME.info, occupation: JOB, pedType: 'CIVMALE'}, work: {name: PIER, address: 'Ocean Beach', role, source}}}, {ok: ['UUID', STREET, JOB]}), ['Ray Reyes', PIER, 'Ocean Beach', STREET, NEW.NAMES[5]]);
+
+      const LOGS = ["ViceNet.exe's own log (this run)", "VISE's log: ViceNet.asi's lines (the game side)", 'session log: everything, readable', 'who said what', 'every AI call in full', 'the settings at start (keys removed)'];
+      const files = LOGS.map((what, i) => ({where: 'logs', name: i ? `part_${i}.log` : 'ViceNet.log', size: i ? 2097152 : 100, modified: now, what}));
+      for (const [what, list] of [['several log files', files], ['no log file', []]])
+        clean('DASH-111', `the log page with ${what}`, await look('log', {'/api/v1/logs': {folder: 'C:\\Logs', session: 'session_1', program_folder: 'C:\\ViceNet', files: list}}, {ok: [') · ViceNet.exe:', 'ViceNet.log', ...files.slice(1).map(f => f.name)]}), ['.log', 'C:\\']);
+
+      clean('DASH-112', 'the staff tabs with their counts, after a second load', await look('plugins/sever', {}, {acts: ['', 'empLoad()'], sel: '#sv-tabs'}));
+
+      const line = (id, who, extra) => ({id, kind: 'vanilla', time: '21:00:00', who, text: '"Привет" [game line, ambient]', ...extra});
+      const lines = [line(1, 'TV / radio'), line(2, 'someone (not placed)'), line(3, 'M_Y_COP (not placed)'), line(4, 'someone (not placed) → Ray Reyes'), line(5, 'Ray Reyes', {kind: 'emote', text: 'Привет', data: {search: true}})];
+      const feed = await look('feed', {'/api/feed': lines}, {sel: '#feedlist'});
+      clean('DASH-113', 'who spoke on the Live Feed', feed, ['Привет', 'M_Y_COP']);
+      check(['ТВ / радио', 'кто-то (без привязки)', 'M_Y_COP (без привязки)', 'ИГРА', 'ПОИСК ЭМОЦИИ', 'Привет'].every(w => feed.text.includes(w)), `DASH-113: the marks and speakers on the Live Feed ${JSON.stringify(feed.text)}`);
     }
   } finally {
     if (b) await b.close();
