@@ -5,7 +5,8 @@ const FORK_NUM=/\d+(?:[.,:\u00A0\u202F]\d+)*/g;
 const FORK_CYR=/\p{Script=Cyrillic}/u;
 const FORK_PARTS=/(\s*·\s*|\s+(?=\d+\s\p{Script=Cyrillic}))/u;
 const FORK_SEND_SCENES=true;
-const FORK_SPLIT='.npcrow .l2,.ts,.mmeta';
+const FORK_CARD='div[style="max-width:760px"]>h3+.kv.small:has(>:nth-child(18))>div';
+const FORK_SPLIT='.npcrow .l2,.ts,.mmeta,'+FORK_CARD+':nth-child(2)';
 const FORK_COUNT=/^\d+ memories$/;
 const FORK_SPEECH=/^(vanilla_line|npc_shout|dialogue)/;
 const FORK_LOOK_ALL='#phm-from option[value="npc"],#emp-box td,#modal td,#modal h2[style*="border-left"],#modal .kv.small>div:not(.muted),:is(#pk-a,#pv-npc,#te-o,#tr-who,#kn-npc,#ac-npc) option[value]:not([value=""],[value="player"])';
@@ -25,7 +26,7 @@ const FORK_WHOLE='#modal,#emp-box,#sever-dialog,#in-now,.in-pane[data-tab="log"]
 const FORK_WHOLE_ON={'#world':'#main','#quests':'#main','#spawn':'#main','#bus':'#main','#calls':'#main','#memory':'#main','#prompts':'#main','#feed':'#main','#npc':'div[style="max-width:820px"],div[style="max-width:900px"]'};
 const FORK_VALUES='#modal option:not(#wr-r>[value="friendly"]),[id$="-org"] option,#own-box .muted.small,#own-box td:nth-child(2),#wprop-list .muted.small,#wpe-list td:nth-child(4),#main[data-at^="#npc/"] div[style="max-width:900px"] :is(td,th),#main[data-at^="#snapshots"] th,#spx-pv>p,#spx-task option,#sx-t option,#sx-terms option';
 const FORK_STAGES='tr:has(>td>b.noi18n)>:is(td:nth-child(3),td:nth-child(4)),td[colspan="7"] .kv>div:nth-child(6)';
-const FORK_OPEN={'#bus':'.card,.row,p,.kv>div,td[colspan]','#calls':'.card,.row','#memory':'.card,.row,p,td[colspan]','#prompts':'.card,.row,p,.pg,#spx','#conversations':'td[colspan]','#feed':'.row'};
+const FORK_OPEN={'#log':'.card .muted,.card a','#bus':'.card,.row,p,.kv>div,td[colspan]','#calls':'.card,.row','#memory':'.card,.row,p,td[colspan]','#prompts':'.card,.row,p,.pg,#spx','#conversations':'td[colspan]','#feed':'.row,.fi>.job,.fi>b,.fi>a>b'};
 const FORK_NAME='\u0000name:',FORK_PAGE='\u0000page:',FORK_HOLE=/(\{\d\}|#)/,FORK_KEEP='{0}';
 const FORK_PROSE=/\s(?!(?:of|the|and|de|del|la|las|los|da|di|du|van|von|der|y) )\p{Ll}|^(?!the )\p{Ll}\S*\s/u;
 const FORK_SAID='.fi,[data-dt],.mitem:not(#spx-pv>.mitem,div[style="max-width:900px"] .mitem),.fork-say,.plist a>.muted:last-child,.dead>td:last-child';
@@ -62,7 +63,7 @@ get=async u=>{if(u!=='/api/v1/quests')return forkBaseGet(u);const list=await for
  FORK_STEPS.clear();for(const q of list)for(const [k,v] of Object.entries(q.inRussian||{}))FORK_STEPS.set(k,v);return list};
 function forkStage(el){return I18N.lang==='ru'&&forkRoute()==='#quests'&&!!el.closest(FORK_STAGES)}
 function forkWhole(el){const on=FORK_WHOLE_ON[forkRoute()];return I18N.lang==='ru'&&!!el.closest(on?FORK_WHOLE+','+on:FORK_WHOLE)}
-function forkLookOnly(el){if(!el)return false;if(forkWhole(el))return true;const list=FORK_LOOK_ALL+(I18N.lang==='ru'?',#toast':'')+(FORK_LOOK[forkRoute()]?','+FORK_LOOK[forkRoute()]:'');
+function forkLookOnly(el){if(!el)return false;if(forkWhole(el))return true;const list=FORK_LOOK_ALL+(I18N.lang==='ru'?',#toast,'+FORK_CARD+':is(:nth-child(14),:nth-child(16))':'')+(FORK_LOOK[forkRoute()]?','+FORK_LOOK[forkRoute()]:'');
  if(!el.closest(list))return false;return !el.closest(el.closest('#emp-box')?'button':'button,.pill,.ts,.mmeta')}
 function forkMark(root){if(forkRoute()==='#overview')root.querySelectorAll('.two td:last-child>.pill').forEach(p=>{if(FORK_SPEECH.test(p.textContent))p.parentElement.previousElementSibling?.classList.add('fork-say')})}
 function forkPart(p,look){if(!/\p{L}/u.test(p)||I18N.out.has(p)||FORK_IDENT.test(p)||I18N_RAWTXT.test(p))return p;
@@ -84,7 +85,7 @@ i18nText=function(t){const o=t.parentElement;if(o&&o.tagName==='OPTION'&&!o.hasA
  const raw=t.nodeValue,k=raw.trim();if(FORK_IDENT.test(k)||stored&&!FORK_GIVEN.test(k)&&!FORK_NOT_NAME.test(k))return;
  if(!/\p{L}/u.test(k)||I18N.out.has(k)||i18nSkip(o))return;
  const stage=forkStage(o),b=stage?FORK_STEPS.get(k):o.closest('button')&&I18N.dict[FORK_BUTTON+k];if(b){I18N.out.add(b);t.nodeValue=raw.replace(k,()=>b);return}
- const said=o.closest(FORK_SAID),v=stage||said||I18N_RAWTXT.test(k)?forkDict(k):forkPage(k);if(v!==undefined){if(v!==k){I18N.out.add(v);t.nodeValue=raw.replace(k,()=>v)}return}
+ const said=!o.matches('.fi>b,.fi>a>b')&&o.closest(FORK_SAID),v=stage||said||I18N_RAWTXT.test(k)?forkDict(k):forkPage(k);if(v!==undefined){if(v!==k){I18N.out.add(v);t.nodeValue=raw.replace(k,()=>v)}return}
  if(stage)return forkBaseText(t);const look=forkLookOnly(o);if(look||o.closest(FORK_SPLIT)){forkSplit(t,k,look&&!said&&I18N.lang==='ru'?'words':look);return}
  forkBaseText(t)};
 
@@ -104,7 +105,8 @@ async function forkData(root){const nodes=forkDataNodes(root).filter(t=>{const k
   need.forEach(k=>{FORK_TRIES.set(k,(FORK_TRIES.get(k)||0)+1);FORK_DATA.set(k,d.then(x=>{if(!x[k]&&FORK_TRIES.get(k)<3)FORK_DATA.delete(k);return x[k]||k}))})}
  for(const t of nodes){const k=t.nodeValue.trim();forkSwap(t,k,await FORK_DATA.get(k))}}
 
-function forkLived(root){if(I18N.lang==='ru')root.querySelectorAll('div[style="max-width:900px"] .mtx>:is(b,i)').forEach(e=>{const t=e.firstChild;if(t?.nodeType!==3)return;const k=t.nodeValue.trim();forkSwap(t,k,k.split(' · ').map(p=>forkPage(p)??p).join(' · '))})}
+function forkLived(root){if(I18N.lang!=='ru')return;root.querySelectorAll('div[style="max-width:900px"] .mtx>:is(b,i)').forEach(e=>{const t=e.firstChild;if(t?.nodeType!==3)return;const k=t.nodeValue.trim();forkSwap(t,k,k.split(' · ').map(p=>forkPage(p)??p).join(' · '))});
+ root.querySelectorAll(`tr[onclick^="bvDetail('plans"]`).forEach(r=>{const v=window.BVDATA?.plans?.[r.getAttribute('onclick').split(',')[1]],t=r.querySelector('td>b')?.firstChild;if(!v||t?.nodeType!==3)return;const g=v.Group||'Visitors';forkSwap(t,`${g} at ${v.Place}`,`${forkDict(g)??g} в ${v.Place}`)})}
 
 const forkBaseWalk=i18nWalk;
 i18nWalk=function(root){if(root?.nodeType===1)forkMark(root);forkBaseWalk(root);if(I18N.lang==='en'||!root||root.nodeType!==1)return;
