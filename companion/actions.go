@@ -1741,7 +1741,7 @@ func joinsPlayer(name string) bool {
 
 var (
 	quitSelfRe = regexp.MustCompile(`(?i)\b(i'?m (out|done|leaving|gone|off|heading (home|out|off)|going home|outta here|out of here|not (coming|going|following|doing this))|i quit|count me out|find (yourself )?someone else|go (on )?without me|leave me (out|alone|be)|done with (you|this|it)|i'?ll (see|catch) you|see you( later| around)?|catch you later|later,|peace( out)?|bye|goodbye|so long|i'?m going home|take me home|drop me off|i need to go|gotta go|got to go|have to go|on my own|walk(ing)? away|not your (bitch|dog|errand girl|errand boy)|we'?re (done|through)|this is where i get off|get out of here)\b`)
-	quitToldRe = regexp.MustCompile(`(?i)\b(you can (go|leave|head (home|out|off))|(you should|just) go home|go home,? \w+$|head out|you'?re free to go|free to go|i don'?t need you|that'?s all( for today)?|catch you later|see you (later|tomorrow|around)|get lost|leave me alone|beat it|go away|you'?re fired|we'?re done|bye|dismissed|scram|you'?re done)\b`)
+	quitToldRe = regexp.MustCompile(`(?i)\b(you can (go|leave|head (home|out|off))|(you should|just) go home|go home,? \w+$|head out|you'?re free to go|free to go|i don'?t need you|that'?s all( for today)?|catch you later|see you (later|tomorrow|around)|get lost|leave me alone|beat it|go away|you'?re fired|we'?re done|bye|dismissed|scram|you'?re done|fuck off|piss off|get going|take off|just leave|now leave|leave now)\b|(^|[.!?,;]\s*)leave\s*([.!?]|$)`)
 )
 
 // quitInWords (2.2.28): something said in the last moments is about this companion going: their own line (15 s),

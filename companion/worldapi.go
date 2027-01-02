@@ -328,6 +328,9 @@ func createRecord(typ string, body map[string]any, mod string) (string, error) {
 			return "", fmt.Errorf("ownerId %q doesn't exist", p.OwnerID)
 		}
 		p.OwnerConfirmed = p.OwnerID != ""
+		if p.OwnerConfirmed && src == "player" && p.OwnershipSource == "" {
+			p.OwnershipSource = "player_confirmed"
+		}
 		if p.X == 0 && p.Y == 0 {
 			if s := currentWorld(); s != nil {
 				p.X, p.Y, p.Z = s.Player.X, s.Player.Y, s.Player.Z // where the player is
@@ -335,6 +338,13 @@ func createRecord(typ string, body map[string]any, mod string) (string, error) {
 		}
 		if p.District == "" && (p.X != 0 || p.Y != 0) {
 			p.District = districtAt(p.X, p.Y)
+		}
+		if src == "player" && strings.TrimSpace(p.Name) != "" && (p.X != 0 || p.Y != 0) { // added by hand: not a second record of a place
+			if m := resolvePropertyLocked(PropertyLookup{Name: p.Name, X: p.X, Y: p.Y, Z: p.Z, Category: p.Type}); m.Confidence == PlaceMatchVerified {
+				var e WRProperty
+				effectiveLocked("property", m.PropertyID, &e)
+				return "", fmt.Errorf("this place is registered already as %q (%s): use Edit on it in the list", e.Name, m.PropertyID)
+			}
 		}
 		wr.Props[id] = &p
 		go worldEvent("property.registered", map[string]any{"propertyId": id, "source": src}, "")

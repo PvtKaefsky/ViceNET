@@ -31,7 +31,7 @@ extern "C" void* memset(void* d, int c, size_t n) {
     return r;
 }
 
-#define VN_VERSION "2.5.8"
+#define VN_VERSION "2.5.9"
 
 void padKey(int vk, bool down);
 namespace {
@@ -3124,9 +3124,13 @@ void maintainComps() {
                 continue;
             }
             c.outUntil = 0;
-            Entity group = PED::GET_PED_GROUP_INDEX(me);
-            if (group.valid()) { joinGroup(c.ped, group); }
-            TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+            // (2.5.9) back in a seat already (at the wheel, even: Take the Wheel, a ride): their task stays. The
+            // clear below stopped the driving of a companion who had taken the wheel since stepping out.
+            if (!pedInVeh) {
+                Entity group = PED::GET_PED_GROUP_INDEX(me);
+                if (group.valid()) { joinGroup(c.ped, group); }
+                TASK::CLEAR_PED_TASKS(c.ped, FALSE, FALSE);
+            }
             Out& o = g_out; o.reset();
             o.ch('{'); o.key("t"); o.str("step_out_end"); o.key("id"); o.id(c.ped); o.ch('}');
             sendLine();
@@ -7620,6 +7624,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         Entity veh = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
         if (!veh.valid() || !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) || !nativeOk(N_SEAT_PED) || !nativeOk(N_INTO_VEH)) return;
         if (sstarts(name, "to_driver")) {
+            if (Companion* c = findComp(p)) c->outUntil = 0;  // (2.5.9) a step-out is over: they drive now
             Entity d = vh::invoke<Entity>(N_SEAT_PED, veh, -1);
             if (d == p || (d.valid() && ENTITY::DOES_ENTITY_EXIST(d))) return;
             if (vh::invoke<Entity>(N_SEAT_PED, veh, 0) == p && nativeOk(N_SHUFFLE)) TASK::TASK_SHUFFLE_TO_NEXT_VEHICLE_SEAT(p, veh, 0);
@@ -7699,6 +7704,9 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
             }
         }
     } else if (sstarts(name, "enter_vehicle")) {
+        // (2.5.9) already sitting in a car (at its wheel, even): never pulled out to get into another seat. Santiago,
+        // driving the player's car, was sent here when his step-out ran out and left it with no driver.
+        if (PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) return;
         if (Companion* c = findComp(p)) { c->outUntil = 0; c->busyUntil = 0; Entity group = PED::GET_PED_GROUP_INDEX(me); if (group.valid()) joinGroup(p, group); }
         Entity veh = PED::GET_VEHICLE_PED_IS_USING(me, FALSE);
         if (veh.valid() && nativeOk(N_ENTER_VEHICLE)) TASK::TASK_ENTER_VEHICLE(p, veh, -1, 0, 2.0f, 1);
@@ -7851,6 +7859,7 @@ void runAction(const char* name, const Entity& p, const Entity& target, const ch
         // car: walk (or run) over and get in the driver's seat. Jacking: run over and pull whoever drives out.
         if (!target.valid() || !ENTITY::DOES_ENTITY_EXIST(target) || !nativeOk(N_ENTER_VEHICLE)) return;
         bool jack = sstarts(name, "jack_car");
+        if (Companion* c = findComp(p)) c->outUntil = 0;  // (2.5.9) a step-out is over: they're getting in
         bool runIt = jack;
         for (const char* q = arg; *q; ++q) if (q[0] == 'r' && q[1] == 'u' && q[2] == 'n') { runIt = true; break; }
         clearFeet(p);
@@ -10967,6 +10976,7 @@ void pairTick(uint64_t now) {
 #include "baghandover.h"
 #include "handeditems.h"
 #include "companionmenu.h"
+#include "focusname.h"  // the name under Greet / Taunt
 #include "aidmenu.h"  // Zombix and Adrenaline from the menu, after it
 #include "backside.h"
 #include "stow.h"
@@ -13263,6 +13273,11 @@ void handleLine(char* line) {
         // AID <req> <ped> <zombix|adrenaline>: one of the player's own used on somebody (aidmenu.h)
         char* req = nextField(s); Entity p = parseId(nextField(s));
         aidStart(req, p, nextField(s));
+    } else if (sstarts(cmd, "FNAMES")) {
+        // FNAMES <id=name|...>: names for the game's focus menu; FNLOOK <id>: who is in the middle of the screen (focusname.h)
+        fnPeople(nextField(s));
+    } else if (sstarts(cmd, "FNLOOK")) {
+        g_fnLook = parseId(nextField(s));
     } else if (sstarts(cmd, "PMENU")) {
         // PMENU <id,~id,...>: who has "Companion" ("~": "Interact") in the game's focus menu (companionmenu.h)
         fmPeople(nextField(s));
@@ -14156,11 +14171,12 @@ void hopInNotJack() {
 }
 
 extern "C" void pausePageTick();  // (2.1.81) the ViceNet Settings row in the pause menu (below)
-// the new ViceNet.exe starts from nothing: no TALK prompt, nobody with the Companion menu, until it says so
+// the new ViceNet.exe starts from nothing: no TALK prompt, nobody with the Companion menu or a name in the focus menu, until it says so
 void tellAgain() {
     g_tellAgain = false;
     promptClear();
     g_fmForN = 0;
+    fnForget();
     if (g_namesLooked) uiTell();
 }
 // ---------------------------------------------------------------- (2.4.4) your own place: no wanted level
@@ -14305,6 +14321,7 @@ void frameTick() {
             }
         }
         if (g_pipe != INVALID_HANDLE_VALUE) { if (g_tellAgain) tellAgain(); lookNames(); promptPoll(); prompt2Poll(); lmenuPoll(); }  // decorTest(): off (1.16.1, too risky for what it gives)
+        focusNameTick(now, ready && g_pipe != INVALID_HANDLE_VALUE);
         vbankMatch();              // (2.1.65)
         if (ready) infightTick();  // (2.1.20) every frame
         if (ready) aimTick();      // (2.1.50) AimAt

@@ -238,6 +238,20 @@ func clearAllPackagesGlobally(includePersistent bool) int {
 	return len(all)
 }
 
+// packageOf (2.5.9): a copy of the actor's package of that name (nil: none).
+func packageOf(actor, name string) *Package {
+	actor = pkgActor(actor)
+	pkgMu.Lock()
+	defer pkgMu.Unlock()
+	for _, x := range pkgs[actor] {
+		if strings.EqualFold(x.Name, name) {
+			c := *x
+			return &c
+		}
+	}
+	return nil
+}
+
 func hasPackage(actor, name string) bool {
 	actor = pkgActor(actor)
 	pkgMu.Lock()

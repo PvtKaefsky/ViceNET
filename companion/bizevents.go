@@ -2067,6 +2067,9 @@ func planBizSeeded(place, kind, tod, seed string) (bizPick, error) {
 		good = indexOf(bizGoodKinds, kind) >= 0
 		lean = ""
 	}
+	if len(all) > 0 && nemNote == "" { // (2.5.9) real businesses, owners and gangs nearby, a few lines
+		nemNote = bizRegistryNote(all[0].WorkX, all[0].WorkY, place)
+	}
 	prompt := fmt.Sprintf(`%s runs an operation at %s (Vice City, GTA VI). It holds $%d right now. The people working there (pay, terms, how long, how good):
 %s
 
