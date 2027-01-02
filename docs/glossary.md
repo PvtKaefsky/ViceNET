@@ -50,7 +50,7 @@
 | Stored name | companion | The name of a place in ViceNet's game data, used in saves, actions, searches and `/api/v1` replies. | `Place.Name` | English name, original name |
 | Old place name | companion | A name that a place had in an earlier version of the game data and that only texts and jobs of earlier saves hold. | `tools/fork_place_old_names.tsv` | |
 | Russian name | companion | The words of the Russian game that ViceNet keeps for a place's stored name, shown on the phone with the language `ru`. | `placeRu`, `companion/fork_places_ru.json` | translated name, name form |
-| Placeholder text | companion | A description of a game line's kind that `speechContexts` holds after `viConvLabels` is merged into it, shown in parentheses over the speaker until the line's words are written down. | `speechContexts`, `onVanillaSpeech` | game-line label |
+| Placeholder text | companion | A description of a game line's kind that `speechContexts` holds after `viConvLabels` is merged into it, shown in parentheses over the speaker until the line's words are read from the game or written down from its audio. | `speechContexts`, `onVanillaSpeech` | game-line label |
 | Save chain | companion | A named set of save files, one of which is current, that keeps its own people, memories, relations, phone, staff and jobs. | `cfg.SaveChain`, `chainDir` | save slot, profile |
 | Store | companion | One kind of saved data of a save chain, held in memory and written to its own JSON file. | `storeLoad`, `storeWrite` | database |
 | Set-aside file | companion | A store file that could not be read, kept beside the new one under a name ending in `.damaged-<time>`. | `storeAside`, `setAside` | backup |
@@ -62,7 +62,9 @@
 | Re-embedding | companion | Computing the vector of a memory again because it was saved with another embedding model than the configured one. | `reembedStale` | migration |
 | Shared event | companion | A recent event, such as a text or an agreed meeting, that only its two participants have. | `emitShared` | private event |
 | Job outfit | companion | A whole outfit a job gave a person, recorded so that it is never taken for their own. | `noteJobOutfit`, `jobOutfit` | uniform |
-| Game line | companion | A line a person speaks in the game's own recorded audio, which ViceNet can transcribe. | `onVanillaSpeech` | vanilla line |
+| Game line | companion | A line a person speaks with the game's own voice, whose words ViceNet can read from the game or write down from its audio. | `onVanillaSpeech`, `handleNativeSpeechLine` | vanilla line |
+| Native speech recognition | game | Reading a game line's words, speaker and listener from the game's memory while the line plays, on while `log_vanilla_speech` is on and `game_speech_recognition_mode` is `native`, its default, or `hybrid`. | `plugin/src/native_speech.h`, `companion/native_speech.go` | transcription |
+| Line meaning | companion | What ViceNet reads from a line's words with no model call: its intent, tone, topics and an importance from 0 to 1, which is not the importance of a line. | `classifyNativeSpeechMeaning` | |
 | Junk phrase | companion | A phrase that Whisper writes for noise or silence, such as `Продолжение следует`, and that is dropped where the text holds nothing else. | `ruJunk` | hallucination |
 | Beat | companion | A gesture or an action written between asterisks in an NPC's reply, which is not read aloud. | `ruBeat` | stage direction |
 | Windows voice | companion | A speech voice installed in Windows that ViceNet speaks with through SAPI. | `windowsSay`, `sapiOfLang` | system voice |
