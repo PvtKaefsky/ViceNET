@@ -333,6 +333,35 @@ PY
 fi
 record mission-maker "$status" "$(elapsed "$start")"
 
+start=$EPOCHREALTIME
+status=fail
+if [ "$built" = pass ]; then
+  serve texts 8097 '{"port":8097,"language":"ru"}'
+  timeout -k 10 60 python3 - http://127.0.0.1:8097 << 'PY' && status=pass
+import json, sys, urllib.request
+
+texts = [
+    "Game dialogue recognition", "Hybrid (native + speech-to-text where the game has no words)",
+    "Scripted dialogue in context", "Show native NPC lines as subtitles", "Give new bios a workplace automatically",
+    "Timeout / Context Deadline", "Parameters (JSON)",
+    "Models (rotation) · temperature", "Test this role", "With / from", "Stages / why", "When / deadline",
+    "Nothing under way.", "No offers.", "Relationship to you", "Home address", "not given to you",
+    "no workplace on record", "their usual day", "you gave them this workplace", "Log files on your PC",
+    "Show in folder", "session log: everything, readable", "TV / radio", "someone (not placed)", "EMOTE SEARCH",
+]
+body = json.dumps({"strings": texts}).encode()
+request = urllib.request.Request(sys.argv[1] + "/api/i18n/translate", body, {"Content-Type": "application/json"})
+with urllib.request.urlopen(request, timeout=30) as answer:
+    russian = json.load(answer)["dict"]
+english = [text for text in texts if not any("\u0400" <= c <= "\u04ff" for c in russian.get(text, ""))]
+if english:
+    sys.exit(f"dashboard-texts -> no Russian for {english}")
+print(f"dashboard-texts -> {len(texts)} texts of 2.5.10 to 2.5.15 in Russian")
+PY
+  halt
+fi
+record dashboard-texts "$status" "$(elapsed "$start")"
+
 scenarios() {
   local start=$EPOCHREALTIME status=fail check=$1 family=$2 ids id
   shift 2
@@ -394,6 +423,7 @@ scenarios order-texts I18N {53..56}
 scenarios snapshot-restore STORE 36
 scenarios leave-words RUORD 122
 scenarios focus-names CYRNAME {15..19}
+scenarios line-meaning RUORD {123..126}
 rm -rf -- "$scratch"
 
 start=$EPOCHREALTIME
