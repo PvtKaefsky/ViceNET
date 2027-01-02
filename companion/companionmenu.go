@@ -150,6 +150,15 @@ func menuInCar(s *Snapshot, id string) bool {
 	return s.Player.Veh || (ok && p.Veh)
 }
 
+// menuRidingTogether (2.5.13): they sit in the car the player is in (Zombix works from a seat: nothing changes hands)
+func menuRidingTogether(s *Snapshot, id string) bool {
+	if s == nil || !s.Player.Veh {
+		return false
+	}
+	p, ok := s.ped(id)
+	return ok && p.Veh && p.Inpv
+}
+
 // (2.5.8) Give... and Take... stay in a car: a gun changes hands without the hand-over animation (menuMoveGun), and
 // Take Bag waits until you're both out of the car (the bag is a carried object: the game carries it on foot only).
 var menuNotInCar = map[string]bool{menuItem: true, menuSocial: true, menuAnim: true, menuAnimations: true,
@@ -302,6 +311,33 @@ func menuNext(page, pick string) string {
 	return ""
 }
 
+// menuShown (2.5.14): a button that opens another page ends in "..." (Orders..., Vehicles..., Driving..., Animations...,
+// Anims..., Hugs..., Dance...), so the player knows more options follow. The pages keep their own names.
+func menuShown(page string, l []string) []string {
+	out := make([]string, len(l))
+	for i, x := range l {
+		out[i] = x
+		if x != "" && x != menuBack && !strings.HasSuffix(x, "...") && menuNext(page, x) != "" {
+			out[i] = x + "..."
+		}
+	}
+	return out
+}
+
+// menuUnshown (2.5.14): the button's text back to the choice it stands for. "Give...", "Social..." and the like have the
+// dots in their own names and stay as they are; "Companion...", "Interact..." and "Revive..." are the game focus menu's
+// options (companionmenu.h).
+func menuUnshown(page, pick string) string {
+	t, ok := strings.CutSuffix(pick, "...")
+	if !ok || menuNext(page, pick) != "" {
+		return pick
+	}
+	if menuNext(page, t) != "" {
+		return t
+	}
+	return pick
+}
+
 func menuPicked(page, pick string) string {
 	for _, x := range menuAnims[page] {
 		if x[0] == pick {
@@ -352,7 +388,7 @@ func onCompanionMenu(line []byte) {
 	if json.Unmarshal(line, &m) != nil || m.ID == "" {
 		return
 	}
-	m.Pick = companionMenuPick(m.Page, m.Pick)
+	m.Pick = menuUnshown(m.Page, companionMenuPick(m.Page, m.Pick)) // (2.5.14) "Orders..." on the button is Orders
 	if m.Page == menuTakes && m.Pick == menuTake || m.Page == menuGives && m.Pick == menuGive {
 		go menuGuns(m.ID, m.Pick) // handover.go: which of the guns; the plugin waits for the page
 		return
@@ -372,9 +408,14 @@ func onCompanionMenu(line []byte) {
 		l := aidPageFor(currentWorld(), next, menuPage(next, !m.Fight && pairedAgeOK(m.ID) == "", holding, has))
 		if l != nil && menuInCar(currentWorld(), m.ID) {
 			l = menuCarPageFor(next, l) // (2.5.7) only what works through a car
+			if l != nil && next == menuGives && menuRidingTogether(currentWorld(), m.ID) {
+				l = aidPageFor(currentWorld(), next, l) // (2.5.13) Zombix in the same car: no hand-over to do
+			}
 		}
 		if l != nil {
+			l = menuShown(next, l) // (2.5.14) what opens more options says so
 			sendCmd("PMPAGE", m.ID, next, companionMenuLabels(next, l))
+			docWrite("ui", root+" menu on "+shortName(m.ID)+": page "+next+" ["+strings.Join(l, " | ")+"]") // (2.5.11) what each button held
 			if root == menuOthers {
 				sendCmd("ACT", "face", m.ID, noID, "") // a passer-by stops and turns to the player; who sits or leans only looks
 			}

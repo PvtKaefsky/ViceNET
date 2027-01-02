@@ -1,5 +1,104 @@
 # ViceNet changelog
 
+## 2.5.15
+
+**Overheard scenes and names**
+- **Nobody overhears two people shut in a car that isn't yours.** That means windows up, or driving by. Two men driving past in a V-STR were given a scene "standing near each other", and one said "who the hell is Nathan and why is he suddenly everyone's favorite topic?". People riding in your car still talk where you hear them.
+- **A scene's events no longer include "X learned Nathan's name (heard it said)".** That's ViceNet keeping track of who knows whose name, not something that happened. Five of these were that scene's whole event list, and the topic became "Nathan's sudden presence".
+- **A name said out loud is heard around the person who said it.** It used to be measured from where you stood, and it counted people shut in cars.
+- **When someone who was also spoken to never gets their turn to answer, the session log now says so.** Nathan, named in what you said to Molly, was to answer after her and didn't, with nothing in the log.
+
+## 2.5.14
+
+**Companion menu**
+- **"..." on everything that opens more options.** Orders..., Vehicles..., Driving..., Animations..., Anims..., Hugs..., Dance... and the rest, plus the game focus menu's Companion..., Interact... and Revive.... Give..., Take..., Social... and Activities... already had it.
+- **Bring My Car with your car right there does Take the Wheel.** When your car is within 20 m, they take its wheel instead of telling you it's right here. This also works from F3, the AI and the API.
+
+**Your employees**
+- **They never turn on you.** When the game puts one of your employees into a fight with you (Lisa Sanders at Fleeca when shots were fired in the bank), ViceNet now sends them after whoever is really after you, as it already did for companions. With nobody after you, they're taken out of the fight.
+- **The game's own reactions are held off while there's a fight or shooting near them (80 m).** Turning on you, fleeing and phoning it in all come from these reactions. ViceNet still sends them into your fight. Their reactions come back 10 s after it's over.
+- **ViceNet never has them call the police, report you or attack you.** The same rule already covered companions.
+
+**Live Feed**
+- **Tags are only the LLM role's own name** (as on LLM Roles), GAME for the game's own lines and EMOTE SEARCH for emote picks. A line shown while its AI call was still streaming showed "AI". It now shows the role the call was made under. A call of no LLM role gets no tag.
+
+**Conversations**
+- **A story someone told is theirs.** In a two-person scene, each person's own recent words are marked as theirs. Kristy Olson told you a story in a game conversation, and the scene after it had her asking the man beside her about it as if he had told it.
+- **A visitor says what they came for.** The retries of a visitor's reason were held back as "a line before their arrival line", so Felicia Freeman said one line and walked off. The retries now go through. A line made on the way that isn't about why they came is also replaced with a fresh one.
+
+**Workplaces**
+- **A workplace never goes against the occupation.** A workplace from someone's usual day, their bio, or where they were once seen working is theirs only when it fits their job (a mechanic isn't told he works at a café). It also counts when they're at work there right now, when you hired them, or when you gave them that workplace. Hiring changes their job and workplace; firing restores both.
+- **Other people's workplaces don't spread.** A bio's story that names another person's workplace no longer becomes this person's workplace. Someone made into a "coworker" contact at a place their job doesn't fit becomes a friend instead.
+- **New setting: Give new bios a workplace automatically** (Settings, Memory, bios, vision). It's on by default. Off: only a workplace their job names, the place you found them working, or one you give them.
+- **Identity tab** now shows occupation, relationship to you, phone, home address and work address (with where it came from). It's the same workplace their dialogue is told about.
+
+**Logs**
+- **The Log page lists every log file on your PC:** ViceNet.log, vise.log and each session's logs. Each file can be read in the browser, downloaded or shown in its folder. There are also buttons to open the session logs folder and ViceNet's folder.
+
+## 2.5.13
+
+**Game lines and subtitles**
+- **Subtitles only for what you can hear.** A game line gets a subtitle above a head only when ViceNet has placed the speaker and you are in earshot of them. Lines from people far away no longer get a subtitle, and lines whose speaker isn't placed no longer get one at the bottom of the screen.
+- **TV, radio, songs and ads aren't treated as people.** A subtitle with a speaker name but no speaker id (a TV show host, an ad), or with ♪ (a song), is now counted as TV or radio, not as a scene. It gets no subtitle and stays in the session log and the Live Feed labelled "TV / radio".
+
+**Companion menu**
+- **Your companion's name shows when she's down or in a car.** The game doesn't put a body on the ground or somebody in a car in focus, so ViceNet opens its own menu on them. The name now goes to whoever that menu is on, instead of the game's word ("TOURIST"). When the game stops giving a downed person's word while the menu still shows it, the last word it gave keeps the name.
+- **Zombix in a car.** Give... offers Zombix when your companion sits in your car. It works from the seat: there's nothing to hand over. Give Bag and the other hand-overs still need you both on foot.
+
+## 2.5.12
+
+- **Native game lines: the reason almost none reached you is fixed.** Your last session's log showed 1020 game lines and 462 with words, but only 1 subtitle shown. There were two causes:
+  - **Words held by the speech itself were missed.** The game sets a line up before it fills in the words. ViceNet took the set-up for the words, so the update that carried the real words never came. Only subtitle text got through. Now it checks for actual words.
+  - **Lines from people ViceNet doesn't follow went nowhere.** ViceNet follows the 32 nearest people, and about 3 in 4 lines came from someone outside that group. Those lines were dropped silently. Now every game line with words goes to the session log (`[nsr] line: ...`) and the Live Feed, whoever said it. A speaker ViceNet can't place gets a subtitle at the bottom of the screen, with the game's own name for them when it gives one. Their line still isn't written into anyone's dialogue, since ViceNet can't say who it was.
+  - Lines from the same speaker, as the game identifies them, now merge into one even when ViceNet can't place that person.
+- **Sandbox:**
+  - **Her "yes" was read as a "no".** Imani answered "You know I can't resist a good eavesdrop, I'm gonna go see...". The "can't" read as a refusal, so Sandbox never started and she went off talking on her own. Yes phrases like "can't resist", "can't wait" and "won't be long" now count as yes.
+  - **No time limit.** She keeps at it around where you were when you asked, until you're about 1640 ft (500 m) from that spot (set on the dashboard), you call her back, she gets in a car, or there's danger. Getting in your car doesn't end it; driving off that far does. Having nothing to do for a while doesn't end it either: she stays and looks again.
+- **Fixed: a companion put right behind you after talking to someone.** The time she spent talking counted as being stuck for 20 seconds. So the moment the talk ended, the stuck rule moved her onto your path. Time spent talking, walking over to someone, in a car, fighting or in an emote no longer counts as stuck.
+- **A companion back at your side doesn't keep talking to someone over there.** A line to a person more than about 40 ft away isn't said.
+- **Mingle doesn't chase people walking by.** Who is moving is now worked out from where people are, snapshot to snapshot (the game's own movement field is often empty). So only people standing or sitting are picked. If someone walks off anyway, she gives up after about 4 seconds without getting closer and picks someone else.
+- **Mood words in front of lines are gone** ("Excited. Right?", "Defensive. I didn't say that."). They're taken out of the line and used as how it's said. More mood words are recognised (defensive, skeptical, concerned, confused, embarrassed and others). The prompts now also tell the model to keep the mood on the TONE line only.
+- **Enterprises, Debt, Extortion:** the tabs show how many are in each: Employees (on the payroll), Locations, Ownership, Work log and Roles.
+- **Missions & Hangouts:** Offers and Active now list missions, hangouts and business visits together, each labelled (Mission, Hangout, Business Visit). A mission or hangout opens its steps. A business visit opens how it can end and what each ending leads to. Business visits are never offers: they appear under Active until they're over. How past visits went stays on the Business visits tab.
+- **LLM Roles & Providers:** each role is now a card with every setting labelled. "Timeout s" is now **Timeout / Context Deadline**, with an explanation of what it does: how long ViceNet waits before it cancels the call, what happens when it runs out, and the 75 s default. Retries and JSON output now describe what they really do: a retry is the same call again with the same model.
+
+## 2.5.11
+
+- **Fixed: no subtitles for the game's own lines (Native Speech Recognition).** The buffer the game's lines go through (between the game's code and ViceNet) started out unusable: after the very first line, every line was dropped. So nothing was shown or written down. It now works from the start; a new test checks exactly that case. ViceNet.asi now also reports its counts every minute, and the session log gets one line whenever they move: game lines seen, with words, speakers matched, shown, written down, dropped. So if anything still stops lines, the log shows where.
+- **Come Back to Me now also calls off a Mingle or Sandbox that is still being asked.** A "sure" that comes after it starts nothing. It already ended a running Mingle or Sandbox; now it also stops the walk over to someone that the activity started, and the wait that walk put on their following.
+- **Sandbox and Mingle no longer chase people walking by.** Imani kept stopping every few steps because she was walking after Reyes, who was walking away: each time he moved on, her walk was planned again. Now only people who are standing or sitting are picked. If the person walks off anyway, she stops following after about 4 seconds without getting closer and does something else.
+- **Mingle on Imani:** no Mingle choice reached ViceNet in today's logs: not the menu, not a voice line, nothing. Both Sandbox choices are there. ViceNet.asi now writes every menu press to vise.log, and ViceNet.exe writes each page it opens (and what each button holds) to the session log, so next time the log shows where the choice stops.
+
+## 2.5.10
+
+- **Native Speech Recognition: ViceNet reads what the game's NPCs say from the game itself** (issue #183), instead of running the game's audio through Whisper.
+  - **How it works:** while a line plays, the game keeps its exact words in memory, along with who says it and (often) who it's said to. ViceNet.asi reads them there through two game functions, hooked only if their first 24 bytes are exactly what issue #183 gives for build 1.0.2.1. On another build, or if VISE has no game function hooks, nothing is hooked, nothing changes, and the dashboard says why. Every read is guarded. If a hook reads bad memory 16 times, it switches itself off for the session and the other hook carries on. The hooks only copy into a fixed buffer. The rest happens on the script tick (at most 48 lines a frame) and in ViceNet.exe on its own worker.
+  - **Who said it:** the speaker is the person the game names, matched to someone around you. It is never guessed from who is closest. A speaker the game names but ViceNet can't match is not made up: that line gets no speaker, no memories and no relationship changes.
+  - **Who it was said to:** the game's own listener first. Without one, the person the speaker is in a conversation with, and then (only if they're the only one right next to the speaker) that person, marked as a guess. Hearing a line doesn't make you its listener. A guessed listener never changes anything lasting.
+  - **One line, one entry:** the spoken line and its subtitle are merged into one occurrence. It is shown as the line plays and written to the dialogue log once, when it ends. Two people talking at once stay apart, and a greeting said twice counts twice.
+  - **Only about 3 in 10 game lines have words.** The rest are grunts, mumbling and police radio. Those get no words: nothing is made up for them.
+  - **Subtitles:** the game's own words over the speaker's head, in ViceNet's subtitles, with their name (and, if you want, who it's said to). Lines ViceNet mutes aren't shown. You can skip the lines the game already shows as its own subtitle.
+  - **Who heard it:** the people in earshot are recorded when the line is said. So someone who walks up later doesn't know what was said before they arrived, wherever they stand now. Lines without a recorded audience work as before.
+  - **Conversations:** lines back and forth between the same people become one exchange. An exchange ends after 15 seconds of quiet (30 for scripted scenes). Talk a few yards away stays its own.
+  - **What people keep:**
+    - Every line goes into the dialogue log, and into the speaker's own history.
+    - An insult, a threat or thanks between two known people the game itself paired becomes an episode in Living Experiences.
+    - A pattern (the same kind of thing three times in a day) becomes a memory, marked as a pattern, never as a fact.
+    - A meaningful conversation a companion only overheard becomes a memory, marked as something they heard.
+    - Relationships move only a little, at most once every 10 minutes per pair, and never from a guessed listener, an interrupted line or a scripted scene.
+  - **Reactions:** each line is published once, as the vanilla line event the Game Master always reacted to. Its chance and gap still decide. On top of that, only someone who heard the line may answer, and not while the game has them, or a scene close by, talking. Nobody answers twice in 45 seconds, and the answer is dropped if the game's own people answer first. Scripted scenes, cutscenes, TV and radio, greetings and ViceNet's own lines are never answered.
+  - **No loops:** ViceNet's lip-sync lines and the game lines it asks for are recognised and never written down or answered. Your character's own game lines are logged as yours, but never taken as something you typed or said into the microphone.
+  - **Whisper:** in Native mode no game audio goes to speech-to-text. Hybrid uses it only for a line the game held no words for, and never over the game's words. Legacy Whisper works exactly as before. Voice harvesting, your microphone, push-to-talk, lip sync and ducking are unchanged. Harvested voice clips get a text file next to them with the game's words for that line.
+  - **Settings** (dashboard → Settings → Game audio):
+    - Game dialogue recognition: Native (the default), Hybrid, Legacy Whisper or Disabled. If you had "Write down what game lines say" or "Log the game's own NPC lines" off, it starts as Disabled.
+    - Native NPC subtitles, speaker names and who a line is said to (off by default).
+    - Skipping lines the game shows as its own subtitle.
+    - Recording native conversations, reactions, and Living Experiences.
+    - Scripted dialogue in context: Conservative, Full or Off.
+    - Story cutscene subtitles (off by default) and diagnostics (off by default).
+  - **API:** `/api/v1/native-speech/status`, `recent`, `conversations`, `conversations/{id}`, `diagnostics` and `voice-examples/{npcId}`.
+  - **Not included:** the voice-line function's third argument (issue #183 says it holds the words) isn't read, because nobody has run it. The cutscene range is approximate. The save-chain bug reported in issue #183 is not part of this.
+
 ## 2.5.9
 
 - **Fixed: a companion driving your car climbing into the passenger seat and leaving it with no driver.**

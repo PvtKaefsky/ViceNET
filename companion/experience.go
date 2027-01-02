@@ -331,6 +331,11 @@ func migrateExperienceState(st *expStoreT) {
 	if st.Autobio == nil {
 		st.Autobio = map[string]*AutobiographicalState{}
 	}
+	for _, a := range st.Autobio { // saved without its themes when it had none, so nil once read: the next theme would end the program
+		if a != nil && a.RecurringThemes == nil {
+			a.RecurringThemes = map[string]float64{}
+		}
+	}
 	if st.Assoc == nil {
 		st.Assoc = map[string]map[string]*PersonalAssociation{}
 	}

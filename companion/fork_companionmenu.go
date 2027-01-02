@@ -12,7 +12,17 @@ func companionMenuOffer(ids []string) string {
 	if len(ids) == 0 {
 		return ""
 	}
-	return strings.Join([]string{strings.Join(ids, ","), questTextOwn(menuTop), questTextOwn(menuOthers), questTextOwn(aidPage)}, "|")
+	return strings.Join([]string{strings.Join(ids, ","), companionMenuWord(menuTop + "..."), companionMenuWord(menuOthers + "..."), companionMenuWord(aidPage + "...")}, "|")
+}
+
+// companionMenuWord returns the button label s in the language. A label that ends in "..." and has no dictionary entry of
+// its own is translated without the dots, which are then put back.
+func companionMenuWord(s string) string {
+	t, dotted := strings.CutSuffix(s, "...")
+	if _, own := forkRu[s]; !dotted || own {
+		return questTextOwn(s)
+	}
+	return questTextOwn(t) + "..."
 }
 
 // companionMenuLabels returns the PMPAGE field for the labels l of page, in the language. The names of guns stay.
@@ -20,7 +30,7 @@ func companionMenuLabels(page string, l []string) string {
 	shown := slices.Clone(l)
 	for i, s := range l {
 		if s == menuBack || page != menuGive && page != menuTake {
-			shown[i] = questTextOwn(s)
+			shown[i] = companionMenuWord(s)
 		}
 	}
 	return strings.Join(shown, "|")
@@ -33,6 +43,13 @@ func companionMenuPick(page, pick string) string {
 	for _, en := range l {
 		if ru, ok := forkRu[en]; ok && ru == pick {
 			return en
+		}
+	}
+	if t, dotted := strings.CutSuffix(pick, "..."); dotted {
+		for _, en := range l {
+			if ru, ok := forkRu[en]; ok && ru == t {
+				return en + "..."
+			}
 		}
 	}
 	return pick

@@ -919,7 +919,10 @@ func harvestEnd(id string) {
 	}
 	// the words: also when two NPCs overlap (speech-to-text picks the louder one), not while an AI voice plays,
 	// and only for speakers near enough to be heard
-	textWhy := vanillaTextWhy(id, d)
+	// (2.5.10) legacy mode: as before; hybrid: only a line the game held no words for, tied to that one line;
+	// native and off: never (gameClipTranscribe)
+	textWhy := vanillaTextWhy(transcribeWanted(), d, time.Since(lastAISpeech.Get()), func() bool { return speakerNear(id) },
+		func() bool { return gameClipTranscribe(id, t.start, end, clean) }, sttSlot)
 	wantText := textWhy == ""
 	if !wantSample && !wantText {
 		if !clean && harvestFor(id) {
@@ -977,6 +980,7 @@ func harvestEnd(id string) {
 		harvStats.Saved++
 		harvStats.Last = fmt.Sprintf("%s (%s, %.1f s)", n.Name, h, pcm.Duration().Seconds())
 		harvMu.Unlock()
+		attachNativeSpeechToHarvest(id, t.start, end, p, int(pcm.Duration()/time.Millisecond), clean) // (2.5.10) the game's words for the clip
 		publish("voice", n.Name, fmt.Sprintf("Recorded a %.1f s voice sample of %s (voice %s)", pcm.Duration().Seconds(), n.Name, h), nil)
 		sampleDone(id, true)
 		docWrite("voice", "harvested "+p)

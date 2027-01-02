@@ -405,6 +405,13 @@ func gcRatify(q *Quest, vn string) bool {
 			}
 		}
 	case "coworker":
+		// (2.5.14) a coworker at a place their own job doesn't fit (a mechanic "at Aleja's Cafe") isn't made one: the
+		// workplace of the person who knew them never becomes theirs against their occupation
+		if hit.Place != "" && strings.TrimSpace(n.Occupation) != "" && !workFitsJob(n, hit.Place, 0, 0) {
+			docWrite("quests", fmt.Sprintf("%s's coworker contact %s: their job (%s) doesn't fit %s: a friend, not a coworker there", g.Name, n.Name, n.Occupation, hit.Place))
+			_, _ = setBond(g, n, "friend", "", hit.Role, "hangout")
+			break
+		}
 		_, _ = setBond(g, n, "coworker", "works with you at "+hit.Place, "", "hangout")
 		if hit.Place != "" {
 			withNPC(n.Key, func(x *NPC) {

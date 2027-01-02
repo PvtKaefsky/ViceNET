@@ -15,17 +15,14 @@ import (
 // nearby know what was actually said ("Hey, watch it, pendejo!"), not "(says something)". NPCs react to them
 // through the event bus like to anything else. The lines also become style examples for that game voice.
 
+// transcribeWanted: may game audio go to speech-to-text at all? (2.5.10) Only in legacy_stt mode, or in hybrid
+// mode (where each clip is asked about again: gameClipTranscribe). Native and off: never.
 func transcribeWanted() bool {
-	c := C()
-	if !c.TranscribeVanilla || !c.LogVanillaSpeech || !runtimeIsWindows || c.STTProvider == "" {
-		return false
+	switch gameSpeechRecognitionMode() {
+	case "legacy_stt", "hybrid":
+		return legacyTranscribeWanted()
 	}
-	if c.STTProvider == "whisper_local" {
-		running, _ := whisperStatus()["running"].(bool)
-		return running
-	}
-	p, ok := providerByID(c.STTProvider)
-	return ok && (!p.NeedKey || providerKey(p) != "")
+	return false
 }
 
 // placeholders waiting for the real text: logged as "(greets someone)" only if no text comes
@@ -67,6 +64,9 @@ var vanUnwritten atomic.Int64
 
 func logVanillaPlaceholder(id string, p vanillaPending, why string) {
 	vanUnwritten.Add(1)
+	if nativeSpeechWanted() {
+		return // (2.5.10) the game's own words come natively (or the line had none): not logged line by line
+	}
 	logf("game line not written down: %s [%s]: %s", npcName(p.speaker), p.ctx, why)
 }
 
@@ -98,6 +98,17 @@ func transcribeVanilla(id, hex, who string, player bool, pcm *PCM) {
 	text, why := gameLineWords(id, pcm)
 	if why != "" {
 		vanillaUnheard(id, why)
+		return
+	}
+	if gameSpeechRecognitionMode() == "hybrid" {
+		// (2.5.10) hybrid: the words go onto the native occurrence of this line (never a dialogue entry of their own,
+		// never over words the game gave); nothing else is done with them here
+		vanMu.Lock()
+		delete(vanPending, id)
+		vanMu.Unlock()
+		if !player {
+			mergeWhisperFallback(id, text, time.Now().Add(-20*time.Second))
+		}
 		return
 	}
 	vanMu.Lock()
@@ -153,11 +164,22 @@ func vanillaWords(id, text string, err error) (string, string) {
 	return text, ""
 }
 
-func vanillaTextWhy(id string, d time.Duration) string {
-	if !transcribeWanted() {
-		return "speech-to-text off"
+func vanillaTextWhy(wanted bool, d, sinceAI time.Duration, near, decides, slot func() bool) string {
+	refused := !wanted
+	why := ""
+	if wanted {
+		why = vanillaCheckWhy(d, sinceAI, near, func() bool {
+			refused = !decides()
+			return !refused && slot()
+		})
 	}
-	return vanillaCheckWhy(d, time.Since(lastAISpeech.Get()), func() bool { return speakerNear(id) }, sttSlot)
+	switch {
+	case !refused:
+		return why
+	case nativeSpeechWanted():
+		return "the game's own words are read"
+	}
+	return "speech-to-text off"
 }
 
 func vanillaCheckWhy(d, sinceAI time.Duration, near, slot func() bool) string {
@@ -287,8 +309,22 @@ func sttSlot() bool {
 	}
 }
 
-// vanillaTextStatus: why game lines are (not) written down, for the dashboard and a one-time notice.
+// vanillaTextStatus: how game lines are (not) written down, for the dashboard and a one-time notice. (2.5.10)
+// Native Speech Recognition first; the speech-to-text status is for legacy and hybrid mode.
 func vanillaTextStatus() string {
+	switch gameSpeechRecognitionMode() {
+	case "legacy_stt":
+		return legacyVanillaTextStatus()
+	case "off":
+		if !C().LogVanillaSpeech {
+			return "off (Log the game's own NPC lines is off)"
+		}
+		return "off (Settings → Game audio → Game dialogue recognition)"
+	}
+	return nativeSpeechStatusText()
+}
+
+func legacyVanillaTextStatus() string {
 	c := C()
 	switch {
 	case !c.TranscribeVanilla:
@@ -299,9 +335,9 @@ func vanillaTextStatus() string {
 		return "needs Windows"
 	case c.STTProvider == "":
 		return "no speech-to-text provider (Voice input page / Whisper page)"
-	case c.STTProvider == "whisper_local" && !transcribeWanted():
+	case c.STTProvider == "whisper_local" && !legacyTranscribeWanted():
 		return "local Whisper isn't running (Whisper page)"
-	case !transcribeWanted():
+	case !legacyTranscribeWanted():
 		return "the speech-to-text provider has no API key"
 	}
 	if !loopbackRunning() {
@@ -315,6 +351,9 @@ var vanStatusNoted bool
 func noteVanillaTextStatus() {
 	if vanStatusNoted {
 		return
+	}
+	if gameSpeechRecognitionMode() != "legacy_stt" {
+		return // (2.5.10) native recognition reports on the dashboard; no speech-to-text notice
 	}
 	if st := vanillaTextStatus(); st != "on" && C().TranscribeVanilla {
 		vanStatusNoted = true

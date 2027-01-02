@@ -56,11 +56,18 @@ func repeatsRecent(text string) bool {
 // heardEvents (2.1.91): events without the silenced shots, unless both people are your companions (only they
 // heard those).
 func heardEvents(evs []Event, a, b Ped) []Event {
-	if (a.Follower || a.Guard) && (b.Follower || b.Guard) {
-		return evs
-	}
+	comps := (a.Follower || a.Guard) && (b.Follower || b.Guard)
 	out := evs[:0:0]
 	for _, e := range evs {
+		// (2.5.15) "X learned Nathan's name (heard it said)" is ViceNet's bookkeeping, not something that happened: five
+		// of them were a scene's whole event list, and two men driving past made "Nathan's sudden presence" their topic
+		if e.Type == "npc_name_learned" {
+			continue
+		}
+		if comps {
+			out = append(out, e)
+			continue
+		}
 		if sil, _ := e.Data["silenced"].(bool); sil {
 			continue
 		}
